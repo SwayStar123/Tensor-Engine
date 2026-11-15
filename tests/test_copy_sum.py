@@ -19,7 +19,7 @@ import torch
 
 from experiments.copy_gradient import CASES, mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance
-from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS
+from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
@@ -40,7 +40,7 @@ def test_copy_common_is_derived_from_which_weights_train():
     assert provenance.copy_common(M.deep_transformer()) == []                                       # no expand at all
     # GQA's copies (and the norms' gains over heads): separated and read out, CLT at init (executed, untied and tied:
     # the v_rep copies' mean fraction falls as r^-0.52, r^-0.49, experiments/copy_gradient.py)
-    for tied in (False, True):      # a tied readout reads them as an independent one does (measured below)
+    for tied in (False, True):      # a tied head reads them as an independent one does (`test_any_readout_...`)
         sums = {c.site: (c.identical, c.refused, c.mean)
                 for c in provenance.copy_sums(M.deep_transformer(kv_groups=True, tied=tied))}
         assert {"k_rep", "v_rep"} <= sums.keys() and set(sums.values()) == {(False, None, False)}, sums
@@ -131,8 +131,70 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     other = derive_for(g, SGD, replace(at, init_coherent=() if separated is None else (g.tensors["x_c"],)))
     expected, competing = (float(x.grad["E"].get("width")) for x in (engine, other))
     assert abs(expected - competing) == 0.5
+    assert ("coherent copies at x_c" in {s.name for s in other.stated}) is (separated is not None)
+    shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
+    rules = parameterize(engine, SGD)
+    assert GraphModel(g, None, rules, shape).init_coherent == GraphModel(g, engine, rules, shape).init_coherent
     measured = _executed_growth(g, at)
     assert measured == pytest.approx(expected, abs=0.1), (measured, expected)
+
+
+def _readout_by(weight: str, residual: bool = False) -> Graph:
+    """tok -> E -> expand into copies -> W_c (a per-copy weight) -> loss, read out by ``weight``: "W_c" (into fixed
+    outputs, the separating weight its own readout), or "E" (-> into fixed h -> tanh -> W_b -> (``residual``: + E's
+    output) -> a head tied to E, the weight the copies read; with the residual a coherent contraction, reading E's own
+    column)."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=16)
+    e = g.linear(g.input("tok", vocab), n, "E")
+    x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
+    if weight == "W_c":
+        g.loss(g.linear(x, g.dim("out", base_size=8), "W_c"))
+        return g
+    b = g.linear(g.act(g.linear(x, g.dim("h", base_size=16), "W_c"), "tanh"), n, "W_b")
+    g.loss(g.linear(g.add(e, b, "s") if residual else b, vocab, "head", shared="E", scale=None, free_axes=("width",)))
+    return g
+
+
+@pytest.mark.parametrize("weight, residual", [("W_c", False), ("E", False), ("E", True)])
+def test_any_readout_reads_separated_copies_as_mean_zero_executed(weight, residual):
+    """A readout whose weight is not independent of the copies (the separating weight itself; a tied head the copies
+    read, coherent through the residual) still reads them mean-zero: the Stein term through it carries the weight's
+    variance. The engine reads the sum CLT (its RMS K^1/2 times a copy's), against K for a coherent sum; executed, the
+    ratio's slope in K (Gaussian target, four seeds, K = 8 to 128) is 1/2 (measured 0.50, 0.49, 0.51)."""
+    g = _readout_by(weight, residual)
+    d = derive_for(g, SGD, Assumptions(gradient_scale="init"))
+    assert "x_c" not in {t.name for t in d.assumptions.init_coherent}
+    assert UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]
+    rules = parameterize(d, SGD)
+    ratios = []
+    for ratio in (4, 64):
+        sums = copies = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, rules, Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8},
+                                                  {"width": ratio}, {})).double()
+            (y,), rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True)
+            t = torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype)
+            ((y - t).pow(2).sum() / 2).backward()
+            grad = rec["x_c"][0].grad
+            sums, copies = sums + float(grad.sum(-2).pow(2).mean()), copies + float(grad.pow(2).mean())
+        ratios.append(np.sqrt(sums / copies))
+    assert np.log(ratios[1] / ratios[0]) / np.log(16) == pytest.approx(0.5, abs=0.1)
+
+
+def test_a_readout_mixed_with_a_separating_weights_other_use_refuses():
+    """A fixed-size loss input adding a readout of the copies to the separating weight W_c's use on other copies: the
+    Stein term in W_c reaches the loss beside the copies, not derived mean-zero: refused."""
+    g = Graph()
+    vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", base_size=16), g.dim("out", base_size=8)
+    copies = g.dim("copies", width=1, base_size=2)
+    tok = g.input("tok", vocab)
+    reads = [g.linear(g.expand(g.linear(tok, n, e), (copies, n), f"{e}_c", new=(0,)), out, f"W_c{e}",
+                      shared="W_cE" if e == "F" else None) for e in "EF"]
+    g.loss(g.act(g.add(*reads, "y"), "tanh"))
+    with pytest.raises(DerivationError, match="E_c: its copies' gradients are neither identical nor of mean zero"):
+        derive_for(g, SGD)
 
 
 def test_copies_partly_separated_refuse():
@@ -242,6 +304,7 @@ def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
         at = Assumptions(gradient_scale=scale)
         d = derive_for(graph, SGD, at)
         assert use in d.assumptions.init_coherent and UNCORRELATED_COPY_GRADIENTS not in d.param_stated["w"]
+        assert EXACT_COPIES in d.stated     # copies computed from copies stay exact (`provenance.read_apart`)
         clt = derive_for(graph, SGD, replace(at, init_coherent=(), broadcast_means=((use.name, BroadcastMean(None)),)))
         assert UNCORRELATED_COPY_GRADIENTS in clt.param_stated["w"]
         assert d.params["w"].grad - clt.params["w"].grad == Mono.of(width=Fraction(1, 2)), scale

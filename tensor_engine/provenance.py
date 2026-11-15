@@ -1516,37 +1516,26 @@ class CopySum:
 
 def copy_sums(graph: Graph) -> list[CopySum]:
     """The sums over copies a trained parameter's gradient reads (`onset.gradient_tracked`): an ``expand``'s backward
-    over `Primitive.copy_axes` (copies identical in the forward), a trained broadcast parameter's gradient over its
-    output's axes no parameter axis indexes (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2), along each summed axis
-    that grows (each if none does).
+    over `Primitive.copy_axes`, a trained broadcast parameter's over its output's axes no parameter axis indexes
+    (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2), along each summed axis that grows (each if none does).
 
-    Copies identical in the forward whose live paths to the loss read no random source along them (`separated`) have
-    identical gradients: m is the whole gradient, coherent at either gradient scale. Copies a random source separates
-    (on their paths, or apart in the forward, `read_apart`) have gradients J_c^T l'(y) of mean zero where every loss
-    input y they reach is read out (`read_out`): l'(y) reads the random sources only through the readouts' Gaussian
-    limits, whose Stein terms sum over their fixed outputs. A per-copy weight the loss reads through its growing output
-    does not separate them: W^T f(W x) is even in W, its Stein term (summed over that output) common to the copies;
-    measured coherent for expand -> W_c -> tanh -> loss (test_copy_sum). Over a growing
-    count a sum that is neither is ``refused`` (raised by `solve.derive` unless `Assumptions.init_coherent` names it):
-    its common part's size is not derived; a broadcast use's copies apart in the forward have their ``mean`` read at
-    init too, as an upper bound (`broadcast_parameter_means`).
-
-    Training builds a common part (``common``, read at the training gradient scale): a trainable weight W on the
-    copies' paths (an ancestor-or-self of an op after them) not upstream of the summing op is updated by a gradient
-    built from the copies' values, so the downstream gradient u acquires a part that is a function of the copies' own
-    forward values (Delta W_out^T g ~ z |g|^2) and the Stein term E[W_c^T u] = E[u'] v is no longer suppressed
-    (measured: the mean fraction of the shared K / V gradient over r copies is r^-1/2 at init, constant after training,
-    experiments/copy_gradient.py; the Tensor Programs limit's step-0 gradient is r^-1/2 against r^0 after one step). Its
-    size relative to the copies' gradient is a constant of the update, its exponent that of the gradient."""
+    Copies nothing separates (`separated`, `read_apart`) have identical gradients: coherent at either scale. Copies
+    random weights separate have gradients J_c^T l'(y) of mean zero where every loss input y they reach is read out
+    (`read_out`): by Stein's lemma in the separating weights their mean sums over the readouts' fixed outputs (executed
+    in test_copy_sum: untied, after a tanh or norm, and through a tied head). Over a growing count a sum that is
+    neither is ``refused`` (`solve.derive` raises unless `Assumptions.init_coherent` names it); a broadcast use's
+    copies apart in the forward have their ``mean`` read instead (`broadcast_parameter_means`). ``common``: training
+    builds a common part (`_trained_after`, `solve._copy_stated`)."""
     from .onset import gradient_tracked
     from .primitives import of
     from .primitives.base import linked_slots
 
     def compute() -> list[CopySum]:
         tracked, out = gradient_tracked(graph), []
+        inputs = {t.name for t in graph.tensors.values() if t.producer is None}
         for op in (op for op in graph.ops if tracked[op.output.name]):
             axes = of(op).copy_axes(op, repeated=True)
-            differ = None               # what reads the copies apart in the forward (`source_kind`)
+            apart = frozenset()         # what reads the copies apart in the forward (`read_apart`)
             if axes:
                 count = op.output.size - op.inputs[0].size
             else:
@@ -1558,10 +1547,11 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                 count = total_size(tuple(op.output.dims[k] for k in axes))
                 if not axes or count != _summed_count(op):
                     continue            # its gradient sums over a count no output axis carries (keys, sources)
-                differ = source_kind(graph, frozenset().union(*(read_apart(graph, op.output, k) for k in axes)))
+                apart = frozenset().union(*(read_apart(graph, op.output, k) for k in axes))
+            differ = source_kind(graph, apart)
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
             paths = [separated(graph, op.output, k) for k in growing]
-            verdicts = set().union(*paths)
+            verdicts = set().union(*(v for v, _ in paths))
             if not verdicts:
                 continue                # no live path: an identically zero sum
             if verdicts == {None} and differ is None:
@@ -1571,9 +1561,10 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             if WEIGHT not in verdicts | {differ}:   # apart by data only: the data law's (`INDEPENDENT_DATA`)
                 out.append(CopySum(op.output.name, count, False, common))
                 continue
+            separators = apart.union(*(s for _, s in paths)) - inputs
             reach = _reach(graph, op.output)
             unread = [y for y in reach & {t.name for t in graph.loss_inputs}
-                      if not read_out(graph, graph.tensors[y], reach)]
+                      if not read_out(graph, graph.tensors[y], reach, separators)]
             if differ is not None:      # its mean is read, an upper bound (`broadcast_parameter_means`)
                 out.append(CopySum(op.output.name, count, False, mean=bool(count.powers and unread)))
                 continue
@@ -1585,7 +1576,9 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                            "): their common part's size is not derived")
             out.append(CopySum(op.output.name, count, False, common, refused=refused))
         return out
-    return rule_memo.once(("copy sums", graph), graph, compute)
+    state = memoized_state()            # its verdicts read the zero set (`init_provenance`)
+    zero = zero_params(graph, {} if state is None else state["init"])
+    return rule_memo.once(("copy sums", graph, zero), graph, compute)
 
 
 def copy_common(graph: Graph) -> list[str]:
@@ -1596,6 +1589,12 @@ def copy_common(graph: Graph) -> list[str]:
 def identical_copies(graph: Graph) -> list[str]:
     """The sums over copies whose gradients are identical (`copy_sums`)."""
     return [c.site for c in copy_sums(graph) if c.identical]
+
+
+def coherent_at_init(graph: Graph) -> list[str]:
+    """The sums read coherent at init unless `Assumptions.init_coherent` says otherwise: the growing contractions
+    coherent at init (weight reuse, `init_coherence`) and the sums over identical copies (`identical_copies`)."""
+    return [c.op for c in init_coherence(graph) if c.coherent] + identical_copies(graph)
 
 
 def _reach(graph: Graph, t: Tensor) -> set[str]:
@@ -1612,36 +1611,42 @@ def _reach(graph: Graph, t: Tensor) -> set[str]:
             return reach
 
 
-def _trained_after(graph: Graph, site) -> bool:
-    """Whether a trainable weight not upstream of ``site`` is an ancestor-or-self of an op after it
-    (`CopySum.common`)."""
-    after = _reach(graph, site.output) - {site.output.name}
-    upstream, todo = set(), [t.name for t in site.inputs]
-    feeds, todo_after = set(), list(after)
-    for names, seen in ((todo, upstream), (todo_after, feeds)):
-        while names:
-            name = names.pop()
-            if name in seen:
-                continue
+def _ancestors(graph: Graph, names) -> set[str]:
+    """The tensors ``names`` are computed from, themselves included."""
+    seen, todo = set(), list(names)
+    while todo:
+        name = todo.pop()
+        if name not in seen:
             seen.add(name)
             producer = graph.tensors[name].producer
-            names += [t.name for t in producer.inputs] if producer is not None else []
-    return any(op.param is not None and op.param.trainable and op.output.name in feeds
-               and op.output.name not in upstream and op is not site for op in graph.ops)
+            todo += [t.name for t in producer.inputs] if producer is not None else []
+    return seen
 
 
-def read_out(graph: Graph, t: Tensor, reach: set[str]) -> bool:
-    """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts: it is of fixed size, and the output
-    of a weight's contraction over a growing dim (`Contraction`; a per-copy readout too: its Stein term sums over the
-    fixed outputs), or of an op (a position-wise map, a norm over the fixed outputs) whose inputs the copies reach are
-    all such."""
-    producer = t.producer
+def _trained_after(graph: Graph, site) -> bool:
+    """Whether a trainable weight not upstream of ``site`` is an ancestor-or-self of an op after it: its update, built
+    from the copies' values, gives their gradients a common part (`CopySum.common`)."""
+    upstream = _ancestors(graph, (t.name for t in site.inputs))
+    feeds = _ancestors(graph, _reach(graph, site.output) - {site.output.name})
+    return any(op.param is not None and op.param.trainable and op.output.name in feeds - upstream and op is not site
+               for op in graph.ops)
+
+
+def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> bool:
+    """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
+    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix summing over a
+    growing input dim (any weight, its input coherent with it or not, a separator too: their Stein term through it
+    carries the weight's variance; executed CLT in test_copy_sum), or of an op (a position-wise map, a norm over the
+    fixed outputs) whose inputs the copies reach are all such and whose other inputs read no separator."""
+    producer, out = t.producer, init_provenance(graph)
     if producer is None or any(d.size.powers for d in t.dims):
-        return False
-    if producer.param is not None and any(c.op == t.name and c.of_output for c in init_provenance(graph).contractions):
-        return True
+        return False                    # a growing dim (features, or batch / sequence) is no fixed output
+    if producer.param is not None and producer.param.is_matrix:
+        return any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims)
     ins = [x for x in producer.inputs if x.name in reach]
-    return bool(ins) and all(read_out(graph, x, reach) for x in ins)
+    return bool(ins) and all(read_out(graph, x, reach, separators) for x in ins) and not any(
+        separators & {k.removesuffix(OWN) for k in (*out.parity[x.name], *out.lineage[x.name])}
+        for x in producer.inputs if x.name not in reach)
 
 
 def _summed_count(op) -> Mono:
@@ -1668,7 +1673,9 @@ def source_kind(graph: Graph, sources: frozenset[str]) -> str | None:
 def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     """The random sources ``t``'s entries along feature ``axis`` read apart: graph inputs and parameters drawn per entry
     (`primitives.differs_at_init`) not read only as copies along it (`lineage.copied_along`). A zero or constant init
-    is no source: copies it reads alike stay alike; nor is any along an axis of exact copies (`copies.exact_axes`)."""
+    is no source: copies it reads alike stay alike; nor is any along an axis of exact copies (`copies.exact_axes`: at
+    init; at every step too, the dynamics keeping copies of symmetric parameters symmetric, computed ones exactly so
+    only under `assumptions.EXACT_COPIES`, which `copies.exact_copies` states)."""
     from .copies import exact_axes
     from .primitives import differs_at_init
     if axis in exact_axes(graph)[t.name]:
@@ -1679,12 +1686,13 @@ def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     return frozenset((read.keys() & random) - lineage.copied_along(read, axis))
 
 
-def separated(graph: Graph, t: Tensor, axis: int) -> set[str | None]:
+def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[str | None], set[str]]:
     """Per live path from the copies along ``t``'s feature ``axis`` to the loss, the kind of random source an op on it
-    reads along them (`source_kind`; None: none): a parameter drawn per entry (`copies.shared`) or an operand with
-    sources apart along its linked axis (`read_apart`: a graph input's data, a per-copy projection's output). A path
-    ends unseparated where the copies reach the loss or an op reads them along no output axis (alike: summed,
-    normalised over), and separated at a random source; a stream's last update carries them into its next block."""
+    reads along them (`source_kind`; None: none), and those sources: a parameter drawn per entry (`copies.shared`)
+    or an operand with sources apart along its linked axis (`read_apart`: a graph input's data, a per-copy
+    projection's output). A path ends unseparated where the copies reach the loss or an op reads them along no
+    output axis (alike: summed, normalised over), and separated at a random source; a stream's last update carries
+    them into its next block."""
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
@@ -1693,14 +1701,13 @@ def separated(graph: Graph, t: Tensor, axis: int) -> set[str | None]:
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
 
-    def kind(op, slot, x, k) -> str | None:
+    def sources(op, slot, x, k) -> frozenset[str]:
         if slot[0] == "param":
-            return None if shared(op) else WEIGHT
+            return frozenset() if shared(op) else frozenset((op.param.name,))
         y = op.inputs[slot[1]] if slot[0] == "in" else None
-        apart = frozenset() if y is None or (y is x and slot[2] == k) else read_apart(graph, y, slot[2])
-        return source_kind(graph, apart)
+        return frozenset() if y is None or (y is x and slot[2] == k) else read_apart(graph, y, slot[2])
 
-    verdicts, seen, todo = set(), set(), [(t, axis)]
+    verdicts, separators, seen, todo = set(), set(), set(), [(t, axis)]
     while todo:
         x, k = todo.pop()
         if (x.name, k) in seen:
@@ -1715,14 +1722,15 @@ def separated(graph: Graph, t: Tensor, axis: int) -> set[str | None]:
             linked = linked_slots(op, of(op).axis_links(op))
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
-                if kinds := {kind(op, slot, x, k) for slot in group} - {None}:
-                    verdicts.add(WEIGHT if WEIGHT in kinds else DATA)
+                if read := frozenset().union(*(sources(op, slot, x, k) for slot in group)):
+                    verdicts.add(source_kind(graph, read))
+                    separators |= read
                     continue
                 outs = [slot[1] for slot in group if slot[0] == "out"]
                 todo += [(op.output, m) for m in outs]
                 if not outs:
                     verdicts.add(None)
-    return verdicts
+    return verdicts, separators
 
 
 def broadcast_parameter_means(graph: Graph):

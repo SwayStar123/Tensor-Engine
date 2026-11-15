@@ -5,16 +5,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-15 — A per-copy weight the loss reads through does not separate copies; a readout does
 
-#208 review. Copies nothing on their paths separates (expand -> tanh -> loss) have identical gradients: E's gradient
-grows n^1 executed (1.00), read CLT (n^1/2) before; now coherent at either scale (`provenance.copy_sums`). A per-copy
-weight does not separate copies by itself: expand -> W_c -> tanh -> loss grows 0.94 (zero target; 0.78 with one), not
-the CLT 1/2: W^T f(W x) is even in W and its Stein term over W_c's growing output is common to the copies. Likewise a
-gain over per-copy projections without a readout (0.96 / 1.00). With a readout (a contraction into fixed outputs,
-then a tanh or a norm over them) each copy's gradient has mean zero: -0.51, -0.47, -0.46 against the engine's -1/2
-(a norm: 0.03 against 0);
-GQA's copies at init, untied and tied (the tied unembedding reads them as an untied one does), mean fraction
-r^-0.52, r^-0.49. An expand sum with neither is refused; a broadcast parameter's has its mean read at init (an upper
-bound, stated). Copies apart only through data follow the data law, as before.
+#208 review. Copies nothing separates (expand -> tanh -> loss) have identical gradients: E's gradient grows n^1
+executed (1.00), read CLT before. A per-copy weight alone does not separate them: expand -> W_c -> tanh -> loss grows
+0.94, not 1/2 (W^T f(W x) is even in W; its Stein term over W_c's growing output is common). A readout (a contraction
+into fixed outputs, any weight: the separator's own, a tied head; then a tanh or a norm) gives mean-zero copies:
+-0.51, -0.47 against -1/2, a norm 0.03 against 0; the sum's ratio to a copy K^0.50, K^0.49, K^0.51 (separator readout,
+tied head, tied through a residual). Without one an expand sum is refused, a broadcast parameter's mean read (stated).
 
 ## 2026-11-14 — A refused limit decided rows; refusals are now scoped to the rows reading them
 

@@ -121,6 +121,13 @@ theorem upper_pick (hr : ∀ a, 0 ≤ r a) {u0 u1 qm : ℝ → ℝ} {t0 t1 : Exp
   | none => exact upper_of_single h1 1 (fun N hN => by simp [(hm : ∀ N : ℝ, 1 ≤ N → qm N = 0) N hN]) n1
   | some mm => exact upper_max2 hr (upper_mul h0 hm n0 nm) h1 (fun N _ => le_refl _)
 
+/-- A broadcast parameter's gradient where its copies are identical (`initCoherent`): the output gradient times the
+    copies' coherent term, the n² branch shared by the bias, gain, norm and lerp rules. -/
+theorem upper_identical_copies {q qg qc : ℝ → ℝ} {g c : Exp} (hg : Upper A r qg g) (hc : Upper A r qc c)
+    (h0 : Nonneg qg) (nc : Nonneg qc) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qc N)) :
+    Upper A r q (g.add c) :=
+  upper_of_single (upper_mul hg hc h0 nc) K hid (nonneg_mul h0 nc)
+
 /-- A bias broadcast over n = N^copies copies: its gradient sums the copies (claims.BROADCAST_BACKWARD_SUM): n² qg where
     they are identical (`initCoherent`), else with the coherent term carrying the use's mean (`broadcastMeanOf`). -/
 theorem param_activation_bias_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "bias") (a : Assumptions) (xs : List Exp) (g f : Exp) (s : Effects) (m : Exp)
@@ -137,8 +144,8 @@ theorem param_activation_bias_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   · simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM,
       Gen.paramActivationRules, maxList] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_of_val_eq (upper_count hn) (by simp)) h0.1 nn2) K
-      (fun N hN => by simpa [hi] using hid N hN) (nonneg_mul h0.1 nn2)
+    exact upper_identical_copies hg (upper_of_val_eq (upper_count hn) (by simp)) h0.1 nn2 K
+      (fun N hN => by simpa [hi] using hid N hN)
   replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * (n N ^ 2 * qm N + n N)) := fun N hN => by simpa [hi] using hid N hN
   simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM,
     Gen.paramActivationRules, maxList] at h
@@ -174,8 +181,8 @@ theorem param_activation_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   · simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
       Gen.paramActivationRules, maxList] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0)
-      K (fun N hN => by simpa [hi] using hid N hN) (nonneg_mul h0.1 nu0)
+    exact upper_identical_copies hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0
+      K (fun N hN => by simpa [hi] using hid N hN)
   replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N)) := fun N hN => by
     simpa [hi] using hid N hN
   simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
@@ -215,8 +222,8 @@ theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   · simp [paramActivation, hk, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
       Gen.paramActivationRules, maxList] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0)
-      K (fun N hN => by simpa [hi] using hid N hN) (nonneg_mul h0.1 nu0)
+    exact upper_identical_copies hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0
+      K (fun N hN => by simpa [hi] using hid N hN)
   replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N)) := fun N hN => by
     simpa [hi] using hid N hN
   simp [paramActivation, hk, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
@@ -263,8 +270,8 @@ theorem param_activation_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
       Gen.paramActivationRules, maxList] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    · exact upper_of_single (upper_mul hg (upper_of_val_eq hpc (by simp)) h0.1 nu0) K
-        (fun N hN => by simpa [hi, hk] using hid N hN) (nonneg_mul h0.1 nu0)
+    · exact upper_identical_copies hg (upper_of_val_eq hpc (by simp)) h0.1 nu0 K
+        (fun N hN => by simpa [hi, hk] using hid N hN)
     · exact upper_of_single (upper_of_val_eq (upper_mul (upper_mul hg (upper_of_val_eq
         (f := ((one.add (op.outputSize.sub op.paramFanOut)).add (x.max y)).add one) hpc (by simp)) h0.1 nu0) hf
         (nonneg_mul h0.1 nu0) h0.2.2.2.1) (by simp; ring)) K (fun N hN => by simpa [hi, hk] using hid N hN)
