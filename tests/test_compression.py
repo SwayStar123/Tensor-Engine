@@ -422,7 +422,7 @@ def test_a_feature_regroup_predicts_the_window_unchanged():
                          ids=["tanh", "dropout"])
 def test_an_op_that_may_unmask_masked_scores_fails_closed(op):
     """tanh(-inf) = -1 and a dropped -inf (0, NaN as executed) make masked scores visible: no derivable pair counts."""
-    with pytest.raises(ValueError, match="does not keep masked logits at -inf"):
+    with pytest.raises(DerivationError, match="does not keep masked logits at -inf"):
         _masked_then(op)
 
 
@@ -438,7 +438,7 @@ def test_attention_weights_combined_elementwise_keep_their_counts(weights):
 
 def test_attention_weights_through_an_op_that_may_fill_zeros_fail_closed():
     """sigmoid(0) = 1/2 fills the window's zero weights: the attend's pairs are not derivable."""
-    with pytest.raises(ValueError, match="does not keep zero weights at 0"):
+    with pytest.raises(DerivationError, match="does not keep zero weights at 0"):
         _masked_then(lambda g, s: s, lambda g, p: g.act(p, "sigmoid", "filled"))
 
 

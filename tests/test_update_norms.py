@@ -947,11 +947,11 @@ def test_score_clip_rejects_invalid_component_decompositions():
     from tensor_engine.score_clip import clip_plan
 
     graph, score = _concatenated_score(counts=(2, 1))
-    with pytest.raises(ValueError, match="score: cannot pair concatenated score operands"):
+    with pytest.raises(DerivationError, match="score: cannot pair concatenated score operands"):
         clip_plan(graph, score)
 
     graph, score = _concatenated_score(incompatible=True)
-    with pytest.raises(ValueError, match="score: concatenated score component contracted shapes do not match"):
+    with pytest.raises(DerivationError, match="score: concatenated score component contracted shapes do not match"):
         clip_plan(graph, score)
 
     graph, score = _concatenated_score(unscalable=True)

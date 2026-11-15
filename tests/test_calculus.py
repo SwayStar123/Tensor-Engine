@@ -616,7 +616,7 @@ def test_assumptions_follow_the_rank_regime():
     assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
     assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
     for rank in ("full", n(1)):
-        with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
+        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
     for refused in (many, growing):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):

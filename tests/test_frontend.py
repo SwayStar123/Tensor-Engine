@@ -5269,8 +5269,8 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
     sums = [total(u, "s0"), total(scaled, "s1"), total(g.act(scaled, "tanh", name="ts"), "s2")]
     assert (entry_tail(u), entry_tail(scaled), [entry_tail(x) for x in sums]) == \
         (Tail(BOUNDED), Tail(SUBGAUSSIAN), [None] * 3)
-    with pytest.raises(ValueError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
-                                         "input s1"):
+    with pytest.raises(DerivationError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
+                                              "input s1"):
         g.act(sums[1], "exp", name="e")
     mixed = [g.mul(u, h, "uh"), g.add(u, h, "u+h")]
     assert ([entry_tail(x) for x in mixed], [entry_tail(total(x, f"s_{x.name}")) for x in mixed]) == \
@@ -5309,7 +5309,7 @@ def test_a_join_of_operands_sharing_a_random_source_is_independent_along_no_dim(
     def total(t, name):
         return g.feature_reduce(t, n, one, name, "sum", (-1,), True)
 
-    with pytest.raises(ValueError, match="or product of operands that share a random source"):
+    with pytest.raises(DerivationError, match="or product of operands that share a random source"):
         g.act(total(joins[0], "s_ab"), "exp", name="e_ab")
     disjoint = total(joins[3], "s_ac")
     assert entry_tail(disjoint) == Tail(SUBGAUSSIAN)
@@ -5378,7 +5378,7 @@ def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_al
                    g.feature_reduce(shared, heads, (one, c), "s_shared", "sum", (-2,), True)]
     assert [entry_tail(s) for s in over_shared] == [None, None]
     for s in over_shared:
-        with pytest.raises(ValueError, match=f"nor a sub-Gaussian law at init for its input {s.name}"):
+        with pytest.raises(DerivationError, match=f"nor a sub-Gaussian law at init for its input {s.name}"):
             g.act(s, "exp", name=f"e_{s.name}")
     over_heads = g.feature_reduce(gained, heads, (one, hidden), "s_heads", "sum", (-2,), True)
     assert entry_tail(over_heads) == Tail(SUBGAUSSIAN)
@@ -5401,7 +5401,7 @@ def test_a_tied_weight_derives_no_tail(tied):
     assert [entry_tail(t) for t in (a, b)] == [None if tied else Tail(SUBGAUSSIAN, frozenset({d}))] * 2
     assert entry_tail(total) == (None if tied else Tail(SUBGAUSSIAN))
     if tied:
-        with pytest.raises(ValueError, match="nor a sub-Gaussian law at init for its input s"):
+        with pytest.raises(DerivationError, match="nor a sub-Gaussian law at init for its input s"):
             g.act(total, "exp", name="e")
 
 
@@ -5423,7 +5423,7 @@ def test_exp_of_a_head_tied_to_its_embedding_is_refused():
     t = g.act(g.linear(g.input("tok", m, encoding="one_hot"), n, "E"), "tanh", name="t")
     y = g.linear(t, m, "head", shared="E", parameter_transpose=True)
     assert entry_tail(y) is None
-    with pytest.raises(ValueError, match="of a tied linear map"):
+    with pytest.raises(DerivationError, match="of a tied linear map"):
         g.act(y, "exp", name="e")
 
 

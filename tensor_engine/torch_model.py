@@ -430,7 +430,7 @@ class GraphModel(torch.nn.Module):
         rule = self.rules.get(op.param.name)
         if rule is None:
             if op.param.trainable:
-                raise ValueError(f"missing rule for trainable parameter {op.param.name!r}")
+                raise DerivationError(f"missing rule for trainable parameter {op.param.name!r}")
             multiplier = 1.0
         else:
             multiplier = rule.multiplier.value(self.shape.ratios)

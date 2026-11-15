@@ -3396,7 +3396,7 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: reads token ids rolled differently")
             value = self.visit_materialized(n1)
             return self.rolled_lookup(n1, value, *rolled) if rolled else value
-        except ValueError as exc:
+        except (ValueError, DerivationError) as exc:
             raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def rotary_position(self, add: str) -> bool:

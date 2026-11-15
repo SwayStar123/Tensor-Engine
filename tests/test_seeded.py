@@ -460,7 +460,7 @@ def test_reduction_seed_counts_the_reductions_between_the_factors():
 def test_a_detached_use_has_no_weight_gradient_reduction():
     g = _linear_chain()
     next(op for op in g.ops if op.param is not None and op.param.name == "W_2").attrs["parameter_detached"] = True
-    with pytest.raises(ValueError, match="W_2: its use is detached"):
+    with pytest.raises(DerivationError, match="W_2: its use is detached"):
         reductions(g, "W_2")
 
 

@@ -379,9 +379,9 @@ def test_a_rank_one_step_past_its_executed_damping_is_refused():
             assert abs(u[0, 0].item() / expected - 1) <= error
             measured.append(u[0, 0].item())
         assert measured[0] < measured[1]
-    with pytest.raises(ValueError, match="damping regime"):
+    with pytest.raises(UnsupportedMeasurementError, match="damping regime"):
         rank_one_lifts(d, "width", optimizer)
-    with pytest.raises(ValueError, match="damping regime"):
+    with pytest.raises(UnsupportedMeasurementError, match="damping regime"):
         bounds(d, d, "width", optimizer)
 
 
@@ -606,7 +606,7 @@ def test_an_unknown_use_count_refuses_a_lift():
     """Without the measured counts a first gradient's rank is not decided: a nonzero lift is refused, not assumed."""
     d = derive_for(mlp(biases=False), ADAMUON)
     assert d.params["W_h1"].geometry.base_uses is None
-    with pytest.raises(ValueError, match="uses per step at the measured counts are unknown"):
+    with pytest.raises(UnsupportedMeasurementError, match="uses per step at the measured counts are unknown"):
         rank_one_lifts(d, "width", ADAMUON)
 
 
@@ -638,7 +638,7 @@ def test_a_depth_tied_parameter_runs_once_per_layer():
     assert {k: int(torch.linalg.matrix_rank(p.grad)) for k, p in model.params.items() if k[0] in "AW"} == {
         **{f"A__{layer}": 1 for layer in range(layers)}, "W__0": layers}
     assert set(rank_one_lifts(d, "width", LIFTED)) == {"A", "B"}
-    with pytest.raises(ValueError, match="W: its executed uses per step at the measured counts are unknown"):
+    with pytest.raises(UnsupportedMeasurementError, match="W: its executed uses per step at the measured counts are unknown"):
         rank_one_lifts(derive_for(_tied_block({}), LIFTED), "width", LIFTED)
 
 

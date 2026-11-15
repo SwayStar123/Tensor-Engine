@@ -102,7 +102,7 @@ def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
     x = graph.input("x", inp)
     first = graph.linear(x, out, "weight", uses=Mono.of(batch=1))
     graph.loss(graph.linear(first, inp, "tied", shared="weight", uses=Mono.of(seq=1)))
-    with pytest.raises(ValueError, match="parameter 'weight'.*hard use counts.*incomparable"):
+    with pytest.raises(DerivationError, match="parameter 'weight'.*hard use counts.*incomparable"):
         param_geometry(graph)
 
     geometry = param_geometry(with_base_counts(graph.along({"batch": F(1), "seq": F(1)}), {"in": 64, "out": 64}, 4))
@@ -509,7 +509,7 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
         n: (r.mu, r.structure) for n, r in derive_for(graph, fixed).params.items()}
     for counted in (slow, Chain(Kronecker(rank=rank)), Chain(Rotated(rank=rank))):
         assert counted.transform.memory_class == "slow"
-        with pytest.raises(ValueError, match="counts a rank R under slow memory"):
+        with pytest.raises(DerivationError, match="counts a rank R under slow memory"):
             parameterize(d if counted is slow else derive_for(graph, counted), counted, training=TrainingScale())
     full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
     parameterize(derive_for(undeclared, full), full, training=TrainingScale())

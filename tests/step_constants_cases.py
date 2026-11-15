@@ -2034,7 +2034,7 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
         assert all(math.isfinite(p.gain) and math.isfinite(p.response.fro) for p in sc.params.values()), optimizer.name
         assert all(p.gain > 0 for p in sc.params.values()), optimizer.name
     for optimizer in (LAMB, LARS):
-        with pytest.raises(ValueError, match="weight-relative step from a zero init"):
+        with pytest.raises(DerivationError, match="weight-relative step from a zero init"):
             predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
 
 
