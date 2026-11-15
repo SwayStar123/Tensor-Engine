@@ -55,8 +55,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import (BACKWARD_CLT_CONSTANT, FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw,
-                          SpectralProbe, Stated)
+from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
@@ -160,15 +159,12 @@ def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
 
 def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
                    orthogonal_rows: float | None = None) -> Stat:
-    """The gradient formed for ``to`` after a random linear map (a sum over many independent terms): Gaussian of mean
-    square ``ms`` (`gaussian_read`), the correlations of the uses kept (the same matrix acts on every use), and now a
+    """The gradient formed for ``to`` as a sum over many independent terms (e.g. a random map's transpose): Gaussian of
+    mean square ``ms`` (`gaussian_read`), the correlations of the uses kept (the same matrix acts on every use), and now a
     random Jacobian. ``fan_in``: the map's input size, which it adds to the Jacobian's anisotropy (`inv_width`, the
     recursion of claim `readout_coherence`); ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out
     (`haar_inv_width`), else Gaussian."""
-    formed = replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None)
-    if sc.reads(to, formed):
-        sc.state(BACKWARD_CLT_CONSTANT)
-    out = gaussian_read(sc, to, formed)
+    out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -1167,6 +1163,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .onset import gradient_tracked
     from .primitives import of
+    from .primitives.base import pairwise_contractions
     from .torch_model import param_groups
     from .torch_optim import DEFAULT_EPS
 
@@ -1239,7 +1236,13 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     if len(graph.loss_inputs) != 1:
         raise NotImplementedError("first-step coefficients of a graph with several loss inputs")
     (t,) = graph.loss_inputs
+    if pairwise_contractions(t):
+        raise NotImplementedError(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
+                                  "cross-entropy over the keys has no derived gradient law")
     classes = ctx.numel(t.dims)
+    if classes == 1:
+        raise ValueError(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
+                         "identically zero gradient, so there is no first step")
     raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
     logits = stats[state[t]]
     sc.loss_rows = batch * (seq_len if logits.positions is None else logits.positions)

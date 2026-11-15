@@ -2678,17 +2678,82 @@ def test_first_step_random_map_states_its_exact_clt_constant(cut, detached, grad
 
 
 @pytest.mark.parametrize("tracked, ms", [(True, 4.0), (False, 4.0), (True, 0.0)])
-def test_random_map_constant_and_gaussian_law_have_the_same_read_gate(tracked, ms):
-    """Both constant-level assumptions use the formed gradient's energy and its tensor's trained reader."""
+def test_a_gaussian_sum_states_only_its_gaussian_law_where_it_is_read(tracked, ms):
+    """`mixed_gaussian` is a general Gaussian sum: it states the Gaussian law at its read gate and no random-map
+    constant (that is the linear map's own statement)."""
     from types import SimpleNamespace
 
-    from tensor_engine.assumptions import BACKWARD_CLT_CONSTANT, GAUSSIAN_BACKWARD_LAW
+    from tensor_engine.assumptions import GAUSSIAN_BACKWARD_LAW
     from tensor_engine.step_constants import Stat, StepContext, mixed_gaussian
 
     sc = StepContext(None, 1, 1, tracked=frozenset({"x"}) if tracked else frozenset())
     formed = mixed_gaussian(sc, SimpleNamespace(name="x"), Stat(1.0), ms)
     assert formed.rms ** 2 == pytest.approx(ms)
-    assert set(sc.stated) == ({BACKWARD_CLT_CONSTANT, GAUSSIAN_BACKWARD_LAW} if tracked and ms > 0 else set())
+    assert set(sc.stated) == ({GAUSSIAN_BACKWARD_LAW} if tracked and ms > 0 else set())
+
+
+def _self_attention_on_input():
+    """Dense x -> W_q, W_k -> scores -> causal softmax -> attend(probs, x): the only trained reads of a formed gradient
+    are attend's and softmax's backward, neither a random linear map's."""
+    g = Graph()
+    width, head = g.dim("width", width=1), g.dim("head", width=1)
+    x = g.input("x", width, encoding="dense")
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
+    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"))
+    return g
+
+
+def _tanh_stack(layers):
+    """Dense x -> W_1 -> tanh (-> W_2 -> tanh): only the second layer's W_2^T g is a random map's read by W_1."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.input("x", g.dim("in"), encoding="dense")
+    for i in range(1, layers + 1):
+        h = g.act(g.linear(h, width, f"W_{i}"), "tanh", f"h{i}")
+    g.loss(h)
+    return g
+
+
+@pytest.mark.parametrize("build, clt, gaussian", [(_self_attention_on_input, False, True),
+                                                  (lambda: _tanh_stack(1), False, False),
+                                                  (lambda: _tanh_stack(2), True, True)],
+                         ids=["attention", "tanh", "tanh_tanh"])
+def test_the_clt_constant_is_stated_by_a_random_linear_maps_read_only(build, clt, gaussian):
+    """Attend's and softmax's backward sums state the Gaussian law, not the random map's exact CLT constant."""
+    from tensor_engine.assumptions import BACKWARD_CLT_CONSTANT, GAUSSIAN_BACKWARD_LAW
+
+    graph = build()
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"in": 8, "width": 16, "head": 16}, {"width": 1.0}, {}))
+    stated = step_constants(model, ADAM, betas=DEFAULT_BETAS, seq_len=4).stated
+    assert (BACKWARD_CLT_CONSTANT in stated) is clt
+    assert (GAUSSIAN_BACKWARD_LAW in stated) is gaussian
+
+
+def _contract_head(readout=False):
+    """Dense x -> W_a, W_b -> contract over head -> tanh: a pairwise (query, key) loss input; ``readout``: a readout of
+    x to ``out`` instead."""
+    g = Graph()
+    head = g.dim("head", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    if readout:
+        g.loss(g.linear(x, g.dim("out"), "W_out"))
+        return g
+    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"))
+    return g
+
+
+def test_a_loss_without_a_first_step_law_is_refused():
+    """A pairwise loss input's cross-entropy runs over the keys (not derived); one class has an identically zero
+    gradient."""
+    for graph, base, error, match in [(_contract_head(), {"in": 8, "head": 16}, NotImplementedError,
+                                       r"pairwise \(query, key\) loss input t: its cross-entropy over the keys"),
+                                      (_contract_head(readout=True), {"in": 8, "head": 16, "out": 1}, ValueError,
+                                       r"loss input .*: cross-entropy over one class has an identically zero gradient")]:
+        d = derive_for(graph, ADAM, init_independent_of=("depth",))
+        model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+        with pytest.raises(error, match=match):
+            step_constants(model, ADAM, betas=DEFAULT_BETAS, seq_len=4)
 
 
 def test_probe_group_constants_use_unprobed_theory():
