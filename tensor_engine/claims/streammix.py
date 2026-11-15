@@ -280,6 +280,7 @@ SINKHORN_EXECUTED = Claim(
 
 FIXED_SUM_ANNIHILATION = Claim(
     name="fixed_sum_annihilation",
+    bounds=Bounds.EXACT,
     used_by=("the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies "
              "plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums"),
     statement=("A change D of weights acting on values X splits exactly into its action on the values' deviation "

@@ -370,9 +370,9 @@ theorem keymask_visible_counts_identity_holds : keymask_visible_counts_identity 
       omega
     rw [h, Nat.card_Ico]
     omega
-  · intro T r t hr ht
-    have hle : t / r ≤ T / r := Nat.div_le_div_right ht.le
-    have h : (Finset.range (T / r)).filter (fun i => i < t / r) = Finset.range (t / r) := by
+  · intro T r t
+    have hle : t.val / r ≤ T / r := Nat.div_le_div_right t.isLt.le
+    have h : (Finset.range (T / r)).filter (fun i => i < t.val / r) = Finset.range (t.val / r) := by
       ext i
       simp only [Finset.mem_filter, Finset.mem_range]
       omega

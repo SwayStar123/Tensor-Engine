@@ -177,6 +177,7 @@ SINK_SOFTMAX_NORMALISATION = Claim(
 _R = "(if k ∈ V then Real.exp (s k) / ∑ j ∈ V, Real.exp (s j) else 0)"
 KEYMASK_RESTRICTION = Claim(
     name="keymask_restriction",
+    bounds=Bounds.EXACT,
     used_by=("the keymask primitive: forward / change / backward are the identity on the visible scores (x, dx, g), "
              "nothing reaches the invisible ones or the selector, and a following softmax normalises over the "
              "visible keys"),
@@ -219,7 +220,7 @@ KEYMASK_VISIBLE_COUNTS = Claim(
     terms=((("seq", F(1)), ("ratio", F(-1))),),
     lean_identity="""
 (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
-  ∀ (T r t : ℕ), 0 < r → t < T → ((Finset.range (T / r)).filter (fun i => i < t / r)).card = t / r
+  ∀ (T r : ℕ) (t : Fin T), ((Finset.range (T / r)).filter (fun i => i < t.val / r)).card = t.val / r
 """,
     lean_scaling="""
 ∀ (N a b : ℝ), 0 < N →
@@ -229,6 +230,7 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 
 KEYMASK_ATTENDING_COUNTS = Claim(
     name="keymask_attending_counts",
+    bounds=Bounds.EXACT,
     used_by=("the keymask primitive's builder: how the queries that see a key grow under a window or block causality, "
              "which the keys' and values' gradient rules read (contract / attend ``queries``)"),
     statement=("Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
