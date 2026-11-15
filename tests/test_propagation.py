@@ -395,7 +395,7 @@ class _Solved:
     issues: list = field(default_factory=list)
     settled: bool = True
     final: bool = False
-    violated: list = field(default_factory=list)
+    held_inits: tuple = ()
     capped_shares: dict = field(default_factory=dict)
     joint_optimality_unchecked: list = field(default_factory=list)
     built_changes: dict = field(default_factory=dict)
@@ -996,21 +996,51 @@ def _expert_stack():
                  axes={"width": (64, 128), "granularity": (1, 2)}, check=False).graph
 
 
+def _above_per_axis(d) -> set[str]:
+    """The uses whose derived share is above its per-axis product on some ray."""
+    return {use for use, s in d.assumptions.propagation.shares
+            if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
+
+
+EXPERT_INPUTS = {f"blocks.{i}.moe.{w}" for i in range(2) for w in ("w_gate", "w_up")}
+
+
 def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
     """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
-    product there. The expert inputs' shares are above that product where width and granularity grow together: read
-    at them, their held inits violate desiderata there. Each is pinned at the whole change instead (`JOINT_READ`, a
-    bound owned by `share_owners`): no violation. The routers' inits are floated on the joint rays (crossed fans):
-    their shares, also above their per-axis products, are kept."""
+    product there. The expert inputs' shares are above that product where width and granularity grow together, and
+    requirements resting on their changes fail there: each is pinned at the whole change (`provenance.under_read`, a
+    bound owned by `share_owners`), and nothing fails. The routers' inits are floated on the joint rays (crossed
+    fans): their shares, also above their per-axis products, are kept with no note."""
     d = derive_for(_expert_stack(), ADAM)
-    assert not [i for i in d.issues if str(i).startswith("violated:")]
-    joint = {n.reason.split(":")[0].removeprefix("built share of "): n for n in d.joint_optimality_unchecked
-             if n.reason.endswith(provenance.JOINT_READ)}
-    assert set(joint) == {f"blocks.{i}.moe.{w}" for i in range(2) for w in ("w_gate", "w_up")}
+    assert d.violations == ()
+    assert set(d.under_read) == EXPERT_INPUTS
     assert all(n.kind is Checked.BOUNDED and n.owners == provenance.share_owners(d.graph, use)
-               for use, n in joint.items())
-    shares = d.assumptions.propagation
-    assert all(shares.share(use) == ONE for use in joint)
-    above = {d.graph.tensors[use].producer.param.name for use, s in shares.shares
-             if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
-    assert above == {f"blocks.{i}.moe.router.weight" for i in range(2)} == set(d.floated_inits)
+               and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
+    assert all(d.assumptions.propagation.share(use) == ONE for use in EXPERT_INPUTS)
+    # LINEAR_INIT_FORWARD over the experts' fan_out n / granularity
+    assert all(d.params[f"blocks.{i}.moe.{w}"].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2))
+               for i in range(2) for w in ("w_gate", "w_up"))
+    routers = {f"blocks.{i}.moe.router.weight" for i in range(2)}
+    assert {d.graph.tensors[use].producer.param.name for use in _above_per_axis(d)} == routers == set(d.floated_inits)
+
+
+def test_without_the_pin_the_held_inits_fail_where_the_axes_grow_together(monkeypatch):
+    """Negative control: with no share pinned (`provenance.under_read` keeping every one), the expert stack's derivation
+    fails requirements resting on the expert inputs' changes, on the rays where width and granularity grow together
+    only."""
+    monkeypatch.setattr(solve, "under_read", lambda d, shares: {})
+    d = derive_for(_expert_stack(), ADAM)
+    assert EXPERT_INPUTS <= _above_per_axis(d)
+    assert d.violations and all(v.excess.get(axis) <= 0 for v in d.violations for axis in ("width", "granularity"))
+
+
+def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_is_kept_and_noted():
+    """`moe_block` under Adam: W_gate's and W_up's shares are above their per-axis products, and their held inits'
+    rules meet every requirement at the shares themselves (the evaluation reads the envelope on every ray): kept, each
+    with a `Checked.KEPT` note owned by `share_owners`."""
+    from tensor_engine.primitives.route import moe_block
+    d = derive_for(moe_block(), ADAM)
+    assert d.violations == ()
+    assert set(d.under_read) == _above_per_axis(d) == {"W_gate", "W_up"}
+    assert all(n.kind is Checked.KEPT and n.owners == provenance.share_owners(d.graph, use)
+               and n in d.joint_optimality_unchecked for use, n in d.under_read.items())

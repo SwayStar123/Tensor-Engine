@@ -68,12 +68,9 @@ SHARES_PINNED = {
                      "row is master's, where these uses' built-part evaluations outgrew `exponents.MAX_MONOMIALS` "
                      "(33-38 monomials) and were read as the whole change built (the operator-norm bound), the expert "
                      "inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); the indexers keep their None share"),
-    "deepseek_v4": ("the routed experts' input shares at the fixed point are above their per-axis products where n and "
-                    "g grow together, where their held inits read them at that product: the fixed point violated O(1) "
-                    "desiderata there, so they are pinned at the whole change built (`provenance.under_read`; findings "
-                    "2026-11-15 'Held inits under-read joint built shares'), the expert inputs' init gaining "
-                    "granularity^-1/2 (LINEAR_INIT_FORWARD); master pinned them as their evaluations outgrew the scale "
-                    "cap, now budgeted (`provenance._relative`); the indexers keep their None share"),
+    "deepseek_v4": ("the routed experts' input shares are above their per-axis products where n and g grow together, "
+                    "and requirements resting on them fail there: pinned at the whole change built "
+                    "(`provenance.under_read`), the inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD)"),
 }
 
 

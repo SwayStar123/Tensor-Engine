@@ -327,9 +327,6 @@ class RayBinding(NamedTuple):
     moved: dict[str, frozenset[Var]]
 
 
-VIOLATED = "violated: "     # the prefix of an issue reporting a failed requirement
-
-
 @dataclass
 class Derivation(DesiderataReport):
     graph: Graph
@@ -350,6 +347,8 @@ class Derivation(DesiderataReport):
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
     # too). The noise sweep's, gradient rules' and the other checks after the sweep (O(1) changes) reach `issues` only
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
+    # every failed requirement with its row: the rules' (`unsound`'s) and the O(1) change checks after the sweep
+    violations: tuple[Violation, ...] = ()
     # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`: a closure that
     # over-includes; `crossover_reach` keeps the rows each one moves, with its direction)
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
@@ -375,6 +374,9 @@ class Derivation(DesiderataReport):
     joint_optimality_unchecked: list[Verdict] = field(default_factory=list)  # rules left at the product, inits held
     # use -> why the evaluation of its built share outgrew the scale cap (`provenance.derive_propagation`)
     capped_shares: dict[str, str] = field(default_factory=dict)
+    # use -> the note of its built share above its per-axis product, read by a held init (`provenance.under_read`):
+    # pinned at the bound (`Checked.BOUNDED`) or kept (`Checked.KEPT`)
+    under_read: dict[str, Verdict] = field(default_factory=dict)
     # use -> the change of its input, for every contraction (`provenance.derive_propagation`)
     built_changes: dict[str, Mono | Envelope | None] = field(default_factory=dict)
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
@@ -511,11 +513,6 @@ class Derivation(DesiderataReport):
     def unresolved(self) -> list[str]:
         """Its issues but the `NotMaximal` ones, whose rules are sound below their maximum."""
         return [issue for issue in self.issues if not isinstance(issue, NotMaximal)]
-
-    @property
-    def violated(self) -> list[str]:
-        """Its issues reporting a failed requirement (`VIOLATED`)."""
-        return [issue for issue in self.issues if isinstance(issue, str) and issue.startswith(VIOLATED)]
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -3952,7 +3949,8 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.ray_binding = []      # the joint solutions are discarded
         return
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
-                 "gradient_uses", "noise", "issues", "unsound", "crossovers", "scales", "evaluated_factors"):
+                 "gradient_uses", "noise", "issues", "violations", "unsound", "crossovers", "scales",
+                 "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
@@ -5347,6 +5345,7 @@ class _EvalContext(_Channels):
             self.numeric_scales = like.numeric_scales
         self.issues: list[str] = []
         self.violations: list[Violation] = []      # failed requirements of the rules `_propagate` runs (`rule`)
+        self.checks: list[Violation] = []          # failed checks outside the rules on a row (`require_le`'s ``row``)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
@@ -5359,14 +5358,17 @@ class _EvalContext(_Channels):
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
 
-    def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
+    def require_le(self, expr: Mono, bound: Mono, why: str, row: tuple[str, str] | None = None) -> None:
+        """``row``: the (tensor, quantity) a check outside a rule bounds (`checks`)."""
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
-            issue = f"{VIOLATED}{why} (scale {expr})"
+            issue = f"violated: {why} (scale {expr})"
             self.issues.append(issue)
             if self.reading is not None:
                 self.violations.append(Violation(*self.reading, issue, expr - bound))
+            elif row is not None:
+                self.checks.append(Violation(*row, issue, expr - bound))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -5557,8 +5559,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation outgrows the
     scale cap is pinned at the whole change built for good (`Derivation.capped_shares`, stated:
     `provenance.capped_share`), the others iterated: a pin taken at a transient iterate is kept, so with pins the
-    result can depend on the path. So is a share that a fixed point or bound violating a desideratum under-reads (its
-    held init's per-axis rules read it below its value where axes grow together: `provenance.under_read`, stated).
+    result can depend on the path. So is a share a held init under-reads where a failed requirement rests on it
+    (`provenance.under_read`).
     ``start``: the shares to begin from, with no ascent first. ``final``: the step whose result is returned
     (`derive`'s with its coupled rules), iterated from the cheaper ``step``'s fixed point, else from the same starts.
     ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares oscillate as
@@ -5606,7 +5608,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         bound = None        # (the last iterate at or above the shares it implied, not the default's; its derivation)
         evaluations = {}
         pinned = {}     # use -> why: read as the whole change built for good once its evaluation outgrew the scale cap
-        joint = {}      # use -> its note: so read once a violating fixed point under-read it (`provenance.under_read`)
+        joint = {}      # use -> its `provenance.under_read` pin: read as the whole change built for good
 
         def evaluate(current):
             nonlocal weight, seen, trail, last, bound
@@ -5626,25 +5628,24 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                                shares.default)
 
         def repinned(derivation, at) -> bool:
-            """Whether ``derivation``, at ``at`` (a fixed point, or an iterate at or above its implied shares),
-            under-reads a share there and violates a desideratum (`provenance.under_read`): those are then pinned, a
-            new map as for a capped pin."""
+            """Whether `provenance.under_read` pins a share of ``at`` (where ``derivation`` was solved): a new map."""
             nonlocal weight, seen, trail, last, bound
-            found = under_read(derivation, at)
+            found = {use: n for use, n in under_read(derivation, at).items() if n.kind is Checked.BOUNDED}
             if found:
                 joint.update(found)
                 weight, seen, trail, last, bound = Fraction(1), [], [], None, None
             return bool(found)
 
         def fixed(derivation):
-            """A copy of ``derivation`` at the fixed point, each pinned share noted (`provenance.capped_share`, and in
-            its `capped_shares`; or its `under_read` note) (the evaluation itself, kept in ``evaluations`` or a memo,
-            carries no pin into a retry)."""
-            pins = [*(capped_share(derivation.graph, use, why) for use, why in pinned.items()), *joint.values()]
+            """A copy of ``derivation`` at the fixed point with its pins (`capped_shares`, `under_read`) and kept
+            under-read shares noted (the evaluation, kept in ``evaluations`` or a memo, carries no pin into a retry)."""
             out = _with_issues(derivation, [])
+            out.capped_shares = dict(pinned)
+            out.under_read = {**under_read(derivation, derivation.assumptions.propagation), **joint}
+            pins = [*(capped_share(derivation.graph, use, why) for use, why in pinned.items()),
+                    *out.under_read.values()]
             out.joint_optimality_unchecked = [*derivation.joint_optimality_unchecked,
                                               *(n for n in pins if n not in derivation.joint_optimality_unchecked)]
-            out.capped_shares = dict(pinned)
             return out, None
 
         def bounded():
@@ -6163,12 +6164,12 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             continue
         for channel, value in change[t].items():
             if value is not None:
-                ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
+                ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})", (t.name, "delta"))
     noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
     for name, by_channel in streams.items():
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
-                ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
+                ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step", (name, "delta"))
     own_fractions, own_issues = _own_fractions(graph, fwd, scales, ctx)
 
     def mean_scale(op, buffers_differ=False):
@@ -6235,6 +6236,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
+                   violations=(*ctx.violations, *ctx.checks),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
@@ -7296,7 +7298,7 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
             continue
         attained = mono_max(own.attained) if own.attained else None
         if attained is not None and not attained.le(x):
-            issue = (f"{VIOLATED}{target.output.name}'s input's own component of {target.param.name}'s rows "
+            issue = (f"violated: {target.output.name}'s input's own component of {target.param.name}'s rows "
                      f"({attained}, its coefficients' signs certified: attained) exceeds the input's scale {x}: the "
                      "forward reads a tensor carrying it below that component (e.g. a residual's depth sum reading a "
                      "write every block repeats as a CLT sum), and the parameterization rests on the coherent reading "
@@ -7359,7 +7361,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
-            ctx.issues.append(f"{VIOLATED}{out.name} is exactly unit scale at init (scale {fwd[out]})")
+            ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used, ctx.rule(op, "delta"):
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),

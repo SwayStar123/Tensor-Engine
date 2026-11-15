@@ -50,7 +50,7 @@ from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
-from tensor_engine.provenance import JOINT_READ, capped_share, contractions
+from tensor_engine.provenance import capped_share, contractions
 from tensor_engine.solve import upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
@@ -298,8 +298,7 @@ def define_tests(namespace):
         row_coupled = unresolved[len(known):]
         if (model, optimizer) in PINNED_SHARES:
             capped = list(d.capped_shares)
-            under = [n.reason.split(":")[0].removeprefix("built share of ") for n in d.joint_optimality_unchecked
-                     if n.reason.endswith(JOINT_READ)]
+            under = [use for use, note in d.under_read.items() if note.kind is Checked.BOUNDED]
             shares = d.assumptions.propagation
             assert capped + under and all(shares.share(use) == ONE for use in capped + under)
             assert all(capped_share(d.graph, use, why) in d.joint_optimality_unchecked
