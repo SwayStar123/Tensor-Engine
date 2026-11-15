@@ -7,6 +7,7 @@ import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import CLAMPED_NORM_LAW, NORMALISER_TAIL
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.tp.program import LimitModel
 
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
@@ -33,7 +34,7 @@ def limit_model(graph: Graph, base: dict = BASE) -> LimitModel:
 def test_clamped_norm_limit_matches_finite_width():
     """Values and gradients (W_q's steps go through the clamped norm's backward) agree with finite width, which
     approaches the limit, at the data seeds the review found dk = 4 failing at; grad W_q is compared wherever its lower
-    orders have converged at ratio 8 (seeds 1, 2); the residual assumptions are reported."""
+    orders have converged at ratio 8 (seeds 1, 2, 4); the residual assumptions are reported."""
     compared = []
     for seed in (0, 1, 2, 4):
         tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
@@ -42,7 +43,7 @@ def test_clamped_norm_limit_matches_finite_width():
         assert_converges(cmp)
         assert cmp.stated == [("q", s) for s in STATED]
         compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]
-    assert set(compared) == {1, 2}
+    assert set(compared) == {1, 2, 4}
 
 
 def test_the_clamp_and_an_added_eps_have_one_limit():
@@ -65,7 +66,7 @@ def test_the_clamp_and_an_added_eps_have_one_limit():
 def test_an_exactly_zero_input_refuses():
     """A zero-initialised projection: the clamp binds on every particle (x / eps)."""
     tokens, _, inputs = data(positions=4, dense=8)
-    with pytest.raises(NotImplementedError, match="input vanishes with width \\(or is exactly zero\\): the clamp binds"):
+    with pytest.raises(LimitRefusal, match="input vanishes with width \\(or is exactly zero\\): the clamp binds"):
         limit_model(heads_graph(zero_init=True)).forward(tokens, inputs=inputs)
 
 
@@ -73,10 +74,10 @@ def test_a_particle_at_zero_norm_refuses():
     """A zero input position zeroes every head's row there: those particles' leading norm is 0 <= eps."""
     tokens, _, inputs = data(positions=4, dense=8)
     inputs["x"][:, 0] = 0
-    with pytest.raises(NotImplementedError, match="a particle's leading norm 0 at or below its clamp 1e-12"):
+    with pytest.raises(LimitRefusal, match="a particle's leading norm 0 at or below its clamp 1e-12"):
         limit_model(heads_graph()).forward(tokens, inputs=inputs)
     inputs["x"][:, 0] = 1e-30          # nonzero, but its norm still below eps
-    with pytest.raises(NotImplementedError, match="at or below its clamp 1e-12"):
+    with pytest.raises(LimitRefusal, match="at or below its clamp 1e-12"):
         limit_model(heads_graph()).forward(tokens, inputs=inputs)
 
 
@@ -89,7 +90,8 @@ def test_a_normaliser_over_at_most_four_entries_refuses(dk, clamp):
     tokens, _, inputs = data(positions=4, dense=8)
     model = limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk})
     model.forward(tokens, inputs=inputs)
-    assert model.backward_refused["q"][0].startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
+    (refused,) = model.values[("q", 0)].grad_refused
+    assert refused.startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
 
 
 def test_a_growing_clamped_norm_with_a_zero_row_refuses():
@@ -102,5 +104,5 @@ def test_a_growing_clamped_norm_with_a_zero_row_refuses():
     g.loss(g.linear(h, g.dim("out"), "W_out"))
     tokens, _, inputs = data(positions=4, dense=8)
     inputs["x"][:, 0] = 0
-    with pytest.raises(NotImplementedError, match="leading norm 0 at or below its clamp 0 at this order"):
+    with pytest.raises(LimitRefusal, match="leading norm 0 at or below its clamp 0 at this order"):
         limit_model(g, {"in": 16, "hidden": 16, "out": 8}).forward(tokens, inputs=inputs)
