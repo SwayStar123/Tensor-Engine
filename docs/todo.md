@@ -57,8 +57,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
-    never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
-    and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
+    never checked against the counted rank; the router refusal reads the inner transform; an absorbed-only
+    parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
   - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
     the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
@@ -324,9 +324,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   whole-matrix normalised sphere: a fraction with no coherent / own split, read SIGN and not refused (routed slope
   0.380 +- 0.012 vs ceiling 0.291 at 16 positions; within it at 512). `tests/test_routing.py`
   `test_a_sphere_normalised_router_step_is_refused_as_experts_grow` (xfail).
-- **Onset misses an activation's flat piece at a constant.** A zero-init linear shifted by c into relu (c < 0) or
-  hardsigmoid (c > 3) is an exact saddle (every upstream gradient 0), read live. `tests/test_exact_arithmetic.py`
-  `test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle` (xfail).
 - **Absorptions no primitive declares.** lerp of equal operands, attend over values equal at every key and a one-entry
   RMSNorm (sign(x), off a sign flip) leave their output still, but `absorption` reads its change as Theta(1): an
   over-estimate, and the desiderata name them open, not failed (they are always stated). Reproducers:

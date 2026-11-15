@@ -179,19 +179,36 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
         derive_for(saddle, ADAM)
 
 
-@pytest.mark.parametrize("act,offset", [("relu", -1.0), ("hardsigmoid", 5.0)])
-@pytest.mark.xfail(strict=True, reason="onset reads a zero-init linear's output shifted by a constant as live through "
-                   "the activation: it does not evaluate act(c) and act'(c) at the constant, so a flat piece (relu "
-                   "below 0, hardsigmoid above 3) leaves every gradient upstream exactly 0 at every step, an exact "
-                   "saddle the engine derives rates for; measured 0.0 for first's and embed's gradient and change (todo)")
-def test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle(act, offset):
+def _shifted_zero(act: str, offset: float) -> Graph:
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("hidden", width=1)
     e = g.linear(g.input("x", vocab), n, "embed")
     h = g.act(g.offset(g.linear(e, n, "first", zero_init=True), "off", value=offset), act, "h")
     g.loss(g.linear(h, vocab, "last"))
+    return g
+
+
+@pytest.mark.parametrize("act,offset", [("relu", -1.0), ("hardsigmoid", 5.0), ("hardsigmoid", -5.0), ("relu6", 7.0),
+                                        ("hardswish", -4.0), ("hardsigmoid", 3.0), ("hardsigmoid", -3.0),
+                                        ("relu6", 6.0), ("hardswish", -3.0)])
+def test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle(act, offset):
+    """A zero matrix plus c into phi with phi'(c) = 0 (a flat piece, or a breakpoint where torch's executed
+    derivative is 0: hardsigmoid's at +-3, relu6's at 6, hardswish's at -3) leaves every gradient upstream exactly 0 at every step."""
+    g = _shifted_zero(act, offset)
+    assert onset(g, strict=False).never == ["embed", "first"]
     with pytest.raises(DegenerateInit):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("act,offset", [("relu", 1.0), ("relu", 1e-50), ("hardsigmoid", 2.0), ("hardsigmoid", -2.0),
+                                        ("hardswish", 3.0), ("relu6", 5.0),
+                                        *((fn, c) for fn in ("gelu", "silu") for c in (-40.0, -1.0, 0.5, 40.0))])
+def test_a_constant_on_an_activations_live_piece_keeps_the_path_live(act, offset):
+    """Negative control: phi'(c) != 0 exactly (a live piece, a breakpoint torch differentiates as nonzero, a smooth
+    activation at any finite c, however far its derivative underflows) leaves first and embed moving from step 2."""
+    g = _shifted_zero(act, offset)
+    assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
+    derive_for(g, ADAM)
 
 
 def _zero_readout(prefix: str) -> Graph:

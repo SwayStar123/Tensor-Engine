@@ -1223,6 +1223,21 @@ def test_declared_zero_facts_match_the_executed_function(fn):
     assert activations.at_zero(fn) == (a.zero_at_zero, a.flat_at_zero)
 
 
+@pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
+def test_declared_flat_pieces_match_the_executed_function(fn):
+    """Each piece between breakpoints is declared `flat` iff the executed derivative is 0 at every sample inside it."""
+    import torch
+    a = activations.ACTIVATIONS[fn]
+    ends = (-math.inf, *a.breakpoints, math.inf)
+    assert set(a.flat) <= set(zip(ends, ends[1:]))
+    for low, high in zip(ends, ends[1:]):
+        lo = low if math.isfinite(low) else high - 8.0 if math.isfinite(high) else -4.0
+        hi = high if math.isfinite(high) else lo + 8.0
+        x = torch.linspace(lo, hi, 66, dtype=torch.float64)[1:-1].requires_grad_()
+        (dy,) = torch.autograd.grad(activations.resolve(a.torch)(x).sum(), x)
+        assert bool((dy == 0).all()) == ((low, high) in a.flat), (low, high)
+
+
 def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
     """The structural-zero analysis reads the declared activation facts, so deriving a graph whose activation's input
     is identically zero at init (a zero-initialised linear before it) does not import torch."""

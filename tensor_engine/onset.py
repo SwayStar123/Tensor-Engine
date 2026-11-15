@@ -14,8 +14,9 @@ Floats: a zero that is a product with an exact zero is exact in IEEE arithmetic 
 while every value is finite and no eps vanishes in the state dtype (`compounding.vanishes`); a zero by cancellation
 (`cancelled`) or identical copies (`copies.computed`) holds only in exact arithmetic (`assumptions.EXACT_CANCELLATION`).
 
-Activations declare phi(0) == 0 and phi'(0) == 0 (`activations.Activation`); a function traced as a composition is
-analysed as one (`activations.SHIFTED`). Used by `solve.derive` (kept free of the LP machinery, see `nondegeneracy`).
+Activations declare phi(0) == 0 and phi'(0) == 0 and their flat pieces (`activations.Activation`), read at a tensor's
+known one value (`_values`: a zero plus a constant); a function traced as a composition is analysed as one
+(`activations.SHIFTED`). Used by `solve.derive` (kept free of the LP machinery, see `nondegeneracy`).
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY, LOCAL, PARAM, gets_gradient, passes
+from .uniform_value import ZERO
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -154,6 +156,15 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     return forward_sweep(
         graph, rule, lambda name: False,
         lambda x, previous, start, ops: x and all(previous[r.output.name] for r in ops))
+
+
+def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
+    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
+    def rule(op, values):
+        return of(op).forward_value(op, [values[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
+    return forward_sweep(graph, rule, lambda name: None,
+                         lambda x, previous, start, ops: x if x == ZERO and all(previous[r.output.name] == ZERO
+                                                                                for r in ops) else None)
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
@@ -354,10 +365,12 @@ def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], null: frozenset[str] = frozenset(),
-                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+                    ignored: frozenset[str] = frozenset(),
+                    values: dict | None = None) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
-    gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero)."""
+    gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero; one an op's `Primitive.flat_at` blocks at
+    the tensors' known ``values``, `_values`, too)."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -369,6 +382,8 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], nu
             continue
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
+        if values is not None:
+            flags = [f or flat for f, flat in zip(flags, of(op).flat_at(op, [values[t.name] for t in op.inputs]))]
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
         if gets_gradient(op, param_zero) and op.output.name not in null:
@@ -418,7 +433,8 @@ class Onset:
         if self.never:
             raise DegenerateInit(
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "
-                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases), exactly "
+                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases, or a zero "
+                "matrix plus a constant on an activation's flat piece), exactly "
                 f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")
         if self.tied or self.copied:
@@ -469,7 +485,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
         z = _zeros(graph, pzero)
         states.append((pzero, z))
         new = False
-        live, gzero = _live_gradients(graph, z, pzero, null, ignored)
+        live, gzero = _live_gradients(graph, z, pzero, null, ignored, _values(graph, pzero))
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1

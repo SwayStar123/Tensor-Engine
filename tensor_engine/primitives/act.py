@@ -318,6 +318,11 @@ class Act(Primitive):
     def backward_zero(self, op, z, pz):
         return [z[0] and ACTIVATIONS[op.attrs["fn"]].flat_at_zero], None
 
+    def flat_at(self, op, values):
+        # phi'(c) == 0 exactly and as executed in every dtype; a zero is `backward_zero`'s (declared, no torch)
+        c, act = values[0], ACTIVATIONS[executed(op)]
+        return [c is not None and not c.zero and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())]
+
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 

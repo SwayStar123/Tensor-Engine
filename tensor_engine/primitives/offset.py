@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .. import provenance, rulelang
 from ..buffers import BufferFamily
@@ -112,6 +113,12 @@ class Offset(Primitive):
 
     def forward_zero(self, op, z, pz):
         return False                        # x + c with c != 0
+
+    def forward_value(self, op, values, pz):
+        c = op.attrs.get("value")
+        if values[0] is None or c is None or not math.isfinite(c) or op.has_factor:
+            return None
+        return values[0].through(lambda x: self.run(op, [x], None, None), values[0].exact + Fraction(c))
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None

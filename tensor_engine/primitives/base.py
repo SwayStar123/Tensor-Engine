@@ -880,6 +880,17 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
+    def forward_value(self, op: Op, values: list, pz: bool | None):
+        """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
+        not known one). Default: zero where `forward_zero` holds."""
+        from ..uniform_value import ZERO
+        return ZERO if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
+
+    def flat_at(self, op: Op, values: list) -> list[bool]:
+        """Per input, whether the output's Jacobian in it is exactly zero at the inputs' one values (`forward_value`'s;
+        None: not known one), beyond `backward_zero`. Default: nowhere."""
+        return [False] * len(op.inputs)
+
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN

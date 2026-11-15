@@ -22,7 +22,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
 * ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
-  0), which the structural-zero analysis reads (`onset`).
+  0), which the structural-zero analysis reads (`onset`). ``flat``: the open pieces between breakpoints (or +-inf) on
+  which phi is constant; with torch's executed derivative at a breakpoint, where phi' is exactly zero
+  (`Activation.derivative_vanishes`, for an input one known constant: `Act.flat_at`).
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
   constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention.
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
@@ -264,6 +266,7 @@ class Activation:
     parameter: Parameter | None = None       # a family over one torch option
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
+    flat: tuple[tuple[float, float], ...] = ()   # open pieces between breakpoints (or +-inf) where phi is constant
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
@@ -297,6 +300,16 @@ class Activation:
     @property
     def float32_contraction(self) -> Float32Contraction | None:
         return self._float32_contraction
+
+    def derivative_vanishes(self, x, dtype: str) -> bool:
+        """Whether phi'(x) == 0 exactly as executed in ``dtype``: x inside a `flat` piece, or a breakpoint where torch's
+        executed derivative is 0 (relu'(0) = 0)."""
+        if x in self.breakpoints:
+            import torch
+            t = torch.tensor(float(x), dtype=getattr(torch, dtype), requires_grad=True)
+            (dy,) = torch.autograd.grad(resolve(self.torch)(t), t)
+            return dy.item() == 0.0
+        return any(low < x < high for low, high in self.flat)
 
     def overflow(self, dtype) -> float:
         """The input bound past which an on-range phi exceeds ``dtype``'s largest finite value (`reaches`)."""
@@ -375,23 +388,27 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
-                       homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True,
+                       homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
+                       gaussian_mean_nonzero=True,
                        lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",), monotone=True,
                         one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True,
                         derivative_at_zero=0.0,
-                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
+                        breakpoints=(0.0, 6.0), flat=((-math.inf, 0.0), (6.0, math.inf)), gaussian_mean_nonzero=True,
+                        lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
-                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True,
-                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0)),
+                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0),
+                              flat=((-math.inf, -3.0), (3.0, math.inf)), gaussian_mean_nonzero=True, lipschitz=1 / 6,
+                              magnitude=(0.5, 1 / 6, 1.0)),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
-                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None)),
+                            flat=((-math.inf, -3.0),), gaussian_mean_nonzero=True, lipschitz=1.5,
+                            magnitude=(0.0, 1.0, None)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True,
