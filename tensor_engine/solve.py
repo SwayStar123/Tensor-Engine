@@ -2956,7 +2956,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
     _concat_consumers(d, optimizer, geometry)
-    _state_upstream_premises(d)
+    _state_upstream_premises(d, optimizer)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -3141,7 +3141,7 @@ def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
                 "its tested gain reaches the Frobenius ceiling fan_in (claims.NORMALIZED_UPDATE_OPERATOR)"))
 
 
-def decide(d: Derivation, obligation: Stated, outcome: Decision, reason: str) -> None:
+def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reason: str) -> None:
     """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
     same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome]
     rest = tuple(o for o in d.decided if o not in same)
@@ -3191,12 +3191,15 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     return [mono_max(alike + [p + d.trained(t.name) - x_cat for p in proportional]) for t in op.inputs]
 
 
-def _state_upstream_premises(d: Derivation) -> None:
+def _state_upstream_premises(d: Derivation, optimizer) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
-    upstream of it."""
+    upstream of it, and record its decided obligations."""
     for op in d.graph.ops:
         names = upstream_params(list(op.inputs)) & d.params.keys()
-        for premise in primitives.of(op).upstream_stated(op, d.graph) if names else ():
+        for premise in primitives.of(op).upstream_stated(op, d, optimizer) if names else ():
+            if isinstance(premise, Decided):
+                decide(d, premise, premise.outcome, premise.reason)
+                continue
             d.stated = tuple(dict.fromkeys(d.stated + (premise,)))
             for name in names:
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (premise,)))

@@ -525,8 +525,9 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def upstream_stated(self, op: Op, graph) -> tuple[Stated, ...]:
-        """Premises this op's rules rest on, carried by the trainable parameters upstream of it (`param_stated`)."""
+    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided, ...]:
+        """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
+        parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
         return ()
 
     def contraction_certificate(self, op: Op):

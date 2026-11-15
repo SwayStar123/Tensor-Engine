@@ -1173,12 +1173,31 @@ BOUNDARY_AVOIDANCE = Stated(
     "(`test_routing`'s counterexamples). Checked at init: a ranking zero or identical across the members at any query "
     "(the first block's included) is refused (`DegenerateInit`; with a selection bias, while the bias is equal across "
     "members). Of p25's certificates, the Gaussian contrast is checkable only at init, the analytic score difference "
-    "only partly from structure, the margin exponent not at all")
+    "only partly from structure, the margin exponent not at all. Where `two-scale selection` is stated it would order "
+    "that tie; its p34 Theorem 8 is not formalised, so this stays stated beside it (without a selection bias, its replacement is "
+    "recorded failed in `Derivation.decided`)")
+
+TWO_SCALE_SELECTION = Stated(
+    "two-scale selection",
+    "where the ranking's init margin vanishes against its trained scale, p34 Theorem 8 (an unverified gpt-pro answer) "
+    "makes the selection the lexicographic top-k of (coarse score, fresh readout) at a fixed step (of their negations "
+    "through a decreasing map): a member never "
+    "selected keeps its init row and coarse score 0. Checked from the graph: each member's own parameter row reads a "
+    "shared input, only strictly monotone entrywise maps lead to the route, nothing else reads that chain or uses the "
+    "parameter; from the derivation: the init row's reading of the input's change vanishes too; from the optimizer: no "
+    "gradient-coupled L2. Assumed, Theorem 8's hypotheses: the coarse and fresh fields converge jointly on every "
+    "frozen selection history (worked out for router SGD only); the never-selected rows' init entries are iid "
+    "Gaussian, independent of the rest (Lemma 5.1); a zero-state optimizer, whose state and step stay 0 on a row "
+    "with no gradient up to a rescaling common to those rows (a sphere retraction's, decoupled weight decay's; "
+    "Lemma 5.5; not decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral "
+    "ball, a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict coarse cutoff where a trained row ties; a "
+    "selection bias equal across the members. Its lr -> 0 limit differs (Propositions 17-18)",
+    consequence=("route_two_scale",))
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
-    "boundary avoidance and the margin reading take the base constants off p25's resonances (an unverified gpt-pro "
-    "answer), each a choice of base "
+    "boundary avoidance, two-scale selection and the margin reading take the base constants off p25's resonances (an "
+    "unverified gpt-pro answer), each a choice of base "
     "constants of codimension one, not of exponents, so stated, not refused: lr * lambda = 1 where decoupled weight "
     "decay is on (1 - lr lambda annihilates the scores' initial random component), a router lr at which a trained "
     "contrast is identically zero (p25's G4A), and a base lr at which another trained component sends the stream the "

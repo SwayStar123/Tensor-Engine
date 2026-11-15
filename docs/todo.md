@@ -365,14 +365,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     parts pass only into ops whose output gradient is attained (`solve._carries_attained`); fix at the source.
     `bounds._unattained`'s two-sided prediction where the attained part equals the change also reads it uncancelled,
     ungated by `solve.unattained_below`.
-  - route flips (task 86): boundary avoidance after training (stated; task 95 measured the tie surviving on a vanishing
-    ray with N - k >= 2, not certified from structure); deviation flows (`copies.flows`) are still keyed by dim name:
-    index spaces cannot key them, as a mix with targets maps block l's stream space to block l+1's (multi_stream), so
-    one stream's deviation would split per block; it needs a per-primitive "same copy axis" declaration (task 99), and
-    until then a tensor with a dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n));
-    `carries_copies` unchecked for lerp, delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero,
-    and a slice or regroup along a copy axis claims none (both under-claim: a missed refusal or null); the growing-k
-    swap count (needs the Gaussian margin lemmas #131 left
+  - route flips (task 86): boundary avoidance after training (stated); where never-selected rows stay at init,
+    two-scale selection is stated beside it and the replacement recorded failed until p34 Theorem 8 is formalised in
+    Lean. Row exclusion is checked from the graph (Lemma 5), gradient-coupled L2 from the optimizer; a softmax ranking
+    renormalised over the selection (its denominator cancels) and a per-expert trained bias get boundary avoidance
+    alone (under-claims); deviation flows (`copies.flows`) are still keyed by dim name: index spaces cannot key them,
+    as a mix with targets maps block l's stream space to block l+1's (multi_stream), so one stream's deviation would
+    split per block; it needs a per-primitive "same copy axis" declaration (task 99), and until then a tensor with a
+    dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
+    delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
+    axis claims none (both under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
     open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
     would span keymask -> softmax -> attend); a top-1 router (unstepped) still reads its input's change aligned with
     its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
@@ -405,8 +407,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     chosen once a cloud run measures the per-draw rate.
   - p33 soundness holes (`tp/tape.py`): a `linear_map` whose fn sums is read as a coordinate selection (its pure drop is
     unguarded), and `Tape.reduce` does not check that `over` matches the dropped axes.
-  - p34: row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION` for a fixed lr (Props 17–18) and
-    frozen-program convergence stay stated; the router input's positive trained RMS: P58.
+  - p34: formalise Theorem 8 (then two-scale selection may replace boundary avoidance, now a failed `Decided`
+    record); decide Lemma 5.5's zero-state optimizer from the transform and constraint (only gradient-coupled L2 is
+    read; retractions mixing rows, spectral balls, matrix-sphere tangent steps and SOAP break it); row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION`'s hypotheses (fixed lr, Props
+    17–18; joint field convergence; Lemmas 5.1, 5.5) stay stated; the router input's positive trained RMS: P58.
   - p35: exposure: P57.
   - Infrastructure: `tools/lean_imports.py --write` exits 1 at f7ddf61eb on master's own SignStein / StepShare
     modules (redundant external imports; seen by the p30 and p33 runs).

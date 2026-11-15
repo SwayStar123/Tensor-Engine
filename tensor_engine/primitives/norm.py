@@ -165,8 +165,8 @@ class Norm(Primitive):
                 + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
-    def upstream_stated(self, op, graph):
-        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, graph) else ()
+    def upstream_stated(self, op, d, optimizer):
+        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward":

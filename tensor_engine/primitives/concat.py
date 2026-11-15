@@ -84,12 +84,12 @@ class Concat(Gather, Primitive):
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
 
-    def upstream_stated(self, op, graph):
+    def upstream_stated(self, op, d, optimizer):
         """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
         only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
         if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
             return ()
-        readers = [r for r in graph.ops if op.output in r.inputs]
+        readers = [r for r in d.graph.ops if op.output in r.inputs]
         return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)

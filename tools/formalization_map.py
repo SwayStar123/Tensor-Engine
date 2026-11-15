@@ -548,6 +548,8 @@ ASSUMPTION_DISPOSITIONS = {
                            "addendum), on p25's vanishing ray with N - k >= 2; #177's reviews found graphs keeping "
                            "the cutoff after one step (sigmoid with fixed values, shared softmax denominator, "
                            "bias after raw scores with an auxiliary loss on them, raw scores with that loss)"),
+    "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8 (unverified) and its "
+                            "hypotheses where never-selected rows stay at init; stated beside boundary avoidance"),
     "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
                                 "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
