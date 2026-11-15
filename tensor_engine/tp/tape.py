@@ -529,21 +529,21 @@ class Tape:
 
     def _unrepresented(self, name: str, orders, value: Series, partial: bool = False) -> None:
         """Refuse the sum ``name`` (`UNREPRESENTED`) if a nonzero part odd only under sources summed out before
-        (`Layout.sum_of`) has its CLT, at one of ``orders`` (None: none), inside the window ``value`` keeps (below it
-        every term is dropped anyway). A ``partial`` value (one consumer's part of a cotangent) is checked against the
+        (`Layout.sum_of`) has its CLT, at one of ``orders`` (None: none), inside the window ``value`` keeps (below
+        `Series.window_floor` every coordinate has dropped its terms). A ``partial`` value (one consumer's part of a cotangent) is checked against the
         whole cotangent (`_settle`)."""
         orders = [order for order in orders if order is not None]
         if partial and self.pulling:
             if orders:
                 self.deferred.append((name, orders))
-        elif any(value.is_zero or order >= value.lead - WINDOW for order in orders):
+        elif any(value.is_zero or order >= value.window_floor for order in orders):
             self.refuse(f"{name}: {UNREPRESENTED}")
 
     def _settle(self, node: Node) -> None:
         """Refuse ``node``'s cotangent if an unrepresented CLT pulled into it (`_unrepresented`) is inside its window."""
         g = node.cotangent()
         for order, message in node.missing:
-            if g is None or g.is_zero or order >= g.lead - WINDOW:
+            if g is None or g.is_zero or order >= g.window_floor:
                 if message not in self.refusals:
                     self.refusals.append(message)
                 node.grad_refused |= {message}

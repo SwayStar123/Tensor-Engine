@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib
 import json
 import random
 import re
@@ -23,6 +22,8 @@ from collections import Counter, defaultdict
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
+import scipy
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
@@ -132,16 +133,20 @@ def _entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, limit
         start = time.time()
         result = limit_reference(derivation, base, base_depth=base_depth, lr=base_lr(graph, optimizer), **settings)
         times["limit"] = round(time.time() - start, 1)
-        # damping on, as `compare` reads it at the limit's BASE_EPS
-        fixed = orders(derivation, optimizer).fixed_point() if result.rows else None
     except Exception as e:      # an engine refusal before the limit runs, or a crash: recorded with its family
         return {**failure_record(e), "stage": "limit" if "derive" in times else "derive", "seconds": times}
+    fixed, fixed_error = None, None
+    if result.rows:
+        try:    # damping on, as `compare` reads it at the limit's BASE_EPS
+            fixed = orders(derivation, optimizer).fixed_point()
+        except Exception as e:      # the rows stay: only the fixed-point reading failed
+            fixed_error = failure_record(e)["message"]
     rows = [{"quantity": r.quantity, "name": r.name, "step": r.step, "op_kind": kinds.get(r.name),
              "engine": None if r.engine is None else str(r.engine), "tp": None if r.tp is None else str(r.tp),
              "kind": r.kind, "verdict": r.verdict, "note": r.note} for r in result.rows]
     return {"status": "ran" if result.applicable else "out_of_reach", "seconds": times, "rows": rows,
             "out_of_reach": [asdict(g) for g in result.out_of_reach], "issues": derivation.issues,
-            "fixed_point": fixed}
+            "fixed_point": fixed, "fixed_point_error": fixed_error}
 
 
 def _graph_entry(source, name, optimizer, settings, limit_regime):
@@ -169,24 +174,17 @@ def tasks(sources, seeds) -> list[tuple[str, str]]:
     return out
 
 
-LAZY_SOURCES = ("tools.desiderata_scan", "tests.test_community_model_corpus")     # imported by `zoo` and `corpus`
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_TREES = ("tensor_engine", "experiments", "tools", "tests")     # everything a graph source or rule can import
 
 
-def first_party_files(root: Path, modules) -> list[Path]:
-    """Source files of the modules defined under ``root`` (a relative ``__file__`` is no source)."""
-    files = {Path(f).resolve() for m in modules if (f := getattr(m, "__file__", None)) and f.endswith(".py")
-             and Path(f).is_absolute()}
-    return sorted(f for f in files if f.is_relative_to(root) and f.is_file())
-
-
-def code_identity() -> str:
-    """Hash torch's version, pyproject.toml and the contents (uncommitted changes included) of every first-party
-    module loaded once the graph sources are imported."""
-    root, digest = Path(__file__).resolve().parents[1], hashlib.sha256()
-    for name in LAZY_SOURCES:
-        importlib.import_module(name)
-    digest.update(torch.__version__.encode() + b"\0" + (root / "pyproject.toml").read_bytes() + b"\0")
-    for path in first_party_files(root, list(sys.modules.values())):
+def code_identity(root: Path = ROOT) -> str:
+    """Hash the library versions, pyproject.toml and every ``*.py`` of the first-party source trees (uncommitted
+    changes included), imported or not."""
+    digest = hashlib.sha256()
+    versions = (torch.__version__, np.__version__, scipy.__version__)
+    digest.update("\0".join(versions).encode() + b"\0" + (root / "pyproject.toml").read_bytes() + b"\0")
+    for path in sorted(p for tree in SOURCE_TREES for p in (root / tree).rglob("*.py")):
         digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
 
@@ -250,13 +248,17 @@ def summary(records: list[dict]) -> dict:
     """Run statuses and row kinds per (source, optimizer); out-of-reach entries and failures by (status, kind,
     reason family); real rows by (quantity, op kind, verdict family) with where they occur; the open rows one by one
     with their note (`compare.OPEN_KINDS`); the derivation's issues on each run with a real row; the runs ending before
-    onset's fixed point."""
+    onset's fixed point; runs that ran with no row."""
     status, kinds = Counter(), Counter()
     reach, real, open_rows, flagged, short = Counter(), defaultdict(list), [], {}, {}
-    cut_short = defaultdict(list)
+    cut_short, empty = defaultdict(list), []
     for r in observations(records):
         key = (r["source"], r["optimizer"])
         status[(*key, r["status"])] += 1
+        if r["status"] == "ran" and not r["rows"]:
+            empty.append(f"{r['source']}/{r['graph']}/{r['optimizer']}")
+        if r.get("fixed_point_error"):
+            reach[("fixed_point", "", refusal_family(r["fixed_point_error"]))] += 1
         if r.get("fixed_point") is not None and r["fixed_point"] > r["settings"]["steps"]:
             short[f"{r['source']}/{r['graph']}/{r['optimizer']}"] = r["fixed_point"]
         for g in r.get("out_of_reach", ()):
@@ -277,7 +279,7 @@ def summary(records: list[dict]) -> dict:
                 open_rows.append(f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['quantity']} {row['name']} step "
                                  f"{row['step']} engine {row['engine']} TP {row['tp']}: {row['note']}")
     return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows, "flagged": flagged,
-            "short": short, "cut_short": cut_short}
+            "short": short, "cut_short": cut_short, "empty": empty}
 
 
 def format_summary(s: dict) -> str:
@@ -286,6 +288,8 @@ def format_summary(s: dict) -> str:
     lines.append("cut short, not out of reach (status | reason with its deadline), repeated on resume:")
     for (status, reason), where in sorted(s["cut_short"].items()):
         lines.append(f"  x{len(where)} {status} | {reason}: {', '.join(sorted(where))}")
+    lines.append("ran with no row (nothing compared):")
+    lines += [f"  {run}" for run in sorted(s["empty"])]
     lines.append("rows (source, optimizer, kind):")
     lines += [f"  {k}: {n}" for k, n in sorted(s["kinds"].items())]
     lines.append("out of reach and not run (triage or status, kind or stage, reason family):")
@@ -325,7 +329,8 @@ def shrink_tasks(records: list[dict]) -> dict[str, dict]:
             order = [o.name for o in OPTIMIZERS].index(r["optimizer"])
             rank = (len(random_recipe(random.Random(int(r["graph"]))).steps), int(r["graph"]), order, steps)
             if key not in best or rank < best[key][0]:
-                best[key] = rank, {"key": key, "seed": int(r["graph"]), "optimizer": r["optimizer"], "steps": steps}
+                best[key] = rank, {"key": key, "seed": int(r["graph"]), "optimizer": r["optimizer"], "steps": steps,
+                                                "run_id": r.get("run_id")}
     return {k: task for k, (_, task) in best.items()}
 
 
@@ -351,16 +356,18 @@ def run_shrink(args) -> dict:
     recipe = random_recipe(random.Random(task["seed"]))
     fails = still_real(tuple(key), optimizer, settings, seconds)
     try:
-        return {**task, "settings": settings, **budgeted_shrink(recipe, fails, budget)}
+        return {**task, "budget": budget, "settings": settings, **budgeted_shrink(recipe, fails, budget)}
     except Undecided as e:
-        return {**task, "settings": settings, "status": "undecided", "message": str(e)}
+        return {**task, "budget": budget, "settings": settings, "status": "undecided", "message": str(e)}
 
 
 def shrink(out: Path, budget: int, seconds: int, workers: int) -> None:
-    """Shrink every fuzz real group not yet decided in ``shrinks.jsonl`` (resumable, one JSON line each)."""
+    """Shrink every fuzz real group not yet decided in ``shrinks.jsonl`` under its source run and this budget
+    (resumable, one JSON line each)."""
     path = out / SHRINKS
-    done = {s["key"] for s in read_lines(path) if s["status"] != "undecided"}
-    todo = [(t, budget, seconds) for k, t in shrink_tasks(read_lines(out / RECORDS)).items() if k not in done]
+    done = {(s["key"], s.get("run_id"), s.get("budget")) for s in read_lines(path) if s["status"] != "undecided"}
+    todo = [(t, budget, seconds) for k, t in shrink_tasks(read_lines(out / RECORDS)).items()
+            if (k, t["run_id"], budget) not in done]
     with path.open("a") as f:
         for result in _map(run_shrink, todo, workers):
             f.write(json.dumps(result) + "\n")

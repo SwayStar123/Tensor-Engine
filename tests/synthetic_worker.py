@@ -22,4 +22,12 @@ def _synthetic_worker(mode, marker=None):
         raise _Unpicklable("synthetic")
     if mode == "exit":
         os._exit(7)
+    if mode == "memory":
+        raise MemoryError("synthetic")
+    if mode == "interrupt":
+        raise KeyboardInterrupt
+    if mode == "sysexit":
+        raise SystemExit(0)
+    if mode == "unpicklable_result":
+        return lambda: None
     return {"status": "ran", "value": mode}

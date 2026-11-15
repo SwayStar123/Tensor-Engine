@@ -507,6 +507,8 @@ class Reshape(Gather, Primitive):
             model_axes = ("B", "P", "K", *op.inputs[0].dims)
             out = model.fixed_map(xs[0], fn, axes, name, expected_axes=model_axes,
                                   segments=regroup(op, model.layout.base))
+            if out.shape[:3 - len(removed)] != tuple(n for i, n in enumerate(xs[0].shape[:3]) if i not in removed):
+                raise NotImplementedError(f"{name}: a physical_shape must keep the leading (B, P, K) axes")
         else:
             out = model.linear_map(op, xs[0], fn, name)
         if xs[0].mask is not None:

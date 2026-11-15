@@ -4,13 +4,14 @@ import json
 import math
 import multiprocessing
 import random
-import subprocess
 import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
+import scipy
 import torch
 
 from experiments import tp_reference as runner
@@ -124,9 +125,9 @@ def test_shrink_tasks_take_each_groups_smallest_recipe():
                record("zoo", "mlp", "sgd", _row("delta", "h", "real", "TP smaller"))]
     assert shrink_tasks(records) == {
         '["forward", "act", "TP smaller"]': {"key": '["forward", "act", "TP smaller"]', "seed": small,
-                                             "optimizer": "adam", "steps": 1},
+                                             "optimizer": "adam", "steps": 1, "run_id": None},
         '["grad", "act", "TP smaller"]': {"key": '["grad", "act", "TP smaller"]', "seed": small,
-                                          "optimizer": "adam", "steps": 3}}
+                                          "optimizer": "adam", "steps": 3, "run_id": None}}
 
 
 def test_generic_bases_split_a_dim_over_its_declared_part():
@@ -277,7 +278,8 @@ def test_timed_task_carries_the_workers_exception_and_loss():
 
 @pytest.mark.parametrize("mode, status, message", [
     ("refuse", "rejected", "ValueError: synthetic failure"), ("crash", "crashed", "RuntimeError: synthetic crash"),
-    ("exit", "worker_lost", None), ("retry", "ran", None)])
+    ("exit", "worker_lost", None), ("memory", "worker_lost", None), ("interrupt", "worker_lost", None),
+    ("sysexit", "worker_lost", None), ("unpicklable_result", "crashed", None), ("retry", "ran", None)])
 def test_timed_record_classifies_by_the_exception_type(mode, status, message):
     record = timed_record(_synthetic_worker, (mode,), 60)
     assert record["status"] == status
@@ -421,60 +423,48 @@ def test_run_identity_includes_optimizer_and_settings_but_not_the_deadline():
     assert identity != runner.run_identity("other", settings, ADAM)
 
 
-def test_first_party_files_are_the_loaded_modules_under_the_root_only(tmp_path):
-    inside, other = tmp_path / "pkg" / "a.py", tmp_path.parent / "elsewhere.py"
-    inside.parent.mkdir()
-    inside.write_text("")
-    modules = [SimpleNamespace(__file__=str(inside)), SimpleNamespace(__file__=str(other)),
-               SimpleNamespace(__file__=str(tmp_path / "data.so")), SimpleNamespace()]
-    assert runner.first_party_files(tmp_path.resolve(), modules) == [inside.resolve()]
+def _tree(root):
+    (root / "tensor_engine").mkdir(parents=True)
+    for tree in runner.SOURCE_TREES[1:]:
+        (root / tree).mkdir()
+    (root / "pyproject.toml").write_text("# deps\n")
+    return root / "tensor_engine" / "lazy.py"
 
 
-def test_code_identity_hashes_the_lazily_imported_sources():
-    root = Path(runner.__file__).resolve().parents[1]
-    runner.code_identity()
-    loaded = {p.relative_to(root).as_posix() for p in runner.first_party_files(root, list(sys.modules.values()))}
-    assert {"experiments/timed.py", "tests/cached.py", "tests/tp_models.py", "tools/desiderata_scan.py"} <= loaded
-
-
-def test_code_identity_changes_with_a_hashed_file_and_torch(tmp_path, monkeypatch):
-    source = tmp_path / "module.py"
+def test_code_identity_covers_a_module_nobody_imported(tmp_path):
+    """Modules imported lazily (inside a function) are hashed too: the identity reads the source trees, not
+    `sys.modules`."""
+    source = _tree(tmp_path)
     source.write_text("# a\n")
-    (tmp_path / "pyproject.toml").write_text("# deps\n")
-    monkeypatch.setattr(runner, "__file__", str(tmp_path / "experiments" / "tp_reference.py"))
-    monkeypatch.setattr(runner, "first_party_files", lambda root, modules: [source])
-    original = runner.code_identity()
+    original = runner.code_identity(tmp_path)
     source.write_text("# b\n")
-    edited = runner.code_identity()
-    assert edited != original
-    monkeypatch.setattr(runner.torch, "__version__", "0.0.0")
-    assert runner.code_identity() != edited
+    assert runner.code_identity(tmp_path) != original
 
 
-_COVERAGE_PROBE = """
-import sys
-from pathlib import Path
-from experiments import tp_reference as r
-root = Path(r.__file__).resolve().parents[1]
-r.code_identity()
-hashed = set(r.first_party_files(root, list(sys.modules.values())))
-for source, names in (("corpus", r.corpus()), ("zoo", r.zoo()), ("fuzz", ["1"])):
-    for name in list(names)[:int(sys.argv[1])]:
-        try:
-            r.graph_of(source, name)
-        except Exception:       # a frontend refusal still imported what it needed
-            pass
-after = set(r.first_party_files(root, list(sys.modules.values())))
-print(*sorted(p.relative_to(root).as_posix() for p in after - hashed))
-"""
+@pytest.mark.parametrize("tree", runner.SOURCE_TREES)
+def test_code_identity_changes_with_every_source_tree(tmp_path, tree):
+    _tree(tmp_path)
+    original = runner.code_identity(tmp_path)
+    (tmp_path / tree / "added.py").write_text("")
+    assert runner.code_identity(tmp_path) != original
 
 
-def test_hashed_sources_cover_every_module_the_graph_sources_import():
-    """A module first imported while a graph is built (traced) must already be hashed by `code_identity`."""
-    root = Path(runner.__file__).resolve().parents[1]
-    done = subprocess.run([sys.executable, "-c", _COVERAGE_PROBE, "6"], cwd=root, capture_output=True, text=True,
-                          check=True, timeout=900)
-    assert done.stdout.strip() == "", f"modules imported after the identity was taken: {done.stdout}"
+@pytest.mark.parametrize("library", [torch, np, scipy])
+def test_code_identity_changes_with_pyproject_and_library_versions(tmp_path, monkeypatch, library):
+    _tree(tmp_path)
+    original = runner.code_identity(tmp_path)
+    monkeypatch.setattr(library, "__version__", "0.0.0")
+    assert runner.code_identity(tmp_path) != original
+    monkeypatch.undo()
+    (tmp_path / "pyproject.toml").write_text("# other\n")
+    assert runner.code_identity(tmp_path) != original
+
+
+def test_code_identity_of_the_real_checkout_covers_the_lazily_imported_engine_modules():
+    sources = {p.relative_to(runner.ROOT).as_posix() for t in runner.SOURCE_TREES
+               for p in (runner.ROOT / t).rglob("*.py")}
+    assert {"tensor_engine/step_constants.py", "tensor_engine/probes.py", "experiments/timed.py",
+            "tools/desiderata_scan.py"} <= sources
 
 
 @pytest.mark.parametrize("status", RETRIED + ("crashed",))
@@ -518,3 +508,55 @@ def test_summary_does_not_count_duplicate_successful_rows():
     assert dict(summary(records)["status"]) == {("zoo", "sgd", "timed_out"): 1}
     records.append({**record, "run_id": "new-code"})
     assert dict(summary(records)["kinds"]) == {("zoo", "sgd", "real"): 1}
+
+
+def test_a_shrink_is_redone_when_the_source_run_or_the_budget_changes(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(args):
+        task, budget, seconds = args
+        calls.append((task["run_id"], budget))
+        return {**task, "budget": budget, "settings": {}, "status": "shrunk"}
+    monkeypatch.setattr(runner, "run_shrink", fake)
+    monkeypatch.setattr(runner, "_map", lambda fn, items, workers: map(fn, items))
+
+    def source(run_id):
+        (tmp_path / runner.RECORDS).write_text(json.dumps(
+            {"source": "fuzz", "graph": "30", "optimizer": "adam", "status": "ran", "run_id": run_id,
+             "rows": [_row("forward", "h", "real", "TP smaller")]}) + "\n")
+    source("code-a")
+    runner.shrink(tmp_path, 5, 10, 1)
+    runner.shrink(tmp_path, 5, 10, 1)
+    assert calls == [("code-a", 5)]
+    runner.shrink(tmp_path, 6, 10, 1)
+    source("code-b")
+    runner.shrink(tmp_path, 6, 10, 1)
+    assert calls == [("code-a", 5), ("code-a", 6), ("code-b", 6)]
+
+
+def test_a_run_with_no_row_is_listed_in_the_summary():
+    ran = {"source": "zoo", "graph": "a", "optimizer": "sgd", "status": "ran", "run_id": "x", "rows": [],
+           "settings": {"steps": 3}}
+    s = summary([ran])
+    assert s["empty"] == ["zoo/a/sgd"]
+    assert "ran with no row" in format_summary(s) and "  zoo/a/sgd" in format_summary(s)
+
+
+def test_a_failing_fixed_point_keeps_the_limit_rows_and_is_reported(monkeypatch):
+    row = SimpleNamespace(quantity="forward", name="h", step=0, engine=None, tp=None, kind="agree", verdict="agree",
+                          note="")
+    monkeypatch.setattr(runner, "derive_for", lambda graph, optimizer: SimpleNamespace(issues=[]))
+    monkeypatch.setattr(runner, "base_lr", lambda graph, optimizer: 1.0)
+    monkeypatch.setattr(runner, "op_kinds", lambda graph: {})
+    monkeypatch.setattr(runner, "limit_reference",
+                        lambda *a, **k: SimpleNamespace(rows=[row], applicable=True, out_of_reach=[]))
+
+    def refuse(derivation, optimizer):
+        raise ValueError("no fixed point")
+    monkeypatch.setattr(runner, "orders", refuse)
+    entry = runner._entry(None, {}, {}, ADAM, {}, False)
+    assert entry["status"] == "ran" and len(entry["rows"]) == 1 and entry["fixed_point"] is None
+    assert "no fixed point" in entry["fixed_point_error"] and "stage" not in entry
+    s = summary([{"source": "zoo", "graph": "a", "optimizer": "adam", "run_id": "x", "settings": {"steps": 3},
+                  **entry}])
+    assert [k[0] for k in s["reach"]] == ["fixed_point"]
