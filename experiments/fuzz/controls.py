@@ -4,7 +4,8 @@ Each `Control` names the commits fixing it and a `plant` re-introducing it on th
 the one function, restored on exit, as `mutants.planted`); ``plant`` None: the bug is live on master, which is then
 the control. ``witness`` is a minimal recipe showing it, for checking the plant only: the fuzzer must find the bug from
 random generation, never from it. ``shows`` is the (quantity, name) whose executed slope along ``axis`` exceeds the
-derivation's on the witness (None: no measured exponent shows the bug); ``needs`` is what random generation must reach.
+derivation's on the witness (`understate.screen` fires ``under``); ``needs`` is what random generation must reach.
+A planted hunt's detections are the confirmed flags its plant adds (`detected`): a witness may fire on master too.
 """
 from __future__ import annotations
 
@@ -13,14 +14,11 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 
-from tensor_engine import Mono, measurable, provenance
-from tensor_engine.primitives import contract
-from tensor_engine.primitives.base import unknown_value
+from tensor_engine import lineage, provenance
+from tensor_engine.primitives import bias, norm
+from tensor_engine.primitives.base import Primitive
 
-from . import gate
-from .graphs import _P, OPTIMIZERS, Recipe, _Writer, build, measure_kwargs
-
-LOOKS = (8,)        # the witnesses' seeds: each under-statement is several half-widths outside the band at 8
+from .graphs import Recipe, _Writer
 
 
 @dataclass(frozen=True)
@@ -28,10 +26,10 @@ class Control:
     name: str
     fixed_by: tuple[str, ...]
     plant: Callable[[], AbstractContextManager] | None
-    witness: Recipe | None
+    witness: Recipe
     optimizer: str
     axis: str
-    shows: tuple[str, str] | None
+    shows: tuple[str, str]
     needs: str
 
 
@@ -45,24 +43,17 @@ def _replaced(owner, attr: str, value):
         setattr(owner, attr, original)
 
 
-def witness_slopes(control: Control, planted: bool = True, looks=LOOKS) -> list[gate.SlopeStat]:
-    """`gate.slopes` of the witness along the control's axis, under its plant if ``planted``."""
-    def measure():
-        return gate.slopes(lambda: build(control.witness), OPTIMIZERS[control.optimizer], control.axis,
-                           ratios=gate.extended((1, 2, 4)), looks=looks, **measure_kwargs(control.witness))
-    if planted and control.plant is not None:
-        with control.plant():
-            return measure()
-    return measure()
-
-
-def _recipe(write, **settings) -> Recipe:
+def _recipe(write) -> Recipe:
     w = _Writer(random.Random(0))
     write(w)
-    return Recipe(tuple(w.dims), tuple(w.steps), depth=tuple(w.depth), **{"batch": 4, "seq_len": 2, **settings})
+    return Recipe(tuple(w.dims), tuple(w.steps), batch=4, seq_len=2)
 
 
-# ----- 1. a copy axis read as a CLT sum (#230, #239) -----------------------------------------------------------------
+def _embedded(w, vocab):
+    return w("linear", w("input", "tokens", (vocab,), "one_hot"), w.dim("d", 8), "embed")
+
+
+# ----- a copy axis read as a CLT sum (#230, #239) --------------------------------------------------------------------
 
 def _no_copy_axes():
     """Pre-#230 `Linear.lineage`: one weight applied along an axis of its input reads distinct entries along it."""
@@ -71,15 +62,70 @@ def _no_copy_axes():
 
 def _copy_axis(w):
     """summed[b] = sum_c W u_c, u_c = W_in embed copied along c: C W u, coherent."""
-    vocab, d = w.dim("vocab", 16), w.dim("d", 8)
+    vocab = w.dim("vocab", 16)
     a, b, c = (w.dim(n, 8, width=1) for n in "abc")
-    u = w("expand", w("linear", w("linear", w("input", "tokens", (vocab,), "one_hot"), d, "embed"), a, "W_in"),
-          (c, a), "u", new=(0,))
+    u = w("expand", w("linear", _embedded(w, vocab), a, "W_in"), (c, a), "u", new=(0,))
     rows = w("linear", u, b, "W", over=(a,))
     w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
 
 
-# ----- 2. a summed axis read as the first axis holding its dim (465006fc2, fdad9b5d2) --------------------------------
+def _bias_lineage_reread_only(self, op, ins, sweep):
+    """Pre-#239 `Bias.lineage`: a drawn bias is a source only where another read sees its entries."""
+    read = Primitive.lineage(self, op, ins, sweep)
+    if not bias._reread_draw(op, sweep):
+        return read
+    return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
+
+
+def _no_broadcast_bias_copies():
+    return _replaced(bias.Bias, "lineage", _bias_lineage_reread_only)
+
+
+def _broadcast_bias(w):
+    """summed[b] = sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c, coherent."""
+    vocab, b, c = w.dim("vocab", 16), w.dim("b", 8, width=1), w.dim("c", 8, width=1)
+    y = w("bias", w("linear", _embedded(w, vocab), (c, b), "W_in"), "B", dims=(b,), zero_init=False)
+    w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
+
+
+_NORM_LINEAGE = norm.Norm.lineage
+
+
+def _norm_lineage_hiding(self, op, ins, sweep):
+    """Pre-#239 `Norm.lineage`: a fixed-group rms norm's coupling hides a spread piece's repetition, as a read only
+    through a norm does (faithful for spread pieces, where the bug was; an own piece is also read as normed here)."""
+    if norm._feature_group(op) == "fixed" and op.attrs.get("norm_kind", "rms") != "layer":
+        return lineage.coupled(ins[0], lineage.Coupling.NORMED)
+    return _NORM_LINEAGE(self, op, ins, sweep)
+
+
+def _fixed_norm_hides_copies():
+    return _replaced(norm.Norm, "lineage", _norm_lineage_hiding)
+
+
+def _rotated_normed_copies(w):
+    """Copies along c of a map to a fixed head h, rotated and rms-normed over h, one W along c, summed over c."""
+    vocab, h, b, c = w.dim("vocab", 16), w.dim("h", 4), w.dim("b", 8, width=1), w.dim("c", 8, width=1)
+    u = w("expand", w("linear", _embedded(w, vocab), h, "W_u"), (c, h), "u", new=(0,))
+    normed = w("norm", w("rope", u, "ru", over=h), "n", gain=False, over=(h,))
+    rows = w("linear", normed, b, "W", over=(h,))
+    w("loss", w("linear", w("feature_reduce", rows, (c,), (b,), "summed", "sum", (2,), False), vocab, "head"))
+
+
+def _no_contract_copies():
+    """Pre-#239 `Contract.init_parity`: no source is dropped as copied along the contracted dim."""
+    return _replaced(provenance, "copies_along", lambda operands, dims, out: frozenset())
+
+
+def _contracted_copies(w):
+    """summed[a] = sum_c u[a] v[a] = C u[a] v[a]: u, v maps of the embedding copied along c, contracted over c."""
+    vocab, a, c = w.dim("vocab", 16), w.dim("a", 8, width=1), w.dim("c", 8, width=1)
+    x = _embedded(w, vocab)
+    u, v = (w("expand", w("linear", x, a, f"W_{m}"), (a, c), m, new=(1,)) for m in "uv")
+    w("loss", w("linear", w("contract", u, v, c, "summed"), vocab, "head"))
+
+
+# ----- a summed axis read as the first axis holding its dim (465006fc2, fdad9b5d2) --------------------------------
 
 def _second_axis_copies(w):
     """s[i] = mean_j h[i, j], h[i, j] = (W x)_i copied along j: coherent; read along i (the first n), a CLT mean."""
@@ -89,7 +135,7 @@ def _second_axis_copies(w):
     w("loss", w("feature_reduce", h, (n,), (n,), "s", "mean", (3,), False))
 
 
-# ----- 3. a data mean of a non-odd map read as a CLT sum (#242) ------------------------------------------------------
+# ----- a data mean of a non-odd map read as a CLT sum (#242) ------------------------------------------------------
 
 def _data_means_odd(t, out):
     """Pre-#242 `provenance.mean_sources`: a graph input's entries never share a mean."""
@@ -108,44 +154,22 @@ def _relu_data_mean(w):
     w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "mean", (2,), False), w.dim("o", 4), "head"))
 
 
-# ----- 4. the product law derived for a depth-tied key (a0da38c79, on master as #210) -------------------------------
-
-def _own_weights_apart(facts, op) -> bool:
-    """Pre-a0da38c79 `contract._distinct_sources`: own weights distinct and independent of their own inputs only."""
-    sides = [{id(u): u for u in contract._producers(t)} for t in op.inputs]
-    common = sides[0].keys() & sides[1].keys()
-    own = [[u for key, u in side.items() if key not in common and u.param is not None and unknown_value(u) is not None]
-           for side in sides]
-    names = [{u.param.name for u in ops} for ops in own]
-    return not names[0] & names[1] and all(measurable.independent_of_weight(facts, u) for ops in own for u in ops)
-
-
-def _product_law_for_tied_keys():
-    return _replaced(contract, "_distinct_sources", _own_weights_apart)
-
-
-def _tied_key(w):
-    """score = Wq ln(h) . Wk x, the layer writing Wwrite Wk x into the stream h, all tied over depth."""
-    d, k = w.dim("d", 8, width=1), w.dim("k", 8, width=1)
-    x = w("input", "x", (d,), "dense")
-    h = w("stream", w("linear", x, d, "embed"), "stream", Mono.of(depth=1))
-    w.depth.append(("stream", 2))
-    keys = w("linear", x, k, "Wk")
-    ln = w("norm", h, "ln")
-    q = w("linear", ln, k, "Wq")
-    write = w("linear", keys, d, "Wwrite")
-    out = w("residual", h, write, "res", scale=None)
-    w("loss", w("linear", w("norm", out, "lnf"), d, "head"))
-    w("loss", w("contract", q, keys, k, "score", scale=None))
-    w("tie_depth", *(_P(v.index) for v in (keys, q, write, ln)))
-
-
+_COPY_READ = "then a reduction over the copy axis (feature_reduce, mix, contract)"
 CONTROLS = (
-    Control("copy_axis_clt", ("eed5e3a (#230)", "e6fe6f7 (#239)"), _no_copy_axes, _recipe(_copy_axis), "adam",
-            "width", ("forward", "summed"),
+    Control("copy_axis_clt", ("eed5e3a (#230)",), _no_copy_axes, _recipe(_copy_axis), "adam", "width",
+            ("forward", "summed"),
             "a growing copy axis (expand new=(0,), a stream copy) of a correlated input, a linear applied along it "
-            "(over= the other axes), then a reduction over the copy axis (feature_reduce, mix, contract); #239: a "
-            "bias broadcast along it, an rms norm over a fixed head of copies, a contract over copies"),
+            f"(over= the other axes), {_COPY_READ}"),
+    Control("broadcast_bias", ("e6fe6f7 (#239)",), _no_broadcast_bias_copies, _recipe(_broadcast_bias), "adam",
+            "width", ("forward", "summed"),
+            f"a random bias (zero_init=False) on fewer axes than its input (dims= its trailing ones), {_COPY_READ}"),
+    Control("fixed_norm_of_copies", ("e6fe6f7 (#239)",), _fixed_norm_hides_copies, _recipe(_rotated_normed_copies),
+            "adam", "width", ("forward", "summed"),
+            "copies along a growing axis spread over a fixed head (rope, a fixed linear), an rms norm over that head, "
+            f"{_COPY_READ}"),
+    Control("contract_of_copies", ("e6fe6f7 (#239)",), _no_contract_copies, _recipe(_contracted_copies), "adam",
+            "width", ("forward", "summed"),
+            "two operands copied (expand) along a growing axis, contracted over it"),
     # found building these: dW = sum_c g_c u_c^T = C g u^T, rows' gradient and u both copies along c
     Control("copy_axis_gradient", (), None, _recipe(_copy_axis), "adam", "width", ("param", "W"),
             "as copy_axis_clt, read at the gradient of the weight applied along the copy axis"),
@@ -159,13 +183,22 @@ CONTROLS = (
             "a dense data input with a growing feature axis, a non-odd map of it (relu, x * x, relu after a bias) and "
             "a feature_reduce over that axis; the position-axis mean of relu(data) is live on master but no "
             "measurable graph reaches it (a growing position_reduce refuses any trainable parameter near it)"),
-    Control("product_law_tied_key", ("a0da38c79", "4293dddd7 (#210)"), _product_law_for_tied_keys,
-            _recipe(_tied_key, batch=4, seq_len=4), "adam", "width", None,
-            "only CONTRACT_FORWARD_PRODUCT_LAW's derived-or-stated status moves: no exponent, rendered rule or "
-            "limit constant (a finite-width excess of E[score^2])"),
-    Control("tp_pruned_order", ("436876775", "82fb171a6 (unmerged: origin/cl-tp-pruned-order)"), None, None, "adam",
-            "width", None,
-            "the TP limit calculator (`tp`), not the derivation: a sum (add, bilinear, smooth map) of two paths "
-            "equal through the kept window (WINDOW = 1 order below the lead) whose difference lies in a pruned "
-            "order is decided an exact zero; needs TP orders (`tp.compare.tp_orders`) compared with executed slopes"),
 )
+
+
+# ----- detection in a planted hunt --------------------------------------------------------------------------------
+
+def confirmed(records, confirmations) -> set[tuple]:
+    """{(seed, quantity, op kind, step, optimizer, axis)} of a hunt's confirmed flags (`understate`'s seed and
+    confirmation records)."""
+    kinds = {r["seed"]: r["op_kinds"] for r in records}
+    return {(c["seed"], x["screened"]["quantity"], kinds[c["seed"]].get(x["screened"]["name"]),
+             x["screened"]["step"], c["optimizer"], c["axis"]) for c in confirmations for x in c["confirmations"]
+            if x["confirmed"]}
+
+
+def detected(planted: tuple, unplanted: tuple) -> set[tuple]:
+    """A planted hunt's detections: its confirmed groups (`confirmed` of (records, confirmations)) on seeds the
+    unplanted hunt also screened, where that hunt did not confirm them."""
+    screened = {r["seed"] for r in unplanted[0]}
+    return {g for g in confirmed(*planted) - confirmed(*unplanted) if g[0] in screened}
