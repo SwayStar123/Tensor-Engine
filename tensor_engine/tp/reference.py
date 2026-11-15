@@ -153,11 +153,8 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
         unsettled = OutOfReach("run", "run refusal", "unsettled", "; ".join(derivation.unsettled))
         return Reference(out_of_reach=gaps or [unsettled])
     rules = parameterize(derivation, optimizer) if rules is None else rules
-    try:
+    if not gaps or graph.params.keys() <= rules.keys():    # planted rules missing a parameter: the op gaps stand
         gaps += transform_gaps(graph, optimizer, rules)
-    except ValueError:      # planted rules missing a parameter (`rule_for`): the op gaps stand without them
-        if not gaps:
-            raise
     if gaps:
         return Reference(out_of_reach=gaps)
     try:
