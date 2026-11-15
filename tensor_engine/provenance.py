@@ -54,7 +54,7 @@ from .claims.core import regimes_active
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, is_mono, mono_max
 from .bitmask import Registry
-from .graph import DENSE, Graph, Param, Tensor, along_scale
+from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -172,10 +172,10 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
-    random matrix (`Primitive.law`), or a sum over a growing dim read independent (a `Contraction` of the output: its
-    CLT fluctuation, whose parity is the deterministic limit's). The data's flips are not read (`mean_sources`)."""
-    records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
-    return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
+    random matrix (`Primitive.law`), or a sum over growing dims read CLT along one (a `Contraction` of the output: terms
+    sharing a nonzero mean would make every dim coherent). The data's flips are not read (`mean_sources`)."""
+    records = [c.clt for c in out.contractions if c.op == name and c.of_output]
+    return (out.law.get(name) == "gaussian" or bool(records) and all(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
@@ -193,6 +193,14 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
     one source entry at several coordinates along it, or may share a nonzero mean (`mean_sources`)."""
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
+
+
+def repeated_dims(read: dict, t: Tensor, dims) -> dict[Dim, list[str]]:
+    """Per dim of ``dims`` (a sum's summed dims of ``t``), the sources ``read`` (``t``'s lineage, or one laid out as
+    ``t``) reads one entry of at two coordinates differing along it, whatever their other summed coordinates
+    (`lineage.repeated_along`)."""
+    axes = tuple(t.dims.index(d) for d in dims)
+    return {d: lineage.repeated_along(read, axis, d.base_size, axes) for d, axis in zip(dims, axes)}
 
 
 def copies_along(operands, dims, out) -> frozenset:
@@ -239,23 +247,33 @@ def kind_of(p: Param) -> str:
 
 @dataclass
 class Contraction:
-    """A sum over a growing dim at init: a linear use summing over its growing side, or a contract."""
+    """A sum over growing dims at init (a linear use summing over its growing side, a contract, a feature reduction, a
+    mix), its verdict per summed dim: coherent (LLN, size n) or CLT (size sqrt(n)). A dim is read CLT only where any
+    two terms whose coordinates differ along it (whatever their other summed coordinates) are uncorrelated, and terms
+    sharing a nonzero mean make every dim coherent: Var(sum) <= s^2 prod_coherent n^2 prod_CLT n."""
     op: str                  # output tensor name
     kind: str                # the op kind ("linear", "contract")
-    coherent: bool           # E[...] can be nonzero (LLN); False: exactly zero (CLT fluctuation)
-    engine: bool             # what the engine's forward rule assumes by default: since round 2 the derived value
-                             # (Assumptions.init_coherent defaults to this analysis), or contract(a, a)
+    over: tuple[Dim, ...]    # the growing dims it sums over
+    coherent: tuple[Dim, ...]   # those read coherent (the others CLT): a nonempty one makes E[...] possibly nonzero
+    engine: tuple[Dim, ...]  # those the engine's forward rule reads coherent: the derived ones by default
+                             # (Assumptions.init_coherent), or every one of contract(a, a)
     reason: str
     self_contraction: bool = False   # contract(a, a): the engine reads its diagonal whatever init_coherent says
     lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
 
+    @property
+    def clt(self) -> tuple[Dim, ...]:
+        """The summed dims read CLT."""
+        return tuple(d for d in self.over if d not in self.coherent)
+
     def __str__(self) -> str:
-        tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
-        eng = "coherent" if self.engine else "independent"
-        flag = "" if self.coherent == self.engine else "   <-- engine assumes " + eng
-        return f"{self.op:14s} {self.kind:8s} {tag:18s} {self.reason}{flag}"
+        def verdict(coherent):
+            return ("coherent (LLN)" if not set(self.over) - set(coherent) else "independent (CLT)" if not coherent
+                    else "coherent along " + ", ".join(d.name for d in coherent) + ", else CLT")
+        flag = "" if set(self.coherent) == set(self.engine) else "   <-- engine assumes " + verdict(self.engine)
+        return f"{self.op:14s} {self.kind:8s} {verdict(self.coherent):18s} {self.reason}{flag}"
 
 
 @dataclass
@@ -871,17 +889,19 @@ def stated_for(stated: Stated, labels) -> Stated:
     return replace(stated, statement=f"{', '.join(dict.fromkeys(labels))}: {stated.statement}")
 
 
-def coherence_disagreements(graph: Graph, init_coherent: tuple[Tensor, ...] | None = None) -> list[Contraction]:
-    """Growing contractions whose derived init coherence differs from the engine's tensor override."""
+def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = None
+                             ) -> list[Contraction]:
+    """Growing contractions whose derived init coherence differs from the engine's per-dim override."""
     from .assumptions import Assumptions
-    from .rules import init_coherent as selected_coherence
+    from .rules import coherent_dims
 
     assumptions = Assumptions(init_coherent=init_coherent)
     out = []
     for c in init_coherence(graph):
-        op = graph.tensors[c.op].producer
-        engine = c.engine if init_coherent is None else selected_coherence(op, assumptions) or c.self_contraction
-        if c.coherent != engine:
+        named = coherent_dims(graph.tensors[c.op].producer, assumptions)
+        engine = c.engine if init_coherent is None else c.over if c.self_contraction else tuple(
+            d for d in c.over if d.name in named)
+        if set(c.coherent) != set(engine):
             out.append(replace(c, engine=engine))
     return out
 

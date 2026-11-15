@@ -81,11 +81,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     max-min-plus systems on the certified atlas terminates exactly.
   - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
     refusal with a reason.
-  - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums); "unit crossover
-    constant" (145 lists) rests on what no Lean statement fixes: propagation_split's share base in its leading term
-    (140 lists, sole source of 130; `transpose_reuse_mixed` bounds it by 1, sound only in a dropped term),
-    route_weights_split's constants (proved for one descent step; sole source of 5), residual_forward's base scales,
-    the norm eps moment's base value.
+  - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
+    propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
+    it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
+    of 5), residual_forward's base scales, the norm eps moment's base value.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
@@ -305,9 +304,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
 - **Copy-axis coherence, over-stated (findings 2026-11-12, 2026-11-13).** A partly correlated prefix axis; relu
-  means that cancel (`zero_mean`'s parity heuristic). A sum over a copy axis and a CLT axis together (C√B; a
-  feature_reduce or a `contract` over both) reads coherent over both: it needs a per-axis verdict (each summed axis
-  coherent or CLT, the size the product of their counts' powers), not one bool per `Contraction`.
+  means that cancel (`zero_mean`'s parity heuristic). A contraction odd only under sources its operands' lineages
+  do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):
+  CLT by its Gaussian rows, which the lineage does not certify.
   - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
     source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though

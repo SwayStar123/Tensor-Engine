@@ -688,6 +688,88 @@ theorem genFwdHyp_linear_init (o : FOp) (σ k : Exp) (μ g : Option Exp) (hk : o
     rw [hp]
     exact linear_init_forward_reads o.op _ σ k _ μ g o.ctx hf hcoh qx qy s2 kk n hx hs2 hkk hn h0 hid
 
+/-- A contraction of distinct operands read coherent at init along some contracted dims (`coherentSizeOf`, of count
+    `c = N^coh`) is read by its generated rule from claims.CONTRACT_SELF_DIAGONAL over those dims and
+    claims.EQUICORRELATED_SUM (independent) over the rest (`m = N^(over - coh)`): `hid`, E[S²] ≤ K kk c² m qx qy, the
+    bound of a sum whose terms differing along a CLT dim are uncorrelated. -/
+theorem contract_coherent_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (o x y k : Exp) (rest : List Exp)
+    (p : Option ParamScales) (ctx : Ctx) (hs : op.sameInputs = false) (hcoh : initCoherent op ctx.assumptions = true)
+    (ho : op.over = some o) (hf : ctx.factor = some k) (qx qy qz kk c m : ℝ → ℝ) (hx : Upper A r qx x)
+    (hy : Upper A r qy y) (hkk : Upper A r kk k)
+    (hc : ∀ N : ℝ, 1 ≤ N → c N = N ^ val A r (coherentSizeOf op ctx.assumptions))
+    (hm : ∀ N : ℝ, 1 ≤ N → m N = N ^ val A r (o.sub (coherentSizeOf op ctx.assumptions)))
+    (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * c N ^ 2 * m N * qx N * qy N)) :
+    Reads A r { op, xs := x :: y :: rest, p, ctx } Gen.contract.forward qz := by
+  let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else if nm = "b" then qy
+    else if nm = "size" then (fun N => c N ^ 2) else kk
+  have e1 : Q "a" = qx := by simp [Q]
+  have e2 : Q "b" = qy := by simp [Q]
+  have e3 : Q "size" = fun N => c N ^ 2 := by simp [Q]
+  have e4 : Q "factor" = kk := by simp [Q]
+  have nm := count_nonneg hm
+  have nq : Nonneg fun N => kk N * c N ^ 2 * qx N * qy N := fun N hN =>
+    mul_nonneg (mul_nonneg (mul_nonneg (h0.2.2 N hN) (sq_nonneg _)) (h0.1 N hN)) (h0.2.1 N hN)
+  refine Reads.iteFalse ?_ (Reads.iteTrue ?_ (Reads.sum (qa := fun N => kk N * c N ^ 2 * qx N * qy N) (qb := m)
+    (Reads.claim Q ?_ ?_ (fun h => by simp at h) (fun h => by simp at h) 1 ?_) (Reads.leaf ?_) ⟨nq, nm⟩ K ?_))
+  · intro s v s' h
+    simp [holds, Env.flag, hs] at h
+    exact (Prod.mk.inj (ok_pure_inj h)).1.symm
+  · intro s v s' h
+    simp [holds, Env.flag, hcoh] at h
+    exact (Prod.mk.inj (ok_pure_inj h)).1.symm
+  · intro nm N hN
+    simp only [Q]
+    split_ifs
+    · exact h0.1 N hN
+    · exact h0.2.1 N hN
+    · exact sq_nonneg _
+    · exact h0.2.2 N hN
+  · intro s vals s' h nv hnv
+    simp [evalArgs, eval, Env.var, need, nth, hf] at h
+    obtain ⟨rfl, -⟩ := h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hnv
+    rcases hnv with rfl | rfl | rfl | rfl <;>
+    · refine Or.inr ⟨_, rfl, fun t ht p hp hpn => ?_⟩
+      simp only [CONTRACT_SELF_DIAGONAL, List.mem_singleton] at ht
+      subst ht
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl | rfl <;> simp [e1, e2, e3, e4] at hpn ⊢
+      all_goals first | exact hx | exact hy | exact upper_count hc | exact hkk
+  · intro N hN
+    simp [claimSum, termProd, CONTRACT_SELF_DIAGONAL, Q]
+    linarith [mul_comm (kk N * c N ^ 2) (qx N * qy N)]
+  · intro s ts s' hrun _
+    simp [eval, Env.var, Env.str, need, oneTerm, ho] at hrun
+    have heff : effectiveCount (o.sub (coherentSizeOf op ctx.assumptions)) "independent" Exp.one
+        = pure ((o.sub (coherentSizeOf op ctx.assumptions)).smul 1) := by
+      simp [effectiveCount, Claim.value, EQUICORRELATED_SUM]
+    refine sumGains_sound hr _ _ Exp.one "independent" heff s ts s' hrun m m m hm
+      (fun N hN => by rw [hm N hN, val_smul]; simp) 1 fun N hN => ?_
+    have := div_nonneg (sq_nonneg (m N)) (nm N hN)
+    linarith
+  · intro N hN
+    calc qz N ≤ K * (kk N * c N ^ 2 * m N * qx N * qy N) := hid N hN
+      _ = K * ((kk N * c N ^ 2 * qx N * qy N) * m N) := by ring
+
+/-- **`GenFwdHyp` for a contraction of distinct operands coherent at init along some contracted dims**, from
+    `contract_coherent_forward_reads`' hypotheses. -/
+theorem genFwdHyp_contract_coherent (hr : ∀ a, 0 ≤ r a) (o : FOp) (over k : Exp) (hk : o.op.kind = "contract")
+    (hng : pretrainedShape o.p = false) (hs : o.op.sameInputs = false)
+    (hcoh : initCoherent o.op o.ctx.assumptions = true) (ho : o.op.over = some over) (hf : o.ctx.factor = some k)
+    (qx qy qz kk c m : ℝ → ℝ) (rest : List (ℝ → ℝ)) (hkk : Upper A r kk k)
+    (hc : ∀ N : ℝ, 1 ≤ N → c N = N ^ val A r (coherentSizeOf o.op o.ctx.assumptions))
+    (hm : ∀ N : ℝ, 1 ≤ N → m N = N ^ val A r (over.sub (coherentSizeOf o.op o.ctx.assumptions)))
+    (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * c N ^ 2 * m N * qx N * qy N)) :
+    GenFwdHyp A r o (qx :: qy :: rest) qz := by
+  refine ⟨Gen.contract, by simp [Gen.forwardRules, hk], hng, fun es hes => ?_⟩
+  cases hes with
+  | cons hx hes => cases hes with
+    | cons hy _ =>
+      exact contract_coherent_forward_reads hr o.op over _ _ k _ o.p o.ctx hs hcoh ho hf qx qy qz kk c m hx hy hkk hc
+        hm h0 K hid
+
 /-! ### A concrete graph through the generated rules -/
 
 /-- The graph op of an evaluator op (`Rules/Examples.lean`). -/

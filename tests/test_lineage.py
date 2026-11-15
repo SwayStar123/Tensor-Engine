@@ -597,7 +597,8 @@ def test_a_fixed_side_matrix_after_its_transpose_carries_what_was_fed_to_it():
 def test_a_tied_readout_of_the_stream_written_back_through_its_transpose_is_coherent():
     """The stream holds the tied W_r's transpose writes, so W_r's sum over it is coherent (LLN): z is Theta(1)."""
     from tensor_engine.exponents import Mono
-    coherence = {tied: {c.op: c.coherent for c in provenance.init_coherence(_readout(tied))} for tied in (False, True)}
+    coherence = {tied: {c.op: c.coherent == c.over for c in provenance.init_coherence(_readout(tied))}
+                 for tied in (False, True)}
     assert coherence == {False: {"W_r": False, "head": False}, True: {"W_r": True, "head": False}}
     assert derive_for(_readout(True), ADAM).forward["z"] == Mono()
 
@@ -857,7 +858,7 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
         graph = _trace(lambda m, x: F.scaled_dot_product_attention(m.a(x * x), m.b(x * x), m.b(x)), frozen,
                        **options).graph
         (contraction,) = [c for c in provenance.init_coherence(graph) if c.kind == "contract"]
-        return contraction.coherent, contraction.reason
+        return contraction.coherent == contraction.over, contraction.reason
     assert not scores()[0]
     assert scores(pretrained=True) == (True, "operands read pretrained a.weight, pretrained b.weight")
 
@@ -975,9 +976,10 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
         return scores
     packed = contraction(lambda m, x: m.packed(x).chunk(2, -1))
     assert not packed.coherent and "other entries of packed.weight" in packed.reason
-    assert contraction(lambda m, x: (m.a(x), m.a(x))).coherent
+    same = contraction(lambda m, x: (m.a(x), m.a(x)))
+    assert same.coherent == same.over
     frozen_packed = contraction(lambda m, x: m.packed(x).chunk(2, -1), _frozen_packed, pretrained=True)
-    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, pretrained packed.weight"
+    assert frozen_packed.coherent == frozen_packed.over and frozen_packed.reason == "operands share inp.weight, pretrained packed.weight"
 
 
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
@@ -1054,7 +1056,7 @@ def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
         subject = "weights and values"
     g.freeze("A", "B", pretrained=True)
     (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == kind]
-    assert contraction.coherent
+    assert contraction.coherent == contraction.over
     assert contraction.reason == f"{subject} share embed; {subject} read pretrained A, pretrained B"
 
 
@@ -1382,7 +1384,7 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     from fractions import Fraction
     g = _over_prefix(source, weight, consumer)
     (verdict,) = [c for c in provenance.init_coherence(g) if c.op == "summed"]
-    assert verdict.coherent == coherent
+    assert verdict.coherent == (verdict.over if coherent else ())
     derivation = derive_for(g, ADAM)
     count = g.dims["c"].size.get("width")
     exponent = (derivation.forward["summed"] - derivation.forward["W"]).get("width")
@@ -1390,14 +1392,14 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     assert abs(_growth(g, derivation, "summed", "W", {"a": 4, "b": 32}) / 8 ** float(exponent) - 1) < 0.15
 
 
-def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None) -> float:
-    """The executed growth of rms(out) / rms(ref) from width ratio 2 to 16 (base c = 16), its square averaged over 4
-    draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters filled with a
-    value (a "const" init law, which the executor does not draw)."""
+def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None, draws: int = 4) -> float:
+    """The executed growth of rms(out) / rms(ref) from width ratio 2 to 16 (base c = 16), its square averaged over
+    ``draws`` draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters
+    filled with a value (a "const" init law, which the executor does not draw)."""
     growth = []
     for ratio in (2, 16):
         squares = []
-        for seed in range(4):
+        for seed in range(draws):
             torch.manual_seed(seed)
             model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                                Shape({"vocab": 256, "d": 16, "c": 16, **sizes}, {"width": ratio}, {})).double()
@@ -1645,7 +1647,74 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     growth = _growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1})
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent == coherent
+    assert verdict.coherent == (verdict.over if coherent else ())
+
+
+def _over_two(op: str, source: str):
+    """A sum over the growing c and b together of terms t (with a fixed h), by ``op``: "feature_reduce" sums t,
+    "contract" t times a second tensor built alike from its own weights, "mix" sigmoid weights w[c, b, h] times t[c, b],
+    "linear" a weight W[o, (c, b)] times t (o fixed). ``source``: t is a map of the tokens copied along c ("copy_c"),
+    one map to (h, a) copied along c and then one W over a ("prefix": W's rows along b, copies along c), a map to h
+    copied along c and b ("copies"), a map to all of t's dims ("centred") or its relu ("shared_mean")."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h"), g.dim("o")
+    c, b, a = (g.dim(name, width=1) for name in "cba")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    dims = (c, b) if op == "mix" else (h, c, b)
+
+    def term(name):
+        if source == "copy_c":
+            return g.expand(g.linear(x, tuple(k for k in dims if k is not c), f"W_{name}"), dims, name,
+                            new=(dims.index(c),))
+        if source == "prefix":
+            u = g.expand(g.linear(x, (h, a), f"U_{name}"), (h, c, a), f"u_{name}", new=(1,))
+            return g.linear(u, b, name, over=(a,))
+        if source == "copies":
+            return g.expand(g.linear(x, h, f"W_{name}"), dims, name, new=(1, 2))
+        if source == "shared_mean":
+            return g.act(g.linear(x, dims, f"W_{name}"), "relu", name=name)
+        return g.linear(x, dims, name)
+    t = term("t")
+    if op == "feature_reduce":
+        out = g.feature_reduce(t, (c, b), (h,), "summed", "sum", (3, 4), False)
+    elif op == "contract":
+        out = g.contract(t, term("s"), over=(c, b), name="summed")
+    elif op == "mix":
+        out = g.mix(g.act(g.linear(g.input("other", vocab), (c, b, h), "W_w"), "sigmoid", name="w"), t, (c, b),
+                    "summed")
+    else:
+        out = g.linear(t, o, "summed", over=(c, b))
+    g.loss(g.linear(out, vocab, "head"))
+    return g
+
+
+# the summed dims a sum's terms correlate along: c alone where they copy one entry along it and read distinct ones
+# along b, both where they copy along both or share a nonzero mean, none where they read distinct entries; a linear's
+# weight entries are independent, so its terms correlate only through a shared mean, none here
+_COHERENT = {"copy_c": "c", "prefix": "c", "copies": "cb", "centred": "", "shared_mean": "cb"}
+_TWO_AXES = ([("feature_reduce", source) for source in _COHERENT] + [("contract", source) for source in _COHERENT]
+             + [("mix", source) for source in ("copy_c", "centred", "shared_mean")]
+             + [("linear", source) for source in ("copy_c", "copies", "shared_mean")])
+
+
+@pytest.mark.parametrize("op, source", _TWO_AXES)
+def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_alone(op, source):
+    """A sum over c and b together whose terms copy one entry along c but read distinct entries along b is C sqrt(B)
+    (exponent 3/2 at c, b ~ width), not the C B of one verdict for the whole sum: the per-dim verdict reads c coherent
+    and b CLT. Controls: terms copied along both (C B) or sharing a nonzero mean (a relu's: every dim coherent), terms
+    reading distinct entries (sqrt(C B)); a linear's independent weight entries leave its sum CLT along both whatever
+    its input. The derived growth of rms(summed) / rms(t) is the executed one (a sum over C B terms of few draws: 8
+    of them)."""
+    g = _over_two(op, source)
+    coherent = "" if op == "linear" else _COHERENT[source]
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert [d.name for d in verdict.over] == ["c", "b"] and "".join(d.name for d in verdict.coherent) == coherent
+    derivation = derive_for(g, ADAM)
+    assert dict((t.name, dims) for t, dims in derivation.assumptions.init_coherent).get("summed", ()) == tuple(coherent)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    growth = _growth(g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16}, draws=8)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 
 def _data_map(case: str):
@@ -1676,7 +1745,7 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     O(1): the derived exponent of rms(summed) / rms(y) is the executed one."""
     g, ref = _data_map(case)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent == coherent
+    assert verdict.coherent == (verdict.over if coherent else ())
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
     assert exponent == (0 if coherent else Fraction(-1, 2))
@@ -1696,7 +1765,7 @@ def test_a_mean_over_an_input_of_no_declared_symmetry_is_coherent(origin):
     y = g.act(g.input("z", (c, b), encoding="dense", origin=origin), "tanh", name="y")
     g.loss(g.linear(g.feature_reduce(y, (c,), (b,), "summed", "mean", (2,), False), o, "head"))
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent
+    assert verdict.coherent == verdict.over
     derivation = derive_for(g, ADAM)
     assert (derivation.forward["summed"] - derivation.forward["y"]).get("width") == 0
     assert INDEPENDENT_DATA not in derivation.stated
@@ -1715,7 +1784,7 @@ def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
     out = g.mix(w, g.expand(x, (n, d), "copies", new=(0,)), n, "sum")
     g.loss(g.linear(out, vocab, "head"))
     (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == "mix"]
-    assert contraction.coherent and contraction.reason == "terms read embed at several coordinates"
+    assert contraction.coherent == contraction.over and contraction.reason == "terms read embed at several coordinates"
     derivation = derive_for(g, ADAM)
     assert derivation.forward["sum"] == derivation.forward["embed"] + Mono.of(width=1)
     rms = []
