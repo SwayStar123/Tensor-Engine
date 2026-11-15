@@ -226,7 +226,7 @@ theorem fwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : Op
     (X : ∀ N, Ω N → Fin (n N) → ℝ) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω m fun N ω => Ops.reindex (σ N) (X N ω)) :=
   FwdHypPrim.reshape hk (EQ_nonneg n X) 1 (fun N _ => le_of_eq (EQ_eq_mul _ X (fun _ => 1) N (fun ω => by
-    rw [one_mul]; exact (reshape_forward_identity_holds (m N) (n N) (σ N) (X N ω)).2 (hσ N))))
+    rw [one_mul]; exact reshape_forward_identity_holds (m N) (n N) (σ N) (X N ω) (hσ N))))
 
 /-- A broadcast into K ≥ 1 copies, from claims.EXPAND_FORWARD: the copies' mean square is the input's. -/
 theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Option ParamScales} {ctx : Ctx}

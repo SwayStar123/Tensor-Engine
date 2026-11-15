@@ -255,7 +255,7 @@ theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Opti
     rw [← integral_const_mul, ← integral_const_mul, ← integral_const_mul,
       ← integral_add ((hX N).const_mul _) ((hY N).const_mul _)]
     refine integral_congr_ae (ae_of_all _ fun ω => ?_)
-    have := (concat_forward_identity_holds (m N) (n N) (X N ω) (Y N ω)).1
+    have := concat_forward_identity_holds.1 (m N) (n N) (X N ω) (Y N ω)
     push_cast at this ⊢
     exact this
   have hq0 := EQ_nonneg (Ω := Ω) (fun N => m N + n N) (fun N ω => Ops.concat2 (X N ω) (Y N ω)) N hN

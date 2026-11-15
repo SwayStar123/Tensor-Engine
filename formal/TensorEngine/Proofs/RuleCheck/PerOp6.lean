@@ -140,12 +140,14 @@ theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (xin : E
   swap
   · simp [backward, hk, hin, hle, nth, need] at h
     cases h
-  simp [backward, hk, hin, hle, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER] at h
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hratio) hg nr h0) K hid
-    (nonneg_mul nr h0)) ?_⟩
-  simp only [val_add, val_smul]
-  norm_num <;> ring
+  cases hse : op.selectsEntries <;>
+    simp [backward, hk, hin, hle, hse, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER,
+      SELECT_BACKWARD_SCATTER] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
+    refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hratio) hg nr h0) K hid
+      (nonneg_mul nr h0)) ?_⟩ <;>
+    simp only [val_add, val_smul] <;>
+    norm_num <;> ring
 
 /-- `backward` of rope / stream preserves the gradient scale. -/
 theorem backward_shape_passthrough_sound (op : OpInfo) (hk : op.kind = "rope" ∨ op.kind = "stream")

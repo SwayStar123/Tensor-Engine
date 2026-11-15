@@ -112,7 +112,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   upper bound by the largest entry)
 - [x] l2 norm: Σ out² = g² S/(S+ε) ≤ g², entries |g| D^-1/2 (`l2_norm_output`, `Ops.l2normGain`; routes
   `primitives.norm.L2_SHIFT`)
-- [x] gain / scale / reshape / expand: exact mean-square identities (`gain_forward`, `reshape_forward`, `expand_forward`)
+- [x] gain / scale / reshape / expand: exact mean-square identities (`gain_forward`, `reshape_forward`, `expand_forward`); a selection (`select_forward`, `select_backward_scatter`) reads [x] conditionally
 - [x] add: sum of two (independent / aligned) tensors
 - [x] mul (SwiGLU): E[(xy)²] = E[x²]E[y²] for independent x, y
 - [x] rope: norm preservation and linearity (`rope_rotation`)
@@ -137,7 +137,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] concat as the exact size-weighted mean square, ms(cat) = Σ size_i ms_i / Σ size_i: per part scale_i +
   (size_i − total)/2, two-sided up to the number of parts (`concat_forward`, the concat rule set for forward and
   delta; round 2: was the max over the parts, which over-estimates a small part at a large scale). Backward: each
-  part gets its slice of g, read as g (`reshape_forward`'s slice; g's entries alike over the parts, as at init), and in
+  part gets its slice of g, read as g (`select_forward`, conditional on g's entries alike over the parts, as at init), and in
   training also g + x_i − x_cat (a downstream grown weight's part of g ∝ cat(xs); stated `INPUT_PROPORTIONAL_UPDATE`:
   a column-normalised consumer leaves the slices alike, findings 2026-10-29); total = the largest part's size
 - [x] gain / lerp deltas: the exact product identities with the second-order terms (`gain_delta`: [σ+dx, μ+x, grown+dx];

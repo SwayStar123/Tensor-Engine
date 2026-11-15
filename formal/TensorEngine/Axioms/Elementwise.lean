@@ -81,6 +81,10 @@ namespace TensorEngine
 #print axioms reshape_forward_scaling_holds
 #print axioms reshape_backward_scatter_identity_holds
 #print axioms reshape_backward_scatter_scaling_holds
+#print axioms select_forward_identity_holds
+#print axioms select_forward_scaling_holds
+#print axioms select_backward_scatter_identity_holds
+#print axioms select_backward_scatter_scaling_holds
 #print axioms concat_forward_identity_holds
 #print axioms concat_forward_scaling_holds
 #print axioms expand_forward_identity_holds

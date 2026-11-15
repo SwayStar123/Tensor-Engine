@@ -75,7 +75,8 @@
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
-     size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`).
+     size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
+     selects_entries (bool: a reshape's attrs["slice"], a selection).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -252,7 +253,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
            slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
-           memory := ← opt f "memory", erase := bool f "erase",
+           memory := ← opt f "memory", erase := bool f "erase", selectsEntries := bool f "selects_entries",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
            defect := ← opt f "defect" }
@@ -280,7 +281,7 @@ def flagOf : String → Except String Flag
   | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
-  | "subgaussianInput" => pure .subgaussianInput
+  | "subgaussianInput" => pure .subgaussianInput | "selectsEntries" => pure .selectsEntries
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String

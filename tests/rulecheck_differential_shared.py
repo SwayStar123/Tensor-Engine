@@ -653,6 +653,7 @@ def _op_fields(op) -> dict:
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
+         "selects_entries": "1" if at.get("slice") else "0",
          "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)

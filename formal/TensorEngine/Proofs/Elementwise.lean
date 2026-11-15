@@ -1340,52 +1340,11 @@ theorem concat_forward_scaling_holds : concat_forward_scaling := by
   constructor <;> (congr 1; ring)
 
 theorem concat_forward_identity_holds : concat_forward_identity := by
-  intro m n a b
-  have hsum : ((m : ℝ) + n) * meanSquare (m + n) (Ops.concat2 a b)
-      = (m : ℝ) * meanSquare m a + n * meanSquare n b := by
-    rw [nat_mul_meanSquare a, nat_mul_meanSquare b, ← sum_sq_concat]
-    have := nat_mul_meanSquare (Ops.concat2 a b)
-    push_cast at this
-    exact this
-  have hma := meanSquare_nonneg m a
-  have hmb := meanSquare_nonneg n b
-  have hmc := meanSquare_nonneg (m + n) (Ops.concat2 a b)
-  refine ⟨hsum, fun hpos => ?_, ?_, ?_, ?_⟩
-  · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast hpos
-    rw [← mul_le_mul_iff_of_pos_left hposR, hsum]
-    have h1 : (m : ℝ) * meanSquare m a ≤ m * max (meanSquare m a) (meanSquare n b) :=
-      mul_le_mul_of_nonneg_left (le_max_left _ _) (Nat.cast_nonneg m)
-    have h2 : (n : ℝ) * meanSquare n b ≤ n * max (meanSquare m a) (meanSquare n b) :=
-      mul_le_mul_of_nonneg_left (le_max_right _ _) (Nat.cast_nonneg n)
-    nlinarith
-  · rcases Nat.eq_zero_or_pos (m + n) with h | h
-    · have hm : m = 0 := by omega
-      subst hm
-      simpa using hmc
-    · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
-      rw [div_mul_eq_mul_div, div_le_iff₀ hposR]
-      nlinarith [mul_nonneg (Nat.cast_nonneg n) hmb]
-  · rcases Nat.eq_zero_or_pos (m + n) with h | h
-    · have hn : n = 0 := by omega
-      subst hn
-      simpa using hmc
-    · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
-      rw [div_mul_eq_mul_div, div_le_iff₀ hposR]
-      nlinarith [mul_nonneg (Nat.cast_nonneg m) hma]
-  · rcases Nat.eq_zero_or_pos (m + n) with h | h
-    · have hm : m = 0 := by omega
-      have hn : n = 0 := by omega
-      subst hm hn
-      simp [meanSquare_eq]
-    · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
-      have hcat : meanSquare (m + n) (Ops.concat2 a b)
-          = (m : ℝ) / (m + n) * meanSquare m a + (n : ℝ) / (m + n) * meanSquare n b := by
-        field_simp
-        linarith [hsum]
-      rw [hcat]
-      have h1 := le_max_left ((m : ℝ) / (m + n) * meanSquare m a) ((n : ℝ) / (m + n) * meanSquare n b)
-      have h2 := le_max_right ((m : ℝ) / (m + n) * meanSquare m a) ((n : ℝ) / (m + n) * meanSquare n b)
-      linarith
+  refine ⟨fun m n a b => ?_, concatParts_forward⟩
+  rw [nat_mul_meanSquare a, nat_mul_meanSquare b, ← sum_sq_concat]
+  have := nat_mul_meanSquare (Ops.concat2 a b)
+  push_cast at this
+  exact this
 
 theorem expand_forward_scaling_holds : expand_forward_scaling := by
   intro N ξ hN
@@ -1499,6 +1458,32 @@ theorem reshape_backward_scatter_scaling_holds : reshape_backward_scatter_scalin
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1
   ring
+
+theorem select_forward_scaling_holds : select_forward_scaling := by
+  intro N ξ hN
+  simp only [rpow_sq_eq hN]
+  congr 2; ring
+
+theorem select_backward_scatter_scaling_holds : select_backward_scatter_scaling := by
+  intro N γ output_size input_size hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
+theorem select_forward_identity_holds : select_forward_identity := by
+  intro m n σ x
+  rw [nat_mul_meanSquare]
+  simp only [reindex]
+  rw [← Finset.sum_fiberwise Finset.univ σ (fun i => x (σ i) ^ 2)]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  have h : ∀ i ∈ Finset.univ.filter (fun i => σ i = j), x (σ i) ^ 2 = x j ^ 2 :=
+    fun i hi => by rw [(Finset.mem_filter.1 hi).2]
+  rw [Finset.sum_congr rfl h, Finset.sum_const, nsmul_eq_mul]
+
+theorem select_backward_scatter_identity_holds : select_backward_scatter_identity := by
+  intro m n σ dy
+  rw [nat_mul_meanSquare]
+  simp only [scatter, sumFin_eq_sum, ← Finset.sum_filter]
 
 theorem reshape_backward_scatter_identity_holds : reshape_backward_scatter_identity := by
   intro m n σ dy hσ

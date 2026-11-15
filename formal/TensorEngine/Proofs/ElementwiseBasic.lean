@@ -536,6 +536,99 @@ lemma sum_sq_concat {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) :
   rw [Fin.sum_univ_add]
   simp only [concat2_left, concat2_right]
 
+lemma concatSize_eq : ∀ (k : ℕ) (n : Fin k → ℕ), Ops.concatSize k n = ∑ i, n i
+  | 0, _ => by simp [Ops.concatSize]
+  | k + 1, n => by rw [Ops.concatSize, concatSize_eq k, Fin.sum_univ_castSucc]
+
+lemma sum_sq_concatParts : ∀ (k : ℕ) (n : Fin k → ℕ) (a : (i : Fin k) → Fin (n i) → ℝ),
+    ∑ j, Ops.concatParts k n a j ^ 2 = ∑ i, ∑ l, a i l ^ 2
+  | 0, n, a => by
+    have : IsEmpty (Fin (Ops.concatSize 0 n)) := inferInstanceAs (IsEmpty (Fin 0))
+    simp
+  | k + 1, n, a => by
+    show ∑ j, Ops.concat2 (Ops.concatParts k (fun i => n i.castSucc) fun i => a i.castSucc) (a (Fin.last k)) j ^ 2
+      = _
+    rw [sum_sq_concat, sum_sq_concatParts k, Fin.sum_univ_castSucc (f := fun i => ∑ l, a i l ^ 2)]
+
+/-- `torch.cat` of k parts: the size-weighted mean square, and the max of the shares n_i ms_i / max_j n_j up to
+    the factor k on either side. -/
+theorem concatParts_forward (k : ℕ) (n : Fin k → ℕ) (a : (i : Fin k) → Fin (n i) → ℝ) :
+    concatSize k n = ∑ i, n i ∧
+    (concatSize k n : ℝ) * meanSquare (concatSize k n) (concatParts k n a)
+      = ∑ i, (n i : ℝ) * meanSquare (n i) (a i) ∧
+    (∀ i, (n i : ℝ) / (Finset.univ.sup n : ℕ) * meanSquare (n i) (a i)
+      ≤ k * meanSquare (concatSize k n) (concatParts k n a)) ∧
+    (∀ s : ℝ, (∀ i, (n i : ℝ) / (Finset.univ.sup n : ℕ) * meanSquare (n i) (a i) ≤ s) →
+      meanSquare (concatSize k n) (concatParts k n a) ≤ k * s) := by
+  have hT : (concatSize k n : ℝ) * meanSquare (concatSize k n) (concatParts k n a)
+      = ∑ i, (n i : ℝ) * meanSquare (n i) (a i) := by
+    rw [nat_mul_meanSquare, sum_sq_concatParts]
+    exact Finset.sum_congr rfl fun i _ => (nat_mul_meanSquare (a i)).symm
+  have hC0 := meanSquare_nonneg (concatSize k n) (concatParts k n a)
+  have hE0 : ∀ i, 0 ≤ (n i : ℝ) * meanSquare (n i) (a i) :=
+    fun i => mul_nonneg (Nat.cast_nonneg _) (meanSquare_nonneg _ _)
+  have hle : ∀ i, n i ≤ Finset.univ.sup n := fun i => Finset.le_sup (Finset.mem_univ i)
+  have hDS : Finset.univ.sup n ≤ concatSize k n := by
+    rw [concatSize_eq]
+    exact Finset.sup_le fun i _ => Finset.single_le_sum (fun j _ => Nat.zero_le (n j)) (Finset.mem_univ i)
+  have hSk : concatSize k n ≤ k * Finset.univ.sup n := by
+    rw [concatSize_eq]
+    calc ∑ i, n i ≤ ∑ _i : Fin k, Finset.univ.sup n := Finset.sum_le_sum fun i _ => hle i
+      _ = k * Finset.univ.sup n := by simp
+  have hDSr : ((Finset.univ.sup n : ℕ) : ℝ) ≤ concatSize k n := by exact_mod_cast hDS
+  have hSkr : (concatSize k n : ℝ) ≤ k * ((Finset.univ.sup n : ℕ) : ℝ) := by exact_mod_cast hSk
+  refine ⟨concatSize_eq k n, hT, fun i => ?_, fun s hs => ?_⟩
+  · rw [div_mul_eq_mul_div]
+    have hsum : (n i : ℝ) * meanSquare (n i) (a i) ≤ (concatSize k n : ℝ) * meanSquare (concatSize k n) (concatParts k n a) := by
+      rw [hT]
+      exact Finset.single_le_sum (fun j _ => hE0 j) (Finset.mem_univ i)
+    rcases eq_or_lt_of_le (Nat.cast_nonneg (α := ℝ) (Finset.univ.sup n)) with hD | hD
+    · rw [← hD, div_zero]
+      exact mul_nonneg (Nat.cast_nonneg k) hC0
+    · rw [div_le_iff₀ hD]
+      calc (n i : ℝ) * meanSquare (n i) (a i)
+          ≤ (concatSize k n : ℝ) * meanSquare (concatSize k n) (concatParts k n a) := hsum
+        _ ≤ k * ((Finset.univ.sup n : ℕ) : ℝ) * meanSquare (concatSize k n) (concatParts k n a) :=
+          mul_le_mul_of_nonneg_right hSkr hC0
+        _ = k * meanSquare (concatSize k n) (concatParts k n a) * ((Finset.univ.sup n : ℕ) : ℝ) := by ring
+  rcases eq_or_lt_of_le (Nat.cast_nonneg (α := ℝ) (concatSize k n)) with hS0 | hS0
+  · have hC : meanSquare (concatSize k n) (concatParts k n a) = 0 := by
+      rw [meanSquare_eq, ← hS0, div_zero]
+    rw [hC]
+    rcases Nat.eq_zero_or_pos k with hk | hk
+    · simp [hk]
+    · have h0 : 0 ≤ (n ⟨0, hk⟩ : ℝ) / (Finset.univ.sup n : ℕ) * meanSquare (n ⟨0, hk⟩) (a ⟨0, hk⟩) :=
+        mul_nonneg (div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)) (meanSquare_nonneg _ _)
+      exact mul_nonneg (Nat.cast_nonneg k) (h0.trans (hs ⟨0, hk⟩))
+  have hD : (0 : ℝ) < ((Finset.univ.sup n : ℕ) : ℝ) := by
+    by_contra h
+    push_neg at h
+    nlinarith [Nat.cast_nonneg (α := ℝ) k]
+  have hEs : ∀ i, (n i : ℝ) * meanSquare (n i) (a i) ≤ s * ((Finset.univ.sup n : ℕ) : ℝ) := by
+    intro i
+    have h := hs i
+    rwa [div_mul_eq_mul_div, div_le_iff₀ hD] at h
+  have hsum : (concatSize k n : ℝ) * meanSquare (concatSize k n) (concatParts k n a)
+      ≤ k * (s * ((Finset.univ.sup n : ℕ) : ℝ)) := by
+    rw [hT]
+    calc ∑ i, (n i : ℝ) * meanSquare (n i) (a i) ≤ ∑ _i : Fin k, s * ((Finset.univ.sup n : ℕ) : ℝ) :=
+          Finset.sum_le_sum fun i _ => hEs i
+      _ = k * (s * ((Finset.univ.sup n : ℕ) : ℝ)) := by simp
+  by_cases hks : 0 ≤ (k : ℝ) * s
+  · have h1 : (k : ℝ) * (s * ((Finset.univ.sup n : ℕ) : ℝ)) ≤ k * s * concatSize k n := by
+      rw [← mul_assoc]
+      exact mul_le_mul_of_nonneg_left hDSr hks
+    have h2 : (concatSize k n : ℝ) * meanSquare (concatSize k n) (concatParts k n a)
+        ≤ (concatSize k n : ℝ) * (k * s) := by
+      rw [mul_comm (concatSize k n : ℝ) ((k : ℝ) * s)]
+      exact hsum.trans h1
+    exact le_of_mul_le_mul_left h2 hS0
+  · push_neg at hks
+    have h1 : (k : ℝ) * (s * ((Finset.univ.sup n : ℕ) : ℝ)) < 0 := by
+      rw [← mul_assoc]
+      exact mul_neg_of_neg_of_pos hks hD
+    linarith [mul_nonneg hS0.le hC0]
+
 /-! ### Gaussian second moments of tanh, SiLU, sigmoid (brackets) -/
 
 lemma continuous_tanh' : Continuous Real.tanh :=

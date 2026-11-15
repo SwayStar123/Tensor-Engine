@@ -859,13 +859,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('concat', 'backward', 'concat_forward', 0, role):
        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
        for role in ('in0: g', 'in1: g')},
-    ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
+    ('concat', 'backward', 'select_forward', 0, 'in0: g'):
         'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
-    ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
+    ('concat', 'backward', 'select_forward', 0, 'in0: g+x0-x1'):
         'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
-    ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
+    ('concat', 'backward', 'select_forward', 0, 'in1: g'):
         'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
-    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
+    ('concat', 'backward', 'select_forward', 0, 'in1: g-x0+x1'):
         'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     # ----- contract -----
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
@@ -1198,6 +1198,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
+    # a selection: exact under the claims' conditional premise (kept entries alike; no index taken twice)
+    ('reshape', 'forward', 'select_forward', 0, 'x0'): 'exact',
+    ('reshape', 'delta', 'select_forward', 0, 'dx0'): 'exact',
+    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact',
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',

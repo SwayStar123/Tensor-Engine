@@ -35,8 +35,7 @@ theorem step_gaussian_atoms_identity_holds : step_gaussian_atoms_identity := by
 
 theorem step_first_order_gain_identity_holds : step_first_order_gain_identity := by
   refine ⟨fun m n k δ x => ⟨StepConstants.sgd_gain m n k δ x, StepConstants.sign_gain m n k δ x,
-    fun hk => StepConstants.sign_norm m n k hk δ x⟩,
-    fun m n steps eps k δ x heps hk hδ hx => StepConstants.muon_rank_one m n steps eps k δ x heps hk hδ hx, ?_⟩
+    StepConstants.sign_norm m n k δ x⟩, StepConstants.muon_rank_one, ?_⟩
   norm_num [Function.iterate_succ]
 
 theorem step_gain_gaussian_identity_holds : step_gain_gaussian_identity := by

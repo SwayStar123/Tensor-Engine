@@ -16,12 +16,13 @@ from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
-from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
+from ..rulelang import DX, G, X, Fail, Flag, If, Le, Var, claim, present
 from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
+SELECTS = Flag("selects_entries")
 
 
 def _positions_kept(before, after) -> bool:
@@ -207,6 +208,8 @@ class Reshape(Gather, Primitive):
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
+        if order is not None and sorted(order) != list(range(len(order))):
+            raise ValueError(f"reshape of {x.name}: order {order} is not a permutation")
         attrs = {} if order is None else {"order": tuple(order)}
         return graph._op(Reshape.kind, (x,), dims, name, **attrs)
 
@@ -219,12 +222,15 @@ class Reshape(Gather, Primitive):
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
-    # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    # an injective selection (a slice, a permutation, a regrouping): the backward scatters the output gradient
+    # ----- theory: a bijection of the entries (`reshape`), or a selection (`slice`) ------------------------------------
+    # the backward scatters the output gradient (adds it, at a repeated index)
     rule_set = rulelang.RuleSet(
-        "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
+        "reshape",
+        forward=If(SELECTS, claim("SELECT_FORWARD", x=X), claim("RESHAPE_FORWARD", x=X)),
+        delta=If(SELECTS, present("SELECT_FORWARD", x=DX), present("RESHAPE_FORWARD", x=DX)),
         backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
-                     claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                     If(SELECTS, claim("SELECT_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE)),
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()

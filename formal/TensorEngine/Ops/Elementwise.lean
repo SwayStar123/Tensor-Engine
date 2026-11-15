@@ -22,7 +22,7 @@
      then the RMS normalisation `rmsnorm eps h`; its backward maps `normResidualVjpX/Branch/Step`
      (`Ops/NormResidual.lean`) are the RMS norm's backward (`rmsnormVjp`, `Ops/Norm.lean`) composed with the mix's
      partial derivatives.
-   * `reindex` (reshape / permute / slice of the flattened features: a gather), `concat2` (`torch.cat` of two vectors) and `expandCopies` (`torch.repeat_interleave`: every feature
+   * `reindex` (reshape / permute / slice of the flattened features: a gather), `concat2` (`torch.cat` of two vectors; `concatParts`, of k, nests it) and `expandCopies` (`torch.repeat_interleave`: every feature
      repeated K times; stored as `Fin n → Fin K → α`, flattened row-major = the repeat_interleave layout).
    * backward maps of the broadcast / copy ops (each is the sum over the K copies a parameter or feature is
      used in): `biasVjpB`, `gainVjpW`, `expandVjp`; `gainVjpX` (dy * w), and `lerpVjpA/B/W`.
@@ -158,6 +158,16 @@ def scatter [Zero α] [Add α] {m n : Nat} (σ : Fin m → Fin n) (x : Fin m →
 /-- `torch.cat` of two vectors along the feature axis. -/
 def concat2 {m n : Nat} (a : Fin m → α) (b : Fin n → α) : Fin (m + n) → α :=
   Fin.addCases (motive := fun _ => α) a b
+
+/-- Total size of k parts, n 0 + ... + n (k - 1) (the size of `concatParts`). -/
+def concatSize : (k : Nat) → (Fin k → Nat) → Nat
+  | 0, _ => 0
+  | k + 1, n => concatSize k (fun i => n i.castSucc) + n (Fin.last k)
+
+/-- `torch.cat` of k vectors along the feature axis: left-nested `concat2`. -/
+def concatParts : (k : Nat) → (n : Fin k → Nat) → ((i : Fin k) → Fin (n i) → α) → Fin (concatSize k n) → α
+  | 0, _, _ => fun j => j.elim0
+  | k + 1, n, a => concat2 (concatParts k (fun i => n i.castSucc) fun i => a i.castSucc) (a (Fin.last k))
 
 /-- `torch.repeat_interleave(x, K)`: feature j appears K times (row j of the `Fin n → Fin K → α` array). -/
 def expandCopies (K : Nat) {n : Nat} (x : Fin n → α) : Fin n → Fin K → α := fun j _ => x j

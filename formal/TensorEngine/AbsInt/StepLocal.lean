@@ -64,6 +64,20 @@ theorem claimX_deltaChannels {cl : Claim} (hcl : cl.terms = [[("x", 1)]])
     simp [hcl, eval, nth, need, evalArgs, claimTerms, combinations, Claim.present, Claim.exponent,
       Claim.termValue] <;> rfl
 
+/-- `claimX_deltaChannels` for a change rule choosing between two such claims by `selectsEntries` (reshape). -/
+theorem claimX_select_deltaChannels {cl cl' : Claim} (hcl : cl.terms = [[("x", 1)]]) (hcl' : cl'.terms = [[("x", 1)]])
+    (hk : ∃ rs, Gen.deltaRules op.kind = some rs ∧ rs.delta = .ite (.flag .selectsEntries)
+      (.claim cl' (.cons "x" (.change 0) .nil) true) (.claim cl (.cons "x" (.change 0) .nil) true))
+    (xs : List Exp) (a b c e : Option Exp) :
+    (deltaChannels op xs [a] [b] [c] [e] p ctx).run {} = .ok (((a.map (one.add ·)).toList,
+      (b.map (one.add ·)).toList, (c.map (one.add ·)).toList, (e.map (one.add ·)).toList), {}) := by
+  obtain ⟨rs, hrs, hd⟩ := hk
+  simp only [deltaChannels, delta, hrs, RuleSet.runDelta, hd]
+  cases hse : op.selectsEntries <;>
+    rcases a with _ | a <;> rcases b with _ | b <;> rcases c with _ | c <;> rcases e with _ | e <;>
+    simp [hse, hcl, hcl', eval, holds, Env.flag, nth, need, evalArgs, claimTerms, combinations, Claim.present,
+      Claim.exponent, Claim.termValue] <;> rfl
+
 end rule
 
 /-- A one-input step node's certificate: the input's `c0` (of order `needs` if changed, as `missing` checks), the
@@ -244,6 +258,18 @@ theorem claimX_chans {n : StepNode Ω} {c0 : StepCert} {f : Exp}
     ch = (c0.2.chans.1.map (one.add ·), c0.2.chans.2.1.map (one.add ·), c0.2.chans.2.2.1.map (one.add ·),
       c0.2.chans.2.2.2.map (one.add ·)) :=
   step_chans _ he fun a b c e => ⟨_, claimX_deltaChannels hcl hk _ a b c e⟩
+
+omit [MeasurableSpace Ω] in
+/-- `claimX_chans` for a change rule choosing between two such claims by `selectsEntries` (reshape). -/
+theorem claimX_select_chans {n : StepNode Ω} {c0 : StepCert} {f : Exp}
+    {ch : Option Exp × Option Exp × Option Exp × Option Exp} {cl cl' : Claim} (hcl : cl.terms = [[("x", 1)]])
+    (hcl' : cl'.terms = [[("x", 1)]])
+    (hk : ∃ rs, Gen.deltaRules n.op.op.kind = some rs ∧ rs.delta = .ite (.flag .selectsEntries)
+      (.claim cl' (.cons "x" (.change 0) .nil) true) (.claim cl (.cons "x" (.change 0) .nil) true))
+    (he : n.rule.rule [c0.val] = some (f, ch)) :
+    ch = (c0.2.chans.1.map (one.add ·), c0.2.chans.2.1.map (one.add ·), c0.2.chans.2.2.1.map (one.add ·),
+      c0.2.chans.2.2.2.map (one.add ·)) :=
+  step_chans _ he fun a b c e => ⟨_, claimX_select_deltaChannels hcl hcl' hk _ a b c e⟩
 
 /-- The change constants `passκΔ`: the input's change certificate holds of a change of the same moments (at every
     order) and the same channels' scale. -/

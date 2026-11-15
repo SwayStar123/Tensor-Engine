@@ -109,16 +109,17 @@ theorem forward_norm_l2_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.nor
 
 /-! ### shape ops: reshape, expand, rope, stream -/
 
-/-- `forward` of a reshape / slice: claims.RESHAPE_FORWARD (a bijection keeps the mean square; a slice keeps it up to
-    the constant n/m when the kept entries are alike: `hid` with K = that constant). -/
+/-- `forward` of a reshape / slice: claims.RESHAPE_FORWARD (a bijection keeps the mean square) or SELECT_FORWARD (a
+    selection keeps it up to a constant when the kept entries are alike: `hid` with K = that constant). -/
 theorem forward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, RESHAPE_FORWARD] at h
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
+  cases hse : op.selectsEntries <;>
+    simp [forwardPrim, hk, hse, nth, need, Claim.exponent, Claim.termValue, RESHAPE_FORWARD, SELECT_FORWARD] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
+    exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
 /-- `forward` of `expand` (K exact copies): claims.EXPAND_FORWARD, the mean square is the input's. -/
 theorem forward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (x : Exp) (rest : List Exp)

@@ -82,7 +82,7 @@ theorem deltaHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : 
         = Ops.reindex (σ N) (DX c N ω) := by
       funext i; simp [Ops.reindex]
     rw [he, one_mul]
-    exact (reshape_forward_identity_holds (m N) (n N) (σ N) (DX c N ω)).2 (hσ N))
+    exact reshape_forward_identity_holds (m N) (n N) (σ N) (DX c N ω) (hσ N))
 
 /-- RoPE: linear, so the change is the rotated change (claims.ROPE_ROTATION), with the same mean square. -/
 theorem deltaHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}

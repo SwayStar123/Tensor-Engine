@@ -122,23 +122,24 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
                "gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is "
                "`step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 "
                "||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = "
-               "sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0. "
-               "(3) Muon, `steps` Newton-Schulz iterations at damping eps >= 0, delta != 0, x != 0, k != 0: G has the one singular value "
-               "s = |k| ||delta||_2 ||x||_2, the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so "
+               "sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0 (0 for k = 0). "
+               "(3) Muon, `steps` Newton-Schulz iterations at damping eps: G has the one singular value "
+               "s = |k| ||delta||_2 ||x||_2 (G = 0 gives 0 = 0), the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so "
                "<G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, "
                "`newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has "
                "Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is "
                "proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the "
                "normalisation removes at eps = 0.)"),
     terms=(),
+    bounds=Bounds.EXACT,
     lean_identity="""
 (∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
   (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
   (∑ i, ∑ j, (k * (δ i * x j)) * Real.sign (k * (δ i * x j)) = |k| * (∑ i, |δ i|) * ∑ j, |x j|) ∧
-  (k ≠ 0 → ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
-      = (∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
-(∀ (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ), 0 ≤ eps → k ≠ 0 →
-  (∃ i, δ i ≠ 0) → (∃ j, x j ≠ 0) →
+  ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
+      = (if k = 0 then (0 : ℝ) else 1)
+        * ((∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
+(∀ (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
     (∑ i, ∑ j, (k * (δ i * x j)) * Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j
         = (|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
           * (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]

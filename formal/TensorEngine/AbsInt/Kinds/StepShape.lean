@@ -53,7 +53,7 @@ theorem sum_range_reindex {m n : ℕ} (σ : Fin m → Fin n) (hσ : Function.Bij
 
 /-- **`reshape` at step t**, executed as `Ops.reindex` by a bijection at init and at step t: the change is reindexed
     too, so its moments are kept and the input's change certificate holds unchanged at the rule's channels
-    (`RESHAPE_FORWARD` of the change). -/
+    (`RESHAPE_FORWARD` / `SELECT_FORWARD` of the change). -/
 theorem reshape_stepKindSound : StepKindSound "reshape" (Pre.reshapeStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
@@ -63,7 +63,7 @@ theorem reshape_stepKindSound : StepKindSound "reshape" (Pre.reshapeStep (Ω := 
   cases hd
   have hbij : ∀ N, od N = t.dim N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
   refine ⟨by simpa using hinit, dconc_pass hκΔ hk hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
-    (fun _ => by simp) (claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he)⟩
+    (fun _ => by simp) (claimX_select_chans rfl rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he)⟩
   simp only [dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons, Ops.reindex]
   have := sum_range_reindex (σ N) (hσ N) fun j => |t.vt N ω j - t.v0 N ω j| ^ k
   simp only [hbij N] at this ⊢

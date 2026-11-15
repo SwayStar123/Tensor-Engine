@@ -443,12 +443,14 @@ theorem upperSum_one_input {q qd : ℝ → ℝ} {d : Option Exp} {ts : List Exp}
   | some e =>
     exact upperSum_single (upper_of_val_eq (upper_of_single (hd : Upper A r qd e) K hid h0) (by simp))
 
-/-- `delta` of a reshape / slice: claims.RESHAPE_FORWARD applied to the change. -/
+/-- `delta` of a reshape / slice: claims.RESHAPE_FORWARD / SELECT_FORWARD applied to the change. -/
 theorem delta_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (x : Exp) (xr : List Exp) (dx : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx : ℝ → ℝ) (hdx : OptScale A r qdx dx)
     (h0 : Nonneg qdx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qdx N) : UpperSum A r qz ts := by
-  cases dx <;> simp [delta, hk, nth, need, Claim.present, Claim.exponent, Claim.termValue, RESHAPE_FORWARD] at h <;>
+  cases hse : op.selectsEntries <;> cases dx <;>
+    simp [delta, hk, hse, nth, need, Claim.present, Claim.exponent, Claim.termValue, RESHAPE_FORWARD,
+      SELECT_FORWARD] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upperSum_one_input hdx rfl h0 K hid
 
 /-- `delta` of `expand`: claims.EXPAND_FORWARD applied to the change. -/

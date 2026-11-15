@@ -211,6 +211,8 @@ FLAGS: dict[str, Callable] = {
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
+    # reshape: a selection of entries (`Reshape.slice`: a slice or gather), not a bijection
+    "selects_entries": lambda env: bool(env.op.attrs.get("slice")),
     # residual: the stream is normalised (nGPT)
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "erase": lambda env: bool(env.op.attrs.get("erase")),
