@@ -3,18 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-12 — Totality is derived from the Lean statement: most undeclared read claims are not total
+## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
-The map now reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines)
-and credits an undeclared claim as exact when it is total: no theorem assumes anything of its inputs, and each
-concludes only equations, equivalences or derivatives. The one hypothesis that is not on an input is a closed lower
-bound on the scale's base (`0 < N`, with `N` only the base of real powers). Undecided shapes stay `undeclared`, each
-with its reason in the map. Measured: 29 undeclared claims are total; 11 of them the engine reads take a bridge
+The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
+credits an undeclared claim as exact when it is total: no binder restricts an input (a `Prop`, a `Subtype`, a project
+structure with a `Prop` field, a library type outside a proof-free list such as `ℝ≥0`, `ℝˣ` or a container of them, a
+class on a term such as `Invertible x`), and each conclusion is an equation, an equivalence with no assuming side, or a
+derivative. The one allowed hypothesis is the scaling reading's `0 < N` on its first binder, when `N` is only the base
+of real powers. Review controls: an `∀ N, 1 ≤ N → ...` hidden in an `↔`, `ℝˣ`, an explicit or compound-term
+`Invertible`, containers of `ℝ≥0`, and a lower bound on a variable that is not the scale were all total before.
+Measured: 29 undeclared claims are total (unchanged by those checks); 11 read by the engine take the `rule` bridge
 (`rope_rotation`, `add_backward`, `residual_backward`, `weighted_sum_vjp`, the two delta-rule backward claims,
-`route_backward_values`, `sde_fixed_matching`, `sde_step_rms`, `sde_transform_response`, and `prenorm_prop_alpha` for
-the rule model), so credit is 28 of 179 read claims (17 before); four total ones rest on a `Stated` (conditional). The three `sde_*`
-identities are exponent algebra only. The other 150 undeclared claims assume something of their inputs (probability
-measures, integrability, independence, positive counts, orthogonality). No coefficient changes.
+`route_backward_values`, and four `sde_*` identities that are exponent algebra only: `sde_transform_response`,
+`sde_fixed_matching`, `sde_decay_displacement`, `sde_step_rms`), so credit is 28 of 179 read claims (17 before). Four
+total claims rest on a `Stated` (conditional); `prenorm_prop_alpha` takes the rule model. The rest assume something of
+their inputs (probability measures, integrability, independence, positive counts, orthogonality). No coefficient
+changes.
 
 ## 2026-11-15 — A sum over a non-odd map of dense data is coherent
 

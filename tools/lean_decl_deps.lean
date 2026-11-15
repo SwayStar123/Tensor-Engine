@@ -48,8 +48,9 @@
      conclusion <root> <head constant, or - for none>
 
    A hypothesis is a `Prop` binder (kind `input`), or a binder whose type bundles a proof with its data (`bundle`:
-   `carriesProof`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on a variable the
-   conclusions use only as the base of real powers, a scale every large width satisfies. With TE_STATEMENTS_ONLY set
+   `carriesProof`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
+   telescope (the scale) when the conclusions use it only as the base of real powers, a scale every large width
+   satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
    Coverage mode (TE_PRIMCHECK_OUT): write resolved dependencies, parametric equation summaries with their
    axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries. The coverage test imports one
@@ -251,9 +252,20 @@ def restrictedDomain (type : Expr) : MetaM Bool :=
 def restricted (type : Expr) : MetaM Bool :=
   restrictedDomain type <||> forallTelescope type fun _ body => subtype body
 
+/-- The library types whose every inhabitant is a valid input: no proof obligation on it (`Fin n` is an index domain).
+    Any other library type former in a binder's type (`ℝ≥0`, `ℝˣ`, `↥(Set.Ioi 0)`, `List ℝ≥0`) restricts the input. -/
+def domainTypes : List Name :=
+  [``Real, ``Nat, ``Int, ``Rat, ``Complex, ``Float, ``Bool, ``Unit, ``Fin, ``Matrix, ``List, ``Array, ``Prod, ``Sum,
+   ``Option, ``Set, ``Finset]
+
+/-- Whether a constant is a type former (its type ends in a sort). -/
+def typeFormer (c : Name) : MetaM Bool := do
+  let some info := (← getEnv).find? c | return false
+  forallTelescope info.type fun _ body => return body.isSort
+
 /-- Whether a binder's type bundles a proof with its data: it is `restricted`, or mentions, through project definitions
-    and structure fields, a restricted type or a project structure with a `Prop` field. Another library type (`Fin n`)
-    is a domain, not a hypothesis. -/
+    and structure fields, a restricted type, a project structure with a `Prop` field, or a library type former outside
+    `domainTypes`. -/
 def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
   if ← restricted type then return true
   let mut seen : NameSet := {}
@@ -264,7 +276,9 @@ def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM
     if seen.contains c then continue
     seen := seen.insert c
     if c == ``Subtype then return true
-    if (projectModule moduleOf c).isNone then continue
+    if (projectModule moduleOf c).isNone then
+      if (← typeFormer c) && !domainTypes.contains c then return true
+      continue
     match env.find? c with
     | some (.defnInfo v) => todo := todo ++ v.value.getUsedConstants
     | some (.inductInfo v) =>
@@ -277,18 +291,19 @@ def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM
     | _ => pure ()
   return false
 
-/-- Whether an instance binder's class has a `Prop` field and constrains a term variable (`[Invertible x]`: x ≠ 0),
+/-- Whether a class binder, instance or explicit, has a `Prop` field and constrains a term (`[Invertible x]`: x ≠ 0),
     unlike a class on types (`[Fintype ι]`), a domain. -/
 def constrainsTerm (type : Expr) : MetaM Bool := do
   let type ← whnf type
   let some c := type.getAppFn.constName? | return false
+  if (← isClass? type).isNone then return false
   let some (.inductInfo v) := (← getEnv).find? c | return false
   let some ctor := v.ctors.head? | return false
   let proofField ← forallTelescope (← getConstInfo ctor).type fun fields _ =>
     fields.anyM fun field => do isProp (← inferType field)
   let term (a : Expr) : MetaM Bool := do
     let t ← inferType a
-    return a.isFVar && !t.isSort && (← isClass? t).isNone && !(← isProp t)
+    return !t.isSort && (← isClass? t).isNone && !(← isProp t)
   return proofField && (← type.getAppArgs.anyM term)
 
 /-- A statement's hypotheses (printed, with the variable a closed lower bound bounds), proof-bundling binders
@@ -297,6 +312,7 @@ structure Statement where
   hypotheses : Array (String × Option FVarId) := #[]
   bundles : Array String := #[]
   domains : Array Expr := #[]
+  scales : FVarIdSet := {}
   conclusions : Array (Expr × String) := #[]
 
 /-- The variable `b` of a hypothesis `c < b` or `c ≤ b` with `c` closed. -/
@@ -310,11 +326,22 @@ def lowerBounded (type : Expr) : Option FVarId :=
 def oneLine (e : Expr) : MetaM String := do
   return ((← ppExpr e).pretty 1000000).replace "\n" " "
 
+/-- Whether a proposition assumes something: a binder that is a proposition or restricted type (`∀ N, 1 ≤ N → P`),
+    in it or in a proposition it is built from (`∧`, `↔`, `=`). -/
+partial def assumes (p : Expr) : MetaM Bool :=
+  forallTelescope p fun xs body => do
+    if ← xs.anyM fun x => do restricted (← inferType x) <||> isProp (← inferType x) then return true
+    body.getAppArgs.anyM fun a => do
+      if body.getAppFn.isConst && (← isProp a) then assumes a else pure false
+
 /-- A conclusion's head constant (- for none); `Eq@restricted` for an equation between propositions or between
-    functions on a restricted domain (`Set.restrict`), which holds only where that domain does. -/
+    functions on a restricted domain (`Set.restrict`), and `Iff@restricted` for an equivalence with a side that assumes
+    something, which holds only where that does. -/
 def conclusionHead (body : Expr) : MetaM String := do
   if body.isAppOfArity ``Eq 3 && ((body.getArg! 0).isProp || (← restrictedDomain (body.getArg! 0))) then
     return "Eq@restricted"
+  if body.isAppOfArity ``Iff 2 && ((← assumes body.appFn!.appArg!) || (← assumes body.appArg!)) then
+    return "Iff@restricted"
   return (body.getAppFn.constName?.map toString).getD "-"
 
 /-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
@@ -323,12 +350,14 @@ partial def statement (env : Environment) (moduleOf : ModuleOf) (fuel : Nat) (e 
     MetaM Statement :=
   forallTelescope e fun xs body => do
     let mut acc := acc
+    if let some x := xs[0]? then
+      acc := { acc with scales := acc.scales.insert x.fvarId! }
     for x in xs do
       let type ← inferType x
       if ← isProp type then
         acc := { acc with hypotheses := acc.hypotheses.push (← oneLine type, lowerBounded type) }
-      else if ← carriesProof env moduleOf type <||>
-          (pure (← x.fvarId!.getDecl).binderInfo.isInstImplicit <&&> constrainsTerm type) then
+      else if ← constrainsTerm type <||>
+          (pure !(← x.fvarId!.getDecl).binderInfo.isInstImplicit <&&> carriesProof env moduleOf type) then
         acc := { acc with bundles := acc.bundles.push (← oneLine type) }
       else
         acc := { acc with domains := acc.domains.push type }
@@ -348,7 +377,7 @@ def statementLines (env : Environment) (moduleOf : ModuleOf) (root : Name) : Met
   let mut out : Array String := #[]
   for (text, bounded) in found.hypotheses do
     let kind := match bounded with
-      | some v => if bases.contains v && !others.contains v then "base" else "input"
+      | some v => if bases.contains v && !others.contains v && found.scales.contains v then "base" else "input"
       | none => "input"
     out := out.push s!"hypothesis {root} {kind} {text}"
   for text in found.bundles do

@@ -20,7 +20,7 @@ spread with a largest weight keys^(-1+o(1)); converged scores need not spread: a
 
 Formalisation credit counts only claims shown to cover the engine's reads: declared exact, or found total by Lean
 from the statement. 28 of 179 read claims (17 before totality was derived); most undeclared read claims do assume
-something of their inputs ([log](findings_log.md#2026-11-12--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
+something of their inputs ([log](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
@@ -387,7 +387,8 @@ before they are relied on.
   - **Rules from claims:** the rules compute from single-source claims.
   - **What the Lean verifies:** [the generated map](formalization_map.md) gives current claim categories and line shares.
     Engine credit requires exact bounds (declared, or a statement Lean finds total) and discharged premises;
-    `undeclared`, `one-sided` and `conditional` claims receive no engine credit. Noncoherent linear init still assumes weight-input independence and vanishing Z-dot.
+    `undeclared`, `one-sided` and `conditional` claims receive no engine credit. Noncoherent linear init still
+    assumes weight-input independence and vanishing Z-dot.
     No engine `Stated` is proved yet, so every regime-read claim is conditional.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
@@ -604,7 +605,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-12--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
+- [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
 - [Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)

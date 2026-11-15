@@ -10,6 +10,8 @@ from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tools.solver_certificates import CERTIFIED
 import pytest
 
+NO_TOTAL = frozenset()
+
 
 def _flagged_assumption_names():
     """Collect flags independently of the generator's disposition table."""
@@ -34,14 +36,14 @@ def _flagged_assumption_names():
 
 
 def test_roots_cover_every_claim_theorem_and_the_differential_modules():
-    roots = fm.roots()
+    roots = fm.roots(NO_TOTAL)
     names = {r for r, _, _ in roots}
     for module in AREAS.values():
         for claim in module.CLAIMS:
             assert all(f"TensorEngine.{t}" in names for t in claim.theorems()), claim.name
     assert {f"module:{m}" for m in fm.DIFFERENTIAL_MODULES} <= names
     assert {c for _, c, _ in roots} <= set(fm.ORDER)
-    demoted = fm.demoted_roots()
+    demoted = fm.demoted_roots(NO_TOTAL)
     assert demoted["TensorEngine.rule_model_mlp2_real_identity_holds"] == fm.CONDITIONAL
     assert demoted["TensorEngine.rule_model_forward_graph_from_claims_identity_holds"] == fm.ONE_SIDED
     assert [r for r, c, _ in roots if r in demoted and c in fm.ENGINE] == []
@@ -74,11 +76,11 @@ def test_claims_read_by_rules_are_rule_bridged():
     readers = claim_readers.readers()
     from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
     exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
-    assert fm.claim_category(exact, "Linear", readers[LINEAR_INIT_FORWARD.name]) == "rule"
+    assert fm.claim_category(exact, "Linear", readers[LINEAR_INIT_FORWARD.name], total=NO_TOTAL) == "rule"
     noise = readers.get(GRADIENT_NOISE_SCALE.name, ())
-    assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", noise) == "research"
+    assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", noise, total=NO_TOTAL) == "research"
     # no code reads this claim: `used_by` only names `sde.schedule`, which takes the exponent from the arithmetic claims
-    assert fm.claim_category(SDE_GRADIENT_NOISE, "Schedules", readers.get(SDE_GRADIENT_NOISE.name, set())) == "cited"
+    assert fm.claim_category(SDE_GRADIENT_NOISE, "Schedules", readers.get(SDE_GRADIENT_NOISE.name, set()), total=NO_TOTAL) == "cited"
 
 
 def test_a_claim_only_listed_or_guarded_is_not_rule_bridged():
@@ -88,7 +90,7 @@ def test_a_claim_only_listed_or_guarded_is_not_rule_bridged():
     from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, SINKHORN_COLUMN_SENSITIVITY
     readers, mentions = claim_readers.readers(), claim_readers.mentions()
     for claim, area in ((SINKHORN_COLUMN_SENSITIVITY, "SinkhornSensitivity"), (ATTENTION_AVERAGE_ENERGY, "AttnBall")):
-        assert fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ())) == "named"
+        assert fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total=NO_TOTAL) == "named"
 
 
 def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
@@ -100,32 +102,32 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     from tensor_engine.claims.core import GRADIENT_INDEPENDENCE, Bounds, History
     read = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
     assert fm.claim_category(replace(LINEAR_INIT_FORWARD, name="unconditional_linear", bounds=Bounds.UPPER),
-                             "Linear", read) == "one-sided"
+                             "Linear", read, total=NO_TOTAL) == "one-sided"
     # a reading declared one-sided (terms_kind) on the side its conclusion proves keeps its bridge
     from tensor_engine.claims import NORMALIZED_UPDATE_OPERATOR as floor
     assert (floor.terms_kind, floor.bounds) == ("lower", Bounds.LOWER)
-    assert fm.claim_category(replace(floor, name="unconditional_floor"), "GrownMap", ("rules.grown_operator",)) == "rule"
+    assert fm.claim_category(replace(floor, name="unconditional_floor"), "GrownMap", ("rules.grown_operator",), total=NO_TOTAL) == "rule"
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()}
     exact = replace(claim, bounds=Bounds.EXACT, conditional_on=(), witness=None)
-    assert fm.claim_bridge(claim, "RuleCheck", (), about_model) == ("conditional", False)
-    assert fm.claim_bridge(exact, "RuleCheck", (), about_model) == ("rule model", False)
+    assert fm.claim_bridge(claim, "RuleCheck", (), about_model, total=NO_TOTAL) == ("conditional", False)
+    assert fm.claim_bridge(exact, "RuleCheck", (), about_model, total=NO_TOTAL) == ("rule model", False)
     for change, bridge in (({"bounds": Bounds.LOWER}, "one-sided"), ({"bounds": Bounds.UPPER}, "one-sided"),
                            ({"conditional_on": (GRADIENT_INDEPENDENCE,)}, "conditional"),
                            ({"witness": History.ZERO}, "conditional"),
                            ({"witness": History.DRAW_INDEPENDENT}, "conditional")):
-        assert fm.claim_bridge(replace(exact, **change), "RuleCheck", (), about_model) == (bridge, False)
-    assert fm.claim_bridge(replace(exact, witness=History.GRADIENT), "RuleCheck", (), about_model) == \
+        assert fm.claim_bridge(replace(exact, **change), "RuleCheck", (), about_model, total=NO_TOTAL) == (bridge, False)
+    assert fm.claim_bridge(replace(exact, witness=History.GRADIENT), "RuleCheck", (), about_model, total=NO_TOTAL) == \
         ("rule model", False)
     uses = fm.Uses({f"TensorEngine.{t}": ("P", 1, ["rule"]) for t in claim.theorems()}, {}, {"P": "RuleCheck"})
-    assert fm.claim_bridge(claim, "RuleCheck", (), set(), uses) == ("conditional", True)
-    assert fm.claim_bridge(replace(exact, bounds=Bounds.UPPER), "RuleCheck", (), set(), uses) == ("one-sided", True)
-    assert fm.claim_bridge(exact, "RuleCheck", (), set(), uses) == ("rule", True)
+    assert fm.claim_bridge(claim, "RuleCheck", (), set(), uses, total=NO_TOTAL) == ("conditional", True)
+    assert fm.claim_bridge(replace(exact, bounds=Bounds.UPPER), "RuleCheck", (), set(), uses, total=NO_TOTAL) == ("one-sided", True)
+    assert fm.claim_bridge(exact, "RuleCheck", (), set(), uses, total=NO_TOTAL) == ("rule", True)
 
     # a proof serving only demoted roots (AdamPositions under an undeclared root) serves demoted, whatever the claim
     demoted = fm.Uses({f"TensorEngine.{t}": ("P", 1, ["undeclared", "research"]) for t in claim.theorems()}, {},
                       {"P": "RuleCheck"})
-    assert fm.claim_bridge(exact, "RuleCheck", (), set(), demoted) == ("serves demoted", True)
-    assert fm.claim_bridge(claim, "RuleCheck", (), set(), demoted) == ("serves demoted", True)
+    assert fm.claim_bridge(exact, "RuleCheck", (), set(), demoted, total=NO_TOTAL) == ("serves demoted", True)
+    assert fm.claim_bridge(claim, "RuleCheck", (), set(), demoted, total=NO_TOTAL) == ("serves demoted", True)
 
 
 def test_use_credit_prefers_engine_roots_then_applied_lemmas_then_demoted_roots():
@@ -180,12 +182,12 @@ def test_attainment_premises_block_exact_engine_credit(python_name, area, premis
     assert premise in fm.ASSUMPTION_DISPOSITIONS
     assert claim.name in fm.stated_sites()[0][premise]["consequence"]
     readers = claim_readers.readers()[claim.name]
-    assert fm.claim_category(claim, area, readers) == fm.CONDITIONAL
+    assert fm.claim_category(claim, area, readers, total=NO_TOTAL) == fm.CONDITIONAL
     model_roots = {f"TensorEngine.{t}" for t in claim.theorems()}
     uses = fm.Uses({t: ("P", 1, ["rule"]) for t in model_roots}, {}, {"P": area})
-    assert fm.claim_bridge(claim, area, (), model_roots, uses)[0] == fm.CONDITIONAL
-    assert fm.claim_bridge(claim, area, (), set(), uses) == (fm.CONDITIONAL, True)
-    assert all(fm.demoted_roots()[t] == fm.CONDITIONAL for t in model_roots)
+    assert fm.claim_bridge(claim, area, (), model_roots, uses, total=NO_TOTAL)[0] == fm.CONDITIONAL
+    assert fm.claim_bridge(claim, area, (), set(), uses, total=NO_TOTAL) == (fm.CONDITIONAL, True)
+    assert all(fm.demoted_roots(NO_TOTAL)[t] == fm.CONDITIONAL for t in model_roots)
 
 
 def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
@@ -193,7 +195,7 @@ def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
     from tensor_engine.claims import WEIGHTED_SUM_COHERENT
     # Even without its attainment premise, the unconditional statement is only an upper bound.
     bound = replace(WEIGHTED_SUM_COHERENT, name="unconditional_coherent_bound")
-    assert fm.claim_category(bound, "StreamMix", ("primitives.mix.forward",)) == fm.ONE_SIDED
+    assert fm.claim_category(bound, "StreamMix", ("primitives.mix.forward",), total=NO_TOTAL) == fm.ONE_SIDED
 
 
 def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_total(monkeypatch):
@@ -202,19 +204,19 @@ def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_tot
     claim = replace(LINEAR_INIT_FORWARD, bounds=None)
     assert claim.bounds is None and not claim.one_sided
     for bridge in fm.ENGINE:
-        assert fm._demoted(claim, bridge) == fm.UNDECLARED
+        assert fm._demoted(claim, bridge, NO_TOTAL) == fm.UNDECLARED
     for readers in (("rules.forward",), ("torch_optim.step",)):
-        assert fm.claim_category(claim, "Linear", readers) == fm.UNDECLARED
+        assert fm.claim_category(claim, "Linear", readers, total=NO_TOTAL) == fm.UNDECLARED
     model_roots = {f"TensorEngine.{t}" for t in claim.theorems()}
     uses = fm.Uses({t: ("P", 1, ["rule"]) for t in model_roots}, {}, {"P": "Linear"})
-    assert fm.claim_bridge(claim, "Linear", (), model_roots) == (fm.UNDECLARED, False)
-    assert fm.claim_bridge(claim, "Linear", (), set(), uses) == (fm.UNDECLARED, True)
+    assert fm.claim_bridge(claim, "Linear", (), model_roots, total=NO_TOTAL) == (fm.UNDECLARED, False)
+    assert fm.claim_bridge(claim, "Linear", (), set(), uses, total=NO_TOTAL) == (fm.UNDECLARED, True)
     assert fm.UNDECLARED in fm.ORDER and fm.UNDECLARED not in fm.ENGINE
     # total: read as exact, so it takes the bridge, unless it is conditional as a declared-exact claim would be
     total = frozenset({claim.name})
     assert fm.conditions(claim) and fm._demoted(claim, "rule", total) == fm.CONDITIONAL
     monkeypatch.setattr(fm, "CLAIMS", {claim.name: claim})
-    assert fm.demoted_roots() == dict.fromkeys(model_roots, fm.UNDECLARED)
+    assert fm.demoted_roots(NO_TOTAL) == dict.fromkeys(model_roots, fm.UNDECLARED)
     assert fm.demoted_roots(total) == dict.fromkeys(model_roots, fm.CONDITIONAL)
     monkeypatch.setattr(fm, "conditions", lambda claim: ())
     for bridge in fm.ENGINE:
@@ -228,8 +230,9 @@ def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_tot
 
 _STATEMENTS = {     # theorem -> its `hypothesis` (kind, text) and `conclusion` (head) lines
     "plain": ([], ["Eq", "Iff", "HasDerivAt"]),
-    "scaled": ([("base", "0 < N")], ["Eq"]),
-    "restricted": ([("base", "0 < N"), ("input", "ξ ≤ 0")], ["Eq"]),
+    "scaled_scaling_holds": ([("base", "0 < N")], ["Eq"]),
+    "identity_identity_holds": ([("base", "0 < N")], ["Eq"]),
+    "restricted_scaling_holds": ([("base", "0 < N"), ("input", "ξ ≤ 0")], ["Eq"]),
     "bundled": ([("bundle", "Setup")], ["Eq"]),
     "bounded": ([], ["Eq", "LE.le"]),
     "opaque": ([], ["-"]),
@@ -242,6 +245,12 @@ def _statement_claim(name, *theorems, bounds=None):
     return SimpleNamespace(name=name, bounds=bounds, theorems=lambda: list(theorems))
 
 
+def _total_as(name, shape, role):
+    """Whether a theorem of this shape, as the claim's ``role`` theorem (`identity` or `scaling`), shows it total."""
+    claim = _statement_claim(name, f"{name}_{role}_holds")
+    return fm.not_total(claim, {f"TensorEngine.{name}_{role}_holds": shape}) is None
+
+
 def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_exactly(tmp_path, monkeypatch):
     dump = tmp_path / "deps.txt"
     dump.write_text("".join(
@@ -252,22 +261,25 @@ def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_
     statements = fm.read_statements(dump)
     assert statements == {f"TensorEngine.{name}": shape for name, shape in _STATEMENTS.items()}
     assert fm.read_deps(dump) == []
-    expected = {
-        ("plain",): None,
-        ("plain", "scaled"): None,                                  # a lower bound on the scale's base is no input
-        ("plain", "restricted"): (fm.HYPOTHESIS_TEXT["input"], "ξ ≤ 0"),
-        ("bundled",): (fm.HYPOTHESIS_TEXT["bundle"], "Setup"),
-        ("scaled", "bounded"): ("a conclusion that is no equation, equivalence or derivative", "LE.le"),
-        ("opaque",): ("a conclusion that is no equation, equivalence or derivative", "-"),
-        ("empty",): ("a conclusion that is no equation, equivalence or derivative", "-"),
-        ("plain", "absent"): ("a theorem the dump does not list", "absent"),
+    hidden = "a conclusion that is no equation, equivalence or derivative"
+    expected = {      # claim name -> (its theorems, why it is not total or None)
+        "p": (("plain",), None),
+        "scaled": (("plain", "scaled_scaling_holds"), None),        # a lower bound on the scale's base is no input
+        "identity": (("plain", "identity_identity_holds"), (fm.HYPOTHESIS_TEXT["base"], "0 < N")),   # no scale there
+        "restricted": (("plain", "restricted_scaling_holds"), (fm.HYPOTHESIS_TEXT["input"], "ξ ≤ 0")),
+        "bundled": (("bundled",), (fm.HYPOTHESIS_TEXT["bundle"], "Setup")),
+        "bounded": (("plain", "bounded"), (hidden, "LE.le")),
+        "opaque": (("opaque",), (hidden, "-")),
+        "absent": (("plain", "absent"), ("a theorem the dump does not list", "absent")),
     }
-    claims = {"_".join(theorems): _statement_claim("_".join(theorems), *theorems) for theorems in expected}
-    for theorems, reason in expected.items():
-        assert fm.not_total(claims["_".join(theorems)], statements) == reason, theorems
+    claims = {name: _statement_claim(name, *theorems) for name, (theorems, _) in expected.items()}
+    for name, (_, reason) in expected.items():
+        assert fm.not_total(claims[name], statements) == reason, name
+    with pytest.raises(ValueError, match="stale dump"):                    # a root with no conclusion line
+        fm.not_total(_statement_claim("empty", "empty"), statements)
     declared = _statement_claim("declared", "plain", bounds=Bounds.UPPER)      # a declaration is never overridden
     monkeypatch.setattr(fm, "CLAIMS", claims | {"declared": declared})
-    assert fm.total_claims(statements) == {"plain", "plain_scaled"}
+    assert fm.total_claims(statements) == {"p", "scaled"}
 
 
 def test_a_claim_resting_on_a_stated_is_conditional():
@@ -295,7 +307,7 @@ D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
     # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name
-        assert fm._demoted(replace(claim, bounds=Bounds.EXACT), "rule") == fm.CONDITIONAL, claim.name
+        assert fm._demoted(replace(claim, bounds=Bounds.EXACT), "rule", NO_TOTAL) == fm.CONDITIONAL, claim.name
 
 
 def test_only_generated_modules_take_the_certificate_category():
@@ -350,7 +362,7 @@ def test_published_claim_categories_respect_current_demotions():
                 assert fm._demoted(claim, category, total) == category, claim.name
             if category == fm.UNDECLARED:
                 assert f"`{area}.{claim.name}` (`" in statements, claim.name
-            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total)
+            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total=total)
             if direct in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
                 assert category == direct, claim.name
             read = bool({r.split(".")[0] for r in readers.get(claim.name, ())} - set(fm.VALIDATION_MODULES))
@@ -372,15 +384,15 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
     from dataclasses import replace
     from tensor_engine.claims import SDE_GRADIENT_NOISE
     claim = replace(SDE_GRADIENT_NOISE, bounds=Bounds.EXACT)
-    assert fm.claim_bridge(claim, "Schedules", set(), set()) == ("cited", False)
+    assert fm.claim_bridge(claim, "Schedules", set(), set(), total=NO_TOTAL) == ("cited", False)
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()[:1]}
-    assert fm.claim_bridge(claim, "Schedules", set(), about_model) == ("rule model", False)
+    assert fm.claim_bridge(claim, "Schedules", set(), about_model, total=NO_TOTAL) == ("rule model", False)
     # evidence never downgrades a better bridge
     from tensor_engine.claims import LINEAR_INIT_FORWARD
     readers = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
     exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
     all_roots = {f"TensorEngine.{t}" for t in exact.theorems()}
-    assert fm.claim_bridge(exact, "Linear", readers, all_roots) == ("rule", False)
+    assert fm.claim_bridge(exact, "Linear", readers, all_roots, total=NO_TOTAL) == ("rule", False)
 
 
 def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
@@ -393,7 +405,7 @@ def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
         located = {f"TensorEngine.{n}": (module, 1, groups) for n, (module, groups) in theorems.items()}
         uses = fm.Uses(located, {f"TensorEngine.{n}": {f"TensorEngine.{c}" for c in cs}
                                  for n, cs in (applies or {}).items()}, areas)
-        return fm.claim_bridge(claim, "A", set(), set(), uses)
+        return fm.claim_bridge(claim, "A", set(), set(), uses, total=NO_TOTAL)
     base = {"A.t": ("P", []), "A.s": ("P", [])}
     assert credit(base) == ("research", False)                                           # nothing uses it
     assert credit(base | {"A.t": ("P", ["rule"])}) == ("research", False)               # one theorem only
@@ -567,7 +579,19 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_inequality": ([], ["LE.le"]),
     "shape_equivalence": ([], ["Iff"]),
     "shape_existence": ([], ["Exists"]),                         # an existence pins nothing
+    "shape_list_real": ([], ["Eq"]),                             # library containers of proof-free types are domains
+    "shape_matrix": ([], ["Eq"]),
+    "shape_units": (["bundle"], ["Eq"]),                         # ℝˣ: u ≠ 0
+    "shape_invertible_explicit": (["bundle"], ["Eq"]),           # an explicit Invertible binder, not an instance
+    "shape_invertible_sum": (["bundle"], ["Eq"]),                # on a compound term
+    "shape_nnreal_list": (["bundle"], ["Eq"]),                   # a container of ℝ≥0
+    "shape_nnreal_matrix": (["bundle"], ["Eq"]),
+    "shape_hidden_equivalence": ([], ["Iff@restricted"]),        # an equivalence of propositions hides 1 ≤ N
+    "shape_base_not_first": (["input"], ["Eq"]),                 # 0 < x on a variable that is not the scale
 }
+_NEGATIVE_CONTROLS = (      # each was total before: no hypothesis line, or only a `base` one, and only exact heads
+    "shape_units", "shape_invertible_explicit", "shape_invertible_sum", "shape_nnreal_list", "shape_nnreal_matrix",
+    "shape_hidden_equivalence", "shape_base_not_first")
 _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
           _NAME("backward_linear_sound"): True,                                  # ∃ m, ... ∧ Upper
           _NAME("classifier_literal_table"): False, _KEPT: False}
@@ -629,17 +653,17 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
 
 @requires_lean
 def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
-    from types import SimpleNamespace
     statements = fm.read_statements(fixture_dump[0])
     found = {name: ([kind for kind, _ in statements[_NAME(name)][0]], statements[_NAME(name)][1]) for name in _SHAPES}
     assert found == _SHAPES
     assert statements[_NAME("shape_exponent_bound")][0] == [("base", "0 < N"), ("input", "ξ ≤ 0")]
     reads, concludes = statements[_READER]                                      # a Prop structure is a hypothesis
     assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
-    total = {name for name in _SHAPES if fm.not_total(
-        SimpleNamespace(theorems=lambda name=name: [f"Rules.{name}"]), statements) is None}
+    total = {name for name in _SHAPES if _total_as(name, statements[_NAME(name)], "scaling")}
     assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_bundle_proved", "shape_fintype",
-                     "shape_equivalence"}
+                     "shape_equivalence", "shape_list_real", "shape_matrix"}
+    assert not total & set(_NEGATIVE_CONTROLS)
+    assert not any(_total_as(name, statements[_NAME(name)], "identity") for name in ("shape_base_bound",))
 
 
 @requires_lean
@@ -667,7 +691,7 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
     def bridge(holds):
         claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: [f"Rules.{holds}"],
                                 conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False)
-        return fm.claim_bridge(claim, "Fixtures", set(), set(), uses)
+        return fm.claim_bridge(claim, "Fixtures", set(), set(), uses, total=NO_TOTAL)
     assert bridge("classifier_holds_used") == ("rule model", True)
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it
 

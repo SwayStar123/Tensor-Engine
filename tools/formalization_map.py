@@ -48,9 +48,11 @@ A claim without declared ``bounds`` is ``undeclared``, outside the engine bridge
 (`not_total`, from the dump's `hypothesis` / `conclusion` lines): every theorem of the claim assumes nothing of its
 inputs and concludes only equations, equivalences or derivatives (`EXACT_HEADS`). A hypothesis is any `Prop` binder
 of the statement (through `∧` and the project definitions at its head) and any binder whose type bundles a
-proof with its data (`Subtype`, a project structure with a `Prop` field); the one hypothesis that is not on an input
-is a closed lower bound (`0 < N`) on a variable the conclusions use only as the base of real powers: the scale, which
-the engine never supplies and every large width satisfies. A total claim is read as exact. An exact claim, declared
+proof with its data (`Subtype`, a project structure with a `Prop` field, a library type outside the proof-free
+`domainTypes` such as `ℝ≥0` or `ℝˣ`, a class on a term); an equivalence or equation with a side that assumes something
+is no exact conclusion. The one hypothesis that is not on an input is, in the scaling theorem, a closed lower bound
+(`0 < N`) on the scale (its first binder) when the conclusions use it only as the base of real powers: the engine never
+supplies it and every large width satisfies it. A total claim is read as exact. An exact claim, declared
 or total, qualifies only when every attainment premise linked through ``consequence``, ``regime`` or
 ``identity_under`` is discharged.
 
@@ -896,8 +898,8 @@ def _top(label: str) -> str:
     return label.split(".")[0]
 
 
-def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[str, ...] = (),
-                   total: frozenset[str] = frozenset()) -> str:
+def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[str, ...] = (), *,
+                   total: frozenset[str]) -> str:
     """Who computes from the claim (``readers``) or only names it (``mentions``); an engine bridge of a conditional
     claim is `CONDITIONAL`, and undeclared bounds earn engine credit only for a claim Lean finds ``total``
     (`total_claims`)."""
@@ -919,7 +921,7 @@ def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[s
     return "research"
 
 
-def _demoted(claim, bridge: str, total: frozenset[str] = frozenset()) -> str:
+def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
     if bridge not in ENGINE:
         return bridge
     if claim.bounds is None and claim.name not in total:
@@ -932,12 +934,12 @@ def _demoted(claim, bridge: str, total: frozenset[str] = frozenset()) -> str:
 
 
 def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
-                 mentions: tuple[str, ...] = (), total: frozenset[str] = frozenset()) -> tuple[str, bool]:
+                 mentions: tuple[str, ...] = (), *, total: frozenset[str]) -> tuple[str, bool]:
     """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
     statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
     better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation.
     An undeclared, conditional or one-sided claim never takes an engine bridge (`_demoted`)."""
-    category = claim_category(claim, area, readers, mentions, total)
+    category = claim_category(claim, area, readers, mentions, total=total)
     if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
                                                                  for t in claim.theorems()):
         category = _demoted(claim, MODEL_BRIDGE, total)
@@ -1006,14 +1008,15 @@ def certificate_modules() -> set[str]:
             for generator, _ in CERTIFICATE_BRIDGES for name in _certified_names(generator)}
 
 
-def roots(total: frozenset[str] = frozenset()) -> list[tuple[str, str, str]]:
+def roots(total: frozenset[str]) -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules.
     ``total``: the claims Lean finds total (`total_claims`)."""
     readers, mentions = claim_readers.readers(), claim_readers.mentions()
     out = []
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
-            category = claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total)
+            category = claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()),
+                                      total=total)
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
@@ -1021,7 +1024,7 @@ def roots(total: frozenset[str] = frozenset()) -> list[tuple[str, str, str]]:
     return out
 
 
-def demoted_roots(total: frozenset[str] = frozenset()) -> dict[str, str]:
+def demoted_roots(total: frozenset[str]) -> dict[str, str]:
     """Theorem -> its disposition outside the engine bridges, including undeclared bounds."""
     return {f"TensorEngine.{t}": _demoted(c, MODEL_BRIDGE, total) for c in CLAIMS.values()
             if _demoted(c, MODEL_BRIDGE, total) != MODEL_BRIDGE for t in c.theorems()}
@@ -1042,8 +1045,8 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
     others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
-             "demote": "".join(f"{root} {group}\n"
-                               for root, group in demoted_roots(total or frozenset()).items()),
+             "demote": "" if total is None else "".join(f"{root} {group}\n"
+                                                         for root, group in demoted_roots(total).items()),
              "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
              + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
     paths = {}
@@ -1069,7 +1072,8 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
 
 ROOT_LINES = ("model-root ", "one-sided-root ", "requested-root ", "theorem ", "apply ", "hypothesis ", "conclusion ")
 EXACT_HEADS = ("Eq", "Iff", "HasDerivAt")       # conclusions that pin their subject (a derivative is unique)
-HYPOTHESIS_TEXT = {"input": "a hypothesis on an input", "bundle": "a binder bundling a proof with its data"}
+HYPOTHESIS_TEXT = {"input": "a hypothesis on an input", "bundle": "a binder bundling a proof with its data",
+                   "base": "a lower bound on a variable outside the scaling reading"}
 
 
 def read_deps(path: Path) -> list[tuple[str, int, int, list[str]]]:
@@ -1116,16 +1120,19 @@ def read_statements(path: Path) -> dict[str, tuple[list[tuple[str, str]], list[s
 
 def not_total(claim, statements) -> tuple[str, str] | None:
     """Why Lean's statements do not show the claim exact on every input, as (reason, the hypothesis or conclusion
-    head), or None when they do: the first of its theorems that assumes something of an input (every hypothesis but
-    a `base` one), concludes something other than `EXACT_HEADS`, or is not in the dump."""
+    head), or None when they do: the first of its theorems that assumes something of an input (every hypothesis, but
+    a `base` one of the scaling reading, which is stated of the scale), concludes something other than `EXACT_HEADS`,
+    or is not in the dump."""
     for theorem in claim.theorems():
         if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
             return "a theorem the dump does not list", theorem
         hypotheses, conclusions = shape
         for kind, text in hypotheses:
-            if kind != "base":
+            if kind != "base" or theorem != f"{claim.name}_scaling_holds":
                 return HYPOTHESIS_TEXT[kind], text
-        for head in conclusions or ["-"]:
+        if not conclusions:
+            raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
+        for head in conclusions:
             if head not in EXACT_HEADS:
                 return "a conclusion that is no equation, equivalence or derivative", head
     return None
@@ -1275,7 +1282,7 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
 def report(deps_file: Path | None = None) -> str:
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(roots(), deps_file, None)
+        run_lean(roots(frozenset()), deps_file, None)
         found = total_claims(read_statements(deps_file))
         run_lean(roots(found), deps_file, found)
     statements = read_statements(deps_file)
@@ -1311,7 +1318,7 @@ def report(deps_file: Path | None = None) -> str:
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
     uses = read_uses(deps_file, areas)
     credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses, mentions.get(c.name, ()),
-                                    by_statement)
+                                    total=by_statement)
                for area, module in AREAS.items() for c in module.CLAIMS}
 
     def bridge(area, c):
@@ -1398,9 +1405,11 @@ def totality_section(statements, total: frozenset[str], credits) -> list[str]:
     out = ["### Claims without declared bounds", "",
            "Such a claim is read as exact, so it can take an engine bridge, only when Lean finds it total: no theorem "
            "of the claim assumes anything of its inputs (a `Prop` binder, or a binder bundling a proof with its data: "
-           "a `Subtype`, a project structure with a `Prop` field), and each concludes only "
-           + ", ".join(f"`{h}`" for h in EXACT_HEADS) + ". Not a hypothesis on an input: a closed lower bound "
-           "(`0 < N`) on a variable the conclusions use only as the base of real powers. Read from the statement, "
+           "a `Subtype`, a project structure with a `Prop` field, a library type that restricts its values), and each "
+           "concludes only "
+           + ", ".join(f"`{h}`" for h in EXACT_HEADS) + " (an equation or equivalence with a side that "
+           "assumes something is none). Not a hypothesis on an input: in the scaling theorem, a closed lower bound "
+           "(`0 < N`) on the scale, its first binder, when the conclusions use it only as the base of real powers. Read from the statement, "
            "through `∧` and the project definitions at its head; what that does not decide (an `∃`, a `let`, an "
            "opaque predicate) leaves the claim `undeclared`.", "",
            f"- **total** ({len(total)}): " + ", ".join(f"`{area_of[n]}.{n}`" for n in area_of if n in total)]

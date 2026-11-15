@@ -113,6 +113,24 @@ theorem shape_inequality (N ξ : ℝ) : N ^ ξ ≤ N ^ ξ := le_refl _
 
 theorem shape_equivalence (x y : ℝ) : x = y ↔ y = x := eq_comm
 
+theorem shape_list_real (l : List ℝ) : l = l := rfl
+
+theorem shape_matrix (m : Matrix (Fin 2) (Fin 2) ℝ) : m = m := rfl
+
+theorem shape_units (u : ℝˣ) : u = u := rfl                                   -- u ≠ 0
+
+theorem shape_invertible_explicit (x : ℝ) (_ : Invertible x) : x = x := rfl
+
+theorem shape_invertible_sum (x y : ℝ) [Invertible (x + y)] : (x + y) * ⅟(x + y) = 1 := mul_invOf_self _
+
+theorem shape_nnreal_list (l : List NNReal) : l = l := rfl
+
+theorem shape_nnreal_matrix (m : Matrix (Fin 2) (Fin 2) NNReal) : m = m := rfl
+
+theorem shape_hidden_equivalence : (∀ N : ℝ, 1 ≤ N → N = N) ↔ True := ⟨fun _ => trivial, fun _ _ _ => rfl⟩
+
+theorem shape_base_not_first (p x : ℝ) (_ : 0 < x) : x ^ p = x ^ p := rfl     -- x is not the scale
+
 theorem shape_existence : ∃ x : ℝ, x = x := ⟨0, rfl⟩
 
 end TensorEngine.Rules
