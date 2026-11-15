@@ -1,8 +1,11 @@
 # Done
 - **TP slices share their init (O2(d), 2026-11-15).** A random init's per-row parity sources are `SliceView`s of one
-  weight (no copy per slice; traces equal (`torch.equal`) on 13 models), the rows no token reads are skipped by a certified
-  union product (`Tape._unmet`), and `Parity` hashes its bits (one source's bit hashed every 61). 1024 slices at
-  virtual 64: 1.47 GB to 0.42 GB; GPT-2's 50257-row embedding runs its init pass in 1.2 GB.
+  weight (no copy per slice; traces equal (`torch.equal`) on 13 models), the rows no token reads are skipped (certified,
+  `Tape._unread`), and `Parity` hashes its bits (one source's bit hashed every 61). 1024 slices at
+  virtual 64: 1.47 GB to 0.42 GB; GPT-2's 50257-row embedding runs its init pass in 1.2 GB. A product or VJP keeping
+  each slice on its coordinates is one product split per slice (`Tape._split`, probe-certified), pointwise maps of
+  views stay views, and skips are certified by a probe independent of the init (an orthogonal init's rows could cancel
+  the union product): a GPT-2 vocabulary step takes 3 min in 2.0 GB (was over an hour); traces equal on 14 models.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

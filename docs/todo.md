@@ -42,9 +42,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
     two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
-    (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's backward
-    through a sliced init pulls one VJP per slice into the other operand (`Tape.bilinear`'s ``pull``: a GPT-2
-    vocabulary's init pass takes 11 s, a step over an hour).
+    (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's slice parts
+    still cost ~1 ms of Python and an O(sources)-bit parity each (a GPT-2 vocabulary step: 3 min, 2.0 GB).
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
