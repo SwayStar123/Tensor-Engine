@@ -341,7 +341,10 @@ ASSUMPTION_DISPOSITIONS = {
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
-    "uncorrelated copy gradients": "conditional modelling assumption — a copy sum read CLT needs pairwise uncorrelated copies; identical copies (expand -> tanh -> quadratic loss) sum coherently",
+    "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
+                                    "uncorrelated copies; read where a random source separates them (a weight's "
+                                    "only through a readout, `provenance.copy_sums`); identical copies are derived "
+                                    "coherent"),
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
                                "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
                                "action and, under a tight nonzero alignment law, the readout exponent 1/2"),

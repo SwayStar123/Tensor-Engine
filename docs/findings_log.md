@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A per-copy weight the loss reads through does not separate copies; a readout does
+
+#208 review. Copies nothing on their paths separates (expand -> tanh -> loss) have identical gradients: E's gradient
+grows n^1 executed (1.00), read CLT (n^1/2) before; now coherent at either scale (`provenance.copy_sums`). A per-copy
+weight does not separate copies by itself: expand -> W_c -> tanh -> loss grows 0.94 (zero target; 0.78 with one), not
+the CLT 1/2: W^T f(W x) is even in W and its Stein term over W_c's growing output is common to the copies. Likewise a
+gain over per-copy projections without a readout (0.96 / 1.00). With a readout (a contraction into fixed outputs,
+then a tanh or a norm over them) each copy's gradient has mean zero: -0.51, -0.47, -0.46 against the engine's -1/2
+(a norm: 0.03 against 0);
+GQA's copies at init, untied and tied (the tied unembedding reads them as an untied one does), mean fraction
+r^-0.52, r^-0.49. An expand sum with neither is refused; a broadcast parameter's has its mean read at init (an upper
+bound, stated). Copies apart only through data follow the data law, as before.
+
 ## 2026-11-14 — A refused limit decided rows; refusals are now scoped to the rows reading them
 
 PR #173 review: the shared-matrix CLT refusal (`tape.UNREPRESENTED`), `UNTRACKED` and `SATURATED` went to
@@ -215,7 +228,8 @@ inputs +0.12 ± 0.03 (held-out +0.13 ± 0.03). These establish no agreement; the
 ## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
 
 Task 123's break-it passes. Three readings rested on no Stated (RBI stated upstream had hidden them): a sum over
-copies read as a CLT sum at init (identical copies, x -> expand -> tanh -> quadratic loss: K^2 s^2, not K s^2), a
+copies read as a CLT sum at init (identical copies, x -> expand -> tanh -> quadratic loss: K^2 s^2, not K s^2; derived
+coherent since, 2026-11-15), a
 fixed-fan-out readout's W^T g (no Stated at all; a repeated gather cancels it, ratio ~ 1/n), and step constants
 reading a formed gradient as a Gaussian law. Now stated at every use: `uncorrelated copy gradients`, RBI at any
 fan-out, `gaussian backward law`.

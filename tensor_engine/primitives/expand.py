@@ -146,10 +146,10 @@ class Expand(Gather, Primitive):
 
         from ..step_constants import StepRule, gaussian_read
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
-        identical = op.output.name in sc.identical
+        identical = op.output.name in sc.coherent
         # the gradient of a feature sums over its copies' gradients (claim BROADCAST_BACKWARD_SUM): identical ones
-        # coherently, K^2 s^2 (`provenance.identical_copies`), else taken uncorrelated, K s^2 (at any count: a fixed K's
-        # constant rests on it too), read Gaussian
+        # coherently, K^2 s^2 (the derivation's `Assumptions.init_coherent`), else taken uncorrelated, K s^2 (at any
+        # count: a fixed K's constant rests on it too), read Gaussian
         def backward(g):
             if copies == 1:
                 return (g,)
