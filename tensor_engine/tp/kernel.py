@@ -81,12 +81,15 @@ def _gain(recursion: Recursion, name: str, held: int) -> Num:
     if why is not None:
         raise KernelRefused(f"its gradient flows back through what the kernel refuses: {why}")
     h = recursion.limit.hyper[name]
-    value, exp = (None, None) if not uses else h.transform.limit_rule().kernel_gain(
-        Gradient.of(recursion, uses, held), h)
+    gradient = Gradient.of(recursion, uses, held) if uses else None
+    value, exp = (None, None) if not uses else h.transform.limit_rule().kernel_gain(gradient, h)
     if exp is None or exp < 0:
         raise KernelRefused("its first step does not move the logits at leading order (a -> 0 in the limit)")
     if exp > 0:
         raise KernelRefused(f"its first step moves the logits like r^{exp}: the logits grow")
+    if any(f.reads_fluctuation for f, _ in gradient.factors):
+        raise KernelRefused("its gradient reads a CLT fluctuation of a sum over a growing axis at r^0, where that "
+                            "sum's finite-width mean correction is of the same order and not derived")
     return value
 
 

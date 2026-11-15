@@ -203,13 +203,24 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     **Fixed linear maps over fixed axes** (RoPE, short convolution, reshape, expand): a Gaussian's image is Gaussian;
     a non-Gaussian input refused (a mix of rows is not a term). **A normaliser over a fixed axis** (QK-norm, the delta
     rule's $\ell_2$ over $d_k$): refused, its output a direction of a $d$-dimensional Gaussian whose consumers read
-    joint laws of $2d$ and more entries. **Attention**, scores contracted over a growing axis $D$: $s=n_D\mathbb E[qk']$
-    times the factor (its zero-limit fluctuation dropped), softmax and attend deterministic, $o=A\,v$ over positions
-    (the joint law over positions is $\Sigma_o=A\Sigma_vA^\top$); backward $g_v=A^\top g_o$ and $g_s=0$ at r^0
-    ($\mathbb E[g_ov]=0$): a group whose gradient reaches it only through $g_s$ moves the logits through the dropped
-    fluctuation, refused. $D$ fixed (heads as particles at fixed $d_{\rm head}$): $\mathbb E[A_{tu}A_{t'u'}]$ is an
-    integral over the head's $(q,k)$ law of dimension $d_{\rm head}(2+$ keys of both rows$)$, growing with seq, with no
-    bounded cubature: refused. **Delta rule** $o_t=\sum_{s\le t}\beta_s(q_t\cdot\Phi(t,s)k_s)v_s$,
+    joint laws of $2d$ and more entries. **Attention** (single-sequence keys, as executed with its mask). Scores
+    $s=f\sum_{d\in D}q(t,d)k(u,d)$ over a growing $D$: the LLN part $f\,n\,\mathbb E[qk']$ (`Recursion.lln`), deterministic; where it is zero (independent
+    $W_q,W_k$) its CLT fluctuation, order $f+e_q+e_k+\tfrac12$, is dropped below $r^0$ (uniform weights) and refused at
+    $r^0$ (each row's softmax an integral over a Gaussian score vector of dimension the keys it sees, up to $P$) or above,
+    as is a growing LLN part; one at $r^0$ (shared $q=k$, $f\propto1/n$) gives exact non-uniform weights. Softmax:
+    deterministic; backward
+    $g_s=A\odot(g_A-\sum_uAg_A)$. Attend $o=Av$, a fixed mix over positions ($\Sigma_o=A\Sigma_vA^\top$ for a Gaussian
+    $v$); backward $g_v=A^\top g_o$ and $g_A=\sum_dg_ov'$, whose LLN part $n\mathbb E[g_ov']$ is $0$ ($g_o$, $v$
+    independent centred families), so its fluctuation $\sqrt n\,G$ leads, $G$ centred Gaussian over $(t,u)$ with
+    covariance $\mathrm{Cov}(g_ov,g_ov')$ (one family per particle, `Recursion.fluctuation`), order
+    $e_{g_o}+e_v+\tfrac12$. $g_q=f\sum_ug_sk$ is then a random fixed tensor times a particle; its gram's mean,
+    $f^2\sum\mathbb E[g_sg_s']\,n\mathbb E[kk']$, puts $W_q$'s SGD gain at $r^{2(f+e_v+e_k+1/2)}$ relative to $W_v$'s
+    (equal lr and input): with $e_q=e_v$ below $r^0$ exactly when the forward fluctuation is (μP's $f\propto1/n$:
+    $r^{-1}$, so $a_{W_q},a_{W_k}\to0$; under Adam $\epsilon$ then dominates their gradient, also $\to0$). A gain read
+    at $r^0$ through such a fluctuation is refused: the sum's finite-width mean correction is of its order and not
+    derived. $D$ fixed (heads as particles at fixed $d_{\rm head}$): a pair moment of a head's weights is an integral
+    over its $(q,k)$ law of dimension $d_{\rm head}(2+$ keys of both rows$)$, up to $d_{\rm head}(2P+2)$ ($v$ enters
+    linearly), with no bounded cubature: refused. **Delta rule** $o_t=\sum_{s\le t}\beta_s(q_t\cdot\Phi(t,s)k_s)v_s$,
     $\Phi(t,s)=\prod_{r=s+1}^t\alpha_r(I-\beta_rk_rk_r^\top)$: over a growing $d_k$ with deterministic $\beta,\alpha$ its
     Grams $q_t\cdot k_s$, $k_r\cdot k_s$ are LLN moments and the scan is a $P\times P$ recursion of them, $o=Cv$
     (derivable, not implemented: refused); at fixed $d_k$ (heads as particles) a degree-$(2P+1)$ polynomial in the

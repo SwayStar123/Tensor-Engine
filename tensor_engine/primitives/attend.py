@@ -297,6 +297,35 @@ class Attend(Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
+    def kernel(self, op, model, xs, layer, name):
+        """sum_u A(t, u) v(u): with A deterministic a fixed linear map over positions of v's law (a Gaussian v's joint
+        law over positions A Sigma_v A^T)."""
+        p, v = xs
+        pairs = _kernel_pairs(op, model, p, name)
+        return model.reduce(model.onto(p, pairs) * model.paired(v, pairs, "K"), model.axes(op.output)).merged()
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """A^T g into v; sum_d g(t, d) v(u, d) into A: its LLN part, else (zero) its CLT fluctuation
+        (`Recursion.fluctuation`), whose order decides where it reaches a gain."""
+        p, v = xs
+        pairs = _kernel_pairs(op, model, p, f"{op.output.name}@{layer}")
+        gp = model.paired(g, pairs, "P")
+        gv = model.reduce(model.onto(p, pairs) * gp, ("B", "K", *pairs[3:])).renamed("K", "P").merged()
+        x = gp * model.paired(v, pairs, "K")
+        ga = model.lln(x, p.axes)
+        return [model.fluctuation(x, p.axes) if ga is None else ga, gv]
+
+
+def _kernel_pairs(op, model, p, name: str) -> tuple:
+    """The (query, key) pair axes of the values; refused for random weights or off the plain layout."""
+    from ..errors import KernelRefused
+    v = op.inputs[1]
+    if p.grow is not None or not p.constant_terms or p.axes != ("B", "P", "K", *op.inputs[0].dims):
+        raise KernelRefused(f"attend {name}: weights not deterministic over (query, key) positions: no kernel map")
+    if model.axes(v) != ("B", "P", *v.dims) or op.attrs["keys"] != op.attrs["queries"] or "position_count" in op.attrs:
+        raise KernelRefused(f"attend {name}: values off the plain self-attention layout: no kernel map")
+    return ("B", "P", "K", *v.dims)
+
 
 def _factors(step):
     """The nonzero masks of the weights and values laid out as `attend` multiplies them."""
