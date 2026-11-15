@@ -22,6 +22,7 @@ import tensor_engine
 from experiments import hf_transfer as hf
 from experiments import verdicts
 from tensor_engine import Mono, Undetermined
+from tensor_engine.assumptions import Checked, Verdict
 from tests.experiment_helpers import (PROXY, SYNTHETIC, TOY, InlinePool, P, anchor_noise, bowl,  # noqa: F401
                                       landscape_train, synthetic_cifar, toy, toy_engine)
 
@@ -584,7 +585,7 @@ def test_validation_and_test_batches_are_fixed_and_cover_every_image_once(tmp_pa
 @pytest.fixture
 def real_derivation(toy, monkeypatch):
     """`hdit_engine` with its derivation replaced by an issue-free stand-in (tests pass the rules to use)."""
-    derivation = types.SimpleNamespace(issues=[], factors=toy.factors, stated=["s"], coupled={},
+    derivation = types.SimpleNamespace(issues=[], unresolved=[], factors=toy.factors, stated=["s"], coupled={},
                                        joint_optimality_unchecked=[])
     monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: derivation)
     return derivation
@@ -597,7 +598,7 @@ def patched(monkeypatch, rules):
 def test_engine_refuses_a_derivation_with_issues(toy, real_derivation, monkeypatch):
     patched(monkeypatch, toy.rules)
     assert ht.derive_engine(TOY).rules == toy.rules
-    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: types.SimpleNamespace(issues=["synthetic issue"]))
+    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: types.SimpleNamespace(issues=["synthetic issue"], unresolved=["synthetic issue"]))
     with pytest.raises(RuntimeError, match="derivation issues"):
         ht.derive_engine(TOY)
 
@@ -647,8 +648,8 @@ def test_the_report_pins_the_init_draw_the_factors_and_the_unchecked_notes(toy, 
         patch.setattr(hd, "trace_hdit", redrawn)
         variants["draw"] = ht.derive_engine(TOY)
     for name, change in (("factors", {"factors": {"mid.0.scale": Mono.of(depth_mid=-1)}}),
-                         ("unchecked", {"joint_optimality_unchecked": ["synthetic note"]}),
-                         ("coupled", {"coupled": {"mu[x]": "synthetic"}})):
+                         ("unchecked", {"joint_optimality_unchecked": [Verdict(Checked.KEPT, None, "synthetic note")]}),
+                         ("coupled", {"coupled": {"mu[x]": Verdict(Checked.SAMPLED, ("x",), "synthetic")}})):
         monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer, change=change: types.SimpleNamespace(
             **{**vars(real_derivation), **change}))
         variants[name] = ht.derive_engine(TOY)

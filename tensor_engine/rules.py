@@ -30,7 +30,8 @@ import functools
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
+from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
+                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
                           VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
@@ -299,8 +300,9 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
-        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; in general c is the
-        actual response mu, P_eff ~ mu^-2 (claims.SIGN_RESPONSE_SUM). Derivation and checks: docs/findings.md.
+        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; `positions` is the
+        declared or derived covariance P_eff. The actual response mu is not read (claims.SIGN_RESPONSE_SUM).
+        Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):
@@ -337,6 +339,22 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
         return ()
     coherent = routed and claims.core.growing(positions)
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
+
+
+def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ...] | None:
+    """What reading a grown map's update operator at its tested gain (`update_gains`) rests on, the per-matrix part of
+    `GROWN_MAP_NEAR_IDENTITY`. None where even its largest gain (P_eff = 1) is below the floor every normalised update's
+    RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR): refuted. Nothing where its smallest gain (P_eff = fan_in)
+    reaches that claim's ceiling fan_in or the update is flat, whose gain is its operator norm
+    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence)."""
+    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
+    if not floor.le(mono_max(update_gains(fi, fo, how))):
+        return None
+    if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
+        return ()
+    if not isinstance(how, Structure):
+        return (FRACTIONAL_UPDATE_OPERATOR,)
+    return ({Structure.SIGN: SIGN_UPDATE_OPERATOR, Structure.INDEPENDENT: INDEPENDENT_UPDATE_OPERATOR}[how],)
 
 
 @gain_helper
@@ -515,13 +533,12 @@ def ranked(op: Op) -> Tensor | None:
 
 
 def operands(op: Op) -> tuple:
-    """The tensors op's change rule reads (`delta`'s ``xs`` and ``dxs``): its inputs, then for a rule set that ranks an
-    input (`ranked`) that input's `ranking_tensor`, or the input itself where a selection bias offsets the ranking
-    (``selection_bias``)."""
-    x = ranked(op)
-    if x is None:
-        return tuple(op.inputs)
-    return (*op.inputs, x if op.attrs.get("selection_bias") else ranking_tensor(x))
+    """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (the input
+    itself under ``selection_bias``), then the weights' logits of a `RuleSet.reads_logits` rule."""
+    x, rs = ranked(op), primitives.of(op).rule_set
+    ranking = () if x is None else (x if op.attrs.get("selection_bias") else ranking_tensor(x),)
+    logits = (primitives.of(op).dependence(op).logits,) if rs is not None and rs.reads_logits else ()
+    return (*op.inputs, *ranking, *logits)
 
 
 def reselects(op: Op) -> bool:
@@ -567,7 +584,8 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     Convention: this is one use's gradient, i.e. the step's gradient is the mean over the parameter's uses: the mean
     loss's (`torch_model.loss_fn`, `validate`, `step_constants`) for a parameter used once per loss position; tensor
     gradients are the position-summed loss's (O(1) per output entry). The mean's coherent part is one use's (the
-    aligned reading), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
+    aligned reading, `USE_SUM_NONCANCELLATION` where the uses grow), its noise one use's / sqrt(P_noise), which `sde`
+    reads as B^-1/2.
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

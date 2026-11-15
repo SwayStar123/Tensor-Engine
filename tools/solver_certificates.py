@@ -7,14 +7,13 @@ lives here, outside the engine.
     python tools/solver_certificates.py [--write]
     python -m tensor_engine.claims.solver_certificates [--write]     # the same (the command the files name)
 
-prints (or writes) formal/TensorEngine/Proofs/Solver/<Name>.lean for every derivation in `CERTIFIED`: the LP
-certificates, sampled envelope checks and uniqueness data (order independence, trade-offs, face bounds) of each solve,
-with one module per solve and per retained search under <Name>/ (see `render_lean_modules`).
+prints the certificate modules for every derivation in `CERTIFIED`, or under `--write` updates changed modules
+and removes stale ones, preserving Check.lean, Pruning.lean and FixedPoint.lean at the solver directory root.
 
 The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis, the
 deep transformer on width and depth (also tied, with nGPT's normalised stream, and with grouped-query attention), a
 shallow transformer, and an attention block over a growing sequence; and a pre-norm stack with an imposed alpha < 1, where
-the solver enforced the desiderata on depth (`Derivation.enforced`): the certified point is the one `derive` returns,
+the solver enforced the desiderata on depth (`desiderata.enforce`): the certified point is the one `derive` returns,
 the maximum over the union the desiderata make.
 """
 from __future__ import annotations
@@ -67,7 +66,7 @@ def derivations():
                      lambda: derive_for(deep_transformer(stream="normalized"), ADAM, init_independent_of=("depth",))),
         "DeepGqaAdam": ("derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=('depth',))",
                         lambda: derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=("depth",))),
-        # solves the desiderata changed (`Derivation.enforced`): the certified point is the maximum over their union
+        # solves over the desiderata (`desiderata.enforce`): the certified point is the maximum over their union
         "PrenormTanhHalfSgd": ("derive_for(prenorm_tanh_stack(1/2), SGD) (the imposed alpha = 1/2 is lazy under the pure "
                                "order: non-laziness enforced on depth)",
                                lambda: derive_for(prenorm_tanh_stack(Fraction(1, 2)), SGD)),
@@ -115,15 +114,22 @@ def files() -> dict[Path, str]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true", help="write the certificate files that changed")
+    ap.add_argument("--write", action="store_true", help="write changed certificates and remove stale modules")
     args = ap.parse_args()
-    for path, text in files().items():
+    expected = files()
+    for path, text in expected.items():
         if not args.write:
             print(f"-- {path}\n{text}")
         elif not path.exists() or path.read_text(encoding="utf-8") != text:
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")
             print(f"wrote {path}")
+    if args.write:
+        kept = {CERT_DIR / name for name in ("Check.lean", "Pruning.lean", "FixedPoint.lean")}
+        for path in sorted(CERT_DIR.rglob("*.lean")):
+            if path not in expected and path not in kept:
+                path.unlink()
+                print(f"removed {path}")
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ from tensor_engine import Mono, claims, rules
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
-from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools.lean_import_closure import reachable_project_modules
 
@@ -57,7 +57,7 @@ def test_no_references_to_deleted_torch_preconditioners():
     """Claims and supporting prose name the transform method that the shipped optimizer executes."""
     names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
     stale = re.compile(
-        rf"torch_precond(?:\.py)?\._?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
+        rf"torch_precond(?:\.py)?(?:\.|::)_?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
         r"shipped `_(?:adam|lion|muon|sgd)`"
     )
 
@@ -225,7 +225,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
+    from tensor_engine.model_zoo.models import attention_block, completep_transformer, deep_transformer, hdit_graph
     from tensor_engine.primitives import PRIMITIVES, hyper_residual, of
 
     def experts():                                  # a broadcast then a batched grouped use, a trained V upstream
@@ -248,7 +248,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
             (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
             (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
             (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
-            (_softplus_mlp(), ADAM)]                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            (_softplus_mlp(), ADAM),                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            (completep_transformer(), ADAM)]              # centred norms: claims.LAYER_NORM_BACKWARD
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:
         with claims_used() as read:
@@ -324,20 +325,21 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP and MoE test graphs under Adam and SGD, each
-    derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`;
-    every such claim read by an engine function (`claim_readers.readers`) is read by one of these derivations,
-    and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
+    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
+    SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
+    `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
+    derivations, and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
     (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
     from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
+    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
     from tensor_engine.primitives.route import moe_block
 
     read_in = []                                    # per graph: its derivation and the claims it read
-    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block()):
+    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block(),
+                  attention_block()):              # attend's overlap read: claims.ATTENTION_SCORE_SCALE_MOMENT
         for optimizer in (ADAM, SGD):
             with claims_used() as read:
                 derivation = derive_for(graph, optimizer)
@@ -358,11 +360,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
 
 # ----- the Lean checks --------------------------------------------------------------------------------------------
 #
-# A proof is accepted when every theorem the area states depends on no axioms beyond Lean's three standard ones.
-# `sorryAx` (an unfinished proof), `Lean.ofReduceBool` (`native_decide`) and any `axiom` declaration are all outside
-# that set.
-
-ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+# A proof is accepted when every theorem the area states depends on no axioms beyond `ALLOWED_AXIOMS`.
 _AXIOMS_LINE = re.compile(
     r"'TensorEngine\.([\w.]+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)")
 _SORRY_WARNING = re.compile(r"declaration uses [`'‘’]?sorry")

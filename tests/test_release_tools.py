@@ -608,7 +608,7 @@ def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
     return {"arch": arch, "widths": widths, "steps": 10, "criteria": rows, "issues": {},
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
-            "checks_passed": True, "passed": True, "seeds": [1, 2]}
+            "checks_passed": True, "passed": True, "seeds": [1, 2], "decay_unpowered": []}
 
 
 def _write_coord(root, arch, result, count=2, widths=None):
@@ -672,6 +672,21 @@ def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
     _write_coord(tmp_path, "llama", {**result, "passed": False})
     row = result["criteria"][0]
     assert f"llama {row['arm']} {row['quantity']} {row['tensor']} (a cause)" in _gate_line(tmp_path)
+
+
+def test_gate_1a1_fails_a_fit_whose_decay_is_undetectable_naming_its_reason(tmp_path):
+    """A fit whose decay the count finds undetectable is undetermined (change log 2026-11-11): its result fails even
+    were every row marked passing, the fit named with its reason; a result without that list fails."""
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    item = {"arm": "engine", "quantity": "delta", "tensor": "out.weight", "law": "RMS^2 path mix", "reason": "a cause"}
+    _write_coord(tmp_path, "llama", {**_coord_result(), "decay_unpowered": [item]})
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    assert ("decay undetectable (undetermined, fails): llama engine delta out.weight RMS^2 path mix (a cause)"
+            in _gate_line(tmp_path))
+    result = _coord_result()
+    del result["decay_unpowered"]
+    _write_coord(tmp_path, "llama", result)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
 def test_gate_1a1_does_not_let_a_supported_count_stand_in_for_the_gate_run(tmp_path):
@@ -1695,24 +1710,23 @@ def test_gate_21_fails_naming_the_curve_where_seed_1_diverged_next_to_its_best(t
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] == 1 and row["log2_lr"] == -7.5, lambda row: None)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: the seed-mean curve's spline has no interior minimum" in (
+    assert "llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
-def test_gate_21_refuses_a_compared_seeds_divergence_inside_seed_1s_block(tmp_path):
-    """A compared seed diverging anywhere in seed 1's block, even at the top lr far from the optimum -8, leaves the arm
-    undetermined: the gate fails naming the run, even while other runs of the arm are missing."""
+def test_gate_21_reads_a_compared_seeds_divergence_inside_seed_1s_block_as_missing(tmp_path):
+    """A compared seed diverging in seed 1's block, at the top lr far from the optimum -8, is a missing loss: that width
+    is read by certified signs where a test reads it, which still pass this fixture's clean curves (the summary says
+    so); a missing run elsewhere leaves the arm pending."""
     _stage2_fixture(tmp_path)
     _set_val_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                                          and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == -6.5),
                   lambda row: None)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: undetermined: compared runs (lr, seed) [(-6.5, 2)] diverged inside seed 1's block" in (
-        collect.collect("2", tmp_path) / "summary.md").read_text()
-    for missing in ({"width": 256, "seed": 3, "log2_lr": -8.0}, {"width": 512, "seed": 3, "log2_lr": -8.0},
-                    {"width": 1024, "seed": 1, "log2_lr": -8.0}):    # a known divergence fails whatever else is missing
-        (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", **missing) / "final.json").unlink()
-        assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert "llama engine: slope" in (summary := (collect.collect("2", tmp_path) / "summary.md").read_text())
+    assert "(a compared run diverged: the tests reading its loss use certified signs)" in summary
+    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=3, log2_lr=-8.0) / "final.json").unlink()
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
 
 
 def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_interior_minimum(tmp_path):
@@ -1721,7 +1735,7 @@ def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_inter
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] > 1, lambda row: 1 - row["log2_lr"] / 100)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: the seed-mean curve's spline has no interior minimum" in (
+    assert "llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
 

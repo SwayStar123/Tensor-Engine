@@ -1,6 +1,6 @@
 # A provable learning-rate transfer instance: gpt-6-pro proof (2026-11-02, unverified)
 
-This is the external answer to `results/pro_prompts/P4_lr_transfer_instance.md` (full text `results/pro_answers/p4.txt`). It is
+This is an external answer to problem P4 (lr transfer instance). It is
 the formalisation target for an instance of `tanh_argmin_transfer` (moonshot 53). Labels are the source's. Setting: the
 executed μP tanh MLP of `MlpDefs` (input (1, 0), squared loss, lr η·n on every weight), one step, T = t = 1.
 

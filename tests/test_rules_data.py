@@ -10,8 +10,9 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
-                                       GradientScale, NORM_EPS_DOMINANCE)
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
+                                       GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
+                                       GradientScale, NORM_EPS_DOMINANCE, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
@@ -37,9 +38,9 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the derivation's statements then the decay equilibrium (Adam derives every decay)."""
+    """The export lists exactly the derivation's statements then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_EQUILIBRIUM)
+    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
@@ -155,6 +156,81 @@ def test_unreached_parameter_exports_no_init_and_no_coefficients():
     loaded = load_rules(data).rules["W_unused"]
     assert (loaded.init_std, loaded.lr, loaded.eps, loaded.weight_decay) == (None,) * 4
     assert loaded.status is Status.UNREACHED
+
+
+def _premised_export(monkeypatch):
+    """An MLP's exported rules with a group note qualifying every coefficient (`coefficient_premises`)."""
+    from tensor_engine import solve
+    original = solve._held_stated
+
+    def noted(graph, d):
+        d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
+                                                                        "injected"))
+        return original(graph, d)
+
+    monkeypatch.setattr(solve, "_held_stated", noted)
+    traced = trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    return json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes=traced.bases)))
+
+
+@pytest.mark.parametrize("damage,match", [
+    (lambda data, name: data["parameters"][name]["premises"].clear(), r"\.init_std: invalid status"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not per-axis product"),
+    (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
+                                                       "premises": []}}), r"named as parameters with other premises"),
+], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
+def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
+    """A parameter's premises qualify its entries and rest in its rests_on, of a per-axis product kind; a factor named
+    as a parameter has its premises. Each disagreement is refused on load."""
+    data = _premised_export(monkeypatch)
+    name = "fc1.weight"
+    assert data["parameters"][name]["premises"] and load_rules(data).premises[name]
+    damage(data, name)
+    with pytest.raises(ValueError, match=match):
+        load_rules(data)
+
+
+def _free_gain(first: Mono, second: Mono) -> Graph:
+    """A parameter-free graph whose loss reads a free gain over two scaled branches."""
+    g = Graph()
+    x = g.input("x", g.dim("f", base_size=2), encoding="dense")
+    g.loss(g.scale(g.add(g.scale(x, first, "u"), g.scale(x, second, "v"), "sum"), name="gain"))
+    return g
+
+
+def test_an_envelope_factor_round_trips():
+    """The gain's input is max(a^-1, b^-1): its factor min(a, b) is no monomial, and is exported and loaded as is."""
+    derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
+    assert str(derivation.factors["gain"]) == "min(a, b)"
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    assert load_rules(data).factors == derivation.factors
+
+
+@pytest.mark.parametrize("expression,match", [
+    ("x", "unknown expression kind None"), ({}, "unknown expression kind None"),
+    ({"kind": "mono"}, "expected an exponents mapping"), ({"kind": "min", "terms": []}, "nonempty list of terms"),
+    ({"kind": "min", "terms": ["a"]}, r"terms\[0\]: unknown expression kind"),
+], ids=["string", "no kind", "no exponents", "no terms", "bad term"])
+def test_a_malformed_factor_expression_is_refused_by_its_field(expression, match):
+    derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    data["factors"]["gain"]["expression"] = expression
+    with pytest.raises(ValueError, match=r"factors\.gain\.expression.*" + match):
+        load_rules(data)
+
+
+def test_a_factor_s_axes_need_their_reference_sizes():
+    """A factor-only axis (no rule reads width here) still needs its base size, on export and on load."""
+    derivation = derive_for(_free_gain(Mono.of(width=-1), Mono.of(width=-1)), ADAM)
+    assert derivation.factors["gain"] == Mono.of(width=1)
+    with pytest.raises(ValueError, match=r"base_sizes: missing axes \['width'\]"):
+        export_rules(derivation, {}, optimizer=ADAM, base_sizes={})
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"width": 32})))
+    data["base_sizes"] = {}
+    with pytest.raises(ValueError, match=r"base_sizes: missing axes \['width'\]"):
+        load_rules(data)
 
 
 def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached_one():
@@ -364,7 +440,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 19
+    assert data["schema_version"] == 20
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -391,14 +467,34 @@ def test_statuses_required_sizes_and_version():
         load_rules(data)
 
 
-def test_stated_evidence_round_trips():
-    item = replace(DECAY_EQUILIBRIUM, proved=("a",), check="", irreducible="")
-    assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-                             "special_cases": list(item.special_cases), "proved": ["a"], "check": "",
-                             "irreducible": ""}
-    for item in (replace(DECAY_EQUILIBRIUM, proved=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
-                 replace(DECAY_EQUILIBRIUM, irreducible="a fact about the data")):
-        assert _load_stated(_stated(item), "test") == item
+def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
+    from tensor_engine.assumptions import CHECKS
+
+    monkeypatch.setitem(CHECKS, "conformance", (DECAY_EQUILIBRIUM.name,))
+    checked = replace(DECAY_EQUILIBRIUM, check="conformance")
+    assert checked.rung.value == "checkable"
+    decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
+    assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],
+                                "special_cases": [], "references": [], "check": "",
+                                "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
+                                                                               "targets": (0.25, 0.75)}}}
+    for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), checked, decided, DECAY_EQUILIBRIUM):
+        assert _load_stated(json.loads(json.dumps(_stated(item))), "test") == item
+    law = _stated(decided)
+    for wrong in ({**law, "irreducible": {"owner": "DataLaw", "values": {"tokens": [0.5, 0.5]}}},   # one field
+                  {**law, "irreducible": {"owner": "Assumptions", "values": law["irreducible"]["values"]}},
+                  {**law, "irreducible": "DataLaw"},
+                  {**_stated(DECAY_EQUILIBRIUM), "irreducible": law["irreducible"]}):          # not declared
+        with pytest.raises(ValueError, match="irreducible"):
+            _load_stated(json.loads(json.dumps(wrong)), "test")
+    for values in ({"tokens": [0.5, 0.5], "targets": [0.5]}, {"tokens": [0.5, 0.5], "targets": []}):
+        with pytest.raises(ValueError, match="probability vector"):    # the recorded input is re-validated
+            _load_stated({**law, "irreducible": {"owner": "DataLaw", "values": values}}, "test")
+    derivation = derive(_hand_graph())
+    decided = (Decided("o", Decision.BOUNDED, "a sound bound"), Decided("p", Decision.FAILED, "no bound"))
+    derivation = replace(derivation, decided=decided)
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    assert load_rules(json.loads(json.dumps(data))).derivation_decided == decided
 
 
 def test_malformed_rational_names_coefficient():
@@ -483,11 +579,11 @@ def test_load_requires_referenced_base_and_nonempty_envelopes():
         load_rules(data)
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {"kind": "min", "terms": []}
-    with pytest.raises(ValueError, match="at least one term"):
+    with pytest.raises(ValueError, match="nonempty list of terms"):
         load_rules(data)
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {
         "kind": "min", "terms": [{"kind": "max", "terms": []}]}
-    with pytest.raises(ValueError, match=r"terms\[0\]: envelope must contain at least one term"):
+    with pytest.raises(ValueError, match=r"terms\[0\]: envelope must contain a nonempty list of terms"):
         load_rules(data)
 
 
@@ -649,6 +745,34 @@ def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
     declared = Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2"))
     ablated = dict(_ablations(derive(graph, declared)))["assumption:sinkhorn_defect_decay:remove"]
     assert ablated.sinkhorn_defect_decay == Mono()
+
+
+def test_a_derived_overlap_is_ablated_to_the_coherent_end():
+    """Each derived `Assumptions.across_overlaps` entry is toggled off: the average then reads the values' scale (a
+    vocabulary growing like the width, so the overlap read falls below it)."""
+    from tensor_engine.model_zoo.models import attention_block
+    vocab = Mono.of(width=1)
+    derivation = derive(attention_block(vocab=vocab), Assumptions(value_independence="1"))
+    assert derivation.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
+    ablations = {label: a for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")}
+    assert set(ablations) == {"assumption:across_overlaps:attn"}
+    ablated = derive(attention_block(vocab=vocab), ablations["assumption:across_overlaps:attn"])
+    assert ablated.forward["attn"] == ablated.forward["W_v"]
+    assert ablated.forward["attn"] != derivation.forward["attn"]
+
+
+def test_an_overlap_override_is_one_member_ablated_to_the_coherent_end():
+    """A user's `Assumptions.across_overlaps` entry replaces the derived one for its average: one ablation, its
+    alternative the coherent end (no entry), which provenance exports as needing that end's issue."""
+    from tensor_engine.model_zoo.models import attention_block
+    override = Assumptions(across_overlaps=(("attn", Mono.of(width="-1/4")),))
+    derivation = derive(attention_block(), override)
+    ablations = [(label, a) for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")]
+    assert [(label, a.across_overlaps) for label, a in ablations] == [("assumption:across_overlaps:attn", ())]
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32},
+                        include_provenance=True)
+    (issue,) = data["provenance"]["requires"]["assumption:across_overlaps:attn"]
+    assert issue.startswith("attn: attend reads probs and W_v across its growing count through 'tokens' only")
 
 
 def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):

@@ -10,12 +10,16 @@ A parameter used several ways (a tied embedding / head, stored (d, vocab)) has t
 input norm is that of its uses in the stored orientation (transposed uses read the other side). Frozen parameters
 have the same geometry as trained ones.
 
-A lookup reads ONE column per use (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
+A lookup reads ONE column per use (`claims.LINEAR_LOOKUP`), so a parameter all of whose gradient uses are lookups in its stored
 orientation has a step's gradient on the columns its uses select only: its fan-in as an operator is the rows a step
 reads, its distinct ids capped by its uses (`ParamGeometry.read_fan_in`; ONE while both are fixed), whether or not the
 one-hot dim grows. The optimizer calculus and the fan-in predicates read that; the stored shape is still `fan_in`.
 
-Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off the same uses:
+Detached applications contribute to the forward norm, but not gradient support, use counts or input-set bounds.
+Dense entry/batch laws and stored-statistic scales require primitive-declared full support of every gradient
+application (or one column lookup's).
+
+Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off its forward uses:
 every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
 differently (a tied lookup and head) or read slices of it (a packed bias) give the max of their norms (`max_norm`).
 torch-free.
@@ -29,7 +33,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from .assumptions import UNIFORM_IDS, Stated
+from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated
 from .exponents import ONE, Mono
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
@@ -38,14 +42,16 @@ from .unit_ball import UnitBall
 @dataclass(frozen=True)
 class LookupLaw:
     """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
-    input's size, the uses per example); ``stated``: what it rests on."""
+    input's size, the uses per example); ``collision``: the exponent (of the input's size) of the chance two distinct
+    uses hold one id, None: never; ``stated``: what they rest on."""
     share: Callable[[Mono, Mono], Mono]
+    collision: Callable[[Mono], Mono] | None = None
     stated: tuple[Stated, ...] = ()
 
 
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
-# id holds 1 / size of the uses, a position index one
-LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
+# id holds 1 / size of the uses (two share it with chance 1 / size), a position index one
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, (UNIFORM_IDS,)),
                     POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
@@ -280,8 +286,12 @@ def _block_norm(param: Param, roles: tuple[str, ...], input_norm: str, names: st
 class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
-    ``lookup_only``: every use is a column lookup in the stored orientation; ``uses``: the hard number of per-step
-    outer-product terms (batch x sequence positions, summed over the parameter's uses) in its gradient, as an
+    ``lookup_only``: every gradient-contributing use is a column lookup in the stored orientation;
+    ``gradient_support``: full where every gradient application declares it, columns for one column lookup (None:
+    unproved);
+    ``uses``: the hard number of per-step
+    outer-product terms (batch x sequence positions, summed over the parameter's uses, each times the layers a
+    depth-tied use reading its stream runs in: `_tied_layers`) in its gradient, as an
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
@@ -302,6 +312,7 @@ class ParamGeometry:
     base_uses: int | None = None
     routed: tuple[Share | None, ...] = ()
     input_drifts: bool = False
+    gradient_support: str | None = None
 
     @property
     def read_fan_in(self) -> Mono:
@@ -328,7 +339,7 @@ class ParamGeometry:
     @property
     def input_set(self) -> tuple[Mono, int | None] | None:
         """The distinct inputs its uses read per step, summed over them, and at the base build (None: unbounded)."""
-        return None if self.input_sets is None else _summed("distinct-input bounds", self.input_sets)
+        return None if self.input_sets is None else summed("distinct-input bounds", self.input_sets)
 
     @property
     def fan_in_grows(self) -> bool:
@@ -391,7 +402,7 @@ def use_terms(uses: Mono, base: int | None, routed: Share | None):
             None if base is None else routed_share(base, routed.constant, "a routed member's terms per step"))
 
 
-def _summed(what: str, counts) -> tuple[Mono, int | None]:
+def summed(what: str, counts) -> tuple[Mono, int | None]:
     """A count summed over a parameter's uses: the largest scale (refusing incomparable ones), the bases' sum."""
     total = ONE
     for count, _ in counts:
@@ -404,32 +415,78 @@ def _summed(what: str, counts) -> tuple[Mono, int | None]:
     return total, None if None in bases else sum(bases)
 
 
+def support_premises(geometry: ParamGeometry) -> tuple[Stated, ...]:
+    """What a reader of declared gradient support (full, or a lookup's columns) rests on (`DENSE_GRADIENT_SUPPORT`):
+    the declaration reads no structural zeros of the inputs or of the downstream reads."""
+    return (DENSE_GRADIENT_SUPPORT,) if geometry.gradient_support in ("full", "columns") else ()
+
+
+def _support(declared: list) -> str | None:
+    """A parameter's gradient support from its applications' (`Primitive.gradient_support`): full where every one is
+    (their union, each sample's gradient dense), one column lookup's columns; else None (a lookup beside a dense use
+    mixes two entry laws on the read columns)."""
+    if declared and all(support == "full" for support in declared):
+        return "full"
+    return declared[0] if declared == ["columns"] else None
+
+
+def _tied_layers(graph: Graph, streams: list[str], varies: bool, terms: tuple[Mono, int | None], bound):
+    """A depth-tied use's outer-product terms and distinct inputs over the layers it runs in (``streams``: the blocks
+    holding it, `roles.containing`). Possibly meeting a different input at each of the stream's L layers (``varies``,
+    `roles.layer_varying`, at any step): L times one layer's terms and inputs. With the same input at every layer at
+    every step its gradient is sum_l delta_l x^T: one layer's. In several streams' blocks (nested or sibling) how often the
+    executor's walk repeats it is not derived: its base count unknown, its inputs unbounded."""
+    from .primitives import of
+    count, base = terms
+    if len(streams) > 1:
+        return count, None, None
+    if not varies:
+        return count, base, bound
+    stream = streams[0]
+    start = graph.tensors[stream].producer
+    depth, layers = of(start).stream_depth(start), graph.base_depths.get(stream)
+    if bound is not None:
+        bound = (bound[0] + depth, None if None in (bound[1], layers) else bound[1] * layers)
+    return count + depth, None if None in (base, layers) else base * layers, bound
+
+
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
+    from .roles import containing, layer_varying
     distinct, moving = distinct_inputs(graph), drifting(graph)
+    held = containing(graph)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
     inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
     drifts: dict[str, bool] = {}          # per parameter: whether a bounded use's inputs move with training
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     routed: dict[str, list] = {}          # per parameter: each use's routed share (None: not routed)
+    supports: dict[str, list] = {}        # only gradient-contributing applications' primitive declarations
     for op in graph.ops:
         if op.param is None:
             continue
         lookup = any(is_lookup_input(t) for t in op.inputs)
         applied.setdefault(op.param.name, []).append((op, lookup))
+        if op.attrs.get("parameter_detached"):
+            continue
+        support = of(op).gradient_support(op)
+        supports.setdefault(op.param.name, []).append(support)
         count = op.attrs.get("uses", ONE)
         if not ONE.le(count):
             raise ValueError(
                 f"parameter {op.param.name!r}, {op.kind} {op.output.name}: hard use count {count} "
                 "must not shrink along any axis"
             )
-        counts.setdefault(op.param.name, []).append((count, graph.base_uses.get(op.output.name)))
-        routed.setdefault(op.param.name, []).append(member_share(op))
+        base = graph.base_uses.get(op.output.name)
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         bound = use_bound(op, distinct) if matrix_use else None
+        if op.param.name in graph.depth_tied and (streams := held.get(id(op), ())):
+            varies = len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
+            count, base, bound = _tied_layers(graph, streams, varies, (count, base), bound)
+        counts.setdefault(op.param.name, []).append((count, base))
+        routed.setdefault(op.param.name, []).append(member_share(op))
         inputs.setdefault(op.param.name, []).append(bound)
         drifts[op.param.name] = drifts.get(op.param.name, False) or (bound is not None
                                                                      and op.inputs[0].name in moving)
@@ -439,15 +496,18 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     out = {}
     for name, p in graph.params.items():
         try:
-            count, base_uses = _summed("hard use counts", counts.get(name, [(ONE, None)]))
+            count, base_uses = summed("hard use counts", counts.get(name, [(ONE, None)]))
         except ValueError as error:
             raise ValueError(f"parameter {name!r}: {error}") from None
         bounds = inputs.get(name, [None])
-        out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
+        lookup_input = any(of(op).applies_matrix and not of(op).param_transposed(op) and lookup
+                           for op, lookup in applied.get(name, ()))
+        out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if lookup_input else "RMS", not p.is_matrix,
                                   p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
-                                  drifts.get(name, False))
+                                  drifts.get(name, False),
+                                  _support(supports.get(name, ())))
     return out
 
 

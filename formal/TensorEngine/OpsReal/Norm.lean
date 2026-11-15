@@ -37,4 +37,11 @@ theorem l2normVjp_apply {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n) 
   simp only [l2normVjp, sqrt_real, dot_eq, sumSq_eq]
   ring
 
+theorem centre_apply (n : ℕ) (x : Fin n → ℝ) (i : Fin n) : centre n x i = x i - (∑ j, x j) / n := by
+  simp [centre, sumFin_eq_sum]
+
+theorem layernormVjp_apply {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n) :
+    layernormVjp eps u x i = rmsnormVjp eps u (centre n x) i - (∑ j, rmsnormVjp eps u (centre n x) j) / n :=
+  centre_apply n _ i
+
 end TensorEngine.Ops

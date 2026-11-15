@@ -3,6 +3,7 @@ import pytest
 import torch
 import torch.nn as nn
 
+from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
@@ -177,6 +178,20 @@ def test_pretrained_parameters_take_their_trained_init_and_grown_part():
     assert parameterize(d, ADAM)["W"].lr is None
 
 
+def test_a_gradient_free_pretrained_parameter_was_never_trained():
+    """Behind a stop-gradient a parameter gets no step even when trainable: pretraining never trained it."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stop_gradient(g.linear(g.input("x", d, encoding="dense"), d, "W_cut"), "h_cut")
+    g.loss(g.linear(g.linear(h, d, "W"), d, "W_out"))
+    g.freeze("W_cut", pretrained=True)
+    # cut by the structure alone, so decided rather than stated: the message names the cut
+    message = (r"pretrained W_cut: trainable but unstepped \(its gradient is cut by the graph's structure\): "
+               "pretraining never")
+    with pytest.raises(DerivationError, match=message):
+        derive_for(g, ADAM)
+
+
 def test_a_pretrained_zero_init_readout_acts_through_its_grown_part():
     g = two_layer()
     g.params["W_out"].zero_init = True
@@ -255,12 +270,13 @@ def test_frontend_declares_pretrained_frozen_parameters():
 
 def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_parameters():
     pretrained = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
-    rules = parameterize(derive_for(pretrained.graph, ADAM), ADAM)
+    derivation = derive_for(pretrained.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
     model = Frozen(32)
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
-    generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3,
-                         base_eps=1e-8, numeric_scales=derive_for(pretrained.graph, ADAM).numeric_scales,
-                             base_betas=(0.9, 0.99))
+    generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3, base_eps=1e-8,
+                         premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
+                         base_betas=(0.9, 0.99))
     assert not ({"fc1.weight", "fc1.bias", "fc2.bias"} & {name for name, _, _ in generated.init})
     pretrained.init_(model, rules, {"width": 32})
     assert torch.equal(model.fc1.weight, before["fc1.weight"])

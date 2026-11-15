@@ -2,7 +2,14 @@
  "derived": {
   "deepseek_v4/adam": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "the built shares of the changes read by blocks.0.moe1.body.router.weight are not derived (a reduced scale of 33 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe1.body.w_gate are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe1.body.w_up are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe2.body.router.weight are not derived (a reduced scale of 35 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe2.body.w_gate are not derived (a reduced scale of 36 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe2.body.w_up are not derived (a reduced scale of 36 monomials (more than 32)): read as the whole change built (the operator-norm bound)"
+    ],
     "params": {
      "blocks.0.csa.body.ape": [
       null,
@@ -201,11 +208,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "blocks.0.moe1.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe1.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe1.hc.alpha_post": [
@@ -261,11 +268,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "blocks.0.moe2.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe2.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe2.hc.alpha_post": [
@@ -478,7 +485,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe1.body.w_up": {
       "fan_in": "n",
@@ -489,7 +496,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
@@ -522,7 +529,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe2.body.w_up": {
       "fan_in": "n",
@@ -533,7 +540,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
@@ -1151,7 +1158,17 @@
   },
   "deepseek_v41/adam": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "the built shares of the changes read by enc.0.moe.body.router.weight are not derived (a reduced scale of 33 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by enc.0.moe.body.w_gate are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by enc.0.moe.body.w_up are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by enc_collapse.fn.weight are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by wkv_global.weight are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.attn.body.wkv.weight are not derived (a reduced scale of 35 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.moe.body.router.weight are not derived (a reduced scale of 33 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.moe.body.w_gate are not derived (a reduced scale of 38 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.moe.body.w_up are not derived (a reduced scale of 38 monomials (more than 32)): read as the whole change built (the operator-norm bound)"
+    ],
     "params": {
      "collapse.alpha": [
       "1",
@@ -1262,11 +1279,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "dec.0.moe.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "dec.0.moe.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "dec.0.moe.hc.alpha_post": [
@@ -1414,11 +1431,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "enc.0.moe.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "enc.0.moe.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "enc.0.moe.hc.alpha_post": [
@@ -1562,7 +1579,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "dec.0.moe.body.w_up": {
       "fan_in": "n",
@@ -1573,7 +1590,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
@@ -1672,7 +1689,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "enc.0.moe.body.w_up": {
       "fan_in": "n",
@@ -1683,7 +1700,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
@@ -2540,7 +2557,15 @@
   },
   "gqa_fixed_kv/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "ln_attn's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "W_k's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
+     "W_v's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
+     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^-1 / L^-1)^1 on the rays where that ratio is below 1",
+     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^-1 / L^-1)^1 on the rays where that ratio is below 1",
+     "W_o's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -2838,7 +2863,12 @@
   },
   "gqa_head_dim/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "W_k's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -8458,7 +8488,9 @@
   },
   "shared_qk_head_dim/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient n^-1 and init-scale one n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (n^(-3/2) / n^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -8764,7 +8796,10 @@
   },
   "tied_unit_logits/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
+     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -9058,7 +9093,12 @@
   },
   "transformer_head_dim_unembed/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "W_k's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
+     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -9324,7 +9364,10 @@
   },
   "transformer_tied_blocks/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient 1 and init-scale one n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (n^(-1/2) / 1)^1 on the rays where that ratio is below 1",
+     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient 1 and init-scale one n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (n^(-1/2) / 1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -9586,7 +9629,10 @@
   },
   "transformer_tied_head/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
+     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -9930,7 +9976,10 @@
   },
   "transformer_unembed/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
+     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -10692,7 +10741,9 @@
  "derived_posthoc": {
   "moe_granularity/adam": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
+    ],
     "params": {
      "W_down": [
       "granularity^(1/2) n^(-1/2)",
@@ -10785,7 +10836,10 @@
   },
   "moe_granularity/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "coefficients not derived: route routed: the parameters upstream of its scores W_router (flat), embed (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
+     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
+    ],
     "params": {
      "W_down": [
       "granularity^(1/2) n^(-1/2)",
@@ -10878,7 +10932,13 @@
   },
   "moe_granularity/sgd": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "W_router's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) granularity^-1 and init-scale one experts^(-1/2) granularity^(-3/2) n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/2) n^(-1/2) / experts^(-1/2) granularity^-1)^1 on the rays where that ratio is below 1",
+     "W_gate's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) n^-1 and init-scale one experts^(-1/2) granularity^(-3/4) n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/4) n^-1 / experts^(-1/2) n^-1)^1 on the rays where that ratio is below 1",
+     "W_up's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) n^-1 and init-scale one experts^(-1/2) granularity^(-3/4) n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/4) n^-1 / experts^(-1/2) n^-1)^1 on the rays where that ratio is below 1",
+     "W_down's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) granularity^-1 n^-1 and init-scale one experts^(-1/2) granularity^(-3/2) n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/2) n^-1 / experts^(-1/2) granularity^-1 n^-1)^1 on the rays where that ratio is below 1"
+    ],
     "params": {
      "W_down": [
       "granularity^(1/2) n^(-1/2)",
@@ -10974,7 +11034,7 @@
     "issues": [],
     "params": {
      "R": [
-      "n^(-1/2)",
+      "1",
       "n^(-1/2)"
      ],
      "V0": [
@@ -11000,7 +11060,7 @@
       "mu": "n^(-1/2)",
       "output_delta": "1",
       "param": "R",
-      "sigma": "n^(-1/2)"
+      "sigma": "1"
      },
      "W": {
       "fan_in": "n",
@@ -11032,7 +11092,7 @@
     "issues": [],
     "params": {
      "R": [
-      "n^(-1/2)",
+      "1",
       "n^(-1/2)"
      ],
      "V0": [
@@ -11058,7 +11118,7 @@
       "mu": "n^(-1/2)",
       "output_delta": "1",
       "param": "R",
-      "sigma": "n^(-1/2)"
+      "sigma": "1"
      },
      "W": {
       "fan_in": "n",
@@ -11090,7 +11150,7 @@
     "issues": [],
     "params": {
      "R": [
-      "n^(-1/2)",
+      "1",
       "n^(-1/2)"
      ],
      "V0": [
@@ -11116,7 +11176,7 @@
       "mu": "n^(-1/2)",
       "output_delta": "1",
       "param": "R",
-      "sigma": "n^(-1/2)"
+      "sigma": "1"
      },
      "W": {
       "fan_in": "n",

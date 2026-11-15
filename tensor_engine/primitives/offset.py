@@ -179,10 +179,10 @@ class Offset(Primitive):
             value = _constant(op, torch.zeros((), dtype=model.dtype), model.context(op))
             model.check_table(op, value, xs[0].axes, xs[0].shape)
             axes = xs[0].axes[-value.ndim:] if value.ndim else ()
-            constant = Node(Series.of(value), axes, tuple(value.shape))
+            constant = Node.leaf(Series.of(value), axes, tuple(value.shape))
         else:
             shape = (1,) * len(xs[0].shape)
-            constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
+            constant = Node.leaf(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
         return model.tape.add(xs[0], constant, name)
 
 
