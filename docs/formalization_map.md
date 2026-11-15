@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (31079 of 342594 lines); **claim-count share: 20%** (218 of 1101 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47143 of 342594 lines).
+- **single-source (claims the engine reads): 9%** (31079 of 342596 lines); **claim-count share: 20%** (218 of 1101 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47143 of 342596 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40327 lines, of which 20235 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 49226 | 14.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100875 | 29.4% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 100877 | 29.4% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 110948 | 32.4% | none (research) |
 | unreached | 2993 | 0.9% | none (no root uses it) |
 
@@ -171,9 +171,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Decay, FilterKernels, Schedules | 293 | 100% | rule | - | - | 0 (0) |
 | Linear | 292 | 82% | rule | 7 / 8 | own_rows, primitives, rulelang, rules | 156 (0) |
 | StepShare | 285 | 0% | cited | 0 / 5 | - | 66 (0) |
+| TransposeBounds | 282 | 0% | research | 0 / 3 | - | 33 (0) |
 | UpdateNorms | 281 | 100% | rule | 6 / 6 | calculus, update_norms | 107 (0) |
 | PositionPairing | 280 | 0% | research | 0 / 8 | - | 71 (0) |
-| TransposeBounds | 280 | 0% | research | 0 / 3 | - | 33 (0) |
 | shared: AdamPositions, AdamSde, AdamSdeLimit, AdamSdeVariants, AttentionLimit, AttnBall, Calculus, Capture, DepthRay, MuonBatch, MuonLimit, NetLaw, Pairing, PositionPairing, PostFilter, RuleCheck, ShiftExp, SignStein, StepConstants, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, UpdateActions, Updates | 279 | 100% | rule | - | - | 0 (0) |
 | Steps | 265 | 0% | research | 0 / 7 | - | 128 (0) |
 | shared: BlockDepthTwo, DepthRay, GrownMap, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
