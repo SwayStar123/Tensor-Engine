@@ -558,7 +558,7 @@ def test_a_statistic_carrying_per_use_factors_is_refused(case):
     """Gates varying per use weigh the streams or a read of copies, and a fixed-size value copied along growing axes
     scales each use's mean square: through any op after them (nothing clears the factors' Theta(1) share of the
     statistic, a nonzero shift or an ungated summand included) the normalisation's statistic keeps a Theta(1) relative
-    variance at every width, so the at-mean reading is not its limit and the joint law is refused."""
+    variance at the shape, so the at-mean reading is not the step there and the joint law is refused."""
     for name in ("sgd", "adam"):
         with pytest.raises(UnsupportedFirstStepError, match=gated_refusal(GATED[case])):
             _predict(case, name)

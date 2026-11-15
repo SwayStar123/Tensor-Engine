@@ -164,7 +164,8 @@ class Stat:
     radial: float | None = 1.0
     oblique: bool = False
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
-    # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance in the width limit
+    # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance at the shape (in the
+    # width limit too unless the factors' fluctuation vanishes against their mean, as mHC's sigmoid gates' under muP)
     gated: bool = False
     atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)

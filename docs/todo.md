@@ -42,8 +42,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
     measured. `tp.kappa` gets it right (eps .3, width 256: a 0.573 vs 0.566 ± 0.047 Adam, 0.0238 vs 0.0223 ± 0.0018
     SGD), so κ ratios no longer read it; the step constants still over-state.
-  - Refused: a norm statistic that does not concentrate (`Norm._concentrates`; exact laws open, e.g. mHC's gates),
-    at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys or values
+  - Refused: a norm statistic that does not concentrate (`Norm._concentrates`), at most two Gaussian entries below
+    eps = E m; sigmoid stream mixing. mHC (`multi_stream`, `hyper`: every norm after the embedding's) needs the step
+    conditioned on the gates' per-use draw, not the gate law alone: the norm's E 1/m against the mix's second moments
+    over-reads a gated read of copies 1.217x (findings 2026-11-15 'mHC's gated norms need a joint law');
+    `parallel_block` is gated by its fixed kv head, not a gate. sink attention over keys or values
     correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several signal parts'
     joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
     coordinates of unequal profile.

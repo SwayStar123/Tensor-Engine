@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — mHC's gated norms need a joint law, not the gate law
+
+Todo O2(a). The closed-form step constants of `multi_stream` and `hyper` refuse at every norm after the embedding's
+(`Stat.gated`), `parallel_block` at `ln_f` (its fixed kv head copied over growing heads; no gate).
+- The gate law alone does not give the step. A read of copies G e, G = Σ A_j: the norm's backward carries 1/G, the
+  mix's backward A_j, so the step reads E[A_j A_k / G²]. The ratio of expectations (at-mean) sums to 1 exactly; E[1/G²]
+  against the mix's E[A_j A_k] gives E[1/G²] E[G²] = 1.2173 (engine's gate law at the base shape, Gauss–Hermite 40 vs
+  80 nodes per gate agree to 1e-10). Norms after block 0 depend on 20–44 per-use gate coordinates (C, B of earlier
+  blocks), so the exact step needs first-step composition conditioned on that latent through mix / mul / add / expand.
+- Under μP the gates' pre-activations scale as width^-1/2 (executed std halves at 4x width): the factors are a
+  finite-width effect. The TP limit agrees: κ of W_post0, W_head_pre (multi_stream) and W_v (parallel_block) is
+  undetermined because their first step does not move the logits (a → 0).
+- At-mean reading (refusal off), 48 seeds, d = 32: every gain within budget; worst ln_f gain 0.74 (SGD) / 0.88 (Adam),
+  W_head_pre 0.68 (SGD). The refusal stays: at the shape the factors are Θ(1) (sharpened sigmoid gates miss at-mean by
+  40%, `test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step`).
+
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
 PR #233 fix. LayerNorm of a constant plus a zero-init branch (Adam, Zipf over 8 classes) was accepted at κ 1.1e5

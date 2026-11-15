@@ -561,9 +561,10 @@ class Norm(Primitive):
         if x.gated:
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows' mean square carries per-use factors "
                                             "(`Stat.gated`): the statistic keeps a Theta(1) relative variance at "
-                                            "every width, and its inverse moments jointly with those factors' own "
-                                            "backward, which shares the per-use draw, set the step; that joint law is "
-                                            "not derived")
+                                            "this shape, and its inverse moments jointly with those factors' own "
+                                            "backward, which shares the per-use draw, set the step (the factors' law "
+                                            "alone does not: E 1/m against the backward's second moments over-reads "
+                                            "a gated read of copies); that joint law is not derived")
         def floor(atom):
             return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
 
