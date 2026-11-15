@@ -5,16 +5,15 @@ import TensorEngine.OpsReal.Updates
 
 namespace TensorEngine
 
-/-- A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m with RMS alpha and b in R^n with RMS beta, has entries of RMS alpha*beta and squared Frobenius norm ||G||_F^2 = sum_ij (a_i b_j)^2 = m n (alpha beta)^2 (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). Statement about the mathematical matrix a b^T (Mathlib `Matrix.vecMulVec`), not an executable op; the engine's assumption that the gradient is rank-one-like is a hypothesis of the rule, not of this identity.
-    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam (lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F).
+/-- Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has ||G||_F = sqrt(m n) |rho| (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). About mathematical matrices, not an executable op.
+    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam (lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), calculus._singular (||G||_F spread over the rank), calculus._check_spectral_cap (a step's ||G||_F), update_norms (||Sign(M)||_F, a unit-entry block).
     Read by (generated): calculus._frobenius. -/
-def rank_one_frobenius_identity : Prop :=
-  ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ) (α β : ℝ),
-    ∑ i, a i ^ 2 = m * α ^ 2 → ∑ j, b j ^ 2 = n * β ^ 2 →
-    ∑ i, ∑ j, (Matrix.vecMulVec a b i j) ^ 2 = m * n * (α * β) ^ 2
+def entry_frobenius_identity : Prop :=
+  ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (ρ : ℝ), ∑ i, ∑ j, G i j ^ 2 = m * n * ρ ^ 2 →
+    Real.sqrt (∑ i, ∑ j, G i j ^ 2) = Real.sqrt (m * n) * |ρ|
 
-/-- Exponent reading of `rank_one_frobenius_identity` (coefficients generated from the engine). -/
-def rank_one_frobenius_scaling : Prop :=
+/-- Exponent reading of `entry_frobenius_identity` (coefficients generated from the engine). -/
+def entry_frobenius_scaling : Prop :=
   ∀ (N g fi fo : ℝ), 0 < N →
     Real.sqrt (N ^ fo * N ^ fi * (N ^ g) ^ 2)
       = N ^ ((1 : ℝ) * g + ((1 : ℝ) / 2) * fi + ((1 : ℝ) / 2) * fo)
@@ -399,7 +398,7 @@ def adam_damping_scaling : Prop :=
       (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
       ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 
-/-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
+/-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent is `entry_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
     Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's G / (||G||_F + eps)).
     Read by (generated): calculus.Orthogonal.eps, dual.Dual.eps. -/
 def orthogonal_damping_identity : Prop :=

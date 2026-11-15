@@ -42,22 +42,20 @@ def _pair(a: str, b: str) -> str:
 
 # ------------------------------------------------------------------------------------------------ Frobenius
 
-RANK_ONE_FROBENIUS = Claim(
-    name="rank_one_frobenius",
+ENTRY_FROBENIUS = Claim(
+    name="entry_frobenius",
     bounds=Bounds.EXACT,
     used_by=("calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam "
-             "(lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F)"),
-    statement=("A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m with RMS alpha and "
-               "b in R^n with RMS beta, has entries of RMS alpha*beta and squared Frobenius norm "
-               "||G||_F^2 = sum_ij (a_i b_j)^2 = m n (alpha beta)^2 (exact). With m = N^fan_out, n = N^fan_in "
-               "and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). Statement about the "
-               "mathematical matrix a b^T (Mathlib `Matrix.vecMulVec`), not an executable op; the engine's "
-               "assumption that the gradient is rank-one-like is a hypothesis of the rule, not of this identity."),
+             "(lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), "
+             "calculus._singular (||G||_F spread over the rank), calculus._check_spectral_cap (a step's ||G||_F), "
+             "update_norms (||Sign(M)||_F, a unit-entry block)"),
+    statement=("Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has "
+               "||G||_F = sqrt(m n) |rho| (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: "
+               "||G||_F = N^(entry + (fan_in + fan_out)/2). About mathematical matrices, not an executable op."),
     terms=((("entry", F(1)), ("fan_in", F(1, 2)), ("fan_out", F(1, 2))),),
     lean_identity="""
-∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ) (α β : ℝ),
-  ∑ i, a i ^ 2 = m * α ^ 2 → ∑ j, b j ^ 2 = n * β ^ 2 →
-  ∑ i, ∑ j, (Matrix.vecMulVec a b i j) ^ 2 = m * n * (α * β) ^ 2
+∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (ρ : ℝ), ∑ i, ∑ j, G i j ^ 2 = m * n * ρ ^ 2 →
+  Real.sqrt (∑ i, ∑ j, G i j ^ 2) = Real.sqrt (m * n) * |ρ|
 """,
     lean_scaling="""
 ∀ (N g fi fo : ℝ), 0 < N →
@@ -449,9 +447,13 @@ FLAT_SINGULAR_VALUE = Claim(
 
 # ------------------------------------------------------------------------------------------------ Kronecker
 
+_OWN_GRAMS = ("Shampoo's statistics the current gradient's own Grams (exact at step 1; executed: EMA statistics, "
+              "inverse roots refreshed every `Kronecker.every` steps, applied to the momentum)")
+
 GRAM_EIGENVALUE = Claim(
     name="gram_eigenvalue",
     bounds=Bounds.EXACT,
+    conditional_on=(_OWN_GRAMS,),
     used_by="calculus.Kronecker._lam, calculus.Kronecker.eps (Shampoo's L = G G^T, R = G^T G have eigenvalues sigma^2)",
     statement=("For G = U diag(sigma) V^T with orthonormal columns in U and V, the Gram matrices act as "
                "(G G^T) U = U diag(sigma^2) and (G^T G) V = V diag(sigma^2) (exact): on the range of G the "
@@ -508,6 +510,7 @@ KRONECKER_RANK_ONE = Claim(
 KRONECKER_SINGULAR_MAP = Claim(
     name="kronecker_singular_map",
     bounds=Bounds.EXACT,
+    conditional_on=(_OWN_GRAMS,),
     used_by="calculus.Kronecker.entry (full rank: Q maps every singular value s to s^(1 - 2e), e = e_left + e_right)",
     statement=("For G = U diag(sigma) V^T with orthonormal columns in U and V and all sigma_k > 0, define the "
                "matrix powers on the range of L = G G^T = U diag(sigma^2) U^T and R = G^T G spectrally: "
@@ -712,7 +715,7 @@ ORTHOGONAL_DAMPING = Claim(
     statement=("The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under "
                "G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); "
                "||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, "
-               "whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by "
+               "whose exponent is `entry_frobenius`. Scaling reading: if ||G||_F scales by "
                "N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the "
                "mathematical normalisation, not an executable op (the executed `orthogonalise` also runs "
                "Newton-Schulz, a separate item)."),
@@ -941,7 +944,7 @@ ROTATED_DAMPING = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    RANK_ONE_FROBENIUS, SPECTRAL_ENTRY_SCALE, DUAL_STEP, MAX_NORM_STEP, TANGENT_DUALITY, FLAT_SINGULAR_VALUE,
+    ENTRY_FROBENIUS, SPECTRAL_ENTRY_SCALE, DUAL_STEP, MAX_NORM_STEP, TANGENT_DUALITY, FLAT_SINGULAR_VALUE,
     GRAM_EIGENVALUE, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ADAM_STEP_BOUND, SIGN_STEP, SGD_MOMENTUM, ADAM_DAMPING,
     ORTHOGONAL_DAMPING, KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE, ROTATED_DAMPING,
 )

@@ -512,7 +512,7 @@ class SignOrthogonal(Orthogonal):
         return self if self.unresolved_rank and self._one_term(geometry) else None
 
     def eps(self, g, fi, fo):
-        return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
+        return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (ENTRY_FROBENIUS, any rank)
 
     def below_damping_degree(self):
         return None

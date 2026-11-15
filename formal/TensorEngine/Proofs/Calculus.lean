@@ -25,13 +25,11 @@ open Ops Matrix Polynomial
 
 /-! ### Frobenius norms -/
 
-theorem rank_one_frobenius_identity_holds : rank_one_frobenius_identity := by
-  intro m n a b α β ha hb
-  simp only [Matrix.vecMulVec_apply, mul_pow]
-  rw [← Finset.sum_mul_sum, ha, hb]
-  ring
+theorem entry_frobenius_identity_holds : entry_frobenius_identity := by
+  intro m n G ρ h
+  rw [h, Real.sqrt_mul (by positivity), Real.sqrt_sq_eq_abs]
 
-theorem rank_one_frobenius_scaling_holds : rank_one_frobenius_scaling := by
+theorem entry_frobenius_scaling_holds : entry_frobenius_scaling := by
   intro N g fi fo hN
   rw [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
   congr 1

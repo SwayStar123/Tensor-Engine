@@ -47,7 +47,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, ENTRY_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError, LimitRefusal
@@ -2287,8 +2287,8 @@ class Orthogonal(Transform):
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
-    """Exponent of ||G||_F for a rank-one block with entries of scale ``entry`` (claims.RANK_ONE_FROBENIUS)."""
-    (out,) = RANK_ONE_FROBENIUS.exponent(entry=entry, fan_in=fi, fan_out=fo)
+    """Exponent of ||G||_F for a block with entries of scale ``entry`` (claims.ENTRY_FROBENIUS)."""
+    (out,) = ENTRY_FROBENIUS.exponent(entry=entry, fan_in=fi, fan_out=fo)
     return out
 
 

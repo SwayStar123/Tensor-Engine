@@ -18,7 +18,7 @@ from tensor_engine.exponents import Envelope, mono_min
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  MAX_NORM_STEP, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS,
+                                  MAX_NORM_STEP, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, ENTRY_FROBENIUS,
                                   ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
@@ -52,7 +52,7 @@ def _scalar(claim, **inputs):
 
 def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
-    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
+    assert names == {"entry_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
                      "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
                      "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
@@ -84,7 +84,7 @@ def test_identity_and_elementwise_entries(g):
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
 def test_orthogonal_entries_and_eps(g, fans):
     fi, fo = fans
-    frob = _scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
+    frob = _scalar(ENTRY_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
     assert frob == g + (fi + fo) / 2
     assert Orthogonal().eps(g, fi, fo) == _scalar(ORTHOGONAL_DAMPING, frob=frob) == frob
     assert Orthogonal().entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=fi.min(fo), fan_in=fi,
@@ -96,7 +96,7 @@ def test_orthogonal_entries_and_eps(g, fans):
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
 def test_kronecker_entries_and_eps(g, fans):
     fi, fo = fans
-    frob = _scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
+    frob = _scalar(ENTRY_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
     sing = _scalar(FLAT_SINGULAR_VALUE, frob=frob, rank=fi.min(fo))
     for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
         e = e_left + e_right
@@ -126,7 +126,7 @@ def test_counted_rank_paths_read_their_claims(g, fans, rank, block):
     fi, fo = fans
     b_in, b_out = (fi, fo) if block is None else block
     r = b_in.min(b_out).min(rank)
-    sing = _scalar(FLAT_SINGULAR_VALUE, frob=_scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=b_in, fan_out=b_out), rank=r)
+    sing = _scalar(FLAT_SINGULAR_VALUE, frob=_scalar(ENTRY_FROBENIUS, entry=g, fan_in=b_in, fan_out=b_out), rank=r)
     lam = _scalar(GRAM_EIGENVALUE, sing=sing)
     for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
         shampoo = Kronecker(e_left, e_right, block=block, rank=rank)
@@ -254,15 +254,13 @@ def test_spectral_frobenius_identity_and_gram_eigenvalue():
     assert torch.allclose(Q.T @ Q @ V, V @ torch.diag(sigma ** 2))
 
 
-def test_rank_one_frobenius_and_executed_orthogonalise_normalisation():
-    """`rank_one_frobenius`; `orthogonal_damping`: the executed Muon normalisation G / (||G||_F + eps) is invariant
+def test_entry_frobenius_and_executed_orthogonalise_normalisation():
+    """`entry_frobenius`; `orthogonal_damping`: the executed Muon normalisation G / (||G||_F + eps) is invariant
     under (G, eps) -> (c G, c eps), and so is the whole `orthogonalise` (Newton-Schulz acts on that input)."""
     from tensor_engine.torch_optim import orthogonalise
     gen = torch.Generator().manual_seed(7)
-    a, b = torch.randn(8, generator=gen, dtype=torch.float64), torch.randn(5, generator=gen, dtype=torch.float64)
-    G = torch.outer(a, b)
-    assert math.isclose(G.pow(2).sum().item(), a.pow(2).sum().item() * b.pow(2).sum().item(), rel_tol=1e-12)
     g = torch.randn(6, 9, generator=gen, dtype=torch.float64)
+    assert math.isclose(g.norm().item(), math.sqrt(6 * 9) * g.pow(2).mean().sqrt().item(), rel_tol=1e-12)
     for c in (0.01, 3.0, 1e4):
         assert torch.allclose(orthogonalise(c * g, eps=c * 1e-3), orthogonalise(g, eps=1e-3), rtol=1e-9, atol=1e-12)
         assert torch.allclose(c * g / (c * g).norm(), g / g.norm())
@@ -347,7 +345,7 @@ def test_dual_entries_and_eps(g, fans):
     assert sing == (fo - fi) / 2
     spectral = Dual(kind="spectral", fan_in=fi, fan_out=fo)
     assert spectral.entry(g, ONE, ONE) == _scalar(SPECTRAL_ENTRY_SCALE, sing=sing, rank=fi.min(fo), fan_in=fi, fan_out=fo)
-    assert spectral.eps(g, ONE, ONE) == _scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
+    assert spectral.eps(g, ONE, ONE) == _scalar(ENTRY_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
     assert Dual(kind="columns", fan_in=ONE, fan_out=fo).entry(g, ONE, ONE) == ONE
     assert Dual(kind="rows", fan_in=fi, fan_out=ONE).entry(g, ONE, ONE) == -fi
     sign = Dual(kind="sign", fan_in=ONE, fan_out=ONE)
@@ -486,7 +484,7 @@ def test_orthogonal_comes_from_its_claims(monkeypatch):
     assert Orthogonal().entry(g, fi, fo) == fi.min(fo) - (fi + fo) / 2
     assert Orthogonal(rank="one").entry(g, fi, fo) == -(fi + fo) / 2        # r = 1: the rank coefficient is moot
     monkeypatch.undo()
-    _patch(monkeypatch, "RANK_ONE_FROBENIUS", RANK_ONE_FROBENIUS, fan_in=1)
+    _patch(monkeypatch, "ENTRY_FROBENIUS", ENTRY_FROBENIUS, fan_in=1)
     assert Orthogonal().eps(g, fi, fo) == g + fi + fo / 2
     _patch(monkeypatch, "ORTHOGONAL_DAMPING", ORTHOGONAL_DAMPING, frob=2)
     assert Orthogonal().eps(g, fi, fo) == (g + fi + fo / 2) * 2

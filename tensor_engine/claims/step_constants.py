@@ -93,6 +93,8 @@ _USED_BY_SIDE = "tensor_engine.step_constants (the first-step gains and function
 STEP_GAUSSIAN_ATOMS = ConstClaim(
     name="step_gaussian_atoms",
     bounds=Bounds.EXACT,    # v != 0: the constant is read at v = 1
+    conditional_on=("Gaussian coordinates: the engine's tensors read as Gaussian at their predicted second moments "
+                    "(`tensor_engine.step_constants` assumption (1))",),
     used_by=_USED_BY_SIDE + ": the sign step's constant E|Z| = sqrt(2/pi)",
     statement=("The Gaussian atoms of a first step. For S ~ N(0, v) (v > 0, `gaussianReal 0 v`): E|S| = sqrt(2/pi) sqrt(v) "
                "(the constant of a sign step: the first-order gain of sign descent on a Gaussian gradient entry of variance v), "
