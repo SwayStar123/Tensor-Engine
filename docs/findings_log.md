@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A read through a fixed number of width sums does not make a product coherent
+
+`first = softmax(q·k) source` reads k only through scores summed over the width, yet `product_coherence` counted that
+spread read as k shared along the width and read `first · k` coherent (0 vs executed −0.53; master's −½ was right).
+One entry of k moves such a sum, and any non-saturating function of a fixed number of them, by O(n^-1/2) relative, so
+its terms' mean adds at most N·m^-1/2 ≤ √N (m ≥ N summed terms): the CLT size. `Contract.lineage` marks the sources
+a fixed-count contract reads at distinct entries along its growing dims (`lineage.diluted`, the summed width
+exponent); `product_coherence` leaves those pieces out of its shared test when they cover all its summed terms. Not
+a re-concentration: a sum over a growing count of statistics is not diluted (spread pieces are repeated along it).
+The first-step constant still refuses (`correlated_operands` reads the meeting); derivation golden unchanged.
+
 ## 2026-11-15 — A product's per-dim CLT needs a source no two terms differing along the dim share
 
 The per-dim verdict of a contract or mix (`provenance.product_coherence`) reads a dim CLT only where the product is

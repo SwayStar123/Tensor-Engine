@@ -209,10 +209,12 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
     the second's sources `apart` from the first renamed, in its lineage too where they read disjoint entries,
     `apart_read`) stays odd under a source no two terms differing along the dim read one entry of (flipping one term's
     entries is then a symmetry fixing the other). Dropped along a dim: the sources the operands together read one entry
-    of at two such terms (`lineage.repeated_along`), those no lineage reads (a Gaussian product reads its input only
-    through its Gram), and every key of an operand whose lineage reads such a shared source its own parity omits (its
-    oddness may rest on a joint flip with it, as `Bias.init_parity` records a draw read once). Returns the coherent
-    dims, the shared sources per dim, and the unread ones."""
+    of at two such terms (`lineage.repeated_along`; not through reads diluted over at least all the terms,
+    `lineage.diluted`: a term's own entry then moves the other operand's term by O(terms^-1/2), so the mean they add is
+    at most the CLT size), those no lineage reads (a Gaussian product reads its input only through its Gram), and every
+    key of an operand whose lineage reads such a shared source its own parity omits (its oddness may rest on a joint
+    flip with it, as `Bias.init_parity` records a draw read once). Returns the coherent dims, the shared sources per
+    dim, and the unread ones."""
     read = lineage.merged(lineages)
 
     def name(key):          # an `apart` key the lineage does not rename reads the source's entries
@@ -224,9 +226,10 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
         keys = {key.removesuffix(OWN) for key in out.parity[t.name]}
         silent.append({k for k in read_t if k.removeprefix(APART) not in keys} - out.inputs)
     free = tuple(axes.values())
+    terms = lineage.undiluted(read, sum(d.size.get("width") for d in axes))
     coherent, shared = [], {}
     for d, axis in axes.items():
-        shared[d] = frozenset(lineage.repeated_along(read, axis, d.base_size, free))
+        shared[d] = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
         dropped = shared[d] | unread
         kept = [par_generic(p) if quiet & shared[d] else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(parities, silent)]
