@@ -58,7 +58,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
     never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
-    and an absorbed-only parameter read live; the two `tp/tape.py` holes.
+    and an absorbed-only parameter read live; the two `tp/tape.py` holes; unattributed failed requirements.
   - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
     the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
@@ -311,6 +311,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
     Cov(y_c, y_c') = Var b): it needs that convention replaced first.
+- **Unattributed failed requirements.** A held crossed init reads only `Derivation.violations`; the unit-scale check,
+  primitives' `issues` (rope's), `_across_issues`, `_buffer_issues` and gradient rules' checks reach `issues` with no
+  row. A case-split row failing at a held per-axis product: no instance known.
 - **A declared rank='one' is not checked against the graph.** Muon / SOAP rank='one' on a router over 16 positions
   per step reads aligned (`rank_one_gradient`, stated) and escapes the unsplit-router refusal; its routed change
   rises above the reading as experts grow 16 -> 64. The rank='auto' reading counts the terms per step (R = 16 here):

@@ -296,11 +296,13 @@ class ParamResult:
 class Violation:
     """A failed requirement of the ``quantity`` row ("forward" or "delta") of ``tensor`` (an op's output, or a stream
     for its O(1) check), on the rays where ``excess`` (the checked scale over its bound) grows; no bound is claimed past
-    it. ``issue``: its text in `Derivation.issues`."""
+    it. ``issue``: its text in `Derivation.issues`; ``rule``: the requirement is a rule's (`_EvalContext.rule`), else a
+    tensor's, stream's or noise channel's O(1) check."""
     tensor: str
     quantity: str
     issue: str
     excess: Mono
+    rule: bool = True
 
 
 @dataclass(frozen=True)
@@ -342,13 +344,14 @@ class Derivation(DesiderataReport):
     unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
     issues: list[str] = field(default_factory=list)       # violated checks after solving
-    # (quantity, name) -> the violations of forward and change rules (`_EvalContext.rule`) its exponent rests on
+    # (quantity, name) -> the violations of forward and change rules (`Violation.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
-    # too). The noise sweep's, gradient rules' and the other checks after the sweep (O(1) changes) reach `issues` only
+    # too)
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
-    # every failed requirement the evaluation attributes to a row (a rule's, or a tensor's, stream's or noise
-    # channel's O(1) check); gradient rules' and the unit-scale checks reach `issues` only
-    failed: tuple[Violation, ...] = ()
+    # every failed requirement attributed to a row: the rules' and the O(1) checks'. Unattributed, in `issues` only:
+    # the unit-scale check (`_propagate`), primitives' `issues` and `issue` calls (rope's), `_across_issues`,
+    # `_buffer_issues` and gradient rules' checks
+    violations: tuple[Violation, ...] = ()
     # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`: a closure that
     # over-includes; `crossover_reach` keeps the rows each one moves, with its direction)
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
@@ -3720,14 +3723,15 @@ def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma:
 
 
 def _entered_violations(graph: Graph, d: Derivation, name: str) -> list[Violation]:
-    """The failed requirements at ``d``'s returned rules (`Derivation.failed`) on rows that read ``name``'s init: its
-    uses' forward and change rows and every row `rests_on` closes over them (a stream's change is its members')."""
+    """The failed requirements at ``d``'s returned rules (`Derivation.violations`) on rows that read ``name``'s init:
+    its uses' forward and change rows and every row `rests_on` closes over them."""
     uses = {op.output.name for op in graph.ops if op.param is not None and op.param.name == name}
     reads = set(rests_on(graph, {(quantity, out): (name,) for out in uses for quantity in ("forward", "delta")},
                          d.assumptions))
+    # a stream's O(1) change check is on the stream's name; `rests_on` keys its members
     reads |= {("delta", graph.stream_of(op.output).name) for op in graph.ops
               if _in_stream(op) and ("delta", op.output.name) in reads}
-    return [v for v in d.failed if (v.quantity, v.tensor) in reads]
+    return [v for v in d.violations if (v.quantity, v.tensor) in reads]
 
 
 def _use_factor(op: Op, factors: dict[str, Mono]) -> Mono:
@@ -3946,7 +3950,7 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.ray_binding = []      # the joint solutions are discarded
         return
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
-                 "gradient_uses", "noise", "issues", "unsound", "failed", "crossovers", "scales", "evaluated_factors"):
+                 "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
@@ -5336,8 +5340,7 @@ class _EvalContext(_Channels):
             self.numeric_records = like.numeric_records
             self.numeric_scales = like.numeric_scales
         self.issues: list[str] = []
-        self.violations: list[Violation] = []      # failed requirements of the rules `_propagate` runs (`rule`)
-        self.failed: list[Violation] = []          # those and the O(1) checks' (`Derivation.failed`)
+        self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
@@ -5357,10 +5360,8 @@ class _EvalContext(_Channels):
         if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
             self.issues.append(issue)
-            if self.reading is not None:
-                self.violations.append(Violation(*self.reading, issue, expr - bound))
             if (row := self.reading or at) is not None:
-                self.failed.append(Violation(*row, issue, expr - bound))
+                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -6072,7 +6073,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
-                   issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions), failed=tuple(ctx.failed),
+                   issues=ctx.issues, violations=tuple(ctx.violations),
+                   unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
@@ -7141,7 +7143,6 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
                      "at it")
             issues[target.output.name] = issue
             ctx.violations.append(Violation(target.output.name, "forward", issue, attained - x))
-            ctx.failed.append(ctx.violations[-1])
             if own.missing:         # the part derived already exceeds the input: no reading to report
                 continue
         elif not o.le(x):
@@ -7349,6 +7350,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                          f"sweeps; last state: {updated}")
         for t, value in noise.items():
             if value is not None:
+                # a noise channel is part of its tensor's change
                 ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
         result[c] = noise
     return result
