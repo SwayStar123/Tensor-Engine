@@ -49,7 +49,7 @@ A claim without declared ``bounds`` is ``undeclared``, outside the engine bridge
 inputs, and each concludes only equations, equivalences or derivatives (`EXACT_HEADS`). Total means no input is
 restricted, not that the conclusion pins the engine's reading. A hypothesis is a `Prop` binder, a binder bundling a
 proof (`Subtype`, a project structure with a `Prop` field, a library type outside the proof-free `domainTypes`, a class
-on a term), or an index binder (`i : Fin n`, `i : ι`: nonempty). An equation of predicates or sets, or an equivalence
+on a term), or an index binder (`i : Fin n`, `i : ι`) the conclusions never use (it only assumes an index exists). An equation of predicates or sets, or an equivalence
 with a side that is not itself total, is no exact conclusion. The one allowed hypothesis is, in the scaling theorem, a
 closed lower bound (`0 < N`) on the scale (the first binder of its first telescope) when the conclusions use it only
 as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is read as
@@ -1074,7 +1074,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
 ROOT_LINES = ("model-root ", "one-sided-root ", "requested-root ", "theorem ", "apply ", "hypothesis ", "conclusion ")
 EXACT_HEADS = ("Eq", "Iff", "HasDerivAt")       # conclusions that pin their subject (a derivative is unique)
 HYPOTHESIS_TEXT = {"input": "a hypothesis on an input",
-                   "bundle": "a binder carrying or assuming a proof (a restricting type, a class on a term, an index)",
+                   "bundle": "a binder carrying or assuming a proof (a restricting type, a class on a term, an unused index)",
                    "base": "a lower bound on a variable outside the scaling reading"}
 
 
@@ -1407,7 +1407,7 @@ def totality_section(statements, total: frozenset[str], credits) -> list[str]:
     out = ["### Claims without declared bounds", "",
            "Such a claim is read as exact, so it can take an engine bridge, only when Lean finds it total: no theorem "
            "of the claim restricts an input (a `Prop` or proof-bundling binder, a restricting library type, a class "
-           "on a term, an index binder) and each concludes only " + ", ".join(f"`{h}`" for h in EXACT_HEADS)
+           "on a term, an unused index binder) and each concludes only " + ", ".join(f"`{h}`" for h in EXACT_HEADS)
            + ", not an equation of predicates or an equivalence with a non-total side. Total means no restricted "
            "input, not that the conclusion pins the engine's reading. In the scaling theorem a closed lower bound "
            "(`0 < N`) on the scale, its first binder, is allowed when the conclusions use it only as the base of real "

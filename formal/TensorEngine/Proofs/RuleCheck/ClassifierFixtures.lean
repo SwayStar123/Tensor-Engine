@@ -75,7 +75,7 @@ def ShapeGuarded : Prop := (∀ x : ℝ, x = x) ∧ ∀ N ξ : ℝ, 1 ≤ N → 
 
 theorem shape_guarded_holds : ShapeGuarded := ⟨fun _ => rfl, fun _ _ _ _ => rfl⟩
 
-theorem shape_index (n : ℕ) (i : Fin n) : i = i := rfl                         -- assumes 0 < n
+theorem shape_index (n : ℕ) (i : Fin n) : i = i := rfl                         -- a statement per index
 
 structure ShapeBundle where
   size : ℕ
@@ -159,7 +159,12 @@ class ShapeParent (x : ℝ) extends ShapeHasProof x
 
 theorem shape_parent_class (x : ℝ) [ShapeParent x] : x = x := rfl
 
-theorem shape_type_variable_binder (ι : Type) (i : ι) : i = i := rfl           -- assumes ι is nonempty
+theorem shape_type_variable_binder (ι : Type) (i : ι) : i = i := rfl           -- a statement per element
+
+theorem shape_unused_index (n : ℕ) (i : Fin n) : (n : ℝ) / n = 1 :=          -- only assumes 0 < n
+  div_self (Nat.cast_ne_zero.mpr i.pos.ne')
+
+theorem shape_unused_element (ι : Type) (_ : ι) : (1 : ℝ) = 1 := rfl          -- only assumes ι nonempty
 
 theorem shape_base_in_conjunct (p : ℝ) : p = p ∧ ∀ x : ℝ, 0 < x → x ^ p = x ^ p := ⟨rfl, fun _ _ => rfl⟩
 

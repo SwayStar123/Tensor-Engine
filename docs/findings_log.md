@@ -8,13 +8,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
 credits an undeclared claim as exact when it is total: no binder restricts an input (a `Prop`, a `Subtype`, a project
 structure with a `Prop` field, a library type outside a proof-free list such as `ℝ≥0` or `ℝˣ`, a class on a term, an
-index `i : Fin n` or `i : ι`, which assumes it is nonempty), and each conclusion is an equation, an equivalence whose
+unused index `i : Fin n` or `i : ι`, which only assumes it is nonempty), and each conclusion is an equation, an equivalence whose
 sides are themselves total, or a derivative. Total means no restricted input, not that the conclusion pins the
 engine's reading. The one allowed hypothesis is the scaling reading's `0 < N` on its scale (the first binder of its
 first telescope), when `N` is only the base of real powers. Review controls, each total under an earlier classifier
 and each a fixture: hypotheses hidden in an `↔` side (a binder, an inequality, an `∃`, `ℝˣ`), equations of predicates
 or sets, `ℝˣ`, explicit or compound-term `Invertible`, a class holding a `Subtype` or extending a proof class,
-containers of `ℝ≥0`, index binders, and a lower bound on a variable that is not the scale.
+containers of `ℝ≥0`, unused index binders, and a lower bound on a variable that is not the scale.
 Measured: 29 undeclared claims are total (unchanged by those checks); 11 read by the engine take the `rule` bridge
 (`rope_rotation`, `add_backward`, `residual_backward`, `weighted_sum_vjp`, the two delta-rule backward claims,
 `route_backward_values`, and four `sde_*` identities that are exponent algebra only: `sde_transform_response`,

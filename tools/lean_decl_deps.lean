@@ -48,7 +48,7 @@
      conclusion <root> <head constant, or - for none>
 
    A hypothesis is a `Prop` binder (kind `input`), or a binder that carries or assumes a proof (`bundle`: a type
-   restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an index, `indexBinder`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
+   restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an unused index, `indexBinder`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
    telescope (the scale) when the conclusions use it only as the base of real powers, a scale every large width
    satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
@@ -309,8 +309,9 @@ def constrainsTerm (env : Environment) (moduleOf : ModuleOf) (type : Expr) : Met
     return !t.isSort && (← isClass? t).isNone && !(← isProp t)
   return proofField && (← type.getAppArgs.anyM term)
 
-/-- Whether a binder ranges over an index or a type variable (`i : Fin n`, `i : ι`), which assumes it is nonempty;
-    a function out of one (`Fin n → ℝ`) does not. -/
+/-- Whether a binder ranges over an index or a type variable (`i : Fin n`, `i : ι`), not a function out of one. The
+    statement then holds for each index, which is no restriction unless the conclusions never use the index: the
+    binder is then only the assumption that one exists. -/
 def indexBinder (type : Expr) : MetaM Bool :=
   forallTelescope type fun _ body => return body.isAppOf ``Fin || body.getAppFn.isFVar
 
@@ -320,6 +321,7 @@ structure Statement where
   hypotheses : Array (String × Option FVarId) := #[]
   bundles : Array String := #[]
   domains : Array Expr := #[]
+  indexes : Array (String × FVarId) := #[]
   scales : FVarIdSet := {}     -- the scale: the first binder of the first telescope with one
   conclusions : Array (Expr × String) := #[]
 
@@ -359,7 +361,9 @@ partial def statement (env : Environment) (moduleOf : ModuleOf) (exact : Array N
       let type ← inferType x
       if ← isProp type then
         acc := { acc with hypotheses := acc.hypotheses.push (← oneLine type, lowerBounded type) }
-      else if ← constrainsTerm env moduleOf type <||> indexBinder type <||>
+      else if ← indexBinder type then
+        acc := { acc with indexes := acc.indexes.push (← oneLine type, x.fvarId!), domains := acc.domains.push type }
+      else if ← constrainsTerm env moduleOf type <||>
           (pure !(← x.fvarId!.getDecl).binderInfo.isInstImplicit <&&> carriesProof env moduleOf type) then
         acc := { acc with bundles := acc.bundles.push (← oneLine type) }
       else
@@ -384,8 +388,8 @@ partial def statement (env : Environment) (moduleOf : ModuleOf) (exact : Array N
 def statementLines (env : Environment) (moduleOf : ModuleOf) (exact : Array Name) (root : Name) :
     MetaM (Array String) := do
   let found ← statement env moduleOf exact 8 (← getConstInfo root).type {}
-  let (bases, others) := found.conclusions.foldl (fun acc (c, _) => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
-  let others := found.domains.foldl (fun acc t => (collectFVars {} t).fvarIds.foldl .insert acc) others
+  let (bases, used) := found.conclusions.foldl (fun acc (c, _) => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
+  let others := found.domains.foldl (fun acc t => (collectFVars {} t).fvarIds.foldl .insert acc) used
   let mut out : Array String := #[]
   for (text, bounded) in found.hypotheses do
     let kind := match bounded with
@@ -394,6 +398,9 @@ def statementLines (env : Environment) (moduleOf : ModuleOf) (exact : Array Name
     out := out.push s!"hypothesis {root} {kind} {text}"
   for text in found.bundles do
     out := out.push s!"hypothesis {root} bundle {text}"
+  for (text, v) in found.indexes do
+    if !used.contains v then
+      out := out.push s!"hypothesis {root} bundle {text}"
   for (_, head) in found.conclusions do
     out := out.push s!"conclusion {root} {head}"
   return out

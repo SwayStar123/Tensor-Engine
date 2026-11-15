@@ -571,7 +571,7 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_base_upper_bound": (["input"], ["Eq"]),               # N ≤ 1: no large width satisfies it
     "shape_base_elsewhere": (["input"], ["Eq"]),                 # N is also a factor, so 0 < N restricts an input
     "shape_guarded_holds": (["input", "input"], ["Eq", "Eq"]),   # through the definition: x is the scale, not N
-    "shape_index": (["bundle"], ["Eq"]),                         # i : Fin n assumes 0 < n
+    "shape_index": ([], ["Eq"]),                                 # i : Fin n, used: a statement per index
     "shape_index_function": ([], ["Eq"]),                        # a function out of Fin n does not
     "shape_bundle": (["bundle"], ["Eq"]),                        # a project structure with a proof field
     "shape_nested": (["bundle"], ["Eq"]),                        # a structure holding one that has a proof field
@@ -604,13 +604,15 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_set_equation": ([], ["Eq@restricted"]),               # of sets
     "shape_subtype_class": (["bundle"], ["Eq"]),                 # a class on a term holding a Subtype
     "shape_parent_class": (["bundle"], ["Eq"]),                  # or extending a class with a proof
-    "shape_type_variable_binder": (["bundle"], ["Eq"]),          # i : ι assumes ι is nonempty
+    "shape_type_variable_binder": ([], ["Eq"]),                  # i : ι, used
+    "shape_unused_index": (["bundle"], ["Eq"]),                  # i : Fin n, unused: only assumes 0 < n
+    "shape_unused_element": (["bundle"], ["Eq"]),                # an unused element: only assumes ι nonempty
 }
 _NEGATIVE_CONTROLS = (      # each was classified total by an earlier version of the classifier
-    "shape_index", "shape_units", "shape_invertible_explicit", "shape_invertible_sum", "shape_nnreal_list",
+    "shape_unused_index", "shape_unused_element", "shape_units", "shape_invertible_explicit", "shape_invertible_sum", "shape_nnreal_list",
     "shape_nnreal_matrix", "shape_hidden_equivalence", "shape_base_not_first", "shape_base_in_conjunct",
     "shape_hidden_inequality", "shape_hidden_existence", "shape_hidden_units", "shape_predicate_equation",
-    "shape_set_equation", "shape_subtype_class", "shape_parent_class", "shape_type_variable_binder")
+    "shape_set_equation", "shape_subtype_class", "shape_parent_class")
 _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
           _NAME("backward_linear_sound"): True,                                  # ∃ m, ... ∧ Upper
           _NAME("classifier_literal_table"): False, _KEPT: False}
@@ -679,8 +681,9 @@ def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_d
     reads, concludes = statements[_READER]                                      # a Prop structure is a hypothesis
     assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
     total = {name for name in _SHAPES if _total_as(name, statements[_NAME(name)], "scaling")}
-    assert total == {"shape_total", "shape_base_bound", "shape_index_function", "shape_bundle_proved", "shape_fintype",
-                     "shape_equivalence", "shape_list_real", "shape_matrix"}
+    assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_index_function", "shape_bundle_proved",
+                     "shape_fintype", "shape_equivalence", "shape_list_real", "shape_matrix",
+                     "shape_type_variable_binder"}
     assert not _total_as("shape_base_bound", statements[_NAME("shape_base_bound")], "identity")
 
 
