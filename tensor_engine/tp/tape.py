@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
@@ -502,20 +503,44 @@ def _linear_vjp(fn, at: torch.Tensor):
     return lambda g: torch.autograd.grad(out, u, g, retain_graph=True, allow_unused=True, materialize_grads=True)
 
 
+def _columns(fn, zeros: torch.Tensor):
+    """(one-hot input, fn of it) for each input entry: the linear ``fn``'s matrix, exactly (a nonlinear fn, as max, is
+    outside `Tape.linear_map`'s and `Tape.reduce`'s contract)."""
+    for i in range(zeros.numel()):
+        e = zeros.clone()
+        e.view(-1)[i] = 1
+        yield e, fn(e).reshape(-1)
+
+
 def _selects(fn, zeros: torch.Tensor, axes: list) -> bool:
-    """Whether every output of the linear ``fn`` reads at most one coordinate along each of ``axes``. A generic probe
-    scaled by 1 or 2 per bit of the coordinate's index: a selected output scales by exactly 1 or 2 (a power of two
-    commutes with every float op); one reading coordinates differing in that bit scales by neither."""
-    probe = torch.randn(zeros.shape, generator=torch.Generator().manual_seed(0), dtype=zeros.dtype)
-    base = fn(probe)
-    for axis in axes:
-        n = zeros.shape[axis]
-        index = torch.arange(n).view([n if i == axis else 1 for i in range(zeros.dim())])
-        for bit in range((n - 1).bit_length()):
-            scaled = fn(probe * (1 + (index >> bit & 1)).to(zeros.dtype))
-            if not ((scaled == base) | (scaled == 2 * base)).all():
-                return False
-    return True
+    """Whether every output of the linear ``fn`` has a nonzero coefficient on at most one coordinate of each of
+    ``axes`` (`_columns`)."""
+    reads = None        # per axis, (its coordinates, outputs): whether the output reads the coordinate
+    for index, (_, column) in zip(itertools.product(*map(range, zeros.shape)), _columns(fn, zeros)):
+        if reads is None:
+            reads = [torch.zeros(zeros.shape[axis], column.numel(), dtype=torch.bool) for axis in axes]
+        for read, axis in zip(reads, axes):
+            read[index[axis]] |= column != 0
+    return reads is None or all(bool((read.sum(0) <= 1).all()) for read in reads)
+
+
+def _sums(fn, zeros: torch.Tensor, axes: tuple, onto: tuple, over: tuple) -> bool:
+    """Whether the linear ``fn`` from ``axes`` onto ``onto`` sums exactly the growing dims ``over`` (a multiset) and any
+    fixed dims, coefficient 1, keeping the rest in order (`_columns`)."""
+    def grown(dims):
+        return Counter(d.name for d in dims if isinstance(d, Dim) and Layout.grows(d))
+    if grown(over) != Counter(d.name if isinstance(d, Dim) else d for d in over):
+        return False
+    dims = [i for i, a in enumerate(axes) if isinstance(a, Dim)]
+    candidates = [summed for k in range(len(dims) + 1) for summed in itertools.combinations(dims, k)
+                  if grown(axes[i] for i in summed) == grown(over)
+                  and grown(a for i, a in enumerate(axes) if i not in summed) == grown(onto)]
+    for e, column in _columns(fn, zeros) if candidates else ():
+        candidates = [summed for summed in candidates
+                      if torch.equal((e.sum(summed) if summed else e).reshape(-1), column)]
+        if not candidates:
+            return False
+    return bool(candidates)
 
 
 def _broadcast_dims(out_axes, in_axes) -> list:
@@ -678,13 +703,13 @@ class Tape:
                    data: tuple = (), selection: Series | None = None) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims must select
-        one coordinate of them per output (`_selects`; a sum is `reduce`), else it is refused. Adding none but copies,
-        its keys along them become keys along the rest, one draw shared by every particle of a later sum, not summed
-        out (`Layout._masks`); a map onto other growing dims (a slice, a rename) that loses a source's dims is refused
-        (`keeps_unmapped_axes`). ``data``: the nodes ``fn`` was built from (a selection's scores): its value and gradient read
-        their refusals and the op's own so far. ``selection``: the series whose orders chose a piecewise-linear gather;
-        an output order e depends on its orders >= e forward, and on all of them backward."""
+        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims must
+        select one coordinate of them per output (`_selects`; a sum is `reduce`), else it is refused. Adding none but
+        copies, its keys along them become keys along the rest, one draw shared by every particle of a later sum, not
+        summed out (`Layout._masks`); a map onto other growing dims (a slice, a rename) that loses a source's dims is
+        refused (`keeps_unmapped_axes`). ``data``: the nodes ``fn`` was built from (a selection's scores): its value and
+        gradient read their refusals and the op's own so far. ``selection``: the series whose orders chose a
+        piecewise-linear gather; an output order e depends on its orders >= e forward, and on all of them backward."""
         closes = frozenset(self.pending).union(*(d.refused for d in data)) if data else frozenset()
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
@@ -736,13 +761,11 @@ class Tape:
         return out
 
     def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
-        """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates
-        (`_summed_map`, its CLT parts collapsed onto ``axes``).
+        """``fn``, a sum of x's particles over the growing dims ``over`` (and fixed dims), checked exactly (`_sums`), as
+        the true sum over the coordinates (`_summed_map`, its CLT parts collapsed onto ``axes``).
         Its gradient copies g along the summed dims."""
-        names = self.layout._names
-        if names(x.axes) - names(axes) != names(over) or len(axes) != fn(x.zeros(self.dtype)).dim():
-            raise ValueError(f"{name}: reduce over {sorted(names(over))} onto {len(axes)} axes, but the map takes "
-                             f"{x.axes} onto {axes}")
+        if not _sums(fn, x.zeros(self.dtype), x.axes, axes, over):
+            raise ValueError(f"{name}: the map from {x.axes} onto {axes} is not a sum over {over} (and fixed dims)")
         value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)

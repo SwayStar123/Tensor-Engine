@@ -208,27 +208,64 @@ def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
     assert tape.refusals == []
 
 
-@pytest.mark.parametrize("fn", [lambda c: c.sum(0), lambda c: c[0] - c[1]], ids=["sum", "difference"])
+def _drop_tape(virtual: int = 16):
+    """A tape over growing dims d, e of ``virtual`` particles and h = W x along (d, e), W a source along d."""
+    graph = Graph()
+    d, e = graph.dim("d", width=1), graph.dim("e", width=1)
+    tape = Tape(Layout(graph, {"d": 1, "e": 1}, virtual))
+    tape.layout.add_source("W", (d,))
+    value = torch.randn(virtual, virtual, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    return tape, d, e, Node(Series.of(value, 0, source("W")), (d, e), (virtual, virtual), "h")
+
+
+@pytest.mark.parametrize("fn", [lambda c: c.sum(0), lambda c: c[0] - c[1], lambda c: c[0] + 1e-20 * c[1],
+                                lambda c: c[0] + 1e-17 * c[5]], ids=["sum", "difference", "absorbed", "absorbed_far"])
 def test_a_map_dropping_a_growing_dim_without_selecting_a_coordinate_is_refused(fn):
     """A `linear_map` drop is read as a coordinate selection (one shared draw); a sum or difference over the dropped
-    dim is not one, so it is refused, not read as the selected coordinate."""
-    graph = Graph()
-    d = graph.dim("d", width=1)
-    virtual = 16
-    tape = Tape(Layout(graph, {"d": 1}, virtual))
-    tape.layout.add_source("W", (d,))
-    h = Node(Series.of(particles(virtual, 0).flatten(), 0, source("W")), (d,), (virtual,), "h")
+    dim is not one, however small a coefficient, so it is refused, not read as the selected coordinate."""
+    tape, d, e, h = _drop_tape()
     with pytest.raises(LimitRefusal, match="drops \\['d'\\] without selecting"):
-        tape.linear_map(h, fn, (), "dropped")
+        tape.linear_map(h, fn, (e,), "dropped")
 
 
-def test_a_reduce_whose_over_is_not_the_dropped_dims_raises():
+@pytest.mark.parametrize("fn, axes", [(lambda c: c[3], "e"), (lambda c: c.flip(1)[5], "e"),
+                                      (lambda c: c[:, 2], "d"), (lambda c: c.flip(0)[:, 7], "d"),
+                                      (lambda c: c[::4, 3], "d"), (lambda c: torch.diagonal(c), "d")],
+                         ids=["first", "reversed", "second", "flipped", "strided", "diagonal"])
+def test_a_genuine_coordinate_selection_is_accepted(fn, axes):
+    tape, d, e, h = _drop_tape()
+    out = tape.linear_map(h, fn, ({"d": d, "e": e}[axes],), "selected")
+    torch.testing.assert_close(out.value.coef(0), fn(h.value.coef(0)))
+
+
+def test_a_selection_dropping_both_growing_dims_is_accepted():
+    tape, d, e, h = _drop_tape()
+    out = tape.linear_map(h, lambda c: c[2, 9], (), "selected")
+    torch.testing.assert_close(out.value.coef(0), h.value.coef(0)[2, 9])
+
+
+@pytest.mark.parametrize("fn, axes, over", [
+    (lambda c: c.sum(1), "i", "i"), (lambda c: c.sum(1), "i", ""), (lambda c: c.sum(1), "i", "ij"),
+    (lambda c: c.sum(1), "i", "jj"), (lambda c: c[:, 0], "i", "j"), (lambda c: c.sum(0), "j", "j"),
+    (lambda c: c.T, "ji", ""), (lambda c: 0.5 * c.sum(1), "i", "j"), (lambda c: c.sum(1) + 1e-12 * c[:, 0], "i", "j")],
+    ids=["over_kept", "over_empty", "over_both", "over_twice", "selection", "other_axis", "transpose", "mean",
+         "absorbed"])
+def test_a_reduce_that_is_not_the_sum_over_its_over_raises(fn, axes, over):
     tape, i, j = _two_axes(8)
+    dims = {"i": i, "j": j}
     x = Node(Series.of(torch.ones(8, 8, dtype=torch.float64)), (i, j), (8, 8), "x")
-    for over in ((i,), (), (i, j)):
-        with pytest.raises(ValueError, match="over"):
-            tape.reduce(x, lambda c: c.sum(1), (i,), over, "total")
-    tape.reduce(x, lambda c: c.sum(1), (i,), (j,), "total")
+    with pytest.raises(ValueError, match="is not a sum over"):
+        tape.reduce(x, fn, tuple(dims[a] for a in axes), tuple(dims[a] for a in over), "total")
+
+
+def test_a_reduce_summing_its_over_and_fixed_dims_is_accepted():
+    graph = Graph()
+    i, j, f = graph.dim("i", width=1), graph.dim("j", width=1), graph.dim("f", width=0)
+    tape = Tape(Layout(graph, {"i": 1, "j": 1, "f": 3}, 8))
+    x = Node(Series.of(torch.ones(8, 3, 8, dtype=torch.float64)), (i, f, j), (8, 3, 8), "x")
+    assert tape.reduce(x, lambda c: c.sum((1, 2)), (i,), (j,), "total").shape == (8,)
+    square = Node(Series.of(torch.ones(8, 8, dtype=torch.float64)), (i, i), (8, 8), "square")
+    assert tape.reduce(square, lambda c: c.sum(0), (i,), (i,), "rows").shape == (8,)
 
 
 def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
