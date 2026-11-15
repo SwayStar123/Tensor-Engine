@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
                           Stated, Structure)
 from .capture import Law
@@ -51,14 +51,15 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
-from .exponents import ONE, Mono, mono_min
-from .grades import Expression, Grade, Norm, State
+from .exponents import ONE, Mono, Scale, mono_min
+from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
 from .unit_ball import UnitBall
+from .working_precision import working_dtype
 
 if TYPE_CHECKING:
     from .solve import ParamResult
@@ -84,10 +85,14 @@ class Optimizer:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
 
-    def with_settings(self, **settings) -> Optimizer:
+    def with_settings(self, moving: bool = False, **settings) -> Optimizer:
         """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
         with ``rank="auto"``, its rank read at the declared base counts (a conformance measurement's) instead of its
         default "full". A transform without such a field (no ``rank``: Adam) is left as it is."""
+        raise NotImplementedError
+
+    def with_settings_for(self, param, geometry: ParamGeometry, moving: bool = False, **settings) -> Optimizer:
+        """Change only the branch selected for this parameter; other branches need not support the control."""
         raise NotImplementedError
 
     def structure_for(self, param, geometry: ParamGeometry) -> str:
@@ -120,8 +125,8 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
-    def second_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
-        """Whether the update denominator is a running root second moment."""
+    def second_moment_sized(self, param, geometry: ParamGeometry) -> bool:
+        """Whether a running second moment sets the step size."""
         return False
 
     def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
@@ -135,6 +140,29 @@ class Optimizer:
         """Whether L2 is added to the gradient before this update transform."""
         return False
 
+    def second_moment_statistics_for(self, param, geometry: ParamGeometry) -> tuple[MomentStatistic, ...] | str:
+        """Stored statistics of this parameter's transform input, including optimizer preprocessing."""
+        statistics = self.transform_for(param, geometry).second_moment_statistics(geometry)
+        if statistics and self.gradient_coupled_l2_for(param, geometry):
+            return ("coupled-l2-statistic: moments read g + lambda W, whose joint entry scale, support and law "
+                    "are not derived from the data gradient")
+        if statistics and not isinstance(statistics, str) and geometry.gradient_support not in ("full", "columns"):
+            return ("gradient-support-statistic: no primitive-declared full or column support; "
+                    "the stored statistic's support and scale are not derived")
+        return statistics
+
+    def coupled_l2_decay(self, param, geometry: ParamGeometry) -> float | None:
+        """The base L2 lambda coupled into this parameter's gradient, where the descriptor declares it (None: not
+        declared, or no coupled L2)."""
+        return None
+
+    def steps_at_zero_gradient(self, param, geometry: ParamGeometry) -> bool:
+        """Whether a nonzero parameter moves on an exactly zero gradient by a full step: a declared lambda > 0 coupled
+        into the gradient of a step not linear in it, which normalises lambda W alone to an lr-sized step (`onset`'s
+        ``stepping``). An undeclared lambda decides nothing: `ZERO_PRODUCTS` states the coupled case."""
+        decay = self.coupled_l2_decay(param, geometry)
+        return decay is not None and decay > 0 and not self.gradient_linear(param, geometry)
+
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
         """Whether a gradient residue ~u moves the weight by O(u lr) (`Transform.linear`): through a raw sphere or
         Stiefel retraction linearly to first order, through a spectral ball's projection 1-Lipschitz (not linear: the
@@ -142,6 +170,13 @@ class Optimizer:
         to lr * radius, whatever the gradient's size."""
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
+
+    def homogeneity_for(self, param, geometry: ParamGeometry) -> Homogeneity | None:
+        """How this parameter's executed step scales (`Transform.homogeneity`); None on a manifold (its radius is fixed)
+        or under gradient-coupled L2 (the weight joins the gradient)."""
+        if self.manifold_for(param, geometry) is not None or self.gradient_coupled_l2_for(param, geometry):
+            return None
+        return self.transform_for(param, geometry).homogeneity
 
     def records_for(self, param, geometry: ParamGeometry) -> tuple[Expression, tuple[Expression, ...] | None]:
         """This parameter's executed step per unit lr and the quantities its eps is added to (None: undamped), read off
@@ -157,7 +192,7 @@ class Optimizer:
             memory_class=self.memory_class_for(param, geometry),
             output=output,
             damping=damping,
-            second_moment_normalised=self.second_moment_normalised(param, geometry),
+            second_moment_sized=self.second_moment_sized(param, geometry),
             memory_clocks=self.memory_clocks_for(param, geometry),
         )
 
@@ -169,30 +204,42 @@ class Optimizer:
         constraint changes it, `Constraint.keeps_row_space`)."""
         return True
 
+    def column_response(self, param, geometry: ParamGeometry) -> int | None:
+        """c: the executed step's column j scales with its input's column j as x_j^c. 1: an entrywise step a positive
+        multiple of its filtered gradient (SGD); 0: an entrywise step that is Sign(G) on a rank-one gradient (Adam,
+        Lion: each entry normalised by its own history). Adam's 0 holds per column for a gradient of any rank (scale
+        invariance), broken only by eps, so it is read at the attained magnitude (`ATTAINED_STEP_MAGNITUDE`). None: not declared (a
+        spectral step whitens its input as far as its rank reaches; a constraint leaving the row space)."""
+        transform = self.transform_for(param, geometry)
+        if not (transform.entrywise and self.capture_kept(param, geometry)):
+            return None
+        return {OneUseDirection.GRADIENT: 1, OneUseDirection.SIGN: 0}.get(transform.one_use_direction)
+
     def keeps_damping(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's executed step keeps its transform's damping (not where a constraint drops it,
         `Constraint.undamped`)."""
         return True
 
-    def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
+    def assumptions_for(self, param, geometry: ParamGeometry) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         transform = self.transform_for(param, geometry)
         kept = self.capture_kept(param, geometry)
-        assumptions = transform.assumptions_for(first_update)
+        assumptions = transform.assumes
         if not kept:
             assumptions = uncertified_capture(assumptions)
         if transform.needs_attained_step(kept) and self.keeps_damping(param, geometry):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         degree, damping = self.noise_powers(param, geometry)
-        if degree > 0:      # the gradient peak sizes a step growing with it (`lr`)
-            assumptions += (SGD_PEAK,)
-        elif degree < 0:    # largest at the smallest gradient: only its damping caps it
+        if degree < 0:      # largest at the smallest gradient: only its damping caps it
             if damping is None:
                 raise DerivationError(f"optimizer {self.name}: an undamped step of gradient degree {degree} grows "
                                       "without bound as the gradient vanishes")
             assumptions += (FALLING_STEP,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
+        reading = self.rank_reading(param, geometry)
+        if reading is not None and reading.rank == "one":     # read off the declared counts: stated by the reading
+            assumptions = tuple(s for s in assumptions if s != RANK_ONE_GRADIENT)
         return tuple(dict.fromkeys(assumptions))
 
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
@@ -203,8 +250,10 @@ class Optimizer:
 
     def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
-        `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius. Here step is the long-run
-        momentum-coherent step ``eta U sqrt(K)``; at fixed momentum its exponent is mu, so the code is unchanged).
+        `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius. Here step is the long-run step
+        ``eta U sqrt(K_a)``, read at mu: K_a = Theta(1) is `DECAY_EQUILIBRIUM`, which `parameterize` states, or
+        recorded decided at the use (`DECAY_EQUILIBRIUM_TANGENT`, `Rule.decided`) for an unweighted one-pole linear
+        step on an exactly scale-invariant weight).
 
         ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
         so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-
@@ -266,6 +315,20 @@ class GapOrder(Choice):
     SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit
     BEYOND = "beyond the horizon"               # a > 1: longer than the run; init and bias correction set its state
     OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
+
+
+def scaled_l2(u, dim=None, *, mean: bool = False):
+    """(u / n, n) for the l2 norm (``mean``: the RMS) n of u over ``dim`` (all dims; kept), found after dividing by the
+    max-abs in at least float32; n = 0 gives (0, 0). Results use u's dtype (n may exceed its range)."""
+    import torch
+
+    dims = tuple(range(u.ndim)) if dim is None else dim
+    working = u.to(working_dtype(Formed.FLOAT32, u.dtype))
+    top = working.abs().amax(dim=dims, keepdim=True)
+    scaled = working / top.masked_fill(top == 0, 1)
+    square = scaled.square()
+    size = (square.mean(dim=dims, keepdim=True) if mean else square.sum(dim=dims, keepdim=True)).sqrt()
+    return (scaled / size.masked_fill(size == 0, 1)).to(u.dtype), (top * size).to(u.dtype)
 
 
 def horizon_power(clock: Mono) -> Fraction | None:
@@ -357,7 +420,8 @@ class TransformRuleData:
     memory_class: MemoryClass
     output: Expression
     damping: tuple[Expression, ...] | None
-    second_moment_normalised: bool
+    second_moment_sized: bool
+    keeps_second_moment: bool
     centred_response: bool
     entrywise: bool
     memory_clocks: MemoryClocks | None = None
@@ -384,20 +448,28 @@ class TransformRuleData:
     def second_moment_bias_corrected(self) -> bool:
         return self.transform.second_moment_bias_corrected
 
+    @property
+    def uncorrected_damped_moment(self) -> bool:
+        """The transform's, where the executed step keeps its damping (a tangent step drops it)."""
+        return self.transform.uncorrected_damped_moment and self.damping is not None
+
     def __str__(self):
         return str(self.transform)
 
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output=None, damping=...,
-                        second_moment_normalised=None, memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
+                        second_moment_sized=None, keeps_second_moment=None,
+                        memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
     """Resolve the duration-rule declaration for an executed transform."""
     return TransformRuleData(
         transform=transform,
         memory_class=MemoryClass(memory_class or transform.memory_class),
         output=transform.output if output is None else output,
         damping=transform.damping if damping is ... else damping,
-        second_moment_normalised=(transform.second_moment_normalised if second_moment_normalised is None else
-                                  second_moment_normalised),
+        second_moment_sized=(transform.second_moment_sized if second_moment_sized is None else
+                             second_moment_sized),
+        keeps_second_moment=(transform.keeps_second_moment if keeps_second_moment is None else
+                             keeps_second_moment),
         centred_response=transform.centred_response,
         entrywise=transform.entrywise,
         memory_clocks=memory_clocks,
@@ -406,6 +478,32 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
         response_scope=transform.response_scope,
         monotonicity=transform.monotonicity,
     )
+
+
+GRAM_STATISTICS = "its Gram statistics (G G^T, G^T G) sum gradient products over a fan"
+
+
+@dataclass(frozen=True)
+class MomentStatistic:
+    """One stored running second-moment statistic (`Transform.second_moment_statistics`): each entry on its support (a
+    ``support`` share of its entries; the rest read no square, a lookup's unread columns) adds ``terms`` squared
+    gradient entries, ``read`` of them nonzero, summed or averaged (``mean``); ``counts``: (read, terms) at the base
+    build (None: unknown); ``damped``: eps is added to each term (inside the moment), not to its root."""
+    label: str
+    read: Mono
+    terms: Mono
+    support: Mono
+    counts: tuple[int, int] | None
+    mean: bool = False
+    damped: bool = False
+
+    def scale(self, gradient: Mono, eps: Mono | None) -> Scale:
+        """Its root's exponent on its support, of read g^2 (+ terms eps, damped; the max on every ray: an envelope
+        where neither leads) over terms for a mean; ``eps`` in g^2's units."""
+        root = gradient + self.read / 2
+        if self.damped:
+            root = root.max((eps + self.terms) / 2)
+        return root - self.terms / 2 if self.mean else root
 
 
 class Transform:
@@ -418,20 +516,27 @@ class Transform:
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
-    second_moment_bias_corrected = False    # its running second moment, if any, is divided by 1 - beta^t
+    second_moment_bias_corrected = False    # every running second moment it keeps is divided by 1 - beta^t
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
-    # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`)
+    # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
+    # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
-    second_moment_normalised = False # denominator is a running root second moment
+    keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
+    second_moment_sized = False     # a running second moment sets the step size
+    # its real update formula is the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
+    # a fixed positive constant (including dtype.tiny) and picks no solver-dependent basis. False unless declared:
+    # a wrapper whose own map is exactly homogeneous declares its inner's (not inherited, `Wrapper`)
+    covariant = False
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
-    # the quantities its one eps is added to, nodes of its output (`grades`; None: undamped)
-    damping: tuple[Expression, ...] | None = None
+    # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
+    # in its execution (`grades.Formed`); None: undamped
+    damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
     # whether its stateless direction map is monotone (`assumptions.Monotonicity`), which a positive semidefinite mean
@@ -470,9 +575,38 @@ class Transform:
         raise NotImplementedError(f"transform {self}: no grade record")
 
     @property
+    def damping(self) -> tuple[Expression, ...] | None:
+        """The quantities of `damped_quantities`."""
+        return None if self.damped_quantities is None else tuple(q for q, _ in self.damped_quantities)
+
+    @property
+    def homogeneity(self) -> Homogeneity | None:
+        """How its real update formula scales, read off its records (`grades.Homogeneity.of`); None where it is not
+        `covariant` or does not execute (a nominal step: nothing to scale)."""
+        return Homogeneity.of(self.output, self.damping) if self.covariant and self.executable else None
+
+    @property
     def gradient_free_step(self) -> bool:
         """Its step size does not scale with the gradient: its output's gradient grade is 0 in every regime."""
         return {grade.gradient for grade in self.output.grades} == {0}
+
+    @property
+    def pins_flat_rank(self) -> bool:
+        """Flat entry/attainment readings retain counted rank. Only a separate primitive operator bound can avoid
+        that premise for an upper bound; entry exponents do not certify cached history (`with_rank_premise`)."""
+        return self.structure == Structure.FLAT and self.cap != ONE
+
+    @property
+    def fixed_multiple(self) -> bool:
+        """Its step is a fixed (gradient-free) multiple of its inner part's, so its coefficients rest on that part's
+        rank exactly as the part's own do: it adds no counted-rank premise of its own (`with_rank_premise`). The
+        shape-constant subset of `Wrapper.scalar_multiple`."""
+        return False
+
+    def operator_bound(self, fi: Mono, fo: Mono) -> Mono | None:
+        """A rank-independent RMS operator upper-bound exponent per unit lr, for every input and history.
+        None unless this primitive explicitly certifies it; wrappers must declare their own bound."""
+        return None
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
@@ -494,10 +628,6 @@ class Transform:
     def entry(self, g: Mono, fi: Mono, fo: Mono) -> Mono:
         raise NotImplementedError
 
-    def assumptions_for(self, first_update: int | None) -> tuple:
-        """Assumptions applicable at a parameter's structurally derived update onset."""
-        return self.assumes
-
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
@@ -517,6 +647,16 @@ class Transform:
         """This transform with the settings that are read off the parameter's geometry filled in (the same unless
         it has such settings: `Orthogonal(rank="auto")`)."""
         return self
+
+    def at_rank(self, rank) -> Transform:
+        """This transform with its ``rank`` set and any setting its rules tie to the rank moved with it (`with_settings`
+        with ``moving``)."""
+        return dataclasses.replace(self, rank=rank)
+
+    @property
+    def uncorrected_damped_moment(self) -> bool:
+        """Whether an uncorrected running second moment sits in its damping (a zero-init V then mis-sizes eps)."""
+        return self.keeps_second_moment and not self.second_moment_bias_corrected and self.damping is not None
 
     @property
     def unresolved_rank(self) -> bool:
@@ -548,9 +688,15 @@ class Transform:
         matrix it executes on (`torch_bridge`; ``transposed``: stored (in, out)): its out dims (in dims)."""
         return len(param.in_dims if transposed else param.out_dims)
 
+    def second_moment_statistics(self, geometry: ParamGeometry) -> tuple[MomentStatistic, ...] | str:
+        """Each running second-moment statistic it stores (`keeps_second_moment`); a str: why some statistic is not a
+        sum of the gradient's squares. Model-gradient reports use `Optimizer.second_moment_statistics_for` to include
+        preprocessing."""
+        return "its running second moment's statistics are not declared" if self.keeps_second_moment else ()
+
     def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
-        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
+        ``state`` (`torch_optim`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
         matrix the step updates (read by a weight-relative step, `relative.Relative`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
@@ -558,6 +704,11 @@ class Transform:
         """The ball whose maximiser of <u, A> (its LMO) this direction is, applied to the filtered gradient u
         (`filtered`): what a tangent step (`ManifoldStep.TANGENT`) maximises over. None: the direction is no LMO."""
         return None
+
+    @property
+    def rules_read_lmo(self) -> bool:
+        """Whether its rank and entry rules read the exact LMO of its `unit_ball`, which a tangent step executes."""
+        return False
 
     def filtered(self, g, state: dict, betas):
         """The momentum-filtered gradient its LMO acts on (a transform with a `unit_ball`), updating ``state``."""
@@ -633,6 +784,19 @@ def _entails_attainment(assumptions) -> bool:
     return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
 
 
+def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tuple) -> tuple:
+    """``assumptions`` plus the flat step's counted-rank premise, unless ``rank_source``
+    (the assumptions of the part whose rank the step has) already premises that rank or the step is a fixed multiple
+    of that part's (`Transform.fixed_multiple`)."""
+    if transform.fixed_multiple:
+        return assumptions
+    premise = flat_rank_premise(transform.cap)
+    sourced = any(s.counted_rank for s in rank_source)
+    if premise is None or sourced or not transform.pins_flat_rank:
+        return assumptions
+    return (*assumptions, premise)
+
+
 def reduced(assumptions) -> tuple:
     """``assumptions`` without repeats and without those another of them entails (`Stated.entails`)."""
     unique = tuple(dict.fromkeys(assumptions))
@@ -669,6 +833,7 @@ class Wrapper(Transform):
     # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
     # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
+    covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
@@ -676,9 +841,10 @@ class Wrapper(Transform):
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
-    second_moment_normalised = _inner("second_moment_normalised")
+    keeps_second_moment = _inner("keeps_second_moment")
+    second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
-    damping = _inner("damping")
+    damped_quantities = _inner("damped_quantities")
     centred_response = _inner("centred_response")
     structure = _inner("structure")
     cap = _inner("cap")
@@ -687,10 +853,16 @@ class Wrapper(Transform):
     spectral = _inner("spectral")
     input_law = _inner("input_law")
 
+    @property
+    def uncorrected_damped_moment(self):
+        # its own state's (a wrapper adding a V declares it) or the inner's, part by part
+        return super().uncorrected_damped_moment or self.inner.uncorrected_damped_moment
+
     entry = _inner_hook("entry")
     eps = _inner_hook("eps")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
+    second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
     step_scale_filter = _inner_hook("step_scale_filter")
@@ -713,7 +885,7 @@ class Wrapper(Transform):
 
     @property
     def assumes(self):
-        return self.assumptions_for(None)
+        return reduced(with_rank_premise(self, self.inner.assumes + tuple(self.own_assumptions), self.inner.assumes))
 
     @property
     def keeps_row_space(self):
@@ -740,9 +912,6 @@ class Wrapper(Transform):
         return ((self.inner.needs_attained_step(capture_kept) or imposed)
                 and not _entails_attainment(self.own_assumptions))
 
-    def assumptions_for(self, first_update):
-        return reduced(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions))
-
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
 
@@ -764,13 +933,6 @@ class Wrapper(Transform):
         return self.inner.filtered(g, state.setdefault("inner", {}), betas)
 
 
-SGD_PEAK = Stated(
-    "sgd sized by its largest gradient",
-    "an update linear in the gradient is sized by the largest gradient of the run (`ParamResult.grad_peak`), so no step "
-    "exceeds the update the rules ask for. That is the init-scale gradient where a normaliser divides by an activation that "
-    "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
-    "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
-    "stable step and the maximal one cannot both be met with one lr)")
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
@@ -814,6 +976,7 @@ class Identity(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     output = MOMENTUM
     centred_response = True
+    covariant = True
 
     def __post_init__(self):
         try:
@@ -899,6 +1062,29 @@ class SecondMoment(Choice):
             return State("v", Grade(second=2))
         rows = State("r", Grade(second=2))
         return rows * State("c", Grade(second=2)) / Norm(rows, "sum r")
+
+    def statistics(self, geometry: ParamGeometry, damped: bool) -> tuple[MomentStatistic, ...]:
+        """`Transform.second_moment_statistics` of the executed (rows, cols) matrix (a vector: one row): one square, a
+        row's or a column's mean, or the factored R and C, the sums over each row and each column; a lookup's unread
+        columns hold none."""
+        (rows, cols, read), (base_rows, base_cols, base_read) = (
+            ((ONE, geometry.fan_out, geometry.fan_out), (1, geometry.base_fan_out, geometry.base_fan_out))
+            if geometry.vector else ((geometry.fan_out, geometry.fan_in, geometry.read_fan_in),
+                                     (geometry.base_fan_out, geometry.base_fan_in, geometry.base_read_fan_in)))
+        read_columns = read - cols      # a statistic per column has entries only where a step reads the column
+
+        def counts(*sizes):
+            return None if None in sizes else sizes
+        resolved = self.resolved(geometry)
+        if resolved is SecondMoment.FACTORED:
+            return (MomentStatistic("row sums", read, cols, ONE, counts(base_read, base_cols), damped=damped),
+                    MomentStatistic("column sums", rows, rows, read_columns, counts(base_rows, base_rows),
+                                    damped=damped))
+        if resolved is SecondMoment.ENTRY:
+            return (MomentStatistic("v", ONE, ONE, read_columns, (1, 1), damped=damped),)
+        if resolved is SecondMoment.ROWS:
+            return (MomentStatistic("v", read, cols, ONE, counts(base_read, base_cols), mean=True, damped=damped),)
+        return (MomentStatistic("v", rows, rows, read_columns, counts(base_rows, base_rows), mean=True, damped=damped),)
 
     def mean(self, square):
         """The (rows, cols) torch ``square`` averaged over each block of an entry, rows or columns estimator."""
@@ -1051,6 +1237,11 @@ class Elementwise(Transform):
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     @property
+    def covariant(self):
+        # Factored V floors sum(R) at dtype.tiny, independently of the gradient and eps scales.
+        return self.moment is not SecondMoment.FACTORED
+
+    @property
     def bias_corrected(self) -> bool:
         return self.damped
 
@@ -1104,14 +1295,21 @@ class Elementwise(Transform):
         return MOMENTUM / self.divisor
 
     @property
-    def damping(self):
-        # eps on sqrt(V), or (power 2) on g^2 entering V's statistics
+    def damped_quantities(self):
+        # eps on sqrt(V), or (power 2) on g^2 entering V's statistics, in the state's dtype
         if not self.damped:
             return None
-        return (self.divisor if self.power == 1 else self._estimate,)
+        return ((self.divisor if self.power == 1 else self._estimate, Formed.STATE),)
 
     @property
-    def second_moment_normalised(self):
+    def keeps_second_moment(self):
+        return self.damped
+
+    def second_moment_statistics(self, geometry):
+        return self.moment.statistics(geometry, damped=self.power == 2) if self.damped else ()
+
+    @property
+    def second_moment_sized(self):
         return self.damped
 
     @property
@@ -1156,16 +1354,9 @@ class Elementwise(Transform):
     @property
     def assumes(self):
         assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-        if self.damped and self.power == 1:
-            assumptions += (ADAM_EPS_ABOVE_NOISE,)
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
         return assumptions
-
-    def assumptions_for(self, first_update: int | None) -> tuple:
-        if first_update == 1:
-            return tuple(a for a in self.assumes if a is not ADAM_EPS_ABOVE_NOISE)
-        return self.assumes
 
     @property
     def name(self):
@@ -1262,6 +1453,10 @@ class Elementwise(Transform):
         second moment: a preconditioner, not a norm."""
         return None if self.damped else UnitBall("entries")
 
+    @property
+    def rules_read_lmo(self):
+        return not self.damped      # the sign is the ℓ∞ ball's LMO exactly
+
     def filtered(self, g, state, betas):
         """Lion's sign argument, b1 m + (1 - b1) g, then m <- b2 m + (1 - b2) g."""
         if self.damped:
@@ -1337,22 +1532,37 @@ FLAT_SPECTRUM = Stated(
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
     "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
     "proved for calculus.Rotated.",
-    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"))
+    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
+    gradient_rank=True)
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which Shampoo and two-sided SOAP at a rank other than one map; a decaying "
     "gradient spectrum breaks it like Muon's flat spectrum.",
-    consequence=("flat_singular_value",))
+    consequence=("flat_singular_value",), gradient_rank=True)
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
     "spanning them (a fixed-size input set such as vocab < width caps R). Declared uses per step and distinct inputs "
-    "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.")
+    "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.", gradient_rank=True,
+    counted_rank=True)
+CAPPED_RANK_GRADIENT = Stated(
+    "capped_rank_gradient",
+    "Each step's gradient reaches its counted rank min(R, b_in, b_out) (a declared `ExactRank`: r): a cap bounds it "
+    "above only. Declared counts below the cap set the rank instead (`declared_rank`); otherwise it is stated.",
+    gradient_rank=True, counted_rank=True)
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
-    "al.'s model; the Tensor Programs limit's fixed batch).")
+    "al.'s model; the Tensor Programs limit's fixed batch).", gradient_rank=True, counted_rank=True)
+
+
+def flat_rank_premise(cap) -> Stated | None:
+    """The premise of a flat step's counted rank: no cap, `FULL_RANK_GRADIENT`; a
+    declared cap or rank, `CAPPED_RANK_GRADIENT`; none for rank one or a rank read off the graph (`RANK_READING`)."""
+    if cap == ONE or (isinstance(cap, ExactRank) and cap.read):
+        return None
+    return FULL_RANK_GRADIENT if cap is None else CAPPED_RANK_GRADIENT
 
 
 def _checked_rank(owner: str, rank, block=None):
@@ -1376,25 +1586,28 @@ RANK_READING = Stated(
     "rank reading",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
     "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
-    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. r is the term smallest there, with "
-    "its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
+    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. These counts bound the rank above, "
+    "read as the rank only if the terms' inputs and backward signals span r directions. r is the term smallest there, "
+    "with its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
     "it falls below one term per step (`ROUTED_SELECTION`). Past a crossover (`Derivation.crossovers`) "
     "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
-    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).")
+    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).", gradient_rank=True)
 
 LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
     "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
     "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
-    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.")
+    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.",
+    gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
     "input set drift",
     "Past step one a distinct-input cap V whose inputs depend on trained parameters is not a bound: their values drift "
     "across the momentum window, so the lags' inputs span more than V directions (measured on tanh(W_in E[tok]): "
     "||O||_F^2 up to x3 over the horizon at a large lr); where it is a term its crossings past step one are unknown, "
-    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.")
+    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.",
+    gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -1634,6 +1847,10 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
                        (*fans, cap), tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
 
 
+def _cap_size(cap: Mono | ExactRank) -> Mono:
+    return cap.r if isinstance(cap, ExactRank) else cap
+
+
 def counts_declared(geometry: ParamGeometry) -> bool:
     """Whether the graph declares every count rank "auto" reads (`read_rank`): the uses per step (a trace's or a
     measurement's base_uses), the fans' and the distinct inputs' base sizes, a routed share. There a rank "full" that
@@ -1643,10 +1860,13 @@ def counts_declared(geometry: ParamGeometry) -> bool:
     return None not in bases and UNRECORDED not in geometry.routed
 
 
-def declared_rank(assumes: tuple, geometry: ParamGeometry) -> bool:
-    """Whether rules resting on ``assumes`` read their rank "auto": they rest on a full rank (`FULL_RANK_GRADIENT`) and
-    the graph declares the counts that read it (`counts_declared`), which cap R, so they are used, not overridden."""
-    return FULL_RANK_GRADIENT in assumes and counts_declared(geometry)
+def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform) -> bool:
+    """Whether rules resting on ``assumes`` read their rank "auto": they rest on a full or capped rank
+    (`FULL_RANK_GRADIENT`, `CAPPED_RANK_GRADIENT`), the graph declares the counts that read it (`counts_declared`), and
+    under ``transform``'s cap those counts bind below it (else the cap stays, its premise stated)."""
+    if not {FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT} & set(assumes) or not counts_declared(geometry):
+        return False
+    return transform.cap is None or read_rank(geometry, transform).chosen.size.le(_cap_size(transform.cap))
 
 
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
@@ -1842,6 +2062,7 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
+    covariant = True            # the exact polar's rank cut is relative to the top singular value
 
     def __post_init__(self):
         try:
@@ -1882,8 +2103,9 @@ class Orthogonal(Transform):
         return Norm(self.orthogonalised, "||M||_F")      # `orthogonalise` divides by ||M||_F + eps
 
     @property
-    def damping(self):
-        return None if self.orthogonaliser.rules.eps_inert else (self._norm,)
+    def damped_quantities(self):
+        rules = self.orthogonaliser.rules
+        return None if rules.eps_inert else ((self._norm, rules.formed),)
 
     @functools.cached_property
     def output(self):
@@ -1932,11 +2154,16 @@ class Orthogonal(Transform):
     def variants(cls):
         return (cls(),)
 
+    def _at(self, rank, fixed: bool) -> Transform:
+        # a fixed counted rank keeps its normalised singular values Theta(1): polar
+        return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
+
+    def at_rank(self, rank) -> Transform:
+        return self._at(rank, _checked_rank("Orthogonal", rank) == "one")
+
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
-        # a fixed counted rank keeps its normalised singular values Theta(1): polar
-        fixed = counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
-        return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
+        return self._at(rank, counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE)
 
     @property
     def cap(self) -> Mono | None:
@@ -1954,6 +2181,12 @@ class Orthogonal(Transform):
             return _spectral_entry(ONE, rank, fi, fo)
         (sing,) = FLAT_SINGULAR_VALUE.exponent(frob=ONE, rank=rank)
         return _spectral_entry(sing, rank, fi, fo)
+
+    def operator_bound(self, fi, fo):
+        # Only the square, nominal-full-rank polar rule: ||P(M)||_op <= 1 at every rank, including zero.
+        if self.cap is None and fi == fo and self.branch == "polar" and self.orthogonaliser.rules.unit_operator_bound:
+            return ONE
+        return None
 
     def eps(self, g, fi, fo):
         if self.orthogonaliser.rules.eps_inert:
@@ -1978,6 +2211,10 @@ class Orthogonal(Transform):
         """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
         return UnitBall("matrix")
 
+    @property
+    def rules_read_lmo(self):
+        return self.branch == "polar"   # unit singular values: U V^T's; the linear branch's are not
+
     def _mu(self, betas) -> float:
         """The executed momentum: ``momentum`` on fixed memory, else the emitted beta1 (the slow clock)."""
         return self.momentum if self.memory_class is MemoryClass.FIXED else betas[0]
@@ -1986,7 +2223,10 @@ class Orthogonal(Transform):
         return self.form.step(g, state, self._mu(betas))
 
     def lag_response(self, t, uses):
-        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
+        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F);
+        None unless the executed filter is fixed (slow memory runs the emitted beta1, not ``momentum``)."""
+        if self.memory_class is not MemoryClass.FIXED:
+            return None
         h = self.form.filter(self.momentum)(np.arange(t))
         return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
@@ -2096,11 +2336,17 @@ class Kronecker(Transform):
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
+    covariant = True        # eps enters L + eps I and its clamp alike: both the damped Grams' grade
+    formed = Formed.FLOAT32     # where its damped Grams, their inverse roots and its step are formed (`execute`)
 
     spectral = True
-    second_moment_normalised = True
+    keeps_second_moment = True
+    second_moment_sized = True
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
+
+    def second_moment_statistics(self, geometry):
+        return GRAM_STATISTICS
 
     def __post_init__(self):
         try:
@@ -2115,8 +2361,8 @@ class Kronecker(Transform):
         return State("L", Grade(second=2)), State("R", Grade(second=2))
 
     @property
-    def damping(self):
-        return self._grams      # (L + eps I), (R + eps I)
+    def damped_quantities(self):
+        return tuple((gram, self.formed) for gram in self._grams)      # (L + eps I), (R + eps I)
 
     @functools.cached_property
     def output(self):
@@ -2223,10 +2469,11 @@ class Kronecker(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
+        working = working_dtype(self.formed, g.dtype)
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root(state["L"] / stat_correction, self.e_left, eps)
-            state["PR"] = self.inverse_root(state["R"] / stat_correction, self.e_right, eps)
-        return state["PL"] @ (state["m"] / m_correction) @ state["PR"]
+            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), self.e_left, eps)
+            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), self.e_right, eps)
+        return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
@@ -2254,7 +2501,7 @@ DEGENERATE_EIGENBASIS = Stated(
     "eigh picks any orthonormal basis of a repeated eigenvalue's eigenspace (on rank-deficient statistics, as on every "
     "non-square first step, the null space) by roundoff, so a gradient reaching it is normalised per coordinate of an "
     "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Read as "
-    "changing no exponent: another basis re-mixes O(1) entries within the space.")
+    "changing no exponent: another basis re-mixes O(1) entries within the space.", gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -2290,8 +2537,16 @@ class Rotated(Transform):
     every: int = 10          # executed: steps between eigenbasis refreshes
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
-    second_moment_normalised = True
+    keeps_second_moment = True
+    second_moment_sized = True
+    # not covariant: its eps also enters eigh(L + eps I) at sqrt(v)'s grade, not L's, and a degenerate eigenspace's
+    # basis is the solver's choice (`DEGENERATE_EIGENBASIS`), which a rescaled L need not repeat
+    covariant = False
     second_moment_bias_corrected = True
+    eigenbasis_formed = Formed.FLOAT32      # where it decomposes L + eps I and R + eps I (`execute`)
+
+    def second_moment_statistics(self, geometry):
+        return GRAM_STATISTICS
 
     def __post_init__(self):
         try:
@@ -2318,9 +2573,10 @@ class Rotated(Transform):
         return State("v", Grade(second=2)) ** Fraction(1, 2)
 
     @property
-    def damping(self):
-        # sqrt(v) + eps; the eps in eigh(L + eps I) shifts every eigenvalue alike, so it moves no eigenvector
-        return (self._root,)
+    def damped_quantities(self):
+        # sqrt(v) + eps in the state's dtype; the eps in eigh(L + eps I) shifts every eigenvalue alike, so it moves no
+        # eigenvector
+        return ((self._root, Formed.STATE),)
 
     @functools.cached_property
     def output(self):
@@ -2446,10 +2702,11 @@ class Rotated(Transform):
         _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         if (t - 1) % self.every == 0:
-            left_eye = torch.eye(g.shape[0], device=g.device, dtype=g.dtype)
-            right_eye = torch.eye(g.shape[1], device=g.device, dtype=g.dtype)
-            state["QL"] = torch.linalg.eigh(state["L"] + eps * left_eye)[1]
-            state["QR"] = torch.linalg.eigh(state["R"] + eps * right_eye)[1]
+            working = working_dtype(self.eigenbasis_formed, g.dtype)
+            left_eye = torch.eye(g.shape[0], device=g.device, dtype=working)
+            right_eye = torch.eye(g.shape[1], device=g.device, dtype=working)
+            state["QL"] = torch.linalg.eigh(state["L"].to(working) + eps * left_eye)[1].to(g.dtype)
+            state["QR"] = torch.linalg.eigh(state["R"].to(working) + eps * right_eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
         rotated = ql.T @ g @ qr
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
@@ -2508,18 +2765,44 @@ class Grafted(Transform):
         return self.norm.weight_relative
 
     @property
-    def second_moment_normalised(self):
-        return self.norm.second_moment_normalised or self.direction.second_moment_normalised
+    def keeps_second_moment(self):
+        return self.norm.keeps_second_moment or self.direction.keeps_second_moment
+
+    @property
+    def second_moment_sized(self):
+        # the norm part's v sets the Frobenius size; the direction's sets each entry's share of it
+        return self.norm.second_moment_sized or self.direction.second_moment_sized
 
     @property
     def second_moment_bias_corrected(self):
         return all(part.second_moment_bias_corrected for part in (self.norm, self.direction)
-                   if part.second_moment_normalised)
+                   if part.keeps_second_moment)
 
     @property
-    def damping(self):
-        parts = tuple(q for part in (self.norm, self.direction) if part.damping is not None for q in part.damping)
+    def uncorrected_damped_moment(self):
+        # per part: one part's uncorrected V reaches only its own damping
+        return self.norm.uncorrected_damped_moment or self.direction.uncorrected_damped_moment
+
+    def second_moment_statistics(self, geometry):
+        """Both parts', each kept in its own state ("norm", "direction")."""
+        parts = {key: part.second_moment_statistics(geometry) for key, part in (("norm", self.norm),
+                                                                                 ("direction", self.direction))}
+        reason = next((found for found in parts.values() if isinstance(found, str)), None)
+        return reason or tuple(dataclasses.replace(statistic, label=f"{key} {statistic.label}")
+                               for key, found in parts.items() for statistic in found)
+
+    @property
+    def damped_quantities(self):
+        parts = tuple(q for part in (self.norm, self.direction) for q in part.damped_quantities or ())
         return parts or None
+
+    @property
+    def clip_premise(self):
+        return self.norm.clip_premise       # the step's Frobenius norm is the norm part's; the direction's is divided out
+
+    @property
+    def covariant(self):
+        return self.norm.covariant and self.direction.covariant     # ||Q1|| Q2 / ||Q2||: both parts' states run
 
     @property
     def keeps_row_space(self):
@@ -2559,15 +2842,12 @@ class Grafted(Transform):
 
     @property
     def assumes(self):
-        return self.assumptions_for(None)
-
-    def assumptions_for(self, first_update: int | None) -> tuple:
-        norm = uncertified_capture(self.norm.assumptions_for(first_update))
+        norm = uncertified_capture(self.norm.assumes)
         # the eps min (`eps`) is taken where the parts' eps exponents differ, read on a symbolic ray
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
-        return reduced(norm + self.direction.assumptions_for(first_update) + shared)
+        return reduced(with_rank_premise(self, norm + self.direction.assumes + shared, self.direction.assumes))
 
     @property
     def structure(self):
@@ -2595,6 +2875,13 @@ class Grafted(Transform):
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
 
+    @property
+    def fixed_multiple(self) -> bool:
+        return self.norm == self.direction        # equal parts execute the same step: the graft adds no scale
+
+    def operator_bound(self, fi, fo):
+        return self.direction.operator_bound(fi, fo) if self.fixed_multiple else None
+
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
 
@@ -2607,11 +2894,19 @@ class Grafted(Transform):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
 
+    def full_rank(self):
+        return Grafted(self.norm.full_rank(), self.direction.full_rank())
+
+    def full_rank_rms(self, rows, cols):
+        return self.norm.full_rank_rms(rows, cols)      # its Frobenius norm is the norm part's
+
     def eps(self, g, fi, fo):
         """Its parts' one eps: the smaller damped quantity's on every ray (`SHARED_DAMPING`)."""
         return mono_min(eps for part in (self.norm, self.direction) if (eps := part.eps(g, fi, fo)) is not None)
 
     def below_damping_degree(self):
+        if self.norm.below_damping_degree() is None and self.direction.below_damping_degree() is None:
+            return None         # neither part is damped
         probe = Mono.of(gradient=1)
         return (self.norm.entry(probe, ONE, ONE) + self.direction.entry(probe, ONE, ONE)).get("gradient")
 
@@ -2623,16 +2918,18 @@ class Grafted(Transform):
         return self.norm.vectors()
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
+        import torch
+
         self._executed()
         norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
         direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
-        requested_norm = norm.norm()
-        direction_norm = direction.norm()
+        requested_norm = scaled_l2(norm.to(working_dtype(Formed.FLOAT32, norm.dtype)))[1]
+        unit, direction_norm = scaled_l2(direction.to(working_dtype(Formed.FLOAT32, direction.dtype)))
         if direction_norm == 0:
             if requested_norm == 0:
                 return direction.clone()
             raise ValueError(f"graft {self.name}: zero direction with nonzero requested norm")
-        return direction * (requested_norm / direction_norm)
+        return (unit * requested_norm.to(unit.dtype)).to(direction.dtype)
 
     def momentum_filter(self, betas):
         return self.direction.momentum_filter(betas)     # each step a positive multiple of the direction's
@@ -2649,26 +2946,30 @@ class Grafted(Transform):
         return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)
 
 
-# ----- executed transforms by name (compatibility: tests, experiments, hand-built param groups) -------------
+# ----- executed transform registry -------------------------------------------------------------------------
 
 def executed_transforms() -> tuple[Transform, ...]:
     """Every transform class's executed variants (`Transform.variants`), in definition order."""
     return tuple(t for cls in _TRANSFORMS for t in cls.variants())
 
 
-def with_settings(transform: Transform, **settings) -> Transform:
+def with_settings(transform: Transform, moving: bool = False, **settings) -> Transform:
     """``transform`` with those of ``settings`` that are its fields (and not None) replaced, e.g. Muon's momentum or
     Shampoo's exponents passed to an optimizer by keyword; the settings also reach the transforms it wraps (fields
-    holding a transform, e.g. `UnitRMS`'s inner one). A no-op on a transform with none of the named fields."""
+    holding a transform, e.g. `UnitRMS`'s inner one). A no-op on a transform with none of the named fields.
+    ``moving``: a rank goes through `Transform.at_rank`, moving the settings its rules tie to it (the rank-one control
+    of `bounds.rank_one_lifts`); otherwise each setting is taken as given and the constructor refuses a contradiction."""
     fields = dataclasses.fields(transform)
     changed = {k: v for k, v in settings.items() if k in {f.name for f in fields} and v is not None}
     for f in fields:
         value = getattr(transform, f.name)
         if f.name not in changed and isinstance(value, Transform):
-            inner = with_settings(value, **settings)
+            inner = with_settings(value, moving, **settings)
             if inner != value:
                 changed[f.name] = inner
-    return dataclasses.replace(transform, **changed) if changed else transform
+    rank = changed.pop("rank", None) if moving else None
+    out = dataclasses.replace(transform, **changed) if changed else transform
+    return out if rank is None else out.at_rank(rank)
 
 
 def transform_named(name: str, **settings) -> Transform:
@@ -2734,17 +3035,18 @@ class Chain(Optimizer):
     vector rule (`Transform.vectors`)."""
 
     def __init__(self, transform: Transform, name: str | None = None, *,
-                 memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False):
+                 memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False,
+                 coupled_decay: float | None = None):
+        """``coupled_decay``: the base L2 lambda coupled in (`coupled_l2_decay`), where declared; `param_groups` then
+        requires its ``base_weight_decay`` to match."""
+        if coupled_decay is not None and not gradient_coupled_l2:
+            raise ValueError("a declared coupled_decay is the coupled L2 lambda: set gradient_coupled_l2")
         self.transform = transform
         self.vectors = transform.vectors()
         self.name = name or transform.name
         self.memory_clocks = memory_clocks
         self.gradient_coupled_l2 = gradient_coupled_l2
-
-    @property
-    def normalises_gradient(self) -> bool:
-        """Whether its matrix step's size does not scale with the gradient."""
-        return self.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") == 0
+        self.coupled_decay = coupled_decay
 
     def _for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform for matrices, its vector rule for vectors, with the settings the parameter's geometry
@@ -2757,14 +3059,22 @@ class Chain(Optimizer):
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
         """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
         transform = self.transform if param.is_matrix else self.vectors
-        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry):    # "auto": no assumes yet
+        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry, transform):  # "auto": no assumes
             return transform
         return with_settings(transform, rank="auto")
 
-    def with_settings(self, **settings) -> Chain:
+    def with_settings(self, moving: bool = False, **settings) -> Chain:
         out = copy.copy(self)
-        out.transform = with_settings(self.transform, **settings)
+        out.transform = with_settings(self.transform, moving, **settings)
         out.vectors = out.transform.vectors()
+        return out
+
+    def with_settings_for(self, param, geometry, moving: bool = False, **settings) -> Chain:
+        out = copy.copy(self)
+        if param.is_matrix:
+            out.transform = with_settings(self.transform, moving, **settings)
+        else:
+            out.vectors = with_settings(self.vectors, moving, **settings)
         return out
 
     def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
@@ -2798,8 +3108,8 @@ class Chain(Optimizer):
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         return self._for(param, geometry).normalises_after_filter
 
-    def second_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
-        return self._for(param, geometry).second_moment_normalised
+    def second_moment_sized(self, param, geometry: ParamGeometry) -> bool:
+        return self._for(param, geometry).second_moment_sized
 
     def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
         return self._for(param, geometry).memory_class
@@ -2809,6 +3119,9 @@ class Chain(Optimizer):
 
     def gradient_coupled_l2_for(self, param, geometry: ParamGeometry) -> bool:
         return self.gradient_coupled_l2
+
+    def coupled_l2_decay(self, param, geometry: ParamGeometry) -> float | None:
+        return self.coupled_decay
 
     @staticmethod
     def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:
@@ -2889,13 +3202,19 @@ class Constraint:
     per = ManifoldPer.MATRIX
     step = ManifoldStep.RAW
     constraint = None           # `EngineOptimizer`'s group key: how the retraction goes beyond the sphere's
-    fixed_radius = True         # the radius replaces weight decay and the second-moment normalisation
+    fixed_radius = True         # the radius replaces weight decay; raw steps keep the inner step size
     caps_spectral_norm = False  # `Assignment.lr` checks the derived step fits under the init's spectral norm
+    # its retraction is the Frobenius nearest point of a convex set holding the decayed W: ||P(x) - W||_F <= ||x - W||_F
+    nonexpansive_retraction = False
     # the step leaves the transform's row space by a share no bound controls (docs/todo.md item 13): a retraction adds
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
     undamped = False            # its step drops the transform's damping (eps None): nothing to attain
     assumes: tuple = ()         # what it rests on whatever the inner step (`stated_for` adds what depends on it)
+
+    def rank_one_gain_from(self, transform: Transform) -> bool:
+        """Whether ``transform``'s rank-dependent entry and action rules also describe this constrained step."""
+        return False
 
     @staticmethod
     def holds(param) -> bool:
@@ -2962,6 +3281,10 @@ class Manifold(Constraint):
     def undamped(self) -> bool:
         return self.step == "tangent"
 
+    def rank_one_gain_from(self, transform):
+        # a tangent step runs the exact LMO of the transform's unit ball on filtered(), not the transform
+        return self.step != ManifoldStep.TANGENT or transform.rules_read_lmo
+
     def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
         """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""
         if r.sigma is None:
@@ -2969,10 +3292,11 @@ class Manifold(Constraint):
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
 
     def stated_for(self, structure, cap):
-        """A normalised step's lr is its update's entry scale, which a flat update's counted rank sets (a rank-r
-        normalised step's spectral norm is ~ R / sqrt(r)): at no cap, `FULL_RANK_GRADIENT`."""
-        full = self.step == "normalized" and structure == Structure.FLAT and cap is None
-        return self.assumes + ((FULL_RANK_GRADIENT,) if full else ())
+        """A normalised step's lr is its update's entry scale, so a flat update's operator carries its actual rank:
+        its counted rank is a premise (`flat_rank_premise`) unless it is one or read off the graph."""
+        read = cap == ONE or (isinstance(cap, ExactRank) and cap.read)
+        pinned = self.step == "normalized" and structure == Structure.FLAT and not read
+        return self.assumes + ((flat_rank_premise(cap),) if pinned else ())
 
     def eps(self, inner):
         return None if self.undamped else inner()
@@ -2985,6 +3309,7 @@ class Manifold(Constraint):
         return self.step != "raw" or inner
 
     def below_damping_degree(self, inner: int | None) -> int | None:
+        # a normalized step has gradient degree 0: eps cannot shrink its size, only its direction (todo P0.10)
         return inner if self.step == "raw" else None
 
     def output(self, inner):
@@ -3040,6 +3365,7 @@ class SpectralBall(Constraint):
     constraint = "spectral_ball"
     fixed_radius = False
     caps_spectral_norm = True
+    nonexpansive_retraction = True      # clipping singular values at r is the Frobenius projection onto the ball
     description = "spectral-norm ball with raw steps"
 
 
@@ -3058,7 +3384,8 @@ class Assignment(Optimizer):
         for applies, optimizer, manifold in self.rules:
             if applies(param, geometry):
                 manifold = manifold if manifold is not None and manifold.holds(param) else None
-                if declared_rank(self._manifold_stated(param, geometry, optimizer, manifold), geometry):
+                stated = self._manifold_stated(param, geometry, optimizer, manifold)
+                if declared_rank(stated, geometry, optimizer.transform_for(param, geometry)):
                     optimizer = optimizer.with_settings(rank="auto")
                 if manifold is not None and manifold.step == "tangent":
                     transform = optimizer.transform_for(param, geometry)
@@ -3067,11 +3394,20 @@ class Assignment(Optimizer):
                 return optimizer, manifold
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 
-    def with_settings(self, **settings) -> Assignment:
+    def with_settings(self, moving: bool = False, **settings) -> Assignment:
         out = copy.copy(self)
-        out.rules = [(applies, optimizer.with_settings(**settings), manifold)
+        out.rules = [(applies, optimizer.with_settings(moving, **settings), manifold)
                      for applies, optimizer, manifold in self.rules]
         return out
+
+    def with_settings_for(self, param, geometry, moving: bool = False, **settings) -> Assignment:
+        for i, (applies, optimizer, manifold) in enumerate(self.rules):
+            if applies(param, geometry):
+                out = copy.copy(self)
+                out.rules = list(self.rules)
+                out.rules[i] = (applies, optimizer.with_settings_for(param, geometry, moving, **settings), manifold)
+                return out
+        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 
     def transform_for(self, param, geometry):
         return self._update(param, geometry)[0].transform_for(param, geometry)
@@ -3129,9 +3465,9 @@ class Assignment(Optimizer):
         output, damping = optimizer.records_for(param, geometry)
         return (output, damping) if manifold is None else (manifold.output(output), manifold.damping(damping))
 
-    def assumptions_for(self, param, geometry, first_update):
+    def assumptions_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        own = super().assumptions_for(param, geometry, first_update)
+        own = super().assumptions_for(param, geometry)
         return tuple(dict.fromkeys(own + self._manifold_stated(param, geometry, optimizer, manifold)))
 
     def noise_powers(self, param, geometry):
@@ -3144,9 +3480,10 @@ class Assignment(Optimizer):
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
 
-    def second_moment_normalised(self, param, geometry):
+    def second_moment_sized(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        return (manifold is None or not manifold.fixed_radius) and optimizer.second_moment_normalised(param, geometry)
+        # Raw retractions keep the inner step; normalised and tangent steps set their own size.
+        return (manifold is None or manifold.step == ManifoldStep.RAW) and optimizer.second_moment_sized(param, geometry)
 
     def memory_class_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
@@ -3162,6 +3499,10 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         # a manifold has no L2 (the radius replaces decay), and `parameterize` then runs no plain step
         return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
+
+    def coupled_l2_decay(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        return optimizer.coupled_l2_decay(param, geometry) if manifold is None else None
 
     def rule_data_for(self, param, geometry):
         data = super().rule_data_for(param, geometry)
@@ -3181,6 +3522,16 @@ class Assignment(Optimizer):
         coupled decay is a pure lr rescaling). A spectral ball is no radius: decay stays the optimizer's."""
         optimizer, manifold = self._update(r.param, r.geometry)
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
+
+
+def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
+    """Each stepped parameter's update as data: the transform it runs, its manifold, gradient-coupled L2 and declared
+    memory clocks. Everything `parameterize` reads of ``optimizer`` for the parameter (lr, eps, weight decay, the records
+    and step `exchange` checks, the schedules) is a function of these, so equal data render equal rules."""
+    return {name: (optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry),
+                   optimizer.gradient_coupled_l2_for(r.param, r.geometry),
+                   optimizer.memory_clocks_for(r.param, r.geometry))
+            for name, r in params.items() if r.mu is not None}
 
 
 class Sphere(Assignment):

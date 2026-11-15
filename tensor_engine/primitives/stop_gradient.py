@@ -15,6 +15,7 @@ from dataclasses import replace
 from .. import rulelang
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
+from ..overlap import Carry, Role
 from ..rulelang import DX, X
 from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
 
@@ -60,6 +61,9 @@ class StopGradient(Primitive):
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
+    def overlap_carry(self, op, i):
+        return Carry(Role.SAME)
+
     def dependence(self, op):
         return Dependence()     # the identity
 
@@ -84,6 +88,9 @@ class StopGradient(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def odd_slots(self, op):
+        return (0,)                         # linear in x
 
     def constants(self, op, step):
         return step.constants[0]

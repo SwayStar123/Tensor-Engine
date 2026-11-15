@@ -142,8 +142,7 @@ def _unbounded_certificate(family: ParametricFamily, stage: int, parameter: tupl
     a_ub = [[float(row.form.get(i, 0)) for i in range(n)] for row in family.rows]
     b_ub = [0.0] * len(a_ub)
     bounds = [(None, None)] * n
-    fixed = {pin.variable for pin in family.pins} | set(family.order[:stage])
-    for variable in fixed:
+    for variable in {pin.variable for pin in family.pins} | set(family.order[:stage]):   # a direction moves neither
         bounds[variable] = (0.0, 0.0)
     a_ub.append([float(-1 if i == target else 0) for i in range(n)])
     b_ub.append(-1.0)

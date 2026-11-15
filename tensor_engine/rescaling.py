@@ -86,6 +86,15 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     return sorted(found, key=lambda g: g.params)
 
 
+def scale_invariant(graph: Graph, optimizer) -> set[str]:
+    """The parameters the loss is exactly invariant under scaling alone, at every value (an exact one-parameter
+    gauge: no stated reading, e.g. an eps-free norm of a linear map of it), in each copy: a direction that moves no
+    stream holds in each layer's copy on its own (`LAYER`) or the parameter is one tensor. Each copy's gradient is
+    orthogonal to it."""
+    return {g.params[0] for g in gauges(graph, optimizer)
+            if len(g.params) == 1 and not g.stated and STREAM not in g.scopes}
+
+
 @dataclass(frozen=True)
 class Rescalings:
     """The loss's exact rescalings of ``graph`` (`gauges`' span, fixed-radius manifolds aside: the derivation's LP does
@@ -94,12 +103,14 @@ class Rescalings:
     reduced: list[list[Fraction]]
     projected_out: set[str]
     stream_forms: list[Form]
+    assumed: list[tuple[tuple[Stated, ...], Form]]     # what a rule rests on where this slot form is rescaled
 
     @staticmethod
     def of(graph: Graph) -> "Rescalings":
-        names, constraints, forms, _ = _sweep(graph, None)
+        names, constraints, forms, assumed = _sweep(graph, None)
         reduced, projected_out = _projected(graph, names, constraints, ())
-        return Rescalings(names, reduced, projected_out, [forms[b.stream.name] for b in blocks(graph).values()])
+        return Rescalings(names, reduced, projected_out, [forms[b.stream.name] for b in blocks(graph).values()],
+                          assumed)
 
     def exact(self, moved: Mapping[str, Mono]) -> bool:
         """Whether the move leaves the loss exactly invariant along every axis."""
@@ -110,6 +121,11 @@ class Rescalings:
         """Whether the move rescales a residual stream (a `STREAM` direction)."""
         return any(_dot(form, {p: moved.get(p, ONE).get(axis) for p in form}) for form in self.stream_forms
                    for axis in _axes(moved))
+
+    def rests_on(self, moved: Mapping[str, Mono]) -> tuple[Stated, ...]:
+        """What the ops' rescaling identities rest on where the move rescales their slots (none: exact)."""
+        return tuple(dict.fromkeys(s for statements, form in self.assumed for axis in _axes(moved)
+                                   if _dot(form, {p: moved.get(p, ONE).get(axis) for p in form}) for s in statements))
 
 
 def _axes(moved: Mapping[str, Mono]) -> set[str]:
@@ -235,14 +251,14 @@ def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: di
         if len(shifts) > 1 or not all(isinstance(m, Mono) for m in shifts):
             return NoPlacement(f"{name}: its init and change move apart", True)
         difference[name] = shifts.pop() if shifts else ONE
-        moved = _moved_rule(free_rules[name], difference[name], optimizer, r)
+        moved = moved_rule(free_rules[name], difference[name], optimizer, r)
         unmoved = [field for field, value in moved.items() if getattr(rules[name], field) != value]
         if unmoved:
             return NoPlacement(f"{name}: its {', '.join(unmoved)} do not move with its scale", True)
     return difference
 
 
-def _moved_rule(rule, m: Mono, optimizer, r) -> dict:
+def moved_rule(rule, m: Mono, optimizer, r) -> dict:
     """``rule``'s coefficients for the parameter rescaled by ``m`` under ``optimizer``'s own step: the gradient moves by
     m^-1, so a step ~ g^e (`Optimizer.noise_powers`) moves by m^-e, and by m more for a weight-relative step; the lr
     makes up the rest to move the step by m, the damping (added to a quantity ~ g^p) moves by m^-p, and the coupled

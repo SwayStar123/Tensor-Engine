@@ -24,8 +24,11 @@ variable [Cfg]
 theorem baseOnly : BaseOnly A r p V H D T net Ev (Cfg.Hn : ℝ) 1 8 1 := by
   obtain ⟨M0, M1, hM⟩ := score_bounds_ex
   have hH0 := hH_pos
-  refine ⟨fun N hN => fS_ok N hN, fun N hN => fZ_ok N hN, fun N hN => fU_ok N hN, ?_, ?_, ?_, ?_,
+  refine ⟨fun N hN => fS_ok N hN, fun N hN => (fZ_ok N hN).trans ?_, fun N hN => fU_ok N hN, ?_, ?_, ?_, ?_,
     by positivity, by norm_num, by positivity, by norm_num⟩
+  · rw [mul_div_assoc]
+    exact mul_le_mul_of_nonneg_left (common_le_zBound zero_le_one (prefix_nonneg scales).1.1
+      (prefix_nonneg scales).2.1.1 (prefix_nonneg scales).2.2.1 N hN) (by norm_num)
   · exact integrable_ev _ (fun N => meas_ms _ (meas_Z N)) (fun N ω => meanSquare_nonneg _ _) (fun N hN =>
       ⟨1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / (T N : ℝ), fun ω hω => Z_ms_le N hN ω hω⟩)
   · intro N c

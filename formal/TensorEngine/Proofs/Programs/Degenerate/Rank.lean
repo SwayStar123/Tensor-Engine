@@ -142,26 +142,57 @@ theorem pivot_zero_of_comb (hφ : JointPL φ) {u a m : ℕ} (θ : ParG u) (F : F
 
 variable {ψ}
 
-/-- **Exactness of zero-pivot uses in moment-free programs.** If the inputs do not read the moments, every use u < K
-    with a zero limit pivot has an input that is EXACTLY a fixed linear combination of the inputs of the earlier uses
-    of its class, at every width and for every draw of the matrices. -/
-theorem exact_of_momentFree (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ} (hMF : DegMomentFree mat tr σ φ ψ K) :
-    ∀ u < K, cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) u u = 0 →
+/-- **A nonnegative test with vanishing averages vanishes on the limit rows** (stage u ≤ K, under `PivotsOK K u`):
+    if f ≥ 0 is pseudo-Lipschitz and its average over the executed rows tends to 0 in probability, then E f(Z) = 0
+    (master theorem), so f vanishes at every value of the limit row map (f ∘ zG is continuous). -/
+theorem limit_zero_of_avg (hφ : JointPL φ) (hψ : JointPL ψ) {K u : ℕ} (hu : u ≤ K) (hOK : PivotsOK mat tr σ φ ψ K u)
+    {f : (Fin u → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) (h0 : ∀ x, 0 ≤ f x)
+    (havg : ∀ ε > 0, Tendsto (fun n => matsLaw M n
+      {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n u Ws i)) / n|}) atTop (𝓝 0))
+    (ξ : Fin u → ℝ) : f (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ) = 0 := by
+  set θ := thetaStarG mat tr σ φ ψ K u
+  set c := ∫ ξ, f (zG mat tr σ φ u θ ξ) ∂(stdPi u) with hc
+  have hm := netsorGenM_master_deg mat tr σ hφ hψ hu hOK f L p hf
+  have hI : c = 0 := by
+    by_contra hne
+    have hε : 0 < |c| / 2 := by positivity
+    have hsum := (hm _ hε).add (havg _ hε)
+    rw [add_zero] at hsum
+    refine one_ne_zero (le_antisymm (ge_of_tendsto' hsum fun n => ?_) zero_le_one)
+    rw [← measure_univ (μ := matsLaw M n)]
+    refine (measure_mono fun Ws _ => ?_).trans (measure_union_le _ _)
+    by_contra hWs
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hWs
+    obtain ⟨h1, h2⟩ := hWs
+    have h1' : |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n u Ws i)) / n - c| < |c| / 2 := h1
+    have h3 := abs_sub_abs_le_abs_sub c ((∑ i, f (gvarsT mat tr (xM σ φ ψ) n u Ws i)) / n)
+    rw [abs_sub_comm] at h3
+    linarith
+  obtain ⟨Lz, pz, hz⟩ := (locPL_comp_zGM mat tr σ φ hφ θ hf).pl_at
+  have := isOpenPosMeasure_stdPi u
+  have hint : Integrable (fun ξ => f (zG mat tr σ φ u θ ξ)) (stdPi u) :=
+    Programs.integrable_stdPi_of_growth hz.continuous.aestronglyMeasurable fun ξ => hz.growth ξ
+  have hae := (integral_eq_zero_iff_of_nonneg (fun ξ => h0 _) hint).1 hI
+  exact congrFun ((Continuous.ae_eq_iff_eq (stdPi u) hz.continuous continuous_const).1 hae) ξ
+
+/-- **Every executed row is a value of the limit row map** (stage u ≤ K), if every earlier zero-pivot use is exact:
+    the master theorem holds at stage u, an exact use's G-var relation holds at every limit row (`limit_zero_of_avg`
+    on the squared residual), then `rowmap_surj`. -/
+theorem rows_mem_range_stage (hφ : JointPL φ) (hψ : JointPL ψ) {K u : ℕ} (hu : u ≤ K)
+    (ih : ∀ k < u, cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k = 0 →
       ∃ β : ℕ → ℝ, ∀ n (Ws : Idx M n → ℝ) (j : Fin n),
-        xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) u j
-          = ∑ s : Fin u, if cls mat tr s = cls mat tr u then
-              β s * xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) s j else 0 := by
-  intro u
-  induction u using Nat.strong_induction_on with
-  | _ u ih =>
-  intro hu h0
+        xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k j
+          = ∑ s : Fin k, if cls mat tr s = cls mat tr k then
+              β s * xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) s j else 0)
+    (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n) :
+    ∃ ξ, zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ = gvarsT mat tr (xM σ φ ψ) n u Ws j := by
   set θ := thetaStarG mat tr σ φ ψ K u with hθ
   -- 1. the earlier zero pivots are exact, so the master theorem holds at stage u
   have hOK : PivotsOK mat tr σ φ ψ K u := by
     intro u' j _ _ hu' _
     by_cases hp : cholRec (cls mat tr) (gramG mat tr σ φ u' (thetaStarG mat tr σ φ ψ K u')) u' u' = 0
     · right
-      obtain ⟨β, hβ⟩ := ih u' hu' (hu'.trans hu) hp
+      obtain ⟨β, hβ⟩ := ih u' hu' hp
       have he : ∀ n, {Ws : Idx M n → ℝ | empPivot mat tr σ φ ψ n u' Ws ≠ 0} = ∅ := fun n => by
         ext Ws
         simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false, not_not]
@@ -183,7 +214,7 @@ theorem exact_of_momentFree (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ} (hMF
             β s * eg (gvarsT mat tr (xM σ φ ψ) n u Ws j) s else 0) := by
     intro k hk hk0
     rw [hpg k hk] at hk0
-    obtain ⟨β, hβk⟩ := ih k hk (hk.trans hu) hk0
+    obtain ⟨β, hβk⟩ := ih k hk hk0
     have hG : ∀ n (Ws : Idx M n → ℝ) (j : Fin n), eg (gvarsT mat tr (xM σ φ ψ) n u Ws j) k
         = ∑ s : Fin k, if cls mat tr s = cls mat tr k then
             β s * eg (gvarsT mat tr (xM σ φ ψ) n u Ws j) s else 0 := fun n Ws j =>
@@ -195,50 +226,50 @@ theorem exact_of_momentFree (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ} (hMF
       refine LocPL.sub (locPL_eg k) (LocPL.finset_sum (F := fun (s : Fin k) (_ : ℝ) (z : Fin u → ℝ) =>
         if cls mat tr s = cls mat tr k then β s * eg z s else 0) _ fun s _ => ?_)
       by_cases hc : cls mat tr s = cls mat tr k
-      · simp only [hc, if_true]
+      · simp only [hc, ite_true]
         exact LocPL.mul (LocPL.const (β s)) (locPL_eg s)
-      · simp only [hc, if_false]
+      · simp only [hc, ite_false]
         exact LocPL.const 0
     obtain ⟨Lf, pf, hf⟩ := (hℓ.mul hℓ).pl
-    have hm := netsorGenM_master_deg mat tr σ hφ hψ hu.le hOK (fun z => ℓ z * ℓ z) Lf pf hf
-    have hzero : ∀ n (Ws : Idx M n → ℝ), (∑ i, ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i)
-        * ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i)) / n = 0 := fun n Ws => by
-      have : ∀ i, ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i) = 0 := fun i => by
-        show eg (gvarsT mat tr (xM σ φ ψ) n u Ws i) k - _ = 0
-        rw [hG n Ws i, sub_self]
-      simp [this]
-    have hI : ∫ ξ, ℓ (zG mat tr σ φ u θ ξ) * ℓ (zG mat tr σ φ u θ ξ) ∂(stdPi u) = 0 := by
-      by_contra hne
-      have h1 := hm _ (abs_pos.2 hne)
-      beta_reduce at h1
-      simp only [hzero, zero_sub, abs_neg] at h1
-      simp only [← hθ, le_refl, Set.setOf_true, measure_univ] at h1
-      exact one_ne_zero (tendsto_nhds_unique tendsto_const_nhds h1)
+    have hzero : ∀ n (Ws : Idx M n → ℝ) (i : Fin n), ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i) = 0 :=
+      fun n Ws i => sub_eq_zero.2 (hG n Ws i)
+    have havg : ∀ ε > 0, Tendsto (fun n => matsLaw M n
+        {Ws | ε ≤ |(∑ i, ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i) * ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i)) / n|})
+        atTop (𝓝 0) := fun ε hε => by
+      have he : ∀ n, {Ws : Idx M n → ℝ | ε ≤ |(∑ i, ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i)
+          * ℓ (gvarsT mat tr (xM σ φ ψ) n u Ws i)) / n|} = ∅ := fun n => by
+        ext Ws
+        simp [hzero n Ws, hε.not_ge]
+      simp_rw [he, measure_empty]
+      exact tendsto_const_nhds
     intro ξ
-    obtain ⟨Lz, pz, hz⟩ := (locPL_comp_zGM mat tr σ φ hφ θ hℓ.pl.choose_spec.choose_spec).pl_at
-    by_contra hne
-    have hne' : ℓ (zG mat tr σ φ u θ ξ) ≠ 0 := by
-      intro h
-      apply hne
-      have h' : eg (zG mat tr σ φ u θ ξ) k - _ = 0 := h
-      exact sub_eq_zero.1 h'
-    have := isOpenPosMeasure_stdPi u
-    have hp := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi u) (x := ξ)
-      (hz.continuous.mul hz.continuous) (integrable_sq_of_pl hz) (fun ξ => mul_self_nonneg _)
-      (mul_ne_zero hne' hne')
-    simp only [Pi.mul_apply] at hp
-    rw [hI] at hp
-    exact lt_irrefl 0 hp
+    exact sub_eq_zero.1 (mul_self_eq_zero.1
+      (limit_zero_of_avg mat tr σ hφ hψ hu hOK hf (fun z => mul_self_nonneg (ℓ z)) havg ξ))
   -- 3. every executed row is a value of the limit row map
   classical
   let B : ℕ → ℕ → ℝ := fun k => if h : k < u ∧ pg θ 0 k k = 0 then (hβ k h.1 h.2).choose else fun _ => 0
   have hB : ∀ k (h : k < u ∧ pg θ 0 k k = 0), B k = (hβ k h.1 h.2).choose := fun k h => by
     simp only [B, dif_pos h]
-  have hsurj : ∀ n (Ws : Idx M n → ℝ) (j : Fin n), ∃ ξ, zG mat tr σ φ u θ ξ = gvarsT mat tr (xM σ φ ψ) n u Ws j :=
-    fun n Ws j => rowmap_surj mat tr σ φ θ B
-      (fun k hk hk0 ξ => by rw [hB k ⟨hk, hk0⟩]; exact (hβ k hk hk0).choose_spec.1 ξ)
-      (gvarsT mat tr (xM σ φ ψ) n u Ws j)
-      (fun k hk hk0 => by rw [hB k ⟨hk, hk0⟩]; exact (hβ k hk hk0).choose_spec.2 n Ws j)
+  exact rowmap_surj mat tr σ φ θ B
+    (fun k hk hk0 ξ => by rw [hB k ⟨hk, hk0⟩]; exact (hβ k hk hk0).choose_spec.1 ξ)
+    (gvarsT mat tr (xM σ φ ψ) n u Ws j)
+    (fun k hk hk0 => by rw [hB k ⟨hk, hk0⟩]; exact (hβ k hk hk0).choose_spec.2 n Ws j)
+
+/-- **Exactness of zero-pivot uses in moment-free programs.** If the inputs do not read the moments, every use u < K
+    with a zero limit pivot has an input that is EXACTLY a fixed linear combination of the inputs of the earlier uses
+    of its class, at every width and for every draw of the matrices. -/
+theorem exact_of_momentFree (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ} (hMF : DegMomentFree mat tr σ φ ψ K) :
+    ∀ u < K, cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) u u = 0 →
+      ∃ β : ℕ → ℝ, ∀ n (Ws : Idx M n → ℝ) (j : Fin n),
+        xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) u j
+          = ∑ s : Fin u, if cls mat tr s = cls mat tr u then
+              β s * xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) s j else 0 := by
+  intro u
+  induction u using Nat.strong_induction_on with
+  | _ u ih =>
+  intro hu h0
+  set θ := thetaStarG mat tr σ φ ψ K u
+  have hsurj := rows_mem_range_stage mat tr σ hφ hψ hu.le fun k hk => ih k hk (hk.trans hu)
   -- 4. the limit relation of u, 5. at the executed rows
   obtain ⟨β, hβu⟩ := limit_span_of_pivot_zero mat tr σ ψ hφ hu h0
   refine ⟨β, fun n Ws j => ?_⟩

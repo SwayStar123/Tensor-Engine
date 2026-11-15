@@ -19,7 +19,7 @@ namespace TensorEngine.Rules
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
-  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare
+  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -33,9 +33,9 @@ inductive StrVar
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
-  | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput | memberValues
-  | heldSelection | selectsAll | subgaussianInput
+  | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
+  | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
+  | memberValues | heldSelection | selectsAll | subgaussianInput
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -178,6 +178,9 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
     | none => return []
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
+  | .acrossOverlap => pure (acrossOverlapOf env.op env.ctx.assumptions).toList
+  | .acrossEffectiveCount => do
+    return [← acrossEffectiveCount env.op env.ctx.assumptions (← need env.op.keys "attrs[keys]")]
   | .dominantInputSize => do return [← dominantInputSize env.op]
   | .stackDepth => pure env.op.stackDepth.toList
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
@@ -248,6 +251,7 @@ def Env.str (env : Env) : Str → RuleM String
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
+  | .zeroGain => env.op.zeroGain
   | .factorUnknown => false    -- true only for an LP variable, which the Mono model never has
   | .initCoherent => initCoherent env.op env.ctx.assumptions
   | .depthTied => env.ctx.assumptions.depthTied.contains env.op.outputName

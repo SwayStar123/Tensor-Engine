@@ -124,7 +124,7 @@ def mhc_projections(graph):
 
 def upper_gradients(d):
     """The parameters whose gradient the derivation reports as an upper bound only (`bounds`)."""
-    return {name for (what, name), bound in bounds(d, d, "depth", False).items()
+    return {name for (what, name), bound in bounds(d, d, "depth", None).items()
             if what == "param" and bound.side == UPPER}
 
 
@@ -142,7 +142,7 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     shift = Mono.of(depth=-1)
     rules = parameterize(d, optimizer)
-    moved = parameterize(replace(d, params={name: replace(p, grad_out=p.grad_out + shift) if name in behind else p
+    moved = parameterize(replace(d, params={name: replace(p, grad=p.grad + shift) if name in behind else p
                                             for name, p in d.params.items()}), optimizer)
     assert {name for name in rules if moved[name] != rules[name]} == behind
     for name in behind:
@@ -223,7 +223,7 @@ def test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_b
     weak = upper_gradients(d)
     assert weak
     rules = parameterize(d, optimizer)
-    moved = parameterize(replace(d, params={name: replace(p, grad_out=p.grad_out + Mono.of(depth=-1, width=-1))
+    moved = parameterize(replace(d, params={name: replace(p, grad=p.grad + Mono.of(depth=-1, width=-1))
                                             if name in weak else p for name, p in d.params.items()}), optimizer)
     changed = {name: {f.name for f in fields(Rule) if getattr(moved[name], f.name) != getattr(rules[name], f.name)}
                for name in rules}

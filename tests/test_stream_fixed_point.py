@@ -8,9 +8,12 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, primitives, solve
-from tensor_engine.errors import DerivationError
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, exponents, fixpoint, primitives,
+                           solve)
+from tensor_engine.assumptions import Checked, GradientScale, Verdict
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.exponents import NotUniform, mono_max, swept
+from tensor_engine.model_zoo import models as M
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
@@ -84,6 +87,92 @@ def test_a_route_flip_stream_settles_at_its_least_fixed_point(monkeypatch):
 def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     """Random route and step exponents: solved exactly, at the plain sweeps' limit."""
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
+
+
+def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly(monkeypatch):
+    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) only within
+    a `free` block's budget (four times the bound): solved exactly at the plain sweeps' limit, not left approaching."""
+    sizes = {True: 0, False: 0}
+    normal = exponents.normal
+
+    def spied(groups):
+        out = normal(groups)
+        free = bool(exponents.freed())
+        sizes[free] = max(sizes[free], sum(map(len, exponents._groups(out))))
+        return out
+    monkeypatch.setattr(exponents, "normal", spied)
+    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 12)
+    assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
+    assert sizes[False] <= 12 < sizes[True] <= 4 * 12
+
+
+CAPPED = "a reduced scale of 4 monomials (more than 3)"
+
+
+def capped_stream(monkeypatch):
+    """Evaluates the route-flip stream under a 3-monomial cap (restored on return): its sweeps and the exact solve
+    outgrow it, so this raises `ScaleTooComplex` (`CAPPED`)."""
+    g, scales = routed_stream()
+    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    with monkeypatch.context() as m:
+        m.setattr(exponents, "MAX_MONOMIALS", 3)
+        solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
+
+
+def test_a_stream_outgrowing_the_scale_cap_unsolved_is_too_complex_not_unsettled(monkeypatch):
+    """Under a 3-monomial cap the route-flip stream's sweeps outgrow it at their fourth piece and the solver's swept
+    pass does too: the cap is the engine's limit, refused as such (`ScaleTooComplex`), not recorded as a stream that
+    does not settle (which `provenance.derive_propagation` would read per axis)."""
+    with pytest.raises(ScaleTooComplex, match=re.escape(CAPPED)):
+        capped_stream(monkeypatch)
+
+
+def _capped_inside(monkeypatch, caller, refused):
+    """Every `solve.evaluate_resolved` call made inside `solve.<caller>` with assumptions ``refused`` accepts outgrows
+    the scale cap (`capped_stream`'s refusal)."""
+    with pytest.raises(ScaleTooComplex) as cap:
+        capped_stream(monkeypatch)
+    real, inside = solve.evaluate_resolved, []
+    outer = getattr(solve, caller)
+
+    def evaluate(graph, scales, assumptions, factors, unsettled=False):
+        if inside and refused(assumptions):
+            raise cap.value
+        return real(graph, scales, assumptions, factors, unsettled)
+
+    def wrapped(*args, **kwargs):
+        inside.append(caller)
+        try:
+            return outer(*args, **kwargs)
+        finally:
+            inside.pop()
+    monkeypatch.setattr(solve, "evaluate_resolved", evaluate)
+    monkeypatch.setattr(solve, caller, wrapped)
+
+
+def test_an_init_scale_evaluation_outgrowing_the_scale_cap_leaves_the_derivation_unsettled(monkeypatch):
+    """SGD's steps are sized by the init-scale gradients: where that evaluation outgrows the scale cap the derivation
+    rests on no fixed point, unsettled with the cap as the reason (as where it does not settle), and no rule is
+    rendered."""
+    _capped_inside(monkeypatch, "derive_uncertified", lambda a: a.gradient_scale == GradientScale.INIT)
+    d = derive_for(M.mlp(2), SGD)
+    why = f"the init-scale evaluation the steps are sized by did not settle: outgrew the scale cap ({CAPPED})"
+    assert d.unsettled == (why,) and why in d.issues
+    with pytest.raises(DerivationError, match="did not settle"):
+        parameterize(d, SGD)
+
+
+def test_a_copy_sum_read_alone_outgrowing_the_scale_cap_states_its_reading_for_every_parameter(monkeypatch):
+    """The coherent reading of the copy sum is stated for each parameter whose gradient changes when the sum alone is
+    read as independent; where that evaluation outgrows the scale cap, for every parameter (as where it does not
+    settle), the cap's message an issue (an engine limit, not a completed comparison), the statement kept once."""
+    _capped_inside(monkeypatch, "_copy_param_stated", lambda a: True)
+    d = derive_for(M.copy_sum(), ADAM)
+    site = solve._copy_stated("v_rep")
+    assert d.params and all(site in d.param_stated.get(name, ()) for name in d.params)
+    assert [s for s in d.stated if s.name == site.name] == [site]
+    assert [i for i in d.issues if i.startswith(site.name)] == [
+        f"{site.name}: the reading without it was refused ({CAPPED}): stated for every trained parameter"]
 
 
 def test_an_unsettled_derivation_s_coefficients_are_refused():
@@ -169,10 +258,17 @@ def test_the_solver_finds_the_least_fixed_point_the_sweeps_do_not_reach_in_their
     assert not settled and last.le(n(width=50)) and last != n(width=50)
 
 
+def test_moves_halving_into_a_capping_piece_reach_its_fixed_point(monkeypatch):
+    """x' = min(1 + x/2, 127/64), solver refused: each move is half the last (an observed geometric approach to 2) until
+    the cap piece binds at 127/64 on the eighth sweep, a fixed point: the plain sweeps reach it, settled."""
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
+    cap = n(width=Fraction(127, 64))
+    assert _swept(lambda x: (n(width=1) + (n() if x is None else x) / 2).min(cap), monkeypatch) == (True, cap)
+
+
 def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
     """With one stream sweep the deep transformer's rounds do not settle: it is returned unsettled at once, its per-axis
     product named unchecked, no coupled rule sampled off its rows; with enough sweeps it settles and holds its inits."""
-    from tensor_engine import derive_for
     from tensor_engine.model_zoo.models import deep_transformer
     settled = derive_for(deep_transformer(), ADAM)
     assert settled.settled and settled.held_inits
@@ -180,7 +276,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
     d = derive_for(deep_transformer(), ADAM)
     assert d.unsettled and not d.coupled and not d.held_inits
     assert d.joint_optimality_unchecked == [
-        f"every coupled rule: not sampled, the derivation did not settle; {solve.PRODUCT_KEPT}"]
+        Verdict(Checked.KEPT, None, "every coupled rule: not sampled, the derivation did not settle")]
 
 
 def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:

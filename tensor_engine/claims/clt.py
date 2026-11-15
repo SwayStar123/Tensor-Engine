@@ -26,8 +26,8 @@ LEAN_IMPORTS = (
     'TensorEngine.Proofs.CLT.NetworkJointWitness',
     'TensorEngine.Proofs.CLT.NetworkLayer',
     'TensorEngine.Proofs.NetLaw.Transport',
-    'TensorEngine.Proofs.ReadoutL2.FirstChaos',
     'TensorEngine.Proofs.ReadoutL2.Reveal',
+    'TensorEngine.Proofs.ReadoutL2.SharedMatrix',
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -1015,6 +1015,33 @@ TRAINED_READER_TRANSCRIPT = Claim(
 """,
 )
 
+SHARED_MATRIX_READOUT_SECOND_MOMENT = Claim(
+    name="shared_matrix_readout_second_moment",
+    used_by=("prose only, not read by a rule: tp/tape.py UNREPRESENTED (the limit reports a contraction of two reads "
+             "of one init matrix rather than give it the independent-read variance 1; this moment's limit, "
+             "1 + lim d_out/d_in, is the variance it would need, the limit's Gaussianity is not proved), cited by "
+             "tests/test_tp_parity.py::"
+             "test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported"),
+    statement=("W the engine's Gaussian (`normal_`) init array (`Limits.weightLaw m n`, entries scaled by the executed "
+               "`Ops.linear` factor 1/sqrt(n); the uniform and orthogonal inits change the 2/n term), u, v ~ N(0, I_n) "
+               "independent of it, F = (1/sqrt(m)) sum_i (Wu)_i (Wv)_i, m, n > 0: E F = 0 and "
+               "E F^2 = 1 + (m + 1)/n (2 + 1/d for m = n = d). With independent matrices W for u and W' for v: "
+               "E F = 0 and E F^2 = 1. The excess (m + 1)/n is the rows' cross covariance (1/n per pair i != j, "
+               "(m - 1)/n in all) plus a row's fourth-moment term 2/n. Exact finite-width second moments; the CLT "
+               "limit is not claimed."),
+    terms=(),
+    lean_identity="""
+∀ {m n : ℕ}, 0 < m → 0 < n →
+  (∫ ω, ReadoutL2.sharedReadout m n ω ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n)) = 0 ∧
+    ∫ ω, ReadoutL2.sharedReadout m n ω ^ 2 ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n))
+      = 1 + ((m : ℝ) + 1) / n) ∧
+  (∫ ω, ReadoutL2.freshReadout m n ω
+      ∂(((Limits.weightLaw m n).prod (Limits.weightLaw m n)).prod (ReadoutL2.uvLaw n)) = 0 ∧
+    ∫ ω, ReadoutL2.freshReadout m n ω ^ 2
+      ∂(((Limits.weightLaw m n).prod (Limits.weightLaw m n)).prod (ReadoutL2.uvLaw n)) = 1)
+""",
+)
+
 CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           HOMOGENEOUS_ENERGY_CLT, LINEAR_CHAIN_ENERGY_CLT, RELU_HE_ENERGY_CLT,
           NETWORK_JOINT_READOUT_CLT, NETWORK_JOINT_READOUT_CLT_FREE, NETWORK_LAYER_CLT, NETWORK_LAYER_CLT_FREE,
@@ -1025,7 +1052,8 @@ CLAIMS = (NETSOR_FIRST_LAYER_JOINT_CLT, NETSOR_FIRST_LAYER_SQUARE_CLT,
           SHIFTED_TANH_LAYERED_COS_CLT, LAYERED_GRAM_CLT, LAYERED_GRAM_STATISTIC_JOINT_CLT,
           MLP_GRAM_STATISTIC_JOINT_CLT, LINEAR_MLP_GRAM_CLT_WITNESS, LAYERED_GRAM_STATISTIC_JOINT_CLT_SMOOTH,
           MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, NETSOR_CLT, NETSOR_CLT_WITNESS, DUPLICATED_MLP_GRAM_CLT_WITNESS,
-          READOUT_FIRST_CHAOS, READOUT_INIT_SECOND_MOMENT, TRAINED_READER_TRANSCRIPT)
+          READOUT_FIRST_CHAOS, READOUT_INIT_SECOND_MOMENT, TRAINED_READER_TRANSCRIPT,
+          SHARED_MATRIX_READOUT_SECOND_MOMENT)
 
 EXTRA_THEOREMS = ("CLT.first_layer_joint_clt", "CLT.network_gram_cvp", "CLT.network_gram_cvp_free", "CLT.readoutCovariance_posSemidef",
                   "CLT.networkReadout_eq_mulVec", "CLT.networkLayer_eq_mulVec", "CLT.init_readout_eq",

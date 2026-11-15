@@ -82,6 +82,71 @@ def blocks(graph: Graph) -> dict[str, Block]:
     return out
 
 
+def containing(graph: Graph) -> dict[int, list[str]]:
+    """Per op (by id) in some stream's repeated block: each such stream."""
+    out: dict[int, list[str]] = {}
+    for name, block in blocks(graph).items():
+        for op in block.ops:
+            out.setdefault(id(op), []).append(name)
+    return out
+
+
+def layer_varying(graph: Graph, stream: str) -> frozenset[int]:
+    """Ids of the ops of ``stream``'s block that may meet a different input at each layer, at any step: an input
+    depending on the stream, or on a block op with its own per-layer parameter copy (untied, `Graph.tie_depth`,
+    whatever its init: equal copies at init get different updates), a per-layer buffer (`GraphModel.fixed_buffer`) or
+    a fresh noise draw (`Primitive.noise_channel`). Every other block op reads the same input at every layer at every
+    step: one computed before the block, through tied parameters and deterministic ops. Once per graph within a
+    `provenance.memoized` scope."""
+    from .provenance import cached      # cycle: provenance reads the roles
+    return cached(("layer varying", stream), graph, lambda: _layer_varying(graph, blocks(graph)[stream]))
+
+
+def _layer_varying(graph: Graph, block: Block) -> frozenset[int]:
+    varies, out = {id(block.stream)}, set()
+    for op in block.ops:
+        reads = any(id(t) in varies for t in op.inputs)
+        if reads:
+            out.add(id(op))
+        own = (op.param is not None and op.param.name not in graph.depth_tied) or "buffer" in op.attrs
+        if reads or own or of(op).noise_channel(op) is not None:
+            varies.add(id(op.output))
+    return frozenset(out)
+
+
+def init_coincident(graph: Graph, stream: str) -> frozenset[int]:
+    """The `layer_varying` ops of ``stream``'s block whose input is nonetheless the same in every layer at init (step
+    one's): each varying source is a stream every update of which only adds writes zero at init (`summed_writes`,
+    `onset`), or an untied parameter whose copies take one value (`primitives.differs_at_init`); a zero tensor is the
+    same everywhere. Read only to tell an executed count's step-one shortfall from an over-declaration
+    (`validate.measure`); the count itself reads every step."""
+    from .provenance import cached      # cycle: provenance reads the roles
+    block = blocks(graph)[stream]
+    return cached(("init coincident", stream), graph,
+                  lambda: layer_varying(graph, stream) - _differing_at_init(graph, block))
+
+
+def _differing_at_init(graph: Graph, block: Block) -> frozenset[int]:
+    from .onset import onset
+    nonzero = onset(graph, strict=False).nonzero
+
+    def zero(t: Tensor) -> bool:
+        return t.name in nonzero and nonzero[t.name] != 0
+
+    fixed = all((writes := summed_writes(op)) and set(writes) == set(range(1, len(op.inputs)))
+                and all(zero(op.inputs[i]) for i in writes) for op in block.updates)
+    differs, out = set() if fixed else {id(block.stream)}, set()
+    for op in block.ops:
+        reads = any(id(t) in differs for t in op.inputs)
+        if reads:
+            out.add(id(op))
+        own = (op.param is not None and op.param.name not in graph.depth_tied and differs_at_init(op)) or (
+            "buffer" in op.attrs)
+        if (reads or own or of(op).noise_channel(op) is not None) and not zero(op.output):
+            differs.add(id(op.output))
+    return frozenset(out)
+
+
 def per_block_copy(graph: Graph, op: Op, stream_blocks: dict[str, Block]) -> str | None:
     """The stream whose blocks hold their own copy of the parameter ``op`` uses, ``op`` in its block (not shared across
     depth, its copies differing at init): each block's use reads other entries. None: one copy."""
@@ -118,8 +183,8 @@ def depth_tied_residuals(graph: Graph) -> list[str]:
 def _per_block(op: Op, graph: Graph, buffers_differ: bool) -> bool:
     """Whether ``op`` reads something that differs across blocks at init: a parameter not shared across depth
     (`Graph.tie_depth`) that differs across its copies (`primitives.differs_at_init`; a gain's ones or a zero bias are
-    the same in every block), a per-layer fixed buffer (``buffers_differ``: `GraphModel.fixed_buffer`; the graph does
-    not hold its values, which may coincide across blocks) or a fresh noise draw (`Primitive.noise_channel`)."""
+    the same in every block), a per-layer fixed buffer where ``buffers_differ`` (`GraphModel.fixed_buffer`; the graph
+    does not hold its values, which may coincide across blocks) or a fresh noise draw (`Primitive.noise_channel`)."""
     return (_per_block_param(op, graph) or ("buffer" in op.attrs and buffers_differ)
             or of(op).noise_channel(op) is not None)
 
@@ -201,7 +266,14 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
     """By tensor id, every block op's output's mean over the blocks: the part identical in every block it carries
     (tensors computed outside the block, or from nothing that differs across blocks, carried linearly by exact own
     rules) and whether the rest is mean zero given the earlier blocks (odd under a sign flip of one of the block's own
-    symmetric draws: a CLT sum over depth). The stream, and anything nonlinear in what varies, is not derived."""
+    symmetric draws: a CLT sum over depth). The stream, and anything nonlinear in what varies, is not derived. Once per
+    graph within a `provenance.memoized` scope, as `provenance.init_provenance`."""
+    from .provenance import cached      # cycle: provenance reads the roles
+    return cached(("block means", block.stream.name, buffers_differ), graph,
+                  lambda: _computed_block_means(graph, block, buffers_differ))
+
+
+def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
     from .provenance import init_provenance, local_sources      # cycle: provenance reads the roles
     found = init_provenance(graph)
     reads = Counter(op.param.name for op in graph.ops if op.param is not None)
@@ -229,34 +301,59 @@ def summed_writes(op: Op) -> tuple[int, ...]:
 
 
 def _update_means(graph: Graph):
-    """Each stream update with summed writes, their `_block_means` and those of its other inputs besides the stream
-    (e.g. a hyper-residual's write weights)."""
+    """Each stream update with summed writes, with its block, their `_block_means` and those of its other inputs
+    besides the stream (e.g. a hyper-residual's write weights)."""
     for block in blocks(graph).values():
-        means = _block_means(graph, block, True)
+        means = _block_means(graph, block, False)
         for op in block.updates:
             if writes := summed_writes(op):
                 others = [i for i in range(1, len(op.inputs)) if i not in writes]
-                yield (op, [means.get(id(op.inputs[i]), WHOLE) for i in writes],
+                yield (block, op, [means.get(id(op.inputs[i]), WHOLE) for i in writes],
                        [means.get(id(op.inputs[i]), WHOLE) for i in others])
 
 
-def write_means(graph: Graph, op: Op) -> dict[int, _Mean] | None:
-    """`_block_means` of the block whose stream the update ``op`` sums its writes into (`summed_writes`; None: none)."""
+def write_means(graph: Graph, op: Op, buffers_differ: bool = False) -> dict[int, _Mean] | None:
+    """`_block_means` of the block whose stream the update ``op`` sums its writes into (`summed_writes`; None: none),
+    a per-layer buffer read as the same in every block unless ``buffers_differ``."""
     if not summed_writes(op):
         return None
     block = blocks(graph).get(Graph.stream_of(op.output).name)
-    return None if block is None or op not in block.updates else _block_means(graph, block, True)
+    return None if block is None or op not in block.updates else _block_means(graph, block, buffers_differ)
+
+
+def buffered_parts(graph: Graph) -> list[str]:
+    """The stream updates with summed writes whose inputs besides the stream (the writes, and what weighs or mixes them)
+    change their `write_means` when the per-layer buffers feeding them are read as differing across blocks: a part of
+    the writes is read as identical in every block (a coherent sum, L) only because the buffers' values are read as
+    coinciding; a sign-symmetric per-block draw gives sqrt L."""
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute():
+        out = []
+        for block in blocks(graph).values():
+            same, differ = _block_means(graph, block, False), _block_means(graph, block, True)
+            out += [op.output.name for op in block.updates if summed_writes(op)
+                    and any(same.get(id(t), WHOLE) != differ.get(id(t), WHOLE) for t in op.inputs[1:])]
+        return out
+    return list(cached(("buffered parts",), graph, compute))
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
     """By stream update, why a part of its summed writes is not shown to be either identical in every block or mean
-    zero given the earlier blocks (read as a CLT sum over depth), or is read coherently at an upper bound of its scale
-    (`_block_means`)."""
+    zero given the earlier blocks (read as a CLT sum over depth), is read coherently at an upper bound of its scale
+    (`_block_means`), or is mean zero only if the per-layer buffers feeding it are independent of the block's draws
+    (the parity reads them as fixed)."""
     out = {}
-    for op, means, others in _update_means(graph):
+    for block, op, means, others in _update_means(graph):
         whys = [m.rest for m in means if m.rest not in (None, MEAN_ZERO)] + [b for m in means for b in m.bounds]
         if any(m.carries for m in means) and any(m != WHOLE for m in others):
             whys.append(f"{op.kind} {op.output.name} weighs its writes by inputs that differ per block")
+        buffers = [o.output.name for o in block.ops if "buffer" in o.attrs
+                   and any(depends_on(t, o.output) for t in op.inputs[1:])]
+        if buffers and any(m.rest == MEAN_ZERO for m in means):
+            whys.append(f"its part read as mean zero (odd in the block's own draws) is computed from or weighed by the "
+                        f"per-layer buffers {', '.join(buffers)}, whose values the graph does not hold: mean zero only "
+                        "if they are independent of the block's draws")
         if whys:
             out[op.output.name] = "; ".join(dict.fromkeys(whys))
     return out
@@ -265,7 +362,7 @@ def unproved_writes(graph: Graph) -> dict[str, str]:
 def mean_zero_writes(graph: Graph) -> list[str]:
     """The stream updates whose summed writes are all mean zero given the earlier blocks (`_block_means`): a CLT sum
     over depth whatever they carry."""
-    return [op.output.name for op, means, _ in _update_means(graph) if all(m == ZERO_MEAN for m in means)]
+    return [op.output.name for _, op, means, _ in _update_means(graph) if all(m == ZERO_MEAN for m in means)]
 
 
 def _identical(graph: Graph, block_map: dict[str, Block], buffers_differ: bool) -> list[str]:
@@ -284,16 +381,21 @@ def identical_writes(graph: Graph) -> list[str]:
     chain is read conservatively as varying; nothing `_per_block`; a tensor computed before the stream starts is read once
     by every block). The L writes then add coherently, L and not sqrt(L)
     (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are read coherently too, the bound.
-    A per-layer buffer counts as differing, see `buffered_writes`."""
-    return _identical(graph, blocks(graph), True)
+    A per-layer buffer, whose values the graph does not hold, is read as the same in every block: the coherent sum is
+    the upper bound whatever its values (`buffered_writes`)."""
+    return _identical(graph, blocks(graph), False)
 
 
 def buffered_writes(graph: Graph) -> list[str]:
-    """The stream updates read as differing across blocks only because a per-layer buffer feeds them: were the buffers'
-    values the same in every block they would be `identical_writes` (the optimistic reading: a CLT sum, not coherent)."""
-    block_map = blocks(graph)
-    read = set(_identical(graph, block_map, True))
-    return [name for name in _identical(graph, block_map, False) if name not in read]
+    """The `identical_writes` read so only because the per-layer buffers feeding them are read as coinciding across
+    blocks: were their values a sign-symmetric per-block draw the writes would add as a CLT sum (sqrt L, not L)."""
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute():
+        block_map = blocks(graph)
+        read = set(_identical(graph, block_map, True))
+        return [name for name in _identical(graph, block_map, False) if name not in read]
+    return list(cached(("buffered writes",), graph, compute))
 
 
 def tied_params(graph: Graph) -> dict[str, str]:
@@ -303,7 +405,7 @@ def tied_params(graph: Graph) -> dict[str, str]:
             if op.param is not None}
 
 
-def _depends_on(t: Tensor, source: Tensor) -> bool:
+def depends_on(t: Tensor, source: Tensor) -> bool:
     """Whether ``source`` is used to compute ``t``."""
     seen, todo = set(), [t]
     while todo:
@@ -324,7 +426,7 @@ def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
     if of(op).sums_operands:
         a, b = op.inputs
         for skip, branch in ((a, b), (b, a)):
-            if skip is not branch and _depends_on(branch, skip):
+            if skip is not branch and depends_on(branch, skip):
                 return skip, branch
     return None
 
@@ -455,8 +557,8 @@ class _RoleStructure:
         """A stream's identity from its connectivity to other streams and to the number of graph outputs."""
         if id(stream) not in self.identities:
             ancestors = sorted(self.stream_identity(other) for other in self.starts
-                               if other is not stream and _depends_on(stream, other))
-            outputs = sum(_depends_on(value, stream) for value in self.graph.return_inputs)
+                               if other is not stream and depends_on(stream, other))
+            outputs = sum(depends_on(value, stream) for value in self.graph.return_inputs)
             self.identities[id(stream)] = f"ancestors:{'|'.join(ancestors) or '-'};outputs:{outputs}"
         return self.identities[id(stream)]
 
@@ -571,9 +673,9 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
                             if t.producer is None and t.encoding in LOOKUP_ENCODINGS})
         if encodings:
             reached = [start for start in structure.starts
-                       if any(_depends_on(start, op.output) for op in uses[name])]
+                       if any(depends_on(start, op.output) for op in uses[name])]
             started = sorted({structure.stream_identity(start) for start in reached
-                              if not any(other is not start and _depends_on(start, other) for other in reached)})
+                              if not any(other is not start and depends_on(start, other) for other in reached)})
             where = (f"input:{','.join(encodings)}", f"starts:{'|'.join(started) or '-'}")
         else:
             where = tuple(sorted({path for op in uses[name] for path in structure.destinations(op)}))

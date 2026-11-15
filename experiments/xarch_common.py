@@ -227,8 +227,8 @@ def engine(task_name: str, preset: str):
     geometry = PRESETS[preset]
     traced = trace_task(task_name, PRESETS[PRETRAINING].optimizer if task.pretrained else None)
     d = derive_for(traced.graph, geometry.optimizer)
-    if d.issues:
-        raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.issues}")
+    if d.unresolved:
+        raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.unresolved}")
     return traced, parameterize(d, geometry.optimizer, geometry.gauge), geometry
 
 
