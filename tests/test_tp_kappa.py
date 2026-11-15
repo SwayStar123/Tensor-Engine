@@ -19,21 +19,7 @@ from tensor_engine.validate import _ratios_of
 from .tp_models import mlp_zero_readout
 
 BATCH, SEQ = 8, 4
-
-
-
-def zipf(classes: int) -> DataLaw:
-    """A skewed target law over ``classes``: the population gradient at the uniform init prediction is nonzero."""
-    norm = sum(1 / (j + 1) for j in range(classes))
-    return DataLaw(targets=tuple(1 / (i + 1) / norm for i in range(classes)))
-
-
-def skewed(model) -> DataLaw:
-    """`zipf` over ``model``'s loss classes."""
-    return zipf(min(model.shape.base[t.dims[-1].name] for t in model.graph.loss_inputs if t.dims))
-
-
-PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": zipf(8)}
+PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8)}
 Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
 REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
@@ -102,19 +88,34 @@ def test_identical_models_give_ratio_one_for_every_group():
 
 
 @pytest.mark.parametrize("law", [DataLaw(), DataLaw(targets=(1 / 8,) * 8)], ids=["undeclared", "explicit"])
-def test_uniform_targets_refuse_every_group_up_front_saying_why(law):
-    """The held-out E[a] is zero in the limit under uniform targets: every group is refused for that reason (decided from
-    the law), not later as a bound reaching kappa; `executed` refuses too."""
-    model = _model(mlp(), SGD, MLP_BASE)
+def test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why(law):
+    """The zero readout makes the init logits class-constant: under uniform targets the population gradient vanishes at
+    init, so every group is refused for that reason at its first run; `executed` refuses too."""
+    model = _model(mlp_zero_readout(), SGD, MLP_BASE)
     probe = {**PROBE, "data": law}
     found = first_steps(model, SGD, **probe, replicas=2)
-    assert set(found) == {"W_in", "W_h", "W_out"}
+    assert set(found) == {"W_in", "W_h1", "W_out"}
     for group in found.values():
         assert isinstance(group, Undetermined)
-        assert "targets' law is uniform: the held-out E[a] is zero in the limit" in group.reason
+        assert "targets' law is uniform and the init logits are class-constant" in group.reason
         assert "skewed target law" in group.reason
-    with pytest.raises(ValueError, match="targets' law is uniform"):
+    with pytest.raises(ValueError, match="init logits are class-constant"):
         executed(model, SGD, "W_out", **probe, seeds=range(2))
+
+
+def test_uniform_targets_with_an_input_dependent_init_prediction_are_not_refused_for_it():
+    """A frozen, nonzero-init linear path into the loss gives the init logits an input-dependent Theta(1) term: the
+    population gradient p(x) - uniform does not vanish, so no group is refused for uniform targets."""
+    g = Graph()
+    x, out = g.input("x", g.dim("in")), g.dim("out")
+    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
+    g.loss(g.add(g.linear(h, out, "Z", zero_init=True), g.linear(x, out, "F"), "sum"))
+    g.freeze("F")
+    model = _model(g, SGD, MLP_BASE)
+    found = first_steps(model, SGD, **{**PROBE, "data": DataLaw()}, replicas=2)
+    assert set(found) == {"W_in", "Z"}
+    for group in found.values():
+        assert not (isinstance(group, Undetermined) and "init logits are class-constant" in group.reason)
 
 
 def test_the_first_order_gain_matches_the_step_constants_across_groups():

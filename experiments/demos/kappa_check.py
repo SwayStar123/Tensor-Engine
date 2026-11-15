@@ -18,7 +18,6 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from experiments.demos import architecture_part
 from tensor_engine import ADAM
-from tensor_engine.assumptions import DataLaw
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import REPLICAS, VIRTUAL, executed, first_steps
@@ -30,10 +29,8 @@ OUT = Path(__file__).resolve().parents[2] / "results" / "kappa_check"
 def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL, replicas: int = REPLICAS) -> dict:
     cfg = tiny(variant)
     model = architecture_part.graph_model(cfg)
-    classes = min(model.shape.base[t.dims[-1].name] for t in model.graph.loss_inputs if t.dims)
-    zipf = [1 / (i + 1) for i in range(classes)]    # a skewed target law (uniform targets refuse)
     probe = {"betas": tuple(cfg.betas), "batch": cfg.batch_seqs, "seq_len": cfg.seq,
-             "data": DataLaw(targets=tuple(p / sum(zipf) for p in zipf))}
+             "data": architecture_part.data_law(model)}
     limit = first_steps(model, ADAM, **probe, replicas=replicas, virtual=virtual, groups=groups)
     rows = {}
     for name, found in limit.items():

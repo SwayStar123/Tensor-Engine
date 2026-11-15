@@ -54,21 +54,28 @@ class _Refused(Exception):
     """Why a group's first step has no determined quadratic model."""
 
 
-def _uniform_targets(data: DataLaw) -> str | None:
-    """Why ``data``'s target law gives no kappa (it is uniform: a random target), or None."""
+def _uniform_targets(data: DataLaw) -> bool:
+    """Whether ``data``'s target law is uniform (a random target)."""
     law = data.targets
-    if law is not None and not all(math.isclose(p, 1 / len(law), rel_tol=0, abs_tol=1e-12) for p in law):
-        return None
-    return ("the targets' law is uniform: the held-out E[a] is zero in the limit (the population gradient at the "
-            "uniform init prediction vanishes), so kappa = E[b] / E[a] needs a declared DataLaw with a skewed target law")
+    return law is None or all(math.isclose(p, 1 / len(law), rel_tol=0, abs_tol=1e-12) for p in law)
+
+
+def _class_constant(logits: list[torch.Tensor]) -> bool:
+    """Whether every loss input's logits are the same across classes (the last axis), for every input row."""
+    return all(_rms(x - x.mean(-1, keepdim=True)) <= ZERO_TOL * _rms(x) for x in logits)
+
+
+_NO_GRADIENT = ("the targets' law is uniform and the init logits are class-constant: the population gradient "
+                "p(x) - E[y|x] vanishes at the init prediction, so the held-out E[a] is zero in the limit and kappa = "
+                "E[b] / E[a] needs a declared DataLaw with a skewed target law (or an input-dependent init prediction)")
 
 
 @dataclass(frozen=True)
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
-    replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias);
-    ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the extrapolation removed; ``error`` the bound (module
-    docstring); ``stated`` what the limit's value rests on."""
+    replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``bias`` kappa at V
+    minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the
+    extrapolation removed; ``error`` the bound (module docstring); ``stated`` what the limit's value rests on."""
     kappa: float
     se: float
     a: float
@@ -187,10 +194,13 @@ def _behind(limit: LimitModel, name: str) -> set[str]:
     return upstream_params([limit.graph.tensors[name]]) | {o.param.name for o in block if o.param is not None}
 
 
-def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, step_batch, held_out) -> tuple:
-    """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and loss; refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
-    determine (`LimitModel.refuse_backward`). The two batches run as one (the step weighs the held-out rows 0): a
-    held-out forward after the step would draw its new directions' fresh parts with a kink in c."""
+def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
+             held_out) -> tuple:
+    """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and
+    loss; refused where ``group``'s gradient flows back through a tensor whose backward the limit could not determine
+    (`LimitModel.refuse_backward`), or where uniform targets meet class-constant init logits. The two batches run as
+    one (the step weighs the held-out rows 0): a held-out forward after the step would draw its new directions' fresh
+    parts with a kink in c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
@@ -205,6 +215,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     if through:
         raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
     init = [x[held:].clone() for x in _logits(limit)]
+    if _uniform_targets(data) and _class_constant(init):
+        raise _Refused(_NO_GRADIENT)
     loss = mean_loss(limit.graph, init, targets[held:], tokens.shape[0] - held)
     weights = torch.zeros(tokens.shape[:2], dtype=torch.float64)
     weights[:held] = 1 / weights[:held].numel()
@@ -256,10 +268,10 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replic
     return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses)
 
 
-def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, batches,
+def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line, f0, loss = _stepped(model, group, rules, optimizer, betas, virtual, seed, *batches)
+    line, f0, loss = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
     replica = _replica(line, f0, loss, _pilot(line, f0) if step is None else step)
     del line
     gc.collect()
@@ -308,7 +320,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         for r in range(seed + offset, seed + offset + replicas):
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            runs.append(_run(model, h, rules, optimizer, betas, v, r, batches, step))
+            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
             step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
     (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error, step_se) = estimates
@@ -329,15 +341,14 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
     rendered for ``optimizer``, or why it is undetermined. Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
     times the rule's (in the limit: vanishing, held or dominating by its width exponent against the gradient's).
-    ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets refuse every group (`_uniform_targets`); replica seeds ``seed``
-    onwards (2 ``replicas``), shared by the model's groups."""
+    ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init
+    logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (2 ``replicas``), shared by the model's
+    groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
-    if (uniform := _uniform_targets(data)) is not None:
-        return {h: Undetermined(uniform) for h in groups}
     unrun = [f"op {op.kind} {op.output.name} has no limit rule" for op in model.graph.ops
              if not has_limit_rule(op.kind)]
     if model.derivation is None:
@@ -375,9 +386,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
-    first seed and shared) and h / 2, Richardson-extrapolated; refused (ValueError) without a quadratic optimum or under uniform targets (`_uniform_targets`)."""
-    if (uniform := _uniform_targets(data)) is not None:
-        raise ValueError(uniform)
+    first seed and shared) and h / 2, Richardson-extrapolated; refused (ValueError) without a quadratic optimum or
+    under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
     a, b, h = [], [], None
@@ -402,6 +412,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         def loss(c: float) -> float:
             return mean_loss(model.graph, at(c), held_out[1], batch).item()
         if h is None:
+            if _uniform_targets(data) and _class_constant(at(0.0)):
+                raise ValueError(_NO_GRADIENT)
             f0 = _flat(at(0.0))
             h = MOVE / _rms(_flat(at(1.0)) - f0)
             h *= MOVE / _rms(_flat(at(h)) - f0)

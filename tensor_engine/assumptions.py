@@ -1515,6 +1515,12 @@ class DataLaw:
                 raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
 
     @classmethod
+    def zipf(cls, classes: int) -> "DataLaw":
+        """Uniform tokens, targets Zipf-distributed (p_i proportional to 1 / i) over ``classes``."""
+        weights = [1 / (i + 1) for i in range(classes)]
+        return cls(targets=tuple(w / math.fsum(weights) for w in weights))
+
+    @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
         """The empirical laws of token counts (``targets``: the counts of the next-token labels, default the tokens' own)."""
         def law(counts):
