@@ -106,15 +106,17 @@ lemma implicationOk_sound (rows : List Row) (source : Option Row) (target : Row)
     (x : ℕ → ℝ) (hx : Feasible rows x)
     (hs : ∀ (r : Row), r ∈ source → evalR r.form x ≤ (r.bound : ℝ)) :
     evalR target.form x ≤ (target.bound : ℝ) := by
-  simp only [implicationOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  simp only [implicationOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
   obtain ⟨⟨hy, hform⟩, hbound⟩ := h
   have hassumptions : Feasible (rows ++ source.toList) x := by
     intro r hr
     simp only [List.mem_append, Option.mem_toList] at hr
     exact hr.elim (hx r) (hs r)
   have hc := combine_le (rows ++ source.toList) x hassumptions dual hy
-  rw [← evalR_clean, hform, evalR_clean] at hc
-  exact hc.trans (by exact_mod_cast hbound)
+  have hzero := congrArg (fun f => evalR f x) hform
+  simp only [evalR_clean, evalR_append, evalR_scale, evalR_nil] at hzero
+  push_cast at hzero
+  exact (le_of_eq (by linarith)).trans (hc.trans (by exact_mod_cast hbound))
 
 lemma exists_mem_eraseIdx_iff {α : Type} (p : α → Prop) (d : List α) (source target : Nat)
     (sourceValue targetValue : α) (hs : d[source]? = some sourceValue)

@@ -44,7 +44,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
   only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
-  (`primitives.act._capped`).
+  (`primitives.act.capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).

@@ -18,6 +18,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   (``parameter_multiplied_inputs``), and the scale of
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
+  gradient-support eligibility for range and batch laws (`gradient_support`, refused unless declared);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`), how the output rescales with
   its operands (`rescaling`; `rescaling.gauges`);
@@ -69,11 +70,12 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..overlap import Carry
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import Dim, Op, Tensor
+    from ..graph import Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -373,6 +375,15 @@ class _DepthReading:
         self.required.append(expr)
 
 
+def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | None:
+    """`Primitive.gradient_support` of an application each of whose stored coordinates meets the backward signal (a
+    matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
+    ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
+    member's, a silent op's, an attribute not yet read)."""
+    known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
+    return "full" if set(op.attrs) <= known and not op.param.group_dims else None
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -394,6 +405,16 @@ class Primitive:
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
         return None
+
+    def layout_map(self, op: Op, layout: tuple) -> tuple | None:
+        """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
+        has it and the op does not change the position count, or only by a gather, `PositionMap`); None where the op
+        does not determine it.
+        `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
+        from ..lipschitz import layout_of
+        positions = self.position_map(op)
+        kept = positions.gathers or not positions.changes
+        return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
 
     def position_map(self, op: Op) -> PositionMap:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
@@ -444,6 +465,10 @@ class Primitive:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`)."""
         return ()
 
+    def certificates(self, op: Op) -> dict:
+        """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
+        return {}
+
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
@@ -475,6 +500,11 @@ class Primitive:
         `norm eps dominance`."""
         return False
 
+    def overlap_carry(self, op: Op, i: int) -> Carry | None:
+        """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
+        None (the default): undeclared, so no overlap is read through the op."""
+        return None
+
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
         return None
@@ -493,6 +523,11 @@ class Primitive:
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
+        return ()
+
+    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided, ...]:
+        """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
+        parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -637,6 +672,15 @@ class Primitive:
         tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""
         return False
 
+    def gradient_support(self, op: Op) -> str | None:
+        """Structural support of this parameter-gradient application: full, columns, or undeclared.
+        Full permits the stated dense entry law; it does not prove that probability law."""
+        return None
+
+    def gradient_outer_product(self, op: Op) -> bool:
+        """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default."""
+        return False
+
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
         into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
@@ -688,7 +732,7 @@ class Primitive:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
-        xs = [derivation.forward[t.name] for t in op.inputs]
+        xs = [derivation.forward[t.name] for t in rules.operands(op)]
         self.forward(op, xs, p, reading)
         return reading.required, self.delta(op, xs, dxs, p, reading)
 
@@ -964,6 +1008,21 @@ class Primitive:
         """Whether a zero input leaves the output set by a normaliser's eps (`onset.Onset.eps_dominated`)."""
         return False
 
+    # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
+    flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
+
+    def odd_slots(self, op: Op) -> tuple:
+        """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
+        f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
+        return self.linear_inputs(op)
+
+    def flip_parity(self, op: Op, xs: list, w) -> Mapping:
+        """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
+        ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd
+        in each odd slot (`odd_slots`) and generic in the rest."""
+        from ..measurable import odd_in, summed
+        return summed(xs, w) if self.flip_sum else odd_in(xs, w, self.odd_slots(op))
+
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
@@ -980,6 +1039,10 @@ class Primitive:
         if self.sums is Sums.DECLARED:
             return self.sum_rule(op, d)
         raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
+
+    def gradient_positions(self, op: Op, graph: Graph) -> Mono:
+        """The P_eff of the op's weight gradient (`weight_gradient`): the graph's positions unless the op's own differ."""
+        return graph.positions
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""

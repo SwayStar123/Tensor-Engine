@@ -16,7 +16,9 @@ from functools import cache
 from .claims import MAX_NORM_STEP
 from .errors import DerivationError
 from .param_geometry import slice_bounds
+from .grades import Formed
 from .unit_ball import UnitBall
+from .working_precision import working_dtype
 
 ITERATIONS = 20000          # the ADMM solve's cap; checked every `CHECK` iterations
 CHECK = 10
@@ -96,16 +98,19 @@ def solves(uses, rows: int, cols: int) -> bool:
     return any(span > TOLERANCE for *_, span in plan(uses, rows, cols))
 
 
-def step(uses, u, own, eps: float, solve: bool, gap: float):
+def step(uses, u, own, eps: float, solve: bool, gap: float, formed):
     """The step of the gradient ``u`` (a (rows, cols) view): per group, the governing use's own step (``own(use, g)``,
-    damped by eps) `rescaled`; with ``solve``, where C > 1 `certified` times one factor `_damping`."""
+    damped by eps) `rescaled`; with ``solve``, where C > 1 `certified` times one factor `_damping`, formed where the
+    governing use's own damping is (``formed(use)``, `grades.Formed`; None: undamped)."""
     import torch
     pieces, at = [], 0
     for (lo, hi), local, lead, span in plan(uses, *u.shape):
         g = u[:, lo:hi]
         if solve and span > TOLERANCE:
-            damping = _damping(UnitBall.of(lead.kind, lead.flipped), g, eps)
-            piece = certified(local, _unit_frobenius(g), gap).to(u.dtype) * damping
+            damping = _damping(UnitBall.of(lead.kind, lead.flipped), g, eps, formed(lead))
+            # a non-finite gradient (factor NaN) steps NaN, as the own step does; the solve's SVDs would refuse it
+            solved = certified(local, _unit_frobenius(g), gap) if damping.isfinite() else torch.full_like(g, math.nan)
+            piece = (solved * damping).to(u.dtype)
         else:
             piece = rescaled(local, own(lead, g))
         pieces += [torch.zeros_like(u[:, at:lo]), piece]
@@ -132,19 +137,25 @@ def rescaled(local, d):
     import torch
     if not local:
         raise ValueError(f"{MAX_NORM_STEP.name} (g): a rescaling needs the governing use's ball")
-    x = d.to(torch.promote_types(d.dtype, torch.float32))
+    x = d.to(working_dtype(Formed.FLOAT32, d.dtype))
     size = torch.stack([ball.norm(x[:, lo:hi]) for ball, (lo, hi) in local]).max()
     return (x / size.clamp_min(1.0)).to(d.dtype)
 
 
-def _damping(ball: UnitBall, g, eps: float) -> float:
-    """m / (m + eps), m ||g||_F (an operator norm) or the largest line's norm; 1 for the undamped sign. One factor on
-    the whole solved step: the own step damps each line by its own norm and Newton-Schulz takes g / (||g||_F + eps), so
-    the two differ where eps is comparable to ||g|| (a stated deviation of the solve)."""
-    if ball.blocks == "entries":
-        return 1.0
-    m = (g.norm() if ball.blocks == "matrix" else g.norm(dim=ball.axis).max()).item()
-    return m / (m + eps) if m > 0 else 0.0           # a zero gradient: a zero step
+def _damping(ball: UnitBall, g, eps: float, formed: Formed | None):
+    """m / (m + eps), m ||g||_F (an operator norm) or the largest line's norm, in the dtype ``formed`` names: where the
+    governing use's own step forms its one damped quantity, so the solve's eps is added where the own step's is. For
+    an undamped own step (``formed`` None: the sign, the exact polar) 1. A zero gradient gives 0 (a zero step), a NaN
+    one NaN, as through the own step. One factor on the whole solved step: the own step damps each line by its own norm
+    and Newton-Schulz takes g / (||g||_F + eps), so the two differ where eps is comparable to ||g|| (a stated deviation
+    of the solve)."""
+    import torch
+    if formed is None:
+        m = g.abs().amax()
+        return torch.where(m == 0, torch.zeros_like(m), m / m)
+    x = g.to(working_dtype(formed, g.dtype))
+    m = x.norm() if ball.blocks == "matrix" else x.norm(dim=ball.axis).max()
+    return torch.where(m == 0, torch.zeros_like(m), m / (m + eps))
 
 
 def _unit_frobenius(g):

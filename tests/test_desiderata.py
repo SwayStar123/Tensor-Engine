@@ -317,13 +317,14 @@ def _shift_into_feature_softmax() -> Graph:
     return g
 
 
-def _one_entry(normalise) -> Graph:
+def _one_entry(normalise, frozen=()) -> Graph:
     """A trained one-entry tensor "a" normalised over its one entry (a softmax: always 1; a LayerNorm: always 0), and
-    also fed to the logits, so it trains."""
+    also fed to the logits, so it trains. ``frozen``: parameters held fixed (W_out after a constant 0 gets no gradient)."""
     g = Graph()
     d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
     a = g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), "tanh", "h"), (one,), "a")
     g.loss(g.add(g.linear(normalise(g, a, one), d_out, "W_out"), g.linear(a, d_out, "W_a"), "logits"))
+    g.freeze(*frozen)
     return g
 
 
@@ -356,7 +357,8 @@ def _bias_into_group_softmax() -> Graph:
 ABSORBED = {"rescale": _scale_into_norm, "feature_shift": _feature_shift_into_layer_norm,
             "gate": lambda: _gate_into_norm(False), "softmax_shift": _shift_into_feature_softmax,
             "one_entry_softmax": lambda: _one_entry(lambda g, a, one: g.feature_softmax(a, one, "z")),
-            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer")),
+            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer"),
+                                                       ("W_out",)),
             "head_gain": _head_gain_into_head_norm, "group_bias": _bias_into_group_softmax}
 
 
@@ -857,7 +859,7 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(strea
 
 def test_term_splits_record_which_rest_on_frozen_term_rows():
     graph = transformer(qk_norm=True)     # its norms divide by multi-term scales: `Frozen` change rows
-    built = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
+    built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
     frozen_terms = {why.removeprefix("term of ") for _, why in built.rows
                     if isinstance(why, solve.Frozen) and why.startswith("term of ")}
     split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
@@ -1033,13 +1035,23 @@ def _held_renamed(s, params):
     return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
 
 
+def _relisted(statement, names, pattern):
+    """``statement`` with the sorted ``"; "``-separated list ``pattern`` matches renamed and sorted again."""
+    return re.sub(pattern, lambda m: "; ".join(sorted(_renamed(item, names) for item in m.group().split("; "))),
+                  statement, count=1)
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names
-    (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
+    and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
-        else _held_renamed(s, params) if s.name == "inits held on joint rays" else s for s in rule.assumes))
+        else _held_renamed(s, params) if s.name == "inits held on joint rays"
+        else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
+        if s.name == "one-sided gradient coefficients"
+        else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
+        if s.name == "attained change not cancelled" else s for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
@@ -1325,12 +1337,12 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here three) say their bound is not attained, and the solver reads that off
-    the claims a rule evaluates."""
+    """Claims mark potentially unattained readings; primitive structural guards refine their application."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
     unattained = {name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained}
-    assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE"}
+    assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE",
+                          "LAYER_NORM_BACKWARD", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD"}
     assert not hasattr(base.Primitive, "bounds_attained")
 
 
@@ -1424,7 +1436,7 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
     assumptions = solve.resolve_assumptions(graph, Assumptions())
-    built = solve._build(graph, assumptions, {}, set(), {}, True)
+    built = solve.build(graph, assumptions, {}, set(), {}, True)
     rows, stability = built.rows, built.stability
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)

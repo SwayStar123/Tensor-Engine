@@ -327,7 +327,7 @@ def test_bias_gain_scale_mul_offset(lean):
     refs.append(gb)
     # the gain backward w.r.t. x is dy * w
     (gx,) = _grad(torch_ops.gain, [x, w], dy, [0])
-    cases.append(["gain", str(x.numel()), *floats(dy), *floats(tiled(w))])
+    cases.append(["gain_vjp_x", str(x.numel()), *floats(dy), *floats(tiled(w))])
     refs.append(gx)
     outs = lean(cases)
     _check(outs, refs, "bias / gain / scale / mul / offset")
@@ -458,6 +458,20 @@ def test_reindex(lean):
     _check(lean(cases), refs, "reindex")
     # the permutation is not the identity (the comparison would not see an ignored index map otherwise)
     assert (refs[1] - refs[0]).abs().max() > 1e-3
+
+
+def test_scatter(lean):
+    """Selection backward sums repeated indices and leaves unselected coordinates zero."""
+    gen = torch.Generator().manual_seed(51)
+    cases, refs = [], []
+    for n, indices in [(5, [4, 1, 3]), (4, [2, 0, 2, 2, 0]), (1, [0, 0, 0]), (4, [])]:
+        idx = torch.tensor(indices, dtype=torch.long)
+        x = _randn(gen, n).requires_grad_(True)
+        dy = _randn(gen, len(indices))
+        (dx,) = torch.autograd.grad(x[idx], x, grad_outputs=dy)
+        cases.append(["scatter", str(n), str(len(indices)), *map(str, indices), *floats(dy)])
+        refs.append(dx)
+    _check(lean(cases), refs, "scatter vs selection backward")
 
 
 def test_concat_and_expand(lean):

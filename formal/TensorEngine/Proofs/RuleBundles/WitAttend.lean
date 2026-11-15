@@ -1,5 +1,5 @@
 /- NON-VACUITY WITNESS for `AttendReal` (and so for `attend_claims_real` and the attention hypotheses of
-   `attn_plain_adam_bounds_derived` / `deep_adam_bounds_derived`) on a GROWING ray (round 4).
+   `deep_adam_bounds_derived`, and of `attn_plain_adam_bounds` through `attn_witness_bounds`) on a GROWING ray (round 4).
 
    The ray: one axis "seq" with rate 1; the number of keys is T(N) = ⌈N⌉ + 1, so T grows like N (`SizeTheta`), the value
    dimension is d = 1. The law: one fair coin per (key, feature); the value V_kj is the Rademacher sign of the coin
@@ -19,7 +19,6 @@ import TensorEngine.Proofs.RuleCheck.Witness
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 4000000
 
 open MeasureTheory ProbabilityTheory
@@ -62,7 +61,7 @@ instance (N : ℝ) : IsProbabilityMeasure (volume : Measure (atΩ N)) :=
 
 noncomputable def atData : AttendData atΩ atT atd where
   P := fun N _ _ => 1 / (atT N : ℝ)
-  V := fun N ω k j => coin (k, j) ω
+  V := fun _ ω k j => coin (k, j) ω
   DP := fun _ _ _ _ => 0
   DV := fun _ _ _ _ _ => 0
 
@@ -91,18 +90,18 @@ noncomputable def atWitnessG (A : Finset String) (r : String → ℝ) (hv : val 
   D := atData
   hag := rfl
   hT := sizeTheta_atT hv
-  hdpos := fun N _ => Nat.one_pos
-  hP0 := fun N ω k => by
+  hdpos := fun _ _ => Nat.one_pos
+  hP0 := fun N _ _ => by
     show 0 ≤ 1 / (atT N : ℝ)
     positivity
-  hP1 := fun N ω => by
+  hP1 := fun N _ => by
     show ∑ _k : Fin (atT N), 1 / (atT N : ℝ) = 1
     have : (atT N : ℝ) ≠ 0 := by exact_mod_cast (atT_pos N).ne'
     simp [Finset.sum_const, Finset.card_univ, Fintype.card_fin]
     field_simp
-  hPm := fun N k => aestronglyMeasurable_const
-  hV2 := fun N k j => MemLp.of_discrete
-  hind := fun N j => indepFun_const_left (fun _ : Fin (atT N) => 1 / (atT N : ℝ)) _
+  hPm := fun _ _ => aestronglyMeasurable_const
+  hV2 := fun _ _ _ => MemLp.of_discrete
+  hind := fun N _ => indepFun_const_left (fun _ : Fin (atT N) => 1 / (atT N : ℝ)) _
   s2 := fun _ _ => 1
   rho := fun _ _ => 0
   hdiag := fun N k j => by
@@ -125,13 +124,13 @@ noncomputable def atWitnessG (A : Finset String) (r : String → ℝ) (hv : val 
   K1 := 0
   K2 := 0
   K3 := 0
-  p1 := fun c N => prodBound_zero_left _ _ fun ω => by
+  p1 := fun _ N => prodBound_zero_left _ _ fun _ => by
     show Ops.meanSquare (atT N) (fun _ => (0 : ℝ)) = 0
     exact ms_zero_vec _
-  p2 := fun c N => prodBound_zero_right _ _ fun ω => by
+  p2 := fun _ N => prodBound_zero_right _ _ fun _ => by
     show avgMs (fun (_ : Fin (atT N)) (_ : Fin (atd N)) => (0 : ℝ)) = 0
     exact avgMs_zero
-  p3 := fun c N => prodBound_zero_left _ _ fun ω => by
+  p3 := fun _ N => prodBound_zero_left _ _ fun _ => by
     show Ops.meanSquare (atT N) (fun _ => (0 : ℝ)) = 0
     exact ms_zero_vec _
 

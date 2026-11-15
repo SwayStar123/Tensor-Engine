@@ -155,7 +155,7 @@ def test_an_init_scale_evaluation_outgrowing_the_scale_cap_leaves_the_derivation
     """SGD's steps are sized by the init-scale gradients: where that evaluation outgrows the scale cap the derivation
     rests on no fixed point, unsettled with the cap as the reason (as where it does not settle), and no rule is
     rendered."""
-    _capped_inside(monkeypatch, "_derive_for", lambda a: a.gradient_scale == GradientScale.INIT)
+    _capped_inside(monkeypatch, "derive_uncertified", lambda a: a.gradient_scale == GradientScale.INIT)
     d = derive_for(M.mlp(2), SGD)
     why = f"the init-scale evaluation the steps are sized by did not settle: outgrew the scale cap ({CAPPED})"
     assert d.unsettled == (why,) and why in d.issues

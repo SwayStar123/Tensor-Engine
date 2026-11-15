@@ -62,7 +62,7 @@ GAUSSIAN_GRADIENT = Stated(
     "power-law spectra i^-a with width-independent a, independent over positions and steps, the statistics' "
     "eigenbasis identifies the leading directions (n_eff >~ n^(1-a)), and the spread exponent is that of the "
     "participation ratio of the rotated energy (gradient_spectrum.spread_exponent). The decay exponents are structural "
-    "inputs, not derived.")
+    "inputs, not derived.", gradient_rank=True)
 
 
 def power_law(n: int, decay: float) -> np.ndarray:

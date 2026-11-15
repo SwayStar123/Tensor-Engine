@@ -49,6 +49,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
                                   NETSOR_MLP_SGD_STEP_EXECUTED, NETSOR_MLP_SGD_STEP_LIMIT, NETSOR_MLP_TANH_LOGISTIC,
                                   NETSOR_MOMENT_MASTER_THEOREM, NETSOR_MOMENT_ZDOT_STEIN, NETSOR_LATER_USE_PIVOT,
                                   NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT,
+                                  NETSOR_ZDOT_IDENTIFICATION,
                                   NETSOR_GENERAL_SPECIAL_CASES, NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_RESAMPLE_LAW, NETSOR_REUSE_LIMIT_KERNEL,
                                   NETSOR_REUSE_MASTER_THEOREM, NETSOR_TRANSPOSE_MASTER_THEOREM, NETSOR_RANK_STABILITY,
                                   NETSOR_MOMENT_MASTER_STABLE, NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE,
@@ -57,7 +58,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
 
 from .cached import cache
 from .quadrature import normal_nodes
-from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment, _opp_g, _tsteps_layout
+from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _limit_m_xi, _moment, _opp_g, _tsteps_layout
 
 D = torch.float64
 RHO = 0.6
@@ -786,7 +787,8 @@ def _stats_w3(g, lib):
 def test_moment_claims_statements():
     for claim in (NETSOR_MOMENT_MASTER_THEOREM, NETSOR_FIRST_USE_PIVOT, NETSOR_MLP_SGD_STEP_LIMIT,
                   NETSOR_MOMENT_ZDOT_STEIN, NETSOR_MLP_SGD_STEP_EXECUTED, NETSOR_MLP_TANH_LOGISTIC,
-                  NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT):
+                  NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT,
+                  NETSOR_ZDOT_IDENTIFICATION):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     ident = NETSOR_MOMENT_MASTER_THEOREM.lean_identity
     assert "Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ" in ident and "∀ b ≤ K" in ident
@@ -831,6 +833,10 @@ def test_moment_claims_statements():
     # Yang form: dual directions, back substitution, the pointwise identity, covariance and derivative forms
     ident_y = NETSOR_YANG_ZDOT.lean_identity
     assert "Programs.GenX.yangW" in ident_y and "fderiv ℝ (Programs.GenX.resStar" in ident_y
+    # identification with Yang's Z: no pivot hypothesis; Ẑ covariance, span, adjunction, normal equations, unwinding
+    ident_z = NETSOR_ZDOT_IDENTIFICATION.lean_identity
+    assert "cholK" not in ident_z and "≠ 0" not in ident_z and "Programs.GenX.zHat" in ident_z
+    assert "fderiv ℝ Φ" in ident_z and "Programs.GenX.gramG" in ident_z
     # the T-step program is T executed steps; the executed outputs converge
     ex_t = NETSOR_MLP_T_STEPS_EXECUTED.lean_identity
     assert "Programs.GenX.tState act dact dl η T Ws t" in ex_t and "Filter.Tendsto" in ex_t
@@ -978,6 +984,69 @@ def test_yang_form_numeric():
         assert abs(deriv - a[j]) < 6e-3, (j, deriv, a[j])
     assert abs(a[2] - 0.9 * float(np.mean(1 - np.tanh(z[2]) ** 2 + z[3]))) < 5e-3
     assert abs(a[3]) < 5e-3
+
+
+def _zdot_identification_check(prog, k, opp, unwinding, samples=400_000):
+    """netsor_zdot_identification on the Lean limit row (`_limit_m_xi`): (1) E Ẑ_i Ẑ_j = [same class] E x~^i x~^j;
+    (3) E[x~^t Ż_k] = E[Ẑ_t x~^k] for the opposite-class uses t in ``opp``; (4) Rem F.2's a = C⁺b and the
+    unwinding's a = E[∂Φ] (``unwinding(m)``) both solve C a = b and give Ż_k = Σ_t a_t x~^t at every sampled row.
+    Returns the two coefficient vectors."""
+    mat, tr, sig, inputs, _ = prog
+    K = len(mat)
+    c, L, z, m, xi = _limit_m_xi(prog, samples=samples, seed=0)
+    cl = [_cls_g(mat, tr, s) for s in range(K)]
+    zhat = [sum(L[j, s] * xi[s] for s in range(j + 1) if cl[s] == cl[j]) for j in range(K)]
+    x = {t: sig[t] * inputs(z, m, t, samples, np) for t in range(K)}
+    for i in range(K):
+        for j in range(K):
+            want = float(np.mean(x[i] * x[j])) if cl[i] == cl[j] else 0.0
+            tol = 6 * math.sqrt(float(np.mean(zhat[i] ** 2) * np.mean(zhat[j] ** 2)) / samples)   # 6 MC std
+            assert abs(float(np.mean(zhat[i] * zhat[j])) - want) < tol + 1e-9, (i, j)
+    zdot = z[k] - zhat[k]
+    gram = np.array([[np.mean(x[a] * x[b]) for b in opp] for a in opp])
+    b = np.array([np.mean(zhat[t] * x[k]) for t in opp])
+    for t, bt in zip(opp, b):
+        assert abs(np.mean(x[t] * zdot) - bt) < 5e-3, (t, np.mean(x[t] * zdot), bt)
+    pinv, unw = np.linalg.pinv(gram, rcond=1e-10) @ b, np.asarray(unwinding(m), dtype=float)
+    for a in (pinv, unw):
+        assert np.allclose(gram @ a, b, atol=3e-2)                         # MC error of b
+        err = np.max(np.abs(zdot - sum(at * x[t] for at, t in zip(a, opp))))
+        assert err < 1e-2 * (1 + np.max(np.abs(zdot))), err                 # MC error of the coefficients
+    assert np.mean(zdot ** 2) > 0.3                                          # Ż is not trivially 0
+    return pinv, unw
+
+
+def test_zdot_identification_numeric():
+    """netsor_zdot_identification at zero pivots, two programs. (a) W forward twice on the SAME input
+    (g1 = g2 = W tanh(g0): L*_22 = 0 exactly), then transposed on x~^3 = m_2 (g1 + 2 g2), m_2 = E g1² a moment; the
+    unwinding x~^3 = m_2 (Ẑ_1 + 2 Ẑ_2) gives a = (m_2, 2 m_2). (b) W forward on tanh(g0), tanh(g1) and their SUM
+    (distinct, linearly dependent inputs: x~^4 = x~^2 + x~^3), then transposed on g2 + 2 g3 + 5 g4; the unwinding
+    gives a = (1, 2, 5), the minimum-norm C⁺b gives (5/3, 8/3, 13/3), and both give Ż_5 = 6 x~^2 + 7 x~^3."""
+    def inputs_a(g, m, k, n, lib):
+        if k in (1, 2):
+            return np.tanh(g[0])
+        if k == 3:
+            return m[2] * (g[1] + 2 * g[2])
+        return np.ones(n)
+    prog_a = ((0, 1, 1, 1), (False, False, False, True), (1.0,) * 4, inputs_a,
+              lambda g, m, b, lib: g[1] ** 2 if b == 2 else None)
+    _zdot_identification_check(prog_a, 3, (1, 2), lambda m: (m[2], 2 * m[2]))
+    assert _limit_m_xi(prog_a, samples=1000, seed=0)[1][2, 2] == 0.0     # the zero pivot of the repeated use
+
+    def inputs_b(g, m, k, n, lib):
+        if k == 2:
+            return np.tanh(g[0])
+        if k == 3:
+            return np.tanh(g[1])
+        if k == 4:
+            return np.tanh(g[0]) + np.tanh(g[1])
+        if k == 5:
+            return g[2] + 2 * g[3] + 5 * g[4]
+        return np.ones(n)
+    prog_b = ((0, 1, 2, 2, 2, 2), (False,) * 5 + (True,), (1.0,) * 6, inputs_b, lambda g, m, b, lib: None)
+    pinv, unw = _zdot_identification_check(prog_b, 5, (2, 3, 4), lambda m: (1.0, 2.0, 5.0))
+    assert np.max(np.abs(pinv - unw)) > 0.5                                  # different weights, same Ż
+    assert _limit_m_xi(prog_b, samples=1000, seed=0)[1][4, 4] < 1e-6       # numerically zero pivot
 
 
 # ----- T SGD steps of the MLP (`netsor_mlp_t_steps`): U, W and v trained, one training input -------------------
