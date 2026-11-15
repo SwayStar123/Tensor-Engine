@@ -149,7 +149,7 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
             if gaps:        # the op gaps stand without rules
                 return Reference(out_of_reach=gaps)
             raise
-        gaps += transform_gaps(graph, optimizer, rules)
+        gaps = gaps or transform_gaps(graph, optimizer, rules)      # op gaps stand without reading the rules
         if gaps:
             return Reference(out_of_reach=gaps)
         tokens, targets, inputs = limit_data(graph, base)

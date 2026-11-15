@@ -1009,16 +1009,77 @@ def test_clamped_l2_limit_matches_the_executed_clamp_where_it_binds(over_width, 
     assert bound == ([True, False] if over_width else [True, True])
 
 
-def test_clamped_l2_limit_refuses_a_zero_divisor_and_a_negative_epsilon():
-    from tensor_engine.tp.series import Scalar, l2_clamp_branches
+def test_trained_clamp_decision_is_refused_where_its_input_samples_means():
+    """After a step W_in carries sampled coefficients (`Unknown` noise): the branch decision reading them is refused,
+    for the value, the gradient and everything downstream, not at the exact first step."""
+    g = _clamped_l2_graph(over_width=True, zero_init=True)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    trace = model.train(TOKENS, TARGETS, 2)
+    assert trace.refusals and all("nrm" in message for message in trace.refusals)
+    for kind in ("value", "grad"):
+        assert trace.refused[(kind, 1, ("nrm", 0))] == frozenset(trace.refusals)
+        assert (kind, 0, ("nrm", 0)) not in trace.refused
+    assert ("value", 1, ("W_out", 0)) in trace.refused and ("grad", 1, ("W_in", 0)) in trace.refused
+
+
+@pytest.mark.parametrize("entries", [[1.0, 0.0, 0.0], [3 ** -0.5] * 3], ids=["exact", "rounding"])
+def test_clamp_threshold_tie_is_refused_even_off_by_rounding(entries):
+    """||x|| == eps (here 1): which branch the executed clamp takes (value continuous, VJP g/eps against the projected
+    g/||x||) is decided by rounding of the norm, so the limit refuses it."""
+    from tensor_engine.tp.select import TIED
+    from tensor_engine.tp.series import l2_clamp_branches
+
+    a = torch.tensor([[entries]], dtype=torch.float64)
+    *_, ties = l2_clamp_branches(Series.of(a), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    assert ties == 1
+    graph = Graph()
+    graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    _, out, _, tape = norm_on_tape(graph, {"d": 3}, Series.of(a), a.shape)
+    assert [m for m in tape.refusals if TIED in m] and out.refused == frozenset(tape.refusals)
+    *_, ties = l2_clamp_branches(Series.of(a * 1.001), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    assert ties == 0
+
+
+def test_clamped_l2_limit_refuses_a_zero_divisor_and_rejects_a_negative_epsilon():
+    from tensor_engine.tp.series import l2_clamp_branches
 
     zero = torch.zeros(1, 1, 2, dtype=torch.float64)
     graph = Graph()
     graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=0.0, clamp=True)
-    with pytest.raises(ValueError, match="zero divisor"):
-        norm_on_tape(graph, {"d": 2}, Series.of(zero), zero.shape)
+    _, out, _, tape = norm_on_tape(graph, {"d": 2}, Series.of(zero), zero.shape)
+    assert [m for m in tape.refusals if "zero input" in m] and out.refused == frozenset(tape.refusals)
     with pytest.raises(ValueError, match="negative epsilon"):
         l2_clamp_branches(Series.of(zero + 1), lambda a: a.sum(-1, keepdim=True), -1.0, Scalar(1.0, 0), zero)
+
+
+def test_grouped_radial_sum_counts_the_particles_of_one_group():
+    """A grouped norm's statistic sums its group's share of the width: the null tests see V / groups particles."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.norm import radial_share
+    from tensor_engine.tp.nulltest import Resolution
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    graph.norm(graph.input("x", width, encoding="dense"), "norm", gain=False, kind="rms", eps=1e-3,
+               over=Reduction.of(graph, (width,), "norm", ((2,), 3), groups=2))
+    op, axes = graph.ops[-1], ("B", "P", width)
+    seen = []
+
+    class Spy(Resolution):
+        def resolved(self, kind, name, total, second, terms, order=None):
+            seen.append(terms)
+            return super().resolved(kind, name, total, second, terms, order)
+    a = torch.randn(1, 1, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    tape = Tape(Layout(graph, {"width": 4}, 8), resolution=Spy())
+    v = Node.leaf(Series.of(a), axes, a.shape, "values")
+    gate = Node.leaf(Series.of(torch.tensor(1.3, dtype=torch.float64)), (), (), "gate")
+    x = tape.bilinear(torch.mul, v, gate, axes, weighted=1)
+    out = tape.smooth(lambda z: of(op).run(op, [z], None, None), [x], [0], axes, odd=True,
+                      radial=(lambda z: radial_share(op, z, 1e-3), (2,), (2, 2)))
+    tape.backward([(out, Series.of(torch.ones_like(a)))])
+    assert seen and set(seen) == {tape.layout.vsize(width) // 2}, seen
 
 
 def test_grouped_norm_limit_refuses_groups_that_do_not_divide_the_particle_width():
@@ -1042,10 +1103,15 @@ def test_tp_limit_trains_a_norm_over_executed_axes(kind):
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
     trace = model.train(TOKENS, TARGETS, 1)
-    for step in (0, 1):
-        source = series_at(trace.values[step][("W_in", 0)], 32)
-        actual = series_at(trace.values[step][("nrm", 0)], 32)
-        torch.testing.assert_close(actual, torch_ops.norm(source, (0, 1), kind=kind), rtol=1e-5, atol=1e-7)
+
+    def error(step, r):
+        source, actual = (series_at(trace.values[step][(name, 0)], r) for name in ("W_in", "nrm"))
+        return (actual - torch_ops.norm(source, (0, 1), kind=kind)).abs().max().item()
+    assert error(0, 32) < 1e-12
+    # step 1's input carries r^-1/2: the norm's series is exact down to its window, off by its first dropped order
+    lead = trace.values[1][("nrm", 0)].lead
+    slopes = [math.log(error(1, 4 * r) / error(1, r), 4) for r in (32, 128, 512)]
+    assert all(abs(slope - float(lead - WINDOW - Fraction(1, 2))) < 0.05 for slope in slopes), slopes
     assert trace.movement_rms(("W_in", 0), 0, 1, 32) > 0
 
 
@@ -1236,10 +1302,10 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     graph.tie_depth("ln")
     gen = torch.Generator().manual_seed(8)
     targets = torch.randint(0, 3, (2, 4), generator=gen)
-    # ratios (128, 256): the finite-width bias of the tied gain falls with width (measured 0.088 -> 0.031)
+    # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r (Muon's grad ln block 2: 0.098 at 128, 0.048 at 256)
     cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
                           targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
-                          ratios=(128, 256), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
+                          ratios=(256, 512), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
                           base_depth={"stream": 1}, other={"depth": 3.0})
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, {"grad ln", "stream"}, floor=0)

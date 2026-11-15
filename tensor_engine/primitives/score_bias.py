@@ -112,6 +112,8 @@ class ScoreBias(Bias):
         from .. import torch_ops
         parameter = model.param(op, layer)
         scores = xs[0]
+        if scores.axes[:3] != ("B", "P", "K"):
+            raise ValueError(f"{name}: score_bias needs pairwise (B, P, K) scores, got axes {scores.axes}")
         copies = tuple(axis for axis in scores.axes if isinstance(axis, Dim) and axis not in parameter.axes)
         gathered = model.fixed_map(
             parameter, lambda table: torch_ops.indexed_bias(scores.zeros(model.dtype), table, op.attrs["index_table"]),

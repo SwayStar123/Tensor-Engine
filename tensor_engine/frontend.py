@@ -3442,8 +3442,8 @@ class _Builder:
         for k, model in enumerate(self.models):
             sizes = {dim.name: self.sizes(x_node, axis)[k] for dim, axis in zip(dims, features)}
             try:
-                sample = torch.as_tensor(family.sample(producer, SimpleNamespace(size=lambda dim: sizes[dim.name], runtime_size=None)),
-                                         dtype=torch.float64)
+                ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], runtime_size=None)
+                sample = torch.as_tensor(family.sample(producer, ctx), dtype=torch.float64)
             except (KeyError, ValueError) as error:
                 raise FrontendError(f"buffer {target!r}: its declared family cannot sample this op ({error!r})") \
                     from error
