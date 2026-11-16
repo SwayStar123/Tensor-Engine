@@ -186,14 +186,15 @@ def _zero_mean_read(gate_fn=None):
     return g
 
 
-def _mixed_biased_written():
-    """Copied streams mixed by a Sinkhorn, a bias of nonzero init, a gated write added, normalised over the streams and
-    features: the bias over every stream entry keeps the along; each summand takes its share of the orthogonality."""
+def _mixed_biased_written(**sinkhorn):
+    """Copied streams mixed by a Sinkhorn (``sinkhorn``: its iters, eps), a bias of nonzero init, a gated write added,
+    normalised over the streams and features: the bias over every stream entry keeps the along; each summand takes its
+    share of the orthogonality."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     d_ff = g.dim("d_ff", width=1)
     xh = g.norm(x, "xh", gain=False)
-    mixed = g.bias(g.mix(g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_res"), "S_res"), n, n, "B"), x, n, "mixed"), "yb",
+    mixed = g.bias(g.mix(g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_res"), "S_res"), n, n, "B", **sinkhorn), x, n, "mixed"), "yb",
                    zero_init=False)
     gate = g.act(g.bias(g.linear(xh, (n,), "W_post"), "S_post"), "sigmoid", name="C")
     read = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), x, n, "rd"), "l0")
@@ -243,17 +244,17 @@ def _two_sources(shared):
     return g
 
 
-def _written_read(copy=False):
-    """Streams written as sigmoid gates times one branch, X_j = C_j b (``copy``: plus a copy of the embedding), read by
-    sigmoid gates of their norm and normalised: without the copy the read is a positive scalar times b, which the norm
-    cancels, so every gate's gain is exactly 0."""
+def _written_read(copy=0.0):
+    """Streams written as sigmoid gates times one branch, X_j = C_j b (``copy``: plus that multiple of a copy of the
+    embedding), read by sigmoid gates of their norm and normalised: without the copy the read is a positive scalar
+    times b, which the norm cancels, so every gate's gain is exactly 0."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
     C = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post"), "sigmoid", name="C")
     X = g.mul(g.expand(C, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)), "write")
     if copy:
-        X = g.add(X, g.expand(e, (n, d), "copies", new=(0,)), "X")
+        X = g.add(X, g.scale(g.expand(e, (n, d), "copies", new=(0,)), ONE, name="small", base_factor=copy), "X")
     A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False), vocab, "head"))
     return g
@@ -321,14 +322,16 @@ CASES = {
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
     "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
     "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
+    "mixed_biased_written_vocab2": (_mixed_biased_written, {**BASE, "vocab": 2}, {}),
     "written_shared": (lambda: _written_shared(3.0), {**BASE, "n": 16}, {}),
     "two_sources_shared": (lambda: _two_sources(True), BASE, {}),
     "two_sources": (lambda: _two_sources(False), BASE, {}),
     "capped": (_capped, BASE, {}),
     "written_read": (_written_read, BASE, {}),
-    "written_read_copy": (lambda: _written_read(True), BASE, {}),
+    "written_read_copy": (lambda: _written_read(1.0), BASE, {}),
+    "near_copies_0.1": (lambda: _written_read(0.1), BASE, {}),
+    "near_copies_0.01": (lambda: _written_read(0.01), BASE, {}),
     "scaled_copies": (_scaled_copies, BASE, {}),
-    "multi_stream_iters1": (lambda: multi_stream(blocks=2, iters=1), BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -384,6 +387,7 @@ def test_a_sinkhorn_mixing_of_copies_matches_the_executed_step(name):
     predicted = _predict("mixed_copies", name)
     assert _misses("mixed_copies", name, predicted) == []
     assert {"sinkhorn first-step quadrature", "stream second moments"} <= {s.name for s in predicted.stated}
+    assert all(step.quadrature_error is None for step in predicted.params.values())     # no latent
     total = sum(gains.mean() for gains in _measured("mixed_copies", name).values())
     assert all(predicted.params[key].gain <= PREDICTED_ZERO * total for key in (("W_res", 0), ("S_res", 0)))
 
@@ -395,16 +399,16 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
     assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
 
 
-@pytest.mark.parametrize("case", ["multi_stream", "hyper"])
+@pytest.mark.parametrize("case", ["multi_stream", "multi_stream_3", "hyper"])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_mhc_gated_normalisations_derive_their_step_from_the_latent(case, name):
-    """mHC reads copies and mixes streams through per-use sigmoid and Sinkhorn gates: every norm after them is read
-    conditioned on the gates' latent (`latent`), every gain within budget of the executed step, each gain's
-    quadrature standard error within its tolerance."""
-    predicted = _predict(case, name)
-    assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
-    assert _misses(case, name, predicted) == []
+def test_mhc_stacks_refuse_a_directed_read_of_a_normalised_read_of_streams(case, name):
+    """A normalised read y = sum_o w_o x_o of several streams hands each stream w_o g, g orthogonal to y: dx loses
+    W y^, not x's own direction, so a read of dx along V (the next block's Sinkhorn weights, a gate's copies) loses
+    (2a - a^2) cos^2(y^, V) of its mean square, which no share bounds (`mix.mixed_stream`: radial None). mHC's stacks
+    read their streams so (they derived within budget at 48 seeds, an omission the break-it round inflated 400x on
+    near copies): refused where a directed read meets it."""
+    with pytest.raises(UnsupportedFirstStepError, match=RADIAL):
+        _predict(case, name)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
@@ -654,6 +658,7 @@ def test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent(case
     use, read conditioned on the gates' latent, every gain within budget of the executed step."""
     predicted = _predict(case, name)
     assert LATENT_QUADRATURE in predicted.stated
+    assert all(0 <= step.quadrature_error <= TOLERANCE for step in predicted.params.values())
     assert _misses(case, name, predicted) == []
 
 
@@ -797,16 +802,48 @@ def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
     """A cotangent constant along a Sinkhorn's sources (copies' readout) through its executed Jacobian leaves a
     rounding of order eps^2 of its terms' energy: exactly 0 (`along.cancelled`), as a cotangent off that null space is
     kept down to energies far below its terms'."""
-    logits = torch.tensor(np.random.default_rng(0).standard_normal((4, 4)), requires_grad=True)
-    jacobian = torch.autograd.functional.jacobian(lambda z: sinkhorn(z).reshape(-1), logits).reshape(16, 16).numpy()
+    jacobian = _sinkhorn_jacobian(20, 1e-6)
     constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
     g = Stat(1.0, along=Along(0.0, constant))
-    assert latent_module._through(g, constant, jacobian).rms == 0.0
+
+    def through(cotangent):
+        zero = latent_module._vanishing(SINKHORN_OP, cotangent, jacobian, _sinkhorn_jacobian(20, 0.0))
+        return latent_module._through(g, cotangent, jacobian, zero)
+    assert through(constant).rms == 0.0
     noise = np.random.default_rng(1).standard_normal((16, 16))
     perturbed = constant * (1.0 + 3.0 * np.finfo(float).eps * (noise + noise.T) / 2)     # its own rounding
-    assert latent_module._through(g, perturbed, jacobian).rms == 0.0
+    assert through(perturbed).rms == 0.0
     near = constant + 1e-6 * np.eye(16)
-    assert latent_module._through(g, near, jacobian).rms > 0.0
+    assert through(near).rms > 0.0
+
+
+SINKHORN_OP = SimpleNamespace(kind="sinkhorn", attrs={})
+
+
+def _sinkhorn_jacobian(iters, eps):
+    logits = torch.tensor(np.random.default_rng(0).standard_normal((4, 4)))
+    return torch.autograd.functional.jacobian(lambda z: sinkhorn(z, iters, eps).reshape(-1), logits).reshape(16, 16).numpy()
+
+
+@pytest.mark.parametrize(("iters", "eps", "carried"), [(1, 1e-3, True), (1, 1e-6, True), (1, 1e-7, True),
+                                                       (1, 1e-8, False), (1, 1e-9, False), (20, 1e-3, False),
+                                                       (20, 5e-2, False)])
+def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding(iters, eps, carried):
+    """One Sinkhorn iteration's last (column) normalisation annihilates a cotangent constant along each column's rows
+    exactly at eps = 0 and up to an O(eps) gradient at eps (energy over its terms ~2 eps^2 at this draw): a gradient of eps alone,
+    refused wherever it exceeds the rounding bound gamma_n, at every eps above ~6e-8, not only where it straddles it;
+    below, a rounding (exactly 0). Twenty iterations annihilate it to rounding at any of these eps."""
+    constant = np.kron(np.ones((4, 4)), np.eye(4))
+    run = lambda: latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps),
+                                           _sinkhorn_jacobian(iters, 0.0))
+    if carried:
+        with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
+            run()
+    else:
+        assert run().all()
+    off = constant + np.eye(16)         # a cotangent off the null space: read whatever its size, no rounding test
+    assert not latent_module._vanishing(SINKHORN_OP, off, _sinkhorn_jacobian(iters, eps),
+                                        _sinkhorn_jacobian(iters, 0.0)).any()
 
 
 def test_a_near_constant_value_is_checked_to_its_own_rounding():
@@ -826,36 +863,28 @@ def test_a_near_constant_value_is_checked_to_its_own_rounding():
     assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
 
 
-SCALED_COPIES = r"a normalised read of copies of unequal scales"
-
-
-@pytest.mark.parametrize("case", ["written_read", "scaled_copies"])
-def test_a_normalised_read_of_copies_of_unequal_scales_is_refused(case):
-    """Streams that are copies up to a per-stream scale (gated writes of one branch; a one-iteration Sinkhorn of
-    copies), read and normalised: the read's gradient is orthogonal to every stream, so the gates upstream have exactly
-    no gain executed, which one radial share does not carry (predicted W_post 4.10 Adam, W_res 0.295): refused."""
+@pytest.mark.parametrize("case", ["written_read", "scaled_copies", "written_read_copy", "near_copies_0.1",
+                                  "near_copies_0.01"])
+def test_a_normalised_read_of_streams_refuses_the_gates_read_of_its_gradient(case):
+    """Streams X_j = C_j b + s e read by gates and normalised: g is orthogonal to the read, so C's gradient, read along
+    b (its copies' sum), loses (2a - a^2) cos^2(y^, b) of its mean square: all of it at s = 0 (executed gain exactly 0),
+    1 - O(s^2) near it (executed W_post 0.98 / 0.10 at s = 0.1 / 0.01, predicted ~4.1 at both when dx was read as
+    independent: 4x / 41x), an order-1 fraction at s = 1 (within budget at 64 seeds, not bounded). No share of the
+    stream sum bounds it: refused at every s, a one-iteration Sinkhorn of copies alike."""
     for name in ("adam", "sgd"):
-        with pytest.raises(UnsupportedFirstStepError, match=SCALED_COPIES):
+        with pytest.raises(UnsupportedFirstStepError, match=RADIAL):
             _predict(case, name)
 
 
-def test_streams_just_outside_copies_of_unequal_scales_derive_within_budget():
-    """The negative control: the written streams plus a copy of the embedding are no copies up to scale, and every
-    gain is within budget of the executed step."""
-    predicted = _predict("written_read_copy", "adam")
-    assert LATENT_QUADRATURE in predicted.stated
-    assert _misses("written_read_copy", "adam", predicted) == []
-
-
-@pytest.mark.slow
-def test_an_mhc_stack_of_one_iteration_sinkhorns_is_refused():
-    """`multi_stream` with one Sinkhorn iteration (W_res0 was 2.1x of executed): no read sees copies of unequal scales
-    (the write joins the mixed copies before any read), but the first block's Sinkhorn cotangent, constant along its
-    sources on copies, is annihilated by the last (column) normalisation only up to its eps: its energy over its terms'
-    straddles the rounding bound gamma_n (7.1e-15 dropped, 7.11e-15 kept), so the gradient vanishes at some draws only,
-    neither structurally zero nor resolved: refused there."""
-    with pytest.raises(FirstStepRefused, match="vanishes at some of the latent's draws only"):
-        _predict("multi_stream_iters1", "adam")
+@pytest.mark.parametrize("eps", [1e-3, 1e-6])
+def test_a_sinkhorn_gradient_carried_by_eps_alone_is_refused_in_a_stack(eps):
+    """A one-iteration Sinkhorn mixing copies beside a gated write, normalised whole: its cotangent, constant along the
+    copies, is annihilated at eps = 0 and kept only by its eps (W_res0 2.38x / S_res0 2.65x of executed at eps 1e-3
+    in `multi_stream` when read; at eps 1e-6 it straddled the rounding bound): refused at every eps above rounding."""
+    case = f"mixed_biased_written_iters1_{eps:g}"
+    CASES[case] = (lambda: _mixed_biased_written(iters=1, eps=eps), BASE, {})
+    with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
+        _predict(case, "adam")
 
 
 def test_values_of_sources_with_different_use_correlations_are_refused():
@@ -947,24 +976,21 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
         seen.append(float(np.max(np.abs(out))))
         return out
     monkeypatch.setattr(mix_module, "fluctuation", recorded)
-    _predict("multi_stream", "adam")
+    with pytest.raises(UnsupportedFirstStepError, match=RADIAL):     # after the forward reads
+        _predict("multi_stream", "adam")
     assert seen and max(seen) <= 1.0 + 1e-12
 
 
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
-    """Token collisions make every use share half its embedding: the latent reading raised `ValueError` (a mixed use
-    correlation of 1.30, from the rounding guard). It now derives within the quadrature's tolerance. Its gains are not
-    compared: they miss ~2x engine-wide at small vocabularies (todo O2: token collisions), before this reading too."""
-    predicted = _predict("multi_stream_vocab2", "adam")
+    """Token collisions make every use share half its embedding: the latent reading of `multi_stream` raised
+    `ValueError` (a mixed use correlation of 1.30, from the rounding guard). It now reaches its backward's refusal; a
+    Sinkhorn stack read whole derives within the quadrature's tolerance. Gains are not compared: they miss ~2x
+    engine-wide at small vocabularies (todo O2: token collisions), before this reading too."""
+    with pytest.raises(UnsupportedFirstStepError, match=RADIAL):
+        _predict("multi_stream_vocab2", "adam")
+    predicted = _predict("mixed_biased_written_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated
     assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
-
-
-@pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_a_three_block_mhc_stack_matches_the_executed_step(name):
-    """The latent reading at depth: `multi_stream` with three blocks derives, every gain within budget (SGD's gains are
-    heavy-tailed: W_res2 1.57x at the first 32 seeds, 1.09x at 192)."""
-    assert _misses("multi_stream_3", name, _predict("multi_stream_3", name)) == []
 
 
 @pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [

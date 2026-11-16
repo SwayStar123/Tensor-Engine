@@ -50,10 +50,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - mHC's latent quadrature converges at about the Monte Carlo rate (52 coordinates; 1024 draws per 3% SE): variance
     reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), the Gamma match given
     a common draw, the within-sequence excess read per use, the energy-coherence covariance of the per-draw
-    function-space readings, and an executed control for `Stat.oblique` are open. A normalised read of copies of
-    unequal scales (gated writes of one branch, a one-iteration Sinkhorn of copies) is refused: its gradient is
-    orthogonal per stream, beyond one radial share. Over-refused: a final whole norm over (n, d) in place of the gated
-    collapse (`Stat.row`), nonzero-init gate biases.
+    function-space readings, and an executed control for `Stat.oblique` are open. A normalised read of several
+    streams hands dx a lost direction W ŷ that no share carries, so a directed read after it refuses: `multi_stream`,
+    `hyper`, scaled and near copies. Re-admitting them needs each gradient path's lost direction (a fixed-axes map of
+    its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
+    op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
+    final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
   - Engine-wide, not mHC's: ln_f misses 0.41–0.55 (Adam) / 0.20 (SGD) at 8x16 and 2x32 in every mHC model and in a
     plain embed→norm→MLP→norm→head (0.44): the stream sum's row law (`NORM_STATISTIC_AT_MEAN`); vocab 4 misses
     engine-wide (token collisions), vocab 2's mHC stack too (W_res1 2.0x).

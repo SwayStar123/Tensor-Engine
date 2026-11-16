@@ -1181,6 +1181,8 @@ class ParamStep:
     # over a per-use latent (`latent`): the step at each draw (its law, coherence, Jacobian readings and action ratio the
     # draw's, its response the mixed law's) and the draw's weight; the function-space readings average over them
     drawn: tuple[tuple[float, "ParamStep"], ...] = field(default=(), compare=False, repr=False)
+    # its gain's relative randomized-QMC standard error over that latent (None: not over one)
+    quadrature_error: float | None = None
 
     def over_draws(self, f: Callable[["ParamStep"], float]) -> float:
         """``f`` of the step, averaged over its latent's draws (`drawn`)."""
@@ -1306,8 +1308,11 @@ class StepConstants:
     loss_rows: int = field(kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
-    # each parameter use's gain's relative randomized-QMC standard error over the per-use latent (`latent`); empty: none
-    quadrature_error: Mapping[tuple[str, int], float] = field(default_factory=dict)
+
+    @property
+    def quadrature_error(self) -> dict[tuple[str, int], float]:
+        """Each parameter use's `ParamStep.quadrature_error` (empty: no latent)."""
+        return {key: step.quadrature_error for key, step in self.params.items() if step.quadrature_error is not None}
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -1462,7 +1467,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     sc = composed.sc
     for key, entry in composed.entries.items():
         _law_entries(entry.op, laws[key], entry.transform.entrywise)
-    out = {key: entry.step(key, laws[key], sc) for key, entry in composed.entries.items()}
+    out = {key: replace(entry.step(key, laws[key], sc), quadrature_error=errors.get(key))
+           for key, entry in composed.entries.items()}
     reported_inputs = {t.name: stat for t, stat in composed.inputs.items()
                        if not is_lookup_input(t) or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
@@ -1470,7 +1476,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
                          data, reported_inputs, probe is not None, theory, overridden_inputs=frozenset(input_stats),
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
-                         betas=tuple(betas), loss_rows=sc.loss_rows, quadrature_error=errors)
+                         betas=tuple(betas), loss_rows=sc.loss_rows)
 
 
 @dataclass(frozen=True)

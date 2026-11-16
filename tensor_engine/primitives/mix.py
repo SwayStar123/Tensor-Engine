@@ -97,26 +97,17 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
 
-    from ..latent import ROUNDING
-    # the values perfectly correlated along the summed axis at unequal mean squares (x_o = c_o v: per-stream scaled
-    # copies), to a composed correlation's rounding
-    scale_of = np.sqrt(np.clip(np.diag(x2), 0.0, None))
-    unit = x2 / np.where(np.outer(scale_of, scale_of) > 0, np.outer(scale_of, scale_of), 1.0)
-    scaled_copies = (over > 1 and bool(np.all(1.0 - np.abs(unit) <= ROUNDING))
-                     and not np.allclose(scale_of, scale_of[0], rtol=ROUNDING, atol=0.0))
 
     def backward(g):
         if g.along is None:
             raise UnsupportedFirstStepError(op.kind, op, "a weighted sum of correlated streams whose output gradient's "
                                             "correlation along fixed axes is not derived")
         cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
-        if g.radial != 1.0 and scaled_copies:
-            raise UnsupportedFirstStepError(op.kind, op, "a normalised read of copies of unequal scales along the "
-                                            "summed axis: its gradient is orthogonal to every stream, which one radial "
-                                            "share (`Stat.radial`) does not carry")
         # values: dx_o = scale sum_t w_ot g_t (claim WEIGHTED_SUM_VJP), across uses its fluctuation part weighs the
-        # weights'; a normalised read's orthogonality moves it by O(1 / rest), not carried (exact copies: by the copies'
-        # sum, which reads the whole tensor's share)
+        # weights'. g = h - a (h . y^) y^ (radial share (1 - a)^2) loses W y^ = (W W^T x)^ from dx: x's own direction
+        # over one stream, at g's share; over several not x's, and a read of dx along V loses (2a - a^2) cos^2(y^, V)
+        # of its mean square, up to all of it as V nears y (streams near scaled copies: O(1 / s) for x_o = c_o b + s e).
+        # Its energy moves by O(1 / rest), but no share bounds a directed read: radial None (not derived)
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
@@ -145,7 +136,9 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
-        return tuple(replace(scaled(d, abs(scale)), along=a, radial=1.0) for d, a in ((dw, dw_along), (dx, dx_along)))
+        lost = 1.0 if g.radial == 1.0 else g.radial if over == 1 else None
+        return (replace(scaled(dw, abs(scale)), along=dw_along, radial=1.0),
+                replace(scaled(dx, abs(scale)), along=dx_along, radial=lost))
     return out, backward
 
 

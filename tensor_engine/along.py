@@ -75,12 +75,17 @@ def of_second(second: np.ndarray, mean: float) -> tuple[float, Along]:
     return ms, Along(m, None if len(second) == 1 else second / ms - m * m)     # one entry: nothing to correlate
 
 
-def cancelled(second: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
-    """A second-moment matrix with the coordinates whose mean square is within Higham's rounding bound gamma_n = n eps /
-    (1 - n eps) of ``terms`` (its diagonal's absolute terms, ``n`` the products each sums) set to exactly 0: a cancelled
-    sum's rounding, not a value (its inputs taken exact)."""
+def rounded(second: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
+    """The coordinates of a second-moment matrix whose mean square is within Higham's rounding bound gamma_n = n eps /
+    (1 - n eps) of ``terms`` (its diagonal's absolute terms, ``n`` the products each sums): a cancelled sum's rounding,
+    not a value (its inputs taken exact)."""
     gamma = n * np.finfo(float).eps / (1.0 - n * np.finfo(float).eps)
-    kept = np.diag(second) > gamma * np.diag(terms)
+    return np.diag(second) <= gamma * np.diag(terms)
+
+
+def cancelled(second: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
+    """``second`` with its `rounded` coordinates set to exactly 0."""
+    kept = ~rounded(second, terms, n)
     return second * np.outer(kept, kept)
 
 
