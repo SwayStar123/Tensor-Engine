@@ -432,16 +432,10 @@ def test_a_tangent_step_with_a_zero_vector_on_a_per_row_sphere_is_an_unsupported
         optimizer.step()
 
 
-@pytest.mark.parametrize("probe, message", [
-    (lambda P: P.soap_rotated_spread(torch.zeros(4, 4), torch.eye(4), torch.eye(4)),
-     "a decay needs at least two nonzero rotated energies"),
-    (lambda P: P.linear_effective_positions([[(torch.zeros(3, 4), torch.randn(3, 5))]]),
-     "linear probe has zero gradient diagonal energy"),
-], ids=["rotated-spread", "linear"])
-def test_a_probe_of_a_zero_signal_is_an_unsupported_measurement(probe, message):
-    from tensor_engine import probes
-    with pytest.raises(UnsupportedMeasurementError, match=message):
-        probe(probes)
+def test_a_linear_probe_of_a_zero_gradient_is_an_unsupported_measurement():
+    from tensor_engine.probes import linear_effective_positions
+    with pytest.raises(UnsupportedMeasurementError, match="linear probe has zero gradient diagonal energy"):
+        linear_effective_positions([[(torch.zeros(3, 4), torch.randn(3, 5))]])
 
 
 def test_a_seeded_factor_used_twice_is_refused_and_an_unused_name_is_bad_input():

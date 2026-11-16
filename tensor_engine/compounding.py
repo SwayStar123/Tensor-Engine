@@ -101,7 +101,8 @@ def ratchet_drift(x: float, variance: float, gain: float, grid: Format) -> float
 def ratchet_path(variances: Sequence[float], decay: float, gain: float, grid: Format) -> list[float]:
     """A frozen two-step state's path from zero under per-step gradient variances (MEAN_FIELD_RATCHET)."""
     if not freezes(decay, grid.unit_roundoff):
-        raise DerivationError(f"1 - decay = {1 - decay} exceeds u/2 = {float(grid.unit_roundoff) / 2}: the state is not frozen")
+        raise DerivationError(f"1 - decay = {1 - decay} exceeds u/2 = {float(grid.unit_roundoff) / 2}: the state is "
+                              "not frozen")
     x, path = 0.0, []
     for variance in variances:
         x += ratchet_drift(x, variance, gain, grid)
@@ -191,7 +192,8 @@ def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: Momen
     Blocks and eps inside v are refused: the single-round undamped chi-square law does not model their execution."""
     read, over = _block(statistic)
     if statistic is not None and statistic.damped:
-        raise DerivationError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not derived")
+        raise DerivationError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not "
+                              "derived")
     return float(special.gammainc(read / 2, over * (flush_gradient(gain, tiny) / gradient_rms) ** 2 / 2))   # chi2 CDF
 
 

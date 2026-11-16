@@ -150,7 +150,8 @@ class SpatialPool(Reshape):
         input_shape = reduction_shape(x, name, input_shape)
         reduced = fixed_reduction_dims(x, (2, 3), name, input_shape)
         if any(dim in x.dims for dim in reduced):
-            raise DerivationError(f"{name}: spatial_pool feature-axis reduction is not represented in output dimensions")
+            raise DerivationError(f"{name}: spatial_pool feature-axis reduction is not represented in output "
+                                  "dimensions")
         if (len(input_shape) != 4 or input_shape[0] != "batch"
                 or factors(input_shape[1]) != x.dims):
             raise ValueError(f"{name}: spatial_pool unverified reduction layout for {x.name}; "

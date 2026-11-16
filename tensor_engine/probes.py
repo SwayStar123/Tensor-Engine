@@ -54,7 +54,8 @@ def _adam_metric(parameter: nn.Parameter, group: dict, optimizer) -> Tensor:
         raise ValueError("the Adam metric needs the optimizer (its second-moment state)")
     state = optimizer.state.get(parameter, {})
     if "members" in state:
-        raise UnsupportedMeasurementError("stacked (per-member) optimizer state: pass an explicit parameter-to-diagonal metric")
+        raise UnsupportedMeasurementError("stacked (per-member) optimizer state: pass an explicit "
+                                          "parameter-to-diagonal metric")
     second = state.get("exp_avg_sq", state.get("v"))
     if second is None:
         raise ValueError("the Adam metric requires an initialized second-moment state")
@@ -85,7 +86,8 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
     if metric == "adam":
         return _adam_metric(parameter, group, optimizer)
     if metric in {"muon", "orthogonal"}:
-        raise UnsupportedMeasurementError("Muon's orthogonalisation is not a fixed quadratic metric; B_noise is undefined")
+        raise UnsupportedMeasurementError("Muon's orthogonalisation is not a fixed quadratic metric; B_noise is "
+                                          "undefined")
     if metric != "auto":
         raise ValueError(f"unknown metric {metric!r}")
     if "transform" in group or "direction" in group:
@@ -94,8 +96,9 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
             return None
         if transform.step_form is StepForm.ADAM:
             return _adam_metric(parameter, group, optimizer)
-        raise UnsupportedMeasurementError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so B_noise is "
-                                          "undefined for it; pass metric=<a parameter-to-diagonal mapping> to choose one")
+        raise UnsupportedMeasurementError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so "
+                                          "B_noise is undefined for it; pass metric=<a parameter-to-diagonal mapping> "
+                                          "to choose one")
     if optimizer is None or isinstance(optimizer, torch.optim.SGD):
         return None
     is_adam = isinstance(optimizer, (torch.optim.Adam, torch.optim.AdamW))

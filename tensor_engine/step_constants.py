@@ -853,7 +853,8 @@ def _executed_first(transform, g: np.ndarray, betas) -> np.ndarray:
     bad = ~np.isfinite(u)
     dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
     if np.any(bad & ~dead):
-        raise DerivationError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and columns")
+        raise DerivationError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and "
+                              "columns")
     return np.where(bad, 0.0, u)
 
 

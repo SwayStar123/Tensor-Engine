@@ -936,7 +936,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 continue
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
         if any(y == 0 for v in seeds for y in v):
-            raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
+            raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
+                                              f"{seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1))
         if not math.isfinite(f.slope):
             raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")

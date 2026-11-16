@@ -226,8 +226,9 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         raise DerivationError(f"{name}: {coefficient} is undetermined: {reason}")
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
-        raise UnsupportedMeasurementError(f"codegen supports only plain per-group lr/eps/weight_decay optimizers, but {unsupported} "
-                                          "are updated by an engine transform or sphere: use EngineOptimizer")
+        raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
+                                          f"{unsupported} are updated by an engine transform or sphere: use "
+                                          "EngineOptimizer")
     ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
                                                        "one_minus_beta1", "one_minus_beta2", "multiplier")))
     init = traced.init_plan(model, rules, scale, init_law)

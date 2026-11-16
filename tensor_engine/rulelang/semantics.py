@@ -368,7 +368,8 @@ class _InputNames:
 
 def _eval_Fail(node, env) -> list:
     named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
-    raise DerivationError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op), **named))
+    raise DerivationError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op),
+                                           **named))
 
 
 def _eval_Deviation(node, env) -> list:

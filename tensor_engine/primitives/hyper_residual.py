@@ -176,9 +176,10 @@ class HyperResidual(Primitive):
         producer = mixing.producer
         bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
         if bound is None:
-            raise DerivationError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds the "
-                             "executed matrix as a stream mixing over its source axis (`Primitive.mixing_bound`, e.g. "
-                             "sinkhorn): an unconstrained mixing's products grow geometrically in depth")
+            raise DerivationError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds "
+                                  "the executed matrix as a stream mixing over its source axis "
+                                  "(`Primitive.mixing_bound`, e.g. sinkhorn): an unconstrained mixing's products grow "
+                                  "geometrically in depth")
         from .. import copies
         copy_start = 0 in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer

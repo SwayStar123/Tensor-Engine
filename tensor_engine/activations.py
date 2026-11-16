@@ -363,7 +363,8 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
         return ends[value], {}
     if not parameter.low < value < parameter.high:
         raise DerivationError(f"{fn} with {parameter.option}={value}: its claims hold for {parameter.option} in "
-                              f"[{parameter.low}, {parameter.high}] only (outside it is not monotone, or not 1-Lipschitz)")
+                              f"[{parameter.low}, {parameter.high}] only (outside it is not monotone, or not "
+                              "1-Lipschitz)")
     return fn, {parameter.option: value}
 
 

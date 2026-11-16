@@ -140,7 +140,8 @@ class Relative(Wrapper):
         rms = scaled_l2(weight.to(working_dtype(Formed.FLOAT32, weight.dtype)), mean=True)[1].reshape(())
         if "weight_rms" not in state:
             if rms == 0:
-                raise UnsupportedMeasurementError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")
+                raise UnsupportedMeasurementError(f"transform {self.name}: zero weight at its first step has no scale "
+                                                  "to step relative to")
             state["weight_rms"] = rms
         scale = torch.clamp(rms, self.floor * state["weight_rms"], self.ceiling * state["weight_rms"])
         u = self._inner_step(g, state, t, betas, eps, weight)

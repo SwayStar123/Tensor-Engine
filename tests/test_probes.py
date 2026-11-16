@@ -588,7 +588,7 @@ def test_soap_rotated_decay_ignores_exact_zeros():
     basis = torch.eye(n + 4, dtype=torch.float64)
     left, _ = soap_rotated_spread(gradient, basis, basis)
     assert left.decay == pytest.approx(decay, abs=1e-12)
-    with pytest.raises(ValueError, match="two nonzero"):
+    with pytest.raises(UnsupportedMeasurementError, match="two nonzero"):
         soap_rotated_spread(torch.diag(torch.tensor([1.0, 0.0])), torch.eye(2), torch.eye(2))
 
 

@@ -126,8 +126,8 @@ def within_uses(uses, a):
         return a
     groups = plan(uses, *a.shape)
     if len(groups) != 1:
-        raise UnsupportedMeasurementError(f"{MAX_NORM_STEP.name} (g): one governing use's step is rescaled, not {len(groups)} "
-                                          "groups' (disjoint slices)")
+        raise UnsupportedMeasurementError(f"{MAX_NORM_STEP.name} (g): one governing use's step is rescaled, not "
+                                          f"{len(groups)} groups' (disjoint slices)")
     return rescaled(groups[0][1], a)
 
 

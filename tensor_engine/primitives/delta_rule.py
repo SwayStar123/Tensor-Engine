@@ -429,8 +429,8 @@ class DeltaRule(Primitive):
         if erase and not memory.le(ONE):
             raise DerivationError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
         if is_envelope(memory):
-            raise DerivationError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
-                                  "memory (with the envelope as the memory derive_for fails certification)")
+            raise DerivationError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one "
+                                  "monomial memory (with the envelope as the memory derive_for fails certification)")
         if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")

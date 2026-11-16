@@ -802,7 +802,8 @@ class Traced:
             if param is None:
                 if p.requires_grad or self.base_init.get(self.engine_name(name)) != ("const", 0.0):
                     raise FrontendError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
-                                        "so the engine has no rule for it; make the forward read it, or trace it as a frozen zero")
+                                        "so the engine has no rule for it; make the forward read it, or trace it as a "
+                                        "frozen zero")
                 continue
             sizes = self._built_sizes(param, storage[param.name], ratios, tuple(p.shape))
             if sizes is None:

@@ -516,9 +516,9 @@ class Graph:
                 del self.params[param.name]
             reduced = ", ".join(reductions)
             raise DerivationError(
-                     f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
-                     "downstream parameter-gradient position counts are not represented"
-                 )
+                f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
+                "downstream parameter-gradient position counts are not represented"
+            )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
