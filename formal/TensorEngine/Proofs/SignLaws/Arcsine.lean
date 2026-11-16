@@ -1,14 +1,7 @@
 /- Reductions for the Gaussian sign and orthant laws in `claims/sign_laws.py`. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
-import Mathlib.Analysis.SpecialFunctions.PolarCoord
 import Mathlib.Basic.Real.Sign
 import Mathlib.MeasureTheory.Integral.Gamma
-import Mathlib.MeasureTheory.Integral.Prod
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 open MeasureTheory ProbabilityTheory
 
