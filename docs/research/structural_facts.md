@@ -100,10 +100,10 @@ points: a witness that it is not identically zero) or *open*. Liveness reads *ca
 3. **Dense gradient support** (phase 2, the proof half of O11's check). `validate.dense_gradient_support` witnesses
    coordinates statistically; it refutes only where liveness (the derived demand, or its invariance pass) proves
    coordinates dead on the same build, and reads zeros at every seed that no proof backs as partial (an init's or the
-   data's zero, an algebraic cancellation). The derivation states no dense support where liveness proves a coordinate
-   dead at the graph's base build (`param_geometry.proved_dead`: a fused qkv bias's key slice); a graph the executor
-   cannot rebuild from itself (a trace's batch-broadcast position ids) proves nothing there, and the check on the
-   module does. Deciding *where* the dense entry law applies (per slice, a routed member) stays declared until phase 3.
+   data's zero, an algebraic cancellation). The derivation still states the premise where liveness proves a
+   coordinate dead (a fused qkv bias's key slice): a proof inside every derivation cost 2.5x on derivation-heavy tests
+   and ran the model during derivation. Deciding *where* the dense entry law applies (per slice, a routed member)
+   stays declared until phase 3, which also settles this.
 4. **Absorption.** A change of operand k is absorbed exactly iff the JVP with only tangent k varying is *zero*. The
    refuted cases are equalities between entries upstream (lerp of equal operands; values equal at every key), so the
    leaves need relations: value numbers (`Step.same`) and copy labels per axis. Cancellation invariances (a softmax's

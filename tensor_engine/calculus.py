@@ -152,8 +152,8 @@ class Optimizer:
             return ("coupled-l2-statistic: moments read g + lambda W, whose joint entry scale, support and law "
                     "are not derived from the data gradient")
         if statistics and not isinstance(statistics, str) and geometry.gradient_support not in ("full", "columns"):
-            return ("gradient-support-statistic: no full or column support (none primitive-declared, or a "
-                    "coordinate proved dead); the stored statistic's support and scale are not derived")
+            return ("gradient-support-statistic: no primitive-declared full or column support; "
+                    "the stored statistic's support and scale are not derived")
         return statistics
 
     def coupled_l2_decay(self, param, geometry: ParamGeometry) -> float | None:

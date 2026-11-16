@@ -68,11 +68,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
     spectral law.
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
-    ViT; findings 2026-11-16), now on a liveness proof, and the derivation no longer states dense support where
-    liveness proves a coordinate dead at the base build (O13). Open: derive gradient support per slice (the query and
-    value slices are dense), a derive-time proof for traces the executor cannot rebuild alone (GPT-2's
-    batch-broadcast position ids), and proofs of cancellations no declared invariance covers (a normalised row's
-    mean: zero at every seed, partial). Data-gated checks (uniform ids,
+    ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a
+    liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during
+    derivation) is not the way; derive gradient support per slice (O13 phase 3: the query and value slices are
+    dense); proofs of cancellations no declared invariance covers (a normalised row's mean: zero at every seed,
+    partial). Data-gated checks (uniform ids,
     spread attention, use-sum noncancellation) stay unmeasured until the user declares data (`inputs_are_data`).
   - **O12 Pool waste.** Push after every commit; ccpool: resume a stalled task from its branch (28 % of tasks stalled
     or stopped). The repository part is done (the map is train-only, the derivation golden per model).

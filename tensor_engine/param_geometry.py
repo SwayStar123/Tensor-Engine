@@ -17,7 +17,7 @@ one-hot dim grows. The optimizer calculus and the fan-in predicates read that; t
 
 Detached applications contribute to the forward norm, but not gradient support, use counts or input-set bounds.
 Dense entry/batch laws and stored-statistic scales require primitive-declared full support of every gradient
-application (or one column lookup's), with no coordinate liveness proves dead at the base build (`proved_dead`).
+application (or one column lookup's).
 
 Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off its forward uses:
 every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
@@ -288,7 +288,7 @@ class ParamGeometry:
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
     ``lookup_only``: every gradient-contributing use is a column lookup in the stored orientation;
     ``gradient_support``: full where every gradient application declares it, columns for one column lookup (None:
-    unproved, or liveness proves a coordinate dead at the base build: `proved_dead`);
+    unproved);
     ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses, each times the layers a
     depth-tied use reading its stream runs in: `_tied_layers`) in its gradient, as an
@@ -493,7 +493,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
         uses.setdefault(op.param.name, []).append(stored and lookup)
-    out, dead = {}, proved_dead(graph)
+    out = {}
     for name, p in graph.params.items():
         try:
             count, base_uses = summed("hard use counts", counts.get(name, [(ONE, None)]))
@@ -507,37 +507,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  None if name in dead else _support(supports.get(name, ())))
+                                  _support(supports.get(name, ())))
     return out
-
-
-PROVED_ENTRIES = 1 << 20    # the largest base build `proved_dead` interprets (parameter and input entries)
-
-
-def proved_dead(graph: Graph) -> frozenset[str]:
-    """The parameters with a coordinate `liveness` proves dead (`Liveness.proved`: the derived demand, or an exact
-    invariance) at the graph's base build (every dim's base size): their declared support does not hold there
-    (`DENSE_GRADIENT_SUPPORT`). A fact of that build: a dim of size 1 there (a softmax over one entry) may make dead
-    what a larger one reads; dropping the support then refuses its readers. None proved where some dim has no base
-    size, its forward does not execute there (`liveness.Unexecuted`), or its parameters and inputs hold more than
-    `PROVED_ENTRIES` entries (the interpreter's per-byte bookkeeping would not fit in memory)."""
-    from . import rule_memo
-    from .liveness import Unexecuted, executed, liveness
-    sizes = {name: dim.base_size for name, dim in graph.dims.items()}
-    if None in sizes.values():
-        return frozenset()
-
-    def compute():
-        model, inputs = executed(graph, sizes)
-        entries = sum(p.numel() for p in model.parameters()) + sum(x.numel() for x in inputs.values())
-        if entries > PROVED_ENTRIES:
-            return frozenset()
-        try:
-            live = liveness(model, inputs=inputs)
-        except Unexecuted:
-            return frozenset()
-        return frozenset(key.rsplit("__", 1)[0] for key in live.params if live.proved(key).any())
-    return rule_memo.once(("proved dead", graph), graph, compute)
 
 
 # ----- predicates on geometry (what presets assign by) ----------------------------------------------------------
