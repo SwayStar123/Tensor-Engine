@@ -432,8 +432,9 @@ def sum_flags(parts: Sequence[Stat], scales: Sequence[Mono | None] | None = None
 def fixed_draw(op, rms: float) -> bool:
     """Whether ``op``'s own parameter makes its nonzero output's cross-position inner products a function of a
     fixed-size random draw (`Stat.random_gram`): a parameter drawn at init (not zero, constant, kept or pretrained)
-    that is itself of fixed size (a bias or gain over fixed dims, the same draw along every growing output dim) or
-    whose outputs are (a fixed number of random features, whatever the input)."""
+    that is itself of fixed size (a bias over fixed dims, the same draw along every growing output dim; a fixed-size
+    map on a growing carried axis, its Gram tr(W^T W S)) or whose outputs are (a fixed number of random features,
+    whatever the input). Conservative where such a draw leaves the Gram alike (over-gates, never under)."""
     from .graph import total_size
     from .primitives import differs_at_init
     from .primitives.linear import drawn
@@ -1708,8 +1709,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                             positions=positions, score_classes=classes, along=along,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
-                            random_gram=fixed_draw(op, y[0]) or (any(x.random_gram for x in xs)
-                                                                 if rule.random_gram is None else rule.random_gram),
+                            random_gram=(rule.random_gram if rule.random_gram is not None
+                                         else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, **atoms))
     return rule, stat
 

@@ -18,7 +18,7 @@ import torch
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import fixed_draw, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
@@ -50,7 +50,8 @@ READS = {"moe_gate": ("moe", "moe")}
 CONCENTRATES = {"heads": True, "head_dim": True, "control": False, "bottleneck_heads": False,
                 "bottleneck_head_dim": False, "moe": True, "moe_gate": True, "sigmoid_layer": False,
                 "softmax_layer": False, "zero_sum": False, "drawn_sum": True, "v_bias": False, "q_bias": False}
-# widths the executed CV is compared at, where not `WIDTHS`: a q bias's floor (~0.10) shows past width 64
+# widths the executed CV is compared at, where not `WIDTHS`: a q bias's CV 0.63, 0.24, 0.13 at 1, 8, 64 fits
+# sqrt(c^2 + a^2 / w) with c ~ 0.10, which predicts 0.82 from 64 to 512 before it was run (0.84; the null's 0.35)
 WIDTHS_OF = {"q_bias": (64.0, 512.0)}
 
 
@@ -221,6 +222,22 @@ def test_a_fixed_size_draw_reaches_the_values_gram_only_where_it_survives():
     assert m.forward_scale("up").get("width") < 0
     stats = step_constants(m, ADAM, betas=DEFAULT_BETAS, seq_len=SEQ).forward
     assert stats["up"][0].random_gram and not stats["res_b"][0].random_gram
+
+
+def test_a_fixed_size_draw_is_read_from_any_op_s_own_parameter():
+    """`step_constants.fixed_draw`: a drawn bias over fixed dims and a fixed-size map on a growing carried axis are
+    fixed-size draws, as is any drawn map onto fixed-size outputs; a zero-init bias, a map from a growing fan-in onto
+    fixed dims carried along growing heads (independent per head) and a norm gain (ones) are not."""
+    g = Graph()
+    vocab, d, heads, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    x = g.linear(g.input("tokens", vocab), (heads, k), "embed")
+    flags = {"b": g.bias(x, "b", dims=(k,), zero_init=False), "b0": g.bias(x, "b0", dims=(k,)),
+             "fixed_fan": g.linear(x, k, "fixed_fan", over=(k,)), "out": g.linear(x, g.dim("m"), "out"),
+             "growing_fan": g.linear(g.linear(g.input("ids", vocab), (heads, d), "wide"), k, "growing_fan",
+                                     over=(d,)),
+             "gain": g.norm(x, "gain", over=(k,))}
+    found = {name: fixed_draw(t.producer, 1.0) for name, t in flags.items()}
+    assert found == {"b": True, "b0": False, "fixed_fan": True, "out": True, "growing_fan": False, "gain": False}
 
 
 def test_dropped_softmax_weights_and_heads_sharing_a_drawn_query_key_gram_gate():
