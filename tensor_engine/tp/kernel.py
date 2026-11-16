@@ -7,11 +7,13 @@ At r^0 the logits are deterministic, so the loss gradient is; each group's gradi
 transform's `LimitRule.kernel_gain`, at r^0 (below: the step does not move the logits; above: they grow). The same
 contraction with a class's one-hot as the held-out rows' seed gives the logits' first-order change fdot along the step,
 and b = sum_h w_h fdot(h)^T H(h) fdot(h), H the cross-entropy Hessian at the r^0 logits (`READOUT_CURVATURE_FREE`).
+`row_kernels` exposes the class-free row kernel k behind a and b for an estimator that integrates the labels.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+import itertools
 import math
 
 import numpy as np
@@ -21,11 +23,13 @@ from .. import torch_ops
 from ..assumptions import KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, READOUT_CURVATURE_FREE, DataLaw, Stated
 from ..errors import KernelRefused, LimitUnsupported
 from ..parameterization import Status
+from ..primitives import of
 from ..primitives.linear import executes_plain_linear
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
 from .kappa import REPLICAS, _NO_GRADIENT, _class_constant, _uniform_targets, probe, unrun
 from .law import Law, Num, Recursion
+from .limits import _bilinear
 from .program import LimitModel
 
 
@@ -186,9 +190,11 @@ class Gradient:
         batch = np.indices(sizes)[rows.index("B")].reshape(-1)
         return Gradient(recursion, batch, batch >= step, batch < step, factors)
 
-    def at(self, element: int) -> Gradient:
-        """The held-out rows restricted to batch element ``element``'s (a, linear in them, is the sum over these)."""
-        return replace(self, held=self.held & (self.batch == element))
+    def at(self, element: int, step: int | None = None) -> Gradient:
+        """The held-out rows restricted to batch element ``element``'s (a, linear in them, is the sum over these), the
+        step rows to element ``step``'s where given (likewise)."""
+        return replace(self, held=self.held & (self.batch == element),
+                       step=self.step if step is None else self.step & (self.batch == step))
 
     def gram(self, k: int) -> tuple[Num, Fraction]:
         """Factor k's (coefficient, exponent) of sum over its entries of f(r) f(r') over row pairs."""
@@ -293,7 +299,181 @@ def _curvature(probe: _Probe, fdot: Num) -> Num:
     return ((fdot * fdot * p).map(lambda x: x.sum(-1)) + -(mean * mean)).map(np.sum) * weight
 
 
+# ----- the row kernel --------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class RowStatistic:
+    """A normaliser's statistic and scale per row (see `row_kernels`), each the coefficient of r^its exponent."""
+    statistic: Num
+    statistic_exp: Fraction
+    scale: Num
+    scale_exp: Fraction
+
+
+@dataclass(frozen=True)
+class RowReplica:
+    """One replica draw's row kernel of a group (see `row_kernels`)."""
+    k: np.ndarray
+    k_error: np.ndarray
+    lam: float
+    q: np.ndarray
+    v: np.ndarray
+    train_rows: np.ndarray
+    held_rows: np.ndarray
+    normalisers: dict
+
+
+@dataclass(frozen=True)
+class RowKernels:
+    """A group's row kernel per replica draw and what it rests on (see `row_kernels`)."""
+    replicas: tuple[RowReplica, ...]
+    stated: tuple[Stated, ...]
+
+
+_NONLINEAR = ("its first step is not linear in the gradient (`LimitRule.kernel_scale`): its hidden law then depends on "
+              "the training targets' equality pattern, not on the class Gram r^T r' alone, so the targets are sampled, "
+              "not integrated")
+
+
+def _kernels(probe: _Probe, scales: dict) -> dict[str, Num | KernelRefused]:
+    """Each group's (``scales``: name -> its `LimitRule.kernel_scale`) k over (held-out element, position, step element,
+    position) at unit scale. a is linear in the seeds' class Gram (the untied Gaussian readout's backward is an image of
+    it), so one backward per position pair (j, t) seeds class 0 with 1 at position j of every held-out element and t
+    of every step element; batch elements never mix, so a's contraction over held-out element e's and step element
+    s's rows (`Gradient.at`) is k between (e, j) and (s, t)."""
+    elements, positions, _ = probe.p[probe.step:].shape
+    shape = (elements, positions, probe.step, positions)
+    values = {h: np.zeros(shape) for h in scales}
+    errors = {h: np.zeros(shape) for h in scales}
+    out: dict[str, KernelRefused] = {}
+    for j, t in itertools.product(range(positions), repeat=2):
+        seed = np.zeros(probe.p.shape)
+        seed[:probe.step, t, 0] = 1.0
+        seed[probe.step:, j, 0] = 1.0
+        records = probe.recursion.backward({probe.key: Law.constant(seed, probe.axes)})
+        for h in (h for h in scales if h not in out):
+            try:
+                gradient = _gradient(probe.recursion, records, h, probe.step)
+                for e, s in itertools.product(range(elements), range(probe.step)):
+                    value, exp = _bilinear(gradient.at(probe.step + e, s), 1.0, scales[h][1])
+                    if exp is not None and exp > 0:
+                        raise KernelRefused(f"its coefficient grows like r^{exp}")
+                    if exp == 0:
+                        values[h][e, j, s, t], errors[h][e, j, s, t] = float(value.v), float(value.e)
+            except KernelRefused as why:
+                out[h] = KernelRefused(f"its row kernel: {why}")
+    flat = (elements * positions, probe.step * positions)
+    return {h: out.get(h, Num(values[h].reshape(flat), errors[h].reshape(flat))) for h in scales}
+
+
+def _normalisers(recursion: Recursion) -> dict[str, RowStatistic | Undetermined]:
+    """Each op's forward statistic per row (`Primitive.kernel_statistics`) by "output@layer", or why undetermined."""
+    out = {}
+    for op, layer, block in recursion.ran:
+        name = f"{op.output.name}@{layer}"
+        xs = [recursion.values[recursion.limit._key(x, layer, block)] for x in op.inputs]
+        try:
+            found = of(op).kernel_statistics(op, recursion, xs, layer, name)
+        except KernelRefused as why:
+            found = Undetermined(str(why))
+        if found is not None:
+            out[name] = found
+    return out
+
+
+def _rows(elements: int, positions: int) -> np.ndarray:
+    """Each row's (sequence, position), sequence-major."""
+    return np.indices((elements, positions)).reshape(2, -1).T
+
+
+def row_kernels(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
+                replicas: int = REPLICAS, seed: int = 0, groups=None) -> dict[str, RowKernels | Undetermined]:
+    """Every stepped group's (of ``groups``, default all) row kernel at init: the class-free part of its exact a and b
+    (`first_order_gains`, the same replica draws), or why it is undetermined. At the r^0 logits (0 under the readout
+    checks below) class c's residual is r_c = 1/K - e_c. Per replica (`RowReplica`):
+
+    - ``k`` (held-out rows x step rows, float64) and ``k_error``, an entrywise bound (`KERNEL_FIRST_ORDER_ERROR`): the
+      group's tangent at held-out row a with step targets y is fdot_a = -lam sum_i q_i k_ai r_{y_i}, so
+      a = lam sum_a v_a sum_i q_i k_ai r_{y_a}^T r_{y_i} and b = sum_a v_a fdot_a^T H0 fdot_a, H0 = I/K - 1 1^T/K^2
+      (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K; for the readout's own step k_ai is its features'
+      <h_a, h_i> / n coefficient);
+    - ``lam`` the step's scalar factor (`LimitRule.kernel_scale`); ``q``, ``v`` the step and held-out rows' weights
+      (the loss mean's);
+    - ``train_rows``, ``held_rows``: each row's (sequence, position) in its probe batch, the order of k's columns and
+      rows (the targets are i.i.d. per row, `DataLaw`);
+    - ``normalisers``: each normaliser's (`Primitive.kernel_statistics`, "output@layer") `RowStatistic`: its statistic
+      (mean square, centred for LayerNorm; sum of squares for L2) and the scale its input is divided by
+      (sqrt(statistic + eps); eps alone below the statistic's order) over its input's rows (the step batch's, then the
+      held-out batch's, then fixed axes), each with its error; or why undetermined.
+
+    Refused where `first_order_gains`' a is, where the loss input is not an untied readout's output (`_readout`; its
+    `kernel` refuses a tied, forward-read or non-Gaussian readout) and where the step is not linear in the gradient
+    (`_NONLINEAR`)."""
+    groups, limit = _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups)
+    premise = limit if isinstance(limit, str) else _readout(limit)
+    if premise:
+        return {h: Undetermined(premise) for h in groups}
+    found: dict[str, list] = {h: [] for h in groups}
+    refused: dict[str, str] = {}
+    for replica, gains in _draws(model, limit, groups, batch, seq_len, data, seed, replicas, refused):
+        scales = {h: limit.hyper[h].transform.limit_rule().kernel_scale(gradient, limit.hyper[h])
+                  for h, (gradient, _) in gains.items()}
+        refused.update({h: _NONLINEAR for h, scale in scales.items() if scale is None})
+        normalisers = _normalisers(replica.recursion)
+        positions = replica.p.shape[1]
+        weight = np.full(batch * positions, 1 / (batch * positions))
+        for h, k in _kernels(replica, {h: s for h, s in scales.items() if s is not None}).items():
+            if isinstance(k, KernelRefused):
+                refused[h] = str(k)
+                continue
+            found[h].append(RowReplica(k.v, k.e, float(scales[h][0]), weight, weight, _rows(batch, positions),
+                                       _rows(batch, positions), normalisers))
+    return {h: Undetermined(refused[h]) if h in refused else
+            RowKernels(tuple(found[h]), (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, READOUT_CURVATURE_FREE))
+            for h in groups}
+
+
 # ----- the entry point -------------------------------------------------------------------------------------------------
+
+def _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups) -> tuple[list, LimitModel | str]:
+    """The stepped groups of ``groups`` (default all) and the model's `LimitModel`, or why the limit does not run it."""
+    if replicas < 1:
+        raise ValueError("at least one replica")
+    probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
+    groups = [name for name, rule in model.rules.items()
+              if rule.status is Status.STEPPED and (groups is None or name in groups)]
+    why = unrun(model)
+    if why:
+        return groups, f"the limit does not run this model: {why}"
+    try:
+        return groups, LimitModel(model.graph, model.derivation, model.rules, optimizer, dict(model.shape.base),
+                                  dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0,
+                                  base_eps=DEFAULT_EPS, betas=betas, virtual=1, sample=1, seed=seed)
+    except LimitUnsupported as e:
+        return groups, f"the limit has no rule for this model: {e}"
+
+
+def _draws(model, limit, groups, batch, seq_len, data, seed, replicas, refused: dict):
+    """Each replica draw's (seeds ``seed`` onwards, `kappa.first_steps`' probe batches) `_Probe` and every live group's
+    (`Gradient`, a); a group's first refusal lands in ``refused`` (every group's where the draw's is, ending them)."""
+    for r in range(seed, seed + replicas):
+        gen = torch.Generator().manual_seed(r)
+        batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
+        try:
+            replica = _replica(limit, batches, data)
+        except KernelRefused as e:
+            refused.update({h: str(e) for h in groups if h not in refused})
+            return
+        records = replica.backward(replica.residual[replica.step:])
+        gains = {}
+        for h in (h for h in groups if h not in refused):
+            try:
+                gradient = _gradient(replica.recursion, records, h, batch)
+                gains[h] = gradient, _gain(gradient, limit.hyper[h])
+            except KernelRefused as e:
+                refused[h] = str(e)
+        yield replica, gains
+
 
 def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                       replicas: int = REPLICAS, seed: int = 0, groups=None,
@@ -302,53 +482,24 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
     ``optimizer``, over the replica draws of `kappa.first_steps` (seeds ``seed`` onwards, its probe batches), or why it
     is undetermined; with ``curvature`` also its exact b (`ExactGain.b`): refused where fdot is, where the update jumps
     on the gradient's zero set (`LimitRule.kernel_jump`) or where the loss input is not a readout's output."""
-    if replicas < 1:
-        raise ValueError("at least one replica")
-    probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
-    groups = [name for name, rule in model.rules.items()
-              if rule.status is Status.STEPPED and (groups is None or name in groups)]
-    why = unrun(model)
-    if why:
-        return {h: Undetermined(f"the limit does not run this model: {why}") for h in groups}
-    try:
-        limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, dict(model.shape.base),
-                           dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
-                           betas=betas, virtual=1, sample=1, seed=seed)
-    except LimitUnsupported as e:
-        return {h: Undetermined(f"the limit has no rule for this model: {e}") for h in groups}
+    groups, limit = _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups)
+    if isinstance(limit, str):
+        return {h: Undetermined(limit) for h in groups}
     gains: dict[str, list] = {h: [] for h in groups}
     curvatures: dict[str, list] = {h: [] for h in groups}
     refused: dict[str, str] = {}
-    flat: dict[str, str] = {}       # why b is not determined (a may be)
-    for r in range(seed, seed + replicas):
-        gen = torch.Generator().manual_seed(r)
-        batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-        try:
-            replica = _replica(limit, batches, data)
-        except KernelRefused as e:      # every group's
-            refused.update({h: str(e) for h in groups if h not in refused})
-            break
-        if curvature and r == seed:
-            premise = _readout(limit)
-            flat.update({h: premise for h in groups if premise})
-        records = replica.backward(replica.residual[replica.step:])
-        for h in groups:
-            if h in refused:
-                continue
-            try:
-                gradient = _gradient(replica.recursion, records, h, batch)
-                gains[h].append(_gain(gradient, limit.hyper[h]))
-            except KernelRefused as e:
-                refused[h] = str(e)
-                continue
+    premise = _readout(limit) if curvature else None
+    flat = {h: premise for h in groups} if premise else {}       # why b is not determined (a may be)
+    for replica, live in _draws(model, limit, groups, batch, seq_len, data, seed, replicas, refused):
+        for h, (gradient, gain) in live.items():
+            gains[h].append(gain)
             jump = curvature and h not in flat and limit.hyper[h].transform.limit_rule().kernel_jump(
                 gradient, limit.hyper[h])
             if jump:
                 flat[h] = jump
         if not curvature:
             continue
-        for h, fdot in _tangents(replica, {h: limit.hyper[h] for h in groups
-                                           if h not in refused and h not in flat}).items():
+        for h, fdot in _tangents(replica, {h: limit.hyper[h] for h in live if h not in flat}).items():
             if isinstance(fdot, KernelRefused):
                 flat[h] = str(fdot)
             else:
