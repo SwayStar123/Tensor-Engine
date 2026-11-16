@@ -22,7 +22,7 @@ def routed_count_bounds_identity : Prop :=
       (2 ≤ k → S / Q = 1 + ((k : ℝ) - 1) * ρ ∧ -1 / ((k : ℝ) - 1) ≤ ρ ∧ ρ ≤ 1))
 
 /-- A random element W of any measurable space whose law is invariant under a measurable map sigma (sigma(W) has W's law), and measurable X_e, X_f into R^D with X_e(sigma w) = -X_e(w) and X_f(sigma w) = X_f(w): E <X_e(W), X_f(W)> = 0 (the Bochner integral, which is 0 also when the product is not integrable). With D = 1 and X_f = 1 it is the scalar case: an odd integrand against a reflection-invariant law has mean 0.
-    Used by: not yet consumed: no rule reads rho (primitives.route.ALIGNED_ROUTED_PRODUCT states rho is not derived). Would justify rho = 0 on a frozen stream: the reflection B_e -> -B_e of one member's values preserves the init law and flips that member's product term while keeping the others'; P78 (19), (39), P106 Theorem 1, P117 (68); also P85 (9.1)'s odd gate term. -/
+    Used by: not yet consumed: no rule reads rho (primitives.route.ALIGNED_ROUTED_PRODUCT leaves rho undetermined). Would justify rho = 0 on a frozen stream: the reflection B_e -> -B_e of one member's values preserves the init law and flips that member's product term while keeping the others'; P78 (19), (39), P106 Theorem 1, P117 (68); also P85 (9.1)'s odd gate term. -/
 def reflection_odd_cross_zero_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {E : Type*} [MeasurableSpace E] {D : ℕ} (W : Ω → E) (σ : E → E)
       (Xe Xf : E → Fin D → ℝ),

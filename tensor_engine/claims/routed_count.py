@@ -37,7 +37,7 @@ ROUTED_COUNT_BOUNDS = Claim(
 
 REFLECTION_ODD_CROSS_ZERO = Claim(
     name="reflection_odd_cross_zero",
-    used_by=("not yet consumed: no rule reads rho (primitives.route.ALIGNED_ROUTED_PRODUCT states rho is not derived). "
+    used_by=("not yet consumed: no rule reads rho (primitives.route.ALIGNED_ROUTED_PRODUCT leaves rho undetermined). "
              "Would justify rho = 0 on a frozen stream: the reflection B_e -> -B_e of one member's values preserves "
              "the init law and flips that member's product term while keeping the others'; P78 (19), (39), P106 "
              "Theorem 1, P117 (68); also P85 (9.1)'s odd gate term"),
