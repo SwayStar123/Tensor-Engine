@@ -998,7 +998,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class refuted (G5b); degree > 1 (G7, G8) | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed; Lean's PL / stable forms PARTIAL: G1, G7, G8 |
 | TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab`; `MomBdd` for every JointPL program (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars: deterministic, `StableLipAt` only (`netsor_initial_scalars`), with initial vectors open (G1, G7); Def 7.3 / Rem F.2 by `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31). The theorem is true for JointPL φ, ψ: every degree in prob. (P67, P71 Prop 9, P73 §3), a.s. under every coupling with deterministic initial scalars (P68, P67 §10); with Setup 7.2(3)'s θ →a.s. θ̊, a.s. only on the given space (P70 §4, P73 E1) | PARTIAL: G1, G7, G8 |
 | TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class (every degree, no rank hyp.: G9); PC form (G5b); a.s. (G9); Yang's Z with moments at real ratios (G3); `assm:asRankStab` ⇒ `RankStableG` of `cdc_plus_master_commensurate` not bridged (G4) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G4, G9 |
-| TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3; a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
+| TP4b NE⊗OR⊤ | `nexort_language` (`Programs.Outer`: registers of every order as a GenX input map; exact resampling; NETSOR⊤⁺ embedded), `nexort_master` (in prob., every degree, every order and PL kernel, no rank hyp.: given `MomBdd`, and unconditionally for one orientation per matrix), `nexort_tanh_witness`; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, … | `MomBdd` with both orientations of a matrix (P73 §3); random initial scalars; a.s. / complete; L^p non-Gaussian; Õ(n^-1/2) (G10) | 9a#7 undefined l in the domain | PARTIAL: G10 |
 
 ### Gaps, in dependency order
 
@@ -1068,12 +1068,15 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   with transposes at the same rate. TP1 [L:3811]'s a.s. remark is false (CE 18, tp1 9a#13), and unbalanced transposes
   fail even in probability (CE 21). Lean: `vardim_forward_rate`, `vardim_as_of_summable`, P71's feedback moment bound.
   Math still open: rank-free a.s. feedback at real ratios.
-- **G10 (math closed (refereed), Gaussian; Lean open)** NE⊗OR⊤. P73: OuterNonlin of every order and PL degree, any
+- **G10 (math closed (refereed), Gaussian; Lean partial)** NE⊗OR⊤. P73: OuterNonlin of every order and PL degree, any
   reuse and transposes, no rank hypothesis; in prob., a.s. on the given space under Setup 2.6.3, complete iff the
   initial scalars converge completely ("complete under a.s. initial scalars" refuted). P74: Õ(n^-1/2) scalars and
   dequivalence to iid ket rows when the initial scalars are Õ(n^-1/2) completely; the coupling-free rate from a.s.-only
-  initial scalars is refuted. Lean: a `Programs.Outer` language and its theorems; the non-Gaussian L^p form joins
-  "L4 — universality".
+  initial scalars is refuted. Lean (`nexort_*`): the language, the frozen limit, the outer LLN of every order (uniform
+  conditional LLN by peeling summed rows, not P73's Wasserstein route) and the master theorem in prob. given `MomBdd`,
+  hence for one orientation per matrix. Open: `MomBdd` with both orientations (P73 §3, next: the Schatten recursion
+  (14)–(18) or P71's clipping route on `xO`), random initial scalars (§4), a.s. / complete, P74. The non-Gaussian L^p
+  form joins "L4 — universality".
 
 ### Applications (not in the contract)
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,

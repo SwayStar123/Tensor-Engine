@@ -67,6 +67,7 @@ import TensorEngine.Axioms.NetLaw
 import TensorEngine.Axioms.LoraOnset
 import TensorEngine.Axioms.Lipschitz
 import TensorEngine.Axioms.NoRank
+import TensorEngine.Axioms.Outer
 import TensorEngine.Axioms.ProgramsAS
 import TensorEngine.Axioms.ProgramsModes
 import TensorEngine.Axioms.Universality

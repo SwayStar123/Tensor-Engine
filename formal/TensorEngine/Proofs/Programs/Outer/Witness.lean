@@ -22,7 +22,7 @@ lemma abs_rd_le {m : ℕ} (u : Fin m → ℝ) (i : ℕ) : |rd u i| ≤ ‖u‖ :
   unfold rd
   split_ifs with h
   · exact (Real.norm_eq_abs _).symm.le.trans (norm_le_pi_norm u _)
-  · simpa using norm_nonneg u
+  · simp
 
 lemma rd_sub {m : ℕ} (u u' : Fin m → ℝ) (i : ℕ) : rd u i - rd u' i = rd (u - u') i := by
   unfold rd
