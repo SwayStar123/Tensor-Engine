@@ -1,23 +1,31 @@
-"""`EPS_DAMPED_ONSET`: a damped step's eps sized at the smallest reading of its run (`solve.eps_sizes`), so nothing is
+"""`EPS_DAMPED_ONSET`: a damped step's eps sized at the smallest reading of its run (`solve.size_eps`), so nothing is
 stated, and its fallback where a reading is refused, does not settle or is exactly zero."""
+from dataclasses import replace
+
 import pytest
 
-from tensor_engine import ADAM, derive_for, parts, solve
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale
+from tensor_engine import ADAM, SHAMPOO2, TrainingScale, derive_for, onset, parameterize, parts, solve
+from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, ONSET_EPS_SCHEDULE, Assumptions,
+                                       GradientScale)
+from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, Chain
 from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import Mono
+from tensor_engine.model_zoo.models import transformer
+from tensor_engine.solve import InvalidState
 from tests.test_delta_mixers_gate import mixer, smallest_readings
 from tests.test_fused_slices import Attention, derived
 from tests.test_gradient_peak import normalised_projection
+from tests.tp_models import attention_graph
 
 
 def stated(d) -> set[str]:
     return {name for name, items in d.param_stated.items() if EPS_DAMPED_ONSET in items}
 
 
-def damped(d) -> set[str]:
-    """The damped parameters, as `solve` filters them (not an independent oracle: the other tests compare the stated
-    set with derived gradients)."""
-    return set(solve.damped_params(d, ADAM))
+def damped(d, optimizer=ADAM) -> set[str]:
+    """The parameters whose step has an eps, as `solve` filters them (not an independent oracle: the other tests compare
+    the stated set with derived gradients)."""
+    return set(solve.eps_params(d, optimizer))
 
 
 def test_an_init_sized_eps_sits_at_the_smaller_trained_gradient():
@@ -74,3 +82,85 @@ def test_an_unread_slice_reading_states_every_damped_step(monkeypatch):
     monkeypatch.setattr(parts, "slice_gradients", refused)
     d = derived(lambda w: Attention(w, "chunk"))[1]
     assert stated(d) == damped(d) != set()
+
+
+def test_a_falling_step_keeps_eps_at_its_sizing_gradient_and_states_its_onset():
+    """Shampoo2's matrices step with gradient degree -1 (`calculus.FALLING_STEP`): eps caps them at the training
+    gradient, so where a reading falls below it (attention's W_q / W_k at init) the onset is stated and eps not
+    lowered."""
+    d = derive_for(transformer(), SHAMPOO2)
+    smallest = smallest_readings(d, SHAMPOO2)
+    below = {n for n, g in smallest.items() if g != d.params[n].grad and SHAMPOO2.noise_powers(
+        d.params[n].param, d.params[n].geometry)[0] < 0}
+    assert below and below <= stated(d)
+    assert all((d.params[n].eps_gradient or d.params[n].grad) == d.params[n].grad for n in below)
+
+
+def test_a_step_still_damped_rechecks_the_others_in_the_damped_recurrence(monkeypatch):
+    """Where a step stays unsized (here: a planted zero at the other scale), the others' readings are re-read in the
+    damped recurrence it changes; a reading there below a sized eps states that step too."""
+    real_other, real_orders = solve.evaluate_resolved, onset.orders
+
+    def zero(graph, scales, assumptions, factors, unsettled=False):
+        result = real_other(graph, scales, assumptions, factors, unsettled)
+        if assumptions.gradient_scale is GradientScale.INIT:
+            result.params["W_v"].grad = None
+        return result
+
+    def lowered(d, optimizer, damping=True, reading=None):
+        out = real_orders(d, optimizer, damping, reading)
+        if not damping:
+            return out
+        grad = [dict(step) | {"W_q": step["W_q"] - Mono.of(width=1)} if step.get("W_q") is not None else step
+                for step in out.grad]
+        return replace(out, grad=grad)
+
+    monkeypatch.setattr(solve, "evaluate_resolved", zero)
+    monkeypatch.setattr(onset, "orders", lowered)
+    d = derive_for(mixer(False), ADAM)
+    assert stated(d) == {"W_v", "W_q"}
+
+
+@pytest.mark.parametrize("refused", ["recurrence", "unaligned"])
+def test_a_refused_recurrence_states_every_eps_step(monkeypatch, refused):
+    real = onset.orders
+
+    def planted(d, optimizer, damping=True, reading=None):
+        if refused == "recurrence":
+            raise InvalidState("planted refusal")
+        return replace(real(d, optimizer, damping, reading), unaligned_grad=None)
+
+    monkeypatch.setattr(onset, "orders", planted)
+    d = derive_for(mixer(False), ADAM)
+    assert stated(d) == damped(d) != set()
+
+
+def test_damping_reads_the_damped_recurrence_where_an_eps_is_above_a_reading():
+    """`onset.orders` returns the undamped recurrence only where every eps sits at or below each gradient it meets
+    (`_damps_nothing`); with W_q's eps planted above one, the damped recurrence differs."""
+    d = derive_for(mixer(False), ADAM)
+    free = onset.orders(d, ADAM, damping=False)
+    assert onset.orders(d, ADAM) is free
+    d.params["W_q"].eps_gradient = d.params["W_q"].grad + Mono.of(width=1)
+    assert not onset._damps_nothing(d, ADAM, free)
+    assert onset.orders(d, ADAM) is not free and onset.orders(d, ADAM).update != free.update
+
+
+def test_an_eps_below_the_trained_gradient_states_the_premises_reading_it(monkeypatch):
+    """A premise reading eps against the gradient (here `DAMPING_ABOVE_ROUNDOFF`, planted on every step) fails along
+    width where eps is sized below the trained gradient: stated there (`EPS_BELOW_TRAINED_GRADIENT`), nowhere else."""
+    real = Chain.assumptions_for
+    monkeypatch.setattr(Chain, "assumptions_for", lambda self, p, g: real(self, p, g) + (DAMPING_ABOVE_ROUNDOFF,))
+    d = derive_for(attention_graph(scale_heads=False), ADAM)
+    lowered = {n for n, r in d.params.items() if r.eps_gradient is not None and not r.grad.le(r.eps_gradient)}
+    assert lowered and {n for n, s in d.param_stated.items() if EPS_BELOW_TRAINED_GRADIENT in s} == lowered
+
+
+def test_an_onset_eps_under_the_batch_law_is_stated():
+    """With batch / duration factors, an eps sized below the trained gradient takes the training noise's law, which the
+    first gradients it sits at need not follow: stated on exactly those rules (`ONSET_EPS_SCHEDULE`)."""
+    d = derive_for(attention_graph(scale_heads=False), ADAM)
+    rules = parameterize(d, ADAM, training=TrainingScale())
+    lowered = {n for n, r in d.params.items() if r.eps_gradient is not None and not r.grad.le(r.eps_gradient)}
+    assert lowered and {n for n, rule in rules.items() if ONSET_EPS_SCHEDULE in rule.assumes} == lowered
+    assert not any(ONSET_EPS_SCHEDULE in rule.assumes for rule in parameterize(d, ADAM).values())

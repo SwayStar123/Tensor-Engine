@@ -799,7 +799,7 @@ def test_rank_bottleneck_onset_from_the_graph():
     d = derive_for(g, ADAM)
     sign = orders(d, ADAM, damping=False)
     assert only_transient(sign)
-    # Adam's eps sits at each adapter's smallest reading (`solve.eps_sizes`): damping changes no step
+    # Adam's eps sits at each adapter's smallest reading (`solve.size_eps`): damping changes no step
     assert orders(d, ADAM) is sign
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
@@ -861,7 +861,6 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         return change, tensor_grad, grads
 
     monkeypatch.setattr(module, "state", deficient_state)
-    derivation.orders_memo.clear()      # the derivation's own read, memoised unpatched
     result = module.orders(derivation, SGD, damping=False)
 
     assert result.first("update", "W_h1") is None
@@ -1133,7 +1132,6 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         return change, tensor_grad, grads
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
-    d.orders_memo.clear()       # the derivation's own read, memoised unpatched
     with pytest.raises(RuntimeError, match="max-plus recurrence did not reach a fixed point within") as error:
         onset_module.orders(d, SGD, damping=False)
     assert "changing quantities: update W_" in str(error.value)
@@ -1147,13 +1145,13 @@ def test_orders_skip_parameters_the_loss_ignores():
 
 
 def test_a_sphere_step_breaks_the_saddle():
-    """A sphere-normalised step escapes the saddle, at the undamped recurrence's steps: its eps sits at each adapter's
-    smallest reading (`solve.eps_sizes`)."""
+    """A sphere-normalised step escapes the saddle at the undamped recurrence's steps (W_up_B from its first step, no
+    longer delayed to 3 by an eps above its init gradient): its eps sits at each adapter's smallest reading."""
     g = lora_stack()
     d = derive_for(g, HYPERP)
     o = orders(d, HYPERP, damping=True)
     assert o is orders(d, HYPERP, damping=False)
-    assert None not in (o.first("update", "W_up_A"), o.first("update", "W_up_B"))
+    assert (o.first("update", "W_up_A"), o.first("update", "W_up_B")) == (2, 1)
 
 
 def test_zero_init_attention_output_delays_qkv():

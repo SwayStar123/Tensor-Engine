@@ -30,7 +30,8 @@ PASS = "PASS"
 FAIL = "FAIL"
 NOT_EVALUATED = "NOT_EVALUATED"
 
-# These post-hoc criteria reproduce the descriptive measurements in the findings log.
+# These post-hoc criteria reproduce the descriptive measurements in the findings log; a "step" criterion without a
+# target takes the engine's own update order (`engine_columns`).
 REGISTERED = {
     "P1.1": {"case": "attention", "key": "u:W_q", "step": 1, "target": -1.5, "tol": 0.1},
     "P1.2": {"case": "attention", "key": "dg:W_q", "steps": (2, 10), "target": -1.0, "tol": 0.15},
@@ -41,14 +42,12 @@ REGISTERED = {
               "comparison": True},
     "P1.6": {"case": "attention", "kind": "muon_eps", "eps": (1.0, 1e4), "targets": (0.0, -0.5),
               "tol": (0.15, 0.1), "comparison": True},
-    "P2.1": {"case": "qk_norm", "key": "u:k_norm", "step": 1, "target": -0.5, "tol": 0.1,
-              "expected_failure": True},
+    "P2.1": {"case": "qk_norm", "key": "u:k_norm", "step": 1, "tol": 0.1},
     "P2.2": {"case": "qk_norm", "key": "dg:k_norm", "steps": (2, 10), "target": 0.0, "tol": 0.15,
               "expected_failure": True},
     "P2.3": {"case": "qk_norm", "kind": "small_eps", "eps": 1e-6, "target": 0.0, "tol": 0.1,
               "comparison": True},
-    "P2.4": {"case": "qk_norm_untied", "key": "u:k_norm", "step": 1, "target": -0.5, "tol": 0.1,
-              "expected_failure": True},
+    "P2.4": {"case": "qk_norm_untied", "key": "u:k_norm", "step": 1, "tol": 0.1},
     "P3.1": {"case": "deepseek_v4", "kind": "built_gain", "minimum": 0.5, "expected_failure": True},
     "P3.2": {"case": "deepseek_v4", "kind": "step_ratio", "target": 2.0, "tol": 0.5,
               "expected_failure": True},
@@ -173,7 +172,7 @@ def _mean_at(runs, r, key, step):
     return float(np.mean([sample[key][step - 1] for sample in runs[r]]))
 
 
-def registered_checks(case_name, case, configurations, rs, steps):
+def registered_checks(case_name, case, configurations, rs, steps, engine=None):
     runs = configurations[("adam", 0.02, 1.0)]
     checks = []
     for prediction, criterion in REGISTERED.items():
@@ -232,8 +231,9 @@ def registered_checks(case_name, case, configurations, rs, steps):
                 checks.append((prediction, NOT_EVALUATED, expected, f"needs step {step}"))
                 continue
             observed = _tail_slope(runs, rs, criterion["key"], step)
-            passed = abs(observed - criterion["target"]) <= criterion["tol"]
-            detail = f"tail slope {observed:+.2f}; target {criterion['target']:+.2f} +- {criterion['tol']:.2f}"
+            target = criterion.get("target", engine[criterion["key"].split(":", 1)[1]]["update"][step - 1])
+            passed = abs(observed - target) <= criterion["tol"]
+            detail = f"tail slope {observed:+.2f}; target {target:+.2f} +- {criterion['tol']:.2f}"
         elif "steps" in criterion:
             lo, hi = criterion["steps"]
             if steps < hi:
@@ -354,7 +354,7 @@ def main(argv=None):
             print(f"  {key:16s} step {k + 1:2d}  {ys.mean(1)[-1]:10.3g}  {a:+.2f} +- {sa:.2f} | {b:+.2f} +- {sb:.2f}{pred}",
                   flush=True)
     print("\n== registered predictions")
-    checks = registered_checks(args.case, case, configurations, rs, args.steps)
+    checks = registered_checks(args.case, case, configurations, rs, args.steps, engine)
     for prediction, outcome, expected, detail in checks:
         status = ("EXPECTED-FAIL" if expected and outcome == FAIL else
                   "UNEXPECTED-PASS" if expected and outcome == PASS else outcome)

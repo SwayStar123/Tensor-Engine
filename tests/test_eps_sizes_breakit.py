@@ -1,4 +1,4 @@
-"""Break-it checks of `solve.eps_sizes` (`EPS_DAMPED_ONSET` unstated where eps sits at the run's smallest gradient
+"""Break-it checks of `solve.size_eps` (`EPS_DAMPED_ONSET` unstated where eps sits at the run's smallest gradient
 reading), executed through the shipped path (`GraphModel`, `parameterize`, `param_groups`, `EngineOptimizer`): a
 parameter whose executed eps / Q grows with width at a fixed step beyond the same run's undamped parameters must carry
 `EPS_DAMPED_ONSET`. Q is the damped quantity read off the optimizer state (`experiments.eps_onset_check`)."""
@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from experiments.eps_onset_check import damped_ratio, group_states
-from tensor_engine import ADAM, Graph, Sphere, derive_for, parameterize, solve
+from tensor_engine import ADAM, HYPERP, MUON, Graph, Sphere, derive_for, parameterize, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, GradientScale
 from tensor_engine.errors import DerivationError
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -94,17 +94,19 @@ def test_a_concat_readers_small_column_block_is_eps_damped():
     assert "W_mix" in stated(d), f"W_mix's u columns are eps-damped (eps / Q slope excess {excess}) but unstated"
 
 
-def test_a_normalised_sphere_steps_eps_is_not_sized():
-    """Counterexample. Under `Sphere(ADAM)` W_r and W_e take a normalised step (gradient degree 0), so
-    `solve.damped_params` leaves them out (`below_damping_degree` None): their eps is not sized at the smallest reading
-    but at the training gradient (W_r's: 1), above the init-scale one (n^-1/2) the first steps run at. The executed
-    eps / Q grows like n^1/2 while nothing is stated; the normalisation keeps the step's size, but its direction tends
-    from Adam's to the momentum's (todo R1, "Unstated direction effect of eps")."""
+def test_a_normalised_sphere_steps_eps_is_sized():
+    """Was a counterexample: under `Sphere(ADAM)` W_r and W_e take a normalised step (gradient degree 0, no
+    `below_damping_degree`), and their eps stayed at the training gradient (W_r's: 1), above the init-scale one
+    (n^-1/2) the first steps run at: the executed eps / Q grew like n^1/2, unstated. Every step with an eps is now sized
+    (`solve.eps_params`): W_r's eps sits at its smallest reading, its executed eps / Q does not grow beyond the null,
+    and nothing is stated on it (nor under Muon's sphere or HyperP)."""
+    for optimizer in (Sphere(MUON, edge=ADAM), HYPERP):
+        d = derive_for(at_measurement(bottleneck(), BASE, {}, batch=BATCH, seq=SEQ), optimizer)
+        assert "W_r" not in stated(d) and d.params["W_r"].eps_gradient.strictly_below(d.params["W_r"].grad)
     d = derive_for(at_measurement(bottleneck(), BASE, {}, batch=BATCH, seq=SEQ), Sphere(ADAM))
+    assert "W_r" not in stated(d) and d.params["W_r"].eps_gradient.strictly_below(d.params["W_r"].grad)
     s = slopes(d, Sphere(ADAM), {"W_r": None, "W_in": None, "W_mix": None})
-    excess = s["W_r"] - np.maximum(s["W_in"], s["W_mix"])
-    assert excess.min() > EXCESS, s
-    assert "W_r" in stated(d), f"W_r's eps dominates its damped quantity (eps / Q slope excess {excess}), unstated"
+    assert (s["W_r"] - np.maximum(s["W_in"], s["W_mix"])).max() < EXCESS / 2, s
 
 
 def test_a_refused_init_reading_states_a_real_damping(monkeypatch):

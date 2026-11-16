@@ -646,12 +646,24 @@ INIT_SIZED_STEP = Stated(
 
 EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
-    "a damped step's eps is sized at the smallest gradient of its run (both gradient scales, its row slices' where its "
-    "eps is per row block, each step of the onset recurrence: `solve.eps_sizes`), so it damps no step; stated where "
-    "it may still damp one: a reading is refused, not settled or exactly zero, a falling step keeps eps at its sizing "
-    "gradient (`calculus.FALLING_STEP`), or a step still damped lowers another's gradient below its eps. There the "
-    "derived update is reached only once the gradient grows back, which is not derived (a closed loop of damped steps "
-    "stays damped at every fixed step in the Tensor Programs limit)")
+    "a step's eps is sized at the smallest gradient of its run (both gradient scales; where eps is per entry its row "
+    "slices', also at each step of the split graph; each step of the onset recurrence: `solve.size_eps`), so it damps "
+    "no step; stated where it may still damp one: a reading is refused, not settled or exactly zero, a falling step "
+    "keeps eps at its sizing gradient (`calculus.FALLING_STEP`), a concat's column blocks it reads are not read, or a "
+    "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
+    "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
+    "Tensor Programs limit)")
+
+EPS_BELOW_TRAINED_GRADIENT = Stated(
+    "eps below the trained gradient",
+    "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "
+    "a premise reading eps against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds "
+    "only up to a width ratio, which is not derived")
+
+ONSET_EPS_SCHEDULE = Stated(
+    "onset eps under the batch law",
+    "an eps sized at an onset reading below the trained gradient takes the training noise's batch / duration factor "
+    "(`sde`); the first gradients it sits at may be dominated by their mean, whose batch law differs: not derived")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",

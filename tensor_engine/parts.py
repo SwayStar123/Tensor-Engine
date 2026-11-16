@@ -106,7 +106,7 @@ class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
     # parameter -> slice -> its update over the rule (moved slices only)
     shifts: dict[str, dict[str, Mono]] = field(default_factory=dict)
-    # parameter -> its smallest slice's gradient, at or above its eps size (`solve.eps_sizes` lowers it further)
+    # parameter -> its smallest slice's gradient, at or above its eps size (`solve.size_eps` lowers it further)
     eps_gradients: dict[str, Mono | Envelope] = field(default_factory=dict)
     issues: list[NotDerived] = field(default_factory=list)      # the steps not derived, or moving a slice above its rule
     stated: tuple[Stated, ...] = ()
@@ -225,6 +225,26 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None,
     for name, grad in _gradients_by_slice(d, slices, gradient_scale).items():
         if (param := slices.parts[name].param) in d.params:
             found.setdefault(param, []).append(grad)
+    return found
+
+
+def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mono]]:
+    """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
+    (`onset.orders`, aligned and not), a step before a slice's onset left out. Refused (`solve.DerivationError`) where
+    the split graph's evaluation or either recurrence is."""
+    slices = slices or slices_of(d.graph)
+    if slices.graph is None:
+        return {}
+    from .onset import orders       # cycle: onset imports solve, which imports this module
+    at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies)
+    run = orders(at, optimizer, damping=False)
+    if run.unaligned_grad is None:
+        raise solve.DerivationError("the split graph's unaligned onset recurrence refused a state")
+    found: dict[str, list[Mono]] = {}
+    for name, part in slices.parts.items():
+        if part.param in d.params:
+            found.setdefault(part.param, []).extend(
+                step[name] for step in (*run.grad, *run.unaligned_grad) if step.get(name) is not None)
     return found
 
 

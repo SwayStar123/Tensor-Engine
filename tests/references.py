@@ -391,6 +391,14 @@ MSSP_ROUTER_REGIME_III = {
     "init_std": n("-1/2"), "multiplier": ONE, "sgd_lr": ONE, "adam_lr": n(-1), "adam_eps": n(-1),
 }
 
+for _regime in ("MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III"):
+    KNOWN_DISAGREEMENTS[(_regime, "gate", "adam_eps")] = (
+        "MSSP's faithfulness desideratum sizes Adam's eps at the layerwise gradient RMS at some t > 0 "
+        "(`docs/papers/moe_mss.md:38`, [main:817-821]), the trained gradient. The engine sizes it at the smallest "
+        "gradient of the run (`solve.size_eps`): the router's init-scale gradient is n^-1/2 below its trained one, so "
+        "its eps is n^-1/2 lower and damps no step, where the paper's eps-damps the router's first steps. A differing "
+        "desideratum, not an engine bug.")
+
 # Depth: how residual blocks' per-step contributions add over the L blocks ("aligned": L, "independent": sqrt L) and the
 # branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own
 # update, "prop" = a stream change propagated through a block's init weights. A paper with no statement has no entry.

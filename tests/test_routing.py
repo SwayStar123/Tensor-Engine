@@ -163,16 +163,17 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     one, minus_half, minus_one = Mono(), Mono.of(width=F_(-1, 2)), Mono.of(width=-1)
 
     assert fixed_adam["gate"].init_std == minus_one and fixed_adam["gate"].multiplier == one
-    # eps sits at the gate's smallest reading (`solve.eps_sizes`): its init gradient, below the trained one
+    # eps sits at the gate's init-scale gradient (`solve.size_eps`), below its trained one
     for d, rules in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
                      (regime_iii_derivation, regime_iii_adam)):
-        gate = d.params["gate"]
-        assert rules["gate"].eps == gate.eps_gradient and gate.eps_gradient.strictly_below(gate.grad)
-    assert fixed_adam["gate"].lr == minus_one
+        at_init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
+                                    d.evaluated_factors).params["gate"].grad
+        assert rules["gate"].eps == rules["gate"].multiplier + at_init and at_init.strictly_below(d.params["gate"].grad)
+    assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
-    assert fixed_topk_adam["gate"].lr == minus_one
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -185,19 +186,17 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     unit = parameterize(fixed_derivation, ADAM, UnitInit())["gate"]
     for quantity, field in (("init_std", "init_std"), ("multiplier", "multiplier"), ("adam_lr", "lr")):
         assert getattr(unit, field) == ref.MUP_MOE_ROUTER_FIXED[quantity]
-    assert unit.eps == unit.multiplier + fixed_adam["gate"].eps
+    assert unit.eps == unit.multiplier + fixed_adam["gate"].eps == Mono.of(width=F_(-3, 2))
 
     # MSSP Regime III grows M, K, N and N_e together. Under that assumption the four attributed init / lr rules
-    # agree; the former two disagreements came from holding K fixed. Adam's eps disagrees: the paper's tracks the
-    # trained gradient, the engine's the gate's smaller init one (`solve.eps_sizes`), lower by exactly that gap.
-    for d, adam, sgd, table in (
-        (fixed_derivation, fixed_adam, fixed_sgd, ref.MSSP_ROUTER_REGIME_I),
-        (regime_iii_derivation, regime_iii_adam, regime_iii_sgd, ref.MSSP_ROUTER_REGIME_III),
-    ):
+    # agree; the former two disagreements came from holding K fixed. Adam's eps is a recorded disagreement.
+    for name, adam, sgd in (("MSSP_ROUTER_REGIME_I", fixed_adam, fixed_sgd),
+                            ("MSSP_ROUTER_REGIME_III", regime_iii_adam, regime_iii_sgd)):
+        table = getattr(ref, name)
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier,
                   "adam_lr": adam["gate"].lr, "adam_eps": adam["gate"].eps, "sgd_lr": sgd["gate"].lr}
-        gate = d.params["gate"]
-        assert engine == table | {"adam_eps": table["adam_eps"] + gate.eps_gradient - gate.grad}
+        for quantity, value in table.items():
+            assert (engine[quantity] != value) is ((name, "gate", quantity) in ref.KNOWN_DISAGREEMENTS), quantity
 
     # Complete-μE (weights renormalised over the active experts, `docs/papers/complete_mue.md`, its reference k >= 2)
     # disagrees when experts are fixed, but agrees on init/LR when they grow with width.

@@ -63,7 +63,7 @@ by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width dem
 fixed-rank gate Adam's ε leaves lazy in the limit (open). Fixed-rank keys' erasure horizon is r/h, not dk/h, but
 that explains neither miss (the control does not erase; KDA's dk is fixed). Trained delta-rule memory is read aligned only as a stated
 upper bound over a growing memory (P53). A tied head's n^-1 in
-fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.eps_sizes`). Trained
+fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Trained
 delta-rule memory is read aligned only as a stated upper bound over a growing memory (P53). A tied head's n^-1 in
 the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
@@ -363,7 +363,9 @@ before they are relied on.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm. L2 over a batch or position axis reads that axis's count at the run's shape.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
-  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
+  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. Since
+  2026-11-15 ε sits at the run's smallest gradient (`solve.size_eps`), so this holds only for steps growing with the
+  gradient (SGD-like) and where `eps-damped onset` is stated. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
@@ -612,6 +614,8 @@ before they are relied on.
 
 - [A norm on a gate's chain passes its channel law as a sphere projection](findings_log.md#2026-11-15--a-norm-on-a-gates-chain-passes-its-channel-law-as-a-sphere-projection)
 - [Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)
+- Open: the init-scale gradient reading is not the unaligned recurrence's fixed point (KDA's f_up n^-5/4 vs n^-3/2;
+  [log](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)).
 - [ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)
 - [A gate's channel law moves the delta rule's init energy, also for a per-head decay](findings_log.md#2026-11-15--a-gates-channel-law-moves-the-delta-rules-init-energy-also-for-a-per-head-decay)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
