@@ -371,25 +371,17 @@ class Norm(Primitive):
             return None                     # a centred norm states `bounded centred share` instead
         import torch
 
-        from ..torch_ops import per_group
-        reduction = op.attrs["over"]
-
         def total(t):                       # per statistic, broadcast back
             return _per_statistic(op, t, lambda g, axes: g.sum(axes, keepdim=True))
-
-        def per_statistic(t):               # one entry per statistic
-            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()),
-                             lambda g, axes: g.sum(axes, keepdim=True))
         x = use.inputs[0].double()
         with torch.no_grad():
             # the op at a constant input: its gain times one positive factor per statistic, which the fraction cancels
             u = use.run([torch.ones_like(use.inputs[0])]).double() * use.grad.double()
-        tangential = u - total(u * x) / total(x * x) * x
-        norm_u, norm_x = per_statistic(u * u), per_statistic(x * x)
-        fraction = (per_statistic(tangential ** 2) / norm_u).sqrt()
+        norm_u, norm_x = total(u * u), total(x * x)
+        fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
         # a zero input leaves nothing radial to remove: u passes whole
         fraction = torch.where(norm_x > 0, fraction, 1.0)
-        return torch.where(norm_u > 0, fraction, torch.nan), x.numel() // fraction.numel()
+        return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x

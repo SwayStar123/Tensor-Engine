@@ -1540,10 +1540,9 @@ class CheckReading:
 
 
 class Use(NamedTuple):
-    """One execution of an op in a `GradientPass`: its recorded ``inputs`` (detached), the loss's gradient with respect
-    to its output (None: none reaches it), both in the executor's layout; ``run``: inputs -> output, the op at this
-    execution with its parameter attached to its stored copies and everything else held (on a module, its FX nodes
-    rerun); ``w`` / ``ctx``: its used parameter (detached) and context, None on a module."""
+    """One execution of an op in a `GradientPass`, in the executor's layout: its ``inputs`` (detached), the loss's
+    gradient at its output (None: none reaches it); ``run``: inputs -> output with its parameter attached to its stored
+    copies, all else held; ``w`` / ``ctx``: its used parameter (detached) and context, None on a module."""
     inputs: tuple
     grad: torch.Tensor | None
     run: Callable
@@ -1553,11 +1552,9 @@ class Use(NamedTuple):
 
 @dataclass(frozen=True)
 class GradientPass:
-    """One seed's forward and mean-loss backward at the base build at init (`ShippedModel.gradients`,
-    `UserModule.gradients`). ``uses``: per op asked for, each execution's `Use` in execution order, or why none is
-    read. ``stored``: per parameter asked for, its stored copies as (label, leaf), each leaf's ``.grad`` the loss's
-    gradient summed over every use reading it (None: no gradient reached it), or why none is read. A per-use reading
-    (a use's share of the gradient, the coordinates it can reach) is `contribution`."""
+    """One seed's forward and mean-loss backward at the base build at init. ``uses``: per op asked for, its executions'
+    `Use`s in order, or why none is read. ``stored``: per parameter asked for, its stored copies as (label, leaf), each
+    ``.grad`` the loss's gradient over every use (None: none reached it), or why none is read."""
     uses: Mapping
     stored: Mapping
 
@@ -1603,9 +1600,9 @@ class ShippedModel:
             return f"no base build: no base size for {', '.join(missing)}"
         return base, base_depth
 
-    def _taped(self, seed: int, run) -> tuple | str:
-        """(the tape of ``run(model, inputs)`` at the base build at ``seed``: (op, layer, inputs, output) per execution,
-        the model), or why there is none."""
+    def _taped(self, seed: int, run, dtype: torch.dtype | None = None) -> tuple | str:
+        """(the tape of ``run(model, inputs)`` at the base build at ``seed``, in ``dtype`` (None: float64): (op, layer,
+        inputs, output) per execution, the model), or why there is none."""
         build = self._base_build()
         if isinstance(build, str):
             return build
@@ -1615,6 +1612,8 @@ class ShippedModel:
         model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
                                           base_depth=base_depth, data=self.data, derivation=self.derivation,
                                           init_independent_of=independent, init_law=self.init_law)
+        if dtype is not None:
+            model, inputs = model.to(dtype), {name: x.to(dtype) for name, x in inputs.items()}
         model.tape = []
         try:
             run(model, inputs)
@@ -1636,12 +1635,12 @@ class ShippedModel:
         return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
                      for found, layer, xs, _ in tape if found is op] for op in ops}
 
-    def gradients(self, ops, params, seed: int) -> GradientPass:
-        """The `GradientPass` at ``seed``, on random targets from ``data``: a use runs `GraphModel.execute`; a
-        parameter's stored copies are the model's, one per layer (one for a depth-tied parameter)."""
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None) -> GradientPass:
+        """The `GradientPass` at ``seed`` (in ``dtype``; None: float64), on random targets from ``data``: a use runs
+        `GraphModel.execute`; a parameter's stored copies are the model's, one per layer (one for a depth-tied one)."""
         graph = self.derivation.graph
         taped = self._taped(seed, lambda model, inputs: _record_pass(graph, model, inputs, batch=self.batch,
-                                                                     seq=self.seq, data=self.data))
+                                                                     seq=self.seq, data=self.data), dtype)
         if isinstance(taped, str):
             return GradientPass({op: taped for op in ops}, {name: taped for name in params})
         tape, model = taped
@@ -1727,14 +1726,18 @@ class UserModule:
             found.append((position, layout))
         return found
 
-    def _recorded(self, seed: int, backward: bool):
-        """(a fresh instance at ``seed`` run on its example, its recorder, the marker multipliers it ran with); with
-        ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`; why not, where its loss is not located)
-        and every node keeps its value (`_ModuleRecorder.rerun`)."""
+    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None):
+        """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
+        marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
+        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
         with _held_multipliers():
             torch.manual_seed(seed)
             model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
                                          self.rules, dict(self.traced.bases), self.device, self.init_law)
+            if dtype is not None:
+                model = model.to(dtype)
+                inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
+                               for x in inputs)
             multipliers = dict(_MULTIPLIERS)
             self.traced.hold_modes(model.eval())
             recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside, keep_values=backward)
@@ -1792,12 +1795,13 @@ class UserModule:
                  None, None) for names in nodes]
         return out
 
-    def gradients(self, ops, params, seed: int) -> GradientPass:
-        """The `GradientPass` at ``seed`` on the module's mean loss over its returned values (`_ModuleRecorder.loss`):
-        a use reruns the FX nodes from its inputs' to its output's (`_ModuleRecorder.rerun`); a parameter's stored
-        copies are the module's parameters the trace maps to it (`Traced.engine_name`), one per block in a stack."""
+    def gradients(self, ops, params, seed: int, dtype: torch.dtype | None = None) -> GradientPass:
+        """The `GradientPass` at ``seed`` (in ``dtype``; None: as built) on the module's mean loss over its returned
+        values (`_ModuleRecorder.loss`): a use reruns the FX nodes from its inputs' to its output's
+        (`_ModuleRecorder.rerun`); a parameter's stored copies are the module's parameters the trace maps to it
+        (`Traced.engine_name`), one per block in a stack."""
         located = {op: self._located((*op.inputs, op.output)) for op in ops}
-        recorded = self._recorded(seed, backward=True)
+        recorded = self._recorded(seed, backward=True, dtype=dtype)
         if isinstance(recorded, str):
             return GradientPass({op: recorded for op in ops}, {name: recorded for name in params})
         model, recorder, multipliers = recorded
@@ -1941,15 +1945,18 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
 
 
-def _support(found: GradientPass, name: str, lookups, cotangents: torch.Generator) -> dict | str:
-    """Per stored copy of parameter ``name`` in ``found``: (its coordinates with a nonzero gradient, those required:
-    every one, or for a column lookup's those its ``lookups`` reach for a random cotangent), or why none is read."""
-    stored = found.stored[name]
-    if isinstance(stored, str):
-        return stored
+def _support(found: GradientPass, low: GradientPass, name: str, lookups, cotangents: torch.Generator) -> dict | str:
+    """Per stored copy of parameter ``name``: (its coordinates witnessed nonzero, those required: every one, or for a
+    column lookup's those its ``lookups`` reach for a random cotangent), or why none is read. Witnessed: nonzero in the
+    float64 pass ``found`` and within its own size of the float32 pass ``low``: an analytically zero coordinate holds
+    only its pass's rounding error, ~2^29 times larger in float32, so its two values differ by about the larger."""
+    stored, rounded = found.stored[name], low.stored[name]
+    if isinstance(stored, str) or isinstance(rounded, str):
+        return stored if isinstance(stored, str) else rounded
     if unreached := [label for label, leaf in stored if leaf.grad is None]:
         return f"no gradient reached {unreached[0]}"
-    nonzero = {label: leaf.grad != 0 for label, leaf in stored}
+    nonzero = {label: ((torch.zeros_like(leaf.grad) if coarse.grad is None else coarse.grad.to(leaf.grad.dtype))
+                       - leaf.grad).abs() < leaf.grad.abs() for (label, leaf), (_, coarse) in zip(stored, rounded)}
     if not lookups:
         return {label: (seen, torch.ones_like(seen)) for label, seen in nonzero.items()}
     reached = {label: torch.zeros_like(seen) for label, seen in nonzero.items()}
@@ -1963,6 +1970,17 @@ def _support(found: GradientPass, name: str, lookups, cotangents: torch.Generato
             for label, grad in zip(reached, found.contribution(name, use, cotangent)):
                 reached[label] |= grad != 0
     return {label: (nonzero[label], reached[label]) for label in nonzero}
+
+
+def _zero_inputs(found: GradientPass, reading: Mapping) -> str | None:
+    """Why the dense graph inputs the ops of ``reading`` (op -> those inputs' indices) read in ``found`` are not shown
+    free of exact zeros; None: they are."""
+    for op, indices in reading.items():
+        if isinstance(uses := found.uses[op], str):
+            return f"its dense inputs are not read: {uses}"
+        if zero := [op.inputs[i].name for use in uses for i in indices if (use.inputs[i] == 0).any()]:
+            return f"dense input {zero[0]} holds exact zeros"
+    return None
 
 
 def _zero_rate(reads: torch.Tensor, zeros: torch.Tensor) -> float | None:
@@ -1980,15 +1998,45 @@ def _zero_rate(reads: torch.Tensor, zeros: torch.Tensor) -> float | None:
     return lo
 
 
+def _chance_tail(reads: np.ndarray, rate: float, missing: int) -> float:
+    """The chance that at least ``missing`` coordinates are zero at every seed they were read (``reads``: per
+    coordinate, its seeds read), each zero at a seed independently at ``rate``: one binomial per read count, their
+    distributions convolved below ``missing``."""
+    below = np.ones(1)
+    for s, n in zip(*np.unique(reads, return_counts=True)):
+        below = np.convolve(below, stats.binom.pmf(np.arange(missing), n, rate ** s))[:missing]
+    return max(0.0, 1.0 - float(below.sum()))
+
+
+def _deciding(required: int, missing: int, rate: float, level: float, read: int) -> str:
+    """The fewest seeds beyond ``read`` at which ``missing`` of ``required`` coordinates zero at each would be below
+    ``level`` by chance at ``rate``."""
+    if rate >= 1:
+        return "no number of seeds decides"
+
+    def decides(s):
+        return _chance_tail(np.full(required, s), rate, missing) < level
+    lo, hi = read, read + 1
+    while not decides(hi):
+        lo, hi = hi, 2 * hi
+    while hi - lo > 1:
+        lo, hi = (lo, (lo + hi) // 2) if decides((lo + hi) // 2) else ((lo + hi) // 2, hi)
+    return f"{hi} seeds decide"
+
+
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init: per parameter stating it, the coordinates of its stored
-    copies with a nonzero loss gradient at some seed must cover the required ones (`_support`); its one margin is the
-    share covered. Law-free: a nonzero coordinate is a witness against a structural zero under every input law. A
-    coordinate zero at every seed it was read is refuted where chance cannot explain it: under the null that every
-    coordinate is zero at a seed independently at the rate the witnessed ones show (`_zero_rate`; the model's pooled
-    rate where a parameter has none witnessed), the expected count of coordinates zero at every seed is below
-    `ERROR_RATE`; otherwise the parameter is partial, naming the seeds that decide. A parameter whose gradient the graph
-    zeroes at init (a zero-initialised read on its way to the loss, `onset`) is unmeasured."""
+    copies witnessed nonzero at some seed (`_support`) must cover the required ones; its one margin is the share
+    covered. Law-free: a witness stands against a structural zero under every input law; a seed whose dense inputs
+    hold exact zeros (`_zero_inputs`) is read only where they are declared data, a zero there being possibly the
+    data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A coordinate zero at every seed it was read is refuted where
+    chance cannot explain it: under the null that every coordinate is zero at a seed independently at one common rate,
+    plugged in as known (`_zero_rate` of the witnessed ones; the model's pooled rate where a parameter has none), the
+    chance of as many such coordinates (`_chance_tail`) is below `ERROR_RATE` split over the parameters; otherwise the
+    parameter is partial, naming the seeds that decide (`_deciding`). Power: with no chance zeros (the default models)
+    one structural zero refutes at any seeds. A parameter whose gradient the graph zeroes at init (a zero-initialised
+    read on its way to the loss, `onset`) is unmeasured."""
+    from .torch_ops import ENCODINGS
     d = model.derivation
     stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
     first = onset(d.graph, strict=False).update
@@ -1998,23 +2046,35 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     lookups = {name: [op for op in d.graph.ops if op.param is not None and op.param.name == name
                       and not op.attrs.get("parameter_detached")]
                for name in params if d.params[name].geometry.gradient_support == "columns"}
+    reading = {op: found for op in d.graph.ops if (found := [i for i, t in enumerate(op.inputs) if t.producer is None
+                                                             and ENCODINGS[t.encoding].build is None])}
     counts: dict[str, dict] = {name: {} for name in params}    # per stored copy: (seeds required at, of them zero)
+    zero_inputs = None                                          # why some seed's inputs were not free of zeros
     cotangents = torch.Generator().manual_seed(first_seed)
     for seed in range(first_seed, first_seed + seeds) if params else ():
-        found = model.gradients([op for ops in lookups.values() for op in ops], params, seed)
+        found = model.gradients([*(op for ops in lookups.values() for op in ops), *reading], params, seed,
+                                torch.float64)
+        zeros = _zero_inputs(found, reading)
+        zero_inputs = zeros or zero_inputs
+        if zeros is not None and not model.inputs_are_data:
+            continue
+        low = model.gradients([], params, seed, torch.float32)
         for name in params:
             if name in unmeasured:
                 continue
-            reading = _support(found, name, lookups.get(name, ()), cotangents)
-            if isinstance(reading, str):
-                unmeasured[name] = reading
+            support = _support(found, low, name, lookups.get(name, ()), cotangents)
+            if isinstance(support, str):
+                unmeasured[name] = support
                 continue
-            for label, (seen, required) in reading.items():
+            for label, (seen, required) in support.items():
                 reads, zeros = counts[name].get(label, (0, 0))
                 counts[name][label] = (reads + required, zeros + (required & ~seen))
+    unmeasured |= {name: f"{zero_inputs} at every seed, and the inputs are not declared data: a zero there may be "
+                         "the data's" for name in params if name not in unmeasured and zero_inputs and not counts[name]}
     flat = {name: [torch.cat([c[k].flatten() for c in counts[name].values()]) for k in (0, 1)]
             for name in params if name not in unmeasured and counts[name]}
     pooled = _zero_rate(*(torch.cat([f[k] for f in flat.values()]) for k in (0, 1))) if flat else None
+    level = ERROR_RATE / max(len(flat), 1)
     margins, partial, failures = {}, {}, {}
     for name, (reads, zeros) in flat.items():
         required, missing = int((reads > 0).sum()), int(((reads > 0) & (zeros == reads)).sum())
@@ -2024,18 +2084,19 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
             unmeasured[name] = "no required coordinate executed"
         elif missing and rate is None:
             unmeasured[name] = "no coordinate on the model is witnessed nonzero: no rate of chance zeros to read"
-        elif missing and (chance := float((rate ** reads[reads > 0].double()).sum())) >= ERROR_RATE:
+        elif missing and (chance := _chance_tail(reads[reads > 0].numpy(), rate, missing)) >= level:
             margins[name] = (1.0,)
             partial[name] = (f"{missing} of {required} required coordinates zero at every seed, within chance: zeros "
-                             f"at {rate:.3g} per seed expect {chance:.3g} such coordinates; "
-                             f"{math.ceil(math.log(ERROR_RATE / required) / math.log(rate))} seeds decide")
+                             f"at {rate:.3g} per seed give as many with chance {chance:.3g}; "
+                             + _deciding(required, missing, rate, level, int(reads.max())))
         else:
             margins[name] = (1 - missing / required,)
             if missing:
                 label, at = next((label, at) for label, (r, z) in counts[name].items()
                                  if len(at := ((r > 0) & (z == r)).nonzero()))
                 failures[name] = (f"{missing} of {required} required coordinates zero at every seed (first: {label} "
-                                  f"at {tuple(at[0].tolist())}), on {model.inputs_read}")
+                                  f"at {tuple(at[0].tolist())}), on {model.inputs_read}"
+                                  + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
     return CheckReading(margins, unmeasured, partial, failures)
 
 
@@ -2043,10 +2104,9 @@ dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]
 
 
 def radial_floor(entries: int, dtype: torch.dtype) -> float:
-    """The rounding floor of the tangential fraction of an exactly radial u over ``entries`` recorded in ``dtype``
-    (unit roundoff r): the projection's two n-term dot products (2n r, Higham's bound for computing it in that dtype),
-    its quotient, scaling and difference (3 r), and u's own entrywise formation (the input scaled by its statistic, by
-    the gain, by the consumer's backward: 3 r)."""
+    """The rounding floor of an exactly radial u's tangential fraction over ``entries`` recorded in ``dtype`` (unit
+    roundoff r): the projection's two dot products (2n r, Higham), its quotient, scaling and difference (3 r), and u's
+    entrywise formation (input over statistic, gain, consumer's backward: 3 r)."""
     return (2 * entries + 6) * torch.finfo(dtype).eps / 2
 
 

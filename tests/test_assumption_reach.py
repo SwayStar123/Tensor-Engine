@@ -185,6 +185,10 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
     assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
+    _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
+    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
+    assert failed["stated"][target.name]["failures"] == {"op": "row 3 non-finite"}
+    assert f"| {target.name} | refuted | op (row 3 non-finite) | 1 |" in reach.report({MODEL: failed}, golden_only=True)
     run = reach.run_check("stub_check", MODEL, None)
     for runs in ({target.name: reach.run_check("stub_check", "grid:another model", None)},
                  {target.name: replace(run, check="conformance")}):

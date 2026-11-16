@@ -6,6 +6,7 @@ below its rounding floor and a random one far above it."""
 from dataclasses import dataclass
 from typing import Callable
 
+import numpy as np
 import pytest
 import torch
 from scipy.special import betainc
@@ -18,19 +19,26 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer, mlp, readout_into_stack, transformer
 from tensor_engine.primitives import of
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, Use, UserModule, bounded_radial_share,
-                                    dense_gradient_support, radial_floor)
+from tensor_engine.validate import (ERROR_RATE, ShippedModel, Use, UserModule, _chance_tail, _deciding,
+                                    bounded_radial_share, dense_gradient_support, radial_floor)
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 MLP = {"in": 16, "hidden": 32, "out": 8}
+DEFAULTS = [(lambda: transformer(qk_norm=True, glu=True), None),
+            (lambda: deep_transformer(modern=True, tied=True), {"stream": 2}),
+            (lambda: deep_transformer(stream="normalized"), {"stream": 2})]
+DEFAULT_IDS = ["transformer_qk_glu", "modern_tied", "normalized"]
 
 
-def test_both_are_checked_and_the_radial_remainder_is_stated_beside_it():
-    assert DENSE_GRADIENT_SUPPORT.rung is Rung.CHECKABLE and BOUNDED_RADIAL_SHARE.rung is Rung.CHECKABLE
-    assert BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE.rung is Rung.STATED
-    names = [s.name for s in derive(deep_transformer(modern=True)).stated]
+def test_both_are_checked_and_their_remainders_are_stated_beside_them():
+    for checked in (DENSE_GRADIENT_SUPPORT, BOUNDED_RADIAL_SHARE):
+        assert checked.rung is Rung.CHECKABLE and checked.remainder.rung is Rung.STATED
+    d = derive(deep_transformer(modern=True))
+    names = [s.name for s in d.stated]
     assert BOUNDED_RADIAL_SHARE.name in names and BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE.name in names
+    assert all(DENSE_GRADIENT_SUPPORT.remainder in items for items in d.param_stated.values()
+               if DENSE_GRADIENT_SUPPORT in items)
 
 
 @dataclass(frozen=True)
@@ -38,23 +46,19 @@ class Edited(ShippedModel):
     """The shipped model with ``edit`` applied to each seed's parameters before its pass."""
     edit: Callable = lambda model: None
 
-    def _taped(self, seed, run):
+    def _taped(self, seed, run, dtype=None):
         def edited(model, inputs):
             with torch.no_grad():
                 self.edit(model)
             run(model, inputs)
-        return super()._taped(seed, edited)
+        return super()._taped(seed, edited, dtype)
 
 
 def _shipped(graph, base, depth=None, **kwargs):
     return Edited(derive_for(graph, ADAM), ADAM, base, depth, **kwargs)
 
 
-@pytest.mark.parametrize("graph, depth", [
-    (lambda: transformer(qk_norm=True, glu=True), None),
-    (lambda: deep_transformer(modern=True, tied=True), {"stream": 2}),
-    (lambda: deep_transformer(stream="normalized"), {"stream": 2}),
-], ids=["transformer_qk_glu", "modern_tied", "normalized"])
+@pytest.mark.parametrize("graph, depth", DEFAULTS, ids=DEFAULT_IDS)
 def test_the_default_models_confirm_both(graph, depth):
     """Law-free: on undeclared inputs a witness still confirms (no site is unmeasured for its law)."""
     model = _shipped(graph(), TRANSFORMER, depth)
@@ -96,15 +100,25 @@ def test_a_structurally_zero_backward_is_refuted_exactly_there():
 
 def test_chance_zeros_stay_partial_until_the_seeds_decide_them():
     """A ReLU after a lookup gates each (unit, id) by its init weight's sign: exact zeros at rate 1/2 per seed, never
-    structural. Three seeds leave some coordinates zero within chance (partial, naming the seeds that decide); none is
-    refuted at that many seeds, and at twice as many every one is witnessed."""
+    structural. Three seeds leave some coordinates zero within chance (partial, naming more seeds that decide); read
+    at the seeds named, none is ever refuted, until every one is witnessed."""
     model = _shipped(mlp(1), {"in": 16, "hidden": 16, "out": 8})
-    found = dense_gradient_support(model, seeds=SEEDS)
-    assert not found.refuted and found.partial.keys() == {"W_in"}
-    decide = int(found.partial["W_in"].split("; ")[-1].removesuffix(" seeds decide"))
-    assert SEEDS < decide <= 16
-    assert not dense_gradient_support(model, seeds=decide).refuted
-    assert dense_gradient_support(model, seeds=2 * decide).confirmed
+    found, seeds = dense_gradient_support(model, seeds=SEEDS), SEEDS
+    assert found.partial.keys() == {"W_in"}
+    while not found.confirmed:
+        assert not found.refuted and found.partial.keys() == {"W_in"}
+        decide = int(found.partial["W_in"].split("; ")[-1].removesuffix(" seeds decide"))
+        assert seeds < decide <= 64
+        found, seeds = dense_gradient_support(model, seeds=decide), decide
+
+
+def test_chance_is_the_tail_of_as_many_zeros_not_their_expected_count():
+    """Expected chance zeros n p^s = 0.5 make one zero chance-like (tail ~0.39) but eight far beyond it (~1e-6)."""
+    reads = np.full(500, SEEDS)
+    rate = 1e-3 ** (1 / SEEDS)
+    assert _chance_tail(reads, rate, 1) == pytest.approx(1 - (1 - 1e-3) ** 500)
+    assert _chance_tail(reads, rate, 8) < ERROR_RATE / 1000
+    assert _deciding(500, 1, 1.0, ERROR_RATE, SEEDS) == "no number of seeds decides"
 
 
 def test_the_default_transformer_has_no_chance_zeros():
@@ -144,14 +158,20 @@ def test_an_exactly_radial_gradient_sits_below_its_floor(dtype, entries):
     assert n == entries and float(fraction.max()) < radial_floor(entries, dtype)
 
 
-@pytest.mark.parametrize("entries", [2, 16, 1024])
-def test_a_random_gradient_falls_below_the_floor_with_negligible_chance(entries):
+@pytest.mark.parametrize("graph, depth", DEFAULTS, ids=DEFAULT_IDS)
+def test_a_random_gradient_falls_below_the_floor_with_negligible_chance(graph, depth):
     """For an isotropic u the squared tangential share is Beta((n - 1) / 2, 1 / 2): its chance of a fraction below
-    the floor, over a default model's statistics and seeds, stays below the error rate (float32: the larger floor)."""
-    floor = radial_floor(entries, torch.float32)
-    chance = betainc((entries - 1) / 2, 0.5, floor ** 2)
-    statistics = 5 * 2 * 4 * 16 * SEEDS        # norms x heads x batch x positions x seeds, at most, at the base build
-    assert chance * statistics < ERROR_RATE
+    the floor (float32: the larger), summed over a default model's statistics and seeds, stays below the error rate."""
+    model = _shipped(graph(), TRANSFORMER, depth)
+    d = model.derivation
+    ops = [op for op in d.graph.ops if BOUNDED_RADIAL_SHARE in of(op).stated(op, d.assumptions)]
+    chance = 0.0
+    for op, uses in model.gradients(ops, (), 0).uses.items():
+        for use in uses:
+            fraction, entries = of(op).tangential_fraction(op, use)
+            floor = radial_floor(entries, torch.float32)
+            chance += fraction.numel() // entries * betainc((entries - 1) / 2, 0.5, floor ** 2)
+    assert ops and chance * SEEDS < ERROR_RATE
 
 
 class NormMLP(nn.Module):
@@ -168,28 +188,59 @@ class NormMLP(nn.Module):
         return y.pow(2).mean(-1, keepdim=True) * self.down.weight[:, 0] if self.radial else self.down(y)
 
 
-def _module(radial=False, zero_feature=False) -> UserModule:
-    def build(width):
-        return NormMLP(width, radial)
-
+def _module(radial=False, zero_feature=False, declared=False, build=None) -> UserModule:
     def example(model):
         x = torch.randn(8, 16)
         if zero_feature:
             x[:, 0] = 0
         return (x,)
+    build = build or (lambda width: NormMLP(width, radial))
     traced = trace(build, example, (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
-    return UserModule(build, example, traced, d, parameterize(d, ADAM))
+    return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=declared)
 
 
-def test_a_module_confirms_both_and_refutes_a_zero_input_feature_exactly_there():
+def test_a_module_confirms_both():
     clean = _module()
     assert dense_gradient_support(clean, seeds=SEEDS).confirmed
     radial = bounded_radial_share(clean, seeds=SEEDS)
     assert radial.confirmed and min(radial.margins["norm.weight"]) > 1e3
-    found = dense_gradient_support(_module(zero_feature=True), seeds=SEEDS)
+
+
+def test_a_zero_input_feature_refutes_on_declared_data_only():
+    """Inputs holding an exact zero at every seed: the zero may be the data's, so only declared data refutes."""
+    found = dense_gradient_support(_module(zero_feature=True, declared=True), seeds=SEEDS)
     assert found.refuted == ("up.weight",) and found.margins["up.weight"] == (1 - 1 / 16,)
-    assert found.failures["up.weight"].endswith("on the module's example inputs")
+    assert found.failures["up.weight"].endswith("on the module's example inputs, declared data; dense input x holds "
+                                                "exact zeros")
+    undeclared = dense_gradient_support(_module(zero_feature=True), seeds=SEEDS)
+    assert not undeclared.margins and set(undeclared.unmeasured) == {"up.weight", "down.weight", "norm.weight"}
+    assert all(why.startswith("dense input x holds exact zeros at every seed, and the inputs are not declared data")
+               for why in undeclared.unmeasured.values())
+
+
+class MeanOfNorm(nn.Module):
+    """up -> affine-free LayerNorm -> its feature mean (identically 0) beside a skip: up's gradient is analytically
+    zero, its float rounding not."""
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.norm = nn.LayerNorm(width, elementwise_affine=False)
+        self.down = nn.Linear(1, 8, bias=False)
+        self.skip = nn.Linear(16, 1, bias=False)
+
+    def forward(self, x):
+        return self.down(self.norm(self.up(x)).mean(-1, keepdim=True) + self.skip(x))
+
+
+def test_an_analytically_zero_gradient_is_no_witness():
+    """Its float32 rounding leaves nonzero entries at most coordinates; the float64 pass's are ~2^29 smaller."""
+    module = _module(build=MeanOfNorm)
+    (_, leaf), = module.gradients([], ["up.weight"], 0).stored["up.weight"]
+    assert bool((leaf.grad != 0).any())
+    found = dense_gradient_support(module, seeds=SEEDS)
+    assert found.refuted == ("up.weight",) and found.margins["up.weight"] == (0.0,)
+    assert set(found.margins) == {"up.weight", "down.weight", "skip.weight"}
 
 
 def test_a_module_reading_only_its_norms_magnitude_is_refuted():
