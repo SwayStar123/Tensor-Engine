@@ -251,7 +251,7 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
     g.loss(g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
                  g.linear(s, out, "R"), "logits"))
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
-    assert _not_crossing(found), found
+    assert isinstance(found, FirstStep) or not any(w in found.reason for w in ("moves it", "smooth region")), found
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
