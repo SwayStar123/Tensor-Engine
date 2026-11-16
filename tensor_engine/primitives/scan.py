@@ -73,13 +73,13 @@ class Scan(Primitive):
         axis %= len(layout)
         entry = layout[axis]
         if entry == "batch":
-            raise ValueError(f"{name}: scan along the batch axis mixes examples, which no rule models")
+            raise DerivationError(f"{name}: scan along the batch axis mixes examples, which no rule models")
         over = entry if isinstance(entry, Dim) else None
         size = over.size if over is not None else entry if is_mono(entry) else ONE
         if size.powers:
             along = f"the growing feature dim {over.name}" if over is not None else f"positions growing like {size}"
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
-            raise ValueError(f"{name}: cum{fn} along {along}: {why}")
+            raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
 
     def stated(self, op, assumptions=None):

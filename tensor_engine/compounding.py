@@ -14,6 +14,7 @@ from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from .calculus import MomentStatistic, Optimizer
+from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .formats import Format
 from .grades import Formed, Grade
@@ -181,7 +182,7 @@ def vanishes(eps, tiny: Fraction) -> bool:
 def _block(statistic: MomentStatistic | None) -> tuple[int, int]:
     """The one-square law's counts; block reductions round their squares and reduction before the EMA gain."""
     if statistic is not None and (statistic.mean or statistic.counts != (1, 1)):
-        raise ValueError("intermediate-rounding: the executed block flush law is not derived")
+        raise DerivationError("intermediate-rounding: the executed block flush law is not derived")
     return 1, 1
 
 
@@ -190,7 +191,7 @@ def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: Momen
     Blocks and eps inside v are refused: the single-round undamped chi-square law does not model their execution."""
     read, over = _block(statistic)
     if statistic is not None and statistic.damped:
-        raise ValueError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not derived")
+        raise DerivationError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not derived")
     return float(special.gammainc(read / 2, over * (flush_gradient(gain, tiny) / gradient_rms) ** 2 / 2))   # chi2 CDF
 
 

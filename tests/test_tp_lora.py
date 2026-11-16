@@ -19,6 +19,7 @@ from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.limits import ADAM_ENTRYWISE, LINEAR, ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.tp.subleading import SubleadingUndefined, rms_truncation
 from tensor_engine.tp.series import Origin, Series, bilinear, smooth
 from tensor_engine.tp.tape import Layout, Node, Tape
@@ -59,8 +60,9 @@ def test_the_adapters_move_in_the_limit():
 
 
 def test_subleading_truncation_requires_clt_provenance():
-    with pytest.raises(SubleadingUndefined, match=r"no n\^-1/2 correction"):
+    with pytest.raises(LimitRefusal, match=r"no n\^-1/2 correction") as refused:      # the limit's typed refusal
         rms_truncation(Series.of(torch.ones(3), 0), (4, 16))
+    assert refused.type is SubleadingUndefined
     algebraic = Series.of(torch.ones(3), 0)
     algebraic.add_term(Fraction(-1, 2), torch.ones(3), {})
     with pytest.raises(SubleadingUndefined, match="algebraic origin"):

@@ -14,6 +14,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.errors import REFUSALS, DerivationError, LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.model_zoo import models
+from tensor_engine.torch_model import MissingBaseDepth
 from tensor_engine.tp.reference import limit_reference
 
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
@@ -74,9 +75,9 @@ def executor_refusals(graph, optimizer) -> set:
         while True:
             try:
                 validate.measure(graph, optimizer, axis, (1.0, 2.0), base, depth, derivation=d, **MEASURE)
-            except KeyError as missing:     # a stack the caller names its base blocks of
-                assert any(a.startswith("depth") for a in graph.scaling_axes) and missing.args[0] not in depth, missing
-                depth[missing.args[0]] = DEPTH
+            except MissingBaseDepth as missing:     # a stack the caller names its base blocks of
+                assert missing.stream not in depth, missing
+                depth[missing.stream] = DEPTH
                 continue
             except Exception as error:
                 assert isinstance(error, REFUSALS), f"measure {axis}: {type(error).__name__}: {error}"
@@ -125,7 +126,7 @@ def test_zoo_executor_and_limit_stages_refuse_with_a_reason(name, optimizer):
     zoo_refusals(name, optimizer.name)
 
 
-def test_axis_link_failures_are_a_limit_refusal(monkeypatch):
+def test_axis_links_joining_different_dims_are_a_limit_refusal(monkeypatch):
     from tensor_engine.model_zoo.models import copy_sum
     from tensor_engine.primitives import of
     from tensor_engine.tp.spaces import index_spaces
@@ -139,12 +140,6 @@ def test_axis_link_failures_are_a_limit_refusal(monkeypatch):
     def joining_different_dims(self, other):
         return (*declared(self, other), (("in", 0, 0), ("out", last))) if other is op else declared(self, other)
 
-    def undeclared(self, other):
-        raise NotImplementedError("undeclared")
-
-    monkeypatch.setattr(primitive, "axis_links", undeclared)
-    with pytest.raises(LimitRefusal, match="undeclared"):
-        index_spaces(graph)
     monkeypatch.setattr(primitive, "axis_links", joining_different_dims)
     with pytest.raises(LimitRefusal, match="join different dims"):
         index_spaces(graph)

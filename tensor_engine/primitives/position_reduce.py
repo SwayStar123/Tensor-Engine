@@ -218,9 +218,11 @@ def _checked_table(name, table, axes):
     entries = [entry for row in rows for entry in row]
     if len(axes) != 1 or not rows or len({len(row) for row in rows}) != 1:
         raise ValueError(f"{name}: a position table maps one axis by a rectangular table")
-    if not all(math.isfinite(entry) and entry >= 0 for entry in entries) or not any(entries):
-        raise ValueError(f"{name}: a position table needs finite nonnegative entries, not all zero (a signed row may "
-                         "cancel a change coherent across its positions, which no rule reads)")
+    if not all(map(math.isfinite, entries)) or not any(entries):
+        raise ValueError(f"{name}: a position table needs finite entries, not all zero")
+    if min(entries) < 0:
+        raise DerivationError(f"{name}: a position table needs nonnegative entries (a signed row may cancel a change "
+                              "coherent across its positions, which no rule reads)")
     return rows
 
 

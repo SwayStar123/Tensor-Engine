@@ -46,6 +46,14 @@ from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
 
+class MissingBaseDepth(KeyError):
+    """A stream the caller gave no base block count for (``base_depth``)."""
+
+    def __init__(self, stream: str):
+        super().__init__(stream)
+        self.stream = stream
+
+
 class AxisRatios(dict):
     """Scaling-axis ratios (`Shape.ratios`), 1 for axes not given."""
     def __missing__(self, key):
@@ -72,6 +80,8 @@ class Shape:
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
         start = graph.tensors[stream].producer
         depth = of(start).stream_depth(start)
+        if stream not in self.base_depth:
+            raise MissingBaseDepth(stream)
         return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
 
 

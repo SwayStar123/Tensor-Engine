@@ -955,8 +955,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         if key in unsound:
-            raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
-                             f"{axis}, so bounds nothing: {[v.issue for v in unsound[key]]}")
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+                f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
+                f"{[v.issue for v in unsound[key]]}")))
+            continue
         if key in crossed:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "

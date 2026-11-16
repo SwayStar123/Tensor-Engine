@@ -20,7 +20,7 @@ from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
 from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
-from tensor_engine.seeded import (EscapeScaling, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
+from tensor_engine.seeded import (EscapeScaling, NotAPair, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
 from tensor_engine.update_norms import Clipped, UnitRMS
@@ -256,7 +256,7 @@ def test_pair_path_is_read_from_the_graph():
         (_curved_pair("square"), "W_1", "W_2", r"sq \(mul\) after W_1 is reached through two of its inputs"),
     ]
     for graph, left, right, why in rejected:
-        with pytest.raises(ValueError, match=why):
+        with pytest.raises(NotAPair, match=why):
             pair_path(graph, left, right)
 
 
@@ -487,13 +487,17 @@ def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_la
         symmetric_pairs(d)
 
 
-def test_a_factor_used_twice_is_no_pair_rather_than_a_refusal():
+def test_a_factor_used_twice_is_a_pair_with_an_undetermined_escape():
     g = Graph()
     d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
     h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h", new=(0,))
     h = g.gain(g.gain(h, "W_1", (copies, d)), "W_1b", (copies, d), param_name="W_1")
     g.loss(g.linear(h, d_out, "W_2", zero_init=True))
-    assert symmetric_pairs(derive_for(g, SGD)) == []
+    assert symmetric_pairs(derive_for(g, SGD)) == [("W_1", "W_2", "copies")]
+    (finding,) = [f for f in lint(g, SGD) if f.kind == "seeded"]
+    assert finding.params == ("W_1", "W_2")
+    assert finding.scaling == ("escape time undetermined (W_1: a seeded escape needs a parameter with one use, "
+                               "found 2)")
 
 
 def test_symmetric_pairs_need_copies_and_equal_right_slices():

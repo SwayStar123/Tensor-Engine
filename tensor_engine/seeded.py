@@ -75,6 +75,10 @@ def stochastic_rounding_seed(u: float) -> float:
     return u / math.sqrt(2 * math.log(2))
 
 
+class NotAPair(ValueError):
+    """Two parameters whose uses do not form a `pair_path`: a structural outcome, not a refusal."""
+
+
 def _use(graph: Graph, name: str) -> Op:
     ops = [op for op in graph.ops if op.param is not None and op.param.name == name]
     if len(ops) != 1:
@@ -93,7 +97,7 @@ def _between(op: Op, i: int) -> str | None:
 
 def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
     """The ops between a pair's factors that reach ``right``, each with the input it is reached through, in graph
-    order. Raises unless both factors' ops are linear in their parameter and ``right``'s in the input reached
+    order. Raises `NotAPair` unless both factors' ops are linear in their parameter and ``right``'s in the input reached
     (`Primitive.linear_inputs`: no second derivative in either factor) and ``left``'s output reaches the loss only
     through ``right``'s input, each op on the way passing the gradient (`backward_zero`), training no parameter (the
     two uses are consecutive), staying off a depth-repeated stream and reached through one input. The ops may be
@@ -101,7 +105,7 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
     first, last = _use(graph, left), _use(graph, right)
     for op in (first, last):
         if "param" not in of(op).linear_inputs(op):
-            raise ValueError(f"not a pair: {op.param.name}'s {op.kind} is not linear in its parameter")
+            raise NotAPair(f"not a pair: {op.param.name}'s {op.kind} is not linear in its parameter")
     consumers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
@@ -111,23 +115,23 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
     while todo:
         t = todo.pop()
         if t.name in loss:
-            raise ValueError(f"not a pair: {left} reaches the loss at {t.name} without passing through {right}")
+            raise NotAPair(f"not a pair: {left} reaches the loss at {t.name} without passing through {right}")
         for op, i in consumers.get(t.name, []):
             if op is last:
                 if i not in of(op).linear_inputs(op):
-                    raise ValueError(f"not a pair: {right}'s {op.kind} is not linear in input {i}")
+                    raise NotAPair(f"not a pair: {right}'s {op.kind} is not linear in input {i}")
                 reached = True
                 continue
             why = _between(op, i)
             if id(op) in between and between[id(op)][1] != i:
                 why = "is reached through two of its inputs"
             if why:
-                raise ValueError(f"not a pair: {op.output.name} ({op.kind}) after {left} {why}")
+                raise NotAPair(f"not a pair: {op.output.name} ({op.kind}) after {left} {why}")
             if id(op) not in between:
                 between[id(op)] = (op, i)
                 todo.append(op.output)
     if not reached:
-        raise ValueError(f"not a pair: {left}'s output does not reach {right}")
+        raise NotAPair(f"not a pair: {left}'s output does not reach {right}")
     reaching = {t.name for t in last.inputs}        # drop dead-end branches: they never feed the mode back
     for op in reversed(graph.ops):
         if id(op) in between and op.output.name in reaching:
@@ -272,7 +276,8 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     (`copies.computed`) indexes both factors and stays exact up to the right's input (`copies.exact_axes`), the right
     factor starts equal along it (zero init or constant: distinct slices split the copies at first order) and contracts
     it, and no other trainable parameter carries it. A zero-initialised pair has no derivation (`onset.DegenerateInit`):
-    no rounding seeds a product with an exact zero."""
+    no rounding seeds a product with an exact zero. A pair `pair_path` refuses (`DerivationError`) is kept: its escape
+    time is undetermined, not absent."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
     if not copied:
@@ -304,13 +309,16 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
                     continue
                 try:
                     path = pair_path(graph, first.param.name, last.param.name)
-                except (ValueError, DerivationError):
+                except NotAPair:
                     continue
-                reached = {first.output.name} | {op.output.name for op, _ in path}
-                if not any(space in spaces(t, exact[t.name]) for t in last.inputs if t.name in reached):
-                    continue
+                except DerivationError:     # a pair the seeded theory cannot read: its escape is undetermined
+                    path = None
+                if path is not None:
+                    reached = {first.output.name} | {op.output.name for op, _ in path}
+                    if not any(space in spaces(t, exact[t.name]) for t in last.inputs if t.name in reached):
+                        continue
                 found.append((first.param.name, last.param.name, axis))
-    return found
+    return list(dict.fromkeys(found))     # a factor used twice meets its pair once per use
 
 
 @dataclass(frozen=True)

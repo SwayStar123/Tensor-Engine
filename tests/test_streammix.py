@@ -135,7 +135,7 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
-    with pytest.raises(ValueError, match="mixing_bound"):
+    with pytest.raises(DerivationError, match="mixing_bound"):
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
@@ -616,7 +616,7 @@ def test_growing_stream_count_is_explicitly_undetermined():
     d, n = g.dim("d", width=1), g.dim("n", width=1)
     stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
     mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
-    with pytest.raises(ValueError, match=r"hyper_residual res.*sqrt\(k\).*undetermined"):
+    with pytest.raises(DerivationError, match=r"hyper_residual res.*sqrt\(k\).*undetermined"):
         g.hyper_residual(stream, mixing,
                          g.act(g.input("write_logits", (n,), encoding="dense"), "sigmoid", name="write"),
                          g.input("branch", (d,), encoding="dense"), "res")
@@ -628,7 +628,7 @@ def test_zero_sum_write_does_not_get_a_two_sided_forward_depth_reading():
     stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
     mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
     write = g.input("zero_sum_write", (n,), encoding="dense")
-    with pytest.raises(ValueError, match="forward scale coefficient is undetermined.*not copy-constant.*not structurally"):
+    with pytest.raises(DerivationError, match="forward scale coefficient is undetermined.*not copy-constant.*not structurally"):
         g.hyper_residual(stream, mixing, write, g.input("branch", (d,), encoding="dense"), "res")
 
     matrix = torch.full((2, 2), 0.5)
