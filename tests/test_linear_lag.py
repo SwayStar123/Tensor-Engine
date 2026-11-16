@@ -7,13 +7,10 @@ import math
 import numpy as np
 import pytest
 
-from tensor_engine import Mono
 from tensor_engine.calculus import MUON, Orthogonal
 from tensor_engine.linear_filter import Filter
-from tensor_engine.linear_lag import (LINEAR_RESPONSE_QUADRATIC, _run, duration_steps, optimum, response_conditions,
-                                      slope_lin, snr_path)
-from tensor_engine.newton_schulz import QUINTIC_RESPONSE_WINDOW
-from tensor_engine.sde import TrainingScale
+from tensor_engine.linear_lag import (_run, contraction, duration_steps, gain, optimum, slope_lin, snr_path,
+                                      stationary_snr)
 
 REFEREE = 5e-4          # the referee printed three decimals
 SLOPES = {             # (momentum, A / sigma, base tokens K0) -> exact linear slope over B = 1, 2, 4
@@ -76,11 +73,11 @@ def test_mixed_filter_has_leading_taps_and_two_tails():
 @pytest.mark.parametrize("filter_", [Filter.ema(0.9), Orthogonal(momentum=0.8).momentum_filter(None), MIXED],
                          ids=("ema", "nesterov", "mixed_prefiltered"))
 def test_realisation_matches_the_unrolled_convolution(filter_):
-    loss, mean, fluct = _run(filter_, 0.3, 40, np.array([-3.0]), trace=True)
+    run = _run(filter_, 0.3, 40, np.array([-3.0]), trace=True)
     expected = _unrolled(filter_, 0.3, 40, -3.0)
-    assert loss[0] == pytest.approx(expected[0], rel=1e-10)
-    assert mean[:, 0] == pytest.approx(expected[1], rel=1e-10, abs=1e-14)
-    assert fluct[:, 0] == pytest.approx(expected[2], rel=1e-10, abs=1e-14)
+    assert run.loss[0] == pytest.approx(expected[0], rel=1e-10)
+    assert run.mean_snr[:, 0] == pytest.approx(expected[1], rel=1e-10, abs=1e-14)
+    assert run.fluct_snr[:, 0] == pytest.approx(expected[2], rel=1e-10, abs=1e-14)
 
 
 def test_ema_slope_tends_to_one_half():
@@ -95,7 +92,7 @@ def test_ema_slope_tends_to_one_half():
 def test_optimum_is_the_minimum():
     filter_ = MUON.transform.momentum_filter(None)
     best = optimum(filter_, 0.1, 256)
-    near = _run(filter_, 0.1, 256, best + np.array([-1e-3, 0.0, 1e-3]))
+    near = _run(filter_, 0.1, 256, best + np.array([-1e-3, 0.0, 1e-3])).loss
     assert near[1] <= near[0] and near[1] <= near[2]
 
 
@@ -111,17 +108,41 @@ def test_duration_condition_within_the_referees_statement(ratio, theta, bound):
     assert all(abs(slope_lin(filter_, ratio, 4 * k * 2 ** j) - 0.5) <= theta for j in range(5))
 
 
-def test_response_conditions_need_a_stated_ratio_and_ranges():
-    unstated = response_conditions(MUON.transform.momentum_filter(None), TrainingScale(), QUINTIC_RESPONSE_WINDOW)
-    assert [c.holds for c in unstated] == [None]
+@pytest.mark.parametrize("tokens, expected", [(512, 3.00), (2048, 4.40), (8192, 5.79)])
+def test_contraction_is_the_referees_surrogate_z(tokens, expected):
+    """-2 log(E y_K / y_0) at the optimum, B = 1, A / sigma 0.1: the round-2 referee's surrogate z (p99_predict.out)."""
+    assert contraction(MUON.transform.momentum_filter(None), 0.1, tokens) == pytest.approx(expected, abs=0.005)
 
 
-def test_response_conditions_read_the_training_scale():
-    """At A / sigma 0.1 per sample (D = 1, weak force) over B in [1, 4], D in [512, 2048] the shortest run 128
-    exceeds K* and the run's filtered SNR is outside the quintic's rank-one window."""
-    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 4), ("tokens", 512, 2048)),
-                             mean_noise_ratio=0.1 * math.sqrt(512))
-    lag, window = response_conditions(MUON.transform.momentum_filter(None), training, QUINTIC_RESPONSE_WINDOW)
-    assert lag.holds and LINEAR_RESPONSE_QUADRATIC in lag.stated.entails
-    assert window.holds is False and QUINTIC_RESPONSE_WINDOW.basis in window.stated.entails
-    assert "A / sigma 0.1," in lag.stated.statement and "shortest run 128" in lag.stated.statement
+def test_contraction_matches_the_mean_path():
+    filter_ = MUON.transform.momentum_filter(None)
+    run = _run(filter_, 0.1, 512, np.array([optimum(filter_, 0.1, 512)]))
+    assert contraction(filter_, 0.1, 512) == pytest.approx(-2 * math.log(run.mean[0] / 0.1), rel=1e-12)
+    assert gain(filter_, 0.1, 512) == pytest.approx(1.4e-4, rel=0.05)         # the referee's harness optimum
+
+
+def _p101(a, b):
+    """P101 (8)-(10): the stationary self-induced R of Nesterov momentum b at gain a (round-2 referee's closed form)."""
+    d, c, k = 1 - b, 1 + b, 1 + 2 * b
+    s, l, n = 1 - b * b, 1 + b - b * b, 1 + 2 * b - 2 * b ** 3
+    big_k, h, den = d + a * b, 2 * c - a * k, d * d * c + a * b * l
+    return 2 * s * (n + a * b * c * k) / (n * big_k * h) - 1 + 2 * a * b * b * l * l / (n * den)
+
+
+@pytest.mark.parametrize("b", (0.5, 0.9, 0.95))
+@pytest.mark.parametrize("a", (1e-4, 1e-3, 0.1, 0.5))
+def test_stationary_snr_is_p101s_closed_form(a, b):
+    assert stationary_snr(Orthogonal(momentum=b).momentum_filter(None), a) == pytest.approx(_p101(a, b), rel=1e-8)
+
+
+def test_stationary_snr_refuses_an_unstable_gain():
+    with pytest.raises(ValueError, match="unstable"):
+        stationary_snr(Filter.ema(0.9), 50.0)
+
+
+@pytest.mark.parametrize("filter_", [Filter.ema(0.9), MIXED], ids=("ema", "mixed_prefiltered"))
+def test_stationary_snr_is_the_runs_long_time_limit(filter_):
+    """With no signal the run's fluctuation part relaxes to the Lyapunov solution at its stationary gain."""
+    run = _run(filter_, 0.0, 4000, np.array([-4.0]), trace=True)
+    a = 2.0 ** -4 / math.sqrt(filter_.power_sum(2))
+    assert run.fluct_snr[-1, 0] ** 2 == pytest.approx(stationary_snr(filter_, a), rel=1e-6)

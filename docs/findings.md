@@ -99,9 +99,11 @@ it is checked per layer at the executed ε, and effective rank is no proxy,
 [P82](findings_log.md#2026-11-16--refereed-p82-muons-susceptibility-is-proved-for-vectors-and-one-sided-kronecker-noise-not-for-k-fac),
 [P91-P93](findings_log.md#2026-11-16--refereed-p91-p93-muons-susceptibility-fails-for-independent-entry-and-k-fac-laws));
 executed transfer holds at momentum 0.5 and 0.95 (K0 = 2048). √(B/D) is a linear-response reading: the MUON
-preset's 0.73 at K0 = 128 is the filter's exact linear lag (0.699, `linear_lag`), and past it Muon's slope stays
-≈ +0.07 above linear response at β = 0.95, A/σ 0.1, for every K tried (Δ_NL, measured, not derived,
-[log](findings_log.md#2026-11-16--δ_nl-a-nonlinear-excess-in-muons-bd-slope-at-β--095)). With the mean dominant only
+preset's 0.73 at K0 = 128 is the filter's exact linear lag (0.699, `linear_lag`); past it Muon's excess over linear
+response is derived at first order in the filtered initial SNR² (P99 with the long-run R: +0.073 / +0.045 against
++0.070 / +0.049 measured at β = 0.95, K0 = 2048 / 32768, −0.019 along fixed_batch; it decays like κA/log K), reported
+beside the shipped Δ = 0 with its conditions (`response_correction`,
+[log](findings_log.md#2026-11-16--δ_nl-derived-p99-with-long-run-r)). With the mean dominant only
 entrywise fixed readouts derive
 ([findings_log](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)).
 
@@ -621,6 +623,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Refereed P91-P93: Muon's susceptibility fails for independent-entry and K-FAC laws](findings_log.md#2026-11-16--refereed-p91-p93-muons-susceptibility-fails-for-independent-entry-and-k-fac-laws)
+- [Δ_NL derived (P99 with long-run R)](findings_log.md#2026-11-16--δ_nl-derived-p99-with-long-run-r)
 - [Δ_NL: a nonlinear excess in Muon's √(B/D) slope at β = 0.95](findings_log.md#2026-11-16--δ_nl-a-nonlinear-excess-in-muons-bd-slope-at-β--095)
 - [Refereed P82: Muon's susceptibility is proved for vectors and one-sided Kronecker noise, not for K-FAC](findings_log.md#2026-11-16--refereed-p82-muons-susceptibility-is-proved-for-vectors-and-one-sided-kronecker-noise-not-for-k-fac)
 - [Fixed-memory Muon and HyperP derive their batch / duration rule under a checked susceptibility premise](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)

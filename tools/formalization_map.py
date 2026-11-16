@@ -363,12 +363,17 @@ ASSUMPTION_DISPOSITIONS = {
     "linear-response duration": ("computed condition, not proved — the shortest run at which the declared filter's "
                                  "exact linear-response slope is within the stated tolerance of 1/2 "
                                  "(`linear_lag.duration_steps`)"),
-    "filtered-SNR response window": ("computed condition, not proved — the run's exact filtered SNR against the "
-                                     "readout's numerical mean-response window; the window's map to a slope tolerance "
-                                     "is not derived (P99)"),
-    "newton-schulz quintic mean-response window": ("numerical, not proved — Monte Carlo 10% windows of the quintic's "
-                                                   "mean response on an isotropic 8x8 law, and the measured slope "
-                                                   "excess beyond them (P94 referee)"),
+    "initial-SNR nonlinearity": ("computed condition, not proved — |kappa| A_max / z0 at the run's filtered "
+                                 "initial SNR against the stated tolerance, with the derived first-order correction "
+                                 "(`response_correction.response_conditions`)"),
+    "self-induced filtered SNR": ("diagnostic — the iterate's stationary self-induced filtered SNR at the optimum's "
+                                  "gain (`linear_lag.stationary_snr`, P101 refereed) against the readout's window"),
+    "first-order nonlinear slope correction": ("conditional transfer regime — P99 (29) at first order in the filtered "
+                                               "initial SNR^2 with the long-run R (round-2 Muon referee); second "
+                                               "order not derived; kappa at a structural extreme"),
+    "spectral cubic response": ("numerical, not proved — one seeded Monte Carlo of the readout's cubic coefficient "
+                                "per shape under the isotropic Gaussian law (P102 (8)-(12), refereed; "
+                                "`cubic_response.cubic_response`)"),
     "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for independent-entry, "
                                               "two-sided Kronecker (K-FAC) and rank-2 laws (P91, P82 Thm 9: exact "
                                               "integers); proved on paper (refereed) for one-sided Kronecker and iid "

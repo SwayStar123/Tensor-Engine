@@ -66,10 +66,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     counterexamples (P91-P93, 2026-11-16). Open: the P91-P93 referee's Q1-Q4 (a two-sided Kronecker condition-number
     bound K, none below 37.6; the Gaussian-factor rank threshold; a feasible one-sided certificate; the damped rank-2
     sign); derive a one-sided Kronecker law where structure gives one; read HyperP's Adam-inner sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`), and Muon / sphere steps with
-    the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance). Finite K: the linear lag / startup
-    part is exact (`linear_lag`; wire `response_conditions` into `sde.schedule` after fixS); Δ_NL ≈ +0.07 at β = 0.95
-    does not decay with K and is unexplained (findings 2026-11-16). Out: pro prompts P99 (Δ_NL from mean and
-    covariance response), P100 (lag expansion), P101 (self-induced SNR), P102 (spectral cubic).
+    the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance). Finite K: the lag / startup part is
+    exact (`linear_lag`), Δ_NL derived at first order (`response_correction`, P99 with the long-run R, refereed
+    2026-11-16). Open (round-2 Muon referee): second order in A (first order overshoots 40% at κAB ≈ 0.6); the
+    fivefold K-FAC threshold; the tall-shape cubic sign (k_rank1 > 0 at 12x192, its crossover n*(m)); a per-entry
+    certificate with estimated Kronecker factors.
   - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
     shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
     (110), spread attention (100), declared P_eff (99).
