@@ -448,7 +448,8 @@ def test_gaussian_fill_is_the_basis_span_over_the_particles():
 @pytest.mark.slow
 def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
     """At a small fill the limit's step-4 residual changes are the executed network's (seed spread about 3% on each
-    side)."""
+    side). The q / k norm gains' steps are undamped (eps at their r^-1/2 init gradient): that gradient's unknown part,
+    read through an LLN sum, climbs r^1/2 a step, so step 4 is decided only with orders kept 3/2 below each lead."""
     g = deep_transformer()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
@@ -458,7 +459,7 @@ def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
 
     def limit_sq(seed):                                             # its own scope: the run is freed on return
         tr = LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
-                        seed=seed).train(tokens, targets, 4)
+                        seed=seed, window=Fraction(3, 2)).train(tokens, targets, 4)
         assert 0 < tr.fill < 0.1
         return {name: [(tr.values[4][(name, layer)] - tr.values[3][(name, layer)]).value_rms(16) ** 2
                        for layer in range(4)] for name in names}

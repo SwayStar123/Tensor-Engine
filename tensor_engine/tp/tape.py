@@ -24,7 +24,7 @@ from fractions import Fraction
 
 import torch
 
-from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term, WINDOW,
+from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
                      bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth)
 from .nulltest import Resolution
@@ -1003,7 +1003,7 @@ class Tape:
                     continue
                 stacked = Series.of(torch.stack([c for _, c, *_ in parts]))
                 batch = series_smooth(pull, values + [stacked], derivative_degrees + [1], shift=shift,
-                                      roles=derivative_roles, window=WINDOW, all_orders=True,
+                                      roles=derivative_roles, all_orders=True,
                                       like=likes + [stacked.terms[0].coef], name=f"{name} VJP input {i}",
                                       active=active + [True])
                 for k, (eg, _, pg, dg, source_origin) in enumerate(parts):
@@ -1144,4 +1144,4 @@ def _into(c: torch.Tensor, axes: tuple, to: tuple, shape: tuple) -> torch.Tensor
     return c.expand(shape)
 
 
-__all__ = ["Layout", "Node", "Tape", "Saturated", "Scalar", "Series", "Term", "WINDOW"]
+__all__ = ["Layout", "Node", "Tape", "Saturated", "Scalar", "Series", "Term"]

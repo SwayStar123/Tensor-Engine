@@ -33,8 +33,9 @@ from ..errors import LimitRefusal
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser, polar     # Muon's, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
-from .series import (ROUNDING, UNDETERMINED, Families, Floor, Origin, Parity, Scalar, Series, WINDOW, derivation_origin,
-                     highest, merged, odd_product, par_merge, par_mul, product_floor, product_origin, sum_origin)
+from .series import (ROUNDING, UNDETERMINED, Families, Floor, Origin, Parity, Scalar, Series, derivation_origin,
+                     highest, kept_window, merged, odd_product, par_merge, par_mul, product_floor, product_origin,
+                     sum_origin)
 
 
 @dataclass
@@ -68,7 +69,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
                                f"r^{floor.order} is not")
         return None
     top = max(orders)
-    for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
+    for best in sorted((e for e in orders if e >= top - kept_window()), reverse=True):
         if floor is not None and best <= floor.order:
             raise LimitRefusal(f"the gradient {UNDETERMINED}: its order r^{best} (its top r^{top}, cancelled above it "
                                f"if lower) is at or below its floor r^{floor.order}")
@@ -79,7 +80,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
             raise LimitRefusal(f"gradient_cancellation_unproved: the gradient at r^{best} is within rounding "
                                "of zero, but exact cancellation is not established")
     else:
-        raise LimitRefusal(f"the gradient cancels in every order from r^{top} to r^{top - WINDOW}: "
+        raise LimitRefusal(f"the gradient cancels in every order from r^{top} to r^{top - kept_window()}: "
                            "its leading order is below the kept window")
     ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
     for td, tx in orders[best]:
@@ -288,7 +289,7 @@ def _damped_muon_core(core: torch.Tensor, a: torch.Tensor, b: torch.Tensor, norm
     ratio_exp = -gap
     terms = {}
     j = 0
-    while j == 0 or j * gap <= WINDOW:
+    while j == 0 or j * gap <= kept_window():
         terms[-eps.exp + j * ratio_exp] = representable(core / eps.coef * (-norm / eps.coef) ** j,
                                                         f"Muon's damped core at r^{-eps.exp + j * ratio_exp}")
         j += 1
@@ -299,7 +300,7 @@ def _damped_muon_core(core: torch.Tensor, a: torch.Tensor, b: torch.Tensor, norm
             for exponent, coefficient in poly.items():
                 out[exponent] = out.get(exponent, 0) + scale * coefficient
         lead = max(out)
-        return {e: c for e, c in out.items() if lead - e <= WINDOW}
+        return {e: c for e, c in out.items() if lead - e <= kept_window()}
 
     def odd_power(poly, degree):
         """The degree-fold alternating product K B K^T A K ...: each of its degree - 1 Gram factors is r^e_norm."""
@@ -317,7 +318,7 @@ def _damped_muon_core(core: torch.Tensor, a: torch.Tensor, b: torch.Tensor, norm
                     e = total + exponent
                     grown[e] = grown.get(e, 0) + value
             lead = max(grown)
-            paths = {e: c for e, c in grown.items() if lead - e <= WINDOW}
+            paths = {e: c for e, c in grown.items() if lead - e <= kept_window()}
         return {e + (degree - 1) * e_norm: c for e, c in paths.items()}
 
     ca, cb, cc = NEWTON_SCHULZ
@@ -338,7 +339,7 @@ def take_unreached() -> list[float]:
 
 
 def adam_direction(gs: list[torch.Tensor | None], exps: list, betas, eps: Scalar | None,
-                   window: Fraction = WINDOW) -> list:
+                   window: Fraction | None = None) -> list:
     """Adam's normalised steps psi_1..psi_T (bias-corrected m / (sqrt(v) + eps)) from gradient arrays at
     exponents ``exps`` (None: exactly zero), each as {order shift: array} (`AdamRunning`, which keeps the same state
     incrementally)."""
@@ -357,8 +358,8 @@ class AdamRunning:
     recorded, `take_unreached`). The EMAs are the state,
     so a step costs O(entries) whatever the number of steps before it."""
 
-    def __init__(self, betas, eps: Scalar | None, window: Fraction = WINDOW):
-        self.betas, self.eps, self.window = betas, eps, window
+    def __init__(self, betas, eps: Scalar | None, window: Fraction | None = None):
+        self.betas, self.eps, self.window = betas, eps, kept_window() if window is None else window
         self.t = 0
         self.top: Fraction | None = None
         self.m = self.v = None

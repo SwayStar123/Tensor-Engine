@@ -40,6 +40,7 @@ Scope and approximations (each one says where a mismatch with finite width could
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -67,8 +68,8 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged, par_generic,
-                     par_merge, par_mul, smooth as series_smooth, sum_origin)
+from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Origin, Saturated, Scalar, Series, Term, kept, merged,
+                     par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
@@ -313,6 +314,15 @@ class GroupedMatrix:
         return top, (sum(c * c for e, c in live if e == top) / len(sizes)) ** 0.5
 
 
+def _kept(method):
+    """Runs ``method`` keeping its model's ``window`` orders (`series.kept`)."""
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with kept(self.window):
+            return method(self, *args, **kwargs)
+    return run
+
+
 class LimitModel:
     """An engine graph trained in the infinite-width limit (see module docstring).
 
@@ -324,7 +334,9 @@ class LimitModel:
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
     `docs/findings_log.md`); untested, an update sum that parity cannot prove zero keeps its sampled mean;
     ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the mean-field network,
-    every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
+    every mask replaced by its mean). ``window``: the orders kept below each leading one (`series.WINDOW`); a run
+    whose unknown parts climb with each step (a CLT-sized gradient's unknown part read through an LLN sum) needs a
+    wider one to decide its later steps. ``self.graph`` is ``graph`` with one dim per index space
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
@@ -335,7 +347,7 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False, buffers: dict | None = None):
+                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
@@ -350,7 +362,7 @@ class LimitModel:
         self.buffers = dict(buffers or {})
         self._buffer_values: dict = {}
         self.gen = torch.Generator().manual_seed(seed)
-        self.betas = betas
+        self.betas, self.window = betas, window
         self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
@@ -519,6 +531,7 @@ class LimitModel:
             return (t.name, layer) if block == stream else (t.name, self.blocks_of(stream) - 1)
         return (t.name, 0)
 
+    @_kept
     def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None) -> dict:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
@@ -940,6 +953,7 @@ class LimitModel:
         return self.tape.record(node, [x], vjp, reads=False)
 
     # ----- loss, backward, update ----------------------------------------------------------------
+    @_kept
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
                  loss_grads: dict[str, torch.Tensor] | None = None) -> None:
         """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
@@ -1048,6 +1062,7 @@ class LimitModel:
     def _final_layer(self, t: Tensor) -> int:
         return self._key(t, 0, None)[1]
 
+    @_kept
     def step(self, t: int) -> dict:
         """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change}."""
         sizes, self.update_refused = {}, {}
@@ -1089,6 +1104,7 @@ class LimitModel:
             return None
         return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()
 
+    @_kept
     def noise(self, tokens: torch.Tensor, inputs: dict | None = None, step: int = 0) -> dict:
         """The fresh-mask noise of every tensor at the current parameters: two forward passes with independent masks
         (random ops draw anew; Gaussian matrices are conditioned on everything applied so far, which is the law of a fixed
@@ -1107,6 +1123,7 @@ class LimitModel:
         return noise
 
     # ----- training --------------------------------------------------------------------------------
+    @_kept
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None,
               loss_grads: dict[str, torch.Tensor] | None = None) -> Trace:
         trace = Trace()
