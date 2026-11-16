@@ -1067,10 +1067,11 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   `cdc_plus_master_real_ratios` (`netsor_plus_master_vardim_real_feedback_pl`): jointly PL feedback of any degree, PL
   tests of any degree, prob. and every Lʳ at every real ratio vector, no rank hypothesis; from Prop 9
   (`uniform_moments_feedback`), Lemma 11 (`rowGap_sq_le`) and Prop 12 (`executed_frozen_gap`); witness
-  `cdc_plus_real_ratio_witness` (moment read at (√2, 1) and (1, 1), different limits). Open: ε-free norms (P71 Thm 2 /
-  Prop 13, in prob. at a fixed ratio; Props 15–17 refute more). G9b (P72): forward-only, P(dev ≥ ε) ≤ C (min_c n_c)^-s
-  uniformly over all profiles; a.s. under Σ_m N(m)^-s < ∞ (P72 Thm 1(3), BC I = `ProgramsAS.ae_tendsto_of_summable`
-  once the rate holds) or the shared-innovation coupling (Prop 20); balanced boxes with transposes (Prop 11 + R1).
+  `cdc_plus_real_ratio_witness` (degree-3 moment map u⁴, read at (√2, 1) and (1, 1), different limits). Open: ε-free
+  norms (P71 Thm 2 / Prop 13, in prob. at a fixed ratio; Props 15–17 refute more). G9b (P72): forward-only,
+  P(dev ≥ ε) ≤ C (min_c n_c)^-s uniformly over all profiles; a.s. under Σ_m N(m)^-s < ∞ (P72 Thm 1(3), BC I =
+  `ProgramsAS.ae_tendsto_of_summable` once the rate holds) or the shared-innovation coupling (Prop 20); balanced
+  boxes with transposes (Prop 11 + R1).
   TP1 [L:3811]'s a.s. remark is false (CE 18, tp1 9a#13); unbalanced transposes fail in probability (CE 21). Lean open:
   `vardim_forward_rate` (needs rectangular exact resampling, Lemmas 5–7, uniform over profiles; the rate machinery is
   square, one width), hence `vardim_as_of_summable`; CE 18 / CE 21.
@@ -1985,9 +1986,9 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   program frozen at α (`Spec.freeze`, `Spec.alpha`) agree asymptotically (`executed_frozen_gap_tendsto`, P71 Prop 12):
   transfer bound `rowGap_sq_le` (Lemma 11) against budgets tight by Prop 9, operator norm for matrices, Cauchy–Schwarz
   for higher orders. The ℓ¹ class `FeedbackProgram` is in it (`FeedbackProgram.toPL`), with its members (1+μ)u,
-  RMSNorm/LayerNorm with ε > 0, u², (u-μ)², Σu². Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, every
-  positive ratio): μ_1 → tanh² 1, energy of Z_2 → (ρ_true/ρ_false) tanh⁴ 1, fourth moment in Lʳ; (√2, 1) and (1, 1)
-  differ (`moment_feedback_ratio_sensitive`).
+  RMSNorm/LayerNorm with ε > 0, u², (u-μ)², Σu². Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, moment
+  map Σu⁴ of degree 3 and no lower, `feedbackSpec_not_degree_two`; every positive ratio): μ_1 → 3 tanh⁴ 1, energy of
+  Z_2 → 9 (ρ_true/ρ_false) tanh⁸ 1, fourth moment in Lʳ; (√2, 1) and (1, 1) differ (`moment_feedback_ratio_sensitive`).
 - **Proved in Lean:** `VardimReal.netsor_master_vardim_real_pl` (claim `netsor_master_vardim_real_pl`, with
   `vardim_pl_law_stability`, `truncation_l1`, `pl_master_witnesses`, on `uniform_moments_pl`): moment-free programs with
   pseudo-Lipschitz φ of any degree (SiLU(a)b, GELU(a)b, W-transpose reuse) and pseudo-Lipschitz tests of any degree,

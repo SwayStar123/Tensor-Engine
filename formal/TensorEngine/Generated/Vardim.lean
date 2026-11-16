@@ -262,24 +262,25 @@ def cdc_plus_master_real_ratios_identity : Prop :=
   (∀ {C : Type} (S : VardimReal.Spec C) {T : ℕ} {L : ℝ}, VardimReal.FeedbackProgram S T L →
     VardimReal.FeedbackPLProgram S T (2 * L * T * (1 + 2 * T)) 1)
 
-/-- cdc_plus_master_real_ratios applies with genuine moment feedback at two different real ratios. VardimReal.feedbackSpec (two classes, two matrices A, B: A tanh 1 twice, moment 1 = class-true mean square of u_0, input 2 = moment 1 alone, fed through a fresh transposed B) is jointly pseudo-Lipschitz of degree 1 and its input 2 changes with the moment it reads. At every positive ratio vector (rho_false, rho_true) moment 1 converges in probability to tanh^2 1, the class-false energy of Z_2 to (rho_true / rho_false) tanh^4 1, and its fourth moment (a degree-3 test) to 3 (rho_true / rho_false)^2 tanh^8 1 in every L^r. At (sqrt 2, 1) (VardimReal.tanhRatio) and (1, 1) the energy limits tanh^4 1 / sqrt 2 and tanh^4 1 are positive and differ.
+/-- cdc_plus_master_real_ratios applies with genuine moment feedback of degree 3 at two different real ratios. VardimReal.feedbackSpec (two classes, two matrices A, B: A tanh 1 twice, moment 1 = class-true mean fourth power of u_0, input 2 = moment 1 alone, fed through a fresh transposed B) is jointly pseudo-Lipschitz of degree 3 and of no degree <= 2 (its moment map u_0^4), and its input 2 changes with the moment it reads. At every positive ratio vector (rho_false, rho_true) moment 1 converges in probability to 3 tanh^4 1, the class-false energy of Z_2 to 9 (rho_true / rho_false) tanh^8 1, and its fourth moment (a degree-3 test) to 243 (rho_true / rho_false)^2 tanh^16 1 in every L^r. At (sqrt 2, 1) (VardimReal.tanhRatio) and (1, 1) the energy limits 9 tanh^8 1 / sqrt 2 and 9 tanh^8 1 are positive and differ.
     Used by: Nondegenerate witness for cdc_plus_master_real_ratios; no rule consumes it.. -/
 def cdc_plus_real_ratio_witness_identity : Prop :=
-  (∃ L : ℝ, VardimReal.FeedbackPLProgram VardimReal.feedbackSpec 3 L 1) ∧
+  (∃ L : ℝ, VardimReal.FeedbackPLProgram VardimReal.feedbackSpec 3 L 3) ∧
+  (¬ ∃ L : ℝ, VardimReal.FeedbackPLProgram VardimReal.feedbackSpec 3 L 2) ∧
   VardimReal.feedbackSpec.φ 2 (fun _ => 0) 0 ≠ VardimReal.feedbackSpec.φ 2 (fun _ => 1) 0 ∧
   (∀ (ρ : Bool → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → Bool → ℕ,
     (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
     Programs.CvP (fun m => VardimReal.law VardimReal.feedbackSpec (n m))
-      (fun m W => VardimReal.outMoment VardimReal.feedbackSpec (n m) W 1) (Real.tanh 1 ^ 2) ∧
+      (fun m W => VardimReal.outMoment VardimReal.feedbackSpec (n m) W 1) (3 * Real.tanh 1 ^ 4) ∧
     Programs.CvP (fun m => VardimReal.law VardimReal.feedbackSpec (n m))
       (fun m W => VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
         (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false fun u => u 2 ^ 2)
-      (ρ true / ρ false * Real.tanh 1 ^ 4) ∧
+      (9 * (ρ true / ρ false) * Real.tanh 1 ^ 8) ∧
     ∀ r : ℕ, 1 ≤ r → Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
       (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false (fun u => u 2 ^ 4) -
-        3 * (ρ true / ρ false) ^ 2 * Real.tanh 1 ^ 8| ^ r ∂VardimReal.law VardimReal.feedbackSpec (n m))
+        243 * (ρ true / ρ false) ^ 2 * Real.tanh 1 ^ 16| ^ r ∂VardimReal.law VardimReal.feedbackSpec (n m))
       atTop (𝓝 0)) ∧
-  0 < VardimReal.tanhRatio true / VardimReal.tanhRatio false * Real.tanh 1 ^ 4 ∧
-  VardimReal.tanhRatio true / VardimReal.tanhRatio false * Real.tanh 1 ^ 4 ≠ (1 : ℝ) / 1 * Real.tanh 1 ^ 4
+  0 < 9 * (VardimReal.tanhRatio true / VardimReal.tanhRatio false) * Real.tanh 1 ^ 8 ∧
+  9 * (VardimReal.tanhRatio true / VardimReal.tanhRatio false) * Real.tanh 1 ^ 8 ≠ 9 * ((1 : ℝ) / 1) * Real.tanh 1 ^ 8
 
 end TensorEngine
