@@ -147,7 +147,10 @@ paper's rule from memory.
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
-  --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
+  --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens:
+  `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
+  --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
+  train's verified head); task PRs never edit it.
 - Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.

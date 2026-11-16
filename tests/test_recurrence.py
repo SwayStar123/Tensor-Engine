@@ -947,7 +947,8 @@ def _use_pairs(keys):
     g, x = _use_graph((("heads", {}), ("d", {"width": 1})), seq=ONE)
     d = x.dims[-1]
     q, k = (g.linear(x, d, f"W_{c}", over=(d,)) for c in "qk")
-    g.loss(g.bias(g.contract(q, k, d, "scores", keys=keys, queries=ONE), "b"))
+    scores = g.bias(g.contract(q, k, d, "scores", keys=keys, queries=ONE), "b")
+    g.loss(g.act(scores, "gelu", "a"))   # b alone is a shift over keys, which the cross-entropy ignores
     return g
 
 

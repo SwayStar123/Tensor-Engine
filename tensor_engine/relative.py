@@ -93,7 +93,7 @@ class Relative(Wrapper):
         """s Q / RMS(Q) or s Q, s = clamp(RMS(W)) in units of RMS(W_1): the weight's grade."""
         inner = self.inner.output
         scale = State("RMS(W)", Grade(weight=1))
-        return scale * inner / Norm(inner, "RMS(Q)") if self.normalised else scale * inner
+        return scale * inner / Norm(inner, "RMS(Q)", whole=True) if self.normalised else scale * inner
 
     @property
     def centred_response(self):

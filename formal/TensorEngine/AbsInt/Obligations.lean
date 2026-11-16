@@ -394,13 +394,13 @@ def obl_mul_fourth_moment : Prop :=
 
 /-- `contract_self_diagonal`: Hypotheses: Ops.contract per block (`contractExec`: score (g, q, k) = kf Σ_c
     a_(g,q,c) b_(g,k,c) over layouts of the inputs and scores) of two inputs, any joint law (e.g. contract(x, x)),
-    on the rule's coherent branch (same inputs or init-coherent), no pretrained part; beyond N0_C the contracted
-    size d ≤ Cd N^(over) and kf² ≤ kHi N^(2 factor). UNKNOWN unless both inputs have an effective m4 M_a, M_b
-    (mul_fourth_moment's counterexample: a certificate implies none). Conclusion: Exponent α + β + over + factor
-    (CONTRACT_SELF_DIAGONAL). Upper only: hi = kHi Cd² √(M_a M_b), N0 = max(N0_a, N0_b, N0_C) (S² ≤ kf² ‖a_q‖²
-    ‖b_k‖², ‖a_q‖⁴ ≤ d Σ_c a_qc⁴, so ms(S) ≤ kf² d² (t ms4(a) + ms4(b)/t)/2 for every t > 0). The diagonal's lower
-    bound (E S_qq² ≥ (kf d s²)², contract_self_lower) is one score's, not the mean square over all scores: no
-    lower constant. No law; deps the union. Local. -/
+    on the rule's coherent branch (same inputs, or init-coherent along every contracted dim), no pretrained part;
+    beyond N0_C the contracted size d ≤ Cd N^(over) and kf² ≤ kHi N^(2 factor). UNKNOWN unless both inputs have an
+    effective m4 M_a, M_b (mul_fourth_moment's counterexample: a certificate implies none). Conclusion: Exponent α
+    + β + over + factor (CONTRACT_SELF_DIAGONAL). Upper only: hi = kHi Cd² √(M_a M_b), N0 = max(N0_a, N0_b, N0_C)
+    (S² ≤ kf² ‖a_q‖² ‖b_k‖², ‖a_q‖⁴ ≤ d Σ_c a_qc⁴, so ms(S) ≤ kf² d² (t ms4(a) + ms4(b)/t)/2 for every t > 0). The
+    diagonal's lower bound (E S_qq² ≥ (kf d s²)², contract_self_lower) is one score's, not the mean square over
+    all scores: no lower constant. No law; deps the union. Local. -/
 def obl_contract_self_diagonal : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ContractConsts),
     KindSound (Ω := Ω) "contract" (Pre.contractCoherent C)

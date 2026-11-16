@@ -86,8 +86,8 @@ def test_mix_forward_reads_provenance():
     source. (A fresh random projection of the values would not do: its Gaussian part is independent of the values'
     own coordinates, `provenance.source`.)"""
     from tensor_engine.provenance import init_coherence
-    assert [c.coherent for c in init_coherence(_mix_graph(False)) if c.kind == "mix"] == [False]
-    assert [c.coherent for c in init_coherence(_mix_graph(True)) if c.kind == "mix"] == [True]
+    assert [c.coherent for c in init_coherence(_mix_graph(False)) if c.kind == "mix"] == [()]
+    assert [c.coherent == c.over for c in init_coherence(_mix_graph(True)) if c.kind == "mix"] == [True]
     for shared in (False, True):
         assert derive(_mix_graph(shared)).issues == []
 
@@ -99,7 +99,8 @@ def test_mix_rules_compute_from_the_claims():
     op = y.producer
     ws, xs, gs = Mono.of(width=-1), Mono(), Mono.of(width=-1)
     assert of(op).forward(op, [ws, xs], None, _Ctx(Assumptions(init_coherent=()))) == [Mono.of(width="1/2") + ws]
-    assert of(op).forward(op, [ws, xs], None, _Ctx(Assumptions(init_coherent=(op.output,)))) == [Mono.of(width=1) + ws]
+    every = Assumptions(init_coherent=((op.output, tuple(d.name for d in op.attrs["over"])),))
+    assert of(op).forward(op, [ws, xs], None, _Ctx(every)) == [Mono.of(width=1) + ws]
     # change: aligned over n (activation_alignment)
     assert of(op).delta(op, [ws, xs], [ws, None], None, _Ctx(Assumptions())) == [Mono.of(width=1) + ws]
     # backward: the values get s w g; the weights a sum over m (aligned in training, CLT at init)
