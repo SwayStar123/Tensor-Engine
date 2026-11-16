@@ -55,8 +55,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
-    pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
-    (`test_position_reduce.py:287`; read #242's data parity).
+    pre-pool gradient compression^-1 low (`pool.py:259`).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
   - **O9 The routed product's correlation.** `ALIGNED_ROUTED_PRODUCT`'s c is marked fitted, pending derivation (no

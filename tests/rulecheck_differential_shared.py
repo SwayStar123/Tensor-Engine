@@ -67,7 +67,7 @@ from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
+from tensor_engine.graph import AVERAGED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
@@ -628,7 +628,8 @@ def _name(name: str) -> str:
 
 def _assumption_fields(a: Assumptions) -> dict:
     ic = "_" if a.init_coherent is None else "|".join(
-        f"{_name(t.name)}>{_m(rules.coherent_size(t.producer, a))}" for t, _ in a.init_coherent) or "-"
+        f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+        for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),
@@ -636,7 +637,6 @@ def _assumption_fields(a: Assumptions) -> dict:
             "vi": a.value_independence,
             # a name's rank is the last entry of the dict
             "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
-            "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
             "ao": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.across_overlaps or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
@@ -1827,11 +1827,12 @@ def test_lean_rule_model_equals_rules_py():
     assert any(q.startswith("forward ") and " kind=feature_reduce " in q and " ic=_ " not in q and " ic=- " not in q
                for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
-    # coherent averages: read by the op they name, and named for another op (each kind both ways)
+    # coherent averages: read by the op whose averaged count is named, and another op named (each kind both ways)
+    averaged = _name(AVERAGED)
     for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):
-        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=- " not in q and " ca=other " not in q
-                   for q in lines), kind
-        assert any(q.startswith("forward ") and f" kind={kind} " in q and " ca=other " in q for q in lines), kind
+        forwards = [q for q in lines if q.startswith("forward ") and f" kind={kind} " in q]
+        assert any(averaged in q for q in forwards), kind
+        assert any(" ic=_ " not in q and " ic=- " not in q and averaged not in q for q in forwards), kind
     # the whole propagation: every derivation's sweep, residual streams iterated to their fixed point
     sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
     assert len(sweeps) == len({q.split(" ops=", 1)[1] for q in lines if q.startswith("sweep ")})
@@ -2147,8 +2148,8 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
 
 
 def _coherent_average_queries() -> dict:
-    """Each averaging primitive's forward with its average read coherent (`Assumptions.coherent_averages`), and with
-    another op's average read coherent (its own read as before)."""
+    """Each averaging primitive's forward with its average read coherent (`Assumptions.init_coherent` naming its
+    averaged count), and with another op read coherent along its summed dims (its own read as before)."""
     queries = {}
     for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
                            (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
@@ -2156,10 +2157,11 @@ def _coherent_average_queries() -> dict:
                            (route_graph(), "route", None),
                            (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
         op = next(op for op in graph.ops if op.kind == kind)
+        other = next(o for o in graph.ops if o is not op and rules.summed_dims(o))
         xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
-        for named in (op.output.name, "other"):
+        for entry in ((op.output, (AVERAGED,)), (other.output, tuple(d.name for d in rules.summed_dims(other)))):
             queries.update(_direct_query(graph, kind, "forward", xs, p=p,
-                                         assumptions=Assumptions(coherent_averages=(named,))))
+                                         assumptions=Assumptions(init_coherent=(entry,))))
     return queries
 
 
@@ -2169,7 +2171,9 @@ def _route_flip_queries() -> dict:
     held (`Assumptions.held_selection`) or every member selected."""
     xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(3)]
     dxs = [Mono.of(width=Fraction(-1, 5)), None, Mono.of(width=Fraction(-2, 3))]
-    cases = ((route_graph(), Assumptions()), (route_graph(), Assumptions(coherent_averages=("routed",))),
+    routed = route_graph()
+    cases = ((route_graph(), Assumptions()),
+             (routed, Assumptions(init_coherent=((routed.tensors["routed"], (AVERAGED,)),))),
              *((route_graph(), Assumptions(route_margin_exponent=beta)) for beta in (2, Fraction(1, 2))),
              (route_graph(), Assumptions(held_selection=True)), (route_graph(every=True), Assumptions()))
     return {q: e for graph, a in cases

@@ -52,11 +52,12 @@ def obl_identity_exec : Prop :=
 /-- `position_reduce_orthogonal`: Hypotheses: Given the kind's stated assumptions (`Node.stated`: the
     primitive's), the K reduced positions of each output entry pairwise orthogonal in L² at init beyond N0 (E
     x_(p,i) x_(p',i) = 0, p ≠ p'); executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a bijection of
-    (position, output entry) onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K] N^size, kf² ∈
-    [k_lo, k_hi] N^(2κ). Conclusion: Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ + size/2 + κ;
-    k_lo c_K lo_x, k_hi C_K hi_x, max(N0_x, N0)), conditional on the stated assumption. No law; deps the input's.
-    Needs: cross_entry: orthogonality, independence or a common component across entries or positions of one
-    tensor: the lineage does not track positions (`tensor_engine/lineage.py`). -/
+    (position, output entry) onto the input's entries; no pretrained part; not read coherent at init
+    (`initCoherent` unset); beyond N0, K ∈ [c_K, C_K] N^size, kf² ∈ [k_lo, k_hi] N^(2κ). Conclusion: Exponent ξ +
+    size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ + size/2 + κ; k_lo c_K lo_x, k_hi C_K hi_x, max(N0_x, N0)),
+    conditional on the stated assumption. No law; deps the input's. Needs: cross_entry: orthogonality,
+    independence or a common component across entries or positions of one tensor: the lineage does not track
+    positions (`tensor_engine/lineage.py`). -/
 def obl_position_reduce_orthogonal : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ReduceConsts),
     KindSound (Ω := Ω) "position_reduce" (Pre.positionReduceOrthogonal C)

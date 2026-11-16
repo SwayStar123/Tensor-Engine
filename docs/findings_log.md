@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — A mean over positions reads the data's parity
+
+- Positions sharing a nonzero mean are coherent (E[y_t y_s] ≥ E[y]²). A weight is one draw every position shares, so
+  only data flips can zero that mean; distinct positions are orthogonal only if no upstream op mixes them.
+- Executed (engine was −½): position mean of relu(x) 0; attend / pool over relu(W x) +0.01 / +0.11; delta rule over
+  relu(W_k y), relu(W_v x) −0.15. Attend of an attend of tanh(x) is T^-½ (−0.47), not the CLT T^-1. Now read so.
+- Undeclared inputs (ids, position indices, fixed maps) stay with the stated readings: position_reduce coherent (tanh
+  of position indices: 0 against −½, an over-statement; master read −½), attend / pool `value_independence`, delta
+  rule `UNCORRELATED_SCORES`. A feature sum of a constant of no source read CLT; now coherent.
+- Over-statements left: zero means through a sum of mixed parity (x + tanh(z), relu(x) − relu(−x)); ops declaring no
+  position map (rope, shortconv's fixed window, grouped, dropout) read as mixing; a user β < 1 on zero-mean values;
+  independent draws (tanh(W x) tanh(V x)); an odd factor times a mix of the same data, tanh(x) attend(tanh(x)) (even:
+  attended at −½, executed −0.94).
+- Spatial pools and scans sum fixed counts; short convolutions sum independent random taps (CLT whatever the input's
+  mean).
+- Feature sums need no mixing condition: lineage tracks feature coordinates (`repeated_along`).
+- Attention at unscaled scores (sd √8) is pre-asymptotic over 64..1024 positions (tanh −0.17; −0.47 spread).
+- The coherent position_reduce branch has no Lean soundness obligation (no engine credit). Golden unchanged: its models
+  average over positions only from token ids.
+- A count reads coherence as a dim (`Primitive.count_dims`): position_reduce's summed `#summed` enters the coherent
+  size, an average's `#averaged` its coherent read; one `init_coherent` entry per op holds both (a delta rule's keys
+  and memory stay independent verdicts).
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
@@ -1130,7 +1153,7 @@ o ~ max(T^-½, sd(z)·r^-½) v; for Gaussian inputs o → Cov(z, v) at any score
 - pool: the logits are an input of Θ(1) scale, so Cov(z, v) is Θ(1): `across` declared, read coherent (executed
   −0.04 ± 0.01 along the block, was read −½; own values −0.51).
 - position_reduce: a growing count admits no trainable map up or downstream, so no C∘C meeting can be built; but
-  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail).
+  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail; derived 2026-11-15).
 
 ## 2026-11-07 — A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned
 

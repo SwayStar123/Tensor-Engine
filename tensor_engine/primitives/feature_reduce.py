@@ -192,21 +192,12 @@ class FeatureReduce(Primitive):
 
     def init_parity(self, op, xs, sweep):
         # per growing summed dim: coherent (an LLN sum) where entries differing along it read one source entry, every
-        # dim where the entries may share a nonzero mean (`provenance.mean_sources`)
+        # dim unless the entries' mean is derived zero (`provenance.feature_mean`)
         x = op.inputs[0]
         grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
         if grown:
             repeated = provenance.repeated_dims(sweep.out.lineage[x.name], x, grown)
-            even = provenance.mean_sources(x, sweep.out)
-            coherent = grown if even else tuple(d for d in grown if repeated[d])
-            read = sorted(set().union(*(repeated[d] for d in coherent)))
-            along = "" if coherent == grown else " along " + ", ".join(d.name for d in coherent)
-            odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
-            reason = (f"its entries read {', '.join(read)} at several coordinates{along}" if read else
-                      f"no flip of {', '.join(even)} makes its entries odd" if even else
-                      f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                                 reason, lineage=True, operands=(0,)))
+            provenance.record_sum(op, x, sweep.out, grown, repeated, provenance.feature_mean(x, sweep.out))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):

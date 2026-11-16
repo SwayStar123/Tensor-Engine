@@ -200,7 +200,7 @@ class Pool(Primitive):
         # shrinking as the block grows leave it an upper bound (an issue)
         size = op.attrs["block"].size
         return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),),
-                          logits=op.inputs[1], across_moment=True)
+                          logits=op.inputs[1], across_moment=True, means=(0,))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):

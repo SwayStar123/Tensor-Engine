@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
-from tensor_engine.graph import Count, Reduction
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps
@@ -95,7 +95,7 @@ def test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it():
     from .rulecheck_differential_shared import _call, _mismatches
     g = attention_block(grow="head_dim", seq=N(1))
     op = g.tensors["attn"].producer
-    a = Assumptions(coherent_averages=("attn",), across_overlaps=(("attn", Mono()),))
+    a = Assumptions(init_coherent=((g.tensors["attn"], (AVERAGED,)),), across_overlaps=(("attn", Mono()),))
     queries = {}
     for law, collision in ((None, "1"), ("rescaled", "_")):
         g.params["ln"].init_law = law

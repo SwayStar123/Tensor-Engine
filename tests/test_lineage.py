@@ -19,6 +19,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
                                       UNCORRELATED_COORDINATES, correlated_operands, noncancelling)
+from tensor_engine.rules import coherent_average_names
 from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -845,9 +846,9 @@ def test_a_read_zeroed_by_the_derivation_s_init_is_an_average():
     stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
     g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=False), "ln_f"), vocab, "unembed"))
     g.tie_depth("W_up", "W_down", "ln0", "read0")
-    assert derive_for(g, ADAM).assumptions.coherent_averages == ()        # random queries: convex bounds
+    assert coherent_average_names(derive_for(g, ADAM).assumptions) == ()        # random queries: convex bounds
     zeroed = derive_for(g, ADAM, init={"read0": "zero", "read_out": "zero"})
-    assert zeroed.assumptions.coherent_averages == ("read0", "read_out") and zeroed.forward["read0"] == Mono()
+    assert coherent_average_names(zeroed.assumptions) == ("read0", "read_out") and zeroed.forward["read0"] == Mono()
 
 
 def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
@@ -881,7 +882,8 @@ def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_co
     assert found["read0"] == ("read0: depth_read reads the entries of stack over its stream's layers as independent at "
                               "init, but every layer writes 'W_down'" + _coherent("depth"))
     derivation = derive_for(g, ADAM)
-    assert derivation.assumptions.coherent_averages == ("read0", "read_out") and derivation.forward["read0"] == Mono()
+    assert coherent_average_names(derivation.assumptions) == ("read0", "read_out")
+    assert derivation.forward["read0"] == Mono()
 
 
 def test_a_pretrained_source_does_not_make_a_pair_uncorrelated():
@@ -935,7 +937,7 @@ def test_an_average_of_correlated_operands_over_a_growing_count_is_coherent():
                      axes={"width": (8, 16), "length": lengths})
     growing = traced((1, 2))
     derivation = derive_for(growing.graph, ADAM)
-    assert derivation.assumptions.coherent_averages == ("scaled_dot_product_attention",)
+    assert coherent_average_names(derivation.assumptions) == ("scaled_dot_product_attention",)
     assert [s.name for s in derivation.stated].count(COHERENT_AVERAGE.name) == 1
     (record,) = [c for c in correlated_operands(growing.graph)[0] if c.op == "scaled_dot_product_attention"]
     assert str(record) == (_correlated("scaled_dot_product_attention", "attend", "scaled_dot_product_attention_probs",
@@ -1989,7 +1991,8 @@ def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
 
 def _data_map(case: str):
     """mean_c y[c, b] of a map y of dense data x[c, b] (c growing): relu(x), x * x, relu(x + B[c, b]) (B a random
-    bias), x + B[b] (B constant, broadcast along c) or tanh(x); read out to a fixed size."""
+    bias), x + B[b] (B constant, broadcast along c), tanh(x) or a constant (exp(tanh(0 x)) = 1, reading no source); read
+    out to a fixed size."""
     from tensor_engine.graph import Graph
     g = Graph()
     b, c, o = g.dim("b"), g.dim("c", width=1), g.dim("o")
@@ -1998,6 +2001,8 @@ def _data_map(case: str):
         y = g.act(x, case, name="y")
     elif case == "square":
         y = g.mul(x, x, "y")
+    elif case == "constant":
+        y = g.act(g.act(g.zero(x, "zero"), "tanh", name="t"), "exp", name="y")
     elif case == "shifted_relu":
         y = g.act(g.bias(x, "B", dims=(c, b), zero_init=False), "relu", name="y")
     else:
@@ -2008,11 +2013,12 @@ def _data_map(case: str):
 
 
 @pytest.mark.parametrize("case, coherent", [
-    ("relu", True), ("square", True), ("shifted_relu", True), ("const_bias", True), ("tanh", False)])
+    ("relu", True), ("square", True), ("shifted_relu", True), ("const_bias", True), ("constant", True),
+    ("tanh", False)])
 def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case, coherent):
     """Dense data is sign-symmetric (INDEPENDENT_DATA): a mean over c of an odd map of it (tanh) is a CLT sum (-1/2);
-    a non-odd map (relu, x * x, relu after a random bias) or a constant shift shares a nonzero mean, so the mean stays
-    O(1): the derived exponent of rms(summed) / rms(y) is the executed one."""
+    a non-odd map (relu, x * x, relu after a random bias), a constant shift or a constant reading no source shares a
+    nonzero mean, so the mean stays O(1): the derived exponent of rms(summed) / rms(y) is the executed one."""
     g, ref = _data_map(case)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == (verdict.over if coherent else ())
@@ -2022,6 +2028,16 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     assert (INDEPENDENT_DATA in derivation.stated) == (not coherent)
     growth = _growth(g, derivation, "summed", ref, {"b": 4, "o": 4}, {"B": 1.0} if case == "const_bias" else None)
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):
+    """Negative control: reading the constant's entries as of mean zero (the former reading of entries of no source)
+    gives a CLT mean (-1/2), which execution (0) refutes."""
+    monkeypatch.setattr(provenance, "feature_mean", lambda t, out: (provenance.ZERO, []))
+    g, ref = _data_map("constant")
+    derivation = derive_for(g, ADAM)
+    assert (derivation.forward["summed"] - derivation.forward[ref]).get("width") == Fraction(-1, 2)
+    assert abs(_growth(g, derivation, "summed", ref, {"b": 4, "o": 4}) - 1) < 0.15
 
 
 @pytest.mark.parametrize("origin", ["fixed_map", "capped_map"])
@@ -2180,7 +2196,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
     assert [str(c) for c in found] == [_correlated("o", "delta_rule", a, b, "W_in", "x") + _coherent("seq")
                                        for a, b in pairs]
     derivation = derive_for(_recurrence(), ADAM)
-    assert derivation.assumptions.coherent_averages == ("o",) and COHERENT_AVERAGE.name in [s.name for s in
+    assert coherent_average_names(derivation.assumptions) == ("o",) and COHERENT_AVERAGE.name in [s.name for s in
                                                                                           derivation.stated]
     model = GraphModel(_recurrence(), derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "d": 8, "heads": 1, "dk": 4, "hv": 4, "out": 3}, {"seq": 1.0}, {}))
@@ -2224,7 +2240,7 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
     found = correlated_operands(_weighted_read(kind))[0]
     assert [str(c) for c in found] == [_correlated("read", kind, weights, values, "W_x", "x") + _coherent(axis)]
     derivation = derive_for(_weighted_read(kind), ADAM)
-    assert derivation.assumptions.coherent_averages == ("read",)
+    assert coherent_average_names(derivation.assumptions) == ("read",)
     for shared, engine in ((True, 0), (False, -0.5)):
         check = _conformance(_weighted_read(kind, shared=shared), axis, base, "read", **kwargs)
         assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
@@ -2233,28 +2249,31 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
         model.predicted_rms(16)
 
 
-def test_coherent_averages_overrides_the_derived_reading():
-    """Leaving out a meeting average refuses, in a derivation and an evaluation alike (its independent reading has no
-    rule); listing one lineage sees no meeting in reads it coherent and states it; a name that is no average refuses."""
+def test_an_averaged_count_in_init_coherent_overrides_the_derived_reading():
+    """Leaving out a meeting average's averaged count refuses, in a derivation and an evaluation alike (its independent
+    reading has no rule); naming the count of one lineage sees no meeting in reads it coherent and states it; naming it
+    on an op that averages nothing refuses."""
     from tensor_engine import Assumptions
     from tensor_engine.errors import DerivationError
+    from tensor_engine.graph import AVERAGED
     from tensor_engine.provenance import COHERENT_AVERAGE
     from tensor_engine.solve import evaluate
     meeting = _weighted_read("attend")
-    refusal = (r"^coherent_averages leaves out \['read'\], averages over a growing count whose operands meet at init: "
-               r"their independent reading has no exponent rule \(leave coherent_averages None to derive the coherent "
-               r"one\)$")
+    refusal = (r"^init_coherent leaves out the averaged count of \['read'\], averages over a growing count whose "
+               r"operands meet at init: their independent reading has no exponent rule \(leave init_coherent None to "
+               r"derive the coherent one\)$")
     with pytest.raises(DerivationError, match=refusal):
-        derive_for(meeting, ADAM, Assumptions(coherent_averages=()))
+        derive_for(meeting, ADAM, Assumptions(init_coherent=()))
     with pytest.raises(DerivationError, match=refusal):
-        evaluate(meeting, derive_for(meeting, ADAM).scales, Assumptions(coherent_averages=()))
+        evaluate(meeting, derive_for(meeting, ADAM).scales, Assumptions(init_coherent=()))
     independent = _weighted_read("attend", shared=False)
     assert derive_for(independent, ADAM).forward["read"] == Mono.of(seq="-1/2")
-    listed = derive_for(independent, ADAM, Assumptions(coherent_averages=("read",)))
+    listed = derive_for(independent, ADAM, Assumptions(init_coherent=((independent.tensors["read"], (AVERAGED,)),)))
     assert listed.forward["read"] == Mono() and f"read: {COHERENT_AVERAGE.statement}" in [s.statement for s in
                                                                                          listed.stated]
-    with pytest.raises(DerivationError, match=r"^coherent_averages names no average of this graph"):
-        derive_for(independent, ADAM, Assumptions(coherent_averages=("W_v",)))
+    with pytest.raises(DerivationError, match=r"^init_coherent 'W_v': \['#averaged'\] name dims it does not sum or "
+                                              r"average over"):
+        derive_for(independent, ADAM, Assumptions(init_coherent=((independent.tensors["W_v"], (AVERAGED,)),)))
 
 
 def test_a_pool_with_zero_init_logits_meets_nothing_at_init():
@@ -2289,8 +2308,8 @@ def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
     of a latent of an independent input average down by T^-1/2, as executed."""
     found = correlated_operands(_mla())[0]
     assert [str(c) for c in found] == [_correlated("o", "attend", "probs", "W_vb", "W_a") + _coherent("seq")]
-    assert derive_for(_mla(), ADAM).assumptions.coherent_averages == ("o",)
-    assert derive_for(_mla(own_values=True), ADAM).assumptions.coherent_averages == ()
+    assert coherent_average_names(derive_for(_mla(), ADAM).assumptions) == ("o",)
+    assert coherent_average_names(derive_for(_mla(own_values=True), ADAM).assumptions) == ()
     base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}
     for graph, engine in ((_mla(), 0), (_mla(own_values=True), -0.5)):
         check = _conformance(graph, "seq", base, "o", seq=16, positions=Mono.of(seq=1))

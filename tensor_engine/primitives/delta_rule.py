@@ -60,7 +60,9 @@ UNCORRELATED_SCORES = Stated(
     "Over a growing memory of a fixed-rank input (f >= 1/r) or of a fixed vocabulary's embedded ids (i.i.d. "
     "spherical rows, i.i.d. ids, the table independent of the ids: f = pi + (1 - pi) / d, pi the ids' collision "
     "chance) it is coherent, read so "
-    "from the graph (`Dependence.across`). A typical input's reading also needs zeta = min(f^1/2, N^-1/2) -> 0. "
+    "from the graph (`Dependence.across`), as is a k v^T product sharing a mean through sign-symmetric data "
+    "(`Dependence.means`, `provenance.position_mean`); over other inputs (ids, fixed maps) its mean is this "
+    "statement's. A typical input's reading also needs zeta = min(f^1/2, N^-1/2) -> 0. "
     "Once trained they are read aligned (`TRAINED_MEMORY`). With "
     "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
@@ -501,7 +503,7 @@ class DeltaRule(Primitive):
         memory = op.attrs["memory"]
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
                           averaged=memory, given_input=not provenance.count_grows(memory),
-                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()))
+                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):

@@ -20,6 +20,7 @@ from tensor_engine.validate import off
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.exponents import ONE
+from tensor_engine.graph import AVERAGED
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack
@@ -123,7 +124,8 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
         g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
         return g
     uniform = derive_for(tied_graph(False), ADAM)
-    assert uniform.assumptions.coherent_averages == ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1", "read_out")
+    assert rules.coherent_average_names(uniform.assumptions) == ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1",
+                                                                  "read_out")
     assert "coherent averages" in {s.name for s in uniform.stated}
     untied, tied = derive_for(attnres_graph(zero_init=False), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
@@ -154,14 +156,15 @@ def _tied_attnres():
 
 
 def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
-    """A depth-tied stack's entries meet at init (`Assumptions.coherent_averages`): a zero-query read is their scale
-    (claims.DEPTHMIX_CONVEX_BOUND), not n^-1/2 of it (claims.DEPTHMIX_MEAN); the in-block partial still weighs 1/n."""
+    """A depth-tied stack's entries meet at init (`Assumptions.init_coherent`'s averaged count): a zero-query read is
+    their scale (claims.DEPTHMIX_CONVEX_BOUND), not n^-1/2 of it (claims.DEPTHMIX_MEAN); the in-block partial still
+    weighs 1/n."""
     tied, untied = (derive_for(g, ADAM) for g in (_tied_attnres(), attnres_graph()))
     for name in ("read_attn0", "read_mlp1", "read_out"):
         assert (untied.forward[name], tied.forward[name]) == (L("-1/2"), Mono())
     g, s, b, h = _small_stack(partial=True)
     ctx = _Ctx()
-    ctx.assumptions = Assumptions(coherent_averages=(h.name,))
+    ctx.assumptions = Assumptions(init_coherent=((h, (AVERAGED,)),))
     x, p = Mono.of(width=1), Mono.of(width=-1)
     weight = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=s.producer.attrs["depth"])
     assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p + weight[0]]

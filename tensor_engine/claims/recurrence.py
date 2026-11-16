@@ -162,7 +162,8 @@ DELTA_RULE_READOUT_MOMENT = Claim(
     name="delta_rule_readout_moment",
     bounds=Bounds.UPPER,
     used_by=("the delta_rule primitive's sum over the memory's positions (forward at init: CLT, or (1) where scores "
-             "and values meet, `Assumptions.coherent_averages`; delta, and backward at the training scale: aligned)"),
+             "and values meet, `Assumptions.init_coherent`, its averaged count; delta, and backward at the training "
+             "scale: aligned)"),
     statement=("A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` "
                "with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any "
                "weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained "
