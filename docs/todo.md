@@ -22,12 +22,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
-  - κ comes from the TP limit (`tp.kappa`, held-out, bounded). Open: the bound is dominated by the particle bias
-    (V ≥ 64 and ≥ 32 replicas needed; the proxy's vocab and sequence need a large box), so arm (d)'s export is not
-    regenerated; paired replicas across the two models would shrink a ratio's scatter.
-  - GDN / KDA: every group whose gradient crosses a delta mixer's output norm is refused (order-1 tail, ε-dominated);
-    the mixer's own projections read it per particle only (refused conservatively). Closing it needs the ε-scale tail
-    in closed form over the stated law.
+  - κ comes from the TP limit (`tp.kappa`, held-out, bounded); ratios are paired across the models (shared streams,
+    controls, exact held-out target). Open: per side the particle bias still dominates (V-Richardson needs a third V
+    for an honest remainder; P77's particle-half cross-fitting not built), so arm (d)'s export is not regenerated
+    (the proxy's vocab also needs O2's shared slices). Not built: Rao–Blackwellising elementwise maps given the
+    coupled variables (the particles' Grams feed the conditioning: needs the kernel recursion, `cl-kappa-exact-a`,
+    unmerged, whose exact a / b̊ are then control variates).
+  - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
+    per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
+    1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
+    κ there. Closing the rest needs row 0's quadrature at the √ε scale (P77; isotropic q, k only) or stratifying s
+    near 0 for the silu / conv path.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.

@@ -110,25 +110,27 @@ def _estimate(replicas: torch.Tensor) -> FirstStep:
 
 
 def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
-    """Each side's b at V is twice its b at 2V (a particle bias swamping its own kappa, `Unbounded`) on draws shared
-    across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the paired ratio of a
-    target scaled by 2 is 1/2 within its bound, which the sides' independent bounds could not give. Negative controls:
-    the source's particle bias not shared (the ratio's own reaches it), and a target whose kappa the Monte Carlo alone
-    does not bound away from 0 (a's mean 0.6 against its sd 1): both undetermined."""
+    """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V))
+    on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the
+    paired ratio of a target scaled by 2 is 1/2, its interval under 0.15 wide. Negative controls: the target without the
+    shared particle bias (the ratio's own is then 3/2 to 1 of R: its interval over 5 times as wide), and a target whose
+    kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1): undetermined."""
     gen = torch.Generator().manual_seed(0)
     shared = 1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64)
 
-    def side(scale_b: float, noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
-        a = mean_a + noise_a * torch.randn(32, 2, generator=gen, dtype=torch.float64)
-        b = shared * scale_b * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
-        at_2v = torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * torch.cat((shared, shared, shared, shared), 1)
-        return torch.cat((at_2v * torch.tensor([1, 2, 1, 2], dtype=torch.float64), at_2v), 1)
-    source, target = _estimate(side(1.0)), _estimate(side(2.0))
-    paired = kappa.ratio(kappa.Unbounded("own bound", source), kappa.Unbounded("own bound", target))
+    def side(scale_b: float, widths=(2.5, 1.5, 1.0), noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
+        blocks = []
+        for factor in widths:
+            a = mean_a + noise_a * torch.randn(32, 2, generator=gen, dtype=torch.float64)
+            b = shared * scale_b * factor * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
+            blocks.append(torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * shared)
+        return torch.cat(blocks, 1)
+    source = kappa.Unbounded("own bound", _estimate(side(1.0)))
+    paired = kappa.ratio(source, kappa.Unbounded("own bound", _estimate(side(2.0))))
     assert paired.value == pytest.approx(0.5, abs=0.02), paired
-    assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.1, paired
-    unshared = replace(source, replicas=source.replicas * torch.tensor([1, 2, 1, 2, 1, 1, 1, 1], dtype=torch.float64))
-    assert "within its error bound" in kappa.ratio(unshared, target).reason
+    assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.15, paired
+    unshared = kappa.ratio(source, _estimate(side(2.0, widths=(1.0, 1.0, 1.0))))
+    assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
     vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
 
@@ -668,6 +670,32 @@ def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
     assert abs(estimated.mean().item() - 0.005) <= 0.001
 
 
+def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounded():
+    """kappa_V = 2 + 3 / V + 5 / V^2 exactly (no noise) at V = 4, 8, 16: `_particle` gives the 2V value's bias
+    3 / 16 + 5 / 256 exactly and bounds it; with a third-order term 100 / V^3 (five times the second's at 2V: outside
+    the premise, negative control) its estimate misses by more than the bound's remainder allows."""
+    def at(m, i, cubic=0.0):
+        v = 4 * 2 ** i
+        return 2 + 3 / v + 5 / v ** 2 + cubic / v ** 3 + 0 * m.sum()
+    y = torch.zeros(4, 1, dtype=torch.float64)
+    bias, bound = kappa._particle(y, at, 3.0)
+    assert bias == pytest.approx(3 / 16 + 5 / 256) and bound >= abs(bias)
+    bias, bound = kappa._particle(y, lambda m, i: at(m, i, 100.0), 3.0)
+    assert abs(bias - (3 / 16 + 5 / 256 + 100 / 16 ** 3)) > bound - abs(bias)
+
+
+def test_a_readout_with_as_many_classes_as_particles_is_refused():
+    """K / N at V/2: 8 classes over 16 x 2 particles of the readout's fan-in pass (1/4); 64 classes do not."""
+    def model(classes: int):
+        g = Graph()
+        h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh")
+        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        return _model(g, ADAM, {**MLP_BASE, "out": classes})
+    assert kappa._readout_ratio(model(8), 2) == 0.25
+    found = first_steps(model(64), ADAM, **{**PROBE, "data": DataLaw.zipf(64)}, replicas=2, virtual=4)
+    assert all("K / N = 2 classes per particle" in f.reason for f in found.values()), found
+
+
 def test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance():
     """x = 2 + 3 c + noise (sd 1), c of mean exactly 0 and sd 1, R = 16, 4000 replica sets: the adjusted mean is
     unbiased (within z standard errors of 2) and its variance near the noise's (1 / R, not 10 / R); a control
@@ -705,7 +733,7 @@ def test_the_held_out_loss_integrates_its_target_exactly():
 
 def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(monkeypatch):
     """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed): the
-    seeds run at V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of the 2V replicas (not the ratio of
+    seeds run at V/2, V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of the 2V replicas (not the ratio of
     the extrapolated means; the controls held at 0), the error carries |ratio bias|, and the step-expansion and
     particle-bias assumptions are stated."""
     seen = []
@@ -721,7 +749,8 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
-    assert seen == [(v, s) for v in (8, 16) for s in range(3, 9)]
+    assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
+    found = found.estimate if isinstance(found, kappa.Unbounded) else found
     stencils = []
     for i, h in enumerate((0.3, 0.15)):
         runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]

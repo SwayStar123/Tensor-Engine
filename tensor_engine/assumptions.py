@@ -580,10 +580,10 @@ KAPPA_STEP_EXPANSION = Stated(
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's plus O(1/V), so |kappa_V - kappa_2V| bounds "
-    "the 2V value's bias; a slower decay is not covered. Likewise for a ratio of two models' kappas on paired replicas "
-    "(`tp.kappa.ratio`), whose own V-to-2V change bounds its bias. Not derived.",
-)
+    "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
+    "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
+    "from V/2, V, 2V. Where a readout Gram is a particle average the series is in K / N (classes per readout particle, "
+    "E[G J G] = (1 + 1/N) J + tr(J) I / N), so K / N < 1/2 at V/2 is required. Not derived.")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",

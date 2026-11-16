@@ -4,7 +4,7 @@
 L_h(c): the mean cross-entropy on a held-out probe batch after group h alone takes its first optimizer step (on an
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0), of the logits' r^0 coefficients in
 the width limit (`program.LimitModel`) at fixed batch, positions, depth and vocabulary. kappa = E[b] / E[a] over
-replicas, at virtual widths V and 2V. The held-out loss integrates its targets exactly (`validate.expected_loss`: the
+replicas, at virtual widths V/2, V and 2V. The held-out loss integrates its targets exactly (`validate.expected_loss`: the
 data law draws them independently of the inputs), so only the inputs, the step batch and the particles are sampled.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
@@ -17,8 +17,9 @@ means are positive), kappa = (4 kappa_(h/2) - kappa_h) / 3. A stencil reaching a
 crossed on entries the limit does not average, `LimitModel.crossing_reach`) or moving the statistic of one degenerate
 at init (`LimitModel.degenerate_at_init`) beyond float64 rounding (`program.MOVED_TOL`) refuses.
 
-`FirstStep.error` bounds kappa: t-quantile standard errors; the particle bias |kappa_V - kappa_2V| with its standard
-error paired over the same replicas (exact for an O(1/V) bias: `KAPPA_PARTICLE_BIAS`); the O(1/R) delta-method bias;
+`FirstStep.error` bounds kappa (read at 2V): t-quantile standard errors; the particle bias from virtual widths V/2, V,
+2V on the same replicas (`_particle`: its 1/V and 1/V^2 terms solved, the next bounded by the last, under
+`KAPPA_PARTICLE_BIAS`; refused where a readout's K / N is not small); the O(1/R) delta-method bias;
 and the h^2 term the extrapolation removed (`FirstStep.step_error`) with its paired standard error, widened by its
 remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at
 ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the recorded ones). A bound reaching
@@ -52,7 +53,7 @@ from .tape import Node
 from .updates import take_unreached
 
 REPLICAS = 12       # replicas per virtual width: the controls' leave-one-out fit needs 4 per control (`_adjusted`)
-VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V
+VIRTUAL = LimitModel.VIRTUAL    # V (even); the estimate is read at 2V, its particle bias from V/2, V, 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
@@ -82,11 +83,11 @@ _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-const
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V: ``a``, ``b`` the replica means Richardson-extrapolated
     in the step, ``a_se`` E[a]'s standard error, ``kappa`` (4 kappa_(h/2) - kappa_h) / 3 with standard error ``se``;
-    ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa_(h/2) - kappa_h) / 3, the h^2
+    ``bias`` the 2V value's estimated particle bias (`_particle`); ``step_error`` (kappa_(h/2) - kappa_h) / 3, the h^2
     term the extrapolation removed; ``ratio_bias`` the ratios' O(1/R) delta-method bias; ``error`` the bound (module
     docstring); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`);
     ``seeds`` the replica seeds and ``virtual`` V, ``replicas`` per replica
-    (rows, in seed order) a and b at h and h / 2 at V then at 2V, ``controls`` its control variates (`_controls`): what
+    (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls`` its control variates (`_controls`): what
     `ratio` pairs across models."""
     kappa: float
     se: float
@@ -412,11 +413,43 @@ def _quantile(replicas: int) -> float:
     return float(stats.t.ppf(1 - TAIL, replicas - 1))
 
 
-def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
+def _particle(y: torch.Tensor, at, z: float) -> tuple[float, float]:
+    """(the 2V value's particle bias, the bound on it) of an estimate ``at(m, i)`` at virtual widths V/2, V, 2V
+    (i = 0, 1, 2) under `KAPPA_PARTICLE_BIAS`: with d0, d1 the V/2-to-V and V-to-2V changes, c1 / V and c2 / V^2
+    solved from them give the bias d1 - (d0 - 2 d1) / 3; the next order at 2V is at most the c2 term, |d0 - 2 d1| / 6;
+    each with its paired t-quantile se."""
+    def d(m, i):
+        return at(m, i) - at(m, i + 1)
+    bias, psi_bias, _ = _delta(lambda m: d(m, 1) - (d(m, 0) - 2 * d(m, 1)) / 3, y)
+    curve, psi_curve, _ = _delta(lambda m: (d(m, 0) - 2 * d(m, 1)) / 6, y)
+    return bias, abs(bias) + z * _se(psi_bias) + abs(curve) + z * _se(psi_curve)
+
+
+def _readout_ratio(model, virtual: int) -> float:
+    """The largest K / N over the loss inputs a matrix reads out: K its classes, N the particles of its fan-in at
+    ``virtual`` (a readout Gram's particle average carries 1 + K / N, `KAPPA_PARTICLE_BIAS`); 0 without one."""
+    from ..claims.core import growing
+    from ..primitives import of
+    ratios = [0.0]
+    for t in model.graph.loss_inputs:
+        op = t.producer
+        if op is None or op.param is None or not of(op).applies_matrix or not t.dims:
+            continue
+        fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
+        particles = math.prod(model.shape.base[d.name] * (virtual if growing(d.size) else 1) for d in fan_in)
+        ratios.append(model.shape.base[t.dims[-1].name] / particles)
+    return max(ratios)
+
+
+def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
+    readout = _readout_ratio(model, virtual // 2)
+    if readout >= 0.5:
+        raise _Refused(f"its readout has K / N = {readout:.3g} classes per particle at virtual {virtual // 2}: the "
+                       "particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)")
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     seeds = tuple(range(seed, seed + replicas))
     blocks, controls, stated, reach, step = [], [], [], 0.0, None
-    for v in (virtual, 2 * virtual):    # the same replicas at both: the particle bias's se is paired
+    for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
         runs = []
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
@@ -431,20 +464,20 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     x, c = torch.cat(blocks, 1), torch.stack(controls)
     y = _adjusted(x, c)
     _quadratic(y)
-    kappa, psi, ratio_bias = _delta(lambda m: _richardson(m[4:]), y)
-    bias, psi_bias, _ = _delta(lambda m: _richardson(m[:4]) - _richardson(m[4:]), y)
-    step_error, psi_step, _ = _delta(lambda m: _step(m[4:]), y)
     z = _quantile(replicas)
-    se, bias_se, step_se = _se(psi), _se(psi_bias), _se(psi_step)
-    error = z * se + abs(bias) + z * bias_se + abs(ratio_bias) + _step_bound(abs(step_error) + z * step_se, reach)
-    a = (4 * y[:, 6] - y[:, 4]) / 3
+    kappa, psi, ratio_bias = _delta(lambda m: _richardson(m[8:]), y)
+    bias, particle = _particle(y, lambda m, i: _richardson(m[4 * i:4 * i + 4]), z)
+    step_error, psi_step, _ = _delta(lambda m: _step(m[8:]), y)
+    se, step_se = _se(psi), _se(psi_step)
+    error = z * se + particle + abs(ratio_bias) + _step_bound(abs(step_error) + z * step_se, reach)
+    a = (4 * y[:, 10] - y[:, 8]) / 3
     stated = tuple(dict.fromkeys((*stated, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS)))
-    found = FirstStep(kappa, se, a.mean().item(), _se(a), ((4 * y[:, 7] - y[:, 5]) / 3).mean().item(), bias,
+    found = FirstStep(kappa, se, a.mean().item(), _se(a), ((4 * y[:, 11] - y[:, 9]) / 3).mean().item(), bias,
                       step_error, ratio_bias, error, stated, reach, seeds, virtual, x, c)
     if error < kappa:
         return found
     return Unbounded(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
-                     f"{bias:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, ratio bias "
+                     f"{bias:.3g} bounded by {particle:.3g} over virtual {virtual // 2} to {2 * virtual}, ratio bias "
                      f"{ratio_bias:.2g}, step error {step_error:.3g} +- {step_se:.2g})", found)
 
 
@@ -468,14 +501,14 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
     do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
-    (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias
-    |R_V - R_2V| (`KAPPA_PARTICLE_BIAS` for R) with its paired se, its O(1/R) delta-method bias, and the h^2 term
-    the extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
+    (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias over
+    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and the h^2 term the
+    extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
     (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). A side whose own kappa is `Unbounded` still
-    pairs if its kappa, at V and at 2V, is bounded away from 0 by its Monte Carlo, second-order and step terms alone (only the particle
-    bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole from a vanishing
-    kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not positive, a side is not so
-    bounded, or the bound reaches the ratio."""
+    pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and step terms alone
+    (only the particle bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole
+    from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
+    positive, a side is not so bounded, or the bound reaches the ratio."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
@@ -485,30 +518,34 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         _quadratic(y)
     except _Refused as e:
         return Undetermined(f"paired: {e}")
+    width = source.replicas.shape[1]    # each side: a, b at h and h / 2 per virtual width
 
-    def at(m, v):       # R at V (v = 0) or 2V (v = 4)
-        return _richardson(m[v:v + 4]) / _richardson(m[8 + v:12 + v])
-    def step(m, v):     # R's (R_(h/2) - R_h) / 3 at 2V
-        return (m[v + 3] / m[v + 2] / (m[v + 11] / m[v + 10]) - m[v + 1] / m[v] / (m[v + 9] / m[v + 8])) / 3
-    z, reach = _quantile(len(y)), max(source.reach, target.reach)
+    def at(m, i):       # R at width i
+        return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
+
+    def step(m):        # R's (R_(h/2) - R_h) / 3 at 2V
+        source_at, target_at = m[width - 4:width], m[2 * width - 4:]
+        return (source_at[3] / source_at[2] / (target_at[3] / target_at[2])
+                - source_at[1] / source_at[0] / (target_at[1] / target_at[0])) / 3
+    z, reach, last = _quantile(len(y)), max(source.reach, target.reach), width // 4 - 1
     try:
-        for (side, at_side), v in product((("source", 0), ("target", 8)), (0, 4)):    # R_V, R_2V: no pole
-            columns = slice(at_side + v, at_side + v + 4)
+        for (side, at_side), i in product((("source", 0), ("target", width)), range(width // 4)):    # no pole
+            columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
             kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
             step_error, psi_step, _ = _delta(lambda m: _step(m[columns]), y)
             if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
-                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at {'2V' if v else 'V'} is not bounded "
-                                    "away from 0 by its Monte Carlo and step terms alone")
-        value, psi, second = _delta(lambda m: at(m, 4), y)
-        bias, psi_bias, _ = _delta(lambda m: at(m, 0) - at(m, 4), y)
-        step_error, psi_step, _ = _delta(lambda m: step(m, 4), y)
+                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
+                                    "by its Monte Carlo and step terms alone")
+        value, psi, second = _delta(lambda m: at(m, last), y)
+        bias, particle = _particle(y, at, z)
+        step_error, psi_step, _ = _delta(step, y)
         steps = _step_bound(abs(step_error) + z * _se(psi_step), reach)
     except _Refused as e:
         return Undetermined(f"paired: {e}")
-    error = z * _se(psi) + abs(bias) + z * _se(psi_bias) + abs(second) + steps
+    error = z * _se(psi) + particle + abs(second) + steps
     if error >= value:
         return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
-                            f"{_se(psi):.2g}, particle bias {bias:.3g} +- {_se(psi_bias):.2g}, second-order bias "
+                            f"{_se(psi):.2g}, particle bias {bias:.3g} bounded by {particle:.3g}, second-order bias "
                             f"{second:.2g}, step term {steps:.2g})")
     return Ratio(value, _se(psi), (value - error, value + error))
 
@@ -524,6 +561,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     (``replicas``, the same at V and 2V), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
+    if virtual < 2 or virtual % 2:
+        raise ValueError(f"virtual {virtual}: the particle bias reads V/2, so an even V of at least 2")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
