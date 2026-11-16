@@ -42,12 +42,14 @@ def _row(found) -> dict:
     return {"kappa": found.kappa, "error": found.error, "se": found.se, "particle_bias": found.bias}
 
 
-def _steps(name: str, replicas: int, virtual: int) -> dict:
+def _steps(name: str, replicas: int, virtual: int, only=()) -> dict:
     """{group: its `FirstStep` or why undetermined}, each group run in its own process (a run's limit models are
     not all released between groups) and kept under `OUT` / steps."""
     cfg = tiny(name, depth=DEPTH)
     found = {}
     for group in groups(architecture_part.graph_model(cfg), cfg):
+        if only and not group.startswith(tuple(only)):
+            continue
         path = OUT / "steps" / f"{name}-{replicas}-{virtual}-{group}.pkl"
         if not path.exists():
             subprocess.run([sys.executable, "-m", "experiments.demos.kappa_ratios", "--one", name, group,
@@ -91,18 +93,19 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("variants", nargs="*")
     p.add_argument("--one", nargs=2, metavar=("VARIANT", "GROUP"))
+    p.add_argument("--only", nargs="*", default=(), help="group-name prefixes to run (default all)")
     p.add_argument("--replicas", type=int, default=16)
     p.add_argument("--virtual", type=int, default=16)
     a = p.parse_args()
     if a.one:
         _one(*a.one, a.replicas, a.virtual)
         return
-    dense = _steps("dense", a.replicas, a.virtual)
+    dense = _steps("dense", a.replicas, a.virtual, a.only)
     OUT.mkdir(parents=True, exist_ok=True)
     for variant in a.variants:
-        rows = table(variant, dense, _steps(variant, a.replicas, a.virtual))
+        rows = table(variant, dense, _steps(variant, a.replicas, a.virtual, a.only))
         result = {"variant": variant, "replicas": a.replicas, "virtual": a.virtual, "depth": DEPTH, "groups": rows}
-        (OUT / f"{variant}.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+        (OUT / f"{variant}{'-' + '-'.join(a.only) if a.only else ''}.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
