@@ -632,6 +632,14 @@ SIGN_ANTI_CONCENTRATION = Stated(
     "finite-width step's sign leaves sign(G0) on a vanishing set (P79 (1.18)). Not checked.",
 )
 
+REPLICA_NORMAL_APPROXIMATION = Stated(
+    "replica normal approximation",
+    "`tp.kernel`'s sampled data expectation (a declared law too large to enumerate): the replica mean of a and b is "
+    "taken as normal, t se (Student-t at `tp.kappa.TAIL`) bounding its sampling error. Not derived, and invalid for "
+    "skewed replicas: a Bernoulli(0.03) law at R = 32 misses its nominal 0.27% interval 38% of the time (P115 "
+    "section 10.2); a certified (empirical Bernstein) bound is vacuous at these R. Absent where the law is enumerated.",
+)
+
 EXACT_B_NO_RATE = Stated(
     "exact b: derived under stated assumptions; no rate",
     "`tp.kernel`'s exact b is the limit of E b_n under `BP_LIKE_READOUT`, `TANGENT_UNIFORM_INTEGRABILITY` and, for "

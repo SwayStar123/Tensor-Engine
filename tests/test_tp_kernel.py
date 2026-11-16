@@ -10,9 +10,11 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph
+from tensor_engine.exponents import Mono
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
-from tensor_engine.tp.kernel import ExactGain, first_order_gains
+from tensor_engine.tp.kernel import ExactGain, first_order_gains, row_kernels
 from tensor_engine.tp.law import Law, Recursion
 from tensor_engine.tp.program import LimitModel
 
@@ -156,6 +158,27 @@ def _tied_readout() -> Graph:
 def test_what_the_kernel_does_not_derive_is_refused_with_its_reason(graph, optimizer, reason):
     for h, why in _refusals(graph(), optimizer).items():
         assert reason in why, (h, why)
+
+
+def _batch_norm(coupled: bool) -> Graph:
+    """The tanh MLP's hidden layer through a gainless RMSNorm whose statistic is over the batch (``coupled``) or per
+    example."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h")
+    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"),), "bn", ((0,), 3)) if coupled else None
+    g.loss(g.linear(g.norm(h, "bn", gain=False, over=over), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("coupled", [True, False])
+def test_an_op_coupling_the_batchs_examples_refuses_the_kernel(coupled):
+    """A statistic over the batch makes each element's rows read the others': the exact a and the row kernel are
+    refused for every group, naming the op; the per-example norm (control) is not refused for it."""
+    model = _model(_batch_norm(coupled), SGD, MLP_BASE)
+    for found in (first_order_gains(model, SGD, **PROBE, replicas=1), row_kernels(model, SGD, **PROBE, replicas=1)):
+        assert found and all(("bn couple the batch's examples" in getattr(v, "reason", "")) == coupled
+                             for v in found.values()), found
 
 
 def _zero_into_norm() -> Graph:
