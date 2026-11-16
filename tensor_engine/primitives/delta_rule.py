@@ -45,6 +45,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from ..rulelang import semantics
 from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
                    rescaled)
+from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -343,15 +344,15 @@ def _atoms(law, moments, ctx):
     if law is None or not (law.fan_ins or law.sphere):
         return np.ones(1), np.array([math.sqrt(rho) * rms]), np.array([rms ** 2])
     if ctx.init_law != InitLaw.GAUSSIAN:
-        raise NotImplementedError(f"a delta-rule gate's per-channel law is derived for Gaussian maps, not the "
-                                  f"{ctx.init_law.value} init law (`ISOTROPIC_SOURCE`)")
+        raise DerivationError(f"a delta-rule gate's per-channel law is derived for Gaussian maps, not the "
+                              f"{ctx.init_law.value} init law (`ISOTROPIC_SOURCE`)")
     ratio, weight = law.scales(ctx.numel)
     if law.act is None:
         return weight, np.zeros_like(ratio), rms ** 2 * ratio
     pre = law.act.inputs[0]
     if ctx.moments is None or pre not in ctx.moments:
-        raise NotImplementedError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
-                                  "which only a prediction pass holds (`GraphModel.predicted_rms`)")
+        raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
+                              "which only a prediction pass holds (`GraphModel.predicted_rms`)")
     fn, pooled = executed(law.act), ctx.moments[pre][0]
     if rms == 0:
         return weight, np.zeros_like(ratio), np.zeros_like(ratio)
@@ -450,7 +451,7 @@ class DeltaRule(Primitive):
 
     sums = Sums.DECLARED
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
         decay = "decay" in op.attrs["slots"]
         laws = gate_laws(op)
@@ -539,10 +540,10 @@ class DeltaRule(Primitive):
             raise ValueError(f"delta_rule {name}: with no decay the memory is structural (the sequence, capped by "
                              f"the erasure horizon ~ dk when erasing), {derived}, not the declared {memory}")
         if erase and not memory.le(ONE):
-            raise ValueError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
+            raise DerivationError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
         if is_envelope(memory):
-            raise ValueError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
-                             "memory (with the envelope as the memory derive_for fails certification)")
+            raise DerivationError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one "
+                                  "monomial memory (with the envelope as the memory derive_for fails certification)")
         if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
@@ -647,8 +648,9 @@ class DeltaRule(Primitive):
             reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
-                                                             q is k, of_output=False))
+        over = q.dims[-1:]
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, over, over * coherent,
+                                                             over * coherent, reason, q is k, of_output=False))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
 
     def change_coherence(self, op, trained, assumptions, zero):
@@ -788,8 +790,8 @@ class DeltaRule(Primitive):
             return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
         for name, (rms, rho) in (("beta", (beta, rho_beta)), ("decay", (alpha, rho_alpha))):
             if rho < 0 or (rho == 0 and rms > 0):
-                raise NotImplementedError(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
-                                          "nonnegative gate i.i.d. across positions, which the init moments read")
+                raise DerivationError(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
+                                      "nonnegative gate i.i.d. across positions, which the init moments read")
         laws = gate_laws(op)
         wb, mb, sb = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
         wa, ma, sa = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
@@ -799,9 +801,9 @@ class DeltaRule(Primitive):
         phi = 1 - mb * key / dk if op.attrs["erase"] else np.ones_like(sb)
         mean_field = "decay" in s and semantics.condition(CHANNEL_DECAY, op)
         if _grows(lam, dk * kap, sa, wa, mean_field):
-            raise NotImplementedError(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
-                                      "for one law), a state growing geometrically with the sequence (no "
-                                      "contraction), which the scan's rules do not read")
+            raise DerivationError(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
+                                  "for one law), a state growing geometrically with the sequence (no "
+                                  "contraction), which the scan's rules do not read")
         inject = (sb / beta ** 2 if beta > 0 else np.ones_like(sb))[:, None]
         carry = phi[:, None] * ma[None, :]
         weight = wb[:, None] * wa[None, :]

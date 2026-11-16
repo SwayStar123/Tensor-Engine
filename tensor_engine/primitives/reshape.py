@@ -10,7 +10,7 @@ import numpy as np
 
 from .. import coordinates, lineage, rulelang
 from ..capture import Law
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
@@ -71,8 +71,8 @@ def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
     left, right = spans(before), spans(after)
     for p, q in pairs:
         if len(left[p]) != len(right[q]):
-            raise NotImplementedError(f"{op.output.name}: executed axis {p} of {before} becomes axis {q} of {after}, "
-                                      "packed on one side only")
+            raise DerivationError(f"{op.output.name}: executed axis {p} of {before} becomes axis {q} of {after}, "
+                                  "packed on one side only")
     pairs = [(i, j) for p, q in pairs for i, j in zip(left[p], right[q])]
     before, after = expanded(before), expanded(after)
     x_at = _features(op.inputs[0], before)
@@ -80,8 +80,8 @@ def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
     links = []
     for p, q in pairs:
         if (p in x_at) != (q in y_at) or (p in x_at and before[p] != after[q]):
-            raise NotImplementedError(f"{op.output.name}: executed axis {p} ({before[p]}) becomes {q} ({after[q]}), "
-                                      "which the layouts do not record as one feature")
+            raise DerivationError(f"{op.output.name}: executed axis {p} ({before[p]}) becomes {q} ({after[q]}), "
+                                  "which the layouts do not record as one feature")
         if p in x_at:
             links.append([("out", y_at[q]), ("in", 0, x_at[p])])
     return links
@@ -91,7 +91,7 @@ def _features(t, layout: tuple) -> dict[int, int]:
     """Executed axis -> feature axis of ``t``: the layout's feature entries are its dims in order (else refused)."""
     at = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if tuple(layout[i] for i in at) != t.dims:
-        raise NotImplementedError(f"{t.name}: layout {layout} does not hold its dims {t.dims} in order")
+        raise DerivationError(f"{t.name}: layout {layout} does not hold its dims {t.dims} in order")
     return {i: k for k, i in enumerate(at)}
 
 
@@ -127,7 +127,7 @@ class Reshape(Gather, Primitive):
             # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
             layout = x.physical_layout
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
-                raise NotImplementedError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
+                raise DerivationError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             selected = set(op.attrs.get("select") or ())
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(features, y.dims, middle=True)]
@@ -135,13 +135,13 @@ class Reshape(Gather, Primitive):
             return self._executed_links(op, tuple(x.physical_layout))
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
-            raise NotImplementedError(f"{why}cannot tell its repeated dims apart")
+            raise DerivationError(f"{why}cannot tell its repeated dims apart")
         try:
             links = self._executed_links(op, ("batch", "position", *x.dims))
-        except NotImplementedError as error:
-            raise NotImplementedError(f"{why}contradicts it ({error})") from error
+        except DerivationError as error:
+            raise DerivationError(f"{why}contradicts it ({error})") from error
         if {s[2] for group in links for s in group if s[0] == "in"} != set(range(len(x.dims))):
-            raise NotImplementedError(f"{why}would not keep every feature (a conv's output, e.g., is not canonical)")
+            raise DerivationError(f"{why}would not keep every feature (a conv's output, e.g., is not canonical)")
         return links
 
     def _executed_links(self, op, before: tuple) -> list[list]:
@@ -150,7 +150,7 @@ class Reshape(Gather, Primitive):
         if "order" in op.attrs:
             order = op.attrs["order"]
             if len(order) != len(before):
-                raise NotImplementedError(f"{y.name}: order {order} does not permute {before}")
+                raise DerivationError(f"{y.name}: order {order} does not permute {before}")
             after = tuple(before[i] for i in order)
             return _linked(op, before, after, [(order[m], m) for m in range(len(after))])
         if "physical_shape" in op.attrs:       # the output's executed layout: its feature entries are its axes
@@ -318,7 +318,7 @@ class Reshape(Gather, Primitive):
             if "physical_shape" in op.attrs:
                 _features(x, x.physical_layout)
                 _features(y, op.attrs["physical_shape"])
-        except NotImplementedError:
+        except DerivationError:
             return None                     # an executed layout the links cannot read: no exact map
         pairs = _row_major_kept(x.dims, y.dims)
         lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
@@ -471,8 +471,8 @@ class Reshape(Gather, Primitive):
         features = math.prod(xs[0].shape[prefix_rank:])
         if op.attrs.get("slice") and math.prod(sizes) != features:
             # which features it keeps (or which positions it folds in) is not recorded
-            raise NotImplementedError(f"slice {op.output.name} changes the number of features "
-                                      f"({features} -> {math.prod(sizes)}): not executed")
+            raise UnsupportedMeasurementError(f"slice {op.output.name} changes the number of features "
+                                              f"({features} -> {math.prod(sizes)}): not executed")
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):
@@ -501,7 +501,7 @@ class Reshape(Gather, Primitive):
             within = uses.within[np.ix_(selected, selected)]
             scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
             if scale <= 0:
-                raise ValueError(f"{op.output.name}: selected positions carry no variance")
+                raise DerivationError(f"{op.output.name}: selected positions carry no variance")
             out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
 
             def backward(g):

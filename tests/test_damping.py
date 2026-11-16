@@ -6,13 +6,16 @@ import pytest
 import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, step_damping)
-from tensor_engine.solve import UNSETTLED_SHARES, evaluate_resolved
-from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
+                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, solve, step_damping)
+from tensor_engine.solve import evaluate_resolved
+from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
+                                      NESTED_BUILT_SHARE, Propagation, nested_share)
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.model_zoo.models import deep_transformer, gpt, two_heads
+from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
 from tensor_engine.onset import _step_order, orders, untrained
-from tensor_engine.provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ
+from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
+                                      WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
@@ -160,7 +163,7 @@ def test_executed_transform_has_its_declared_below_damping_degree(optimizer):
 def test_unexecuted_transform_is_rejected():
     transform = Grafted(Elementwise(), Kronecker(block=(ONE, ONE)))
     assert not transform.executable
-    with pytest.raises(NotImplementedError, match="no torch execution for transform"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution for transform"):
         transform.execute(torch.ones(4, 5), {}, 1, (0.9, 0.99), 1e-3)
 
 
@@ -313,32 +316,73 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     assert calls == [provenance.zero_params(graph, init)]
 
 
-def _attention_qk():
-    graph = attention_graph(scale_heads=False)
-    for name, p in graph.params.items():
-        p.trainable = name in ("W_q", "W_k")
-    return graph
+def _never_settling(monkeypatch):
+    """Shares that fall by n^-1/7 at every step: no fixed point, each iterate above the shares it implies, so read at
+    the last one (`PRE_FIXED_READ`)."""
+    steps = [0]
+
+    def implied(d):
+        steps[0] += 1
+        return Propagation((("W_side", Mono.of(width=Fraction(-steps[0], 7))),))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
 
 
-@pytest.mark.parametrize("build, note, status", [(two_heads, PER_AXIS_KEPT, "undetermined"),
-                                                 (_attention_qk, WHOLE_CHANGE_READ, "upper_bound")],
-                         ids=["axes settle: per-axis product", "an axis does not settle: whole change"])
-def test_a_step_read_at_per_axis_built_shares_keeps_its_reason_and_status(build, note, status, monkeypatch):
-    """Damping's evaluations whose built shares do not settle jointly (`provenance.derive_propagation`): where each axis
-    settles, the per-axis product is kept, checking neither joint stability nor optimality, so the step's changes are
-    undetermined; where an axis does not, the share is the whole change built, a bound. The reason is an issue."""
-    d = derive_for(build(), ADAM)
-    real = provenance.built_parts
+def _parts(change):
+    """A patch of `provenance.built_parts` applying ``change`` to every part with a change."""
+    def patch(monkeypatch):
+        real = provenance.built_parts
+        monkeypatch.setattr(provenance, "built_parts",
+                            lambda d: [p if p.change is None else change(p) for p in real(d)])
+    return patch
 
-    def unsettled(derivation):
-        found = real(derivation)
-        return found if isinstance(derivation, provenance._Along) else [replace(p, settled=False) for p in found]
 
-    monkeypatch.setattr(provenance, "built_parts", unsettled)
+# each way a built share is read at an upper bound (`provenance.UPPER_BOUND_READS`), forced
+BOUNDED_READS = {
+    "unsettled: whole change": (_parts(lambda p: replace(p, settled=False)), WHOLE_CHANGE_READ),
+    "a jumping fixed point: bounded": (_parts(lambda p: replace(p, bounded=("s: a jump",))), BOUND_READ),
+    "a ratio past the cap": (_parts(lambda p: replace(p, truncated=("a ratio within 1 monomials",))), RATIO_READ),
+    "a built part above its change": (_parts(lambda p: replace(p, built=p.change + HALF)), CLIP_READ),
+    "shares that never settle": (_never_settling, PRE_FIXED_READ),
+}
+
+
+def test_the_bounded_reads_are_every_upper_bound_read():
+    assert {note for _, note in BOUNDED_READS.values()} == set(UPPER_BOUND_READS)
+
+
+@pytest.mark.parametrize("case", sorted(BOUNDED_READS))
+def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(case, monkeypatch):
+    """Damping's evaluations whose built shares are read at an upper bound (`Checked.BOUNDED`, one case per read): the
+    step's changes are then bounds, and the reason is an issue."""
+    force, note = BOUNDED_READS[case]
+    d = derive_for(two_heads(), ADAM)
+    force(monkeypatch)
     r = damping(d, ADAM)
     reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
     assert reasons and all(i.endswith(note) for i in reasons)
-    assert {c.status for change in r.change for c in change.values() if c is not None} == {status}
+    assert {c.status for change in r.change for c in change.values() if c is not None} == {"upper_bound"}
+
+
+def test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled(monkeypatch):
+    """`onset.orders` under a reading whose shares settle at an upper bound (a ratio past the cap, forced) states each
+    under `BUILT_SHARE_BOUNDED`, not as unsettled."""
+    d = derive_for(two_heads(), ADAM)
+    BOUNDED_READS["a ratio past the cap"][0](monkeypatch)
+    stated = orders(d, ADAM, reading=d.assumptions).stated
+    bounded = [s for s in stated if s.name == BUILT_SHARE_BOUNDED.name]
+    assert bounded and all(RATIO_READ in s.statement for s in bounded)
+    assert "unsettled built shares" not in {s.name for s in stated}
+
+
+def test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise():
+    """`hourglass` under Adam reads merge and split below 1: `onset.orders` under a reading, and the damped steps'
+    evaluations (step 1 reads merge alone below 1), carry their nested-share premises."""
+    d = derive_for(hourglass(), ADAM)
+    nested = [s for s in d.stated if s.name == NESTED_BUILT_SHARE]
+    assert nested == [nested_share(["merge", "split"], False)]
+    assert [s for s in orders(d, ADAM, reading=d.assumptions).stated if s.name == NESTED_BUILT_SHARE] == nested
+    damped = [s for s in damping(d, ADAM).derivation.stated if s.name == NESTED_BUILT_SHARE]
+    assert nested_share(["merge"], False) in damped and nested[0] in damped
 
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():
@@ -351,15 +395,6 @@ def test_a_built_term_leading_on_some_ray_carries_its_bound():
     assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (Estimate(retained, "exact"), False)
     assert _gradient(retained, Estimate(retained, "upper_bound")) == (Estimate(retained, "exact"), False)
     assert _gradient(None, bounded) == (bounded, True)
-
-
-def test_an_undetermined_term_leaves_its_gradient_and_peak_undetermined_wherever_it_is():
-    """An undetermined built term below the retained one, or an undetermined gradient below an exact peak, may truly
-    lead: the gradient or peak is undetermined, not exact."""
-    retained, low = Mono.of(width=-1), Mono.of(width=-2)
-    assert _gradient(retained, Estimate(low, "undetermined")) == (Estimate(retained, "undetermined"), False)
-    assert _peak(Estimate(retained, "exact"), Estimate(low, "undetermined")) == Estimate(retained, "undetermined")
-    assert _peak(Estimate(low, "undetermined"), Estimate(retained, "exact")) == Estimate(retained, "undetermined")
 
 
 def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
@@ -380,6 +415,9 @@ def test_undamped_steps_reproduce_the_derivation():
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
 
 
+WHY = "a reduced scale of 33 monomials (more than 32)"
+
+
 def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds(monkeypatch):
     """Step 2's damped evaluation succeeds only through a capped share: its reason is an issue of the report and every
     change read off it is an upper bound, never exact. Step 3's built gradient, bounded by those, does not lead W_q's
@@ -391,10 +429,10 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         calls.append(result)
         if len(calls) != 2:
             return result
-        # `solve._derived_propagation`'s pin issue
-        pin = (f"{UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more than 32)): "
-               "read as the whole change built (the operator-norm bound)")
-        return replace(result, issues=result.issues + [pin], capped_shares={"W_k": pin})
+        # `solve._derived_propagation`'s pin
+        pin = capped_share(result.graph, "W_k", WHY)
+        return replace(result, joint_optimality_unchecked=[*result.joint_optimality_unchecked, pin],
+                       capped_shares={"W_k": WHY})
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", capped)
     graph = attention_graph(scale_heads=False)
@@ -402,8 +440,8 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         p.trainable = name in ("W_q", "W_k")
     r = _report(graph, SGD)
     assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
-        f"step damping at step 2: {UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more "
-        "than 32)): read as the whole change built (the operator-norm bound)"]
+        f"step damping at step 2: built share of W_k: its evaluation is past a tractability bound ({WHY}): "
+        f"{WHOLE_CHANGE_READ}"]
     assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
     step = r.steps["W_q"][2]

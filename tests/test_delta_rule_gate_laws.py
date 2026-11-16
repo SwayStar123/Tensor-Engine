@@ -10,6 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine.errors import DerivationError
 from tensor_engine.channel_law import ISOTROPIC_SOURCE, NORM_LIMIT, ChannelLaw, channel_law, sphere_moment
 from tensor_engine.primitives import delta_rule, of
 from tensor_engine.primitives.delta_rule import CHANNEL_COUPLING, POOLED_GATE_ENERGY, gate_laws
@@ -159,7 +160,7 @@ def test_a_derived_gate_law_outside_a_prediction_pass_refuses():
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
     op = g.tensors["o"].producer
     moments = [(1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.5, 0.9), (0.3, 0.8)]
-    with pytest.raises(NotImplementedError, match="prediction pass"):
+    with pytest.raises(DerivationError, match="prediction pass"):
         of(op).predict(op, moments, replace(model.ctx, seq_len=T))
 
 

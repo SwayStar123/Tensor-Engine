@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -121,7 +122,7 @@ def run_check(check: str, model: str, executed) -> CheckRun:
 def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
     """Per assumption: its rung, status, family and parameters. ``runs``: name -> its check's run on ``model``; a
     checkable assumption's status is that run's (`CheckRun.status`; unmeasured without one), with the run's refuted
-    ops and its unmeasured and partial ops' reasons."""
+    ops and where they fail, and its unmeasured and partial ops' reasons."""
     for name, run in runs.items():
         if type(run) is not CheckRun or run.token is not _RAN:
             raise ValueError(f"{name}: {run} was not built by `run_check`")
@@ -137,7 +138,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
             entry["status"] = "unmeasured" if run is None else run.status
             if run is not None:
                 v = run.verdict
-                entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial))
+                entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial),
+                             failures=dict(v.failures))
     return out
 
 
@@ -272,12 +274,15 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     for data in dump.values():
         for name, a in data["stated"].items():
             if a["status"] == "refuted":
-                unconfirmed[name, "refuted", ", ".join(a["refuted"])] += 1
+                failures = a.get("failures", {})
+                unconfirmed[name, "refuted", ", ".join(f"{op} ({failures[op]})" if op in failures else op
+                                                       for op in a["refuted"])] += 1
             for status in ("unmeasured", "partial"):
                 for op, reason in a.get(status, {}).items():
                     unconfirmed[name, status, f"{op}: {reason}"] += 1
     out += ["", "## Checks not confirmed", "",
-            "each refuted op set and unmeasured or partial reason, and the models it holds on.", ""]
+            "each refuted op set (with where each fails, where its check says) and unmeasured or partial reason, "
+            "and the models it holds on.", ""]
     out += _table(["assumption", "status", "ops / reason", "models"],
                   [[*key, n] for key, n in sorted(unconfirmed.items())])
     out += ["", "## Models", ""]
@@ -335,9 +340,9 @@ def main(argv=None) -> None:
     parser.add_argument("--json", type=Path, help="write the per-model data here")
     parser.add_argument("--compare", type=Path, help="print a before/after table against this earlier --json file")
     args = parser.parse_args(argv)
-    inventory()  # forked workers inherit the scan; spawned ones each repeat it once
     labels = models(args.golden_only)
-    with ProcessPoolExecutor(args.jobs) as pool:
+    # spawned: a fork after torch ran a backward in this process can deadlock in the child's autograd
+    with ProcessPoolExecutor(args.jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
         dump = dict(pool.map(analyse, heaviest_first(labels)))
     if args.json:
         args.json.write_text(json.dumps(dump, indent=1, sort_keys=True), encoding="utf-8")

@@ -86,8 +86,8 @@ def test_mix_forward_reads_provenance():
     source. (A fresh random projection of the values would not do: its Gaussian part is independent of the values'
     own coordinates, `provenance.source`.)"""
     from tensor_engine.provenance import init_coherence
-    assert [c.coherent for c in init_coherence(_mix_graph(False)) if c.kind == "mix"] == [False]
-    assert [c.coherent for c in init_coherence(_mix_graph(True)) if c.kind == "mix"] == [True]
+    assert [c.coherent for c in init_coherence(_mix_graph(False)) if c.kind == "mix"] == [()]
+    assert [c.coherent == c.over for c in init_coherence(_mix_graph(True)) if c.kind == "mix"] == [True]
     for shared in (False, True):
         assert derive(_mix_graph(shared)).issues == []
 
@@ -99,7 +99,8 @@ def test_mix_rules_compute_from_the_claims():
     op = y.producer
     ws, xs, gs = Mono.of(width=-1), Mono(), Mono.of(width=-1)
     assert of(op).forward(op, [ws, xs], None, _Ctx(Assumptions(init_coherent=()))) == [Mono.of(width="1/2") + ws]
-    assert of(op).forward(op, [ws, xs], None, _Ctx(Assumptions(init_coherent=(op.output,)))) == [Mono.of(width=1) + ws]
+    every = Assumptions(init_coherent=((op.output, tuple(d.name for d in op.attrs["over"])),))
+    assert of(op).forward(op, [ws, xs], None, _Ctx(every)) == [Mono.of(width=1) + ws]
     # change: aligned over n (activation_alignment)
     assert of(op).delta(op, [ws, xs], [ws, None], None, _Ctx(Assumptions())) == [Mono.of(width=1) + ws]
     # backward: the values get s w g; the weights a sum over m (aligned in training, CLT at init)
@@ -135,7 +136,7 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
-    with pytest.raises(ValueError, match="mixing_bound"):
+    with pytest.raises(DerivationError, match="mixing_bound"):
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
@@ -595,7 +596,7 @@ def test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream(monkeypatch):
     monkeypatch.setattr(Sinkhorn, "_eps_scale", staticmethod(lambda composition_depth: ONE))
     g, stream, mixing, write, branch = _positive_eps_stream()
     g.loss(g.hyper_residual(stream, mixing, write, branch, "res"))
-    with pytest.raises(ValueError) as leak:
+    with pytest.raises(DerivationError) as leak:
         derive(g)
     assert str(leak.value) == ("hyper_residual res: the mixing mixing's column sums fall short of one at scale 1, which "
                                f"leaks the stream over {Mono.of(depth=1)} blocks: its depth transfer is undetermined")
@@ -616,7 +617,7 @@ def test_growing_stream_count_is_explicitly_undetermined():
     d, n = g.dim("d", width=1), g.dim("n", width=1)
     stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
     mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
-    with pytest.raises(ValueError, match=r"hyper_residual res.*sqrt\(k\).*undetermined"):
+    with pytest.raises(DerivationError, match=r"hyper_residual res.*sqrt\(k\).*undetermined"):
         g.hyper_residual(stream, mixing,
                          g.act(g.input("write_logits", (n,), encoding="dense"), "sigmoid", name="write"),
                          g.input("branch", (d,), encoding="dense"), "res")
@@ -628,7 +629,7 @@ def test_zero_sum_write_does_not_get_a_two_sided_forward_depth_reading():
     stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
     mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
     write = g.input("zero_sum_write", (n,), encoding="dense")
-    with pytest.raises(ValueError, match="forward scale coefficient is undetermined.*not copy-constant.*not structurally"):
+    with pytest.raises(DerivationError, match="forward scale coefficient is undetermined.*not copy-constant.*not structurally"):
         g.hyper_residual(stream, mixing, write, g.input("branch", (d,), encoding="dense"), "res")
 
     matrix = torch.full((2, 2), 0.5)
@@ -966,7 +967,7 @@ def test_score_clip_rejects_a_one_sided_decoupled_split():
     traced = trace(MLAKey, TOKENS, (32, 64), {"idx": "BT"})
     model, _ = _build_check_graph(traced, MLAKey(32))
     (score,) = [op for op in traced.graph.ops if of(op).bilinear_score]
-    with pytest.raises(ValueError, match="contracted feature concatenations must occur on both score operands"):
+    with pytest.raises(DerivationError, match="contracted feature concatenations must occur on both score operands"):
         ScoreClip(model, tau=1.0)
 
 

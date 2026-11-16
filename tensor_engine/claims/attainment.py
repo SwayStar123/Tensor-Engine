@@ -460,7 +460,7 @@ class Symbolic:
                            zip(names, rules.backward(op, xs, g, params, sym("factor"), a), strict=True)]
                 else:
                     out = [("", rules.param_activation(op, xs, a, sym("factor")))]
-        except (NotImplementedError, ValueError):
+        except (DerivationError, ValueError):
             return None
         finally:
             self.running = False

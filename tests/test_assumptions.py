@@ -9,8 +9,8 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung,
-                                        Stated)
+from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION_BEYOND_SAMPLE,
+                                       DataLaw, Rung, Stated)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -297,7 +297,7 @@ SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamm
                       "equicorrelated tokens", "rho = 1/2", "eta = 1/100",
                       "K_eff / keys -> 0", "rank <= width", "|l'(0)| <= 1 and a common Lipschitz constant L on l'",
                       "squared targets equal to 1", "0 < delta <= 1", "deterministic limit", "in probability")
-# the hypotheses SPREAD_ATTENTION's readings and its trained persistence rest on (P42 open, P49)
+# the hypotheses SPREAD_ATTENTION_BEYOND_SAMPLE's readings and its trained persistence rest on (P42 open, P49)
 SPREAD_HYPOTHESES = ("every weight in [a/keys, b/keys]", "a score range bounded independently of the scaling axes",
                      "noncancelling", "realizable normalised Grams (PSD, unit diagonal, rank <= width)",
                      "|l'(0)| <= 1 and a common Lipschitz constant L on l'", "converged scores need not spread",
@@ -337,7 +337,7 @@ def test_pro_results_keep_their_source_scope(stated, entry, scope):
 
 def test_spread_attention_states_its_operative_hypotheses():
     """The premise names the hypotheses a use rests on and cites, by title, the findings that hold the results."""
-    text = " ".join(SPREAD_ATTENTION.statement.split())
+    text = " ".join(SPREAD_ATTENTION_BEYOND_SAMPLE.statement.split())
     assert [s for s in SPREAD_HYPOTHESES if s not in text] == []
     for title in ("Spread attention's derivative", "Trained attention at the critical keys rate"):
         assert f'"{title}' in text

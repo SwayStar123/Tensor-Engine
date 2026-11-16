@@ -8,8 +8,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
-                           SHARED_BATCH_MEAN, Coherence)
+                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -23,6 +22,7 @@ from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dep
                    Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
                    passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
                    suffix_axes)
+from ..errors import DerivationError, LimitRefusal
 
 
 def _per_statistic(op, t, reduce):
@@ -159,10 +159,9 @@ class Norm(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
-        return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
-                + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
+        return (tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     def upstream_stated(self, op, d, optimizer):
@@ -214,9 +213,10 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position
-        # centring removes a shift constant along the normalised features
-        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" else set()
-        scale = set() if couples_slots(op) else {SCALE}
+        # centring over features alone removes a shift the same at every feature
+        position_wise = not couples_slots(op)
+        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" and position_wise else set()
+        scale = {SCALE} if position_wise else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
@@ -226,7 +226,7 @@ class Norm(Primitive):
 
     def rescaling(self, op):
         # degree 0 in x (exactly without eps, else while the normalising moment dominates it); its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)}
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)}
                         if self.floored(op) else None)
 
     def sum_rule(self, op, d):
@@ -368,6 +368,23 @@ class Norm(Primitive):
         moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
         return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
+    def tangential_fraction(self, op, use):
+        if op.attrs.get("norm_kind", "rms") == "layer":
+            return None                     # a centred norm states `bounded centred share` instead
+        import torch
+
+        def total(t):                       # per statistic, broadcast back
+            return _per_statistic(op, t, lambda g, axes: g.sum(axes, keepdim=True))
+        x = use.inputs[0].double()
+        with torch.no_grad():
+            # the op at a constant input: its gain times one positive factor per statistic, which the fraction cancels
+            u = use.run([torch.ones_like(use.inputs[0])]).double() * use.grad.double()
+        norm_u, norm_x = total(u * u), total(x * x)
+        fraction = (total((u - total(u * x) / norm_x * x) ** 2) / norm_u).sqrt()
+        # a zero input leaves nothing radial to remove: u passes whole
+        fraction = torch.where(norm_x > 0, fraction, 1.0)
+        return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
+
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
@@ -442,7 +459,7 @@ class Norm(Primitive):
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
         if kind != "l2" and (why := _not_feature_statistics(op)):
-            raise NotImplementedError(why)
+            raise DerivationError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
@@ -469,9 +486,9 @@ class Norm(Primitive):
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
+            raise DerivationError(f"first-step coefficients of {op.output.name}: an L2 norm")
         if why := _not_feature_statistics(op):
-            raise NotImplementedError(why)
+            raise DerivationError(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
@@ -519,8 +536,8 @@ class Norm(Primitive):
         lead = xs[0].value.lead
         grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
         if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
-            raise ValueError(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
-                             f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
+            raise LimitRefusal(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
+                               f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx)

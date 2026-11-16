@@ -1090,7 +1090,7 @@ def test_grouped_norm_limit_refuses_groups_that_do_not_divide_the_particle_width
     graph.norm(graph.input("x", width, encoding="dense"), "norm", gain=False, kind="rms",
                over=Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3), groups=3))
     value = Series.of(torch.zeros(1, 1, 8, dtype=torch.float64))
-    with pytest.raises(ValueError, match="3 groups of width.*particle width 8"):
+    with pytest.raises(LimitRefusal, match="3 groups of width.*particle width 8"):
         norm_on_tape(graph, {"width": 4}, value, (1, 1, 8), virtual=2)
 
 

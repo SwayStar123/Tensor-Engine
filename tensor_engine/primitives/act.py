@@ -16,6 +16,7 @@ from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
+from ..uniform_value import ZERO_VALUE
 from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
                    bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian, same_axes)
 from .dependence import pointwise
@@ -201,7 +202,7 @@ class Act(Primitive):
         fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
         name = name or f"{fn}({x.name})"
         if _ranged(fn) and _range_premises(name, fn, x) is None:
-            raise ValueError(_unranged(name, fn, x))
+            raise DerivationError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):
@@ -223,10 +224,10 @@ class Act(Primitive):
     def variant(self, op):
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
         regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
-        own = super().stated(op, assumptions) + (() if regime is None else (regime,))
+        own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
         if not _ranged(fn):
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])
@@ -319,8 +320,22 @@ class Act(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0] and ACTIVATIONS[op.attrs["fn"]].zero_at_zero
 
+    def forward_value(self, op, values, pz):
+        # phi(c) on a flat piece (or at 0 with phi(0) == 0); elsewhere its exact value is not computed
+        c, act = values[0], ACTIVATIONS[executed(op)]
+        if self.forward_zero(op, [c is not None and c.zero], pz):
+            return ZERO_VALUE
+        if c is None or any(act.flat_value(x) is None for x, _ in c.points()):
+            return None
+        return c.through(lambda x: self.run(op, [x], None, None), Fraction(act.flat_value(c.exact)))
+
     def backward_zero(self, op, z, pz):
-        return [z[0] and ACTIVATIONS[op.attrs["fn"]].flat_at_zero], None
+        return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
+
+    def flat_at(self, op, values):
+        # phi'(c) == 0 exactly and as executed in every dtype
+        c, act = values[0], ACTIVATIONS[executed(op)]
+        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())]
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)

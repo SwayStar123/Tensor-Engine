@@ -527,7 +527,7 @@ def test_an_uncounted_use_refuses_only_a_read_rank():
     g, base = _pairwise_mix(_SEQ)
     _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
     assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
-    with pytest.raises(ValueError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
+    with pytest.raises(DerivationError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
         validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
 
 
@@ -649,7 +649,7 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt())
     assert off(checks, MLP_SIZES) == []
-    with pytest.raises(ValueError, match="no positive floor for its input"):
+    with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
 
 
@@ -716,7 +716,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
 def test_exp_of_an_exp_is_refused():
     """The second exp of an exp MLP reads W exp(W' x): given exp(W' x) a Gaussian of variance ~ |exp(W' x)|^2 / n,
     unconditionally a Gaussian mixture of lognormal variance (E e^(2y) infinite), which no rule reads."""
-    with pytest.raises(ValueError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
+    with pytest.raises(DerivationError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
         mlp(act="exp")
 
 
@@ -1403,9 +1403,9 @@ def test_bounds_merge_one_side_and_refuse_two():
     from tensor_engine.bounds import _merged
     merged = _merged("k", Bound(UPPER, "a"), Bound(UPPER, "b", floor=Mono()))
     assert merged == Bound(UPPER, "a; b", floor=Mono())
-    with pytest.raises(ValueError, match="both sides"):
+    with pytest.raises(DerivationError, match="both sides"):
         _merged("k", Bound(UPPER, "a"), Bound(LOWER, "b"))
-    with pytest.raises(ValueError, match="floors"):
+    with pytest.raises(DerivationError, match="floors"):
         _merged("k", Bound(UPPER, "a", floor=Mono()), Bound(UPPER, "b", floor=Mono.of(width=-1)))
 
 
