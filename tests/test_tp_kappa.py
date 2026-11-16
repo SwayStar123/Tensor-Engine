@@ -12,7 +12,8 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.primitives.norm import _reach
+from tensor_engine.primitives import of
+from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -22,7 +23,7 @@ from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import topk_mask, topk_reach
 from tensor_engine.tp.series import Series, Term
-from tensor_engine.validate import _ratios_of
+from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 
 from .tp_models import mlp_zero_readout
 
@@ -75,7 +76,8 @@ def _zero_branch(factor: float | None) -> Graph:
 def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
     """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
     the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
-    and every other group's by 1; within the ratios' standard errors (independent replicas)."""
+    and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
+    is its power to rounding, inside its interval."""
     base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
@@ -83,16 +85,43 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
                              **PROBE, replicas=REPLICAS)
     for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0)):
         (match,) = part.groups[name].matches
-        assert abs(match.ratio - scale ** -(1 + d)) <= Z * match.ratio_se, name
+        expected = scale ** -(1 + d)
+        assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
+        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
 
 
 def test_identical_models_give_ratio_one_for_every_group():
-    """Two copies of one model on independent replicas: every ratio is 1 within its standard error."""
+    """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1 with no Monte Carlo
+    spread, its interval only each side's step term wide."""
     part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
                              replicas=REPLICAS)
     for name, group in part.groups.items():
         (match,) = group.matches
-        assert abs(match.ratio - 1) <= Z * match.ratio_se, name
+        step = match.first_step.step_bound / (match.first_step.kappa - match.first_step.error)
+        assert match.ratio == 1 and match.ratio_se == 0, name
+        assert match.ratio_bounds == pytest.approx(((1 - step) / (1 + step), (1 + step) / (1 - step))), name
+
+
+def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
+    """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
+    extra parameter traced before it draws it identically; another seed does not."""
+    def graph(extra: bool) -> Graph:
+        g = Graph()
+        x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+        h = g.act(g.linear(x, n, "W_in"), "tanh")
+        if extra:
+            h = g.add(h, g.linear(x, n, "E"), "plus")
+        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        return g
+
+    def draws(extra: bool, seed: int) -> dict:
+        m = _model(graph(extra), ADAM, MLP_BASE)
+        limit = LimitModel(m.graph, m.derivation, m.rules, ADAM, MLP_BASE, seed=seed)
+        return {k: v.coef(v.lead) for k, v in limit.param_init.items() if k.startswith(("W_in", "W_out"))}
+    plain, extra, other = draws(False, 0), draws(True, 0), draws(False, 1)
+    assert plain.keys() == extra.keys() and plain
+    assert all(torch.equal(plain[k], extra[k]) for k in plain)
+    assert not any(torch.equal(plain[k], other[k]) for k in plain)
 
 
 @pytest.mark.parametrize("law", [DataLaw(), DataLaw(targets=(1 / 8,) * 8)], ids=["undeclared", "explicit"])
@@ -310,22 +339,103 @@ def _not_crossing(found) -> bool:
     return isinstance(found, FirstStep) or found.reason.startswith(("kappa ", "no quadratic optimum"))
 
 
-def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and_one_downstream_is_not():
-    """The delta rule's output vanishes with order 1 (`Primitive.vanishing_order`): its per-head RMS norm's backward
-    reads E ||o||^-2, eps-dominated, which the particles do not sample. The projections upstream are refused with it;
-    the readout, whose gradient does not cross it, is not refused for it."""
+def _delta_readout(eps: float = 1e-12) -> Graph:
+    """Token embedding -> per-head delta rule (l2-normalised q, k) -> RMS norm over dv (``eps``) -> readout."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
-    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,))
+    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,),
+               eps=eps)
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
-    base = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
-    found = first_steps(_model(g, ADAM, base), ADAM, **PROBE, replicas=2, virtual=8)
-    for name in ("W_in", "W_q", "W_k", "W_v"):
+    return g
+
+
+DELTA_BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
+
+
+def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused():
+    """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
+    E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
+    (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
+    readout is not."""
+    found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=8)
+    for name, via in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
         assert found[name].reason.startswith("its gradient flows back through what the limit refuses: on@0: its input "
-                                             "o: it vanishes with order 1:"), name
-    assert _not_crossing(found["W_out"]), found["W_out"]
+                                             "o: it vanishes with order 1: the gradient through it (via "
+                                             f"{via})"), name
+    assert _not_crossing(found["W_v"]) and _not_crossing(found["W_out"]), (found["W_v"], found["W_out"])
+
+
+def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated():
+    """Positive control: W_v's limit kappa bounds the executed one at width ratios 1 and 4, which does not move with
+    the norm's eps (1e-12, 1e-3). Negative control: W_q's executed kappa, refused in the limit, moves with eps by many
+    of its standard errors or has no quadratic optimum (its b reads the eps-scale rows)."""
+    found = limit(_delta_readout(), ADAM, DELTA_BASE, "W_v", 16)
+    for width in (1.0, 4.0):
+        runs = [executed(_model(_delta_readout(eps), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
+                for eps in (1e-12, 1e-3)]
+        for run in runs:
+            assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
+        assert abs(runs[0].kappa - runs[1].kappa) <= Z * math.hypot(runs[0].se, runs[1].se), (width, runs)
+    query = []
+    for eps in (1e-12, 1e-3):
+        try:
+            query.append(executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE,
+                                  seeds=range(64)))
+        except ValueError as e:
+            assert "no quadratic optimum" in str(e)
+            return
+    assert query[0].se > 10 * query[1].se or abs(query[0].kappa - query[1].kappa) > Z * math.hypot(
+        query[0].se, query[1].se), query
+
+
+def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
+    """SGD's b reads the gradient through the norm twice: the threshold doubles to 8 = min(dk, dv), past which the
+    delta rule's positions have no derived order, so W_v's gradient is refused as well."""
+    found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
+                        groups={"W_v"})
+    assert found["W_v"].reason.startswith("its gradient flows back through what the limit refuses: on@0: its input "
+                                          "o: it vanishes with order 1: the gradient through it (via o)"), found["W_v"]
+    assert "at order 8 or below" in found["W_v"].reason
+
+
+def test_a_sampled_row_below_eps_is_a_tail_draw_where_its_law_is_not():
+    """Rows over 16 particles (axis 1) of an RMS statistic over 4 features: one particle's row below eps while the law's
+    median is above it is not eps-dominated; a law whose median is below eps is, on its rows below eps (negative
+    control); without particles every row below eps is."""
+    op = SimpleNamespace(attrs={"norm_kind": "rms"})
+    a = torch.ones(2, 16, 4, dtype=torch.float64)
+    a[0, 3] = 1e-5
+    a[1] = 1e-5
+    a[1, 7] = 1.0
+    found = _degenerate(op, Series.of(a), (2,), 1.0, 0, 1e-6, None, (1,))
+    assert found[1] and found[2][0].sum() == 0 and found[2][1].sum() == 15
+    assert _degenerate(op, Series.of(a), (2,), 1.0, 0, 1e-6, None)[2].sum() == 16
+
+
+@pytest.mark.parametrize("decay, beta, erase, threshold, radial", [
+    ("head", True, True, 4, {"v", "decay"}),
+    ("channel", True, True, 4, {"v"}),
+    ("channel", True, True, 1, {"v", "decay", "beta"}),
+    ("head", True, False, 4, {"v", "decay", "beta"}),
+    ("head", True, True, 8, set()),
+], ids=["head-decay", "channel-decay", "position-0-only", "no-erase", "threshold-at-dv"])
+def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
+    """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold; beta (erasing) and a
+    per-channel decay only at position 0; nothing once the threshold reaches min(dk, dv) = 8, where those positions'
+    orders are not derived."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
+    q, k, v = (g.linear(h, (heads, d), f"W_{n}") for n, d in (("q", dk), ("k", dk), ("v", dv)))
+    rates = g.act(g.linear(h, (heads, dk) if decay == "channel" else (heads,), "W_a"), "sigmoid", name="a")
+    b = g.act(g.linear(h, (heads,), "W_b"), "sigmoid", name="b") if beta else None
+    o = g.delta_rule(q, k, v, rates, b, "o", erase=erase)
+    op = o.producer
+    orders = SimpleNamespace(numel=lambda dims: {"dk": 8, "dv": 8}[dims[0].name])
+    slots = op.attrs["slots"]
+    assert {slots[i] for i in of(op).radial_inputs(op, orders, threshold)} == radial
 
 
 def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too():
@@ -525,22 +635,57 @@ def test_the_top_k_reach_one_selected_index_at_a_time_equals_every_pair_at_once(
 
 def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
     """Independent a, b ~ N(1, 0.2^2) over R = 8 replicas: E[b-bar / a-bar] - 1 ~ Var a / R = 0.005; the mean of
-    `_stencil`'s estimate over 20000 replica sets matches the mean of the realised b-bar / a-bar - 1 within z
-    standard errors plus the third-order term."""
+    `_delta`'s second-order bias of b / a over 20000 replica sets matches the mean of the realised b-bar / a-bar - 1
+    within z standard errors plus the third-order term."""
     gen = torch.Generator().manual_seed(0)
     a, b = (1 + 0.2 * torch.randn(20000, 8, generator=gen, dtype=torch.float64) for _ in range(2))
     realised = b.mean(1) / a.mean(1) - 1
-    estimated = torch.tensor([kappa._stencil(x, y)[2] for x, y in zip(a, b)])
+    estimated = torch.tensor([kappa._delta(lambda m: m[1] / m[0], torch.stack((x, y), 1))[2] for x, y in zip(a, b)])
     tolerance = Z * realised.std().item() / math.sqrt(len(realised)) + 3 * (0.04 / 8) ** 2
     assert abs(realised.mean().item() - estimated.mean().item()) <= tolerance
     assert abs(estimated.mean().item() - 0.005) <= 0.001
 
 
+def test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance():
+    """x = 2 + 3 c + noise (sd 1), c of mean exactly 0 and sd 1, R = 16, 4000 replica sets: the adjusted mean is
+    unbiased (within z standard errors of 2) and its variance near the noise's (1 / R, not 10 / R); a control
+    uncorrelated with x (negative control) inflates the variance by at most the leave-one-out fit's p / (R - p - 2)."""
+    gen = torch.Generator().manual_seed(0)
+    c, noise = (torch.randn(4000, 16, 1, generator=gen, dtype=torch.float64) for _ in range(2))
+    x = 2 + 3 * c + noise
+    adjusted = torch.stack([kappa._adjusted(xs, cs).mean() for xs, cs in zip(x, c)])
+    raw = x.mean((1, 2))
+    assert abs(adjusted.mean().item() - 2) <= Z * adjusted.std().item() / math.sqrt(len(adjusted))
+    assert adjusted.var().item() <= 1.25 / 16 < raw.var().item() / 4
+    unrelated = torch.stack([kappa._adjusted(xs, cs).mean() for xs, cs in zip(noise, c)])
+    assert unrelated.var().item() <= noise.mean((1, 2)).var().item() * (1 + 1 / 13) * 1.1
+
+
+def test_the_held_out_loss_integrates_its_target_exactly():
+    """`validate.expected_loss` is the target law's mixture of `mean_loss` over every constant target, for a class
+    loss, and the uniform mixture over the visible keys for a pairwise one."""
+    gen = torch.Generator().manual_seed(0)
+    g = mlp()
+    logits = [torch.randn(3, 4, 8, generator=gen, dtype=torch.float64)]
+    law = torch.softmax(torch.randn(5, generator=gen, dtype=torch.float64), 0)
+    mixture = sum(p * mean_loss(g, logits, torch.full((3, 4), k), 3) for k, p in enumerate(law))
+    assert torch.allclose(expected_loss(g, logits, law, 3), mixture)
+    scores = Graph()
+    pair = scores.input("s", scores.dim("keys"), encoding="dense")
+    scores.loss(pair)
+    y = torch.randn(2, 3, 4, generator=gen, dtype=torch.float64).unsqueeze(-1)
+    y[0, 1, 2] = -math.inf
+    rows = y.squeeze(-1).reshape(-1, 4)
+    visible = [torch.isfinite(r) for r in rows]
+    exact = sum(-(torch.log_softmax(r, 0)[v]).mean() for r, v in zip(rows, visible)) / (2 * 3)
+    assert torch.allclose(expected_loss(scores, [y], law, 2), exact)
+
+
 def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(monkeypatch):
     """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed): the
     seeds run at V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of the 2V replicas (not the ratio of
-    the extrapolated means), the error carries |ratio bias|, and the step-expansion and particle-bias assumptions
-    are stated."""
+    the extrapolated means; the controls held at 0), the error carries |ratio bias|, and the step-expansion and
+    particle-bias assumptions are stated."""
     seen = []
 
     def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
@@ -552,6 +697,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
             return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
         return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0)
     monkeypatch.setattr(kappa, "_run", run)
+    monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(5, dtype=torch.float64))
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
     assert seen == [(v, s) for v in (8, 16) for s in range(3, 9)]
     stencils = []

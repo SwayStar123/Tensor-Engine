@@ -10,7 +10,7 @@ from typing import Literal, get_args
 from .. import lineage, provenance, rulelang, rules
 from ..errors import FirstStepRefused
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, LAYER_NORM_UNCORRELATED,
-                           NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
+                           DELTA_RULE_ROWS, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
                            Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
@@ -619,16 +619,19 @@ class Norm(Primitive):
         held = model.eps_moments.get(op.output.name)
         held = held if lead is not None and op.attrs.get("norm_kind", "rms") != "l2" else None
         init = model.init_input(name, xs[0].value)
+        rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
+        sampled = bool(rows) and not power and held is None and lead is not None and lead >= 0    # law-sampled rows
         if model.at_init:
-            found = _degenerate(op, xs[0].value, dims, coef, power, _eps(op, model.ctx), held)
+            particles = tuple(i for i, axis in enumerate(axes[:len(axes) - len(over)])
+                              if isinstance(axis, Dim) and model.layout.grows(axis)) if sampled else ()
+            found = _degenerate(op, xs[0].value, dims, coef, power, _eps(op, model.ctx), held, particles)
             if found is not None and found[1] and _order(op, xs[0].value, power) > 0:
                 model.issue(f"{name}: {found[0]}")
             elif found is not None:
                 model.degenerate_at_init(name, found[0], found[2])
         else:
             model.record_reach(name, _reach(op, xs[0].value, init, dims, coef, power, _eps(op, model.ctx)))
-        rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
-        if rows and not power and held is None and lead is not None and lead >= 0:   # law-sampled rows, eps negligible
+        if sampled:     # eps negligible
             _tail_guard(op, model, name)
         if held is not None:
             out = _held_eps(op, model, xs[0], axes, dims, name, held)
@@ -679,14 +682,16 @@ CANCELLED = MOVED_TOL ** 2    # a statistic within per-entry rounding (`MOVED_TO
 SINGULAR = "along a step its singularity in c sits at the eps scale, below what the logits resolve"
 
 
-def _degenerate(op, x, dims, coef, power, eps, held) -> tuple[str, bool, object] | None:
+def _degenerate(op, x, dims, coef, power, eps, held, particles=()) -> tuple[str, bool, object] | None:
     """(why, whether eps-dominated, which rows: None for all) the statistic the normaliser divides by is zero or eps-dominated at init on some
     row (R1 / R2, `cross_arch_conversion.md` §2), with its consequence for a step, or None: its input exactly zero;
     its statistic a cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all
     equal); or, eps not held at the statistic's scale (`_held_eps`), the true statistic of order below r^0, or at the
     base shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`). Eps-dominated of order
     above r^0 the limit drops eps that the base shape's value is set by: refused outright (`Norm.limit`); a zero or
-    cancelled statistic only where a step moves it."""
+    cancelled statistic only where a step moves it. Rows that are ``particles`` (axes) of a law (`_tail_guard`'s, its
+    density near 0 stated) are eps-dominated only where the law is, its median over them at most eps: a sampled row
+    below eps where it is not is a tail draw, of mass O(eps^(k/2)) at the input's order k."""
     what = "norm" if op.attrs.get("clamp") else STATISTICS[op.attrs.get("norm_kind", "rms")]
     if x.lead is None:
         return f"its {what} is zero at init (its input is exactly zero): {SINGULAR}", False, None
@@ -697,6 +702,8 @@ def _degenerate(op, x, dims, coef, power, eps, held) -> tuple[str, bool, object]
         return (f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
                 f"{SINGULAR}", False, cancelled)
     order, dominated = _order(op, x, power), statistic <= _against(op, eps)
+    if particles:
+        dominated = dominated & (_median(statistic, particles) <= _against(op, eps))
     if held is None and (order < 0 or dominated.any()):
         then = (" at the base shape, which the limit (where the statistic outgrows eps) does not describe" if order > 0
                 else ", so the loss along a step is eps-dominated")
@@ -704,6 +711,13 @@ def _degenerate(op, x, dims, coef, power, eps, held) -> tuple[str, bool, object]
                 f"{statistic.min().item():.3g} against eps {eps:g}): eps sets its output{then}"), True, (
                     None if order < 0 else dominated)
     return None
+
+
+def _median(x, axes):
+    """x's median over ``axes``, broadcast back over them."""
+    moved = x.movedim(axes, tuple(range(x.dim() - len(axes), x.dim())))
+    median = moved.flatten(x.dim() - len(axes)).median(-1).values
+    return median.reshape(median.shape + (1,) * len(axes)).movedim(tuple(range(x.dim() - len(axes), x.dim())), axes)
 
 
 def _reach(op, x, init, dims, coef, power, eps):
@@ -757,18 +771,30 @@ def _tail_guard(op, model, name) -> None:
     """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
     derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
     particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
-    the tail cut at ||x|| ~ sqrt(eps), and not sampled). The order is derived along the producers (`Orders`), at most
-    d; at most 4 or underived, the gradient through the normaliser is refused (`LimitModel.refuse_backward`; its
-    forward value stands), else the density near 0 is stated (`NORMALISER_TAIL`)."""
+    the tail cut at ||x|| ~ sqrt(eps), and not sampled); under a step linear in the gradient (SGD) 8, as b then reads
+    the gradient twice (`NORMALISER_TAIL`). The order is derived along the producers (`Orders`), at most d; at most the
+    threshold or underived, the gradient through the input's producer is refused (`LimitModel.refuse_backward`; its
+    forward value stands) except along its inputs radial on the degenerate positions (`Primitive.radial_inputs`: their
+    change is O(|x|), so J(x) times it is bounded), else the density near 0 is stated."""
+    from . import of
     entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
-    order = Orders(model.ctx).of(op.inputs[0], entries)
-    if order is None or order <= 4:
-        why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
-        model.refuse_backward(op.output.name, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
-                              "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated below order 5 and "
-                              "not sampled by the particles")
+    orders = Orders(model.ctx)
+    order = orders.of(op.inputs[0], entries)
+    linear = any(h.transform is not None and h.transform.linear for h in model.hyper.values())
+    threshold = 8 if linear else 4
+    if order is not None and order > threshold:
+        model.rests_on(op.output.name, NORMALISER_TAIL)
         return
-    model.rests_on(op.output.name, NORMALISER_TAIL)
+    why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
+    producer = op.inputs[0].producer
+    radial = () if producer is None else of(producer).radial_inputs(producer, orders, threshold)
+    refused = [t for i, t in enumerate(producer.inputs) if i not in radial] if radial else [op.inputs[0]]
+    for t in refused:
+        model.refuse_backward(t.name, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it (via "
+                              f"{t.name}) reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated at "
+                              f"order {threshold} or below and not sampled by the particles")
+    if radial:
+        model.rests_on(op.output.name, DELTA_RULE_ROWS)
 
 
 class Orders:

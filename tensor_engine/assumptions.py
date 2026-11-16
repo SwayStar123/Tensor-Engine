@@ -579,7 +579,8 @@ KAPPA_STEP_EXPANSION = Stated(
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
     "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's plus O(1/V), so |kappa_V - kappa_2V| bounds "
-    "the 2V value's bias; a slower decay is not covered. Not derived.",
+    "the 2V value's bias; a slower decay is not covered. Likewise for a ratio of two models' kappas on paired replicas "
+    "(`tp.kappa.ratio`), whose own V-to-2V change bounds its bias. Not derived.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
@@ -1375,8 +1376,17 @@ NORMALISER_TAIL = Stated(
     "normaliser input tail",
     "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
     "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
-    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4; a "
-    "lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
+    "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
+    "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+
+# `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
+DELTA_RULE_ROWS = Stated(
+    "delta-rule output rows",
+    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
+    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
+    "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
+    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",

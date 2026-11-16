@@ -135,7 +135,7 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   at $h$ or $h/2$;
   R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
   detected beyond R3.
-- *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$ and across $V$, $2V$).
+- *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$, across $V$, $2V$, and across models: each random source draws from its own stream keyed by its name at the replica's seed, `LimitModel.stream`). The held-out loss integrates its target exactly (`validate.expected_loss`; the data law draws targets independently of the inputs). Replicas are adjusted by controls of mean exactly 0 under the data law (the step batch's target skew, the two batches' token overlap and dispersions), each replica's coefficients fitted on the others (leave one out, so the adjusted mean stays unbiased); every estimate is a smooth function of the adjusted means, its influence and $O(1/R)$ bias from the delta method (`tp.kappa._delta`).
   Per stencil $\kappa_h=\bar b_h/\bar a_h$ with its delta-method influence $\psi_h$; reported at $2V$,
   $\kappa=(4\kappa_{h/2}-\kappa_h)/3$, $\psi=(4\psi_{h/2}-\psi_h)/3$ (`FirstStep.a`, `b`: the extrapolated means).
   Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
@@ -169,10 +169,21 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   init under uniform targets has held-out $\mathbb Ea\to0$, so κ needs a declared `DataLaw` with skewed targets. The
   bound and refusals are the two bullets above. A fixed-axis normaliser reads its input's vanishing order $k$, derived
   along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
-  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or underived, every group
-  upstream of it, and every group of its block when the block repeats, is refused (its gradient reads
-  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); the rest keep κ. This explains the delta rule's
-  under-predicted first step. Ratios carry the exact interval of the two bounds; `tp.kappa.executed` runs the
+  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k_t\ge\min(t+1,d_k,d_v)$ at position $t$,
+  `DELTA_RULE_ROWS`); at $k\le4$ ($\le8$ under a step linear in the gradient, whose $b$ reads that gradient twice)
+  or underived, the gradient through the input's producer is refused (its gradient reads $\mathbb E\|o\|^{-2}$,
+  $\epsilon$-dominated and unsampled) except along its inputs radial on the degenerate positions
+  (`Primitive.radial_inputs`: a change moving $o$ by $O(|o|)$, so $J(o)$ times it is bounded). For the delta rule
+  $o_t=V_tw$, $w_s=\beta_sq_t\cdot P(t,s)k_s$: on positions $t+1\le4<\min(d_k,d_v)$ $V_t$ is injective, so $v$ and
+  a per-head decay are radial; an erasing $\beta$ and a per-channel decay only at position 0; $q$, $k$ never.
+  Upstream of $q$, $k$, and every group of the block when it repeats, stays refused: the stream's gradient through
+  $W_q^\top$ reads $\mathbb E\|J^\top g\|^2\sim\epsilon^{-1/2}$ at $k=1$. A sampled row below $\epsilon$ whose
+  law (median over the particles) is not is a tail draw, not refused. Validated on token embedding → delta rule →
+  norm → readout: $W_v$'s limit κ 13.1 ± 5.9 against executed 11.8 ± 0.9 / 12.1 ± 0.6 (width 1 / 4), unmoved by the
+  norm's $\epsilon$ from $10^{-12}$ to $10^{-3}$; $W_q$'s executed κ 1250 ± 1180 at $10^{-12}$, 13 ± 52 at
+  $10^{-3}$ (refused). The rest keep κ. Ratios are paired over the shared replicas (`tp.kappa.ratio`): the ratio's
+  own se, its own $|R_V-R_{2V}|$ with paired se, its $O(1/R)$ bias, then each side's step term
+  $s=$ step bound$/(\kappa-$error$)$ as $[(R-e)(1-s_g)/(1+s_h),(R+e)(1+s_g)/(1-s_h)]$; `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$

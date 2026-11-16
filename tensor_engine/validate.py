@@ -467,6 +467,21 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
+def _expected_objective(t, y, law: torch.Tensor, batch: int):
+    """`_objective` integrated exactly over its target, which the data law draws independently of the inputs: a class
+    cross-entropy against ``law`` (over the first ``len(law)`` classes), a pairwise one against a uniform visible key."""
+    if y.dim() == 3 + len(t.dims):
+        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
+        finite = torch.isfinite(rows)
+        keep = finite.any(dim=1)
+        rows, finite = rows[keep], finite[keep]
+        logp = torch.log_softmax(rows, -1).where(finite, torch.zeros_like(rows))
+        return -(logp.sum(1) / finite.sum(1)).sum() / batch
+    if len(t.dims) != 1:
+        raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
+    return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
+
+
 def _loss_positions(t, y, batch: int) -> int:
     """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
     its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
@@ -474,15 +489,25 @@ def _loss_positions(t, y, batch: int) -> int:
     return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
 
 
-def mean_loss(graph, logits, targets, batch: int):
-    """The mean loss: the sum of every loss input's `_objective` over the loss inputs' common position count T
-    (`_loss_positions`), so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different
-    position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
+def _mean(graph, logits, batch: int, objective):
+    """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
+    so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different position counts
+    raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                   "the count rescaling tensor gradients to the summed loss is ambiguous")
-    return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+    return sum(objective(t, y) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+
+
+def mean_loss(graph, logits, targets, batch: int):
+    """The mean loss (`_mean`) of every loss input's `_objective`."""
+    return _mean(graph, logits, batch, lambda t, y: _objective(t, y, targets, batch))
+
+
+def expected_loss(graph, logits, law: torch.Tensor, batch: int):
+    """`mean_loss` with each objective's target integrated exactly (`_expected_objective`; ``law`` the targets')."""
+    return _mean(graph, logits, batch, lambda t, y: _expected_objective(t, y, law, batch))
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):

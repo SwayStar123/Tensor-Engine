@@ -39,10 +39,12 @@ Scope and approximations (each one says where a mismatch with finite width could
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+import numpy
 import torch
 import torch.nn.functional as F
 
@@ -228,9 +230,11 @@ class GroupedMatrix:
     sphere). Members read the shared input (broadcast) or each its own slice of the input (batched)."""
 
     def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
-                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+                 gen, dtype, sample: int, resolution: Resolution | None = None):
+        """``gen``: a member's key -> its random stream (`LimitModel.stream`)."""
         self.out_dims = out_dims
-        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, scale, hyper, gen, dtype, sample, resolution)
+        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, scale, hyper, gen(f"{key}[{g}]"), dtype,
+                                    sample, resolution)
                         for g in range(math.prod(layout.vsize(d) for d in group_dims))]
 
     def discard(self) -> None:
@@ -281,7 +285,7 @@ class LimitModel:
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
         self.base_depth = dict(base_depth or {})
         self.dtype, self.sample = dtype, sample
-        self.gen = torch.Generator().manual_seed(seed)
+        self.seed, self._streams = seed, {}
         self.betas = betas
         self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)
@@ -338,6 +342,16 @@ class LimitModel:
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
 
     # ----- setup ----------------------------------------------------------------------------
+    def stream(self, name: str) -> torch.Generator:
+        """The random stream of the source ``name`` (a parameter's key, an op's output, an objective) at this run's
+        seed, continued across calls: two runs at one seed draw alike from every source they share (common random
+        numbers across architectures, `tp.kappa`)."""
+        if name not in self._streams:
+            digest = int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "little")
+            state = numpy.random.SeedSequence([self.seed, digest]).generate_state(1, numpy.uint64)[0]
+            self._streams[name] = torch.Generator().manual_seed(int(state))
+        return self._streams[name]
+
     def blocks_of(self, stream: str) -> int:
         """Blocks of a stream: its base depth scaled by its own depth axis (`Shape.blocks`)."""
         return self.shape.blocks(self.graph, stream)
@@ -372,9 +386,9 @@ class LimitModel:
                 _, base_in, growing = self.layout.space(p.in_dims)
                 scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power(growing))
             if group and not stacked:
-                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
+                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.stream, self.dtype,
                                      self.sample, self.update_resolution)
-            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample,
+            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.stream(key), self.dtype, self.sample,
                                  self.update_resolution)
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
@@ -385,7 +399,7 @@ class LimitModel:
             shape = tuple(self.layout.vsize(d) for d in axes)
         if init is None:
             return Node(Series(), axes, shape, key)
-        seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
+        seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(key)))
         value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
             return Node(Series(), axes, shape, key)
@@ -876,7 +890,7 @@ class LimitModel:
         live = rows.any(1, keepdim=True)
         logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
         p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
-        chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.gen)
+        chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.stream(f"objective {node.name}"))
         grad = p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live
         shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
         return grad.reshape(shape).movedim(-1, 2)
