@@ -190,7 +190,7 @@ LAYER_NORM_BACKWARD = Claim(
 
 LAYER_NORM_BACKWARD_ADJOINT = Claim(
     name="layer_norm_backward_adjoint",
-    used_by="not yet consumed by the engine; rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps)",
+    used_by="not yet consumed by the engine; would be read by rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps)",
     statement=("`Ops.layernormGainVjp eps g dy x` (without a gain `Ops.layernormVjp eps dy x`) is the vector-Jacobian "
                "product of `Ops.layernormGain` (`Ops.layernorm`) as executed: for every direction v the derivative at "
                "t = 0 of t -> <dy, layernormGain eps g (x + t v)> is <layernormGainVjp eps g dy x, v> (HasDerivAt). "

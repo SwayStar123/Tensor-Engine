@@ -121,7 +121,7 @@ SIGN_SUM_COHERENT = Claim(
 
 SIGN_NONCANCELLATION_COUNTEREXAMPLES = Claim(
     name="sign_noncancellation_counterexamples",
-    used_by=("not yet consumed by the engine; assumptions.TESTED_USE_NONCANCELLATION and assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (what they no "
+    used_by=("not yet consumed by the engine; would be read by assumptions.TESTED_USE_NONCANCELLATION and assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (what they no "
              "longer claim: every draw, scalar marginals alone, unbounded kurtosis)"),
     statement=("(a) Every-draw noncancellation is false: two independent Rademacher terms (independent Rademacher "
                "inputs, c = 0, symmetric remainders) sum to zero with probability exactly 1/2, so no positive "
@@ -158,7 +158,7 @@ SIGN_NONCANCELLATION_COUNTEREXAMPLES = Claim(
 
 ACTIVATED_COVARIANCE_COUNTEREXAMPLES = Claim(
     name="activated_covariance_counterexamples",
-    used_by=("not yet consumed by the engine; assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (no covariance comparison for ReLU or exact-GELU "
+    used_by=("not yet consumed by the engine; would be read by assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (no covariance comparison for ReLU or exact-GELU "
              "coordinates) and `positions_stein`"),
     statement=("ReLU positions (Z, -Z, W, -W), Z, W independent N(0, 1), tested input Z_+ (P41 open answer). (a) Upper "
                "family G_t = (1 + t) Z_+ + (a - t)(-Z)_+ - k|W|, a = pi - 1, k = pi/2: Cov(Z_+, G_t) = t/2, E G_t = 0 "

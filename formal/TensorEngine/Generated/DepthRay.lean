@@ -72,7 +72,7 @@ def prenorm_sgd_t_steps_alpha_one_rho_identity : Prop :=
         - DepthRay.xReset act dact dl ε γ (c0 / L) L η0 (η0 * L) η0 ω (u, W, v) t l i) ≤ C * (1 + R l) / L)
 
 /-- The alignment core of one SGD step at alpha = 1 (c = c0/L, hidden lr η0 L, others η0; `Programs.PreNorm`, single-matrix block): if every backward signal δ_(l+1) has inner product at least θ ‖δ_L‖² with δ_L (θ >= 0) and every own-update coefficient ⟨z⁰_l, z¹_l⟩_n is at least ζ >= 0, each block's own update has norm at least c0² η0 ζ θ ‖δ_L‖/L and their sum at least c0² η0 ζ θ ‖δ_L‖: Θ(1/L) per block and an aligned Θ(1) depth sum, matching the upper bounds of `prenorm_sgd_t_steps_alpha_one` at t = 1. The backward alignment θ and the coefficient bound ζ are hypotheses; nothing here derives them (see `prenorm_one_step_lower_alpha_one_small`) and nothing about steps t > 1.
-    Used by: not yet consumed by the engine; `rules.depth_coherence` reading the blocks' own updates (`shared`) as aligned, and the Theta(1/L) per-block exponent, on the executed single-matrix pre-norm stack at alpha = 1 (`depth_ray_sgd_exponents`), first step. -/
+    Used by: not yet consumed by the engine; would be read by `rules.depth_coherence` reading the blocks' own updates (`shared`) as aligned, and the Theta(1/L) per-block exponent, on the executed single-matrix pre-norm stack at alpha = 1 (`depth_ray_sgd_exponents`), first step. -/
 def prenorm_one_step_lower_alpha_one_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (ε γ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < L →
     ∀ (c0 η0 θ ζ : ℝ), 0 ≤ η0 → 0 ≤ θ → 0 ≤ ζ →
@@ -102,7 +102,7 @@ def prenorm_one_step_lower_alpha_one_small_identity : Prop :=
         ≤ Programs.ResNet.nrm (fun i => ∑ l ∈ Finset.range L, Programs.PreNorm.ownBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l i)
 
 /-- `PrefixSlack S k x0 s0 v L K0 y` says mxs(Σ_{l<j} k v_l) <= K0 k² (Σ_{l<j} mxs s_l + L y) for every j <= L on the exact sublayer stack, the additive-slack form of the stated prop-channel coherence, uniform in alpha. Under it, with the own channels' depth sums at most c2, the stream displacement satisfies mxs s_j <= (4 mxs s_0 + 4 c2 + 4 K0 k² L y) exp(4 K0 k² L) (Gronwall; uniform in depth if k² L = O(1)); a ReLU prop channel is DC(2γ² K0) up to an additive 2 c3 given DC of the base maps on the moved input and an additive remainder bound c3; and at k = c0/L with mxs s_l <= M the prop sum has mxs at most K0 c0² (M + y)/L, the engine's L^-1/2 root-mean-square entry (Cauchy-Schwarz alone gives O(1)). That the predicate holds for gradient histories is NOT proved (open); K0, y, c2, c3 are hypotheses.
-    Used by: not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` (the prop channel read independently over depth) as a formal predicate with additive slack; at alpha = 1 the engine's `prop` entry L^-1/2. -/
+    Used by: not yet consumed by the engine; would be read by `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` (the prop channel read independently over depth) as a formal predicate with additive slack; at alpha = 1 the engine's `prop` entry L^-1/2. -/
 def depth_coherence_slack_identity : Prop :=
   (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (c2 K0 y : ℝ) (L : ℕ), 0 < L →
       0 ≤ K0 → 0 ≤ y →
@@ -120,7 +120,7 @@ def depth_coherence_slack_identity : Prop :=
       ∀ j ≤ L, Rules.TrainedDeep.mxs T n (fun i a => ∑ l ∈ Finset.range j, c0 / L * v l i a) ≤ K0 * c0 ^ 2 * (M + y) / L)
 
 /-- If the innovations ξ_l are pairwise orthogonal in L² with E‖ξ_l‖² <= (V/L) E d_l² for l < L, and the drifts b_l satisfy Σ_{l<j} E‖b_l‖² <= (B/L²) Σ_{l<j} E d_l² for j <= L, then E‖Σ_{l<j}(ξ_l + b_l)‖² <= (√V + √B)² / L · Σ_{l<j} E d_l² for every j <= L (the 1/L scalings of k = c0 L^-α). This is the expectation form of the predicate of `depth_coherence_slack`, with an abstract orthogonal part and an abstract drift budget: that the network's prop innovations are orthogonal and its drift obeys the budget is open.
-    Used by: not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence predicate in expectation (the independent prop sum plus a coherent drift). -/
+    Used by: not yet consumed by the engine; would be read by `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence predicate in expectation (the independent prop sum plus a coherent drift). -/
 def prefix_l2_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] {n L : ℕ}, 0 < L →
     ∀ (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)) (d : ℕ → Ω → ℝ) (V B : ℝ), 0 ≤ V → 0 ≤ B →
@@ -131,7 +131,7 @@ def prefix_l2_identity : Prop :=
         ≤ (Real.sqrt V + Real.sqrt B) ^ 2 / L * ∑ l ∈ Finset.range j, ∫ ω, d l ω ^ 2
 
 /-- If the orthogonal part's squared partial sums ‖Σ_{l<j} ξ_l‖² form a submartingale, then for y > 0 the running maximum of ‖Σ_{l<j}(ξ_l + b_l)‖² over j <= L exceeds y with probability at most 4 (Σ E‖ξ_l‖² + L Σ E‖b_l‖²)/y (Doob plus Markov): the additive L·y slack of `PrefixSlack` is what a martingale maximal bound delivers. The orthogonal part and the drift are abstract: that the network's prop innovations form such a submartingale and its drift is small is open.
-    Used by: not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence predicate pathwise (Doob's maximal inequality). -/
+    Used by: not yet consumed by the engine; would be read by `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence predicate pathwise (Doob's maximal inequality). -/
 def prefix_max_slack_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n L : ℕ}
       (ℱ : Filtration ℕ (inferInstance : MeasurableSpace Ω)) (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)),
@@ -162,7 +162,7 @@ def stream_min_ms_identity : Prop :=
             (4 * c ^ 2 * L * (Programs.Stab.ms u + c ^ 2 * L) + 2 * c ^ 4 * L + 5 / 4 * c ^ 4 * L) / (n * t ^ 2)))
 
 /-- For the single-matrix pre-norm network at c = c0/√L with Gaussian blocks, every executed backward signal δ_(L-k) (`PreNorm.netDk`) has root mean square at most 2 exp(c0² q² + s/2) B_ℓ ‖v‖, q = B_d |γ|/ρ, for all k at once, except on the event that some stream has r(x_l) < ρ and with probability (L+1)² 5^n exp(-n min(s²/16, L s/8)/(c0² q²)): O(1) uniformly in depth, and small whenever log L = O(n) (the (L+1)² 5^n factor). Init only: the backward signal at trained points is not covered.
-    Used by: not yet consumed by the engine; `rules.depth_coherence` at alpha = 1/2 (the init-weight prop channel read independently) and the BACK hypothesis of `oneStep_incoherent` (`Proofs/PreNormLimit/StepIncoherent.lean`): the executed backward signal of the single-matrix pre-norm stack at init. -/
+    Used by: not yet consumed by the engine; would be read by `rules.depth_coherence` at alpha = 1/2 (the init-weight prop channel read independently) and the BACK hypothesis of `oneStep_incoherent` (`Proofs/PreNormLimit/StepIncoherent.lean`): the executed backward signal of the single-matrix pre-norm stack at init. -/
 def init_backward_alpha_half_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ : ℝ) (n L : ℕ) (u v : Fin n → ℝ), 0 ≤ ε →
     Programs.ResNet.Bounds act dact dl A Bd Bl → Measurable dact → 0 < n → 0 < L →
@@ -188,7 +188,7 @@ def init_stream_ms_joint_ray_identity : Prop :=
             (4 * c₀ ^ 2 * (Programs.Stab.ms u + c₀ ^ 2) + 4 * c₀ ^ 4) / (n * δ ^ 2))
 
 /-- The conjunction of the rule table's scales (`mlp_rule_scales`, read from `Rules.PreNorm.ops`) and the trained network: `PNTf` with its attention fields unused, `PMStack` (those scales, AdamW's executed steps, positive norm epsilon, an `ActOK` activation), Gaussian init on `PMEvent`. For each such network (its AdamW histories included) there are S, Xs, B with: the displacement and the init stream bounded, every block's own update (measured at the init stream) and its increment of the displacement at most B/L² in mean square, and the own updates summing to at most B, uniformly in width, depth, sequence length and bounded inputs; the stated tail bounds the event's complement. Exponents only: upper bounds with constants exponential in 1/eps; other optimizers and alpha are not covered.
-    Used by: not yet consumed by the engine; solve.evaluate on `prenorm_mlp_stack` at alpha = 1 under AdamW (the scales of `Rules.PreNorm.ops`: W_e init and step 1, W_a and W_b init width^-1/2 and step width^-1, branch factor depth^-1): the executed stream stays within O(1) of its init stream, each block's own update is O(1/L) and the depth sum of the own updates is O(1). -/
+    Used by: not yet consumed by the engine; would be read by solve.evaluate on `prenorm_mlp_stack` at alpha = 1 under AdamW (the scales of `Rules.PreNorm.ops`: W_e init and step 1, W_a and W_b init width^-1/2 and step width^-1, branch factor depth^-1): the executed stream stays within O(1) of its init stream, each block's own update is O(1/L) and the depth sum of the own updates is O(1). -/
 def prenorm_mlp_trained_alpha_one_identity : Prop :=
   ((Rules.PreNorm.ops.map fun g => g.p.map fun p => (p.sigma, p.mu))[0]? = some (some (some Rules.Exp.one, some Rules.Exp.one)) ∧
       (Rules.PreNorm.ops.map fun g => g.p.map fun p => (p.sigma, p.mu))[3]?
@@ -396,7 +396,7 @@ def trained_limit_joint_ray_nondegenerate_identity : Prop :=
     η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0)) < 0
 
 /-- For the executed linear residual network (`ResNet.netX` / `netStep` with act = id, blocks W_l/√n with W_l iid N(0, 1)), the linear loss ℓ' ≡ -1 and a Gaussian readout, let δx_l be the derivative at t = 0 of the stream after one executed SGD step at rates (tη, tηE/n). At c = c0/√L the prop increments Q_l = c B_l δx_l satisfy E‖Σ_(l<j) Q_l‖² <= e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the expectation form of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, finite rates and the pathwise max-over-j form.
-    Used by: not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): the prefix bound on the executed linear Gaussian residual stack. -/
+    Used by: not yet consumed by the engine; would be read by `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): the prefix bound on the executed linear Gaussian residual stack. -/
 def prefix_linear_one_step_alpha_half_identity : Prop :=
   ∀ (n L : ℕ) [NeZero n] (η ηE : ℝ) (e : Fin n → ℝ), 0 < L → ∀ (c0 ηv : ℝ), ∀ j ≤ L,
     ∫ ω : DepthRay.DriftHalf.Idx n L → ℝ, dotProduct

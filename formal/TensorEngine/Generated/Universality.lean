@@ -101,7 +101,7 @@ def operator_norm_subgaussian_identity : Prop :=
         Filter.atTop (nhds 0))
 
 /-- (1) The uniform law on [-√3, √3] and the Rademacher law (±1, probability 1/2) are standardised (mean 0, variance 1) and sub-Gaussian; so is the standard Gaussian truncated to [-a, a] and divided by its standard deviation, for every a > 0. (2) In general, a probability law supported on a bounded interval with mean 0 divided by √(E x²) is sub-Gaussian, and standardised when E x² > 0. The uniform law at std s is the √3-uniform law scaled by s; scaling by a constant preserves both properties but is not stated here.
-    Used by: not yet consumed by the engine; `init_law.uniform_` for hidden matrices: its draw U(-√3 std, √3 std) at std 1 is a standardised sub-Gaussian law, so the theorems apply to it; vector-like parameters, which `uniform_` also draws, are not covered; not cited by `init_law.stated`. -/
+    Used by: not yet consumed by the engine; would be read by `init_law.uniform_` for hidden matrices: its draw U(-√3 std, √3 std) at std 1 is a standardised sub-Gaussian law, so the theorems apply to it; vector-like parameters, which `uniform_` also draws, are not covered; not cited by `init_law.stated`. -/
 def entry_laws_standardised_identity : Prop :=
   (Programs.Univ.Std (Programs.Univ.uniformLaw (Real.sqrt 3)) ∧ Programs.Univ.SubG (Programs.Univ.uniformLaw (Real.sqrt 3))) ∧
     (Programs.Univ.Std Programs.Univ.rademacher ∧ Programs.Univ.SubG Programs.Univ.rademacher) ∧

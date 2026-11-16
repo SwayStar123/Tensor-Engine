@@ -80,7 +80,7 @@ def sign_tail_domination_identity : Prop :=
     volume {ω | k ≤ count ω} ≤ ENNReal.ofReal ((∑ r ∈ Finset.Icc k n, (n.choose r : ℝ)) / 2 ^ n)
 
 /-- p37 (28)'s statistic in closed form: with Sinv symmetric positive semidefinite and mu' Sinv mu > 0, inf_t (z - t mu)' Sinv (z - t mu) = z' Sinv z - (mu' Sinv z)^2 / (mu' Sinv mu), the Hotelling form of z's component off the line through mu.
-    Used by: not yet consumed by the engine; `assumptions.GAUSSIAN_GATE_SEEDS` (the statistic whose Hotelling law it states) and `two_cone_level`'s hypothesis. -/
+    Used by: `assumptions.GAUSSIAN_GATE_SEEDS` (the statistic whose Hotelling law it states) and `two_cone_level`'s hypothesis. -/
 def projected_form_identity : Prop :=
   ∀ (d : ℕ) (Sinv : Matrix (Fin d) (Fin d) ℝ) (z μ : Fin d → ℝ),
     Sinv.IsSymm → (∀ v : Fin d → ℝ, 0 ≤ v ⬝ᵥ (Sinv *ᵥ v)) → 0 < μ ⬝ᵥ (Sinv *ᵥ μ) →
