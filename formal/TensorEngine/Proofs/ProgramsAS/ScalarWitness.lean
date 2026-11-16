@@ -2,7 +2,6 @@
    θ_n = 1 + (Σ_e cos W_e) / (n² log(n + 2)), a functional of all the matrix entries that converges to 1 surely but
    only at rate 1/log n, and is not constant in W at any width n ≥ 1. -/
 import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Master
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 
 open Filter Topology Finset

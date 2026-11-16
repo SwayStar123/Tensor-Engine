@@ -3,7 +3,8 @@
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
 `Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
-`ZdotSplit`, `Zdot`, `ZdotMaster`, `SquareMom`). Task 40.
+`ZdotSplit`, `Zdot`, `ZdotMaster`, `SquareMom`, `ScalarMom`; random scalars also under
+`formal/TensorEngine/Proofs/ProgramsAS/`: `ScalarExec`, `ScalarTight`, `ScalarLimit`, `ScalarWitness`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`, almost
 sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every moment
@@ -14,7 +15,8 @@ opposite orientation (`RankStableOpp`): all programs using each matrix in one or
 the mixed cases. For jointly pseudo-Lipschitz programs `MomBdd` holds with no such restriction
 (`netsor_moment_master_joint_pl`), so the master theorem holds at every degree for every one of them; `ZdotMom`
 (sufficient, not shown necessary) remains for the earlier route. Gaussian initial vectors: `netsor_initial_vectors`.
-Not covered: random initial scalars, parameter-only moments (A3(1)), non-pseudo-Lipschitz classes. No rule computes
+Random initial scalars (tight, or → θ° in probability): `netsor_moment_random_scalars`. Not covered: parameter-only
+moments (A3(1)), non-pseudo-Lipschitz classes. No rule computes
 from these claims.
 """
 from __future__ import annotations
@@ -105,7 +107,8 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
                "`VardimReal.execute_eq`, `toIdx_measurePreserving`) bounds E (1/n) Σ_i |g_i|^q uniformly in n, Markov "
                "gives MomBdd (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
                "`Programs.NoRank.master_of_momBdd` gives (2) and (3). Gaussian initial vectors: "
-               "`netsor_initial_vectors`. Not covered: random initial scalars, A3(1) parameter-only moments, "
+               "`netsor_initial_vectors`; random initial scalars: `netsor_moment_random_scalars`. Not covered: A3(1) "
+               "parameter-only moments, "
                "non-pseudo-Lipschitz classes. "
                "Gaussian weights, square matrices, in probability, no rate."),
     terms=(),

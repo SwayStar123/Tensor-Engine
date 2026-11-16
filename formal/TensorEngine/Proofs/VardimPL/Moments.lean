@@ -358,6 +358,7 @@ theorem reluGram_uniform_moments (R : ℝ) :
 
 end TensorEngine.VardimReal
 
+#print axioms TensorEngine.VardimReal.uniform_moments_family
 #print axioms TensorEngine.VardimReal.uniform_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_scalar_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_coord_moments_feedback

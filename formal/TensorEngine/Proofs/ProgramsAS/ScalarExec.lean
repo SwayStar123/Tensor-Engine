@@ -43,9 +43,6 @@ def RefBddS (n k : ℕ) (c : Fin r → ℝ) (W : Idx M n → ℝ) (R : ℝ) : Pr
 
 variable {mat tr σ φ ψ}
 
-lemma JointPLS.bound {f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hf : JointPLS f) (k : ℕ) :
-    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (stacked (joinS f k)) L p := hf k
-
 lemma coefS_sub_le (c c' : Fin r → ℝ) {n k : ℕ} (G G' : Fin n → Fin k → ℝ) :
     ‖coefS ψ c' G' - coefS ψ c G‖ ≤ ‖c' - c‖ + ‖momV (atS ψ c') G' - momV (atS ψ c) G‖ := by
   rw [coefS, coefS, Programs.NoRank.append_sub]
@@ -339,5 +336,9 @@ theorem avgS_stable (hφ : JointPLS φ) (hψ : JointPLS ψ) (k : ℕ) {h : (Fin 
         ring
 
 end Program
+
+#print axioms execErrS_le
+#print axioms momV_le
+#print axioms avgS_stable
 
 end TensorEngine.ProgramsAS

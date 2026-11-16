@@ -1,5 +1,6 @@
-/- Programs whose inputs and moments read r scalars that depend on the width (TP4 Setup 7.2's initial scalars, e.g.
-   the n^-a factors of abc-parametrizations): at width n they read c n. -/
+/- Programs whose inputs and moments read r scalars (TP4 Setup 7.2's initial scalars): the program at fixed scalars c
+   (`atS`), width-dependent deterministic scalars c n (`xS`, e.g. the n^-a factors of abc-parametrizations), and joint
+   pseudo-Lipschitz regularity in (scalars, moments, row) (`JointPLS`) for random scalars plugged in as c. -/
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.General.X.MDefs
 

@@ -290,4 +290,8 @@ theorem momBdd_random_scalars (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) 
   · exact Or.inr ⟨θ n W, hc, hW⟩
   · exact Or.inl (lt_of_le_of_lt (le_max_left R1 0) (not_le.1 hc))
 
+#print axioms rowMom_tail
+#print axioms rowMom_sup
+#print axioms momBdd_random_scalars
+
 end TensorEngine.ProgramsAS

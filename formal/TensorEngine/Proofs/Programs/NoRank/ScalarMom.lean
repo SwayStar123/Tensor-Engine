@@ -149,4 +149,7 @@ theorem integral_rowMom_unif (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) {
   exact integral_rowMom_le mat tr σ (atS φ c) (atS ψ c) (jointPL_atS hφ c) (jointPL_atS hψ c) Mv
     (fun N ν hB k hk q => (hM _ rfl (hP c hc).1 (hP c hc).2 N ν hB k hk q).1) q hn
 
+#print axioms feedbackPL_atS
+#print axioms integral_rowMom_unif
+
 end TensorEngine.Programs.NoRank

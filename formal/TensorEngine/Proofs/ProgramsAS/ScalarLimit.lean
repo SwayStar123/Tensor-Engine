@@ -155,4 +155,7 @@ theorem master_random_scalars (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) 
     have h2 := hG.2 _ _ p (pl_freeze hh (Fin.append θ0 fun c => momStar mat tr σ (atS φ θ0) (atS ψ θ0) K c))
     exact ((h1.add h2).congr_lim (zero_add _)).congr fun n W => sub_add_cancel _ _
 
+#print axioms scalar_close_random
+#print axioms master_random_scalars
+
 end TensorEngine.ProgramsAS
