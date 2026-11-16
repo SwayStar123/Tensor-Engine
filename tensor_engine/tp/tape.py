@@ -583,28 +583,32 @@ class Tape:
         those not yet settled (`_settle`)."""
         while self.entries:
             entry = self.entries.pop()
-            if (reached := touched.pop(id(entry.out), None)) is not None:      # every consumer is pulled: it is whole
-                self._settle(*reached)
             g = entry.out.cotangent()
             self.pending.clear()
             pulls = [None] * len(entry.inputs)
             if g is not None and g.top is not None:
                 pulls = self._pull(entry, g)
-            elif not entry.out.grad_refused:
-                continue
-            read = entry.out.grad_refused.union(entry.closes, self.pending)
-            self.pending.clear()
-            for i, (node, pull) in enumerate(zip(entry.inputs, pulls)):
-                if node is None:
-                    continue
-                if pull is not None:
-                    node.accept(pull)
-                    touched.setdefault(id(node), (node, node.name or f"an input of {entry.out.name or 'an unnamed op'}"))
-                values = [x.refused for j, x in enumerate(entry.inputs)
-                          if entry.reads is True or entry.reads == "others" and j != i]
-                node.grad_refused = node.grad_refused.union(read, *values)
+            if g is not None and g.top is not None or entry.out.grad_refused:
+                self._pass_on(entry, pulls, touched)
+            # every consumer is pulled, so its cotangent is whole: settled after its inputs read its refusals
+            if (reached := touched.pop(id(entry.out), None)) is not None:
+                self._settle(*reached)
             if release:
                 entry.out.release()
+
+    def _pass_on(self, entry: _Entry, pulls: list, touched: dict) -> None:
+        """Accumulate ``entry``'s pulls into its inputs, which read its output's refusals and those raised pulling."""
+        read = entry.out.grad_refused.union(entry.closes, self.pending)
+        self.pending.clear()
+        for i, (node, pull) in enumerate(zip(entry.inputs, pulls)):
+            if node is None:
+                continue
+            if pull is not None:
+                node.accept(pull)
+                touched.setdefault(id(node), (node, node.name or f"an input of {entry.out.name or 'an unnamed op'}"))
+            values = [x.refused for j, x in enumerate(entry.inputs)
+                      if entry.reads is True or entry.reads == "others" and j != i]
+            node.grad_refused = node.grad_refused.union(read, *values)
 
     def _settle(self, node: Node, name: str) -> None:
         """Refuse ``node``'s own gradient if its whole cotangent is undetermined."""
