@@ -5,13 +5,15 @@ import math
 import pytest
 
 from experiments.fuzz.quadratic import Quadratic
-from tensor_engine import Mono
+from tensor_engine import Mono, derive_for
 from tensor_engine.calculus import MUON, Orthogonal
 from tensor_engine.cubic_response import cubic_response, purity
+from tensor_engine.graph import Graph
 from tensor_engine.linear_lag import contraction
-from tensor_engine.response_correction import (FIRST_ORDER_CORRECTION, exponent_shift, first_order,
+from tensor_engine.response_correction import (FIRST_ORDER_CORRECTION, NOT_EVALUATED, exponent_shift, first_order,
                                                response_conditions)
-from tensor_engine.sde import TrainingScale
+from tensor_engine.sde import TrainingScale, parameter_schedules, schedule
+from tensor_engine.torch_optim import DEFAULT_BETAS
 
 Q = MUON.transform.singular_value_rules().singular_value_map
 RATIO = 0.1             # the harness's per-entry A / sigma at B = 1
@@ -113,3 +115,31 @@ def test_condition_gates_on_the_derived_shift_not_on_the_leading_proxy(square8):
     nonlinear = response_conditions(filter_, square8, training, tau=tau)[1]
     assert proxy > 0.02 and nonlinear.holds
     assert "Delta_1 = +0.017" in nonlinear.stated.statement
+
+
+def _scale(batches, tokens, ratio):
+    return TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", *batches), ("tokens", *tokens)),
+                         mean_noise_ratio=ratio)
+
+
+def test_schedule_states_the_conditions_unevaluated_without_a_batch_range():
+    """A batch range 1-1 (the weak-force convention's): the conditions are stated as not evaluated, at no cost; (d)
+    and (e) are still attached."""
+    assumes = schedule(Orthogonal(), _scale((1, 1), (1, 1), 0.05), betas=DEFAULT_BETAS).assumes
+    assert NOT_EVALUATED in assumes
+    assert {"susceptibility premise unverified", "fixed beta, co-scaled eps"} <= {a.name for a in assumes}
+
+
+@pytest.mark.slow
+def test_schedule_reads_the_base_shape_from_the_geometry():
+    """An 8x8 hidden matrix (base sizes recorded, as a trace records them) at the 0.95 arm's TrainingScale: (a)-(c) evaluated at the base shape its geometry records,
+    (b) failing at kappa's rank-one extreme, so the rule reads √(B/D) times the derived correction."""
+    g = Graph()
+    hidden = g.act(g.linear(g.input("x", g.dim("in", base_size=8)), g.dim("hidden", base_size=8), "W_in"), "relu")
+    g.loss(g.linear(hidden, g.dim("out", base_size=8), "W"))
+    training = _scale((1, 4), (8192, 32768), 0.025 * math.sqrt(8192))
+    schedules = parameter_schedules(derive_for(g, MUON), MUON, training, base_betas=DEFAULT_BETAS)
+    stated = {a.name: a.statement for a in schedules["W"].assumes}
+    assert "at the base shape 8x8" in stated["initial-SNR nonlinearity"]
+    assert "times the derived correction, exponent shift Delta_1 = +0.037" in stated["initial-SNR nonlinearity"]
+    assert "self-induced filtered SNR" in stated and "K* = 270" in stated["linear-response duration"]

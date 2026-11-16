@@ -17,15 +17,18 @@ from dataclasses import dataclass
 import numpy as np
 
 from .assumptions import Stated
-from .cubic_response import CUBIC_RESPONSE, CubicResponse
+from .cubic_response import CUBIC_RESPONSE, CubicResponse, cubic_response
 from .linear_filter import Filter
-from .linear_lag import SLOPE_TOLERANCE, LINEAR_RESPONSE_QUADRATIC, contraction, passing_from, gain, stationary_snr
+from .linear_lag import (LINEAR_RESPONSE_QUADRATIC, SLOPE_TOLERANCE, contraction, gain, numeric, passing_from,
+                         stationary_snr)
 
 VALIDITY = 0.3              # kappa A_max past which first order overshoots (0.6 gave +40%, referee): an upper estimate
 
 FIRST_ORDER_CORRECTION = Stated(
     "first-order nonlinear slope correction",
-    "The √(B/D) exponent's correction Delta_1 is P99 (29) at first order in the filtered initial SNR^2, its R and z0 "
+    "The √(B/D) exponent's correction Delta_1 is P99 (29) at first order in the filtered initial SNR^2 A = A_1 "
+    "||H x0||^2 / sigma^2, A_1 = c^2 / v the filter's first-chaos multiplier (`Filter.amplification` squared; claim "
+    "nesterov_hermite_multiplier for Nesterov), its R and z0 "
     "read off the exact linear surrogate's contraction (long-run noise covariance; P99's one-step R is ~rho^2 too "
     "large), its kappa at the structural extreme over tau in [1/h, 1] at the base shape, not at the mean gradient's "
     "own spectrum (rank one is the worst at square shapes, the sign flips on tall ones; `validate` reads the actual "
@@ -133,21 +136,29 @@ def _self_induced(filter_: Filter, cubic: CubicResponse, corners, top: float) ->
         "duration-independent correction.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds)
 
 
+def _unevaluated(training) -> bool:
+    """Whether ``training`` lacks what the conditions read: the base A / sigma, a batch range (the fixed_tokens slope
+    moves B) and ranges for tokens and every axis A / sigma moves along."""
+    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
+    gap = training.mean_gradient - training.token_noise
+    return (training.mean_noise_ratio is None or not {"batch", "tokens"} | (gap.axes - {"batch"}) <= set(ranges)
+            or ranges["batch"][0] == ranges["batch"][1])
+
+
+NOT_EVALUATED = Stated(
+    "linear-response duration", "The √(B/D) rule's conditions are not evaluated: they need the base A / sigma, a batch "
+    "range (the fixed_tokens slope moves B) and ranges for tokens and every axis A / sigma moves along.")
+
+
 def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, theta: float = SLOPE_TOLERANCE,
                         tau: float | None = None) -> tuple[ResponseCondition, ...]:
     """(a) the lag / startup duration, (b) the initial-SNR nonlinearity with Delta_1 and (c) the self-induced SNR
     (a diagnostic) of the readout ``cubic`` (at the base shape; None: not given, so (b) and (c) are not evaluated)
     behind ``filter_`` at ``training`` (an `sde.TrainingScale`), read at each corner of its ranges with B = B_max.
     ``tau``: the mean gradient's purity where it is read (`validate`); None: kappa's structural extreme."""
-    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
-    gap = training.mean_gradient - training.token_noise
-    if (training.mean_noise_ratio is None or not {"batch", "tokens"} | (gap.axes - {"batch"}) <= set(ranges)
-            or ranges["batch"][0] == ranges["batch"][1]):
-        return (ResponseCondition(Stated(
-            "linear-response duration", "The √(B/D) rule's conditions are not evaluated: they need the base A / "
-            "sigma, a batch range (the fixed_tokens slope moves B) and ranges for tokens and every axis A / sigma "
-            "moves along."), None),)
-    corners, batches = _corners(training), ranges["batch"]
+    if _unevaluated(training):
+        return (ResponseCondition(NOT_EVALUATED, None),)
+    corners, batches = _corners(training), dict((a, (lo, hi)) for a, lo, hi in training.axis_ranges)["batch"]
     lag = _lag(filter_, corners, batches, theta)
     if cubic is None:
         return lag, ResponseCondition(Stated(
@@ -155,3 +166,33 @@ def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, 
             "not evaluated: the base shape, which sets its cubic coefficient (`cubic_response`), is not given."), None)
     return lag, _nonlinearity(filter_, cubic, corners, batches, theta, tau), _self_induced(filter_, cubic, corners,
                                                                                          batches[1])
+
+
+def rule_conditions(data, training, betas, eps_coscaled: bool) -> tuple[Stated, ...]:
+    """The Stateds `sde.schedule` attaches to a fixed-memory spectral readout's √(B/D) rule (``data``: its
+    `calculus.TransformRuleData`, ``betas``: the base betas or None): (a)-(c) of `response_conditions` on the declared
+    filter and the readout at ``data.base_shape``, (d) its susceptibility premise unverified until checked, (e) beta
+    fixed and eps co-scaled (``eps_coscaled``: the derived eps follows the step's noise)."""
+    rules = data.transform.singular_value_rules()
+    premise = data.monotonicity.premise if data.monotonicity is not None else None
+    out = [] if premise is None else [Stated(
+        "susceptibility premise unverified", f"The √(B/D) rule rests on `{premise.name}`, which is unverified at "
+        "rule time: until `validate.mean_susceptibility` checks it at the base shape and executed eps, the rule reads "
+        "\"premise unverified\".")]
+    out.append(Stated(
+        "fixed beta, co-scaled eps", "The rule holds at a fixed beta (the fixed memory class: a token-clock beta, "
+        "1 - beta ~ B, would make lr ~ B at fixed D, P116 (67), and is not this rule) and with eps co-scaled with the "
+        "step's noise sigma sqrt(v) / sqrt(B), " + ("as derived here." if eps_coscaled else
+                                                    "which the derived eps does not do: the rule is not read there.")))
+    if _unevaluated(training):
+        return (NOT_EVALUATED, *out)
+    try:
+        filter_ = data.momentum_filter(betas)
+    except (TypeError, NotImplementedError) as why:
+        filter_ = why
+    if not numeric(filter_):
+        return (Stated("linear-response duration", "The √(B/D) rule's conditions are not evaluated: its momentum "
+                       f"filter is not numeric at the base betas {betas}."), *out)
+    shape = data.base_shape
+    cubic = None if shape is None or rules is None else cubic_response(rules.singular_value_map, *shape)
+    return (*(c.stated for c in response_conditions(filter_, cubic, training)), *out)

@@ -20,6 +20,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .linear_filter import Filter
+from .response_correction import rule_conditions
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -239,7 +240,9 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "effective coefficients: proved on paper only in subclasses (P47 4, its moving-variance case for a < 1/4; every a "
     "< 1 in external derivation P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
     "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
-    "optimal lr (measured on sign: findings 2026-11-06).",
+    "optimal lr (measured on sign: findings 2026-11-06). The readout's response is read as a function of a "
+    "deterministic filtered mean plus iid noise; in training the filtered mean H x_(t-j) carries the iterate's own "
+    "noise, correlated with the noise in the same filter window (P94 referee G3), which no limit cited covers.",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
@@ -1313,6 +1316,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             assumptions.extend(certificate)
             response_source = "underived" if refusal else "transform_declared"
             moment_error = moment_error or refusal
+            if memory is MemoryClass.FIXED and not moment_error and data.transform.singular_value_rules() is not None:
+                assumptions.extend(rule_conditions(data, scale, betas, eps is None or eps == step_noise))
         else:
             response_source = "underived"
             monotonicity = data.monotonicity

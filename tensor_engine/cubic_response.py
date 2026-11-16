@@ -9,6 +9,7 @@ draws. kappa(u) = -k(u) is the efficiency lost per unit a^2 (positive: the respo
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass
 from typing import Callable
@@ -80,9 +81,11 @@ def purity(direction: np.ndarray) -> float:
     return float(((s / np.linalg.norm(s)) ** 4).sum())
 
 
+@functools.cache
 def cubic_response(singular_value_map: Callable, m: int, n: int, samples: int = SAMPLES,
                    seed: int = SEED) -> CubicResponse:
-    """The coefficients of ``singular_value_map`` (q on the singular values of G / ||G||_F, numpy) at shape (m, n)."""
+    """The coefficients of ``singular_value_map`` (q on the singular values of G / ||G||_F, numpy) at shape (m, n)
+    (cached)."""
     rng = np.random.default_rng(seed)
     low, high = min(m, n), max(m, n)
     t0, t1, power = [], [], []

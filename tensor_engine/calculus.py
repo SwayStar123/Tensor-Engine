@@ -190,8 +190,9 @@ class Optimizer:
         return transform.output, transform.damping
 
     def rule_data_for(self, param, geometry: ParamGeometry) -> TransformRuleData:
-        """The transform's duration-rule data at this parameter; its map's monotonicity is the vector case's where the
-        matrix has a dimension 1 at every scale (`Monotonicity.unit_dimension`)."""
+        """The transform's duration-rule data at this parameter, with its base shape from the geometry's base fans; its
+        map's monotonicity is the vector case's where the matrix has a dimension 1 at every scale
+        (`Monotonicity.unit_dimension`)."""
         transform = self.transform_for(param, geometry)
         output, damping = self.records_for(param, geometry)
         data = transform_rule_data(
@@ -202,6 +203,11 @@ class Optimizer:
             second_moment_sized=self.second_moment_sized(param, geometry),
             memory_clocks=self.memory_clocks_for(param, geometry),
         )
+        try:
+            fans = (geometry.base_fan_out, geometry.base_read_fan_in)
+        except ValueError:          # a lookup's read rows differ by scaling ray: no single base shape
+            fans = (None, None)
+        data = dataclasses.replace(data, base_shape=None if geometry.vector or None in fans else fans)
         monotonicity = data.monotonicity
         if monotonicity is not None and monotonicity.unit_dimension is not None and geometry.unit_dimension:
             return dataclasses.replace(data, monotonicity=monotonicity.unit_dimension)
@@ -440,6 +446,7 @@ class TransformRuleData:
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
+    base_shape: tuple[int, int] | None = None   # (fan_out, read fan_in) at the base build (`ParamGeometry`); None: unknown
 
     def __post_init__(self):
         if self.damping is not None:
