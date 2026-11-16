@@ -1113,6 +1113,9 @@ class ReadRegimes:
     def flat(self) -> tuple[Stated, ...]:
         return tuple(dict.fromkeys(r for regimes in self.by_param.values() for r in regimes))
 
+    def added_to(self, stated: tuple[Stated, ...]) -> tuple[Stated, ...]:
+        return tuple(dict.fromkeys(stated + self.flat))
+
     def merged(self, param_stated: Mapping[str, tuple[Stated, ...]]) -> dict[str, tuple[Stated, ...]]:
         return {**param_stated, **{name: tuple(dict.fromkeys(param_stated.get(name, ()) + regimes))
                                    for name, regimes in self.by_param.items()}}

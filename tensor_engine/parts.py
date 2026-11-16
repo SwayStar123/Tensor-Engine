@@ -272,7 +272,7 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
         readings.append((_split_evaluation(d, slices, GradientScale.INIT), peaked))
     for evaluated, params in readings:      # each split evaluation read rests on its own backward regimes
         regimes = _split_regimes(slices, evaluated, params)
-        steps.stated = tuple(dict.fromkeys(steps.stated + regimes.flat))
+        steps.stated = regimes.added_to(steps.stated)
         steps.param_stated = regimes.merged(steps.param_stated)
     at = _by_slice(slices, readings[0][0])
     at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None

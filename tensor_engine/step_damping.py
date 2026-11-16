@@ -200,7 +200,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     update_dependencies = _update_dependencies(graph)
     trained = [p for p, r in training.params.items() if r.mu is not None]      # not frozen or untrained
     regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT, trained)
-    d = replace(d, stated=tuple(dict.fromkeys(d.stated + regimes.flat)), param_stated=regimes.merged(d.param_stated))
+    d = replace(d, stated=regimes.added_to(d.stated), param_stated=regimes.merged(d.param_stated))
     E = {p: training.params[p].grad for p in trained}
     G0 = {p: at_init.params[p].grad for p in trained}
     # the gradient each lr is sized by (`Optimizer.step_gradient`): the run's peak only for a step growing with it

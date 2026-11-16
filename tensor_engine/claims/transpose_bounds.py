@@ -177,9 +177,11 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
                "Certified source w: the top-left m_w x d_w block (m_w, d_w <= N; `linearT_topBlk`: Ops.linearT on "
                "it is √(N/d) times topV d of the padded square op), forward inputs supported on the first d_w "
                "coordinates, transposed inputs on the first m_w, every forward use before every transposed use "
-               "within all K instructions (`Ordered`), at most `cap` uses in each direction. If u >= cap, |Wc| 4 "
-               "9^cap e^-u <= delta and u / d_w <= eps^2 / (64 (1 + m_w / d_w)) for every certified w (0 < eps <= "
-               "1), then with probability >= 1 - delta, simultaneously over every transposed use: (1 - eps) rho_w Q "
+               "within all K instructions (`Ordered`: one pass at most; the next step's forward use of W0 + dW, a "
+               "tied embedding or checkpointing breaks it), at most `cap` matrix-vector uses in each direction (each "
+               "batch row and position is one). If u >= cap, |Wc| 4 9^cap e^-u <= delta and u / d_w <= eps^2 / (64 "
+               "(1 + m_w / d_w)) for every certified w (0 < eps <= 1), then with probability >= 1 - delta, "
+               "simultaneously over every transposed use of every certified source: (1 - eps) rho_w Q "
                "<= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w). Width "
                "condition (Wc nonempty, d_w > 0, delta <= 1): d_w >= 64 (1 + rho_w) u / eps^2 >= 64 ln 9 (1 + "
                "rho_w) cap / eps^2 ~ 140.6 (1 + rho_w) cap / eps^2: unsatisfiable at realistic widths (10^6 uses "
@@ -235,7 +237,7 @@ TRANSPOSE_UNORDERED = Claim(
                "(`TransposeBounds.unordered_witness`): a configuration in ℝ⁴ with the hypotheses' shape (q = h = 1, "
                "ξ = e2, dir = e1, X = (1 - c) e0 + e2, H = (1 - c) e1 + e3) with ‖Z‖² / ‖X‖² = "
                "((2 - c)² + 1) / ((1 - c)² + 1): 1/2 at c = 2, below the ordered lower end; 5/2 at c = 0, above the "
-               "ordered upper end. Not formalised (P39's answer): the limit row map's form, that the witness is the "
+               "ordered upper end. Not formalised (P39's unverified answer): the limit row map's form, that the witness is the "
                "limit of a square W used transposed, forward, then transposed on h - c, and that both bounds are "
                "approached as programs lengthen."),
     terms=(),

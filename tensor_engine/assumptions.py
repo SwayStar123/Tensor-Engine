@@ -597,15 +597,11 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
     "exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each "
-    "transposed vector of a GenX program whose forward uses of W0 all precede its transposed ones (P51 Theorem 1A, "
-    "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size), never across steps (the next "
-    "step's forward use of W0 + dW follows them) nor for a matrix used transposed in the forward pass (a tied "
-    "embedding) or recomputed after its transposed use (checkpointing), and only at d_w >= 64 ln 9 (1 + rho) cap / "
-    "eps^2 for cap uses: batch x seq = 10^6 at eps = 0.1 needs d_w >= 1.4 10^10 (1 + rho), so its hypotheses are "
-    "unsatisfiable at realistic widths. For a fan ratio growing with width only the operator-norm upper bound "
-    "(claims.PROPAGATION_SPLIT) applies: 1 + rho grows with rho, as for a fixed-rank bottleneck B (d x r) when "
-    "A's gradient reads B^T g. Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1). At "
-    "training gradient scale: `trained random backward independence`.",
+    "transposed vector within [1 - eps, 1 + rho + eps] of the CLT size only under claims.TRANSPOSE_EVENT_PROGRAM's "
+    "ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition d_w >= 64 ln 9 "
+    "(1 + rho) cap / eps^2 (cap: batch x seq x uses), unsatisfiable at realistic widths. A fan ratio growing with "
+    "width has only the operator-norm upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it "
+    "or exceed 1 + rho (P51 6.1). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
@@ -631,7 +627,7 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
-    "coherent, K^2 s^2, and do not rest on it; separated ones no readout reads are read coherent, a "
+    "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained as nothing separates them), and do not rest on it; separated ones no readout reads are read coherent, a "
     "stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
 )
