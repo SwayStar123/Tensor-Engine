@@ -1816,9 +1816,8 @@ def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does
 
 def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
     """first . k reads CLT only through the dilution of k (`Contraction.diluted`), whose non-saturating premise is
-    stated for it alone (`DILUTED_READS`); not where a supplied `init_coherent` sets its reading (naming it coherent, or
-    reading it CLT beside another contraction read coherent) or where nothing is read through a dilution (no second
-    attention)."""
+    stated for it alone (`DILUTED_READS`); not where a supplied `init_coherent` names it coherent or where nothing is
+    read through a dilution (no second attention)."""
     from tensor_engine.assumptions import Assumptions
 
     def labels(graph, assumptions=None):
@@ -1829,7 +1828,6 @@ def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
     (dim,) = verdict.diluted
     assert labels(graph) == [f"matmul_2 along {dim.name}"]
     assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul_2"], (dim.name,)),))) == []
-    assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul"], (dim.name,)),))) == []
     plain = _attention_rereading_its_key(False).graph
     assert all(not r.diluted for r in provenance.init_coherence(plain)) and labels(plain) == []
 

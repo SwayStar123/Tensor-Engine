@@ -6437,13 +6437,11 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
 
 
 def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
-    """`DILUTED_READS` for the contractions the engine reads CLT along a dim only a diluted read leaves CLT, where that
-    reading is the engine's (a supplied ``init_coherent`` other than its derivation is the user's)."""
-    contractions = init_coherence(graph)
-    derived = {(graph.tensors[c.op].source, tuple(d.name for d in c.coherent)) for c in contractions if c.coherent}
-    if derived != {(output.source, tuple(dims)) for output, dims in assumptions.init_coherent}:
-        return ()
-    labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in contractions if c.diluted]
+    """`DILUTED_READS` for the contractions read CLT along a dim only a diluted read leaves CLT, where their
+    ``init_coherent`` entry is the derived one (a supplied entry other than it is the user's reading)."""
+    supplied = {output.source: frozenset(dims) for output, dims in assumptions.init_coherent}
+    labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in init_coherence(graph)
+              if c.diluted and supplied.get(graph.tensors[c.op].source, frozenset()) == {d.name for d in c.coherent}]
     return (stated_for(DILUTED_READS, labels),) if labels else ()
 
 
