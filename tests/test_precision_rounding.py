@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import ADAM, SGD, Mono, derive
 from tensor_engine.calculus import Elementwise, Identity, executed_transforms
 from tensor_engine.claims import SDE_STEP_DIFFUSION
@@ -246,7 +246,7 @@ def test_undetermined_schedule_keeps_width():
     assert record.crossings("tokens", 1e6) is None and record.crossings("batch", 32) is None
     wide = {"width": 2, "batch": 1, "tokens": 1}
     assert record.ratio(wide) == determined.ratio(wide)
-    with pytest.raises(ValueError, match="batch, tokens"):
+    with pytest.raises(DerivationError, match="batch, tokens"):
         record.ratio({**wide, "batch": 2})
 
 

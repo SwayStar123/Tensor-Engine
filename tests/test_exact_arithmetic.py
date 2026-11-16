@@ -14,6 +14,7 @@ import torch
 from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
@@ -88,7 +89,7 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     """A step sized by the weight's own scale has none at a zero init: it raises, so there is no deadlock to keep."""
     W = torch.zeros(6, 5, requires_grad=True)
     W.grad = torch.zeros_like(W)
-    with pytest.raises(ValueError, match="zero weight at its first step has no scale to step relative to"):
+    with pytest.raises(UnsupportedMeasurementError, match="zero weight at its first step has no scale to step relative to"):
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
                          "eps": DEFAULT_EPS}]).step()
 

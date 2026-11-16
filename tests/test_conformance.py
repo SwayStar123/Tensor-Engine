@@ -1402,9 +1402,9 @@ def test_bounds_merge_one_side_and_refuse_two():
     from tensor_engine.bounds import _merged
     merged = _merged("k", Bound(UPPER, "a"), Bound(UPPER, "b", floor=Mono()))
     assert merged == Bound(UPPER, "a; b", floor=Mono())
-    with pytest.raises(ValueError, match="both sides"):
+    with pytest.raises(DerivationError, match="both sides"):
         _merged("k", Bound(UPPER, "a"), Bound(LOWER, "b"))
-    with pytest.raises(ValueError, match="floors"):
+    with pytest.raises(DerivationError, match="floors"):
         _merged("k", Bound(UPPER, "a", floor=Mono()), Bound(UPPER, "b", floor=Mono.of(width=-1)))
 
 

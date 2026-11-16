@@ -135,7 +135,7 @@ def test_rise_band_brackets_the_first_rise(execution):
         first = next(r for r in ratios if ema_step(x, r * x, decay, gain, store, FP32, execution) > x)
         assert lo < first <= hi + Fraction(1, 1000)
         assert all(ema_step(x, r * x, decay, gain, store, FP32, execution) == x for r in ratios if r <= lo)
-    with pytest.raises(ValueError):
+    with pytest.raises(DerivationError):
         rise_band(f32(0.99), f32(0.01), store.unit_roundoff, execution)
 
 

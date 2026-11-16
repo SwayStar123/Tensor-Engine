@@ -5,6 +5,7 @@ import torch
 from scipy import stats
 from torch import nn
 
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.validate import ERROR_RATE
 from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
@@ -172,7 +173,7 @@ def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
     model = nn.Linear(2, 2, bias=False)
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}, {model.weight: -torch.eye(2)}]
     group = {"params": [model.weight], "transform": transform_named(direction)}
-    with pytest.raises(ValueError, match="not a fixed diagonal quadratic metric"):
+    with pytest.raises(UnsupportedMeasurementError, match="not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, [group])
     # a caller may choose the metric explicitly
     result = gradient_noise_scale(model, gradients, [dict(group, metric="identity")])
@@ -183,21 +184,21 @@ def test_engine_optimizer_muon_is_refused():
     model = nn.Linear(2, 2, bias=False)
     optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [model.weight], "lr": 0.1, "direction": "muon"}])
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
-    with pytest.raises(ValueError, match="muon update is not a fixed diagonal quadratic metric"):
+    with pytest.raises(UnsupportedMeasurementError, match="muon update is not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, optimizer)
 
 
 def test_unrecognised_torch_optimizer_is_refused():
     model = nn.Linear(2, 1, bias=False)
     gradients = [{model.weight: torch.ones(1, 2)}, {model.weight: -torch.ones(1, 2)}]
-    with pytest.raises(ValueError, match="cannot infer the metric"):
+    with pytest.raises(UnsupportedMeasurementError, match="cannot infer the metric"):
         gradient_noise_scale(model, gradients, torch.optim.Adagrad(model.parameters()))
 
 
 def test_muon_metric_is_explicitly_undefined():
     model = nn.Linear(2, 2, bias=False)
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
-    with pytest.raises(ValueError, match="not a fixed quadratic metric"):
+    with pytest.raises(UnsupportedMeasurementError, match="not a fixed quadratic metric"):
         gradient_noise_scale(model, gradients, [{"params": model.parameters(), "metric": "muon"}])
 
 

@@ -2,6 +2,7 @@
 import pytest
 
 from tensor_engine import Graph, Mono
+from tensor_engine.errors import DerivationError
 
 
 def test_frontend_rejects_growing_position_reduce_after_trainable_parameter():
@@ -92,7 +93,7 @@ def test_growing_position_reduce_rejects_downstream_parameter():
     activated = graph.act(mean, "relu", "activated")
 
     with pytest.raises(
-        ValueError,
+        DerivationError,
         match="downstream: parameter downstream follows growing position reduction mean",
     ):
         graph.linear(activated, graph.dim("out"), "downstream")
@@ -123,7 +124,7 @@ def test_growing_position_reduce_rejects_reachable_upstream_parameter(operation)
     activated = graph.act(mapped, "relu", "activated")
 
     with pytest.raises(
-        ValueError,
+        DerivationError,
         match=f"pooled: growing position reduction has reachable upstream trainable parameters upstream",
     ):
         graph.position_reduce(activated, "pooled", keepdim=True, operation=operation)
@@ -168,7 +169,7 @@ def test_position_reduce_audit_adaptive_pool_rejects_scaling_count(kind):
     x = graph.input("x", graph.dim("features"), encoding="dense")
     spatial = graph.reshape(x, x.dims, "spatial")
     spatial.producer.attrs.update(physical_shape=("batch", 1, graph.seq, 1), source_batch_axis=0)
-    with pytest.raises(ValueError, match="pooled: requires a fixed pooled count"):
+    with pytest.raises(DerivationError, match="pooled: requires a fixed pooled count"):
         graph.spatial_pool(spatial, "pooled", {"kind": kind, "output_size": 1})
     assert len(graph.ops) == 1
 
@@ -186,7 +187,7 @@ def test_position_reduce_audit_fixed_kernel_pool_rejects_growing_spatial_dims(ki
     x = graph.input("x", graph.dim("features"), encoding="dense")
     spatial = graph.reshape(x, x.dims, "spatial")
     spatial.producer.attrs.update(physical_shape=("batch", 1, graph.seq, 1), source_batch_axis=0)
-    with pytest.raises(ValueError, match="pooled: requires a fixed pooled count"):
+    with pytest.raises(DerivationError, match="pooled: requires a fixed pooled count"):
         graph.spatial_pool(spatial, "pooled", {"kind": kind, "kernel_size": 2})
 
 
@@ -219,13 +220,14 @@ def test_position_reduce_rejects_unverified_pool_output(kind, intervening, expli
 
 @pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
 @pytest.mark.parametrize("intervening", ["none", "activation", "add"])
-@pytest.mark.parametrize(("axes", "message"), [((1,), "feature-axis reduction is not represented"),
-                                               ((2, 3), "reduced axes must be verified position axes")])
-def test_position_reduce_rejects_verified_pool_output(kind, intervening, axes, message):
+@pytest.mark.parametrize(("axes", "message", "error"), [((1,), "feature-axis reduction is not represented", DerivationError),
+                                                        ((2, 3), "reduced axes must be verified position axes",
+                                                         ValueError)])
+def test_position_reduce_rejects_verified_pool_output(kind, intervening, axes, message, error):
     graph, pooled = _pooled(kind, intervening)
     assert pooled.physical_layout is not None
     before = len(graph.ops)
-    with pytest.raises(ValueError, match="mean:.*" + message):
+    with pytest.raises(error, match="mean:.*" + message):
         graph.position_reduce(pooled, "mean", axes=axes, keepdim=True)
     assert len(graph.ops) == before
 
