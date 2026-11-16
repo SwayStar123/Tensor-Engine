@@ -974,17 +974,20 @@ def test_a_matrix_with_a_unit_dimension_derives_the_quintics_vector_susceptibili
 
 
 def test_the_quintics_premise_names_what_is_proved_premised_and_refuted():
-    """The premise states the proved cases (vectors, one-sided Kronecker, isotropy, near isotropy), keeps two-sided
-    Kronecker and independent entries premised, and cites the counterexamples (P82 Thm 9, N1-N3)."""
+    """The premise states the proved cases (vectors, one-sided Kronecker, iid, eps0 >= 301), premises the rest per
+    layer, refutes independent-entry and two-sided Kronecker laws (P91-P93), and reads the check at the executed eps."""
     text = QUINTIC_MONOTONICITY.premise.statement
-    proved, rest = text.split("Premised", 1)
-    premised, refuted = rest.split("False in general", 1)
-    for case in ("h = min(m, n) = 1", "one-sided Kronecker", "post_filter_muon_susceptibility_trace", "Schur",
-                 "||Sigma / v - I||_F <= 1/4", "2 <= h <= 1000"):
+    proved, rest = text.split("Everything else is premised, per layer.", 1)
+    refuted, checked = rest.split("Checked per layer", 1)
+    for case in ("vectors, any Sigma and eps", "one-sided Kronecker", "iid isotropic entries",
+                 "post_filter_muon_susceptibility_trace", ">= 301"):
         assert case in proved, case
-    assert "two-sided Kronecker" in premised and "independent entries" in premised
-    for case in ("[-0.17172, -0.031784]", "Thm 9", "rank-2", "N1", "quaternion", "N3", "N2"):
+    assert "two-sided Kronecker" not in proved and "independent" not in proved
+    for case in ("independent entries", "two-sided Kronecker", "K-FAC", "(-0.003, -0.002)", "-0.112 +- 0.019",
+                 "37.6", "quintic_h_deriv_rational", "34/34", "13/34", "154/154", "quaternion", "octonion",
+                 "(0, 0.011)", "(0.21, 0.71)", "(2.36, 10.7)", "(48.3, 66.7)", "Thm 9"):
         assert case in refuted, case
+    assert "executed eps" in checked and "flags" in checked and "301" in checked
 
 
 def test_innovations_do_not_reach_a_sphere_normalised_step():

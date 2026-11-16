@@ -369,11 +369,11 @@ ASSUMPTION_DISPOSITIONS = {
     "newton-schulz quintic mean-response window": ("numerical, not proved — Monte Carlo 10% windows of the quintic's "
                                                    "mean response on an isotropic 8x8 law, and the measured slope "
                                                    "excess beyond them (P94 referee)"),
-    "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for some noise laws (P82 Thm "
-                                              "9, exact integers); proved on paper (P82, refereed) for one-sided "
-                                              "Kronecker noise and near isotropy, isotropic tr J > 0 in Lean; "
-                                              "two-sided Kronecker and independent entries numerical only; checked "
-                                              "at the base shape by `validate.mean_susceptibility`"),
+    "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for independent-entry, "
+                                              "two-sided Kronecker (K-FAC) and rank-2 laws (P91, P82 Thm 9: exact "
+                                              "integers); proved on paper (refereed) for one-sided Kronecker and iid "
+                                              "noise and at eps0 >= 301, isotropic tr J > 0 in Lean; checked per "
+                                              "layer at the base shape by `validate.mean_susceptibility`"),
     "positive vector Newton-Schulz susceptibility": ("proved on paper (pro answer P82 (2.1), refereed), not "
                                                      "formalised; derived where the matrix has a dimension 1 at every "
                                                      "scale"),
