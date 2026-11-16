@@ -97,13 +97,25 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
 
+    # the values perfectly correlated along the summed axis at unequal mean squares (x_o = c_o v: per-stream scaled
+    # copies), to a composed correlation's rounding (1e-9, as `use_kernels._variance`)
+    scale_of = np.sqrt(np.clip(np.diag(x2), 0.0, None))
+    unit = x2 / np.where(np.outer(scale_of, scale_of) > 0, np.outer(scale_of, scale_of), 1.0)
+    scaled_copies = (over > 1 and bool(np.all(1.0 - np.abs(unit) <= 1e-9))
+                     and not np.allclose(scale_of, scale_of[0], rtol=1e-9, atol=0.0))
+
     def backward(g):
         if g.along is None:
             raise UnsupportedFirstStepError(op.kind, op, "a weighted sum of correlated streams whose output gradient's "
                                             "correlation along fixed axes is not derived")
         cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
+        if g.radial != 1.0 and scaled_copies:
+            raise UnsupportedFirstStepError(op.kind, op, "a normalised read of copies of unequal scales along the "
+                                            "summed axis: its gradient is orthogonal to every stream, which one radial "
+                                            "share (`Stat.radial`) does not carry")
         # values: dx_o = scale sum_t w_ot g_t (claim WEIGHTED_SUM_VJP), across uses its fluctuation part weighs the
-        # weights'; a normalised read's orthogonality moves it by O(1 / rest), not carried
+        # weights'; a normalised read's orthogonality moves it by O(1 / rest), not carried (exact copies: by the copies'
+        # sum, which reads the whole tensor's share)
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))

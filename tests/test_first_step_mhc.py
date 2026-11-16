@@ -243,6 +243,36 @@ def _two_sources(shared):
     return g
 
 
+def _written_read(copy=False):
+    """Streams written as sigmoid gates times one branch, X_j = C_j b (``copy``: plus a copy of the embedding), read by
+    sigmoid gates of their norm and normalised: without the copy the read is a positive scalar times b, which the norm
+    cancels, so every gate's gain is exactly 0."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    C = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post"), "sigmoid", name="C")
+    X = g.mul(g.expand(C, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)), "write")
+    if copy:
+        X = g.add(X, g.expand(e, (n, d), "copies", new=(0,)), "X")
+    A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
+    g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False), vocab, "head"))
+    return g
+
+
+def _scaled_copies():
+    """Copies mixed by a one-iteration Sinkhorn of their norm (eps 1e-2): rows not summing to 1 make X_j = r_j x,
+    collapsed by sigmoid gates of their norm and normalised, so W_res / S_res have exactly no gain."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    logits = g.bias(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), "S_res")
+    X = g.mix(g.sinkhorn(logits, n, n, "B", iters=1, eps=1e-2), x, n, "mixed")
+    pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
+                name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
+    return g
+
+
 def _capped():
     """A gated write normalised, then a scale of the logits after the head (a fixed-size output downstream of the
     gated statistic, not a source of its latent)."""
@@ -295,6 +325,10 @@ CASES = {
     "two_sources_shared": (lambda: _two_sources(True), BASE, {}),
     "two_sources": (lambda: _two_sources(False), BASE, {}),
     "capped": (_capped, BASE, {}),
+    "written_read": (_written_read, BASE, {}),
+    "written_read_copy": (lambda: _written_read(True), BASE, {}),
+    "scaled_copies": (_scaled_copies, BASE, {}),
+    "multi_stream_iters1": (lambda: multi_stream(blocks=2, iters=1), BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -784,6 +818,35 @@ def test_a_near_constant_value_is_checked_to_its_own_rounding():
     with pytest.raises(UnsupportedFirstStepError, match="use correlations differ"):
         latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-7, 0.4)])
     assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
+
+
+SCALED_COPIES = r"a normalised read of copies of unequal scales"
+
+
+@pytest.mark.parametrize("case", ["written_read", "scaled_copies"])
+def test_a_normalised_read_of_copies_of_unequal_scales_is_refused(case):
+    """Streams that are copies up to a per-stream scale (gated writes of one branch; a one-iteration Sinkhorn of
+    copies), read and normalised: the read's gradient is orthogonal to every stream, so the gates upstream have exactly
+    no gain executed, which one radial share does not carry (predicted W_post 4.10 Adam, W_res 0.295): refused."""
+    for name in ("adam", "sgd"):
+        with pytest.raises(UnsupportedFirstStepError, match=SCALED_COPIES):
+            _predict(case, name)
+
+
+def test_streams_just_outside_copies_of_unequal_scales_derive_within_budget():
+    """The negative control: the written streams plus a copy of the embedding are no copies up to scale, and every
+    gain is within budget of the executed step."""
+    predicted = _predict("written_read_copy", "adam")
+    assert LATENT_QUADRATURE in predicted.stated
+    assert _misses("written_read_copy", "adam", predicted) == []
+
+
+@pytest.mark.slow
+def test_an_mhc_stack_of_one_iteration_sinkhorns_is_refused():
+    """`multi_stream` with one Sinkhorn iteration: rows not summing to 1 scale the copies per stream (W_res0 executed
+    2.1x of the latent reading before): refused."""
+    with pytest.raises(FirstStepRefused):
+        _predict("multi_stream_iters1", "adam")
 
 
 def test_values_of_sources_with_different_use_correlations_are_refused():
