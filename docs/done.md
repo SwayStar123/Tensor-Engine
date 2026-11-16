@@ -1,9 +1,9 @@
 # Done
 - **Under-statement fuzzer (O1, 2026-11-16).** Op-level random graphs (`experiments/fuzz/ops.py`), a one-sided
-  sequential judge calibrated at its 32x confirmation window, fresh-seed confirmation at alpha / candidates, minimised
-  reproducers and a CLI (`python -m experiments.fuzz.understate hunt|summarize`). Seven historical under-statements are
-  controls (`controls.py`); four planted ones were detected on 13 of the 20 seeds whose derivation they change (the
-  fifth changes none in 2300).
+  sequential judge calibrated at its 32x confirmation window (0.24 / 0.19), fresh-seed confirmation with float32
+  rounding of exact zeros removed, minimised reproducers and a CLI (`python -m experiments.fuzz.understate`). Seven
+  historical under-statements are controls with positional patterns (`controls.py`); standing gates keyed by tensor
+  name. The calibration split is a stable hash, stratified by axes (the two-sided band re-selects at 0.23).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),

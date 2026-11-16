@@ -211,18 +211,18 @@ def axis_map(op, i: int) -> dict[int, int]:
 
 
 def copy_axes(graph) -> dict[str, frozenset[int]]:
-    """{tensor name: the positions of its growing axes along which it is constant at init}: an expand's new axes,
-    carried by every op whose inputs all carry them and broken by a random bias over them."""
+    """{tensor name: the positions of its growing axes along which it holds a component constant at init}: an
+    expand's new axes, carried by a sum if any summand carries them (a random bias adds an independent part) and by
+    any other op if all its inputs do."""
     out: dict[str, frozenset[int]] = {}
     for op in graph.ops:
         carried = [{m[p] for p in out.get(x.name, ()) if p in m}
                    for x, m in ((x, axis_map(op, i)) for i, x in enumerate(op.inputs))]
-        kept = set.intersection(*carried) if carried else set()
+        kept = (set().union(*carried) if op.kind in ("add", "residual") else
+                set.intersection(*carried) if carried else set())
         if op.kind == "expand":
             kept |= {j for j, (src, d) in enumerate(zip(op.attrs["sources"], op.output.dims))
                      if src is None and grows(d)}
-        if op.kind == "bias" and not op.param.zero_init:
-            kept -= set(range(len(op.output.dims) - len(op.param.out_dims), len(op.output.dims)))
         out[op.output.name] = frozenset(kept)
     return out
 
@@ -399,9 +399,15 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
     lo, hi = map(int, args.seeds.split(":"))
     optimizer = OPTIMIZERS[args.optimizer]
-    seeds = [seed for seed in range(lo, hi)
-             if changed(args.plant, understate.GENERATORS[args.generator](random.Random(seed)), optimizer)]
-    print(f"{args.plant}: the derivation changes on {len(seeds)} of {hi - lo} seeds: {seeds}")
+    recipes, unbuilt = {}, []
+    for seed in range(lo, hi):
+        try:
+            recipes[seed] = understate.GENERATORS[args.generator](random.Random(seed))
+        except REFUSALS:
+            unbuilt.append(seed)
+    seeds = [seed for seed, recipe in recipes.items() if changed(args.plant, recipe, optimizer)]
+    print(f"{args.plant}: the derivation changes on {len(seeds)} of {hi - lo} seeds ({len(unbuilt)} unbuilt "
+          f"{unbuilt}): {seeds}")
     hunts = {}
     for plant in (None, args.plant):
         out = Path(args.out) / str(plant)

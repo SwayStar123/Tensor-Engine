@@ -39,13 +39,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
-  - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5) to fixers; the generator builds
-    `contract_of_copies`' and `first_matching_axis`' structures, but their triggers never arose (the plant changed no
-    derivation in 2300 seeds; the live bug confirmed in none of 300); the shrink predicate is the screen (17 of 30
-    reproducers do not re-confirm); SGD / Muon, depth and more arch seeds not hunted; no null on random graphs: one of
-    the 13 re-confirmed reproducers was a finite-size crossover, and roundoff of an exact zero (a centred norm's mean,
-    ops seed 58) is judged as a slope (needs a roundoff floor); `depth_stack/depth/muon` sits above the band at 16x and
-    32x (unexplained). Engine defects hit: `validate._checks` crashes on a dead parameter (`no parameter scales`); a
+  - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
+    `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
+    arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`
+    (unexplained excess along depth). Engine defects hit: `validate._checks` crashes on a dead parameter; a
     fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's one
@@ -167,8 +164,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration: the two-sided band 0.23 re-selects as 0.16 on master 2d412e1
-  (`test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects` fails there).
+  and V4 open in task 81).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta

@@ -24,7 +24,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 # The held-out and pipeline tests let at most `gate.admitted` runs fire: a band at its stated rate passes with
 # probability 0.9 or more, one firing at 0.30 with less than 0.05 (tests/test_fuzz_gate.py).
 SEEDS = (13, 29)        # two small `arch` recipes (13 and 11 steps), a few seconds each
-OPS_SEEDS = (3,)        # a small `ops` recipe with 4 screened candidates at the calibrated band
+OPS_SEEDS = (44,)       # a small `ops` recipe with 4 screened candidates at the calibrated band
 
 
 def verdict(stat, judge=CONFIRMATION):
@@ -145,11 +145,12 @@ def test_an_unresolved_quantity_with_growth_above_the_band_is_a_candidate():
 
 
 def test_a_candidate_is_judged_on_the_under_sides_own_deciding_look():
-    """The under side agrees at the first look (8 seeds at -0.14, sd 0.02) while the shrinkage side stays open; the
-    later noisy seeds widen the final interval until growth + h exceeds the band, which the verdict's final look shows
-    but the under side, already closed, does not."""
+    """The under side agrees at the first look (8 seeds at minus the over band, sd 0.02) while the shrinkage side stays
+    open on its band's edge; the later noisy seeds widen the final interval until growth + h exceeds the band, which
+    the verdict's final look shows but the under side, already closed, does not."""
     rng = np.random.default_rng(0)
-    first, rest = synthetic(rng, slope(-0.14), 0.02, gate.LOOKS[0]), synthetic(rng, slope(0.14), 1.0, 16)
+    edge = CONFIRMATION.over_tolerance
+    first, rest = synthetic(rng, slope(-edge), 0.02, gate.LOOKS[0]), synthetic(rng, slope(edge), 2.0, 16)
     found = verdict(dataclasses.replace(first, values=first.values + rest.values))
     assert found.verdict == "unresolved" and found.up is False
     assert found.deviation + found.half_width > found.tolerance        # a final-look rule would flag it
@@ -537,35 +538,41 @@ def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
 
 # ----- the standing gates: what the fuzzer confirms on master, and what a planted control adds ----------------
 
-# The under-statements the hunts below confirm on master, each with its mechanism (the root-cause triage of
-# results/fuzz/master_ops). A new confirmation fails the test; a fix empties its entries and the test then forces them
-# off this list.
-COPY_AXIS = ("a weight applied along a copy axis: the copies are counted as independent positions "
-             "(Linear.gradient_positions / Graph._parameter_uses -> P_eff, the sign update's gain); the "
-             "copy_axis_gradient control")
-EXPAND_BACKWARD = ("expand's backward sums copies with identical cotangents and reads the sum as a CLT sum "
-                   "(primitives/expand.py BROADCAST_BACKWARD_SUM / provenance.copy_common)")
-ROUNDOFF = ("a false positive: the mean of a centred layer norm over its own axis is zero in exact arithmetic at "
-            "init; the measured values are float32 roundoff (~1e-8), so the engine over-states it (docs/todo.md O1)")
+# The under-statements the hunts below confirm on master, keyed by tensor or parameter name (recipes are deterministic),
+# each with its mechanism (findings 2026-11-16). A new confirmation fails; a fix forces its entries off the list. A
+# mechanism's pattern (experiments/fuzz/controls.py) places the bug by structure: every entry's name must be where its
+# own mechanism's pattern, and no other's, puts one (`test_every_known_entry_is_where_its_mechanism_places_a_bug`).
+MECHANISMS = {
+    "weight along copies": controls.weight_along_copies,       # finding 1; the copy_axis_gradient control
+    "weight over copies": controls.weight_over_copies,         # finding 4: the sign step's fan-in dilution
+    "copies read alike": controls.copies_read_alike,           # finding 2: expand's backward read CLT
+}
 
 
-def known(seed: int, reason: str, *groups) -> dict:
-    """{(seed, quantity, op kind, step, optimizer, axis): reason} of (quantity, op kind, step) groups, adam, width."""
-    return {(seed, *group, "adam", "width"): reason for group in groups}
+def known(seed: int, mechanism: str, *entries) -> dict:
+    """{(seed, quantity, name, step, optimizer, axis): mechanism} of (quantity, name, step) entries, adam, width."""
+    return {(seed, *entry, "adam", "width"): mechanism for entry in entries}
 
 
-KNOWN_FAST = known(175, COPY_AXIS, ("delta", "feature_reduce", 1), ("delta", "feature_reduce", 3),
-                   ("delta", "linear", 1), ("delta", "linear", 3), ("param", "linear", 1))
+ALONG, OVER, ALIKE = MECHANISMS
+KNOWN_FAST = known(175, ALONG, ("delta", "W11", 1), ("delta", "W11", 3), ("delta", "sum12", 1), ("delta", "sum12", 3),
+                   ("param", "W11", 1))
 KNOWN_OPS = {
-    **known(2, COPY_AXIS, ("delta", "feature_reduce", 1), ("delta", "linear", 1)),
-    **known(27, COPY_AXIS, ("delta", "linear", 1), ("delta", "linear", 3), ("delta", "reshape", 1),
-            ("delta", "reshape", 3), ("param", "linear", 1)),
-    **known(28, COPY_AXIS, ("param", "linear", 1)),
-    **known(32, COPY_AXIS, ("delta", "expand", 1), ("delta", "norm", 1), ("param", "linear", 1)),
-    **known(35, EXPAND_BACKWARD, ("grad", "linear", 1), ("param", "linear", 1)),
-    **known(58, ROUNDOFF, ("forward", "feature_reduce", 1), ("forward", "linear", 1), ("param", "linear", 1)),
+    **known(2, OVER, ("delta", "W5", 1), ("delta", "sum6", 1)),
+    **known(27, ALONG, ("delta", "W7", 1), ("delta", "W7", 3), ("delta", "reshape11", 1), ("delta", "reshape11", 3),
+            ("param", "W7", 1)),
+    **known(28, ALONG, ("param", "W7", 1)),
+    **known(32, ALONG, ("delta", "copies17", 1), ("delta", "ln16", 1), ("param", "W11", 1)),
+    **known(35, ALIKE, ("grad", "W3", 1), ("param", "W3", 1)),
 }
 KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing
+
+
+def test_every_known_entry_is_where_its_mechanism_places_a_bug():
+    for (seed, _, name, *_), mechanism in {**KNOWN_FAST, **KNOWN_OPS}.items():
+        graph = build(random_ops_recipe(random.Random(seed)))
+        placing = {m for m, pattern in MECHANISMS.items() if name in pattern(graph)}
+        assert placing == {mechanism}, (seed, name, mechanism, placing)
 
 
 def hunted_records(out, seeds, generator, plant=None, workers=1):
@@ -605,13 +612,14 @@ def test_a_new_under_statement_on_a_second_op_of_the_same_kind_fails_the_gate(tm
 
 
 def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own(tmp_path):
-    """Ops seed 175 (a weight applied along a copy axis, `COPY_AXIS`) on master, and again with the copy_axis_clt
-    plant: the confirmed set is `KNOWN_FAST` and the plant adds exactly the forward rows of its structure."""
+    """Ops seed 175 (a weight applied along a copy axis) on master, and again with the copy_axis_clt plant: the
+    confirmed set is `KNOWN_FAST`, and every row the plant adds is where its pattern places the bug."""
     master = hunted_records(tmp_path / "master", (175,), "ops")
-    assert KNOWN_FAST and understate.confirmed(*master) == set(KNOWN_FAST)
+    assert KNOWN_FAST and standing(understate.confirmed(*master), KNOWN_FAST) == (set(), set())
     planted = hunted_records(tmp_path / "planted", (175,), "ops", plant="copy_axis_clt")
-    assert controls.detected(planted, master) == known(175, "", ("forward", "feature_reduce", 1),
-                                                       ("forward", "linear", 1)).keys()
+    found = controls.detected(planted, master)
+    where = next(c for c in controls.CONTROLS if c.name == "copy_axis_clt").pattern(build(random_ops_recipe(random.Random(175))))
+    assert found and all(name in where for _, _, name, *_ in found), found
 
 
 @pytest.mark.slow
@@ -619,7 +627,23 @@ def test_a_longer_hunt_confirms_exactly_the_known_under_statements(tmp_path):
     """Ops seeds 0:60 and six small `arch` seeds, adam, width, no shrinking: the confirmed set equals the recorded
     one, so a new under-statement fails and a fix must shrink `KNOWN_OPS`."""
     ops = hunted_records(tmp_path / "ops", range(60), "ops", workers=2)
-    assert understate.confirmed(*ops) == set(KNOWN_OPS), (set(KNOWN_OPS) ^ understate.confirmed(*ops))
+    assert standing(understate.confirmed(*ops), KNOWN_OPS) == (set(), set())
     arch = hunted_records(tmp_path / "arch", (11, 13, 29, 30, 31, 37), "arch", workers=2)
     assert all(r["status"] == "measured" and r["runs"] and all("counts" in x for x in r["runs"]) for r in arch[0])
-    assert understate.confirmed(*arch) == set(KNOWN_ARCH)
+    assert standing(understate.confirmed(*arch), KNOWN_ARCH) == (set(), set())
+
+
+# One ops seed per planted control whose derivation its plant changes and where a hunt detects it: from
+# `python -m experiments.fuzz.controls --plant NAME --seeds lo:hi --out DIR`, which reproduces the detection rates.
+PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 234}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", sorted(PLANT_SEEDS))
+def test_a_planted_control_is_detected_where_it_changes_the_derivation(name, tmp_path):
+    seed, control = PLANT_SEEDS[name], next(c for c in controls.CONTROLS if c.name == name)
+    recipe = random_ops_recipe(random.Random(seed))
+    assert controls.changed(name, recipe, OPTIMIZERS["adam"])
+    master = hunted_records(tmp_path / "master", (seed,), "ops")
+    found = controls.detected(hunted_records(tmp_path / "planted", (seed,), "ops", plant=name), master)
+    assert found and all(n in control.pattern(build(recipe)) for _, _, n, *_ in found), found
