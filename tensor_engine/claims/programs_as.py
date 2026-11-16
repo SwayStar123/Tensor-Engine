@@ -396,9 +396,9 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
     used_by=("the NETSOR⊤+ master theorem for EVERY jointly pseudo-Lipschitz program with no rank, pivot or "
              "orientation hypothesis, with O(n⁻²) bad events and almost surely under every coupling, at every test "
              "degree, for G-var tests, H-var (moment and row) tests and moments: the a.s. form of "
-             "`netsor_moment_master_jointPL`, strengthening `netsor_moment_master_stable_as` from the "
+             "`netsor_moment_master_joint_pl`, strengthening `netsor_moment_master_stable_as` from the "
              "`StableLipAt` class and degree 1 to all jointly pseudo-Lipschitz programs and all degrees"),
-    statement=("The program, test functions and limits of `netsor_moment_master_jointPL`; φ, ψ jointly "
+    statement=("The program, test functions and limits of `netsor_moment_master_joint_pl`; φ, ψ jointly "
                "pseudo-Lipschitz; NO rank, pivot or nondegeneracy hypothesis; deterministic (no) initial data. "
                "(a) For every pseudo-Lipschitz f of any degree p, every h with (v ↦ h(v_<K, v_>=K)) pseudo-Lipschitz "
                "on Fin (K + K) → ℝ (a jointly pseudo-Lipschitz test of (moments, row), the H-var tests) and "
@@ -406,7 +406,7 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "<= C/n² (n >= 1, C < ∞ depending on the program, test and ε), the limit of the averages being E f(Z), "
                "E h(m*, Z) and m*_b (`Programs.GenX.momStar`). (b) The three families converge a.s. "
                + _COUPLING_NOTE + "Proof (P68, execution stability): bounded moments "
-               "(`netsor_moment_master_jointPL`) and the in-probability master theorem make a typical set "
+               "(`netsor_moment_master_joint_pl`) and the in-probability master theorem make a typical set "
                "(every matrix operator norm <= 8, (1/n) Σ_i |g_i|^(8D) <= n, moments within 1 of m*) of "
                "probability -> 1; on it the executed statistic moves by at most C n^(-1/4) on the Euclidean "
                "n^δ-neighbourhood of the executed rows (`ExecStable`, with Gaussian distance moments by the Poincaré "
@@ -441,13 +441,13 @@ NETSOR_MOMENT_NORM_COMPLETE = Claim(
     name="netsor_moment_norm_complete",
     used_by=("complete convergence of the real-power empirical moments (1/n) Σ_i |g_i|^q of the executed G-vars, "
              "q > 0 not necessarily an integer: the rate strengthening of the bounded-moment statement of "
-             "`netsor_moment_master_jointPL`"),
-    statement=("The program and limits of `netsor_moment_master_jointPL` (sup norm on Fin K → ℝ); φ, ψ jointly "
+             "`netsor_moment_master_joint_pl`"),
+    statement=("The program and limits of `netsor_moment_master_joint_pl` (sup norm on Fin K → ℝ); φ, ψ jointly "
                "pseudo-Lipschitz; no rank hypothesis. For every real q > 0 and ε > 0, P(|(1/n) Σ_i |g_i|^q − "
                "E |Z|^q| >= ε) <= C/n² (n >= 1, C < ∞ depending on the program, q and ε). Proof (P68 (39)): "
                "`ProgramsAS.normRpow_complete`, which approximates |u|^q by pseudo-Lipschitz averages of "
                "`netsor_moment_master_complete` (a) and truncates by the bounded moments of "
-               "`netsor_moment_master_jointPL`."),
+               "`netsor_moment_master_joint_pl`."),
     terms=(),
     lean_identity=f"""
 {_HEAD}

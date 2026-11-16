@@ -16,7 +16,7 @@ theorem netsor_moment_master_moments_identity_holds : netsor_moment_master_momen
     fun hB => (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2,
     fun hB => Programs.NoRank.master_vectors_of_momBdd mat tr hφ hψ K hB⟩
 
-theorem netsor_moment_master_jointPL_identity_holds : netsor_moment_master_jointPL_identity :=
+theorem netsor_moment_master_joint_pl_identity_holds : netsor_moment_master_joint_pl_identity :=
   fun mat tr σ φ ψ K hφ hψ =>
     have hB := Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
     ⟨hB, Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB⟩

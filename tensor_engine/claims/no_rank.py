@@ -12,7 +12,7 @@ and inputs) is reduced here exactly to bounded empirical moments of every order 
 necessary and sufficient), which is proved for every program whose rank-unstable uses are not read by a later use of the
 opposite orientation (`RankStableOpp`): all programs using each matrix in one orientation, all rank-stable programs, and
 the mixed cases. For jointly pseudo-Lipschitz programs `MomBdd` holds with no such restriction
-(`netsor_moment_master_jointPL`), so the master theorem holds at every degree for every one of them; `ZdotMom`
+(`netsor_moment_master_joint_pl`), so the master theorem holds at every degree for every one of them; `ZdotMom`
 (sufficient, not shown necessary) remains for the earlier route. Not covered: Gaussian initial vectors with moments,
 random initial scalars, parameter-only moments (A3(1)), non-pseudo-Lipschitz classes. No rule computes from these
 claims.
@@ -88,7 +88,7 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
 )
 
 NETSOR_MOMENT_MASTER_JOINTPL = Claim(
-    name="netsor_moment_master_jointPL",
+    name="netsor_moment_master_joint_pl",
     used_by=("the NETSOR⊤+ master theorem at every degree for EVERY jointly pseudo-Lipschitz program, with no rank, "
              "pivot or orientation hypothesis: closes the `MomBdd` gap of `netsor_moment_master_moments` and "
              "`netsor_moment_master_rank_opp`"),

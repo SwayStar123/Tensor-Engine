@@ -7,7 +7,7 @@ import TensorEngine.Proofs.NoRank
 namespace TensorEngine
 
 #print axioms netsor_moment_master_moments_identity_holds
-#print axioms netsor_moment_master_jointPL_identity_holds
+#print axioms netsor_moment_master_joint_pl_identity_holds
 #print axioms netsor_moment_master_rank_opp_identity_holds
 #print axioms netsor_moment_master_zdot_identity_holds
 #print axioms netsor_moment_rank_unstable_witness_identity_holds
