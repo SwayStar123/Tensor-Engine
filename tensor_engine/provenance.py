@@ -52,7 +52,7 @@ from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex, SearchExhausted
-from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
+from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import DENSE, Graph, Param, Tensor, along_scale
 from .overlap import overlap
@@ -1278,10 +1278,11 @@ def _size(channels: dict) -> Mono | None:
 BUILT_SEARCH_STEPS = 1_000_000
 
 
-# (graph, the assumptions, scales and factors a built sweep reads) -> use -> (the largest ratio budget to try, the
-# refusal above it; 0: none fits), kept through a `built_ceilings` block: a built evaluation refused at a finer budget is
-# not run there again (each refusal costs up to `BUILT_SEARCH_STEPS` steps) by the same evaluation of `_derive`'s cheap,
-# final and held steps (the shares' and propagation's starts are no input of a sweep)
+# (graph, the assumptions a built sweep reads but the shares) -> use -> (the largest ratio budget to try, the refusal
+# above it; 0: none fits), kept through a `built_ceilings` block: a built evaluation refused at a finer budget is not
+# run there again (each refusal costs up to `BUILT_SEARCH_STEPS` steps) while the shares and the scales solved at them
+# iterate (`_derive`'s cheap, final and held steps too): deliberately not keyed by those, so its later reads depend on
+# the path, as a capped pin's do (keyed by them, DeepSeek-V4.1 / Adam retries every refusal per iterate: past 50 min)
 _CEILINGS: ContextVar[dict | None] = ContextVar("built_ceilings", default=None)
 
 
@@ -1327,9 +1328,7 @@ def built_parts(d) -> list[BuiltPart]:
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
     unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
-    reads = (graph, replace(a, propagation=None, grown_starts=None), unscaled,
-             tuple((name, exact_key(m)) for name, m in factors.items()))
-    ceilings = {} if kept is None else kept.setdefault(reads, {})
+    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
     parts = []
     for use in uses:
         x = use.inputs[0]
