@@ -73,7 +73,8 @@ include hφm
 
 lemma memLp_inp (a : ℕ) : MemLp (inp σ φ k a) 2 (limLaw mat tr σ φ k) :=
   (memLp_two_iff_integrable_sq (measurable_inp hφm k a).aestronglyMeasurable).2
-    (hT.integrable ((measurable_inp hφm k a).pow_const 2) (by simpa [sq] using hT.mul_mem (hT.inp_mem a) (hT.inp_mem a)))
+    (hT.integrable ((measurable_inp hφm k a).pow_const 2)
+      (by simpa [sq] using hT.mul_mem (hT.inp_mem a) (hT.inp_mem a)))
 
 lemma integrable_resStar_sq :
     Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ k) u ^ 2) (limLaw mat tr σ φ k) :=

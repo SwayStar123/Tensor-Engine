@@ -8,5 +8,7 @@ namespace TensorEngine
 
 #print axioms netsor_measurable_master_rate_identity_holds
 #print axioms netsor_measurable_witness_identity_holds
+#print axioms netsor_controlled_master_rate_identity_holds
+#print axioms netsor_controlled_witness_identity_holds
 
 end TensorEngine

@@ -64,7 +64,8 @@ variable {a : H} {s : ℝ}
 
 /-- P76 (6.11)–(6.12): E|f(u, ⟪a, v(u)⟫ + sN)|¹² ≤ H_f(u) = A¹² e^{12D‖u‖^β} M₀(12E, β). -/
 theorem ctrl_moment_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
-    (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
+    (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s)
+    (hsS : s ≤ S) (u : U) :
     ∫ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ∂gaussianReal 0 1 ≤
       A ^ 12 * exp (12 * (Bf * cBeta β * (1 + B * V) ^ β) * ‖u‖ ^ β) *
         subquadM 0 (12 * (Bf * cBeta β * S ^ β)) β := by
@@ -82,7 +83,8 @@ theorem ctrl_moment_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) 
 
 /-- P76 (6.16): |K_f(a, s; u)| ≤ A e^{D‖u‖^β} M₀(E, β). -/
 theorem abs_smoothK_ctrl_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
-    (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
+    (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s)
+    (hsS : s ≤ S) (u : U) :
     |smoothK f v a s u| ≤ A * exp (Bf * cBeta β * (1 + B * V) ^ β * ‖u‖ ^ β) * subquadM 0 (Bf * cBeta β * S ^ β) β := by
   have hE : 0 ≤ Bf * cBeta β * S ^ β :=
     mul_nonneg (mul_nonneg hBf (cBeta_nonneg β)) (rpow_nonneg (hs0.trans hsS) _)
@@ -96,7 +98,8 @@ theorem abs_smoothK_ctrl_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + 
 /-- P76 (6.13)–(6.14): |K_f(a, s; u) − K_f(a', s'; u)| ≤ L_f(u)(‖a − a'‖ + |s − s'|) with
     L_f(u) = A e^{D‖u‖^β}(V‖u‖M₁(E, β) + M₀(E, β) + M₂(E, β))/s₀. -/
 theorem abs_smoothK_ctrl_sub_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β))
-    (hfm : ∀ u, Measurable (f u)) (hBf : 0 ≤ Bf) (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) {a' : H}
+    (hfm : ∀ u, Measurable (f u)) (hBf : 0 ≤ Bf) (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V)
+    (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) {a' : H}
     (ha : ‖a‖ ≤ B) (ha' : ‖a'‖ ≤ B) {s' s₀ : ℝ} (hs₀ : 0 < s₀) (hs : s₀ ≤ s) (hsS : s ≤ S) (hs' : s₀ ≤ s')
     (hs'S : s' ≤ S) (u : U) :
     |smoothK f v a s u - smoothK f v a' s' u| ≤

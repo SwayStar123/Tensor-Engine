@@ -35,4 +35,34 @@ def netsor_measurable_witness_identity : Prop :=
             |(∑ i, ψ (Programs.gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ n 2 Ws i)) / n
             - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ 2)
 
+/-- NETSOR with Gaussian n x n matrices, each used any number of times in one orientation only (no transposes); every nonlinearity φ_k Borel and controlled, |φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε < 2; P76 Theorem B, no continuity). For every Borel controlled test ψ of the G-vars and ε > 0 there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, for each fixed test. Proof: the same induction as Theorem A, run for the class of controlled tests (`TestClass`, `ctrlClass`): μ_k has every moment E e^{a‖u‖^β} along the recursion, Gaussian smoothing keeps tests controlled, and the twelfth-moment and Lipschitz envelopes are controlled (P76 (6.10)–(6.16)). Means of TP1's initial G-vars (N6) are not covered: the program has no separate initial G-vars. C is not explicit.
+    Used by: reading init-time forward passes through nonlinearities of subquadratic-exponential growth (e^{|x|}, discontinuous ones included) and tests of that growth on the G-vars as Θ(1) per coordinate with a deterministic limit, beyond the polynomially bounded class of `netsor_measurable_master_rate`. -/
+def netsor_controlled_master_rate_identity : Prop :=
+  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+    (∀ j k, mat j = mat k → tr j = tr k) →
+    (∀ k, Measurable (φ k)) → (∀ k, ∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |φ k u| ≤ A * Real.exp (B * ‖u‖ ^ β)) →
+    ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → (∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |ψ u| ≤ A * Real.exp (B * ‖u‖ ^ β)) →
+      (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+        Programs.matsLaw M n {Ws | ε ≤
+            |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
+            - ∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K)|} ≤ C / (n : ENNReal) ^ 2) ∧
+      (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+        (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+        ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
+          (nhds (∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K))))
+
+/-- φ_0 = 1, φ_k(u) = e^{|u_0|} (k >= 1) and the test ψ(u) = e^{|u_1|} are Borel and controlled (β = 1), φ_1 and ψ are not polynomially bounded; the program with one matrix used forward twice (g⁰ = W1/√n, g¹ = We^{|g⁰|}/√n) uses it in one orientation, and the O(n⁻²) bound of `netsor_controlled_master_rate` holds for ψ.
+    Used by: non-vacuity of `netsor_controlled_master_rate` beyond the polynomially bounded class. -/
+def netsor_controlled_witness_identity : Prop :=
+  let φ : (k : ℕ) → (Fin k → ℝ) → ℝ := fun k u => if h : 0 < k then Real.exp |u ⟨0, h⟩| else 1
+  let ψ : (Fin 2 → ℝ) → ℝ := fun u => Real.exp |u 1|
+  (∀ j k, (fun _ : ℕ => (0 : Fin 1)) j = (fun _ : ℕ => (0 : Fin 1)) k → (fun _ => false) j = (fun _ => false) k) ∧
+    (∀ k, Measurable (φ k)) ∧ (∀ k, ∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |φ k u| ≤ A * Real.exp (B * ‖u‖ ^ β)) ∧
+    Measurable ψ ∧ (∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |ψ u| ≤ A * Real.exp (B * ‖u‖ ^ β)) ∧
+    (¬ ∃ (A : ℝ) (p : ℕ), ∀ u, |φ 1 u| ≤ A * (1 + ‖u‖) ^ p) ∧ (¬ ∃ (A : ℝ) (p : ℕ), ∀ u, |ψ u| ≤ A * (1 + ‖u‖) ^ p) ∧
+    (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+        Programs.matsLaw 1 n {Ws | ε ≤
+            |(∑ i, ψ (Programs.gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ n 2 Ws i)) / n
+            - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ 2)
+
 end TensorEngine

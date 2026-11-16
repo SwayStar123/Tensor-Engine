@@ -51,8 +51,9 @@ lemma controlled_exp (D : ℝ) {β : ℝ} (h0 : 0 < β) (h2 : β < 2) : Controll
   ⟨1, D, β, h0, h2, fun u => by rw [abs_of_pos (exp_pos _), one_mul]⟩
 
 /-- Two controlled bounds at a common exponent. -/
-lemma Controlled.exists_bound₂ (hf : Controlled f) (hg : Controlled g) : ∃ β : ℝ, 0 < β ∧ β < 2 ∧ ∃ A B A' B' : ℝ, 0 ≤ A ∧
-    0 ≤ B ∧ 0 ≤ A' ∧ 0 ≤ B' ∧ ∀ u, |f u| ≤ A * exp (B * ‖u‖ ^ β) ∧ |g u| ≤ A' * exp (B' * ‖u‖ ^ β) := by
+lemma Controlled.exists_bound₂ (hf : Controlled f) (hg : Controlled g) :
+    ∃ β : ℝ, 0 < β ∧ β < 2 ∧ ∃ A B A' B' : ℝ, 0 ≤ A ∧ 0 ≤ B ∧ 0 ≤ A' ∧ 0 ≤ B' ∧
+      ∀ u, |f u| ≤ A * exp (B * ‖u‖ ^ β) ∧ |g u| ≤ A' * exp (B' * ‖u‖ ^ β) := by
   obtain ⟨β₁, h1, h1', hb₁⟩ := hf.exists_bound
   obtain ⟨β₂, h2, h2', hb₂⟩ := hg.exists_bound
   obtain ⟨A, B, hA, hB, hf⟩ := hb₁ (max β₁ β₂) (le_max_left _ _)
