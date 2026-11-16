@@ -256,8 +256,8 @@ def test_sweeps_settle_at_the_least_fixed_point_and_the_solver_takes_a_geometric
 
 
 def test_the_solver_finds_the_least_fixed_point_the_sweeps_reach_only_after_69(monkeypatch):
-    """`_creeping`'s least fixed point 50 is 69 sweeps up: the exact solver gives 50, not the slope piece's 100; refused,
-    the run is unsettled with the refusal as its reason and its last iterate below 50, not swept on."""
+    """`_creeping`'s least fixed point 50 is 69 sweeps up: the exact solver gives 50, not the slope piece's 100;
+    refused, the run is unsettled with the refusal as its reason and its last iterate below 50, not swept on."""
     assert _swept(_creeping, monkeypatch) == (True, n(width=50))
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     settled, last = _swept(_creeping, monkeypatch)
@@ -265,8 +265,8 @@ def test_the_solver_finds_the_least_fixed_point_the_sweeps_reach_only_after_69(m
 
 
 def test_moves_halving_into_a_capping_piece_are_solved_at_its_fixed_point(monkeypatch):
-    """x' = min(1 + x/2, 127/64): each move is half the last until the cap piece binds at 127/64 on the eighth sweep; the
-    solver gives it at the fourth. Refused, no sweep count reaches it: unsettled, with the refusal named."""
+    """x' = min(1 + x/2, 127/64): each move is half the last until the cap piece binds at 127/64 on the eighth sweep;
+    the solver gives it at the fourth. Refused, no sweep count reaches it: unsettled, with the refusal named."""
     cap = n(width=Fraction(127, 64))
     halving = lambda x: (n(width=1) + (n() if x is None else x) / 2).min(cap)      # noqa: E731
     assert _swept(halving, monkeypatch) == (True, cap)
@@ -312,14 +312,17 @@ def _non_monotone_held(x, y):
 
 def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lower_one(monkeypatch):
     """The held channel y is not monotone in x: the solver is tried and refuses (y's map, solved too, decreases in x),
-    so the run is unsettled with that reason, never settled at x = 2."""
+    so the run is unsettled with that reason at its fourth iterate, never settled at x = 2 (no sweep goes on to the
+    Kleene limit 11/5: the refusal is the result)."""
     solves = _spy_solver(monkeypatch)
     tried = []
     spied = solve._least_fixed_point
     monkeypatch.setattr(solve, "_least_fixed_point", lambda *args: tried.append(args[2]) or spied(*args))
     ctx, state = _swept_channels(_non_monotone_held, monkeypatch)
-    assert not ctx.settled and tried and not solves and "s[s y]'s map is not monotone" in ctx.unsettled[0]
-    assert state["x"] != n(width=2)
+    assert not ctx.settled and tried and not solves
+    assert ctx.unsettled[0].startswith("residual stream changes are refused: no exact least fixed point: s[s y]'s map "
+                                       "is not monotone: its piece s[s x]^-1 n^(17/200) decreases in a variable")
+    assert state == {"x": n(width="15/8"), "y": n(width=1)}
 
 
 def _falling(x, y, keep_x: bool):
@@ -333,11 +336,13 @@ def _falling(x, y, keep_x: bool):
 
 def test_an_iterate_above_its_sweep_is_refused_not_solved(monkeypatch):
     """Non-inflationary writes, with x kept or not: y falls along the iterates, so the solver refuses the falling
-    iterate (no least fixed point above it in its class) and neither run reads (3, 9/8) off it: both unsettled."""
+    iterate (no least fixed point above it in its class) at the fourth iterate (15/8, 9/8); neither run reads (3, 9/8)
+    off it, nor sweeps on (with x kept the sweeps would settle at (3, 1): the refusal is the result)."""
     for keep_x in (True, False):
         ctx, state = _swept_channels(lambda x, y: _falling(x, y, keep_x), monkeypatch)
-        assert not ctx.settled and "the iterate is not below its sweep" in ctx.unsettled[0]
-        assert state != {"x": n(width=3), "y": n(width="9/8")}
+        assert not ctx.settled and ctx.unsettled[0].startswith(
+            "residual stream changes are refused: no exact least fixed point: the iterate is not below its sweep")
+        assert state == {"x": n(width="15/8"), "y": n(width="9/8")}
 
 
 def test_a_held_channel_that_moves_later_is_solved_with_the_others(monkeypatch):

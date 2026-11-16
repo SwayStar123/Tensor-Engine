@@ -321,7 +321,8 @@ def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):
         reasons.append(d.unsettled[0].split(" (s: ")[0])      # the floor and iterate follow the capped rounds
     assert reasons[0] == reasons[1]
     assert reasons[0].startswith("residual stream changes diverge (derived): s[dec.stream prop_grown] = "
-                                 "s[dec.stream prop_grown] n (after substituting 0 for s[enc.stream prop_grown])")
+                                 "s[dec.stream prop_grown] n (after substituting ")
+    assert "s[enc.stream prop_grown]) has no finite least solution" in reasons[0]
 
 
 def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):

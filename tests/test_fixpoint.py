@@ -110,6 +110,16 @@ def test_a_variable_diverging_with_its_parameter_at_zero_diverges_at_every_value
                               found.value.ray)
 
 
+def test_a_jump_with_a_parameter_at_zero_derives_nothing():
+    """x's equation jumps with y at 0, but y = max(n, L) > 0 lifts it: not a derived jump. x waits for y's elimination
+    (Bekić's lemma holds in any order), so either order gives x = n^2."""
+    w, depth, y = n(width=1), n(depth=1), n(y=1)
+    sx = mono_max([ONE, mono_min([x + w - depth + y * 2, w * 2]), x + y - w - depth])
+    sy = mono_max([w, depth])
+    for system in ({"y": sy, "x": sx}, {"x": sx, "y": sy}):
+        assert least_fixed_point(system) == {"y": sy, "x": n(width=2)}
+
+
 def test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps():
     """max(0, min(x + w - L, 2w)): the cap 2w where w > L, 0 where w <= L, so 2w at a ray with w > L and 0 on the face
     w = L, where 2w > 0: derived, not refused; each value is the exact Kleene limit on its witness ray."""

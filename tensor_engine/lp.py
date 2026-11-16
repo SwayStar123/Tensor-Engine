@@ -280,8 +280,12 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
     n = len(values)
     point = [fixed[i] if i in fixed else rational(values[i]) for i in range(n)]
-    if satisfies(rows, point):
-        return point
+    return point if satisfies(rows, point) else vertex(rows, fixed, values)
+
+
+def vertex(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[float]) -> list[Fraction]:
+    """The exact point on the rows a solver point holds tight (its float slack below TOL), checked feasible."""
+    n = len(values)
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
     free = [i for i in range(n) if i not in fixed]
     equations = [({i: c for i, c in form.items() if i in free},

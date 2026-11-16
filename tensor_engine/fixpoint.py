@@ -15,18 +15,16 @@ lower = max(0, max_g T_g), T_g = min_m c_m / (1 - a_m), over the groups whose mo
 lower lies on every ray in each other group's set (its union of up- and down-sets contains it); a group with an
 a_m = 1, c_m <= 0 monomial constrains nothing.
 
-Otherwise (`_by_cells`) the least pre-fixed point is decided ray by ray. On a ray it is the least candidate
-k in K = {0} u {c_m / (1 - a_m) : a_m < 1} lying in every group's set, or none (no pre-fixed point: +oo); whether a
-candidate lies in a set, and how candidates compare, are signs of linear forms in the ray. The cells of those forms'
-arrangement on the simplex of rays (each a sign pattern, open or a face; enumerated with exact LP feasibility,
-`_parametric_affine._strict_feasible`) are finitely many, and on each the least pre-fixed point is one candidate or
-+oo: the solution exists, is exact, and is found in finitely many feasibility checks (no iteration, no cap). It is a
-scale iff it is finite and continuous: continuous iff on every face C' of a cell C (signs of C' each C's or 0) the two
-candidates agree, and then it is Ovchinnikov's max over cells C of the min of the candidates at least f_C on C,
-checked equal to f_C on every cell. Otherwise it is a derived result, `Diverges` (+oo on a cell) or `Jumps` (a face
-where the candidates differ), when the equation's only parameters are the rays. With other variables as parameters
-their values are not every point of the cell, so only one case is decided: the map rises with them, so +oo with
-them at 0 is +oo at every value (`Diverges`); the rest is refused (`Unsolved`)."""
+Otherwise (`_by_cells`) it is decided ray by ray: the least candidate k in K = {0} u {c_m / (1 - a_m) : a_m < 1}
+in every group's set, or none (+oo). Membership and order are signs of linear forms in the ray, so on each cell of
+their arrangement on the simplex of rays (a sign pattern, open or a face, found by exact LP feasibility) it is one
+candidate or +oo. Finitely many cells and checks: exact, terminating, no cap (the cells grow as forms^dimension). It
+is a scale iff finite and continuous, continuous iff the candidates agree on every face C' of a cell C (C's signs or
+0); then it is Ovchinnikov's max over cells C of the min of the candidates >= f_C on C, checked on every cell. Else
+it is derived, `Diverges` (+oo on a cell) or `Jumps` (a face where they differ), when the rays are the only
+parameters. With other variables as parameters only +oo at their least value 0 is decided (the map rises with them:
+`Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order), and is
+`Unsolved` where every remaining equation waits."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -41,6 +39,11 @@ class Unsolved(DerivationError):
     """A system outside the class whose least fixed point this module solves exactly, with the reason."""
 
 
+class _Parametric(Unsolved):
+    """An equation whose least solution is +oo or jumps on a cell of its parameters' values: another variable's
+    elimination first can decide it."""
+
+
 class Diverges(DerivationError):
     """Derived: the system has no finite fixed point on the rays of a cell (``ray`` one of them): no pre-fixed point of
     a variable's equation there."""
@@ -52,7 +55,7 @@ class Diverges(DerivationError):
 
 class Jumps(DerivationError):
     """Derived: the least fixed point is finite on every ray but not continuous, so no scale is it: a variable's least
-    solution is ``values[0]`` on a cell (``rays[0]`` one of its rays) and ``values[1]`` on a face of it (``rays[1]``)."""
+    solution is ``values[0]`` on a cell (``rays[0]`` one of its rays), ``values[1]`` on a face of it (``rays[1]``)."""
 
     def __init__(self, why: str, rays: tuple[dict, dict], values: tuple[Mono, Mono]):
         super().__init__(why)
@@ -60,9 +63,9 @@ class Jumps(DerivationError):
 
 
 def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
-    """The least fixed point of ``system`` (variable -> its scale), each value free of the variables. Raises `Unsolved`
-    where an equation is not monotone, can be negative (no floor: not a self-map of w >= 0), or its least solution is
-    not decided on every ray."""
+    """The least fixed point of ``system`` (variable -> its scale), each value free of the variables. Raises `Diverges`
+    or `Jumps` where derived; `Unsolved` where an equation is not monotone, can be negative (no floor: not a self-map of
+    w >= 0), or waits on parameters every other equation waits on too; `ScaleTooComplex` past the monomial cap."""
     variables = frozenset(system)
     for v, scale in system.items():
         for m in _monomials(scale):
@@ -73,8 +76,17 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
             with message():
                 raise Unsolved(f"{v}'s map {scale} is negative on some ray: no floor at 0, not a self-map of v >= 0")
     solved, remaining = [], dict(system)
-    for v in system:
-        closed = _least(v, remaining.pop(v), variables, [w for w, _ in solved])
+    while remaining:
+        undecided = []      # equations undecided only for their parameters: eliminated after the others (Bekić holds
+        for v in remaining:     # in any order)
+            try:
+                closed = _least(v, remaining[v], frozenset(remaining), [w for w, _ in solved])
+                break
+            except _Parametric as error:
+                undecided.append(error)
+        else:
+            raise undecided[0]
+        del remaining[v]
         remaining = {w: substituted(scale, {v: closed}) for w, scale in remaining.items()}
         solved.append((v, closed))
     values: dict[str, Scale] = {}
@@ -140,19 +152,22 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
         least = mono_max(mono_min(m - Mono.from_dict({w: m.get(w) for w in parameters}) for m in g)
                          for g in _groups(scale))
         if None in values:
-            _by_cells(v, least, frozenset({v}), eliminated + [f"0 for {', '.join(parameters)}"])
+            try:
+                _by_cells(v, least, frozenset({v}), eliminated + [f"0 for {', '.join(parameters)}"])
+            except Jumps:       # a jump at 0 says nothing of the parameters' values: undecided below
+                pass
         with message():
-            raise Unsolved(f"{v}'s least solution, with {', '.join(parameters)} as parameters, is +oo or jumps on a "
+            raise _Parametric(f"{v}'s least solution, with {', '.join(parameters)} as parameters, is +oo or jumps on a "
                            f"cell of their values and the rays: the equation alone does not decide it")
     if None in values:
         cell = values.index(None)
         empty = [g for g in _groups(scale) if not any(_holds(cells, cells.signs[cell], k, _split(m, v)) for k in
                                                        candidates for m in g)]
         with message():
+            sets = (f"the set of its group(s) {', '.join(_min(g) for g in empty)}" if empty else
+                    "every group's set (the groups' sets do not meet)")
             raise Diverges(f"{v} = {scale}{after} has no finite least solution: on rays such as "
-                           f"{ray_label(cells.ray(cell))} no value of {v} >= 0 is in "
-                           + (f"the set of its group(s) {', '.join(f'min({chr(44).join(map(str, g))})' for g in empty)}"
-                              if empty else "every group's set (the groups' sets do not meet)"), cells.ray(cell))
+                           f"{ray_label(cells.ray(cell))} no value of {v} >= 0 is in {sets}", cells.ray(cell))
     if (jump := cells.jump(values)) is not None:
         cell, face = jump
         rays = cells.ray(cell), cells.ray(face)
@@ -168,6 +183,10 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
             with message():
                 raise RuntimeError(f"Ovchinnikov's envelope {solution} of {v}'s cells is not {value} on a cell")
     return solution
+
+
+def _min(group) -> str:
+    return f"min({', '.join(map(str, group))})"
 
 
 def _holds(cells: "_Cells", sign: tuple[int, ...], k: Mono, piece: tuple[Fraction, Mono]) -> bool:
@@ -247,17 +266,9 @@ class _Cells:
         for i, outer in enumerate(self.signs):
             for j, face in enumerate(self.signs):
                 if (i != j and values[i] != values[j] and all(f in (o, 0) for o, f in zip(outer, face))
-                        and self._nonzero(face, values[i] - values[j])):
+                        and self.sign(face, values[i] - values[j])):
                     return i, j
         return None
-
-    def _nonzero(self, sign: tuple[int, ...], f: Mono) -> bool:
-        """Whether ``f`` is nonzero somewhere on the cell ``sign``."""
-        key, _ = self._key(f)
-        if key is None or key in self.keys:
-            return bool(self.sign(sign, f))
-        rows = self._rows_of[sign]
-        return _strict_feasible(rows + self._rows(key, 1)) or _strict_feasible(rows + self._rows(key, -1))
 
     def ray(self, cell: int) -> dict[str, Fraction]:
         """A ray of the cell (exact: an LP vertex, rationalised and checked)."""

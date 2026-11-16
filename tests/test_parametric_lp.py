@@ -15,7 +15,7 @@ from tensor_engine.parametric import (
     ParametricRow,
     RegionalCertificate,
 )
-from tensor_engine._parametric_affine import WorkBudgetExceeded
+from tensor_engine._parametric_affine import WorkBudgetExceeded, _strict_feasible_uncached
 from tensor_engine.parametric_explore import explore
 from tensor_engine.parametric_verify import (_relative_interior, certificate_primal, region_implies_nonnegative,
                                              verify_atlas)
@@ -793,3 +793,9 @@ def test_a_later_unbounded_stage_is_certified_at_the_earlier_stages_values():
     assert [type(c).__name__ for c in atlas.regions] == ["UnboundedCertificate"]
     assert atlas.regions[0].stage == 1 and atlas.regions[0].direction == (0, 1)
     assert verify_atlas(family, atlas) == []
+
+
+def test_a_strict_margin_below_the_rounding_resolution_is_found_exactly():
+    """0 < x < 1/2340: the optimal margin 1/2341 rounds to 0 at the solver's denominator (1000), a point the rows
+    accept; the exact vertex of the tight rows has it, so the cell is strictly feasible, not a certificate mismatch."""
+    assert _strict_feasible_uncached([((Fraction(-1),), Fraction(0), True), ((Fraction(2340),), Fraction(1), True)])
