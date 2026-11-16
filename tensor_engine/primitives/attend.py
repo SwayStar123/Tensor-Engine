@@ -312,15 +312,16 @@ class Attend(Primitive):
         p, v = xs
         pairs = _kernel_pairs(op, model, p, f"{op.output.name}@{layer}")
         gp = model.paired(g, pairs, "P")
-        gv = model.reduce(model.onto(p, pairs) * gp, ("B", "K", *pairs[3:])).renamed("K", "P").merged()
-        x = gp * model.paired(v, pairs, "K")
-        ga = model.lln(x, p.axes)
-        if ga is None:
-            ga = model.underived(p.axes, x.exp + Fraction(1, 2), (
+
+        def weights():
+            x = gp * model.paired(v, pairs, "K")
+            ga = model.lln(x, p.axes)
+            return ga if ga is not None else model.underived(p.axes, x.exp + Fraction(1, 2), (
                 f"attend {op.output.name}@{layer}: its weights' gradient sum_d g v' has a zero LLN part, so its CLT "
                 f"fluctuation (order r^{x.exp + Fraction(1, 2)}) leads, beside the sum's finite-width mean correction "
                 "of that order, not derived"))
-        return [ga, gv]
+        return model.slots(weights, lambda: model.reduce(model.onto(p, pairs) * gp, ("B", "K", *pairs[3:]))
+                           .renamed("K", "P").merged())
 
 
 def _kernel_pairs(op, model, p, name: str) -> tuple:

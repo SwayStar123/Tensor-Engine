@@ -954,6 +954,17 @@ class Recursion:
             out = part if out is None else out + part
         return out
 
+    @staticmethod
+    def slots(*grads: Callable[[], Law | None]) -> list:
+        """Each input slot's gradient from its own thunk, a refusal kept to its slot."""
+        out = []
+        for grad in grads:
+            try:
+                out.append(grad())
+            except KernelRefused as e:
+                out.append(e)
+        return out
+
     def record(self, op, layer: int, factors: list[tuple[Law, tuple]] | KernelRefused) -> None:
         """A use's gradient of its parameter per entry: summed over rows, the product of independent ``factors`` (a
         `Law` and the parameter axes it carries), or why it is refused. Each factor's Gaussian terms are merged
@@ -1017,9 +1028,11 @@ class Recursion:
 
     def backward(self, seeds: dict) -> dict[str, list]:
         """Every op's `kernel_backward` in reverse from the gradients' laws ``seeds`` ((tensor, layer) -> `Law`), a
-        refusal propagating to everything its gradient reaches; parameters' gradient factors land in ``records``
-        (returned). Each backward is its own: the families and merges it adds are dropped after it, so a later one
-        starts from the forward's (two backwards' images are never read jointly)."""
+        refusal propagating to everything upstream of its input slot; parameters' gradient factors land in ``records``
+        (returned). A parameter is refused only where its own factors were not formed: its use's gradient or inputs
+        refused, or its op refusing before recording them (one refusing after refuses its input only). Each backward
+        is its own: the families and merges it adds are dropped after it, so a later one starts from the forward's
+        (two backwards' images are never read jointly)."""
         self.records = {}
         families, merges = dict(self.families), len(self._merges)
         grads: dict[tuple, Law | KernelRefused] = dict(seeds)
@@ -1030,12 +1043,13 @@ class Recursion:
             keys = [self.limit._key(x, layer, block) for x in op.inputs]
             xs = [self.values[k] for k in keys]
             refused = g if isinstance(g, KernelRefused) else next((x for x in xs if isinstance(x, KernelRefused)), None)
+            uses = len(self.records.get(op.param.name, ())) if op.param is not None else 0
             try:
                 back = [refused] * len(xs) if refused else of(op).kernel_backward(op, self, xs, g, layer)
             except KernelRefused as e:
-                back = [e] * len(xs)
-            if op.param is not None and isinstance(back[0], KernelRefused):
-                self.record(op, layer, back[0])
+                back, refused = [e] * len(xs), e
+            if op.param is not None and refused and len(self.records.get(op.param.name, ())) == uses:
+                self.record(op, layer, refused)
             for k, gx in zip(keys, back):
                 have = grads.get(k)
                 if gx is None or isinstance(have, KernelRefused):
