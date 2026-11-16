@@ -172,6 +172,49 @@ lemma coeFn_sum_smul {ι : Type*} (S : Finset ι) (β : ι → ℝ) (F : ι → 
     filter_upwards [Lp.coeFn_add (β a • F a) (∑ j ∈ S, β j • F j), Lp.coeFn_smul (β a) (F a), ih] with u h1 h2 h3
     rw [h1, Pi.add_apply, h2, h3, sum_insert ha, Pi.smul_apply, smul_eq_mul]
 
+variable {hL2} in
+lemma inner_inpL2 (a b : ℕ) : ⟪inpL2 hL2 a, inpL2 hL2 b⟫ = popGram σ φ ν a b := congrFun (congrFun (gramB_inpL2 hL2) a) b
+
+/-- The population regression residual x_s − Σ_(j∈R) β_j x_j in L²(ν), β = (Γ|_R)⁻¹(Γ_js)_j. -/
+def residL2 (R : Finset ℕ) (s : ℕ) : Lp ℝ 2 ν :=
+  inpL2 hL2 s - ∑ j ∈ R, solveMat (popGram σ φ ν) R (fun j => popGram σ φ ν j s) j • inpL2 hL2 j
+
+lemma residL2_ae (R : Finset ℕ) (s : ℕ) : ⇑(residL2 hL2 R s) =ᵐ[ν] fun u =>
+    inp σ φ k s u - ∑ j ∈ R, solveMat (popGram σ φ ν) R (fun j => popGram σ φ ν j s) j * inp σ φ k j u := by
+  filter_upwards [Lp.coeFn_sub (inpL2 hL2 s) (∑ j ∈ R, solveMat (popGram σ φ ν) R (fun j => popGram σ φ ν j s) j •
+    inpL2 hL2 j), (hL2 s).coeFn_toLp, coeFn_sum_smul R _ (inpL2 hL2), ae_all_iff.2 fun j => (hL2 j).coeFn_toLp]
+    with u hsub hs hsum hj
+  rw [residL2, hsub, Pi.sub_apply, hsum]
+  exact congrArg₂ _ hs (sum_congr rfl fun j _ => congrArg _ (hj j))
+
+/-- The normal equations: the residual is orthogonal to the regressors. -/
+lemma inner_residL2 {R : Finset ℕ} (hR : IsUnit (gramMat (popGram σ φ ν) R).det) (s : ℕ) {i : ℕ} (hi : i ∈ R) :
+    ⟪residL2 hL2 R s, inpL2 hL2 i⟫ = 0 := by
+  have hn := sum_mul_solveMat hR (fun j => popGram σ φ ν j s) hi
+  simp only [residL2, inner_sub_left, sum_inner, real_inner_smul_left, inner_inpL2]
+  rw [popGram, ← popGram, show popGram σ φ ν s i = popGram σ φ ν i s by simp only [popGram, mul_comm], ← hn,
+    sub_eq_zero]
+  exact sum_congr rfl fun j _ => by rw [mul_comm, show popGram σ φ ν j i = popGram σ φ ν i j by simp only [popGram, mul_comm]]
+
+/-- E(x_s − Σ_(j∈R) β_j x_j)² = Γ_ss − Σ_(j∈R) β_j Γ_js. -/
+theorem integral_resid_sq {R : Finset ℕ} (hR : IsUnit (gramMat (popGram σ φ ν) R).det) (s : ℕ) :
+    ∫ u, (inp σ φ k s u - ∑ j ∈ R, solveMat (popGram σ φ ν) R (fun j => popGram σ φ ν j s) j * inp σ φ k j u) ^ 2 ∂ν
+      = popGram σ φ ν s s - ∑ j ∈ R, solveMat (popGram σ φ ν) R (fun j => popGram σ φ ν j s) j * popGram σ φ ν j s := by
+  have h : ⟪residL2 hL2 R s, residL2 hL2 R s⟫ = ⟪residL2 hL2 R s, inpL2 hL2 s⟫ := by
+    calc ⟪residL2 hL2 R s, residL2 hL2 R s⟫ = ⟪residL2 hL2 R s, inpL2 hL2 s - ∑ j ∈ R,
+          solveMat (popGram σ φ ν) R (fun j => popGram σ φ ν j s) j • inpL2 hL2 j⟫ := rfl
+      _ = _ := by
+        rw [inner_sub_right, inner_sum, sum_eq_zero fun j hj => by
+          rw [real_inner_smul_right, inner_residL2 hL2 hR s hj, mul_zero], sub_zero]
+  have hint : ⟪residL2 hL2 R s, residL2 hL2 R s⟫ = ∫ u, (inp σ φ k s u - ∑ j ∈ R,
+      solveMat (popGram σ φ ν) R (fun j => popGram σ φ ν j s) j * inp σ φ k j u) ^ 2 ∂ν := by
+    rw [L2.inner_def]
+    refine integral_congr_ae ?_
+    filter_upwards [residL2_ae hL2 R s] with u hu
+    rw [real_inner_self_eq_norm_sq, Real.norm_eq_abs, sq_abs, hu]
+  rw [← hint, h, residL2, inner_sub_left, sum_inner]
+  simp only [real_inner_smul_left, inner_inpL2]
+
 /-- **A zero population pivot is an a.e. relation** (P76 §2): x_s = Σ_(j retained, j < s) β_j x_j ν-a.e. with
     β = (Γ|_R)⁻¹(Γ_js)_j the population regression coefficients on R = retained ∩ {j < s}. -/
 theorem inp_ae_eq_of_pivot_zero {s : ℕ} (hs : s < k) (h0 : cholRec (cls mat tr) (popGram σ φ ν) s s = 0) :
@@ -180,7 +223,6 @@ theorem inp_ae_eq_of_pivot_zero {s : ℕ} (hs : s < k) (h0 : cholRec (cls mat tr
         (fun j => popGram σ φ ν j s) j * inp σ φ k j u := by
   set Γ := popGram σ φ ν
   set R := (retained mat tr σ φ ν (cls mat tr s)).filter (· < s)
-  set β := solveMat Γ R fun j => Γ j s
   set X := inpL2 hL2
   have hΓ : gramB (innerₗ _) X = Γ := gramB_inpL2 hL2
   have hR : retSet (cls mat tr) Γ (cls mat tr s) s = ↑R := by
@@ -191,26 +233,16 @@ theorem inp_ae_eq_of_pivot_zero {s : ℕ} (hs : s < k) (h0 : cholRec (cls mat tr
     have h := mem_span_retSet_of_pivot_zero (X := X) (c := cls mat tr) s (by rwa [hΓ])
     rwa [hΓ, hR] at h
   have hunit := isUnit_det_gramMat_retained hL2 (filter_subset (· < s) (retained mat tr σ φ ν (cls mat tr s)))
-  set v := X s - ∑ j ∈ R, β j • X j
-  have horth : ∀ i ∈ R, ⟪v, X i⟫ = 0 := fun i hi => by
-    have hsym : ∀ a b, ⟪X a, X b⟫ = Γ b a := fun a b => by rw [real_inner_comm, ← hΓ]; rfl
-    have hn := sum_mul_solveMat hunit (fun j => Γ j s) hi
-    simp only [v, inner_sub_left, sum_inner, real_inner_smul_left, hsym]
-    rw [← hn, sub_eq_zero]
-    exact sum_congr rfl fun j _ => mul_comm _ _
+  set v := residL2 hL2 R s
   have hv : v = 0 := by
     have hle : Submodule.span ℝ (X '' ↑R) ≤ (ℝ ∙ v)ᗮ := Submodule.span_le.2 fun _ ⟨i, hi, hXi⟩ =>
-      hXi ▸ Submodule.mem_orthogonal_singleton_iff_inner_right.2 (horth i hi)
+      hXi ▸ Submodule.mem_orthogonal_singleton_iff_inner_right.2 (inner_residL2 hL2 hunit s hi)
     have hvv : v ∈ (ℝ ∙ v)ᗮ := hle (Submodule.sub_mem _ hspan
       (Submodule.sum_mem _ fun j hj => Submodule.smul_mem _ _ (Submodule.subset_span ⟨j, hj, rfl⟩)))
     exact inner_self_eq_zero.1 (Submodule.mem_orthogonal_singleton_iff_inner_right.1 hvv)
-  have hXs : X s = ∑ j ∈ R, β j • X j := sub_eq_zero.1 hv
-  filter_upwards [(hL2 s).coeFn_toLp, coeFn_sum_smul R β X, ae_all_iff.2 fun j => (hL2 j).coeFn_toLp]
-    with u hs' hsum hj
-  rw [← hs']
-  change X s u = _
-  rw [hXs, hsum]
-  exact sum_congr rfl fun j _ => by rw [← hj j]; rfl
+  filter_upwards [residL2_ae hL2 R s, Lp.coeFn_zero ℝ 2 ν] with u hu h0'
+  rw [← sub_eq_zero, ← hu, show residL2 hL2 R s = 0 from hv]
+  exact h0'
 
 end Pop
 
