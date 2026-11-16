@@ -64,6 +64,7 @@ theorem claimX_deltaChannels {cl : Claim} (hcl : cl.terms = [[("x", 1)]])
     simp [hcl, eval, nth, need, evalArgs, claimTerms, combinations, Claim.present, Claim.exponent,
       Claim.termValue] <;> rfl
 
+set_option maxHeartbeats 800000 in
 /-- `claimX_deltaChannels` for a change rule choosing between two such claims by `selectsEntries` (reshape). -/
 theorem claimX_select_deltaChannels {cl cl' : Claim} (hcl : cl.terms = [[("x", 1)]]) (hcl' : cl'.terms = [[("x", 1)]])
     (hk : ∃ rs, Gen.deltaRules op.kind = some rs ∧ rs.delta = .ite (.flag .selectsEntries)
