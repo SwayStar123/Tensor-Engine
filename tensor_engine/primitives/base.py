@@ -214,7 +214,7 @@ class Dependence:
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
     correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
     ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
-    makes the average coherent (`provenance.mean_reading`, derived where they read only declared data)."""
+    makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()

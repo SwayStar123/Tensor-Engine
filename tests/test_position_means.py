@@ -1,7 +1,9 @@
-"""A mean shared across positions, read by every reduction over a growing count of them (`provenance.mean_reading`):
-zero where a flip of sign-symmetric data makes the entries odd (CLT), shared where every input they read is such data
-(coherent, random weights allowed), undecided otherwise (position_reduce reads it coherent, the averages their stated value_independence). Each check is
-the executed slope along the count against the derivation's, with negative controls that it can fire."""
+"""A mean shared across positions, read by every reduction over a growing count (`provenance.position_mean`): zero
+where a flip of sign-symmetric data read position-wise makes the entries odd (CLT), shared where every input read is
+such data (coherent), undecided otherwise (position_reduce: coherent; the averages: their stated readings). Each check
+is the executed slope along the count against the derivation's; negative controls show it can fire."""
+from collections import defaultdict
+
 import pytest
 import torch
 
@@ -15,9 +17,14 @@ SIZES, SEEDS, RATIOS, FEATURES, VOCAB = 0.1, 8, (1, 4, 16), 8, 8
 
 
 def _map(g, x, fn):
-    """``fn`` of input ``x``: an activation, "square" (x * x), or "W_<act>": the activation of a random linear map."""
+    """``fn`` of input ``x``: an activation, "square" (x * x), "W_<act>": of a random linear map, or "A_<act>": an
+    attention average over the positions of it (its own query and key inputs)."""
     if fn.startswith("W_"):
         return _map(g, g.linear(x, x.dims, f"W{x.name}"), fn[2:])
+    if fn.startswith("A_"):
+        q, k = (g.input(f"{name}_{x.name}", x.dims, encoding="dense") for name in ("q", "k"))
+        scores = g.contract(q, k, over=x.dims, name=f"s_{x.name}")
+        return g.attend(g.softmax(scores, f"p_{x.name}", mask="none"), _map(g, x, fn[2:]), f"mixed({x.name})")
     return g.mul(x, x, f"{x.name}2") if fn == "square" else g.act(x, fn, f"{fn}({x.name})")
 
 
@@ -62,9 +69,9 @@ def _check(kind: str, fn: str, encoding: str = "dense", origin: str = "data", qu
         row = []
         for seed in range(SEEDS):
             gen = torch.Generator().manual_seed(seed)
-            inputs = {name: torch.randn(4, positions, FEATURES, generator=gen, dtype=torch.float64)
-                      * (query if name == "q" and kind != "delta_rule" else 1.0)
-                      for name in ("x", "y", "q", "k") if name in g.tensors and g.tensors[name].encoding == "dense"}
+            inputs = {t.name: torch.randn(4, positions, FEATURES, generator=gen, dtype=torch.float64)
+                      * (query if t.name.startswith("q") and (t.name, kind) != ("q", "delta_rule") else 1.0)
+                      for t in g.tensors.values() if t.producer is None and t.encoding == "dense"}
             tokens = torch.randint(VOCAB, (4, positions), generator=gen)
             row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
         rms.append(row)
@@ -91,6 +98,24 @@ def test_a_mean_over_positions_through_a_random_map_reads_the_data_parity(kind, 
     check = _check(kind, fn)
     assert check.engine == pytest.approx(-0.5 if fn == "W_tanh" else 0.0, abs=1e-9)
     assert off([check], SIZES) == []
+
+
+@pytest.mark.parametrize("kind, fn, engine", [("attend", "A_tanh", -0.5), ("delta_rule", "A_tanh", -1.0)])
+def test_a_mean_over_positions_already_mixed_keeps_their_common_part(kind, fn, engine):
+    """tanh(x) averaged over the positions (o_t ~ T^-1/2, every o_t sharing that average) is no longer orthogonal across
+    positions: attending to it keeps its scale (T^-1/2); a delta rule whose keys and values are both such averages
+    keeps the product of their common parts (T^-1, not the CLT T^-3/2)."""
+    check = _check(kind, fn)
+    assert check.engine == pytest.approx(engine, abs=1e-9)
+    assert off([check], SIZES) == []
+
+
+def test_the_mixed_check_fires_where_positions_are_read_position_wise(monkeypatch):
+    """Negative control: reading the attended tanh's positions as unmixed reads its average CLT (T^-1)."""
+    monkeypatch.setattr(provenance, "_position_mixed", lambda graph, streams: defaultdict(frozenset))
+    check = _check("attend", "A_tanh")
+    assert check.engine == pytest.approx(-1.0, abs=1e-9)
+    assert fired([check], SIZES)
 
 
 @pytest.mark.parametrize("fn", ["abs", "gelu", "odd_product"])
@@ -120,10 +145,10 @@ def test_an_undecided_position_mean_is_read_coherent_where_execution_averages_do
 @pytest.mark.parametrize("kind, fn", [(kind, "relu") for kind in KINDS]
                          + [(kind, "W_relu") for kind in KINDS if kind != "position_reduce"])
 def test_the_check_fires_without_the_derived_shared_mean(kind, fn, monkeypatch):
-    """Negative control: relu's mean read zero (position_reduce, the delta rule) or undecided (attend and pool read
-    their default value_independence 1; the delta rule CLT) gives count^-1/2, which execution refutes."""
+    """Negative control: relu's mean read ZERO (position_reduce) or UNDECIDED (attend and pool: value_independence 1;
+    the delta rule: CLT) gives count^-1/2, which execution refutes."""
     reading = provenance.ZERO if kind == "position_reduce" else provenance.UNDECIDED
-    monkeypatch.setattr(provenance, "mean_reading", lambda ts, out, positions=False: (reading, []))
+    monkeypatch.setattr(provenance, "position_mean", lambda ts, out: (reading, []))
     check = _check(kind, fn)
     assert check.engine == pytest.approx(-0.5, abs=1e-9)
     assert fired([check], SIZES)

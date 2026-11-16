@@ -24,13 +24,11 @@ Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table
 
 INDEPENDENT_POSITIONS = Stated(
     "position-reduction initialization independence and trained-change coherence",
-    "positions entering a reduction over a growing count whose entries have mean zero (odd under a flip of a "
-    "sign-symmetric data input, `INDEPENDENT_DATA`) are pairwise orthogonal in uncentered second moment at "
-    "initialization (zero-mean pairwise-uncorrelated fluctuations suffice); entries whose mean is not derived zero are "
-    "read coherent (`provenance.mean_reading`: exact for a mean of such data, an upper bound through independent random "
-    "draws or over other inputs); the "
-    "relevant trained changes are coherently aligned across every growing reduced position axis and therefore add with "
-    "the full reduced count",
+    "At init, positions entering a reduction over a growing count are pairwise orthogonal in uncentered second moment "
+    "where their entries are odd under a sign-symmetric data input read position-wise (`provenance.position_mean`): "
+    "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
+    "upper bound otherwise. Trained changes are aligned across every growing reduced position axis, adding with the "
+    "full count",
     consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
 
 
@@ -155,11 +153,11 @@ class PositionReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.mean_reading`; an
+        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
         # undecided one too: no knob states it)
         if provenance.count_grows(op.attrs["size"]):
             x = op.inputs[0]
-            provenance.record_sum(op, x, sweep.out, [], provenance.mean_reading((x,), sweep.out, positions=True))
+            provenance.record_sum(op, x, sweep.out, [], provenance.position_mean((x,), sweep.out))
         return xs[0]
 
     def odd_slots(self, op):

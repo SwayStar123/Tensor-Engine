@@ -1656,7 +1656,7 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
 def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):
     """Negative control: reading the constant's entries as of mean zero (the former reading of entries of no source)
     gives a CLT mean (-1/2), which execution (0) refutes."""
-    monkeypatch.setattr(provenance, "mean_reading", lambda ts, out, positions=False: (provenance.ZERO, []))
+    monkeypatch.setattr(provenance, "feature_mean", lambda t, out: (provenance.ZERO, []))
     g, ref = _data_map("constant")
     derivation = derive_for(g, ADAM)
     assert (derivation.forward["summed"] - derivation.forward[ref]).get("width") == Fraction(-1, 2)

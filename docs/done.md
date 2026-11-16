@@ -1,8 +1,8 @@
 # Done
 - **Position data means (2026-11-15).** Position reductions and attend / pool / delta-rule averages read the data's
-  parity (`mean_reading`): a mean shared by sign-symmetric data is coherent; the relu position-mean xfail passes.
+  parity (`position_mean`): a mean shared by sign-symmetric data is coherent; the relu position-mean xfail passes.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
-  parity read by `mean_reading`, propagated by the primitives' `init_parity` rules.
+  parity read by `feature_mean`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
   of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
   size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
