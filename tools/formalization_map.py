@@ -354,7 +354,8 @@ ASSUMPTION_DISPOSITIONS = {
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
     "fixed-memory mean-dominated response": ("conditional transfer regime — the delta method at a dominant filtered "
-                                             "mean, an exponent reading over the stated dominance range; not proved"),
+                                             "mean, an exponent reading over the stated dominance range; not proved; "
+                                             "per-entry dominance checked by `validate.mean_dominance`"),
     "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for some noise laws (2x2 "
                                               "enclosures); isotropic case by Schur plus a Lean trace bound; checked "
                                               "at the base shape by `validate.mean_susceptibility`"),
