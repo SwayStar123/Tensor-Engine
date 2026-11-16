@@ -103,10 +103,11 @@ theorem PLProgram.clipped (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
 
 /-- P71 (4.1): the clipped feedback program is jointly `ℓ¹`-Lipschitz with constant `L (1 + 2K)^p`. -/
 theorem FeedbackPLProgram.clipped (P : FeedbackPLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) :
-    FeedbackLipProgram (S.clipped K) T (L * (1 + 2 * K) ^ p) where
+    FeedbackLipProgram (S.clipped K) T (L * (1 + 2 * K) ^ p) (L * (1 + 2 * K) ^ p) where
   L_nonneg := mul_nonneg P.L_nonneg (by positivity)
-  input_lip k hk μ μ' u u' := jointClip_lip (F := fun μ u => S.σ k * S.φ k μ u) (P.input_pl k hk) P.L_nonneg hK
-    μ μ' u u'
+  Lm_nonneg := mul_nonneg P.L_nonneg (by positivity)
+  input_lip k hk μ μ' u u' := (jointClip_lip (F := fun μ u => S.σ k * S.φ k μ u) (P.input_pl k hk) P.L_nonneg hK
+    μ μ' u u').trans_eq (mul_add _ _ _)
   moment_lip b hb μ μ' u u' := jointClip_lip (P.moment_pl b hb) P.L_nonneg hK μ μ' u u'
 
 /-- Clipping fixes the biases `f(0, 0)`. -/
