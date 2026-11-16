@@ -399,15 +399,22 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
     assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
 
 
-@pytest.mark.parametrize("case", ["multi_stream", "multi_stream_3", "hyper"])
+def directed(kind: str) -> str:
+    """The refusal of a directed read by op ``kind`` of a gradient whose share is not derived (`RADIAL`)."""
+    return rf"op kind '{kind}'.*{RADIAL}"
+
+
+@pytest.mark.parametrize(("case", "kind"), [("multi_stream", "mix"), ("multi_stream_3", "mix"),
+                                            ("hyper", "hyper_residual")])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_mhc_stacks_refuse_a_directed_read_of_a_normalised_read_of_streams(case, name):
+def test_mhc_stacks_refuse_a_directed_read_of_a_normalised_read_of_streams(case, kind, name):
     """A normalised read y = sum_o w_o x_o of several streams hands each stream w_o g, g orthogonal to y: dx loses
     W y^, not x's own direction, so a read of dx along V (the next block's Sinkhorn weights, a gate's copies) loses
     (2a - a^2) cos^2(y^, V) of its mean square, which no share bounds (`mix.mixed_stream`: radial None). mHC's stacks
     read their streams so (they derived within budget at 48 seeds, an omission the break-it round inflated 400x on
-    near copies): refused where a directed read meets it."""
-    with pytest.raises(UnsupportedFirstStepError, match=RADIAL):
+    near copies): refused where a directed read meets it, the next block's stream mix's weights. A read whose dx meets
+    no directed read derives (`bias_before_norm`, `DERIVED_GATED`)."""
+    with pytest.raises(UnsupportedFirstStepError, match=directed(kind)):
         _predict(case, name)
 
 
@@ -800,7 +807,7 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
 
 def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
     """A cotangent constant along a Sinkhorn's sources (copies' readout) through its executed Jacobian leaves a
-    rounding of order eps^2 of its terms' energy: exactly 0 (`along.cancelled`), as a cotangent off that null space is
+    rounding of order eps^2 of its terms' energy: exactly 0 (`latent._vanishing`), as a cotangent off that null space is
     kept down to energies far below its terms'."""
     jacobian = _sinkhorn_jacobian(20, 1e-6)
     constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
@@ -841,6 +848,8 @@ def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding
             run()
     else:
         assert run().all()
+    with pytest.raises(UnsupportedFirstStepError, match="not finite"):       # eps = 0 undefined: undecided
+        latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps), np.full((16, 16), np.nan))
     off = constant + np.eye(16)         # a cotangent off the null space: read whatever its size, no rounding test
     assert not latent_module._vanishing(SINKHORN_OP, off, _sinkhorn_jacobian(iters, eps),
                                         _sinkhorn_jacobian(iters, 0.0)).any()
@@ -863,16 +872,18 @@ def test_a_near_constant_value_is_checked_to_its_own_rounding():
     assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
 
 
-@pytest.mark.parametrize("case", ["written_read", "scaled_copies", "written_read_copy", "near_copies_0.1",
-                                  "near_copies_0.01"])
-def test_a_normalised_read_of_streams_refuses_the_gates_read_of_its_gradient(case):
+@pytest.mark.parametrize(("case", "kind"), [("written_read", "expand"), ("scaled_copies", "mix"),
+                                            ("written_read_copy", "expand"), ("near_copies_0.1", "expand"),
+                                            ("near_copies_0.01", "expand")])
+def test_a_normalised_read_of_streams_refuses_the_gates_read_of_its_gradient(case, kind):
     """Streams X_j = C_j b + s e read by gates and normalised: g is orthogonal to the read, so C's gradient, read along
     b (its copies' sum), loses (2a - a^2) cos^2(y^, b) of its mean square: all of it at s = 0 (executed gain exactly 0),
     1 - O(s^2) near it (executed W_post 0.98 / 0.10 at s = 0.1 / 0.01, predicted ~4.1 at both when dx was read as
     independent: 4x / 41x), an order-1 fraction at s = 1 (within budget at 64 seeds, not bounded). No share of the
-    stream sum bounds it: refused at every s, a one-iteration Sinkhorn of copies alike."""
+    stream sum bounds it: refused at C's copies (expand), at every s; a one-iteration Sinkhorn of copies at its mix's
+    weights."""
     for name in ("adam", "sgd"):
-        with pytest.raises(UnsupportedFirstStepError, match=RADIAL):
+        with pytest.raises(UnsupportedFirstStepError, match=directed(kind)):
             _predict(case, name)
 
 
@@ -968,7 +979,7 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
     `multi_stream` a gate value conditioned on the latent (`latent.valued`) carries its source's use correlation (1/64,
     token collisions) beside its entries' mean ratio (~0.9997, sigmoid values near 0.5), so (u - m^2) / (1 - m^2)
     reached -1500; at vocab 2 the mix exceeded 1 by 0.30, which `_correlation` refuses (`FirstStepRefused`). Each
-    fluctuation correlation the mix reads is now within [-1, 1]."""
+    fluctuation correlation the mix reads, before the stack's refusal, is now within [-1, 1]."""
     seen, original = [], mix_module.fluctuation
 
     def recorded(u, mean):
@@ -976,7 +987,7 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
         seen.append(float(np.max(np.abs(out))))
         return out
     monkeypatch.setattr(mix_module, "fluctuation", recorded)
-    with pytest.raises(UnsupportedFirstStepError, match=RADIAL):     # after the forward reads
+    with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):     # after the forward reads
         _predict("multi_stream", "adam")
     assert seen and max(seen) <= 1.0 + 1e-12
 
@@ -986,7 +997,7 @@ def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
     `ValueError` (a mixed use correlation of 1.30, from the rounding guard). It now reaches its backward's refusal; a
     Sinkhorn stack read whole derives within the quadrature's tolerance. Gains are not compared: they miss ~2x
     engine-wide at small vocabularies (todo O2: token collisions), before this reading too."""
-    with pytest.raises(UnsupportedFirstStepError, match=RADIAL):
+    with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):
         _predict("multi_stream_vocab2", "adam")
     predicted = _predict("mixed_biased_written_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated

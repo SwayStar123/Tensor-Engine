@@ -98,7 +98,6 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
 
-
     def backward(g):
         if g.along is None:
             raise UnsupportedFirstStepError(op.kind, op, "a weighted sum of correlated streams whose output gradient's "
