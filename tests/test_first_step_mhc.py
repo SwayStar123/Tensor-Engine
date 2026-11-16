@@ -21,6 +21,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.along import Along
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
@@ -419,7 +420,7 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
     gain_rule = gain.first_step
     monkeypatch.setattr(gain, "first_step", lambda self, op, xs, y, sc: dataclasses.replace(
         gain_rule(self, op, xs, y, sc), structured=False))
-    with pytest.raises(NotImplementedError, match="read.*correlated operands"):
+    with pytest.raises(FirstStepRefused, match="read.*correlated operands"):
         _predicted_read(graph)
 
 
@@ -452,7 +453,7 @@ def test_copies_through_an_undeclared_op_are_refused_at_a_read_of_the_streams(th
     vocab, d, n, kept = _undeclared_copies(g, through)
     gate = g.act(g.linear(g.norm(kept, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.norm(g.mix(gate, kept, n, "read"), "ln", gain=False), vocab, "head"))
-    with pytest.raises(NotImplementedError, match="reads the entries of kept along n.*correlated operands"):
+    with pytest.raises(FirstStepRefused, match="reads the entries of kept along n.*correlated operands"):
         _step(g, ADAM)
 
 

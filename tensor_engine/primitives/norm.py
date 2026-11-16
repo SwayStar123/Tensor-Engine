@@ -13,6 +13,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NO
                            Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
@@ -60,7 +61,6 @@ def inverse_bounded(dof: float, eps: float, ms: float) -> bool:
     """Whether E 1/(m + eps) over chi^2_dof rows of mean ``ms`` is set by typical uses: finite without eps (dof > 2),
     or eps >= ms, which bounds 1/(m + eps) within 2x of its at-mean value at every use."""
     return dof > 2 or eps >= ms
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 
 
 def _per_statistic(op, t, reduce):
@@ -131,8 +131,6 @@ def _eps(op, ctx=None) -> float:
 
 Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
-
-
 
 
 class Norm(Primitive):
@@ -689,8 +687,9 @@ class Norm(Primitive):
             if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0 \
                     and _outgrows(op, xs[0].value, xs[0].shape, coef, power, found[2]):
                 model.refuse(f"{name}: {found[0]}")
-            elif found is not None:
-                model.degenerate_at_init(name, found[0], found[2])
+                model.degenerate_at_init(name, None)
+            else:
+                model.degenerate_at_init(name, *(found[0], found[2]) if found else (None,))
         else:
             model.record_reach(name, _reach(op, xs[0].value, init, xs[0].shape, coef, power, eps))
         rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]

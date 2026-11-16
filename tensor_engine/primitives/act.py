@@ -167,7 +167,7 @@ class Act(Primitive):
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
-        f'(0) != 0: as small as its input), infinite where it has none there and its ends are away from 0; else not
+        f'(0) != 0: as small as its input), infinite where it has none there; else not
         derived (a zero interval, as ReLU's, puts mass at 0; f ~ x^p divides the order). Beyond 8 sigma the input law's
         tail, not the function, decides."""
         import torch

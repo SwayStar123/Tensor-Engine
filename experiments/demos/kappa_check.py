@@ -20,6 +20,7 @@ from experiments.demos import architecture_part
 from scipy import stats
 
 from tensor_engine import ADAM
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import REPLICAS, TAIL, VIRTUAL, executed, first_steps
@@ -49,7 +50,7 @@ def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL,
                             replace(model.shape, ratios={**model.shape.ratios, "width": float(r)}))
             try:
                 ex = executed(at, ADAM, name, **probe, seeds=range(seeds))
-            except ValueError as e:
+            except UnsupportedMeasurementError as e:
                 row["executed"][r] = {"refused": str(e)}
                 continue
             gap = (abs(ex.kappa - found.kappa) - z * ex.se) / found.error

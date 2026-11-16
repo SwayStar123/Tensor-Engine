@@ -829,12 +829,17 @@ class LimitModel:
         """At init, record ``x`` as the input of the rule producing ``name``; return the recorded one."""
         if self.at_init:
             self._init_inputs[name] = x
+        elif name not in self._init_inputs:
+            raise ValueError(f"{name}: a forward after init, but no init forward reached it")
         return self._init_inputs[name]
 
-    def degenerate_at_init(self, name: str, why: str, where=None) -> None:
-        """At init, record that the rule producing ``name`` degenerates at its input (``why``), on the entries of its
-        reach that ``where`` marks (None: all)."""
-        self._degenerate[name] = (why, where)
+    def degenerate_at_init(self, name: str, why: str | None, where=None) -> None:
+        """At init, record that the rule producing ``name`` degenerates at its input (``why``; None: it does not), on
+        the entries of its reach that ``where`` marks (None: all)."""
+        if why is None:
+            self._degenerate.pop(name, None)
+        else:
+            self._degenerate[name] = (why, where)
 
     def record_reach(self, name: str, reach) -> None:
         """After init, record the distance ratio (a float, or per entry) toward its nearest singularity (1 its edge) to
@@ -1096,6 +1101,8 @@ class LimitModel:
                 raise ValueError(f"logits {t.name!r}: weights shape {tuple(weights.shape)} cannot weight "
                                  f"physical target shape {tuple(expected)}")
             weight = weights[slices].to(self.dtype)
+            if weight.sum() == 0:
+                raise ValueError(f"logits {t.name!r}: weights are zero on every row this loss input reads")
             weight = (weight / weight.sum()).unsqueeze(-1)
         else:
             batch, positions = self._loss_rows(node)

@@ -20,7 +20,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -276,7 +276,7 @@ def test_a_feature_concat_of_parts_of_different_scale_is_refused():
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     joined = g.concat([h, g.act(h, "tanh", name="act")], (g.dim("both"),), "both")
     g.loss(g.linear(joined, g.dim("classes"), "W_out"))
-    with pytest.raises(NotImplementedError, match="concat.*feature parts of mean squares"):
+    with pytest.raises(FirstStepRefused, match="concat.*feature parts of mean squares"):
         predict(g, ADAM, {"in": 8, "width": 8, "both": 16, "classes": 3}, {}, 2, 3)
 
 

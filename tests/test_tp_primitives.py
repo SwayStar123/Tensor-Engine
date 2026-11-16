@@ -2536,7 +2536,7 @@ def test_unfold_keeps_its_other_hooks_refusals():
     calls = {
         "predict": (lambda: rule.predict(op, [], None),
                     f"{op.output.name}: unfold moment statistics are not implemented"),
-        "first_step": (lambda: rule.first_step(op, [], None, None), rule.first_step_excluded),
+        "first_step": (lambda: rule.first_step(op, [], None, None), "unfold requires first-step gradient statistics"),
         "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
                               f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
     }

@@ -539,6 +539,7 @@ class Tape:
                  resolution: Resolution | None = None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
+        self.reached: dict = {}             # the running backward pass's unsettled nodes (`_propagate`'s ``touched``)
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
@@ -597,19 +598,23 @@ class Tape:
     def _propagate(self, touched: dict, release: bool) -> None:
         """Pull back every entry, newest first; ``touched`` (id -> (node, name)) collects the nodes reached and keeps
         those not yet settled (`_settle`)."""
-        while self.entries:
-            entry = self.entries.pop()
-            g = entry.out.cotangent()
-            self.pending.clear()
-            pulled = g is not None and g.top is not None
-            pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
-            if pulled or entry.out.grad_refused:
-                self._pass_on(entry, pulls, touched)
-            # every consumer is pulled, so its cotangent is whole: settled after its inputs read its refusals
-            if (reached := touched.pop(id(entry.out), None)) is not None:
-                self._settle(*reached)
-            if release:
-                entry.out.release()
+        outer, self.reached = self.reached, touched
+        try:
+            while self.entries:
+                entry = self.entries.pop()
+                g = entry.out.cotangent()
+                self.pending.clear()
+                pulled = g is not None and g.top is not None
+                pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
+                if pulled or entry.out.grad_refused:
+                    self._pass_on(entry, pulls, touched)
+                # every consumer is pulled, so its cotangent is whole: settled after its inputs read its refusals
+                if (reached := touched.pop(id(entry.out), None)) is not None:
+                    self._settle(*reached)
+                if release:
+                    entry.out.release()
+        finally:
+            self.reached = outer
 
     def _pass_on(self, entry: _Entry, pulls: list, touched: dict) -> None:
         """Accumulate ``entry``'s pulls into its inputs, which read its output's refusals and those raised pulling."""
@@ -636,7 +641,7 @@ class Tape:
         """``fn(*inputs)``, a deterministic composition of this tape's operations, run without recording: its
         intermediate arrays are not kept. Its backward re-runs it recorded on copies of the inputs (with their
         refusals) and differentiates that, passing back each input's cotangent (its floor included) and its refusals
-        as the inner pass accumulated them; the inputs' own cotangents are settled by the outer pass."""
+        as the inner pass accumulated them; the outer pass settles the inputs and the nodes ``fn`` closes over."""
         if not self.recording:
             return fn(*inputs)
         self.recording = False
@@ -660,8 +665,8 @@ class Tape:
                 self._propagate(inner, release=True)
                 for c in copies:
                     inner.pop(id(c), None)
-                for reached in inner.values():
-                    self._settle(*reached)
+                for key, reached in inner.items():      # closed over by ``fn``: settled with its outer consumers
+                    self.reached.setdefault(key, reached)
             finally:
                 self.entries = outer
             for c, x in zip(copies, inputs):
@@ -870,7 +875,8 @@ class Tape:
                 if e in x.value.terms:
                     origins.append(x.value.terms[e].origin)
                     for c, p, d in x.value.terms[e].parts():
-                        keyed.setdefault((Parity.of(p), Families.of(d)), {})[i] = c
+                        cs = keyed.setdefault((Parity.of(p), Families.of(d)), {})
+                        cs[i] = cs[i] + c if i in cs else c
             parts = [(torch.cat([cs[i].expand(x.shape) if i in cs else x.zeros(self.dtype) for i, x in enumerate(xs)],
                                 dim), p, d) for (p, d), cs in keyed.items()]
             out.add_parts(e, parts, sum_origin(*origins))
