@@ -1,6 +1,6 @@
 /- A nondegenerate NE⊗OR⊤ witness: one matrix W used forward twice, g⁰ = W 1 / √n and g¹ = W h¹ / √n with the outer
    register h¹_α = n⁻¹ Σ_β tanh(g⁰_α g⁰_β), which couples every pair of rows (no function of finitely many moments).
-   Its kernels are pseudo-Lipschitz (`kernW_pl`), so `master_oneOrientation` applies to it. -/
+   Its kernels are pseudo-Lipschitz (`kernW_pl`), so `master_xO` applies to it. -/
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Programs.Outer.Embed
 import TensorEngine.Proofs.Programs.Outer.Limit
