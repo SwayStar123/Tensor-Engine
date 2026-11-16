@@ -295,6 +295,7 @@ lemma arcsine_sign_quadrants {α : Type*} [MeasurableSpace α] (μ : Measure α)
       simp only [integral_indicator_const (1 : ℝ) hA, integral_indicator_const (1 : ℝ) hB,
         integral_indicator_const (1 : ℝ) hC, integral_indicator_const (1 : ℝ) hD,
         smul_eq_mul, mul_one]
+      rfl
 
 private lemma arcsine_gaussian_neg_preserving :
     MeasurePreserving (fun x : ℝ => -x) (gaussianReal 0 1) (gaussianReal 0 1) := by
