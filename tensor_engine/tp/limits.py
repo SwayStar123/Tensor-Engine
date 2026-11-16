@@ -66,8 +66,13 @@ class LimitRule:
 
     def kernel_gain(self, gradient, h) -> tuple:
         """(coefficient, exponent) of the first step's a at init from its `kernel.Gradient` (`tp.kernel`; its expectations `tp.law`'s), ``h`` its
-        `Hyper`; exponent None: exactly zero."""
+        `Hyper`; exponent None: exactly zero. Linear in the held-out rows' gradient (`kernel.Gradient.at`)."""
         raise KernelRefused(f"{type(self).__name__}: no exact first-order gain")
+
+    def kernel_jump(self, gradient, h) -> str | None:
+        """Why the first step's b is not read off the gradient's leading law (the update jumps where the leading
+        gradient entry is zero with positive probability, its lower orders deciding it there), else None."""
+        return None
 
 
 def _bilinear(gradient, scale: float, exp: Fraction) -> tuple:
@@ -256,12 +261,10 @@ class AdamEntrywise(LimitRule):
         k = len(gradient.factors)
         if not k:
             return None, None
-        order = sum(gradient.exp(i) for i in range(k))
-        eps = _stored_eps(h)
+        order, eps, damp = _regime(gradient, h)
         scale, exp = h.lr.coef * h.mult.coef, h.lr.exp + h.mult.exp
         if eps is not None and eps.exp > order:
             return _bilinear(gradient, scale / eps.coef, exp - eps.exp)
-        damp = eps.coef if eps is not None and eps.exp == order else 0.0
         kinds = [gradient.kind(i) for i in range(k)]
         if kinds.count("gaussian") == 1 and kinds.count("constant") == k - 1:
             value, particles = _closed(gradient, kinds.index("gaussian"), damp)
@@ -274,6 +277,38 @@ class AdamEntrywise(LimitRule):
                                 "deterministic): E[X psi(Y)] is over a non-Gaussian law of dimension "
                                 f"{gradient.dimension}")
         return value * scale, exp + order + particles
+
+    def kernel_jump(self, gradient, h):
+        """The sign step (eps below the gradient's order) on entries whose leading gradient Y is zero with positive
+        probability: there sign reads Y's lower orders, which the law does not carry, and b's E psi(Y)^2 moves at O(1).
+        The kernel's factor functions are analytic (`activations.Activation.strip`), so Y is zero with positive
+        probability only where its law is degenerate: one Gaussian factor given the rest with V = 0, every factor
+        deterministic with Y = 0 (two Gaussian factors with V = 0 a.s. are refused for a, `expectation.sign_gain`)."""
+        if not gradient.factors:
+            return None
+        order, eps, damp = _regime(gradient, h)
+        if damp or eps is not None and eps.exp > order:
+            return None
+        kinds = [gradient.kind(i) for i in range(len(gradient.factors))]
+        if kinds.count("gaussian") == 1 and kinds.count("constant") == len(kinds) - 1:
+            _, size, _, _ = _given_rest(gradient, kinds.index("gaussian"))      # Y's variance V per entry
+        elif kinds.count("constant") == len(kinds):
+            size = _sums(gradient)[1].map(np.abs)
+        else:
+            return None
+        zero = int((size.v <= size.e).sum())
+        if not zero:
+            return None
+        return (f"Adam's sign step (eps below the gradient's order) on {zero} of {size.v.size} gradient entries whose "
+                "leading coefficient is zero with positive probability: sign reads their lower orders there, which the "
+                "law does not carry, so b (through E psi^2) is not determined")
+
+
+def _regime(gradient, h) -> tuple:
+    """(the gradient's order, the effective eps, the damping at that order: 0 below it)."""
+    order = sum(gradient.exp(i) for i in range(len(gradient.factors)))
+    eps = _stored_eps(h)
+    return order, eps, eps.coef if eps is not None and eps.exp == order else 0.0
 
 
 def _deterministic(gradient, skip: int | None = None) -> tuple:
@@ -305,9 +340,9 @@ def _psi_mean(v, damp: float):
     return Num(mean, np.where(live, np.asarray(error) + mean / safe * v.e, 0.0))
 
 
-def _closed(gradient, g: int, damp: float) -> tuple:
+def _given_rest(gradient, g: int) -> tuple:
     """One Gaussian factor (covariance Pi over rows), the rest deterministic (q per row and entry): per entry
-    C = q_H^T Pi q_S, V = q_S^T Pi q_S, the sum over entries of C E psi'(sqrt(V) Z) times the particles' sizes."""
+    C = q_H^T Pi q_S and V = q_S^T Pi q_S, the particles' sizes' product and count."""
     from .law import Num
     pi, base = gradient.cov(g)
     q, b, particles = _deterministic(gradient, skip=g)
@@ -316,16 +351,26 @@ def _closed(gradient, g: int, damp: float) -> tuple:
     held, step = q.map(lambda x: x * gradient.held[:, None]), q.map(lambda x: x * gradient.step[:, None])
     c = (held.T @ pi @ step).map(np.diagonal)
     v = (step.T @ pi @ step).map(np.diagonal)
-    total = (c * _psi_mean(v, damp)).map(np.sum) * (base * b)
-    return total, particles + 1
+    return c, v, base * b, particles + 1
+
+
+def _closed(gradient, g: int, damp: float) -> tuple:
+    """`_given_rest`'s sum over entries of C E psi'(sqrt(V) Z) times the particles' sizes."""
+    c, v, size, particles = _given_rest(gradient, g)
+    return (c * _psi_mean(v, damp)).map(np.sum) * size, particles
+
+
+def _sums(gradient) -> tuple:
+    """Every factor deterministic: X and Y per entry (the held-out and step rows' sums), the particles' sizes'
+    product and count."""
+    q, base, particles = _deterministic(gradient)
+    return q.map(lambda a: a[gradient.held].sum(0)), q.map(lambda a: a[gradient.step].sum(0)), base, particles
 
 
 def _explicit(gradient, damp: float) -> tuple:
-    """Every factor deterministic: sum over entries of X psi(Y), X and Y the held-out and step rows' sums."""
+    """Every factor deterministic: sum over entries of X psi(Y)."""
     from .law import Num
-    q, base, particles = _deterministic(gradient)
-    x = q.map(lambda a: a[gradient.held].sum(0))
-    y = q.map(lambda a: a[gradient.step].sum(0))
+    x, y, base, particles = _sums(gradient)
     psi = y.v / (np.abs(y.v) + damp) if damp else np.sign(y.v)
     if damp:
         slope = damp / (np.abs(y.v) + damp) ** 2

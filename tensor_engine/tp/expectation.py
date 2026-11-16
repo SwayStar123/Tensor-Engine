@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache, wraps
 
 import numpy as np
 from scipy.special import erfc, gammaln
@@ -180,6 +181,32 @@ def damped_derivative_mean(v, eps, tol=1e-12):
     return np.where(general, k / s, degenerate), np.where(general, err / s, 0.0)
 
 
+class _Value:
+    """An array hashed and compared by value: a memo key."""
+
+    def __init__(self, a):
+        self.a = np.asarray(a, dtype=float)
+        self.key = (self.a.shape, self.a.tobytes())
+
+    def __hash__(self):
+        return hash(self.key)
+
+    def __eq__(self, other):
+        return self.key == other.key
+
+
+def _by_value(fn):
+    """``fn`` of arrays (and a float tolerance) memoised by their values (one law read by many held-out seeds: the
+    kernel's b, `tp.kernel._tangents`); its results read only."""
+    cached = lru_cache(maxsize=256)(lambda *keys: fn(*(k.a if isinstance(k, _Value) else k for k in keys)))
+
+    @wraps(fn)
+    def memoised(*args):
+        return cached(*(a if isinstance(a, float) else _Value(a) for a in args))
+    return memoised
+
+
+@_by_value
 def _mixture(lam, mu, tol):
     """(int_0^inf prod_j (1 + 2 s^2 lam_j)^{-1/2} (1 + 2 s^2 mu)^{-1} ds, error) for lam (..., k), mu (..., q).
 
@@ -202,6 +229,7 @@ def _mixture(lam, mu, tol):
                  lambda u, h: h * np.exp(log_k + (1 - m) * u) / -np.expm1(-(m - 1) * h), tol)
 
 
+@_by_value
 def _whitened(B, Pi):
     """(lam, R): g = R z' with z' ~ N(0, I) and g^T B g = sum_i lam_i z'_i^2; lam at rounding level set to 0."""
     lmat = _whiten(np.asarray(Pi, dtype=float))

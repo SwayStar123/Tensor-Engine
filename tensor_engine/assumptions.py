@@ -592,6 +592,17 @@ KERNEL_FIRST_ORDER_ERROR = Stated(
     "bound on eps's part of the step (|psi - sign| <= min(1, eps / |y|)), a model term, not a numerical one.",
 )
 
+READOUT_CURVATURE_FREE = Stated(
+    "readout curvature free",
+    "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (H the cross-entropy "
+    "Hessian at the r^0 logits): the network-curvature part <grad_f L, d^2 f / dc^2> is zero at r^0 when the readout "
+    "is untied, centred and sign-symmetric at init and not read forward (odd in it, independent of the forward: TP2's "
+    "BP-like condition, TP4's prop:Zdotdx0). Checked from structure: the loss input is a plain linear readout's output "
+    "(nothing curved after it), its weight not read upstream of its input (tied: refused) and an i.i.d. centred "
+    "Gaussian draw or zero (else refused). Stated: that the vanishing carries from Z-dot to the step's second "
+    "derivative at r^0, not proved in the engine.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
