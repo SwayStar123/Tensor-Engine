@@ -59,10 +59,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
-  - **O9 The routed product's correlation.** ρ is derived (P78 round 2, findings 2026-11-16; no rule reads it). Open: P > 1
-    joint width, μP at finite η, ρ∞'s value, c₁'s sign map; record the training row's two causes
-    (findings 2026-11-15: the members' √k term's base-constant crossover, the weights' unattained alignment) as
-    undetermined, so the gate stops flagging it.
+  - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
+    reads it). Open:
+    - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
+    - The engine's executed table (D ≤ 32 < V = 64, η = 0.1) is in no derived regime.
+    - C at the engine's φ (P107 evaluates φ = id only).
+    - The k-limit of μP ρ (T_V falls with k at fixed V).
+    - Adam with raw routing (saturation scales do not cancel, P117 §8).
+    - Record the training row's two causes (findings 2026-11-15: the members' √k term's base-constant crossover, the
+      weights' unattained alignment) as undetermined, so the gate stops flagging it.
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
     underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
     response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
@@ -231,8 +236,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/tp_calculator.md` "The limit as the reference"
 - **MoE granularity, open (task 132).** Goal 3, module conformance along g, is not done. The training-reading routed
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
-  correlation ρ is derived, P > 1 joint width open (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
-  conservative, not maximal, where ρ k << 1.
+  correlation ρ is derived at P = 1, P > 1 open (O9); on unnormalised routes the coefficients reading it (W_down's
+  lr) are conservative, not maximal, where ρ k << 1.
 - **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
   map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
   term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a

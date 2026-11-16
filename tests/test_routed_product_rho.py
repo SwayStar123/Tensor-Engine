@@ -1,7 +1,8 @@
-"""The routed product's correlation rho (P78): `route.ALIGNED_ROUTED_PRODUCT` states it derived; its count 1 + rho (k - 1)
-lies in [0, k]. Verified on the shipped `torch_ops.route`: rho_0 = E sum_{e != f} <X_e, X_f> / ((k - 1) E sum_e |X_e|^2)
-for X_e = ds_e dv_e, the first-order change of one sign step (a jvp, eta -> 0) of a block with scores sqrt(softplus(R x)),
-values B (silu(G x) U x), selection held, loss = cross-entropy of the stream plus the routed sum through W."""
+"""The routed product's correlation rho: `route.ALIGNED_ROUTED_PRODUCT`'s regimes, verified on the shipped
+`torch_ops.route`. rho_0 = E sum_{e != f} <X_e, X_f> / ((k - 1) E sum_e |X_e|^2) for X_e = ds_e dv_e, the first-order
+change of one sign step (a jvp, eta -> 0) of a block with scores sqrt(softplus(R x)), values B (silu(G x) U x),
+selection held, loss = cross-entropy of the stream plus the routed sum through W; the count is 1 + rho_0 (k - 1)."""
+import functools
 import math
 
 import numpy as np
@@ -12,77 +13,88 @@ from scipy import integrate, stats
 from scipy.special import expit
 from torch.func import jvp
 
-from tensor_engine import torch_ops
+from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
 
 DTYPE = torch.float64
 HALF_NORMAL = math.sqrt(2 / math.pi)         # E|u| for u ~ N(0, 1)
+GROUPS = ("E", "R", "G", "U", "B", "W")
 
 
 def _phi(z):
     return F.softplus(z).sqrt()
 
 
-def _members(theta, toks, cfg):
-    """Scores (P, N) and values (P, N, D) of every member."""
-    x = theta["E"][:, toks].T
-    hidden = F.silu(torch.einsum("nfd,pd->pnf", theta["G"], x)) * torch.einsum("nfd,pd->pnf", theta["U"], x)
-    return _phi(x @ theta["R"].T), torch.einsum("ndf,pnf->pnd", theta["B"], hidden)
+def _members(theta, toks):
+    """Scores (S, P, N) and values (S, P, N, D) of every member, S seeds at once."""
+    x = torch.gather(theta["E"].transpose(1, 2), 1, toks[..., None].expand(-1, -1, theta["E"].shape[1]))
+    hidden = (F.silu(torch.einsum("snfd,spd->spnf", theta["G"], x))
+              * torch.einsum("snfd,spd->spnf", theta["U"], x))
+    return _phi(torch.einsum("snd,spd->spn", theta["R"], x)), torch.einsum("sndf,spnf->spnd", theta["B"], hidden)
 
 
-def _one_seed(cfg, seed):
-    """(sum over positions of |sum_e X_e|^2 - sum_e |X_e|^2, sum_e |X_e|^2) for one draw."""
+def _batch(cfg, seeds, gen):
+    """Per seed of a batch: (sum over positions of |sum_e X_e|^2 - sum_e |X_e|^2, sum_e |X_e|^2)."""
     D, V, P, k, N, F_ = (cfg[key] for key in ("D", "V", "P", "k", "N", "F"))
-    gen = torch.Generator().manual_seed(seed)
-    sd = cfg["sig"]
-    draw = lambda *shape, s: torch.randn(*shape, generator=gen, dtype=DTYPE) * s
-    theta = dict(E=draw(D, V, s=sd["E"]), R=draw(N, D, s=sd["r"]), G=draw(N, F_, D, s=sd["in"]),
-                 U=draw(N, F_, D, s=sd["in"]), B=draw(N, D, F_, s=sd["out"]), W=draw(V, D, s=sd["W"]))
-    toks = torch.randint(V, (P,), generator=gen)
-    labels = torch.randint(V, (P,), generator=gen)
-    index = _members(theta, toks, cfg)[0].topk(k, dim=-1).indices
+    shapes = dict(E=(D, V), R=(N, D), G=(N, F_, D), U=(N, F_, D), B=(N, D, F_), W=(V, D))
+    theta = {name: torch.randn(seeds, *shapes[name], generator=gen, dtype=DTYPE) * cfg["sig"][name] for name in GROUPS}
+    toks = torch.randint(V, (seeds, P), generator=gen)
+    labels = torch.randint(V, (seeds, P), generator=gen)
+    index = _members(theta, toks)[0].topk(k, dim=-1).indices
 
-    def loss(t):
-        scores, values = _members(t, toks, cfg)
-        out = t["E"][:, toks].T + torch_ops.route(scores, values, k, normalize=False, index=index)
-        return F.cross_entropy(out @ t["W"].T, labels)
+    def loss(t):        # the seeds' losses summed: each seed's gradient is its own (times P, which a sign drops)
+        scores, values = _members(t, toks)
+        x = torch.gather(t["E"].transpose(1, 2), 1, toks[..., None].expand(-1, -1, D))
+        out = x + torch_ops.route(scores, values, k, normalize=False, index=index)
+        return F.cross_entropy(torch.einsum("svd,spd->spv", t["W"], out).reshape(-1, V), labels.reshape(-1),
+                               reduction="sum")
 
     leaves = {name: value.clone().requires_grad_() for name, value in theta.items()}
     grads = torch.autograd.grad(loss(leaves), list(leaves.values()))
-    lam = cfg.get("lam", {})
-    step = {name: -lam.get(name, 1.0) * torch.sign(grad) for name, grad in zip(leaves, grads)}
-    if cfg["frozen_E"]:
-        step["E"] = torch.zeros_like(step["E"])
-    _, (ds, dv) = jvp(lambda t: _members(t, toks, cfg), (theta,), (step,))
+    step = {name: -cfg["rates"][name] * torch.sign(grad) for name, grad in zip(leaves, grads)}
+    _, (ds, dv) = jvp(lambda t: _members(t, toks), (theta,), (step,))
     total = torch_ops.route(ds, dv, k, normalize=False, index=index)             # sum_e ds_e dv_e
-    diagonal = torch_ops.route(ds * ds, (dv * dv).sum(-1), k, normalize=False, index=index)
-    return ((total * total).sum() - diagonal.sum()).item(), diagonal.sum().item()
+    diagonal = torch_ops.route(ds * ds, (dv * dv).sum(-1), k, normalize=False, index=index).sum(-1)
+    return (total * total).sum((-2, -1)) - diagonal, diagonal
 
 
-def _rho(cfg, seeds, start=0):
-    """rho_0 as a ratio of expectations (not a mean of per-seed ratios) and its delta-method standard error."""
-    draws = torch.tensor([_one_seed(cfg, seed) for seed in range(start, start + seeds)], dtype=DTYPE)
-    cross, diagonal = draws[:, 0], draws[:, 1]
+def _rho(cfg, seeds, start):
+    """rho_0 as a ratio of expectations (not a mean of per-seed ratios) and its delta-method standard error; ``start``
+    seeds the run (distinct runs take distinct starts, so they are independent)."""
+    gen = torch.Generator().manual_seed(start)
+    batch = max(1, 2_000_000 // (cfg["N"] * cfg["D"] * cfg["F"] * cfg["P"]))
+    draws = [_batch(cfg, min(batch, seeds - done), gen) for done in range(0, seeds, batch)]
+    cross, diagonal = (torch.cat(column) for column in zip(*draws))
     ratio = cross.sum() / diagonal.sum()
     error = (cross - ratio * diagonal).std() * math.sqrt(seeds) / diagonal.sum()
     return (ratio / (cfg["k"] - 1)).item(), (error / (cfg["k"] - 1)).item()
 
 
-def _wide_cfg(D, V, P, k, kappa, F_, frozen_E=False, lam=None):
-    """Unit-scale variances of the fixed-width regime: input weights D^-1/2, outputs F^-1/2, `k / kappa` members;
-    `lam` the per-group step multipliers."""
-    return dict(D=D, V=V, P=P, k=k, N=round(k / kappa), F=F_, frozen_E=frozen_E, lam=lam or {},
-                sig=dict(E=1.0, r=D ** -0.5, **{"in": D ** -0.5}, W=D ** -0.5, out=F_ ** -0.5))
+def _calibration(null_cfg, seeds, start, replicates=20):
+    """The factor on `_rho`'s standard error at an operating point, from replicates of its exact null (rho_0 = 0 at
+    every size): the z-scores' root mean square at its upper 95% bound (heavy-tailed draws make the delta method
+    understate it). Their mean is within 3 standard errors of 0: the ratio has no bias."""
+    z = np.array([mean / error for mean, error in (_rho(null_cfg, seeds, start + i) for i in range(replicates))])
+    assert abs(z.mean()) < 3 * z.std(ddof=1) / math.sqrt(replicates), z
+    return math.sqrt((z * z).sum() / stats.chi2.ppf(0.05, replicates))
 
 
-def _s7_cfg(k):
-    """D = P = F = 1, V = 2, kappa = 1, every variance 1."""
-    return dict(D=1, V=2, P=1, k=k, N=k, F=1, frozen_E=False, sig=dict(E=1.0, r=1.0, W=1.0, out=1.0, **{"in": 1.0}))
+def _model(D, V, P, k, kappa, F_, frozen_E=False, sig=None, rates=None):
+    """`k / kappa` members; unit-scale init (P78's: stream 1, input weights D^-1/2, outputs F^-1/2, readout D^-1/2)
+    unless ``sig``; unit steps unless ``rates`` (per-group step multipliers)."""
+    sig = sig or dict(E=1.0, R=D ** -0.5, G=D ** -0.5, U=D ** -0.5, B=F_ ** -0.5, W=D ** -0.5)
+    rates = {**dict.fromkeys(GROUPS, 1.0), **(rates or {}), **({"E": 0.0} if frozen_E else {})}
+    return dict(D=D, V=V, P=P, k=k, N=round(k / kappa), F=F_, sig=sig, rates=rates)
+
+
+def _s7_cfg(k, frozen_E=False):
+    """P78 section 7: D = P = F = 1, V = 2, kappa = 1, every variance 1."""
+    return _model(1, 2, 1, k, 1.0, 1, frozen_E, sig=dict.fromkeys(GROUPS, 1.0))
 
 
 def _r_star(step=1e-3, radius=9.0):
-    """r* = A / B of P78 (56): A = E_x (E[C | x])^2, B = E (O^2 + C^2), by a trapezoid rule on the Gaussian density (nodes
-    on the kinks at 0). The (u, b) expectations are exact (O and C are polynomials in |u|, |b|, half-normal moments)
-    and r, g enter separately, so per x there are two 1-D integrals, over r and over g."""
+    """r* = A / B of P78 (56): A = E_x (E[C | x])^2, B = E (O^2 + C^2), by a trapezoid rule on the Gaussian density
+    (nodes on the kinks at 0). The (u, b) expectations are exact (O and C are polynomials in |u|, |b|, half-normal
+    moments) and r, g enter separately, so per x there are two 1-D integrals, over r and over g."""
     h = HALF_NORMAL
     grid = np.arange(-radius, radius + step / 2, step)
     density = np.exp(-grid ** 2 / 2) / math.sqrt(2 * math.pi) * step
@@ -110,48 +122,39 @@ def _r_star(step=1e-3, radius=9.0):
     return float(numerator / total_both)
 
 
-def _intercept(ks, rho):
-    """Weighted least squares of rho_0(k) = c0 + c1 k^-1/2 + c2 k^-1 over `ks`: c0, its standard error, c1."""
-    design = np.array([[1.0, k ** -0.5, 1 / k] for k in ks])
-    weight = np.array([1 / rho[k][1] for k in ks])[:, None]
-    covariance = np.linalg.inv((design * weight ** 2).T @ design)
-    c0, c1, _ = covariance @ (design * weight ** 2).T @ np.array([rho[k][0] for k in ks])
-    return c0, math.sqrt(covariance[0, 0]), c1
-
-
 @pytest.mark.slow
-def test_rho_tends_to_r_star_and_the_count_grows_with_k():
-    """P78 section 7 (D = P = F = 1, V = 2, kappa = 1, a trained stream): rho_0(k) falls to r* > 0, the quadrature of (56),
-    so the count 1 + rho_0 (k - 1) grows without bound: the aligned gain k is attained in exponent. The approach is
-    k^-1/2 with a k^-1 correction (the pure k^-1/2 fit misses r* by more than 3 standard errors): the intercept of
-    c0 + c1 k^-1/2 + c2 k^-1 (the expansion's next term) fitted over k = 32 ... 2048 is positive beyond 3 and within two
-    standard errors of r*."""
+def test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k():
+    """P78 section 7 (D = P = F = 1, V = 2, kappa = 1, a trained stream): rho_0(k) -> r* = A / B > 0 (57), so the count
+    1 + rho_0 (k - 1) grows as k, faster than sqrt(k): count(4k) > 2 count(k) beyond 3 calibrated standard errors from
+    k = 128 to 2048 (calibrated on the frozen stream: rho_0 = 0 exactly at D = P = 1, P117 (68)). No finite-k
+    tolerance: P78 (60)'s bound is vacuous at every k run here (delta_d >= B to k ~ 6000; below r* only past k ~ 1.6e5),
+    and the approach is k^-1/2 only from k ~ 512 (findings 2026-11-16)."""
     r_star = _r_star()
-    assert 0.02 < r_star < 0.023, r_star                  # pins the quadrature to the report's Monte Carlo 0.0221 +- 0.0002
-    ks = (32, 128, 512, 2048)
-    rho = {k: _rho(_s7_cfg(k), 3000) for k in ks}
-    c0, c0_error, c1 = _intercept(ks, rho)
-    assert c0 > 3 * c0_error and c1 > 0, (c0, c0_error, c1)           # r* > 0: the count grows as k
-    assert abs(c0 - r_star) <= 2 * c0_error, (c0, c0_error, r_star)
-    counts = [1 + rho[k][0] * (k - 1) for k in ks]
-    assert all(a < b for a, b in zip(counts, counts[1:])), counts
-    assert counts[-1] > 0.5 * r_star * (ks[-1] - 1), counts
+    assert abs(r_star - _r_star(step=2e-3, radius=12.0)) < 1e-7, r_star        # step and radius converged
+    assert abs(r_star - 0.0214773) < 1e-6, r_star     # 8e8-sample Monte Carlo of (56): 0.021442 +- 0.000077
+    ks, seeds = (128, 512, 2048), 4000
+    count = {}
+    for k in ks:
+        factor = _calibration(_s7_cfg(k, frozen_E=True), seeds, start=10_000 * k)
+        mean, error = _rho(_s7_cfg(k), seeds, start=k)
+        count[k] = 1 + mean * (k - 1), factor * error * (k - 1)
+    for small, large in zip(ks, ks[1:]):
+        (low, low_error), (high, high_error) = count[small], count[large]
+        assert high - 2 * low > 3 * math.hypot(high_error, 2 * low_error), count
 
 
 @pytest.mark.slow
 def test_rho_is_positive_with_a_trained_stream_and_not_distinguishable_from_zero_frozen():
     """P78 section 6 / 8 (D = 2, P = V = 4, F = 2, kappa = 1/2, k = 64): rho_0 > 0 when the stream is trained (it feeds
-    scores and values), indistinguishable from 0 when it is frozen (count -> 1 + C, |C| small). The standard error is calibrated on the exact null of P78 (19) (P = 1,
-    V = 2, a frozen stream: rho_0 = 0 at every size): its replicates' z-scores stay within 3.5, so the frozen
-    reading is judged on the same scale."""
-    k = 64
-    null = [_rho(_wide_cfg(2, 2, 1, 8, 0.5, 2, frozen_E=True), 300, start=300 * i) for i in range(10)]
-    z = [mean / error for mean, error in null]
-    assert max(abs(v) for v in z) < 3.5 and abs(np.mean(z)) < 1.5, z
-    trained, trained_error = _rho(_wide_cfg(2, 4, 4, k, 0.5, 2), 1500, start=20000)
-    frozen, frozen_error = _rho(_wide_cfg(2, 4, 4, k, 0.5, 2, frozen_E=True), 1500, start=20000)
-    assert trained / trained_error > 5, (trained, trained_error)
-    assert abs(frozen / frozen_error) < 3.5 and frozen < trained / 5, (frozen, frozen_error, trained)
+    scores and values), indistinguishable from 0 when it is frozen (count -> 1 + C, |C| small). Standard errors
+    calibrated on the exact null of P78 (19) (P = 1, V = 2, a frozen stream: rho_0 = 0 at every size) at the same width,
+    members and seeds."""
+    k, seeds = 64, 1500
+    factor = _calibration(_model(2, 2, 1, k, 0.5, 2, frozen_E=True), seeds, start=1000)
+    trained, trained_error = _rho(_model(2, 4, 4, k, 0.5, 2), seeds, start=1)
+    frozen, frozen_error = _rho(_model(2, 4, 4, k, 0.5, 2, frozen_E=True), seeds, start=2)
+    assert trained > 5 * factor * trained_error, (trained, trained_error, factor)
+    assert abs(frozen) < 3 * factor * frozen_error and frozen < trained / 5, (frozen, frozen_error, trained)
 
 
 def _gauss(f):
@@ -159,9 +162,9 @@ def _gauss(f):
 
 
 def _plateau(V, k, N, gamma, b, samples=2_000_000, batch=200_000):
-    """P117 Theorem 4A (eq. 22, 25-30, 41-42), P = 1, frozen stream, F / D = gamma: rho -> K / (K + J) T_V, with the B
-    group's step b = 1 under mu-P and gamma under equal steps. K, J by quadrature, T_V by Monte Carlo over the top-k
-    scores, the value signs and the softmax residual."""
+    """P117 Theorem 4A (eq. 18-23), P = 1, frozen stream, F / D = gamma, rates r_0 / D, 1 / D, 1 / D, b / F (router, G,
+    U, B): rho -> K / (K + J) T_V. K, J by quadrature, T_V by Monte Carlo over the top-k scores, the value signs and
+    the softmax residual."""
     silu = lambda q: q * expit(q)
     dsilu = lambda q: expit(q) * (1 + q * (1 - expit(q)))
     q_a = _gauss(lambda q: silu(q) ** 2)
@@ -189,33 +192,54 @@ def _plateau(V, k, N, gamma, b, samples=2_000_000, batch=200_000):
     return share * (ratio / (k - 1)).item(), share * (error / (k - 1)).item()
 
 
-def _mup_lam(D, F_):
-    return dict(R=1 / D, G=1 / D, U=1 / D, B=1 / F_, W=1 / D)
+@functools.cache
+def _engine_rules():
+    """The engine's Adam rules (effective init and lr, by group) on the simulated block with a frozen stream: axes D
+    (stream) and F (expert hidden) apart."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", D=1), g.dim("ff", F=1)
+    experts, topk = g.dim("experts", base_size=4), g.dim("topk", base_size=2)
+    x = g.linear(g.input("tokens", vocab), d, "E")
+    scores = g.act(g.linear(x, experts, "R"), "sqrt_softplus", "scores")
+    gate = g.act(g.grouped(x, experts, ff, "G"), "silu", "gate")
+    y = g.grouped(g.mul(gate, g.grouped(x, experts, ff, "U"), "glu"), experts, d, "B")
+    g.loss(g.linear(g.add(x, g.route(scores, y, experts, topk, "routed", normalize=False), "res"), vocab, "W"))
+    g.freeze("E")
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    return {name: (rules[name].init_std + rules[name].multiplier,
+                   None if rules[name].lr is None else rules[name].lr + rules[name].multiplier) for name in GROUPS}
+
+
+def _block(D, F_, V, rule):
+    """P = 1, k = 2 of N = 4, a frozen stream; init and (``rule`` "mup") per-group rates the engine's, else unit steps.
+    The readout's init is P117's N(0, 1 / D) (the engine's D^-1 sends the logits to 0, outside Theorem 4A)."""
+    sizes = dict(D=D, F=F_)
+    rules = _engine_rules()
+    sig = {name: rules[name][0].value(sizes) for name in GROUPS} | dict(W=D ** -0.5)
+    rates = {name: rules[name][1].value(sizes) for name in ("R", "G", "U", "B")} if rule == "mup" else None
+    return _model(D, V, 1, 2, 0.5, F_, frozen_E=True, sig=sig, rates=rates)
 
 
 @pytest.mark.slow
-def test_mup_joint_width_rho_is_a_constant_in_width():
-    """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2, F = D, per-group mu-P step multipliers: B at 1/F, G, U, router
-    and readout at 1/D): rho_0 tends to K / (K + J) T_V (about 0.0345), a nonzero constant in D, not c / D. Every width
-    is within 3 standard errors of it, the widths agree with one another (chi-square over D = 16 ... 256), and the
-    pooled value is positive beyond 5 standard errors. At F = D mu-P and equal steps coincide, so a second check at
-    F = D / 4 (D = 32), where they differ (0.0214 against 0.0092), runs both rules against their own predictions."""
-    predicted, predicted_error = _plateau(8, 2, 4, 1.0, 1.0)
-    widths = {16: 8000, 32: 8000, 64: 8000, 128: 4000, 256: 2000}
-    measured = {D: _rho(_wide_cfg(D, 8, 1, 2, 0.5, D, frozen_E=True, lam=_mup_lam(D, D)), seeds, start=seeds)
-                for D, seeds in widths.items()}
-    values = np.array([m for m, _ in measured.values()])
-    errors = np.array([e for _, e in measured.values()])
-    z = (values - predicted) / np.hypot(errors, predicted_error)
-    assert np.all(np.abs(z) < 3), (measured, predicted, predicted_error)
-    pooled = (values / errors ** 2).sum() / (1 / errors ** 2).sum()
-    pooled_error = (1 / errors ** 2).sum() ** -0.5
-    assert pooled / pooled_error > 5, (pooled, pooled_error)
-    assert (((values - pooled) / errors) ** 2).sum() < 13.3, (measured, pooled)       # chi-square(4), p = 0.01
-    D, F_, gamma = 32, 8, 0.25
-    mup = _rho(_wide_cfg(D, 8, 1, 2, 0.5, F_, frozen_E=True, lam=_mup_lam(D, F_)), 40000, start=50000)
-    equal = _rho(_wide_cfg(D, 8, 1, 2, 0.5, F_, frozen_E=True), 40000, start=50000)
-    for (value, error), (target, target_error) in ((mup, _plateau(8, 2, 4, gamma, 1.0)),
-                                                   (equal, _plateau(8, 2, 4, gamma, gamma))):
-        assert abs(value - target) < 3 * math.hypot(error, target_error), (value, error, target, target_error)
-    assert mup[0] - equal[0] > 3 * math.hypot(mup[1], equal[1]), (mup, equal)
+def test_mup_rho_holds_its_level_where_equal_steps_fall_as_one_over_d():
+    """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2) under the engine's Adam rates (`_engine_rules`) and under
+    equal steps: rho_0 -> K / (K + J) T_V at F / D = gamma, with B's step b = 1 (the engine's) or gamma (equal). At
+    fixed F = 8 from D = 32 to 128 equal steps fall as 1 / D (c(F) / D, P106), while the engine's rates hold rho at
+    Theta(1) (-> A^2 / (A^2 + J) T_V as gamma -> 0). Every run is within 3 calibrated standard errors of its gamma's
+    limit (F = 8 is finite: the theorem's F -> inf is the approximation), equal steps fall, and the engine's rates fall
+    by less than 1 / D. Standard errors calibrated on V = 2 (T_2 = 0, P117 (24)) at a tenth of the seeds (smaller
+    samples skew more: conservative)."""
+    rho, start = {}, 100
+    for D, seeds in ((32, 80000), (128, 40000)):
+        gamma = 8 / D
+        for rule in ("mup", "equal"):
+            start += 100
+            factor = _calibration(_block(D, 8, 2, rule), seeds // 10, start=10 * start)
+            value, error = _rho(_block(D, 8, 8, rule), seeds, start=start)
+            rho[D, rule] = value, factor * error
+            target, target_error = _plateau(8, 2, 4, gamma, 1.0 if rule == "mup" else gamma)
+            assert abs(value - target) < 3 * math.hypot(factor * error, target_error), (D, rule, rho, target)
+    (equal_32, e32), (equal_128, e128) = rho[32, "equal"], rho[128, "equal"]
+    (mup_32, m32), (mup_128, m128) = rho[32, "mup"], rho[128, "mup"]
+    assert equal_32 - equal_128 > 3 * math.hypot(e32, e128), rho
+    assert mup_128 - mup_32 / 4 > 3 * math.hypot(m128, m32 / 4), rho

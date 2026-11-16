@@ -3,13 +3,34 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-16 — The routed product's ρ is derived; the fitted 1/16 is retracted
+## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
-P78 and its round-2 referee (`cl-referee-p78`, `cl-referee-routed-r2`): at fixed width ρ → ρ∞ > 0 with a trained
-stream (r* = 0.0215 at D = P = F = 1, V = 2, so the count grows as k); with a frozen stream the count → 1 + C. The
-fitted c ≈ 1/16 was a D = 2, finite-η slope. Round-2 corrections: c can be negative (c₁ < 0 at A = V = P = 2, k = 2),
-and under μP rates ρ = Θ(1) (K/(K+J)·T_V = 0.0345 at V = 8, F = D; 0.032–0.036 measured at D = 16…256), while
-ρ = c(F)/D holds only for equal steps. No coefficient moves. Regression: `tests/test_routed_product_rho.py`.
+P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
+- **Trained stream, fixed width, k → ∞:** ρ → ρ∞ > 0 (P117 Thm 6B), so the count grows as k. P78 §7's example
+  (D = P = F = 1, V = 2) has r* = 𝒜/ℬ = 0.021477 by quadrature of (56).
+- **Frozen stream, k → ∞:** count → 1 + C, C ∈ [−1, DT − 1] (P107).
+- **Wide, fixed k:** under μP rates with F/D fixed, ρ → K/(K+J)·T_V > 0 (P117 4A/4B). Equal steps give c(F)/D,
+  c(F) = F c₁ + O(1) (P106), with c₁ of either sign (< 0 at A = V = P = 2). c(F)/D holds only for equal steps at fixed
+  F. At F = D equal steps match μP (P117 Thm 2).
+
+The fitted c ≈ 1/16 was a D = 2, finite-η slope. No coefficient moves. Regression: `tests/test_routed_product_rho.py`.
+
+The r* disagreement is resolved for the quadrature. Against it stood the referee's Monte Carlo of (56), 0.0221 ± 0.0002,
+and an extrapolation of the simulated ρ₀(k) over k = 32…2048, 0.0238 ± 0.0007:
+- **The quadrature is right.** Its per-x conditional moments match Monte Carlo at six x, and an 8·10⁸-sample Monte
+  Carlo gives 0.021442 ± 0.000077.
+- **The referee's Monte Carlo** was three seeds of 4000 x-draws. Its denominator's heavy x tail gives each seed sd
+  0.00069; 40 seeds of the same function give 0.02141 ± 0.00011.
+- **(56) and the simulation are right.** The test's model is P78's, and a (54) sampler matches it (0.0318 against
+  0.0321 ± 0.0014 at k = 32). Holding 𝒜 and ℬ exact and sampling only the j terms, ρ₀(k) − r* = 0.00385 / 0.00201 /
+  0.00103 / 0.00052 at k = 512 / 2048 / 8192 / 32768.
+- **The approach is k^-½ only from k ≈ 512.** √k·E[jO₁C₁] rises from 3.8 to 7.3 over k = 8…512, then holds. So a
+  c₀ + c₁k^-½ fit over k = 32…2048 is biased: over 120 replays it gives 0.0225 ± 0.0009. The seeds were also shared
+  across k, and the delta-method error is understated: 0.00114 quoted at k = 128 against a replicate sd of 0.00177.
+
+P78 (60)'s bound |ρ₀(k) − r*| ≤ (δ_n + r*δ_d)/(ℬ − δ_d) is vacuous at reachable k. δ_d ≥ ℬ up to k ≈ 6000, the bound
+is 0.60 at k = 8192, and it falls below r* only past k ≈ 1.6·10⁵. The test therefore checks only r* > 0 and a count
+growing faster than √k.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

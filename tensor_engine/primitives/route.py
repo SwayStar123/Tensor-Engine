@@ -289,16 +289,19 @@ UNCORRELATED_OWN_CHANGES = Stated(
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
-    "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
-    "(gain k, `route.PRODUCT`), an upper bound: its count 1 + rho (k - 1) lies in [0, k] (k iff the members' products "
-    "are equal), after one step from init with selection held, eta -> 0 (eta sqrt(D) small under muP), Gaussian "
-    "init, i.i.d. tokens and labels. Gain k is attained in exponent with a trained stream feeding scores and values "
-    "as the members grow (proved at one position, numerical at more; rho_inf still drifting at k = 128), and under "
-    "per-group muP rates as D, F -> inf with F / D fixed (rho -> K / (K + J) T_V > 0, constant in width; proved at "
-    "one position with a frozen stream; its growth in k is numerical and T_V falls with k at fixed V). sqrt(k), count bounded: with a frozen stream "
-    "as the members grow (count -> 1 + C), and with equal steps at fixed F as D -> inf (rho = c(F) / D). Neither: "
-    "under normalised scores (rho < 0 is possible), and c_1 has either sign. No rule reads rho; the coefficients that "
-    "read the product are conservative, not maximal, where the gain is not attained",
+    "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
+    "`route.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. "
+    "Under SGD or any other update only this bound is derived. After one sign or first Adam step from Gaussian init, "
+    "selection held, eta -> 0, i.i.d. tokens and labels (D the stream width, F the members' hidden width): "
+    "attained (count Theta(k)) by a trained stream into scores and values as k grows (P117 Thm 6B; P = 1 proved); "
+    "attained at fixed k by muP rates, D, F -> inf at fixed F / D: rho -> K / (K + J) T_V (P117 4A/4B; P = 1, frozen); "
+    "sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C in [-1, D T - 1], T tokens (P107); "
+    "equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), count 1 + O(k F / D) (P106); "
+    "c_1 has either sign (c_1 < 0 at V = P = 2), so the count may fall below 1; "
+    "normalised scores: two experts give rho < 0 exactly; sign updates and a trained stream give rho_inf > 0; "
+    "normalised scores with fixed-eps Adam: rho -> 0 once k eps >> 1, no rate (P117 (69)-(77)); "
+    "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
+    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(
