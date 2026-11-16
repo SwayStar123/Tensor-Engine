@@ -12,7 +12,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("HeadScores.tied_witness", "HeadScores.share_
 HEAD_SOFTMAX_EXTREMES = Claim(
     name="head_softmax_extremes",
     used_by=("assumptions.HEAD_AVERAGED_SCORES (the smallest weight over heads at init H^(-beta_p + o_P(1)): no "
-             "per-head softmax constant is uniform) and the causal softmax's spread reading (`softmax_uniform_init`, assumptions.SPREAD_ATTENTION)"),
+             "per-head softmax constant is uniform) and the causal softmax's spread reading (`softmax_uniform_init`, "
+             "assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE)"),
     statement=("Executed causal row q (`Ops.causalSoftmaxRow`), any scores: unmasked weights satisfy P_k = P_j "
                "e^(s_k - s_j), so P_k <= e^-(s_j - s_k) and a row of score range R has smallest weight <= e^-R (the "
                "lower bound e^-R / K is `causalSoftmaxRow_spread`; tied keys: `softmax_repeated_key_spread`). A tied "

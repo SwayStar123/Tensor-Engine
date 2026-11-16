@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .claims import TANGENT_DUALITY
+from .errors import UnsupportedMeasurementError
 from .unit_ball import UnitBall
 
 
@@ -48,10 +49,10 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
         # eigh's backward error p eps d_max, p modelled as m + k; sqrt(d_i) / (d_i + d_j) <= 1 / (2 sqrt(d_min))
         rounding = sum(w.shape) * eps * (d.max() / d.min()).item() if d.min() > 0 else math.inf
         if rounding >= 1:
-            raise ValueError(f"a tangent step on a Stiefel manifold needs W^T W well conditioned (eigenvalues "
-                             f"{d.min().item():.3g} .. {d.max().item():.3g}, rank deficient or the projection's "
-                             f"modelled rounding bound (m + k) eps cond = {rounding:.3g} >= 1 in {w.dtype}: no tangent "
-                             "part is determined)")
+            raise UnsupportedMeasurementError("a tangent step on a Stiefel manifold needs W^T W well conditioned "
+                                              f"(eigenvalues {d.min().item():.3g} .. {d.max().item():.3g}, rank "
+                                              "deficient or the projection's modelled rounding bound (m + k) eps cond "
+                                              f"= {rounding:.3g} >= 1 in {w.dtype}: no tangent part is determined)")
         scale = d[:, None] + d[None, :]
         return Normal(lambda a: w @ (v @ ((v.T @ (w.T @ a + a.T @ w) @ v) / scale) @ v.T), rounding)
     if per == "matrix":
@@ -59,7 +60,8 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
         return Normal(lambda a: inner(a.reshape(1, -1)).reshape(a.shape), inner.rounding)
     squares = (w * w).sum(1, keepdim=True)
     if not (squares > 0).all():
-        raise ValueError("a tangent step on a per-vector sphere needs every vector nonzero (a zero one has no sphere)")
+        raise UnsupportedMeasurementError("a tangent step on a per-vector sphere needs every vector nonzero (a zero "
+                                          "one has no sphere)")
     return Normal(lambda a: w * ((w * a).sum(1, keepdim=True) / squares), (2 * w.shape[1] + 3) * eps)
 
 
@@ -122,8 +124,9 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
         if k >= iterations:
             reached = (dual - primal) / dual
             state.update(tangent_u=u, tangent_gap=reached, tangent_iterations=k)
-            raise RuntimeError(f"tangent step: relative gap {reached:.3g} above {gap} after {k} iterations "
-                               f"({TANGENT_DUALITY.name}'s certificate); raise tangent_iterations or tangent_gap")
+            raise UnsupportedMeasurementError(f"tangent step: relative gap {reached:.3g} above {gap} after {k} "
+                                              f"iterations ({TANGENT_DUALITY.name}'s certificate); raise "
+                                              "tangent_iterations or tangent_gap")
         k += 1
         a, z, u = advance(z, u)
         if _checked(k) or k == iterations:

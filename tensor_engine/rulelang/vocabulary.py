@@ -11,6 +11,7 @@ from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, sequence_uses
+from ..errors import DerivationError
 
 
 def _param_part(part: str):
@@ -37,7 +38,7 @@ def _active_members(env):
     if over is None:
         return op.param.group
     if over not in op.param.group_dims:
-        raise NotImplementedError(f"{op.output.name}: routed over {over}, not over its group")
+        raise DerivationError(f"{op.output.name}: routed over {over}, not over its group")
     return op.attrs["support"]
 
 
@@ -177,6 +178,8 @@ VARS: dict[str, Callable] = {
     # the op's `Assumptions.across_overlaps` entry (absent: none)
     "across_overlap": lambda env: dict(env.a.across_overlaps or ()).get(env.op.output.name),
     "across_effective_count": _across_effective_count,
+    # the size of the summed dims `Assumptions.init_coherent` reads the op's sum coherent along
+    "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")

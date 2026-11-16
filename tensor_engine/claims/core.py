@@ -19,7 +19,7 @@ PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
 
 # placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
 # {n_<name>} (integer constants, a natural-number literal)
-_PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
+_PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
@@ -317,7 +317,8 @@ class Claim:
     terms. ``terms_kind``: required of such a claim (`TERMS_KINDS`): "identity" (the output's ``power``-th power is a
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
-    statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
+    statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived); a
+    template's ``{t<i>}`` is term i's constant, so a Lean statement that fixes them reads them from here.
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
@@ -458,6 +459,7 @@ class Claim:
     def _fill(self, template: str) -> str:
         values = {f"c{i}_{name}": lean_real(coef) for i, term in enumerate(self.terms) for name, coef in term}
         values.update({f"k_{name}": lean_real(v) for name, v in self.constants})
+        values.update({f"t{i}": lean_real(Fraction(c)) for i, c in enumerate(self.term_constants or ())})
         naturals = ((name, Fraction(v)) for name, v in self.constants)
         values.update({f"n_{name}": str(v.numerator) for name, v in naturals if v.denominator == 1 and v >= 0})
 

@@ -177,12 +177,12 @@ def _premised_export(monkeypatch):
 @pytest.mark.parametrize("damage,match", [
     (lambda data, name: data["parameters"][name]["premises"].clear(), r"\.init_std: invalid status"),
     (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
-    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not per-axis product"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not qualifying premises"),
     (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
                                                        "premises": []}}), r"named as parameters with other premises"),
 ], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
 def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
-    """A parameter's premises qualify its entries and rest in its rests_on, of a per-axis product kind; a factor named
+    """A parameter's premises qualify its entries and rest in its rests_on, of a qualifying kind; a factor named
     as a parameter has its premises. Each disagreement is refused on load."""
     data = _premised_export(monkeypatch)
     name = "fc1.weight"
@@ -396,7 +396,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
     data["parameters"]["W_h1"]["entries"]["lr"]["reason"] = ""
     with pytest.raises(ValueError, match="W_h1.lr: undetermined reason must be a nonempty string"):
         load_rules(data)
-    with pytest.raises(ValueError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
+    with pytest.raises(DerivationError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
                      {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99))
 

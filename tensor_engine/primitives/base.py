@@ -52,7 +52,7 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         if not (torch.isfinite(mapped).all() and torch.isfinite(slopes).all()
                 and torch.allclose(mapped, representative.expand_as(mapped))
                 and torch.allclose(slopes, derivative.expand_as(slopes))):
-            raise ValueError("parameter map must have uniform finite values and derivatives at initialization")
+            raise DerivationError("parameter map must have uniform finite values and derivatives at initialization")
         return float(representative.detach()), float(derivative.detach())
 
 import math
@@ -62,17 +62,18 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated, beside)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import DENSE
+from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
@@ -184,12 +185,12 @@ def _stored_transposed(op: Op) -> bool:
     if not op.attrs.get("raw_parameter_view") or parameter_map is None or not op.param.is_matrix:
         return False
     if tuple(parameter_map.axes) not in ((0, 1), (1, 0)) or op.param.group_dims:
-        raise NotImplementedError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
-                                  f"{parameter_map.storage_shape}")
+        raise DerivationError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
+                              f"{parameter_map.storage_shape}")
     return tuple(parameter_map.axes) == (1, 0)
 
 
-class UndeclaredSums(NotImplementedError):
+class UndeclaredSums(DerivationError):
     """A primitive's accumulations that are not declared yet (`Primitive.sums` names them)."""
 
 
@@ -226,7 +227,7 @@ class Dependence:
     across_moment: bool = False
 
 
-class UnsupportedFirstStepError(NotImplementedError):
+class UnsupportedFirstStepError(DerivationError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
     def __init__(self, kind: str, op, reason: str | None):
@@ -240,7 +241,7 @@ LOCAL = "local"            # beside ANY: only every small one (gradient identica
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
-FEATURES = "features"      # adding a value constant along the features an op normalises: a LayerNorm's centring
+FEATURES = "features"      # adding one value per position, the same at every feature: a LayerNorm's centring
 ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 
@@ -291,7 +292,8 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
     ``ties`` and ``stated``; every slot without a degree is pinned."""
     present = slots(op)
     pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
-    return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties), stated or {})
+    return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties),
+                     {s: beside(found) for s, found in (stated or {}).items()})
 
 
 @dataclass(frozen=True)
@@ -458,8 +460,13 @@ class Primitive:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
-        or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
+        """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
+        remainder beside it (`assumptions.beside`)."""
+        return beside(self.own_stated(op, assumptions))
+
+    def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+        """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
+        the kind), and `count_rate_stated`."""
         return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
@@ -487,6 +494,12 @@ class Primitive:
         epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
         where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
         needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
+        return None
+
+    def tangential_fraction(self, op: Op, use) -> tuple | None:
+        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
+        |u orthogonal to the input| / |u|, u the gain times the output gradient, in float64: 1 for a zero input, NaN
+        for a zero u; the entries per statistic); None for an op stating none."""
         return None
 
     def floored(self, op: Op) -> bool | None:
@@ -823,8 +836,9 @@ class Primitive:
         return ins[0] if isinstance(self, Gather) and len(set(ins)) == 1 and len(parts) == 1 else None
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
-        """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):
-        a carried input of the output's dims hands its pieces on, any other input is spread over the output."""
+        """The output's source lineage (`lineage`) from the inputs' (as `provenance.summed_reads` hands them; ``sweep``:
+        `provenance.init_provenance`'s state): a carried input of the output's dims hands its pieces on, any other input
+        is spread over the output."""
         carried = self.carried(op)
         return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
                               else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
@@ -879,6 +893,16 @@ class Primitive:
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
+
+    def forward_value(self, op: Op, values: list, pz: bool | None):
+        """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
+        not known one). Default: zero where `forward_zero` holds."""
+        return ZERO_VALUE if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
+
+    def flat_at(self, op: Op, values: list) -> list[bool]:
+        """Per input, whether the output's Jacobian in it is exactly zero at the inputs' one values (`forward_value`'s;
+        None: not known one), beyond `backward_zero`. Default: nowhere."""
+        return [False] * len(op.inputs)
 
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
@@ -945,8 +969,8 @@ class Primitive:
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
-        those of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the axes (positions) along which
-        each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
+        those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
+        the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
         output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
@@ -997,7 +1021,7 @@ class Primitive:
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
-        without a parameter)."""
+        without a parameter), from the inputs' zero flags ``z``; a rule reading an input's known value is `flat_at`."""
         raise NotImplementedError(f"onset: no backward-zero rule for op kind {self.kind!r}")
 
     def changes(self, op: Op, d: list[bool], z0: list[bool], z1: list[bool], dp: bool, pz0: bool | None) -> bool:
@@ -1437,8 +1461,8 @@ def refuse_unknown_gain(op: Op) -> None:
     kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
     gain times a normalised Gaussian has kurtosis 9, not 3)."""
     if op.param is not None and (unknown := unknown_value(op)):
-        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
-                                  f"{unknown} at init, read as a known value")
+        raise DerivationError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                              f"{unknown} at init, read as a known value")
 
 
 def constant_start(op: Op, shape, scale, ctx):
@@ -1699,7 +1723,7 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     if restriction is None or restriction.hidden != hidden:
         return None
     if restriction.pairs is None:
-        raise ValueError(f"the keys of {t.name} are needed: {restriction.why}")
+        raise DerivationError(f"the keys of {t.name} are needed: {restriction.why}")
     return restriction.pairs
 
 
@@ -1781,7 +1805,7 @@ def read_pairs(t) -> None:
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
         if not is_mono(current.keys) or not is_mono(current.queries):
-            raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
+            raise DerivationError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
         op.own_pairs = own_counts(op)
         op.attrs.update(keys=current.keys, queries=current.queries)
 
@@ -1795,8 +1819,8 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
         least = mono_min([count, bound])
         if not is_mono(least) and not given:
-            raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
-                             "direction")
+            raise DerivationError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
+                                  "direction")
         capped.append(least if is_mono(least) else count)
     return PairCounts(*capped)
 
@@ -1808,8 +1832,8 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
     if not is_mono(tighter.keys) or not is_mono(tighter.queries):
-        raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
-                         "by direction")
+        raise DerivationError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
+                              "by direction")
     return tighter
 
 
@@ -1872,5 +1896,5 @@ def feature_axis(layout, dims: tuple, physical: int) -> int:
     from ..graph import Dim
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if [layout[i] for i in features] != list(dims) or physical % len(layout) not in features:
-        raise NotImplementedError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
+        raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
     return features.index(physical % len(layout))

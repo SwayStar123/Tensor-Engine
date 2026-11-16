@@ -12,6 +12,7 @@ from tensor_engine.gaussian_quadrature import normal_nodes
 
 from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms
+from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
@@ -91,7 +92,7 @@ def test_hardsigmoid_zero_and_piecewise_activation_moments():
 @pytest.mark.parametrize("fn", ACTIVATIONS)
 def test_zero_input_derivative_constants_match_executed_autograd(fn):
     if ACTIVATIONS[fn].floored:         # sqrt: no Gaussian-input constant (its input is floored, not Gaussian)
-        with pytest.raises(ValueError, match="no Gaussian-input constant"):
+        with pytest.raises(DerivationError, match="no Gaussian-input constant"):
             constants.act_derivative_rms(fn, 0.0)
         return
     x = torch.zeros((), dtype=torch.float64, requires_grad=True)

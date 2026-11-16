@@ -7,12 +7,13 @@ import pytest
 
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE, mono_max, mono_min
-from tensor_engine.fixpoint import Unsolved, least_fixed_point
+from tensor_engine.fixpoint import Unsolved, bounded, least_fixed_point
 
 n = Mono.of
 x, y = n(x=1), n(y=1)
 RAYS = [{"width": Fraction(1), "depth": Fraction(0)}, {"width": Fraction(0), "depth": Fraction(1)},
         {"width": Fraction(1), "depth": Fraction(2)}]
+GRID = [{"width": Fraction(w), "depth": Fraction(d)} for w in range(7) for d in range(7) if w or d]    # 48 rays
 
 
 def test_a_contraction_with_a_floor_solves_to_the_geometric_sum():
@@ -153,3 +154,49 @@ def test_random_steep_systems_are_solved_at_the_kleene_limit_or_refused():
         _matches_kleene(system, found, 300)
         solved += 1
     assert 0 < solved < 200     # both outcomes occur: the steep pieces are exercised either way
+
+
+def test_a_jumping_least_fixed_point_is_bounded_by_its_threshold_inside_bounded():
+    """x = max(0, min(x + w - d, w)) in exponents (w, d the width's and the depth's): the least fixed point is w where
+    w > d and 0 where w <= d, a jump no envelope is. Refused exactly; inside `bounded`, the threshold w: exact on the
+    width ray, a pre-fixed point above 0 on the depth-heavy ray (w + w - d <= w there), and the group reported."""
+    system = {"x": mono_max([ONE, mono_min([x + n(width=1, depth=-1), n(width=1)])])}
+    with pytest.raises(Unsolved, match="slope-1 piece of undecided sign"):
+        least_fixed_point(system)
+    with bounded() as raised:
+        assert least_fixed_point(system) == {"x": n(width=1)}
+    assert raised == ["x: its group min(L^-1 n x, n) holds a slope-1 piece of undecided sign; read at its threshold n"]
+
+
+def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_where_decided():
+    """The steep random systems: inside `bounded` a system the exact rule solves gets the same solution and reports
+    nothing; one it refuses gets, where a threshold exists, a pre-fixed point (its map at the solution is at most the
+    solution on every ray) above the Kleene iterates, or is refused as before."""
+    exact = bound = 0
+    for seed in range(200):
+        system = _random_system(random.Random(seed), steep=True)
+        scales = {v: _scale(groups) for v, groups in system.items()}
+        try:
+            solved = least_fixed_point(scales)
+        except Unsolved:
+            solved = None
+        with bounded() as raised:
+            try:
+                found = least_fixed_point(scales)
+            except Unsolved:
+                assert solved is None
+                continue
+        if solved is not None:
+            assert found == solved and raised == []
+            exact += 1
+            continue
+        assert raised
+        for ray in GRID:
+            star = {v: found[v].at(ray) for v in system}
+            assert all(value <= star[v] for v, value in _applied(system, ray, star).items())
+            iterate = dict.fromkeys(system, Fraction(0))
+            for _ in range(300):
+                iterate = _applied(system, ray, iterate)
+                assert all(iterate[v] <= star[v] for v in system)
+        bound += 1
+    assert exact and bound      # both outcomes occur

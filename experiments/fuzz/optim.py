@@ -37,6 +37,7 @@ from experiments.fuzz.quadratic import Condition, Quadratic, engine_exponent, pa
 from experiments.fuzz.sign_sde import predicted_slope
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal
+from tensor_engine.errors import REFUSALS
 from tensor_engine.sde import H
 from tests.references import P16_LR
 
@@ -222,7 +223,7 @@ def fuzz(seed: int, attempts: int, band: Band, *, steps: int = FUZZ_STEPS, seeds
         for kind in kinds:
             try:
                 result = compare(chain, quad, kind, steps, band, seeds=seeds)
-            except (ValueError, NotImplementedError) as error:
+            except (ValueError, *REFUSALS) as error:
                 refused[refusal(error)] += 1
                 break
             except RuntimeError as error:       # the shipped step failed: a finding, kept with its chain

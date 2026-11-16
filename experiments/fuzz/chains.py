@@ -16,11 +16,12 @@ from experiments.fuzz.shrink import ddmin
 from tensor_engine import Mono
 from tensor_engine.assumptions import Choice
 from tensor_engine.calculus import _TRANSFORMS, Chain, Transform, executed_transforms
+from tensor_engine.errors import DerivationError
 
 SETTING_RATE = 0.5      # chance that a template's setting is redrawn
 WRAP_RATE = 0.5         # chance that a template's inner transform is redrawn
 # what the calculus raises for an invalid construction
-CALCULUS_REFUSALS = (ValueError, NotImplementedError, TypeError)
+CALCULUS_REFUSALS = (ValueError, TypeError, DerivationError)
 
 
 def children(t: Transform) -> list[tuple[str, Transform]]:
