@@ -164,4 +164,26 @@ theorem vlim_pl (hΦ : CoordPL Φ) : ∀ (r : ℕ) {E : Type*} [SeminormedAddCom
       obtain ⟨L', h⟩ := vlim_pl hΦ r (hq.comp_hom (consHom E (Fin k → ℝ) r) norm_consHom)
       exact ⟨_, h.integral hΦ.continuous.aestronglyMeasurable (hΦ.integrable_pow (p + 1))⟩
 
+/-- **A positive bounded kernel has a positive bounded integrated kernel**: 0 < q ≤ B gives 0 < vlim ≤ B. -/
+theorem vlim_pos (hΦ : CoordPL Φ) : ∀ (r : ℕ) {E : Type*} [SeminormedAddCommGroup E]
+    {q : E × (Fin r → Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} {B : ℝ}, PLn q L p → (∀ x, 0 < q x ∧ q x ≤ B) →
+      ∀ v, 0 < vlim Φ r (fun w => q (v, w)) ∧ vlim Φ r (fun w => q (v, w)) ≤ B
+  | 0, E, _, q, L, p, B, _, hb, v => hb (v, Fin.elim0)
+  | r + 1, E, _, q, L, p, B, hq, hb, v => by
+      have hq' := hq.comp_hom (consHom E (Fin k → ℝ) r) norm_consHom
+      have ih := vlim_pos hΦ r hq' fun x => hb _
+      obtain ⟨L', hF⟩ := vlim_pl hΦ r hq'
+      set g := fun ξ => vlim Φ r (fun w => q (consHom E (Fin k → ℝ) r ((v, Φ ξ), w)))
+      have hg : Continuous g := hF.continuous.comp (continuous_const.prodMk hΦ.continuous)
+      have hgi : Integrable g (stdPi j) :=
+        Integrable.of_bound hg.aestronglyMeasurable B (Eventually.of_forall fun ξ => by
+          rw [Real.norm_eq_abs, abs_of_pos (ih _).1]
+          exact (ih _).2)
+      have hsupp : Function.support g = Set.univ := Set.eq_univ_of_forall fun ξ => (ih _).1.ne'
+      refine ⟨(integral_pos_iff_support_of_nonneg (fun ξ => (ih _).1.le) hgi).2 ?_, ?_⟩
+      · rw [hsupp, measure_univ]
+        exact one_pos
+      · refine (integral_mono hgi (integrable_const B) fun ξ => (ih _).2).trans ?_
+        simp
+
 end TensorEngine.Programs.Outer

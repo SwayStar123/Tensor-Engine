@@ -8,6 +8,6 @@ namespace TensorEngine
 
 #print axioms nexort_language_identity_holds
 #print axioms nexort_master_identity_holds
-#print axioms nexort_tanh_witness_identity_holds
+#print axioms nexort_witness_identity_holds
 
 end TensorEngine

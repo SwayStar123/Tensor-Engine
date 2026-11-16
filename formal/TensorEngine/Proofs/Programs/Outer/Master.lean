@@ -140,7 +140,7 @@ theorem master_of_momBdd (hψ : KernPL r ψ) {K : ℕ} (hB : NoRank.MomBdd fun n
     (∀ s : Fin K, Stab.MsToZero fun n Ws α => frG mat tr σ r ψ K n K Ws α s - exG mat tr σ r ψ n K Ws α s) ∧
     (∀ c < K, Stab.MsToZero fun n Ws α => frz mat tr σ r ψ K c (frG mat tr σ r ψ K n c Ws α)
       - reg r ψ (exG mat tr σ r ψ n c Ws) c α) ∧
-    LawConv (fun n => matsLaw M n) (exRows mat tr σ r ψ K) (ket mat tr σ r ψ K K) := by
+    GenX.Good (exRows mat tr σ r ψ K) (ket mat tr σ r ψ K K) := by
   have hBc : ∀ c ≤ K, NoRank.MomBdd fun n Ws => exG mat tr σ r ψ n c Ws := fun c hc =>
     NoRank.momBdd_stage mat tr _ hc hB
   have hregs : ∀ k ≤ K, (∀ s : Fin k, Stab.MsToZero fun n Ws α =>
@@ -176,7 +176,7 @@ theorem master_of_momBdd (hψ : KernPL r ψ) {K : ℕ} (hB : NoRank.MomBdd fun n
       simp only [phiFz, phiH, trunc, if_pos hk]
       rfl
   have hregK := hregs K le_rfl hcol
-  exact ⟨hcol, fun c hc => hregK c hc.le, lawConv_exRows hψ le_rfl hB
+  exact ⟨hcol, fun c hc => hregK c hc.le, (frRows_good hψ le_rfl).1, lawConv_exRows hψ le_rfl hB
     (rows_close hcol fun d hd => hregK d hd.le)⟩
 
 end TensorEngine.Programs.Outer

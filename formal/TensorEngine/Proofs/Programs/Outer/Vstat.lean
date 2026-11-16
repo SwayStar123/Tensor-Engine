@@ -46,8 +46,8 @@ lemma CvP.vanish_gt {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : Vanis
 
 variable {j k : ℕ}
 
-/-- The rows R obey the master theorem with limit row Φ: every pseudo-Lipschitz average converges in probability to
-    its Gaussian expectation. -/
+/-- Every pseudo-Lipschitz average of the rows R converges in probability to its expectation under the limit row Φ:
+    the second half of `GenX.Good`, under any laws μ. -/
 def LawConv (μ : ∀ n, Measure (Ω n)) (R : ∀ n, Ω n → Fin n → Fin k → ℝ) (Φ : (Fin j → ℝ) → Fin k → ℝ) : Prop :=
   ∀ (f : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
     CvP μ (fun n ω => (∑ i, f (R n ω i)) / n) (∫ ξ, f (Φ ξ) ∂(stdPi j))

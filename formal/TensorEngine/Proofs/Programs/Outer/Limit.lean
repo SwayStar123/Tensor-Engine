@@ -124,4 +124,13 @@ theorem frz_pl (hψ : KernPL r ψ) (K : ℕ) : ∀ b, ∃ (L : ℝ) (p : ℕ), P
   rw [e]
   exact StableDeg.pl_comp_Z hR hF
 
+/-- **A positive bounded kernel has a positive bounded frozen register**: 0 < ψ_b ≤ B gives 0 < H_b ≤ B. -/
+theorem frz_pos (hψ : KernPL r ψ) (K : ℕ) {b : ℕ} {B : ℝ} (hb : ∀ x w, 0 < ψ b x w ∧ ψ b x w ≤ B)
+    (u : Fin b → ℝ) : 0 < frz mat tr σ r ψ K b u ∧ frz mat tr σ r ψ K b u ≤ B := by
+  have hH : ∀ a < b, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (frz mat tr σ r ψ K a) L p := fun a _ => frz_pl r ψ hψ K a
+  have hRZ := CoordPL.comp (coordPL_rowF hH) (coordPL_zRow (mat := mat) (tr := tr) (σ := σ) K hH)
+  obtain ⟨L, p, hpl⟩ := hψ b
+  rw [frz_eq]
+  exact vlim_pos hRZ (r b) hpl (fun x => hb x.1 x.2) _
+
 end TensorEngine.Programs.Outer

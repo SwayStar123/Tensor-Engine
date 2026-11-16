@@ -197,7 +197,7 @@ theorem master_xO (hψ : KernPL r ψ) (K : ℕ) :
     (∀ s : Fin K, Stab.MsToZero fun n Ws α => frG mat tr σ r ψ K n K Ws α s - exG mat tr σ r ψ n K Ws α s) ∧
     (∀ c < K, Stab.MsToZero fun n Ws α => frz mat tr σ r ψ K c (frG mat tr σ r ψ K n c Ws α)
       - reg r ψ (exG mat tr σ r ψ n c Ws) c α) ∧
-    LawConv (fun n => matsLaw M n) (exRows mat tr σ r ψ K) (ket mat tr σ r ψ K K) :=
+    GenX.Good (exRows mat tr σ r ψ K) (ket mat tr σ r ψ K K) :=
   master_of_momBdd hψ (momBdd_xO hψ K)
 
 end TensorEngine.Programs.Outer

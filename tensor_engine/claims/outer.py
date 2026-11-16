@@ -1,14 +1,11 @@
 """NE⊗OR⊤ programs (Tensor Programs IVb, Thm 2.6.10 [TP4b:1219-1239]): outer nonlinearities of every order.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Outer.lean`; proofs in
-`formal/TensorEngine/Proofs/Outer.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Outer/`: `Lang`, `Embed`,
-`Kernel`, `Limit`, `Frozen`, `Vstat`, `Moments`, `Master`, `Clip`, `ClipReg`, `ClipDefect`, `MomBdd`, `Witness`;
-the clipping moment bound for abstract input maps under `formal/TensorEngine/Proofs/Programs/ClipMom/`). Task 136
-(G10). The mathematics is P73 (refereed): the outer law of every order and the executed-versus-frozen comparison; the
-moment bound is P71 Prop 9's clipping proof (refereed) for outer nonlinearities. Covered: the language, exact
-resampling, NETSOR⊤⁺ as a special case, bounded G-var moments and the master theorem in probability at every degree,
-any orientations and reuse, no rank hypothesis. Open: random initial scalars; a.s. and complete convergence; the
-Õ(n^-1/2) rate (P74). No rule computes from these claims.
+`formal/TensorEngine/Proofs/Outer.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Outer/`; the clipping
+moment bound for abstract input maps under `formal/TensorEngine/Proofs/Programs/ClipMom/`). Task 136 (G10). The
+mathematics is P73 (refereed: the outer law of every order, executed versus frozen program) and P71 Prop 9's clipping
+proof (refereed) for the moment bound. Open: random initial scalars; a.s. and complete convergence; the Õ(n^-1/2) rate
+(P74). No rule computes from these claims.
 """
 from __future__ import annotations
 
@@ -30,8 +27,8 @@ _PROGRAM = ("NE⊗OR⊤ program in G-var form (`Programs.Outer.xO r ψ σ`, exec
 
 NEXORT_LANGUAGE = Claim(
     name="nexort_language",
-    used_by=("the NE⊗OR⊤ master theorems (`nexort_master`): an outer program is a general NETSOR⊤ program with "
-             "an abstract input map, so the exact conditioning machinery applies to it"),
+    used_by=("the NE⊗OR⊤ language: an outer program is a general NETSOR⊤ program with an abstract input map (exact "
+             "resampling holds), and NETSOR⊤⁺ is a special case"),
     statement=(_PROGRAM + "(0) With measurable kernels (`Programs.Outer.KernMeas`), the law of the G-vars at every "
                "width is that of the resampled program (`Programs.GenX.resampleGen_law`), no rank hypothesis. "
                "(1)-(3) NETSOR⊤⁺ is the special case of order-1 registers that ignore the outer row (P73 §7): the "
@@ -70,35 +67,19 @@ _FR = "Programs.Outer.frG mat tr σ r ψ K n {k} Ws"
 
 NEXORT_MASTER = Claim(
     name="nexort_master",
-    used_by=("TP IVb's NE⊗OR⊤ master theorem (Thm 2.6.10, Gaussian setup) in probability: Adam's and attention's "
-             "outer updates as instances of one theorem"),
+    used_by="TP IVb's NE⊗OR⊤ master theorem (Thm 2.6.10, Gaussian setup) in probability, every test degree",
     statement=(_PROGRAM + "The limit: frozen registers H_b(u) = ∫ ψ_b(rowF u; rowF(Z ξ₁), …) dξ, ξ_l iid "
-               "N(0, I_b) (`Programs.Outer.frz`, by `Programs.Outer.vlim`), rowF u = (u, H_c(u^(<c)))_(c<b), Z the limit "
-               "G-var row map of the moment-free NETSOR⊤ program with inputs σ_a H_a (`Programs.Outer.zRow`); the "
-               "limit ket of the K lines is (Z, H(Z)) (`Programs.Outer.ket`), the executed ket rows (g_α, h_α) "
-               "(`Programs.Outer.exRows`). `Programs.Outer.LawConv`: every pseudo-Lipschitz average (any degree) "
-               "converges in probability to its expectation under the limit. Hypothesis: KernPL only; no rank, "
-               "nondegeneracy, orientation or moment hypothesis. (0) The executed G-vars have bounded empirical moments "
-               "of every order in probability (`Programs.NoRank.MomBdd`). (1) Every G-var and every register stays o(1) "
-               "close in mean square to the frozen program (`Programs.Outer.frG`, the frozen register at the frozen "
-               "rows). (2) The ket rows obey the master theorem at every degree. Proof of (0) (P71 Prop 9, clipping, "
-               "for an abstract input map, `Programs.ClipMom.momBdd_of_clippable`): with every kernel argument clipped "
-               "to [-K, K] the registers are bounded and Lipschitz in the G-vars with constants polynomial in K (a "
-               "V-statistic averages its summed rows), so the clipped program's coordinates are Lipschitz in the "
-               "Gaussian matrices on the operator event and have width-uniform moments (Gaussian Poincaré, row "
-               "exchangeability); the clipping defect is O(K^-s) for every s, bounded by earlier G-var moments, and "
-               "the gap obeys a causal recursion; a layer cake at K = t^(1/2a) closes the induction over the lines, "
-               "every order at once, in expectation uniformly in the width. Proof of (1)-(2) (P73 §2, §5): the frozen "
-               "program is a jointly pseudo-Lipschitz moment-free NETSOR⊤ program (frozen registers are "
-               "pseudo-Lipschitz, P73 §2.1 (2)), so it obeys the master theorem with no rank hypothesis; by induction "
-               "over G-vars (`Programs.Stab.gvars_msClose`) and registers, rows close to the frozen ones obey the "
-               "master theorem (transfer with the tails of bounded moments, register moments bounded by G-var "
-               "moments), so a register, a V-statistic of them, is close to its integrated kernel at the executed rows "
-               "(a uniform conditional law of large numbers of every order, by peeling summed rows on finite δ-nets, "
-               "in place of P73's Wasserstein route), which is close to the frozen register "
-               "(`Programs.NoRank.msToZero_jointPL`). Gaussian weights, deterministic kernels (initial scalars "
-               "absorbed), in probability, no rate. Open: random initial scalars; a.s. and complete convergence; "
-               "Õ(n^-1/2) (P74)."),
+               "N(0, I_b) (`Programs.Outer.frz`, by `Programs.Outer.vlim`), rowF u = (u, H_c(u^(<c)))_(c<b), Z the "
+               "limit G-var row map of the moment-free NETSOR⊤ program with inputs σ_a H_a "
+               "(`Programs.Outer.zRow`); the limit ket of the K lines is (Z, H(Z)) (`Programs.Outer.ket`), the "
+               "executed ket rows (g_α, h_α) (`Programs.Outer.exRows`), the frozen program `Programs.Outer.frG`. "
+               "Hypothesis: KernPL only; no rank, nondegeneracy, orientation or moment hypothesis. (0) The executed "
+               "G-vars have bounded empirical moments of every order in probability (`Programs.NoRank.MomBdd`; P71 "
+               "Prop 9's clipping proof). (1) Every G-var and every register stays o(1) close in mean square to the "
+               "frozen program (P73 §5). (2) The ket rows "
+               "obey the master theorem (`Programs.GenX.Good`): the ket has pseudo-Lipschitz coordinates and every "
+               "pseudo-Lipschitz average, any degree, converges in probability to its expectation under the ket. "
+               "Gaussian weights, deterministic kernels (initial scalars absorbed), no rate."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (r : ℕ → ℕ) (ψ : Programs.Outer.Kern r) (K : ℕ),
@@ -106,33 +87,39 @@ NEXORT_MASTER = Claim(
     Programs.NoRank.MomBdd (fun n Ws => {_EX.format(k="K")}) ∧
     (∀ s : Fin K, Programs.Stab.MsToZero (fun n Ws α => {_FR.format(k="K")} α s - {_EX.format(k="K")} α s)) ∧
     (∀ c < K, Programs.Stab.MsToZero (fun n Ws α =>
-      Programs.Outer.frz mat tr σ r ψ K c ({_FR.format(k="c")} α) - Programs.Outer.reg r ψ ({_EX.format(k="c")}) c α)) ∧
-    Programs.Outer.LawConv (fun n => Programs.matsLaw M n) (Programs.Outer.exRows mat tr σ r ψ K)
-      (Programs.Outer.ket mat tr σ r ψ K K)
+      Programs.Outer.frz mat tr σ r ψ K c ({_FR.format(k="c")} α)
+        - Programs.Outer.reg r ψ ({_EX.format(k="c")}) c α)) ∧
+    Programs.GenX.Good (Programs.Outer.exRows mat tr σ r ψ K) (Programs.Outer.ket mat tr σ r ψ K K)
 """,
 )
 
-NEXORT_TANH_WITNESS = Claim(
-    name="nexort_tanh_witness",
-    used_by="showing that `nexort_master` covers outer nonlinearities that couple every pair of rows",
-    statement=("A nondegenerate witness (`Programs.Outer.ordW`, `kernW`): one matrix W (M = 1) used forward twice, "
-               "σ ≡ 1, K = 2; h⁰ = 1, g⁰ = W 1/√n, h¹_α = n⁻¹ Σ_β tanh(g⁰_α g⁰_β), g¹ = W h¹/√n. (1) The kernels are "
-               "pseudo-Lipschitz (degree 1). (2) Register 1 is exactly n⁻¹ Σ_β tanh(g⁰_α g⁰_β) (it couples every "
-               "pair of rows; tanh(xy) is not a finite sum of products, so no NETSOR⊤⁺ moment reproduces it). (3) The "
-               "master theorem of `nexort_master` applies: every pseudo-Lipschitz average of the rows "
-               "(g⁰, g¹, h⁰, h¹) converges in probability to its expectation under the limit ket."),
+_W = "(fun _ => (0 : Fin 1)) (fun b => decide (b = 1)) (fun _ => 1) Programs.Outer.ordW Programs.Outer.kernW"
+
+NEXORT_WITNESS = Claim(
+    name="nexort_witness",
+    used_by="showing that `nexort_master` has nondegenerate instances whose registers couple every pair of rows",
+    statement=("A witness (`Programs.Outer.ordW`, `kernW`): one matrix W (M = 1) used forward, transposed, forward, "
+               "σ ≡ 1, K = 3, κ(t) = 1/(1 + t²): h⁰ = 1, g⁰ = W h⁰/√n; h¹_α = n⁻¹ Σ_β κ(g⁰_α − g⁰_β), "
+               "g¹ = Wᵀ h¹/√n; h²_α = n⁻² Σ_(β,γ) κ(g¹_α − g¹_β) κ(g⁰_β − g¹_γ), g² = W h²/√n. (1) The kernels are "
+               "pseudo-Lipschitz (degree 0). (2) Registers 1 and 2 are exactly these sums (rd u i is coordinate i). "
+               "(3) Every frozen register lies in (0, 1], so the limit ket's registers are positive. (4) The ket rows "
+               "obey the master theorem of `nexort_master`."),
     terms=(),
-    lean_identity="""
+    lean_identity=f"""
 Programs.Outer.KernPL Programs.Outer.ordW Programs.Outer.kernW ∧
   (∀ (n a : ℕ) (G : Fin n → Fin a → ℝ), 1 ≤ a → ∀ α : Fin n,
     Programs.Outer.reg Programs.Outer.ordW Programs.Outer.kernW G 1 α
-      = (∑ β, Real.tanh (Programs.Outer.rd (G α) 0 * Programs.Outer.rd (G β) 0)) / n) ∧
-  Programs.Outer.LawConv (fun n => Programs.matsLaw 1 n)
-    (Programs.Outer.exRows (fun _ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) Programs.Outer.ordW Programs.Outer.kernW 2)
-    (Programs.Outer.ket (fun _ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) Programs.Outer.ordW Programs.Outer.kernW 2 2)
+      = (∑ β, 1 / (1 + (Programs.Outer.rd (G α) 0 - Programs.Outer.rd (G β) 0) ^ 2)) / n) ∧
+  (∀ (n a : ℕ) (G : Fin n → Fin a → ℝ), 2 ≤ a → ∀ α : Fin n,
+    Programs.Outer.reg Programs.Outer.ordW Programs.Outer.kernW G 2 α
+      = (∑ β, ∑ γ, 1 / (1 + (Programs.Outer.rd (G α) 1 - Programs.Outer.rd (G β) 1) ^ 2)
+          * (1 / (1 + (Programs.Outer.rd (G β) 0 - Programs.Outer.rd (G γ) 1) ^ 2))) / n ^ 2) ∧
+  (∀ (K b : ℕ) (u : Fin b → ℝ),
+    0 < Programs.Outer.frz {_W} K b u ∧ Programs.Outer.frz {_W} K b u ≤ 1) ∧
+  Programs.GenX.Good (Programs.Outer.exRows {_W} 3) (Programs.Outer.ket {_W} 3 3)
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_TANH_WITNESS)
+CLAIMS: tuple[Claim, ...] = (NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS)
 
 __all__ = claim_exports(globals())

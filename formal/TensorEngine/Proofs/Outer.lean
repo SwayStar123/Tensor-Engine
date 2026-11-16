@@ -2,6 +2,7 @@
    `tensor_engine/claims/outer.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/Programs/Outer/`. -/
 import TensorEngine.Generated.Outer
 import TensorEngine.Proofs.Programs.Outer.MomBdd
+import TensorEngine.Proofs.Programs.Outer.Witness
 
 namespace TensorEngine
 
@@ -14,8 +15,9 @@ theorem nexort_language_identity_holds : nexort_language_identity :=
 theorem nexort_master_identity_holds : nexort_master_identity :=
   fun _mat _tr _σ _r _ψ K hψ => ⟨Programs.Outer.momBdd_xO hψ K, Programs.Outer.master_xO hψ K⟩
 
-theorem nexort_tanh_witness_identity_holds : nexort_tanh_witness_identity :=
+theorem nexort_witness_identity_holds : nexort_witness_identity :=
   ⟨Programs.Outer.kernW_pl, fun _ _ G ha α => Programs.Outer.reg_kernW_one G ha α,
-    (Programs.Outer.master_xO Programs.Outer.kernW_pl 2).2.2⟩
+    fun _ _ G ha α => Programs.Outer.reg_kernW_two G ha α, fun K b u => Programs.Outer.frz_kernW_pos K b u,
+    (Programs.Outer.master_xO Programs.Outer.kernW_pl 3).2.2⟩
 
 end TensorEngine
