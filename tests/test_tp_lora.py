@@ -115,7 +115,7 @@ def test_a_forward_reduction_is_tested_apart_from_gradient_sums():
     resolution = Resolution()
     tape = Tape(Layout(graph, {"width": 1}, 8), resolution=resolution)
     node = Node(Series.of(torch.linspace(1, 2, 8, dtype=torch.float64)), (width,), (8,), "x")
-    tape.reduce(node, lambda value: value.sum(0), (), (width,), name="x")
+    tape.reduce(node, (0,), (), name="x")
     assert resolution.floors and {key[0] for key in resolution.floors} == {"forward"}
     assert _tested(resolution.floors, resolution.step, tensors=("x",)) == {}
     floors = {("param", "W__0", 0): 1.0, ("tensor", "W__0", 0): 2.0}

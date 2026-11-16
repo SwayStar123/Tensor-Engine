@@ -246,7 +246,8 @@ class FeatureReduce(Primitive):
 
         def total(c):
             return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        node = model.tape.reduce(xs[0], total, model.map_axes(op, xs[0], name), grows, name)
+        node = model.tape.reduce(xs[0], op.attrs["reduce_axes"], model.map_axes(op, xs[0], name), name,
+                                 op.attrs["keepdim"])
         s = multiplier(op, model)
         unit = Series.of(torch.ones((), dtype=model.tape.dtype))
         model.record_fluctuation(name, lambda a, _: total(a), xs[0].value, unit, grows, s)

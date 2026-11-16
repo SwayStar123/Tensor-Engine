@@ -58,8 +58,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
-    one; the two `tp/tape.py` holes;
-    crossed-fan "stable" reads only spectral uses.
+    one; crossed-fan "stable" reads only spectral uses.
   - **O9 The routed product's correlation.** `ALIGNED_ROUTED_PRODUCT`'s c is marked fitted, pending derivation (no
     rule reads it; no one c fits ρ = c/D). Open: derive ρ (P59, gpt-6-pro); record the training row's two causes
     (findings 2026-11-15: the members' √k term's base-constant crossover, the weights' unattained alignment) as
@@ -505,8 +504,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at 128 per unit, 14 of 120 at 64, nominal 0.05; findings 2026-11-11), so no test asserts one. Replacement for the
     deleted `tests/test_tp_particle_level.py`: a boundary-level test whose draws and threshold come from a stated level,
     chosen once a cloud run measures the per-draw rate.
-  - p33 soundness holes (`tp/tape.py`): a `linear_map` whose fn sums is read as a coordinate selection (its pure drop is
-    unguarded), and `Tape.reduce` does not check that `over` matches the dropped axes.
   - p34: formalise Theorem 8 (then two-scale selection may replace boundary avoidance, now a failed `Decided`
     record); decide Lemma 5.5's zero-state optimizer from the transform and constraint (only gradient-coupled L2 is
     read; retractions mixing rows, spectral balls, matrix-sphere tangent steps and SOAP break it); row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION`'s hypotheses (fixed lr, Props
