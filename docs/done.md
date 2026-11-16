@@ -1,4 +1,7 @@
 # Done
+- **Task 131's Llama-MoE derives at depth 4 (2026-11-16).** moe1 / moe4 (seq 16, width and granularity) derive with
+  nothing unresolved or capped (98 s / 87 s): each block's w1 / w3 is pinned `built shares bounded` and every rule is
+  qualified. Master refused both (a reduced scale of 41 monomials, more than `MAX_MONOMIALS` 32).
 - **Bounded built shares owned and qualifying (2026-11-15).** A built share read at an upper bound, a use pinned at the
   scale cap included (no longer an untyped issue), is a `Checked.BOUNDED` premise of the rules around its weight (every
   parameter and multiplier upstream or downstream of any of its uses: `provenance.share_owners`), reaching

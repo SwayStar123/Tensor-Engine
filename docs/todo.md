@@ -234,17 +234,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is not derived (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
   conservative, not maximal, where ρ k << 1.
-- **Bounded built shares on task 131's Llama-MoE.** At seq=16 moe1 / moe4 at depth 4 were refused on 18 violated
-  O(1) desiderata in blocks 1-3's MLP. Possibly the cause DeepSeek's experts had (findings 2026-11-15 'Held inits
-  under-read joint built shares', now pinned by `solve.under_read`): to be confirmed by a re-run (~450 s, ~9 GB).
-  The joint rule's exact reconstruction is `results/pro_prompts/P75_*`.
 - **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
   map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
   term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
   built part's own built part at min(h, d), the least monotone majorant of the same-share reading (section 5.1): the
   premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
-- **Pieces before caps.** Before raising `MAX_MONOMIALS`, count the linear pieces of the Llama-MoE's overflowing
-  `through - grad` exactly: P66's lower bounds on a budgeted ratio need many axes and say nothing at 2-4.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.
