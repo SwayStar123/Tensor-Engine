@@ -40,22 +40,6 @@ lemma pl_normPow (k q : ℕ) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun u :
   | zero => exact ⟨0, 0, fun u u' => by simp⟩
   | succ q => exact ⟨_, _, Programs.StableDeg.pseudoLipschitz_normPow q⟩
 
-/-- Rows from a moment of order 8D: (1/n) Σ ‖G_i‖^(8D) ≤ n bounds every row by n^(1/(4D)). -/
-lemma rows_le_of_rowMom {n k D : ℕ} (hD : 1 ≤ D) (hn : 1 ≤ n) {G : Fin n → Fin k → ℝ}
-    (h : (∑ i, ‖G i‖ ^ (8 * D)) / n ≤ n) (i : Fin n) : ‖G i‖ ≤ (n : ℝ) ^ (1 / (4 * D : ℝ)) := by
-  set ρ := (n : ℝ) ^ (1 / (4 * D : ℝ))
-  have hρ4 : ρ ^ (4 * D) = n := rpow_pow_eq hD
-  have hρ0 : 0 ≤ ρ := by positivity
-  have hq : ‖G i‖ ^ (8 * D) ≤ ρ ^ (8 * D) := by
-    have h1 : ‖G i‖ ^ (8 * D) ≤ ∑ i, ‖G i‖ ^ (8 * D) :=
-      single_le_sum (f := fun i => ‖G i‖ ^ (8 * D)) (fun _ _ => by positivity) (mem_univ i)
-    have h2 : ∑ i, ‖G i‖ ^ (8 * D) ≤ (n : ℝ) * n := by
-      have := (div_le_iff₀ (by exact_mod_cast hn : (0 : ℝ) < n)).1 h
-      linarith
-    have hρ8 : ρ ^ (8 * D) = n * n := by rw [show 8 * D = 4 * D * 2 by ring, pow_mul, hρ4, sq]
-    exact h1.trans (h2.trans hρ8.ge)
-  exact (pow_le_pow_iff_left₀ (norm_nonneg _) hρ0 (by omega)).1 hq
-
 variable {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   {φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
 

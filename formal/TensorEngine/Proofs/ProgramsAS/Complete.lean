@@ -41,6 +41,22 @@ lemma rpow_pow_eq {D n : ℕ} (hD : 1 ≤ D) : ((n : ℝ) ^ (1 / (4 * D : ℝ)))
     field_simp
   rw [this, Real.rpow_one]
 
+/-- Rows from a moment of order 8D: (1/n) Σ ‖G_i‖^(8D) ≤ n bounds every row by n^(1/(4D)). -/
+lemma rows_le_of_rowMom {n k D : ℕ} (hD : 1 ≤ D) (hn : 1 ≤ n) {G : Fin n → Fin k → ℝ}
+    (h : (∑ i, ‖G i‖ ^ (8 * D)) / n ≤ n) (i : Fin n) : ‖G i‖ ≤ (n : ℝ) ^ (1 / (4 * D : ℝ)) := by
+  set ρ := (n : ℝ) ^ (1 / (4 * D : ℝ))
+  have hρ4 : ρ ^ (4 * D) = n := rpow_pow_eq hD
+  have hρ0 : 0 ≤ ρ := by positivity
+  have hq : ‖G i‖ ^ (8 * D) ≤ ρ ^ (8 * D) := by
+    have h1 : ‖G i‖ ^ (8 * D) ≤ ∑ i, ‖G i‖ ^ (8 * D) :=
+      single_le_sum (f := fun i => ‖G i‖ ^ (8 * D)) (fun _ _ => by positivity) (mem_univ i)
+    have h2 : ∑ i, ‖G i‖ ^ (8 * D) ≤ (n : ℝ) * n := by
+      have := (div_le_iff₀ (by exact_mod_cast hn : (0 : ℝ) < n)).1 h
+      linarith
+    have hρ8 : ρ ^ (8 * D) = n * n := by rw [show 8 * D = 4 * D * 2 by ring, pow_mul, hρ4, sq]
+    exact h1.trans (h2.trans hρ8.ge)
+  exact (pow_le_pow_iff_left₀ (norm_nonneg _) hρ0 (by omega)).1 hq
+
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
 local notation "G" => gvarsT mat tr (xM σ φ ψ)
@@ -91,17 +107,7 @@ theorem cvI_of_stable (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
       rw [← hr4, show 4 * D = 2 * D * 2 by ring, pow_mul, Real.sqrt_sq (by positivity)]
     simp only [B, Set.mem_union, Set.mem_iUnion, Set.mem_ofPred_eq, not_or, not_exists, not_le, not_lt, not_not] at hW
     obtain ⟨⟨⟨hop, hY⟩, hm⟩, hTW⟩ := hW
-    have hrow : ∀ i, ‖G n K W i‖ ≤ r := fun i => by
-      have hq : ‖G n K W i‖ ^ q ≤ r ^ q := by
-        have h1 : ‖G n K W i‖ ^ q ≤ ∑ i, ‖G n K W i‖ ^ q :=
-          single_le_sum (f := fun i => ‖G n K W i‖ ^ q) (fun _ _ => by positivity) (mem_univ i)
-        have h2 : ∑ i, ‖G n K W i‖ ^ q ≤ (n : ℝ) * n := by
-          have := (div_le_iff₀ (by positivity : (0 : ℝ) < n)).1 hY
-          linarith
-        have hrq : r ^ q = (n : ℝ) * n := by rw [show q = 4 * D * 2 by ring, pow_mul, hr4, sq]
-        rw [hrq]
-        exact h1.trans h2
-      exact (pow_le_pow_iff_left₀ (norm_nonneg _) (by linarith) (by positivity)).1 hq
+    have hrow := rows_le_of_rowMom hD hn hY
     have hmom' : ‖momV ψ (G n K W)‖ ≤ r := by
       refine (pi_norm_le_iff_of_nonneg (by linarith)).2 fun b => ?_
       rw [Real.norm_eq_abs]
@@ -127,7 +133,7 @@ theorem cvI_of_stable (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
       _ = ε := add_halves ε
 
 /-- Freezing the moments of a jointly pseudo-Lipschitz h gives a pseudo-Lipschitz function of the row (P68 (33)). -/
-lemma pl_freeze {a : ℕ} {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+lemma pl_freeze {a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hh : PseudoLipschitz (Programs.NoRank.stacked h) L p) (m0 : Fin a → ℝ) :
     PseudoLipschitz (h m0) (|L| * (1 + 2 * ‖m0‖) ^ p) p := fun u u' => by
   have hb := Programs.NoRank.jointPL_bound hh m0 m0 u u'
