@@ -170,6 +170,7 @@ lemma arcsine_gaussian_plane_integral (f : ℝ × ℝ → ℝ) :
     prod_withDensity (measurable_gaussianPDF 0 1) (measurable_gaussianPDF 0 1),
     ← Measure.volume_eq_prod]
   rw [integral_withDensity_eq_integral_toReal_smul
+    (f := fun p : ℝ × ℝ => gaussianPDF 0 1 p.1 * gaussianPDF 0 1 p.2)
     (((measurable_gaussianPDF 0 1).comp measurable_fst).mul
       ((measurable_gaussianPDF 0 1).comp measurable_snd))
     (ae_of_all _ fun _ => ENNReal.mul_lt_top gaussianPDF_lt_top gaussianPDF_lt_top)]
@@ -290,8 +291,10 @@ lemma arcsine_sign_quadrants {α : Type*} [MeasurableSpace α] (μ : Measure α)
         integral_sub
           (f := fun x => A.indicator (fun _ => (1 : ℝ)) x +
             B.indicator (fun _ => (1 : ℝ)) x) (iA.add iB) iC,
-        integral_add iA iB, integral_indicator_one hA, integral_indicator_one hB,
-        integral_indicator_one hC, integral_indicator_one hD]
+        integral_add iA iB]
+      simp only [integral_indicator_const (1 : ℝ) hA, integral_indicator_const (1 : ℝ) hB,
+        integral_indicator_const (1 : ℝ) hC, integral_indicator_const (1 : ℝ) hD,
+        smul_eq_mul, mul_one]
 
 private lemma arcsine_gaussian_neg_preserving :
     MeasurePreserving (fun x : ℝ => -x) (gaussianReal 0 1) (gaussianReal 0 1) := by
