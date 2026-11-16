@@ -623,3 +623,16 @@ def test_a_unit_reading_prints_a_zero_or_infinite_crossover_as_is(ratio, printed
     (found,) = crossovers("W", "delta", reads, (BaseCount("positions", "uses", Mono(), 200, bound=True),))
     shown = str(replace(found, crossover=ratio, unit=("share",)))
     assert printed in shown and "~1e" not in shown
+
+
+def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan():
+    """A crossover saturated to inf has lost its magnitude: times a factor below 1 (here underflowed to 0) the ratio may
+    be finite, so `min_ratio` and `max_ratio` say unknown (inf * 0 was nan); a factor at least 1 keeps it inf."""
+    above = Crossover("t", "forward", "n", "c", "identity", Fraction(3, 20000), Fraction(0), (), math.inf, 1, 1.0, (),
+                     False)
+    below = Crossover("t", "forward", "n", "c", "identity", Fraction(-3, 10000), Fraction(0), (), math.inf, 1, 1.0, (),
+                      False, holds="below")
+    tolerance = 1e-4
+    assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
+    assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
+    assert replace(above, crossover=1.0).min_ratio(tolerance) == 0.0    # finite: the underflow is a true zero

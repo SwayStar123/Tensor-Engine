@@ -95,6 +95,12 @@ class Crossover:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
         return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
+    def _scaled(self, base: float, exponent: float) -> float | None:
+        """``crossover * base ** exponent``; None where a saturated (inf) crossover meets a factor below 1 (an
+        underflowed one included): its magnitude is lost, so the product may be finite."""
+        factor = base ** exponent
+        return None if self.crossover == math.inf and factor < 1 else self.crossover * factor
+
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
         (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
@@ -108,7 +114,7 @@ class Crossover:
         if gap < 0:
             raise ValueError(f"{self}: an above crossover of {self.kind} terms whose dropped exponent exceeds the "
                              "leading one has no minimum ratio")
-        return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
+        return self._scaled(gap / tolerance - 1, 1 / (self.power * gap))
 
     def max_ratio(self, tolerance: float | None = None) -> float | None:
         """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
@@ -126,7 +132,7 @@ class Crossover:
         gap = float(self.leading - self.dropped)
         if gap > -tolerance:        # the leading term never falls far enough below the dropped one
             return math.inf
-        return self.crossover * (-gap / tolerance - 1) ** (1 / (self.power * gap))
+        return self._scaled(-gap / tolerance - 1, 1 / (self.power * gap))
 
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
