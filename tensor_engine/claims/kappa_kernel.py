@@ -200,7 +200,7 @@ _JETS = """
 
 PARITY_T_EVEN_W_ODD = Claim(
     name="parity_t_even_w_odd",
-    used_by=("assumptions.READOUT_CURVATURE_FREE (the network-curvature part E[r0^T W] of b vanishes at r^0: T is even "
+    used_by=("assumptions.BP_LIKE_READOUT (the network-curvature part E[r0^T W] of b vanishes at r^0: T is even "
              "and W odd in the readout R, so a sign-symmetric readout independent of the hidden jets averages W to "
              "zero; P114 §7.1, (7.1)-(7.2))"),
     statement=("A hidden group theta with hidden features h(theta) in R^n, first jet L = Dh (n x P), second jet "

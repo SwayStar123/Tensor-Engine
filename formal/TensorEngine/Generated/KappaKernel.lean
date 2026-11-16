@@ -120,7 +120,7 @@ def balanced_signature_gradient_zero_identity : Prop :=
         = (Finset.univ.filter (fun i => sig i = s)).card))
 
 /-- A hidden group theta with hidden features h(theta) in R^n, first jet L = Dh (n x P), second jet Q_i = D^2 h_i (P x P), logits f = R h with readout R (K x n), frozen residual r0. The step direction is d = eta psi(g), g = (R L)^T r0 the frozen-residual gradient, psi odd (SGD: identity; sign; any odd elementwise map); along theta - c d, T = f'(0) = -R L d and W = f''(0) = R (d^T Q_i d)_i. (1) For every R, L, Q: T(-R) = T(R) and W(-R) = -W(R) (T is R-even, W R-odd: the prompt's 'T flips with R' is reversed). (2) If (R, L, Q) and (-R, L, Q) have the same law (a sign-symmetric readout independent of the hidden jets) and psi is measurable: E[r0^T W] = 0. (3) For SGD's kernel R A R^T (even) and f = R h (odd), (R, A, h) ~ (-R, A, h) gives E[R A R^T H f] = 0 for any fixed H (P114 (7.2)). Parity alone gives no integer-power width expansion (P114 §7.1).
-    Used by: assumptions.READOUT_CURVATURE_FREE (the network-curvature part E[r0^T W] of b vanishes at r^0: T is even and W odd in the readout R, so a sign-symmetric readout independent of the hidden jets averages W to zero; P114 §7.1, (7.1)-(7.2)). -/
+    Used by: assumptions.BP_LIKE_READOUT (the network-curvature part E[r0^T W] of b vanishes at r^0: T is even and W odd in the readout R, so a sign-symmetric readout independent of the hidden jets averages W to zero; P114 §7.1, (7.1)-(7.2)). -/
 def parity_t_even_w_odd_identity : Prop :=
   (∀ {K n P : ℕ} (ψ : (Fin P → ℝ) → Fin P → ℝ) (η : ℝ) (r0 : Fin K → ℝ),
     (∀ g, ψ (-g) = -ψ g) →

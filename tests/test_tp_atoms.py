@@ -16,7 +16,7 @@ from scipy import stats
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS, torch_functions
-from tensor_engine.assumptions import ATOMIC_INDEPENDENCE, EXACT_TIES, FINITE_DATA_LAW, DataLaw
+from tensor_engine.assumptions import ATOM_READING_BOUND, ATOMIC_INDEPENDENCE, EXACT_TIES, FINITE_DATA_LAW, DataLaw
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -214,8 +214,8 @@ def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_t
     """K = 2, B = 2, one token: a balanced step batch (Pr 0.42) cancels W_out's leading gradient exactly. With the
     correction (P80 (7.2), one class: E[sign c_k sign c_l] = 2/pi arcsin(-1)) its b on an atom replica equals the
     no-atom one, lambda^2 mu^2 at every batch (P80 §6.3: 0.6366 lambda^2; the leading model's 0 there would give
-    0.3692); W_in (one-hot input: its column's rows cancel) is refused. Stated: exact ties, atomic independence, the
-    finite data law."""
+    0.3692); W_in (one-hot input: its column's rows cancel) is read at its leading value with P sup |delta b| in its
+    error (`ATOM_READING_BOUND`). Stated: exact ties, atomic independence, the finite data law."""
     model, probe, found = _known(2)
     out, hidden = found["W_out"], found["W_in"]
     atoms = _atom_replicas(model, probe, 32)
@@ -224,7 +224,8 @@ def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_t
     b = np.array(out.b_per_replica)
     assert np.allclose(b, b[0], rtol=1e-12, atol=0), b
     assert math.isclose(b[0] / (WIDTH ** 2), 2 / math.pi, rel_tol=1e-9), b[0]
-    assert isinstance(hidden, Undetermined) and "P96" in hidden.reason       # its one column: a partial atom
+    # its one column: a partial atom, read at its leading value with its bound in the errors (the law enumerated)
+    assert isinstance(hidden.b, float) and ATOM_READING_BOUND in hidden.stated and hidden.b_error > 0, hidden
 
 
 @pytest.mark.parametrize("shift", [-1, 0])
@@ -260,13 +261,13 @@ def test_three_classes_one_token():
 
 def test_a_limit_only_tie_refuses_a_and_b():
     """A causal head read alone: AB and BA at position 1 tie only in the limit (uniform attention), whose sign the
-    theory does not give (P89): the readout's a and b refused. Through a residual stream and a final norm the rows
-    stay apart: not refused for it."""
+    theory does not give (P89): the readout's a and b refused, or read with their bound in the errors. Through a
+    residual stream and a final norm the rows stay apart: not refused for it."""
     base, probe = {"in": 2, "hidden": WIDTH, "out": 2}, dict(betas=DEFAULT_BETAS, batch=2, seq_len=2,
                                                             data=DataLaw(targets=(0.6, 0.4)))
     bare = first_order_gains(_sign_model(_head(False), base), ADAM, **probe, replicas=2, groups={"unembed"},
                              curvature=True)["unembed"]
-    assert isinstance(bare, Undetermined) and "P89" in bare.reason, bare
+    assert isinstance(bare, Undetermined) or ATOM_READING_BOUND in bare.stated and bare.error > 0, bare
     kept = first_order_gains(_sign_model(_head(True), base), ADAM, **probe, replicas=2, groups={"unembed"},
                              curvature=True)["unembed"]
     assert isinstance(kept, ExactGain) and (not isinstance(kept.b, Undetermined) or "P89" not in kept.b.reason)

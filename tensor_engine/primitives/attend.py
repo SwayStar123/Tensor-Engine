@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
@@ -319,9 +318,9 @@ class Attend(Primitive):
         return model.reduce(model.onto(p, pairs) * model.paired(v, pairs, "K"), model.axes(op.output)).merged()
 
     def kernel_backward(self, op, model, xs, g, layer):
-        """A^T g into v; sum_d g(t, d) v(u, d) into A: its LLN part, else (zero) its CLT fluctuation at its order, a
-        placeholder (`Recursion.underived`): the sum's finite-width mean correction is of that order and not derived.
-        Assumes g's and v's sub-leading parts (`Law.__add__` drops them) do not correlate above that order."""
+        """A^T g into v; sum_d g(t, d) v(u, d) into A: its LLN part, else (zero) a placeholder (`Recursion.underived`)
+        at the order of what leads instead (`Recursion.fluctuation`): the sum's finite-width mean correction is of the
+        CLT order and not derived."""
         p, v = xs
         pairs = _kernel_pairs(op, model, p, f"{op.output.name}@{layer}")
         gp = model.paired(g, pairs, "P")
@@ -329,10 +328,13 @@ class Attend(Primitive):
         def weights():
             x = gp * model.paired(v, pairs, "K")
             ga = model.lln(x, p.axes)
-            return ga if ga is not None else model.underived(p.axes, x.exp + Fraction(1, 2), (
-                f"attend {op.output.name}@{layer}: its weights' gradient sum_d g v' has a zero LLN part, so its CLT "
-                f"fluctuation (order r^{x.exp + Fraction(1, 2)}) leads, beside the sum's finite-width mean correction "
-                "of that order, not derived"))
+            if ga is not None:
+                return ga
+            order = model.fluctuation(g, v)
+            return model.underived(p.axes, order, (
+                f"attend {op.output.name}@{layer}: its weights' gradient sum_d g v' has a zero LLN part, so what leads "
+                f"(order r^{order}: its CLT fluctuation, the sum's finite-width mean correction of that order, or the "
+                "LLN term of parts of g and v their laws do not carry) is not derived"))
         return model.slots(weights, lambda: model.reduce(model.onto(p, pairs) * gp, ("B", "K", *pairs[3:]))
                            .renamed("K", "P").merged())
 

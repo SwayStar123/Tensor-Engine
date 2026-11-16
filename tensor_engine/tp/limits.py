@@ -19,7 +19,6 @@ from .series import Families, Scalar, Series, par_merge, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
 ROUNDING = 1e-12        # a sum within this share of its terms' sizes is a cancellation to float64 rounding
-FAR = 1e-6              # eps below this share of the gradient's size: an atom's remainder dominates it (`kernel_atoms`)
 
 
 def _filtered(history: list[Series], filt) -> Series:
@@ -80,20 +79,24 @@ class LimitRule:
     def kernel_atoms(self, gradient, h, fluctuation: Fraction | None) -> str | None:
         """How its first step reads a leading gradient entry that the rows cancel exactly (an atom, `tp.atoms`) while
         the logits fluctuate at r^``fluctuation`` (None: they do not): "sign" where it reads that fluctuation's sign (an
-        O(1) change the limit drops), "far" where it does so up to widths far beyond any stated one
-        (`EPS_BELOW_REMAINDER`), "boundary" where its damping is of the remainder's size, None where it reads 0 as the
-        limit does."""
+        O(1) change the limit drops), "between" where its damping may or may not dominate the remainder at a given
+        width, None where it reads 0 as the limit does at every width."""
         return None
+
+    def kernel_bound(self, gradient, h) -> tuple:
+        """(coefficient, exponent) of a bound on |a| over every sign pattern of its step (`kernel_gain` with |psi| <=
+        1); refused where none is derived."""
+        raise KernelRefused(f"{type(self).__name__}: no bound on its gain over the step's sign patterns")
 
     def kernel_zeros(self, gradient, h) -> np.ndarray | None:
         """Per gradient entry, whether its leading coefficient is zero within its error on step rows that are not all
         zero (None: the law does not say)."""
         return None
 
-    def undamped_sign(self, h, order: Fraction | None, size: float | None = None) -> bool:
-        """Whether its first step on a gradient of leading exponent ``order`` (None: exactly zero, its order unknown) and
-        coefficient size ``size`` reads, on an entry the rows cancel, the sign of a lower order rather than the limit's
-        0 (`program.LimitModel._sign_check`)."""
+    def undamped_sign(self, h, order: Fraction | None) -> bool:
+        """Whether its first step on a gradient of leading exponent ``order`` (None: exactly zero, its order unknown)
+        may read, on an entry the rows cancel, the sign of a lower order rather than the limit's 0
+        (`program.LimitModel._sign_check`)."""
         return False
 
 
@@ -276,13 +279,11 @@ class AdamEntrywise(LimitRule):
                          state["origin"], dependencies=state["dependencies"])
         return out.prune()
 
-    def undamped_sign(self, h, order, size=None):
-        """Its damping below the gradient's order (`updates.AdamRunning`: its first step m / sqrt(v) the sign), or at
-        it with a coefficient below the gradient's size (the cancelled entry's lower orders then dominate it at every
-        stated width); on a gradient exactly zero only without damping at all."""
+    def undamped_sign(self, h, order):
+        """Its damping at or below the gradient's order (`updates.AdamRunning`): a cancelled entry's lower orders reach
+        it at some width; on a gradient exactly zero only without damping at all."""
         eps = _stored_eps(h)
-        return eps is None or order is not None and (
-            eps.exp < order or eps.exp == order and size is not None and eps.coef < size)
+        return eps is None or order is not None and eps.exp <= order
 
     def kernel_gain(self, gradient, h):
         """The first step psi(G) = G / (|G| + eps) entrywise, eps the effective damping at its order (`_stored_eps`;
@@ -318,24 +319,43 @@ class AdamEntrywise(LimitRule):
         return h.lr.coef * h.mult.coef / eps.coef, h.lr.exp + h.mult.exp - eps.exp
 
     def kernel_atoms(self, gradient, h, fluctuation):
-        """Sign where eps sits below the gradient's order plus the logits' fluctuation's (P80 T11.1); at that order a
-        third law ("boundary"). Above it the step on an atom is eps-damped to the limit's 0 only past eps's crossover
-        with the remainder, a width set by the coefficients: decided at the base shape by eps against the gradient's
-        size there (`_size`): at least it, damped at every width (None); below `FAR` of it, the remainder's sign up to
-        r ~ FAR^-2 base widths ("far"); between, "boundary" (P80 T10.4's finite-width error grows as 1 / eps*^2).
-        Above the gradient's order the step is linear (`kernel_scale`): None."""
+        """Sign where eps sits below the gradient's order plus the logits' fluctuation's (P80 T11.1); from that order to
+        the gradient's, "between": the step on an atom is the remainder's sign below eps's crossover width and damped to
+        the limit's 0 above it, a width the coefficients set (the executed eps puts it near 1e24 for the derived
+        rule), so neither reading is the finite width's without a bound; above the gradient's order the step is linear
+        (`kernel_scale`): None."""
         order, eps, _ = _regime(gradient, h)
-        if fluctuation is None:
+        if fluctuation is None or eps is not None and eps.exp > order:
             return None
-        cut = order + fluctuation
-        if eps is None or eps.exp < cut:
-            return "sign"
-        if eps.exp == cut:
-            return "boundary"
-        if eps.exp > order:
-            return None
-        relative = eps.coef / _size(gradient)
-        return None if relative >= 1 else "far" if relative <= FAR else "boundary"
+        return "sign" if eps is None or eps.exp < order + fluctuation else "between"
+
+    def kernel_bound(self, gradient, h):
+        """|a| <= sum over entries of E|X_H| times lr mult (|psi| <= 1): with one Gaussian factor given the rest
+        E|X_H| = sqrt(2 / pi) sqrt(q_H^T Pi q_H); with every factor deterministic |X_H|; with two Gaussian factors on
+        independent particles at most sqrt(2 / pi)^2 times the product of their held-out standard deviations' sums."""
+        from .law import Num
+        k = len(gradient.factors)
+        order = sum(gradient.exp(i) for i in range(k))
+        kinds = [gradient.kind(i) for i in range(k)]
+        mu = math.sqrt(2 / math.pi)
+        if kinds.count("gaussian") == 1 and kinds.count("constant") == k - 1:
+            g = kinds.index("gaussian")
+            pi, base = gradient.cov(g)
+            q, b, particles = _deterministic(gradient, skip=g)
+            held = np.ones((len(gradient.held), 1)) if q is None else np.abs(q.v)
+            held = held * gradient.held[:, None]
+            value = mu * np.sqrt(np.clip(np.diagonal(held.T @ (np.abs(pi.v) + pi.e) @ held), 0, None)).sum()
+            size, particles = base * b, particles + 1
+        elif kinds and kinds.count("constant") == k:
+            x, _, size, particles = _sums(gradient)
+            value = float((np.abs(x.v) + x.e).sum())
+        elif kinds == ["gaussian", "gaussian"]:
+            (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
+            sd = [np.sqrt(np.abs(np.diagonal(p.v)) + np.diagonal(p.e))[gradient.held].sum() for p in (pi_p, pi_q)]
+            value, size, particles = mu ** 2 * sd[0] * sd[1], base_p * base_q, 2
+        else:
+            raise KernelRefused(f"Adam's first step on gradient factors {kinds}: no bound over its sign patterns")
+        return Num.of(value * size * h.lr.coef * h.mult.coef), h.lr.exp + h.mult.exp + order + particles
 
     def kernel_zeros(self, gradient, h):
         """Y's variance V given the rest (one Gaussian factor) or Y itself (every factor deterministic) zero (to
@@ -404,24 +424,6 @@ def _given_rest(gradient, g: int) -> tuple:
     c = (held.T @ pi @ step).map(np.diagonal)
     v = (step.T @ pi @ step).map(np.diagonal)
     return c, _flushed(v, np.diagonal(np.abs(step.v).T @ np.abs(pi.v) @ np.abs(step.v))), base * b, particles + 1
-
-
-def _size(gradient) -> float:
-    """The gradient's largest entry size at the base shape, its rows' terms unsigned (no cancellation): sqrt(|q|^T
-    |Pi| |q|) with one Gaussian factor, sum |q| with none, the factors' largest covariances' product over the rows
-    with two."""
-    kinds = [gradient.kind(i) for i in range(len(gradient.factors))]
-    if kinds.count("gaussian") == 1 and kinds.count("constant") == len(kinds) - 1:
-        g = kinds.index("gaussian")
-        pi, _ = gradient.cov(g)
-        q = _deterministic(gradient, skip=g)[0]
-        step = np.ones((int(gradient.step.sum()), 1)) if q is None else np.abs(q.v[gradient.step])
-        rows = np.abs(pi.v)[np.ix_(gradient.step, gradient.step)]
-        return float(np.sqrt(np.diagonal(step.T @ rows @ step).max()))
-    if kinds and kinds.count("constant") == len(kinds):
-        return float(np.abs(_deterministic(gradient)[0].v[gradient.step]).sum(0).max())
-    pis = [np.abs(gradient.cov(i)[0].v) for i in range(len(kinds))]
-    return float(gradient.step.sum() * np.sqrt(np.prod([p.max() for p in pis])))
 
 
 def _flushed(x, scale: np.ndarray):

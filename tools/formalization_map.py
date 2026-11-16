@@ -459,12 +459,14 @@ ASSUMPTION_DISPOSITIONS = {
                          "leading norm above a clamped L2 norm's eps; the input law's unsampled mass at or below the "
                          "clamp is stated, small only for eps far below the input's scale"),
     "kernel first-order error": "limit-calculator approximation, not a derivation rule — `tp.kernel`'s error bound on its exact a and b: each integral's own bound is rigorous, its inputs' errors propagated to first order (Adam's two-Gaussian sign gain: an estimate)",
-    "readout curvature free": "limit-calculator assumption, not a derivation rule — `tp.kernel`'s exact b is its Gauss–Newton part alone: the network-curvature part vanishes at r^0 for an untied, centred, sign-symmetric readout not read forward (the structure checked, the vanishing stated)",
+    "bp-like readout": "limit-calculator assumption, not a derivation rule — `tp.kernel`'s exact b is its Gauss–Newton part alone: the network-curvature part vanishes at r^0 for an untied, centred, sign-symmetric Gaussian readout never read forward (the structure checked, the vanishing stated; an O(1/n) error at finite width)",
+    "tangent uniform integrability": "limit-calculator assumption, not a derivation rule — the held-out tangent and second jet uniformly integrable (L^(2+δ), L^(1+δ)), so E b_n tends to `tp.kernel`'s exact b; fixed-axis normalisers, where it fails, are refused",
+    "sign anti-concentration": "limit-calculator assumption, not a derivation rule — a sign group's leading gradient anti-concentrated at 0 (no atom: refused), so its finite-width sign tends to the limit's",
+    "exact b: derived under stated assumptions; no rate": "limit-calculator label, not a derivation rule — `tp.kernel`'s exact b carries no width rate; the one proved (P83, P114: SGD hidden matrices of a final-normed residual MLP / SwiGLU) is not used",
+    "atom reading bound": "limit-calculator bound, not a derivation rule — a sign atom the kernel does not correct exactly is read at its leading (or corrected) value with P sup|delta a|, P sup|delta b| added to the error: P exact over an enumerated law or bounded over i.i.d. rows, sup from |sign| <= 1 and the held-out curvature's largest eigenvalue (a sampled law: its mean over the draws)",
     "exact ties": "limit-calculator assumption, not a derivation rule — `tp.atoms` reads a sign step's exact-zero atoms from the identities exact at every width (value numbering: linear expansion, attention multisets, declared parities), first step only",
     "atomic independence": "limit-calculator assumption, not proved — distinct value numbers satisfy no exact linear relation at finite width (P88 A1); a cancellation the kernel's law shows and the numbering does not explain refuses",
     "finite data law": "user input, stated — a sign step's atoms are decided over the declared DataLaw's batches (finite token law, targets independent of the tokens)",
-    "eps below remainder": "limit-calculator assumption, not a derivation rule — Adam's eps far below the gradient at the base shape reads an atom as its remainder's sign at every stated width (its crossover near FAR^-2 base widths)",
-    "negligible atoms": "limit-calculator approximation, not a derivation rule — sign atoms of probability at most 1e-9 (an exact bound over i.i.d. rows) are read as the limit's 0, their effect at most that probability times a batch's largest a or b",
     "maximal update step": "limit-calculator assumption, not proved — a group with no growing axis at its derived rate has an O(r^-1/2) first-step tangent, so its sign atoms move neither a nor b at r^0 (P87 referee, numerical)",
     "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
                               "over a fixed statistic whose input vanishes with order at most 4 (at most 8 for a "
@@ -775,9 +777,9 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "clamped norm law", "normaliser input tail", "kernel first-order error", "readout curvature free",
-    "exact ties", "atomic independence", "finite data law", "maximal update step", "eps below remainder",
-    "negligible atoms",
+    "clamped norm law", "normaliser input tail", "kernel first-order error", "bp-like readout",
+    "tangent uniform integrability", "sign anti-concentration", "exact b: derived under stated assumptions; no rate",
+    "exact ties", "atomic independence", "finite data law", "maximal update step", "atom reading bound",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 

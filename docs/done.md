@@ -2,8 +2,9 @@
 - **Exact first-order gain a_h and b_h at init (cl-kappa-exact-a, 2026-11-16).** `tp.law` / `tp.kernel`: each group's
   a_h and b_h of the first step in the TP width limit by per-primitive law maps (linear, activations, norms, reshape /
   expand / RoPE, embedding, attention, the delta rule's compact scan), Gaussian expectations with bounded quadrature;
-  b̊ = Σ w ḟᵀHḟ (curvature part 0 at r^0, `READOUT_CURVATURE_FREE`). Matches `tp.kappa`'s particles and the executed
-  first step (1/n-extrapolated); refuses with the integral's dimension elsewhere (both demos). Not wired into κ yet.
+  b̊ = Σ w ḟᵀHḟ (curvature part dropped at r^0, `BP_LIKE_READOUT`; no rate). Matches `tp.kappa`'s particles and the
+  executed first step (1/n-extrapolated); refuses with the integral's dimension elsewhere (both demos). Not wired into
+  κ yet.
 - **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
   layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
   and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with

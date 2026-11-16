@@ -603,13 +603,15 @@ def test_a_readout_with_classes_not_far_below_its_particles_is_refused(classes, 
 
 
 def _sign_mlp(fn: str, eps: float | None, zero_readout: bool = False) -> LimitModel:
+    """Adam with no eps (None) or ``eps`` one width order above each gradient's (damped at every width)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), fn, name="h0"), d_out, "W_out",
                     zero_init=zero_readout))
     d = derive_for(g, ADAM)
-    return LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, virtual=8, sample=32,
-                      seed=0, base_eps=eps)
+    rules = {h: replace(r, eps=r.eps + Mono.of(width=1)) for h, r in parameterize(d, ADAM).items()}
+    return LimitModel(g, d, rules, ADAM, {"in": 8, "hidden": 16, "out": 8}, virtual=8, sample=32, seed=0,
+                      base_eps=eps)
 
 
 SIGN_ATOM = ("an undamped sign step on a gradient whose leading-order entries are exactly zero (its rows cancel its "
@@ -618,13 +620,13 @@ SIGN_ATOM = ("an undamped sign step on a gradient whose leading-order entries ar
 
 @pytest.mark.parametrize("fn, eps, balanced, zero_readout, refused", [
     ("relu", None, True, False, ["W_in__0", "W_out__0"]), ("tanh", None, True, False, ["W_in__0", "W_out__0"]),
-    ("relu", None, False, False, []), ("relu", 10.0, True, False, []), ("relu", None, True, True, [])])
+    ("relu", None, False, False, []), ("relu", 1e-8, True, False, []), ("relu", None, True, True, [])])
 def test_an_undamped_sign_step_on_a_batch_its_rows_cancel_is_refused(fn, eps, balanced, zero_readout, refused):
     """Adam undamped in the limit (no eps) is sign descent: one token at 8 positions labelled with each of the 8
     classes cancels every leading gradient entry exactly (r_0 = 1/K - e_y summed over equal rows), whose finite-width
     sign the readout's fluctuation sets (E b moves at O(1), `tp.atoms`): refused for both groups, behind relu or tanh
     alike. Controls: a random batch behind relu (its dead units' zeros cancel nothing: no refusal, the plateau alone is
-    harmless), eps at the gradient's order and above its size (damped at every width), and a zero-init readout."""
+    harmless), eps an order above the gradient's (damped at every width), and a zero-init readout."""
     tokens, targets, _ = data(positions=4, vocab=8)
     if balanced:
         tokens, targets = torch.zeros(1, 8, dtype=torch.long), torch.arange(8).reshape(1, 8)
@@ -632,11 +634,11 @@ def test_an_undamped_sign_step_on_a_batch_its_rows_cancel_is_refused(fn, eps, ba
     assert issues == [f"{key}: {SIGN_ATOM}" for key in refused]
 
 
-@pytest.mark.parametrize("eps, lower, refused", [(None, 1.0, True), (None, 0.0, False), (10.0, 1.0, False)])
+@pytest.mark.parametrize("eps, lower, refused", [(None, 1.0, True), (None, 0.0, False), (1e-8, 1.0, False)])
 def test_an_undamped_sign_step_on_a_zero_leading_entry_with_a_lower_order_is_refused(eps, lower, refused):
     """`LimitModel._sign_check` on a gradient whose second coordinate is 0 at r^0 and ``lower`` at r^-1/2: refused
-    under sign descent where the lower order is nonzero (also eps at its order far below its size: break-it #284);
-    controls: a zero lower order, and eps above the gradient's size."""
+    under sign descent where the lower order is nonzero; controls: a zero lower order, and eps an order above the
+    gradient's."""
     model = _sign_mlp("tanh", eps)
     model._sign_check("W_out__0", [[(Fraction(0), torch.tensor([[1.0], [0.0]])),
                                     (Fraction(-1, 2), torch.tensor([[0.0], [lower]]))]])

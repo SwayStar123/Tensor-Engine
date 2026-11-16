@@ -39,6 +39,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - W_Q / W_K at uniform attention: A0 = B0 = 0 (refused as "a -> 0"), say kappa undefined in the reason;
     - eps at the fluctuation's size (P80 T11.1, r2 (75)); damped Adam's O(m^-1/2) error is not reported;
     - a fully cancelled gradient under damped Adam in `LimitModel.train` (its order unknown);
+    - `ATOM_READING_BOUND`: the sampled law's P E[sup] estimates P E[sup | atom]; the particle estimator (no bound) refuses
+      every atom; a sharper sup (the step's actual sign patterns) would shrink the added error;
     - primitives without `value_number` (rope, delta rule, keymask, pools refuse); token-dependent label laws
       (`DataLaw` lacks them).
   - κ comes from the TP limit (`tp.kappa`, held-out, bounded). Open: the bound is dominated by the particle bias

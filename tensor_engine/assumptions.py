@@ -563,8 +563,12 @@ KAPPA_AT_INIT = Stated(
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
     "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read off three widths). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
-    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
-    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; it needs an "
+    "embedding law with a finite fourth moment (heavier tails break the kernel's rate: P114 section 1.1) and, for sign "
+    "and Adam groups, no atom at 0 in the zero-logit gradient (else an n^-1/2 term and a wrong frozen-residual limit: "
+    "P114 section 1.2). The limit stands for the finite width up to a width error whose 1/r coefficient is "
+    "group-dependent, not assumed small (~100 kappa for attention W_o: P114 R1); damped Adam's eps error is a "
+    "separate term (P114 section 1.3). A kappa ratio predicts the ratio of "
     "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
     "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
@@ -595,15 +599,51 @@ KERNEL_FIRST_ORDER_ERROR = Stated(
     "bound on eps's part of the step (|psi - sign| <= min(1, eps / |y|)), a model term, not a numerical one.",
 )
 
-READOUT_CURVATURE_FREE = Stated(
-    "readout curvature free",
-    "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (H the cross-entropy "
-    "Hessian at the r^0 logits): the network-curvature part <grad_f L, d^2 f / dc^2> is zero at r^0 when the readout "
-    "is untied, centred and sign-symmetric at init and not read forward (odd in it, independent of the forward: TP2's "
-    "BP-like condition, TP4's prop:Zdotdx0). Checked from structure: the loss input is a plain linear readout's output "
-    "(nothing curved after it), its weight not read upstream of its input (tied: refused) and an i.i.d. centred "
-    "Gaussian draw or zero (else refused). Stated: that the vanishing carries from Z-dot to the step's second "
-    "derivative at r^0, not proved in the engine.",
+BP_LIKE_READOUT = Stated(
+    "bp-like readout",
+    "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (fdot the kernel tangent of "
+    "the actual step, H the cross-entropy Hessian at the r^0 logits): the network-curvature part <grad_f L, "
+    "d^2 f / dc^2> is dropped at r^0. It vanishes in the limit for a BP-like readout R: untied, centred, "
+    "sign-symmetric, Gaussian and never read forward (the tangent T is even in R, the second jet W odd, so "
+    "E[r0^T W] = 0; P79 Thm 1, P114 section 7.1, given `TANGENT_UNIFORM_INTEGRABILITY`). Checked from structure: the "
+    "loss input is a plain linear readout's output (nothing curved after it), its weight not read upstream of its "
+    "input (tied: refused) and an i.i.d. centred Gaussian draw or zero (else refused). At finite width the dropped part "
+    "is O(1/n), not o(1/n): the same order as the Gauss-Newton part's own deviation (P83's residual MLP: n E[r^T W] = "
+    "-2e-3 against n (E b_n - b) = 2e-3).",
+)
+
+TANGENT_UNIFORM_INTEGRABILITY = Stated(
+    "tangent uniform integrability",
+    "`tp.kernel`'s exact b is the width limit of E b_n only if the held-out tangent T_n = df/dc and second jet "
+    "W_n = d^2 f / dc^2 are uniformly integrable: sup_n E|T_n|^(2+delta) and sup_n E|W_n|^(1+delta) finite for some "
+    "delta > 0 (Vitali; P79 section 1.4). Not proved. It fails where a statistic has mass near 0: L2 normalisation "
+    "over a fixed axis d_k under SGD with first-token coincidence has T proportional to |q|^-2, in L^(2+delta) only "
+    "for d_k > 4 + 2 delta, its fourth moment (a rate's premise) only for d_k > 8 (P114 (2.3); F.normalize's clamp "
+    "makes it finite only at clamp-sized values below that). The kernel refuses every normaliser over a fixed axis "
+    "(`primitives.norm._kernel_scaled`), so it never reaches that case; `tp.kappa`'s particles refuse d <= 4, and "
+    "d <= 8 under a gradient-scaled step on coincident rows (`NORMALISER_TAIL`).",
+)
+
+SIGN_ANTI_CONCENTRATION = Stated(
+    "sign anti-concentration",
+    "A sign group's exact b (its first step the sign of the gradient's leading coefficient: "
+    "`LimitRule.undamped_sign`) also needs that leading coefficient G0 with no atom at 0 (else refused: "
+    "`tp.atoms`) and anti-concentrated, Pr(0 < |G0| <= t) <= L t^alpha for some L, alpha > 0, so the "
+    "finite-width step's sign leaves sign(G0) on a vanishing set (P79 (1.18)). Not checked.",
+)
+
+EXACT_B_NO_RATE = Stated(
+    "exact b: derived under stated assumptions; no rate",
+    "`tp.kernel`'s exact b is the limit of E b_n under `BP_LIKE_READOUT`, `TANGENT_UNIFORM_INTEGRABILITY` and, for "
+    "sign groups, `SIGN_ANTI_CONCENTRATION`; the engine states no width rate for it. A rate is proved only for SGD "
+    "hidden matrices of a pre-RMSNorm residual MLP or SwiGLU stack with a final RMSNorm, a BP-like readout and "
+    "Gaussian embeddings, one SGD step from init at the muP lr: |kappa_n - kappa| = O(n^-1/2) (P83's premises, P114's "
+    "M4 and transfer theorem); O(1/n) there, coefficient about 12 b for tanh and 8 b for SiLU, is numerical. "
+    "Attention, GDN, the embedding or first matrix under SGD: numerical only (n = 64 to 512), with 1/n coefficients "
+    "of ~100 b for attention W_o from per-head kernel fluctuation (P114 R1, conjectured), so for W_o and head-internal "
+    "groups this b is the limit, not a width-n value. Sign and damped Adam: conditional only, the damping error a "
+    "term separate from the width's. Tied embeddings: none. No 1/n coefficient is universal or carries across "
+    "architectures.",
 )
 
 EXACT_TIES = Stated(
@@ -629,19 +669,14 @@ FINITE_DATA_LAW = Stated(
     "within the targets' support (`tp.atoms.Atlas`).",
 )
 
-EPS_BELOW_REMAINDER = Stated(
-    "eps below remainder",
-    "Adam's eps at or above an atom remainder's order (the gradient's minus the logits' fluctuation's) but below "
-    "`tp.limits.FAR` of the gradient's size at the base shape: its crossover with the remainder lies near FAR^-2 base "
-    "widths, so at every stated width the step on an atom is the remainder's sign (the readout correction), not the "
-    "limit's 0. The base shape's coefficients stand for the stated widths'.",
-)
-
-NEGLIGIBLE_ATOMS = Stated(
-    "negligible atoms",
-    "Sign atoms of probability at most `tp.atoms.NEGLIGIBLE` (an exact generating-function bound over i.i.d. rows, "
-    "`tp.atoms.Atlas.probability`) are read as the limit's 0: they move E a and E b by at most that probability times "
-    "a batch's largest a or b under the step, taken as of the size of the reported values.",
+ATOM_READING_BOUND = Stated(
+    "atom reading bound",
+    "A sign atom `tp.kernel` does not correct exactly (more than one signature class, a hidden or limit-only tie, eps "
+    "between the atom remainder's order and the gradient's) is read at its leading value (a readout's single-class "
+    "one: corrected), with P sup |delta b| added to b's error and, where it may move a (partial or limit-only ties), "
+    "P 2 sup |a| to a's: sup from |sign| <= 1 (`LimitRule.kernel_bound`) and the held-out curvature's largest "
+    "eigenvalue; P the atom draws' exact weight over an enumerated law, else `tp.atoms.Atlas.probability`'s bound "
+    "times the sampled draws' mean of sup (an estimate of E[sup | atom] by E[sup]).",
 )
 
 MAXIMAL_UPDATE_STEP = Stated(

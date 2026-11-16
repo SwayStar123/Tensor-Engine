@@ -38,17 +38,10 @@ STATES = 200_000        # batch residue states searched at most (beyond: undecid
 RANK = 512              # signature classes a rank test takes at most
 TOL = 1e-12             # a drawn batch's combination is zero within this share of its terms' sizes
 STRATA = 10             # kinked atoms or row classes a drawn batch's stratum search takes at most
-NEGLIGIBLE = 1e-9       # an atom probability at most this moves E a, E b by at most it times a batch's largest value
 
 
 class Undecided(KernelRefused):
     """Why the atoms of a graph or data law are not decided."""
-
-
-def negligible(probability: float | None) -> bool:
-    """Whether an atom probability bound is at most `NEGLIGIBLE` (`assumptions.NEGLIGIBLE_ATOMS`); None: no
-    bound."""
-    return probability is not None and probability <= NEGLIGIBLE
 
 
 def _readout(graph):
@@ -526,25 +519,23 @@ def _every_class(law: Counter, n: int, k: int, labels) -> float:
     return max(0.0, math.factorial(n) * poly[n] - law.get(-1, 0.0) ** n)
 
 
-def law_atoms(limit, h: str, data, batch: int, seq_len: int) -> tuple[str | None, bool]:
-    """(why some positive-probability batch of ``data`` makes a sign atom of group ``h``'s leading gradient on
-    ``limit``'s last forward, `Atlas`, limit-only ties included, else None; whether atoms exist with a negligible
-    probability, `NEGLIGIBLE_ATOMS`)."""
+def law_atoms(limit, h: str, data, batch: int, seq_len: int) -> tuple[str | None, str | None]:
+    """(why some positive-probability batch of ``data`` may move group ``h``'s a: a partial or limit-only tie, or
+    atoms not decided; why one moves its b: any atom) on ``limit``'s last forward (`Atlas`), else None each."""
     if not fluctuating(limit):
-        return None, False
+        return None, None
     classes = limit.layout.base[limit.graph.loss_inputs[0].dims[-1].name]
     try:
         role = Role.of(limit, h)
         if role.pooled and not role.readout:
-            return None, False
-        atlas = Atlas(limit, data, batch, seq_len, classes, limit.uniform())
-        kinds = atlas.kinds(role)
+            return None, None
+        kinds = Atlas(limit, data, batch, seq_len, classes, limit.uniform()).kinds(role)
     except Undecided as e:
-        return f"its sign atoms are not decided: {e}", False
-    if kinds.limit_only:
-        return kinds.limit_only, False
-    if not (kinds.readout or kinds.whole or kinds.partial):
-        return None, False
-    if negligible(atlas.probability(role)):
-        return None, True
-    return "some positive-probability batch cancels its leading gradient exactly (a sign atom)", False
+        why = f"its sign atoms are not decided: {e}"
+        return why, why
+    if kinds.limit_only or not role.readout and kinds.partial:
+        why = kinds.limit_only or "some positive-probability batch cancels its leading gradient on some coordinates"
+        return why, why
+    if kinds.readout or kinds.whole:
+        return None, "some positive-probability batch cancels its leading gradient exactly (a sign atom)"
+    return None, None

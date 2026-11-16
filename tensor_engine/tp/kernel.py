@@ -6,8 +6,9 @@ second-order coefficient b_h (*Exact b_h*).
 At r^0 the logits are deterministic, so the loss gradient is; each group's gradient factors (`Gradient`) give a_h by its
 transform's `LimitRule.kernel_gain`, at r^0 (below: the step does not move the logits; above: they grow). The same
 contraction with a class's one-hot as the held-out rows' seed gives the logits' first-order change fdot along the step,
-and b = sum_h w_h fdot(h)^T H(h) fdot(h), H the cross-entropy Hessian at the r^0 logits (`READOUT_CURVATURE_FREE`).
-`row_kernels` exposes the class-free row kernel k behind a and b for an estimator that integrates the labels.
+and b = sum_h w_h fdot(h)^T H(h) fdot(h), H the cross-entropy Hessian at the r^0 logits: derived under stated
+assumptions, with no width rate (`EXACT_B_NO_RATE`). `row_kernels` exposes the class-free row kernel k behind a and b
+for an estimator that integrates the labels.
 """
 from __future__ import annotations
 
@@ -18,47 +19,73 @@ import math
 
 import numpy as np
 import torch
+from scipy import stats
 
 from .. import torch_ops
-from ..assumptions import (ATOMIC_INDEPENDENCE, EPS_BELOW_REMAINDER, EXACT_TIES, FINITE_DATA_LAW, KAPPA_AT_INIT,
-                           KERNEL_FIRST_ORDER_ERROR, NEGLIGIBLE_ATOMS,
-                           MAXIMAL_UPDATE_STEP, READOUT_CURVATURE_FREE, DataLaw, Stated)
+from ..assumptions import (ATOMIC_INDEPENDENCE, ATOM_READING_BOUND, BP_LIKE_READOUT, EXACT_B_NO_RATE, EXACT_TIES,
+                           FINITE_DATA_LAW, KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, MAXIMAL_UPDATE_STEP,
+                           SIGN_ANTI_CONCENTRATION, TANGENT_UNIFORM_INTEGRABILITY, DataLaw, Stated)
 from ..errors import KernelRefused, LimitUnsupported
 from ..parameterization import Status
 from ..primitives import of
 from ..primitives.linear import executes_plain_linear
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
-from .kappa import REPLICAS, _NO_GRADIENT, _class_constant, _uniform_targets, probe, unrun
-from .atoms import Atlas, Role, Undecided, fluctuating, negligible
+from .kappa import REPLICAS, TAIL, _NO_GRADIENT, _class_constant, _uniform_targets, alphabets, probe, unrun
+from .atoms import Atlas, Role, Undecided, batch_cancels, fluctuating
 from .law import Law, Num, Recursion
 from .limits import _bilinear
 from .program import LimitModel
 
+LAW_CAP = 1024      # the most probe-batch pairs `_law_batches` enumerates
+
 
 @dataclass(frozen=True)
 class ExactGain:
-    """A group's exact a: the mean over replica draws of ``per_replica`` (each exact for its batches), ``error`` a bound
-    on ``a``'s numerical error (first order: `KERNEL_FIRST_ORDER_ERROR`; for Adam's sign gain on two Gaussian factors
-    an estimate that also carries its eps term's bound, `limits._sign`), ``stated`` what it rests on. ``b`` likewise
-    with ``b_per_replica`` and ``b_error``, or why it is undetermined (None: not asked)."""
+    """A group's exact a: the ``weights``-weighted sum of ``per_replica`` over the probe-batch draws (`_law_batches`:
+    the declared law's batches enumerated with their probabilities, else sampled replicas at 1/R each), each exact for
+    its batches; ``error`` a bound on ``a``'s numerical error (first order: `KERNEL_FIRST_ORDER_ERROR`; for Adam's sign
+    gain on two Gaussian factors an estimate that also carries its eps term's bound, `limits._sign`); ``se`` the
+    replica standard error of the data expectation where it is sampled (sampling over the data law, not over
+    particles: 0 where enumerated, inf from one draw); ``stated`` what it rests on. ``b`` likewise with
+    ``b_per_replica``, ``b_error`` and ``b_se``, or why it is undetermined (None: not asked)."""
     a: float
     per_replica: tuple[float, ...]
+    weights: tuple[float, ...]
     error: float
+    se: float
     stated: tuple[Stated, ...]
     b: float | Undetermined | None = None
     b_per_replica: tuple[float, ...] = ()
     b_error: float = 0.0
+    b_se: float = 0.0
 
     @property
     def kappa(self) -> float | Undetermined | None:
-        """E[b] / E[a] where both are determined and E[a] is positive beyond its bound (None: b not asked)."""
+        """E[b] / E[a] where both are determined and E[a] is positive beyond its error bound plus t se (t the Student-t
+        quantile at `kappa.TAIL` over the draws; None: b not asked)."""
         if not isinstance(self.b, float):
             return self.b
-        if self.a <= self.error:
-            return Undetermined(f"E[a] {self.a:.6g} is not positive beyond its error bound {self.error:.3g}: no "
-                                "quadratic optimum along the step")
+        band = self.error + _t(len(self.per_replica), self.se)
+        if self.a <= band:
+            return Undetermined(f"E[a] {self.a:.6g} is not positive beyond its error bound {self.error:.3g} plus t "
+                                f"times its data-sampling se {self.se:.3g}: no quadratic optimum along the step")
         return self.b / self.a
+
+
+def _t(draws: int, se: float) -> float:
+    """t se, t the Student-t quantile at `kappa.TAIL` for ``draws`` sampled draws (0 for an enumerated se of 0)."""
+    if se == 0 or not math.isfinite(se):
+        return se
+    return float(stats.t.ppf(1 - TAIL, draws - 1)) * se
+
+
+def _mean(values, weights: np.ndarray, enumerated: bool) -> tuple[float, float]:
+    """The weighted mean of per-draw ``values`` and its se over the data law (0 enumerated; inf from one draw)."""
+    v = np.asarray(values, dtype=float)
+    if enumerated:
+        return float(weights @ v), 0.0
+    return float(weights @ v), float(v.std(ddof=1) / math.sqrt(len(v))) if len(v) > 1 else math.inf
 
 
 @dataclass
@@ -266,7 +293,7 @@ class Gradient:
 # ----- the second-order coefficient ----------------------------------------------------------------------------------
 
 def _readout(limit: LimitModel) -> str | None:
-    """Why the loss input is not a readout's output (`READOUT_CURVATURE_FREE`'s structural part: a plain linear map from
+    """Why the loss input is not a readout's output (`BP_LIKE_READOUT`'s structural part: a plain linear map from
     the growing width to fixed logits, nothing curved after it), else None. Its weight read upstream of its input, or
     not a centred Gaussian draw, is refused by its `kernel` for a already."""
     (t,) = limit.graph.loss_inputs
@@ -278,14 +305,15 @@ def _readout(limit: LimitModel) -> str | None:
             "logits): the curvature of what lies between them along the step is not derived")
 
 
-def _tangents(probe: _Probe, hyper: dict, step: np.ndarray | None = None,
-              classes=None) -> dict[str, Num | KernelRefused]:
+def _tangents(probe: _Probe, hyper: dict, step: np.ndarray | None = None, classes=None,
+              bound: bool = False) -> dict[str, Num | KernelRefused]:
     """Each group's (``hyper``: name -> `Hyper`) fdot: the first-order change of each held-out row's logits along its
     step at r^0 (the step from the step rows' seed ``step``, default the residual), (held-out batch element, position,
     class; ``classes``: those read, default all, the rest 0). One backward per (position, class) seeds that class's
     one-hot at that position of every held-out element; batch elements never mix, so a's contraction restricted to one
     element's held-out rows (`Gradient.at`) is minus its fdot (a = lr <G_H, psi(G_S)>, fdot = -lr <J, psi(G_S)>).
-    Below r^0: 0; above: refused (the logits grow)."""
+    Below r^0: 0; above: refused (the logits grow). ``bound``: instead a bound on |fdot| over every sign pattern of the
+    step (`LimitRule.kernel_bound`)."""
     held = probe.p[probe.step:]
     elements, positions, _ = held.shape
     values = {h: np.zeros(held.shape) for h in hyper}
@@ -300,12 +328,15 @@ def _tangents(probe: _Probe, hyper: dict, step: np.ndarray | None = None,
                 try:
                     gradient = _gradient(probe.recursion, records, h, probe.step)
                     for e in range(elements):
-                        value, exp = (None, None) if not gradient.factors else _rule_gain(gradient.at(probe.step + e),
-                                                                                            hyper[h])
+                        at = gradient.at(probe.step + e)
+                        value, exp = (None, None) if not gradient.factors else (
+                            hyper[h].transform.limit_rule().kernel_bound(at, hyper[h]) if bound else
+                            _rule_gain(at, hyper[h]))
                         if exp is not None and exp > 0:
                             raise KernelRefused(f"its first step moves held-out logit {k} like r^{exp}")
                         if exp == 0:
-                            values[h][e, j, k], errors[h][e, j, k] = -float(value.v), float(value.e)
+                            values[h][e, j, k] = float(value.v) if bound else -float(value.v)
+                            errors[h][e, j, k] = float(value.e)
                 except KernelRefused as why:
                     out[h] = KernelRefused(f"its logits' first-order change: {why}")
     return {h: out.get(h, Num(values[h], errors[h])) for h in hyper}
@@ -323,32 +354,41 @@ def _curvature(probe: _Probe, fdot: Num) -> Num:
 
 @dataclass
 class _Verdict:
-    """A group's sign-atom verdict over the data law: why a or b is refused (None: not), ``correct``: b takes the
-    readout correction per atom replica (`_correction`), ``pooled``: zeros cannot move it at leading order, ``sign``: in
-    the sign regime (else nothing to check), and what the verdict rests on."""
+    """A group's sign-atom verdict over the data law: why a or b is refused (None: not); ``correct``: b takes the
+    readout correction on each atom draw (`_correction`); ``bound``: atoms the correction does not settle exactly
+    enter at their leading (or corrected) value with P sup|delta| added to the errors (`_Atoms.bound_a`,
+    `_Atoms.check`), ``moves_a``: a among them; ``probability``: P's bound where the law is sampled; ``pooled``: zeros
+    cannot move the group at leading order; ``sign``: in a sign regime (else nothing to check); what it rests on."""
     a: str | None = None
     b: str | None = None
     correct: bool = False
+    bound: bool = False
+    moves_a: bool = False
+    probability: float = 0.0
     pooled: bool = False
     sign: bool = False
     stated: tuple = ()
 
 
 class _Atoms:
-    """The run's sign-atom verdicts (`tp.atoms`): its `Atlas` built once, on the first group in the sign regime."""
+    """The run's sign-atom verdicts (`tp.atoms`): its `Atlas` built once, on the first group in a sign regime; per
+    group the error its bounded atoms add to a and b (``errors``). ``enumerated``: the draws are the law's batches
+    with their exact weights (else sampled at 1/R)."""
 
-    def __init__(self, limit: LimitModel, data: DataLaw, batch: int, seq_len: int):
-        self.limit, self.data, self.batch, self.seq_len = limit, data, batch, seq_len
+    def __init__(self, limit: LimitModel, data: DataLaw, batch: int, seq_len: int, enumerated: bool):
+        self.limit, self.data, self.batch, self.seq_len, self.enumerated = limit, data, batch, seq_len, enumerated
         self.atlas: Atlas | Undecided | None = None
+        self.uniform: frozenset = frozenset()
         self.verdicts: dict[str, _Verdict] = {}
+        self.errors: dict[str, list] = {}
 
     def _atlas(self, probe: _Probe) -> Atlas:
         if self.atlas is None:
-            uniform = frozenset((op.output.name, layer) for op, layer, block in probe.recursion.ran
-                                if op.kind == "softmax" and _vanishes(probe.recursion.values[
-                                    self.limit._key(op.inputs[0], layer, block)]))
+            self.uniform = frozenset((op.output.name, layer) for op, layer, block in probe.recursion.ran
+                                     if op.kind == "softmax" and _vanishes(probe.recursion.values[
+                                         self.limit._key(op.inputs[0], layer, block)]))
             try:
-                self.atlas = Atlas(self.limit, self.data, self.batch, self.seq_len, probe.p.shape[-1], uniform)
+                self.atlas = Atlas(self.limit, self.data, self.batch, self.seq_len, probe.p.shape[-1], self.uniform)
             except Undecided as e:
                 self.atlas = e
         if isinstance(self.atlas, Undecided):
@@ -356,16 +396,20 @@ class _Atoms:
         return self.atlas
 
     def verdict(self, h: str, gradient: Gradient, probe: _Probe) -> _Verdict:
-        """Group ``h``'s verdict, from its first replica's gradient order (`LimitRule.kernel_atoms`)."""
+        """Group ``h``'s verdict, from its first draw's gradient (`LimitRule.kernel_atoms`)."""
         if h in self.verdicts:
             return self.verdicts[h]
         hyper = self.limit.hyper[h]
         regime = gradient.factors and hyper.transform.limit_rule().kernel_atoms(gradient, hyper, probe.fluctuation)
         self.verdicts[h] = _Verdict() if not regime else replace(self._judge(h, regime, probe), sign=True)
+        self.errors[h] = [0.0, 0.0]
         return self.verdicts[h]
 
     def _judge(self, h: str, regime: str, probe: _Probe) -> _Verdict:
-        stated = (EXACT_TIES, ATOMIC_INDEPENDENCE, FINITE_DATA_LAW, *((EPS_BELOW_REMAINDER,) if regime == "far" else ()))
+        """Exact correction for a readout's single-class exact ties under a sign step; every other possible atom (more
+        classes, hidden ties, limit-only ties, eps between the atom remainder's order and the gradient's) bounded;
+        refused where the atoms or (a sampled law) their probability are not decided."""
+        stated = (EXACT_TIES, ATOMIC_INDEPENDENCE, FINITE_DATA_LAW)
         if not np.all(probe.p == 1 / probe.p.shape[-1]):
             why = "a sign step at a non-uniform r^0 prediction: its atoms are not decided"
             return _Verdict(why, why)
@@ -373,51 +417,93 @@ class _Atoms:
             role = Role.of(self.limit, h)
             if not role.readout and role.pooled:
                 return _Verdict(pooled=True, stated=(*stated, MAXIMAL_UPDATE_STEP))
-            kinds = self._atlas(probe).kinds(role)
+            atlas = self._atlas(probe)
+            kinds = atlas.kinds(role)
         except Undecided as e:
             why = f"a sign step whose exact-zero atoms are not decided: {e}"
             return _Verdict(why, why)
-        if kinds.limit_only:
-            return _Verdict(kinds.limit_only, kinds.limit_only)
-        if (kinds.readout or kinds.whole or kinds.partial) and negligible(self._atlas(probe).probability(role)):
-            return _Verdict(stated=(*stated, NEGLIGIBLE_ATOMS))
-        if regime == "boundary" and (kinds.readout or kinds.whole or kinds.partial):
-            return _Verdict(b="eps of the atom remainder's size on a batch whose leading gradient cancels exactly (by "
-                              "its order, P80 T11.1's third law; or by its coefficient at the base shape, between the "
-                              "remainder's sign and the limit's 0, T10.4's error growing as 1 / eps*^2): not derived")
-        if not role.readout:
-            if kinds.partial:
-                why = ("a hidden group's leading gradient cancels exactly on some coordinates of a positive-probability "
-                       "batch (one-hot columns or kink strata): its mixed acceleration moves b, and a at even order "
-                       "(round 2, P96), not derived")
-                return _Verdict(why, why)
-            if kinds.whole:
-                return _Verdict(b="a hidden group's leading gradient cancels exactly on a positive-probability batch "
-                                  "(a whole-group tie): its O(1) curvature term E[W^T H0 W] (P87) is not derived")
+        if not (kinds.readout or kinds.whole or kinds.partial or kinds.limit_only):
             return _Verdict(stated=stated)
-        if kinds.spread:
-            return _Verdict(b="the readout's leading gradient cancels exactly over two or more signature classes of a "
-                              "positive-probability batch (or kink strata): E[W^T H0 W] over that environment is not "
-                              "evaluated")
-        return _Verdict(correct=kinds.readout, stated=stated)
+        correct = role.readout and kinds.readout and not kinds.spread and not kinds.limit_only
+        if correct and regime == "sign":
+            return _Verdict(correct=True, stated=stated)
+        moves_a = bool(kinds.limit_only) or not role.readout and kinds.partial
+        probability = 0.0 if self.enumerated else atlas.probability(role)
+        if probability is None:
+            why = ("a sign step's atoms on a sampled law whose atom probability is not bounded (rows not i.i.d., or "
+                   "kink strata): their effect is not bounded")
+            return _Verdict(why if moves_a else None, why)
+        return _Verdict(correct=correct, bound=True, moves_a=moves_a, probability=probability,
+                        stated=(*stated, ATOM_READING_BOUND))
 
-    def check(self, h: str, gradient: Gradient, probe: _Probe, verdict: _Verdict) -> Num | None:
-        """A replica's readout correction to b (None: none), refused where the law's exact zeros and the value
-        numbering's atoms on its step batch disagree."""
+    def _atom(self, h: str, probe: _Probe, verdict: _Verdict) -> bool:
+        """Whether this draw's step batch is an atom of group ``h`` (`tp.atoms.batch_cancels`)."""
+        role = Role.of(self.limit, h)
+        return batch_cancels(self.limit, probe.tokens, probe.residual[:probe.step], self.uniform, role) is not None
+
+    def _share(self, h: str, probe: _Probe, verdict: _Verdict, weight: float) -> float:
+        """The weight this draw's bound enters with: an enumerated atom draw's own, a sampled draw's times the atom
+        probability's bound (P E[sup | atom] read as P E[sup], the draws' mean)."""
+        if not verdict.bound:
+            return 0.0
+        if self.enumerated:
+            return weight if self._atom(h, probe, verdict) else 0.0
+        return weight * verdict.probability
+
+    def bound_a(self, h: str, gradient: Gradient, probe: _Probe, verdict: _Verdict, weight: float) -> None:
+        """Add this draw's bound on |delta a| (2 sup |a|: a sign step's |psi| <= 1, `LimitRule.kernel_bound`) where its
+        atoms may move a."""
+        if not verdict.moves_a:
+            return
+        share = self._share(h, probe, verdict, weight)
+        if share:
+            hyper = self.limit.hyper[h]
+            value, exp = hyper.transform.limit_rule().kernel_bound(gradient, hyper)
+            self.errors[h][0] += share * 2 * (float(value.v) + float(value.e)) if exp == 0 else 0.0
+
+    def check(self, h: str, gradient: Gradient, probe: _Probe, verdict: _Verdict, weight: float) -> Num | None:
+        """A draw's readout correction to b (None: none) and its bound's share; refused where the law's exact zeros
+        and the value numbering's atoms on its step batch disagree."""
         if verdict.pooled or not verdict.sign:
             return None
         hyper = self.limit.hyper[h]
         zeros = hyper.transform.limit_rule().kernel_zeros(gradient, hyper)
         if zeros is None:
             raise KernelRefused("a sign step whose gradient's law does not show its exact zeros")
+        role = Role.of(self.limit, h)
         found = set(np.flatnonzero(zeros).tolist())
-        atoms, classes = self._atlas(probe).batch_atoms(probe.tokens, probe.targets, Role.of(self.limit, h)) \
-            if verdict.correct else (set(), 0)
-        if found != atoms or atoms and classes != 1:
-            raise KernelRefused(f"the leading gradient is zero on entries {sorted(found)}, the value numbering's atoms "
-                                f"on the step batch are {sorted(atoms)} over {classes} classes: a cancellation it does "
-                                "not explain")
-        return _correction(probe, h, hyper, atoms) if atoms else None
+        if verdict.correct:
+            atoms, classes = self._atlas(probe).batch_atoms(probe.tokens, probe.targets, role)
+            if found != atoms or atoms and classes != 1:
+                raise KernelRefused(f"the leading gradient is zero on entries {sorted(found)}, the value numbering's "
+                                    f"atoms on the step batch are {sorted(atoms)} over {classes} classes: a "
+                                    "cancellation it does not explain")
+        elif found and not (verdict.bound and self._atom(h, probe, verdict)):
+            raise KernelRefused(f"the leading gradient is zero on entries {sorted(found)} of a step batch the value "
+                                "numbering finds no atom on: a cancellation it does not explain")
+        share = self._share(h, probe, verdict, weight)
+        if share:
+            self.errors[h][1] += share * float(_sup_b(probe, h, hyper).v)
+        return _correction(probe, h, hyper, found) if verdict.correct and found else None
+
+    def error_a(self, h: str) -> float:
+        return self.errors.get(h, [0.0, 0.0])[0]
+
+    def error_b(self, h: str) -> float:
+        return self.errors.get(h, [0.0, 0.0])[1]
+
+
+def _sup_b(probe: _Probe, h: str, hyper) -> Num:
+    """A bound on |b| over every sign pattern of the step: sum over held-out rows of w lambda_max(H) sum_k F_k^2, F
+    the held-out logits' largest first-order change (`_tangents`' bound: `LimitRule.kernel_bound`); b and its atom
+    reading both lie in [0, it]."""
+    bound = _tangents(probe, {h: hyper}, bound=True)[h]
+    if isinstance(bound, KernelRefused):
+        raise bound
+    p = probe.p[probe.step:]
+    top = np.linalg.eigvalsh(np.einsum("...k,kl->...kl", p, np.eye(p.shape[-1])) - p[..., :, None] * p[..., None, :])
+    weight = 1 / (p.shape[0] * p.shape[1])
+    return ((bound * bound).map(lambda x: x.sum(-1)) * Num.of(top[..., -1])).map(np.sum) * weight
 
 
 def _vanishes(law) -> bool:
@@ -464,7 +550,8 @@ class RowStatistic:
 
 @dataclass(frozen=True)
 class RowReplica:
-    """One replica draw's row kernel of a group (see `row_kernels`)."""
+    """One draw's row kernel of a group, ``weight`` its probability (see `row_kernels`)."""
+    weight: float
     k: np.ndarray
     k_error: np.ndarray
     lam: float
@@ -539,11 +626,13 @@ def _rows(elements: int, positions: int) -> np.ndarray:
 
 
 def row_kernels(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
-                replicas: int = REPLICAS, seed: int = 0, groups=None) -> dict[str, RowKernels | Undetermined]:
+                replicas: int = REPLICAS, seed: int = 0, groups=None,
+                law_cap: int = LAW_CAP) -> dict[str, RowKernels | Undetermined]:
     """Every stepped group's (of ``groups``, default all) row kernel at init: the class-free part of its exact a and b
-    (`first_order_gains`, the same replica draws), or why it is undetermined. At the r^0 logits (0 under the readout
+    (`first_order_gains`, the same draws and weights), or why it is undetermined. At the r^0 logits (0 under the readout
     checks below) class c's residual is r_c = 1/K - e_c. Per replica (`RowReplica`):
 
+    - ``weight`` the draw's probability (`ExactGain.weights`: exact over an enumerated law, else 1/R);
     - ``k`` (held-out rows x step rows, float64) and ``k_error``, an entrywise bound (`KERNEL_FIRST_ORDER_ERROR`): the
       group's tangent at held-out row a with step targets y is fdot_a = -lam sum_i q_i k_ai r_{y_i}, so
       a = lam sum_a v_a sum_i q_i k_ai r_{y_a}^T r_{y_i} and b = sum_a v_a fdot_a^T H0 fdot_a, H0 = I/K - 1 1^T/K^2
@@ -567,7 +656,8 @@ def row_kernels(model, optimizer, *, betas: tuple[float, float], batch: int, seq
         return {h: Undetermined(premise) for h in groups}
     found: dict[str, list] = {h: [] for h in groups}
     refused: dict[str, str] = {}
-    for replica, gains in _draws(model, limit, groups, batch, seq_len, data, seed, replicas, refused):
+    draws, _ = _batches(model, batch, seq_len, data, seed, replicas, law_cap)
+    for p, replica, gains in _draws(limit, groups, batch, data, draws, refused):
         scales = {h: limit.hyper[h].transform.limit_rule().kernel_scale(gradient, limit.hyper[h])
                   for h, (gradient, _) in gains.items()}
         refused.update({h: _NONLINEAR for h, scale in scales.items() if scale is None})
@@ -578,10 +668,10 @@ def row_kernels(model, optimizer, *, betas: tuple[float, float], batch: int, seq
             if isinstance(k, KernelRefused):
                 refused[h] = str(k)
                 continue
-            found[h].append(RowReplica(k.v, k.e, float(scales[h][0]), weight, weight, _rows(batch, positions),
+            found[h].append(RowReplica(p, k.v, k.e, float(scales[h][0]), weight, weight, _rows(batch, positions),
                                        _rows(batch, positions), normalisers))
     return {h: Undetermined(refused[h]) if h in refused else
-            RowKernels(tuple(found[h]), (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, READOUT_CURVATURE_FREE))
+            RowKernels(tuple(found[h]), (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, BP_LIKE_READOUT))
             for h in groups}
 
 
@@ -605,12 +695,50 @@ def _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups
         return groups, f"the limit has no rule for this model: {e}"
 
 
-def _draws(model, limit, groups, batch, seq_len, data, seed, replicas, refused: dict):
-    """Each replica draw's (seeds ``seed`` onwards, `kappa.first_steps`' probe batches) `_Probe` and every live group's
-    (`Gradient`, a); a group's first refusal lands in ``refused`` (every group's where the draw's is, ending them)."""
+def _law_batches(graph, base, batch: int, seq_len: int, data: DataLaw, cap: int) -> list | None:
+    """Every (probability, step batch, held-out batch) of the declared law (`kappa.probe`'s), or None where it is not
+    enumerable (a dense input's continuous law) or has more than ``cap`` pairs. A cell is one sequence's tokens and
+    targets; the step batch is a multiset of B cells with its multinomial probability (the step's mean gradient is
+    symmetric in its batch elements); the held-out batch B copies of one cell (a and b average the held-out elements,
+    which never mix, so their mean's expectation is one element's)."""
+    if any(t.producer is None and torch_ops.ENCODINGS[t.encoding].build is None for t in graph.tensors.values()):
+        return None
+    size, classes = alphabets(graph, base)
+    laws = [law or (1 / n,) * n for law, n in ((data.tokens, size), (data.targets, classes))]
+    cells = [(math.prod(laws[0][i] for i in x) * math.prod(laws[1][j] for j in y), x, y)
+             for x in itertools.product(range(size), repeat=seq_len)
+             for y in itertools.product(range(classes), repeat=seq_len)]
+    cells = [c for c in cells if c[0] > 0]
+    if math.comb(len(cells) + batch - 1, batch) * len(cells) > cap:
+        return None
+    out = []
+    for step in itertools.combinations_with_replacement(range(len(cells)), batch):
+        counts = np.bincount(step, minlength=len(cells))
+        p = math.factorial(batch) / math.prod(map(math.factorial, counts)) * math.prod(cells[i][0] for i in step)
+        drawn = (torch.tensor([cells[i][1] for i in step]), torch.tensor([cells[i][2] for i in step]), {})
+        out += [(p * q, drawn, (torch.tensor([x] * batch), torch.tensor([y] * batch), {})) for q, x, y in cells]
+    return out
+
+
+def _batches(model, batch, seq_len, data, seed, replicas, cap) -> tuple[list, bool]:
+    """The (probability, step batch, held-out batch) draws and whether they enumerate the declared law: its batches
+    (`_law_batches`, up to ``cap``), else ``replicas`` sampled ones (seeds ``seed`` onwards, `kappa.first_steps`' probe
+    batches) at 1/R each."""
+    law = _law_batches(model.graph, model.shape.base, batch, seq_len, data, cap)
+    if law is not None:
+        return law, True
+    sampled = []
     for r in range(seed, seed + replicas):
         gen = torch.Generator().manual_seed(r)
-        batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
+        sampled.append((1 / replicas, *(probe(model.graph, model.shape.base, batch, seq_len, data, gen)
+                                        for _ in range(2))))
+    return sampled, False
+
+
+def _draws(limit, groups, batch, data, draws: list, refused: dict):
+    """Each draw's (`_batches`') probability, `_Probe` and every live group's (`Gradient`, a); a group's first refusal
+    lands in ``refused`` (every group's where the draw's is, ending them)."""
+    for weight, *batches in draws:
         try:
             replica = _replica(limit, batches, data)
         except KernelRefused as e:
@@ -624,17 +752,21 @@ def _draws(model, limit, groups, batch, seq_len, data, seed, replicas, refused: 
                 gains[h] = gradient, _gain(gradient, limit.hyper[h])
             except KernelRefused as e:
                 refused[h] = str(e)
-        yield replica, gains
+        yield weight, replica, gains
 
 
 def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
-                      replicas: int = REPLICAS, seed: int = 0, groups=None,
-                      curvature: bool = False) -> dict[str, ExactGain | Undetermined]:
+                      replicas: int = REPLICAS, seed: int = 0, groups=None, curvature: bool = False,
+                      law_cap: int = LAW_CAP) -> dict[str, ExactGain | Undetermined]:
     """Every stepped group's (of ``groups``, default all) exact a of a `torch_model.GraphModel` rendered for
-    ``optimizer``, over the replica draws of `kappa.first_steps` (seeds ``seed`` onwards, its probe batches), or why it
-    is undetermined; with ``curvature`` also its exact b (`ExactGain.b`): refused where fdot is or where the loss input
-    is not a readout's output. A sign step's exact-zero atoms over the data law (`_Atoms`): limit-only ties refuse a and
-    b; a readout's single-class exact ties add their correction to b per atom replica; other atoms refuse b."""
+    ``optimizer``, its expectation over the declared `DataLaw` exact where its probe batches enumerate within
+    ``law_cap`` (`_law_batches`), else over ``replicas`` sampled draws of `kappa.first_steps` (seeds ``seed`` onwards,
+    its probe batches) with their se (`ExactGain.se`), or why it is undetermined; with ``curvature`` also its exact b
+    (`ExactGain.b`), stated without a width rate (`EXACT_B_NO_RATE` and its premises, a sign group's
+    anti-concentration among them): refused where fdot is or where the loss input is not a readout's output. A sign
+    step's exact-zero atoms over the data law (`_Atoms`): a readout's single-class exact ties take their correction per
+    atom draw; the others are read at their leading value with their bound added to the errors (`ATOM_READING_BOUND`);
+    undecided ones refuse."""
     groups, limit = _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups)
     if isinstance(limit, str):
         return {h: Undetermined(limit) for h in groups}
@@ -643,9 +775,11 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
     refused: dict[str, str] = {}
     premise = _readout(limit) if curvature else None
     flat = {h: premise for h in groups} if premise else {}       # why b is not determined (a may be)
-    signs = _Atoms(limit, data, batch, seq_len)
+    sign: set[str] = set()          # sign groups (`SIGN_ANTI_CONCENTRATION`)
+    draws, law = _batches(model, batch, seq_len, data, seed, replicas, law_cap)
+    signs = _Atoms(limit, data, batch, seq_len, law)
     corrections: dict[str, Num | None] = {}
-    for replica, live in _draws(model, limit, groups, batch, seq_len, data, seed, replicas, refused):
+    for weight, replica, live in _draws(limit, groups, batch, data, draws, refused):
         for h, (gradient, gain) in list(live.items()):
             verdict = signs.verdict(h, gradient, replica)
             if verdict.a:
@@ -653,11 +787,15 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
                 del live[h]
                 continue
             gains[h].append(gain)
+            signs.bound_a(h, gradient, replica, verdict, weight)
+            if limit.hyper[h].transform.limit_rule().undamped_sign(limit.hyper[h],
+                                                                   sum(f.exp for f, _ in gradient.factors)):
+                sign.add(h)
             if curvature and h not in flat:
                 try:
                     if verdict.b:
                         raise KernelRefused(verdict.b)
-                    corrections[h] = signs.check(h, gradient, replica, verdict)
+                    corrections[h] = signs.check(h, gradient, replica, verdict, weight)
                 except KernelRefused as e:
                     flat[h] = str(e)
         if not curvature:
@@ -673,15 +811,19 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
         if h in refused:
             found[h] = Undetermined(refused[h])
             continue
+        w = np.array([p for p, *_ in draws])
         values = [float(v.v) for v in gains[h]]
-        gain = ExactGain(float(np.mean(values)), tuple(values), float(np.mean([float(v.e) for v in gains[h]])),
-                         (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, *signs.verdicts.get(h, _Verdict()).stated))
+        mean, se = _mean(values, w, law)
+        gain = ExactGain(mean, tuple(values), tuple(w), float(w @ [float(v.e) for v in gains[h]]) + signs.error_a(h),
+                         se, (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, *signs.verdicts.get(h, _Verdict()).stated))
         if curvature and h in flat:
             gain = replace(gain, b=Undetermined(flat[h]))
         elif curvature:
             b = [float(v.v) for v in curvatures[h]]
-            gain = replace(gain, b=float(np.mean(b)), b_per_replica=tuple(b),
-                           b_error=float(np.mean([float(v.e) for v in curvatures[h]])),
-                           stated=(*gain.stated, READOUT_CURVATURE_FREE))
+            mean, se = _mean(b, w, law)
+            gain = replace(gain, b=mean, b_per_replica=tuple(b), b_se=se,
+                           b_error=float(w @ [float(v.e) for v in curvatures[h]]) + signs.error_b(h),
+                           stated=(*gain.stated, EXACT_B_NO_RATE, BP_LIKE_READOUT, TANGENT_UNIFORM_INTEGRABILITY,
+                                   *((SIGN_ANTI_CONCENTRATION,) if h in sign else ())))
         found[h] = gain
     return found

@@ -952,8 +952,7 @@ class LimitModel:
         name = key.rsplit("__", 1)[0]
         h = self.hyper[name]
         order = max((e for side in sides for e, _ in side), default=None)
-        size = math.prod(max((c.abs().max().item() for e, c in side if e == order), default=0.0) for side in sides)
-        if not h.transform.limit_rule().undamped_sign(h, order, size):
+        if not h.transform.limit_rule().undamped_sign(h, order):
             return
         self.sign_steps.add(name)
         why = []

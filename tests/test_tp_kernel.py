@@ -10,9 +10,9 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph
+from tensor_engine.assumptions import ATOM_READING_BOUND
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
-from tensor_engine.sde import Undetermined
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 from tensor_engine.tp.law import Law, Recursion
 from tensor_engine.tp.program import LimitModel
@@ -44,9 +44,10 @@ def normed() -> Graph:
 
 
 CASES = {"tanh-sgd": (mlp, SGD), "linear-adam": (linear_mlp, ADAM), "normed-sgd": (normed, SGD)}
-# groups a case refuses (with the reason's mark): Adam's derived eps is far below the gradient at the base shape, so
-# W_in's one-hot columns are sign atoms (one token at 8 rows labelled with every class, probability ~1e-4)
-REFUSED = {"linear-adam": {"W_in": "P96"}}
+# groups the particle estimator refuses where the kernel bounds them: Adam's derived eps sits at the gradient's order,
+# so W_in's one-hot columns are sign atoms that may move a (one token at 8 rows labelled with every class); the kernel
+# reads them at their leading value with their bound in its error (`ATOM_READING_BOUND`)
+BOUNDED = {"linear-adam": {"W_in"}}
 
 
 def _particles(model, optimizer, group: str) -> tuple[torch.Tensor, torch.Tensor]:
@@ -73,7 +74,7 @@ def _case(name: str) -> tuple:
     build, optimizer = CASES[name]
     model = _model(build(), optimizer, MLP_BASE)
     exact = first_order_gains(model, optimizer, **PROBE, replicas=REPLICAS)
-    return exact, {h: _particles(model, optimizer, h) for h, v in exact.items() if isinstance(v, ExactGain)}
+    return exact, {h: _particles(model, optimizer, h) for h in exact if h not in BOUNDED.get(name, ())}
 
 
 def _paired_miss(exact: ExactGain, at_v: torch.Tensor, at_2v: torch.Tensor) -> float:
@@ -90,8 +91,8 @@ def test_the_exact_gain_matches_the_particle_estimate(name):
     bias, and unpaired within Z of the particle mean's standard error (`FirstStep.a`, `FirstStep.a_se`)."""
     exact, particles = _case(name)
     for h, found in exact.items():
-        if h in REFUSED.get(name, {}):
-            assert isinstance(found, Undetermined) and REFUSED[name][h] in found.reason, (h, found)
+        if h in BOUNDED.get(name, ()):
+            assert isinstance(found, ExactGain) and ATOM_READING_BOUND in found.stated, (h, found)
             continue
         assert isinstance(found, ExactGain), (h, found)
         at_v, at_2v = particles[h]
@@ -131,6 +132,16 @@ def _fixed_axis_norm() -> Graph:
     return g
 
 
+def _fixed_axis_normalize() -> Graph:
+    """F.normalize over a fixed axis: under SGD with coincident rows its tangent goes like |q|^-2, uniformly integrable
+    only for d > 4 + 2 delta (`TANGENT_UNIFORM_INTEGRABILITY`), so the kernel must keep refusing it."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="a")
+    g.loss(g.norm(g.linear(h, d_out, "W_out"), "qn", gain=False, kind="l2", clamp=True))
+    return g
+
+
 def _tied_readout() -> Graph:
     """The readout's weight R also read upstream of its input (through a fixed bottleneck fed back into the width)."""
     g = Graph()
@@ -146,9 +157,11 @@ def _tied_readout() -> Graph:
     (_two_tanh, SGD, "act b@0: its input is not a centred Gaussian"),
     (mlp_zero_readout, SGD, "activation relu declares no analytic strip"),
     (_fixed_axis_norm, SGD, "norm ln_f@0: a normaliser over ['out'], not one growing axis: over a fixed axis"),
+    (_fixed_axis_normalize, SGD, "norm qn@0: a normaliser over ['out'], not one growing axis: over a fixed axis"),
     (_tied_readout, SGD, "R2@0: a readout whose weight is read upstream of its input (tied)"),
     (mlp, MUON, "an orthogonalised first step is not entrywise"),
-], ids=["adam-non-gaussian", "act-non-gaussian", "kinked-act", "fixed-axis-norm", "tied-readout", "muon"])
+], ids=["adam-non-gaussian", "act-non-gaussian", "kinked-act", "fixed-axis-norm", "fixed-axis-normalize",
+        "tied-readout", "muon"])
 def test_what_the_kernel_does_not_derive_is_refused_with_its_reason(graph, optimizer, reason):
     for h, why in _refusals(graph(), optimizer).items():
         assert reason in why, (h, why)

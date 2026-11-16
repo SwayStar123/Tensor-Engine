@@ -1,7 +1,7 @@
 """`tp.kernel`'s exact second-order coefficient b (`first_order_gains(curvature=True)`): against `tp.kappa`'s particle b
 (paired per replica), its Gauss-Newton identity (the particle b's non-Gauss-Newton part tends to 0 with the virtual
-particles), the readout's closed forms at finite width, the executed first step's 1/n-extrapolated b, and its
-refusals. Each check has a negative control."""
+particles), the readout's closed forms at finite width, the executed first step's 1/n-extrapolated b, P79's toy
+(the dropped curvature and E b_n - b both O(1/n)), and its refusals. Each check has a negative control."""
 import math
 from dataclasses import replace
 from functools import lru_cache
@@ -12,7 +12,9 @@ import torch
 from scipy import stats
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import EXACT_TIES, NEGLIGIBLE_ATOMS, READOUT_CURVATURE_FREE
+from tensor_engine.assumptions import (ATOM_READING_BOUND, BP_LIKE_READOUT, EXACT_B_NO_RATE, EXACT_TIES,
+                                      SIGN_ANTI_CONCENTRATION,
+                                      TANGENT_UNIFORM_INTEGRABILITY, DataLaw)
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
@@ -70,7 +72,8 @@ def _paired_miss(values, error: float, at_v: torch.Tensor, at_2v: torch.Tensor) 
 def _determined(name: str) -> dict:
     exact = _exact(name)
     found = {h: v for h, v in exact.items() if isinstance(v, ExactGain)}
-    assert all(isinstance(v.b, float) and READOUT_CURVATURE_FREE in v.stated for v in found.values()), found
+    premises = {EXACT_B_NO_RATE, BP_LIKE_READOUT, TANGENT_UNIFORM_INTEGRABILITY}
+    assert all(isinstance(v.b, float) and premises <= set(v.stated) for v in found.values()), found
     return found
 
 
@@ -140,8 +143,10 @@ def _blocks(values) -> np.ndarray:
 
 
 def _within(d: np.ndarray, allowance: float = 0.0) -> float:
-    """|mean| beyond Z standard errors plus ``allowance`` (> 0: outside)."""
-    return abs(d.mean()) - Z_BLOCKS * d.std(ddof=1) / math.sqrt(len(d)) - allowance
+    """|mean| beyond z standard errors (Student-t at `kappa.TAIL` for len(d) blocks) plus ``allowance`` (> 0:
+    outside)."""
+    z = float(stats.t.ppf(1 - kappa.TAIL, len(d) - 1))
+    return abs(d.mean()) - z * d.std(ddof=1) / math.sqrt(len(d)) - allowance
 
 
 @pytest.mark.slow
@@ -191,26 +196,67 @@ def test_the_exact_b_is_the_width_limit_of_the_executed_b():
     assert abs((extrapolated - 0.2 * b).mean()) > band
 
 
+def _p79_toy() -> Graph:
+    """P79's toy (pro answer p79, referee `tools/referee_p79/mlp.py`): x -> tanh(W x) -> RMSNorm (eps 1e-2, no gain)
+    -> R, K = 3, R ~ N(0, 1/n^2) untied (`BP_LIKE_READOUT`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W"), "tanh", name="h")
+    g.loss(g.linear(g.norm(h, "rms", gain=False, eps=1e-2), d_out, "R"))
+    return g
+
+
+P79_BASE = {"in": 1, "hidden": 16, "out": 3}
+P79_PROBE = {**PROBE, "batch": 1, "seq_len": 1, "data": DataLaw(targets=(1.0, 0.0, 0.0))}   # one row, as P79's
+P79_SEEDS, P79_WIDTH = 4096, 64
+
+
+@pytest.mark.slow
+def test_the_p79_toys_dropped_curvature_and_b_deviation_decay_as_one_over_n():
+    """P79's prediction for its toy (one token, one target: the exact b is one number), on the executed first step
+    (`kappa.executed`, blocks of seeds paired across widths N and 4N):
+      the network-curvature part b_n - gn_n that `BP_LIKE_READOUT` drops is visible at N, and O(1/n):
+      nc(N) - 4 nc(4N) within z standard errors of 0, while the 1/sqrt n alternative nc(N) - 2 nc(4N) is not;
+      E b_n - b = d_n is O(1/n): d(N) - 4 d(4N) and the extrapolation (4 d(4N) - d(N)) / 3 within the band (z se plus
+      the exact b's error). Negative control: a b keeping the dropped part at width N (b + E nc(N)) falls outside."""
+    exact = first_order_gains(_model(_p79_toy(), SGD, P79_BASE), SGD, **P79_PROBE, replicas=1, groups={"W"},
+                              curvature=True)["W"]
+
+    def runs(width: int) -> tuple[np.ndarray, np.ndarray]:
+        model = _model(_p79_toy(), SGD, P79_BASE, width / P79_BASE["hidden"])
+        found = [kappa.executed(model, SGD, "W", **P79_PROBE, seeds=range(i, i + BLOCK))
+                 for i in range(0, P79_SEEDS, BLOCK)]
+        return np.array([r.b for r in found]), np.array([r.gn for r in found])
+    (b_small, gn_small), (b_large, gn_large) = runs(P79_WIDTH), runs(4 * P79_WIDTH)
+    nc_small, nc_large = b_small - gn_small, b_large - gn_large
+    assert nc_small.mean() < 0 and _within(nc_small) > 0, nc_small.mean()
+    assert _within(nc_small - 4 * nc_large) <= 0, (nc_small.mean(), nc_large.mean())
+    assert _within(nc_small - 2 * nc_large) > 0, (nc_small.mean(), nc_large.mean())
+    d_small, d_large = b_small - exact.b, b_large - exact.b
+    assert _within(d_small - 4 * d_large, 3 * exact.b_error) <= 0, (d_small.mean(), d_large.mean())
+    extrapolated = (4 * d_large - d_small) / 3
+    assert _within(extrapolated, exact.b_error) <= 0, (exact.b, extrapolated.mean())
+    assert _within(extrapolated - nc_small.mean(), exact.b_error) > 0, nc_small.mean()
+
+
 @pytest.mark.parametrize("batch", [1, 2])
 def test_a_sign_steps_b_takes_its_atoms_not_its_structural_zeros(batch):
     """The linear MLP under Adam with eps one width order below each gradient's (the sign regime), 4 positions, 8
     classes. One sequence: tokens absent from it leave W_in's leading entries exactly zero (no live row: exact at every
     width, harmless) and no batch balances 8 classes over 4 rows, so every b is exact, resting on the atom statements.
     Two sequences: one token at all 8 rows labelled with each class cancels every entry exactly (`tp.atoms`); the
-    readout's b takes the correction, the hidden groups' atoms (probability below 1e-9, the exact bound of
-    `Atlas.probability`) are read as the limit's 0 (`NEGLIGIBLE_ATOMS`)."""
+    readout's b takes the correction, the hidden groups' atoms are read at their leading value with P sup |delta| in
+    their errors (`ATOM_READING_BOUND`, P bounded over i.i.d. rows by `Atlas.probability`)."""
     rules = parameterize(derive_for(linear_mlp(), ADAM), ADAM)
     low = {h: replace(rule, eps=rule.eps + Mono.of(width=-1)) for h, rule in rules.items()}
     probe = {**PROBE, "batch": batch}
     found = first_order_gains(_model(linear_mlp(), ADAM, MLP_BASE, rules=low), ADAM, **probe, replicas=2,
                               curvature=True)
     assert isinstance(found["W_out"].b, float) and EXACT_TIES in found["W_out"].stated, found["W_out"]
-    if batch == 1:
-        assert all(isinstance(found[h].b, float) and EXACT_TIES in found[h].stated for h in ("W_in", "W_h")), found
-        assert all(NEGLIGIBLE_ATOMS not in v.stated for v in found.values()), found
-    else:   # the hidden groups' atoms need 8 rows of one token: probability below 1e-9; the readout's is not
-        assert all(isinstance(found[h].b, float) and NEGLIGIBLE_ATOMS in found[h].stated for h in ("W_in", "W_h"))
-        assert NEGLIGIBLE_ATOMS not in found["W_out"].stated, found["W_out"]
+    hidden = [found[h] for h in ("W_in", "W_h")]
+    assert all(isinstance(v.b, float) and EXACT_TIES in v.stated for v in hidden), found
+    assert all((ATOM_READING_BOUND in v.stated) == (batch == 2) for v in hidden), found
+    assert ATOM_READING_BOUND not in found["W_out"].stated, found["W_out"]
 
 
 def _softcapped() -> Graph:
@@ -223,10 +269,10 @@ def _softcapped() -> Graph:
 
 def test_a_curved_map_after_the_readout_refuses_b_not_a():
     """A tanh on the logits (its curvature along the step is not the Gauss-Newton part): b refused with the readout
-    premise's reason, a exact; the uncapped MLP keeps b (`READOUT_CURVATURE_FREE` stated)."""
+    premise's reason, a exact; the uncapped MLP keeps b (`BP_LIKE_READOUT` stated)."""
     found = first_order_gains(_model(_softcapped(), SGD, MLP_BASE), SGD, **PROBE, replicas=1, curvature=True)
     for h, v in found.items():
         assert isinstance(v, ExactGain) and isinstance(v.b, Undetermined), (h, v)
-        assert "the loss input cap is not a readout's output" in v.b.reason and READOUT_CURVATURE_FREE not in v.stated
+        assert "the loss input cap is not a readout's output" in v.b.reason and BP_LIKE_READOUT not in v.stated
     plain = first_order_gains(_model(mlp(), SGD, MLP_BASE), SGD, **PROBE, replicas=1, curvature=True)
-    assert all(isinstance(v.b, float) and READOUT_CURVATURE_FREE in v.stated for v in plain.values()), plain
+    assert all(isinstance(v.b, float) and BP_LIKE_READOUT in v.stated for v in plain.values()), plain
