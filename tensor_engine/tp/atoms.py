@@ -1,0 +1,401 @@
+"""Sign-descent atoms at a Gaussian readout (`docs/research/cross_arch_conversion.md` §2, *Sign atoms*; P80, P87, P88).
+
+A pure sign step reads only its gradient's leading order. A leading gradient entry that is exactly zero on a batch of
+positive probability while its rows are not (an *atom*: the rows cancel in the sum) takes at finite width the sign of
+the readout's fluctuation, which the limit drops: E b moves at O(1) (zero vs Gaussian readout: 0.369 vs 0.637).
+
+Detection works on rows, not draws. Each row of a tensor is value-numbered (`Primitive.value_number`) as a rational
+combination (`Sig`) of interned atoms: inputs, and each nonlinear map of a canonical argument; linear maps act on the
+atoms, sums and products expand, attention key sets are multisets, and the declared activation parities
+(`Activation.odd`, `Activation.odd_part_linear`, positive homogeneity) fold their arguments' signs and scales. Equal
+signatures are the same computation at every width (`EXACT_TIES`); distinct ones are linearly independent
+(`ATOMIC_INDEPENDENCE`). At the *limit* level μP softmax attention is the uniform mean over its visible keys; a relation
+among rows found there and not at the finite level is a tie only the limit makes (*limit-only*, P89: refused).
+
+With a uniform r^0 prediction a leading gradient entry is sum_i (1/K - [y_i = k]) J_i over the step rows: with
+independent signatures it is zero iff every active signature class holds n_c / K rows labelled k (a readout's class-k
+entry), or that for every k (a hidden group's Jacobian rows, the readout input's signatures: equal computations have
+equal Jacobians). `Atlas` enumerates the finite data law's sequences (`FINITE_DATA_LAW`) and decides which kinds of
+atoms some positive-probability batch makes; `Atlas.batch_atoms` reads one drawn batch.
+"""
+from __future__ import annotations
+
+import itertools
+from collections import Counter
+from dataclasses import dataclass
+from fractions import Fraction
+
+import numpy as np
+
+from .. import torch_ops
+from ..activations import ACTIVATIONS
+from ..errors import KernelRefused
+from ..primitives import of
+
+SEQUENCES = 4096        # the finite data law's sequences enumerated at most
+STATES = 200_000        # batch residue states searched at most (beyond: undecided)
+RANK = 512              # signature classes a rank test takes at most
+TOL = 1e-12             # a drawn batch's combination is zero within this share of its terms' sizes
+
+
+class Undecided(KernelRefused):
+    """Why the atoms of a graph or data law are not decided."""
+
+
+@dataclass(frozen=True)
+class Role:
+    """How a group's leading gradient meets the readout's fluctuation: ``readout`` it is the loss input's producer's
+    weight (else the fluctuation reaches it through R, a hidden group); ``pooled`` no growing axis (its tangent at the
+    logits O(r^-1/2) at its derived rate: `MAXIMAL_UPDATE_STEP`); ``one_hot`` a one-hot graph input is its input
+    (each column reached by the rows reading that token)."""
+    readout: bool
+    pooled: bool
+    one_hot: bool
+
+    @staticmethod
+    def of(graph, layout, h: str) -> Role:
+        producer = graph.loss_inputs[0].producer
+        p = graph.params[h]
+        uses = [op for op in graph.ops if op.param is p]
+        return Role(producer is not None and producer.param is p,
+                    not any(map(layout.grows, (*p.out_dims, *p.in_dims, *p.group_dims))),
+                    any(op.inputs[0].producer is None and torch_ops.ENCODINGS[op.inputs[0].encoding].from_ids
+                        for op in uses))
+
+
+def fluctuating(limit) -> bool:
+    """Whether the logits fluctuate at init (no plain zero-init readout: a zero readout leaves them exactly 0, the
+    gradient its leading term)."""
+    producer = limit.graph.loss_inputs[0].producer
+    return producer is None or producer.param is None or limit.init[producer.param.name] is not None
+
+
+# ----- signatures -------------------------------------------------------------------------------------------------------
+
+Sig = tuple     # ((atom id, Fraction), ...) sorted by atom id, no zero coefficient; () is the zero row
+
+
+def combine(*parts) -> Sig:
+    """sum_j c_j s_j of (coefficient, Sig) pairs."""
+    acc: dict = {}
+    for c, s in parts:
+        for a, x in s:
+            acc[a] = acc.get(a, 0) + c * x
+    return tuple(sorted((a, x) for a, x in acc.items() if x))
+
+
+class Numbering:
+    """Value numbers of every tensor's rows for ``tokens`` (sequences x positions) on ``limit``'s graph (its blocks and
+    layers as `tp.law.Recursion` runs them). ``level``: "finite", or "limit" (a softmax in ``uniform``, (op output,
+    layer) pairs whose scores vanish at r^0, is the uniform mean; another refuses)."""
+
+    def __init__(self, limit, tokens: np.ndarray, level: str = "finite", uniform: frozenset = frozenset()):
+        self.limit, self.tokens, self.level, self.uniform = limit, tokens, level, uniform
+        self.atoms: dict = {}
+        self.kinked: set[int] = set()       # atoms whose coordinates are exactly zero with positive probability
+        self.kinks = False                  # some map's derivative is 0 on an interval: backward zeros per unit
+        self.one = self.atom(("1",))
+        self.values: dict = {}
+
+    def atom(self, key: tuple, kinked: bool = False) -> int:
+        a = self.atoms.setdefault(key, len(self.atoms))
+        if kinked:
+            self.kinked.add(a)
+        return a
+
+    def unit(self, key: tuple, kinked: bool = False) -> Sig:
+        return ((self.atom(key, kinked), Fraction(1)),)
+
+    def constant(self, c) -> Sig:
+        return ((self.one, Fraction(c)),) if c else ()
+
+    def linear(self, s: Sig, tag: tuple, dense: bool) -> Sig:
+        """A fixed linear map ``tag`` applied to the row (the same for every row): each atom to its image; ``dense``:
+        it contracts a growing axis, where exact zeros of kinked atoms do not survive."""
+        return tuple(sorted((self.atom((tag, a), not dense and a in self.kinked), c) for a, c in s))
+
+    def product(self, x: Sig, y: Sig, tag: tuple) -> Sig:
+        """The bilinear map ``tag`` (symmetric) of two rows, expanded over their atoms; the constant atom is its unit."""
+        parts = []
+        for (a, c), (b, d) in itertools.product(x, y):
+            atom = b if a == self.one else a if b == self.one else self.atom(
+                (tag, min(a, b), max(a, b)), a in self.kinked or b in self.kinked)
+            parts.append((c * d, ((atom, Fraction(1)),)))
+        return combine(*parts)
+
+    def nonlinear(self, tag: tuple, s: Sig, fn: str | None = None, odd: bool = False) -> Sig:
+        """phi(s) for the map ``tag``: activation ``fn``'s declared parities and positive homogeneity (or ``odd``) fold
+        the argument's leading coefficient to 1 before it is interned."""
+        act = ACTIVATIONS[fn] if fn is not None else None
+        zeros = act is not None and act.zero_set is not None
+        self.kinks |= act is not None and act.plateau
+        kinked = zeros or any(a in self.kinked for a, _ in s)
+        if not s:
+            return () if odd or act is not None and act.zero_at_zero else self.unit((tag, ()), kinked)
+        scale = Fraction(1)
+        if act is not None and act.scale == "homogeneous":
+            scale, s = abs(s[0][1]), combine((1 / abs(s[0][1]), s))
+        out = self.unit((tag, s), kinked)
+        flip_odd = odd or act is not None and act.odd
+        if s[0][1] < 0 and (flip_odd or act is not None and act.odd_part_linear):
+            flipped = self.unit((tag, combine((-1, s))), kinked)
+            out = combine((-1, flipped)) if flip_odd else combine((1, flipped), (1, s))     # phi(t) = phi(-t) + t
+        return combine((scale, out))
+
+    def run(self) -> dict:
+        """Every tensor's rows: (tensor, layer) -> an object array (sequences, positions) of `Sig`, or (sequences,
+        queries, keys) for pairwise ones (None: a key the query does not see)."""
+        limit = self.limit
+        n, positions = self.tokens.shape
+        for t in limit.graph.tensors.values():
+            if t.producer is not None:
+                continue
+            if not torch_ops.ENCODINGS[t.encoding].from_ids and t.encoding != "position_index":
+                raise Undecided(f"graph input {t.name} is {t.encoding}: its rows' law is not finite")
+            rows = np.empty((n, positions), dtype=object)
+            for b, p in itertools.product(range(n), range(positions)):
+                key = ("tok", t.name, int(self.tokens[b, p])) if t.encoding != "position_index" else ("pos", t.name, p)
+                rows[b, p] = self.unit(key)
+            self.values[(t.name, 0)] = rows
+        done = set()
+        for op in limit.graph.ops:
+            if op in done:
+                continue
+            stream = limit.in_block.get(op)
+            if stream is None:
+                self._run(op, 0, None)
+                continue
+            for layer in range(limit.blocks_of(stream)):
+                for bop in limit.blocks[stream].ops:
+                    self._run(bop, layer, stream)
+            done.update(limit.blocks[stream].ops)
+        return self.values
+
+    def _run(self, op, layer: int, block) -> None:
+        xs = [self.values[self.limit._key(t, layer, block)] for t in op.inputs]
+        self.values[(op.output.name, layer)] = of(op).value_number(op, self, xs, layer)
+
+    def weight(self, op, layer: int) -> tuple:
+        """The tag of ``op``'s parameter at ``layer`` (shared where the limit shares it)."""
+        return ("w", self.limit._param_key(op, layer))
+
+    def grows(self, dims) -> bool:
+        return any(self.limit.layout.grows(d) for d in dims)
+
+
+def each(fn, *arrays) -> np.ndarray:
+    """``fn`` entrywise over equally shaped object arrays (None where any is None)."""
+    shape = arrays[0].shape
+    if any(a.shape != shape for a in arrays):
+        raise Undecided(f"rows of shapes {[a.shape for a in arrays]} combined entrywise")
+    out = np.empty(shape, dtype=object)
+    for i in np.ndindex(shape):
+        args = [a[i] for a in arrays]
+        out[i] = None if any(x is None for x in args) else fn(*args)
+    return out
+
+
+def rows_of(x: np.ndarray, what: str) -> np.ndarray:
+    """``x`` if it is a row tensor (sequences, positions), else refused."""
+    if x.ndim != 2:
+        raise Undecided(f"{what}: not a per-position row tensor")
+    return x
+
+
+def readout_rows(limit, tokens: np.ndarray, level: str = "finite", uniform: frozenset = frozenset()):
+    """(the readout input's rows, their `Numbering`) on ``tokens``: the rows whose combination the readout's and every
+    upstream group's leading gradient is (equal computations have equal Jacobians)."""
+    producer = limit.graph.loss_inputs[0].producer
+    if len(limit.graph.loss_inputs) != 1 or producer is None:
+        raise Undecided("not one loss input read by an op")
+    numbering = Numbering(limit, tokens, level, uniform)
+    return rows_of(numbering.run()[limit._key(producer.inputs[0], 0, None)], "the readout's input"), numbering
+
+
+def batch_cancels(limit, tokens: np.ndarray, residual: np.ndarray, uniform: frozenset, role: Role) -> str | None:
+    """Why a drawn batch's leading gradient of a group (`Role`) cancels exactly on some entry (an atom), ``residual``
+    its step seed (sequences, positions, classes; 0 on rows it does not step): the rows' combination sum_i residual_ik
+    sig_i zero for some class k (a hidden group: every k), at the finite level, on one signature class (a kink stratum
+    or one-hot column), or at the limit level only; None where it does not."""
+    readout = role.readout
+    rows, numbering = readout_rows(limit, tokens)
+    live = [i for i in np.ndindex(rows.shape) if rows[i] and np.any(residual[i] != 0)]
+    if not live:
+        return None
+
+    def cancels(at: list, values) -> bool:
+        def zero(k):
+            acc, scale = {}, 0.0
+            for i in at:
+                for a, c in values[i]:
+                    acc[a] = acc.get(a, 0.0) + residual[i][k] * float(c)
+                    scale += abs(residual[i][k] * float(c))
+            return all(abs(x) <= TOL * scale for x in acc.values())
+        found = [zero(k) for k in range(residual.shape[-1])]
+        return any(found) if readout else all(found)
+    if cancels(live, rows):
+        return "its rows cancel its leading gradient exactly"
+    split = numbering.kinked & {a for i in live for a, _ in rows[i]} if readout else numbering.kinks or role.one_hot
+    classes: dict = {}
+    for i in live:
+        classes.setdefault(rows[i], []).append(i)
+    if split and any(cancels(at, rows) for at in classes.values()):
+        return "one signature class's rows cancel its leading gradient exactly (a kink stratum or one-hot column)"
+    if cancels(live, readout_rows(limit, tokens, "limit", uniform)[0]):
+        return ("its rows cancel its leading gradient at the limit level only (uniform attention): a tie finite width "
+                "breaks, whose sign the theory does not give (P89)")
+    return None
+
+
+# ----- the data law's batches -------------------------------------------------------------------------------------------
+
+def _rank(sigs: list) -> int:
+    """The rank over Q of the signatures (exact elimination); refused beyond `RANK` of them."""
+    if len(sigs) > RANK:
+        raise Undecided(f"{len(sigs)} signature classes exceed the rank test's {RANK}")
+    pivots: dict = {}       # pivot atom -> reduced row
+    for s in sigs:
+        row = dict(s)
+        for a, piv in pivots.items():
+            c = row.get(a)
+            if c:
+                for b, x in piv.items():
+                    row[b] = row.get(b, 0) - c * x
+                    if not row[b]:
+                        del row[b]
+        if row:
+            a = min(row)
+            pivots[a] = {b: x / row[a] for b, x in row.items()}
+    return len(pivots)
+
+
+def independent(sigs: list) -> bool:
+    """Whether the signatures are nonzero and linearly independent over Q."""
+    if any(not s for s in sigs):
+        return False
+    single = all(len(s) == 1 for s in sigs) and len({s[0][0] for s in sigs}) == len(sigs)
+    return single or _rank(sigs) == len(sigs)
+
+
+@dataclass(frozen=True)
+class Kinds:
+    """Which atoms some positive-probability batch makes of a group's leading gradient: ``readout`` (a readout class
+    entry; ``spread``: one over two or more active signature classes), ``whole`` / ``partial`` (a hidden group's every
+    entry / some entry), ``limit_only`` (why a tie only the limit makes is possible; None: not)."""
+    readout: bool = False
+    spread: bool = False
+    whole: bool = False
+    partial: bool = False
+    limit_only: str | None = None
+
+
+class Atlas:
+    """The finite data law's sequences (`DataLaw`'s token law, i.i.d. over ``seq_len`` positions, below the id-encoded
+    inputs' least size), their rows' signatures at the readout's input at both levels (``uniform``: as `Numbering`'s),
+    and the searches over batches of ``batch`` sequences with targets over ``classes`` (labels free within the targets'
+    support)."""
+
+    def __init__(self, limit, data, batch: int, seq_len: int, classes: int, uniform: frozenset):
+        vocab = min((limit.layout.base[t.dims[0].name] for t in limit.graph.tensors.values()
+                     if t.producer is None and torch_ops.ENCODINGS[t.encoding].from_ids), default=1)
+        law = data.tokens or (1 / vocab,) * vocab
+        support = [v for v in range(vocab) if law[v] > 0]
+        if len(support) ** seq_len > SEQUENCES:
+            raise Undecided(f"{len(support)}^{seq_len} sequences exceed the enumeration's {SEQUENCES}")
+        self.sequences = list(itertools.product(support, repeat=seq_len))
+        self.index = {s: i for i, s in enumerate(self.sequences)}
+        self.batch, self.classes = batch, classes
+        targets = data.targets or (1 / classes,) * classes
+        self.labels = sum(p > 0 for p in targets)
+        tokens = np.array(self.sequences, dtype=np.int64)
+        self.rows, finite = readout_rows(limit, tokens)
+        ids: dict = {}
+        self.cls = np.empty(self.rows.shape, dtype=int)
+        for i in np.ndindex(self.rows.shape):
+            self.cls[i] = ids.setdefault(self.rows[i], len(ids)) if self.rows[i] else -1
+        self.sigs = list(ids)
+        self.kinked = any(a in finite.kinked for s in self.sigs for a, _ in s)
+        self.kinks = finite.kinks
+        self.counts = [Counter(int(c) for c in self.cls[s] if c >= 0) for s in range(len(self.sequences))]
+        limit_rows = readout_rows(limit, tokens, "limit", uniform)[0]
+        images = {}
+        for i in np.ndindex(self.rows.shape):
+            if self.cls[i] >= 0:
+                images.setdefault(self.cls[i], limit_rows[i])
+        self.limit_only = None if independent(list(images.values())) else (
+            "the limit level (uniform attention) relates rows the finite level keeps apart: a tie only the limit makes, "
+            "whose sign the theory does not give (P89)")
+
+    def _search(self, active=None, need_two: bool = False) -> bool:
+        """Whether some multiset of ``batch`` sequences holds, on its present classes in ``active`` (None: all), counts
+        that are all multiples of `classes`, at least one (two with ``need_two``) present. Breadth-first over residue
+        states (sequences with one count vector are one move); refused beyond `STATES`."""
+        k = self.classes
+        moves = {tuple(sorted((cl, x) for cl, x in c.items() if active is None or cl in active)) for c in self.counts}
+        if self.batch % k == 0 and any(len(m) >= 1 + need_two for m in moves):
+            return True     # one sequence repeated: every class count a multiple of K
+        layer = {()}
+        for _ in range(self.batch):
+            nxt = set()
+            for state in layer:
+                for move in moves:
+                    merged = dict(state)
+                    for cl, x in move:
+                        merged[cl] = (merged.get(cl, 0) + x) % k
+                    nxt.add(tuple(sorted(merged.items())))
+                if len(nxt) > STATES:
+                    raise Undecided(f"the batch search exceeds {STATES} residue states")
+            layer = nxt
+        return any(len(state) >= 1 + need_two and all(r == 0 for _, r in state) for state in layer)
+
+    def _one_class(self) -> bool:
+        """Whether some batch holds a positive multiple of `classes` rows of one class (a kink stratum or a one-hot
+        column leaves the other classes inactive at a coordinate): the class's achievable counts by subset sums."""
+        for c in range(len(self.sigs)):
+            reach = {0}
+            values = {cnt.get(c, 0) for cnt in self.counts}
+            for _ in range(self.batch):
+                reach = {r + v for r in reach for v in values}
+            if any(r > 0 and r % self.classes == 0 for r in reach):
+                return True
+        return False
+
+    def kinds(self, role: Role) -> Kinds:
+        """What the data law's batches make of a group's leading gradient (`Role`). Refused where the signature
+        classes are not independent."""
+        if self.labels < (2 if role.readout else self.classes):
+            return Kinds(limit_only=self.limit_only)
+        if not independent(self.sigs):
+            raise Undecided("rational relations among distinct row signatures: the balance does not decouple by class")
+        if role.readout:
+            some = self._search() or self.kinked and self._one_class()
+            return Kinds(readout=some, spread=some and (self.kinked or self._search(need_two=True)),
+                         limit_only=self.limit_only)
+        return Kinds(whole=self._search(), partial=(self.kinks or role.one_hot) and self._one_class(),
+                     limit_only=self.limit_only)
+
+    def batch_atoms(self, tokens: np.ndarray, targets: np.ndarray) -> tuple[set, int]:
+        """A drawn batch's (sequences x positions, its targets) readout atoms: the classes k whose leading entry its rows
+        cancel exactly (every active signature class holds n / K rows labelled k), and its active classes' count."""
+        cls = np.array([self.cls[self.index[tuple(int(x) for x in seq)]] for seq in tokens])
+        rows = Counter(int(c) for c in cls.reshape(-1) if c >= 0)
+        labelled = Counter((int(c), int(y)) for c, y in zip(cls.reshape(-1), targets.reshape(-1)) if c >= 0)
+        atoms = {k for k in range(self.classes)
+                 if rows and all(Fraction(n, self.classes) == labelled[(c, k)] for c, n in rows.items())}
+        return atoms, len(rows)
+
+
+def law_atoms(limit, h: str, data, batch: int, seq_len: int) -> str | None:
+    """Why some positive-probability batch of ``data`` makes a sign atom of group ``h``'s leading gradient (`Atlas`;
+    limit-only ties included) on ``limit``'s last forward, else None."""
+    role = Role.of(limit.graph, limit.layout, h)
+    if not fluctuating(limit) or role.pooled and not role.readout:
+        return None
+    classes = limit.layout.base[limit.graph.loss_inputs[0].dims[-1].name]
+    try:
+        kinds = Atlas(limit, data, batch, seq_len, classes, limit.uniform()).kinds(role)
+    except Undecided as e:
+        return f"its sign atoms are not decided: {e}"
+    if kinds.limit_only or kinds.readout or kinds.whole or kinds.partial:
+        return kinds.limit_only or "some positive-probability batch cancels its leading gradient exactly (a sign atom)"
+    return None

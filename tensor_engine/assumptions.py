@@ -603,6 +603,36 @@ READOUT_CURVATURE_FREE = Stated(
     "derivative at r^0, not proved in the engine.",
 )
 
+EXACT_TIES = Stated(
+    "exact ties",
+    "`tp.atoms` value-numbers rows with the identities exact at every width: linear maps, sums and products expanded, "
+    "attention key sets as multisets (counts reduced by their gcd), the activations' declared parities and positive "
+    "homogeneity. Two rows with one value number are one computation at every width; a sign step's atoms (a leading "
+    "gradient entry its rows cancel exactly) are read from these identities alone, first step only.",
+)
+
+ATOMIC_INDEPENDENCE = Stated(
+    "atomic independence",
+    "Distinct value numbers (`tp.atoms`) satisfy no exact linear relation at finite width (P88 A1: non-polynomial "
+    "maps of pairwise non-parallel Gaussian arguments are linearly independent; the folded parities are the relations "
+    "it allows). Not proved through depth, norms or attention; a cancellation the kernel's law shows and the numbering "
+    "does not explain refuses (`tp.kernel._Atoms.check`).",
+)
+
+FINITE_DATA_LAW = Stated(
+    "finite data law",
+    "A sign step's atoms are decided over the declared `DataLaw`: token ids i.i.d. over positions from a finite law, "
+    "targets independent of them; every positive-probability batch is enumerated by its sequences' counts, labels free "
+    "within the targets' support (`tp.atoms.Atlas`).",
+)
+
+MAXIMAL_UPDATE_STEP = Stated(
+    "maximal update step",
+    "A parameter group with no growing axis, stepped at its derived (maximal-update) rate, moves every intermediate "
+    "O(1) per unit step: its first-step tangent at the logits is O(r^-1/2) (P87 R-P87 a), so a sign atom of it moves "
+    "neither a nor b at r^0. Shown numerically for scalar gates (P87 referee), not proved.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "

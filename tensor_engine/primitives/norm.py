@@ -644,6 +644,14 @@ class Norm(Primitive):
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
+    def value_number(self, op, numbering, xs, layer):
+        """The normaliser of the row (odd: N(-x) = -N(x), with or without eps), then its gain: a fixed per-row map."""
+        from ..tp.atoms import each, rows_of
+        out = each(lambda s: numbering.nonlinear(("norm", op.output.name), s, odd=True), rows_of(xs[0], op.output.name))
+        if op.param is None:
+            return out
+        return each(lambda s: numbering.linear(s, numbering.weight(op, layer), False), out)
+
     def kernel(self, op, model, xs, layer, name):
         """The input over its growing axis times a deterministic per-row scale (`_kernel_scaled`), then its gain."""
         scaled = _kernel_scaled(op, model, xs[0], name, backward=False)

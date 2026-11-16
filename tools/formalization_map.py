@@ -460,6 +460,10 @@ ASSUMPTION_DISPOSITIONS = {
                          "clamp is stated, small only for eps far below the input's scale"),
     "kernel first-order error": "limit-calculator approximation, not a derivation rule — `tp.kernel`'s error bound on its exact a and b: each integral's own bound is rigorous, its inputs' errors propagated to first order (Adam's two-Gaussian sign gain: an estimate)",
     "readout curvature free": "limit-calculator assumption, not a derivation rule — `tp.kernel`'s exact b is its Gauss–Newton part alone: the network-curvature part vanishes at r^0 for an untied, centred, sign-symmetric readout not read forward (the structure checked, the vanishing stated)",
+    "exact ties": "limit-calculator assumption, not a derivation rule — `tp.atoms` reads a sign step's exact-zero atoms from the identities exact at every width (value numbering: linear expansion, attention multisets, declared parities), first step only",
+    "atomic independence": "limit-calculator assumption, not proved — distinct value numbers satisfy no exact linear relation at finite width (P88 A1); a cancellation the kernel's law shows and the numbering does not explain refuses",
+    "finite data law": "user input, stated — a sign step's atoms are decided over the declared DataLaw's batches (finite token law, targets independent of the tokens)",
+    "maximal update step": "limit-calculator assumption, not proved — a group with no growing axis at its derived rate has an O(r^-1/2) first-step tangent, so its sign atoms move neither a nor b at r^0 (P87 referee, numerical)",
     "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
                               "over a fixed statistic whose input vanishes with order at most 4 (at most 8 for a "
                               "gradient-scaled step on coincident rows); a bounded input density near 0, and the "
@@ -770,6 +774,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
     "clamped norm law", "normaliser input tail", "kernel first-order error", "readout curvature free",
+    "exact ties", "atomic independence", "finite data law", "maximal update step",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 

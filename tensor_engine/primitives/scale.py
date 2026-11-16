@@ -169,6 +169,13 @@ class Scale(Primitive):
             raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
         return model.tape.scale(xs[0], model.factor(op), name)
 
+    def value_number(self, op, numbering, xs, layer):
+        """A fixed factor, the same for every row: a linear map."""
+        from ..tp.atoms import Undecided, each
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            raise Undecided(f"scale {op.output.name}: a fixed table")
+        return each(lambda s: numbering.linear(s, ("scale", op.output.name, layer), False), xs[0])
+
     def kernel(self, op, model, xs, layer, name):
         if "table_value" in op.attrs or "buffer" in op.attrs:
             raise KernelRefused(f"scale {op.output.name}: a fixed table: no kernel map")

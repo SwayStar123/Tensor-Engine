@@ -184,6 +184,10 @@ class Mul(Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
+    def value_number(self, op, numbering, xs, layer):
+        from ..tp.atoms import each
+        return each(lambda a, b: numbering.product(a, b, ("mul",)), *xs)
+
     def kernel(self, op, model, xs, layer, name):
         axes = model.axes(op.output)
         return model.onto(xs[0], axes) * model.onto(xs[1], axes)

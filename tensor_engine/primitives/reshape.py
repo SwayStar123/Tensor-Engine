@@ -541,6 +541,13 @@ class Reshape(Gather, Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.linear_map(op, xs[0], model.fn(op), name)
 
+    def value_number(self, op, numbering, xs, layer):
+        """A plain feature regroup: a fixed bijection of each row."""
+        from ..tp.atoms import Undecided, each, rows_of
+        if {"physical_shape", "physical_index", "physical_identity", "position_index", "select", "slice"} & set(op.attrs):
+            raise Undecided(f"reshape {op.output.name}: a selection or traced physical regroup")
+        return each(lambda s: numbering.linear(s, ("reshape", op.output.name), False), rows_of(xs[0], op.output.name))
+
     def kernel(self, op, model, xs, layer, name):
         return _regroup(op, model, xs[0], op.inputs[0], op.output, name)
 

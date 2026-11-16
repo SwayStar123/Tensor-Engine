@@ -153,6 +153,10 @@ class Add(Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)
 
+    def value_number(self, op, numbering, xs, layer):
+        from ..tp.atoms import combine, each
+        return each(lambda a, b: combine((1, a), (1, b)), *xs)
+
     def kernel(self, op, model, xs, layer, name):
         axes = model.axes(op.output)
         return model.onto(xs[0], axes) + model.onto(xs[1], axes)

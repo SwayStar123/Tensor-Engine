@@ -278,6 +278,14 @@ class Bias(Primitive):
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
 
+    def value_number(self, op, numbering, xs, layer):
+        """The row plus the bias, one atom shared by every row (none under a zero init)."""
+        from ..tp.atoms import Undecided, combine, each
+        if op.attrs.get("param_slice") is not None:
+            raise Undecided(f"bias {op.output.name}: a sliced parameter")
+        b = () if numbering.limit.init[op.param.name] is None else numbering.unit(numbering.weight(op, layer))
+        return each(lambda s: combine((1, s), (1, b)), xs[0])
+
     def kernel(self, op, model, xs, layer, name):
         if op.attrs.get("param_slice") is not None:
             raise KernelRefused(f"bias {name}: a sliced parameter: no kernel map")
