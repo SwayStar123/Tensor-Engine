@@ -526,8 +526,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
 def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     """The entries per feature slot of ``x`` `GraphModel` executes at the base: the product of its physical layout's
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
-    (`Graph.seq`) ``seq``, a dim its base size, an exact extent itself. None where an axis has no count at the base,
-    or for pairwise scores whose keys have their own count expression."""
+    (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
+    None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
     from .graph import Dim, Graph, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
@@ -550,6 +550,8 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
             return axis.base_size
         if isinstance(axis, int) and not isinstance(axis, bool):
             return axis
+        if isinstance(axis, tuple) and axis[0] == "input" and axis[1:] in graph.position_extents:
+            return graph.position_extents[axis[1:]][0]      # a traced input's axis: its base extent
         return None
 
     def leaf(atom):

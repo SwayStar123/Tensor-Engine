@@ -481,6 +481,13 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
                             f"key/value heads, got {query} and {key}")
 
 
+
+def input_layout(axes) -> tuple:
+    """A graph input's layout from its traced axes: each position axis at its recorded extent
+    (`Graph.position_extents`, an ("input", name, axis) entry), so its counts read that extent."""
+    return tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else axis.runtime_position
+                 for axis in axes)
+
 class _Recorder(fx.Interpreter):
     """Runs a module keeping every node's output, its in-place writes (``meta["writes"]``, `fx_ops.overwritten`) and
     the tables a ``max_norm`` lookup renormalises (restored by `restore`)."""
@@ -4103,10 +4110,10 @@ class _Builder:
         if not {"feat", "pos"} & set(roles):
             return Value(None, axes, "feature_map")    # a per-sample scalar (a diffusion timestep), read as features
         value = Value(self.g.input(n.name, self.feat_dims(axes), encoding=DENSE), axes)
-        if not self.standard_layout(value) and roles != ["batch", "feat"]:
-            value.physical_axes = [axis.role for axis in axes]
-            value.tensor.layout = tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
-                                        else axis.runtime_position for axis in axes)
+        if roles != ["batch", "feat"]:
+            value.tensor.layout = input_layout(axes)
+            if not self.standard_layout(value):
+                value.physical_axes = [axis.role for axis in axes]
         return value
 
     # ----- modules ------------------------------------------------------------------------------
@@ -4140,6 +4147,8 @@ class _Builder:
         vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
         ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
         self.traced.integer_inputs[ids.name] = self.ids_source(n.args[0], x)
+        axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
+        ids.layout = input_layout(axes + [Axis("feat", vocab)])
         out = self.dim(*self.sizes(n, -1))
         name = f"{path}.weight"
         storage = self.parameter_storage_shape(name)
@@ -4155,7 +4164,6 @@ class _Builder:
         if embedding:
             y.producer.attrs["embedding"] = embedding
         self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
-        axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
         return Value(y, axes + [Axis("feat", out)])
 
     def linear_module(self, n, x: Value, mod, path: str) -> Value:
@@ -4795,6 +4803,8 @@ class _Builder:
         vocab = self.dim(*(shape[0] for shape in shapes))
         encoded = self.g.input(n.name + "_ids", vocab, encoding=ids.encoding)
         self.traced.integer_inputs[encoded.name] = self.ids_source(ids_node, ids)
+        axes = self.rebase_position_lineage(ids.axes, encoded, ids_node)
+        encoded.layout = input_layout(axes + [Axis("feat", vocab)])
         out = self.dim(*(shape[1] for shape in shapes))
         parameter_map = weight.parameter_map or ParameterMap(
             0.0, 1.0, lambda value: value, (), False, self.parameter_storage_shape(weight.param), (0, 1))
@@ -4805,7 +4815,6 @@ class _Builder:
                               parameter_map=weight.parameter_map)
         self.parameter_use(y, weight)
         y.producer.attrs["execution_transpose"] = False
-        axes = self.rebase_position_lineage(ids.axes, encoded, ids_node)
         return Value(y, axes + [Axis("feat", out)])
 
     def parameter_owner(self, name: str, p: torch.Tensor) -> str:
@@ -5530,6 +5539,7 @@ class _Builder:
         # the table's position count, as every other input records its own (a hand-built graph's default is a guess)
         self.g.position_extents[(ids.name, 1)] = self.extent(tuple(
             math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source)))
+        ids.layout = ("batch", ("input", ids.name, 1), *ids.dims)
         feats = self.feat_dims(like.axes)
         feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
         counts = self.use_counts(n.name, feature_axis=feature_axes)
