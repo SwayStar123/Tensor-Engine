@@ -49,13 +49,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master. Executed (`experiments/eps_onset_check.py`, `sgd_onset_check.py`): the transformers' `ln_f` gain
     gradient falls ~n^-1.5 (engine n^-1) at widths to 256, under any ε sizing; at 32–1024 it reads n^-1.01.
+    Shampoo's ε/Q on KDA's matrices reads −0.47..+0.82 against tr(L)/rank(L) (findings 2026-11-16).
   - **O5 Deferred root causes.** An embedding, constant bias table or traced constant gain on a gate's chain leaves its
     law pooled (R1 above). The scan's inputs' per-position dependence and fixed-rank keys' anisotropy are stated
     (`independent scan inputs`), not computed (+0.8% to +9% measured). Item 3 Phase 2: the built fraction and a derived
     attainment step (P59, sent); `attainment step undetermined` stays on 125 lists. The Lean transformer / attention Adam
     claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
     it, uncovered (a limit with ε → 0 relative to the gradient for those groups).
-    Shampoo's executed ε/Q on KDA's matrices reads −0.47..+0.82 against tr(L)/rank(L), unexplained (findings 2026-11-16).
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
