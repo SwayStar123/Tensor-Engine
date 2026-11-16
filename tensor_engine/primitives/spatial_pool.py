@@ -75,10 +75,11 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
     valid = valid.expand_as(indices)
     if not bool(valid.any(-1).all()):
         raise LimitRefusal("max pooling has an all-padding window (-inf), requiring a structural output mask")
-    candidates = Series()
+    def gathered(c):
+        return physical(c.expand(shape)).flatten(2).unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
+    candidates = Series(floor=value.floor and value.floor.mapped(gathered, [shape]))     # its incomplete orders decide nothing
     for e, term in value.items():
-        flat = physical(term.coef.expand(shape)).flatten(2)
-        candidates.add_term(e, flat.unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices), {})
+        candidates.add_term(e, gathered(term.coef), {})
     if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):
         raise ValueError("max pooling over a non-finite entry has no limit selection")
     chosen, ties = topk_mask(candidates, 1, -1, indices.shape, valid)
@@ -90,7 +91,7 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
         every = torch.arange(indices.shape[-1]).expand(indices.shape)
         _, first, _ = _compare(keys, position, every)
         used = {orders[i] for i in first[..., 0, :][valid].unique().tolist() if i < len(orders)}
-    selection = Series({e: term for e, term in value.items() if e in used})
+    selection = Series({e: term for e, term in value.items() if e in used}, value.floor)
     return indices.gather(-1, position).squeeze(-1), out_shape, selection, ties
 
 

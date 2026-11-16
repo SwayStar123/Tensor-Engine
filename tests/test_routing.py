@@ -41,6 +41,7 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
+from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
@@ -67,7 +68,7 @@ from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalanc
 from tensor_engine import crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
-from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_check
+from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
@@ -2391,9 +2392,9 @@ def _checks_bound() -> int:
     return 2 * sum(quantity in ("forward", "delta") for quantity, _ in expected_quantities(graph))
 
 
-# each statistical check's false-alarm rate under its null: the gate's family rate (`coord.ERROR_RATE`) over the most
-# checks one test makes (Bonferroni)
-LEVEL = ERROR_RATE / _checks_bound()
+# each statistical check's false-alarm rate under its null: gate 1a.1's whole rate (`claims.SPENT_LEVEL`'s two shares)
+# over the most checks one test makes (Bonferroni)
+LEVEL = float(SPENT_LEVEL.value("fail") + SPENT_LEVEL.value("pass")) / _checks_bound()
 
 
 def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int,
@@ -2439,11 +2440,11 @@ def _judged(check, derivation, axis: str, ratios, data):
     slope = slope_check(row).failure(TOL, LEVEL) is None
     if direction is None:
         return None, slope, None
-    undetermined, fits = law_fit(reached, check.engine, ratios, seeds, None)
+    undetermined, fits, _ = law_fit(reached, check.engine, ratios, seeds)
     if undetermined:
         return undetermined, slope, None
     (fit,) = fits
-    fit_passes(fit, LEVEL)
+    fit_passes(fit, LEVEL, LEVEL)
     return None, slope, fit
 
 
@@ -2468,7 +2469,7 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
         law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
         noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
         fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
-        passed = np.array([fit_passes(fit, LEVEL) for fit in fits])
+        passed = np.array([fit_passes(fit, LEVEL, LEVEL) for fit in fits])
         rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
     se = 4 * math.sqrt(LEVEL * (1 - LEVEL) / draws)
     assert abs(rates[0.0][0] - LEVEL) <= se, rates
@@ -2523,7 +2524,7 @@ def test_granularity_conformance():
             assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
     routed = checks["delta", "routed"]
     seeds = [list(s) for s in zip(*(data[r]["delta", "routed"] for r in ratios))]
-    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL)    # the exact-law null
+    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL, LEVEL)    # the exact-law null
 
 
 TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`

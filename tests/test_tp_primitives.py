@@ -24,6 +24,7 @@ from .cached import cache
 from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
+from tensor_engine.tp.series import UNDETERMINED
 from .tp_models import lerp_offset, shared_kv_attention
 from tensor_engine.errors import DerivationError, LimitRefusal
 
@@ -970,7 +971,12 @@ def test_hyper_residual_limit():
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
                           other={"depth": 1.0})
-    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
+    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
+                   refusals=(UNDETERMINED,))
+    # the mixing gates' gradient (a Sinkhorn projection) cancels in every kept order above its floor: block 0's is zero
+    # (identical copies: `onset.block_null` derives it; the TP limit cannot prove it, copy exchangeability is not a
+    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128)
+    assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals} == {"S_res", "W_res"}
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -997,10 +1003,13 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     from tensor_engine.onset import block_null
     null = block_null(graph)          # derived by the engine from the graph (`onset`): the read and, with exact
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}     # column sums (eps = 0), the mixing gates
-    for grads in trace.grads:
-        assert all((name, 0) not in grads for name in ("S_res", "W_res"))
-        first, second = (float(series_at(grads[("S_pre", layer)], 16).pow(2).mean().sqrt()) for layer in (0, 1))
-        assert 0 < first < 1e-9 * second
+    grads = trace.grads[0]
+    # the mixing gates' zero is exchangeability of the copies, not a parity: below the floor it is undetermined
+    assert all(grads[(name, 0)].undetermined for name in ("S_res", "W_res"))
+    first, second = (float(series_at(grads[("S_pre", layer)], 16).pow(2).mean().sqrt()) for layer in (0, 1))
+    assert 0 < first < 1e-9 * second
+    # Adam (no eps) steps those gates by an unknown O(lr): every later gradient is undetermined and refused
+    assert all(g.undetermined and ("grad", 1, key) in trace.refused for key, g in trace.grads[1].items())
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
 
@@ -1041,58 +1050,42 @@ def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
     every row does at `MHC_VIRTUAL`."""
     from tensor_engine.tp.program import SATURATED
     _, rows = _mhc_compare(4)
-    refused = [r for r in rows if r.kind == "refused" and r.quantity != "limit"]
-    assert refused and all(SATURATED in r.note for r in refused)
-    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal"} == {"W_up__0", "W_up__1", "W_down__0"}
-    assert_decided([r for r in rows if r.quantity == "forward" and r.kind != "convention"])
-    assert not [r for r in _mhc_compare()[1] if r.kind == "refused"]
+    def refused(rows):
+        return {(r.quantity, r.name, r.step): r.note for r in rows if r.kind == "refused" and r.quantity != "limit"}
+    saturated, clean = refused(rows), refused(_mhc_compare()[1])
+    # every row after the first step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`), at
+    # either count; saturation refuses no other row, the init forward none, and only W_up__0's products before it
+    assert saturated.keys() == clean.keys() and all(UNDETERMINED in note for note in clean.values())
+    assert all(SATURATED not in note for note in clean.values())
+    assert any(SATURATED in note for note in saturated.values())
+    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal" and SATURATED in r.verdict} == {
+        "W_up__0"}
+    assert_decided([r for r in rows if r.quantity == "forward" and r.step == 0 and r.kind != "convention"])
 
 
 def test_ready_copy_deviation_orders_are_reported():
-    """Ready copy deviations (the stream start's is a convention row, kept for audit) agree with the engine except the
-    stream-fed `xh`, whose first-step TP order is smaller."""
+    """Ready copy deviations (the stream start's is a convention row, kept for audit), each refused by name."""
     _, rows = _mhc_compare()
     deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
                   for row in rows if row.quantity == "deviation" and row.kind != "convention"]
-    assert deviations == [
-        ("copies@n", 1, None, None, "agree"),
-        ("copies@n", 2, None, None, "agree"),
-        ("xh@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
-        ("xh@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("W_pre@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("W_pre@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("S_pre@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("S_pre@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("A@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("A@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("W_post@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("W_post@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("S_post@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("S_post@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("C@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("C@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("W_res@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("W_res@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("S_res@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("S_res@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("B@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("B@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("res@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("res@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("xf@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("xf@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("W_head_pre@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("W_head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("S_head_pre@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("S_head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("head_pre@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
-    ]
+    # the copies' deviation cancels above their floor (identical copies: exchangeability, which the TP limit cannot
+    # prove, not a parity fact); every other one reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`)
+    smaller = [(name, step) for name in ("xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n",
+                                         "S_res@n", "B@n", "res@n", "xf@n", "W_head_pre@n", "S_head_pre@n", "head_pre@n")
+               for step in (1, 2)]
+    read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1), ("C@n", 1)}     # the orders read before the refusal
+    assert deviations == [("copies@n", 1, None, None, "open (limit refused): agree"),
+                          ("copies@n", 2, None, None, "open (limit refused): agree"),
+                          ("stream@n", 2, Fraction(0), None, "open (limit refused): TP smaller"),
+                          *((name, step, Fraction(0), Fraction(-1, 2) if (name, step) in read else None,
+                             "open (limit refused): TP smaller") for name, step in smaller)]
 
 
 def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
     """A real deviation row cites `TRAINED_ALIGNMENT` exactly when a dependency's order rests on it
-    (`Orders.rests_on_alignment`): planted on every order, the stream-fed `xh` row cites it, the agreeing rows do not."""
+    (`Orders.rests_on_alignment`): planted on every order, the rows the limit finds smaller cite it (refused here: they read
+    the undetermined mixing gates' step, `test_ready_copy_deviation_orders_are_reported`), the copies' agreeing rows do
+    not."""
     from tensor_engine.onset import Orders
     from tensor_engine.tp.compare import ALIGNMENT_NOTE
 
@@ -1101,8 +1094,11 @@ def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
     assert not any(ALIGNMENT_NOTE in r.note for r in deviations(_mhc_compare()[1]).values())
     monkeypatch.setattr(Orders, "rests_on_alignment", lambda self, quantity, name: True)
     planted = deviations(_mhc_compare.__wrapped__()[1])
-    assert {key for key, r in planted.items() if ALIGNMENT_NOTE in r.note} == {
-        key for key, r in planted.items() if r.kind == "real"} == {("xh@n", 1)}
+    smaller = {("stream@n", 2)} | {(name, step) for name in (
+        "xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n", "S_res@n", "B@n", "res@n", "xf@n",
+        "W_head_pre@n", "S_head_pre@n", "head_pre@n") for step in (1, 2)}
+    assert {key for key, r in planted.items() if ALIGNMENT_NOTE in r.note} == smaller
+    assert {key for key, r in planted.items() if r.verdict.endswith("TP smaller")} == smaller
 
 
 @pytest.mark.slow
@@ -1123,11 +1119,11 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
     )
 
     assert derivation.params["W_pre"].mu is None
-    assert [(row.name, row.step, row.engine, row.tp, row.verdict)
-            for row in rows if row.quantity == "deviation" and row.name == "W_pre@n"] == [
-        ("W_pre@n", 1, Fraction(0), Fraction(0), "agree"),
-        ("W_pre@n", 2, Fraction(0), Fraction(0), "agree"),
-    ]
+    deviations = [row for row in rows if row.quantity == "deviation" and row.name == "W_pre@n"]
+    assert [(row.name, row.step, row.engine) for row in deviations] == [("W_pre@n", 1, Fraction(0)),
+                                                                        ("W_pre@n", 2, Fraction(0))]
+    # they read the mixing gates' undetermined step (`test_ready_copy_deviation_orders_are_reported`)
+    assert all(row.kind == "refused" and UNDETERMINED in row.note for row in deviations)
 
 
 def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
@@ -1186,8 +1182,9 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
 
 
 def test_residual_gate_transient_disagreements_are_reported():
-    """The TP gradient steps align with onset steps plus one but the residual gate's orders are smaller than the engine's
-    (at step 1 r^-1/2 at 16 and 32 particles; the saturated 4-particle run read r^-1)."""
+    """The TP gradient steps align with onset steps plus one; the residual gate's gradient cancels in every kept order
+    above its floor, so its rows are refused: undetermined (at finite width block 1's falls like r^-1.43 from r = 8 to
+    128, so the r^-3/2 the limit read before its floor was the order with an incomplete coefficient)."""
     from tensor_engine.onset import orders
     from tensor_engine.tp.compare import scalar_exp
 
@@ -1197,13 +1194,10 @@ def test_residual_gate_transient_disagreements_are_reported():
                  if row.quantity == "grad" and row.name == "S_res"}
 
     assert scalar_exp(ahead.at("tensor_grad", "S_res", 1)) == Fraction(-1, 2)
-    assert (gate_rows[("S_res", 0)].engine, gate_rows[("S_res", 0)].tp,
-            gate_rows[("S_res", 0)].verdict) == (
-                Fraction(0), Fraction(-3, 2), "TP smaller; the engine predicts r^-1/2 at this step")
     assert scalar_exp(ahead.at("tensor_grad", "S_res", 2)) == Fraction(0)
-    assert (gate_rows[("S_res", 1)].engine, gate_rows[("S_res", 1)].tp,
-            gate_rows[("S_res", 1)].verdict) == (
-                Fraction(0), Fraction(-1, 2), "TP smaller; the engine predicts r^0 at this step")
+    for step in (0, 1):
+        row = gate_rows[("S_res", step)]
+        assert (row.engine, row.tp, row.kind) == (Fraction(0), None, "refused") and UNDETERMINED in row.note
 
 
 def test_expand_over_growing_heads_limit():
@@ -1351,31 +1345,37 @@ def test_series_prune_keeps_each_coordinates_leading_window():
     assert sorted(deeper.prune().terms) == [far, 0]       # coordinate 1's window ends at far - WINDOW
 
 
-def test_unrepresented_clt_inside_a_retained_deep_coordinates_window_is_refused():
-    from tensor_engine.tp.program import LimitModel
+def test_a_per_coordinate_prune_floors_only_the_coordinates_it_cut():
+    """`Series.prune` records what it cuts as a floor on those coordinates: a deeper coordinate it kept stays decided,
+    alone too (a slice, `Series.map`); a cancellation of the cut coordinate's kept orders is undetermined, not zero."""
     from tensor_engine.tp.series import WINDOW, Series
 
-    graph = Graph()
-    feature = graph.dim("feature")
-    graph.loss(graph.linear(graph.input("x", feature, encoding="dense"), graph.dim("out"), "W_out"))
-    d = derive_for(graph, SGD)
-    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 1, "out": 3}, virtual=1, sample=8)
     far = Fraction(-3) * WINDOW
-    value = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
-    value.add_term(far, torch.tensor([0., 7.], dtype=torch.float64), {})
-    value.prune()
+    series = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
+    series.add_term(far, torch.tensor([5., 7.], dtype=torch.float64), {})
+    series.prune()
+    assert series.floor.order == far and series.floor.support.tolist() == [True, False]
+    deep = series.map(lambda c: c[1:])
+    assert deep.floor is None and deep.lead == far
+    shallow = series.map(lambda c: c[:1])
+    assert shallow.floor.order == far and shallow.lead == 0
+    cancelled = shallow - Series.of(torch.tensor([1.], dtype=torch.float64), 0)
+    assert cancelled.undetermined and cancelled.floor.order == far
+
+
+def test_a_floor_on_some_coordinates_leaves_only_their_slices_undetermined():
+    """A floor with a support (an unrepresented CLT's: where it is nonzero, `Tape._add_sum`) at a deep coordinate's
+    lead leaves that coordinate's slice undetermined; off it, or below its lead, the slice stays decided."""
+    from tensor_engine.tp.series import WINDOW, Floor, Series
+
+    far = Fraction(-3) * WINDOW
     deep, shallow = torch.tensor([False, True]), torch.tensor([True, False])
-    # below lead - WINDOW, but inside the window of the retained row that first appears at `far`, where it is nonzero
-    model.tape._unrepresented("s", [(far - WINDOW / 2, deep)], value)
-    assert model.tape.refusals and "s" in model.tape.refusals[0]
-    model.tape.refusals.clear()
-    for order, support in ((far - WINDOW / 2, shallow), (far - 2 * WINDOW, deep)):    # off that row, or below its window
-        model.tape._unrepresented("s", [(order, support)], value)
-        assert not model.tape.refusals
-    padded = Series.of(torch.tensor([1., 0., 0.], dtype=torch.float64), 0)     # zero on the last coordinate: it leads
-    padded.add_term(far, torch.tensor([0., 7., 0.], dtype=torch.float64), {})
-    model.tape._unrepresented("s", [(far - 2 * WINDOW, torch.tensor([False, False, True]))], padded.prune())
-    assert model.tape.refusals
+    for order, support, undetermined in ((far, deep, True), (far, shallow, False), (far - WINDOW / 2, deep, False)):
+        value = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
+        value.add_term(far, torch.tensor([0., 7.], dtype=torch.float64), {})
+        value.prune().floored(Floor(order, support=support))
+        assert value.lead == 0
+        assert value.map(lambda c: c[1:]).undetermined == undetermined
 
 
 def test_scan_later_prefix_survives_selection_and_vjp_beyond_the_series_window():
@@ -1488,7 +1488,11 @@ def test_attnres_limit():
     cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, base_depth={"stack": 2},
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                   at_least=8)
+                   at_least=8, refusals=(UNDETERMINED,))
+    # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
+    # r = 8, 32, 128) but cancels above its floor (the TP limit cannot prove it: a one-entry softmax's zero derivative
+    # is not a parity fact), and Adam steps it by an unknown O(lr)
+    assert f"read_attn0__0 (gradient): {UNDETERMINED}" in cmp.refusals
 
 
 @pytest.mark.parametrize("case", ["attnres", "moe", "delta_rule"])

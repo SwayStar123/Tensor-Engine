@@ -26,6 +26,7 @@ BASE = (
     Due("grid", ("W", "L", "D", "P"), "grid"),
     Due("extend", ("W", "L", "D", "P"), "extend"),
     Due("seeds", ("W", "L", "D", "P"), "seeds"),
+    *(Due(f"w-{look}", ("W",), "w-seeds") for look in range(1, len(verdicts.DRIFT_LOOKS))),    # gate 2.1's later looks
     *(Due(f"kappa-{look}", ("P",), "kappa-seeds") for look in range(1, len(verdicts.LOOKS) + 1)),    # P's sequential looks
     Due("target", ("T",), "target"),
     Due("target-seeds", ("T",), "target-seeds"),
@@ -80,6 +81,10 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
         role = due.key.removeprefix("xroles-")
         if rows[0].get("scan_role") != role:
             return []
+    if due.key.startswith("w-"):    # each look its own key: an arm due at a later look waits for that key
+        look = int(due.key.removeprefix("w-"))
+        added = verdicts.drift_seeds(look)[verdicts.DRIFT_LOOKS[look - 1]:]
+        return [config for config in rows if config["seed"] in added]
     if due.key.startswith("kappa-"):    # the phase returns the due look's seeds: each look is its own key
         look = int(due.key.removeprefix("kappa-"))
         return [config for config in rows if config["seed"] in sweep.kappa_seeds(look)]
