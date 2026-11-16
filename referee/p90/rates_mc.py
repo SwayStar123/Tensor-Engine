@@ -94,7 +94,7 @@ def known(rng):
     for m in ([64, 256, 1024] if QUICK else [64, 256, 1024, 4096, 16384]):
         n = 20000 if QUICK else 200000
         ga, gb = [], []
-        for k in chunks(n, 3e7 / m):
+        for k in chunks(n, min(3e7 / m, 1000)):
             H = rng.standard_normal((k, m))
             Sm, Qm = np.abs(H).mean(1), (H**2).mean(1)
             c = np.sqrt(Qm / (2 * m))
