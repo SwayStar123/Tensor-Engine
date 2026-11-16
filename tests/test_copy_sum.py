@@ -2,8 +2,9 @@
 the copies' gradients that they share, a CLT sum otherwise (todo P0.7.1).
 
 The reading is derived per expand op from the graph (`provenance.copy_common`: a trainable weight, not upstream of the expand,
-on or after a consumer of its copies) and applies at the training gradient scale only; at init the copies' gradients are
-independent mean-zero, so the sum is CLT whatever is trainable. Checked against (1) the Tensor Programs limit of the same
+on or after a consumer of its copies) and applies at the training gradient scale only; at init copies a random weight
+separates have mean-zero gradients, so the sum is CLT whatever is trainable (identical copies, or copies apart by data
+alone, are read coherent at init: `provenance.copy_sums`, section 3). Checked against (1) the Tensor Programs limit of the same
 graph (`tp.program`, which the engine's reading did not enter) and (2) finite-width execution
 (`experiments/copy_gradient.py`: the gradient at the shared value's output along width over independent seed sets
 (`tests/slope_null.py`), Adam and SGD).
@@ -16,14 +17,15 @@ import pytest
 import torch
 
 from experiments.copy_gradient import CASES, mean_fractions
-from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
-from tensor_engine.exponents import mono_max
-from tensor_engine.graph import total_size
+from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance, validate
+from tensor_engine.exponents import ONE, mono_max
+from tensor_engine.graph import Graph, total_size
 from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo import models as M
 from tests.cached import copied
+from tests.test_conformance import MLP_SIZES
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
@@ -199,3 +201,50 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     for mean, e, c in zip(measured, expected, competing):
         assert mean.conforms(e), (case, steps, mean, e)
         assert mean.rejects(c, at=e), (case, steps, mean, c)
+
+
+# ----- (3) at init: identical copies, copies read apart by data alone, copies a random weight separates --------------
+
+def _copy_graph(site: str, read: str) -> Graph:
+    """A sum over copies along a growing d: an expand of W1's output into d copies (``site`` "expand") or a bias
+    broadcast over d (``site`` "bias"), whose copies are averaged over d (``read`` "mean"), passed through a gelu and
+    averaged ("gelu": apart by the bias's data input), or contracted with a per-copy weight W2 ("weight")."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if site == "expand":
+        h = g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1")
+        copies = g.expand(h, (d, f), "copies", new=(0,))
+    else:
+        copies = g.bias(g.input("x", (d, f), "dense"), "b", dims=(f,))
+    copies.layout = ("batch", ONE, d, f)
+    if read == "weight":
+        out = g.linear(copies, (g.dim("o", width=1),), "W2", over=(d, f))
+    else:
+        out = g.feature_reduce(g.act(copies, "gelu", "act") if read == "gelu" else copies, d, (one, f), "mean", "mean",
+                               (2,), True)
+    g.loss(g.linear(out, (k,), "W_out"))
+    return g
+
+
+COPY_SITES = {"expand": ("W1", "copies"), "bias": ("b", "b")}       # the parameter reading the sum, the sum's site
+COPY_BASE = {"d": 8, "f": 8, "o": 8, "one": 1, "classes": 8, "vocab": 16}
+COPY_SEEDS = validate.powered_seeds(46)        # 46 needed (the weight-read bias's gradient), rounded up
+
+
+@pytest.mark.parametrize("site, read, reading", [("expand", "mean", "identical"), ("bias", "mean", "identical"),
+                                                 ("bias", "gelu", "bound"), ("expand", "weight", "mean-zero"),
+                                                 ("bias", "weight", "mean-zero")])
+def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, reading):
+    """Copies nothing separates (a mean over them) have identical gradients: their sum is coherent at init, not a CLT
+    sum; copies apart by data alone (a gelu of the bias's input) have no derived zero mean: read coherent, an upper
+    bound, stated; a per-copy random weight leaves the copies' gradients mean zero: the CLT reading, unchanged. The
+    engine's init-scale gradient of the parameter reading the sum against its execution at init."""
+    param, name = COPY_SITES[site]
+    graph = _copy_graph(site, read)
+    (c,) = (c for c in provenance.copy_sums(graph) if c.site == name)
+    assert {"identical": c.identical, "bound": c.bound is not None,
+            "mean-zero": not c.identical and c.bound is None}[reading]
+    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    read_sum = [c for c in checks if c.name == param and c.quantity in ("grad", "param")]
+    assert read_sum and validate.off(read_sum, MLP_SIZES) == []
