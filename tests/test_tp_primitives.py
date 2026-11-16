@@ -3182,7 +3182,8 @@ def _physical_layout_cases():
 @pytest.mark.parametrize("index", range(11))
 def test_physical_layout_refusals(index):
     message, call = _physical_layout_cases()[index]
-    with pytest.raises(ValueError, match=re.escape(message)):
+    with pytest.raises(LimitRefusal if message == "physical position extents are unverified" else ValueError,
+                       match=re.escape(message)):
         call()
 
 

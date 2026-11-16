@@ -7,12 +7,15 @@ import inspect
 import random
 
 import pytest
+import torch
+from torch import nn
 
 from experiments.fuzz.graphs import OPTIMIZERS, SWEEP_OPTIMIZERS, build, random_recipe
 from tensor_engine import derive_for, parameterize, validate
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.geometry import HYPERP
-from tensor_engine.errors import REFUSALS, DerivationError, LimitRefusal, UnsupportedMeasurementError
+from tensor_engine.errors import (REFUSALS, DerivationError, FrontendError, LimitRefusal,
+                                  UnsupportedMeasurementError)
 from tensor_engine.model_zoo import models
 from tensor_engine.torch_model import MissingBaseDepth
 from tensor_engine.tp.reference import limit_reference
@@ -154,3 +157,264 @@ def test_a_prefixed_refusal_keeps_a_subclass_callers_catch_by_name():
         reraise_prefixed(ScaleTooComplex("x"), "p: ")
     with pytest.raises(ValueError, match="^p: x$"):
         reraise_prefixed(ValueError("x"), "p: ")
+
+
+# ----- single refusal sites, each reached through the most public API that gets there ------------------------------
+
+def _traced_gain(forward_gain):
+    """A traced one-gain module whose stored gain reaches the output through ``forward_gain(self)``."""
+    from tensor_engine.frontend import trace
+
+    class Gained(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.gain = nn.Parameter(torch.ones(4))
+            self.register_buffer("ramp", torch.arange(4.0))
+
+        def forward(self, x):
+            return x * forward_gain(self)
+
+    return trace(Gained, lambda m: (torch.randn(2, 4),), (4, 8), {"x": "BF"})
+
+
+def test_a_parameter_map_that_is_not_uniform_at_init_is_a_derivation_error():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.gain import Gain
+
+    op = next(op for op in _traced_gain(lambda m: m.gain + m.ramp).graph.ops if op.kind == "gain")
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0)
+    with pytest.raises(DerivationError, match="uniform finite values and derivatives at initialization"):
+        Gain().predict(op, [(1.0, 0.0)], ctx)
+
+
+def test_a_score_bias_on_scores_that_are_not_pairwise_is_a_limit_refusal():
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d, hd, heads = g.dim("d", width=1), g.dim("head_dim"), g.dim("heads", width=1)
+    feats, classes, rows = g.dim("feats"), g.dim("classes"), g.dim("rows", base_size=2)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
+    project = lambda name: g.linear(h, (heads, hd), name)       # noqa: E731
+    scores = g.contract(project("W_q"), project("W_k"), over=hd, name="scores")
+    attended = g.attend(g.softmax(scores, "probs"), project("W_v"), "attn")      # (B, P, heads, head_dim): no keys
+    g.loss(g.linear(g.reshape(g.score_bias(attended, "sb", rows, [[0, 1, 0, 1]] * 4), (d,), "merge"), classes, "W_o"))
+    base = {"feats": 8, "d": 8, "classes": 8, "rows": 2, "heads": 2, "head_dim": 4}
+    reference = limit_reference(derive_for(g, ADAM), base, base_depth={}, **LIMIT)
+    (refused,) = [o for o in reference.out_of_reach if o.category == "run refusal"]
+    assert refused.kind == "LimitRefusal" and "score_bias needs pairwise (B, P, K) scores" in refused.reason
+
+
+def test_a_stacked_optimizer_state_has_no_adam_metric():
+    from tensor_engine.probes import gradient_noise_scale
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    model = nn.Module()
+    model.w = nn.Parameter(torch.randn(3, 4, 5, dtype=torch.float64))
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": 1e-8, "params": [model.w], "lr": 0.05,
+                                  "direction": "adam", "group_ndim": 1, "out_ndim": 1}])
+    model.w.grad = torch.randn_like(model.w)
+    optimizer.step()
+    gradients = [{model.w: torch.randn_like(model.w)} for _ in range(3)]
+    with pytest.raises(UnsupportedMeasurementError, match="stacked .per-member. optimizer state"):
+        gradient_noise_scale(model, gradients, optimizer)
+
+
+@pytest.mark.parametrize("call, message", [
+    (lambda c, f: c.scalar_moments("f", f, 0.0, 0.5), "f: the correlation is undefined at zero input RMS"),
+    (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
+    (lambda c, f: c.act_corr_map("relu", 0.0, derivative=True)(0.5),
+     "act_corr_map is undefined for relu at zero input RMS"),
+    (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),     # |x|' = x / h underflows to 0
+     "act_corr_map is undefined for abs: activation second moment is zero"),
+], ids=["zero-rms", "zero-moment", "derivative-zero-rms", "derivative-zero-moment"])
+def test_an_activation_correlation_with_no_scale_is_a_derivation_error(call, message):
+    import numpy as np
+    from tensor_engine import constants
+    with pytest.raises(DerivationError, match=message):
+        call(constants, np.zeros_like)
+
+
+def test_a_piecewise_quantity_has_no_value():
+    from tensor_engine.exponents import Mono, mono_max
+    from tensor_engine.precision.quantity import Quantity
+    with pytest.raises(DerivationError, match="a value needs one power law"):
+        Quantity(mono_max([Mono.of(width=1), Mono.of(depth=1)]), 1.0).at({})
+
+
+def test_a_rounding_variance_over_an_undetermined_input_is_a_derivation_error():
+    from tensor_engine import Mono
+    from tensor_engine.formats import BF16
+    from tensor_engine.precision.quantity import Quantity
+    from tensor_engine.precision.rounding import RoundingNoise
+    from tensor_engine.sde import Undetermined
+    record = RoundingNoise("W", BF16, Undetermined("step RMS: open"), Quantity(Mono()), Quantity(Mono()),
+                           Mono(), Mono(), ())
+    with pytest.raises(DerivationError, match="W: undetermined .step RMS: open."):
+        record.variance({})
+
+
+def test_a_runtime_slice_that_leaves_the_axis_fails_in_the_executor_under_the_frontends_wrap():
+    from tests.test_frontend_gather import Conv, _conv
+    from tests.test_frontend_reach import _check_at
+    crop = lambda x: 3 * x.shape[2] - 6        # noqa: E731    (in the axis at the traced 4 positions, past it at 6)
+    with pytest.raises(FrontendError, match="the slice's bounds leave the axis or cross") as refusal:
+        _check_at(Conv(8, crop), (torch.randn(2, 3, 6),), _conv(crop))
+    assert isinstance(refusal.value.__cause__, UnsupportedMeasurementError)
+
+
+def test_a_table_sized_by_a_runtime_extent_fails_in_the_executor_at_another_extent():
+    from tests.test_frontend_gather import EXAMPLES, NODES, LikeNodes
+    from tests.test_frontend_reach import _check_at
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: LikeNodes(width, "index_add"), EXAMPLES["TF"], (8, 16), {"x": "TF"})
+    with pytest.raises(FrontendError, match="follow a runtime extent of") as refusal:
+        _check_at(LikeNodes(8, "index_add"), (torch.randn(NODES + 2, 4),), traced)
+    assert isinstance(refusal.value.__cause__, UnsupportedMeasurementError)
+
+
+def test_a_proof_search_past_its_budget_is_a_derivation_error(monkeypatch):
+    from tensor_engine import uniqueness
+    from tensor_engine.model_zoo.models import mlp
+    derivation = derive_for(mlp(), ADAM)
+    monkeypatch.setattr(uniqueness, "MAX_LPS", 0)       # the natural budget (50000 LPs) is out of a test's reach
+    with pytest.raises(DerivationError, match="proof search over the desiderata's alternatives is too large"):
+        derivation.uniqueness()
+
+
+def test_a_block_count_shrinking_along_the_ray_is_a_derivation_error():
+    from fractions import Fraction
+    from tensor_engine import lipschitz as L, lipschitz_growth as G
+    from tensor_engine.exponents import Mono
+    stack = L.Stack("s", Mono.of(width=-1), 4, None, None, frozenset(), {})
+    with pytest.raises(DerivationError, match="s: a block count shrinking along the ray"):
+        G.blocks_product(1 + L.const(0.3, Mono.of(depth=-1)), stack, {"width": Fraction(1)}, {}.__getitem__)
+
+
+def test_rope_over_two_position_axes_is_a_derivation_error():
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 3, 5, d)       # a spatial grid: two position axes
+    with pytest.raises(DerivationError, match="rot: rope requires exactly one verified position axis"):
+        g.rope(x, "rot", over=d)
+
+
+def test_max_pooling_over_an_infinite_entry_is_a_limit_refusal():
+    from tensor_engine.graph import DENSE, Graph
+    g = Graph()
+    width, out = g.dim("width", width=1), g.dim("out")
+    h = g.offset(g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in"), "inf", value=float("inf"))
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    pooled = g.spatial_pool(spatial, "max_pool", {"kind": "max", "kernel_size": 2}, input_sizes=(2, 16, 2, 2))
+    tokens = g.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
+    g.loss(g.linear(tokens, out, "W_out"))
+    reference = limit_reference(derive_for(g, ADAM), {"in": 8, "width": 16, "out": 8}, base_depth={}, **LIMIT)
+    (refused,) = reference.out_of_reach
+    assert refused.kind == "LimitRefusal" and "max pooling over a non-finite entry has no limit selection" in refused.reason
+
+
+def test_a_ratchet_path_of_an_unfrozen_state_is_a_derivation_error():
+    from tensor_engine.compounding import ratchet_path
+    from tensor_engine.formats import BF16
+    with pytest.raises(DerivationError, match="exceeds u/2 = 0.001953125: the state is not frozen"):
+        ratchet_path([1.0], 0.5, 1.0, BF16)
+
+
+def test_a_mix_with_target_dims_and_pair_values_is_a_derivation_error():
+    from tensor_engine import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    a, b, t = g.dim("a"), g.dim("b"), g.dim("t")
+    weights, values = g.input("w", (a, t), encoding="dense"), g.input("v", (a, b), encoding="dense")
+    with pytest.raises(DerivationError, match="mix m: target dims and pair values together are not supported"):
+        g.mix(weights, values, a, "m", keys=Mono.of(seq=1))
+
+
+def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
+    from tensor_engine import Mono
+    from tensor_engine.calculus import Chain, Elementwise, MemoryClocks
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.sde import TrainingScale
+    from tensor_engine.torch_bridge import param_groups
+    batch, horizon = Mono.of(batch=1), Mono.of(batch=1, tokens=-1)
+    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
+    graph = mlp(biases=False)
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                             mean_noise_ratio=1, stationary_mean_response=Mono(), integrated_covariance=-horizon)
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
+    with pytest.raises(DerivationError, match=r"W_h1: rendered beta1=-1\.0\d* is outside \[0, 1\)"):
+        param_groups({"W_h1": nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                     {"width": 1, "batch": 200, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
+                     base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
+
+
+def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):
+    """Forces the branch: a real run does not draw an exact zero in one seed only, so one seed's value is zeroed."""
+    from tensor_engine.model_zoo.models import mlp
+    real = validate.measure
+
+    def with_a_zero_seed(*args, **kwargs):
+        derivation, rules, data, executed = real(*args, **kwargs)
+        first = next(iter(data))
+        data[first][("forward", "h0")] = (0.0, *data[first][("forward", "h0")][1:])
+        return derivation, rules, data, executed
+
+    monkeypatch.setattr(validate, "measure", with_a_zero_seed)
+    with pytest.raises(UnsupportedMeasurementError, match="forward h0: a seed's RMS is zero, so it has no log-slope"):
+        validate.conformance(mlp(), ADAM, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                             batch=1, seq=1, seeds=2)
+
+
+def test_a_module_returning_a_non_float_tensor_is_an_unsupported_measurement():
+    """The frontend refuses such outputs at trace time, so the executor's recorder is run on the module itself."""
+    class Returns(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.a = nn.Linear(4, 4)
+
+        def forward(self, x):
+            y = self.a(x)
+            return y, y.long()
+
+    model, inputs = Returns(), (torch.randn(2, 4),)
+    with pytest.raises(UnsupportedMeasurementError, match="the user's module must return a tensor or a sequence"):
+        validate._ModuleRecorder(model, inputs, {}).run(*inputs)
+
+
+def test_an_alibi_buffer_without_a_run_extent_is_a_frontend_error():
+    from tensor_engine import AlibiSlopes
+    from tensor_engine.frontend import trace
+
+    class Tabled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+            self.tensor_engine_buffer_families = {"table": AlibiSlopes(("x", 1))}
+
+        def forward(self, x):
+            return self.proj(x) + self.table
+
+    with pytest.raises(FrontendError, match="its declared family cannot sample this op") as refusal:
+        trace(Tabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert isinstance(refusal.value.__cause__, FrontendError)
+    assert str(refusal.value.__cause__) == "AlibiSlopes needs the run's position extent"
+
+
+@pytest.mark.parametrize("certificate, message", [
+    ("infeasible", "mu has no finite regional map"),
+    ("inhomogeneous", "mu has a non-homogeneous regional map"),
+])
+def test_an_atlas_without_a_homogeneous_finite_map_has_no_envelope(certificate, message):
+    from fractions import Fraction as F
+    from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, ParametricAtlas, ParametricFamily,
+                                          RegionalCertificate)
+    from tensor_engine.parametric_verify import atlas_envelope
+    region = ParameterRegion(nonnegative=((F(0), (F(1), F(0))), (F(0), (F(0), F(1)))))
+    family = ParametricFamily(("mu",), ("positions", "width"), (), (), ())
+    found = {"infeasible": InfeasibleCertificate(region, {}),
+             "inhomogeneous": RegionalCertificate(region, ((F(1), (F(0), F(0))),), (), ())}[certificate]
+    with pytest.raises(DerivationError, match=message):
+        atlas_envelope(family, ParametricAtlas((found,), None), 0)
