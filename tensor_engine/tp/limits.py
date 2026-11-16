@@ -467,8 +467,8 @@ def _sign(gradient, damp: float) -> tuple:
     B's and Pi_q's errors bound its eigenvalues' band, which decides the rank and enters its error with the
     eigenbasis's rotation; beyond that its inputs' errors are an estimate, not a bound: relative scalings at their
     largest relative entry error, by its homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most
-    sqrt(E X^2) (2 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|), is a model term added to
-    the error."""
+    sqrt(E X^2) (2 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2) (exactly (psi - sign)^2 = eps^2 / (|y| + eps)^2, of integral 2 eps,
+    against y's density at most (2 pi V)^(-1/2)), is a model term added to the error."""
     from . import expectation
     from .law import TOL, Num
     (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
