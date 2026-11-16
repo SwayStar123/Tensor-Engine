@@ -22,7 +22,7 @@ lemma memLp_twelve_of_le {g : ℝ → ℝ} (hg : Measurable g) {C : ℝ} {p : �
   have habs : ∀ x : ℝ, |(1 + |x|) ^ p| = (1 + |x|) ^ p := fun x => abs_of_nonneg (by positivity)
   refine memLp_twelve_of_abs_le hg (by fun_prop) ((Limits.integrable_one_add_abs_pow (12 * p) 1).congr
     (Eventually.of_forall fun x => ?_)) fun x => (habs x).symm ▸ h x
-  simp only [habs, ← pow_mul, mul_comm p 12, NNReal.coe_one, mul_one]
+  simp only [habs, ← pow_mul, mul_comm p 12]
 
 /-- c(1 + ‖u‖)^m is Borel and polynomially bounded. -/
 lemma measurable_polyBounded_pow {k : ℕ} (c : ℝ) (m : ℕ) :

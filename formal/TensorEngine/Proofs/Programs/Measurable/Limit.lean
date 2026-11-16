@@ -4,9 +4,9 @@
    inputs of a class are those with a nonzero population Gram–Schmidt pivot (P76 §2: bases chosen from the
    population law); c_* = C_*⁻¹b_*, R = x − c_*ᵀX, q_* = E R², d_* = D_*⁻¹E[V R] ((2.2)–(2.3)). The limit law is
    defined by (2.4): μ_0 = δ, μ_(k+1) = law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1)
-   independent (q_* = 0 gives the zero-innovation branch). Its identification with the covariance-plus-Stein law
-   of the PL theory (`GenX.zG`) is not proved here. `limLaw_hnull` turns μ_(k+1)(B) = 0 into the section-null
-   input of `restricted_ac_step`. -/
+   independent (q_* = 0 gives the zero-innovation branch). For pseudo-Lipschitz φ it is the law of the PL
+   theory's limit row (`limLaw_eq_map_zG`). `limLaw_hnull` turns μ_(k+1)(B) = 0 into the section-null input of
+   `restricted_ac_step`. -/
 import TensorEngine.Proofs.Programs.Measurable.RestrictedStep
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
