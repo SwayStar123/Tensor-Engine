@@ -6,7 +6,7 @@ o_0 = s v_0 with s = beta q_0 . k_0; the norm over d_v gives Y = s v / sqrt(eps 
 derivative along s is K(s) v, K(s) = eps / (eps + U s^2)^(3/2): a kernel of mass 2 / sqrt(U) and width sqrt(eps / U)
 that no particle sample resolves. Per head (its U, gate and gradient coefficients fixed: particles), the row's
 contribution to a and b is a 1-D integral over the law of s (`Angle`) of K, K^2 and the step psi applied to the whole
-per-head gradient b + a K (`independent`, `coincident`, `curvature`; `pair` for two kernel channels with no
+per-head gradient b + a K (`independent`, `curvature`; `pair` for two kernel channels with no
 background), certified by `taylor.integrate` with breakpoints at the kernel's scale and its decades, the step's
 switch radius (where a K = -b) and, for the pair, the sqrt kink s_1 = sqrt(eps (1 - r) / (r u_1)), r = |a_2 / a_1|^(2/3)
 and the switch's edge. The eps -> 0 limit is never the value (its error is eps^(1/3), 1-8% at eps = 1e-6, P85 R3).
@@ -88,7 +88,8 @@ def _psi(t: Jet, step: Step, sign: float, eta: float) -> Jet:
 
 def _row(law: Angle, eps: float, u: float, power: int, a: float, b: float, step: Step, eta: float, squared: bool,
          rel: float) -> tuple[float, float]:
-    """2 int_0^beta p K^power psi(b + a K)^(1 or 2) ds, with breakpoints at the kernel scales and the switch."""
+    """2 int_0^beta p K^power psi(b + a K)^(1 or 2) ds, with breakpoints at the kernel scales and the switch (P85
+    (3.4))."""
     cut = switch(eps, u, -b / a) if a and b and step != "id" else None
     points = sorted({0.0, law.beta, *_scales(eps, u, law.beta), *([cut] if cut is not None else [])})
     segments = []
@@ -109,12 +110,6 @@ def independent(law: Angle, eps: float, u: float, a: float, b: float, step: Step
                 rel: float = 1e-12) -> tuple[float, float]:
     """(E_s psi(b + a K(s)), error bound): the step's mean over an independent row's score (P85 (3.1))."""
     return _row(law, eps, u, 0, a, b, step, eta, False, rel)
-
-
-def coincident(law: Angle, eps: float, u: float, a: float, b: float, step: Step, eta: float = 0.0,
-               rel: float = 1e-12) -> tuple[float, float]:
-    """(E_s K(s) psi(b + a K(s)), error bound): the gain on a held-out row coinciding with the step's (P85 (3.7))."""
-    return _row(law, eps, u, 1, a, b, step, eta, False, rel)
 
 
 def curvature(law: Angle, eps: float, u: float, a: float, b: float, step: Step, eta: float = 0.0,

@@ -106,6 +106,23 @@ def test_the_independent_sign_row_matches_its_closed_form(eps, a, b):
     assert abs(value - _f_sign(eps, a, b)) <= bound + 4 * np.finfo(float).eps
 
 
+def test_the_damped_row_is_the_sign_row_averaged_over_its_noise():
+    """Damped Adam's step is sign descent under noise (P85 (3.12)): t / (|t| + eta) = E sign(t + N), N of density
+    w(n) = eta / (2 (eta + |n|)^2); so the damped independent row is the betainc closed form averaged over N. With
+    a > 0 > b: sign(b + n) = 1 for n > -b, -1 beyond |b + n| = a / sqrt(eps) (no switch), int_c^inf w = eta / (2 (eta
+    + c)); between, mpmath's quadrature (its error estimate added to the bound), breakpoints at the switch's
+    saturation and w's kink."""
+    eps, a, b = 1e-6, 1.5, -0.4
+    value, bound = row0.independent(LAW, eps, U, a, b, "damped", ETA)
+    edge = a / math.sqrt(eps)
+    saturated = -a * eps / (U * LAW.beta ** 2 + eps) ** 1.5     # b + n above it: the switch radius covers the support
+    with mp.workdps(25):
+        middle, error = mp.quad(lambda n: ETA / (2 * (ETA + abs(n)) ** 2) * _f_sign(eps, a, b + float(n)),
+                                sorted([-b - edge, -b - 100, -b - 10, -b - 1, -b + saturated, 0.0, -b]), error=True)
+    reference = ETA / (2 * (ETA - b)) - ETA / (2 * (ETA + edge + b)) + float(middle)
+    assert abs(value - reference) <= bound + 10 * float(error) + 4 * np.finfo(float).eps, (value, reference, bound)
+
+
 def _gamma_hat():
     """Gamma = -2 p0 E[sign(a) |b / a|^(2/3) 1{ab < 0}] / sqrt(u) of the gain (P104 (2.15)) for a ~ N(0, 1), b ~
     N(0, sigma_b^2) independent, per unit sigma_b^(2/3): E|Z|^(2/3) E|Z|^(-2/3) / 2."""
