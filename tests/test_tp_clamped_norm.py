@@ -89,7 +89,7 @@ def test_a_normaliser_over_at_most_four_entries_refuses(dk, clamp):
     tokens, _, inputs = data(positions=4, dense=8)
     model = limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk})
     model.forward(tokens, inputs=inputs)
-    assert model.backward_refused["q"][0].startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
+    assert model.backward_refused["W_q"][0].startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
 
 
 def test_a_growing_clamped_norm_with_a_zero_row_refuses():

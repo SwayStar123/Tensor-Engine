@@ -2,10 +2,10 @@
 known by construction, role matching between small models, and the exported kappas' refusals and exposures (kappa's own
 checks: `tests/test_tp_kappa.py`)."""
 from fractions import Fraction
-import math
 import re
 
 import pytest
+import torch
 
 from experiments.demos.architecture_part import data_law
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
@@ -549,10 +549,11 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
 
 def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     """The refused group's first step and ratio are undetermined with the refusal; its neighbour's ratio is determined,
-    with its standard error."""
+    paired over its replicas (here identical on both sides: exactly 1, no spread)."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
     refused = Undetermined("refused for the test")
-    determined = FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.0, 0.5, (), 0.0)
+    determined = FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.0, 0.5, (), 0.0, (0, 1), 8,
+                           torch.ones(2, 12, dtype=torch.float64), torch.zeros(2, 3, dtype=torch.float64))
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",
                         lambda *args, **kwargs: {"W_in": refused, "W": determined})
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
@@ -562,8 +563,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
                                                                  None, None)
     (match,) = part.groups["W"].matches
     assert match.first_step == part.groups["W"].first_step == determined
-    assert (match.ratio, match.ratio_bounds) == (1.0, (1.5 / 2.5, 2.5 / 1.5))
-    assert match.ratio_se == pytest.approx(math.hypot(0.05, 0.05))
+    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (1.0, 0.0, (1.0, 1.0))
     assert KAPPA_AT_INIT in part.stated
 
 

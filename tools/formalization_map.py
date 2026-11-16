@@ -461,6 +461,10 @@ ASSUMPTION_DISPOSITIONS = {
     "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
                               "over a fixed statistic of at most 4 entries; a bounded input density near 0, and the "
                               "lower orders' tails, are stated"),
+    "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
+                               "vanishes with order min(t + 1, dk, dv) at position t, and v and a per-head decay move "
+                               "it by O(|o|) there (`DeltaRule.radial_inputs`); the densities and injectivity are "
+                               "stated"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
@@ -766,7 +770,7 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "clamped norm law", "normaliser input tail",
+    "clamped norm law", "normaliser input tail", "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
