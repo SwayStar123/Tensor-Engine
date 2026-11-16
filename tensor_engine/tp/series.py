@@ -189,8 +189,8 @@ class Slices:
         self.derived: dict = {}     # its pointwise maps (`_pointwise`): one weight each, bounded by the program's maps
 
     def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
-        """``x`` (``value``'s shape) reduced over each slice: first over the dims ``index`` broadcasts along (no copy of
-        the index at ``value``'s size; exact: ``reduce`` is "amax" or an integer "sum")."""
+        """``x`` (``value``'s shape) reduced per slice ("amax" or an integer "sum"), first along the dims ``index`` broadcasts."""
+        assert self.index.ndim in (0, x.ndim)       # the index is full rank (`_coordinates`)
         spread = tuple(k for k, n in enumerate(self.index.shape) if n == 1 and x.shape[k] > 1)
         if spread:
             x = x.amax(spread, keepdim=True) if reduce == "amax" else x.sum(spread, keepdim=True)
@@ -249,10 +249,10 @@ class SliceView(torch.Tensor):
         return view
 
     def dense(self) -> torch.Tensor:
-        """The entries as a tensor; the slices' own value when ``ids`` are all of them (x * 1 is x: no copy)."""
-        index = self.slices.index
+        """The entries as a tensor; for all ids the shared init itself, no copy: do not mutate."""
         if len(self.ids) == self.slices.count:
             return self.slices.value
+        index = self.slices.index
         if len(self.ids) == 1:
             mask = index == self.ids[0]
         else:

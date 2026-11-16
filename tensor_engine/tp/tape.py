@@ -120,8 +120,8 @@ class Layout:
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self.views: dict[str, tuple[str, frozenset[str]]] = {}      # view key (`regrouped`) -> (its source, dims)
-        self._view_bits = 0
-        self._viewed = 0        # the bits of every view key and of its source: the keys `_fold` can change
+        self._view_bits = 0     # the bits of the view keys only
+        self._viewed = 0        # the view keys' and their sources' bits: the keys `_fold` can change
         self._folds: dict[Parity, Parity] = {}      # `_folded`, by parity (bounded: `FOLDS`)
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
         for d in graph.dims.values():

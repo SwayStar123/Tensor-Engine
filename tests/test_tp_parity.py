@@ -1093,6 +1093,89 @@ def test_slice_parts_share_the_init_and_merge_as_their_masked_copies():
     assert len(made[0].parts()) == MAX_PARTS and any(isinstance(c, SliceView) for c, _, _ in made[0].parts())
 
 
+def test_views_of_one_slices_under_one_key_merge_as_their_masked_copies():
+    """Runs of views of one `Slices` under the same parity key (a dense part between two runs, then a union reaching every
+    id) merge into one sum per key, equal to the masked copies' (the same part and bytes); all ids is the shared init."""
+    value, views, copies = _views(9, 5)
+    key = par_mul(source("W"), source("W[*]"))
+    weak = (torch.full((9, 5), 1e-3, dtype=torch.float64), Parity(), Families())
+    order = ([0, 1, 2], [7], [3, 4, 5, 6, 8])
+
+    def parts(items, dense):
+        runs = [[(items[i][0], key, Families()) for i in run] for run in order]
+        return runs[0] + [dense] + runs[1] + runs[2]
+
+    for items in (views, copies):
+        assert len(Term.of(parts(items, weak), bound=20).parts()) == 2
+    made = [Term.of(parts(items, weak), bound=20) for items in (views, copies)]
+    _same_term(*made)
+    only = [Term.of([(c, key, Families()) for c, _ in items], bound=20) for items in (views, copies)]
+    _same_term(*only)
+    assert torch.equal(only[1].coef, value)
+    from tensor_engine.tp.series import SliceView
+    union = SliceView(views[0][0].slices, tuple(range(9)))
+    assert union.dense() is value
+
+
+@pytest.mark.parametrize("reduce", ["sum", "amax"])
+@pytest.mark.parametrize("shape", [(4, 3, 5), (1, 3, 5), (4, 1, 5)])
+def test_per_slice_with_a_broadcast_index_equals_the_index_at_full_size(reduce, shape):
+    """`Slices.per_slice` reduces along the index's broadcast dims first; equal to scattering the index expanded to the
+    value's shape (the integer sum and the max are exact)."""
+    from tensor_engine.tp.series import Slices
+    x = torch.randint(-9, 9, (4, 3, 5), generator=torch.Generator().manual_seed(1))
+    coords = torch.arange(int(torch.Size(shape).numel())).reshape(shape) % 6
+    slices = Slices(x, coords, 6, ())
+    expected = torch.zeros(6, dtype=x.dtype).scatter_reduce(0, coords.expand(x.shape).reshape(-1), x.reshape(-1), reduce)
+    assert torch.equal(slices.per_slice(x, reduce), expected)
+
+
+def test_a_fold_equals_the_walk_of_every_key():
+    """`Layout._fold` walks only the view keys and their sources; equal to grouping every key by (root, suffix) on
+    random parities over sources, views, derived keys and an unregistered key."""
+    import random
+
+    def layout() -> Layout:
+        g = Graph()
+        a, b = g.dim("a", width=1), g.dim("b", width=1)
+        lay = Layout(g, {"a": 4, "b": 3}, 2)
+        for name, dims in (("S1", (a, b)), ("S2", (a,)), ("S3", (b,)), ("S4", ())):
+            lay.add_source(name, dims)
+        return lay
+
+    def reference(lay: Layout, parity: Parity) -> Parity:
+        out, groups = Parity(), {}
+        for key, value in parity.items():
+            base = key.removesuffix(OWN)
+            if base in lay.derived or lay.dims(base) is None:
+                out = par_mul(out, {key: value})
+            else:
+                groups.setdefault((lay.root(base), key[len(base):]), []).append((base, value))
+        for (src, suffix), members in groups.items():
+            flip = Parity()
+            for _, value in members:
+                flip = par_mul(flip, {src: value})
+            if flip:
+                dims = frozenset().union(*(lay.dims(base) for base, _ in members))
+                out = par_mul(out, {lay._view(src, dims) + suffix: flip[src]})
+        return out
+
+    probe = layout()
+    keys = ["S1", "S2", "S3", "S4", "Z", probe._view("S1", frozenset({"a"})), probe._view("S2", frozenset()),
+            probe._derive("S1", frozenset({"b"})), probe._derive("S3", frozenset())]
+    keys += [k + OWN for k in keys]
+    rng = random.Random(0)
+    for _ in range(300):
+        parity = Parity.of({k: rng.choice((-1, 0)) for k in keys if rng.random() < 0.4})
+        fast, slow = layout(), layout()
+        for lay in (fast, slow):
+            lay._derive("S1", frozenset({"b"}))
+            lay._derive("S3", frozenset())
+            lay._view("S1", frozenset({"a"}))
+            lay._view("S2", frozenset())
+        assert fast._fold(parity) == reference(slow, parity)
+
+
 def _sliced_leaf(layout: Layout, value: torch.Tensor, vocab, d) -> Node:
     """A (vocab, d) init whose rows are slices (`series.SliceView`), each a parity source of ``layout``."""
     from tensor_engine.tp.series import Slices
