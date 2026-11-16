@@ -79,10 +79,13 @@ class Optimizer:
 
     def __eq__(self, other) -> bool:
         """The same descriptor: its type and settings (a copy is the optimizer it copies)."""
-        return type(other) is type(self) and vars(other) == vars(self)
+        return isinstance(other, Optimizer) and self._descriptor() == other._descriptor()
 
     def __hash__(self) -> int:
-        return hash((type(self), self.name))
+        return hash((type(self).__qualname__, self.name))
+
+    def _descriptor(self) -> tuple:
+        return type(self).__module__, type(self).__qualname__, vars(self)
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform this parameter's updates run."""
