@@ -2961,6 +2961,7 @@ def test_a_router_step_executed_as_its_transform_is_not_refused(preset):
     sphere with raw steps (the executed step is the transform's), or on a row sphere with each row's step normalised by
     its own norm (per=row slope +0.02 against a 0.323 ceiling at 16 positions, 32 seeds; per matrix +0.37 against
     0.313), keeps its sign split and is not refused."""
+    from tensor_engine import Structure
     from tensor_engine.calculus import LION, Manifold
     from tensor_engine.geometry import PRESETS
     from tensor_engine.param_geometry import param_geometry
