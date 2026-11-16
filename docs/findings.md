@@ -93,7 +93,10 @@ The sign change is the quintic's: it is not monotone, the exact polar factor (an
 ([monotone](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)),
 and no band of singular values makes it monotone. Fixed-memory Muon and HyperP derive √(B/D) under a stated premise
 J ≻ 0 that `validate.mean_susceptibility` checks at the base shape (Lean: tr J > 0 for isotropic noise; J = jI there
-is paper-only); executed transfer holds at momentum 0.5 and 0.95 (K0 = 2048); the fast-state limit needs (1 − μ)K ≫ 1,
+is paper-only; proved on paper for vectors (derived for a fan of size 1) and one-sided Kronecker noise; two-sided
+Kronecker unproved; false at κ = 1000 and for generic rank-2 laws,
+[P82](findings_log.md#2026-11-16--refereed-p82-muons-susceptibility-is-proved-for-vectors-and-one-sided-kronecker-noise-not-for-k-fac));
+executed transfer holds at momentum 0.5 and 0.95 (K0 = 2048); the fast-state limit needs (1 − μ)K ≫ 1,
 its correction O(1/((1 − μ)K)), consistent with the MUON preset's 0.73 at K0 = 128; with the mean dominant only
 entrywise fixed readouts derive
 ([findings_log](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)).
@@ -613,6 +616,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Refereed P82: Muon's susceptibility is proved for vectors and one-sided Kronecker noise, not for K-FAC](findings_log.md#2026-11-16--refereed-p82-muons-susceptibility-is-proved-for-vectors-and-one-sided-kronecker-noise-not-for-k-fac)
 - [Fixed-memory Muon and HyperP derive their batch / duration rule under a checked susceptibility premise](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)

@@ -342,6 +342,12 @@ class ParamGeometry:
         return None if self.input_sets is None else summed("distinct-input bounds", self.input_sets)
 
     @property
+    def unit_dimension(self) -> bool:
+        """A matrix with a fan of size 1 at every scale (no axis, base 1): a step's map sees a vector."""
+        return not self.vector and any(fan == ONE and base == 1 for fan, base in
+                                       ((self.fan_in, self.base_fan_in), (self.fan_out, self.base_fan_out)))
+
+    @property
     def fan_in_grows(self) -> bool:
         return bool(self.read_fan_in.axes)
 

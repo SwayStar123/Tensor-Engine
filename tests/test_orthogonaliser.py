@@ -13,7 +13,7 @@ import torch
 from tensor_engine.calculus import (ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
                                     Orthogonal, executed_transforms, with_settings)
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
-                                         QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
+                                         QUINTIC_MONOTONICITY, QUINTIC_VECTOR_WITNESS, QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.dual import DUAL, Dual
@@ -105,6 +105,27 @@ def test_the_quintic_singular_value_map_decreases_exactly():
         slope *= a + 3 * b * s ** 2 + 5 * c * s ** 4
         s = a * s + b * s ** 3 + c * s ** 5
     assert slope < 0
+
+
+def _exact_quintic(t: Fraction) -> Fraction:
+    a, b, c = map(Fraction, NEWTON_SCHULZ)
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        t = a * t + b * t ** 3 + c * t ** 5
+    return t
+
+
+@pytest.mark.parametrize("shape", [(1, 8), (8, 1)])
+def test_the_quintic_on_a_vector_is_not_monotone_at_positive_eps(shape):
+    """`QUINTIC_VECTOR_WITNESS`: p(t_a) > p(t_b) at t_a < t_b exactly, so collinear g, h with ||g|| / (||g|| + eps) =
+    t_a, t_b give <NS(g) - NS(h), g - h> < 0 through the executed `orthogonalise` on a row and a column; the vector
+    case declares it (`QUINTIC_MONOTONICITY.unit_dimension`)."""
+    low, high = QUINTIC_VECTOR_WITNESS
+    assert low < high and _exact_quintic(low) > _exact_quintic(high)
+    assert not QUINTIC_MONOTONICITY.unit_dimension.monotone
+    u = torch.randn(*shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    eps = 1.0
+    g, h = (float(t / (1 - t)) * eps * u / u.norm() for t in QUINTIC_VECTOR_WITNESS)
+    assert ((QUINTIC(g, eps=eps) - QUINTIC(h, eps=eps)) * (g - h)).sum().item() < -1e-3
 
 
 def test_a_frobenius_normalised_cubic_newton_schulz_step_is_not_monotone():

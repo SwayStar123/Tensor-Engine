@@ -356,10 +356,14 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-memory mean-dominated response": ("conditional transfer regime — the delta method at a dominant filtered "
                                              "mean, an exponent reading over the stated dominance range; not proved; "
                                              "per-entry dominance checked by `validate.mean_dominance`"),
-    "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for some noise laws (2x2 "
-                                              "enclosures); isotropic noise: tr J > 0 in Lean, J = jI (hence J ≻ 0) "
-                                              "by Schur on paper only; checked at the base shape by "
-                                              "`validate.mean_susceptibility`"),
+    "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for some noise laws (P82 Thm "
+                                              "9, exact integers); proved on paper (P82, refereed) for one-sided "
+                                              "Kronecker noise and near isotropy, isotropic tr J > 0 in Lean; "
+                                              "two-sided Kronecker and independent entries numerical only; checked "
+                                              "at the base shape by `validate.mean_susceptibility`"),
+    "positive vector Newton-Schulz susceptibility": ("proved on paper (pro answer P82 (2.1), refereed), not "
+                                                     "formalised; derived where the matrix has a dimension 1 at every "
+                                                     "scale"),
     "positive normalised-step susceptibility": ("conditional modelling assumption — not proved for any law; checked "
                                                 "at the base shape by `validate.mean_susceptibility`"),
     "normalised manifold step not shown monotone": ("not an assumption: it records that no monotonicity is derived "
@@ -561,6 +565,9 @@ ASSUMPTION_DISPOSITIONS = {
                                   "input's rank above the float rank cut), not formalised; no Lean op executes it"),
     "exact polar factor monotone": ("proved on paper (a nuclear-norm subgradient; the executed rank cut's slack "
                                     "bounded), not formalised; read as data by the fixed-memory certificate"),
+    "newton-schulz quintic on a vector not monotone": ("a refutation, not an assumption: an exact-rational collinear "
+                                                       "pair (tests/test_orthogonaliser.py) at eps > 0; it says why "
+                                                       "no monotone-map certificate covers a vector"),
     "newton-schulz quintic not monotone": ("a refutation, not an assumption: an exact-rational witness and an "
                                            "executed pair (tests/test_orthogonaliser.py); it says why no "
                                            "monotone-map certificate covers the quintic"),

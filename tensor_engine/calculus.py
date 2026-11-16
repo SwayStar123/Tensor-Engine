@@ -185,9 +185,11 @@ class Optimizer:
         return transform.output, transform.damping
 
     def rule_data_for(self, param, geometry: ParamGeometry) -> TransformRuleData:
+        """The transform's duration-rule data at this parameter; its map's monotonicity is the vector case's where the
+        matrix has a dimension 1 at every scale (`Monotonicity.unit_dimension`)."""
         transform = self.transform_for(param, geometry)
         output, damping = self.records_for(param, geometry)
-        return transform_rule_data(
+        data = transform_rule_data(
             transform,
             memory_class=self.memory_class_for(param, geometry),
             output=output,
@@ -195,6 +197,10 @@ class Optimizer:
             second_moment_sized=self.second_moment_sized(param, geometry),
             memory_clocks=self.memory_clocks_for(param, geometry),
         )
+        monotonicity = data.monotonicity
+        if monotonicity is not None and monotonicity.unit_dimension is not None and geometry.unit_dimension:
+            return dataclasses.replace(data, monotonicity=monotonicity.unit_dimension)
+        return data
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
         raise NotImplementedError(f"{type(self).__name__} does not select a below-damping transform rule")

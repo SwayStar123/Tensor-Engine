@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Refereed P82: Muon's susceptibility is proved for vectors and one-sided Kronecker noise, not for K-FAC
+
+The P82 referee (branch `cl-referee-p82`) finds every proved item of pro answer P82 correct. Proved: J ≻ 0 for
+h = min(m, n) = 1 (any Σ, ε: λ_min ≥ (17/25)/(√(tr Σ + 2λ₊) + ε)) and for one-sided Kronecker Σ = A ⊗ I or I ⊗ C (any κ,
+ε); near isotropy ‖Σ/v − I‖_F ≤ ¼ suffices at ε = 0, 2 ≤ h ≤ 1000 (Thm 7; replaces τ_{m,n}); a rigorous κ = 1000
+counterexample (Thm 9, Σ_δ = ½vec(I)vec(I)ᵀ + δI, δ = 1/1000, j₊ ∈ [−0.17172, −0.031784], exact integers); with an EMA
+the sign is J's at ε/√v (Thm 13). The "no band" statement is exact: at ε = 0 the diagonal block is indefinite iff q′
+is not constant on the positive t_i; at ε > 0 it is PSD iff α(1 + √(μν)) ≤ 2, so the linear branch is monotone.
+Numerical: generic rank-2 laws are indefinite (N1: positivity needs effective rank, not bounded κ); damping moves Σ_δ's
+sign change from κ ≈ 846 to ≈ 20-25 at ε₀ ≈ 0.5 (N2); the 4x4 quaternion subspace is negative at κ ≈ 101 (N3).
+Two-sided Kronecker (the K-FAC form of real layer gradients) and independent entries stay premised.
+
+The engine now derives the h = 1 case: a Muon matrix with a fan of size 1 at every scale (a d → 1 head) rests on the
+proved vector susceptibility, not the premise (`QUINTIC_MONOTONICITY.unit_dimension`). It cannot derive the one-sided
+case: no rule models the innovations' covariance across steps (`step_constants.GradientLaw` is step 1 at init, with the
+backward signal iid over rows by construction), and isotropy of a layer's input or backward signal is nowhere derived.
+The filter's c/√v is 20/3.487 = 5.74 for Nesterov at 0.95 (`Filter.amplification`); the referee's 5.49 contradicts its
+own √v = 3.49.
+
 ## 2026-11-15 — Fixed-memory Muon and HyperP derive their batch / duration rule under a checked susceptibility premise
 
 Fixed-memory Muon's √(B/D) rule needs a positive definite mean susceptibility J = E DΦ(M) of the executed quintic
