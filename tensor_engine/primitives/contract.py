@@ -350,9 +350,10 @@ class Contract(Primitive):
         pairs, _ = _kernel_axes(op, model, f"{op.output.name}@{layer}")
         f = model.factor(op)
         gp = model.onto(g, pairs)
-        ga = model.reduce(gp * model.paired(b, pairs, "K"), a.axes)
-        gb = model.reduce(gp * model.paired(a, pairs, "P"), ("B", "K", *a.axes[2:])).renamed("K", "P")
-        return [x.merged().scale(f.coef, f.exp) for x in (ga, gb)]
+        return model.slots(
+            lambda: model.reduce(gp * model.paired(b, pairs, "K"), a.axes).merged().scale(f.coef, f.exp),
+            lambda: model.reduce(gp * model.paired(a, pairs, "P"), ("B", "K", *a.axes[2:])).renamed("K", "P")
+            .merged().scale(f.coef, f.exp))
 
 
 def _kernel_axes(op, model, name: str) -> tuple[tuple, tuple]:
