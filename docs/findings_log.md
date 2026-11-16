@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — κ's particle bias is a series in K/N; paired ratios across architectures
+
+Arm (d) precision lead (`cl-kappa-variance`). A κ that reads a readout Gram as a particle average carries 1 + K/N
+(P77b's Wishart law; N the readout's particle count). Measured on a two-layer tanh MLP (SGD, W_h, Zipf targets, 24
+replicas; κ_V Richardson-extrapolated, against κ_128): (κ_V/κ_128 − 1)·N/K ≈ 1.2, 1.5, 1.2 at K = 64 and V = 4, 8, 16,
+and 0.8, 0.9, 0.6 at K = 512 (3.5 κ at V = 8); at K = 2 the bias is within noise. So `KAPPA_PARTICLE_BIAS` is
+restated: the bias is solved from V/2, V, 2V (1/V and 1/V² terms, the next bounded by the last), and a readout with
+K/N ≥ 1/2 at V/2 is refused (two widths alone were not a bound, P79).
+- The delta rule's v and per-head decay are radial on its degenerate positions (O(|o|) changes): W_v of token →
+  delta rule → norm → readout gets limit κ 13.1 ± 5.9 against executed 11.8 ± 0.9 / 12.1 ± 0.6 (width 1 / 4),
+  unmoved by the norm's ε from 10⁻¹² to 10⁻³, while W_q's executed κ is 1250 ± 1180 at 10⁻¹² and 13 ± 52 at 10⁻³
+  (refused). In the demos those groups' first step does not move the logits (a → 0, as dense's q, k, v).
+- With a dense input the delta output is odd in it, so a Zipf skew never reaches a: the old delta test model had
+  E a → 0 for every group (executed W_v κ 17 → 43 from width 1 to 4).
+
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
 PR #233 fix. LayerNorm of a constant plus a zero-init branch (Adam, Zipf over 8 classes) was accepted at κ 1.1e5
