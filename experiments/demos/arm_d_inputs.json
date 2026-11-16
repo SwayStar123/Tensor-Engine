@@ -121,14 +121,12 @@
    "groups": {
     "tok.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [
       {
        "name": "tok.weight",
-       "kappa": null,
-       "error": null,
-       "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+       "kappa": 1929.26,
+       "why": null,
        "exposure": 1.0
       }
      ],
@@ -151,10 +149,9 @@
     },
     "blocks.0.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -171,10 +168,9 @@
     },
     "blocks.0.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -186,10 +182,9 @@
     },
     "blocks.0.mixer.q_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -201,10 +196,9 @@
     },
     "blocks.0.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -216,10 +210,9 @@
     },
     "blocks.0.mixer.k_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -231,10 +224,9 @@
     },
     "blocks.0.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -246,10 +238,9 @@
     },
     "blocks.0.mixer.v_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -261,10 +252,9 @@
     },
     "blocks.0.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -276,10 +266,9 @@
     },
     "blocks.0.mixer.a_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -293,10 +282,9 @@
     },
     "blocks.0.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -310,10 +298,9 @@
     },
     "blocks.0.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -329,10 +316,9 @@
     },
     "blocks.0.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -351,13 +337,19 @@
     },
     "blocks.0.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp_norm.weight",
+       "kappa": 11.9221,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.0.mlp.w1.weight",
@@ -367,13 +359,19 @@
     },
     "blocks.0.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp.w1.weight",
+       "kappa": 3629.98,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.0.mlp.w3.weight"
@@ -382,13 +380,19 @@
     },
     "blocks.0.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp.w3.weight",
+       "kappa": 3525.11,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.0.mlp.w1.weight"
@@ -397,13 +401,19 @@
     },
     "blocks.0.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp.w2.weight",
+       "kappa": 5845.73,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.1.mixer.wo.weight",
@@ -419,10 +429,9 @@
     },
     "blocks.1.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -439,10 +448,9 @@
     },
     "blocks.1.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -454,10 +462,9 @@
     },
     "blocks.1.mixer.q_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -469,10 +476,9 @@
     },
     "blocks.1.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -484,10 +490,9 @@
     },
     "blocks.1.mixer.k_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -499,10 +504,9 @@
     },
     "blocks.1.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -514,10 +518,9 @@
     },
     "blocks.1.mixer.v_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -529,10 +532,9 @@
     },
     "blocks.1.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -544,10 +546,9 @@
     },
     "blocks.1.mixer.a_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -561,10 +562,9 @@
     },
     "blocks.1.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -578,10 +578,9 @@
     },
     "blocks.1.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -597,10 +596,9 @@
     },
     "blocks.1.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -619,13 +617,19 @@
     },
     "blocks.1.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp_norm.weight",
+       "kappa": 8.73393,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.1.mlp.w1.weight",
@@ -635,13 +639,19 @@
     },
     "blocks.1.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp.w1.weight",
+       "kappa": 2658.85,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.1.mlp.w3.weight"
@@ -650,13 +660,19 @@
     },
     "blocks.1.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp.w3.weight",
+       "kappa": 2582.88,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.1.mlp.w1.weight"
@@ -665,13 +681,19 @@
     },
     "blocks.1.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp.w2.weight",
+       "kappa": 4283.23,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -687,10 +709,9 @@
     },
     "blocks.2.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -707,10 +728,9 @@
     },
     "blocks.2.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -722,10 +742,9 @@
     },
     "blocks.2.mixer.q_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -737,10 +756,9 @@
     },
     "blocks.2.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -752,10 +770,9 @@
     },
     "blocks.2.mixer.k_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -767,10 +784,9 @@
     },
     "blocks.2.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -782,10 +798,9 @@
     },
     "blocks.2.mixer.v_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -797,10 +812,9 @@
     },
     "blocks.2.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -812,10 +826,9 @@
     },
     "blocks.2.mixer.a_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -829,10 +842,9 @@
     },
     "blocks.2.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -846,10 +858,9 @@
     },
     "blocks.2.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -865,10 +876,9 @@
     },
     "blocks.2.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -887,13 +897,19 @@
     },
     "blocks.2.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp_norm.weight",
+       "kappa": 6.97756,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.2.mlp.w1.weight",
@@ -903,13 +919,19 @@
     },
     "blocks.2.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp.w1.weight",
+       "kappa": 2125.43,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.2.mlp.w3.weight"
@@ -918,13 +940,19 @@
     },
     "blocks.2.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp.w3.weight",
+       "kappa": 2062.16,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.2.mlp.w1.weight"
@@ -933,13 +961,19 @@
     },
     "blocks.2.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp.w2.weight",
+       "kappa": 3419.71,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -955,13 +989,12 @@
     },
     "blocks.3.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
      "shares": [],
      "gates": [
       "blocks.3.mixer.wk.weight",
@@ -971,39 +1004,36 @@
     },
     "blocks.3.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
      "shares": [],
      "gates": [],
      "differences": []
     },
     "blocks.3.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
      "shares": [],
      "gates": [],
      "differences": []
     },
     "blocks.3.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
      "shares": [],
      "gates": [
       "blocks.3.mixer.wk.weight",
@@ -1013,13 +1043,12 @@
     },
     "blocks.3.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -1035,13 +1064,19 @@
     },
     "blocks.3.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp_norm.weight",
+       "kappa": 5.86934,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.3.mlp.w1.weight",
@@ -1051,13 +1086,19 @@
     },
     "blocks.3.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp.w1.weight",
+       "kappa": 1789.67,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.3.mlp.w3.weight"
@@ -1066,13 +1107,19 @@
     },
     "blocks.3.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp.w3.weight",
+       "kappa": 1732.76,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.3.mlp.w1.weight"
@@ -1081,13 +1128,19 @@
     },
     "blocks.3.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp.w2.weight",
+       "kappa": 2873.46,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -1103,14 +1156,12 @@
     },
     "norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [
       {
        "name": "norm.weight",
-       "kappa": null,
-       "error": null,
-       "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+       "kappa": 12.7659,
+       "why": null,
        "exposure": 1.0
       }
      ],
@@ -1124,14 +1175,12 @@
     },
     "out.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [
       {
        "name": "out.weight",
-       "kappa": null,
-       "error": null,
-       "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+       "kappa": 27087.6,
+       "why": null,
        "exposure": 1.0
       }
      ],
@@ -1145,51 +1194,39 @@
     }
    },
    "unmatched_sources": {
-    "blocks.0.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.0.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.0.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.0.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.0.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.0.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.0.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.0.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.0.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
-    "blocks.1.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.1.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.1.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.1.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.1.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.1.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.1.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.1.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.1.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
-    "blocks.2.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.2.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.2.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.2.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.2.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.2.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.2.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.2.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.2.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
-    "blocks.3.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.3.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.3.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.3.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.3.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.3.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.3.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.3.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.3.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']"
+    "blocks.0.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.0.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.0.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.0.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.0.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+    "blocks.1.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.1.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.1.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.1.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.1.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+    "blocks.2.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.2.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.2.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.2.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.2.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+    "blocks.3.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.3.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.3.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.3.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.3.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']"
    },
    "differences": [
     "target write without a structural counterpart: stream:ancestors:-;outputs:1:write{act[0]=bounded_decay,act[0]=sigmoid,act[0]=sigmoid,act[0]=silu,act[0]=silu,act[0]=silu,delta_rule[0],delta_rule[1],delta_rule[2],delta_rule[3],delta_rule[4],mul[0],mul[1]}"
    ],
-   "target_law": "a stated stand-in on which every kappa depends: targets Zipf (p_i proportional to 1 / i) over the loss classes, not the proxy corpus's measured law (its counts are not in this checkout)",
    "stated": [
     "kappa at init",
     "data law",
-    "independent tokens and targets"
+    "independent tokens and targets",
+    "normalisation statistic at its mean",
+    "independent score rows",
+    "masked-row effects unconfirmed",
+    "first-step coherence ratios",
+    "first-step betas"
    ]
   },
   "kda": {
@@ -1316,14 +1353,12 @@
    "groups": {
     "tok.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [
       {
        "name": "tok.weight",
-       "kappa": null,
-       "error": null,
-       "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+       "kappa": 1929.26,
+       "why": null,
        "exposure": 1.0
       }
      ],
@@ -1346,10 +1381,9 @@
     },
     "blocks.0.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1366,10 +1400,9 @@
     },
     "blocks.0.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1381,10 +1414,9 @@
     },
     "blocks.0.mixer.q_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1396,10 +1428,9 @@
     },
     "blocks.0.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1411,10 +1442,9 @@
     },
     "blocks.0.mixer.k_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1426,10 +1456,9 @@
     },
     "blocks.0.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1441,10 +1470,9 @@
     },
     "blocks.0.mixer.v_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1456,10 +1484,9 @@
     },
     "blocks.0.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1471,10 +1498,9 @@
     },
     "blocks.0.mixer.f_down.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1486,10 +1512,9 @@
     },
     "blocks.0.mixer.f_up.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1503,10 +1528,9 @@
     },
     "blocks.0.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1520,10 +1544,9 @@
     },
     "blocks.0.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1539,10 +1562,9 @@
     },
     "blocks.0.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1561,13 +1583,19 @@
     },
     "blocks.0.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp_norm.weight",
+       "kappa": 11.9221,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.0.mlp.w1.weight",
@@ -1577,13 +1605,19 @@
     },
     "blocks.0.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp.w1.weight",
+       "kappa": 3629.98,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.0.mlp.w3.weight"
@@ -1592,13 +1626,19 @@
     },
     "blocks.0.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp.w3.weight",
+       "kappa": 3525.11,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.0.mlp.w1.weight"
@@ -1607,13 +1647,19 @@
     },
     "blocks.0.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.0.mlp.w2.weight",
+       "kappa": 5845.73,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.1.mixer.wo.weight",
@@ -1629,10 +1675,9 @@
     },
     "blocks.1.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1649,10 +1694,9 @@
     },
     "blocks.1.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1664,10 +1708,9 @@
     },
     "blocks.1.mixer.q_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1679,10 +1722,9 @@
     },
     "blocks.1.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1694,10 +1736,9 @@
     },
     "blocks.1.mixer.k_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1709,10 +1750,9 @@
     },
     "blocks.1.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1724,10 +1764,9 @@
     },
     "blocks.1.mixer.v_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1739,10 +1778,9 @@
     },
     "blocks.1.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1754,10 +1792,9 @@
     },
     "blocks.1.mixer.f_down.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1769,10 +1806,9 @@
     },
     "blocks.1.mixer.f_up.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1786,10 +1822,9 @@
     },
     "blocks.1.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1803,10 +1838,9 @@
     },
     "blocks.1.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1822,10 +1856,9 @@
     },
     "blocks.1.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1844,13 +1877,19 @@
     },
     "blocks.1.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp_norm.weight",
+       "kappa": 8.73393,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.1.mlp.w1.weight",
@@ -1860,13 +1899,19 @@
     },
     "blocks.1.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp.w1.weight",
+       "kappa": 2658.85,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.1.mlp.w3.weight"
@@ -1875,13 +1920,19 @@
     },
     "blocks.1.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp.w3.weight",
+       "kappa": 2582.88,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.1.mlp.w1.weight"
@@ -1890,13 +1941,19 @@
     },
     "blocks.1.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.1.mlp.w2.weight",
+       "kappa": 4283.23,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -1912,10 +1969,9 @@
     },
     "blocks.2.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1932,10 +1988,9 @@
     },
     "blocks.2.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1947,10 +2002,9 @@
     },
     "blocks.2.mixer.q_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1962,10 +2016,9 @@
     },
     "blocks.2.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1977,10 +2030,9 @@
     },
     "blocks.2.mixer.k_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -1992,10 +2044,9 @@
     },
     "blocks.2.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2007,10 +2058,9 @@
     },
     "blocks.2.mixer.v_conv": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2022,10 +2072,9 @@
     },
     "blocks.2.mixer.b_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2037,10 +2086,9 @@
     },
     "blocks.2.mixer.f_down.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2052,10 +2100,9 @@
     },
     "blocks.2.mixer.f_up.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2069,10 +2116,9 @@
     },
     "blocks.2.mixer.decay_bias": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2086,10 +2132,9 @@
     },
     "blocks.2.mixer.g_proj.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2105,10 +2150,9 @@
     },
     "blocks.2.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
      "unmatched": "no candidate",
@@ -2127,13 +2171,19 @@
     },
     "blocks.2.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp_norm.weight",
+       "kappa": 6.97756,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.2.mlp.w1.weight",
@@ -2143,13 +2193,19 @@
     },
     "blocks.2.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp.w1.weight",
+       "kappa": 2125.43,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.2.mlp.w3.weight"
@@ -2158,13 +2214,19 @@
     },
     "blocks.2.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp.w3.weight",
+       "kappa": 2062.16,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.2.mlp.w1.weight"
@@ -2173,13 +2235,19 @@
     },
     "blocks.2.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.2.mlp.w2.weight",
+       "kappa": 3419.71,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -2195,13 +2263,12 @@
     },
     "blocks.3.attn_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
      "shares": [],
      "gates": [
       "blocks.3.mixer.wk.weight",
@@ -2211,39 +2278,36 @@
     },
     "blocks.3.mixer.wq.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
      "shares": [],
      "gates": [],
      "differences": []
     },
     "blocks.3.mixer.wk.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
      "shares": [],
      "gates": [],
      "differences": []
     },
     "blocks.3.mixer.wv.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
      "shares": [],
      "gates": [
       "blocks.3.mixer.wk.weight",
@@ -2253,13 +2317,12 @@
     },
     "blocks.3.mixer.wo.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [],
-     "share": "None",
+     "share": "1",
      "factors": [],
      "agreement": null,
-     "unmatched": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+     "unmatched": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -2275,13 +2338,19 @@
     },
     "blocks.3.mlp_norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp_norm.weight",
+       "kappa": 5.86934,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.3.mlp.w1.weight",
@@ -2291,13 +2360,19 @@
     },
     "blocks.3.mlp.w1.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp.w1.weight",
+       "kappa": 1789.67,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.3.mlp.w3.weight"
@@ -2306,13 +2381,19 @@
     },
     "blocks.3.mlp.w3.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp.w3.weight",
+       "kappa": 1732.76,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [],
      "gates": [
       "blocks.3.mlp.w1.weight"
@@ -2321,13 +2402,19 @@
     },
     "blocks.3.mlp.w2.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
-     "matches": [],
-     "share": "None",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+     "matches": [
+      {
+       "name": "blocks.3.mlp.w2.weight",
+       "kappa": 2873.46,
+       "why": null,
+       "exposure": 1.0
+      }
+     ],
+     "share": "1",
      "factors": [],
-     "agreement": null,
-     "unmatched": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
+     "agreement": "exact key",
+     "unmatched": null,
      "shares": [
       "blocks.0.mixer.wo.weight",
       "blocks.0.mlp.w2.weight",
@@ -2343,14 +2430,12 @@
     },
     "norm.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [
       {
        "name": "norm.weight",
-       "kappa": null,
-       "error": null,
-       "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+       "kappa": 12.7659,
+       "why": null,
        "exposure": 1.0
       }
      ],
@@ -2364,14 +2449,12 @@
     },
     "out.weight": {
      "kappa": null,
-     "error": null,
-     "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+     "why": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
      "matches": [
       {
        "name": "out.weight",
-       "kappa": null,
-       "error": null,
-       "why": "its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N is not small there (`KAPPA_PARTICLE_BIAS`)",
+       "kappa": 27087.6,
+       "why": null,
        "exposure": 1.0
       }
      ],
@@ -2385,51 +2468,39 @@
     }
    },
    "unmatched_sources": {
-    "blocks.0.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.0.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.0.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.0.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.0.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.0.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.0.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.0.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.0.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
-    "blocks.1.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.1.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.1.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.1.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.1.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.1.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.1.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.1.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.1.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
-    "blocks.2.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.2.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.2.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.2.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.2.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.2.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.2.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.2.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.2.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']",
-    "blocks.3.attn_norm.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
-    "blocks.3.mixer.wq.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
-    "blocks.3.mixer.wk.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
-    "blocks.3.mixer.wv.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
-    "blocks.3.mixer.wo.weight": "ambiguous at its exact key (not every pair a candidate): sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
-    "blocks.3.mlp_norm.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight'] <-> targets ['blocks.0.mlp_norm.weight', 'blocks.1.mlp_norm.weight', 'blocks.2.mlp_norm.weight', 'blocks.3.mlp_norm.weight']",
-    "blocks.3.mlp.w1.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight'] <-> targets ['blocks.0.mlp.w1.weight', 'blocks.1.mlp.w1.weight', 'blocks.2.mlp.w1.weight', 'blocks.3.mlp.w1.weight']",
-    "blocks.3.mlp.w3.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight'] <-> targets ['blocks.0.mlp.w3.weight', 'blocks.1.mlp.w3.weight', 'blocks.2.mlp.w3.weight', 'blocks.3.mlp.w3.weight']",
-    "blocks.3.mlp.w2.weight": "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not shown equivalent in first_step): sources ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight'] <-> targets ['blocks.0.mlp.w2.weight', 'blocks.1.mlp.w2.weight', 'blocks.2.mlp.w2.weight', 'blocks.3.mlp.w2.weight']"
+    "blocks.0.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.0.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.0.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.0.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.0.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+    "blocks.1.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.1.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.1.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.1.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.1.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+    "blocks.2.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.2.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.2.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.2.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.2.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']",
+    "blocks.3.attn_norm.weight": "ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']",
+    "blocks.3.mixer.wq.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']",
+    "blocks.3.mixer.wk.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']",
+    "blocks.3.mixer.wv.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']",
+    "blocks.3.mixer.wo.weight": "ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']"
    },
    "differences": [
     "target write without a structural counterpart: stream:ancestors:-;outputs:1:write{act[0]=bounded_decay,act[0]=sigmoid,act[0]=sigmoid,act[0]=silu,act[0]=silu,act[0]=silu,delta_rule[0],delta_rule[1],delta_rule[2],delta_rule[3],delta_rule[4],mul[0],mul[1]}"
    ],
-   "target_law": "a stated stand-in on which every kappa depends: targets Zipf (p_i proportional to 1 / i) over the loss classes, not the proxy corpus's measured law (its counts are not in this checkout)",
    "stated": [
     "kappa at init",
     "data law",
-    "independent tokens and targets"
+    "independent tokens and targets",
+    "normalisation statistic at its mean",
+    "independent score rows",
+    "masked-row effects unconfirmed",
+    "first-step coherence ratios",
+    "first-step betas"
    ]
   }
  }
