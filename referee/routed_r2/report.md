@@ -16,8 +16,8 @@ Scripts are in `referee/routed_r2/` on this branch, with raw logs in `logs/`:
 - `runs.py`, `check_c1.py`, `check_c30.py` are the jobs.
 
 ρ is always a ratio of expectations pooled over seeds; ± is one delta-method standard error. η → 0 is taken exactly by
-jvp. Every numerical check below compares a simulation of the model against an answer's formula. It could fail, and two
-did (marked).
+jvp. Every numerical check below compares a simulation of the model against an answer's formula and could fail. None
+failed outright; two claims hold only far out in k (marked).
 
 ## Headline
 
