@@ -42,8 +42,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule; a rule whose step bound was decided at other base betas is refused. A rule whose
     filtered state's dominance was read on its momentum filter (`Rule.decided`) carries that read as
-    ``dominance_read``: refused here where the descriptor's transform runs another filter at ``base_betas``
-    (`sde.filter_mismatch`), and by `torch_optim.EngineOptimizer` on the transform it executes.
+    ``dominance_read`` (the records' reasons and ``base_betas``): refused here where the descriptor's transform runs
+    another filter at ``base_betas`` (`sde.filter_mismatch`), and by `torch_optim.EngineOptimizer` on the transform it
+    executes. Outside it the binding is not enforced: a group stripped of the key, or groups run by another optimizer
+    (e.g. ``torch.optim.Muon(momentum=...)``), are unchecked.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
@@ -71,7 +73,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
-        dominance = tuple(o for o in rule.decided if o.name == FILTERED_DOMINANCE)
+        read_on = tuple(o.reason for o in rule.decided if o.name == FILTERED_DOMINANCE)
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
@@ -109,9 +111,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
             if member_shapes and name in member_shapes:
                 group["member_shape"] = member_shapes[name]
-        if dominance:       # checked here on the descriptor's transform, and by `EngineOptimizer` on the executed one
-            group["dominance_read"] = (dominance, tuple(base_betas))
-            if "transform" in group and (why := filter_mismatch(dominance, group["transform"], base_betas)):
+        if read_on:         # checked here on the descriptor's transform, and by `EngineOptimizer` on the executed one
+            group["dominance_read"] = {"read_on": read_on, "base_betas": tuple(base_betas)}     # plain data
+            if "transform" in group and (why := filter_mismatch(read_on, group["transform"], base_betas)):
                 raise ValueError(f"{name}: {why}")
         groups.append(group)
     return groups

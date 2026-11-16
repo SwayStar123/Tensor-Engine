@@ -13,7 +13,7 @@ from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
                                        GradientScale, NORM_EPS_DOMINANCE, Verdict)
-from tensor_engine.calculus import Chain, Elementwise, Orthogonal
+from tensor_engine.calculus import Chain, Elementwise, Orthogonal, with_settings
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
@@ -352,7 +352,7 @@ def test_a_dominance_read_at_base_betas_is_exported_and_binds_the_groups():
     assert EngineOptimizer(groups).param_groups[0]["betas"] == betas
     with pytest.raises(ValueError, match="read on another filter"):
         _groups(optimizer, derivation.graph, rule, (0.9, 0.99))
-    groups[0]["dominance_read"] = (groups[0]["dominance_read"][0], (0.9, 0.99))
+    groups[0]["dominance_read"]["base_betas"] = (0.9, 0.99)
     with pytest.raises(ValueError, match="read on another filter"):
         EngineOptimizer(groups)
 
@@ -373,6 +373,32 @@ def test_a_filter_setting_the_dominance_read_on_binds_the_executed_transform():
     groups[0]["momentum"] = 0.995
     with pytest.raises(ValueError, match="read on another filter"):
         EngineOptimizer(groups)
+
+
+def test_a_dominance_read_survives_a_weights_only_checkpoint_and_binds_each_step(tmp_path):
+    """The group's read is plain data: its state dict saves and loads under ``weights_only=True``; a resumed optimizer
+    at the rule's momentum steps, one at another momentum is refused, and a transform edited in place is refused at
+    its next step."""
+    derivation, _, rules = _noise_side_rule(MUON, DEFAULT_BETAS)
+    groups = _groups(MUON, derivation.graph, rules["W_h1"], DEFAULT_BETAS)
+    weight = groups[0]["params"][0]
+    weight.grad = torch.ones_like(weight)
+    optimizer = EngineOptimizer(groups)
+    optimizer.step()
+    torch.save(optimizer.state_dict(), tmp_path / "optimizer.pt")
+    saved = torch.load(tmp_path / "optimizer.pt", weights_only=True)
+    resumed = EngineOptimizer(_groups(MUON, derivation.graph, rules["W_h1"], DEFAULT_BETAS))
+    resumed.param_groups[0]["params"][0].grad = torch.ones_like(weight)
+    resumed.load_state_dict(saved)
+    resumed.step()
+    unbound = _groups(MUON, derivation.graph, rules["W_h1"], DEFAULT_BETAS)
+    del unbound[0]["dominance_read"]
+    elsewhere = EngineOptimizer(unbound, momentum=0.995)        # built without the read: the checkpoint carries it
+    with pytest.raises(ValueError, match="read on another filter"):
+        elsewhere.load_state_dict(saved)
+    resumed.param_groups[0]["transform"] = with_settings(resumed.param_groups[0]["transform"], momentum=0.995)
+    with pytest.raises(ValueError, match="read on another filter"):
+        resumed.step()
 
 
 def _exported_rests_on(optimizer, law):
