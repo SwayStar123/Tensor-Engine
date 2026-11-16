@@ -8,6 +8,7 @@ import torch
 
 from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.calculus import ADAM
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
@@ -688,3 +689,25 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     g.loss(g.linear(g.bias(shared, "b", zero_init=False), g.dim("classes"), "W_out"))
     (flow,) = copies.flows(g)
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
+
+
+def _fan_in_copies(g: Graph, inner):
+    """x along ``inner``, copied along a width-growing c behind it: a weight over (inner, c) sees one distinct c."""
+    return g.expand(g.input("x", (inner,), encoding="dense"), (inner, g.dim("c", width=1)), "x_copies", new=(1,))
+
+
+def test_a_fan_in_copy_cap_incomparable_with_p_eff_is_refused():
+    """P_eff along seq and the distinct fan-in along width: their min, the copied fan-in's P_eff, is no one power."""
+    g = Graph()
+    with pytest.raises(DerivationError, match="incomparable"):
+        g.linear(_fan_in_copies(g, g.dim("in", width=1)), g.dim("d", width=1), "W", positions=Mono.of(seq=1))
+
+
+def test_a_routed_member_with_a_capped_action_p_eff_is_refused():
+    """The routed P_eff (claims.ROUTED_EFFECTIVE_POSITIONS) and the copied fan-in's cap would need their min."""
+    g = Graph(positions=Mono.of(seq=1))
+    members = g.dim("members", base_size=4, experts=1)
+    up = g.grouped(_fan_in_copies(g, g.dim("in", base_size=4)), members, g.dim("out", width=1), "W_up")
+    scores = g.linear(g.input("s", g.dim("s_in", width=1), encoding="dense"), members, "W_scores")
+    with pytest.raises(DerivationError, match="routed member"):
+        g.route(scores, up, members, Mono.of(experts=Fraction(1, 2)), "routed", top_base_size=2)

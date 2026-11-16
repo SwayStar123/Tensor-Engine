@@ -318,6 +318,40 @@ class _ConstantMiddle(nn.Module):
         return self.c(torch.relu(self.b(torch.relu(self.a(x)))))
 
 
+COPIES_SIZES = 0.1      # widths 8-128 at batch 1 x 1 position: |slope - exponent| <= 0.06 measured
+
+
+def _copied_along(prefix: bool, copies: bool) -> Graph:
+    """W applied over one axis of x, then a mean over the other, lead, axis and a readout; x is a copy along c (an
+    expand) or independent, c being the use's prefix (``prefix``, c and in ~ width) or W's fan-in (in ~ width^1/2)."""
+    g = Graph()
+    c, inner, d = g.dim("c", width=1), g.dim("in", width=Fraction(1 if prefix else 2, 2)), g.dim("d", width=1)
+    one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    lead, over = (c, inner) if prefix else (inner, c)
+    if copies:
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (lead, over), "x_copies", new=(0 if prefix else 1,))
+    else:
+        x = g.input("x", (lead, over), encoding="dense")
+    y = g.linear(x, (d,), "W", over=(over,))
+    y.layout = ("batch", ONE, lead, d)
+    mean = g.feature_reduce(y, lead, (one, d), "mean", "mean", (2,), True)
+    g.loss(g.linear(mean, (classes,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("prefix", [True, False], ids=["prefix", "fan_in"])
+@pytest.mark.parametrize("copies", [True, False], ids=["copies", "independent"])
+def test_an_adam_step_counts_an_input_copied_along_an_axis_once(prefix, copies):
+    """W's Adam step changes its output as derived where W's input is a copy along the use's prefix (one position of
+    the weight gradient, not c) or along W's fan-in (a sign step acts on the copies coherently: P_eff capped at the
+    distinct fan-in, `linear.distinct_reads`); an input independent along the same axis keeps its P_eff (the negative
+    control)."""
+    base = {"c": 8, "in": 8 if prefix else 4, "d": 8, "one": 1, "classes": 8}
+    checks = [c for c in conformance(_copied_along(prefix, copies), ADAM, "width", ratios=(1, 4, 16), base=base,
+                                     batch=1, seq=1, seeds=powered_seeds(25)) if (c.quantity, c.name) == ("delta", "W")]
+    assert len(checks) == 1 and off(checks, COPIES_SIZES) == []
+
+
 def test_a_constant_init_weight_has_no_derived_clt_reading():
     """A traced matrix of growing fan-in initialised to a constant: W x = c sum_j x_j along the all-ones row, which grows
     like n^1/2 over the CLT reading on relu inputs (measured through the traced module), so the reading that vanishing

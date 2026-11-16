@@ -734,6 +734,9 @@ def refresh_routed_support(graph: Graph) -> None:
             if "support_over" in op.attrs:
                 raise DerivationError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
                                       f"and {over}: nested routing is not derived")
+            if "action_positions" in op.attrs:      # `linear.distinct_reads`: min(routed P_eff, it) is not one attr
+                raise DerivationError(f"{op.output.name}: a routed member whose update action reads its own P_eff "
+                                      f"{op.attrs['action_positions']} (input copied along its fan-in): not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
                                                route.attrs["exposure_constant"],
                                                spreads(route))))   # Mono attrs: `Graph.along` maps them

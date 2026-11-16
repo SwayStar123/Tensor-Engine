@@ -1,6 +1,7 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
+import weakref
 from dataclasses import dataclass
 
 from . import rules
@@ -42,6 +43,28 @@ def exact_axes(graph: Graph) -> dict[str, frozenset[int]]:
     for op in graph.ops:
         exact[op.output.name] = of(op).copy_flow(op, [exact.get(t.name, frozenset()) for t in op.inputs], shared(op))
     return exact
+
+
+_PERSISTENT: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # tensor -> `persistent`: its upstream is fixed
+
+
+def persistent(x: Tensor) -> frozenset[int]:
+    """The axes along which ``x``'s slices are identical at every step: `exact_axes` with each trainable parameter
+    read as trained (one indexed along an axis ends its copies there)."""
+    pending = [(x, False)]
+    while pending:
+        t, ready = pending.pop()
+        if t in _PERSISTENT:
+            continue
+        op = t.producer
+        if op is None:
+            _PERSISTENT[t] = frozenset()
+        elif ready:
+            fixed = op.param is None or not op.param.trainable
+            _PERSISTENT[t] = of(op).copy_flow(op, [_PERSISTENT[i] for i in op.inputs], fixed and shared(op))
+        else:
+            pending += [(t, True)] + [(i, False) for i in op.inputs]
+    return _PERSISTENT[x]
 
 
 def computed(graph: Graph) -> dict[str, frozenset[int]]:
