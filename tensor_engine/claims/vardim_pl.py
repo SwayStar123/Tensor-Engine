@@ -123,7 +123,7 @@ LIPSCHITZ_PROGRAM_MOMENTS = Claim(
         "are jointly l1-Lipschitz with constant L in (moments, history row), biases |f(0, 0)| <= B, at class sizes "
         "in [nu, R nu] and J >= max(1, #matrices), every coordinate satisfies ||h_i^k||_(L^2a) <= "
         "lipMoment(R, J, B, a, k) (1 + sqrt R L)^k, the constant free of the widths and polynomial in L of degree k "
-        "(the clipping induction needs that fixed degree). Sum of the operator-event mean, the Poincare fluctuation "
+        "(the clipping induction needs that fixed degree); the sqrt R comes only from moment broadcasts, so for moment-free programs this is weaker than the (1 + L)^k bound except at R = 1. Sum of the operator-event mean, the Poincare fluctuation "
         "on the event (W-Lipschitz constant lipD at sqrt R L) and the complement tail."),
     terms=(),
     lean_identity="""
@@ -213,7 +213,7 @@ PROGRAM_ESTIMATES = Claim(
         "L, biases <= B, at class sizes in [nu, R nu], on the operator event at K >= 0 the k-th vector is "
         "lipD(R, B, sqrt R L, K, k)-Lipschitz in the raw entries (Euclidean norms): a moment averages, so its "
         "sensitivity carries 1/sqrt(nu), which cancels its broadcast's sqrt(nu). At every seed ||h^k||_2 <= "
-        "sqrt(R nu) B (1 + sqrt R L)^k (1 + opNormMax)^(k+1). Arbitrary reuse and transposes."),
+        "sqrt(R nu) B (1 + sqrt R L)^k (1 + opNormMax)^(k+1). Arbitrary reuse and transposes. The sqrt R comes only from moment broadcasts: for moment-free programs this is weaker than the (1 + L)^k / L bound except at R = 1."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L B R ν K : ℝ},

@@ -49,7 +49,9 @@ private lemma div_rpow_pow_le {C δ : ℝ} (hC : 0 ≤ C) {k n : ℕ} (hk : 1 �
   have hn' : (1 : ℝ) ≤ n := by exact_mod_cast hn
   refine div_le_div_of_nonneg_left hC (by positivity) ?_
   rw [← Real.rpow_mul_natCast (by positivity), ← Real.rpow_natCast (n : ℝ) 2]
-  exact Real.rpow_le_rpow_of_exponent_le hn' (by push_cast; linarith)
+  exact Real.rpow_le_rpow_of_exponent_le hn' (by
+    push_cast
+    linarith)
 
 /-- **Complete convergence from typical sets** (P68 (4)–(5)): if for every ε the statistic stays within ε of `t` on
 the Euclidean `n^δ`-neighbourhood of the complement of bad sets `B n` with `P(B n) → 0`, its ε-bad events are
@@ -90,13 +92,5 @@ theorem cvI_invSq_of_typical {M : ℕ} {T : ∀ n, (Idx M n → ℝ) → ℝ} {t
     rw [le_div_iff₀ (by positivity), one_mul]
     have : (n : ℝ) ≤ N := by exact_mod_cast hNn.le
     nlinarith [show 0 ≤ C by positivity]
-
-/-- The same almost surely, under every coupling of the widths. -/
-theorem ae_tendsto_of_typical {M : ℕ} {T : ∀ n, (Idx M n → ℝ) → ℝ} {t δ : ℝ} (hδ : 0 < δ)
-    (h : ∀ ε > 0, ∃ B : ∀ n, Set (Idx M n → ℝ), ProbRate (fun n => matsLaw M n (B n)) ∧
-      ∀ᶠ n in atTop, ∀ W ∉ B n, ∀ V, √(∑ i, (V i - W i) ^ 2) < (n : ℝ) ^ δ → |T n V - t| < ε)
-    {Ω' : Type*} [MeasurableSpace Ω'] (P : Measure Ω') (W : ∀ n, Ω' → Idx M n → ℝ)
-    (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, P.map (W n) = matsLaw M n) : ∀ᵐ ω ∂P, Tendsto (fun n => T n (W n ω)) atTop (𝓝 t) :=
-  ae_tendsto_of_invSq (cvI_invSq_of_typical hδ h) P W hW hlaw
 
 end TensorEngine.ProgramsAS

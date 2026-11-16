@@ -38,7 +38,8 @@ def MomentFeedback {b : ℕ} (g : (Fin b → ℝ) → (Fin b → ℝ) → ℝ) (
   ∀ μ μ' u v, |g μ u - g μ' v| ≤
     L * (1 + ∑ t, |μ t| + ∑ t, |μ' t| + ∑ j, |u j| + ∑ j, |v j|) * (∑ t, |μ t - μ' t| + ∑ j, |u j - v j|)
 
-/-- Pseudo-Lipschitz moment feedback: every input σ_k φ_k is `InputFeedback`, every moment map `MomentFeedback`. -/
+/-- Pseudo-Lipschitz moment feedback: every input σ_k φ_k is `InputFeedback`, every moment map `MomentFeedback`.
+The degree-1 class of `cdc_plus_master_real_ratios`; `VardimPL.FeedbackPLProgram` is P71's joint PL feedback. -/
 structure FeedbackProgram (T : ℕ) (L : ℝ) : Prop where
   L_nonneg : 0 ≤ L
   input : ∀ k < T, InputFeedback (fun μ u => S.σ k * S.φ k μ u) L

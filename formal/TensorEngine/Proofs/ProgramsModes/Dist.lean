@@ -38,7 +38,7 @@ theorem rows_prod (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz 
     rw [abs_mul, abs_inv, abs_of_pos hC0, inv_mul_le_iff₀ hC0, mul_one]
     exact hfC i x
   have hgpl : ∀ i, Limits.PseudoLipschitz (g i) (|C⁻¹| * |Ls i|) (ps i) := fun i =>
-    Univ.pl_const_mul _ (hpl i)
+    (hpl i).const_mul _
   have hgm : ∀ i, Measurable (g i) := fun i => (hgpl i).continuous.measurable
   have hG : ∀ n, Measurable (gvarsT mat tr σ φ n K) := fun n =>
     measurable_gvarsT (mat := mat) (tr := tr) (σ := σ) hφm (n := n) K

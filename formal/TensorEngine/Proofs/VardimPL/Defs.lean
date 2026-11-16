@@ -39,7 +39,8 @@ theorem LipschitzProgram.toPL {T : ℕ} {L : ℝ} (P : LipschitzProgram S T L) :
     _ = _ := by ring
 
 /-- P71 (2.1): every input `σ_k φ_k` and moment map `ψ_b` is jointly pseudo-Lipschitz of degree `p` with constant
-    `L` in (moments, history row), the sup norm on `ℝ^(k+k)`. -/
+    `L` in (moments, history row), the sup norm on `ℝ^(k+k)`. Joint PL feedback; `VardimReal.FeedbackProgram` is the
+    degree-1 feedback class of `cdc_plus_master_real_ratios`. -/
 structure FeedbackPLProgram (T : ℕ) (L : ℝ) (p : ℕ) : Prop where
   L_nonneg : 0 ≤ L
   input_pl : ∀ k < T, Limits.PseudoLipschitz (fun v : Fin (k + k) → ℝ =>
@@ -61,17 +62,6 @@ def Spec.clipped (K : ℝ) : Spec C :=
     φ := fun k μ u => S.φ k (fun b => clip K (μ b)) fun j => clip K (u j)
     ψ := fun b μ u => S.ψ b (fun a => clip K (μ a)) fun j => clip K (u j) }
 
-/-- The joint argument of `(μ, u)` is `Fin.append μ u`. -/
-theorem continuous_append {a : ℕ} :
-    Continuous fun x : (Fin a → ℝ) × (Fin a → ℝ) => (Fin.append x.1 x.2 : Fin (a + a) → ℝ) :=
-  continuous_pi fun i => Fin.addCases
-    (fun b => by
-      simp only [Fin.append_left]
-      exact (continuous_apply b).comp continuous_fst)
-    (fun c => by
-      simp only [Fin.append_right]
-      exact (continuous_apply c).comp continuous_snd) i
-
 /-- The `ℓ¹` norm of the joint argument is the sum of the parts' `ℓ¹` norms. -/
 theorem sum_abs_append {a : ℕ} (μ u : Fin a → ℝ) :
     ∑ i, |(Fin.append μ u : Fin (a + a) → ℝ) i| = ∑ b, |μ b| + ∑ j, |u j| := by
@@ -88,12 +78,12 @@ variable {S}
 /-- Joint pseudo-Lipschitz maps are jointly continuous. -/
 theorem FeedbackPLProgram.continuous_input {T : ℕ} {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p) {k : ℕ}
     (hk : k < T) : Continuous fun x : (Fin k → ℝ) × (Fin k → ℝ) => S.σ k * S.φ k x.1 x.2 :=
-  ((P.input_pl k hk).continuous.comp continuous_append).congr fun x => by
+  ((P.input_pl k hk).continuous.comp (Fin.continuous_append _ _)).congr fun x => by
     simp only [Function.comp, Fin.append_left, Fin.append_right]
 
 theorem FeedbackPLProgram.continuous_moment {T : ℕ} {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p) {b : ℕ}
     (hb : b < T) : Continuous fun x : (Fin b → ℝ) × (Fin b → ℝ) => S.ψ b x.1 x.2 :=
-  ((P.moment_pl b hb).continuous.comp continuous_append).congr fun x => by
+  ((P.moment_pl b hb).continuous.comp (Fin.continuous_append _ _)).congr fun x => by
     simp only [Function.comp, Fin.append_left, Fin.append_right]
 
 /-- A jointly `ℓ¹`-Lipschitz map of `(μ, u)` is continuous. -/
@@ -108,7 +98,7 @@ private theorem continuous_of_lip {a : ℕ} {f : (Fin a → ℝ) → (Fin a → 
           ∑ j, |v (Fin.natAdd a j) - v' (Fin.natAdd a j)|) := h _ _ _ _
       _ ≤ L * (a * ‖v - v'‖ + a * ‖v - v'‖) := by gcongr
       _ = _ := by push_cast; ring
-  exact (hl.continuous.comp continuous_append).congr fun x => by
+  exact (hl.continuous.comp (Fin.continuous_append _ _)).congr fun x => by
     simp only [Function.comp, Fin.append_left, Fin.append_right]
 
 theorem FeedbackLipProgram.continuous_input {T : ℕ} {L : ℝ} (P : FeedbackLipProgram S T L) {k : ℕ}

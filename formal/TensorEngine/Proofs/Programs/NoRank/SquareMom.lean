@@ -1,8 +1,8 @@
 /- NETSOR⊤+ bounded moments from the VarDim moment bound. The square program is the one-class spec `sqSpec`
    (`VardimReal/Square.lean`); jointly pseudo-Lipschitz nonlinearities and moments make it a feedback PL program
    (`feedbackPL_sq`); width-uniform bounds on its executed moments bound E (1/n) Σ_i ‖row_i‖^q at every width
-   (`integral_rowMom_le`), hence `MomBdd` by Markov (`netsor_moment_mom_bdd_jointPL`, with P71 Prop 9's `uniform_moments_feedback`), the hypothesis of the
-   master theorem `master_of_momBdd`. -/
+   (`integral_rowMom_le`), hence `MomBdd` by Markov (`netsor_moment_mom_bdd_jointPL`, with P71 Prop 9's
+   `uniform_moments_feedback`), the hypothesis of the master theorem `master_of_momBdd`. -/
 import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.General.X.MRowCvp

@@ -4,6 +4,8 @@
    (`netsor_master_vardim_real_pl`) and the evaluator's coordinate equivariance (`execute_permute`). -/
 import TensorEngine.Proofs.VardimReal.Coupled
 import TensorEngine.Proofs.VardimReal.OneClass
+import TensorEngine.Proofs.VardimReal.Square
+import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -32,42 +34,9 @@ def uSpec : Spec Unit where
 theorem execute_eq (n : ℕ) (W : WIdx (uSpec mat tr σ φ) (wd n) → ℝ) :
     ∀ k (t : Fin k) (i : Fin n), execute (uSpec mat tr σ φ) (wd n) W k t i =
       gvarsT mat tr σ φ n k (toIdx (uSpec mat tr σ φ) n W) i t := by
-  intro k
-  induction k with
-  | zero => exact fun t => t.elim0
-  | succ k ih =>
-    intro t i
-    refine Fin.lastCases ?_ (fun s => ?_) t
-    · simp only [execute, Fin.snoc_last, next, gvarsT]
-      have hin : ∀ j : Fin n, input (uSpec mat tr σ φ) (wd n) (execute (uSpec mat tr σ φ) (wd n) W k) j
-          = σ k * φ k (gvarsT mat tr σ φ n k (toIdx (uSpec mat tr σ φ) n W) j) := by
-        intro j
-        have hj : history (uSpec mat tr σ φ) ((uSpec mat tr σ φ).inputClass k)
-            (execute (uSpec mat tr σ φ) (wd n) W k) j = gvarsT mat tr σ φ n k (toIdx (uSpec mat tr σ φ) n W) j := by
-          funext s
-          simp only [history, ite_true, ih]
-        simp only [input, hj]
-        rfl
-      by_cases htr : tr k
-      · have : (uSpec mat tr σ φ).tr k = true := htr
-        simp only [this, ite_true, htr, Programs.eg, i.isLt, dite_true, Ops.linearT_apply]
-        simp only [Fin.eta, matrix, blk, toIdx]
-        simp_rw [hin]
-        rw [Finset.sum_mul, Finset.sum_mul]
-        refine Finset.sum_congr rfl fun j _ => ?_
-        change σ k * φ k _ * W ⟨mat k, j, i⟩ * (1 / √↑n) = _
-        ring
-      · have : (uSpec mat tr σ φ).tr k = false := by
-          show tr k = false
-          simpa using htr
-        simp only [this, Bool.false_eq_true, ite_false, htr, Programs.eg, i.isLt, dite_true, Ops.linear_apply]
-        simp only [Fin.eta, matrix, blk, toIdx]
-        simp_rw [hin]
-        rw [Finset.sum_mul, Finset.sum_mul]
-        refine Finset.sum_congr rfl fun j _ => ?_
-        change W ⟨mat k, i, j⟩ * (σ k * φ k _) * (1 / √↑n) = _
-        ring
-    · simp only [execute, Fin.snoc_castSucc, gvarsT, ih]
+  intro k t i
+  rw [gvarsT_eq_genX]
+  exact VardimReal.execute_eq mat tr σ (phiMF φ) psi0 n W k t i
 
 /-- Row i of the program is the executed history at coordinate i. -/
 theorem history_execute (n K : ℕ) (W : WIdx (uSpec mat tr σ φ) (wd n) → ℝ) (i : Fin n) :
