@@ -12,6 +12,7 @@ from scipy.stats import binomtest
 
 from experiments.fuzz import controls, gate, run, understate
 from experiments.fuzz.graphs import OPTIMIZERS, Recipe, build, random_recipe
+from experiments.fuzz.shrink import shrink_recipe
 from experiments.fuzz.understate import CONFIRMATION, Finding
 from tensor_engine import provenance
 from tensor_engine.bounds import LOWER, UPPER
@@ -489,3 +490,20 @@ def test_a_confirmation_over_the_budget_is_recorded_as_a_refusal(monkeypatch):
     out = understate.confirm_task((record, "adam", "width", None))
     assert out["status"] == "rejected" and out["seed"] == 0 and "over the budget" in out["message"]
     assert understate.summary([], [out], [])["confirmation_failures"] == [(0, "rejected", out["family"])]
+
+
+def growing(recipe, axis="width"):
+    return [d for d in recipe.dims if d.base is not None and dict(d.axes).get(axis, "0") != "0"]
+
+
+def test_a_reproducers_shrink_stops_at_the_sizes_the_band_is_calibrated_at():
+    floor = understate.calibrated_floor("width")
+    assert floor == 2       # `heads` of depth_read, score_bias and the other width cases of the calibration half
+    recipe = random_recipe(random.Random(SEEDS[0]))
+    recipe = dataclasses.replace(recipe, dims=tuple(dataclasses.replace(d, base=16) if d in growing(recipe) else d
+                                                    for d in recipe.dims))
+    fails = understate.above_floor(lambda candidate: bool(growing(candidate)), recipe, "width")
+    small = shrink_recipe(recipe, fails)
+    assert growing(small) and {d.base for d in growing(small)} == {floor}
+    assert not fails(dataclasses.replace(small, dims=tuple(dataclasses.replace(d, base=1) if d in growing(small) else d
+                                                            for d in small.dims)))

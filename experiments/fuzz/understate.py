@@ -33,10 +33,12 @@ and may differ. Confirmations keep their per-seed stats and are judged when read
 from __future__ import annotations
 
 import argparse
+import functools
 import math
 import random
 import time
 from collections import Counter
+from fractions import Fraction
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
@@ -280,6 +282,25 @@ def _entries(screened: list[Finding], stats: list[SlopeStat]) -> list[dict]:
             for f in screened]
 
 
+@functools.cache
+def calibrated_floor(axis: str) -> int:
+    """The smallest base size of a dim growing along ``axis`` in the calibration runs the band is calibrated on (1 if
+    none: depth grows by blocks, not by a dim)."""
+    return min((case.kwargs["base"][d.name] for case in gate.case_runs(gate.split()[0]) if case.axis == axis
+                for d in case.graph().dims.values() if dict(d.size.powers).get(axis, 0) > 0), default=1)
+
+
+def above_floor(fails: Callable[[Recipe], bool], recipe: Recipe, axis: str) -> Callable[[Recipe], bool]:
+    """``fails`` restricted to recipes whose growing dims keep their base size down to the `calibrated_floor` (or to
+    their start in ``recipe``, if smaller): the shrink never leaves the sizes the band was calibrated at."""
+    floor, start = calibrated_floor(axis), {d.name: d.base for d in recipe.dims}
+
+    def held(candidate: Recipe) -> bool:
+        return all(d.base >= min(floor, start[d.name]) for d in candidate.dims
+                   if d.base is not None and Fraction(dict(d.axes).get(axis, 0)) > 0) and fails(candidate)
+    return held
+
+
 def still_under(quantity: str, kind: str | None, step: int, optimizer: str, axis: str):
     """Whether a recipe still screens a candidate on (quantity, op kind of the tensor, step)."""
     def fails(recipe: Recipe) -> bool:
@@ -398,7 +419,8 @@ def reproducer_task(args) -> dict:
     try:
         with planted(plant):
             quantity, kind, step, optimizer, axis = group
-            shrunk = budgeted_shrink(Recipe.from_json(recipe_json), still_under(*group), budget)
+            start = Recipe.from_json(recipe_json)
+            shrunk = budgeted_shrink(start, above_floor(still_under(*group), start, axis), budget)
             record["shrink"] = {k: v for k, v in shrunk.items() if k not in ("recipe", "describe")}
             if "recipe" not in shrunk:
                 return record
