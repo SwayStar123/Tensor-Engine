@@ -90,7 +90,7 @@ minus its linear-response surrogate on the same noise:
 The P82 referee (branch `cl-referee-p82`) finds every proved item of pro answer P82 correct. Proved: J ≻ 0 for
 h = min(m, n) = 1 (any Σ, ε: λ_min ≥ (17/25)/(√(tr Σ + 2λ₊) + ε)) and for one-sided Kronecker Σ = A ⊗ I or I ⊗ C (any κ,
 ε); near isotropy ‖Σ/v − I‖_F ≤ ¼ suffices at ε = 0, 2 ≤ h ≤ 1000 (Thm 7; replaces τ_{m,n}); a rigorous κ = 1000
-counterexample (Thm 9, Σ_δ = ½vec(I)vec(I)ᵀ + δI, δ = 1/1000, j₊ ∈ [−0.17172, −0.031784], exact integers); with an EMA
+counterexample (Thm 9, Σ_δ = ½P_S + δI with P_S the traceless-symmetric plane, δ = 1/1000, j₊ ∈ [−0.17172, −0.031784], exact integers); with an EMA
 the sign is J's at ε/√v (Thm 13). The "no band" statement is exact: at ε = 0 the diagonal block is indefinite iff q′
 is not constant on the positive t_i; at ε > 0 it is PSD iff α(1 + √(μν)) ≤ 2, so the linear branch is monotone.
 Numerical: generic rank-2 laws are indefinite (N1: positivity needs effective rank, not bounded κ); damping moves Σ_δ's
@@ -114,7 +114,7 @@ is indefinite wherever q′ is not constant on t (checked at 2x2, spectra (1, 0.
 So the engine derives under a stated premise instead (`QUINTIC_MONOTONICITY.premise`; `NORMALISED_STEP_RESPONSE` for a
 sphere step normalised after its filter, HyperP). For isotropic noise Lean proves only tr J > 0
 (`post_filter_muon_susceptibility_trace`); J = jI there, hence J ≻ 0, is a Schur argument on paper. Near-isotropic on
-paper, positive on every independent-entry / Kronecker Σ tried, false on Σ = ½vec(I)vec(I)ᵀ + δI.
+paper, positive on every independent-entry / Kronecker Σ tried, false on Σ = ½P_S + δI (P_S the traceless-symmetric plane; the ½vec(I)vec(I)ᵀ line first cited is positive).
 `validate.mean_susceptibility` checks it at the base shape (finite differences through `EngineOptimizer`'s executed
 step under the minibatch gradients' covariance; force, principal and random probes; Bonferroni z): mlp2_relu's three
 Muon matrices hold at 3 seeds; the 2x2 counterexample reads z ≈ −6, isotropic z ≈ +8; null calibrated (3x4, Stein's j:
