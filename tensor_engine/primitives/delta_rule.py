@@ -878,9 +878,8 @@ def place_source(x, t: int, T: int):
 
 class _KernelRead:
     """The scan at init over a growing d_k (`docs/research/cross_arch_conversion.md` §2, *Delta rule*): with
-    deterministic beta and decay, Phi(t, s) k_s = sum_r M_rs k_r is a recursion on the Grams Q_tr = q_t . k_r and
-    K_rs = k_r . k_s, law-of-large-numbers moments (`_scan`), so o = C v, C (batch, lead, P, P) deterministic at
-    r^``e_c`` (None: exactly zero), the Grams' CLT fluctuations r^-1/2 below. ``c`` None with ``e_c`` set: C's
+    deterministic beta and decay, the compact scan (`_scan`) reads only the Grams Q_tr = q_t . k_r and K_rs = k_r . k_s,
+    law-of-large-numbers moments, so o = C v, C (batch, lead, P, P) deterministic at r^``e_c`` (None: exactly zero), the Grams' CLT fluctuations r^-1/2 below. ``c`` None with ``e_c`` set: C's
     law-of-large-numbers part is zero (``why``), its leading part that fluctuation. Refused: a fixed d_k, random gates,
     a decay not at r^0, a growing erasure."""
 
@@ -947,26 +946,35 @@ def _plus(*exps):
 
 
 def _scan(q_gram, k_gram, beta, alpha, erase: bool):
-    """C (batch, lead, P, P), C_ts = beta_s sum_r Q_tr M_rs: column M_.s starts at e_s at t = s and follows
-    u <- alpha_t (u - [erase] beta_t e_t (K_t. u)) (the executed decay then erasure: they commute for a scalar decay)."""
+    """C (batch, lead, P, P) of the compact (WY / UT) scan S_t = V_t B_t K_t^T, so o_t = V_t B_t K_t^T q_t and
+    C_t. = (B_t K_t^T q_t)^T: B_t = T^T Diag(Gamma_t.) over the first t + 1 positions, Gamma_tr = alpha_(r+1) ... alpha_t
+    (r <= t), T = (I + Diag(beta) L)^-1 Diag(beta) lower triangular, L = Gamma o K strictly below the diagonal under
+    erasure (else 0); so C = (Gamma o Q) T. The executed decay then erasure, which commute for a scalar decay."""
     from ..tp.law import Num
     p = q_gram.v.shape[-1]
     eye = np.eye(p)
-    cols, rows = [], []
+    zero = Num.of(np.zeros(beta.v.shape))
 
     def at(x, t):
         return x.map(lambda m: m[..., t, None])
+    gamma = [zero]
     for t in range(p):
-        k_t = k_gram.map(lambda m: m[..., t, :])
-        if erase:
-            cols = [u + -(at(beta, t) * (k_t * u).map(lambda m: m.sum(-1, keepdims=True))) * eye[t] for u in cols]
-        cols = [at(alpha, t) * u for u in cols] + [Num.of(np.broadcast_to(eye[t], k_t.v.shape))]
-        q_t = q_gram.map(lambda m: m[..., t, :])
-        rows.append([(q_t * u).map(lambda m: m.sum(-1)) for u in cols])
-    zero = np.zeros(q_gram.v.shape[:-2])
-    c = Num(*(np.stack([np.stack([getattr(r[j], f) if j < len(r) else zero for j in range(p)], -1) for r in rows], -2)
-              for f in ("v", "e")))
-    return c * beta.map(lambda m: m[..., None, :])
+        gamma.append(at(alpha, t) * gamma[-1] + eye[t])
+    gamma = _stack(gamma[1:])
+    lower = gamma * k_gram * np.tril(np.ones((p, p)), -1)
+    rows = []       # (I + Diag(beta) L)^-1 by forward substitution
+    for t in range(p):
+        row = zero + eye[t]
+        for r in range(t if erase else 0):
+            row = row + -(at(beta, t) * lower.map(lambda m: m[..., t, r, None]) * rows[r])
+        rows.append(row)
+    return (gamma * q_gram) @ (_stack(rows) * beta.map(lambda m: m[..., None, :]))
+
+
+def _stack(rows):
+    """Rows (..., P) as a matrix (..., P, P)."""
+    from ..tp.law import Num
+    return Num(*(np.stack([getattr(r, f) for r in rows], -2) for f in ("v", "e")))
 
 
 def _mix(law, w, exp):

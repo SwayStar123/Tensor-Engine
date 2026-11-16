@@ -205,11 +205,14 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
       up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$.
     - **Softmax** deterministic, $g_s=A\odot(g_A-\sum_uAg_A)$. **Attend** $o=Av$, $g_v=A^\top g_o$; $g_A=\sum_dg_ov'$
       has zero LLN part, a placeholder at $e_{g_o}+e_v+\frac12$ (μP: $a_{W_q},a_{W_k}\to0$).
-    - **Delta rule** over growing $d_k$, $\beta,\alpha$ deterministic: $o=Cv$, $C=\beta(QM)$ from the LLN Grams $Q,K$
-      (erasure kept at $e_\beta+e_K=0$, dropped below, refused above); $C=0$ (independent $q,k$): a placeholder at
-      $r^{e_C-1/2+e_v}$. Backward $g_v=C^\top g_o$; $q,k,\beta,\alpha$ read $g_o\cdot v$ ($\mathbb E=0$, else
-      refused): placeholders at $e_g+e_v+\frac12$ plus their factors (μP: below $r^0$). Refused: a decay random along
-      $d_k$ (up to $P+1$ nonlinear arguments); fixed $d_k$ (dimension $\ge2d_kP$ per head).
+    - **Delta rule** over growing $d_k$, $\beta,\alpha$ deterministic: $o=Cv$ by the compact (WY / UT) scan
+      $S_t=V_tB_tK_t^\top$, $C=(\Gamma\circ Q)\,(I+\mathrm{diag}\beta\,L)^{-1}\mathrm{diag}\beta$, $L$ the strictly lower
+      $\Gamma\circ K$, from the LLN Grams $Q,K$ (erasure kept at $e_\beta+e_K=0$, dropped below, refused above);
+      $C=0$ (independent $q,k$): a placeholder at $r^{e_C-1/2+e_v}$; a norm over $d_v$ after it, eps held at that
+      moment's scale (its crossover), reads $o/|o|$, a scale mixture: refused (a fixed eps dominates every row).
+      Backward $g_v=C^\top g_o$; $q,k,\beta,\alpha$ read $g_o\cdot v$ ($\mathbb E=0$, else refused): placeholders
+      at $e_g+e_v+\frac12$ plus their factors (μP: below $r^0$). Refused: a decay random along $d_k$ (up to $P+1$
+      nonlinear arguments); fixed $d_k$ (dimension $\ge2d_kP$ per head).
   - *Placeholders* (`Recursion.underived`): a part of derived order and underived law; a group holding one gets $a$'s
     exponent from generic laws of its factors' orders ($a$ monotone in them): below $r^0$ $a\to0$, else refused.
   - *Per transform* (`LimitRule.kernel_gain`).
