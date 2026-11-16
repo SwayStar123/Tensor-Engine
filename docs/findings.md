@@ -379,9 +379,9 @@ before they are relied on.
   - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
     uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
     raw counts are not current beliefs.
-  - depth_stack's backward gives the stack's first entry (an embedding) the typical entry's gradient, L^-1/2 at init;
-    the early reads make it depth-independent (derived, K = 1 approximation; measured flat over 2-128 blocks; strict
-    xfail; findings log 2026-11-06 'A wrong rule of a primitive's own').
+  - A depth stack's gradients are read at its earliest entries' (embedding, block 1): L^0 at init, measured flat;
+    entries below the first and random queries are stated, not derived (findings log 2026-11-15 'A depth stack's
+    gradients'). Open: a push with no parameter upstream does not state entries below the first.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
@@ -621,6 +621,7 @@ before they are relied on.
 - [Held inits under-read joint built shares](findings_log.md#2026-11-15--held-inits-under-read-joint-built-shares)
 - [The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-a-base-constant-mix-and-unattained-alignment)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
+- [A depth stack's gradients: every entry was read at the typical entry's](findings_log.md#2026-11-15--a-depth-stacks-gradients-every-entry-was-read-at-the-typical-entrys)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)

@@ -13,6 +13,7 @@ later read of the stack, `solve._repeated_reads`, reaching this op through the s
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
@@ -25,6 +26,12 @@ from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start, uniform_weight
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Need(Var("stack_depth"), "the stream's depth")
+
+SMALLER_ENTRIES = Stated(
+    "depth entries below the first",
+    "the pushed entries e sit below the stack's first entry x on some ray (e.g. no norm after a read, a multiplier on "
+    "the pushed sums): a zero-query read of n entries is then max(x / n, e n^-1/2), the rules read x n^-1/2, so the "
+    "reads, the norms after them and the gradients through them may be under-stated (not derived)")
 
 
 class DepthPush(Gather, Primitive):
@@ -101,6 +108,12 @@ class DepthPush(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def upstream_stated(self, op, d, optimizer):
+        """`SMALLER_ENTRIES` where the pushed entry is below the stack on some ray."""
+        from ..solve import above_somewhere       # cycle: solve imports the primitives
+        stack, entry = (d.forward[t.name] for t in op.inputs)
+        return (SMALLER_ENTRIES,) if above_somewhere(stack, entry) else ()
 
     def dependence(self, op):
         return Dependence()     # the stack and the entry in their own slots: the mean of their second moments

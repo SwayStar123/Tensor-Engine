@@ -55,7 +55,7 @@ from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import scoped, zero_set
-from .solve import Derivation, derive_for, evaluate_resolved
+from .solve import Derivation, derive_for, evaluate_resolved, keeps_history
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -739,6 +739,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
+    earliest = earliest_layer(graph)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -781,13 +782,15 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     if all(x.grad is not None for x in xs):
-                        acc.setdefault(("grad", name), []).append(count * _rms([x.grad for x in xs], xs))
-                layers: dict[str, list[float]] = {}     # a block parameter's mean square per layer, averaged per seed
+                        rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
+                               else _rms([x.grad for x in xs], xs))
+                        acc.setdefault(("grad", name), []).append(count * rms)
+                layers: dict[str, list[float]] = {}     # a block parameter's mean square per layer: averaged, or the earliest
                 for key, p in model.params.items():
                     if p.grad is not None:
                         layers.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.pow(2).mean().item())
                 for name, ms in layers.items():
-                    acc.setdefault(("param", name), []).append(float(np.mean(ms)))
+                    acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 _set_rng_states(masks)
@@ -804,6 +807,24 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
     return d, rules, out, Executed(tuple(x), first)
+
+
+def earliest_layer(graph) -> frozenset[str]:
+    """The tensors and parameters of a block whose stream keeps every block's writes (a depth stack): the engine reads
+    their gradients at the earliest entries' (`Primitive.earliest_gradient`), measured at the earliest layer where
+    they are not identically zero (`_first_nonzero`)."""
+    out: set[str] = set()
+    for block in roles.blocks(graph).values():
+        start = block.stream.producer
+        if keeps_history(start):
+            out |= {op.output.name for op in block.ops} | {op.param.name for op in block.ops if op.param is not None}
+    return frozenset(out)
+
+
+def _first_nonzero(values: list[float]) -> float:
+    """The first nonzero value (0 if none): block 1's read of one source has a fixed weight, so its query gets no
+    gradient, the earliest nondegenerate copy is block 2's."""
+    return next((v for v in values if v > 0), 0.0)
 
 
 @dataclass(frozen=True)
