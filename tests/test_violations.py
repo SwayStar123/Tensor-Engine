@@ -124,12 +124,12 @@ def test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined(key
     g, scales = outgrown_stream()
     d = evaluate(g, scales)
     data = {ratio: {key: [float(ratio)]} for ratio in (1, 2, 4)}    # one seed each
-    (check,) = compare(g, d, "depth", (1, 2, 4), data, step=1, first_step=None)
+    (check,) = compare(d, "depth", (1, 2, 4), data, step=1, first_step=None)
     assert (check.quantity, check.name) == key and math.isnan(check.engine)
     assert check.undetermined.startswith("its derived exponent rests on rule requirements violated along depth, so "
                                          "bounds nothing")
     # the violation holds along depth only
-    (check,) = compare(g, d, "width", (1, 2, 4), data, step=1, first_step=None)
+    (check,) = compare(d, "width", (1, 2, 4), data, step=1, first_step=None)
     assert (check.quantity, check.name) == key and check.undetermined is None
 
 
@@ -137,7 +137,7 @@ def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined
     g, scales = outgrown_stream()
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
-    (check,) = _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
+    (check,) = _checks(d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
                        d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None), step=1)
     assert check.name == "W1" and check.undetermined.startswith("its derived exponent rests on rule requirements "
                                                                 "violated along depth")
@@ -162,4 +162,4 @@ def test_compare_refuses_a_parameter_row_without_the_rules():
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     with pytest.raises(ValueError, match="need the rules' multipliers"):
-        compare(g, d, "width", (1, 2, 4), data, step=1, first_step=None)
+        compare(d, "width", (1, 2, 4), data, step=1, first_step=None)
