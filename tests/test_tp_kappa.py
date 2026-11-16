@@ -674,53 +674,53 @@ def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
 
 def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounded():
     """kappa_V = 2 + 3 / V + 5 / V^2 exactly (no noise) at V = 4, 8, 16: `_particle` gives the 2V value's bias
-    3 / 16 + 5 / 256 exactly and bounds it; with a third-order term 100 / V^3 (five times the second's at 2V: outside
-    the premise, negative control) its estimate misses by more than the bound's remainder allows."""
+    3 / 16 + 5 / 256 exactly and bounds it by the c2 term 5 / 256 more; with a third-order term 400 / V^3 (twenty times
+    the second's at 2V: outside the premise, negative control) its estimate misses by over 1.1 times that remainder
+    (the remainder grows with the cubic too, so the miss is never large)."""
     def at(m, i, cubic=0.0):
         v = 4 * 2 ** i
         return 2 + 3 / v + 5 / v ** 2 + cubic / v ** 3 + 0 * m.sum()
     y = torch.zeros(4, 1, dtype=torch.float64)
     bias, bound = kappa._particle(y, at, 3.0)
-    assert bias == pytest.approx(3 / 16 + 5 / 256) and bound >= abs(bias)
-    bias, bound = kappa._particle(y, lambda m, i: at(m, i, 100.0), 3.0)
-    assert abs(bias - (3 / 16 + 5 / 256 + 100 / 16 ** 3)) > bound - abs(bias)
+    assert bias == pytest.approx(3 / 16 + 5 / 256) and bound - abs(bias) == pytest.approx(5 / 256)
+    bias, bound = kappa._particle(y, lambda m, i: at(m, i, 400.0), 3.0)
+    assert abs(bias - (3 / 16 + 5 / 256 + 400 / 16 ** 3)) > 1.1 * (bound - abs(bias))
 
 
-def test_a_sign_like_step_on_particle_averaged_gradient_entries_is_refused(monkeypatch):
+def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():
     """A gain over a fixed dim read through a growing hidden layer: each of its gradient entries is a particle average,
-    whose sign has a V^-1/2 bias. Flagged under Adam, not under SGD (linear) nor for W_in (a growing dim); a group so
-    flagged is refused at its bound."""
-    g = Graph()
-    d_in = g.dim("in")
-    h = g.act(g.linear(g.gain(g.input("x", d_in), "A", (d_in,)), g.dim("hidden", width=1), "W_in"), "tanh")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
-    gen = torch.Generator().manual_seed(0)
-    batches = [kappa.probe(g, MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
-
-    def averaged(optimizer, group):
-        model = _model(g, optimizer, MLP_BASE)
-        rules = {n: r if n == group else replace(r, lr=None) for n, r in model.rules.items()}
-        return kappa._stepped(model, group, rules, optimizer, DEFAULT_BETAS, 4, 0, PROBE["data"], *batches)[0].averaged
-    assert averaged(ADAM, "A") and not averaged(SGD, "A") and not averaged(ADAM, "W_in")
-
-    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
-        losses = [[-0.1 + 0.02, 0.1 + 0.02], [-0.05 + 0.005, 0.05 + 0.005]]
-        return kappa._Replica(0.0, (), 0.1, losses, 0.0, True)
-    monkeypatch.setattr(kappa, "_run", run)
+    whose sign has a V^-1/2 bias. Flagged and refused under Adam (before any run), not under SGD (linear) nor for
+    W_in (a growing dim), nor where no dim grows (nothing sampled)."""
+    def graph(width: int) -> Graph:
+        g = Graph()
+        d_in = g.dim("in")
+        hidden = g.dim("hidden", width=width)
+        h = g.act(g.linear(g.gain(g.input("x", d_in), "A", (d_in,)), hidden, "W_in"), "tanh")
+        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        return g
+    g = graph(1)
+    assert kappa._averaged(_model(g, ADAM, MLP_BASE), "A", ADAM)
+    assert not kappa._averaged(_model(g, SGD, MLP_BASE), "A", SGD)
+    assert not kappa._averaged(_model(g, ADAM, MLP_BASE), "W_in", ADAM)
+    assert not kappa._averaged(_model(graph(0), ADAM, MLP_BASE), "A", ADAM)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, virtual=4, groups={"A"})["A"]
     assert "particle averages" in found.reason, found
 
 
-def test_a_readout_with_as_many_classes_as_particles_is_refused():
-    """K / N at V/2: 8 classes over 16 x 2 particles of the readout's fan-in pass (1/4); 64 classes do not."""
-    def model(classes: int):
+def test_the_readout_ratio_counts_the_particles_of_the_readouts_growing_fan_in():
+    """K / N at V/2 = 2: 8 classes over 16 x 2 particles (1/4), 16 classes (exactly 1/2: refused at the boundary),
+    the same behind a scale after the readout; a readout over a fixed hidden dim samples nothing (0)."""
+    def model(classes: int, scaled: bool = False, width: int = 1):
         g = Graph()
-        h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh")
-        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=width), "W_in"), "tanh")
+        logits = g.linear(h, g.dim("out"), "W_out")
+        g.loss(g.scale(logits, Mono.of(), base_factor=2.0) if scaled else logits)
         return _model(g, ADAM, {**MLP_BASE, "out": classes})
     assert kappa._readout_ratio(model(8), 2) == 0.25
-    found = first_steps(model(64), ADAM, **{**PROBE, "data": DataLaw.zipf(64)}, replicas=2, virtual=4)
-    assert all("K / N = 2 classes per particle" in f.reason for f in found.values()), found
+    assert kappa._readout_ratio(model(16), 2) == 0.5 and kappa._readout_ratio(model(16, scaled=True), 2) == 0.5
+    assert kappa._readout_ratio(model(64, width=0), 2) == 0.0
+    found = first_steps(model(16), ADAM, **{**PROBE, "data": DataLaw.zipf(16)}, replicas=2, virtual=4)
+    assert found and all("K / N = 0.5 classes per particle" in f.reason for f in found.values()), found
 
 
 def test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance():
@@ -772,7 +772,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
 
         def loss(c):
             return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
-        return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0, False)
+        return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0)
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
@@ -785,6 +785,10 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
         b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
         stencils.append(math.fsum(b) / math.fsum(a))
     assert math.isclose(found.kappa, (4 * stencils[1] - stencils[0]) / 3)
+    a_2v = [(4 * a1 - a0) / 3 for a0, a1 in zip(*(
+        [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in (run(None, None, None, None, None, 16, s, None, None, None)
+                                                              for s in range(3, 9))] for i, h in enumerate((0.3, 0.15))))]
+    assert math.isclose(found.a, math.fsum(a_2v) / 6)
     assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
     assert found.ratio_bias != 0 and found.error >= abs(found.ratio_bias) + abs(found.bias)
     assert {KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS} <= set(found.stated)

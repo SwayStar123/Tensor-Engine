@@ -18,7 +18,7 @@ from tensor_engine.model_zoo.models import (gated_residual, gpt, multi_stream, p
 from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role_writes, shares, stream_sides
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.tp.kappa import FirstStep, first_steps
+from tensor_engine.tp.kappa import FirstStep, first_steps, ratio
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
@@ -548,22 +548,28 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
 
 
 def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
-    """The refused group's first step and ratio are undetermined with the refusal; its neighbour's ratio is determined,
-    paired over its replicas (here identical on both sides: exactly 1, no spread)."""
+    """The refused group's first step and ratio are undetermined with the refusal; its neighbour's ratio is the paired
+    one of its two first steps (`tp.kappa.ratio`), value, se and interval passed through."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
     refused = Undetermined("refused for the test")
-    determined = FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.0, 0.5, (), 0.0, (0, 1), 8,
-                           torch.ones(2, 12, dtype=torch.float64), torch.zeros(2, 3, dtype=torch.float64))
+    gen = torch.Generator().manual_seed(0)
+    replicas = 1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)
+    sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
+                       torch.zeros(16, 3, dtype=torch.float64))
+             for x in (replicas, replicas * (1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)))]
+    calls = iter(sides)
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",
-                        lambda *args, **kwargs: {"W_in": refused, "W": determined})
+                        lambda *args, **kwargs: {"W_in": refused, "W": next(calls)})
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
     assert part.groups["W_in"].first_step == refused
     (match,) = part.groups["W_in"].matches
     assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"source kappa: {refused.reason}"),
                                                                  None, None)
     (match,) = part.groups["W"].matches
-    assert match.first_step == part.groups["W"].first_step == determined
-    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (1.0, 0.0, (1.0, 1.0))
+    paired = ratio(*sides)
+    assert match.first_step == sides[0] and part.groups["W"].first_step == sides[1]
+    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (paired.value, paired.se, paired.bounds)
+    assert paired.se > 0 and paired.bounds[0] < paired.value < paired.bounds[1]
     assert KAPPA_AT_INIT in part.stated
 
 
