@@ -41,8 +41,10 @@ theorem witness_hyps : (∀ k, Measurable (phiW k)) ∧ (∀ k, PolyBounded (phi
     PolyBounded psiW ∧ (¬ ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (phiW 1) L p) ∧ ¬ Continuous psiW := by
   refine ⟨measurable_phiW, fun k => ⟨1, 0, fun u => ?_⟩,
     Measurable.ite (measurableSet_lt measurable_const (measurable_pi_apply _)) measurable_const measurable_const,
-    ⟨1, 0, fun u => by simp only [psiW, pow_zero, mul_one]; split_ifs <;> simp⟩, fun ⟨L, p, h⟩ => ?_, fun h => ?_⟩
+    ⟨1, 0, fun u => ?_⟩, fun ⟨L, p, h⟩ => ?_, fun h => ?_⟩
   · simp only [phiW, pow_zero, mul_one]
+    split_ifs <;> simp
+  · simp only [psiW, pow_zero, mul_one]
     split_ifs <;> simp
   · exact not_continuous_step (h.continuous.comp (continuous_pi fun _ => continuous_id))
   · exact not_continuous_step (h.comp (continuous_pi fun _ => continuous_id))

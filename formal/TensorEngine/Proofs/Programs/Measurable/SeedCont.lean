@@ -3,8 +3,8 @@
    A function of a Gram function Γ that reads only the entries below K and is continuous at the population Gram Γ_*
    stays within ε of its population value once every entry below K is within some δ > 0 of Γ_*
    (`exists_delta_of_continuousAt`). This applies to det Γ|_S (`continuous_detF`), the operator norm of
-   (Γ|_S)⁻¹ (`continuousAt_invNormF`) and q(Γ) = Γ_kk − Σ_j ((Γ|_S)⁻¹Γ_·k)_j Γ_jk (`continuousAt_qF`), the last two at an
-   invertible Γ_*|_S. The constants (5.17)–(5.21) are obtained this way rather than from Lemma 3.1's explicit
+   (Γ|_S)⁻¹ (`continuousAt_invNormF`) and q(Γ) = Γ_kk − Σ_j ((Γ|_S)⁻¹Γ_·k)_j Γ_jk (`continuousAt_qF`), the last two
+   at an invertible Γ_*|_S. The constants (5.17)–(5.21) are obtained this way rather than from Lemma 3.1's explicit
    bounds. -/
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import Mathlib.Analysis.CStarAlgebra.Matrix
@@ -123,7 +123,7 @@ lemma readsBelow_qF {k : ℕ} (hS : S ⊆ range k) : ReadsBelow (k + 1) (qF S k)
     unfold solveMat
     split_ifs with hj
     · congr 1
-      · exact congrArg _ (by ext a b; exact h _ (mem_range.1 (hS' a.2)) _ (mem_range.1 (hS' b.2)))
+      · exact congrArg _ (Matrix.ext fun a b => h _ (mem_range.1 (hS' a.2)) _ (mem_range.1 (hS' b.2)))
       · exact funext fun i => h _ (mem_range.1 (hS' i.2)) _ k.lt_succ_self
     · rfl
   unfold qF

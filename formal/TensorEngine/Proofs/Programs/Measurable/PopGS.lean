@@ -18,17 +18,6 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-/-- The normal equations: Σ_(j∈S) Γ_ij ((Γ|_S)⁻¹b)_j = b_i on S. -/
-lemma sum_mul_solveMat {Γ : ℕ → ℕ → ℝ} {S : Finset ℕ} (hS : IsUnit (gramMat Γ S).det) (b : ℕ → ℝ) {i : ℕ}
-    (hi : i ∈ S) : ∑ j ∈ S, Γ i j * solveMat Γ S b j = b i := by
-  have h : (gramMat Γ S * (gramMat Γ S)⁻¹) *ᵥ (fun i : S => b i) = fun i : S => b i := by
-    rw [mul_nonsing_inv _ hS, one_mulVec]
-  rw [← mulVec_mulVec] at h
-  rw [← sum_coe_sort S, ← congrFun h ⟨i, hi⟩]
-  refine sum_congr rfl fun j _ => ?_
-  rw [solveMat, dite_eq_left j.2]
-  rfl
-
 section Abstract
 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {N : ℕ} {c : ℕ → Fin N} {X : ℕ → E}
@@ -173,7 +162,8 @@ lemma coeFn_sum_smul {ι : Type*} (S : Finset ι) (β : ι → ℝ) (F : ι → 
     rw [h1, Pi.add_apply, h2, h3, sum_insert ha, Pi.smul_apply, smul_eq_mul]
 
 variable {hL2} in
-lemma inner_inpL2 (a b : ℕ) : ⟪inpL2 hL2 a, inpL2 hL2 b⟫ = popGram σ φ ν a b := congrFun (congrFun (gramB_inpL2 hL2) a) b
+lemma inner_inpL2 (a b : ℕ) : ⟪inpL2 hL2 a, inpL2 hL2 b⟫ = popGram σ φ ν a b :=
+  congrFun (congrFun (gramB_inpL2 hL2) a) b
 
 /-- The population regression residual x_s − Σ_(j∈R) β_j x_j in L²(ν), β = (Γ|_R)⁻¹(Γ_js)_j. -/
 def residL2 (R : Finset ℕ) (s : ℕ) : Lp ℝ 2 ν :=
@@ -194,7 +184,8 @@ lemma inner_residL2 {R : Finset ℕ} (hR : IsUnit (gramMat (popGram σ φ ν) R)
   simp only [residL2, inner_sub_left, sum_inner, real_inner_smul_left, inner_inpL2]
   rw [popGram, ← popGram, show popGram σ φ ν s i = popGram σ φ ν i s by simp only [popGram, mul_comm], ← hn,
     sub_eq_zero]
-  exact sum_congr rfl fun j _ => by rw [mul_comm, show popGram σ φ ν j i = popGram σ φ ν i j by simp only [popGram, mul_comm]]
+  exact sum_congr rfl fun j _ => by
+    rw [mul_comm, show popGram σ φ ν j i = popGram σ φ ν i j by simp only [popGram, mul_comm]]
 
 /-- E(x_s − Σ_(j∈R) β_j x_j)² = Γ_ss − Σ_(j∈R) β_j Γ_js. -/
 theorem integral_resid_sq {R : Finset ℕ} (hR : IsUnit (gramMat (popGram σ φ ν) R).det) (s : ℕ) :

@@ -28,6 +28,18 @@ def Envelope {k : ℕ} {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ
       |smoothK (fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) v a s u
         - smoothK (fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) v a' s' u| ≤ L u * (‖a - a'‖ + |s - s'|)
 
+/-- A Borel g with |g| ≤ C|b|, b continuous with ∫|b|¹² dN(0, 1) < ∞, is in L¹²(N(0, 1)). -/
+lemma memLp_twelve_of_abs_le {g b : ℝ → ℝ} (hg : Measurable g) (hb : Continuous b) {C : ℝ}
+    (hi : Integrable (fun x => |b x| ^ 12) (gaussianReal 0 1)) (h : ∀ x, |g x| ≤ C * |b x|) :
+    MemLp g 12 (gaussianReal 0 1) := by
+  have hm : MemLp b 12 (gaussianReal 0 1) := by
+    refine (integrable_norm_rpow_iff hb.aestronglyMeasurable (by norm_num) (by norm_num)).1 (hi.congr ?_)
+    refine Filter.Eventually.of_forall fun x => ?_
+    show |b x| ^ 12 = ‖b x‖ ^ (12 : ENNReal).toReal
+    rw [Real.norm_eq_abs, show (12 : ENNReal).toReal = ((12 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
+  exact hm.of_le_mul hg.aestronglyMeasurable (Filter.Eventually.of_forall fun x => by
+    simpa only [Real.norm_eq_abs] using h x)
+
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
 
 /-- A class T of tests closed enough for the induction step. -/

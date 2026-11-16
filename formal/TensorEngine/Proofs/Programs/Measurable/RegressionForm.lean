@@ -61,7 +61,9 @@ theorem newCoord_regression
     · have hck : c t' = c k := GenX.cls_eq_of_opp mat tr (hcu.trans hct) hc'
       unfold GenX.qd
       rw [ip_smul_left, ip_smul_left, hr, ip_comm,
-        (gs_orth c x k t' (by have := t'.isLt; omega) hck).1, mul_zero, mul_zero]
+        (gs_orth c x k t' (by
+          have := t'.isLt
+          omega) hck).1, mul_zero, mul_zero]
     · exact ip_zero_left _
   have hU : ∑ t ∈ range k, d t • x t = ∑ u ∈ range k,
       (if c u = oppClass mat tr k then ip (a u) r else 0) • gsDir c x u :=
@@ -132,7 +134,9 @@ theorem colOf_Fprog : ∀ (k : ℕ) (A : Fin n → Fin k → ℝ) (a : ℕ → F
       rw [Fin.sum_univ_eq_sum_range (fun s => gsL (cls mat tr) (GenX.xin X G) j s • GenX.gam mat tr X G
         (GenX.colOf fun i => Fin.snoc (α := fun _ => ℝ) (A i) (v i)) s)]
       exact sum_congr rfl fun s hs => by
-        rw [gam_congr_ans mat tr X fun t ht => (ha t (by have := mem_range.1 hs; omega)).symm]
+        rw [gam_congr_ans mat tr X fun t ht => (ha t (by
+          have := mem_range.1 hs
+          omega)).symm]
 
 /-- **Regression form of the resampled program** (P76 (2.9)–(2.10)): the new G-var of `resGen` at stage k + 1 is
     Σ_j c_j G_j + Σ_t d_t x_t + s_n Π_opp e for the fresh column e, under the projection and normal equations of

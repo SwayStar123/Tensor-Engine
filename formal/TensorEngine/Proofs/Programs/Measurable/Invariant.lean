@@ -61,11 +61,6 @@ lemma RestrictedAC.mono {Ω α ι : Type*} [MeasurableSpace Ω] [MeasurableSpace
 
 variable {mat tr σ φ}
 
-lemma mem_retained {k : ℕ} {ν : Measure (Fin k → ℝ)} {w : Fin (2 * M)} {j : ℕ}
-    (hj : j ∈ retained mat tr σ φ ν w) : j < k ∧ cls mat tr j = w := by
-  simp only [retained, Finset.mem_filter, Finset.mem_range] at hj
-  exact ⟨hj.1, hj.2.1⟩
-
 /-- **(5.2) at k + 1**: rows restrictedly absolutely continuous w.r.t. μ_k on Ω, R² integrable, and a measurable
     S ⊆ Ω of prefixes that are good (basis event with the population retained bases, s_n ≠ 0, leverages < 1)
     whenever q_* > 0: the rows at k + 1 are restrictedly absolutely continuous w.r.t. μ_(k+1) on S. -/
@@ -83,6 +78,7 @@ theorem restrictedAC_succ (hφ : ∀ a, Measurable (φ a)) {n k : ℕ} {Ω S : S
   rcases hq0.eq_or_lt with hq | hq
   · exact (resGen_restricted_ac_zero hφ hac hint hq.symm).mono (Set.preimage_mono hSΩ)
   · exact resGen_restricted_ac_limLaw (meas_rowX hφ)
-      hφ hS (fun j hj => mem_retained hj) (fun t ht => mem_retained ht) (hgood hq) (hac.mono hSΩ) hq
+      hφ hS (fun j hj => (mem_retained_iff.1 hj).imp_right And.left)
+      (fun t ht => (mem_retained_iff.1 ht).imp_right And.left) (hgood hq) (hac.mono hSΩ) hq
 
 end TensorEngine.Programs.Measurable

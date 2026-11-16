@@ -42,7 +42,8 @@ theorem sum_solveOn_eq_projU (e : Fin n → ℝ) :
   have hsol : (fun j : S => solveOn x S (fun i => ip (x i) e) j) = (Uᵀ * U)⁻¹ *ᵥ (Uᵀ *ᵥ e) := by
     funext j
     rw [solveOn, solveMat, dite_eq_left j.2, Subtype.coe_eta, hb,
-      show gramMat (fun i j => ip (x i) (x j)) S = gramOn x S from rfl, gramOn_eq_smul, inv_smul_of_ne_zero _ (inv_ne_zero hn0),
+      show gramMat (fun i j => ip (x i) (x j)) S = gramOn x S from rfl, gramOn_eq_smul,
+      inv_smul_of_ne_zero _ (inv_ne_zero hn0),
       inv_inv, smul_mulVec, mulVec_smul, smul_smul, mul_inv_cancel₀ hn0, one_smul]
   funext l
   rw [projU, ← mulVec_mulVec, ← mulVec_mulVec, ← hsol, Finset.sum_apply, ← sum_coe_sort S]

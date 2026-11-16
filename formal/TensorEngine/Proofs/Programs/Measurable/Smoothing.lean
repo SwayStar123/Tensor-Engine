@@ -141,8 +141,12 @@ theorem abs_smoothK_sub_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^ 
   have e2 : s' + (s - s') = s := by ring
   have key := abs_gauss_affine_sub_le (hfm u) (m := ⟪a', v u⟫) (dm := ⟪a - a', v u⟫)
     (M := C * gaussAbsMoment (p + 2) * ((|⟪a - a', v u⟫| + |s - s'|) / s₀)) (hs₀.trans_le hs')
-    (by rw [e2]; exact hs₀.trans_le hs) (mul_nonneg (mul_nonneg hC hm0) (div_nonneg (by positivity) hs₀.le))
-    (hint a' ha' s' (hs₀.trans_le hs').le hs'S) (by rw [e1, e2]; exact hint a ha s (hs₀.trans_le hs).le hsS)
+    (by
+      rw [e2]
+      exact hs₀.trans_le hs) (mul_nonneg (mul_nonneg hC hm0) (div_nonneg (by positivity) hs₀.le))
+    (hint a' ha' s' (hs₀.trans_le hs').le hs'S) (by
+      rw [e1, e2]
+      exact hint a ha s (hs₀.trans_le hs).le hsS)
     fun t ht => by
       have hst0 : s₀ ≤ s' + t * (s - s') := by nlinarith [ht.1, ht.2]
       have hstS : s' + t * (s - s') ≤ S := by nlinarith [ht.1, ht.2]

@@ -29,6 +29,17 @@ def solveMat (Γ : ℕ → ℕ → ℝ) (S : Finset ℕ) (b : ℕ → ℝ) (j : 
 lemma solveMat_of_not_mem {Γ : ℕ → ℕ → ℝ} {S : Finset ℕ} {b : ℕ → ℝ} {j : ℕ} (h : j ∉ S) :
     solveMat Γ S b j = 0 := dite_eq_right h
 
+/-- The normal equations: Σ_(j∈S) Γ_ij ((Γ|_S)⁻¹b)_j = b_i on S. -/
+lemma sum_mul_solveMat {Γ : ℕ → ℕ → ℝ} {S : Finset ℕ} (hS : IsUnit (gramMat Γ S).det) (b : ℕ → ℝ) {i : ℕ}
+    (hi : i ∈ S) : ∑ j ∈ S, Γ i j * solveMat Γ S b j = b i := by
+  have h : (gramMat Γ S * (gramMat Γ S)⁻¹) *ᵥ (fun i : S => b i) = fun i : S => b i := by
+    rw [mul_nonsing_inv _ hS, one_mulVec]
+  rw [← mulVec_mulVec] at h
+  rw [← sum_coe_sort S, ← congrFun h ⟨i, hi⟩]
+  refine sum_congr rfl fun j _ => ?_
+  rw [solveMat, dite_eq_left j.2]
+  rfl
+
 /-- The Gram matrix ⟨u_i, u_j⟩_n of the vectors indexed by a finset. -/
 abbrev gramOn (u : ℕ → Fin n → ℝ) (S : Finset ℕ) : Matrix S S ℝ := gramMat (fun i j => ip (u i) (u j)) S
 
@@ -44,13 +55,8 @@ lemma sum_range_solveMat {E : Type*} [AddCommMonoid E] [Module ℝ E] {Γ : ℕ 
 /-- On the retained vectors: ⟨Σ_{j∈S} d_j u_j, u_i⟩_n = b_i for d = (gram u S)⁻¹ b. -/
 lemma ip_solveOn {u : ℕ → Fin n → ℝ} {S : Finset ℕ} (hS : IsUnit (gramOn u S).det) (b : ℕ → ℝ) {i : ℕ}
     (hi : i ∈ S) : ip (∑ j ∈ S, solveOn u S b j • u j) (u i) = b i := by
-  have h : (gramOn u S * (gramOn u S)⁻¹) *ᵥ (fun i : S => b i) = fun i : S => b i := by
-    rw [mul_nonsing_inv _ hS, one_mulVec]
-  rw [← mulVec_mulVec] at h
-  rw [ip_sum_left, ← sum_coe_sort S, ← congrFun h ⟨i, hi⟩]
-  refine sum_congr rfl fun j _ => ?_
-  rw [ip_smul_left, solveOn, solveMat, dite_eq_left j.2, ip_comm, mul_comm]
-  rfl
+  rw [ip_sum_left, ← sum_mul_solveMat hS b hi]
+  exact sum_congr rfl fun j _ => by rw [ip_smul_left, ip_comm, mul_comm]
 
 /-- **Normal equations on the span**: d = (gram u S)⁻¹ b with b_i = ⟨v_i, r⟩_n satisfies
     ⟨Σ_{j∈S} d_j u_j, u_t⟩_n = ⟨v_t, r⟩_n for every t with (u_t, v_t) one combination of the retained (u_j, v_j). -/

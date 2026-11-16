@@ -28,7 +28,8 @@ def regVec (u : Fin k → ℝ) : EuclideanSpace ℝ (RegIdx mat tr σ φ ν) :=
   WithLp.toLp 2 (Sum.elim (fun j => eg u j) fun t => inp σ φ k t u)
 
 /-- The coefficients (c, d) on the retained bases. -/
-def regCoef (c d : ℕ → ℝ) : EuclideanSpace ℝ (RegIdx mat tr σ φ ν) := WithLp.toLp 2 (Sum.elim (fun j => c j) fun t => d t)
+def regCoef (c d : ℕ → ℝ) : EuclideanSpace ℝ (RegIdx mat tr σ φ ν) :=
+  WithLp.toLp 2 (Sum.elim (fun j => c j) fun t => d t)
 
 /-- The smoothed test F_*(u) = E f(u, m_*(u) + √q_* N). -/
 def smoothStar (f : (Fin (k + 1) → ℝ) → ℝ) : (Fin k → ℝ) → ℝ :=
@@ -67,7 +68,8 @@ lemma measurable_regVec : Measurable (regVec mat tr σ φ ν) :=
 /-- **(2.4)**: μ_(k+1) f = μ_k F_*. -/
 theorem integral_limLaw_succ {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
     (hint : Integrable f (limLaw mat tr σ φ (k + 1))) :
-    ∫ y, f y ∂(limLaw mat tr σ φ (k + 1)) = ∫ u, smoothStar mat tr σ φ (limLaw mat tr σ φ k) f u ∂(limLaw mat tr σ φ k) := by
+    ∫ y, f y ∂(limLaw mat tr σ φ (k + 1)) =
+      ∫ u, smoothStar mat tr σ φ (limLaw mat tr σ φ k) f u ∂(limLaw mat tr σ φ k) := by
   have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) hφm k
   have hst := measurable_stepRow (mat := mat) (tr := tr) (σ := σ) hφm (limLaw mat tr σ φ k)
   rw [limLaw] at hint ⊢

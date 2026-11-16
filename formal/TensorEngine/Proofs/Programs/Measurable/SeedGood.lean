@@ -41,10 +41,6 @@ lemma relRes_ae_zero (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) {s : ℕ} (hs : s
 lemma measurable_relRes (hφ : ∀ a, Measurable (φ a)) (s : ℕ) : Measurable (relRes mat tr σ φ ν s) :=
   (measurable_inp hφ k s).sub (Finset.measurable_sum _ fun j _ => (measurable_inp hφ k j).const_mul _)
 
-lemma mem_retained_iff {w : Fin (2 * M)} {j : ℕ} :
-    j ∈ retained mat tr σ φ ν w ↔ j < k ∧ cls mat tr j = w ∧ cholRec (cls mat tr) (popGram σ φ ν) j j ≠ 0 := by
-  simp [retained]
-
 lemma retained_subset_range (w : Fin (2 * M)) : retained mat tr σ φ ν w ⊆ range k := filter_subset _ _
 
 /-- **q_* = Γ_kk − Σ_j c_*j Γ_jk**. -/
@@ -200,7 +196,8 @@ theorem goodPrefix_of_seeds {n : ℕ} {f : Fin n → Fin k → ℝ}
       ∃ α : ℕ → ℝ, x t = ∑ j ∈ SU with j < t, α j • x j := fun t ht hc hm =>
     ⟨relCoef mat tr σ φ ν t, by
       rw [hzero t ht (by rwa [hc]), hc]⟩
-  have hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k := fun j hj => (mem_retained_iff.1 hj).imp_right And.left
+  have hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k := fun j hj =>
+    (mem_retained_iff.1 hj).imp_right And.left
   have hs := gsNrm_sq_eq_qF (cls mat tr) x hSX hspanX hC
   refine ⟨hspanX, hspanU, hC, hD, fun h0 => ?_, hlev⟩
   rw [h0, zero_pow two_ne_zero] at hs

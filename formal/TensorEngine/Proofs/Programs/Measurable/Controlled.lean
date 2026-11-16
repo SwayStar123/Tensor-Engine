@@ -79,6 +79,8 @@ lemma Controlled.comp {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Controlled f
     (hr : ∀ u, ‖r u‖ ≤ ‖u‖) : Controlled fun u => f (r u) := by
   obtain ⟨β, h0, h2, hb⟩ := hf.exists_bound
   obtain ⟨A, B, hA, hB, h⟩ := hb β le_rfl
-  exact ⟨A, B, β, h0, h2, fun u => (h (r u)).trans (by gcongr; exact hr u)⟩
+  exact ⟨A, B, β, h0, h2, fun u => (h (r u)).trans (by
+    gcongr
+    exact hr u)⟩
 
 end TensorEngine.Programs.Measurable

@@ -17,10 +17,6 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-lemma ofReal_div_sq_le (c : ℝ) {n : ℕ} (hn : 1 ≤ n) :
-    ENNReal.ofReal (c / n ^ 2) ≤ ENNReal.ofReal c / (n : ℝ≥0∞) ^ 2 := by
-  rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow (Nat.cast_nonneg n), ENNReal.ofReal_natCast]
-
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
 
 lemma weightLaw_initCol_preimage {n k : ℕ} {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S) :
@@ -51,7 +47,8 @@ theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
     condK mat tr (rowX σ φ) (retained mat tr σ φ ν (cls mat tr k)) (retained mat tr σ φ ν (oppClass mat tr k)) f
       (initCol E) i)|}
   have hfl : Limits.weightLaw n (k + 1) Fl ≤ ENNReal.ofReal (concG Hb η / n ^ 2) :=
-    cond_fluct_le (meas_rowX hφm) (hSm n) (fun j hj => mem_retained hj) (fun t ht => mem_retained ht)
+    cond_fluct_le (meas_rowX hφm) (hSm n) (fun j hj => (mem_retained_iff.1 hj).imp_right And.left)
+      (fun t ht => (mem_retained_iff.1 ht).imp_right And.left)
       (fun g hg => (hprop n g hg).1) (fun g hg => (hprop n g hg).2.1) hf (fun g hg => (hprop n g hg).2.2.1) hη
       fun g hg => (hprop n g hg).2.2.2.1
   have hsub : devEvent mat tr σ φ (k + 1) n f ε ⊆
@@ -86,7 +83,7 @@ theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
         (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _))
     _ ≤ CS / (n : ℝ≥0∞) ^ 2 + ENNReal.ofReal (concG Hb η) / (n : ℝ≥0∞) ^ 2 + CF / (n : ℝ≥0∞) ^ 2 := by
         rw [weightLaw_initCol_compl (hSm n), weightLaw_initCol_preimage hFsm]
-        exact add_le_add (add_le_add (hS n hn) (hfl.trans (ofReal_div_sq_le _ hn))) (hFr n hn)
+        exact add_le_add (add_le_add (hS n hn) (hfl.trans (Rate.ofReal_div_sq _ (by omega)).le)) (hFr n hn)
     _ = _ := by rw [ENNReal.add_div, ENNReal.add_div]
 
 /-- **The rate at k + 1 for q_* = 0** (P76 (5.9)): P_(k+1) f = P_k F_* on Ω_k almost surely. -/
@@ -105,13 +102,15 @@ theorem rate_succ_zero {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
     simp [Fs, smoothStar_apply, stepRow, zeroRow, hq, meanStar_of_qStar_eq_zero hint hq]
   refine ⟨A + CF, ENNReal.add_ne_top.2 ⟨hA, hCF⟩, fun n hn => ?_⟩
   have hsub : devEvent mat tr σ φ (k + 1) n f ε ⊆ (initCol ⁻¹' Ω n)ᶜ ∪ (initCol ⁻¹' Ω n ∩
-      {E | GenX.colOf (GenX.resGen mat tr (rowX σ φ) (k + 1) E) k ≠ ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k),
-        cStar mat tr σ φ (limLaw mat tr σ φ k) j • GenX.colOf (GenX.resGen mat tr (rowX σ φ) k fun i => Fin.init (E i)) j}) ∪
+      {E | GenX.colOf (GenX.resGen mat tr (rowX σ φ) (k + 1) E) k
+        ≠ ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ k) j
+          • GenX.colOf (GenX.resGen mat tr (rowX σ φ) k fun i => Fin.init (E i)) j}) ∪
       initCol ⁻¹' devEvent mat tr σ φ k n Fs ε := by
     intro E hE
     by_cases hEΩ : E ∈ initCol ⁻¹' Ω n
-    · by_cases hcol : GenX.colOf (GenX.resGen mat tr (rowX σ φ) (k + 1) E) k = ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ k)
-          (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ k) j • GenX.colOf (GenX.resGen mat tr (rowX σ φ) k fun i => Fin.init (E i)) j
+    · by_cases hcol : GenX.colOf (GenX.resGen mat tr (rowX σ φ) (k + 1) E) k
+          = ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ k) j
+            • GenX.colOf (GenX.resGen mat tr (rowX σ φ) k fun i => Fin.init (E i)) j
       · refine Or.inr ?_
         have hE' : ε ≤ _ := hE
         simp only [resGen_succ_row_of_col hcol, hμ] at hE'

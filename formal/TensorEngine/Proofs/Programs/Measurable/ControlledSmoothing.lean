@@ -133,8 +133,12 @@ theorem abs_smoothK_ctrl_sub_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u�
     simp only [ds]
     ring
   have key := abs_gauss_affine_sub_le (hfm u) (m := ⟪a', v u⟫) (dm := dm) (M := M) (hs₀.trans_le hs')
-    (by rw [e2]; exact hs₀.trans_le hs) hM0 (hint a' ha' s' (hs₀.trans_le hs').le hs'S)
-    (by rw [e1, e2]; exact hint a ha s (hs₀.trans_le hs).le hsS) fun t ht => by
+    (by
+      rw [e2]
+      exact hs₀.trans_le hs) hM0 (hint a' ha' s' (hs₀.trans_le hs').le hs'S)
+    (by
+      rw [e1, e2]
+      exact hint a ha s (hs₀.trans_le hs).le hsS) fun t ht => by
       have hst0 : s₀ ≤ s' + t * ds := by nlinarith [ht.1, ht.2]
       have hstS : s' + t * ds ≤ S := by nlinarith [ht.1, ht.2]
       have hmt : ⟪a', v u⟫ + t * dm = ⟪a' + t • (a - a'), v u⟫ := by

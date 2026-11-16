@@ -99,7 +99,8 @@ theorem exists_param_event {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
   rw [← regCoefN_eq_coefF] at ha
   have hsn : gsNrm (cls mat tr) x k = √(qF SX k fun a b => ip (x a) (x b)) := by
     have h0 : 0 ≤ gsNrm (cls mat tr) x k := Real.sqrt_nonneg _
-    rw [← gsNrm_sq_eq_qF (cls mat tr) x (fun j hj => mem_retained hj) hspanX hC, Real.sqrt_sq h0]
+    rw [← gsNrm_sq_eq_qF (cls mat tr) x (fun j hj => (mem_retained_iff.1 hj).imp_right And.left) hspanX hC,
+      Real.sqrt_sq h0]
   have hε1 : ε' ≤ 1 := (min_le_left _ _).trans (min_le_left _ _)
   have hε2 : ε' ≤ s₀ / 4 := (min_le_left _ _).trans (min_le_right _ _)
   have hε3 : ε' ≤ η / (3 * Lb) := min_le_right _ _

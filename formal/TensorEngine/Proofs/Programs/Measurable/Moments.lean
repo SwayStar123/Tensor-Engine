@@ -2,7 +2,8 @@
 
    Polynomially bounded functions form an algebra containing the constants, the coordinates and, for polynomially
    bounded φ, the inputs and m_*. The limit law μ_k has every polynomial moment E(1 + ‖u‖)^p < ∞
-   (`polyMoments_limLaw`): with |m_*(u)| ≤ A(1 + ‖u‖)^d, 1 + ‖(u, m_*(u) + √q_* z)‖ ≤ (1 + A + √q_*)(1 + ‖u‖)^(d+1)(1 + |z|).
+   (`polyMoments_limLaw`): with |m_*(u)| ≤ A(1 + ‖u‖)^d,
+   1 + ‖(u, m_*(u) + √q_* z)‖ ≤ (1 + A + √q_*)(1 + ‖u‖)^(d+1)(1 + |z|).
    So every Borel polynomially bounded function is μ_k-integrable. -/
 import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.Limits.Netsor

@@ -24,18 +24,13 @@ def OneOrientation {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) : Prop :=
 /-- A Borel g with |g(x)| ≤ C e^{E|x|^β} (E ≥ 0, 0 < β < 2) is in L¹²(N(0, 1)). -/
 lemma memLp_twelve_of_ctrl {g : ℝ → ℝ} (hg : Measurable g) {C E β : ℝ} (hE : 0 ≤ E) (hβ0 : 0 < β) (hβ2 : β < 2)
     (h : ∀ x, |g x| ≤ C * exp (E * |x| ^ β)) : MemLp g 12 (gaussianReal 0 1) := by
-  have hc : Continuous fun x : ℝ => exp (E * |x| ^ β) :=
-    continuous_exp.comp (continuous_const.mul (continuous_abs.rpow_const fun _ => Or.inr hβ0.le))
-  have hm : MemLp (fun x : ℝ => exp (E * |x| ^ β)) 12 (gaussianReal 0 1) := by
-    refine (integrable_norm_rpow_iff hc.aestronglyMeasurable (by norm_num) (by norm_num)).1 ?_
-    refine (integrable_subquad 0 (by positivity : 0 ≤ 12 * E) hβ0 hβ2).congr (Eventually.of_forall fun x => ?_)
-    have h12 : (12 : ℝ≥0∞).toReal = 12 := by norm_num
-    show |x| ^ 0 * exp (12 * E * |x| ^ β) = ‖exp (E * |x| ^ β)‖ ^ (12 : ℝ≥0∞).toReal
-    rw [pow_zero, one_mul, Real.norm_eq_abs, abs_of_pos (exp_pos _), h12, ← exp_mul]
-    ring_nf
-  exact (hm.const_mul C).of_le hg.aestronglyMeasurable (Eventually.of_forall fun x => by
-    rw [Real.norm_eq_abs, Real.norm_eq_abs]
-    exact (h x).trans (le_abs_self _))
+  have habs : ∀ x : ℝ, |exp (E * |x| ^ β)| = exp (E * |x| ^ β) := fun x => abs_of_pos (exp_pos _)
+  refine memLp_twelve_of_abs_le (b := fun x => exp (E * |x| ^ β)) hg (continuous_exp.comp (continuous_const.mul
+    (continuous_abs.rpow_const fun _ => Or.inr hβ0.le))) ((integrable_subquad 0 (by positivity : 0 ≤ 12 * E) hβ0
+    hβ2).congr (Eventually.of_forall fun x => ?_)) fun x => (habs x).symm ▸ h x
+  show |x| ^ 0 * exp (12 * E * |x| ^ β) = |exp (E * |x| ^ β)| ^ 12
+  rw [pow_zero, one_mul, habs, ← exp_nat_mul]
+  ring_nf
 
 lemma abs_eg_le {k : ℕ} (u : Fin k → ℝ) (j : ℕ) : |eg u j| ≤ ‖u‖ := by
   unfold eg
@@ -47,7 +42,9 @@ lemma abs_eg_le {k : ℕ} (u : Fin k → ℝ) (j : ℕ) : |eg u j| ≤ ‖u‖ :
 lemma abs_snoc_ctrl_le {k : ℕ} {f : (Fin (k + 1) → ℝ) → ℝ} {A B β : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B) (hβ : 0 ≤ β)
     (h : ∀ w, |f w| ≤ A * exp (B * ‖w‖ ^ β)) (u : Fin k → ℝ) (y : ℝ) :
     |f (Fin.snoc (α := fun _ => ℝ) u y)| ≤ A * exp (B * (‖u‖ + |y|) ^ β) :=
-  (h _).trans (by gcongr; exact norm_snoc_le u y)
+  (h _).trans (by
+    gcongr
+    exact norm_snoc_le u y)
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
   (h1 : OneOrientation mat tr)

@@ -191,7 +191,9 @@ lemma sum_eq_sum_gsDir {w : Fin N} {d ρ : ℕ → ℝ} (hd : ∀ t < k, d t ≠
         · rw [gsL_of_nrm_zero c x hn, zero_mul, zero_mul]
         by_cases hcu : c u = c t
         · rw [ip_sum_gsDir c x (fun s hs hb => (hβw s hs hb).trans (htw.symm.trans hcu.symm)) hn,
-            ite_eq_left (by have := mem_range.1 hu; omega)]
+            ite_eq_left (by
+              have := mem_range.1 hu
+              omega)]
         · rw [gsL_of_ne c x hcu, zero_mul, zero_mul]
       simp_rw [mul_sub, sum_sub_distrib]
       rw [← hL, hip t ht htw, sub_self]

@@ -78,6 +78,10 @@ def limLaw : (k : ℕ) → Measure (Fin k → ℝ)
 
 variable {mat tr σ φ}
 
+lemma mem_retained_iff {k : ℕ} {ν : Measure (Fin k → ℝ)} {w : Fin (2 * M)} {j : ℕ} :
+    j ∈ retained mat tr σ φ ν w ↔ j < k ∧ cls mat tr j = w ∧ cholRec (cls mat tr) (popGram σ φ ν) j j ≠ 0 := by
+  simp [retained]
+
 lemma measurable_inp (hφ : ∀ a, Measurable (φ a)) (k a : ℕ) : Measurable (inp σ φ k a) := by
   unfold inp
   split_ifs

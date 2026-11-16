@@ -19,15 +19,10 @@ open TensorEngine.Programs
 /-- A Borel g with |g(x)| ≤ C(1 + |x|)^p is in L¹²(N(0, 1)). -/
 lemma memLp_twelve_of_le {g : ℝ → ℝ} (hg : Measurable g) {C : ℝ} {p : ℕ} (h : ∀ x, |g x| ≤ C * (1 + |x|) ^ p) :
     MemLp g 12 (gaussianReal 0 1) := by
-  have hm : MemLp (fun x : ℝ => (1 + |x|) ^ p) 12 (gaussianReal 0 1) := by
-    refine (integrable_norm_rpow_iff (by fun_prop) (by norm_num) (by norm_num)).1 ?_
-    refine (Limits.integrable_one_add_abs_pow (12 * p) 1).congr (Eventually.of_forall fun x => ?_)
-    have h12 : (12 : ℝ≥0∞).toReal = ((12 : ℕ) : ℝ) := by norm_num
-    show (1 + |x|) ^ (12 * p) = ‖(1 + |x|) ^ p‖ ^ (12 : ℝ≥0∞).toReal
-    rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (by positivity : (0 : ℝ) ≤ 1 + |x|) p), h12, Real.rpow_natCast, ← pow_mul, mul_comm]
-  exact (hm.const_mul C).of_le hg.aestronglyMeasurable (Eventually.of_forall fun x => by
-    rw [Real.norm_eq_abs, Real.norm_eq_abs]
-    exact (h x).trans (le_abs_self _))
+  have habs : ∀ x : ℝ, |(1 + |x|) ^ p| = (1 + |x|) ^ p := fun x => abs_of_nonneg (by positivity)
+  refine memLp_twelve_of_abs_le hg (by fun_prop) ((Limits.integrable_one_add_abs_pow (12 * p) 1).congr
+    (Eventually.of_forall fun x => ?_)) fun x => (habs x).symm ▸ h x
+  simp only [habs, ← pow_mul, mul_comm p 12, NNReal.coe_one, mul_one]
 
 /-- c(1 + ‖u‖)^m is Borel and polynomially bounded. -/
 lemma measurable_polyBounded_pow {k : ℕ} (c : ℝ) (m : ℕ) :

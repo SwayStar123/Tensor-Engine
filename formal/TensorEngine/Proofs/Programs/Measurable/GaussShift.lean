@@ -37,7 +37,8 @@ lemma map_affine_gaussianReal (m s : ℝ) :
 lemma gaussianPDFReal_eq_gaussDens {s : ℝ} (hs : 0 < s) (m : ℝ) :
     gaussianPDFReal m (s ^ 2).toNNReal = gaussDens m s := by
   funext y
-  rw [gaussianPDFReal_def, gaussDens, Real.coe_toNNReal _ (sq_nonneg s), Real.sqrt_mul' _ (sq_nonneg s), Real.sqrt_sq hs.le]
+  rw [gaussianPDFReal_def, gaussDens, Real.coe_toNNReal _ (sq_nonneg s), Real.sqrt_mul' _ (sq_nonneg s),
+    Real.sqrt_sq hs.le]
 
 lemma gaussianReal_sq_eq_withDensity {s : ℝ} (hs : 0 < s) (m : ℝ) :
     gaussianReal m (s ^ 2).toNNReal = volume.withDensity (fun y => ENNReal.ofReal (gaussDens m s y)) := by
@@ -98,7 +99,9 @@ theorem abs_gauss_affine_sub_le {g : ℝ → ℝ} (hg : Measurable g) {m dm s ds
   set μ : ℝ → ℝ := fun t => m + t * dm
   set σ : ℝ → ℝ := fun t => s + t * ds
   have hσ : ∀ t ∈ Icc (0 : ℝ) 1, 0 < σ t := fun t ht => by
-    have h : σ t = (1 - t) * s + t * (s + ds) := by simp only [σ]; ring
+    have h : σ t = (1 - t) * s + t * (s + ds) := by
+      simp only [σ]
+      ring
     rw [h]
     rcases eq_or_lt_of_le ht.1 with h0 | h0
     · simp [← h0, hs]
@@ -131,7 +134,9 @@ theorem abs_gauss_affine_sub_le {g : ℝ → ℝ} (hg : Measurable g) {m dm s ds
     simp_rw [hpt]
     rw [← lintegral_affine_gaussianReal hσt (μ t) (by fun_prop)]
     refine (le_of_eq (lintegral_congr fun x => ?_)).trans (hM t ht')
-    have hx : (μ t + σ t * x - μ t) / σ t = x := by field_simp; ring
+    have hx : (μ t + σ t * x - μ t) / σ t = x := by
+      field_simp
+      ring
     rw [hx]
   have hlin : ∫⁻ y, ‖(gaussDens (m + dm) (s + ds) y - gaussDens m s y) * g y‖ₑ ≤ ENNReal.ofReal M := by
     calc ∫⁻ y, ‖(gaussDens (m + dm) (s + ds) y - gaussDens m s y) * g y‖ₑ

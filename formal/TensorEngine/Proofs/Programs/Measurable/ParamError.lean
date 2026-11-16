@@ -21,7 +21,8 @@ open TensorEngine.Programs
 theorem exists_delta_of_continuousAt₂ {E : Type*} [PseudoMetricSpace E] {K : ℕ}
     {F : (ℕ → ℕ → ℝ) → (ℕ → ℕ → ℝ) → E}
     (hF : ∀ Γ Γ' Ξ Ξ', (∀ a < K, ∀ b < K, Γ a b = Γ' a b ∧ Ξ a b = Ξ' a b) → F Γ Ξ = F Γ' Ξ')
-    {Γ₀ Ξ₀ : ℕ → ℕ → ℝ} (hc : ContinuousAt (fun p => F p.1 p.2) (gramExt K (gramRestr K Γ₀), gramExt K (gramRestr K Ξ₀)))
+    {Γ₀ Ξ₀ : ℕ → ℕ → ℝ}
+    (hc : ContinuousAt (fun p => F p.1 p.2) (gramExt K (gramRestr K Γ₀), gramExt K (gramRestr K Ξ₀)))
     {ε : ℝ} (hε : 0 < ε) :
     ∃ δ > 0, ∀ Γ Ξ, (∀ a < K, ∀ b < K, |Γ a b - Γ₀ a b| < δ ∧ |Ξ a b - Ξ₀ a b| < δ) →
       dist (F Γ Ξ) (F Γ₀ Ξ₀) < ε := by
