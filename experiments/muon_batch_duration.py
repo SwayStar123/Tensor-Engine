@@ -5,7 +5,9 @@ quadratic (`experiments.fuzz.quadratic`: g = c_D (W - W*) + sigma xi, xi iid Gau
 c_D ~ D^-1/2 at a fixed |W0 - W*|) the derived rule predicts the law of the final normalised loss
 |W_T - W*|^2 / |W0 - W*|^2 to be the same at every (B, D). Statistic per scale: z of the mean and of the log spread of
 the log final loss against the base point, its null the base point rerun on independent seed streams. Controls: lr
-~ B/D, constant lr, and the derived lr on a fixed curvature (off the iso-horizon family the engine refuses).
+~ B/D, constant lr, the derived lr on a fixed curvature (off the iso-horizon family the engine refuses), and the
+derived lr times (B/D)^(+-0.1) (`MUTANTS`): the statistic must resolve the exponent to `RESOLUTION`. The base lr sits
+below the optimum, where the final loss reads the lr to first order (at the optimum it is flat in it).
 
 Two setups (`SETUPS`, by momentum): 0.5, and the MUON preset's 0.95 at K0 = 2048 base steps, inside the rule's
 linear-response conditions at its offset's direction (`response_correction.response_conditions`).
@@ -36,7 +38,10 @@ SEEDS = 32                                  # stacked seeds per run
 THRESHOLD = 4.0                             # |z| above which a scale breaks invariance (chosen before any run)
 NULL_PAIRS = 8                              # independent base-vs-base pairs calibrating the statistic
 CONTROLS = {"lr ~ B/D": Mono.of(batch=1, tokens=-1), "constant lr": Mono()}
-ARMS = ("rule", *CONTROLS, "fixed curvature")
+RESOLUTION = Fraction(1, 10)                # the exponent error on B/D the statistic must resolve (`MUTANTS` break)
+MUTANTS = {f"rule (B/D)^{sign * RESOLUTION:+}": Mono.of(batch=sign * RESOLUTION, tokens=-sign * RESOLUTION)
+           for sign in (1, -1)}             # the rule's lr times (B/D)^(+-RESOLUTION): negative controls
+ARMS = ("rule", *CONTROLS, *MUTANTS, "fixed curvature")
 
 
 @dataclass(frozen=True)
@@ -97,20 +102,25 @@ def _filtered_at(setup: Setup, target: float) -> Setup:
 
 
 SETUPS = {
-    # 8 x 8, isotropic curvature ~ D^-1/2, Gaussian noise; past the isotropic finite-K transient (anisotropic noise:
-    # K0 >= 256); base lr 2^-3, set before the family was run; filtered A/sigma 1/2 at the box's largest corner
-    0.5: _filtered_at(Setup(0.5, Quadratic(), Condition(4, 64), ((1, 4), (1, 16), (4, 16), (16, 16)), -3), 0.5),
+    # 8 x 8, isotropic curvature ~ D^-1/2, Gaussian noise; the base at the box's largest B and smallest D, so every
+    # corner runs >= 64 steps, inside the rule's response conditions (`response_correction`); D at fixed B, then B at
+    # fixed D, D/B x16; filtered A/sigma 0.2 at the box's largest corner; base lr 2^-5, two octaves below the earlier
+    # family's 2^-3, where the mutants break (|z| >= 7.5 on seed set 0, rule 1.4)
+    0.5: _filtered_at(Setup(0.5, Quadratic(), Condition(16, 64), ((1, 4), (1, 16), (Fraction(1, 4), 1),
+                                                                  (Fraction(1, 16), 1)), -5), 0.2),
     # mean-to-noise per sample 0.025: noise-dominated after the filter at every point (`filtered_ratio`); D at fixed
-    # B, then B at fixed D, D/B x4; base lr 2^-7, the break-it grid's held-out optimum at K0 = 2048 (2^-6.8)
-    0.95: Setup(0.95, Quadratic(ratio=0.025), Condition(4, 2048), ((1, 4), (Fraction(1, 4), 1)), -7),
+    # B, then B at fixed D, D/B x4; base lr 2^-9, two octaves below the break-it grid's held-out optimum at K0 = 2048
+    # (2^-6.8), where the mutants break (|z| >= 5.8 on seed set 0, rule 2.0)
+    0.95: Setup(0.95, Quadratic(ratio=0.025), Condition(4, 2048), ((1, 4), (Fraction(1, 4), 1)), -9),
 }
 
 
 @functools.cache
 def log_losses(setup: Setup, arm: str, condition: Condition, seed: int) -> np.ndarray:
-    """Log final normalised losses of ``SEEDS`` shipped runs; ``arm``: "rule", a `CONTROLS` key or "fixed curvature"."""
+    """Log final normalised losses of ``SEEDS`` shipped runs; ``arm``: "rule", a `CONTROLS` or `MUTANTS` key or "fixed
+    curvature"."""
     lr = render(setup.chain, setup.quad, setup.base, setup.base, setup.training).rule.lr
-    mutant = {"lr": CONTROLS[arm] - lr} if arm in CONTROLS else None
+    mutant = {"lr": CONTROLS[arm] - lr} if arm in CONTROLS else {"lr": MUTANTS[arm]} if arm in MUTANTS else None
     quad = setup.fixed if arm == "fixed curvature" else setup.quad
     rendered = render(setup.chain, setup.quad, condition, setup.base, setup.training, mutant=mutant)
     return np.log(losses(rendered, quad, condition, setup.base, "lr", [setup.lr0_log2], SEEDS, seed)[0])
