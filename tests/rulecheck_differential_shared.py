@@ -52,6 +52,7 @@ import os
 import pickle
 import re
 import random
+from collections import Counter
 from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import quote
@@ -72,6 +73,7 @@ from tensor_engine.graph import Dim, Op, Param, Reduction, Tensor, _TensorSource
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
+from tests import gen_rulecheck_claims as claim_gen
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
@@ -97,6 +99,8 @@ from tensor_engine.primitives.feature_reduce import conformance_graph as feature
 from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
+from tensor_engine import rulelang
+from tensor_engine.rulelang import lean as rulelang_lean
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang.lean import camel
 from tensor_engine.rulelang.vocabulary import fixes_sums
@@ -3168,6 +3172,81 @@ def _encoding_witness(key, args, owner, values, fields):
         owner.attrs.update(saved)
 
 
+def _reading_shape(node):
+    """``node`` up to the names of the claims it reads: a claim stands for the data its exponent reading uses."""
+    if isinstance(node, rulelang.Claim):
+        c = getattr(claims, node.name)
+        data = (c.terms, c.constants, c.counts, c.terms_kind, c.power, c.term_constants)
+        return "Claim", data, node.present, _reading_shape(node.args)
+    if isinstance(node, (rulelang.Expr, rulelang.Cond, Str)):
+        return type(node).__name__, *(_reading_shape(value) for value in vars(node).values())
+    if isinstance(node, tuple):
+        return tuple(_reading_shape(value) for value in node)
+    return node
+
+
+def _lean_reading(text: str) -> str:
+    """Rendered Lean rule text with each claim reference replaced by its generated data (`Rules/Claims/`)."""
+    def data(match):
+        name = getattr(claims, match[1]).name
+        source = (claim_gen.TARGET / f"{claim_gen.module_name(name)}.lean").read_text(encoding="utf-8")
+        return "{ " + re.search(r"terms := .*?, constants := .*? \}", source)[0]
+    return re.sub(r"Claims\.(\w+)", data, text)
+
+
+@functools.cache
+def _equal_reading_flags(kind: str) -> frozenset[str]:
+    """The flags ``kind``'s rules read only to choose between arms with identical exponent readings: its rule set is
+    all its rules (Python and Lean), every `If` whose condition reads the flag has arms of one `_reading_shape`, the
+    generated Lean (`Rules/Gen.lean`) holds that `ite` with arms equal up to claim data (`Rules/Claims/`), and the
+    protocol parses the flag into the field the Lean flag reads."""
+    rs = primitives.PRIMITIVES[kind].rule_set
+    dispatch = rulelang_lean.dispatch()
+    if any(dispatch[d].get(kind) is not rs for d, roots in rs.roots() if roots):
+        return frozenset()
+    rules_dir = claim_gen.RULES
+    generated = (rules_dir / "Gen.lean").read_text(encoding="utf-8")
+    protocol = (rules_dir / "Protocol.lean").read_text(encoding="utf-8")
+    language = (rules_dir / "Lang.lean").read_text(encoding="utf-8")
+    names = {id(e): lean_name for lean_name, _, e in rulelang_lean.parts()}
+    nodes = [n for _, roots in rs.roots() for root in roots for n in walk(root)]
+    read, covered = Counter(), Counter()
+    for node in nodes:
+        if isinstance(node, rulelang.Flag):
+            read[node.name] += 1
+        if not isinstance(node, rulelang.If) or _reading_shape(node.then) != _reading_shape(node.orelse):
+            continue
+        unnamed = {k: v for k, v in names.items() if k != id(node)}
+        arms = [_lean_reading(rulelang_lean.expr(arm, names)) for arm in (node.then, node.orelse)]
+        if rulelang_lean.expr(node, unnamed) in generated and arms[0] == arms[1]:
+            covered.update(n.name for n in walk(node.cond) if isinstance(n, rulelang.Flag))
+    return frozenset(
+        flag for flag, count in read.items() if covered[flag] == count
+        and f'{camel(flag)} := bool f "{flag}"' in protocol and f"| .{camel(flag)} => env.op.{camel(flag)}" in language)
+
+
+def _equal_reading_exemption(key, args, owner, values) -> bool:
+    """Whether ``key``'s attribute is encoded and decides only choices between identical readings, in this context:
+    flipping it changes the op's encoded fields (`_op_fields`), each a flag of `_equal_reading_flags`."""
+    kind, attr = key
+    op = args[2]
+    pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
+    if owner is not op or pair is None or not _equal_reading_flags(kind):
+        return False
+    saved = op.attrs.copy()
+    encoded = []
+    try:
+        for value in pair:
+            op.attrs[attr] = value
+            encoded.append(_op_fields(op))
+    finally:
+        op.attrs.clear()
+        op.attrs.update(saved)
+    changed = {field for field in encoded[0].keys() | encoded[1].keys()
+               if encoded[0].get(field) != encoded[1].get(field)}
+    return bool(changed) and changed <= _equal_reading_flags(kind)
+
+
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     """A witness per (kind, attribute) the rules read. The calls stream through once: the first context of a key with
     a witness is kept, the others are dropped, so no more than a chunk of calls is in memory."""
@@ -3183,12 +3262,14 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
         ("delta_rule", "per"): ("head", "channel"),     # a per-head decay's gradient also sums the key channels
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
+        "slice": (False, True),
+        ("reshape", "position_index"): ((1, 0), (1, [0, 0])),        # an entry taken once / twice
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
               "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share"}
-    witnesses = {}
+    witnesses, exempt = {}, set()
     active_reads = [None]
     with _attribute_accesses(active_reads):
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
@@ -3196,7 +3277,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
             reads[key[0]].add(attr)
             if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
                 witnesses[key] = witness
-    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys()
+            elif key not in witnesses and key not in exempt and _equal_reading_exemption(key, args, owner, values):
+                exempt.add(key)     # owed no differing answer: it only chooses between identical readings
+    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys() - exempt
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
 
@@ -3265,6 +3348,39 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     monkeypatch.setattr(module, "_op_fields", discard)
     with pytest.raises(AssertionError, match="slots"):
         _assert_attribute_encoding({key: witness})
+
+
+@pytest.mark.parametrize("mutation", (None, "different_terms", "unencoded"))
+def test_equal_reading_choices_are_exempt_only_when_checked(monkeypatch, mutation):
+    """A selection's flags choose between claims of identical readings, so ``slice`` and ``position_index`` are owed no
+    differing answer. Not exempted: a choice between claims whose terms differ (a duplicated term: the backward's max,
+    so its answers, unchanged), or a flag the encoder drops."""
+    module = importlib.import_module(__name__)
+    op = next(op for op in selections_graph().ops if op.output.name == "repeated")
+    calls = []
+    for args in _attribute_rule_args({"forward": rules.forward, "backward": rules.backward}, op):
+        reads = {}
+        _instrument_attribute_call(args, reads)
+        calls.append((args, reads))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(calls))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    if mutation == "different_terms":
+        scatter = claims.RESHAPE_BACKWARD_SCATTER
+        monkeypatch.setattr(claims, "RESHAPE_BACKWARD_SCATTER",
+                            replace(scatter, terms=scatter.terms * 2, counts=(), terms_kind="alternatives"))
+    if mutation == "unencoded":
+        real = _op_fields
+        monkeypatch.setattr(module, "_op_fields", lambda op: {**real(op), "repeats_entries": "0"})
+    _equal_reading_flags.cache_clear()
+    try:
+        if mutation is None:
+            witnesses = _build_attribute_encoding_witnesses()
+            assert {("reshape", "slice"), ("reshape", "position_index")}.isdisjoint(witnesses)
+        else:
+            with pytest.raises(AssertionError, match=r"\('reshape', 'position_index'\)"):
+                _build_attribute_encoding_witnesses()
+    finally:
+        _equal_reading_flags.cache_clear()
 
 
 @pytest.mark.parametrize("dependency", ("upstream", "current", "other"))
