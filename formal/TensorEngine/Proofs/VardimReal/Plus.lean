@@ -458,7 +458,7 @@ private theorem input_gap {T : ℕ} {L : ℝ} (J : FeedbackProgram S T L) (hn : 
       ring
 
 /-- The vector gap is the executed matrix applied to the input gap. -/
-private theorem next_gap {k : ℕ} {K : ℝ} (hK0 : 0 ≤ K)
+theorem next_gap {k : ℕ} {K : ℝ} (hK0 : 0 ≤ K)
     (hK : ∀ v, ‖linearE (factor S n (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖)
     (G H : Fin k → ℕ → ℝ) :
     ‖(WithLp.toLp 2 fun i : Fin (n (S.outputClass k)) => next S n W G i - next (S.freeze α) n W H i)‖ ≤
