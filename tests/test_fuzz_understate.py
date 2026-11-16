@@ -1,15 +1,16 @@
 """The one-sided under-statement fuzzer (experiments/fuzz/understate.py): its judge on synthetic slopes against its
-null, a deterministic hunt on fixed seeds with its pipeline stages checked, and (slow) its calibrated bands and
-held-out false-positive rates on the conformance cases at both windows."""
+null, a deterministic hunt on fixed seeds with its pipeline stages checked, and (slow) its calibrated bands, held-out
+false-positive rates and pipeline rate on the conformance cases at the confirmation window (`CONFIRM_SPAN`)."""
 import dataclasses
 import json
+import os
 import random
 
 import numpy as np
 import pytest
 from scipy.stats import binomtest
 
-from experiments.fuzz import controls, gate, understate
+from experiments.fuzz import controls, gate, run, understate
 from experiments.fuzz.graphs import OPTIMIZERS, Recipe, build, random_recipe
 from experiments.fuzz.understate import CONFIRMATION, Finding
 from tensor_engine import provenance
@@ -23,7 +24,12 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 # 0.30 admits up to 2 fires: reached with probability 0.89 at a true rate of 0.05, and only 0.02 at 0.30, a rate it
 # is meant to reject.
 HELD_OUT_CEILING = 0.30
-SEEDS = (13, 29)        # two small recipes (13 and 11 steps), a few seconds each
+# The pipeline's ceiling is the same, chosen before it was measured: its confirmations are judged at alpha over all the
+# candidates the 23 runs produce, so a seed-noise fire is at most 0.05 per hunt; selection of finite-size bias above
+# the band at the narrow window can raise it, and 0.30 is where that would be a failure of the confirmation.
+PIPELINE_CEILING = 0.30
+SEEDS = (13, 29)        # two small `arch` recipes (13 and 11 steps), a few seconds each
+OPS_SEEDS = (3,)        # a small `ops` recipe with 4 screened candidates at the calibrated band
 
 
 def verdict(stat, judge=CONFIRMATION):
@@ -143,6 +149,18 @@ def test_an_unresolved_quantity_with_growth_above_the_band_is_a_candidate():
     assert verdict(synthetic(rng, slope(0.5), 0.02)).candidate
 
 
+def test_a_candidate_is_judged_on_the_under_sides_own_deciding_look():
+    """The under side agrees at the first look (8 seeds at -0.14, sd 0.02) while the shrinkage side stays open; the
+    later noisy seeds widen the final interval until growth + h exceeds the band, which the verdict's final look shows
+    but the under side, already closed, does not."""
+    rng = np.random.default_rng(0)
+    first, rest = synthetic(rng, slope(-0.14), 0.02, gate.LOOKS[0]), synthetic(rng, slope(0.14), 1.0, 16)
+    found = verdict(dataclasses.replace(first, values=first.values + rest.values))
+    assert found.verdict == "unresolved" and found.up is False
+    assert found.deviation + found.half_width > found.tolerance        # a final-look rule would flag it
+    assert not found.candidate
+
+
 def test_a_stored_confirmation_is_judged_at_the_candidate_count_it_is_read_at():
     rng = np.random.default_rng(8)
     band = CONFIRMATION.tolerance
@@ -160,6 +178,50 @@ def test_a_divergence_is_confirmed_by_diverging_again_or_firing_under():
         assert understate.confirms(flag, dataclasses.replace(flag, verdict=found)) == expected
     under = dataclasses.replace(flag, verdict="under")
     assert not understate.confirms(under, dataclasses.replace(under, verdict="diverged"))
+
+
+def reproducer_of(*entries, group=("forward", "linear", 1, "adam", "width")):
+    return {"group": list(group), "shrink": {"status": "minimal", "steps_before": 3, "steps_after": 2}, "recipe": {},
+            "describe": "%0 = input()", "confirmations": list(entries)}
+
+
+def entry_of(stat, verdict_name):
+    screened = dataclasses.replace(verdict(stat), verdict=verdict_name) if stat.reason is None else None
+    return {"screened": dataclasses.asdict(screened or Finding(stat.quantity, stat.name, stat.step, verdict_name, None,
+                                                               None, None, None, CONFIRMATION.tolerance)),
+            "stat": understate.encode_stat(stat)}
+
+
+def test_a_summary_ranks_under_confirmations_by_deviation_and_lists_divergences_apart():
+    rng = np.random.default_rng(10)
+    x = tuple(np.log(RATIOS))
+    nan = gate.SlopeStat("grad", "blown", 1, RATIOS, x, None, (), "non-finite or negative RMS [nan, 1.0]", "diverged",
+                         "width")
+    weak = dataclasses.replace(synthetic(rng, slope(0.3), 0.05), name="weak", quantity="forward")
+    strong = dataclasses.replace(synthetic(rng, slope(0.6), 0.05), name="strong", quantity="forward")
+    reproducers = [reproducer_of(entry_of(nan, "diverged"), entry_of(weak, "under"), entry_of(strong, "under"))]
+    s = understate.summary([], [], reproducers)
+    assert s["reproducers"][0]["current"] is False and len(s["reproducers"][0]["reproduced"]) == 3
+    text = understate.format_summary(s)
+    assert "tensor strong" in text and "tensor weak" not in text
+    assert "diverged tensor blown: non-finite or negative RMS" in text and "no longer confirmed" in text
+    assert "0 candidates screened, confirmed: 0 under, 0 diverged" in text
+
+
+def test_a_summary_counts_diverged_confirmations_apart_from_under_ones():
+    rng = np.random.default_rng(13)
+    x = tuple(np.log(RATIOS))
+    nan = gate.SlopeStat("grad", "blown", 1, RATIOS, x, None, (), "non-finite or negative RMS [nan, 1.0]", "diverged",
+                         "width")
+    strong = dataclasses.replace(synthetic(rng, slope(0.6), 0.05), name="strong", quantity="forward")
+    record = {"seed": 0, "generator": "arch", "status": "measured", "op_kinds": {}, "outcomes": [],
+              "recipe": random_recipe(random.Random(SEEDS[0])).to_json(), "runs": [
+        {"optimizer": "adam", "axis": "width", "counts": {}, "slack": 0, "findings": [
+            dataclasses.asdict(Finding("grad", "blown", 1, "diverged", None, None, None, None, 0.09)),
+            dataclasses.asdict(verdict(strong))]}]}
+    confirmation = {"seed": 0, "optimizer": "adam", "axis": "width",
+                    "confirmations": [entry_of(nan, "diverged"), entry_of(strong, "under")]}
+    assert understate.summary([record], [confirmation], [])["confirmed"] == {"under": 1, "diverged": 1}
 
 
 def test_an_unbuilt_recipe_is_counted_once_in_the_summary():
@@ -197,14 +259,27 @@ def test_a_hunt_writes_consistent_records_and_resumes(hunted):
     assert (out / understate.SEEDS_FILE).read_text() == again
 
 
-def test_every_candidate_has_a_stored_confirmation(hunted):
-    out, _ = hunted
-    records = understate.read_lines(out / understate.SEEDS_FILE)
-    confirmations = understate.read_lines(out / understate.CONFIRMS_FILE)
-    assert sum(len(c["confirmations"]) for c in confirmations) == understate.candidate_count(records)
-    reproducers = understate.read_lines(out / understate.REPRODUCERS_FILE)
-    text = understate.format_summary(understate.summary(records, confirmations, reproducers))
-    assert f"{understate.candidate_count(records)} candidates screened" in text
+def test_every_candidate_is_confirmed_on_the_wide_window_under_its_own_key(tmp_path):
+    understate.hunt(OPS_SEEDS, tmp_path, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2,
+                    isolate=False)
+    records = understate.read_lines(tmp_path / understate.SEEDS_FILE)
+    confirmations = understate.read_lines(tmp_path / understate.CONFIRMS_FILE)
+    candidates = {(r["seed"], f.key) for r in records for e in r["runs"] for f in understate.candidates(e)}
+    assert len(candidates) == understate.candidate_count(records) > 0
+    stored = {}
+    for c in confirmations:
+        for e in c["confirmations"]:
+            f = Finding(**e["screened"])
+            stat = understate.decode_stat(e["stat"])
+            assert stat.key == f.key and stat.ratios[-1] / stat.ratios[0] >= understate.CONFIRM_SPAN
+            assert stat.seeds == gate.LOOKS[-1]
+            stored[c["seed"], f.key] = stat
+    assert set(stored) == candidates
+    judged = understate.confirmed(records, confirmations)
+    assert all(len(g) == 6 and g[0] in OPS_SEEDS and g[4] == "adam" and g[5] == "width" for g in judged)
+    text = understate.format_summary(understate.summary(records, confirmations,
+                                                         understate.read_lines(tmp_path / understate.REPRODUCERS_FILE)))
+    assert f"{len(candidates)} candidates screened" in text
 
 
 def test_the_confirmation_measures_every_quantity_on_the_wide_window():
@@ -247,7 +322,8 @@ def stub_measurements(monkeypatch, seen=None):
 def test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds(tmp_path, monkeypatch):
     seen = []
     stub_measurements(monkeypatch, seen)
-    understate.hunt(SEEDS, tmp_path, generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=30)
+    understate.hunt(SEEDS, tmp_path, generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=30,
+                    isolate=False)
     records = understate.read_lines(tmp_path / understate.SEEDS_FILE)
     confirmations = understate.read_lines(tmp_path / understate.CONFIRMS_FILE)
     assert [len(c["confirmations"]) for c in confirmations] == [1, 1] and understate.candidate_count(records) == 2
@@ -256,12 +332,14 @@ def test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds(
     assert reproducer["shrink"]["status"] == "minimal"
     assert reproducer["shrink"]["steps_after"] <= reproducer["shrink"]["steps_before"]
     assert "%0 =" in reproducer["describe"] and Recipe.from_json(reproducer["recipe"]).steps
-    (screened, confirmed), = understate.reproduced(reproducer, 2)
+    (screened, confirmed, how), = understate.reproduced(reproducer, 2)
+    assert how == "under"
     assert confirmed.verdict == "under" and confirmed.tolerance == CONFIRMATION.tolerance and confirmed.measured > 0.4
     assert screened.tolerance == CONFIRMATION.tolerance
     assert ("confirm", understate.CONFIRM_OFFSET) in seen and ("confirm", understate.MINIMAL_OFFSET) in seen
     text = understate.format_summary(understate.summary(records, confirmations, [reproducer]))
-    assert "2 candidates screened, 2 confirmed" in text and "reconfirmed" in text and "tensor" in text
+    assert "2 candidates screened, confirmed: 2 under, 0 diverged" in text
+    assert "reconfirmed" in text and "tensor" in text
     json.dumps(reproducer)
 
 
@@ -301,7 +379,7 @@ def test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored(tmp_path, 
     monkeypatch.setattr(understate, "screen", screen)
     monkeypatch.setattr(understate, "confirm_stats", confirm_stats)
     understate.hunt(SEEDS, tmp_path / "probe", generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=10,
-                    plant="probe")
+                    plant="probe", isolate=False)
     lines = [len(understate.read_lines(tmp_path / "probe" / f)) for f in
              (understate.SEEDS_FILE, understate.CONFIRMS_FILE, understate.REPRODUCERS_FILE)]
     assert lines == [2, 2, 1] and Probe.entries == sum(lines) and not active
@@ -315,7 +393,7 @@ def test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored(tmp_path, 
     monkeypatch.setattr(understate, "screen", screen_in_real_plant)
     monkeypatch.setattr(understate, "confirm_stats", inner_confirm)
     understate.hunt(SEEDS[:1], tmp_path / "real", generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=3,
-                    plant="copy_axis_clt")
+                    plant="copy_axis_clt", isolate=False)
     assert seen_planted and all(seen_planted) and provenance.correlated_along is original
 
 
@@ -324,7 +402,7 @@ def test_a_crash_in_a_stage_is_recorded_not_raised(monkeypatch):
         raise RuntimeError("boom")
 
     recipe = random_recipe(random.Random(SEEDS[0])).to_json()
-    monkeypatch.setattr(understate, "check", boom)
+    monkeypatch.setattr(run, "check", boom)
     record = understate.screen_seed(SEEDS[0], ("arch",), (OPTIMIZERS["adam"],), ("width",))
     assert record["status"] == "crashed" and "boom" in record["message"] and record["recipe"] == recipe
     group = ("forward", "linear", 1, "adam", "width")
@@ -349,3 +427,65 @@ def test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds():
     for side in ("under", "over"):
         assert rates[side]["runs"][2][1] <= HELD_OUT_CEILING, (side, rates[side])
     assert not rates["left_out"], rates["left_out"]
+
+
+@pytest.mark.slow
+def test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs():
+    """Screen, candidates, wide re-measurement and `judge_entry` at the candidate count the held-out runs produce
+    (`understate.pipeline_rates`): the Clopper-Pearson upper bound of the fraction of runs with a confirmed candidate
+    (each a false positive) is at most `PIPELINE_CEILING`."""
+    rates = understate.pipeline_rates()
+    assert rates["runs"][2][1] <= PIPELINE_CEILING, rates
+
+
+# ----- a task that does not survive is a record ----------------------------------------------------------------------
+
+def test_a_lost_worker_is_that_tasks_record_and_the_others_complete():
+    """`os._exit(n)` kills the disposable worker as an OOM kill does: the task's record has status ``worker_lost``
+    under its identity, and the pool of tasks goes on."""
+    records = list(understate.isolated(os._exit, [3, 4], lambda task: {"id": task}, workers=2, seconds=120))
+    assert sorted(r["id"] for r in records) == [3, 4]
+    assert all(r["status"] == "worker_lost" and "code" in r["reason"] for r in records)
+
+
+def test_a_hunt_records_a_task_over_its_deadline_and_summarises_it(tmp_path):
+    understate.hunt(OPS_SEEDS, tmp_path, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), seconds=0.01)
+    (record,) = understate.read_lines(tmp_path / understate.SEEDS_FILE)
+    assert record["status"] == "timed_out" and record["seed"] == OPS_SEEDS[0] and record["runs"] == []
+    s = understate.summary([record], [], [])
+    assert list(s["refusals"].values()) == [1] and next(iter(s["refusals"]))[:2] == ("ops", "timed_out")
+    assert not (tmp_path / understate.CONFIRMS_FILE).read_text()
+
+
+def test_a_hunt_through_disposable_workers_matches_its_in_process_records(tmp_path):
+    """Seed 12 (`ops`, one candidate): the isolated hunt's seed record is the in-process one."""
+    inner = tmp_path / "in"
+    understate.hunt((12,), tmp_path / "iso", generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2)
+    understate.hunt((12,), inner, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2, isolate=False)
+    (a,), (b,) = (understate.read_lines(d / understate.SEEDS_FILE) for d in (tmp_path / "iso", inner))
+    assert {**a, "seconds": 0} == {**b, "seconds": 0}
+
+
+def test_a_recipe_over_the_element_budget_is_refused_before_it_runs(monkeypatch):
+    recipe = random_recipe(random.Random(SEEDS[0]))
+    top = gate.extended(understate.run.RATIOS, understate.CONFIRM_SPAN)[-1]
+    n = understate.largest_tensor(recipe, "width", top)
+    assert 0 < n <= understate.ELEMENT_BUDGET
+    monkeypatch.setattr(understate, "ELEMENT_BUDGET", n - 1)
+    with pytest.raises(understate.BudgetError, match="largest tensor at ratio 32"):
+        understate.confirm_stats(recipe, OPTIMIZERS["adam"], "width", understate.CONFIRM_OFFSET)
+    monkeypatch.setattr(understate, "ELEMENT_BUDGET", 1)      # the screen's top ratio is smaller: refuses at 1
+    record = understate.screen_seed(SEEDS[0], ("arch",), (OPTIMIZERS["adam"],), ("width",))
+    assert [r["status"] for r in record["runs"]] == ["rejected"] and "over the budget" in record["runs"][0]["message"]
+    assert "over the budget N" in record["runs"][0]["family"]
+
+
+def test_a_confirmation_over_the_budget_is_recorded_as_a_refusal(monkeypatch):
+    recipe = random_recipe(random.Random(SEEDS[0])).to_json()
+    monkeypatch.setattr(understate, "ELEMENT_BUDGET", 1)
+    flag = dataclasses.asdict(Finding("forward", "x", 1, "under", 0.0, 0.5, 0.5, 0.05, 0.09, up=True,
+                                      up_deviation=0.5, up_half_width=0.05))
+    record = {"seed": 0, "recipe": recipe, "runs": [{"optimizer": "adam", "axis": "width", "findings": [flag]}]}
+    out = understate.confirm_task((record, "adam", "width", None))
+    assert out["status"] == "rejected" and out["seed"] == 0 and "over the budget" in out["message"]
+    assert understate.summary([], [out], [])["confirmation_failures"] == [(0, "rejected", out["family"])]

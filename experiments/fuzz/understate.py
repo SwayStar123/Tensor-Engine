@@ -12,23 +12,20 @@ collapse below the derivation, an ``over``.
 its own: a side stops at its first look that fires (size - h > band) or agrees (size + h <= band), which is exactly the
 rule `gate.excess` inverts, so a band is the least one at which a run does not fire. `CONFIRMATION`'s bands are
 `gate.calibrate` on the one-sided excesses of the calibration half of the conformance cases on the window to
-`CONFIRM_SPAN` at the fuzz's gradient scale (`reselect`), their held-out false-positive rates measured at the
-conformance cases' own settings, not on fuzzed graphs (`held_out_rates`). Runs the window cannot measure are left out
-and named in the provenance (`unmeasurable`).
+`CONFIRM_SPAN` at the fuzz's gradient scale (`reselect`); runs the window cannot measure are left out and named in the
+provenance (`unmeasurable`). Their held-out false-positive rates (`held_out_rates`) are measured at the conformance
+cases' own settings, not on fuzzed graphs.
 
-The screen is a sensitive prefilter and claims no error rate: it measures on the narrower window (ratios to
-`gate.SPAN`) and judges with the confirmation's band, so finite-size bias there can exceed it. A quantity goes on to
-confirmation if it screens ``under`` (or ``diverged``), or is unresolved with growth + h above the band: a candidate.
-Calibrated on the narrow window the bands were 0.40 and 0.16, set by two pool/compression runs whose pooling is
-degenerate there (their wide window is unmeasurable); without them they would be 0.10 and 0.16, against 0.09 and 0.14
-at the wide window: the bias decays little with span (the next runs' excesses fall 5 to 15%), and one run
-(depth_stack/depth/muon, excess 0.22 and 0.18 there, 0.23 and 0.19 here) is above the band at both.
+The screen is a sensitive prefilter and claims no error rate: it measures on the narrower window (ratios to `gate.SPAN`,
+whose null is wider than the band: 0.40 / 0.16 when calibrated there) and judges with the same band. A candidate (the
+under side fired or is still open with growth + h above the band, or a divergence) is re-measured on fresh seeds at the
+wide window and confirmed only if `CONFIRMATION` fires ``under`` at level alpha / (candidates).
 
-Confirmation: a candidate is re-measured on fresh seeds at the wide window and is confirmed only if `CONFIRMATION`
-fires ``under`` at level alpha / (candidates). It controls seed noise and the winner's curse of picking candidates
-among many tests, at a band that absorbs the finite-size bias conformance cases show at that window. It does not
-control a bias that outlasts the window, a bug in the shared executor, or the choice of graphs. Confirmations keep
-their per-seed stats and are judged when read, with the current candidate count.
+What that controls: seed noise given a finite-size bias within the band. What it does not: selection enriches candidates
+for finite-size bias above the band at the narrow window, a bias that outlasts the wide one, a bug the two windows
+share, or the choice of graphs. The evidence for the rate at the operating point is `pipeline_rates`: this pipeline on
+the held-out conformance runs, where a confirmed ``under`` is a false positive. Random graphs have no ground-truth null
+and may differ. Confirmations keep their per-seed stats and are judged when read, at the current candidate count.
 
     python -m experiments.fuzz.understate hunt --seeds 0:200 --generator ops,arch --out results/fuzz/understate
     python -m experiments.fuzz.understate summarize --out results/fuzz/understate
@@ -36,29 +33,37 @@ their per-seed stats and are judged when read, with the current candidate count.
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import random
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
+from tensor_engine import validate
 from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.torch_model import Shape
 
 from . import controls, gate, ops, run
 from .gate import SlopeStat, Verdict, _looks, half_width
-from .graphs import OPTIMIZERS, Recipe, build, check, measure_kwargs, random_recipe, refusal_family
+from .graphs import OPTIMIZERS, Recipe, build, measure_kwargs, random_recipe, refusal_family
 from .graphs import axes as recipe_axes
-from .run import SEEDS_FILE, budgeted_shrink, decode_stat, encode_stat, failure_record, op_kinds, read_lines
+from .run import (SEEDS_FILE, append_lines, budgeted_shrink, check_config, decode_stat, encode_stat, failure_record,
+                  op_kinds, read_lines)
 
 CONFIRM_SPAN = 32           # the confirmation's ratios reach this multiple of the first (64: 16x the calibration cost)
 CONFIRM_OFFSET = 1000       # its seeds start here, disjoint from the screen's (0..LOOKS[-1]) and the minimal one's
 MINIMAL_OFFSET = 2000
+# A recipe whose largest tensor at a window's top ratio has more elements than this is refused before it is run. Peak
+# memory of one confirmation (ops seeds 20-49 at 32x, one thread): 0.74 GB with nothing, about +0.3 GB per 4M-element
+# tensor, 2.7 GB for the one 67M-element tensor seen; 16M keeps four workers near 2 GB each on a 15 GB box.
+ELEMENT_BUDGET = 2 ** 24
+TASK_SECONDS = 1800         # the deadline of one isolated task (a screen of a seed, a confirmation, a reproducer)
 FLAGS = ("under", "diverged")
 VERDICTS = ("agree", "under", "over", "diverged", "unresolved", "unobservable")
 CONFIRMS_FILE, REPRODUCERS_FILE = "confirms.jsonl", "reproducers.jsonl"
@@ -82,12 +87,16 @@ def shrinkage(s: SlopeStat, deviation: float) -> float:
 @dataclass(frozen=True)
 class Finding(Verdict):
     slack: bool = False     # an agreeing bound whose open side is beyond its band (`Verdict.side`)
+    up: bool | None = None  # the under side's own state: fired, agreed (False) or open (None)
+    up_deviation: float | None = None       # its deciding (or last) look's mean X and half-width
+    up_half_width: float | None = None
 
     @property
     def candidate(self) -> bool:
-        """Whether the quantity may be under-stated: flagged, or unresolved with growth + h above the band."""
-        return self.verdict in FLAGS or (self.verdict == "unresolved" and self.side != LOWER
-                                         and self.deviation + self.half_width > self.tolerance)
+        """Whether the quantity may be under-stated: it diverged, or its under side fired or is open with growth + h
+        above the band at its own deciding look."""
+        return self.verdict == "diverged" or (self.up is not False and self.up_deviation is not None
+                                              and self.up_deviation + self.up_half_width > self.tolerance)
 
     @property
     def key(self) -> tuple[str, str, int]:
@@ -127,9 +136,9 @@ class OneSided(gate.Gate):
                        ("unresolved", len(looks) - 1))
         slack = verdict == "agree" and (-means[at] - hs[at] > self.over_tolerance if s.side == UPPER else
                                         means[at] - hs[at] > self.tolerance if s.side == LOWER else False)
-        return Finding(s.quantity, s.name, s.step, verdict, s.engine, s.measured, means[at], hs[at],
-                       self.over_tolerance if verdict == "over" else self.tolerance, calibrated=calibrated,
-                       seeds=looks[at][0], side=s.side, slack=slack)
+        return Finding(s.quantity, s.name, s.step, verdict, s.engine, s.measured, means[at], hs[at], self.tolerance,
+                       calibrated=calibrated, seeds=looks[at][0], side=s.side, slack=slack, up=up,
+                       up_deviation=means[up_at], up_half_width=hs[up_at])
 
 
 def judge_entry(entry: dict, scale: int, judge: OneSided | None = None) -> Finding | None:
@@ -141,10 +150,18 @@ def judge_entry(entry: dict, scale: int, judge: OneSided | None = None) -> Findi
     return replace(judge, alpha=judge.alpha / max(scale, 1)).judge([decode_stat(entry["stat"])])[0]
 
 
+def confirmation_kind(screened: Finding, found: Finding | None) -> str | None:
+    """How a confirmation's finding confirms a screened candidate: ``under``, or ``diverged`` again for a divergence;
+    None if it does not."""
+    if found is None:
+        return None
+    if found.verdict == "under":
+        return "under"
+    return "diverged" if found.verdict == screened.verdict == "diverged" else None
+
+
 def confirms(screened: Finding, found: Finding | None) -> bool:
-    """Whether a confirmation's finding confirms a screened candidate: ``under``, or ``diverged`` again for a
-    divergence."""
-    return found is not None and (found.verdict == "under" or found.verdict == screened.verdict == "diverged")
+    return confirmation_kind(screened, found) is not None
 
 
 # ----- calibration ------------------------------------------------------------------------------------------------
@@ -213,19 +230,45 @@ CONFIRMATION = OneSided(0.09, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compr
                         frozenset({"depth", "experts", "groups", "width"}), over_tolerance=0.14)
 
 
+class BudgetError(ValueError):
+    """A recipe too large to run at a window's top ratio (a refusal, recorded with its family)."""
+
+
+def largest_tensor(recipe: Recipe, axis: str, ratio: float) -> int:
+    """The element count of the recipe's largest tensor along ``axis`` at ``ratio``: an activation with its batch and
+    positions, or a parameter."""
+    graph, kwargs = build(recipe), measure_kwargs(recipe)
+    shape = Shape(kwargs["base"], validate._ratios(axis, ratio), kwargs["base_depth"])
+    lead = kwargs["batch"] * validate._positions(kwargs["seq"], kwargs["positions"], shape.ratios)
+
+    def size(dims) -> int:
+        return math.prod(shape.size(graph, d.name) for d in dims)
+
+    return max([lead * size(t.dims) for t in graph.tensors.values()]
+               + [size(op.param.shape) for op in graph.ops if op.param is not None])
+
+
+def check_budget(recipe: Recipe, axis: str, ratio: float) -> None:
+    if (n := largest_tensor(recipe, axis, ratio)) > ELEMENT_BUDGET:
+        raise BudgetError(f"largest tensor at ratio {ratio} has {n} elements, over the budget {ELEMENT_BUDGET}")
+
+
 # ----- screening and confirming -----------------------------------------------------------------------------------
 
 def screen(recipe: Recipe, optimizer, axis: str, judge: OneSided = CONFIRMATION) -> list[Finding]:
-    """The recipe's findings at the screen's operating point, seeds added while a quantity is pending."""
-    stats = gate.slopes(lambda: build(recipe), optimizer, axis, ratios=run.RATIOS, gate=judge,
-                        gradient_scale=run.GRADIENT_SCALE, **measure_kwargs(recipe))
-    return judge.judge(stats)
+    """The recipe's findings at the screen's operating point, seeds added while a quantity is pending; `BudgetError` if
+    it is too large at the top ratio."""
+    check_budget(recipe, axis, run.RATIOS[-1])
+    return judge.judge(run.stats(recipe, optimizer, axis, judge))
 
 
 def confirm_stats(recipe: Recipe, optimizer, axis: str, seed_offset: int,
                   judge: OneSided = CONFIRMATION) -> list[SlopeStat]:
-    """Every quantity re-measured on fresh seeds at every look, on the window to `CONFIRM_SPAN`."""
-    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=gate.extended(run.RATIOS, CONFIRM_SPAN),
+    """Every quantity re-measured on fresh seeds at every look, on the window to `CONFIRM_SPAN` (`BudgetError` if the
+    recipe is too large at its top ratio)."""
+    ratios = gate.extended(run.RATIOS, CONFIRM_SPAN)
+    check_budget(recipe, axis, ratios[-1])
+    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=ratios,
                        looks=judge.looks, seed_offset=seed_offset, gradient_scale=run.GRADIENT_SCALE,
                        **measure_kwargs(recipe))
 
@@ -265,15 +308,20 @@ def hunt_config(generators, optimizers, axes, plant=None) -> dict:
             "band": [CONFIRMATION.tolerance, CONFIRMATION.over_tolerance]}
 
 
+def blank_record(seed: int, generators: Sequence[str], optimizers, axes: Sequence[str], plant: str | None) -> dict:
+    return {"seed": seed, "generator": generators[seed % len(generators)],
+            "config": hunt_config(generators, optimizers, axes, plant), "status": "measured", "kinds": [],
+            "op_kinds": {}, "axes": [], "outcomes": [], "runs": []}
+
+
 def screen_seed(seed: int, generators: Sequence[str], optimizers, axes: Sequence[str],
                 plant: str | None = None) -> dict:
     """One recipe from generator ``generators[seed % len]``: its outcome under each optimizer and, per derived
-    optimizer and axis, its verdict counts and non-agreeing findings. ``status``: "measured", "unbuilt" or "crashed"
-    (the generator, or reading the built graph, raised: ``message`` and ``family``)."""
+    optimizer and axis, its verdict counts and non-agreeing findings. ``status``: "measured", "unbuilt", "crashed"
+    (the generator, or reading the built graph, raised: ``message`` and ``family``), or, from `isolated`, "timed_out"
+    and "worker_lost" (``reason``)."""
     start = time.time()
-    record = {"seed": seed, "generator": generators[seed % len(generators)],
-              "config": hunt_config(generators, optimizers, axes, plant), "status": "measured", "op_kinds": {},
-              "outcomes": [], "runs": []}
+    record = blank_record(seed, generators, optimizers, axes, plant)
     with planted(plant):
         try:
             _screen(record, optimizers, axes)
@@ -286,26 +334,14 @@ def screen_seed(seed: int, generators: Sequence[str], optimizers, axes: Sequence
 def _screen(record: dict, optimizers, axes: Sequence[str]) -> None:
     recipe = GENERATORS[record["generator"]](random.Random(record["seed"]))
     record["recipe"] = recipe.to_json()
-    try:
-        graph = build(recipe)
-    except Exception:       # `check` records the build failure under every optimizer
-        graph, record["status"] = None, "unbuilt"
-    if graph is not None:
-        record["op_kinds"] = op_kinds(graph)
-    for outcome in check(recipe, optimizers):
-        entry = {"optimizer": outcome.optimizer, "status": outcome.status, "message": outcome.message[:2000]}
-        record["outcomes"].append(entry | ({} if outcome.status == "derived" else
-                                           {"family": refusal_family(outcome.message)}))
-        if outcome.status != "derived" or record["status"] != "measured":
-            continue
-        for axis in (a for a in recipe_axes(recipe) if a in axes):
-            try:
-                found = screen(recipe, OPTIMIZERS[outcome.optimizer], axis)
-                result = {"counts": dict(Counter(f.verdict for f in found)), "slack": sum(f.slack for f in found),
-                          "findings": [asdict(f) for f in found if f.verdict not in ("agree", "unobservable")]}
-            except Exception as e:
-                result = failure_record(e)
-            record["runs"].append({"optimizer": outcome.optimizer, "axis": axis, **result})
+    run.prepare(record, recipe, axes)
+
+    def measure(optimizer, axis) -> dict:
+        found = screen(recipe, optimizer, axis)
+        return {"counts": dict(Counter(f.verdict for f in found)), "slack": sum(f.slack for f in found),
+                "findings": [asdict(f) for f in found if f.verdict not in ("agree", "unobservable")]}
+
+    run.measure_recipe(record, recipe, optimizers, measure)
 
 
 def _screen_task(args) -> dict:
@@ -334,20 +370,23 @@ def confirm_task(args) -> dict:
         return head | failure_record(e)
 
 
+def confirmed(records: list[dict], confirmations: list[dict]) -> set[tuple]:
+    """{(seed, quantity, op kind, step, optimizer, axis)} of the candidates the stored confirmations confirm, judged at
+    the current candidate count."""
+    kinds, scale = {r["seed"]: r["op_kinds"] for r in records}, candidate_count(records)
+    return {(c["seed"], f.quantity, kinds[c["seed"]].get(f.name), f.step, c["optimizer"], c["axis"])
+            for c in confirmations for e in c.get("confirmations", ())
+            if confirms(f := Finding(**e["screened"]), judge_entry(e, scale))}
+
+
 def confirmed_groups(records: list[dict], confirmations: list[dict]) -> dict[tuple, dict]:
-    """{(quantity, op kind, step, optimizer, axis): the smallest recipe (fewest steps, then lowest seed) of a record
-    with a confirmed candidate of it}, the confirmations judged at the current candidate count."""
-    by_seed, scale = {r["seed"]: r for r in records}, candidate_count(records)
-    best: dict[tuple, tuple] = {}
-    for c in confirmations:
-        record = by_seed[c["seed"]]
-        for entry in c.get("confirmations", ()):
-            f = Finding(**entry["screened"])
-            if confirms(f, judge_entry(entry, scale)):
-                group = (f.quantity, record["op_kinds"].get(f.name), f.step, c["optimizer"], c["axis"])
-                rank = (len(Recipe.from_json(record["recipe"]).steps), record["seed"])
-                if group not in best or rank < best[group][0]:
-                    best[group] = rank, record["recipe"]
+    """{(quantity, op kind, step, optimizer, axis): the smallest recipe (fewest steps, then lowest seed) of a seed
+    with a `confirmed` candidate of it}."""
+    by_seed, best = {r["seed"]: r for r in records}, {}
+    for seed, *group in confirmed(records, confirmations):
+        rank = (len(Recipe.from_json(by_seed[seed]["recipe"]).steps), seed)
+        if tuple(group) not in best or rank < best[tuple(group)][0]:
+            best[tuple(group)] = rank, by_seed[seed]["recipe"]
     return {group: recipe for group, (_, recipe) in best.items()}
 
 
@@ -374,58 +413,92 @@ def reproducer_task(args) -> dict:
         return record | failure_record(e)
 
 
-def reproduced(reproducer: dict, scale: int) -> list[tuple[Finding, Finding]]:
-    """(screened, confirmation) of a reproducer's candidate tensors that the fresh seeds confirm, each judged at
+def reproduced(reproducer: dict, scale: int) -> list[tuple[Finding, Finding, str]]:
+    """(screened, confirmation, how) of a reproducer's candidate tensors that the fresh seeds confirm, each judged at
     level alpha / (``scale`` x the reproducer's tensors)."""
     entries = reproducer.get("confirmations", ())
     judged = [(Finding(**e["screened"]), judge_entry(e, scale * len(entries))) for e in entries]
-    return [(f, c) for f, c in judged if confirms(f, c)]
+    return [(f, c, kind) for f, c in judged if (kind := confirmation_kind(f, c))]
 
 
-def _append(path: Path, fn, tasks: list, workers: int) -> None:
-    """The results of ``fn`` over ``tasks``, one JSON line each, as they complete."""
-    with path.open("a") as f:
-        for result in run._map(fn, tasks, workers):
-            f.write(json.dumps(result) + "\n")
-            f.flush()
+def isolated(fn, tasks: list, head: Callable, workers: int, seconds: float = TASK_SECONDS) -> Iterator[dict]:
+    """``fn``'s record of each task, run in its own disposable process (`run.timed_record`), ``workers`` at a time as
+    they complete. A deadline, a lost worker (an OOM kill) or a crash is that task's record, over ``head(task)``'s
+    identity: never the hunt's end."""
+    def one(task) -> dict:
+        return {**head(task), **run.timed_record(fn, (task,), seconds)}
+
+    with ThreadPoolExecutor(workers) as pool:
+        yield from (future.result() for future in as_completed([pool.submit(one, task) for task in tasks]))
 
 
 def hunt(seeds, out: Path, *, generators: Sequence[str] = ("arch", "ops"),
          optimizers=tuple(OPTIMIZERS[n] for n in ("adam", "sgd")), axes: Sequence[str] = ("width",), workers: int = 1,
-         budget: int = run.SHRINK_BUDGET, plant: str | None = None) -> None:
+         budget: int = run.SHRINK_BUDGET, plant: str | None = None, isolate: bool = True,
+         seconds: float = TASK_SECONDS) -> None:
     """Screen the seeds not yet in ``out``, confirm every screened candidate, minimise one recipe per confirmed group
     (each stage resumable, one JSON line per task); with ``plant`` (a `controls.CONTROLS` name) every stage runs under
-    it."""
+    it. With ``isolate`` each task runs in a disposable process with a deadline of ``seconds`` (`isolated`); a lost
+    or timed-out task is recorded, not retried."""
+    def run_tasks(fn, tasks, head):
+        return isolated(fn, tasks, head, workers, seconds) if isolate else run._map(fn, tasks, workers)
+
     out.mkdir(parents=True, exist_ok=True)
-    config = hunt_config(generators, optimizers, axes, plant)
-    existing = read_lines(out / SEEDS_FILE)
-    if mixed := [r["seed"] for r in existing if r["config"] != config]:
-        raise ValueError(f"{out / SEEDS_FILE} holds seeds {mixed[:5]} run with another config than {config}: "
-                         "use a new --out")
-    have = {r["seed"] for r in existing}
-    _append(out / SEEDS_FILE, _screen_task,
-            [(s, generators, optimizers, axes, plant) for s in seeds if s not in have], workers)
-    records = read_lines(out / SEEDS_FILE)
+    seeds_path = out / SEEDS_FILE
+    have = check_config(read_lines(seeds_path), hunt_config(generators, optimizers, axes, plant), seeds_path)
+    todo = [(s, generators, optimizers, axes, plant) for s in seeds if s not in have]
+    append_lines(seeds_path, run_tasks(_screen_task, todo, lambda t: blank_record(t[0], t[1], t[2], t[3], t[4])))
+    records = read_lines(seeds_path)
     done = {(c["seed"], c["optimizer"], c["axis"]) for c in read_lines(out / CONFIRMS_FILE)}
-    _append(out / CONFIRMS_FILE, confirm_task,
-            [(r, e["optimizer"], e["axis"], plant) for r in records for e in r["runs"]
-             if candidates(e) and (r["seed"], e["optimizer"], e["axis"]) not in done], workers)
+    todo = [(r, e["optimizer"], e["axis"], plant) for r in records for e in r["runs"]
+            if candidates(e) and (r["seed"], e["optimizer"], e["axis"]) not in done]
+    append_lines(out / CONFIRMS_FILE, run_tasks(confirm_task, todo, lambda t: {
+        "seed": t[0]["seed"], "optimizer": t[1], "axis": t[2], "confirmations": []}))
     groups = confirmed_groups(records, read_lines(out / CONFIRMS_FILE))
     have = {tuple(r["group"]) for r in read_lines(out / REPRODUCERS_FILE)}
-    _append(out / REPRODUCERS_FILE, reproducer_task,
-            [(g, recipe, budget, plant) for g, recipe in sorted(groups.items(), key=str) if g not in have], workers)
+    todo = [(g, recipe, budget, plant) for g, recipe in sorted(groups.items(), key=str) if g not in have]
+    append_lines(out / REPRODUCERS_FILE, run_tasks(reproducer_task, todo, lambda t: {"group": list(t[0])}))
+
+
+# ----- the pipeline rate at the operating point ------------------------------------------------------------------
+
+def _pipeline_task(args) -> dict[str, list[dict]]:
+    """Per held-out run of a kind: the stored confirmations of its screened candidates, as the hunt makes them."""
+    kind, seed_offset, judge = args
+    wide = {r.name: r for r in window_runs([kind], CONFIRM_SPAN, CONFIRM_OFFSET)}
+    out = {}
+    for r in window_runs([kind], gate.SPAN, seed_offset):
+        screened = [f for f in judge.judge(r.trusted_slopes(judge)) if f.candidate]
+        out[r.name] = _entries(screened, wide[r.name].trusted_slopes()) if screened else []
+    return out
+
+
+def pipeline_rates(judge: OneSided = CONFIRMATION, seed_offset: int = gate.LOOKS[-1], workers: int = 2) -> dict:
+    """The hunt pipeline (screen, candidates, wide re-measurement on fresh seeds, `judge_entry` at the candidate count
+    the held-out runs produce) on every held-out conformance run, documented deviations removed: {"runs": `gate.rates`
+    of the runs with a confirmed candidate, "candidates": their count, "confirmed": {how: count}}. Every confirmation
+    here is a false positive: the hunt-level rate at the operating point, on conformance cases rather than random
+    graphs."""
+    done: dict[str, list[dict]] = {}
+    for part in run._map(_pipeline_task, [(k, seed_offset, judge) for k in gate.split()[1]], workers):
+        done |= part
+    scale = sum(map(len, done.values()))
+    how = {n: [confirmation_kind(Finding(**e["screened"]), judge_entry(e, scale, judge)) for e in entries]
+           for n, entries in done.items()}
+    return {"runs": gate.rates({n: any(kinds) for n, kinds in how.items()})["runs"], "candidates": scale,
+            "confirmed": dict(Counter(k for kinds in how.values() for k in kinds if k))}
 
 
 # ----- the summary ------------------------------------------------------------------------------------------------
 
 def summary(records: list[dict], confirmations: list[dict], reproducers: list[dict]) -> dict:
-    """Verdict counts, the candidates and their confirmations (judged at the current candidate count), reproducers,
-    over-statements and refusals or crashes by generator."""
+    """Verdict counts, the candidates and their confirmations (judged at the current candidate count), reproducers
+    (``current``: their group is still confirmed at it), over-statements and refusals or crashes by generator."""
     counts, slack = Counter(), 0
     refusals, run_errors, over = Counter(), Counter(), Counter()
     for r in records:
-        if r["status"] == "crashed":
-            refusals[(r["generator"], "crashed", r["family"])] += 1
+        if r["status"] in ("crashed", *run.RETRIED):
+            refusals[(r["generator"], r["status"], r.get("family") or refusal_family(r["reason"]))] += 1
         for o in r["outcomes"]:
             if o["status"] != "derived":
                 refusals[(r["generator"], o["status"], o["family"])] += 1
@@ -437,20 +510,22 @@ def summary(records: list[dict], confirmations: list[dict], reproducers: list[di
             slack += entry["slack"]
             over.update((f["quantity"], r["op_kinds"].get(f["name"])) for f in entry["findings"]
                         if f["verdict"] == "over")
-    scale = candidate_count(records)
+    scale, current = candidate_count(records), set(confirmed_groups(records, confirmations))
     stored = [e for c in confirmations for e in c.get("confirmations", ())]
+    how = Counter(confirmation_kind(Finding(**e["screened"]), judge_entry(e, scale)) for e in stored)
     return {"seeds": len(records), "verdicts": {v: counts[v] for v in VERDICTS}, "slack": slack,
-            "candidates": scale, "confirmed": sum(confirms(Finding(**e["screened"]), judge_entry(e, scale))
-                                                  for e in stored),
-            "confirmation_failures": [(c["seed"], c["status"], c["family"]) for c in confirmations if "status" in c],
-            "reproducers": [{**r, "reproduced": reproduced(r, scale)} for r in reproducers], "over": dict(over),
-            "refusals": dict(refusals), "run_errors": dict(run_errors)}
+            "candidates": scale, "confirmed": {k: how[k] for k in ("under", "diverged")},
+            "confirmation_failures": [(c["seed"], c["status"], c.get("family") or refusal_family(c["reason"]))
+                                      for c in confirmations if "status" in c],
+            "reproducers": [{**r, "reproduced": reproduced(r, scale), "current": tuple(r["group"]) in current}
+                            for r in reproducers],
+            "over": dict(over), "refusals": dict(refusals), "run_errors": dict(run_errors)}
 
 
 def format_summary(s: dict) -> str:
     lines = [f"{s['seeds']} seeds; verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
-             + f"; slack {s['slack']}", f"under-statements: {s['candidates']} candidates screened, "
-             f"{s['confirmed']} confirmed"]
+             + f"; slack {s['slack']}", f"{s['candidates']} candidates screened, confirmed: "
+             + ", ".join(f"{n} {k}" for k, n in s["confirmed"].items())]
     lines += [f"  confirmation failed: seed {x[0]} {x[1]}: {x[2]}" for x in s["confirmation_failures"]]
     for r in s["reproducers"]:
         quantity, kind, step, optimizer, axis = r["group"]
@@ -458,13 +533,16 @@ def format_summary(s: dict) -> str:
         if "recipe" not in r:
             lines.append(head + r.get("status", r.get("shrink", {}).get("status", "")))
             continue
-        hit = max(r["reproduced"], key=lambda fc: fc[1].deviation, default=None)
-        lines.append(head + f"{'reconfirmed' if hit else 'NOT reconfirmed'}, {r['shrink']['status']}, "
-                     f"{r['shrink']['steps_before']} -> {r['shrink']['steps_after']} steps")
-        if hit:
-            f, c = hit
+        unders = [(f, c) for f, c, how in r["reproduced"] if how == "under"]
+        shrink = r["shrink"]
+        lines.append(head + ("reconfirmed" if r["reproduced"] else "NOT reconfirmed")
+                     + ("" if r["current"] else ", no longer confirmed at the current candidate count")
+                     + f", {shrink['status']}, {shrink['steps_before']} -> {shrink['steps_after']} steps")
+        if unders:
+            _, c = max(unders, key=lambda fc: fc[1].deviation)
             lines.append(f"  tensor {c.name}: derived {c.engine:+.2f}, executed {c.measured:+.2f} +- "
                          f"{c.half_width:.2f} (X {c.deviation:+.2f})")
+        lines += [f"  diverged tensor {c.name}: {c.reason}" for _, c, how in r["reproduced"] if how == "diverged"]
         lines.append(r["describe"])
     lines += [f"over-statement {q} @ {k}: {n}" for (q, k), n in s["over"].items()]
     lines += [f"refused/crashed {g} {st}: {n} x {fam}" for (g, st, fam), n in s["refusals"].items()]
@@ -482,6 +560,8 @@ def main(argv=None) -> None:
     h.add_argument("--axes", default="width")
     h.add_argument("--workers", type=int, default=1)
     h.add_argument("--shrink-budget", type=int, default=run.SHRINK_BUDGET)
+    h.add_argument("--in-process", action="store_true", help="no disposable process per task: a lost worker aborts")
+    h.add_argument("--task-seconds", type=float, default=TASK_SECONDS)
     h.add_argument("--plant", default=None, help="a controls.CONTROLS name: run every stage under its plant")
     h.add_argument("--out", type=Path, required=True)
     sub.add_parser("summarize").add_argument("--out", type=Path, required=True)
@@ -489,7 +569,8 @@ def main(argv=None) -> None:
     if args.command == "hunt":
         hunt(args.seeds, args.out, generators=tuple(args.generator.split(",")),
              optimizers=tuple(OPTIMIZERS[n] for n in args.optimizers.split(",")), axes=tuple(args.axes.split(",")),
-             workers=args.workers, budget=args.shrink_budget, plant=args.plant)
+             workers=args.workers, budget=args.shrink_budget, plant=args.plant, isolate=not args.in_process,
+             seconds=args.task_seconds)
     else:
         print(format_summary(summary(read_lines(args.out / SEEDS_FILE), read_lines(args.out / CONFIRMS_FILE),
                                      read_lines(args.out / REPRODUCERS_FILE))))
