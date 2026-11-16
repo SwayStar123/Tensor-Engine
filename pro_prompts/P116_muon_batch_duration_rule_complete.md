@@ -44,7 +44,18 @@ Please give the complete theory, as far as it goes. Be ambitious: prove general 
    - **Generic low rank:** at ε = 0, a rank-k law vec G = Fw gives J = E[1/χ_k]·E_ŵ[DΦ(Fŵ)]. Random rank-2 F is indefinite at every shape tested (least eigenvalue −0.3 to −13.5 in rms units at 4×4..16×16); rank 8 and 31 read positive. Near generic rank-one rays J is indefinite with a log(1/δ) divergence. So positivity needs effective rank, not a bounded condition number.
    - **Damping is non-monotone:** on Σ_δ the sign change moves from κ ≈ 846 at ε₀ = 0 to κ ≈ 20–25 at ε₀ ≈ 0.5, and positivity returns at ε₀ = 1.
    - **Quaternion subspace at 4×4** (every nonzero element a scaled orthogonal matrix): negative at κ ≈ 101. The same mechanism (equal singular values where q′(1/√h) < 0) exists at 2298 of the h ≤ 4096, including h = 512 and 768.
-   - **Numerics for two-sided Kronecker / independent entries:** no negative found. The diagonal-dominant limit j₁₂ ≈ 0.87√n stays positive up to n = 4096, and all 39 support-pattern limits on 2×2..3×3 are positive. Unproved.
+   - **Independent entries and two-sided Kronecker are refuted.**
+     - A 513×513 independent-entry array has j₁₁ = −0.00231 ± 0.00012 (an exact-integer certificate exists).
+     - A **separable** array V = a cᵀ at 1001×1001, with condition number 37.6 on each side, has j₀₀ = −0.112 ± 0.019; its large-d limit is −0.152. By bi-orthogonal equivariance this covers K-FAC's A⊗C.
+     - The mechanism: when many entries feed two "arms", their two singular values concentrate where h(u) = √u·q(√u) decreases, and h′ < 0 on 11 separate intervals of t in (0, 1]. The participation ratio there is about 10³, so effective rank is a risk flag, not a test.
+   - **Gaussian F of rank k** (five shapes):
+     - k = 2: indefinite in 34/34 draws;
+     - k = 3: indefinite in 13/34;
+     - k ≥ 4: positive in all 154.
+
+     The ray-average limit is reached only when the full-rank floor is ≲ 10⁻⁴ of the signal rms.
+   - **Damped rank-2 limit:** negative windows at ε₀ ∈ (0, 0.011), (0.21, 0.71), (2.36, 10.7) and (48.3, 66.7), so there are 7 sign changes. ε₀ ≥ 301 is the only universal positivity rule.
+   - **Certificates.** A covariance-dependent certificate built on an exact one-SVD operator for sym DΦ is sound, but it never concludes at a feasible budget: about 6·10⁷ samples for a positive 64×64 case, against margins of 0.7–10. The engine therefore plans a **numerical** estimate instead: Lanczos on E DΦ_ε under FFᵀ + λP at the executed ε, with split-half errors, reporting any negative direction. It costs about 37 CPU-minutes per layer shape at 1000×1000.
 5. **Linear filters (proved).** For any linear filter with c = Σw and v = Σw², the susceptibility of Φ applied to the filtered gradient is (c/√v)·J_{Σ, ε/√v}. Nesterov at β = 0.95 has c/√v ≈ 5.49 (59-step window), 5.74 stationary; at β = 0.5 it is 1.31.
 6. **Cubic and window.**
    - Mean response L(a) = 1 − κ₃a² + …. On an 8×8 isotropic law the measured 10% window is ρs ≤ 0.465 (ρ = c/√v, s the signal-to-noise ratio); for a rank-one signal direction it is 0.206 (a 4.8× larger cubic term). The proved bound certifies only 0.0122.
@@ -60,11 +71,15 @@ Please give the complete theory, as far as it goes. Be ambitious: prove general 
 
 ## Targets
 
-1. **Where the premise holds.** Prove positivity for two-sided Kronecker Σ = A⊗C (the K-FAC form of real layer gradients) and for independent entries, with an explicit lower bound, or give a counterexample with enclosures. Then characterise positivity for near-degenerate laws Σ = FFᵀ + δI:
-   - the k₀ / k₁ thresholds in rank below/above which the limit is indefinite or positive with high probability, for generic F;
-   - the Hurwitz–Radon constant;
-   - the (κ, ε₀) positivity set, and the infimal ε₀* above which J ≻ 0 for every law.
-2. **A check computable at scale.** Give a certificate for λ_min(sym J) > 0, or a refutation, that keeps the averaging rather than a pointwise residual (pointwise ones are provably vacuous). It must be computable from samples or a low-rank-plus-identity covariance at m, n ~ 10³, with O(k) SVDs per quadrature node plus Lanczos, with explicit bias and variance bounds and its cost at m = n = 1000, k = 31. Say what the engine must estimate from a user's gradients (participation ratio, dominant subspace, damping) and how many samples that needs.
+1. **Where the premise holds.**
+   - Find the largest condition number K* such that two-sided Kronecker A⊗C with κ(A), κ(C) ≤ K* gives J ≻ 0 at every shape and ε. The numerics give K* < 37.6.
+   - Characterise the separable "two-arm" failure exactly: which variance profiles a cᵀ fail, and how the answer depends on the decreasing intervals of h(u) = √u·q(√u).
+   - Prove the Gaussian-F rank threshold: k = 2 indefinite, k ≥ 4 positive with high probability. Explain k = 3, and give how the threshold depends on shape.
+   - Give the exact sign pattern of the damped rank-2 limit in ε₀, and the sharp universal ε₀*, which is below 301.
+   - Then say which gradient laws real transformer layers produce at init and early training: are they in the positive region?
+2. **A check computable at scale.**
+   - Give a certificate for λ_min(sym J) > 0 that concludes at N ≲ 10³ samples for d = mn = 10⁶ when the true margin is O(1) in rms units. For example, use only lower operator bounds and drop the large positive eigenvalues. Otherwise prove a sample-complexity lower bound showing it is impossible.
+   - If no certificate is feasible, give the best numerical estimator (variance, bias and the number of Lanczos steps), and what the engine must estimate from a user's gradients (dominant subspace, floor, damping), with the sample counts.
 3. **The batch/duration exponent, beyond linear response.**
    - On the noisy quadratic with the Nesterov filter, derive d log η*/d log B = ½ + Δ: the exact linear lag term, as an asymptotic expansion in 1/(K₀(1−β)) with a rigorous bound, plus the nonlinear term from both the mean and the noise response of Φ. Give Δ as an explicit functional of the trajectory's filtered SNR (including the self-induced part, in closed form at stationarity) and of the signal direction's spectrum.
    - Decide whether Δ tends to a nonzero constant as K → ∞ at fixed starting SNR. Explain the measured +0.07 at β = 0.95, and its absence at β = 0.5.
