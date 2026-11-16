@@ -73,6 +73,9 @@ class FeatureSoftmax(Primitive):
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
 
+    def logits(self, op):
+        return op.inputs[0]
+
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
         """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""
@@ -204,7 +207,7 @@ class FeatureSoftmax(Primitive):
     def first_step(self, op, xs, y, sc):
         if not isinstance(op.attrs.get("over"), Dim):       # over a position axis's groups (`first_step_excluded`)
             return super().first_step(op, xs, y, sc)
-        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
+        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean, vanishing
         sc.state(LOGIT_LAW)
         n, rms = sc.ctx.size(op.attrs["over"]), xs[0].rms
         m = member_moments(n, rms)
@@ -218,8 +221,10 @@ class FeatureSoftmax(Primitive):
             return (mapped_signal(sc, g, z, correlation_map(n, rms, backward=True), math.sqrt(m.energy / n),
                                   sign_mean() * g.rms * m.root / n, 3.0 * n * m.energy_sq / m.energy ** 2),)
         # every weight is positive with mean 1/N (N exchangeable weights summing to 1, claims.BLOCK_SOFTMAX_WEIGHTS)
+        # vanishing logits give uniform weights in the limit: no random Gram survives
         return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
-                        uses=mapped_uses(z, correlation_map(n, rms)))
+                        uses=mapped_uses(z, correlation_map(n, rms)),
+                        random_gram=xs[0].random_gram and not vanishing(sc.ctx, op.inputs[0]))
 
     def limit(self, op, model, xs, layer, name):
         if "groups" in op.attrs:

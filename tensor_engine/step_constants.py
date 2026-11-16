@@ -60,6 +60,7 @@ from . import constants
 from .along import INDEPENDENT, Along, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from .errors import FirstStepRefused
+from .exponents import ONE, Mono
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
@@ -396,20 +397,45 @@ def varies(x: Stat) -> bool:
                           or x.along.mean ** 2 < 1.0 - 8 * np.finfo(float).eps)
 
 
-def sum_flags(parts: Sequence[Stat]) -> dict:
-    """`Stat.gated`, `Stat.atom` and `Stat.row_atom` of a sum of independent tensors: gated where a nonzero part is;
-    each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without one: its
-    other atom's floor, else its mean square)."""
-    live = [x for x in parts if x.rms > 0]
+def sum_flags(parts: Sequence[Stat], shares: Sequence[Mono | None] | None = None, ctx=None) -> dict:
+    """`Stat.gated`, `Stat.random_gram`, `Stat.atom` and `Stat.row_atom` of a sum of independent tensors: gated where a
+    nonzero part is; a random Gram where a nonzero part's is whose init ``shares`` of the sum (None: not derived) does
+    not vanish (`vanishes`); each kind of atom where a part has one (any part at it), its floor the parts' floors (a
+    part without one: its other atom's floor, else its mean square)."""
+    shares = [None] * len(parts) if shares is None else shares
+    live = [(x, share) for x, share in zip(parts, shares) if x.rms > 0]
 
     def summed(kind, other):
-        atoms = [getattr(x, kind) for x in live if getattr(x, kind) is not None]
+        atoms = [getattr(x, kind) for x, _ in live if getattr(x, kind) is not None]
         if not atoms:
             return None
-        floors = (getattr(x, kind) or getattr(x, other) or PointMass(0.0, x.rms ** 2) for x in live)
+        floors = (getattr(x, kind) or getattr(x, other) or PointMass(0.0, x.rms ** 2) for x, _ in live)
         return PointMass(union_mass(atoms), sum(a.floor for a in floors))
-    return {"gated": any(x.gated for x in live), "atom": summed("atom", "row_atom"),
-            "row_atom": summed("row_atom", "atom")}
+    return {"gated": any(x.gated for x, _ in live),
+            "random_gram": any(x.random_gram and not vanishes(ctx, share) for x, share in live),
+            "atom": summed("atom", "row_atom"), "row_atom": summed("row_atom", "atom")}
+
+
+def vanishes(ctx, share: Mono | None) -> bool:
+    """Whether a relative init scale ``share`` (None: not derived) vanishes along every axis the model grows along (its
+    ratios' and the share's own)."""
+    axes = set(ctx.ratios) | share.axes if share is not None else set()
+    return bool(axes) and all(share.get(axis) < 0 for axis in axes)
+
+
+def vanishing(ctx, tensor) -> bool:
+    """Whether ``tensor``'s init scale under the model's rules vanishes (`vanishes`; not derived: False)."""
+    return ctx.forward_scale is not None and vanishes(ctx, ctx.forward_scale(tensor.name))
+
+
+def summand_shares(ctx, summands: Sequence[str], whole: str, factor: Mono = ONE) -> list[Mono | None]:
+    """Each summand tensor's init scale relative to the sum's (`GraphModel.forward_scale`; ``factor``: the last
+    summand's multiplier), None where not derived."""
+    read = (lambda name: None) if ctx.forward_scale is None else ctx.forward_scale
+    total = read(whole)
+    scales = [read(name) for name in summands]
+    scales[-1] = None if scales[-1] is None else scales[-1] + factor
+    return [None if total is None or scale is None else scale - total for scale in scales]
 
 
 def union_mass(atoms: Sequence[PointMass]) -> float:

@@ -293,7 +293,8 @@ class Attend(Primitive):
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
                 positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale), profile=g.profile))
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
-                        gated=True if xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms) else None)
+                        gated=True if xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms) else None,
+                        random_gram=xs[1].random_gram)     # the weights' noise is the gate's, not a Gram's
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

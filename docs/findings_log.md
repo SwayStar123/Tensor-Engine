@@ -21,8 +21,12 @@ Break-it counterexample: an ALBERT-style embedding (vocab → m = 4 → LayerNor
 passed the guard, yet G is the fixed-size random Gram of the embedding rows (v_i·v_j/d → u_i·u_j), which no width
 averages: CV at width ratio 1, 4, 16, 64 was 0.75, 0.57, 0.60, 0.62 (head_dim growing) and 0.75, 0.41, 0.29, 0.27
 (heads growing), while a norm on the output was accepted. Fix: a nonzero random draw onto fixed-size outputs (`linear`)
-sets `Stat.random_gram`, carried by every op reading it, and attend gates on random-Gram values whatever its logits.
-Conservative where the fixed-size draw vanishes (a μP router's logits). Embeddings of growing width stay ungated.
+sets `Stat.random_gram`, and attend gates on random-Gram values whatever its logits. Embeddings of growing width stay
+ungated. Weights drop the flag (attend's probs, mix's weights: their noise is `gated`'s), as do softmaxes and f(0) != 0
+activations of vanishing logits and sum parts whose init share vanishes; other ops pass it on (conservative). Mix's
+weights of vanishing logits no longer gate (uniform in the limit): a μP soft MoE (router d → 4 experts, logits n^-1/2)
+before attention is ungated, CV 0.597, 0.313, 0.182 at width ratio 1, 4, 16 (it refused at the post-MoE norm before).
+mHC's norms refuse on `gated` as before, with no random Gram.
 
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
