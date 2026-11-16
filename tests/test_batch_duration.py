@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Exposure, Mono,
+from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Exposure, Graph, Mono,
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus
@@ -946,6 +946,45 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
     assert rule.response_source == ("transform_declared" if weak else "underived")
     assert (NORMALISED_STEP_RESPONSE.premise in rule.assumes) == weak
     assert isinstance(rule.lr, Undetermined) != weak
+
+
+def _muon_head(out_base: int | None):
+    """A ReLU MLP whose head maps the width to a fixed ``out`` dim of base size ``out_base``."""
+    g = Graph()
+    d_in, n = g.dim("in", base_size=8), g.dim("hidden", width=1, base_size=16)
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
+    h = g.act(g.linear(h, n, "W_h"), "relu")
+    g.loss(g.linear(h, g.dim("out", base_size=out_base), "W_out"))
+    return parameterize(derive_for(g, MUON), MUON, training=WEAK)
+
+
+@pytest.mark.parametrize("out_base, vector", [(1, True), (2, False), (None, False)])
+def test_a_matrix_with_a_unit_dimension_derives_the_quintics_vector_susceptibility(out_base, vector):
+    """A head whose fan-out is 1 at every scale (no axis, base 1) is a vector to Newton-Schulz: its fixed-memory rule
+    rests on the proved vector susceptibility (`QUINTIC_MONOTONICITY.unit_dimension`, P82 (2.1)) and carries no
+    premise; a fixed fan of base 2, or of unknown base, keeps the stated, checked premise, as the growing matrices do."""
+    rules = _muon_head(out_base)
+    general, unit = QUINTIC_MONOTONICITY, QUINTIC_MONOTONICITY.unit_dimension
+    assert not unit.premise.check and unit.premise.name != general.premise.name
+    assert {unit.why, unit.premise}.isdisjoint(rules["W_h"].assumes)
+    assert {general.why, general.premise} <= set(rules["W_h"].assumes)
+    head = set(rules["W_out"].assumes)
+    assert ({unit.why, unit.premise} <= head) == vector and (general.premise in head) != vector
+    assert not isinstance(rules["W_out"].lr, Undetermined)
+
+
+def test_the_quintics_premise_names_what_is_proved_premised_and_refuted():
+    """The premise states the proved cases (vectors, one-sided Kronecker, isotropy, near isotropy), keeps two-sided
+    Kronecker and independent entries premised, and cites the counterexamples (P82 Thm 9, N1-N3)."""
+    text = QUINTIC_MONOTONICITY.premise.statement
+    proved, rest = text.split("Premised", 1)
+    premised, refuted = rest.split("False in general", 1)
+    for case in ("h = min(m, n) = 1", "one-sided Kronecker", "post_filter_muon_susceptibility_trace", "Schur",
+                 "||Sigma / v - I||_F <= 1/4", "2 <= h <= 1000"):
+        assert case in proved, case
+    assert "two-sided Kronecker" in premised and "independent entries" in premised
+    for case in ("[-0.17172, -0.031784]", "Thm 9", "rank-2", "N1", "quaternion", "N3", "N2"):
+        assert case in refuted, case
 
 
 def test_innovations_do_not_reach_a_sphere_normalised_step():

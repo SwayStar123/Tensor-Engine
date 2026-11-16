@@ -62,8 +62,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
     the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
   - **O10 Muon / HyperP batch and duration rules (open part).** Weak-force rows derive under a stated, checked
-    susceptibility premise (2026-11-15); open: prove it for Kronecker noise (pro prompt P59), read HyperP's Adam-inner
-    sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`), and Muon / sphere steps with
+    susceptibility premise (2026-11-15); h = 1 derives (P82, 2026-11-16). Open: prove it for two-sided Kronecker /
+    independent entries (pro prompt P94; P82 referee Q1), near-degenerate laws and the damping window (Q2), a
+    certificate at scale (Q3), momentum beyond linear response (Q4); derive a one-sided Kronecker law where structure
+    gives one; read HyperP's Adam-inner sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`), and Muon / sphere steps with
     the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance). Finite K: the fast-state limit's O(1/((1 − μ)K))
     correction is on paper, its lr constant not derived and the break-it grid too short (three K0) to confirm the
     order; formalise it and run more K0 at A/σ well below the filter's dominance (findings 2026-11-15).

@@ -311,12 +311,15 @@ class Monotonicity:
     """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any
     noise is then positive semidefinite), with the proof or witness ``why`` states. ``violation``: (A, B) -> how far
     the executed map's <T(A) - T(B), A - B> can fall below 0 (a float rank cut's), rounding aside; None: not at all.
-    ``premise``: for a map not monotone, the stated premise under which its mean susceptibility under the momentum's
-    noise is still positive definite (`sde.schedule` derives under it); None: none."""
+    ``premise``: for a map not monotone, the stated premise (or the proved result) under which its mean susceptibility
+    under the momentum's noise is still positive definite (`sde.schedule` derives under it); None: none.
+    ``unit_dimension``: what holds instead on a matrix with a dimension 1 at every scale (`ParamGeometry.unit_dimension`:
+    the map sees a vector); None: the same."""
     monotone: bool
     why: Stated
     violation: Callable | None = field(default=None, compare=False, repr=False)
     premise: Stated | None = None
+    unit_dimension: Monotonicity | None = None
 
 
 class ParamIssue(str):

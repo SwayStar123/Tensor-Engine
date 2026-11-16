@@ -137,25 +137,49 @@ def _witness_values():
     return tuple(float(newton_schulz_polynomial(x / math.sqrt(1 + x * x))) for x in map(float, QUINTIC_WITNESS))
 
 
+QUINTIC_VECTOR_WITNESS = (Fraction(1, 240), Fraction(1, 120))     # t = ||g|| / (||g|| + eps) of collinear g, h
+
+
+QUINTIC_VECTOR_MONOTONICITY = Monotonicity(False, Stated(
+    "newton-schulz quintic on a vector not monotone",
+    "On a vector g (a matrix with a dimension 1) the executed quintic is p(t) g / ||g||, t = ||g|| / (||g|| + eps): "
+    "monotone iff p is nondecreasing in t, so at eps = 0 (t = 1) but not at eps > 0: collinear g, h with t = "
+    f"{QUINTIC_VECTOR_WITNESS[0]}, {QUINTIC_VECTOR_WITNESS[1]} map to {{:.3f}} g / ||g||, {{:.3f}} h / ||h||."
+    .format(*(float(newton_schulz_polynomial(float(t))) for t in QUINTIC_VECTOR_WITNESS))),
+    premise=Stated(
+        "positive vector Newton-Schulz susceptibility",
+        "On a vector the executed quintic's mean susceptibility J under any Gaussian law Sigma > 0 of the filtered "
+        "momentum is positive definite for every eps >= 0: lambda_min(J) >= (17/25) / (sqrt(tr Sigma + 2 "
+        "lambda_max(Sigma)) + eps) (pro answer P82 (2.1), refereed; on paper, not formalised)."))
 QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     "newton-schulz quintic not monotone",
     f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map p has "
     f"p'({QUINTIC_DECREASING_AT}) < 0, and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
-    "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}); its mean response under "
-    "noise can be indefinite (findings 2026-10-31). No band of normalised singular values makes it monotone: the "
-    "Frobenius normalisation's Jacobian, diag(p'(t))(I - t t^T) on the singular values t, has an indefinite symmetric "
-    "part wherever p' is not constant over t (findings 2026-11-15).".format(*_witness_values())),
+    "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}). No band of normalised "
+    "singular values makes it monotone at eps = 0: on the singular values t = s / R (R = ||G||_F) its Jacobian's "
+    "symmetric diagonal block (1/R)[D - (D t t^T + t t^T D) / 2], D = diag(p'(t)), is indefinite iff p' is not "
+    "constant on the positive t_i. At eps > 0 it is PSD iff alpha (1 + sqrt(mu nu)) <= 2, with alpha = R / (R + eps), "
+    "u = s / R, mu = sum u_i^2 p'(alpha u_i), nu = sum u_i^2 / p'(alpha u_i) (all p' > 0), so the linear branch "
+    "||G||_F << eps is monotone (pro answer P82 (3.3), refereed).".format(*_witness_values())),
     premise=Stated(
         "positive Newton-Schulz susceptibility",
-        "The executed quintic's mean susceptibility J = E DNS(M) under the Gaussian law of the filtered momentum M at "
-        "the base shape is positive definite. Proved: under isotropic Gaussian M (iid entries) only "
-        "tr J > 0 (claim post_filter_muon_susceptibility_trace; J = jI there, hence J positive definite, is a Schur "
-        "argument on paper); "
-        "NS is 0-homogeneous with eps co-scaled (claim post_filter_muon_scale), so at a fixed shape J's sign does not "
-        "move along batch and duration. Checked at the base shape by `validate.mean_susceptibility`. False in general: "
-        "the 2x2 law Sigma = vec(I) vec(I)^T / 2 + delta I has a negative eigenvalue at small delta and eps (interval "
-        "enclosures, findings 2026-10-31).",
-        special_cases=("post_filter_muon_susceptibility_trace",), check="mean_susceptibility"))
+        "The executed quintic's mean susceptibility J = E DNS(M) under the Gaussian law Sigma of the filtered momentum "
+        "M at the base shape is positive definite; NS is 0-homogeneous with eps co-scaled (claim "
+        "post_filter_muon_scale), so at a fixed shape J's sign does not move along batch and duration. Proved (pro "
+        "answer P82, refereed): h = min(m, n) = 1, any Sigma and eps (derived where a dimension is 1 at every scale, "
+        "`QUINTIC_VECTOR_MONOTONICITY`); one-sided Kronecker Sigma = A (x) I or I (x) C, any condition number and eps, "
+        "j_i >= (17/25) / (sqrt(tr Sigma + 2 v_i) + eps) for A's eigenvalues v_i (the engine derives no such form "
+        "from structure); isotropic Sigma: tr J > 0 in Lean (claim post_filter_muon_susceptibility_trace), J = jI by "
+        "Schur on paper; near-isotropic: ||Sigma / v - I||_F <= 1/4 for some v, 2 <= h <= 1000, eps = 0 (P82 Thm 7). "
+        "Premised, with numerical support only: two-sided Kronecker Sigma (the K-FAC form E[delta delta^T] (x) "
+        "E[x x^T] of a layer's gradient) and independent entries. Checked at the base shape by "
+        "`validate.mean_susceptibility`. False in general: at 2x2, Sigma = vec(I) vec(I)^T / 2 + delta I, delta = "
+        "1/1000 (condition number 1000), has an eigenvalue in [-0.17172, -0.031784] (P82 Thm 9, exact-integer "
+        "certificate); generic rank-2 laws (P82 referee N1); 4x4, the quaternion subspace + delta I at condition "
+        "number ~101 (N3); damping moves the 2x2 sign change from condition number ~846 to ~20-25 at eps / "
+        "sqrt(tr Sigma) ~ 0.5 (N2).",
+        special_cases=("post_filter_muon_susceptibility_trace",), check="mean_susceptibility"),
+    unit_dimension=QUINTIC_VECTOR_MONOTONICITY)
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
     "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, "
