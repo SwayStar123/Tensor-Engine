@@ -27,6 +27,37 @@ effective rank is a risk flag, not a proxy. Damping: the 2x2 rank-2 limit is neg
 certificate is sound but infeasible: a positive case at 64x64 needs N ≈ 6·10⁷ samples (every run inconclusive). The
 numerical check (one-SVD operator, ray estimator, Lanczos) costs ~37 CPU-min per layer at 1000x1000 (N = 64, t = 60).
 
+## 2026-11-16 — Δ_NL derived (P99 with long-run R)
+
+The round-2 Muon referee (`cl-referee-muon-r2:referee/muon_r2/`) finds P99's first-order formula (29) predicts Muon's
+nonlinear slope excess once its R uses the long-run (Green–Kubo) update covariance, not the one-step one (≈ ρ² too
+large). Measured: the shipped `EngineOptimizer` minus a paired linear surrogate, 3 seeds, A/σ 0.1 per entry, 8x8.
+
+| β | path, K0 | engine Δ₁ (`response_correction`) | referee Δ₁ (long-run root z0) | measured Δ_NL |
+|---|---|---|---|---|
+| 0.95 | fixed_tokens 512 | +0.097 | +0.100 | +0.072 ± 0.009 |
+| 0.95 | fixed_tokens 2048 | +0.073 | +0.075 | +0.070 ± 0.003 |
+| 0.95 | fixed_tokens 8192 | +0.056 | +0.057 | +0.092 ± 0.017 |
+| 0.95 | fixed_tokens 32768 | +0.045 | +0.046 | +0.049 ± 0.001 |
+| 0.95 | fixed_batch 2048 | −0.019 | −0.020 | −0.019 ± 0.004 |
+| 0.5 | fixed_tokens 512 / 2048 / 8192 | +0.006 / +0.004 / +0.003 | +0.006 / +0.004 / +0.003 | +0.008 / +0.010 / +0.010 |
+
+- The excess decays, slowly (like κA/log K). The earlier "does not decay with K" reading was wrong: it rested on two
+  noisy cells, K0 = 8192 (2σ above the prediction) and 512 (where first order overshoots: κAB ≈ 0.6).
+- Mechanism: the readout's cubic mean response at the run's *initial* filtered SNR, A = ρ²‖Hx₀‖²/σ² (21.1 at β = 0.95,
+  1.10 at 0.5). Δ is one function of B/D (η* = √(B/D)·G(B/D) on the force-scaled family at fixed β, ε co-scaled), so
+  it flips sign along fixed_batch, as measured. P116's "no B^(½+Δ) law" holds for fixed curvature only.
+- Engine: lr ∝ √(B/D) ships with Δ = 0; `response_correction.response_conditions` reports Δ₁ and the conditions (lag
+  K*; |κ|A_max/z0 ≤ θ at the structural extreme of κ over the shape's purity range; the self-induced SNR, P101, as a
+  diagnostic). κ per shape from `cubic_response` (P102 (8)–(12), one Monte Carlo). z0 is the exact surrogate's
+  contraction (`linear_lag.contraction`), 2–4% above the referee's root, hence the small offsets above.
+- Executed 0.95 arm (A/σ 0.025, base B = 4, K = 2048): |κ|A_max/z0 = 0.013 at its offset's own purity (linear),
+  0.076 at the rank-one bound (there the rule reads √(B/D) × Δ₁ = +0.037).
+- Corrections to stated facts: the 8x8 rank-one cubic coefficient is −0.0423 (−0.0391 was an amplitude fit);
+  ½vec(I)vec(I)ᵀ + δI is positive (the refereed 2x2 counterexample's plane is the traceless symmetric matrices).
+- Open: second order in A; the fivefold K-FAC threshold; the tall-shape cubic sign (k_rank1 > 0 at 12x192); a
+  per-entry certificate with estimated Kronecker factors.
+
 ## 2026-11-16 — Δ_NL: a nonlinear excess in Muon's √(B/D) slope at β = 0.95
 
 Measured anomaly (P94 referee, `cl-referee-p94:referee/p94/`, 8x8 frozen isotropic quadratic, 3 seeds). The
@@ -42,18 +73,15 @@ minus its linear-response surrogate on the same noise:
 | 0.95, 0.1 | 8192 | 0.494 | 0.506 ± 0.005 | 0.585 ± 0.022 | +0.079 |
 | 0.95, 0.025 | 2048 | 0.509 | 0.537 ± 0.009 | 0.580 ± 0.010 | +0.043 |
 
-- Δ_NL does not decay with K. At β = 0.5, A/σ 0.1, it is +0.014, +0.028 and +0.006 (Muon 0.553, 0.530, 0.510).
+- At β = 0.5, A/σ 0.1, it is +0.014, +0.028 and +0.006 (Muon 0.553, 0.530, 0.510).
 - The answer's mean response F(ρμ̄) explains 52% of the excess at K0 = 512 and 90% at 2048. At A/σ 0.025, +0.043 is
   unexplained (mean plus noise response gives +0.016).
-- The excess is not a function of the run-mean ρs alone: 0.21 gives +0.014 at β = 0.5, 0.23 gives +0.043 at β = 0.95.
 - The K0 = 128 reading (0.73) is linear lag, not nonlinearity.
-- Engine: `linear_lag.response_conditions` states the lag condition (K* from the declared filter: within 0.02 at
-  K*(1 − β) = 6.15 for A/σ 0.1, 12.8 at 0.025; within 0.01 at 7.35 and 23.6). It also states the SNR path against the
-  quintic's window (`newton_schulz.QUINTIC_RESPONSE_WINDOW`: 0.465 generic, 0.206 rank one).
+- Superseded the same day: "Δ_NL does not decay with K" and "not a function of ρs alone" rested on noisy cells; Δ_NL is
+  derived at first order ([derived](#2026-11-16--δ_nl-derived-p99-with-long-run-r)). The window and its constant
+  (`QUINTIC_RESPONSE_WINDOW`) are removed.
 - The iid-gradient premise of the response theorems is false in training (P94 G3): at A/σ 0.1 the self-induced part
   of ρs is 0.16 against a mean path of 0.30 (K0 = 512, B = 1).
-- Executed 0.95 arm (A/σ 0.025, base B = 4, K = 2048): the run-mean ρs is 0.186 (peak 0.276) at the base and 0.093 at
-  the other points, at the executed lr. That is inside the rank-one window and below Δ_NL's measured onset.
 - Theory: pro prompts P99 (Δ_NL from the mean and covariance response), P100 (lag expansion), P101 (self-induced SNR)
   and P102 (spectral cubic).
 

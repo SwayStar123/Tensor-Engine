@@ -9,11 +9,14 @@ K = D / B down, y_0 = ratio sqrt(B)) eta = c B for an lr c sqrt(B), so the lr's 
 """
 from __future__ import annotations
 
-import itertools
+import functools
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
+
+from scipy.linalg import solve_discrete_lyapunov
 
 from .assumptions import Stated
 from .linear_filter import Filter
@@ -65,13 +68,31 @@ def _realise(filter_: Filter) -> _Realisation:
     return _Realisation(move, noise, p, q, taps[0])
 
 
-def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bool = False):
-    """Expected final y^2 per log2 eta; with ``trace`` also the filtered SNR's mean and fluctuation parts per step
-    (before its update)."""
+class _Run(NamedTuple):
+    mean: np.ndarray            # E y_K per log2 eta
+    variance: np.ndarray        # Var y_K
+    mean_snr: np.ndarray        # per step (before its update) and log2 eta: |E f_t| / sqrt(v_t)
+    fluct_snr: np.ndarray       # sd(f_t) / sqrt(v_t)
+
+    @property
+    def loss(self) -> np.ndarray:
+        with np.errstate(all="ignore"):
+            loss = self.mean ** 2 + self.variance
+        return np.where(np.isfinite(loss), loss, np.inf)
+
+
+def _step(real: _Realisation, gain: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The transition and noise column of y <- y - gain u, batched over ``gain``."""
+    first = np.eye(len(real.noise))[0]
+    return (real.move - gain[:, None, None] * np.outer(first, real.p),
+            real.noise - gain[:, None] * real.a0 * first)
+
+
+def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bool = False) -> _Run:
+    """The mean and variance of y_K per log2 eta; with ``trace`` also the filtered SNR's two parts per step."""
     real = _realise(filter_)
     eta = 2.0 ** np.asarray(log2_eta, dtype=float)
     n = len(real.noise)
-    first = np.eye(n)[0]
     z = np.zeros((len(eta), n))
     z[:, 0] = y0
     cov = np.zeros((len(eta), n, n))
@@ -83,27 +104,24 @@ def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bo
             if trace:
                 mean_snr.append(np.abs(z @ real.q) / root)
                 fluct_snr.append(np.sqrt(np.einsum("i,bij,j->b", real.q, cov, real.q)) / root)
-            s = eta / root
-            a = real.move - s[:, None, None] * np.outer(first, real.p)
-            b = real.noise - s[:, None] * real.a0 * first
+            a, b = _step(real, eta / root)
             z = np.einsum("bij,bj->bi", a, z)
             cov = a @ cov @ np.swapaxes(a, 1, 2) + b[:, :, None] * b[:, None, :]
-        loss = z[:, 0] ** 2 + cov[:, 0, 0]
-    loss = np.where(np.isfinite(loss), loss, np.inf)
-    return (loss, np.array(mean_snr), np.array(fluct_snr)) if trace else loss
+    return _Run(z[:, 0], cov[:, 0, 0], np.array(mean_snr), np.array(fluct_snr))
 
 
+@functools.cache
 def optimum(filter_: Filter, y0: float, steps: int) -> float:
     """log2 eta minimising the expected final loss: the `COARSE` grid, then `ZOOM_ROUNDS` grids shrinking about the
-    best point (deterministic)."""
-    loss = _run(filter_, y0, steps, COARSE)
+    best point (deterministic; cached)."""
+    loss = _run(filter_, y0, steps, COARSE).loss
     best = int(np.argmin(loss))
     if not 0 < best < len(COARSE) - 1:
         raise ValueError(f"optimum at the edge of log2 eta in [{COARSE[0]}, {COARSE[-1]}]")
     centre, width = COARSE[best], COARSE[1] - COARSE[0]
     for _ in range(ZOOM_ROUNDS):
         grid = centre + width * np.linspace(-1, 1, 2 * ZOOM + 1)
-        centre, width = grid[int(np.argmin(_run(filter_, y0, steps, grid)))], width / ZOOM
+        centre, width = grid[int(np.argmin(_run(filter_, y0, steps, grid).loss))], width / ZOOM
     return float(centre)
 
 
@@ -137,10 +155,34 @@ class SnrPath:
 def snr_path(filter_: Filter, y0: float, steps: int, log2_eta: float | None = None) -> SnrPath:
     """The filtered SNR along the run from y_0 = A / sigma per step, at log2 eta (default: the `optimum`)."""
     eta = optimum(filter_, y0, steps) if log2_eta is None else log2_eta
-    _, mean, fluct = _run(filter_, y0, steps, np.array([eta]), trace=True)
-    return SnrPath(mean[:, 0], fluct[:, 0])
+    run = _run(filter_, y0, steps, np.array([eta]), trace=True)
+    return SnrPath(run.mean_snr[:, 0], run.fluct_snr[:, 0])
 
 
+def contraction(filter_: Filter, y0: float, steps: int) -> float:
+    """z0 = -2 log(E y_K / y_0) at the `optimum`: the linear surrogate's realised contraction of the mean (P99's lag-free
+    root e^z + z - 1 = R read off the exact run, which carries the long-run noise covariance)."""
+    run = _run(filter_, y0, steps, np.array([optimum(filter_, y0, steps)]))
+    return -2 * math.log(abs(float(run.mean[0])) / y0)
+
+
+def gain(filter_: Filter, y0: float, steps: int) -> float:
+    """The optimum's stationary per-step gain a = eta / sqrt(sum_k h_k^2) on the raw filtered gradient."""
+    return 2.0 ** optimum(filter_, y0, steps) / math.sqrt(filter_.power_sum(2))
+
+
+def stationary_snr(filter_: Filter, a: float) -> float:
+    """R = E f^2 / (v sigma^2) at stationarity under y <- y - a u (no signal): the iterate's self-induced filtered SNR
+    squared, from the realisation's discrete Lyapunov equation (P101 (8)-(10) for Nesterov)."""
+    real = _realise(filter_)
+    move, noise = _step(real, np.array([a]))
+    if max(abs(np.linalg.eigvals(move[0]))) >= 1:
+        raise ValueError(f"gain {a}: the recursion is unstable")
+    cov = solve_discrete_lyapunov(move[0], np.outer(noise[0], noise[0]))
+    return float(real.q @ cov @ real.q / filter_.power_sum(2))
+
+
+@functools.cache
 def duration_steps(filter_: Filter, ratio: float, batches=(1, 2, 4), theta: float = LAG_TOLERANCE) -> int:
     """The shortest run K* = D / max(batches) with |`slope_lin` - 1/2| <= ``theta``: the first rung of a doubling
     ladder from the filter's memory 1 / (1 - slowest) that passes together with the next rung, bisected below it (the
@@ -158,67 +200,3 @@ def duration_steps(filter_: Filter, ratio: float, batches=(1, 2, 4), theta: floa
         mid = (low + high) // 2
         low, high = (low, mid) if passes(mid) else (mid, high)
     return high
-
-
-@dataclass(frozen=True)
-class ResponseWindow:
-    """A readout's 10% mean-response window in the filtered SNR rho s, for a generic and a rank-one signal direction;
-    ``excess``: the measured slope excess outside it; ``basis``: what the numbers rest on."""
-    generic: float
-    rank_one: float
-    excess: str
-    basis: Stated
-
-
-@dataclass(frozen=True)
-class ResponseCondition:
-    """One condition of the √(B/D) rule's linear-response reading; ``holds`` None: not evaluated (its statement says
-    why)."""
-    stated: Stated
-    holds: bool | None
-
-
-def response_conditions(filter_: Filter, training, window: ResponseWindow | None,
-                        theta: float = LAG_TOLERANCE) -> tuple[ResponseCondition, ...]:
-    """The lag / startup duration condition and the filtered-SNR window of a fixed-memory readout's √(B/D) rule at
-    ``training`` (an `sde.TrainingScale`). At each corner of its ranges with B = B_max, the per-sample A / sigma
-    (``mean_noise_ratio`` along A over the per-sample noise) sets K* (`duration_steps`), compared with the corner's
-    shortest run D / B_max, and the SNR path is that run's at its optimum."""
-    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
-    gap = training.mean_gradient - training.token_noise
-    if training.mean_noise_ratio is None or not {"batch", "tokens"} | (gap.axes - {"batch"}) <= set(ranges):
-        missing = Stated("linear-response duration", "The √(B/D) rule's lag and startup part is not evaluated: it "
-                         "needs the base A / sigma and ranges for batch, tokens and every axis A / sigma moves along.")
-        return (ResponseCondition(missing, None),)
-    batches = ranges["batch"]
-    rows, holds, peak, run_mean = [], True, 0.0, 0.0
-    for point in itertools.product(*(ranges[a] for a in sorted(ranges))):
-        corner = dict(zip(sorted(ranges), point))
-        if corner["batch"] != batches[1]:
-            continue
-        ratio = training.mean_noise_ratio * gap.value({**corner, "batch": 1.0})
-        shortest = corner["tokens"] / batches[1]
-        needed = duration_steps(filter_, ratio, batches, theta)
-        holds &= shortest >= needed
-        path = snr_path(filter_, ratio * math.sqrt(batches[1]), round(shortest))
-        peak, run_mean = max(peak, path.peak), max(run_mean, path.run_mean)
-        rows.append(f"D = {corner['tokens']:g}: A / sigma {ratio:.3g}, K* = {needed} (K* (1 - beta) = "
-                    f"{needed * (1 - filter_.slowest):.3g}), shortest run {shortest:g}")
-    lag = Stated("linear-response duration",
-                 "The √(B/D) exponent's lag and startup part, the exact linear-response fixed_tokens slope of the "
-                 f"declared filter over B in [{batches[0]:g}, {batches[1]:g}] (`linear_lag.slope_lin`), is within "
-                 f"{theta:g} of 1/2 for runs of at least K* steps at B_max: {'; '.join(rows)}.",
-                 entails=(LINEAR_RESPONSE_QUADRATIC,))
-    out = [ResponseCondition(lag, holds)]
-    if window is not None:
-        inside = run_mean <= window.rank_one
-        reading = ("inside the rank-one window" if inside else "outside the rank-one window: the rule is a linear-"
-                   f"response reading, its exponent off by {window.excess} there (measured, not derived)")
-        snr = Stated("filtered-SNR response window",
-                     "Along the optimum run at B_max the filtered SNR rho_t s_t (mean path and self-induced "
-                     f"fluctuation, exact second moments) peaks at {peak:.3g} with run mean {run_mean:.3g}, against "
-                     f"the readout's 10% mean-response window {window.generic:g} (generic direction) / "
-                     f"{window.rank_one:g} (rank one): {reading}. How a window maps to a slope tolerance is not "
-                     "derived (pro prompt P99).", entails=(window.basis,))
-        out.append(ResponseCondition(snr, inside))
-    return tuple(out)

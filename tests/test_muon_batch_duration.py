@@ -12,8 +12,9 @@ import pytest
 from experiments.fuzz import calibration, optimum
 from experiments.fuzz.quadratic import path_exponent, ratios, render
 from tensor_engine import SGD
-from tensor_engine.linear_lag import response_conditions
-from tensor_engine.newton_schulz import QUINTIC_RESPONSE_WINDOW
+from tensor_engine.cubic_response import cubic_response, purity
+from tensor_engine.newton_schulz import newton_schulz_polynomial
+from tensor_engine.response_correction import response_conditions
 from experiments.muon_batch_duration import ARMS, CONTROLS, SETUPS, THRESHOLD, breaks, family_z, null_z
 
 MOMENTA = (0.5, pytest.param(0.95, marks=pytest.mark.slow))      # 0.95: K0 = 2048 base steps
@@ -40,15 +41,16 @@ def test_runs_render_the_schedule(momentum):
     assert render(setup.chain, setup.fixed, base, base, fixed).undetermined is not None
 
 
-def test_momentum_095_arm_is_inside_the_linear_response_conditions():
-    """The 0.95 arm claims invariance only where the rule's linear-response reading holds: its shortest run exceeds the
-    lag / startup K*, and the exact filtered SNR's run mean stays inside the quintic's rank-one window (outside it
-    Muon's slope is measured +0.07 off, `QUINTIC_RESPONSE_WINDOW`)."""
+def test_momentum_095_arm_is_linear_at_its_own_direction_not_at_the_structural_bound():
+    """The 0.95 arm claims invariance where the rule's linear-response reading holds: its runs exceed the lag K*, and
+    the initial-SNR nonlinearity is within tolerance at its offset's own purity, not at the rank-one bound (there the
+    rule reads √(B/D) times the derived correction). The self-induced SNR stays inside the window."""
     setup = SETUPS[0.95]
-    conditions = response_conditions(setup.chain.transform.momentum_filter(None), setup.training,
-                                     QUINTIC_RESPONSE_WINDOW)
-    assert [c.stated.name for c in conditions] == ["linear-response duration", "filtered-SNR response window"]
-    assert all(c.holds for c in conditions)
+    filter_, cubic = setup.chain.transform.momentum_filter(None), cubic_response(newton_schulz_polynomial, 8, 8)
+    structural = response_conditions(filter_, cubic, setup.training)
+    own = response_conditions(filter_, cubic, setup.training, tau=purity(setup.quad._unit_offset().numpy()))
+    assert [c.holds for c in structural] == [True, False, True]
+    assert [c.holds for c in own] == [True, True, True]
 
 
 def _calibrated(setup, seed_set):

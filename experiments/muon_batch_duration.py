@@ -8,7 +8,7 @@ the log final loss against the base point, its null the base point rerun on inde
 ~ B/D, constant lr, and the derived lr on a fixed curvature (off the iso-horizon family the engine refuses).
 
 Two setups (`SETUPS`, by momentum): 0.5, and the MUON preset's 0.95 at K0 = 2048 base steps, inside the rule's
-linear-response conditions (`linear_lag.response_conditions`: the lag / startup K* and the filtered-SNR window).
+linear-response conditions at its offset's direction (`response_correction.response_conditions`).
 
 Run: python -m experiments.muon_batch_duration [--seed-sets N] [--momentum MU]
 """
