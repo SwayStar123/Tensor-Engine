@@ -47,3 +47,7 @@ PASS  (5.1)-(5.2) Taylor and remainder: max |R|/bound 1.0; slope of mu_eps - mu_
 PASS  (5.5)-(5.6) eps^(1/4) bracket: mu_0 - mu_eps / eps^(1/4): 1.7716 .. 2.2122; lower/upper coefficient 0.0210, 7.6256
 PASS  (5.5)-(5.6) order 1/4 (not 1/3): fitted slope over 1e-7..1e-10 0.2393
 PASS  (11.1)-(11.2) d_k = 1: max |R|/bound 1.0
+PASS  (11.5) d_v = 1 gate curvature diverges like eps^(-1/2): sqrt(eps) E s^2 K^2: ['0.0957447', '0.0957461', '0.0957461'] -> 0.0957461
+PASS  (11.6) d_v = 2 gate curvature tends to a constant: E s^2 K^2: ['0.49798', '0.499797', '0.49998'] -> 0.5
+PASS  (11.3) d_v = 1 log divergence of the bounded-step gain: max |err|/bound 0.1581
+0 FAIL
