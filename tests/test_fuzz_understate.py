@@ -276,7 +276,7 @@ def test_every_candidate_is_confirmed_on_the_wide_window_under_its_own_key(tmp_p
             stored[c["seed"], f.key] = stat
     assert set(stored) == candidates
     judged = understate.confirmed(records, confirmations)
-    assert all(len(g) == 6 and g[0] in OPS_SEEDS and g[4] == "adam" and g[5] == "width" for g in judged)
+    assert judged and all(len(g) == 6 and g[0] in OPS_SEEDS and g[4] == "adam" and g[5] == "width" for g in judged)
     text = understate.format_summary(understate.summary(records, confirmations,
                                                          understate.read_lines(tmp_path / understate.REPRODUCERS_FILE)))
     assert f"{len(candidates)} candidates screened" in text
@@ -565,4 +565,5 @@ def test_a_longer_hunt_confirms_exactly_the_known_under_statements(tmp_path):
     ops = hunted_records(tmp_path / "ops", range(60), "ops", workers=2)
     assert understate.confirmed(*ops) == set(KNOWN_OPS), (set(KNOWN_OPS) ^ understate.confirmed(*ops))
     arch = hunted_records(tmp_path / "arch", (11, 13, 29, 30, 31, 37), "arch", workers=2)
+    assert all(r["status"] == "measured" and r["runs"] and all("counts" in x for x in r["runs"]) for r in arch[0])
     assert understate.confirmed(*arch) == set(KNOWN_ARCH)

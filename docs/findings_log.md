@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-16 — Copies' gradients and updates are read as independent: five live under-statements found by the fuzzer
+## 2026-11-16 — Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements
 
 The under-statement fuzzer (O1) on 300 op-level graphs under Adam along width confirmed 149 quantities (13 minimal
 reproducers re-confirmed, all still firing with growing bases raised to 8). Root causes, none fixed on `cl-114a-p39`:
@@ -19,7 +19,7 @@ reproducers re-confirmed, all still firing with growing bases raised to 8). Root
    (gradient -1 vs -0.49 through an l2 norm).
 One group (a gradient through saturated `feature_softmax` logits) was a finite-size crossover, agreeing at ratios
 16-128: confirmation controls seed noise at a band calibrated on conformance cases, not finite-size bias on random
-graphs. Measured nulls at the 32x window: held-out conformance false-positive rate 1 of 23 runs under
+graphs (one of the 13 re-confirmed reproducers). Measured nulls at the 32x window: held-out conformance false-positive rate 1 of 23 runs under
 (Clopper-Pearson 0.001-0.219), 2 of 23 over; the whole pipeline 1 of 23. Bands at the 16x window were 0.40 / 0.16, set
 by two pooling runs unmeasurable at 32x; without them 0.10 / 0.16 against 0.09 / 0.14.
 `tests/test_fuzz_understate.py`, `tests/test_fuzz_controls.py`.

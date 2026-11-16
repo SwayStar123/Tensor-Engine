@@ -17,9 +17,10 @@ provenance (`unmeasurable`). Their held-out false-positive rates (`held_out_rate
 cases' own settings, not on fuzzed graphs.
 
 The screen is a sensitive prefilter and claims no error rate: it measures on the narrower window (ratios to `gate.SPAN`,
-whose null is wider than the band: 0.40 / 0.16 when calibrated there) and judges with the same band. A candidate (the
-under side fired or is still open with growth + h above the band, or a divergence) is re-measured on fresh seeds at the
-wide window and confirmed only if `CONFIRMATION` fires ``under`` at level alpha / (candidates).
+whose null is wider than the band: 0.40 / 0.16 when calibrated there, 0.10 / 0.16 without its two pooling runs) and
+judges with the same band. A candidate (the under side fired or is still open with growth + h above the band, or a
+divergence) is re-measured on fresh seeds at the wide window and confirmed only if `CONFIRMATION` fires ``under`` at
+level alpha / (candidates).
 
 What that controls: seed noise given a finite-size bias within the band. What it does not: selection enriches candidates
 for finite-size bias above the band at the narrow window, a bias that outlasts the wide one, a bug the two windows
@@ -38,10 +39,10 @@ import math
 import random
 import time
 from collections import Counter
-from fractions import Fraction
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
+from fractions import Fraction
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -519,7 +520,7 @@ def summary(records: list[dict], confirmations: list[dict], reproducers: list[di
     counts, slack = Counter(), 0
     refusals, run_errors, over = Counter(), Counter(), Counter()
     for r in records:
-        if r["status"] in ("crashed", *run.RETRIED):
+        if r["status"] in ("crashed", "timed_out", "worker_lost"):
             refusals[(r["generator"], r["status"], r.get("family") or refusal_family(r["reason"]))] += 1
         for o in r["outcomes"]:
             if o["status"] != "derived":
