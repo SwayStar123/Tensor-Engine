@@ -280,12 +280,19 @@ theorem pseudoLipschitz_comp_clip {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : �
   gcongr
   exacts [hc u, hc v]
 
-/-- The clipped program is pseudo-Lipschitz with the original data. -/
+/-- A moment-free program's inputs with clipped arguments read the clipped history only. -/
+theorem PLProgram.clipped_φ {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p) (K : ℝ)
+    {k : ℕ} (hk : k < T) (μ u : Fin k → ℝ) : (S.clipped K).φ k μ u = S.φ k 0 fun j => clip K (u j) :=
+  P.momentFree k hk _ 0 _
+
+/-- The clipped inputs are pseudo-Lipschitz with the original data. -/
 theorem PLProgram.clip_pl {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p) {K : ℝ}
-    (hK : 0 ≤ K) : PLProgram (S.clipped K) T L p where
+    (hK : 0 ≤ K) : PLProgram ({ S with φ := (S.clipped K).φ } : Spec C) T L p where
   L_nonneg := P.L_nonneg
-  momentFree k hk μ μ' _ := P.momentFree k hk μ μ' _
-  pl k hk := pseudoLipschitz_comp_clip (P.pl k hk) P.L_nonneg hK
+  momentFree k hk μ μ' _ := P.momentFree k hk _ _ _
+  pl k hk u v := by
+    simp only [P.clipped_φ K hk]
+    exact pseudoLipschitz_comp_clip (P.pl k hk) P.L_nonneg hK u v
 
 /-- Clipping at level `K → ∞` converges to the identity pointwise, after any map. -/
 theorem tendsto_comp_clip {k : ℕ} {β : Type*} [TopologicalSpace β] (g : (Fin k → ℝ) → β)
@@ -311,18 +318,30 @@ theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S :
         Tendsto (fun m => ∫ W, |empiricalAverage S (n m) (execute S (n m) W T) c ψ - S.realLimit ρ c ψ| ^ r
           ∂law S (n m)) atTop (𝓝 0) := by
   obtain ⟨R, hR⟩ := eventually_balanced hρ hn
-  obtain ⟨B, -, hB⟩ := exists_bias_bound S T
-  obtain ⟨Ctr, hCtr⟩ := truncation_l1 S (R := R) P hB hψ
+  obtain ⟨Ctr, hCtr⟩ := truncation_l1 S (R := R) P hψ
   have hℓ := S.realLimit_pl_stability (fun K => (S.clipped K).φ) P (fun K => P.clip_pl K.cast_nonneg)
-    (fun k _ => tendsto_comp_clip _) (fun K => clipTest K ψ) ψ
+    (fun k hk u => (tendsto_comp_clip (fun v => S.σ k * S.φ k 0 v) u).congr fun K => by
+      rw [P.clipped_φ K hk]) (fun K => clipTest K ψ) ψ
     (fun K => pseudoLipschitz_comp_clip hψ.abs_const (abs_nonneg _) K.cast_nonneg) (tendsto_comp_clip ψ)
     (fun _ => hρ) hρ tendsto_const_nhds c
   have htr (K : ℕ) (hK : 1 ≤ K) := hR.mono fun m ⟨ν, hB⟩ => hCtr (n m) ν hB c (K := K) (by exact_mod_cast hK)
-  have hK (K : ℕ) (_ : 1 ≤ K) := netsor_master_vardim_real_deg1_test (S.clipped K) ρ hρ
-    (P.clipped K.cast_nonneg) c _ (pl1_of_lipschitz (by positivity) (clipTest_sub_le hψ K.cast_nonneg)) n hn
+  -- the clipped program and its φ-only version differ only in the unread moment maps
+  have hK (K : ℕ) (_ : 1 ≤ K) : CvP (fun m => law S (n m))
+      (fun m W => empiricalAverage (S.clipped K) (n m) (execute (S.clipped K) (n m) W T) c (clipTest K ψ))
+      (({ S with φ := (S.clipped K).φ } : Spec C).realLimit ρ c (clipTest K ψ)) := by
+    have hL := P.clipped (K := K) K.cast_nonneg
+    have h := netsor_master_vardim_real_deg1_test ({ S with φ := (S.clipped K).φ } : Spec C) ρ hρ
+      ⟨hL.L_nonneg, hL.momentFree, hL.lipschitz⟩ c _
+      (pl1_of_lipschitz (by positivity) (clipTest_sub_le hψ K.cast_nonneg)) n hn
+    have e : ∀ m (W : WIdx S (n m) → ℝ), execute ({ S with φ := (S.clipped K).φ } : Spec C) (n m) W T =
+        execute (S.clipped K) (n m) W T := fun m W =>
+      (execute_dropMoments ({ S with φ := (S.clipped K).φ } : Spec C) hL.momentFree (n m) W le_rfl).symm.trans
+        (execute_dropMoments (S.clipped K) hL.momentFree (n m) W le_rfl)
+    simp only [e] at h
+    exact h
   have hcvp := cvp_of_l1_truncation htr hK fun K hK1 => limit_clip_bias htr hK hℓ hK1
   refine ⟨hcvp, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ, fun r hr => ?_⟩
-  obtain ⟨M, hM⟩ := uniform_moments_pl (R := R) S P hB
+  obtain ⟨M, hM⟩ := uniform_moments_pl (R := R) S P
   set ℓ := S.realLimit ρ c ψ
   obtain ⟨q, hq⟩ : ∃ q, 2 * r = q + 1 := ⟨2 * r - 1, by omega⟩
   set e := pψ * (q + 1) + q + 1

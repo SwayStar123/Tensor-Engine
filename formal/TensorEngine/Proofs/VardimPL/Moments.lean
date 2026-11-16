@@ -1,10 +1,13 @@
-/- p7c Theorem 1 (§§4–5) on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the
-   first input is the constant f₀·1): every instruction of a pseudo-Lipschitz program has width-uniform empirical
-   class-averaged moments of every natural order q. Strong induction over instructions: the `K`-clipped program
-   is Lipschitz (moments `O(K^{p k})` per root), its gap is bounded by predecessor moments, and the layer cake
-   closes. -/
+/- P71 Proposition 9 (p7c Theorem 1 with moment feedback) on the shipped evaluator, for programs with no initial
+   arrays (the first input reads no vectors): if every input `σ_k φ_k` and moment map `ψ_b` is jointly
+   pseudo-Lipschitz in (moments, history row), every executed vector has width-uniform empirical class-averaged
+   moments of every natural order, and every scalar moment uniform absolute moments, over every balanced profile;
+   no rank hypothesis. Strong induction over instructions, all orders at once: a scalar's moments follow from the
+   earlier ones by Jensen (P71 (4.23)); the `K`-clipped program is jointly Lipschitz (moments `O(K^{p k})` per root),
+   its gap is bounded by earlier moments, and the layer cake closes. The moment-free theorem is the corollary for the
+   program without its moment maps. -/
 import TensorEngine.Proofs.VardimPL.LipMoments
-import TensorEngine.Proofs.VardimPL.Clip
+import TensorEngine.Proofs.VardimPL.ClipError
 import TensorEngine.Proofs.VardimPL.LayerCake
 import TensorEngine.Proofs.VardimPL.Witness
 
@@ -16,9 +19,13 @@ noncomputable section
 namespace TensorEngine.VardimReal
 
 /-- The step's moment bound: the layer cake at `a = p k + 1`, `β = (k + 1) p + a (q + 1)`. -/
-def plMoment (R J B L : ℝ) (p : ℕ) (Mo : ℕ → ℕ → ℝ) (k q : ℕ) : ℝ :=
-  1 + 2 ^ (4 * q) * (lipMoment R J B (2 * q) k * ((1 + L) * 3 ^ p) ^ k) ^ (4 * q) +
-    4 * q / 3 * clipErr R J L p Mo k ((k + 1) * p + (p * k + 1) * (q + 1))
+def plMoment (R J B L : ℝ) (p : ℕ) (Mo Ms : ℕ → ℕ → ℝ) (k q : ℕ) : ℝ :=
+  1 + 2 ^ (4 * q) * (lipMoment R J B (2 * q) k * ((1 + Real.sqrt R * L) * 3 ^ p) ^ k) ^ (4 * q) +
+    4 * q / 3 * clipErr R J L p Mo Ms k ((k + 1) * p + (p * k + 1) * (q + 1))
+
+/-- P71 (4.23): the bound on a scalar's `q`-th absolute moment. -/
+def scalarMoment (B L : ℝ) (p : ℕ) (Mo Ms : ℕ → ℕ → ℝ) (b q : ℕ) : ℝ :=
+  (B + L) ^ q * budgetBound Mo Ms b ((p + 1) * q)
 
 /-- For `K ≥ 1`, `1 + L (1 + 2K)^p ≤ (1 + L) 3^p K^p`. -/
 private theorem one_add_clipLip_le {L : ℝ} (hL : 0 ≤ L) (p : ℕ) {K : ℝ} (hK : 1 ≤ K) :
@@ -43,31 +50,105 @@ theorem integrable_integral_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure �
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L B R : ℝ} {p : ℕ}
 
-/-- The induction step: predecessor moment tables give instruction `k` moments of every order. -/
-private theorem lintegral_empMoment_step (P : PLProgram S T L p) (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B)
-    {k : ℕ} (hk : k < T) {Mo : ℕ → ℕ → ℝ} {N : C → ℕ} {ν : ℝ} (hB : Balanced N R ν)
-    (hMo : ∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (empMoment S N W j r) ∂law S N ≤ ENNReal.ofReal (Mo j r))
-    (q : ℕ) :
-    0 ≤ plMoment R (S.M + 1) B L p Mo k q ∧
-      ∫⁻ W, ENNReal.ofReal (empMoment S N W k q) ∂law S N ≤
-        ENNReal.ofReal (plMoment R (S.M + 1) B L p Mo k q) := by
+/-- P71 (4.23), pathwise: `|μ_b|^q ≤ (B + L)^q · defectBudget`, by Jensen and pseudo-Lipschitz growth. -/
+private theorem abs_outMoment_pow_le (P : FeedbackPLProgram S T L p) (hbB : |S.ψ b 0 0| ≤ B) (hb : b < T)
+    {N : C → ℕ} (hn : 0 < N (S.momentClass b)) (W : WIdx S N → ℝ) (q : ℕ) :
+    |outMoment S N W b| ^ q ≤ (B + L) ^ q * defectBudget S N W b (S.momentClass b) ((p + 1) * q) := by
   have hL := P.L_nonneg
-  have hB0 : 0 ≤ B := (abs_nonneg _).trans (hb k hk)
+  have hB0 : 0 ≤ B := (abs_nonneg _).trans hbB
+  rcases Nat.eq_zero_or_pos q with rfl | hq
+  · simp only [pow_zero, mul_zero, one_mul, defectBudget, zero_tsub]
+    have : 0 ≤ ∑ l : Fin b, if S.outputClass l = S.momentClass b then empMoment S N W l 0 else 0 :=
+      sum_nonneg fun l _ => by split_ifs <;> simp [empMoment_nonneg]
+    have : (0 : ℝ) ≤ ∑ a : Fin b, (1 : ℝ) := by positivity
+    linarith
+  set c := S.momentClass b
+  set n := N c
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  set μ := fun a : Fin b => outMoment S N W a
+  set u := fun i : Fin n => history S c (execute S N W b) i
+  set w := fun i : Fin n => 1 + (∑ a, |μ a| + ∑ l, |u i l|)
+  have hw : ∀ i, 0 ≤ w i := fun i => by positivity
+  have hx : ∀ i, |S.ψ b μ (u i)| ≤ (B + L) * w i ^ (p + 1) := by
+    intro i
+    have h := (P.moment_pl b hb).growth (Fin.append μ (u i))
+    simp only [Fin.append_left, Fin.append_right] at h
+    have hv : ‖(Fin.append μ (u i) : Fin (b + b) → ℝ)‖ ≤ ∑ a, |μ a| + ∑ l, |u i l| :=
+      (Limits.pi_norm_le_sum_abs _).trans_eq (sum_abs_append μ (u i))
+    refine h.trans ?_
+    rw [abs_of_nonneg hL]
+    gcongr
+    · exact hbB
+    · simp only [w]
+      linarith
+  have hpow : ∀ i, |S.ψ b μ (u i)| ^ q ≤ (B + L) ^ q * w i ^ ((p + 1) * q) := fun i => by
+    rw [pow_mul, ← mul_pow]
+    exact pow_le_pow_left₀ (abs_nonneg _) (hx i) q
+  have hjensen : (∑ i, |S.ψ b μ (u i)| / n) ^ q ≤ (∑ i, |S.ψ b μ (u i)| ^ q) / n := by
+    obtain ⟨r, rfl⟩ : ∃ r, q = r + 1 := ⟨q - 1, by omega⟩
+    have h := pow_sum_div_card_le_sum_pow (s := univ) (f := fun i : Fin n => |S.ψ b μ (u i)|)
+      (fun i _ => abs_nonneg _) r
+    simp only [card_univ, Fintype.card_fin] at h
+    rw [← sum_div, div_pow, pow_succ (n : ℝ), ← div_div, div_le_div_iff_of_pos_right hn']
+    exact h
+  have he : outMoment S N W b = (∑ i, S.ψ b μ (u i)) / n := outMoment_eq S N W b
+  calc |outMoment S N W b| ^ q ≤ (∑ i, |S.ψ b μ (u i)| / n) ^ q := by
+        rw [he, abs_div, abs_of_pos hn', ← sum_div]
+        exact pow_le_pow_left₀ (by positivity) (div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) hn'.le) q
+    _ ≤ (∑ i, |S.ψ b μ (u i)| ^ q) / n := hjensen
+    _ ≤ (∑ i, (B + L) ^ q * w i ^ ((p + 1) * q)) / n :=
+        div_le_div_of_nonneg_right (sum_le_sum fun i _ => hpow i) hn'.le
+    _ = (B + L) ^ q * ((∑ i, w i ^ ((p + 1) * q)) / n) := by rw [← mul_sum, mul_div_assoc]
+    _ ≤ _ := mul_le_mul_of_nonneg_left (avg_one_add_pow_le N W hn (by nlinarith)) (by positivity)
+
+/-- P71 (4.23): a scalar's absolute moments of every order from the earlier tables. -/
+private theorem lintegral_outMoment_step (P : FeedbackPLProgram S T L p)
+    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) {b : ℕ} (hbT : b < T) {N : C → ℕ} {ν : ℝ}
+    (hB : Balanced N R ν) {Mo Ms : ℕ → ℕ → ℝ}
+    (hMo : ∀ j < b, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (empMoment S N W j r) ∂law S N ≤ ENNReal.ofReal (Mo j r))
+    (hMs : ∀ a < b, ∀ r : ℕ,
+      ∫⁻ W, ENNReal.ofReal (|outMoment S N W a| ^ r) ∂law S N ≤ ENNReal.ofReal (Ms a r)) (q : ℕ) :
+    0 ≤ scalarMoment B L p Mo Ms b q ∧
+      ∫⁻ W, ENNReal.ofReal (|outMoment S N W b| ^ q) ∂law S N ≤
+        ENNReal.ofReal (scalarMoment B L p Mo Ms b q) := by
+  have hBL : 0 ≤ B + L := add_nonneg ((abs_nonneg _).trans (hb b hbT).2) P.L_nonneg
+  have hbb : 0 ≤ budgetBound Mo Ms b ((p + 1) * q) := by
+    unfold budgetBound
+    positivity
+  refine ⟨mul_nonneg (pow_nonneg hBL q) hbb, ?_⟩
+  refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal
+    (abs_outMoment_pow_le P (hb b hbT).2 hbT (hB.pos _) W q)).trans ?_
+  exact lintegral_ofReal_mul_le (pow_nonneg hBL q)
+    (P.lintegral_defectBudget_le N hbT.le hMo hMs (S.momentClass b) ((p + 1) * q))
+
+/-- The vector step: the earlier tables give instruction `k`'s empirical moments of every order. -/
+private theorem lintegral_empMoment_step (P : FeedbackPLProgram S T L p)
+    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) {k : ℕ} (hk : k < T) {Mo Ms : ℕ → ℕ → ℝ}
+    {N : C → ℕ} {ν : ℝ} (hB : Balanced N R ν)
+    (hMo : ∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (empMoment S N W j r) ∂law S N ≤ ENNReal.ofReal (Mo j r))
+    (hMs : ∀ b < k, ∀ r : ℕ,
+      ∫⁻ W, ENNReal.ofReal (|outMoment S N W b| ^ r) ∂law S N ≤ ENNReal.ofReal (Ms b r)) (q : ℕ) :
+    0 ≤ plMoment R (S.M + 1) B L p Mo Ms k q ∧
+      ∫⁻ W, ENNReal.ofReal (empMoment S N W k q) ∂law S N ≤
+        ENNReal.ofReal (plMoment R (S.M + 1) B L p Mo Ms k q) := by
+  have hL := P.L_nonneg
+  have hB0 : 0 ≤ B := (abs_nonneg _).trans (hb k hk).1
   have hJ : (S.M : ℝ) ≤ S.M + 1 := by linarith
   have hJ1 : (1 : ℝ) ≤ S.M + 1 := by linarith [Nat.cast_nonneg (α := ℝ) S.M]
   have hKs := Kstar_nonneg R (S.M + 1)
+  have hL' : 0 ≤ Real.sqrt R * L := mul_nonneg (Real.sqrt_nonneg _) hL
   set a := p * k + 1
   set β := (k + 1) * p + a * (q + 1)
-  set C₁ := (lipMoment R (S.M + 1) B (2 * q) k * ((1 + L) * 3 ^ p) ^ k) ^ (4 * q)
-  set C₂ := clipErr R (S.M + 1) L p Mo k β
+  set C₁ := (lipMoment R (S.M + 1) B (2 * q) k * ((1 + Real.sqrt R * L) * 3 ^ p) ^ k) ^ (4 * q)
+  set C₂ := clipErr R (S.M + 1) L p Mo Ms k β
   have hlm : 0 ≤ lipMoment R (S.M + 1) B (2 * q) k := by
     unfold lipMoment
     positivity
   have hC₁ : 0 ≤ C₁ := by positivity
   have hC₂ : 0 ≤ C₂ := by
-    unfold C₂ clipErr
+    unfold C₂ clipErr budgetBound
     positivity
-  have hM0 : 0 ≤ plMoment R (S.M + 1) B L p Mo k q := by
+  have hM0 : 0 ≤ plMoment R (S.M + 1) B L p Mo Ms k q := by
     unfold plMoment
     positivity
   refine ⟨hM0, ?_⟩
@@ -79,26 +160,34 @@ private theorem lintegral_empMoment_step (P : PLProgram S T L p) (hb : ∀ k < T
     rw [lintegral_const, measure_univ, mul_one]
     exact ENNReal.ofReal_le_ofReal (by simp [plMoment])
   have : Nonempty (Fin n) := ⟨⟨0, by exact_mod_cast hn0⟩⟩
+  have hbK : ∀ K : ℝ, 0 ≤ K → ∀ j < T, |(S.clipped K).σ j * (S.clipped K).φ j 0 0| ≤ B ∧
+      |(S.clipped K).ψ j 0 0| ≤ B := fun K hK j hj => by
+    rw [(clipped_bias hK j).1, (clipped_bias hK j).2]
+    exact hb j hj
   have key := adaptive_clipping_closes_moments (μ := law S N) (ι := Fin n) (a := a) (P := p * k) hq (by omega)
     (by omega) hC₁ hC₂ (y := fun i W => outVec S N W k i)
     (z := fun K i W => outVec (S.clipped (max K 0)) N W k i)
-    (fun i => (P.continuous_outVec N hk i).measurable)
-    (fun K i => ((P.clipped (le_max_right K 0)).toPL.continuous_outVec N hk i).measurable) ?_ ?_
+    (fun i => (continuous_outVec_of N (fun _ hj => P.continuous_input hj) (fun _ hb => P.continuous_moment hb)
+      hk i).measurable)
+    (fun K i => (continuous_outVec_of N (fun _ hj => (P.clipped (le_max_right K 0)).continuous_input hj)
+      (fun _ hb => (P.clipped (le_max_right K 0)).continuous_moment hb) hk i).measurable) ?_ ?_
   · simp only [Fintype.card_fin] at key
     exact key
   · intro K hK1
     have hK : max K 0 = K := max_eq_left (by linarith)
     have h := lintegral_empMoment_le (S.clipped (max K 0)) (P.clipped (le_max_right K 0))
-      (fun j hj => (clipped_bias (le_max_right K 0) j).symm ▸ hb j hj) hB hJ hJ1 hk (a := 2 * q) (by omega)
+      (hbK _ (le_max_right K 0)) hB hJ hJ1 hk (a := 2 * q) (by omega)
     simp only [Fintype.card_fin]
     rw [show 4 * q = 2 * (2 * q) by ring]
     refine h.trans (ENNReal.ofReal_le_ofReal ?_)
     rw [hK]
-    calc (lipMoment R (S.M + 1) B (2 * q) k * (1 + L * (1 + 2 * K) ^ p) ^ k) ^ (2 * (2 * q))
-        ≤ (lipMoment R (S.M + 1) B (2 * q) k * ((1 + L) * 3 ^ p * K ^ p) ^ k) ^ (2 * (2 * q)) :=
+    have hgrow : 1 + Real.sqrt R * (L * (1 + 2 * K) ^ p) ≤ (1 + Real.sqrt R * L) * 3 ^ p * K ^ p := by
+      rw [← mul_assoc]
+      exact one_add_clipLip_le hL' p hK1
+    calc (lipMoment R (S.M + 1) B (2 * q) k * (1 + Real.sqrt R * (L * (1 + 2 * K) ^ p)) ^ k) ^ (2 * (2 * q))
+        ≤ (lipMoment R (S.M + 1) B (2 * q) k * ((1 + Real.sqrt R * L) * 3 ^ p * K ^ p) ^ k) ^ (2 * (2 * q)) :=
           pow_le_pow_left₀ (by positivity)
-            (mul_le_mul_of_nonneg_left
-              (pow_le_pow_left₀ (by positivity) (one_add_clipLip_le hL p hK1) k) hlm) _
+            (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hgrow k) hlm) _
       _ = C₁ * K ^ (2 * (2 * q) * (p * k)) := by
           simp only [C₁]
           rw [mul_pow (_ * _) (K ^ p), ← pow_mul, show 4 * q = 2 * (2 * q) by ring]
@@ -110,50 +199,96 @@ private theorem lintegral_empMoment_step (P : PLProgram S T L p) (hb : ∀ k < T
       rw [clipGap, div_pow, Real.sq_sqrt hn0.le, EuclideanSpace.real_norm_sq_eq, Fintype.card_fin]
       rfl
     refine (lintegral_congr fun W => congrArg ENNReal.ofReal (hg W)).trans_le
-      ((prefix_clipping_error_from_predecessor_moments N P hB hJ hJ1 hk hMo β (hK.symm ▸ hK1)).trans_eq ?_)
+      ((prefix_clipping_error_from_predecessor_moments N P hB hJ hJ1 hk hMo hMs β (hK.symm ▸ hK1)).trans_eq ?_)
     have hK0 : K ≠ 0 := by linarith
     rw [hK, show 2 * β = 2 * ((k + 1) * p) + 2 * a * (q + 1) by ring, pow_add,
-      mul_comm (clipErr _ _ _ _ _ _ _), mul_div_mul_left _ _ (pow_ne_zero _ hK0)]
+      mul_comm (clipErr _ _ _ _ _ _ _ _), mul_div_mul_left _ _ (pow_ne_zero _ hK0)]
 
-/-- Strong induction over instructions: each one has a width-uniform table of moments of every order. -/
-private theorem exists_moment_table (P : PLProgram S T L p) (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) :
-    ∀ k < T, ∃ M : ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ q : ℕ,
-      0 ≤ M q ∧ ∫⁻ W, ENNReal.ofReal (empMoment S N W k q) ∂law S N ≤ ENNReal.ofReal (M q) := by
+/-- Strong induction over instructions: each one has width-uniform tables of every order, for its vector and its
+    scalar. -/
+private theorem exists_moment_tables (P : FeedbackPLProgram S T L p)
+    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) :
+    ∀ k < T, ∃ Mv Ms : ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ q : ℕ,
+      (0 ≤ Mv q ∧ ∫⁻ W, ENNReal.ofReal (empMoment S N W k q) ∂law S N ≤ ENNReal.ofReal (Mv q)) ∧
+        (0 ≤ Ms q ∧ ∫⁻ W, ENNReal.ofReal (|outMoment S N W k| ^ q) ∂law S N ≤ ENNReal.ofReal (Ms q)) := by
   intro k
   induction k using Nat.strong_induction_on with
   | _ k ih =>
     intro hk
-    choose! Mo hMo using fun j (hj : j < k) => ih j hj (by omega)
-    exact ⟨plMoment R (S.M + 1) B L p Mo k, fun N ν hB q =>
-      lintegral_empMoment_step P hb hk hB (fun j hj r => (hMo j hj N ν hB r).2) q⟩
+    choose! Mo Ms hM using fun j (hj : j < k) => ih j hj (by omega)
+    exact ⟨plMoment R (S.M + 1) B L p Mo Ms k, scalarMoment B L p Mo Ms k, fun N ν hB q =>
+      ⟨lintegral_empMoment_step P hb hk hB (fun j hj r => (hM j hj N ν hB r).1.2)
+          (fun j hj r => (hM j hj N ν hB r).2.2) q,
+        lintegral_outMoment_step P hb hk hB (fun j hj r => (hM j hj N ν hB r).1.2)
+          (fun j hj r => (hM j hj N ν hB r).2.2) q⟩⟩
 
-/-- p7c Theorem 1 for vector-only, moment-free programs with no initial arrays (the first input is the constant
-    f₀·1): width-uniform empirical class-averaged moments of every instruction, every natural order q. -/
-theorem uniform_moments_pl {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L B R : ℝ} {p : ℕ}
-    (P : PLProgram S T L p) (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) :
+omit [DecidableEq C] in
+/-- The biases `|σ_k φ_k(0, 0)|`, `|ψ_k(0, 0)|`, `k < T`, are at most their sum. -/
+private theorem bias_le (S : Spec C) (T : ℕ) : ∀ k < T,
+    |S.σ k * S.φ k 0 0| ≤ ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) ∧
+      |S.ψ k 0 0| ≤ ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) := fun k hk => by
+  have h := single_le_sum (f := fun j => |S.σ j * S.φ j 0 0| + |S.ψ j 0 0|)
+    (fun j _ => add_nonneg (abs_nonneg _) (abs_nonneg _)) (mem_range.2 hk)
+  exact ⟨le_trans (le_add_of_nonneg_right (abs_nonneg _)) h, le_trans (le_add_of_nonneg_left (abs_nonneg _)) h⟩
+
+/-- P71 Proposition 9 (1.1): for a program whose inputs and moment maps are jointly pseudo-Lipschitz in (moments,
+    history row), every instruction's empirical class-averaged moments of every natural order are integrable and
+    bounded uniformly over all balanced profiles; no rank hypothesis. -/
+theorem uniform_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
+    (P : FeedbackPLProgram S T L p) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℕ,
       Integrable (fun W => empMoment S N W k q) (law S N) ∧ ∫ W, empMoment S N W k q ∂law S N ≤ M k q := by
-  choose! M hM using exists_moment_table (R := R) P hb
+  choose! Mv Ms hM using exists_moment_tables (R := R) P (bias_le S T)
+  refine ⟨Mv, fun N ν hB k hk q => ?_⟩
+  obtain ⟨⟨h0, h⟩, -⟩ := hM k hk N ν hB q
+  exact integrable_integral_le (measurable_empMoment_of N (fun _ hj => P.continuous_input hj)
+    (fun _ hb => P.continuous_moment hb) hk q) (fun W => empMoment_nonneg N W k q) h0 h
+
+/-- P71 Proposition 9 (1.2): the scalar moments' absolute moments of every natural order are integrable and bounded
+    uniformly over all balanced profiles. -/
+theorem uniform_scalar_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
+    (P : FeedbackPLProgram S T L p) :
+    ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ b < T, ∀ q : ℕ,
+      Integrable (fun W => |outMoment S N W b| ^ q) (law S N) ∧
+        ∫ W, |outMoment S N W b| ^ q ∂law S N ≤ M b q := by
+  choose! Mv Ms hM using exists_moment_tables (R := R) P (bias_le S T)
+  refine ⟨Ms, fun N ν hB b hb q => ?_⟩
+  obtain ⟨-, h0, h⟩ := hM b hb N ν hB q
+  exact integrable_integral_le ((continuous_outMoment_of N (fun _ hj => P.continuous_input hj)
+    (fun _ hb => P.continuous_moment hb) hb).abs.pow q).measurable (fun W => by positivity) h0 h
+
+/-- p7c Theorem 1 for vector-only, moment-free programs with no initial arrays (the first input is the constant
+    f₀·1): the feedback theorem without the unread moment maps. -/
+theorem uniform_moments_pl {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
+    (P : PLProgram S T L p) :
+    ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℕ,
+      Integrable (fun W => empMoment S N W k q) (law S N) ∧ ∫ W, empMoment S N W k q ∂law S N ≤ M k q := by
+  obtain ⟨M, hM⟩ := uniform_moments_feedback (R := R) S.dropMoments P.dropMoments
   refine ⟨M, fun N ν hB k hk q => ?_⟩
-  obtain ⟨h0, h⟩ := hM k hk N ν hB q
-  exact integrable_integral_le (P.measurable_empMoment N hk q) (fun W => empMoment_nonneg N W k q) h0 h
+  have e : (fun W => empMoment S.dropMoments N W k q) = fun W => empMoment S N W k q :=
+    funext fun W => empMoment_dropMoments S P.momentFree N W hk q
+  obtain ⟨h1, h2⟩ := hM N ν hB k hk q
+  rw [e] at h1 h2
+  exact ⟨h1, h2⟩
 
 /-- Theorem 1 for the SwiGLU-type witness (pseudo-Lipschitz of degree 1). -/
 theorem swiglu_uniform_moments (R : ℝ) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : Bool → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 5, ∀ q : ℕ,
       Integrable (fun W => empMoment swigluSpec N W k q) (law swigluSpec N) ∧
         ∫ W, empMoment swigluSpec N W k q ∂law swigluSpec N ≤ M k q :=
-  uniform_moments_pl swigluSpec swigluSpec_pl fun k _ => swigluSpec_bias k
+  uniform_moments_pl swigluSpec swigluSpec_pl
 
 /-- Theorem 1 for the transpose-reusing `Aᵀ ReLU(A·1)` witness. -/
 theorem reluGram_uniform_moments (R : ℝ) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 2, ∀ q : ℕ,
       Integrable (fun W => empMoment reluGramSpec N W k q) (law reluGramSpec N) ∧
         ∫ W, empMoment reluGramSpec N W k q ∂law reluGramSpec N ≤ M k q :=
-  uniform_moments_pl reluGramSpec reluGramSpec_pl fun k _ => reluGramSpec_bias k
+  uniform_moments_pl reluGramSpec reluGramSpec_pl
 
 end TensorEngine.VardimReal
 
+#print axioms TensorEngine.VardimReal.uniform_moments_feedback
+#print axioms TensorEngine.VardimReal.uniform_scalar_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_moments_pl
 #print axioms TensorEngine.VardimReal.swiglu_uniform_moments
 #print axioms TensorEngine.VardimReal.reluGram_uniform_moments

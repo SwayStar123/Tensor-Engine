@@ -57,11 +57,6 @@ theorem swigluSpec_classes :
     swigluSpec.mat 4 = swigluSpec.mat 0 ∧ swigluSpec.tr 4 = false := by
   simp [Spec.inputClass, Spec.outputClass, swigluSpec, gluSpec]
 
-/-- The SwiGLU program's bias terms are at most 1. -/
-theorem swigluSpec_bias (k : ℕ) : |swigluSpec.σ k * swigluSpec.φ k 0 0| ≤ 1 := by
-  match k with
-  | 0 | 1 | 2 | 3 | _ + 4 => simp [gluSpec, gluGate]
-
 /-- The product gate reading coordinates `a, b` is pseudo-Lipschitz with `L = 2`, degree 1. -/
 private theorem gate_pl {f : ℝ → ℝ} (hb : ∀ x, |f x| ≤ |x|) (hl : ∀ x y, |f x - f y| ≤ 2 * |x - y|) {m : ℕ}
     (a b : Fin m) (u v : Fin m → ℝ) :
@@ -125,12 +120,6 @@ def reluGramSpec : Spec Unit where
   ψ := fun _ _ _ => 0
   momentClass := fun _ => ()
 
-/-- The ReLU-Gram program's bias terms are at most 1. -/
-theorem reluGramSpec_bias (k : ℕ) : |reluGramSpec.σ k * reluGramSpec.φ k 0 0| ≤ 1 := by
-  match k with
-  | 0 => simp [reluGramSpec, reluGate]
-  | _ + 1 => simp [reluGramSpec, reluGate]
-
 /-- The ReLU-Gram program is 1-Lipschitz. -/
 theorem reluGramSpec_lipschitz : LipschitzProgram reluGramSpec 2 1 := by
   refine ⟨zero_le_one, fun _ _ _ _ _ => rfl, fun k _ u v => ?_⟩
@@ -155,10 +144,8 @@ theorem reluGramSpec_pl : PLProgram reluGramSpec 2 1 0 := by
 #print axioms swigluSpec_classes
 #print axioms gluSpec_pl
 #print axioms gluSpec_not_lipschitz
-#print axioms swigluSpec_bias
 #print axioms swigluSpec_pl
 #print axioms swigluSpec_not_lipschitz
-#print axioms reluGramSpec_bias
 #print axioms reluGramSpec_lipschitz
 #print axioms reluGramSpec_pl
 

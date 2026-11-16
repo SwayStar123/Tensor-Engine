@@ -1,10 +1,17 @@
-/- Width-uniform all-order moments of pseudo-Lipschitz moment-free programs on the shipped evaluator (p7c round C). -/
+/- Width-uniform all-order moments of pseudo-Lipschitz programs on the shipped evaluator, moment feedback included
+   (p7c round C, P71 Prop 9), and the real-ratio master theorem for moment-free ones (p7c round D). -/
 import TensorEngine.Generated.VardimPL
 
 namespace TensorEngine
 
+theorem uniform_moments_feedback_identity_holds : uniform_moments_feedback_identity :=
+  fun S _ _ _ _ P => ⟨VardimReal.uniform_moments_feedback S P, VardimReal.uniform_scalar_moments_feedback S P⟩
+
+theorem feedback_witness_moments_identity_holds : feedback_witness_moments_identity := fun R =>
+  ⟨VardimReal.rmsSpec_feedback, VardimReal.rmsSpec_reads_moment, VardimReal.rmsSpec_uniform_moments R⟩
+
 theorem uniform_moments_pl_identity_holds : uniform_moments_pl_identity :=
-  fun S _ _ _ _ _ P hb => VardimReal.uniform_moments_pl S P hb
+  fun S _ _ _ _ P => VardimReal.uniform_moments_pl S P
 
 theorem pl_witness_moments_identity_holds : pl_witness_moments_identity := fun R => by
   obtain ⟨-, -, h3, t3, h4, t4⟩ := VardimReal.swigluSpec_classes
@@ -17,8 +24,8 @@ theorem lipschitz_program_moments_identity_holds : lipschitz_program_moments_ide
 
 theorem clipping_defect_from_predecessor_moments_identity_holds :
     clipping_defect_from_predecessor_moments_identity :=
-  fun _ _ _ _ _ P _ _ _ hB hJ hJ1 _ hk _ hMo β _ hK =>
-    VardimReal.prefix_clipping_error_from_predecessor_moments _ P hB hJ hJ1 hk hMo β hK
+  fun _ _ _ _ _ P _ _ _ hB hJ hJ1 _ hk _ _ hMo hMs β _ hK =>
+    VardimReal.prefix_clipping_error_from_predecessor_moments _ P hB hJ hJ1 hk hMo hMs β hK
 
 theorem adaptive_clipping_closes_moments_identity_holds : adaptive_clipping_closes_moments_identity :=
   fun hq ha hP _ _ hC₁ hC₂ _ _ hy hz hmom herr =>
@@ -40,7 +47,7 @@ theorem vardim_pl_law_stability_identity_holds : vardim_pl_law_stability_identit
     VardimReal.Spec.realLimit_pl_stability S φs P Ps hφ ψs ψ hψs hψ hρs hρ hlim c
 
 theorem truncation_l1_identity_holds : truncation_l1_identity :=
-  fun S _ _ _ _ _ _ _ P hb _ hψ => VardimReal.truncation_l1 S P hb hψ
+  fun S _ _ _ _ _ _ P _ hψ => VardimReal.truncation_l1 S P hψ
 
 theorem pl_master_witnesses_identity_holds : pl_master_witnesses_identity :=
   ⟨VardimReal.gegluSpec_pl, fun L h => VardimReal.gegluSpec_not_lipschitz L h.toLipschitz,
