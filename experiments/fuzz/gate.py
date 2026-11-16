@@ -294,8 +294,9 @@ def _quantile(level: float, df: int) -> float:
 def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int] = LOOKS,
            closed: Callable[[SlopeStat, float], float] = SlopeStat.closed) -> float:
     """The least band at which the sequential procedure fires no quantity of the run, infinite if a measurement
-    failed; ``closed`` is a mean deviation's size on the side that fires (-inf: it cannot). A quantity fires at band b iff some look k has |X_k| - h_k > b and no earlier look agreed
-    (|X_j| + h_j <= b), so its excess is max_k min(|X_k| - h_k, min_{j<k} |X_j| + h_j)."""
+    failed; ``closed`` is a mean deviation's size on the side that fires (-inf: it cannot). A quantity fires at band b
+    iff some look k has |X_k| - h_k > b and no earlier look agreed (|X_j| + h_j <= b), so its excess is
+    max_k min(|X_k| - h_k, min_{j<k} |X_j| + h_j)."""
     stats = list(stats)
     if any(s.failed is not None for s in stats):
         return math.inf
