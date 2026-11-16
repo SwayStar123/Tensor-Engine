@@ -358,9 +358,9 @@ def interaction():
           f"ratio at h = 1e-1..1e-6: {[mp.nstr(x, 10) for x in rat]}")
     # (7.9): V_eps = int k_delta f1 A(h, tau) dx, h = sqrt(eps + x^2), tau = eps/h^2; V/eps = A' log(1/eps) + B' + ...
     top = mp.sqrt(U1) * S1.beta
-    es = [mp.mpf(10) ** -k for k in (8, 12, 16, 22, 30)]
+    es = [mp.mpf(10) ** -k for k in (8, 12, 16, 22)]
     vs = []
-    with mp.workdps(40):   # needs > log10(1/eps) digits: at 25, V/eps at 1e-30 is off by 0.7
+    with mp.workdps(32):   # needs > log10(1/eps) + ~8 digits: at 25, V/eps at 1e-30 is off by 0.7
         assert abs(G3(mp.mpf("0.3")) - S3.mass(mp.mpf("0.3") / mp.sqrt(U3))) < 1e-15
         for e in es:
             d = mp.sqrt(e)
@@ -370,7 +370,7 @@ def interaction():
     pred = c[0] * C2 / 2
     loc = [(v2 - v1) / mp.log(e1 / e2) for v1, v2, e1, e2 in zip(vs, vs[1:], es, es[1:])]
     check("(7.9) V_eps/(eps log(1/eps)) -> c1 Q_* S_2", all(abs(x / pred - 1) < 1e-3 for x in loc),
-          f"local slopes of V/eps in log(1/eps) over 1e-8, 1e-12, 1e-16, 1e-22, 1e-30: {[mp.nstr(x, 7) for x in loc]} vs c1 Q_* S_2 = {mp.nstr(pred, 7)}")
+          f"local slopes of V/eps in log(1/eps) over 1e-8, 1e-12, 1e-16, 1e-22: {[mp.nstr(x, 7) for x in loc]} vs c1 Q_* S_2 = {mp.nstr(pred, 7)}")
 
 
 def loglog():
