@@ -46,7 +46,7 @@ The referee's evaluation of (30) adds three findings:
 | §7.2 (59)–(61) explicit k^{-1/2} bound | proved | UNVERIFIED | Constants not re-derived. Its event probability p is right. |
 | §7 ρ₁ = 0 (evenness in η) | proved | CORRECT | The fair label sign flips every H, mapping η ↦ −η. |
 | Divergence: ρ₀(k − 1) → ∞ | proved | CORRECT | Above: 49 at k = 2048. It also occurs at D = 2, P = 4, V = 4 (4.5 at k = 128). |
-| §8 (62)–(65) frozen-E bound O((PDκ/k)^{1/4}) via leverage/TV | proved | UNVERIFIED (as a bound) | It is an upper bound only. Measured frozen ρ₀ is already ~0 at k = 32 (row above). The real leading order is not given (R5). |
+| §8 (62)–(65) frozen-E bound O((PDκ/k)^{1/4}) via leverage/TV | proved | UNVERIFIED (as a bound) | It is an upper bound only. Measured frozen ρ₀ is already ~0 at k = 32 (row above). The real leading order is not given (Q4). |
 | §9 (66) the normalised embedding's signs are radius-free; (70) A(r) = A₀ + A₁/r + A₂/r² exactly | proved | CORRECT | Signs identical over λ = 1 … 1/16. Quadratic fit in 1/r has residual 1.4·10⁻¹⁴ at scale 57 (`check_misc.py`). |
 | §9 (72) E‖A‖² = ∞ for D = 2, 3, 4 (exact normalisation, no ε) | proved | CORRECT | ∫ r^{D−5} dr diverges at 0. Engine-irrelevant: the executed RMS norm has an ε. |
 | §9.3–9.4 (73)–(90) the η², η³, η⁴log orders and the constants | proved | UNVERIFIED (orders CORRECT) | The orders follow from (68) + (70). The 10⁹ constants were not checked. |
