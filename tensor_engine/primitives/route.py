@@ -298,7 +298,7 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at fixed F / D (P117 4A/4B; P = 1, frozen); "
     "sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C in [-1, D T - 1], T tokens (P107); "
     "equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), count 1 + O(k F / D) (P106); "
-    "c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1), so the count may fall below 1; "
+    "c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so the count may fall below 1; "
     "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
     "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
     "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "

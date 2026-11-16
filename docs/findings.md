@@ -343,8 +343,9 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
   unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
-  correlate across members by ρ, derived in three regimes at one position (P106, P107, P117): gain k attained with a
-  trained stream as members grow and under μP rates at fixed k as D, F → ∞ with F/D fixed (ρ → K/(K+J)·T_V > 0);
+  correlate across members by ρ, derived in three regimes (P106, P107, P117; the wide-μP and trained limits at P = 1):
+  gain k attained with a trained stream as members grow and under μP rates at fixed k as D, F → ∞ with F/D fixed
+  (ρ → K/(K+J)·T_V > 0);
   √k with a frozen stream as members grow (count → 1 + C) and with equal steps at fixed F (ρ = c(F)/D); neither under
   normalised scores (ρ < 0 possible); c₁ has either sign. Derived for one sign step, η → 0. The fitted
   1/16 is retracted; aligned ρ = 1 stays the upper bound (2026-11-12, 2026-11-15, 2026-11-16).

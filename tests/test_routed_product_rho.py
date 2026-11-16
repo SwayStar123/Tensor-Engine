@@ -224,27 +224,38 @@ def _block(D, F_, V, rule):
     return _model(D, V, 1, 2, 0.5, F_, frozen_E=True, sig=sig, rates=rates)
 
 
+def _limit(cfg):
+    """`_plateau` at ``cfg``'s sizes and rates: B's step b = lambda_B F / (lambda_G D) in P117 (17)'s units."""
+    rates = cfg["rates"]
+    assert rates["G"] == rates["U"], rates                      # (17) with a_G = a_U
+    gamma = cfg["F"] / cfg["D"]
+    return _plateau(cfg["V"], cfg["k"], cfg["N"], gamma, rates["B"] * cfg["F"] / (rates["G"] * cfg["D"]))
+
+
 @pytest.mark.slow
 def test_mup_rates_keep_rho_where_equal_steps_lose_it():
     """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2), one sign step (Adam's first as eps -> 0) at the engine's
-    Adam rates (`_engine_rules`; W's rate does not enter X, P117 Thm 2) and at equal steps: rho_0 -> K / (K + J) T_V
-    as D, F -> inf at F / D = gamma, with B's step b = 1 (the engine's) or gamma (equal). The engine's rates hold their
-    limit at F = D / 4 from D = 32 to 128 (within 3 calibrated standard errors at each width; F = 8, 32 are finite:
-    the limit is an approximation with no derived bound on its bias). At fixed F = 8 equal steps fall with D (c(F) / D,
-    P106; each width within 3 standard errors of its gamma's limit) and the engine's rates stay above them; their own
-    fixed-F level is not derived (4A needs F -> inf). Standard errors calibrated on V = 2 (T_2 = 0, P117 (24)) at a
-    tenth of the seeds (smaller samples skew more: assumed conservative)."""
-    runs = {(32, 8, "mup"): 80000, (32, 8, "equal"): 80000, (128, 32, "mup"): 20000, (128, 8, "mup"): 40000,
-            (128, 8, "equal"): 40000}
+    Adam rates (`_engine_rules`; W's rate does not enter X, P117 Thm 2; the readout's init is the theorem's, `_block`)
+    and at equal steps: rho_0 -> K / (K + J) T_V as D, F -> inf at F / D = gamma (`_limit`).
+    - Compared with the limit (3 calibrated standard errors; finite F is an approximation with no derived bound on its
+      bias, so only gross errors such as the wrong rates, a factor 2.3 at gamma = 1/4, are caught): the engine's rates
+      at F = D / 4, D = 32 and 128 (the theorem's own limit); equal steps at F = 8, D = 32 and 128, whose fixed-F limit
+      c(F) / D, c(F) = F c_1 + O(1) (P106) the theorem's small-gamma form carries (P117 (55)).
+    - Not compared: the engine's rates at fixed F = 8, D = 128, whose fixed-F level is not derived (no P106 analogue).
+    - Equal steps fall from D = 32 to 128 at fixed F; there the engine's rates stay above them, the check that
+      separates the two rate choices without the limit (B's common sign term is O(1) under them, O(F / D) equal).
+    Standard errors calibrated on V = 2 (T_2 = 0, P117 (24)) at a tenth of the seeds (smaller samples skew more:
+    assumed conservative)."""
+    runs = (((32, 8, "mup"), 80000, True), ((32, 8, "equal"), 80000, True), ((128, 32, "mup"), 20000, True),
+            ((128, 8, "mup"), 40000, False), ((128, 8, "equal"), 40000, True))
     rho = {}
-    for start, ((D, F_, rule), seeds) in enumerate(runs.items(), 1):
+    for start, ((D, F_, rule), seeds, compared) in enumerate(runs, 1):
         factor = _calibration(_block(D, F_, 2, rule), seeds // 10, start=1000 * start)
         value, error = _rho(_block(D, F_, 8, rule), seeds, start=start)
         rho[D, F_, rule] = value, factor * error
-        if rule == "equal" or F_ == D // 4:
-            gamma = F_ / D
-            target, target_error = _plateau(8, 2, 4, gamma, 1.0 if rule == "mup" else gamma)
-            assert abs(value - target) < 3 * math.hypot(factor * error, target_error), (D, F_, rule, rho, target)
+        if compared:
+            target, target_error = _limit(_block(D, F_, 8, rule))
+            assert abs(value - target) < 3 * math.hypot(factor * error, target_error), (D, F_, rule, value, target)
     (equal_32, e32), (equal_128, e128) = rho[32, 8, "equal"], rho[128, 8, "equal"]
     mup_128, m128 = rho[128, 8, "mup"]
     assert equal_32 - equal_128 > 3 * math.hypot(e32, e128), rho

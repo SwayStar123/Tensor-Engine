@@ -65,7 +65,7 @@ def bound(ks, step=0.02, inner=200_000, seed=0):
     """P78 (59)-(60): delta_n(k), delta_d(k) and the bound on |rho_0(k) - r*| (inf where delta_d >= B); outer x by
     trapezoid, inner expectations by Monte Carlo."""
     p = (norm.cdf(2) - norm.cdf(1)) * (norm.cdf(1) - 0.5) * 2 * (1 - norm.cdf(1))
-    h0 = math.sqrt(math.log(2))
+    h0 = math.sqrt(math.log(2))                  # (59)'s h_0, with p the good event's probability
     rng = np.random.default_rng(seed)
     grid = np.arange(-10, 10 + step / 2, step)
     grid = grid[np.abs(grid) > step / 4]
@@ -87,14 +87,13 @@ def bound(ks, step=0.02, inner=200_000, seed=0):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("what", choices=("mc", "approach", "bound"))
-    parser.add_argument("ks", nargs="?", default="")
-    parser.add_argument("n", nargs="?", type=int, default=0)
+    parser.add_argument("args", nargs="*", help="mc: N; approach: K,K,... N")
     args = parser.parse_args()
     if args.what == "mc":
-        print("A, B, r*, error:", monte_carlo(int(args.ks)))
+        print("A, B, r*, error:", monte_carlo(int(args.args[0])))
     elif args.what == "approach":
-        for k in map(int, args.ks.split(",")):
-            print(k, "rho - r*, sqrt(k) E jO1C2 +- , sqrt(k) E jOC +- :", approach(k, args.n))
+        for k in map(int, args.args[0].split(",")):
+            print(k, "rho - r*, sqrt(k) E jO1C2 +- , sqrt(k) E jOC +- :", approach(k, int(args.args[1])))
     else:
         for row in bound((32, 128, 512, 2048, 8192, 10 ** 5, 2 * 10 ** 5, 10 ** 6)):
             print("k=%d delta_n=%.4g delta_d=%.4g bound=%.4g" % row)
