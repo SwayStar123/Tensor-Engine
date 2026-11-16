@@ -49,14 +49,6 @@ lemma PolyBounded.mul (hf : PolyBounded f) (hg : PolyBounded g) : PolyBounded fu
   rw [abs_mul, pow_add, mul_mul_mul_comm]
   exact mul_le_mul (hp u) (hq u) (abs_nonneg _) (by positivity)
 
-lemma PolyBounded.pow (hf : PolyBounded f) (q : ℕ) : PolyBounded fun u => f u ^ q := by
-  induction q with
-  | zero => simpa using PolyBounded.const (k := k) 1
-  | succ q ih => simpa [pow_succ] using ih.mul hf
-
-lemma PolyBounded.sub (hf : PolyBounded f) (hg : PolyBounded g) : PolyBounded fun u => f u - g u := by
-  simpa [sub_eq_add_neg] using hf.add ((PolyBounded.const (-1)).mul hg)
-
 lemma PolyBounded.sum {ι : Type*} (S : Finset ι) {F : ι → (Fin k → ℝ) → ℝ} (hF : ∀ j ∈ S, PolyBounded (F j)) :
     PolyBounded fun u => ∑ j ∈ S, F j u := by
   classical
