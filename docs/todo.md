@@ -50,7 +50,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
-    1200 s on master.
+    1200 s on master. Executed (`experiments/eps_onset_check.py`, `sgd_onset_check.py`): the transformers' `ln_f` gain
+    gradient falls ~n^-1.5 (engine n^-1) at widths to 256, under any ε sizing; at 32–1024 it reads n^-1.01.
   - **O5 Deferred root causes.** An embedding, constant bias table or traced constant gain on a gate's chain leaves its
     law pooled (R1 above). The scan's inputs' per-position dependence and fixed-rank keys' anisotropy are stated
     (`independent scan inputs`), not computed (+0.8% to +9% measured). Item 3 Phase 2: the built fraction and a derived
