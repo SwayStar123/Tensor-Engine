@@ -1868,6 +1868,17 @@ checks each against the shipped path:
 - [ ] `readout_fourth_moment` (P114 (5.1)): not formalised (needs the χ²_K fourth moment and the rotation of a Gaussian
   readout onto the tape's singular directions).
 
+## Adam's first-step kernel gain in closed form (`claims/adam_kernel.py`, `Proofs/AdamKernel/`; P85)
+Cited by `tp.limits` / `tp.expectation`, read by none (research area):
+- [x] `gaussian_psi_closed`: E[X sign Y] = C sqrt(2/pi) / sqrt V and E[X psi(Y)] = C E psi'(sqrt V Z) for jointly
+  Gaussian X, Y (`AdamEntrywise.kernel_gain`'s `_closed`).
+- [x] `damped_derivative_kernel`: `tp.expectation.damped_derivative_mean`'s half-line form K(e) / sqrt v and
+  K(e) <= min(2 phi(0), 1/e).
+- [x] `damped_sign_gap`: |psi - sign| <= min(1, eps/|y|), its Gaussian mean square <= 4 eps / sqrt(2 pi v) (in fact
+  2 eps), and the Cauchy-Schwarz step of `tp.limits._sign`'s eps term.
+- [x] `damped_sign_mixture`: the damped sign is the sign averaged over noise of density eta / (2 (eta + |n|)^2)
+  (P85 (3.12)); not yet consumed.
+
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors
