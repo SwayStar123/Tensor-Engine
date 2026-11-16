@@ -317,7 +317,8 @@ class Contract(Primitive):
     def kernel(self, op, model, xs, layer, name):
         """f sum_over a(t) b(u) per (query t, key u): over a growing axis its LLN part n E[a b'] f (`Recursion.lln`), its
         CLT fluctuation (order f + exp + 1/2) dropped below r^0 where the LLN part is zero, refused at or above it
-        (random or growing scores); over fixed axes of a particle (heads at a fixed head dim) refused."""
+        (random or growing scores); over fixed axes of a particle (heads at a fixed head dim) refused. Assumes the
+        operands' sub-leading parts (`Law.__add__` drops them) do not correlate across them above the CLT order."""
         a, b = xs
         pairs, axes = _kernel_axes(op, model, name)
         if a.exp is None or b.exp is None:

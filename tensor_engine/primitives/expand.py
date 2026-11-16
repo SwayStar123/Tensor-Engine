@@ -212,7 +212,7 @@ class Expand(Gather, Primitive):
         """The input's rows copied (a fixed repeat gathers rows; a growing axis repeated by a fixed ratio repeats
         particles, its coordinates' law unchanged and its families lifted: `Recursion.repeated`); a random tensor
         along a new growing axis is refused (its coordinates would be identical, not i.i.d.)."""
-        x, plan = xs[0], _copies(op, model, name)
+        x, plan = xs[0], Copies(op, model, name)
         if x.exp is None:
             return model.zero(plan.out_axes)
         if x.grow is not None and plan.new_grow:
@@ -229,7 +229,8 @@ class Expand(Gather, Primitive):
     def kernel_backward(self, op, model, xs, g, layer):
         """The gradient summed over the copies: a new growing axis by its mean, a repeated growing axis by the sum of
         its repeats' independent coordinates, fixed copies exactly."""
-        name, plan = f"{op.output.name}@{layer}", _copies(op, model, f"{op.output.name}@{layer}")
+        name = f"{op.output.name}@{layer}"
+        plan = Copies(op, model, name)
         grow_in, sizes = model.shaped(plan.in_axes)
         if g.exp is None:
             return [None if op.inputs[0].producer is None else model.zero(plan.in_axes)]
@@ -317,7 +318,7 @@ def expand_copies(x, sources: tuple, out_dims: tuple, size):
     return x
 
 
-class _copies:
+class Copies:
     """An expand's copying on the tape: its axes, what is new or repeated (a fixed ratio each), and the row maps."""
 
     def __init__(self, op, model, name: str):
@@ -337,8 +338,11 @@ class _copies:
                 raise KernelRefused(f"{name}: the axis {have.name} repeated into {want.name}, "
                                     f"{'growing' if model.grows(want) else 'fixed'} from "
                                     f"{'growing' if model.grows(have) else 'fixed'}: no kernel map")
-            self.ratio[j] = model.size(want) // model.size(have) if not model.grows(want) \
-                else model.limit.layout.base[want.name] // model.limit.layout.base[have.name]
+            sizes = [model.limit.layout.base[a.name] if model.grows(a) else model.size(a) for a in (have, want)]
+            if sizes[1] % sizes[0]:
+                raise KernelRefused(f"{name}: {want.name} ({sizes[1]}) is not a multiple of {have.name} ({sizes[0]}) "
+                                    "at the base shape: the expand does not run there")
+            self.ratio[j] = sizes[1] // sizes[0]
             if model.grows(want):
                 self.repeat_grow = (want, self.ratio[j])
 

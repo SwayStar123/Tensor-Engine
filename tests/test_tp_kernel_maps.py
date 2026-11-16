@@ -143,22 +143,25 @@ def test_the_exact_gain_through_each_map_matches_the_particle_estimate(name):
         assert _paired_miss(found, at_v, at_2v) <= 0, (h, found.a, at_2v.mean().item())
 
 
-LR_ERROR = 2.0      # the lr's width exponent off by one, read one width doubling from the base
+LR_ERROR = 1.2      # the lr error each group's paired band must exclude
+# groups whose paired band at these sizes is wider than 20% of their small a (the layers at a one-hot input, its step
+# carried by 4 or 8 base coordinates: particle bias and scatter), with the larger error their band excludes
+WIDER = {("repeat-sgd", "W_k"): 1.5, ("embedding-sgd", "embed.weight"): 1.5, ("embedding-sgd", "mid.weight"): 1.5}
 
 
 @pytest.mark.parametrize("name", list(CASES))
-def test_the_paired_check_fires_on_an_lr_exponent_error(name):
-    """Each group's exact a at `LR_ERROR` times its lr (a is linear in it: SGD's step and Adam's first step are) falls
-    outside the paired band (a 20% error does not on every case: some groups' band at these sizes is wider)."""
+def test_the_paired_check_fires_on_an_lr_error(name):
+    """Each group's exact a at `LR_ERROR` times its lr (`WIDER`'s for the named groups; a is linear in the lr: SGD's
+    step and Adam's first step are) falls outside the paired band."""
     exact, particles = _case(name)
     for h, (at_v, at_2v) in particles.items():
-        wrong = replace(exact[h], a=LR_ERROR * exact[h].a,
-                        per_replica=tuple(LR_ERROR * a for a in exact[h].per_replica))
-        assert _paired_miss(wrong, at_v, at_2v) > 0, h
+        error = WIDER.get((name, h), LR_ERROR)
+        wrong = replace(exact[h], a=error * exact[h].a, per_replica=tuple(error * a for a in exact[h].per_replica))
+        assert _paired_miss(wrong, at_v, at_2v) > 0, (h, error)
 
 
-def _refusals(graph: Graph, optimizer) -> dict:
-    found = first_order_gains(_model(graph, optimizer, _base(graph)), optimizer, **PROBE, replicas=1)
+def _refusals(graph: Graph, optimizer, base: dict | None = None) -> dict:
+    found = first_order_gains(_model(graph, optimizer, base or _base(graph)), optimizer, **PROBE, replicas=1)
     assert all(not isinstance(v, ExactGain) for v in found.values()), found
     return {h: v.reason for h, v in found.items()}
 
@@ -224,6 +227,27 @@ def _split_of_copies() -> Graph:
 def test_what_the_maps_do_not_derive_is_refused_with_its_reason(graph, optimizer, reason):
     reasons = _refusals(graph(), optimizer)
     assert any(reason in why for why in reasons.values()), reasons
+
+
+def _split_input() -> Graph:
+    """A graph input on the width, split and merged back."""
+    g = Graph()
+    n, d_out = g.dim("hidden", width=1), g.dim("out")
+    m, f = g.dim("split", width=1), g.dim("copy")
+    g.loss(g.linear(g.reshape(g.reshape(g.input("x", n), (m, f), "split"), (n,), "merge"), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("graph, base, reason", [
+    (_repeat, {"kv": 3, "hidden": 8}, "rep@0: hidden (8) is not a multiple of kv (3) at the base shape"),
+    (_split_merge, {"hidden": 8}, "a split between hidden and split x 4 at base sizes 8 and 4"),
+    (_split_input, {}, "graph input x: a deterministic tensor over a growing axis"),
+], ids=["repeat-not-a-multiple", "split-not-a-multiple", "input-on-the-width"])
+def test_what_does_not_run_or_is_not_a_law_on_the_width_is_refused(graph, base, reason):
+    """An expand or reshape whose sizes do not divide at the base shape (the executed op raises there) and a
+    deterministic graph input on a growing axis are refused for every group, not crashed on or read as exact."""
+    reasons = _refusals(graph(), SGD, {**_base(graph()), **base})
+    assert all(reason in why for why in reasons.values()), reasons
 
 
 def _split_hidden() -> tuple:

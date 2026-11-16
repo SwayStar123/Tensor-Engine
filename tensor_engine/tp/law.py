@@ -782,13 +782,17 @@ class Recursion:
     def split(self, law: Law, axes: tuple, copies: int) -> Law:
         """``law`` with its growing axis split into a growing one and a fixed one of ``copies`` entries (a reshape
         [n] -> [n / copies, copies]; the result on ``axes``): entry k of a new coordinate is the old coordinate it
-        regroups (`Regroup`), its families read as their copy k (`_coarse`)."""
+        regroups (`Regroup`), its families read as their copy k (`_coarse`). A placeholder in is one out at its
+        order, as in `merge`, `repeated` and `summed_copies` (a regroup keeps the order)."""
         grow, sizes = self.shaped(axes)
         rows = [a for a in axes if a != grow]
         new = next(a for a in rows if a not in law.row_axes)
         if law.grow is None or grow is None or sorted(map(str, rows)) != sorted(map(str, (*law.row_axes, new))) \
                 or self.size(new) != copies:
             raise ValueError(f"a split of {law.axes} onto {axes}")
+        self._sized(law.grow, grow, copies, "split")
+        if law.underived is not None:
+            return self.underived(axes, law.exp, law.underived)
         regroup = Regroup(law.grow, grow, copies, axes.index(grow) < axes.index(new))
         grid = np.indices(sizes).reshape(len(sizes), -1)
         old = np.ravel_multi_index([grid[rows.index(a)] for a in law.row_axes], law.sizes)
@@ -796,6 +800,13 @@ class Recursion:
         terms = tuple(Term(t.coef.map(lambda c: c[old]), tuple((f, self._coarse(g, old, k, regroup)) for f, g in
                                                                t.factors)) for t in law.terms)
         return Law(tuple(axes), sizes, grow, law.exp, terms)
+
+    def _sized(self, fine: Dim, coarse: Dim, copies: int, kind: str) -> None:
+        """Refused unless the fine axis's base size is the coarse one's times ``copies`` (the reshape does not run)."""
+        if self.limit.layout.base[fine.name] != self.limit.layout.base[coarse.name] * copies:
+            raise KernelRefused(f"a {kind} between {fine.name} and {coarse.name} x {copies} at base sizes "
+                                f"{self.limit.layout.base[fine.name]} and {self.limit.layout.base[coarse.name]}: the "
+                                "reshape does not run at the base shape")
 
     def _derived(self, source: Family, kind: str, regroup: Regroup, index: int | None) -> Family:
         """``source``'s leaves read across ``regroup`` as `Family.relation` (kind, regroup, index) (memoised: one
@@ -862,6 +873,8 @@ class Recursion:
     def repeated(self, law: Law, coarse: Dim, copies: int) -> Law:
         """``law`` (rows already on the fine axis) with each coordinate of ``coarse`` repeated ``copies`` times along
         its growing axis (torch.repeat_interleave: fine coordinate b copies + k is coarse b), its families lifted."""
+        if law.underived is not None:
+            return self.underived(law.axes, law.exp, law.underived)
         return self._read_fine(law, Regroup(law.grow, coarse, copies, True), merged=False)
 
     def merge(self, law: Law, axes: tuple) -> Law:
@@ -876,8 +889,9 @@ class Recursion:
                 or any(a not in law.row_axes for a in rows):
             raise ValueError(f"a merge of {law.axes} onto {axes}")
         gone, copies = gone[0], self.size(gone[0])
-        if self.limit.layout.base[grow.name] != self.limit.layout.base[law.grow.name] * copies:
-            raise ValueError(f"a merge of {law.grow.name} x {copies} onto {grow.name} of another base size")
+        self._sized(grow, law.grow, copies, "merge")
+        if law.underived is not None:
+            return self.underived(axes, law.exp, law.underived)
         regroup = Regroup(grow, law.grow, copies, law.axes.index(law.grow) < law.axes.index(gone))
         grid = np.indices(sizes).reshape(len(sizes), -1)
         slices = [np.ravel_multi_index([np.full(grid.shape[1], k) if a == gone else grid[rows.index(a)]
@@ -928,6 +942,8 @@ class Recursion:
         """The sum over a coarse coordinate's ``copies`` repeats (torch.repeat_interleave) of ``law``'s fine coordinates
         (the transpose of `repeated`), on ``axes``: each read across the regroup (`_coarse`)."""
         grow, _ = self.shaped(axes)
+        if law.underived is not None:
+            return self.underived(axes, law.exp, law.underived)
         regroup = Regroup(law.grow, grow, copies, True)
         rows = np.arange(law.rows)
         out = None
@@ -940,15 +956,40 @@ class Recursion:
 
     def record(self, op, layer: int, factors: list[tuple[Law, tuple]] | KernelRefused) -> None:
         """A use's gradient of its parameter per entry: summed over rows, the product of independent ``factors`` (a
-        `Law` and the parameter axes it carries), or why it is refused."""
+        `Law` and the parameter axes it carries), or why it is refused. Each factor's Gaussian terms are merged
+        (`Law.merged`: a gram of one coefficient matrix, positive semidefinite, where terms cancel); one whose particle
+        is not a parameter axis is summed over it (`_summed`)."""
+        if not isinstance(factors, KernelRefused):
+            try:
+                factors = [(self._summed(law.merged(), over, factors), over) for law, over in factors]
+            except KernelRefused as e:
+                factors = e
         self.records.setdefault(op.param.name, []).append(factors)
+
+    def _summed(self, law: Law, over: tuple, factors: list) -> Law:
+        """``law`` summed over its particle where the parameter does not carry it (`lln`: n E, deterministic); refused
+        where that sum is CLT-led (a random fixed tensor at leading order), a placeholder, or shared by another factor
+        (the sum of a product is not the product of sums)."""
+        if law.grow is None or law.grow in over:
+            return law
+        if sum(f.grow == law.grow for f, _ in factors) > 1:
+            raise KernelRefused(f"two gradient factors both summed over the particle {law.grow.name}")
+        if law.underived is not None:
+            raise KernelRefused(law.underived)
+        out = self.lln(law, law.row_axes)
+        if out is None:
+            raise KernelRefused(f"a gradient summed over {law.grow.name}, not a parameter axis, whose mean is zero: its "
+                                "CLT sum is a random fixed tensor at leading order (an integral over its law)")
+        return out
 
     # ----- the passes ------------------------------------------------------------------------------------------------
     def forward(self, inputs: dict) -> None:
         """Every op's `kernel` in the executor's order (repeated blocks per layer), from the graph inputs' laws
         (``inputs``: name -> `Law`); a refusal is the value of what reads it."""
         limit = self.limit
-        self.values.update({(name, 0): law for name, law in inputs.items()})
+        self.values.update({(name, 0): law if law.grow is not None or not any(map(self.grows, law.axes)) else
+                            KernelRefused(f"graph input {name}: a deterministic tensor over a growing axis (its "
+                                          "coordinates are not one i.i.d. law)") for name, law in inputs.items()})
         done = set()
         for op in limit.graph.ops:
             if op in done:

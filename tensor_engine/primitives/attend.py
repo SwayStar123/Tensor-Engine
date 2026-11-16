@@ -15,7 +15,7 @@ from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENC
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
-from ..errors import DerivationError
+from ..errors import DerivationError, KernelRefused
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
@@ -307,7 +307,8 @@ class Attend(Primitive):
 
     def kernel_backward(self, op, model, xs, g, layer):
         """A^T g into v; sum_d g(t, d) v(u, d) into A: its LLN part, else (zero) its CLT fluctuation at its order, a
-        placeholder (`Recursion.underived`): the sum's finite-width mean correction is of that order and not derived."""
+        placeholder (`Recursion.underived`): the sum's finite-width mean correction is of that order and not derived.
+        Assumes g's and v's sub-leading parts (`Law.__add__` drops them) do not correlate above that order."""
         p, v = xs
         pairs = _kernel_pairs(op, model, p, f"{op.output.name}@{layer}")
         gp = model.paired(g, pairs, "P")
@@ -324,7 +325,6 @@ class Attend(Primitive):
 
 def _kernel_pairs(op, model, p, name: str) -> tuple:
     """The (query, key) pair axes of the values; refused for random weights or off the plain layout."""
-    from ..errors import KernelRefused
     v = op.inputs[1]
     if p.grow is not None or not p.constant_terms or p.axes != ("B", "P", "K", *op.inputs[0].dims):
         raise KernelRefused(f"attend {name}: weights not deterministic over (query, key) positions: no kernel map")

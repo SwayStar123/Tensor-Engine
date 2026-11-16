@@ -204,8 +204,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     - **Mul / add / scale**: products and sums of terms.
     - **Norm over a growing axis** (RMS, Layer, L2, clamp): $x/\sqrt{m+\epsilon}$ per row, $\epsilon$ kept at $m$'s
       order, dropped above, alone below; backward $g/\sqrt{m+\epsilon}$ minus its projections; rows where $m$ cancels
-      zero if $\epsilon$ is of at least $m$'s order (their lower orders below it), else refused. Refused: $m=0$ (R1);
-      backward with $m$ below $\epsilon$'s order; $\epsilon$-dominated at the base shape above it; a binding clamp.
+      zero, backward $g/\sqrt\epsilon$, if $\epsilon$ is of at least $m$'s order (their lower orders below it), else
+      refused. Refused: $m=0$ (R1); backward with $m$ below $\epsilon$'s order; $\epsilon$-dominated at the base shape
+      above it; a binding clamp.
     - **Norm over a fixed axis** (QK-norm, $\ell_2$ over $d_k$): refused, joint laws of $2d$ and more entries.
     - **Fixed linear maps** (RoPE, short conv, reshape, expand): Gaussian image; a non-Gaussian input refused (a mix of
       rows is not a term); a growing axis split carries independent copies (copy 0 the old coordinate), folded back one
@@ -214,9 +215,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
       mapped parameter only as a bijection of its entries.
     - **Scores** $f\sum_Dqk$, $D$ growing: LLN part $fn\mathbb E[qk']$; where 0, the CLT fluctuation (order
       $f+e_q+e_k+\frac12$) dropped below $r^0$, refused at $r^0$ (a softmax over a Gaussian score vector of dimension
-      up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$.
+      up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$. Assumes $q$'s and
+      $k$'s sub-leading parts (dropped by `Law.__add__`) do not correlate across them above the CLT order.
     - **Softmax** deterministic, $g_s=A\odot(g_A-\sum_uAg_A)$. **Attend** $o=Av$, $g_v=A^\top g_o$; $g_A=\sum_dg_ov'$
-      has zero LLN part, a placeholder at $e_{g_o}+e_v+\frac12$ (μP: $a_{W_q},a_{W_k}\to0$).
+      its LLN part, where 0 a placeholder at $e_{g_o}+e_v+\frac12$ (μP, independent $v$: $a_{W_q},a_{W_k}\to0$),
+      assuming $g_o$'s and $v$'s sub-leading parts do not correlate above that order.
     - **Delta rule** over growing $d_k$, $\beta,\alpha$ deterministic: $o=Cv$ by the compact (WY / UT) scan
       $S_t=V_tB_tK_t^\top$, $C=(\Gamma\circ Q)\,(I+\mathrm{diag}\beta\,L)^{-1}\mathrm{diag}\beta$, $L$ the strictly lower
       $\Gamma\circ K$, from the LLN Grams $Q,K$ (erasure kept at $e_\beta+e_K=0$, dropped below, refused above);
@@ -227,6 +230,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
       nonlinear arguments); fixed $d_k$ (dimension $\ge2d_kP$ per head).
   - *Placeholders* (`Recursion.underived`): a part of derived order and underived law; a group holding one gets $a$'s
     exponent from generic laws of its factors' orders ($a$ monotone in them): below $r^0$ $a\to0$, else refused.
+    Regroups (split, merge, repeat) keep a placeholder's order.
+  - *Gradient factors* (`Recursion.record`): one off its particle (a bias on a split's fixed axis) is summed over it,
+    $n\mathbb E$; refused where that mean is 0 (a random fixed vector at leading order).
   - *Per transform* (`LimitRule.kernel_gain`).
     - **SGD**: $a_h=\eta n_{\rm out}n_{\rm in}\sum\mathbb E[g(h)g(s)]\mathbb E[x(h)x(s)]$; a vector's $\eta n\mathbb
       E[XY]$.

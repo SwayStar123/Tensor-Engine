@@ -25,13 +25,16 @@ BASE = {"in": 8, "hidden": 16, "out": 8}
 A_TO_ZERO = "does not move the logits at leading order (a -> 0 in the limit)"
 
 
-def head(shared_qk: bool = False, scale: Mono | None = None) -> Graph:
+def head(shared_qk: bool = False, scale: Mono | None = None, regrouped_q: bool = False) -> Graph:
     """One attention head whose head dim is the growing width (heads fixed at one), on a residual stream, a final
-    RMSNorm and a readout; ``scale`` None: the derived score factor."""
+    RMSNorm and a readout; ``scale`` None: the derived score factor; ``regrouped_q``: q split as (growing 4, fixed 4)
+    and merged back (the identity)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in), n, "embed")
     q = g.linear(h, n, "W_q")
+    if regrouped_q:
+        q = g.reshape(g.reshape(q, (g.dim("split", width=1), g.dim("copy")), "q_split"), (n,), "q_merge")
     k = g.linear(h, n, "W_k", shared="W_q" if shared_qk else None)
     s = g.contract(q, k, over=n, name="scores", scale=scale, free_axes=("width",))
     o = g.attend(g.softmax(s, "probs"), g.linear(h, n, "W_v"), "attn")
@@ -39,13 +42,14 @@ def head(shared_qk: bool = False, scale: Mono | None = None) -> Graph:
     return g
 
 
-# per case: shared q / k, the optimizer, group -> the refusal the kernel derives (absent: exact), whether the 20% lr
-# negative control is asserted (the shared case's embed gain is within the band's width of 20%)
+# per case: shared q / k, the optimizer, group -> the refusal the kernel derives (absent: exact), group -> the lr error
+# its paired band excludes where 20% does not (the shared case's embed and ln_f: a small a, 0.012, whose band at these
+# sizes is wider than 20% of it)
 CASES = {
-    "independent-sgd": (False, SGD, {"W_q": A_TO_ZERO, "W_k": A_TO_ZERO}, True),
-    "shared-sgd": (True, SGD, {"W_q": A_TO_ZERO}, False),
+    "independent-sgd": (False, SGD, {"W_q": A_TO_ZERO, "W_k": A_TO_ZERO}, {}),
+    "shared-sgd": (True, SGD, {"W_q": A_TO_ZERO}, {"embed": 1.5, "ln_f": 1.5}),
     "independent-adam": (False, ADAM, {"W_q": A_TO_ZERO, "W_k": A_TO_ZERO,
-                                       "ln_f": "Adam's first step on gradient factors [None]"}, True),
+                                       "ln_f": "Adam's first step on gradient factors [None]"}, {}),
 }
 
 
@@ -60,9 +64,9 @@ def _case(name: str) -> tuple:
 @pytest.mark.parametrize("name", list(CASES))
 def test_each_group_is_exact_against_the_particles_or_refused_with_its_reason(name):
     """Exact groups within the paired band of kappa's particle a; the groups whose gradient reaches them only through
-    the score gradient's CLT fluctuation (W_q, W_k) refused for a -> 0, as kappa's estimator refuses them (R5); where
-    the case asserts it, a 20% lr error outside the band."""
-    _, optimizer, refused, control = CASES[name]
+    the score gradient's CLT fluctuation (W_q, W_k) refused for a -> 0, as kappa's estimator refuses them (R5); a 20%
+    lr error (the case's stated larger one for its named groups) outside the band."""
+    _, optimizer, refused, wider = CASES[name]
     model, exact = _case(name)
     for h, found in exact.items():
         if h in refused:
@@ -71,11 +75,26 @@ def test_each_group_is_exact_against_the_particles_or_refused_with_its_reason(na
         assert isinstance(found, ExactGain), (h, found)
         at_v, at_2v = _particles(model, optimizer, h)
         assert _paired_miss(found, at_v, at_2v) <= 0, (h, found.a, at_2v.mean().item())
-        wrong = replace(found, a=1.2 * found.a, per_replica=tuple(1.2 * a for a in found.per_replica))
-        assert not control or _paired_miss(wrong, at_v, at_2v) > 0, h      # a 20% lr error falls outside
+        error = wider.get(h, 1.2)
+        wrong = replace(found, a=error * found.a, per_replica=tuple(error * a for a in found.per_replica))
+        assert _paired_miss(wrong, at_v, at_2v) > 0, (h, error)
     for h in (h for h, why in refused.items() if why == A_TO_ZERO):
         found = kappa.first_steps(model, optimizer, **PROBE, replicas=2, groups={h})[h]
         assert isinstance(found, Undetermined) and A_TO_ZERO in found.reason, (h, found)
+
+
+def test_a_placeholder_gradient_keeps_its_order_through_a_regroup():
+    """q split and merged back is q: every group's a is the plain head's, W_q's placeholder gradient (attend's) read
+    through the split at its order (a -> 0), not refused as a tensor shared across coordinates."""
+    plain = first_order_gains(_model(head(), SGD, BASE), SGD, **PROBE, replicas=1)
+    regrouped = first_order_gains(_model(head(regrouped_q=True), SGD, {**BASE, "split": 4, "copy": 4}), SGD, **PROBE,
+                                  replicas=1)
+    assert A_TO_ZERO in regrouped["W_q"].reason, regrouped["W_q"]
+    for h, found in plain.items():
+        if isinstance(found, ExactGain):
+            assert isinstance(regrouped[h], ExactGain) and np.isclose(regrouped[h].a, found.a, rtol=1e-9), h
+        else:
+            assert regrouped[h].reason == found.reason, h
 
 
 def _recursion(graph: Graph, base: dict, optimizer=SGD) -> Recursion:

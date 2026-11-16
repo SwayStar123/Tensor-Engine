@@ -669,7 +669,7 @@ class Norm(Primitive):
             return [model.underived(x.axes, g.exp + exp, g.underived)]
         l2 = op.attrs.get("norm_kind", "rms") == "l2"
         count = model.limit.layout.base[x.grow.name] if l2 else 1.0
-        out = g + y.times(-model.expect(g, y, diagonal=True) * count, g.exp + y.exp + int(l2))
+        out = g if y.exp is None else g + y.times(-model.expect(g, y, diagonal=True) * count, g.exp + y.exp + int(l2))
         if op.attrs.get("norm_kind", "rms") == "layer":
             out = out + x.ones().times(-model.expect(g, x.ones(), diagonal=True), g.exp)
         return [out.times(inverse, exp)]
@@ -680,10 +680,12 @@ STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum o
 
 def _kernel_scaled(op, model, x, name: str, backward: bool):
     """(the input centred for LayerNorm, the per-row 1 / sqrt(statistic + eps) and its exponent) at init (`tp.law`),
-    None for an exactly zero input; eps kept at the statistic's order, dropped above it, alone below it; zero on rows
-    whose statistic cancels with eps at or above its order (else refused). Refused over a fixed axis, where eps
-    dominates a statistic of order above its own at the base shape (or a clamp binds), and, ``backward``, where the
-    statistic is zero, cancelled or of order below eps's (R1 / R2: a step moving it is undetermined)."""
+    None for an exactly zero input; eps kept at the statistic's order, dropped above it, alone below it. On rows whose
+    statistic cancels with eps at or above its order (else refused) the centred input is zero at its order and the
+    scale 1 / sqrt(eps): the output is zero there and its first derivative g / sqrt(eps). Refused over a fixed axis,
+    where eps dominates a statistic of order above its own at the base shape (or a clamp binds), and, ``backward``,
+    where the input is exactly zero or the statistic of order below eps's (R1 / R2: a step moving it is
+    undetermined)."""
     from ..tp.law import Num
     over, kind, clamp = op.attrs["over"].extents, op.attrs.get("norm_kind", "rms"), op.attrs.get("clamp", False)
     if x.grow is None or tuple(over) != (x.grow,):
@@ -708,14 +710,13 @@ def _kernel_scaled(op, model, x, name: str, backward: bool):
     held = model.limit.eps_moments.get(op.output.name) if kind != "l2" and not clamp else None
     level = Fraction(0) if held is None else Fraction(held)
     if cancelled.any():
-        if backward:
-            raise KernelRefused(f"norm {name}: its {what} is zero at init on some rows (a cancellation): {SINGULAR}")
         if order > level or clamp or not eps:
             raise KernelRefused(f"norm {name}: its {what} cancels at its order r^{order} on some rows, where eps does "
                                 "not dominate its lower orders: they set the output there and are not derived")
-        if cancelled.all():
+        if cancelled.all() and not backward:
             return None
-    lowest, against = statistic.v[~cancelled].min(), _against(op, eps)
+        centred = centred.times(Num.of((~cancelled).astype(float)), Fraction(0))
+    lowest, against = statistic.v[~cancelled].min(initial=np.inf), _against(op, eps)
     if clamp and (order < 0 or order == 0 and lowest <= against):
         raise KernelRefused(f"norm {name}: its clamp binds at init (order r^{order}, smallest norm squared at the base "
                             f"shape {lowest:.3g} against eps^2 {against:g}): a kink in its input")
@@ -730,7 +731,7 @@ def _kernel_scaled(op, model, x, name: str, backward: bool):
     else:
         damped = statistic + eps if order == level and not clamp else statistic
         inverse, exp = damped.power(-0.5), -order / 2
-    return centred, inverse.map(lambda a: np.where(cancelled, 0.0, a)), exp     # cancelled rows: below eps, zero
+    return centred, inverse, exp
 
 
 def _centred(op, a, dims):

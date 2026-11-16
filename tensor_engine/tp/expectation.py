@@ -231,12 +231,16 @@ def _mixture(lam, mu, tol):
 
 @_by_value
 def _whitened(B, Pi):
-    """(lam, R): g = R z' with z' ~ N(0, I) and g^T B g = sum_i lam_i z'_i^2; lam at rounding level set to 0."""
+    """(lam, R): g = R z' with z' ~ N(0, I) and g^T B g = sum_i lam_i z'_i^2; lam at rounding level set to 0. A Gram B
+    negative beyond that carries rounding of its entries (rows of large, cancelling coefficients) the whitening does
+    not resolve: refused."""
     lmat = _whiten(np.asarray(Pi, dtype=float))
     lam, q = np.linalg.eigh(np.swapaxes(lmat, -1, -2) @ np.asarray(B, dtype=float) @ lmat)
     thr = lam.shape[-1] * np.finfo(float).eps * np.abs(lam).max(-1, keepdims=True)
     if np.any(lam < -thr):
-        raise ValueError("B is not positive semidefinite on Pi's range")
+        raise KernelRefused(f"a Gram B negative on Pi's range (eigenvalue {lam.min():.3g} against its largest "
+                            f"{np.abs(lam).max():.3g}) beyond the eigensolver's rounding: the rounding of B's entries "
+                            f"(largest {np.abs(B).max():.3g}) is not resolved")
     return np.where(lam > thr, lam, 0.0), lmat @ q
 
 
