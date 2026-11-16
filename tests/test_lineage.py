@@ -1792,6 +1792,28 @@ def test_a_query_read_through_attention_scores_over_the_key_is_a_clt_sum_with_it
     assert abs(growth / 16 ** float(exponent) - 1) < 0.15
 
 
+def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does():
+    """s = sum_a q_a k_a per position as a feature_reduce of q * k reads k as a contract over the width does (one entry
+    moves s by O(n^-1/2), `lineage.diluted`), so (s source) . k is a CLT sum as executed: the derived growth of
+    rms((s source) . k) / rms(s source) is the executed one (width 32 -> 512), whichever primitive sums the score."""
+    class Scaled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q, self.k = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 5, bias=False)
+
+        def forward(self, source):
+            key = self.k(source)
+            first = (self.q(source) * key).sum(-1, keepdim=True) * source
+            return self.head(torch.softmax(first @ key.transpose(-2, -1), dim=-1) @ source)
+
+    traced = trace(Scaled, lambda model: (torch.randn(2, 3, model.q.in_features),), (8, 16), {"source": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    exponent = (derivation.forward["matmul"] - derivation.forward["mul_1"]).get("width")
+    growth = _growth(traced.graph, derivation, "matmul", "mul_1", traced.base_sizes, draws=8, ratios=(4, 64))
+    assert abs(growth / 16 ** float(exponent) - 1) < 0.15
+
+
 def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
     """first . k reads CLT only through the dilution of k (`Contraction.diluted`), whose non-saturating premise is
     stated for it alone (`DILUTED_READS`); not where the engine reads it coherent (a supplied `init_coherent`) or where
