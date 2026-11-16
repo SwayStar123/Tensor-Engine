@@ -56,7 +56,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Stated logged at its read, a two-sided proof, or a narrower reading. Most-read next: `act_backward`,
     `act_lipschitz`, `act_bounded_forward` (one-sided, 115–140 reads), `linear_init_forward`,
     `linear_backward_random`, `add_forward` (unlinked independence); `delta_rule_contraction` (a write strength's
-    range is undecidable in the unit gauge: its op constant is set at execution); `lipschitz_composition` (certify uses grid-checked
+    range is undecidable in the unit gauge: its op constant is set at execution); the decay gate's float32
+    contraction certificate (`_upstream`) has the same unit-gauge question: an Act's output is rescaled there; `lipschitz_composition` (certify uses grid-checked
     constants). R3 (TP master theorems) resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
