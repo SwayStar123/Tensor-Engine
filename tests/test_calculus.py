@@ -557,7 +557,7 @@ def test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name
                                   "direction": "adam"}])
     dense_before = dense.detach().clone()
     sparse_before = parameter.detach().clone()
-    with pytest.raises(RuntimeError, match="parameter group 'embedding.weight': sparse gradients have no .* rule"):
+    with pytest.raises(UnsupportedMeasurementError, match="parameter group 'embedding.weight': sparse gradients have no .* rule"):
         optimizer.step()
     assert torch.equal(dense, dense_before)
     assert torch.equal(parameter, sparse_before)

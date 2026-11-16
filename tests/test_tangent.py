@@ -256,7 +256,7 @@ def test_a_warm_start_reaches_the_same_step():
 def test_an_unmet_gap_raises_and_records_the_gap_reached():
     w, g = _point("stiefel", (6, 3), 1)
     state = {}
-    with pytest.raises(RuntimeError, match=r"relative gap .* above 1e-12 after 2 iterations"):
+    with pytest.raises(UnsupportedMeasurementError, match=r"relative gap .* above 1e-12 after 2 iterations"):
         steepest(g, w, UnitBall("entries"), "stiefel", "matrix", "in", 1e-12, 2, state)
     assert state["tangent_iterations"] == 2 and state["tangent_gap"] > 1e-12
     with pytest.raises(ValueError, match="at least 1"):
@@ -720,6 +720,6 @@ def test_steepest_takes_the_certificate_s_dual_value_from_the_dual_norm():
 
     w, g = _point(None, (4, 3), 0)
     state = {}
-    with pytest.raises(RuntimeError, match="relative gap"):
+    with pytest.raises(UnsupportedMeasurementError, match="relative gap"):
         steepest(g, w, Doubled("matrix", (0.5, -0.5)), None, "matrix", "in", 1e-7, 50, state)
     assert state["tangent_gap"] >= 0.5 - 1e-6

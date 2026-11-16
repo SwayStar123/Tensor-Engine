@@ -418,3 +418,36 @@ def test_an_atlas_without_a_homogeneous_finite_map_has_no_envelope(certificate, 
              "inhomogeneous": RegionalCertificate(region, ((F(1), (F(0), F(0))),), (), ())}[certificate]
     with pytest.raises(DerivationError, match=message):
         atlas_envelope(family, ParametricAtlas((found,), None), 0)
+
+
+def test_a_tangent_step_with_a_zero_vector_on_a_per_row_sphere_is_an_unsupported_measurement():
+    from tensor_engine.torch_optim import EngineOptimizer
+    w = nn.Parameter(torch.randn(4, 4, dtype=torch.float64))
+    optimizer = EngineOptimizer([{"params": [w], "lr": 0.1, "betas": (0.9, 0.99), "eps": 1e-8, "direction": "lion",
+                                  "name": "w", "sphere": True, "step": "tangent", "per": "row"}])
+    with torch.no_grad():
+        w[1].zero_()
+    w.grad = torch.randn_like(w)
+    with pytest.raises(UnsupportedMeasurementError, match="per-vector sphere needs every vector nonzero"):
+        optimizer.step()
+
+
+@pytest.mark.parametrize("probe, message", [
+    (lambda P: P.soap_rotated_spread(torch.zeros(4, 4), torch.eye(4), torch.eye(4)),
+     "a decay needs at least two nonzero rotated energies"),
+    (lambda P: P.linear_effective_positions([[(torch.zeros(3, 4), torch.randn(3, 5))]]),
+     "linear probe has zero gradient diagonal energy"),
+], ids=["rotated-spread", "linear"])
+def test_a_probe_of_a_zero_signal_is_an_unsupported_measurement(probe, message):
+    from tensor_engine import probes
+    with pytest.raises(UnsupportedMeasurementError, match=message):
+        probe(probes)
+
+
+def test_a_seeded_factor_used_twice_is_refused_and_an_unused_name_is_bad_input():
+    from tensor_engine.seeded import pair_path
+    from tests.test_seeded import _twice_used_pair
+    with pytest.raises(DerivationError, match="W_1: a seeded escape needs a parameter with one use, found 2"):
+        pair_path(_twice_used_pair(), "W_1", "W_2")
+    with pytest.raises(ValueError, match="nosuch: no op uses this parameter"):
+        pair_path(_twice_used_pair(), "nosuch", "W_2")

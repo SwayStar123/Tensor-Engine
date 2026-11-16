@@ -487,12 +487,18 @@ def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_la
         symmetric_pairs(d)
 
 
-def test_a_factor_used_twice_is_a_pair_with_an_undetermined_escape():
+def _twice_used_pair() -> Graph:
+    """W_1 used by two gains before W_2: a pair whose seeded escape the theory cannot read."""
     g = Graph()
     d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
     h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h", new=(0,))
     h = g.gain(g.gain(h, "W_1", (copies, d)), "W_1b", (copies, d), param_name="W_1")
     g.loss(g.linear(h, d_out, "W_2", zero_init=True))
+    return g
+
+
+def test_a_factor_used_twice_is_a_pair_with_an_undetermined_escape():
+    g = _twice_used_pair()
     assert symmetric_pairs(derive_for(g, SGD)) == [("W_1", "W_2", "copies")]
     (finding,) = [f for f in lint(g, SGD) if f.kind == "seeded"]
     assert finding.params == ("W_1", "W_2")

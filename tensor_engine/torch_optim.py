@@ -164,7 +164,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             members, rows = self._members(group, p)
             for m in p.view(members, rows, -1):
                 if not m.norm() > 0:
-                    raise ValueError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero init")
+                    raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero init")
                 self._retract(m, group, {"radius": m.norm().clone()})
 
     @staticmethod
@@ -227,7 +227,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")
-                    raise RuntimeError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
+                    raise UnsupportedMeasurementError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
         for group in self.param_groups:
             for p in group["params"]:
                 if p.grad is None:

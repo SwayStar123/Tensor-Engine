@@ -81,6 +81,8 @@ class NotAPair(ValueError):
 
 def _use(graph: Graph, name: str) -> Op:
     ops = [op for op in graph.ops if op.param is not None and op.param.name == name]
+    if not ops:
+        raise ValueError(f"{name}: no op uses this parameter")
     if len(ops) != 1:
         raise DerivationError(f"{name}: a seeded escape needs a parameter with one use, found {len(ops)}")
     return ops[0]

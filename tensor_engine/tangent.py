@@ -60,7 +60,7 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
         return Normal(lambda a: inner(a.reshape(1, -1)).reshape(a.shape), inner.rounding)
     squares = (w * w).sum(1, keepdim=True)
     if not (squares > 0).all():
-        raise ValueError("a tangent step on a per-vector sphere needs every vector nonzero (a zero one has no sphere)")
+        raise UnsupportedMeasurementError("a tangent step on a per-vector sphere needs every vector nonzero (a zero one has no sphere)")
     return Normal(lambda a: w * ((w * a).sum(1, keepdim=True) / squares), (2 * w.shape[1] + 3) * eps)
 
 
@@ -123,8 +123,9 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
         if k >= iterations:
             reached = (dual - primal) / dual
             state.update(tangent_u=u, tangent_gap=reached, tangent_iterations=k)
-            raise RuntimeError(f"tangent step: relative gap {reached:.3g} above {gap} after {k} iterations "
-                               f"({TANGENT_DUALITY.name}'s certificate); raise tangent_iterations or tangent_gap")
+            raise UnsupportedMeasurementError(f"tangent step: relative gap {reached:.3g} above {gap} after {k} "
+                                              f"iterations ({TANGENT_DUALITY.name}'s certificate); raise "
+                                              "tangent_iterations or tangent_gap")
         k += 1
         a, z, u = advance(z, u)
         if _checked(k) or k == iterations:

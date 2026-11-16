@@ -339,7 +339,7 @@ def test_optimizer_response_averages_states_not_pooled_energy():
 
 def test_optimizer_response_rejects_a_zero_energy_state():
     zero = (torch.zeros(2, 2), torch.eye(2), torch.eye(2))
-    with pytest.raises(ValueError, match="state 0 has zero input or update energy"):
+    with pytest.raises(UnsupportedMeasurementError, match="state 0 has zero input or update energy"):
         optimizer_response_fraction([zero], Identity(), betas=(0.0, 0.0))
 
 

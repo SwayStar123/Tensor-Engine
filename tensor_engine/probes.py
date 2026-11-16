@@ -496,7 +496,7 @@ def linear_effective_positions(
     _require_finite(energy, "mean joint gradient energy")
     _require_finite(diagonal_energy, "mean diagonal gradient energy")
     if not bool(diagonal_energy > 0):
-        raise ValueError("linear probe has zero gradient diagonal energy")
+        raise UnsupportedMeasurementError("linear probe has zero gradient diagonal energy")
     gradient_coherence = energy / diagonal_energy
     _require_finite(gradient_coherence, "gradient coherence")
     cross_use = energy - torch.stack(use_energies).sum()
@@ -568,7 +568,7 @@ def optimizer_response_fraction(
         if not bool(torch.isfinite(action).all()) or not bool(torch.isfinite(scale).all()):
             raise ValueError(f"optimizer-response state {index} has a non-finite reduction")
         if not bool(scale.sum() > 0):
-            raise ValueError(f"optimizer-response state {index} has zero input or update energy")
+            raise UnsupportedMeasurementError(f"optimizer-response state {index} has zero input or update energy")
         fractions.append(action.sum() / scale.sum())
     return torch.stack(fractions).mean()
 
@@ -598,7 +598,7 @@ def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positio
     if not bool(torch.isfinite(action)) or not bool(torch.isfinite(prediction)):
         raise ValueError("tested-use action has a nonfinite reduction")
     if not bool(prediction > 0):
-        raise ValueError("tested-use action has a zero predicted scale")
+        raise UnsupportedMeasurementError("tested-use action has a zero predicted scale")
     return action / prediction
 
 
@@ -648,7 +648,7 @@ def _decay(energy: Tensor) -> RotatedSpread:
     energy = energy.double()
     energy = energy[energy > 0].sort(descending=True).values       # exact zeros have no logarithm
     if len(energy) < 2:
-        raise ValueError("a decay needs at least two nonzero rotated energies")
+        raise UnsupportedMeasurementError("a decay needs at least two nonzero rotated energies")
     rank = torch.arange(1, len(energy) + 1, dtype=torch.float64, device=energy.device)
     x, y = rank.log(), energy.log()
     slope = ((x - x.mean()) * (y - y.mean())).sum() / (x - x.mean()).square().sum()
