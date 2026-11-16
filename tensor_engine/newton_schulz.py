@@ -129,6 +129,10 @@ def _rank_cut_violation(a, b) -> float:
     return 2 * min(a.shape) * abs(taus[0] - taus[1])
 
 
+# eps_0 >= 301 makes the quintic's mean susceptibility PSD for any centred law: |q'(t) - A| <= A K0 t^2 on [-1, 1]
+# (A = a^5, K0 < 90000) gives sym J >= (A / sigma) [eps_0 / (1 + eps_0)^2 - K0 / eps_0^3] (pro answer P92 (9.4)-(9.8),
+# refereed; claim ns_universal_damping_301 to come)
+QUINTIC_UNIVERSAL_DAMPING = 301
 QUINTIC_DECREASING_AT = Fraction(1, 160)            # q'(1/160) < 0 for the executed singular-value map q (claim quintic_deriv_rational)
 QUINTIC_WITNESS = (Fraction(1, 200), Fraction(1, 125))     # A = diag(1, x), B = diag(1, y)
 
@@ -174,11 +178,10 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "Schur on paper; near-isotropic: ||Sigma / v - I||_F <= 1/4 for some v, 2 <= h <= 1000, eps = 0 (P82 Thm 7). "
         "Premised, with numerical support only: two-sided Kronecker Sigma (the K-FAC form E[delta delta^T] (x) "
         "E[x x^T] of a layer's gradient) and independent entries. Checked at the base shape by "
-        "`validate.mean_susceptibility` (on the stationary filter's law, never confirming where the "
-        "gradients' participation ratio is at most `validate.DOMINANT` or the damping relative to the filtered noise "
-        "lies in `validate.DAMPING_WINDOW`). False in general: at 2x2, Sigma = vec(I) vec(I)^T / 2 + delta I, "
-        "delta = "
-        "1/1000 (condition number 1000), has an eigenvalue in [-0.17172, -0.031784] (P82 Thm 9, exact-integer "
+        "`validate.mean_susceptibility` (under the law fitted to the minibatch gradients at the stationary filter's "
+        "state and executed eps, P93's one-SVD operator; confirmed by proof where eps / sqrt(tr Sigma) >= "
+        "`QUINTIC_UNIVERSAL_DAMPING`, P92 (9.8); participation ratio and damping reported, not gated). False in "
+        "general: at 2x2, Sigma = vec(I) vec(I)^T / 2 + delta I, delta = 1/1000 (condition number 1000), has an eigenvalue in [-0.17172, -0.031784] (P82 Thm 9, exact-integer "
         "certificate); generic rank-2 laws (P82 referee N1); 4x4, the quaternion subspace + delta I at condition "
         "number ~101 (N3); damping moves the 2x2 sign change from condition number ~846 to ~20-25 at eps / "
         "sqrt(tr Sigma) ~ 0.5 (N2). Every proof reads iid gradients with a deterministic mean; in training the "
@@ -298,6 +301,8 @@ class OrthogonaliserRules:
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
     unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
+    # eps_0 = eps / sqrt(E |G|_F^2) at or above which sym E D O(G) is PSD for any centred law of G (None: none proved)
+    universal_damping: float | None = None
 
 
 class Orthogonaliser(Choice):
@@ -322,7 +327,7 @@ RULES = {
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
-        flat_spectrum=True),
+        flat_spectrum=True, universal_damping=QUINTIC_UNIVERSAL_DAMPING),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,

@@ -736,6 +736,12 @@ class Transform:
     # different uses add (`step_constants.ParamStep.coupling`)
     spectral = False
 
+    def singular_value_rules(self):
+        """Where its executed step is exactly U f(s / (|G|_F + eps)) V^T of its filtered state G (thin SVD U s V^T):
+        the rules declaring f (`newton_schulz.OrthogonaliserRules`: its ``singular_value_map`` and
+        ``universal_damping``); None otherwise. A wrapper's step is its own: not forwarded."""
+        return None
+
     def first_step(self, law, betas) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
@@ -2098,6 +2104,9 @@ class Orthogonal(Transform):
                              "polar branch applies")
 
     spectral = True
+
+    def singular_value_rules(self):
+        return self.orthogonaliser.rules     # `execute`: the orthogonaliser of the filtered momentum, nothing after
 
     @property
     def orthogonalised(self) -> Expression:
@@ -3554,9 +3563,9 @@ NORMALISED_STEP_RESPONSE = Monotonicity(False, Stated(
         "states (the momentum, and a running second moment where kept) under the Gaussian law of the gradient "
         "innovations at the base shape, is positive definite; S is 0-homogeneous in those states with eps co-scaled, "
         "so J's sign does not move along batch and duration. Proved for no law. Checked at the base shape by "
-        "`validate.mean_susceptibility` (on the stationary filter's law, never confirming where the "
-        "gradients' participation ratio is at most `validate.DOMINANT` or the damping relative to the filtered noise "
-        "lies in `validate.DAMPING_WINDOW`; a kept second moment held at its mean, `validate.HELD_SECOND_MOMENT`). No "
+        "`validate.mean_susceptibility` (under the law fitted to the minibatch gradients at the stationary filter's "
+        "state and executed eps, by autograd; participation ratio and damping reported, not gated; a kept second "
+        "moment held at its mean, `validate.HELD_SECOND_MOMENT`). No "
         "counterexample is known for the normalised step; its Muon inner step's quintic fails at Sigma = "
         "vec(I) vec(I)^T / 2 + delta I (`newton_schulz.QUINTIC_MONOTONICITY`).",
         check="mean_susceptibility"))
