@@ -31,7 +31,7 @@ Scripts: branch `cl-referee-p94`, `referee/p94/`. All use numpy in float64 and t
 | Thm 4: no covariance-free trace-SNR threshold | proved | CORRECT | k₀ = √2/(2πe) re-derived. It needs ε = 0 and a vanishing-variance direction, so it does not bear on the isotropic run. |
 | §7.1–7.3: singular Σ | proved | CORRECT | Elementary. |
 | Thm 5: c, v, ρ² = (1+β)/((1−β)(1+2β−2β³)); 12/7, 156000/4741, ratio 91000/4741 | proved | CORRECT | Exact rationals, and brute-force sums. The claim "5.49 is inconsistent" holds for stationary weights only: 5.49 is ρ_T at T = 59, the finite window of the p82 simulation. (10.5) already contains this. |
-| §8: window narrows by ρ_{.5}/ρ_{.95} = 0.2283 at a fixed law | proved | CORRECT; GAP in application | In training, ρ_t s_t is not ρ × ratio (finding F3). |
+| §8: window narrows by ρ_{.5}/ρ_{.95} = 0.2283 at a fixed law | proved | CORRECT; GAP in application | In training, ρ_t s_t is not ρ × ratio (G3). |
 | Thm 6: scalar R(t); t* ∈ (0.8127, 0.8128); raw windows 0.6208 / 0.1417 | proved | CORRECT | t* = 0.8127914. The P₅/P₆ inequalities hold exactly. |
 | Thm 7: L_d(t) = E e^{−t²U/2}, U ~ Beta(½, (d+1)/2); cubic −1/(2(d+2)); (13.2); √19/9 sharp | proved | CORRECT | At d = 8, j_d = 0.23867 (MC 0.23831); cubic −0.0500 (MC −0.0507); 10% point t = 1.512 (MC 1.491). (13.2) holds for d = 1…1000. The optimality limit was not re-proved; the argument reads sound. |
 | §10.1–10.2: affine drift ⇒ F(ρ(μ−τd)); τ = β²/(1−β); bias −ρτJd | proved | CORRECT | Direct filter vs exact law: within 5 s.e., and the drift effect exceeds the tolerance in all three cases, so the test can fail. The first-order bias is within 3% of the exact difference. |
@@ -42,7 +42,7 @@ Scripts: branch `cl-referee-p94`, `referee/p94/`. All use numpy in float64 and t
 | §11.3: β = 0.95 needs ≈ 19.2× the duration; the later onset is explained | heuristic | WRONG | (a) The K0 = 128 excess is linear: the exact linear slope is 0.699, the linear surrogate 0.728 and Muon 0.741. (b) The nonlinear excess does not shrink with duration: it is +0.071, +0.067 and +0.079 ± 0.02 at K0 = 512, 2048 and 8192. No finite duration brings the slope within 0.05 at ratio 0.1. |
 | §11.4: θ/(1−θ) for an inverse | proved | CORRECT | — |
 | §12.1 odd Hermite series; §12.2 residual-energy bound (12.3) | proved | CORRECT; (12.3) vacuous | E W² = sinh r² − r² re-derived. The measured linear fraction j²d/E‖Φ‖² is 0.687, so S² = 0.313 E‖Φ‖², and (12.3) is ~300× loose at a = 1. |
-| Premise of every theorem: iid gradients with a deterministic μ | — | GAP in application | In training, μ_{t−j} = H x_{t−j} depends on ξ_{t−j−1}, …; the filter sees the iterate's own noise-driven fluctuation (F3). |
+| Premise of every theorem: iid gradients with a deterministic μ | — | GAP in application | In training, μ_{t−j} = H x_{t−j} depends on ξ_{t−j−1}, …; the filter sees the iterate's own noise-driven fluctuation (G3). |
 
 ## Failing steps and corrected statements
 
