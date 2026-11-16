@@ -23,7 +23,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
 from . import linear
-from .linear import Linear, distinct_reads, spatial
+from .linear import Linear, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -67,11 +67,10 @@ class Grouped(Linear):
             raise ValueError(f"grouped {name}: the input has no feature dims to contract")
         p = graph._param(param_name or name, out, in_dims, zero_init=zero_init, group_dims=(group,),
                          shared=param_name is not None)
-        positions, action = distinct_reads(x, 0, int(batched),
-                                           graph.positions if positions is None else positions, ONE, name)
+        positions = graph.positions if positions is None else positions
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
-                         batched=batched, positions=positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses), **action)
+                         batched=batched, positions=positions, declared_positions=positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     @staticmethod
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
@@ -81,11 +80,10 @@ class Grouped(Linear):
         declared weight read again."""
         p = graph._param(param_name or name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,),
                          shared=param_name is not None)
-        positions, action = distinct_reads(x, 0, 1, graph.positions if positions is None else positions,
-                                           kernel.size, name)
+        positions = graph.positions if positions is None else positions
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
-                         batched=True, kernel=kernel, positions=positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses), **action)
+                         batched=True, kernel=kernel, positions=positions, declared_positions=positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):
         return laws[0]

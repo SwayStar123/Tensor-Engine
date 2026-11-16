@@ -1,7 +1,6 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
-import weakref
 from dataclasses import dataclass
 
 from . import rules
@@ -43,35 +42,6 @@ def exact_axes(graph: Graph) -> dict[str, frozenset[int]]:
     for op in graph.ops:
         exact[op.output.name] = of(op).copy_flow(op, [exact.get(t.name, frozenset()) for t in op.inputs], shared(op))
     return exact
-
-
-_PERSISTENT: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # tensor -> `persistent`: its upstream is fixed
-
-
-def persistent(x: Tensor) -> frozenset[int]:
-    """The axes along which ``x``'s slices are identical at every step: `exact_axes` with every parameter read as
-    trained (one indexed along an axis ends its copies there), so a structural fact `Graph.freeze` leaves standing."""
-    pending = [(x, False)]
-    while pending:
-        t, ready = pending.pop()
-        if t in _PERSISTENT:
-            continue
-        op = t.producer
-        if op is None:
-            _PERSISTENT[t] = frozenset()
-        elif ready:
-            _PERSISTENT[t] = of(op).copy_flow(op, [_PERSISTENT[i] for i in op.inputs], op.param is None)
-        else:
-            pending += [(t, True)] + [(i, False) for i in op.inputs]
-    return _PERSISTENT[x]
-
-
-def copied_fan_in(op: Op) -> bool:
-    """Whether a parameter use's input is a copy (`persistent`) along a growing axis a parameter axis indexes (its
-    fan-in)."""
-    from .primitives.base import linked_slots
-    linked, x = linked_slots(op, of(op).axis_links(op)), op.inputs[0]
-    return any(s[0] == "param" for j in persistent(x) if x.dims[j].size.powers for s in linked.get(("in", 0, j), ()))
 
 
 def computed(graph: Graph) -> dict[str, frozenset[int]]:

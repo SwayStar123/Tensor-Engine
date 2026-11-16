@@ -1860,13 +1860,27 @@ def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     (`primitives.differs_at_init`) not read only as copies along it (`lineage.copied_along`). A zero or constant init
     is no source: copies it reads alike stay alike; nor is any along an axis of exact copies (`copies.exact_axes`)."""
     from .copies import exact_axes
-    from .primitives import differs_at_init
     if axis in exact_axes(graph).get(t.name, ()):
         return frozenset()
-    random = {x.name for x in graph.tensors.values() if x.producer is None} | {
-        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)}
     read = init_provenance(graph).lineage[t.name]
-    return frozenset((read.keys() & random) - lineage.copied_along(read, axis))
+    return frozenset((read.keys() & _random_sources(graph)) - lineage.copied_along(read, axis))
+
+
+def shared_along(graph: Graph, t: Tensor, axis: int) -> bool:
+    """Whether ``t``'s entries along feature ``axis`` share a part at every step: none of its random sources is read apart
+    along it (`read_apart`: copies), or one is read only as copies along it (a common part beside what differs). A
+    zero or constant init parameter indexed along it is no source, and what training adds to it keeps that part."""
+    if not read_apart(graph, t, axis):
+        return True
+    read = init_provenance(graph).lineage[t.name]
+    return bool(read.keys() & _random_sources(graph) & lineage.copied_along(read, axis))
+
+
+def _random_sources(graph: Graph) -> set[str]:
+    """The graph inputs and the parameters drawn per entry (`primitives.differs_at_init`)."""
+    from .primitives import differs_at_init
+    return {x.name for x in graph.tensors.values() if x.producer is None} | {
+        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)}
 
 
 TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)

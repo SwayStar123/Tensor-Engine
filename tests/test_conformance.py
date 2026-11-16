@@ -344,7 +344,7 @@ def _copied_along(prefix: bool, copies: bool) -> Graph:
 def test_an_adam_step_counts_an_input_copied_along_an_axis_once(prefix, copies):
     """W's Adam step changes its output as derived where W's input is a copy along the use's prefix (one position of
     the weight gradient, not c) or along W's fan-in (a sign step acts on the copies coherently: P_eff capped at the
-    distinct fan-in, `linear.distinct_reads`); an input independent along the same axis keeps its P_eff (the negative
+    distinct fan-in, `linear.refresh_positions`); an input independent along the same axis keeps its P_eff (the negative
     control)."""
     base = {"c": 8, "in": 8 if prefix else 4, "d": 8, "one": 1, "classes": 8}
     checks = [c for c in conformance(_copied_along(prefix, copies), ADAM, "width", ratios=(1, 4, 16), base=base,
@@ -368,10 +368,51 @@ def _grouped_fan_in(copies: bool) -> Graph:
 
 @pytest.mark.parametrize("copies", [True, False], ids=["copies", "independent"])
 def test_a_grouped_adam_step_caps_its_p_eff_at_a_copied_fan_in(copies):
-    """The grouped builder's `distinct_reads` (no prefix, fan-in from the members' input on): copies along the fan-in
+    """The grouped use's `refresh_positions` (no prefix, fan-in from the members' input on): copies along the fan-in
     cap the sign step's P_eff at its one distinct coordinate; an independent input keeps P_eff (negative control)."""
     checks = conformance(_grouped_fan_in(copies), ADAM, "width", ratios=(1, 4, 16), batch=1, seq=4, seeds=16,
                          base={"in": 4, "c": 8, "o": 8, "members": 4, "classes": 8}, positions=Mono.of(width=1))
+    assert off([c for c in checks if (c.quantity, c.name) == ("delta", "W")], COPIES_SIZES) == []
+
+
+def _shared_prefix(op: str, copies: bool) -> Graph:
+    """x(in) repeated (an extent-1 axis expanded) or copied along c, or data per copy (``copies`` False), through ``op``
+    (none; a per-copy gain or bias, zero-init or drawn; an rms norm with gain; x plus a stopped product with per-copy
+    data), then W over in and a mean over c."""
+    g = Graph()
+    inner, c, d = g.dim("in", width=1), g.dim("c", width=1), g.dim("d", width=1)
+    one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if not copies:
+        x = g.input("x", (c, inner), encoding="dense")
+    elif op == "repeat":
+        x = g.expand(g.input("x", (one, inner), encoding="dense"), (c, inner), "x_copies", new=())
+    else:
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (c, inner), "x_copies", new=(0,))
+    x.layout = ("batch", ONE, c, inner)
+    if op == "gain":
+        x = g.gain(x, "g", (c, inner))
+    elif op in ("bias", "zero_bias"):
+        x = g.bias(x, "b", zero_init=op == "zero_bias", dims=(c, inner))
+    elif op == "norm":
+        x = g.norm(x, "ln", over=(inner,), kind="rms", gain=True)
+    elif op == "stopped":
+        x = g.add(x, g.stop_gradient(g.mul(x, g.input("x2", (c, inner), encoding="dense"), "m"), "sg"), "sep")
+    x.layout = ("batch", ONE, c, inner)
+    y = g.linear(x, (d,), "W", over=(inner,))
+    y.layout = ("batch", ONE, c, d)
+    g.loss(g.linear(g.feature_reduce(y, c, (one, d), "mean", "mean", (2,), True), (classes,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("copies", [True, False], ids=["copies", "data"])
+@pytest.mark.parametrize("op", ["repeat", "gain", "zero_bias", "bias", "norm", "stopped"])
+def test_an_adam_step_reads_a_part_its_input_shares_along_the_prefix_as_one_position(op, copies):
+    """W's input shares a part along c (`provenance.shared_along`: a repeat, copies through a per-copy gain or zero bias
+    that training moves alike, copies plus a drawn per-copy bias or a stopped per-copy product, which leave the copies'
+    part common): one position of W's gradient, so the Adam step changes W's output as derived; per-copy data
+    (``copies`` False) is read apart, c positions (the negative control)."""
+    checks = conformance(_shared_prefix(op, copies), ADAM, "width", ratios=(1, 4, 16), batch=1, seq=1,
+                         base={"in": 8, "c": 8, "d": 8, "one": 1, "classes": 8}, seeds=powered_seeds(25))
     assert off([c for c in checks if (c.quantity, c.name) == ("delta", "W")], COPIES_SIZES) == []
 
 

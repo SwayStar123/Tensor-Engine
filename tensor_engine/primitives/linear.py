@@ -21,8 +21,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
-                   Tail, bounded, derived_factor, gradient_formed, keyless, param_along, passes, per_entry_support,
-                   rescaled, stored_std, weight_gradient, weight_std)
+                   Tail, bounded, derived_factor, gradient_formed, keyless, linked_slots, param_along, passes,
+                   per_entry_support, rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, UnsupportedMeasurementError
 
@@ -39,7 +39,7 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
 ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
-# an update action's P_eff (`distinct_reads`), else the weight gradient's (`Linear.gradient_positions`)
+# an update action's P_eff (`refresh_positions`), else the weight gradient's (`Linear.gradient_positions`)
 POSITIONS = Else(Attr("action_positions"),
                  If(ROUTED_MEMBER,
                     MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
@@ -146,22 +146,49 @@ def fan_dims(op) -> tuple[tuple, tuple]:
     return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
 
 
-def distinct_reads(x: Tensor, lead: int, start: int, positions: Mono, window: Mono, name: str) -> tuple[Mono, dict]:
-    """A use's P_eff (``positions`` times x's first ``lead`` dims) and its update action's, counting one slice along
-    each axis x is a copy along at every step (`copies.persistent`): copies are one position of the weight gradient.
-    Copies along the fan-in (x's dims from ``start`` on, times ``window``) make the update's columns identical there,
-    so a sign step acts on them as one coordinate times their count: claims.SIGN_UPDATE_COHERENCE's max(f - p/2, f/2)
-    at p = min(P_eff, the distinct fan-in) (``action_positions``; the transposed action keeps P_eff)."""
-    from ..copies import persistent         # cycle: copies imports the primitives
-    copied = persistent(x)
-    positions = positions + total_size(tuple(d for axis, d in enumerate(x.dims[:lead]) if axis not in copied))
-    distinct = window + total_size(tuple(d for axis, d in enumerate(x.dims) if axis >= start and axis not in copied))
-    if all(axis < start for axis in copied) or positions.le(distinct):
-        return positions, {}
-    if not distinct.le(positions):
-        raise DerivationError(f"{name}: P_eff {positions} and its fan-in's distinct coordinates {distinct} (its input "
-                              "copied along the rest) are incomparable: the update's P_eff, their min, is no one power")
-    return positions, {"action_positions": distinct, "backward_action_positions": positions}
+def use_axes(op) -> tuple[list[int], list[int]]:
+    """The input axes of a matrix use (`Primitive.axis_links`) its output carries and no parameter axis indexes (its
+    prefix: positions of its weight gradient) and those a parameter axis indexes and the output does not (its fan-in)."""
+    from . import of            # cycle: the registry imports this module
+    linked = linked_slots(op, of(op).axis_links(op))
+    prefix, fan_in = [], []
+    for j in range(len(op.inputs[0].dims)):
+        kinds = {slot[0] for slot in linked.get(("in", 0, j), ())}
+        if "out" in kinds and "param" not in kinds:
+            prefix.append(j)
+        elif "param" in kinds and "out" not in kinds:
+            fan_in.append(j)
+    return prefix, fan_in
+
+
+def shared_axes(graph: Graph, op, axes) -> set[int]:
+    """The growing ``axes`` along which the use's input shares a part (`provenance.shared_along`, the one reading
+    `provenance.copy_sums` makes of copies)."""
+    x = op.inputs[0]
+    return {j for j in axes if x.dims[j].size.powers and provenance.shared_along(graph, x, j)}
+
+
+def refresh_positions(graph: Graph) -> None:
+    """Each matrix use's P_eff and its update action's, from its builder's ``declared_positions``: a prefix axis its
+    input shares a part along (`shared_axes`) is one position of the weight gradient (its terms share that part), and a
+    shared fan-in axis adds coherently under a sign step, whose P_eff is then capped at the fan-in read apart:
+    claims.SIGN_UPDATE_COHERENCE's max(f - p/2, f/2) at p = min(P_eff, distinct) (``action_positions``; the
+    transposed action keeps P_eff). Exact for copies, an upper bound on the gain beside parts that differ. Re-derived
+    by `solve.derive` (as `route.refresh_routed_support`)."""
+    for op in graph.ops:
+        if "declared_positions" not in op.attrs:
+            continue
+        x, (prefix, fan_in) = op.inputs[0], use_axes(op)
+        shared = shared_axes(graph, op, prefix + ([] if _selects(op) else fan_in))
+        positions = op.attrs["declared_positions"] + total_size(tuple(x.dims[j] for j in prefix if j not in shared))
+        distinct = total_size(summed_side(op)) - total_size(tuple(x.dims[j] for j in fan_in if j in shared))
+        op.attrs["positions"] = positions
+        if not shared & set(fan_in) or positions.le(distinct):
+            continue
+        if not distinct.le(positions):
+            raise DerivationError(f"{op.output.name}: P_eff {positions} and its fan-in's coordinates read apart "
+                                  f"{distinct} are incomparable: the update's P_eff, their min, is no one power")
+        op.attrs.update(action_positions=distinct, backward_action_positions=positions)
 
 
 def summed_side(op) -> tuple:
@@ -197,7 +224,8 @@ class Linear(Primitive):
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
+        declared = frozenset({"transpose", "factor", "free_axes", "positions", "declared_positions", "action_positions",
+                              "backward_action_positions"})
         if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):
@@ -285,12 +313,14 @@ class Linear(Primitive):
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
         prefix = x.dims[:-len(over)]
-        positions, action = distinct_reads(x, len(prefix), len(prefix), positions, ONE, name)
+        declared = positions
+        positions += total_size(prefix)
         uses = graph._parameter_uses(x, over, uses, name, base_uses)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, positions=positions, uses=uses, **action)
+                             factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared,
+                             uses=uses)
         p = graph.params[shared]
         if parameter_transpose is None:
             transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
@@ -299,7 +329,7 @@ class Linear(Primitive):
             transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
         p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, positions=positions, uses=uses, **action)
+                         factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared, uses=uses)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
@@ -310,10 +340,10 @@ class Linear(Primitive):
         as `linear`'s, ``param_name``: the declared weight read again."""
         p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
                          shared=param_name is not None)
-        positions, action = distinct_reads(x, 0, 0, graph.positions if positions is None else positions,
-                                           kernel.size, name)
+        positions = graph.positions if positions is None else positions
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=positions, uses=graph._parameter_uses(x, x.dims, uses, name, base_uses), **action)
+                         positions=positions, declared_positions=positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=PARAM_ACTIVATION)
