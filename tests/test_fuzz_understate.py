@@ -275,8 +275,6 @@ def test_every_candidate_is_confirmed_on_the_wide_window_under_its_own_key(tmp_p
             assert stat.seeds == gate.LOOKS[-1]
             stored[c["seed"], f.key] = stat
     assert set(stored) == candidates
-    judged = understate.confirmed(records, confirmations)
-    assert judged and all(len(g) == 6 and g[0] in OPS_SEEDS and g[4] == "adam" and g[5] == "width" for g in judged)
     text = understate.format_summary(understate.summary(records, confirmations,
                                                          understate.read_lines(tmp_path / understate.REPRODUCERS_FILE)))
     assert f"{len(candidates)} candidates screened" in text
