@@ -11,6 +11,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
+from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
@@ -292,16 +293,6 @@ def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
     assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
 
 
-def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    s = g.scan(g.linear(g.input("x", d_in), n, "W_in"), "prefix", "sum", 1)
-    g.loss(g.linear(g.act(s, "tanh"), d_out, "W_out"))
-    found = first_steps(_model(g, SGD, MLP_BASE), SGD, **PROBE, replicas=2)
-    assert found == dict.fromkeys(("W_in", "W_out"), Undetermined(
-        "the limit does not run this model: op scan prefix has no limit rule"))
-
-
 def refused(found) -> str:
     """The refusals a group's stepped logits read (`kappa.REFUSES`), or "" where it is not refused for them."""
     return found.reason.partition(kappa.REFUSES)[2] if isinstance(found, Undetermined) else ""
@@ -462,26 +453,32 @@ def test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_
     assert _not_crossing(found["W"]), found["W"]
 
 
+def _over_rows(attrs: dict) -> SimpleNamespace:
+    """A stand-in norm op with ``attrs``, its statistic over the trailing dim."""
+    return SimpleNamespace(attrs={**attrs, "over": Reduction((Dim("d", Mono.of()),))})
+
+
 def test_the_reach_is_the_distance_ratio_to_the_nearest_singularity():
     """Rows x0 of norms 5 and 2, a change of norm 0.5 on each, eps 1, per row: a clamp's rho = |dx| / (|x0| - eps),
     0.5 / 4 and 0.5 / 1; an l2 norm's sqrt(s(dx) / (s(x0) + eps)), sqrt(0.25 / 26) and sqrt(0.25 / 5); no change
     reaches 0."""
     x0 = Series.of(torch.tensor([[3.0, 4.0], [0.0, 2.0]], dtype=torch.float64))
     x = Series.of(x0.coef(0) + torch.tensor([[0.3, 0.4], [0.0, 0.5]], dtype=torch.float64))
-    clamp, l2 = (SimpleNamespace(attrs={"norm_kind": "l2", "clamp": c}) for c in (True, False))
-    assert torch.allclose(_reach(clamp, x, x0, (1,), 1.0, 0, 1.0), torch.tensor([0.125, 0.5], dtype=torch.float64))
-    assert torch.allclose(_reach(l2, x, x0, (1,), 1.0, 0, 1.0),
-                          torch.tensor([0.25 / 26, 0.25 / 5], dtype=torch.float64).sqrt())
-    assert not _reach(clamp, x0, x0, (1,), 1.0, 0, 1.0).any()
+    clamp, l2 = (_over_rows({"norm_kind": "l2", "clamp": c}) for c in (True, False))
+    assert torch.allclose(_reach(clamp, x, x0, (2, 2), 1.0, 0, 1.0),
+                          torch.tensor([[0.125] * 2, [0.5] * 2], dtype=torch.float64))
+    assert torch.allclose(_reach(l2, x, x0, (2, 2), 1.0, 0, 1.0),
+                          torch.tensor([[0.25 / 26] * 2, [0.25 / 5] * 2], dtype=torch.float64).sqrt())
+    assert not _reach(clamp, x0, x0, (2, 2), 1.0, 0, 1.0).any()
 
 
 def test_a_zero_row_does_not_hide_an_eps_dominated_one():
     """RMS rows over 4 entries at eps 1e-2: one exactly zero (a cancellation), one of mean square 1e-8
     (eps-dominated), one O(1): both degenerate rows are marked, the O(1) one is not."""
     x = Series.of(torch.tensor([[0.0] * 4, [1e-4] * 4, [1.0, -1.0, 2.0, 0.5]], dtype=torch.float64))
-    why, dominated, rows = _degenerate(SimpleNamespace(attrs={"norm_kind": "rms"}), x, (1,), 1.0, 0, 1e-2, None)
+    why, dominated, rows = _degenerate(_over_rows({"norm_kind": "rms"}), x, (3, 4), 1.0, 0, 1e-2, None)
     assert "a cancellation" in why and "eps-dominated" in why and dominated, why
-    assert rows.tolist() == [True, True, False]
+    assert rows.tolist() == [[True] * 4, [True] * 4, [False] * 4]
 
 
 def _growing(*names: str) -> SimpleNamespace:

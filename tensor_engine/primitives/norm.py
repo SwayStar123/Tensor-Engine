@@ -669,8 +669,8 @@ class Norm(Primitive):
         init = model.init_input(name, xs[0].value)
         if model.at_init:
             found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, held)
-            # a clamp's eps-dominated rows are exact (x / eps, `_clamped_l2`) at every width: marked, not refused
-            if found is not None and found[1] and not clamp and lead is not None and _order(op, xs[0].value, power) > 0:
+            if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0 \
+                    and _outgrows(op, xs[0].value, xs[0].shape, coef, found[2]):
                 model.refuse(f"{name}: {found[0]}")
             elif found is not None:
                 model.degenerate_at_init(name, found[0], found[2])
@@ -773,6 +773,18 @@ def _degenerate(op, x, shape, coef, power, eps, held) -> tuple[str, bool, object
     if not found:
         return None
     return "; ".join(found), dominates, None if dominates and order < 0 else cancelled | at_eps & dominates
+
+
+def _outgrows(op, x, shape, coef, rows) -> bool:
+    """Whether a growing statistic's eps-dominated ``rows`` (None: all) outgrow eps in the limit; a clamp's rows zero at
+    every order stay clamped (x / eps = 0, `_clamped_l2`) at every width."""
+    if not op.attrs.get("clamp"):
+        return True
+    import torch
+    live = torch.zeros((), dtype=torch.bool)
+    for term in x.terms.values():
+        live = live | (_statistic(op, term.coef.double().expand(shape), coef) > 0)
+    return bool((live if rows is None else live & rows).any())
 
 
 def _reach(op, x, init, shape, coef, power, eps):

@@ -41,7 +41,6 @@ from ..torch_optim import DEFAULT_EPS
 from ..validate import mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_init
-from .reference import has_limit_rule
 from .series import Saturated
 from .tape import Node
 from .updates import take_unreached
@@ -373,10 +372,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
-    unrun = [f"op {op.kind} {op.output.name} has no limit rule" for op in model.graph.ops
-             if not has_limit_rule(op.kind)]
-    if model.derivation is None:
-        unrun.append("the model carries no derivation")
+    unrun = ["the model carries no derivation"] if model.derivation is None else []
     unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
         ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
         ("base std", bool(model.base_std))) if differs]

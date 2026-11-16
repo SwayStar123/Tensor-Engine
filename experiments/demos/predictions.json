@@ -1183,7 +1183,9 @@
     "common part of copy sum at scaled_dot_product_attention_key_shared",
     "common part of copy sum at scaled_dot_product_attention_value_shared",
     "conditionally Gaussian update coherence",
+    "contraction forward moments",
     "declared P_eff",
+    "dense gradient support",
     "head-averaged scores",
     "non-lazy tensors",
     "nondegenerate reads",
@@ -1194,11 +1196,11 @@
     "random backward independence",
     "readout coherence, generic constants",
     "spread attention",
-    "symmetric activation input",
     "tested-use noncancellation",
     "traced power laws along width",
     "uniform ids",
-    "unit crossover constant"
+    "unit crossover constant",
+    "use-sum noncancellation"
    ]
   },
   "gdn": {
@@ -1873,7 +1875,9 @@
     "common part of copy sum at scaled_dot_product_attention_key_shared",
     "common part of copy sum at scaled_dot_product_attention_value_shared",
     "conditionally Gaussian update coherence",
+    "contraction forward moments",
     "declared P_eff",
+    "dense gradient support",
     "effective memory",
     "first-order change",
     "head-averaged scores",
@@ -1893,6 +1897,7 @@
     "uncorrelated scores",
     "uniform ids",
     "unit crossover constant",
+    "use-sum noncancellation",
     "write/erasure path noncancellation"
    ]
   },
@@ -2596,7 +2601,9 @@
     "common part of copy sum at scaled_dot_product_attention_key_shared",
     "common part of copy sum at scaled_dot_product_attention_value_shared",
     "conditionally Gaussian update coherence",
+    "contraction forward moments",
     "declared P_eff",
+    "dense gradient support",
     "effective memory",
     "eps-damped onset",
     "first-order change",
@@ -2618,6 +2625,7 @@
     "uncorrelated scores",
     "uniform ids",
     "unit crossover constant",
+    "use-sum noncancellation",
     "write/erasure path noncancellation"
    ]
   }
