@@ -1380,13 +1380,16 @@ CLAMPED_NORM_LAW = Stated(
     "particle's leading norm is checked above eps, a guard that depends on the sample where eps nears their smallest "
     "norm): under a bounded density over d entries the unsampled mass moves an order-k term's mean by O(eps^(d - k)) "
     "and its mean square by O(eps^(d - 2k)), small for eps far below the input's scale, not for eps of order one.")
-# The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
+# The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): its input's order is checked
+# (above 4; above 8 for a step not scale-invariant on rows a held-out row can equal), this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
     "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
     "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
-    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4; a "
-    "lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
+    "checked where a gradient-scaled step moves a held-out row through its own gradient: E ||x||^-4, E ||x||^-8); a "
+    "lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate (twice that "
+    "there), unchecked.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",

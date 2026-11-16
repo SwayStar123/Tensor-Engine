@@ -85,8 +85,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   ($\max(|x|,10^{-12})$; silu(conv($Wx$)) has a bounded density near 0 in $\mathbb R^{d_k}$, so it binds with
   probability $O(10^{-12d_k})$ and $k=d_k$ below); the μP head: $f_0\to0$ (`tp4b.md:154`), so the limit sits at
   uniform $p$, and the readout's GP fluctuation $r^{-1/2}G$ (`tp1.md:88`), odd in the readout's sign, moves
-  $\mathbb Ea,\mathbb Eb$ by $O(r^{-1})$ once averaged (never one draw); at $a+b=\tfrac12$ $a,b$ are expectations over
-  the GP $f_0$. **Refuse:** a normaliser over a growing dim whose input is exactly zero at init ($\mathring m=0$, e.g.
+  $\mathbb Ea$ by $O(r^{-1})$ once averaged (never one draw), and $\mathbb Eb$ too under SGD or Adam with $\epsilon$
+  scaled to the gradient. Not under pure sign descent where an $r^0$ gradient entry is exactly zero with positive
+  probability: $G$ sets its sign and $\mathbb Eb$ moves at $O(1)$ (zero vs Gaussian readout, Monte Carlo: 0.369 vs
+  0.637; $\mathbb Ea$ unaffected); refused (`LimitModel._sign_check`: behind an `Activation.plateau`, or a gradient
+  factor zero at $r^0$ and nonzero at a lower order). At $a+b=\tfrac12$ $a,b$ are expectations over the GP $f_0$. **Refuse:** a normaliser over a growing dim whose input is exactly zero at init ($\mathring m=0$, e.g.
   RMSNorm after a zero-initialised projection; not parameter-controlled at 0, `tp3.md:183`): there
   $N(c\Delta)=c\Delta/\sqrt{c^2m_\Delta+\epsilon}$ is deterministic in the limit, $a\sim\epsilon^{-1/2}$,
   $b\sim\epsilon^{-1}$, genuinely $\epsilon$-dominated.
@@ -95,14 +98,19 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   vanishing order at init, $P(|o|\le\rho)\asymp\rho^k$, for a group whose tangent $\dot o$ is not $O(|o|)$ as $o\to0$.
   Per sample, $b$ reads $\partial N$ twice (through the head sum's MatMul, the Hat variance $\langle x|x\rangle$,
   `tp4b.md:119`, and through $\partial^2N$): $\mathbb E|b|$ is $\epsilon$-free iff $k>2$, $\mathrm{Var}\,b$ iff $k>4$.
-  $\mathbb Eb$ itself is finite and $\epsilon$-free for every $k$ when $o$'s law has a $C^2$ density along $\dot o$:
-  $\mathbb EL_h(c)=\int p(s)F(s+c\dot s)\,ds$ smooths a bounded $F$, so $\mathbb Eb=\dot s^2\int p''F\,ds$; the
-  Gauss–Newton and $\ddot f$ parts carry opposite $\epsilon^{-1/2}$ pieces that cancel. The delta mixer's output norm
+  $\mathbb Eb$ itself is finite and $\epsilon$-free for every $k$ when $o$'s law has a $C^2$ density along $\dot o$
+  and the step's effect on $s$ does not depend on $s$: $\mathbb EL_h(c)=\int p(s)F(s+c\dot s)\,ds$ smooths a bounded
+  $F$, so $\mathbb Eb=\dot s^2\int p''F\,ds$. Under SGD that fails when a held-out row's first token also opens a step
+  sequence (a token coincidence, positive probability for a finite vocabulary): the step moves that row by its own
+  $\partial N$, $a\sim\epsilon^{-1/2}$, $b\sim\epsilon^{-1}$ at the zero set, so $\mathbb Eb$ needs $k>4$ and
+  $\mathrm{Var}\,b$ $k>8$. The delta mixer's output norm
   over $d_v$: $o_t=\sum_{s\le t}\beta_s(q_t\cdot\Phi(t,s)k_s)v_s$, $k_t=t+1$ for $t+1<\min(d_k,d_v)$;
-  $o_0=s\,v_0$ ($s=\beta_0q_0\cdot k_0$, $m=|v_0|^2/d_v$) moves along $v_0$, inside its support, and its GN and
-  $\ddot f$ parts are each $\propto\pm(m\epsilon)^{-1/2}$ (quadrature at $\epsilon=10^{-2,-4,-6}$: GN
-  3.89 / 38.9 / 389.1, $\ddot f$ −4.07 / −39.13 / −389.30, $\mathbb Eb$ −0.183 / −0.224 / −0.228): per-sample $|b|$ is
-  $\epsilon^{-1/2}$, $\mathbb Eb^2\sim\epsilon^{-3/2}$, an estimator problem, not $\epsilon$-domination. Moving $v$
+  $o_0=s\,v_0$ ($s=\beta_0q_0\cdot k_0$, $m=|v_0|^2/d_v$) moves along $v_0$, inside its support. Its GN and $\ddot f$
+  parts' opposite $\pm(m\epsilon)^{-1/2}$ pieces are $O(1/V)$ finite-particle self-terms (a head's tangent paired with
+  itself): in the limit the $\ddot f$ part is 0 and the GN part the square of a head average. In the finite-particle
+  estimator (one head; quadrature at $\epsilon=10^{-2,-4,-6}$: GN 3.89 / 38.9 / 389.1, $\ddot f$ −4.07 / −39.13 /
+  −389.30, $b$ −0.183 / −0.224 / −0.228) per-sample $|b|$ is $\epsilon^{-1/2}$, $\mathbb Eb^2\sim\epsilon^{-3/2}$, an
+  estimator problem, not $\epsilon$-domination. Moving $v$
   alone is $O(|o|)$. $\mathbb Eb$ truly diverges only when $\dot o$ is transverse to the support of $o$'s law at 0
   (e.g. $o=s\,v$ plus a zero-initialised branch adding $c\,u$, $u\perp v$): $\sim\epsilon^{-1/2}$.
 - *Estimator and refusals (κ undetermined, with the reason).* Per-sample tangents (or differences at
@@ -131,7 +139,7 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   gap likewise)
   (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row outside its smooth region
   on the stencil (`LimitModel.smooth_reach`) at the piloted $h$ (no smaller $h$ is searched); a fixed-axis normaliser whose input vanishes with
-  order $k\le4$ refuses the gradient through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$
+  order $k\le4$ ($k\le8$ for a gradient-scaled step on coincident rows) refuses the gradient through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$
   at $h$ or $h/2$;
   R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
   detected beyond R3.
@@ -171,12 +179,16 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
   $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or underived, every group
   upstream of it, and every group of its block when the block repeats, is refused (its gradient reads
-  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); the rest keep κ. This explains the delta rule's
+  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); at $k\le8$ so is each such group whose step is not
+  scale-invariant (`Transform.homogeneity`) when its rows can coincide with held-out ones (token inputs only,
+  `LimitModel.coincident_rows`; no `DataLaw`: assumed): at the demos' $d_k=8$, `F.normalize` under SGD has a
+  log-divergent $\mathrm{Var}\,b$. The rest keep κ. This explains the delta rule's
   under-predicted first step. Ratios carry the exact interval of the two bounds; `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 - *Exact $a_h$ (`tensor_engine/tp/kernel.py`).* $a_h$ is first order in the step: the first forward and backward at
   init, no particles. Rows $I=S\cup H$ (step, held out) times a tensor's fixed axes. At r^0 the logits are
-  deterministic (μP head, the $r^{-1/2}$ GP dropped), so $e(i)=(p(i)-y(i))w(i)$ is. A growing axis's coordinates are
+  deterministic (μP head, the $r^{-1/2}$ GP dropped: $a$ is unaffected even where $b$ is not, above), so
+  $e(i)=(p(i)-y(i))w(i)$ is. A growing axis's coordinates are
   i.i.d.; a tensor on them is a sum of terms $c(i)\prod_k\phi_k(G_k(i))$ over jointly Gaussian leaves ($\hat Z^{Wx}$,
   covariance $n_{\rm in}\sigma^2\mathbb E[xx']$, joint across uses of one $W$; an embedding row; backward
   $\hat Z^{W^\top g}$), distinct matrices and directions independent. $\dot Z=0$: $\mathbb E[\partial Z^g/\partial\hat

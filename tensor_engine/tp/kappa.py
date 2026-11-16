@@ -38,7 +38,6 @@ from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
-from ..solve import upstream_params
 from ..validate import mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_init
@@ -193,15 +192,6 @@ class _Replica:
     reach: float
 
 
-def _behind(limit: LimitModel, name: str) -> set[str]:
-    """The parameters whose gradient flows back through tensor ``name``: those upstream of it, and in a repeated block
-    every parameter of the block (the next layer's copy reads them through the stream)."""
-    op = limit.graph.tensors[name].producer
-    stream = limit.in_block.get(op)
-    block = limit.blocks[stream].ops if stream is not None and limit.blocks_of(stream) > 1 else ()
-    return upstream_params([limit.graph.tensors[name]]) | {o.param.name for o in block if o.param is not None}
-
-
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
              held_out) -> tuple:
     """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and
@@ -213,13 +203,14 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
-                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed)
+                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, data=data)
     take_unreached()
     try:
         limit.forward(tokens, step=0, inputs=inputs)
     except Saturated as e:
         raise _Refused(f"the init forward saturates a bounded map: {e}") from None
-    through = [why for name, whys in limit.backward_refused.items() if group in _behind(limit, name) for why in whys]
+    through = [why for name, whys in limit.backward_refused.items() for why, params in whys.items()
+               if group in (limit.behind(name) if params is None else params)]
     if through:
         raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
     init = [x[held:].clone() for x in _logits(limit)]

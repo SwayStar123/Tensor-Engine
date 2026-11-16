@@ -69,6 +69,11 @@ class LimitRule:
         `Hyper`; exponent None: exactly zero."""
         raise KernelRefused(f"{type(self).__name__}: no exact first-order gain")
 
+    def undamped_sign(self, h, order: Fraction) -> bool:
+        """Whether its first step on a gradient of leading exponent ``order`` is the sign of that order's coefficient, 0
+        where it is 0 (`program.LimitModel._sign_check`)."""
+        return False
+
 
 def _bilinear(gradient, scale: float, exp: Fraction) -> tuple:
     """scale r^exp times the sum over held-out x step row pairs of the product of the factors' grams: a step linear in
@@ -246,6 +251,11 @@ class AdamEntrywise(LimitRule):
             out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {},
                          state["origin"], dependencies=state["dependencies"])
         return out.prune()
+
+    def undamped_sign(self, h, order):
+        """Its damping below the gradient's order (`updates.AdamRunning`): its first step m / sqrt(v) the sign."""
+        eps = _stored_eps(h)
+        return eps is None or eps.exp < order
 
     def kernel_gain(self, gradient, h):
         """The first step psi(G) = G / (|G| + eps) entrywise, eps the effective damping at its order (`_stored_eps`;

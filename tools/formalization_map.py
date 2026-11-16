@@ -459,7 +459,8 @@ ASSUMPTION_DISPOSITIONS = {
                          "leading norm above a clamped L2 norm's eps; the input law's unsampled mass at or below the "
                          "clamp is stated, small only for eps far below the input's scale"),
     "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
-                              "over a fixed statistic of at most 4 entries; a bounded input density near 0, and the "
+                              "over a fixed statistic whose input vanishes with order at most 4 (at most 8 for a "
+                              "gradient-scaled step on coincident rows); a bounded input density near 0, and the "
                               "lower orders' tails, are stated"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
