@@ -73,6 +73,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import DENSE
+from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
@@ -240,7 +241,7 @@ LOCAL = "local"            # beside ANY: only every small one (gradient identica
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
-FEATURES = "features"      # adding a value constant along the features an op normalises: a LayerNorm's centring
+FEATURES = "features"      # adding one value per position, the same at every feature: a LayerNorm's centring
 ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 
@@ -880,6 +881,16 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
+    def forward_value(self, op: Op, values: list, pz: bool | None):
+        """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
+        not known one). Default: zero where `forward_zero` holds."""
+        return ZERO_VALUE if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
+
+    def flat_at(self, op: Op, values: list) -> list[bool]:
+        """Per input, whether the output's Jacobian in it is exactly zero at the inputs' one values (`forward_value`'s;
+        None: not known one), beyond `backward_zero`. Default: nowhere."""
+        return [False] * len(op.inputs)
+
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
@@ -945,8 +956,8 @@ class Primitive:
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
-        those of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the axes (positions) along which
-        each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
+        those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
+        the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
         output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
@@ -997,7 +1008,7 @@ class Primitive:
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
-        without a parameter)."""
+        without a parameter), from the inputs' zero flags ``z``; a rule reading an input's known value is `flat_at`."""
         raise NotImplementedError(f"onset: no backward-zero rule for op kind {self.kind!r}")
 
     def changes(self, op: Op, d: list[bool], z0: list[bool], z1: list[bool], dp: bool, pz0: bool | None) -> bool:

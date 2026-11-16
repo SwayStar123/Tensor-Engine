@@ -479,6 +479,9 @@ ASSUMPTION_DISPOSITIONS = {
                                  "(a depth stack's push) sums its blocks' grown-map changes linearly; a uniform "
                                  "mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, an "
                                  "O(1) constant the exponents do not see"),
+    "shift-invariant loss": ("conditional modelling assumption — the loss is the executed cross-entropy (over the "
+                             "classes, or a pairwise objective's keys); under another loss a parameter frozen through "
+                             "its shift invariance would train"),
     "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
                                            "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "
                                            "classes^-1/2)"),

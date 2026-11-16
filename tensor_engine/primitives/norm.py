@@ -214,9 +214,10 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position
-        # centring removes a shift constant along the normalised features
-        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" else set()
-        scale = set() if couples_slots(op) else {SCALE}
+        # centring over features alone removes a shift the same at every feature
+        position_wise = not couples_slots(op)
+        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" and position_wise else set()
+        scale = {SCALE} if position_wise else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)

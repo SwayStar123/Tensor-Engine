@@ -58,7 +58,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
-    one; a flat-piece exact saddle and an absorbed-only parameter read live; the two `tp/tape.py` holes;
+    one; the two `tp/tape.py` holes;
     crossed-fan "stable" reads only spectral uses.
   - **O9 The routed product's correlation.** `ALIGNED_ROUTED_PRODUCT`'s c is marked fitted, pending derivation (no
     rule reads it; no one c fits ρ = c/D). Open: derive ρ (P59, gpt-6-pro); record the training row's two causes
@@ -331,9 +331,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `test_frontend` `test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses[2-8-one]`).
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
-- **Onset misses an activation's flat piece at a constant.** A zero-init linear shifted by c into relu (c < 0) or
-  hardsigmoid (c > 3) is an exact saddle (every upstream gradient 0), read live. `tests/test_exact_arithmetic.py`
-  `test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle` (xfail).
+- **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
+  `Primitive.forward_value`, so a flat-piece saddle behind one reads live (conservative; break-it probe on o8-d).
 - **Absorptions no primitive declares.** lerp of equal operands, attend over values equal at every key and a one-entry
   RMSNorm (sign(x), off a sign flip) leave their output still, but `absorption` reads its change as Theta(1): an
   over-estimate, and the desiderata name them open, not failed (they are always stated). Reproducers:
@@ -341,10 +340,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Buffer regressions are not null-calibrated.** `tests/test_depth_tied.py`'s buffered-sum slope tests use 1-4 seeds
   and fixed 0.1 / 0.4 allowances at depths 16-256 (review pr169_s1): use the calibrated slope machinery (`validate.gate`)
   or derive finite-sample bounds with power against the competing exponent.
-- **A parameter only absorbed is live.** A trained scalar broadcast over the features into a gain-free LayerNorm (centring
-  removes it) and into the logits as a class-constant shift (logsumexp ignores it) has an exactly zero gradient, yet
-  `onset.invariant_params` keeps it live: the backward sweep follows no `FEATURES` shift (`absorption` reads it forward
-  only). Reproducer: `tests/test_desiderata.py` `_feature_shift_into_layer_norm` with its side path a shift of the logits.
 - **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them over 195 models: 7087 unchecked with
   #155 on master (after #214), 7373 after #167 / #164 / #168 / #169 (7564 with #186's 191 `decay step stationarity`).
   The desiderata are now stated wherever they apply (never decided: four break-it rounds kept refuting the absorption

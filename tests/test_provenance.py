@@ -67,7 +67,7 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     centred = graph.bias(scores, "centred", dims=(features,), param_name="shared")
     direct = graph.bias(scores, "direct", dims=(features,), param_name="shared")
     graph.loss(graph.softmax(centred, "probabilities"))
-    graph.loss(direct)
+    graph.loss(graph.act(direct, "gelu", "activated"))   # direct alone is a shift over keys: the cross-entropy ignores it
 
     means = dict(broadcast_parameter_means(graph))
     assert means[centred.name] == BroadcastMean(None)
@@ -198,7 +198,8 @@ def _shift_graph(shared: bool):
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
     graph.loss(graph.softmax(shifted, "probabilities"))
     if shared:
-        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"))
+        other = graph.bias(scores, "other_shift", dims=(features,), param_name="shift")
+        graph.loss(graph.act(other, "gelu", "activated"))   # as above: a bare shift over keys is ignored
     return graph, shifted
 
 
