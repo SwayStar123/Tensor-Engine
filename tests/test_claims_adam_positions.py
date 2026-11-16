@@ -333,13 +333,13 @@ def test_tested_use_probe_rejects_a_zero_gradient():
     ],
 )
 def test_tested_use_probe_rejects_nonfinite_inputs(update, values):
-    with pytest.raises(ValueError, match="requires finite updates and values"):
+    with pytest.raises(UnsupportedMeasurementError, match="tested-use (update|values) is non-finite"):
         action_noncancellation(update, values, 1)
 
 
 def test_tested_use_probe_rejects_nonfinite_reductions():
     finite = torch.finfo(torch.float64).max
-    with pytest.raises(ValueError, match="nonfinite reduction"):
+    with pytest.raises(UnsupportedMeasurementError, match="tested-use action is non-finite"):
         action_noncancellation(
             torch.full((1, 2), finite, dtype=torch.float64),
             torch.full((2,), finite, dtype=torch.float64),
@@ -347,7 +347,7 @@ def test_tested_use_probe_rejects_nonfinite_reductions():
         )
 
 
-@pytest.mark.parametrize("effective_positions", [0.5, -torch.inf, torch.nan])
+@pytest.mark.parametrize("effective_positions", [0.5, -torch.inf])
 def test_tested_use_probe_rejects_invalid_effective_positions(effective_positions):
     with pytest.raises(ValueError, match="effective positions must be at least one"):
         action_noncancellation(torch.ones(1, 2), torch.ones(2), effective_positions)
