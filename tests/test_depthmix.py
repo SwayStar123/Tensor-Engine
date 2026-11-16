@@ -23,7 +23,7 @@ from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
-from tensor_engine.primitives.depth_stack import EARLY_READS, depth_stack
+from tensor_engine.primitives.depth_stack import EARLY_READS, DepthStack, depth_stack
 
 from .cached import copied
 from .patching import patch_depth_coherence
@@ -115,7 +115,7 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
         assert rules.delta(op, [Mono(), Mono()], [Mono(), None], frozen, ctx) == [Mono()]
 
 
-def test_depth_push_structural_tie_selects_the_stated_prop_policy():
+def test_depth_push_structural_tie_selects_the_stated_prop_policy(monkeypatch):
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
     blocks' uniform reads average stack entries every layer writes through the tied weights: read as coherent averages
     (stated); with random queries the reads are convex bounds and the tied graph derives."""
@@ -144,8 +144,11 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
         assert rules.delta(push, [Mono(), Mono()], [None, Mono()], None, ctx) == [expected]
 
     # A solver-visible consequence of the selected independent/aligned depth reading.
-    assert untied.params["W_q0"].grad == L(-1) + n(-1)
-    assert tied.params["W_q0"].grad == n(-1)
+    # at the earliest entries: block 1's copy; the tied sum over the L copies reads each at it (over-stated, up to L)
+    assert (untied.params["W_q0"].grad, tied.params["W_q0"].grad) == (n(-1), L(1) + n(-1))
+    _representative(monkeypatch)
+    assert derive_for(attnres_graph(zero_init=False), ADAM).params["W_q0"].grad == L(-1) + n(-1)
+    assert derive_for(tied_graph(True), ADAM).params["W_q0"].grad == n(-1)
 
 
 def _tied_attnres():
@@ -267,71 +270,105 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_mixture(monkeyp
     assert rules.delta(s.producer, [Mono()], [Mono()], None, ctx) == [L(-1)]     # the first entry: 1/n of its change
 
 
-def test_the_reads_gradient_sums_over_its_copies_in_later_blocks():
-    """Every entry of the stack is read by every later copy of a read: in training (coherent) the block sums'
-    gradient is n x (1/n) of a read's, which the final read's single 1/N share then sets: 1/L per block; at init
-    (independent) n^1/2 x (1/n), times the read's n^1/2 (its norm divides by its n^-1/2 scale): L^-1/2, as measured."""
+def _representative(monkeypatch):
+    """The engine without `DepthStack.earliest_gradient`: every gradient at the stack's typical entry's."""
+    monkeypatch.setattr(DepthStack, "earliest_gradient", lambda self, op, g, reads: g)
+
+
+WRITERS = ("embed", "sum_mlp1", "push", "W_down0", "W_q1")      # tensors and parameters writing into the stack
+
+
+def test_the_reads_gradient_sums_over_its_copies_in_later_blocks(monkeypatch):
+    """The typical entry (read at the representative block): every later copy of a read reads it, in training
+    (coherent) n x (1/n) of a read's gradient, which the final read's 1/N share sets: 1/L per block; at init
+    (independent) n^1/2 x (1/n), times the read's n^1/2 (its norm divides by its n^-1/2 scale): L^-1/2."""
+    _representative(monkeypatch)
     for scale, expected in (("training", L(-1)), ("init", L("-1/2"))):
         d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
-        for name in ("sum_mlp1", "W_down0", "W_q1", "push"):
+        for name in WRITERS:
             assert d.grad[name] == n(-1) + expected, (scale, name)
 
 
-def test_the_first_entrys_gradient_is_set_by_the_early_reads():
-    """The first entry is written before every block, the read at block l weighing it 1/l (`depth_stack.EARLY_READS`):
-    the per-read gradient (L^-1 at init, L^-2 in training: the norm's gain 1) times the sum's gain squared (L, L^2),
-    O(1): L^1/2 above the typical entry at init, G_s ~ G_typ (L/s)^1/2 at s = O(1) (findings_log 2026-11-06), and L
-    above it in the coherent training reading."""
-    for scale, above in (("init", L("1/2")), ("training", L(1))):
+def test_every_gradient_is_read_at_the_earliest_entries():
+    """`depth_stack.EARLY_READS`: the early entries (the embedding, block 1's sum) are read by nearly every block, the
+    read at block l weighing them 1/l. The per-copy gradient (L^-1 at init, L^-2 in training: the norm's gain 1) times
+    the sum's gain squared (L, L^2) is O(1): L^1/2 above the typical entry at init (G_s ~ G_typ (L/s)^1/2,
+    findings_log 2026-11-06), L in training (an upper bound: the coherent reading, `DEPTH_COHERENCE`). Every tensor
+    writing into the stack is read there, block 1's parameters included."""
+    for scale in ("init", "training"):
         d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
-        assert d.grad["embed"] == n(-1) == d.grad["sum_mlp1"] + above, scale
-    assert EARLY_READS in d.stated
+        assert {name: d.grad[name] for name in WRITERS} == dict.fromkeys(WRITERS, n(-1)), scale
+        assert EARLY_READS in d.stated, scale
 
 
-def embed_gradient_slopes(seeds) -> list[float]:
-    """The log-log slope of the embedding's gradient RMS at init along depth 2 .. 16 (`attnres_graph` at its Adam
-    parameterization, the loss as `validate.measure`'s), one per seed."""
+def earliest_slopes(sets: int) -> dict[str, Mean]:
+    """Over ``sets`` seeds at init, along depth 2 .. 16 (`attnres_graph` at its Adam parameterization, cross-entropy
+    against uniform random classes): the slope of the embedding's gradient and of block 1's W_down0 and W_down1
+    parameter gradients (`validate.measure` averages a block parameter over the layers)."""
     from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine.validate import _inputs, _mean_loss, _ratios
     from tests.slope_null import log_slope
-    depths = (2, 4, 8, 16)
+    depths, names = (2, 4, 8, 16), ("W_down0", "W_down1")
     g, d = attnres_adam()
     rules_ = parameterize(d, ADAM)
-    slopes = []
-    for seed in seeds:
-        sizes = []
-        for depth in depths:
-            torch.manual_seed(seed)
-            shape = Shape(dict(ATTNRES_BASE), _ratios("depth", depth / 2), {"stack": 2})
-            (logits,), rec = GraphModel(g, d, rules_, shape)(None, record=True, retain_grad=True,
-                                                             inputs=_inputs(g, shape, 4, 16))
-            _mean_loss(g, (logits,), torch.randint(0, 64, (4, 16)), 4).backward()
+    slopes: dict[str, list[float]] = {}
+    for k in range(sets):
+        sizes: dict[str, list[float]] = {}
+        for blocks in depths:
+            torch.manual_seed(k)
+            model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
+            (logits,), rec = model(torch.randint(0, 64, (4, 16)), record=True, retain_grad=True)
+            F.cross_entropy(logits.flatten(0, 1), torch.randint(0, 64, (64,))).backward()
             (embed,) = rec["embed"]
-            sizes.append(embed.grad.pow(2).mean().sqrt().item())
-        slopes.append(log_slope(depths, sizes))
-    return slopes
+            grads = {"embed": embed.grad, **{name: model.params[f"{name}__0"].grad for name in names}}   # block 1's
+            for name, grad in grads.items():
+                sizes.setdefault(name, []).append(grad.pow(2).mean().sqrt().item())
+        for name, values in sizes.items():
+            slopes.setdefault(name, []).append(log_slope(depths, values))
+    return {name: Mean.of(values) for name, values in slopes.items()}
 
 
-@pytest.mark.slow
-def test_measured_first_entry_gradient_is_flat_along_depth(monkeypatch):
-    """Executor at init: the embedding's gradient slope along depth is at the derived exponent and rejects the
-    representative entry's L^-1/2. Negative control: with the reads summed as for any entry (the start dropped from
-    `solve._repeated_reads`, the engine before `EARLY_READS`), the engine derives L^-1/2, which the measurement
-    rejects."""
-    from tensor_engine import solve
+def test_measured_earliest_gradients_are_flat_along_depth(monkeypatch):
+    """Executor at init: the embedding's gradient and block 1's parameter gradients are at the derived exponent, and
+    reject the typical entry's L^-1/2. Negative control: without `earliest_gradient` (`_representative`, the engine
+    before `EARLY_READS`) the engine derives L^-1/2 for each, which the measurement rejects."""
     from tests.slope_null import SETS
 
-    def embed():
+    def exponents():
         d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"), init_independent_of=("depth",))
-        return d.grad["embed"].get("depth")
-    derived = embed()
-    mean = Mean.of(embed_gradient_slopes(range(SETS)))
-    repeated = solve._repeated_reads
-    monkeypatch.setattr(solve, "_repeated_reads",
-                        lambda g, a: {key: (gains, None) for key, (gains, _) in repeated(g, a).items()})
-    old = embed()
-    assert (derived, old) == (0, Fraction(-1, 2))
-    assert mean.narrow().within(derived) and mean.rejects(old, at=derived), mean
+        return {"embed": d.grad["embed"].get("depth"),
+                **{name: d.params[name].grad.get("depth") for name in ("W_down0", "W_down1")}}
+    derived = exponents()
+    measured = earliest_slopes(SETS)
+    _representative(monkeypatch)
+    old = exponents()
+    assert set(derived.values()) == {0} and set(old.values()) == {Fraction(-1, 2)}
+    for name, mean in measured.items():
+        assert mean.narrow().within(derived[name]) and mean.rejects(old[name], at=derived[name]), (name, mean)
+
+
+def test_readings_not_derived_are_stated():
+    """Each configuration the earliest entries' reading does not derive states that its gradients may be under-stated:
+    pushed entries below the first (a multiplier on the pushed sums; no norm after a read, `_plain_stack`) and random
+    queries. Negative control: the default graph and the normed plain stack state neither."""
+    from tensor_engine.primitives.depth_push import SMALLER_ENTRIES
+    from tensor_engine.primitives.depth_read import RANDOM_QUERY
+    cases = ((attnres_graph(), ()), (_plain_stack(norm=True), ()), (_plain_stack(norm=False), (SMALLER_ENTRIES,)),
+             (attnres_graph(branch_scale=L("-1/2")), (SMALLER_ENTRIES,)), (attnres_graph(zero_init=False), (RANDOM_QUERY,)))
+    for graph, expected in cases:
+        stated = derive_for(graph, ADAM, init_independent_of=("depth",)).stated
+        assert tuple(s for s in (SMALLER_ENTRIES, RANDOM_QUERY) if s in stated) == expected, graph
+
+
+def _plain_stack(norm: bool) -> Graph:
+    """A depth stack whose block reads it once (zero query), with a norm after the read or none, then an MLP."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=L(1))
+    h = g.depth_read(stack, "read")
+    h = g.norm(h, "ln") if norm else h
+    stack = g.depth_push(stack, g.linear(g.act(g.linear(h, d, "W_up"), "gelu", name="act"), d, "W_down"), "push")
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    return g
 
 
 # ----- the executor against closed forms ------------------------------------------------------------------------------

@@ -3,24 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-15 — A depth stack's first entry: the first blocks' reads set its gradient
+## 2026-11-15 — A depth stack's gradients: every entry was read at the typical entry's
 
-Root cause of the 2026-11-06 engine error: `solve._repeated_reads` sums a read of the representative block over L
-copies, each weighing an entry 1/L, so every entry, the first too, got the typical entry's gradient. The first entry is
-read by every block, the read at block l weighing it 1/l. With a read's share of an entry's gradient depending on its
-block only through its source count (`depth_stack.EARLY_READS`, stated), H_s = A + sum_{l>s} share_l^2 H_l at init
-(linearly in training): where the stack's gradient is its reads' sum (a norm after each read: share l^-1/2 at init,
-l^-1 in training) the profile is G_typ (L/s)^(K/2) (K = 1: (L/s)^1/2), and the first entry gets the per-read gradient
-times the sum's gain squared. AttnRes: L^0 at init (was L^-1/2); L^0 in the coherent training reading, L above the
-typical entry (derived, not measured). Measured at init (Adam parameterization, 8 seeds): embed gradient slope
--0.005 ± 0.023 over 2-32 blocks (engine 0, the old -1/2 rejected). Rejected first: evaluating the per-read gradient at
-O(1) depth (dropping the depth axis) breaks on ray solves, where depth and width are one axis (Kimi K3 under Adam failed
-its gradient certificate), and treats depth factors of the parameterization as positional. An entry pushed at block
-s = O(1) gets the same as the first; the engine reports the representative block's (s ~ L), as for every block
-parameter. The conformance case's embed deviations are removed and the depth_stack backward mutations now fire; the
-stack's own gradient keeps its deviation (the executor records it as the first entry). Seen on the way (open): a
-stack with no norm after its read measures the embed gradient flat (0.002 ± 0.007, 8 seeds, 2-16 blocks) against the
-engine's L^-1/2; likely its entries shrink with their block (l^-1/2), which the same-scale read forward does not see.
+Root cause of the 2026-11-06 engine error: `solve._repeated_reads` sums a representative read over L copies weighing an
+entry 1/L, so every entry, and every tensor writing one, got the typical entry's gradient. The read at block l weighs
+an entry 1/l: H_s^2 = A^2 + sum_{l>s} share_l^2 H_l^2, at share l^-1/2 (a norm after each zero-query read) H_s ~
+H_L (L/s)^(K/2). The engine now reads every gradient at the earliest entries' (`DepthStack.earliest_gradient`: per-copy
+gradient times the sum's gain squared, `EARLY_READS`): AttnRes's embedding and block 1's parameters L^0 at init,
+measured flat (8 seeds, 2-16 blocks); the training value is an upper bound (`DEPTH_COHERENCE`). Not derived, stated:
+pushed entries below the first (no norm after a read, a multiplier on the pushed sums: the read is max(x/n, e n^-1/2),
+the rules read x n^-1/2; `SMALLER_ENTRIES`) and random queries (convex-bound read, share constant set by the init;
+`RANDOM_QUERY`). Over-stated: the reads' own gradients and their queries' (block 1's read mixes one source).
+Pre-existing: at the training reading the typical entry measures -0.43 at step 3 against the engine's -1.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
@@ -1370,7 +1364,7 @@ baseline too). Seven directions stay silent unexplained (strict expected misses,
   times (L/s)^1/2: G L^1/2 for the first entry, G for s ~ L. Not a one-line change: the stack's backward has no
   per-position profile. The training (coherent) reading is not derived. The executor records the stack as its first
   entry, so the stack's deviation stays after the fix. Strict xfail:
-  `test_the_first_entrys_gradient_is_set_by_the_early_reads`. Fixed: 2026-11-15 'A depth stack's first entry'.
+  `test_the_first_entrys_gradient_is_set_by_the_early_reads`. Fixed: 2026-11-15 'A depth stack's gradients'.
 - feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
   within the allowance plus the margin, so those cases are underpowered at n^1/2 (about 400 and 55 seeds needed).
 - score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no

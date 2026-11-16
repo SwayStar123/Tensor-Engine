@@ -783,6 +783,13 @@ class Primitive:
         sends to the stream sums over the later blocks (`solve._repeated_reads`)."""
         return False
 
+    def earliest_gradient(self, op: Op, g, reads: list) -> object:
+        """For a stream start that `keeps_history`: the gradient of its earliest entries (the start's and the first
+        blocks' writes), given the stream's typical gradient ``g`` and, per read of the block, the gradient it sends the
+        stream per copy with the gain terms of its sum over the blocks; `solve._backward` reports every gradient at
+        it (the largest over the entries a tensor writes)."""
+        return g
+
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         return None
