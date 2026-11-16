@@ -9,7 +9,8 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "KappaKernel"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",
+                                 "Mathlib.Analysis.Matrix.MeasurableSpace")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -189,7 +190,88 @@ BALANCED_SIGNATURE_GRADIENT_ZERO = Claim(
 """,
 )
 
+_JETS = """
+  let d : Matrix (Fin K) (Fin n) ℝ → Matrix (Fin n) (Fin P) ℝ → Fin P → ℝ :=
+    fun R L => η • ψ (Matrix.mulVec (R * L).transpose r0)
+  let T : Matrix (Fin K) (Fin n) ℝ → Matrix (Fin n) (Fin P) ℝ → Fin K → ℝ :=
+    fun R L => -Matrix.mulVec (R * L) (d R L)
+  let W : Matrix (Fin K) (Fin n) ℝ → Matrix (Fin n) (Fin P) ℝ → (Fin n → Matrix (Fin P) (Fin P) ℝ) → Fin K → ℝ :=
+    fun R L Q => Matrix.mulVec R (fun i => d R L ⬝ᵥ Matrix.mulVec (Q i) (d R L))"""
+
+PARITY_T_EVEN_W_ODD = Claim(
+    name="parity_t_even_w_odd",
+    used_by=("assumptions.READOUT_CURVATURE_FREE (the network-curvature part E[r0^T W] of b vanishes at r^0: T is even "
+             "and W odd in the readout R, so a sign-symmetric readout independent of the hidden jets averages W to "
+             "zero; P114 §7.1, (7.1)-(7.2))"),
+    statement=("A hidden group theta with hidden features h(theta) in R^n, first jet L = Dh (n x P), second jet "
+               "Q_i = D^2 h_i (P x P), logits f = R h with readout R (K x n), frozen residual r0. The step direction is "
+               "d = eta psi(g), g = (R L)^T r0 the frozen-residual gradient, psi odd (SGD: identity; sign; any odd "
+               "elementwise map); along theta - c d, T = f'(0) = -R L d and W = f''(0) = R (d^T Q_i d)_i. (1) For every "
+               "R, L, Q: T(-R) = T(R) and W(-R) = -W(R) (T is R-even, W R-odd: the prompt's 'T flips with R' is "
+               "reversed). (2) If (R, L, Q) and (-R, L, Q) have the same law (a sign-symmetric readout independent of "
+               "the hidden jets) and psi is measurable: E[r0^T W] = 0. (3) For SGD's kernel R A R^T (even) and "
+               "f = R h (odd), (R, A, h) ~ (-R, A, h) gives E[R A R^T H f] = 0 for any fixed H (P114 (7.2)). Parity "
+               "alone gives no integer-power width expansion (P114 §7.1)."),
+    terms=(),
+    lean_identity="""
+(∀ {K n P : ℕ} (ψ : (Fin P → ℝ) → Fin P → ℝ) (η : ℝ) (r0 : Fin K → ℝ),
+  (∀ g, ψ (-g) = -ψ g) →""" + _JETS + """
+  (∀ R L Q, T (-R) L = T R L ∧ W (-R) L Q = -W R L Q) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (R : Ω → Matrix (Fin K) (Fin n) ℝ) (L : Ω → Matrix (Fin n) (Fin P) ℝ)
+      (Q : Ω → Fin n → Matrix (Fin P) (Fin P) ℝ),
+    Measurable ψ → IdentDistrib (fun ω => (R ω, L ω, Q ω)) (fun ω => (-R ω, L ω, Q ω)) →
+    ∫ ω, r0 ⬝ᵥ W (R ω) (L ω) (Q ω) = 0)) ∧
+(""" + PROBABILITY + """ {K n : ℕ} (R : Ω → Matrix (Fin K) (Fin n) ℝ)
+    (A : Ω → Matrix (Fin n) (Fin n) ℝ) (h : Ω → Fin n → ℝ) (H : Matrix (Fin K) (Fin K) ℝ),
+  IdentDistrib (fun ω => (R ω, A ω, h ω)) (fun ω => (-R ω, A ω, h ω)) →
+  ∀ k, ∫ ω, Matrix.mulVec (R ω * A ω * (R ω).transpose * H) (Matrix.mulVec (R ω) (h ω)) k = 0)
+""",
+)
+
+TRANSFER_EXPLICIT = Claim(
+    name="transfer_explicit",
+    used_by=("tp.kappa.FirstStep.error (it has no width term: this is the width-n transfer it omits, with explicit "
+             "constants; and the quotient step `tp.kernel.ExactGain.kappa` takes, refusing E[a] within its error; "
+             "P114 (6.1)-(6.3))"),
+    statement=("(1) Quotient (P114 (6.3)): A_inf >= a_* > delta_A >= |A_n - A_inf| and |B_n - B_inf| <= delta_B give "
+               "|B_n / A_n - B_inf / A_inf| <= (delta_B + |kappa_inf| delta_A) / (a_* - delta_A). (2) Transfer "
+               "(P114 (6.1)-(6.2)), K >= 2: realised logits f with E|f|^2 <= K/n (a unit-gain final norm before a BP "
+               "readout gives it; taken as a hypothesis here), realised residual r_n = p(f) - e_y, uniform-logit "
+               "residual r0 = u - e_y, a coupling with E|T_n - T_inf|^2 <= e^2, E|T_n|^4 <= U^4, E|W_n|^2 <= M^2, "
+               "E|W_n - W_n^0| <= d_n and E[r0^T W_n^0] = 0 (`parity_t_even_w_odd`), the integrands integrable: "
+               "|E r_n^T T_n - E r0^T T_inf| <= sqrt 2 e + U sqrt K / (2 sqrt n) and "
+               "|E T_n^T H(f) T_n + E r_n^T W_n - E T_inf^T H0 T_inf| <= U e + e^2 / 2 + (sqrt K / sqrt n)(3 U^2 / 2 "
+               "+ M / 2) + sqrt 2 d_n (A, B with the sign convention A = -E r^T T dropped: |A_n - A_inf| is the "
+               "same). The constants are loose (P114's referee: by about sqrt n)."),
+    terms=(),
+    lean_identity="""
+(∀ {Ai Bi An Bn δA δB aS : ℝ}, aS ≤ Ai → |An - Ai| ≤ δA → |Bn - Bi| ≤ δB → δA < aS →
+  |Bn / An - Bi / Ai| ≤ (δB + |Bi / Ai| * δA) / (aS - δA)) ∧
+(""" + PROBABILITY + """ {K : ℕ} (n e U M dn : ℝ) (y : Ω → Fin K) (f Tn Ti Wn W0 : Ω → Fin K → ℝ),
+  2 ≤ K → 0 < n → 0 ≤ e → 0 ≤ U → 0 ≤ M →
+  let p : (Fin K → ℝ) → Fin K → ℝ := fun z i => Real.exp (z i) / ∑ j, Real.exp (z j)
+  let H : (Fin K → ℝ) → Matrix (Fin K) (Fin K) ℝ := fun z => Matrix.diagonal (p z) - Matrix.vecMulVec (p z) (p z)
+  let u : Fin K → ℝ := fun _ => (K : ℝ)⁻¹
+  let H0 : Matrix (Fin K) (Fin K) ℝ := Matrix.diagonal u - Matrix.vecMulVec u u
+  let rn : Ω → Fin K → ℝ := fun ω => p (f ω) - Pi.single (y ω) 1
+  let r0 : Ω → Fin K → ℝ := fun ω => u - Pi.single (y ω) 1
+  Integrable (fun ω => f ω ⬝ᵥ f ω) → ∫ ω, f ω ⬝ᵥ f ω ≤ K / n →
+  Integrable (fun ω => (Tn ω ⬝ᵥ Tn ω) ^ 2) → ∫ ω, (Tn ω ⬝ᵥ Tn ω) ^ 2 ≤ U ^ 4 →
+  Integrable (fun ω => (Tn ω - Ti ω) ⬝ᵥ (Tn ω - Ti ω)) → ∫ ω, (Tn ω - Ti ω) ⬝ᵥ (Tn ω - Ti ω) ≤ e ^ 2 →
+  Integrable (fun ω => Wn ω ⬝ᵥ Wn ω) → ∫ ω, Wn ω ⬝ᵥ Wn ω ≤ M ^ 2 →
+  Integrable (fun ω => Real.sqrt ((Wn ω - W0 ω) ⬝ᵥ (Wn ω - W0 ω))) →
+  ∫ ω, Real.sqrt ((Wn ω - W0 ω) ⬝ᵥ (Wn ω - W0 ω)) ≤ dn →
+  Integrable (fun ω => rn ω ⬝ᵥ Tn ω) → Integrable (fun ω => r0 ω ⬝ᵥ Ti ω) →
+  Integrable (fun ω => Tn ω ⬝ᵥ Matrix.mulVec (H (f ω)) (Tn ω)) → Integrable (fun ω => Ti ω ⬝ᵥ Matrix.mulVec H0 (Ti ω)) →
+  Integrable (fun ω => rn ω ⬝ᵥ Wn ω) → Integrable (fun ω => r0 ω ⬝ᵥ W0 ω) → ∫ ω, r0 ω ⬝ᵥ W0 ω = 0 →
+  |(∫ ω, rn ω ⬝ᵥ Tn ω) - ∫ ω, r0 ω ⬝ᵥ Ti ω| ≤ Real.sqrt 2 * e + U * Real.sqrt K / (2 * Real.sqrt n) ∧
+    |((∫ ω, Tn ω ⬝ᵥ Matrix.mulVec (H (f ω)) (Tn ω)) + ∫ ω, rn ω ⬝ᵥ Wn ω) - ∫ ω, Ti ω ⬝ᵥ Matrix.mulVec H0 (Ti ω)|
+      ≤ U * e + e ^ 2 / 2 + Real.sqrt K / Real.sqrt n * (3 / 2 * U ^ 2 + M / 2) + Real.sqrt 2 * dn)
+""",
+)
+
 CLAIMS = (KERNEL_BATCH_CONTRACTIONS, GRAM_GJG_MOMENT, SOFTMAX_HESSIAN_LIPSCHITZ, PSD_NULL_IFF,
-          BALANCED_SIGNATURE_GRADIENT_ZERO)
+          BALANCED_SIGNATURE_GRADIENT_ZERO, PARITY_T_EVEN_W_ODD, TRANSFER_EXPLICIT)
 
 __all__ = claim_exports(globals())

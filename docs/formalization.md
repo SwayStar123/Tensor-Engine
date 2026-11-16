@@ -1861,6 +1861,12 @@ checks each against the shipped path:
 - [x] `psd_null_iff`, `balanced_signature_gradient_zero`: rᵀV = 0 a.s. iff E V Vᵀ r = 0; a signature-balanced batch's
   readout gradient is zero, and with a positive definite moment on the active signatures only then (P80 (3.7),
   probability-one side; the analytic no-atom dichotomy (3.5) is not formalised).
+- [x] `parity_t_even_w_odd` (P114 §7.1): T = -R L ψ((R L)ᵀ r0) is R-even, W = R (dᵀ Q_i d)_i R-odd for any odd ψ, so a
+  flip-invariant law of (R, jets) gives E[r0ᵀ W] = 0 (`READOUT_CURVATURE_FREE`'s vanishing at r^0); also E[R A Rᵀ H R h] = 0.
+- [x] `transfer_explicit` (P114 (6.1)-(6.3)): the quotient bound, and the width-n transfer of A and B with explicit
+  constants (E|f|² <= K/n and E[r0ᵀ W⁰] = 0 as hypotheses). `FirstStep.error` has no such term.
+- [ ] `readout_fourth_moment` (P114 (5.1)): not formalised (needs the χ²_K fourth moment and the rotation of a Gaussian
+  readout onto the tape's singular directions).
 
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the

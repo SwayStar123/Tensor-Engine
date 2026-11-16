@@ -11,5 +11,7 @@ namespace TensorEngine
 #print axioms softmax_hessian_lipschitz_identity_holds
 #print axioms psd_null_iff_identity_holds
 #print axioms balanced_signature_gradient_zero_identity_holds
+#print axioms parity_t_even_w_odd_identity_holds
+#print axioms transfer_explicit_identity_holds
 
 end TensorEngine
