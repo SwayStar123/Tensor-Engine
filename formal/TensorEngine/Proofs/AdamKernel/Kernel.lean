@@ -3,6 +3,7 @@ import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Basic.Real.Sign
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
+import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 import Mathlib.MeasureTheory.Measure.Lebesgue.Integral
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -15,8 +16,9 @@ namespace TensorEngine
 namespace AdamKernel
 
 open Set Filter
-open scoped Topology
+open scoped Topology NNReal
 
+set_option backward.isDefEq.respectTransparency false in
 private lemma damped_rational_tail (e a : ℝ) (he : 0 < e) (ha : 0 ≤ a) :
     IntegrableOn (fun x => e / (x + e) ^ 2) (Ioi a) ∧
       (∫ x in Ioi a, e / (x + e) ^ 2) = e / (a + e) := by
@@ -25,7 +27,7 @@ private lemma damped_rational_tail (e a : ℝ) (he : 0 < e) (ha : 0 ≤ a) :
     intro x hx
     have hden : x + e ≠ 0 := ne_of_gt (add_pos_of_nonneg_of_pos (le_trans ha hx) he)
     simpa only [zero_mul, mul_one, zero_sub, neg_neg] using
-      (hasDerivAt_const x (-e)).fun_div ((hasDerivAt_id x).add_const e) hden
+      (hasDerivAt_const x (-e)).fun_div ((hasDerivAt_id' x).add_const e) hden
   have hl : Tendsto (fun x : ℝ => -e / (x + e)) atTop (𝓝 0) := by
     have hi : Tendsto (fun x : ℝ => (x + e)⁻¹) atTop (𝓝 0) :=
       tendsto_inv_atTop_zero.comp (tendsto_atTop_add_const_right atTop e tendsto_id)
@@ -111,9 +113,13 @@ theorem damped_derivative_kernel :
             exact integral_gaussianReal_eq_integral_smul (by norm_num : (1 : ℝ≥0) ≠ 0)
       _ = ∫ z, ε / (Real.sqrt v * |z| + ε) ^ 2 * gaussianPDFReal 0 1 |z| := by
         apply integral_congr_ae
-        exact ae_of_all _ (fun z => by rw [standardGaussian_abs, mul_comm])
+        refine ae_of_all _ (fun z => ?_)
+        change gaussianPDFReal 0 1 z * (ε / (Real.sqrt v * |z| + ε) ^ 2) =
+          ε / (Real.sqrt v * |z| + ε) ^ 2 * gaussianPDFReal 0 1 |z|
+        rw [standardGaussian_abs, mul_comm]
       _ = 2 * ∫ x in Ioi 0, ε / (Real.sqrt v * x + ε) ^ 2 * gaussianPDFReal 0 1 x :=
-        integral_comp_abs
+        integral_comp_abs (f := fun x : ℝ =>
+          ε / (Real.sqrt v * x + ε) ^ 2 * gaussianPDFReal 0 1 x)
       _ = 2 * ∫ x in Ioi 0,
           (2 * e / (x + e) ^ 2 * gaussianPDFReal 0 1 x) / (2 * Real.sqrt v) := by
         congr 1
@@ -158,8 +164,10 @@ private lemma damped_noise_mass (η : ℝ) (hη : 0 < η) :
     (∫ n, η / (2 * (η + |n|) ^ 2)) = ∫ n, (η / (|n| + η) ^ 2) / 2 := by
       apply integral_congr_ae
       refine ae_of_all _ (fun n => ?_)
+      change η / (2 * (η + |n|) ^ 2) = (η / (|n| + η) ^ 2) / 2
       rw [add_comm η |n|, div_mul_eq_div_div_swap]
-    _ = 2 * ∫ x in Ioi 0, (η / (x + η) ^ 2) / 2 := integral_comp_abs
+    _ = 2 * ∫ x in Ioi 0, (η / (x + η) ^ 2) / 2 :=
+      integral_comp_abs (f := fun x : ℝ => (η / (x + η) ^ 2) / 2)
     _ = 1 := by
       rw [integral_div, (damped_rational_tail η 0 hη le_rfl).2]
       simp only [zero_add, div_self hη.ne']
@@ -172,6 +180,7 @@ private lemma damped_noise_tail (η a : ℝ) (hη : 0 < η) (ha : 0 ≤ a) :
         ∫ n in Ioi a, (η / (n + η) ^ 2) / 2 := by
       apply setIntegral_congr_fun measurableSet_Ioi
       intro n hn
+      change η / (2 * (η + |n|) ^ 2) = (η / (n + η) ^ 2) / 2
       rw [abs_of_nonneg (le_trans ha hn.le), add_comm η n, div_mul_eq_div_div_swap]
     _ = (η / (a + η)) / 2 := by
       rw [integral_div, (damped_rational_tail η a hη ha).2]
@@ -204,14 +213,19 @@ private lemma sign_mixture_split (w : ℝ → ℝ) (hw : Integrable w) (t : ℝ)
     rw [integral_Iic_eq_integral_Iio, integral_Iic_eq_integral_Iio, ← integral_neg]
     apply setIntegral_congr_fun measurableSet_Iio
     intro n hn
-    rw [Real.sign_of_neg (by linarith : t + n < 0)]
+    change Real.sign (t + n) * w n = -w n
+    have hn' : n < -t := hn
+    rw [Real.sign_of_neg (by linarith [hn'] : t + n < 0)]
     ring
   have hr : (∫ n in Ioi (-t), Real.sign (t + n) * w n) =
       ∫ n in Ioi (-t), w n := by
     apply setIntegral_congr_fun measurableSet_Ioi
     intro n hn
-    rw [Real.sign_of_pos (by linarith : 0 < t + n), one_mul]
-  rw [← integral_Iic_add_Ioi (b := -t) hs.integrableOn hs.integrableOn, hl, hr]
+    change Real.sign (t + n) * w n = w n
+    have hn' : -t < n := hn
+    rw [Real.sign_of_pos (by linarith [hn'] : 0 < t + n), one_mul]
+  rw [← intervalIntegral.integral_Iic_add_Ioi (b := -t) hs.integrableOn hs.integrableOn,
+    hl, hr]
   ring
 
 theorem damped_sign_mixture :
@@ -236,7 +250,7 @@ theorem damped_sign_mixture :
   change (∫ n, Real.sign (t + n) * w n) = t / (|t| + η)
   rw [sign_mixture_split w hw t]
   have hmass : (∫ n in Iic (-t), w n) + (∫ n in Ioi (-t), w n) = 1 := by
-    rw [integral_Iic_add_Ioi (b := -t) hw.integrableOn hw.integrableOn, hm]
+    rw [intervalIntegral.integral_Iic_add_Ioi (b := -t) hw.integrableOn hw.integrableOn, hm]
   by_cases ht : 0 ≤ t
   · have hl : (∫ n in Iic (-t), w n) = η / (2 * (η + t)) :=
       (hlower t).trans (damped_noise_tail η t hη ht)
@@ -249,14 +263,15 @@ theorem damped_sign_mixture :
     field_simp [hd, hd']
     ring
   · have ht' : t < 0 := lt_of_not_ge ht
+    have hnt : 0 < -t := by linarith [ht']
     have hr : (∫ n in Ioi (-t), w n) = η / (2 * (η + -t)) :=
       damped_noise_tail η (-t) hη (by linarith)
     have hl : (∫ n in Iic (-t), w n) = 1 - η / (2 * (η + -t)) := by
       rw [hr] at hmass
       linarith
     rw [hr, hl, abs_of_neg ht']
-    have hd : η + -t ≠ 0 := by positivity
-    have hd' : -t + η ≠ 0 := by positivity
+    have hd : η + -t ≠ 0 := ne_of_gt (add_pos hη hnt)
+    have hd' : -t + η ≠ 0 := ne_of_gt (add_pos hnt hη)
     field_simp [hd, hd']
     ring
 

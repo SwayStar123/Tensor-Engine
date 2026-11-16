@@ -55,14 +55,17 @@ lemma signgap_envelope_integral {ε : ℝ} (hε : 0 < ε) :
     intro x hx
     have hxε : x + ε ≠ 0 := (add_pos_of_nonneg_of_pos hx hε).ne'
     simpa only [zero_mul, mul_one, zero_sub, neg_neg] using
-      (hasDerivAt_const x (-(ε ^ 2))).div ((hasDerivAt_id x).add_const ε) hxε
+      (hasDerivAt_const x (-(ε ^ 2))).fun_div ((hasDerivAt_id' x).add_const ε) hxε
   have ht : Filter.Tendsto (fun x : ℝ => -(ε ^ 2) / (x + ε))
       Filter.atTop (nhds 0) :=
     (tendsto_atTop_add_const_right Filter.atTop ε Filter.tendsto_id).const_div_atTop _
   have hi : (∫ x in Set.Ioi (0 : ℝ), ε ^ 2 / (x + ε) ^ 2) = ε := by
     calc
       _ = 0 - (-(ε ^ 2) / (0 + ε)) :=
-        integral_Ioi_of_hasDerivAt_of_nonneg' hd (fun x _ => by positivity) ht
+        integral_Ioi_of_hasDerivAt_of_nonneg' (a := 0)
+          (g := fun x : ℝ => -(ε ^ 2) / (x + ε))
+          (g' := fun x : ℝ => ε ^ 2 / (x + ε) ^ 2) (l := 0)
+          hd (fun x _ => by positivity) ht
       _ = ε := by
         rw [zero_add, neg_div, sub_neg_eq_add, zero_add, pow_two,
           mul_div_cancel_right₀ ε hε.ne']
@@ -146,7 +149,9 @@ lemma signgap_cauchy_schwarz {Ω : Type*} [MeasureSpace Ω]
   have hD : MemLp (fun ω => Y ω / (|Y ω| + ε) - Real.sign (Y ω)) 2 := hψ.sub hs
   have hdiff : (∫ ω, X ω * (Y ω / (|Y ω| + ε))) - (∫ ω, X ω * Real.sign (Y ω)) =
       ∫ ω, X ω * (Y ω / (|Y ω| + ε) - Real.sign (Y ω)) := by
-    rw [← integral_sub (hX.integrable_mul hψ) (hX.integrable_mul hs)]
+    rw [← integral_sub (f := fun ω => X ω * (Y ω / (|Y ω| + ε)))
+      (g := fun ω => X ω * Real.sign (Y ω))
+      (hX.integrable_mul hψ) (hX.integrable_mul hs)]
     exact integral_congr_ae (ae_of_all _ fun ω => (mul_sub _ _ _).symm)
   rw [hdiff]
   calc

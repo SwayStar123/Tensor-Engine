@@ -30,6 +30,8 @@ lemma hasDerivAt_damped_sign {ε : ℝ} (hε : 0 < ε) (y : ℝ) :
   rcases lt_trichotomy y 0 with hy | hy | hy
   · have hd : ε - y ≠ 0 := by linarith
     have h := (hasDerivAt_id y).div ((hasDerivAt_id y).const_sub ε) hd
+    change HasDerivAt (fun t : ℝ => t / (ε - t))
+      ((1 * (ε - y) - y * (-1 : ℝ)) / (ε - y) ^ 2) y at h
     have heq : (1 * (ε - y) - y * (-1 : ℝ)) / (ε - y) ^ 2
         = ε / (|y| + ε) ^ 2 := by
       have hden : |y| + ε = ε - y := by
@@ -62,6 +64,8 @@ lemma hasDerivAt_damped_sign {ε : ℝ} (hε : 0 < ε) (y : ℝ) :
     simpa only [abs_zero, zero_add, heq] using hd
   · have hd : y + ε ≠ 0 := by linarith
     have h := (hasDerivAt_id y).div ((hasDerivAt_id y).add_const ε) hd
+    change HasDerivAt (fun t : ℝ => t / (t + ε))
+      ((1 * (y + ε) - y * 1) / (y + ε) ^ 2) y at h
     have heq : (1 * (y + ε) - y * 1) / (y + ε) ^ 2
         = ε / (|y| + ε) ^ 2 := by
       rw [abs_of_pos hy]
@@ -95,8 +99,8 @@ lemma stein_damped_sign (v : NNReal) {ε : ℝ} (hε : 0 < ε) :
 lemma integral_damped_sign_deriv_scale (v : NNReal) {ε : ℝ} (hε : 0 < ε) :
     (∫ y, ε / (|y| + ε) ^ 2 ∂(gaussianReal 0 v))
       = ∫ z, ε / (Real.sqrt (v : ℝ) * |z| + ε) ^ 2 ∂(gaussianReal 0 1) := by
-  have hv : (⟨Real.sqrt (v : ℝ) ^ 2, sq_nonneg _⟩ : NNReal) = v := by
-    apply Subtype.ext
+  have hv : NNReal.mk (Real.sqrt (v : ℝ) ^ 2) (sq_nonneg _) = v := by
+    apply NNReal.eq
     exact Real.sq_sqrt v.property
   have hmap : (gaussianReal 0 1).map (fun z => Real.sqrt (v : ℝ) * z)
       = gaussianReal 0 v := by
@@ -153,6 +157,7 @@ theorem gaussian_psi_closed :
           stein_damped_sign ⟨V, hV0⟩ hε
         _ = V * ∫ z, ε / (Real.sqrt V * |z| + ε) ^ 2 ∂(gaussianReal 0 1) := by
           rw [integral_damped_sign_deriv_scale ⟨V, hV0⟩ hε]
+          rfl
     calc
       (∫ ω, X ω * (Y ω / (|Y ω| + ε)))
           = (C / V) * ∫ ω, Y ω * (Y ω / (|Y ω| + ε)) :=
