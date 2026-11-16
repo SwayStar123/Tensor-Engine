@@ -20,15 +20,21 @@ from torch.utils._pytree import tree_flatten, tree_map
 
 MARGIN = 1e-8       # a witness's least |value| over the computation's largest magnitude; a cancellation's float64
 # residue sits below 1e-15 of it at probe sizes (`test_the_witness_margin_sits_far_above_a_cancellation_residue`)
+RESIDUE_TERMS = 1e4     # a cancellation's residue: at most this many unit roundoffs of the largest magnitude
 SEEDS = 16          # generic points tried for a witness: a piecewise map (a ReLU's gate) is zero on part of the space
 
 aten = torch.ops.aten
 MARKS = ("lost", "cut")     # `_Interpreter`'s marks of fixed entries
 
-# Python-level reads of a tensor's values: a branch on one follows a single point, not the function
+# fresh memory of any value: it varies, as a seeded draw does
+UNINITIALISED = {aten.empty, aten.empty_like, aten.empty_strided, aten.new_empty, aten.new_empty_strided}
+# Python-level reads of a tensor's values: a branch on one follows a single point, not the function (values leaving
+# through any other channel, e.g. raw memory, are outside the interpreter: an executable definition reads them by
+# torch calls only)
 ESCAPES = {torch.Tensor.tolist, torch.Tensor.numpy, torch.Tensor.item, torch.Tensor.__bool__, torch.Tensor.__int__,
            torch.Tensor.__float__, torch.Tensor.__index__, torch.Tensor.__array__, torch.equal, torch.allclose,
-           torch.is_nonzero, torch.Tensor.equal, torch.Tensor.allclose, torch.Tensor.is_nonzero}
+           torch.is_nonzero, torch.Tensor.equal, torch.Tensor.allclose, torch.Tensor.is_nonzero, torch.Tensor.__repr__,
+           torch.Tensor.__format__, torch.Tensor.__reduce_ex__, torch.Tensor.__deepcopy__, torch.Tensor.__dlpack__}
 
 
 class ValueDependent(Exception):
@@ -57,13 +63,15 @@ def _bytes(t: torch.Tensor) -> torch.Tensor:
 
 @dataclass(frozen=True)
 class _Tie:
-    """A tensor's entries tied to entries of a varying index (``base``: its id, ``size`` entries): entry e to index
-    entry ``at[e]``, and exactly 0 while that index entry selects a member m with ``zero[at[e], m]`` (None: none)."""
+    """A tensor's entries tied to entries of a varying index (``base``: its id, ``size`` entries, held in storage
+    ``origin``): entry e to index entry ``at[e]``, and exactly 0 while that index entry selects a member m with
+    ``zero[at[e], m]`` (None: none). ``storage``: the tied tensor's own."""
     base: int
     at: torch.Tensor
     zero: torch.Tensor | None
     size: int
     storage: int
+    origin: int
 
 
 class _Interpreter(TorchDispatchMode):
@@ -81,9 +89,10 @@ class _Interpreter(TorchDispatchMode):
         super().__init__()
         self.storages: dict[int, torch.Tensor] = {}
         self.marks: dict[str, dict[int, torch.Tensor]] = {mark: {} for mark in MARKS}
-        self.held: list[torch.Tensor] = []
+        self.held: list = []
         self.numbers: dict[int, tuple[int, int]] = {}
         self.ties: dict[int, _Tie] = {}
+        self.bases = itertools.count()
         self.fresh = itertools.count(-1, -1)    # computed values' numbers (the leaves' are their indices)
         self.scale = 0.0        # the largest finite magnitude any computed value reached
         self.widened: str | None = None
@@ -113,7 +122,7 @@ class _Interpreter(TorchDispatchMode):
                 continue                # a mark table holds only storages some mark reached
             found = table.setdefault(storage.data_ptr(), torch.zeros(storage.nbytes(), dtype=torch.bool))
             found[at] = False if value is None else value.expand(t.shape).unsqueeze(-1)
-        self.held.append(t)
+        self.held += [t, t.untyped_storage()]      # a storage outlives a later set_ of its tensor
 
     def number(self, t) -> int | None:
         found = self.numbers.get(id(t)) if isinstance(t, torch.Tensor) else None
@@ -122,7 +131,7 @@ class _Interpreter(TorchDispatchMode):
     def name(self, t: torch.Tensor, number: int | None = None) -> None:
         """Give ``t`` the value number ``number`` (None: a fresh one)."""
         self.numbers[id(t)] = (next(self.fresh) if number is None else number, t.untyped_storage().data_ptr())
-        self.held.append(t)
+        self.held += [t, t.untyped_storage()]      # a storage outlives a later set_ of its tensor
 
     def opaque(self, t: torch.Tensor) -> None:
         """``t`` varies everywhere and has its own value number."""
@@ -146,11 +155,11 @@ class _Interpreter(TorchDispatchMode):
                 if ptr in self.tracked and (not torch.is_grad_enabled() or not a.requires_grad):
                     unrecorded.append(a)        # autograd's graph keeps the values this write replaces
                 self.numbers = {key: n for key, n in self.numbers.items() if n[1] != ptr}
-                self.ties = {key: t for key, t in self.ties.items() if t.storage != ptr}
+                self.ties = {key: t for key, t in self.ties.items() if ptr not in (t.storage, t.origin)}
         out = func(*args, **kwargs)
         if varying and any(not isinstance(o, torch.Tensor) for o in tree_flatten(out)[0] if o is not None):
             raise ValueDependent(f"{func} returns a Python value of a varying tensor")
-        seeded = torch.Tag.nondeterministic_seeded in func.tags
+        seeded = torch.Tag.nondeterministic_seeded in func.tags or func.overloadpacket in UNINITIALISED
         cancels = (func in (aten.sub.Tensor, aten.div.Tensor) and kwargs.get("alpha", 1) == 1
                    and _same(self, *before[:2]))        # x - x = 0 and x / x = 1 for finite nonzero x
         if seeded or cancels or not varying:
@@ -222,8 +231,20 @@ class _Guard(TorchFunctionMode):
         else:
             out = func(*args, **(kwargs or {}))
         with _disable_current_modes():
+            self.unrecorded(func, args)
             self.after(out, operands)
         return out
+
+    def unrecorded(self, func, args) -> None:
+        """A write autograd does not record (in place with grad off, a ``.data`` assignment) or a hook on a gradient:
+        autograd's graph no longer follows the tensor's values, so it is opaque."""
+        target = args[0] if args and isinstance(args[0], torch.Tensor) else None
+        if target is None or not target.requires_grad:
+            return
+        # the data setter arrives as a method-wrapper: equal to it, not it
+        if (func == torch.Tensor.data.__set__ or func is torch.Tensor.register_hook
+                or _writes(func) and not torch.is_grad_enabled()):
+            self.ip.opaque(target)
 
     def after(self, out, operands: list) -> None:
         tracked = any(a.requires_grad for a in operands)
@@ -248,6 +269,19 @@ class _Guard(TorchFunctionMode):
             self.seen.add(id(t))
             with _disable_current_modes():
                 self.ip.opaque(t)
+
+
+def _writes(func) -> bool:
+    """Whether ``func`` writes its first operand in place."""
+    if isinstance(func, torch._ops.OpOverload):
+        first = func._schema.arguments[:1]
+        return bool(first) and first[0].alias_info is not None and first[0].alias_info.is_write
+    name = getattr(func, "__name__", "")
+    return name.endswith("_") and not name.startswith("_") or name in INPLACE_OPERATORS
+
+
+INPLACE_OPERATORS = {f"__i{op}__" for op in ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow", "matmul", "and",
+                                             "or", "xor", "lshift", "rshift")}
 
 
 class _Cumprod(torch.autograd.Function):
@@ -439,7 +473,8 @@ def _tie(ip: _Interpreter, func, args, kwargs, out: torch.Tensor) -> _Tie | None
     ties = [ip.ties.get(id(a)) if isinstance(a, torch.Tensor) else None for a in args]
     first, ptr = ties[0] if ties else None, out.untyped_storage().data_ptr()
     if first is not None and packet in REARRANGED:
-        return replace(first, at=func(first.at, *args[1:], **kwargs), storage=ptr)
+        # a view indexes row-major whatever the strides: the contiguous ``at`` takes it as the operand did
+        return replace(first, at=func(first.at.contiguous(), *args[1:], **kwargs), storage=ptr)
     if first is not None and packet in KEPT and out.shape == args[0].shape:
         return replace(first, storage=ptr)
     if packet in (aten.mul, aten.div):
@@ -449,20 +484,20 @@ def _tie(ip: _Interpreter, func, args, kwargs, out: torch.Tensor) -> _Tie | None
             for other in found[1:]:
                 if other.base == tie.base and torch.equal(other.at.expand(out.shape), tie.at.expand(out.shape)):
                     zero = zero | other.zero
-            return _Tie(tie.base, tie.at.expand(out.shape), zero, tie.size, ptr)
+            return replace(tie, at=tie.at.expand(out.shape), zero=zero, storage=ptr)
     if first is not None and first.zero is not None and packet is aten.sum:
         dims = _arg(func, args, kwargs, "dim")
         dims = tuple(range(first.at.dim())) if not dims else (dims,) if isinstance(dims, int) else tuple(dims)
         if (first.at.amin(dims, keepdim=True) == first.at.amax(dims, keepdim=True)).all():
-            return _Tie(first.base, first.at.amax(dims, keepdim=bool(_arg(func, args, kwargs, "keepdim"))),
-                        first.zero, first.size, ptr)
+            return replace(first, at=first.at.amax(dims, keepdim=bool(_arg(func, args, kwargs, "keepdim"))),
+                           storage=ptr)
     if packet is aten.gather and ties[2] is not None and ip.mask(args[2]).any():
         src, dim, index, tie = args[0], args[1], args[2], ties[2]
         fixed = (~_nonzero(ip, src)).to(torch.uint8)
         zero = torch.stack([torch.ones(tie.size, dtype=torch.uint8).scatter_reduce(
             0, tie.at.flatten(), fixed.gather(dim, torch.full_like(index, m)).flatten(), "amin")
             for m in range(src.shape[dim])], -1).bool()
-        return _Tie(tie.base, tie.at, zero, tie.size, ptr)
+        return replace(tie, zero=zero, storage=ptr)
     return _base(ip, out)
 
 
@@ -471,7 +506,8 @@ def _base(ip: _Interpreter, out) -> _Tie | None:
     index = isinstance(out, torch.Tensor) and not out.is_floating_point() and out.dtype != torch.bool
     if not index or not ip.mask(out).any():
         return None
-    return _Tie(id(out), torch.arange(out.numel()).view(out.shape), None, out.numel(), out.untyped_storage().data_ptr())
+    ptr = out.untyped_storage().data_ptr()
+    return _Tie(next(ip.bases), torch.arange(out.numel()).view(out.shape), None, out.numel(), ptr, ptr)
 
 
 def _arg(func, args, kwargs, name: str):
@@ -640,8 +676,8 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
             continue
         varies, cut, value = ip.mask(grad), ip.marked("cut", grad), grad.detach()
         fixed = ~varies & (value == 0)
-        # a witness clears the rounding of the coarsest dtype the computation reached (MARGIN is float64's)
-        floor = MARGIN * ip.scale * ip.coarsest / torch.finfo(torch.float64).eps
+        # a witness clears the rounding of the coarsest dtype the computation reached
+        floor = max(MARGIN, RESIDUE_TERMS * ip.coarsest) * ip.scale
         witnessed = varies & value.isfinite() & (value.abs() > floor)
         found.append(Verdict(fixed & ~cut, fixed & cut, (~varies & value.isfinite() & (value != 0)) | witnessed))
     return found

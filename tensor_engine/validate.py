@@ -2104,12 +2104,12 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     where they are declared data, a zero there being possibly the data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A
     refutation needs a proof: liveness (`Liveness.proved`: the derived demand, or an exact invariance) shows
     coordinates dead on the same build (`model.live`), which refutes whatever the seeds showed, its margin the share
-    not proved dead. Coordinates zero at every seed with no proof are partial: within chance under the null that every coordinate is zero at a seed
-    independently at one common rate, plugged in as known (`_zero_rate` of the witnessed ones; the model's pooled rate
-    where a parameter has none), the chance of as many (`_chance_tail`) at least `ERROR_RATE` split over the
-    parameters, naming the seeds that decide (`_deciding`); beyond chance, an init's, the data's or a cancellation's
-    zero the graph does not make. A parameter whose gradient the graph zeroes at init (a zero-initialised read on its
-    way to the loss, `onset`) is unmeasured."""
+    not proved dead. Coordinates zero at every seed with no proof are partial: within chance under the null that every
+    coordinate is zero at a seed independently at one common rate, plugged in as known (`_zero_rate` of the witnessed
+    ones; the model's pooled rate where a parameter has none), the chance of as many (`_chance_tail`) at least
+    `ERROR_RATE` split over the parameters, naming the seeds that decide (`_deciding`); beyond chance, an init's, the
+    data's or a cancellation's zero the graph does not make. A parameter whose gradient the graph zeroes at init (a
+    zero-initialised read on its way to the loss, `onset`) is unmeasured."""
     from .torch_ops import ENCODINGS
     d = model.derivation
     stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
@@ -2161,9 +2161,12 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
                     f"{tuple(at[0].tolist())}), on {model.inputs_read}"
                     + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
         proof = _proof(live, name)
+        if proof is not None and proof[0] > missing and name not in lookups:
+            raise AssertionError(f"{name}: liveness proves dead coordinates the seeds witnessed nonzero ({proof[2]}): "
+                                 "an unsound table rule")
         if proof is not None:       # a proof refutes whatever the seeds showed
-            margins[name] = (1 - proof[0],)
-            failures[name] = proof[1] if seen is None else f"{seen}; {proof[1]}"
+            margins[name] = (1 - proof[0] / proof[1],)
+            failures[name] = proof[2] if seen is None else f"{seen}; {proof[2]}"
         elif not required:
             unmeasured[name] = "no required coordinate executed"
         elif missing and rate is None:
@@ -2181,9 +2184,9 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     return CheckReading(margins, unmeasured, partial, failures)
 
 
-def _proof(live: Liveness | str, name: str) -> tuple[float, str] | None:
-    """The share of parameter ``name``'s coordinates (over its copies) ``live`` proves dead, and which and why; None:
-    none."""
+def _proof(live: Liveness | str, name: str) -> tuple[int, int, str] | None:
+    """How many of parameter ``name``'s coordinates (over its copies) ``live`` proves dead, of how many, and which and
+    why; None: none."""
     if isinstance(live, str):
         return None
     masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == name}
@@ -2192,8 +2195,8 @@ def _proof(live: Liveness | str, name: str) -> tuple[float, str] | None:
         return None
     key = next(key for key, count in dead.items() if count)
     total = sum(mask.numel() for mask in masks.values())
-    return sum(dead.values()) / total, (f"liveness proves {sum(dead.values())} of {total} coordinates dead ({key}: "
-                                        + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")")
+    return sum(dead.values()), total, (f"liveness proves {sum(dead.values())} of {total} coordinates dead ({key}: "
+                                       + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")")
 
 
 dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]

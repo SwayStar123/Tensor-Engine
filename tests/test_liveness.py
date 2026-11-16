@@ -665,3 +665,20 @@ def test_lint_reads_a_gain_through_its_row_view_of_a_matrix_parameter():
     assert [(f.params, f.reason) for f in dead] == [
         (("att",), f"never reaches the loss (axis 0 [1]): gain '{gain.output.name}'@0 reads only part of its "
                    "parameter")]
+
+
+def test_a_positive_routers_unselected_member_reads_live():
+    """Not derived (`docs/todo.md` O13): with a sigmoid router the constant-zero member is never selected, so its score
+    gets no gradient, but positivity is not derived and its score entries read live; no parameter changes (its fixed
+    score passes no gradient upstream: `W_dummy` is dead either way)."""
+    g = Graph()
+    h, d = dense(g)
+    live, one, experts, top = g.dim("live"), g.dim("one"), g.dim("experts", base_size=4), g.dim("top", base_size=2)
+    scores = g.concat([g.act(g.linear(h, live, "W_router"), "sigmoid"), g.zero(g.linear(h, one, "W_dummy"), "silent")],
+                      (experts,), "scores")
+    routed = g.route(scores, g.grouped(h, experts, d, "W_experts"), experts, top, "routed")
+    g.loss(g.linear(routed, g.dim("out"), "W_out"))
+    model, inputs = generic_model(g, 0, sizes={"live": 3, "one": 1, "experts": 4, "top": 2})
+    found = liveness(model, inputs=inputs)
+    assert found.tensors[("scores", 0)][..., 3].all()
+    assert not found.params["W_dummy__0"].any() and found.dead_slices("W_experts__0") == {"experts": [3]}

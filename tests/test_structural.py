@@ -237,3 +237,17 @@ def test_a_low_precision_residue_is_no_witness(dtype):
     (_, shift), _ = structural.gradients(lambda xs, w: torch.softmax(xs[0].to(dtype) + xs[1].to(dtype), -1).double(),
                                          [((5,), None), ((1,), None)], None, torch.ones(5, dtype=torch.bool))
     assert shift.open.all()
+
+
+def test_a_float32_gradient_is_still_witnessed():
+    ins, _ = structural.gradients(lambda xs, w: (xs[0].float() * xs[1].float()).double(), [((3,), None), ((3,), None)],
+                                  None, torch.ones(3, dtype=torch.bool))
+    assert all(v.nonzero.all() for v in ins)
+
+
+def test_a_tie_survives_an_expanded_index_flattened():
+    # an index expanded (stride 0) then copied and flattened: the tie's map takes the same view
+    def run(xs, w):
+        index = xs[0].argmax(1, keepdim=True).expand(3, 2).reshape(6)
+        return xs[1].reshape(-1)[:6] * index
+    _zeros_hold(run, [((3, 4), None), ((3, 4), None)], torch.ones(6, dtype=torch.bool))

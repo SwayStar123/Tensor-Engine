@@ -514,8 +514,9 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
 def proved_dead(graph: Graph) -> frozenset[str]:
     """The parameters with a coordinate `liveness` proves dead (`Liveness.proved`: the derived demand, or an exact
     invariance) at the graph's base build (every dim's base size): their declared support does not hold there
-    (`DENSE_GRADIENT_SUPPORT`). None proved where some dim has no base size or its forward does not execute there
-    (`liveness.Unexecuted`)."""
+    (`DENSE_GRADIENT_SUPPORT`). A fact of that build: a dim of size 1 there (a softmax over one entry) may make dead
+    what a larger one reads; dropping the support then refuses its readers. None proved where some dim has no base
+    size or its forward does not execute there (`liveness.Unexecuted`)."""
     from . import rule_memo
     from .liveness import Unexecuted, executed, liveness
     sizes = {name: dim.base_size for name, dim in graph.dims.items()}

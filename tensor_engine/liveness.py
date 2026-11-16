@@ -14,7 +14,9 @@ every executed axis (batch, positions, keys, entries, features, heads, groups, e
 A parameter entry is also dead (up to rounding) when the loss is invariant to its changes: the same pass carries, per
 invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand (`_demand`)
 at the output kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`).
-Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`)."""
+Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`). A cancelled
+verdict of one op's definition (`structural`: x / x) is read live, conservatively; a declared invariance is an identity
+of the whole loss, so its entries are dead up to rounding, which `lint` reports as a cancellation (`Cut.cancels`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
