@@ -2660,14 +2660,14 @@ def test_aligned_routed_product_is_stated_where_the_product_is_read():
     """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation not derived)
     is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a
     normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
-    frozen. Its statement marks the correlation's constant as fitted, so it never reads as theory."""
+    frozen. Its statement carries no fitted constant."""
     from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
 
     def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
         graph = moe_block(shared_act=None, normalize=normalize)
         graph.freeze(*frozen)
         return ALIGNED_ROUTED_PRODUCT in derive_for(graph, ADAM).stated
-    assert "fitted, pending derivation" in ALIGNED_ROUTED_PRODUCT.statement
+    assert "fitted" not in ALIGNED_ROUTED_PRODUCT.statement
     assert stated(False)
     assert not stated(True)
     assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values

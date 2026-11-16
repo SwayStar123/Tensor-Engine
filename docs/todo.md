@@ -59,8 +59,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
-  - **O9 The routed product's correlation.** `ALIGNED_ROUTED_PRODUCT`'s c is marked fitted, pending derivation (no
-    rule reads it; no one c fits ρ = c/D). Open: derive ρ (P59, gpt-6-pro); record the training row's two causes
+  - **O9 The routed product's correlation.** ρ is derived (P78, findings 2026-11-16; no rule reads it). Open: ρ for
+    F ∝ D; record the training row's two causes
     (findings 2026-11-15: the members' √k term's base-constant crossover, the weights' unattained alignment) as
     undetermined, so the gate stops flagging it.
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
@@ -230,7 +230,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/tp_calculator.md` "The limit as the reference"
 - **MoE granularity, open (task 132).** Goal 3, module conformance along g, is not done. The training-reading routed
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
-  correlation ρ is not derived (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
+  correlation ρ is derived, F ∝ D open (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
   conservative, not maximal, where ρ k << 1.
 - **DeepSeek / Adam's capped built shares (also task 131's moe1 / moe4).** V4.1's nine and V4's six uses' built-part
   evaluations exceed the monomial cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep

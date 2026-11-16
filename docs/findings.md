@@ -342,8 +342,10 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
   unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
-  correlate across members by ρ, not derived and no c / D with one c (the fitted c ≈ 1/16 is marked as such, pending
-  derivation); the aligned reading is the upper bound ρ = 1 (2026-11-12, 2026-11-15).
+  correlate across members by ρ, derived (P78): wide stream ρ = c/D, c a Gaussian integral ∝ F from the loss Hessian,
+  0 at P = F = 1; fixed width, many members ρ → ρ∞, > 0 with a trained stream feeding scores and values (gain k
+  attained in exponent), 0 frozen; along granularity the count stays 1 + O(1/D); F ∝ D open. The fitted 1/16 is
+  retracted (a D = 2, finite-η slope); aligned ρ = 1 stays the upper bound (2026-11-12, 2026-11-15, 2026-11-16).
 - The training-reading routed change along g (−0.46, recorded −0.32) is the members' √k term below a base-constant
   crossover with the weights' term, which itself is below its aligned reading (alignment unattained on random labels);
   no exponent bug, neither cause recorded (2026-11-15).

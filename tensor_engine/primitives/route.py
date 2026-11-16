@@ -291,9 +291,11 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
     "(gain k, `route.PRODUCT`), an upper bound: the members' terms' cross-correlation rho (count 1 + rho (k - 1)) is "
-    "not derived. The count's law 1 + c k / D (D the output size) has c ~ 1/16 fitted, pending derivation, from the "
-    "count's slope over k = 2..64 at D = 2; no rule reads it, and no one c fits rho over D or k (findings 2026-11-15). "
-    "The coefficients that read the product are conservative, not maximal, where rho k << 1",
+    "derived (P78) and smaller. In a wide stream rho = c / D, c a Gaussian integral proportional to F that comes from "
+    "the loss Hessian alone, 0 at P = F = 1. At fixed width with many members rho tends to rho_inf, positive when a "
+    "trained stream feeds both scores and values (the gain k is attained in exponent), 0 when that stream is frozen. "
+    "Along granularity (F k fixed) the count stays 1 + O(1 / D). With F proportional to D the law is open. No rule "
+    "reads rho; the coefficients that read the product are conservative, not maximal, where rho k << 1",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(

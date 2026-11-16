@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — The routed product's ρ is derived: c is Hessian-driven and ∝ F, the 1/16 is retracted
+
+P78's referee (scripts on `cl-referee-p78`): wide stream ρ = c/D with c a Gaussian integral from the loss Hessian alone,
+∝ F, 0 at P = F = 1; with F ∝ D the law is not c/D. At fixed width ρ → ρ∞ > 0 with a trained stream (r* = 0.0215 at
+D = P = F = 1, V = 2, k → ∞, so the count grows as k), 0 with it frozen. The fitted c ≈ 1/16 was a D = 2, finite-η
+slope in the stream-dominated regime; it lies in c's range at one operating point only by coincidence. No coefficient
+moves. Regression: `tests/test_routed_product_rho.py`.
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
