@@ -2390,3 +2390,17 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     with pytest.raises(NotImplementedError) as error:
         model.predicted_rms(4)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
+
+
+def test_a_diluted_clt_reading_the_user_did_not_change_keeps_its_premise():
+    """A supplied `init_coherent` that only adds another contraction (matmul) leaves matmul_2's entry the engine's
+    derivation (CLT along the width through the dilution of k): its premise (`DILUTED_READS`) is still stated."""
+    from tensor_engine.assumptions import Assumptions
+    graph = _attention_rereading_its_key(True).graph
+    (verdict,) = [r for r in provenance.init_coherence(graph) if r.op == "matmul_2"]
+    (dim,) = verdict.diluted
+    derived = tuple((graph.tensors[c.op], tuple(d.name for d in c.coherent))
+                    for c in provenance.init_coherence(graph) if c.coherent)
+    supplied = Assumptions(init_coherent=derived + ((graph.tensors["matmul"], (dim.name,)),))
+    stated = derive_for(graph, ADAM, assumptions=supplied).stated
+    assert [s.statement.split(":")[0] for s in stated if s.name == DILUTED_READS.name] == [f"matmul_2 along {dim.name}"]
