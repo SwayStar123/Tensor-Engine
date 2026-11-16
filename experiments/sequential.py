@@ -47,6 +47,8 @@ def exceed(e, s, n, m):
     norm² beside the new block's spread and (1 + v)/2 ~ Beta((N − 1)/2, (N − 1)/2) its mean's cosine, independent of
     each other and of every earlier cosine (a Gaussian vector's norm is independent of its direction). B's law is in
     closed form; v is integrated piecewise between the points where B's bound reaches 0 or 1."""
+    if m < 2:
+        raise ValueError(f"a look must add at least 2 seeds (the new block's spread), got {m}")
     e, s = np.broadcast_arrays(np.asarray(e, dtype=float), np.asarray(s, dtype=float))
     total = n + m
     a, b = math.sqrt(n / total), math.sqrt(m / total)
@@ -117,7 +119,8 @@ def t_levels(level, looks):
     """Per look, the largest nominal level of the one-sided t on its seeds such that the t's crossing probability by
     that look, at mean 0 (any σ: the t is pivotal; a mean ≤ 0 crosses less), is at most ``level`` × its cumulative
     share. Look 1's is exact; a later look's crossing is the recursion's on BINS bins plus its distance to BINS // 2's
-    (midpoint error O(h²), so ≈ 3× the error), capped by its marginal level (Bonferroni)."""
+    (midpoint error O(h²), so ≈ 3× the error), capped by its marginal level (Bonferroni). The level rests on that charge:
+    an approximation of the numerical error, not a certified bound."""
     seeds, spent = looks
     levels, total, states = [], 0.0, []
     for k, (n, share) in enumerate(zip(seeds, spent)):

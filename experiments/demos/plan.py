@@ -296,18 +296,23 @@ def width_gate(rows, variant, arm, seeds, looks=None):
     return verdict, slope, bounds, verdict is not None
 
 
-def futile(bounds):
-    """Whether the gate's bounds (oriented so that U < 0 passes a one-sided cell) exclude drift 0, the TOST's power
-    alternative: at drift 0, before the last look, with probability at most each side's level spent by the last look
-    but one, summed over the sides. Stopping only removes passes: every level holds (PROTOCOL "Seeds")."""
-    return isinstance(bounds, list) and (bounds[0] > 0 or bounds[1] < 0)
+PASSING = {"none": (-TAU, TAU), "falls": (-math.inf, 0.0), "rises": (0.0, math.inf)}    # where each prediction's θ passes
+
+
+def futile(bounds, expected):
+    """Whether the gate's bounds on θ exclude every drift the ``expected`` prediction passes at (PASSING): L ≥ its top
+    or U ≤ its bottom. At any θ there it happens before the last look with probability at most the level the excluding
+    side's bound spent by then (L > θ or U < θ), so the stop costs every alternative at most that, and it only removes
+    passes: every level holds (PROTOCOL "Seeds")."""
+    low, high = PASSING[expected]
+    return isinstance(bounds, list) and (bounds[0] >= high or bounds[1] <= low)
 
 
 def stops(rows, variant, arm, n):
     """Whether a gated cell stops at look ``n`` (before the last): its gate passes there (SCHEDULE), its verdict is not
     the test's (more seeds cannot move it), or it is `futile`; `verdicts.Pending` while a run of the look is absent."""
     verdict, _, bounds, tested = width_gate(rows, variant, arm, COMPARED[:n], SCHEDULE)
-    return verdict == "PASS" or not tested or futile(bounds)
+    return verdict == "PASS" or not tested or futile(bounds, expected_drift(variant, arm))
 
 
 def look(rows, variant, arm):

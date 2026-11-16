@@ -544,14 +544,14 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, looks=None):
     used = np.flatnonzero(a)
     slope_level, gap_level = (float(levels[key] / len(used)) for key in ("slope", "gap"))
     optima = [point_optimum(grid, table) for grid, table in curves]
-    thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
+    thresholds = (tolerance, 0.0, -tolerance)    # what `drift_verdicts` and a look's futility compare the bounds with
     bounds = []
     for side in (-1, 1):
         reach = [argmin_reach(*curves[k], side * np.sign(a[k]), slope_level, gap_level, levels["sign"] / len(used),
                               looks) for k in used]
         regions = [(curves[k][0][0], r) if side * a[k] > 0 else (r, curves[k][0][-1]) for k, r in zip(used, reach)]
         bounds.append(side * joint_reach([curves[k] for k in used], side * a[used], regions, float(levels["joint"]),
-                                         thresholds[side], looks))
+                                         thresholds, looks))
     return {"slope": None if None in optima else float(a @ optima), "bounds": bounds,
             **drift_verdicts(bounds, tolerance), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 
