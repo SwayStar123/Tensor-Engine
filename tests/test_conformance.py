@@ -352,6 +352,29 @@ def test_an_adam_step_counts_an_input_copied_along_an_axis_once(prefix, copies):
     assert len(checks) == 1 and off(checks, COPIES_SIZES) == []
 
 
+def _grouped_fan_in(copies: bool) -> Graph:
+    """A broadcast grouped use over (in, c), x a copy along the growing c or independent, P_eff growing with width."""
+    positions = Mono.of(width=1)
+    g = Graph(seq=positions, positions=positions, uses=positions)
+    inner, c = g.dim("in", base_size=4), g.dim("c", width=1)
+    if copies:
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (inner, c), "x_copies", new=(1,))
+    else:
+        x = g.input("x", (inner, c), encoding="dense")
+    y = g.grouped(x, g.dim("members", base_size=4), (g.dim("o", width=1),), "W")
+    g.loss(g.linear(y, (g.dim("classes", base_size=8),), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("copies", [True, False], ids=["copies", "independent"])
+def test_a_grouped_adam_step_caps_its_p_eff_at_a_copied_fan_in(copies):
+    """The grouped builder's `distinct_reads` (no prefix, fan-in from the members' input on): copies along the fan-in
+    cap the sign step's P_eff at its one distinct coordinate; an independent input keeps P_eff (negative control)."""
+    checks = conformance(_grouped_fan_in(copies), ADAM, "width", ratios=(1, 4, 16), batch=1, seq=4, seeds=16,
+                         base={"in": 4, "c": 8, "o": 8, "members": 4, "classes": 8}, positions=Mono.of(width=1))
+    assert off([c for c in checks if (c.quantity, c.name) == ("delta", "W")], COPIES_SIZES) == []
+
+
 def _prefix_read(read: str) -> Graph:
     """W applied over ``in`` to x(c, in), then a mean over c: x a copy along c (``read`` "copies"), data apart along it
     ("data") or apart by a per-copy random weight W0 ("weight")."""
@@ -384,7 +407,8 @@ def test_a_weight_gradient_sums_its_terms_over_the_use_prefix(read, side):
 
 def test_a_weight_gradient_over_loss_positions_reads_one_use():
     """Negative control: positions are no prefix (implicit, the loss's mean over them), so W's gradient is one use's,
-    the prefix sum adding nothing, and execution does not exceed it."""
+    the prefix sum adding nothing. One-sided by the reading's side: a mean over positions is read at its coherent
+    part, one use's (`rules.param_activation`), an upper bound on the CLT mean measured at init (P^-1/2 below it)."""
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1), uses=Mono.of(seq=1))
     h = g.linear(g.input("x", (g.dim("in", base_size=8),), encoding="dense"), (g.dim("d", base_size=8),), "W")
     g.loss(g.linear(h, (g.dim("classes", base_size=8),), "W_out"))

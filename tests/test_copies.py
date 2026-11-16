@@ -721,3 +721,58 @@ def test_an_update_reading_its_fan_in_apart_on_copies_along_it_is_refused(struct
     g.loss(g.linear(_fan_in_copies(g, g.dim("in", width=1)), g.dim("classes", base_size=8), "W"))
     with pytest.raises(DerivationError, match="copied along its fan-in"):
         derive(g, Assumptions(update_alignment=structure))
+
+
+def _matrix_uses() -> Graph:
+    """A linear use with a growing prefix, a tied transposed one with a prefix, a convolution and grouped uses
+    (broadcast and batched)."""
+    g = Graph()
+    c, d, vocab = g.dim("c", width=1), g.dim("d", width=1), g.dim("vocab", base_size=16)
+    h = g.expand(g.linear(g.input("ids", (vocab,), encoding="one_hot"), (d,), "E"), (c, d), "h", new=(0,))
+    g.linear(h, (vocab,), "head", shared="E", over=(d,))
+    g.conv(g.input("img", (d,), encoding="dense"), g.dim("o", width=1), g.dim("kernel", base_size=3), "conv")
+    members = g.dim("members", base_size=4)
+    g.grouped(g.input("x", (d,), encoding="dense"), members, (g.dim("f", width=1),), "broadcast")
+    g.grouped(g.input("xm", (members, d), encoding="dense"), members, (g.dim("e", width=1),), "batched")
+    return g
+
+
+def test_the_linear_prefix_rule_reads_the_broadcast_axes():
+    """`linear.PREFIX` (the rule language's output size over the fan-out and the group) and `provenance.broadcast_axes`
+    (the output axes no parameter axis indexes) name one quantity on every matrix use kind."""
+    from tensor_engine import provenance
+    from tensor_engine.graph import total_size
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import linked_slots
+    from tensor_engine.primitives.linear import PREFIX
+    from tensor_engine.rulelang import semantics
+    uses = [op for op in _matrix_uses().ops if op.param is not None]
+    assert {op.kind for op in uses} == {"linear", "grouped"} and any(op.attrs.get("transpose") for op in uses)
+    for op in uses:
+        axes = provenance.broadcast_axes(op, linked_slots(op, of(op).axis_links(op)))
+        assert semantics.quantity(PREFIX, op) == total_size(tuple(op.output.dims[k] for k in axes)), op.output.name
+
+
+def test_a_convolution_over_copies_reads_one_copy_s_fan_in_as_its_action_p_eff():
+    """The conv builder's `distinct_reads` (fan-in x's dims times the kernel window): over x copied along a growing c,
+    with P_eff growing faster, the sign step's P_eff is the fan-in of the same convolution over one copy."""
+    g = Graph(positions=Mono.of(width=2))
+    inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
+    copied = g.conv(_fan_in_copies(g, inner), out, kernel, "conv").producer
+    one = g.conv(g.input("x_one", (inner,), encoding="dense"), out, kernel, "conv_one").producer
+    assert copied.attrs["action_positions"] == one.param.fan_in
+    assert "action_positions" not in one.attrs and copied.attrs["positions"] == one.attrs["positions"]
+
+
+@pytest.mark.parametrize("frozen_first", [True, False])
+def test_persistent_copies_do_not_depend_on_when_a_parameter_is_frozen(frozen_first):
+    """`copies.persistent` reads every parameter as trained: a bias indexed along the copies ends them whether it is
+    frozen before or after the read (the memo outlives `Graph.freeze`)."""
+    g = Graph()
+    x = _fan_in_copies(g, g.dim("in", width=1))
+    y = g.bias(x, "b", dims=x.dims)
+    if frozen_first:
+        g.freeze("b")
+    before = copies.persistent(y)
+    g.freeze("b")
+    assert before == copies.persistent(y) == frozenset()

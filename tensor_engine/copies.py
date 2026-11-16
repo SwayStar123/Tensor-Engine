@@ -49,8 +49,8 @@ _PERSISTENT: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # tenso
 
 
 def persistent(x: Tensor) -> frozenset[int]:
-    """The axes along which ``x``'s slices are identical at every step: `exact_axes` with each trainable parameter
-    read as trained (one indexed along an axis ends its copies there)."""
+    """The axes along which ``x``'s slices are identical at every step: `exact_axes` with every parameter read as
+    trained (one indexed along an axis ends its copies there), so a structural fact `Graph.freeze` leaves standing."""
     pending = [(x, False)]
     while pending:
         t, ready = pending.pop()
@@ -60,8 +60,7 @@ def persistent(x: Tensor) -> frozenset[int]:
         if op is None:
             _PERSISTENT[t] = frozenset()
         elif ready:
-            fixed = op.param is None or not op.param.trainable
-            _PERSISTENT[t] = of(op).copy_flow(op, [_PERSISTENT[i] for i in op.inputs], fixed and shared(op))
+            _PERSISTENT[t] = of(op).copy_flow(op, [_PERSISTENT[i] for i in op.inputs], op.param is None)
         else:
             pending += [(t, True)] + [(i, False) for i in op.inputs]
     return _PERSISTENT[x]
