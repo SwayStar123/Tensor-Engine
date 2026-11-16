@@ -4,6 +4,10 @@
   parameter and multiplier upstream or downstream of any of its uses: `provenance.share_owners`), reaching
   `Rule.qualified_by` (was `product_kept`), the JSON's "qualified" status and codegen's `QUALIFIED_BY`. The nested-share
   premise is stated on every path reading a share below 1, for the same owners.
+- **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
+  train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
+  never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
+  The derivation golden is one file per grid graph (`tests/golden/derivation/`), plus the calculus and rank cases.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

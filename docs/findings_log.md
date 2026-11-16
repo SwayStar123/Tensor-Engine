@@ -20,6 +20,28 @@ evaluated at the share itself on every ray: where a failed requirement rests on 
 dependency closure (`solve.rests_on`; the regression test's expert stack), `solve.under_read` pins the share at the
 bound; where none does (`moe_block`), it is kept, noted `Checked.KEPT`.
 
+## 2026-11-15 — The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment
+
+Todo O9. **The −0.32 row.** `moe_block("sqrt_softplus", shared_act=None)` along g (Adam, training reading, step 51,
+g = 1..32, 6 seeds): the routed change measures g^−0.46 ± 0.015 (−0.48 with the softplus shared expert). The engine's
+0 is the weights' change summed aligned (`route.WEIGHTS`; ablating the rule's terms moves it only with WEIGHTS); the
+members' own changes add uncorrelated (local channel, g^−½). Measured at the route: the members' term is 7–18× the
+weights' and goes as g^−0.49, so it sets the slope. Two causes, neither recorded by the derivation:
+- the terms' ratio at the base is a base constant: W_router's lr ×10 / ×30 / ×100 gives −0.33 / −0.27 / −0.22 to
+  −0.29 (the recorded −0.32, settings not logged, matches ×10); ×1000 diverges;
+- the weights' term itself goes as g^−0.2 to −0.3, not g^0, even where it dominates: its off-gradient part (5–7× the
+  along part) adds nearly uncorrelated, and ⟨ĝ, v_e⟩²/(|v_e|²/D) = 1.0 (random labels build no alignment), so the
+  training reading's aligned weights are unattained.
+No exponent bug (`test_training_routed_change_along_granularity_is_below_its_unattained_reading`, slow).
+
+**c.** The routed product's cross-member correlation ρ (count 1 + ρ (k − 1)), unnormalised, init reading, lr 0.1, 8
+seeds (held-out seeds 5000+, 16): D = 2: 0.12 ± 0.04 / 0.052 ± 0.015 at k = 8 / 32 (0.11 / 0.061); D = 8:
+0.027 ± 0.014 / 0.012 ± 0.003 (0.013 / 0.013); D = 32: 0.017 ± 0.006 / 0.0071 ± 0.0009 (0.012 / 0.0087). Dρ at
+k = 32 is 0.12 / 0.10 / 0.28 (held-out; D = 32 vs 8 differ by 7σ): no one c fits ρ = c/D. At D = 2 the shared stream's
+change carries it (embedding and norm frozen: ρ ≈ 0). c ≈ 1/16 (the law 1 + c k / D fitted to the count's slope
+over k = 2..64 at D = 2; the direct ρ above gives c = 0.10–0.24 under that law) is marked fitted, pending derivation
+in `ALIGNED_ROUTED_PRODUCT`; no rule reads it. Posed to gpt-6-pro (P59).
+
 ## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
 
 The TP limit's series dropped orders below their window (and unrepresented CLTs, Taylor orders beyond the expansion)
