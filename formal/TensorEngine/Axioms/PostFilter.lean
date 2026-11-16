@@ -17,5 +17,12 @@ namespace TensorEngine
 #print axioms post_filter_muon_zero_mean_identity_holds
 #print axioms post_filter_muon_descent_mean_identity_holds
 #print axioms post_filter_muon_susceptibility_trace_identity_holds
+#print axioms quintic_deriv_rational_identity_holds
+#print axioms quintic_ge_linear_identity_holds
+#print axioms diag_block_psd_identity_holds
+#print axioms linear_filter_susceptibility_identity_holds
+#print axioms nesterov_filter_constants_identity_holds
+#print axioms affine_drift_filter_identity_holds
+#print axioms quintic_iterate_bound_identity_holds
 
 end TensorEngine
