@@ -215,11 +215,13 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
       mapped parameter only as a bijection of its entries.
     - **Scores** $f\sum_Dqk$, $D$ growing: LLN part $fn\mathbb E[qk']$; where 0, the CLT fluctuation (order
       $f+e_q+e_k+\frac12$) dropped below $r^0$, refused at $r^0$ (a softmax over a Gaussian score vector of dimension
-      up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$. Assumes $q$'s and
-      $k$'s sub-leading parts (dropped by `Law.__add__`) do not correlate across them above the CLT order.
+      up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$. A law tracks the
+      order $e'$ of the parts it does not carry (`Law.below`: dropped by a sum, or a softmax of sub-$r^0$ scores); where
+      the LLN part is 0 their LLN term, $e'+1$ in the product, replaces the CLT order when above it (derived, not
+      assumed: their correlation is not carried).
     - **Softmax** deterministic, $g_s=A\odot(g_A-\sum_uAg_A)$. **Attend** $o=Av$, $g_v=A^\top g_o$; $g_A=\sum_dg_ov'$
-      its LLN part, where 0 a placeholder at $e_{g_o}+e_v+\frac12$ (μP, independent $v$: $a_{W_q},a_{W_k}\to0$),
-      assuming $g_o$'s and $v$'s sub-leading parts do not correlate above that order.
+      its LLN part, where 0 a placeholder at $e_{g_o}+e_v+\frac12$ (μP, independent $v$: $a_{W_q},a_{W_k}\to0$), or
+      at the uncarried parts' LLN order where above it.
     - **Delta rule** over growing $d_k$, $\beta,\alpha$ deterministic: $o=Cv$ by the compact (WY / UT) scan
       $S_t=V_tB_tK_t^\top$, $C=(\Gamma\circ Q)\,(I+\mathrm{diag}\beta\,L)^{-1}\mathrm{diag}\beta$, $L$ the strictly lower
       $\Gamma\circ K$, from the LLN Grams $Q,K$ (erasure kept at $e_\beta+e_K=0$, dropped below, refused above);
