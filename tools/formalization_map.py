@@ -360,11 +360,11 @@ ASSUMPTION_DISPOSITIONS = {
                                                           "startup part read in linear response on a frozen isotropic "
                                                           "quadratic with iid noise; the recursion is exact, the model "
                                                           "is assumed (P94 referee)"),
-    "linear-response duration": ("computed condition, not proved — the shortest run at which the declared filter's "
-                                 "exact linear-response slope is within the stated tolerance of 1/2 "
-                                 "(`linear_lag.duration_steps`)"),
-    "initial-SNR nonlinearity": ("computed condition, not proved — |kappa| A_max / z0 at the run's filtered "
-                                 "initial SNR against the stated tolerance, with the derived first-order correction "
+    "linear-response duration": ("computed condition, not proved — the ladder rung from which the declared "
+                                 "filter's exact linear-response slope is within the stated tolerance of 1/2 at every "
+                                 "evaluated rung (`linear_lag.passing_from`)"),
+    "initial-SNR nonlinearity": ("computed condition, not proved — the derived first-order exponent shift at the "
+                                 "run's filtered initial SNR against the stated slope tolerance "
                                  "(`response_correction.response_conditions`)"),
     "self-induced filtered SNR": ("diagnostic — the iterate's stationary self-induced filtered SNR at the optimum's "
                                   "gain (`linear_lag.stationary_snr`, P101 refereed) against the readout's window"),

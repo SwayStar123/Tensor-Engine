@@ -29,7 +29,9 @@ LINEAR_RESPONSE_QUADRATIC = Stated(
     "deterministic-mean premise of the readout's response theorems is false there: the filtered true gradient "
     "h x_{t-j} carries the iterate's own noise, correlated with the noise in the same filter window (P94 referee G3); "
     "the recursion keeps that part exactly, the nonlinear readout's response to it is not derived.")
-LAG_TOLERANCE = 0.02        # |slope_lin - 1/2| the duration condition allows (a stated tolerance, not derived)
+SLOPE_TOLERANCE = 0.02      # an lr exponent's allowed deviation from 1/2 (a stated tolerance, not derived)
+RUNG = 2 ** 0.25            # the duration ladder's ratio
+REACH = 128                 # the ladder's top, in filter memories 1 / (1 - slowest)
 ZOOM_ROUNDS = 10            # each shrinks the bracket of log2 eta by ZOOM
 ZOOM = 4
 COARSE = np.arange(-24, 6.01, 0.25)     # log2 eta searched first; the optimum must be interior
@@ -182,21 +184,26 @@ def stationary_snr(filter_: Filter, a: float) -> float:
     return float(real.q @ cov @ real.q / filter_.power_sum(2))
 
 
+def duration_ladder(filter_: Filter) -> tuple[int, ...]:
+    """The runs K_min `passing_from` evaluates: one memory 1 / (1 - slowest) to `REACH` memories, ratio `RUNG`."""
+    memory = 1 / (1 - filter_.slowest)
+    top = math.ceil(REACH * memory)
+    return tuple(sorted({min(top, math.ceil(memory * RUNG ** j)) for j in range(math.ceil(math.log(REACH, RUNG)) + 1)}))
+
+
 @functools.cache
-def duration_steps(filter_: Filter, ratio: float, batches=(1, 2, 4), theta: float = LAG_TOLERANCE) -> int:
-    """The shortest run K* = D / max(batches) with |`slope_lin` - 1/2| <= ``theta``: the first rung of a doubling
-    ladder from the filter's memory 1 / (1 - slowest) that passes together with the next rung, bisected below it (the
-    deviation is not monotone in K: it crosses 1/2 and returns)."""
+def passing_from(filter_: Filter, ratio: float, batches=(1, 2, 4), theta: float = SLOPE_TOLERANCE) -> int:
+    """The smallest rung K of `duration_ladder` at and above which every rung has |`slope_lin` - 1/2| <= ``theta``
+    (K = D / max(batches)), scanned down from the top: the next rung below fails. Between rungs nothing is evaluated
+    (the deviation is not monotone in K: it crosses 1/2 and returns). Refused if the top rung fails."""
     top = max(batches)
-
-    def passes(k: int) -> bool:
-        return abs(slope_lin(filter_, ratio, k * top, batches) - 0.5) <= theta
-
-    high = math.ceil(1 / (1 - filter_.slowest))
-    while not (passes(high) and passes(2 * high)):
-        high *= 2
-    low = high // 2
-    while high - low > 1:
-        mid = (low + high) // 2
-        low, high = (low, mid) if passes(mid) else (mid, high)
-    return high
+    ladder = duration_ladder(filter_)
+    passing = None
+    for k in reversed(ladder):
+        if abs(slope_lin(filter_, ratio, k * top, batches) - 0.5) > theta:
+            break
+        passing = k
+    if passing is None:
+        raise ValueError(f"A / sigma {ratio:g}: the lag slope is not within {theta:g} of 1/2 at the ladder's top, "
+                         f"K = {ladder[-1]} ({REACH} filter memories)")
+    return passing

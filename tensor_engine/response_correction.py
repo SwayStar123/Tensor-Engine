@@ -19,7 +19,7 @@ import numpy as np
 from .assumptions import Stated
 from .cubic_response import CUBIC_RESPONSE, CubicResponse
 from .linear_filter import Filter
-from .linear_lag import LAG_TOLERANCE, LINEAR_RESPONSE_QUADRATIC, contraction, duration_steps, gain, stationary_snr
+from .linear_lag import SLOPE_TOLERANCE, LINEAR_RESPONSE_QUADRATIC, contraction, passing_from, gain, stationary_snr
 
 VALIDITY = 0.3              # kappa A_max past which first order overshoots (0.6 gave +40%, referee): an upper estimate
 
@@ -29,9 +29,10 @@ FIRST_ORDER_CORRECTION = Stated(
     "read off the exact linear surrogate's contraction (long-run noise covariance; P99's one-step R is ~rho^2 too "
     "large), its kappa at the structural extreme over tau in [1/h, 1] at the base shape, not at the mean gradient's "
     "own spectrum (rank one is the worst at square shapes, the sign flips on tall ones; `validate` reads the actual "
-    "one). Predicted on the harness quadratic at beta 0.95 (its offset's purity): +0.073 / +0.045 at K0 = 2048 / "
-    "32768 against +0.070 +- 0.003 / +0.049 +- 0.001 measured on the shipped optimizer, -0.019 along fixed_batch "
-    "against -0.019 +- 0.004; it overshoots by 35-40% at kappa A B ~ 0.6. Second order in A is not derived.", entails=(CUBIC_RESPONSE, LINEAR_RESPONSE_QUADRATIC))
+    "one). On the harness quadratic (8x8, per-entry A / sigma 0.1 at B = 1, B = 1, 2, 4, z0 at B = 1, kappa at its "
+    "offset's purity) at beta 0.95 it gives +0.097 / +0.073 / +0.045 at K0 = 512 / 2048 / 32768 along fixed_tokens "
+    "and -0.019 at K0 = 2048 along fixed_batch (measured against the shipped optimizer: findings 2026-11-16; first "
+    "order overshoots at K0 = 512). Second order in A is not derived.", entails=(CUBIC_RESPONSE, LINEAR_RESPONSE_QUADRATIC))
 
 
 def first_order(amplitude: float, z0: float, kappa: float, nu: float, size: int) -> float:
@@ -72,7 +73,12 @@ def _corners(training) -> list[tuple[float, float, float]]:
 def _lag(filter_: Filter, corners, batches, theta: float) -> ResponseCondition:
     rows, holds = [], True
     for tokens, ratio, shortest in corners:
-        needed = duration_steps(filter_, ratio, batches, theta)
+        try:
+            needed = passing_from(filter_, ratio, batches, theta)
+        except ValueError as refused:
+            holds = False
+            rows.append(f"D = {tokens:g}: {refused}")
+            continue
         holds &= bool(shortest >= needed)
         rows.append(f"D = {tokens:g}: A / sigma {ratio:.3g}, K* = {needed} (K* (1 - beta) = "
                     f"{needed * (1 - filter_.slowest):.3g}), shortest run {shortest:g}")
@@ -80,7 +86,8 @@ def _lag(filter_: Filter, corners, batches, theta: float) -> ResponseCondition:
         "linear-response duration",
         "The √(B/D) exponent's lag and startup part, the exact linear-response fixed_tokens slope of the declared "
         f"filter over B in [{batches[0]:g}, {batches[1]:g}] (`linear_lag.slope_lin`), is within {theta:g} of 1/2 for "
-        f"runs of at least K* steps at B_max: {'; '.join(rows)}.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds)
+        f"runs of at least K* steps at B_max (K*: the rung of `linear_lag.duration_ladder` from which every evaluated "
+        f"rung passes): {'; '.join(rows)}.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds)
 
 
 def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, batches, theta: float,
@@ -93,20 +100,20 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, batches, theta
     for tokens, ratio, shortest in corners:
         z0 = contraction(filter_, ratio * math.sqrt(top), round(shortest))
         amplitude = filter_.amplification ** 2 * cubic.size * ratio ** 2 * top
-        level = abs(kappa) * amplitude / z0
-        holds &= bool(level <= theta)
         shift = exponent_shift(first_order(amplitude / factors[-1], z0, kappa, cubic.nu, cubic.size), factors)
+        holds &= bool(abs(shift) <= theta)
         worst = max(worst, shift, key=abs)
         order = "first order" if abs(kappa) * amplitude <= VALIDITY else "an upper estimate, kappa A_max > 0.3"
-        rows.append(f"D = {tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, |kappa| A_max / z0 = {level:.3g}, "
+        rows.append(f"D = {tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, kappa A_max {kappa * amplitude:.3g}, "
                     f"Delta_1 = {shift:+.3f} over B in [{low:g}, {top:g}] ({order})")
     reading = (f"√(B/D) to {theta:g}" if holds else
                f"√(B/D) times the derived correction, exponent shift Delta_1 = {worst:+.3f} (shipped as 0)")
     return ResponseCondition(Stated(
         "initial-SNR nonlinearity",
-        f"The readout stays linear at the run's filtered initial SNR^2 A = rho^2 d r^2 B (r the per-sample, per-entry "
-        f"A / sigma): |kappa| A_max / z0 <= {theta:g} at the largest B/D, kappa = {kappa:.4g} {where} at the base "
-        f"shape {cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "
+        f"The readout's nonlinearity at the run's filtered initial SNR^2 A = rho^2 d r^2 B (r the per-sample, "
+        f"per-entry A / sigma) moves the lr exponent by the derived Delta_1, the fitted slope of log2(1 + Delta_1 B) "
+        f"over the batch range, within {theta:g} at every corner; kappa = {kappa:.4g} {where} at the base shape "
+        f"{cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "
         f"Reading: {reading}.", entails=(FIRST_ORDER_CORRECTION,)), holds)
 
 
@@ -126,7 +133,7 @@ def _self_induced(filter_: Filter, cubic: CubicResponse, corners, top: float) ->
         "duration-independent correction.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds)
 
 
-def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, theta: float = LAG_TOLERANCE,
+def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, theta: float = SLOPE_TOLERANCE,
                         tau: float | None = None) -> tuple[ResponseCondition, ...]:
     """(a) the lag / startup duration, (b) the initial-SNR nonlinearity with Delta_1 and (c) the self-induced SNR
     (a diagnostic) of the readout ``cubic`` (at the base shape; None: not given, so (b) and (c) are not evaluated)

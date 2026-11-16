@@ -9,8 +9,8 @@ import pytest
 
 from tensor_engine.calculus import MUON, Orthogonal
 from tensor_engine.linear_filter import Filter
-from tensor_engine.linear_lag import (_run, contraction, duration_steps, gain, optimum, slope_lin, snr_path,
-                                      stationary_snr)
+from tensor_engine.linear_lag import (REACH, _run, contraction, duration_ladder, gain, optimum, passing_from, slope_lin,
+                                      snr_path, stationary_snr)
 
 REFEREE = 5e-4          # the referee printed three decimals
 SLOPES = {             # (momentum, A / sigma, base tokens K0) -> exact linear slope over B = 1, 2, 4
@@ -80,13 +80,33 @@ def test_realisation_matches_the_unrolled_convolution(filter_):
     assert run.fluct_snr[:, 0] == pytest.approx(expected[2], rel=1e-10, abs=1e-14)
 
 
+def _rungs_from(filter_, k):
+    return [rung for rung in duration_ladder(filter_) if rung >= k]
+
+
+def _passes(filter_, ratio, k, theta=0.02):
+    return abs(slope_lin(filter_, ratio, 4 * k) - 0.5) <= theta
+
+
+@pytest.mark.slow
 def test_ema_slope_tends_to_one_half():
-    """An EMA's lag also tilts the slope at short runs, and it fades with K."""
+    """An EMA's lag also tilts the slope at short runs, and it fades with K: every rung from K* passes, the one below
+    fails."""
     ema = Filter.ema(0.9)
     short, long = (slope_lin(ema, 0.1, tokens) - 0.5 for tokens in (128, 2048))
     assert short > 0.05 and abs(long) < 0.01
-    k = duration_steps(ema, 0.1)
-    assert abs(slope_lin(ema, 0.1, 4 * k) - 0.5) <= 0.02 < abs(slope_lin(ema, 0.1, 4 * (k - 1)) - 0.5)
+    k = passing_from(ema, 0.1)
+    ladder = duration_ladder(ema)
+    assert all(_passes(ema, 0.1, rung) for rung in _rungs_from(ema, k))
+    assert not _passes(ema, 0.1, ladder[ladder.index(k) - 1])
+
+
+def test_ladder_is_bounded_and_refuses_past_its_top():
+    filter_ = Orthogonal(momentum=0.5).momentum_filter(None)
+    ladder = duration_ladder(filter_)
+    assert (ladder[0], ladder[-1]) == (2, REACH * 2) and list(ladder) == sorted(set(ladder))
+    with pytest.raises(ValueError, match="ladder's top"):
+        passing_from(filter_, 0.1, theta=1e-6)
 
 
 def test_optimum_is_the_minimum():
@@ -96,16 +116,18 @@ def test_optimum_is_the_minimum():
     assert near[1] <= near[0] and near[1] <= near[2]
 
 
-@pytest.mark.parametrize("ratio, theta, bound", [(0.1, 0.02, 6.4), pytest.param(0.1, 0.01, 25, marks=pytest.mark.slow),
-                                                 pytest.param(0.025, 0.02, 2 * 6.4, marks=pytest.mark.slow)])
-def test_duration_condition_within_the_referees_statement(ratio, theta, bound):
-    """The referee: within 0.02 once K_min (1 - beta) >= 6.4 at A / sigma 0.1, 0.01 at >= 25, about twice the steps
-    at 0.025. K* passes, K* - 1 fails, and the slope stays within theta over four doublings past K*."""
+@pytest.mark.slow
+@pytest.mark.parametrize("ratio, theta, referee", [(0.1, 0.02, 128), (0.1, 0.01, 512), (0.025, 0.02, 256)])
+def test_duration_condition_within_the_referees_statement(ratio, theta, referee):
+    """The referee: within 0.02 once K_min (1 - beta) >= 6.4 (K = 128) at A / sigma 0.1, 0.01 at >= 25 (512), about
+    twice the steps at 0.025 (256). K* is at most the first rung past the referee's K, every rung from it passes and
+    the rung below fails."""
     filter_ = MUON.transform.momentum_filter(None)
-    k = duration_steps(filter_, ratio, theta=theta)
-    assert k * (1 - filter_.slowest) <= bound
-    assert abs(slope_lin(filter_, ratio, 4 * (k - 1)) - 0.5) > theta
-    assert all(abs(slope_lin(filter_, ratio, 4 * k * 2 ** j) - 0.5) <= theta for j in range(5))
+    k = passing_from(filter_, ratio, theta=theta)
+    ladder = duration_ladder(filter_)
+    assert k <= min(_rungs_from(filter_, referee)) and _passes(filter_, ratio, referee, theta)
+    assert all(_passes(filter_, ratio, rung, theta) for rung in _rungs_from(filter_, k))
+    assert not _passes(filter_, ratio, ladder[ladder.index(k) - 1], theta)
 
 
 @pytest.mark.parametrize("tokens, expected", [(512, 3.00), (2048, 4.40), (8192, 5.79)])

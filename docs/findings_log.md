@@ -48,11 +48,23 @@ large). Measured: the shipped `EngineOptimizer` minus a paired linear surrogate,
   1.10 at 0.5). Δ is one function of B/D (η* = √(B/D)·G(B/D) on the force-scaled family at fixed β, ε co-scaled), so
   it flips sign along fixed_batch, as measured. P116's "no B^(½+Δ) law" holds for fixed curvature only.
 - Engine: lr ∝ √(B/D) ships with Δ = 0; `response_correction.response_conditions` reports Δ₁ and the conditions (lag
-  K*; |κ|A_max/z0 ≤ θ at the structural extreme of κ over the shape's purity range; the self-induced SNR, P101, as a
-  diagnostic). κ per shape from `cubic_response` (P102 (8)–(12), one Monte Carlo). z0 is the exact surrogate's
+  K* on a bounded ladder; the derived shift |Δ₁| ≤ θ at the structural extreme of κ over the shape's purity range; the
+  self-induced SNR, P101, as a diagnostic). κ per shape from `cubic_response` (P102 (8)–(12), one Monte Carlo). z0 is the exact surrogate's
   contraction (`linear_lag.contraction`), 2–4% above the referee's root, hence the small offsets above.
-- Executed 0.95 arm (A/σ 0.025, base B = 4, K = 2048): |κ|A_max/z0 = 0.013 at its offset's own purity (linear),
-  0.076 at the rank-one bound (there the rule reads √(B/D) × Δ₁ = +0.037).
+- Executed 0.95 arm (A/σ 0.025, base B = 4, K = 2048): Δ₁ = +0.007 at its offset's own purity, +0.037 at the rank-one
+  bound (there the rule reads √(B/D) × Δ₁).
+- Executed arms redesigned (review and break-it 2):
+  - The old 0.5 box's corner (B = 64, D = 256) ran 4 steps: lag K* = 5, self-induced SNR 0.312 against the window
+    0.192. New 0.5 family: base B = 16, K = 64, D/B ×16 with D at fixed B and B at fixed D, filtered A/σ 0.2; every
+    condition holds, at κ's extreme too.
+  - The statistic could not resolve the exponent: near the optimum the final loss is flat in the lr, so lr ∝ (B/D)^p
+    passed for p in [0.4, 0.6] (0.5) and [0.3, 0.7] (0.95). Both arms now run two octaves below the optimum (2^-5,
+    2^-9), and mutants lr ∝ rule × (B/D)^±0.1 are negative controls that must break.
+  - 0.5, 3 seed sets (max |z| mean / spread): rule 1.4, 1.4, 3.8 (slopes −0.004, −0.002, −0.007; null max 2.95,
+    2.02, 2.62); +0.1 mutant 7.5, 8.5, 5.4; −0.1 mutant 9.6, 9.6, 12.7; lr ∝ B/D, constant lr and fixed curvature
+    ≥ 18. 0.95, seed set 0: rule 2.0 (slope −0.014, null max 2.68); +0.1 mutant 5.8; −0.1 mutant 9.0; controls ≥ 28.
+  - The resolution is ±0.1 on the exponent. The 0.95 arm's expectation ½ + Δ₁ has Δ₁ = +0.007 at its own purity,
+    below it.
 - Corrections to stated facts: the 8x8 rank-one cubic coefficient is −0.0423 (−0.0391 was an amplitude fit);
   ½vec(I)vec(I)ᵀ + δI is positive (the refereed 2x2 counterexample's plane is the traceless symmetric matrices).
 - Open: second order in A; the fivefold K-FAC threshold; the tall-shape cubic sign (k_rank1 > 0 at 12x192); a
