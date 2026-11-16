@@ -131,7 +131,8 @@ def _demand(step: Step, out: torch.Tensor) -> tuple[list, torch.Tensor | None]:
     A definition the interpreter refuses (`structural.Refused`: a varying value read in Python) demands every entry."""
     try:
         ins, w = structural.gradients(step.run, list(zip(step.shapes, step.constants)),
-                                      None if step.w_shape is None else (step.w_shape, None), out, step.same)
+                                      None if step.w_shape is None else (step.w_shape, None), out, step.same,
+                                      seeds=1)      # only the zeros are read, and one point proves them
         ins, w = [~v.zero for v in ins], None if w is None else ~w.zero
     except structural.Refused:
         ins = [torch.ones(shape, dtype=torch.bool) for shape in step.shapes]

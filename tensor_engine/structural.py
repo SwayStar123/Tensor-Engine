@@ -11,6 +11,7 @@ fixed passes no gradient: the derivative's zero, which autograd may leave as a r
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import dataclass, replace
 
 import torch
@@ -72,11 +73,26 @@ class Verdict:
         return ~(self.zero | self.cancelled | self.nonzero)
 
 
-def _bytes(t: torch.Tensor) -> torch.Tensor:
-    """The storage byte offsets of each entry of ``t`` (shape (*t.shape, element size))."""
-    size = t.element_size()
-    start = torch.arange(_storage(t).nbytes() // size).as_strided(t.shape, t.stride(), t.storage_offset())
-    return start.unsqueeze(-1) * size + torch.arange(size)
+def _cells(t: torch.Tensor, cell: int) -> torch.Tensor:
+    """The storage cells (``cell`` bytes each, dividing the element size) of each entry of ``t``: (*t.shape, cells)."""
+    per, start = t.element_size() // cell, torch.tensor(t.storage_offset())
+    for k, (size, stride) in enumerate(zip(t.shape, t.stride())):  # offset + sum_k i_k stride_k, in elements
+        start = start + (torch.arange(size) * stride).view(size, *[1] * (t.dim() - k - 1))
+    return start.unsqueeze(-1) * per + torch.arange(per)
+
+
+def _entry(table: dict, t: torch.Tensor, create: bool) -> list | None:
+    """``t``'s storage's [cell size, cell flags] in ``table``: cells of its first element size, refined to a smaller one
+    when the storage is read as another dtype (a byte pun); None: none and not ``create``."""
+    storage, size = _storage(t), t.element_size()
+    found = table.get(storage.data_ptr())
+    if found is None:
+        if not create:
+            return None
+        found = table[storage.data_ptr()] = [size, torch.zeros(storage.nbytes() // size, dtype=torch.bool)]
+    if found[0] % size:
+        found[:] = [math.gcd(found[0], size), found[1].repeat_interleave(found[0] // math.gcd(found[0], size))]
+    return found
 
 
 @dataclass(frozen=True)
@@ -93,8 +109,8 @@ class _Tie:
 
 
 class _Interpreter(TorchDispatchMode):
-    """Carries `varies` per byte of every storage the definition writes (`_rule`), so views and writes through them
-    stay exact, holding every tensor so no storage is reused and no id is reused. Beside it, two marks of fixed entries
+    """Carries `varies` per storage cell (an element, or a byte where a storage is read as two dtypes) of every storage
+    the definition writes (`_rule`), so views and writes through them stay exact, holding every tensor so no storage is reused and no id is reused. Beside it, two marks of fixed entries
     (`MARKS`): ``lost``, fixed through a cancellation (exact in floats: x - x is 0), and ``cut``, fixed through a cut
     of a lost entry (`_Guard`: the derivative's zero, which autograd's backward may leave as a residue). A storage
     never seen existed before the leaves (a buffer, a table the definition closes over) and every value read leaving
@@ -118,10 +134,10 @@ class _Interpreter(TorchDispatchMode):
         self.coarsest = torch.finfo(torch.float64).eps   # the coarsest rounding of a varying computed value
 
     def _read(self, table: dict, t: torch.Tensor) -> torch.Tensor:
-        found = table.get(_storage(t).data_ptr())
-        if found is None or not t.numel():
+        found = _entry(table, t, False) if t.numel() else None
+        if found is None:
             return torch.zeros(t.shape, dtype=torch.bool)
-        return found[_bytes(t)].any(-1)
+        return found[1][_cells(t, found[0])].any(-1)
 
     def mask(self, t: torch.Tensor) -> torch.Tensor:
         varies = self._read(self.storages, t)
@@ -133,13 +149,11 @@ class _Interpreter(TorchDispatchMode):
     def set(self, t: torch.Tensor, varies: torch.Tensor, **marks: torch.Tensor) -> None:
         if not t.numel():
             return
-        storage, at = _storage(t), _bytes(t)
         for table, value in ((self.storages, varies), *((self.marks[m], marks.get(m)) for m in MARKS)):
-            unmarked = value is None or not value.any()
-            if table is not self.storages and unmarked and storage.data_ptr() not in table:
-                continue                # a mark table holds only storages some mark reached
-            found = table.setdefault(storage.data_ptr(), torch.zeros(storage.nbytes(), dtype=torch.bool))
-            found[at] = False if value is None else value.expand(t.shape).unsqueeze(-1)
+            # a mark table holds only storages some mark reached
+            found = _entry(table, t, table is self.storages or value is not None and bool(value.any()))
+            if found is not None:
+                found[1][_cells(t, found[0])] = False if value is None else value.expand(t.shape).unsqueeze(-1)
         self.held += [t, _storage(t)]      # a storage outlives a later set_ of its tensor
 
     def number(self, t) -> int | None:
@@ -643,7 +657,7 @@ def generic(shape, fixed: torch.Tensor | None, seed: int) -> tuple[torch.Tensor,
     return torch.where(varies, value, fixed), varies
 
 
-def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j: False
+def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j: False, seeds: int = SEEDS
               ) -> tuple[list[Verdict], Verdict | None]:
     """The VJP of ``run`` (inputs, parameter -> output) at generic points: per input and for the parameter, which
     gradient entries are zero, cancelled and nonzero. ``inputs``: per input (shape, structural constants: float64, NaN
@@ -652,13 +666,14 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
     one executed tensor (equal leaves, one value number). A varying leaf entry's gradient is read from a pass where
     fixed results pass none back (`_Guard`); a fixed entry's, and every one where two leaves are equal (a result
     constant on that thinner region may still move with one leaf alone), from a plain one. A zero the first pass
-    claims that the plain one (autograd as executed) witnesses nonzero refuses the definition."""
+    claims that the plain one (autograd as executed) witnesses nonzero refuses the definition. A zero holds on the
+    whole region, so one point proves it; ``seeds``: the points tried for witnesses."""
     specs = [*inputs, *([param] if param is not None else [])]
     numbers = [next(j for j in range(i + 1) if j == i or same(j, i)) for i in range(len(inputs))]
     varies = [generic(shape, fixed, 0)[1] for shape, fixed in specs]
     found = None
     related = len(set(numbers)) < len(numbers)
-    for seed in range(SEEDS):
+    for seed in range(seeds):
         point = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, not related)
         claimed = any((v & (a.zero | a.cancelled)).any() for v, a in zip(varies, point))
         if not related and (claimed or not all(v.all() for v in varies)):

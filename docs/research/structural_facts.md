@@ -71,9 +71,9 @@ products, a quotient's numerator and sums along tied-constant dims keep the tie,
 value-dependent output shape (`Tag.dynamic_output_shape`, `Tag.data_dependent_output`) or one returning a Python value
 from a varying operand raises `ValueDependent`: one run would follow one branch. The reader then demands every entry.
 
-**Bookkeeping.** `varies` is kept per storage byte, so views, autograd-saved copies and writes through a view (schema
-`alias_info.is_write`) stay exact; an in-place op's rule reads the operand it overwrites. Every computed tensor is held
-for the run, so no storage is reused. A storage never seen existed before the leaves (a buffer, a table the closure
+**Bookkeeping.** `varies` is kept per storage cell (an element; a byte where a storage is read as two dtypes), so
+views, autograd-saved copies and writes through a view (schema `alias_info.is_write`) stay exact; an in-place op's rule
+reads the operand it overwrites. Every computed tensor and its storage is held for the run, so no storage is reused. A storage never seen existed before the leaves (a buffer, a table the closure
 closes over); since every value read leaving the dispatcher is refused, it is a constant: fixed.
 
 **Fixed results pass no gradient.** A result entry fixed on the region is constant in every varying leaf entry, so its
