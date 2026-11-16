@@ -407,8 +407,8 @@ def _sign(gradient, damp: float) -> tuple:
     """Two Gaussian factors p, q on independent particles: given q, (X, Y) is Gaussian with C = q^T A q,
     V = q^T B q (A, B from p's covariance), so the sign part is sqrt(2 / pi) E[C V^(-1/2)] (`expectation.sign_gain`;
     B's and Pi_q's errors bound its eigenvalues' band, which decides the rank and enters its error with the
-    eigenbasis's first-order rotation; beyond that its inputs' errors are an estimate, not a bound: relative scalings at their largest relative entry error, by its
-    homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2)
+    eigenbasis's rotation; beyond that its inputs' errors are an estimate, not a bound: relative scalings at their
+    largest relative entry error, by its homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2)
     E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|), is a model term added to the error."""
     from . import expectation
     from .law import TOL, Num

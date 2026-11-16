@@ -298,39 +298,45 @@ def inverse_sqrt_mean(B, Pi, B_err, Pi_err, tol=1e-12):
     return 2 / _SQRT_PI * value[..., 0], 2 / _SQRT_PI * error[..., 0]
 
 
-def _rotation(a_hat, lam, band, tol):
-    """Bound on the first-order change of `sign_gain`'s integral as B's eigenbasis rotates: B's whitened error E
-    (|E|_F <= band) moves it by sum_(i != j) A^_ij E_ij c_ij, c_ij = int_0^inf P 2 s^2 d_i d_j ds with
-    P = prod_k (1 + 2 s^2 lam_k)^(-1/2), d_i = (1 + 2 s^2 lam_i)^(-1); c_ij decreases in every lam, so it is taken at
-    lam - band, and Cauchy-Schwarz gives band (sum_(i != j) (A^_ij c_ij)^2)^(1/2). With mu = lam_j the larger,
-    2 s^2 d_j = (1 - d_j) / mu: c_ij = (int P d_i - int P d_i d_j) / mu. Refused for a weighted pair both within the
-    band (mu = 0: c_ij may be infinite)."""
+def _rotation(a_hat, lam, band, r, B, B_err, Pi_err, tol):
+    """Bound on the change of `sign_gain`'s integral as B's eigenbasis rotates, (2 / sqrt pi) int P tr(A^ D) ds with
+    P = prod_k (1 + 2 s^2 lam_k)^(-1/2), D = (I + 2 s^2 M)^(-1) diagonal in R's basis. B's whitened error
+    E = R^T dB R, |E_ij| <= (|R|^T |dB| |R|)_ij plus Pi's part of the band (|B|_F |dPi|_F + |dB|_F |dPi|_F), moves it at
+    first order by sum_(i != j) A^_ij E_ij c_ij, c_ij = int P 2 s^2 d_i d_j ds, d_i = (1 + 2 s^2 lam_i)^(-1); c_ij
+    decreases in every lam, so it is taken at lam - band; with mu = lam_j the larger, 2 s^2 d_j = (1 - d_j) / mu:
+    c_ij = (int P d_i - int P d_i d_j) / mu. A pair both within the band (mu = 0: c_ij may be infinite) is bounded at
+    zero order instead: D stays a contraction, so its new off-diagonal |D_ij| <= 1, giving |A^_ij| int P ds."""
     k = lam.shape[-1]
     i, j = np.triu_indices(k, 1)
-    weight = a_hat[..., i, j] ** 2 + a_hat[..., j, i] ** 2
+    absr = np.abs(r)
+    norm_b, norm_db, norm_dpi = (np.linalg.norm(np.broadcast_to(x, B.shape), axis=(-2, -1)) for x in (B, B_err, Pi_err))
+    entries = (np.swapaxes(absr, -1, -2) @ np.abs(np.broadcast_to(B_err, B.shape)) @ absr
+               + (norm_b * norm_dpi + norm_db * norm_dpi)[..., None, None])
+    coupling = np.abs(a_hat[..., i, j]) + np.abs(a_hat[..., j, i])
+    weight = np.abs(a_hat[..., i, j]) * entries[..., i, j] + np.abs(a_hat[..., j, i]) * entries[..., j, i]
     lo = np.maximum(lam - band, 0.0)
     small, big = np.minimum(lo[..., i], lo[..., j]), np.maximum(lo[..., i], lo[..., j])
-    if np.any((weight > 0) & (big == 0)):
-        raise KernelRefused("E[(g^T A g)(g^T B g)^{-1/2}]: A couples two eigenvalues of B within their error band, "
-                            "where the eigenbasis's rotation has no bounded first-order effect")
     pairs = np.broadcast_to(lo[..., None, :], lo.shape[:-1] + (len(i), k))
     single, single_error = _mixture(lo, small, tol)
     double, double_error = _mixture(np.concatenate([pairs, small[..., None], small[..., None]], -1), big[..., None],
                                     tol)
+    whole, whole_error = _mixture(lo, np.zeros(lo.shape[:-1] + (1,)), tol)
     with np.errstate(divide="ignore", invalid="ignore"):
         c = np.where(big > 0, (single - double[..., 0] + single_error + double_error[..., 0]) / big, 0.0)
-    return band[..., 0] * np.sqrt((weight * c * c).sum(-1))
+    within = np.where((big == 0) & (weight > 0), coupling, 0.0)
+    return (weight * c).sum(-1) + within.sum(-1) * (whole + whole_error)[..., 0]
 
 
 def sign_gain(A, B, Pi, B_err, Pi_err, tol=1e-12):
     """(E[(g^T A g) (g^T B g)^{-1/2}], error bound) for g ~ N(0, Pi), B and Pi within entrywise ``B_err``,
     ``Pi_err``: with A^ = R^T A R in B's whitened eigenbasis, (2 / sqrt pi) sum_i A^_ii int_0^inf
     prod_j (1 + 2 s^2 lam_j)^{-1/2} (1 + 2 s^2 lam_i)^{-1} ds. The eigenvalues' band enters the error, and the
-    eigenbasis's rotation at first order in it (`_rotation`); higher orders are dropped (`KERNEL_FIRST_ORDER_ERROR`).
+    eigenbasis's rotation at first order in it (zero order within the band, `_rotation`); higher orders are dropped
+    (`KERNEL_FIRST_ORDER_ERROR`).
     Pi's error also moves A^, which is not bounded here (`limits._sign` adds it as an estimate)."""
     lam, band, r = _resolved(B, Pi, B_err, Pi_err, "E[(g^T A g)(g^T B g)^{-1/2}]")
     a_hat = np.swapaxes(r, -1, -2) @ np.asarray(A, dtype=float) @ r
     d = np.diagonal(a_hat, axis1=-2, axis2=-1)
     value, error = _bracketed(lam, band, lambda x: x, tol)
-    rotation = _rotation(a_hat, lam, band, tol)
+    rotation = _rotation(a_hat, lam, band, r, np.asarray(B, dtype=float), B_err, Pi_err, tol)
     return 2 / _SQRT_PI * (d * value).sum(-1), 2 / _SQRT_PI * ((np.abs(d) * error).sum(-1) + rotation)

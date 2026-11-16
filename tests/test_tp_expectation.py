@@ -229,11 +229,22 @@ def test_sign_gain_error_covers_the_eigenbasis_rotation():
     moved = [sign_gain(a, b + sign * off, np.eye(3), 0.0, 0.0)[0] for sign in (1, -1)]
     assert value == 0.0 and min(abs(m) for m in moved) > 1e-4, moved
     assert max(abs(m - value) for m in moved) <= error
-    lam, band, _ = _resolved(b, np.eye(3), 1e-3, 0.0, "control")
-    assert max(abs(m - value) for m in moved) > error - 2 / math.sqrt(math.pi) * _rotation(a, lam, band, 1e-12)
+    lam, band, r = _resolved(b, np.eye(3), 1e-3, 0.0, "control")
+    rotation = _rotation(r.T @ a @ r, lam, band, r, b, 1e-3, 0.0, 1e-12)
+    assert max(abs(m - value) for m in moved) > error - 2 / math.sqrt(math.pi) * rotation
 
 
-def test_sign_gain_refuses_a_rotation_within_the_band():
-    """A coupling two eigenvalues of B both within their band: the rotation's first-order effect is unbounded."""
-    with pytest.raises(KernelRefused, match="within their error band"):
-        sign_gain(np.ones((4, 4)), np.diag([1.0, 1.0, 1e-4, 0.0]), np.eye(4), 1e-4, 0.0)
+def test_sign_gain_error_covers_a_rotation_within_the_band():
+    """A couples B = diag(1, 1, 0, 0)'s two null directions: value 0. B with [[1, 1], [1, 1]] 1e-6 on them (PSD, inside
+    its entry error 1e-6) rotates that pair to 45 degrees and splits it, moving the value by ~1e-3: the zero-order bound
+    within the band covers it; the control, the error without its rotation term, does not."""
+    a = np.zeros((4, 4))
+    a[2, 3] = a[3, 2] = 1.0
+    b = np.diag([1.0, 1.0, 0.0, 0.0])
+    value, error = sign_gain(a, b, np.eye(4), 1e-6, 0.0)
+    moved = b.copy()
+    moved[2:, 2:] = 1e-6
+    shift = abs(sign_gain(a, moved, np.eye(4), 0.0, 0.0)[0] - value)
+    assert value == 0.0 and shift > 1e-4 and shift <= error, (shift, error)
+    lam, band, r = _resolved(b, np.eye(4), 1e-6, 0.0, "control")
+    assert shift > error - 2 / math.sqrt(math.pi) * _rotation(r.T @ a @ r, lam, band, r, b, 1e-6, 0.0, 1e-12)
