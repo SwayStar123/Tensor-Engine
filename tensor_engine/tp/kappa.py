@@ -16,7 +16,7 @@ a normaliser row's complex zero; a kink crossed on entries the limit does not av
 beyond float64 rounding (`tp.MOVED_TOL`) refuses.
 
 `FirstStep.error` bounds kappa: t-quantile standard errors; the particle bias |kappa_V - kappa_2V| with its standard
-error paired over the same replicas (exact for an O(1/V) bias: `KAPPA_PARTICLE_BIAS`); the ratios' O(1/R) bias
+error paired over the same replicas (stated, superseded: `KAPPA_PARTICLE_BIAS`); the ratios' O(1/R) bias
 (`_stencil`, combined as kappa); and the h^2 term the extrapolation removed (`FirstStep.step_error`) with its paired
 standard error, widened by its remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in
 h^2 has coefficients decaying at ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the

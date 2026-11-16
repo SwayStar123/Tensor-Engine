@@ -590,8 +590,9 @@ KAPPA_STEP_EXPANSION = Stated(
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's plus O(1/V), so |kappa_V - kappa_2V| bounds "
-    "the 2V value's bias; a slower decay is not covered. Not derived.",
+    "`tp.kappa`'s particle bias read as |kappa_V - kappa_2V|: stated, superseded. Not a sound bound: the two agree at "
+    "leading order, so it covers the bias only by its sign, and a sampled readout's bias is also affine in the "
+    "vocabulary size. Superseded by the exact readout and the U-statistic estimator.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
