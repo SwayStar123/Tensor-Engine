@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Copies' gradients and updates are read as independent: five live under-statements found by the fuzzer
+
+The under-statement fuzzer (O1) on 300 op-level graphs under Adam along width confirmed 149 quantities (13 minimal
+reproducers re-confirmed, all still firing with growing bases raised to 8). Root causes, none fixed on `cl-114a-p39`:
+1. a weight applied along a copy axis: copies counted as independent positions (`Linear.gradient_positions`,
+   `Graph._parameter_uses`), so its parameter gradient (-2 vs -0.89) and Adam step (lr n^-1/2, change +0.51) are short;
+2. `expand`'s backward sums copies whose cotangents are equal at init (a later mean or a shared weight) as CLT
+   (`BROADCAST_BACKWARD_SUM`, `provenance.copy_common`): -1.5 vs -1.03;
+3. a zero-init bias broadcast along a growing axis, then a mean over it: its gradient is read CLT (-0.5 vs 0;
+   `broadcast_parameter_means` marks the mean training-only);
+4. copies along a weight's fan-in with growing positions: the sign step's P_eff dilution assumes independent fan-in
+   pairs (`update_gains`, `SIGN_UPDATE_COHERENCE`): change 0 vs +0.25;
+5. `softmax` on a tensor without a key axis: the rules read implicit keys, the executor normalises feature dim 2
+   (gradient -1 vs -0.49 through an l2 norm).
+One group (a gradient through saturated `feature_softmax` logits) was a finite-size crossover, agreeing at ratios
+16-128: confirmation controls seed noise at a band calibrated on conformance cases, not finite-size bias on random
+graphs. Measured nulls at the 32x window: held-out conformance false-positive rate 1 of 23 runs under
+(Clopper-Pearson 0.001-0.219), 2 of 23 over; the whole pipeline 1 of 23. Bands at the 16x window were 0.40 / 0.16, set
+by two pooling runs unmeasurable at 32x; without them 0.10 / 0.16 against 0.09 / 0.14.
+`tests/test_fuzz_understate.py`, `tests/test_fuzz_controls.py`.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

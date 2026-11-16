@@ -6,6 +6,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-12)
 
+Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
+coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; five live
+under-statements, found by the fuzzer ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-five-live-under-statements-found-by-the-fuzzer)).
+
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
 Numeric error bounds, including unconditional activation Lipschitz multipliers, are not certified
@@ -607,6 +611,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Copies' gradients and updates are read as independent: five live under-statements found by the fuzzer](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-five-live-under-statements-found-by-the-fuzzer)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)

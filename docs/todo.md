@@ -39,8 +39,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
-  - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
-    two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
+  - **O1 Under-statement fuzzer** (`experiments/fuzz/understate.py`, built). Open: route findings 2026-11-16 (1)–(5)
+    to fixers; `contract_of_copies` is never reached (0 of 2300 seeds) and `first_matching_axis` not in 300; the
+    shrink predicate is the screen (17 of 30 reproducers do not re-confirm); hunts under SGD / Muon, along depth and
+    with the arch generator not yet run; one of 13 confirmed groups was a finite-size crossover (no null on random
+    graphs); `depth_stack/depth/muon` sits above the band at 16x and 32x (a conformance case, unexplained).
+    Engine defects it hit: `validate._checks` crashes on a dead parameter (`no parameter scales`); a `contract` at fixed
+    positions feeding a `residual` crashes the executor (size 2 vs 8); a live broadcast bias refuses
+    (`broadcast gradient mean was not resolved`, ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's one
     weight copy per slice (share one weight across slice views, so a real vocabulary fits).

@@ -1,4 +1,8 @@
 # Done
+- **Under-statement fuzzer (O1, 2026-11-16).** Op-level random graphs (`experiments/fuzz/ops.py`), a one-sided
+  sequential judge calibrated at its 32x confirmation window, fresh-seed confirmation at alpha / candidates, minimised
+  reproducers and a CLI (`python -m experiments.fuzz.understate hunt|summarize`). Seven historical under-statements are
+  controls (`controls.py`); five planted ones were detected on 13 of the 20 seeds that reach them.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
