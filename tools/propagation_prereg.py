@@ -4,7 +4,7 @@ tests/golden/propagation_preregistered.json.
     python tools/propagation_prereg.py old      # BEFORE the reading is derived: both Assumptions.delta_propagation readings
     python tools/propagation_prereg.py old-posthoc  # the cases found after the rule changed (old engine only; post hoc)
     python tools/propagation_prereg.py derived-posthoc
-    python tools/propagation_prereg.py derived-frontier  # update only current frontier rows in "derived"
+    python tools/propagation_prereg.py derived-frontier [KEY ...]  # update only the (named) frontier rows in "derived"
     python tools/propagation_prereg.py derived  # the derived reading (adds the "derived" section; "old" is never touched)
     python tools/propagation_prereg.py derived-tp lora/sgd ...  # re-run only the named entries' limit rows in "derived"
 
@@ -126,13 +126,13 @@ def derived_posthoc() -> dict:
             for case in P.POSTHOC for opt in POSTHOC_OPTIMIZERS}
 
 
-def derived_frontier() -> dict:
+def derived_frontier(keys: list[str]) -> dict:
+    """The named frontier rows (default: all of them)."""
     out = {}
-    for model in P.FRONTIER:
-        for opt in ("adam", "muon"):
-            out[f"{model}/{opt}"] = {
-                "engine": P.snapshot(P.frontier_graph(model), P.OPTIMIZERS[opt], None, ())}
-            print(f"{model}/{opt}", flush=True)
+    for key in keys or [f"{model}/{opt}" for model in P.FRONTIER for opt in ("adam", "muon")]:
+        model, opt = key.split("/")
+        out[key] = {"engine": P.snapshot(P.frontier_graph(model), P.OPTIMIZERS[opt], None, ())}
+        print(key, flush=True)
     return out
 
 
@@ -148,7 +148,7 @@ def main() -> None:
     elif mode == "derived-posthoc":
         data["derived_posthoc"] = derived_posthoc()
     elif mode == "derived-frontier":
-        data["derived"].update(derived_frontier())
+        data["derived"].update(derived_frontier(sys.argv[2:]))
     elif mode == "derived":
         data["derived"] = derived()
     elif mode == "derived-tp":
