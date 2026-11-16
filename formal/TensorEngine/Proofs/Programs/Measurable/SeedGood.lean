@@ -104,18 +104,55 @@ theorem exists_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) (hq : 0 < qSta
     unfold invNormF at this e4 ⊢
     linarith
 
-/-- **Leverages from the seeds** (P76 Lemma 3.2): ‖D_n⁻¹‖ ≤ 2H, average fourth moment of U at most M and
-    n ≥ N_str give every leverage ≤ ½. -/
-lemma projU_le_half {n : ℕ} (x : ℕ → Fin n → ℝ) (S : Finset ℕ) {H Mf : ℝ}
-    (hinv : invNormF S (fun a b => ip (x a) (x b)) ≤ 2 * H)
-    (hM : (n : ℝ)⁻¹ * ∑ i, (∑ j ∈ S, x j i ^ 2) ^ 2 ≤ Mf) (hn : max 1 ⌈4 * (2 * H * √Mf) ^ 2⌉₊ ≤ n)
-    (i : Fin n) : projU x S i i ≤ 1 / 2 := by
-  refine leverage_le_half (colMat x S) (M := Mf) ?_ ?_ hn i
-  · rw [← gramOn_eq_smul]
-    exact hinv
-  · simp only [colMat, of_apply]
-    convert hM using 4 with i
-    exact sum_coe_sort S fun j => x j i ^ 2
+section Leverage
+
+variable {n : ℕ} (x : ℕ → Fin n → ℝ) (S : Finset ℕ) {H Mf : ℝ}
+  (hinv : invNormF S (fun a b => ip (x a) (x b)) ≤ 2 * H) (hM : (n : ℝ)⁻¹ * ∑ i, (∑ j ∈ S, x j i ^ 2) ^ 2 ≤ Mf)
+
+include hinv in
+lemma invNorm_colMat_le : ‖(toEuclideanCLM (𝕜 := ℝ) ((n : ℝ)⁻¹ • ((colMat x S)ᵀ * colMat x S)))⁻¹ʳ‖ ≤ 2 * H := by
+  rw [← gramOn_eq_smul]
+  exact hinv
+
+include hM in
+lemma rowMoment_colMat_le : (n : ℝ)⁻¹ * ∑ i, (∑ j, colMat x S i j ^ 2) ^ 2 ≤ Mf := by
+  simp only [colMat, of_apply]
+  convert hM using 4 with i
+  exact sum_coe_sort S fun j => x j i ^ 2
+
+include hinv hM
+
+/-- **Leverages from the seeds** (P76 Lemma 3.2): ‖D_n⁻¹‖ ≤ 2H and average fourth moment of U at most M give every
+    leverage ≤ J₀/√n, J₀ = 2H√M. -/
+lemma projU_le (i : Fin n) : projU x S i i ≤ 2 * H * √Mf / √n :=
+  leverage_le (colMat x S) (invNorm_colMat_le x S hinv) (rowMoment_colMat_le x S hM) i
+
+/-- P76 (3.15): every leverage is ≤ ½ once n ≥ N_str. -/
+lemma projU_le_half (hn : max 1 ⌈4 * (2 * H * √Mf) ^ 2⌉₊ ≤ n) (i : Fin n) : projU x S i i ≤ 1 / 2 :=
+  leverage_le_half (colMat x S) (invNorm_colMat_le x S hinv) (rowMoment_colMat_le x S hM) hn i
+
+end Leverage
+
+/-- Leverages are nonnegative: (P_U)_ii = Σ_l (P_U)_il². -/
+lemma projU_diag_nonneg {n : ℕ} {x : ℕ → Fin n → ℝ} {S : Finset ℕ} (hD : IsUnit (gramOn x S).det) (i : Fin n) :
+    0 ≤ projU x S i i := by
+  have h := congrFun (congrFun (projU_mul_self x S hD) i) i
+  rw [← h, mul_apply]
+  refine sum_nonneg fun l _ => ?_
+  rw [show projU x S l i = projU x S i l from by
+    rw [← transpose_apply (projU x S), projU_transpose]]
+  exact mul_self_nonneg _
+
+/-- s_n² = q(Γ_n) when the same-class inputs lie in the span of S_X with invertible Gram. -/
+lemma gsNrm_sq_eq_qF {N n : ℕ} (c : ℕ → Fin N) (x : ℕ → Fin n → ℝ) {SX : Finset ℕ}
+    (hSX : ∀ j ∈ SX, j < k ∧ c j = c k) (hspanX : ∀ s < k, c s = c k → ∃ α : ℕ → ℝ, x s = ∑ j ∈ SX, α j • x j)
+    (hC : IsUnit (gramOn x SX).det) : gsNrm c x k ^ 2 = qF SX k fun a b => ip (x a) (x b) := by
+  refine gsNrm_sq_eq c x (fun j _ hj => ?_) fun s hs hc => ?_
+  · by_contra hc
+    exact hj (solveMat_of_not_mem fun hm => hc (hSX j hm).2)
+  · obtain ⟨α, hx⟩ := hspanX s hs hc
+    rw [ip_sub_left, sum_range_solveMat (fun j hj => mem_range.2 (hSX j hj).1),
+      ip_solveOn_span (v := x) hC (x k) ⟨α, hx, hx⟩, ip_comm, sub_self]
 
 variable (hφ : ∀ a, Measurable (φ a))
 
@@ -163,15 +200,9 @@ theorem goodPrefix_of_seeds {n : ℕ} {f : Fin n → Fin k → ℝ}
     ⟨relCoef mat tr σ φ ν t, by
       rw [hzero t ht (by rwa [hc]), hc]⟩
   have hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k := fun j hj => (mem_retained_iff.1 hj).imp_right And.left
-  have hSU : ∀ t ∈ SU, t < k ∧ cls mat tr t = oppClass mat tr k := fun t ht =>
-    (mem_retained_iff.1 ht).imp_right And.left
-  obtain ⟨hcf, horth, -, -⟩ := regression_hyps_of_basis_event (cls mat tr) x (fun _ => 0)
-    (V := fun j => ∑ s ∈ range (j + 1), gsL (cls mat tr) x j s • (0 : Fin n → ℝ)) (fun _ _ => rfl) hSX hSU hspanX
-    hspanU hC hD
-  have hs := gsNrm_sq_eq (cls mat tr) x hcf horth
+  have hs := gsNrm_sq_eq_qF (cls mat tr) x hSX hspanX hC
   refine ⟨hspanX, hspanU, hC, hD, fun h0 => ?_, hlev⟩
   rw [h0, zero_pow two_ne_zero] at hs
-  refine hq.ne' (Eq.trans ?_ hs.symm)
-  rfl
+  exact hq.ne' hs.symm
 
 end TensorEngine.Programs.Measurable
