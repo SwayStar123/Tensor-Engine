@@ -9,7 +9,6 @@
    (48)–(51)), and plugging in θ_n needs no conditioning (P67 (52)). -/
 import TensorEngine.Proofs.Programs.NoRank.ScalarMom
 import TensorEngine.Proofs.ProgramsAS.Complete
-import TensorEngine.Proofs.ProgramsAS.ScalarExec
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal

@@ -6,7 +6,6 @@
    pseudo-Lipschitz map is stable along arrays with tight tails (`msToZero_jointPL`, `cvp_avg_jointPL`). The frozen
    program obeys the master theorem at θ°, so every pseudo-Lipschitz test, every jointly pseudo-Lipschitz test of
    ((scalars, moments), row) and every moment converge (`master_random_scalars`). -/
-import TensorEngine.Proofs.Programs.NoRank.Close
 import TensorEngine.Proofs.Programs.NoRank.ScalarTight
 
 open MeasureTheory Filter Topology Finset

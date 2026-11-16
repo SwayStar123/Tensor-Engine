@@ -4,11 +4,10 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
 import TensorEngine.Proofs.Programs.NoRank.MlpStep
-import TensorEngine.Proofs.Programs.NoRank.SquareMom
-import TensorEngine.Proofs.Programs.NoRank.Stable
-import TensorEngine.Proofs.Programs.NoRank.ZdotMaster
 import TensorEngine.Proofs.Programs.NoRank.ScalarLimit
 import TensorEngine.Proofs.Programs.NoRank.ScalarWitness
+import TensorEngine.Proofs.Programs.NoRank.Stable
+import TensorEngine.Proofs.Programs.NoRank.ZdotMaster
 
 open MeasureTheory ProbabilityTheory
 

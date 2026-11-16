@@ -6,6 +6,7 @@
    jointly pseudo-Lipschitz maps `joinS φ`, `joinS ψ`. Rows bounded by R bound the moments by C R^D (`momV_le`), so
    every average of a jointly pseudo-Lipschitz h((c, m), row) moves by at most C R^D / √n given the rows alone
    (`avgS_stable`). Without scalars (r = 0) this is `execErr_le`. -/
+import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.Univ.Layered.Append
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.ProgramsAS.ExecArrays
