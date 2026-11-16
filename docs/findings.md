@@ -357,7 +357,10 @@ before they are relied on.
   feedback-pass parts, equal on a common ray (the z = 1 point of an expansion in a pass marker z, not identified
   with the paths' claim factor) (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
-  trainable parameters on either side reject pending parameter-gradient count lineage.
+  trainable parameters on either side still reject: the position lineage (`counts.position_counts`) does not derive a
+  growing reduction's count (a pairwise input's keys or its positions) nor a downstream weight's P_eff.
+- Open: a pool's logit weights at init read 0 along compression, measure +0.24 / +0.29 (centred per block: init noise,
+  +1/2 asymptotically, as its biases); pooled-KV attention's W_z reads -1, measures -0.21 (pre-existing on master).
 - Growing position indexing rejects pending sparse backward rules; one coordinate of a growing feature axis (unbind,
   `x[..., k]`) is refused: its parameter row is a readout the per-tensor rules cannot single out (2026-11-06).
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
@@ -622,6 +625,7 @@ before they are relied on.
 - [The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-a-base-constant-mix-and-unattained-alignment)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
 - [A depth stack's gradients: every entry was read at the typical entry's](findings_log.md#2026-11-15--a-depth-stacks-gradients-every-entry-was-read-at-the-typical-entrys)
+- [A parameter's gradient is its uses' mean times their positions over the loss's](findings_log.md#2026-11-15--a-parameters-gradient-is-its-uses-mean-times-their-positions-over-the-losss)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)

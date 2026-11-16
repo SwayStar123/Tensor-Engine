@@ -9,6 +9,7 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
+from ..counts import largest_count
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
@@ -100,6 +101,10 @@ class Concat(Gather, Primitive):
     def position_map(self, op):
         # a positions concat places each part's positions after the previous part's
         return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True, changes=True)
+
+    def position_count(self, op, counts):
+        # joined on a position axis: the parts' sum (the largest); on the batch or a pairwise key axis: their count
+        return super().position_count(op, counts) if op.attrs["along"] == "features" else largest_count(counts)
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum

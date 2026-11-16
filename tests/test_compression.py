@@ -229,8 +229,13 @@ def test_pool_derivation_states_spread_pooling_and_reads_the_compression_axis():
     assert d.issues == [] and SPREAD_POOLING in d.stated
     r = parameterize(d, ADAM)
     assert r["pooled_bias"].init_std is None and r["pooled_bias"].lr == Mono()
-    # gradients through the pooling shrink like 1 / r: Adam's eps follows them
-    assert r["W_v"].eps == Mono.of(width=-1, compression=-1)
+    # a pre-pool weight's T uses each carry g / T of the mean over T / r outputs: its gradient, and Adam's eps, are
+    # the same chain's without the pool (executed in `test_pool_upstream_gradient_does_not_shrink_with_the_block`)
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
+    g.loss(g.linear(g.linear(h, d, "W_v"), g.dim("classes"), "W_out"))
+    assert r["W_v"].eps == parameterize(derive_for(g, ADAM), ADAM)["W_v"].eps
 
 
 # ----- keymask: torch computation --------------------------------------------------------------------------------------

@@ -139,6 +139,16 @@ the early entries' grow as (L/s)^(K/2). Now every gradient is read at the earlie
 embedding and block 1's parameters L^0 at init, measured flat; training an upper bound. Stated, not derived: entries
 below the first (`SMALLER_ENTRIES`), random queries (`RANDOM_QUERY`). Pre-existing: at the training reading the
 typical entry measures -0.43 at step 3 against the engine's -1.
+## 2026-11-15 — A parameter's gradient is its uses' mean times their positions over the loss's
+
+Each loss input is its own mean over its positions, so a use's gradient is the mean over its own positions times
+their count over the loss's: before an r-fold pool, compression^0 (executed), not compression^-1; joined along the
+positions with T more, 1 / (r + 1) (executed exactly). `counts.position_counts` derives the counts (a pairwise tensor's
+is its queries'); `solve.mean_shares` applies them and states `USE_POSITIONS` for a pairwise use, losses at different
+counts, or a count not derived. Gradients through a pool's logits are centred per block: at init their mean over the
+T / r blocks is noise, P_eff^-1/2 above the coherent reading (biases +0.5 to +0.7, logit weights +0.3).
+Open: the logit weights' +1/2 is approached from below at the case's sizes (undeclared); pooled-KV attention's W_z
+reads -1, measures -0.21 (as on master).
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
