@@ -1,6 +1,8 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
+from fractions import Fraction
+
 import math
 
 from .. import rulelang
@@ -170,10 +172,14 @@ class Scale(Primitive):
         return model.tape.scale(xs[0], model.factor(op), name)
 
     def value_number(self, op, numbering, xs, layer):
-        """A fixed factor, the same for every row: a linear map."""
-        from ..tp.atoms import Undecided, each
+        """c x: c the fused factor, exact where it does not move with the width; one that does, a linear map tagged by
+        the op (the same at every row)."""
+        from ..tp.atoms import Undecided, combine, each
         if "table_value" in op.attrs or "buffer" in op.attrs:
             raise Undecided(f"scale {op.output.name}: a fixed table")
+        f = numbering.limit.factor(op)
+        if f.exp == 0:
+            return each(lambda s: combine((Fraction(f.coef), s)), xs[0])
         return each(lambda s: numbering.linear(s, ("scale", op.output.name, layer), False), xs[0])
 
     def kernel(self, op, model, xs, layer, name):

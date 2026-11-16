@@ -84,6 +84,9 @@ def test_the_numbering_folds_the_declared_parities_and_homogeneity():
     assert act("relu", twice) == combine((2, act("relu", a)))
     assert act("relu", minus) == combine((1, act("relu", a)), (-1, a))
     assert act("sigmoid", minus) not in (act("sigmoid", a), combine((-1, act("sigmoid", a))))
+    norm = ("norm", "n")
+    assert vn.nonlinear(norm, twice, odd=True, scale_free=True) == vn.nonlinear(norm, a, odd=True, scale_free=True)
+    assert vn.nonlinear(norm, twice, odd=True) != vn.nonlinear(norm, a, odd=True)     # eps > 0: no scale fold
 
 
 @pytest.mark.parametrize("fn", sorted(name for name, a in ACTIVATIONS.items() if a.odd_part_linear or a.odd))

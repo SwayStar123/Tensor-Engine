@@ -150,9 +150,10 @@ class Numbering:
             parts.append((c * d, ((atom, Fraction(1)),)))
         return combine(*parts)
 
-    def nonlinear(self, tag: tuple, s: Sig, fn: str | None = None, odd: bool = False) -> Sig:
-        """phi(s) for the map ``tag``: activation ``fn``'s declared parities and positive homogeneity (or ``odd``) fold
-        the argument's leading coefficient to 1 before it is interned."""
+    def nonlinear(self, tag: tuple, s: Sig, fn: str | None = None, odd: bool = False, scale_free: bool = False) -> Sig:
+        """phi(s) for the map ``tag``: activation ``fn``'s declared parities and positive homogeneity (or ``odd``, and
+        ``scale_free``: phi(c x) = phi(x) for c > 0) fold the argument's leading coefficient to 1 before it is
+        interned."""
         act = ACTIVATIONS[fn] if fn is not None else None
         zeros = act is not None and act.zero_set is not None
         self.kinks |= act is not None and act.plateau
@@ -163,8 +164,8 @@ class Numbering:
             self.flat.add(self.atom((tag, ()), kinked))
             return self.unit((tag, ()), kinked)
         scale = Fraction(1)
-        if act is not None and act.scale == "homogeneous":
-            scale, s = abs(s[0][1]), combine((1 / abs(s[0][1]), s))
+        if scale_free or act is not None and act.scale == "homogeneous":
+            scale, s = Fraction(1) if scale_free else abs(s[0][1]), combine((1 / abs(s[0][1]), s))
         parts = [a for a, _ in s]
         out = self.unit((tag, s), kinked, parts)
         flip_odd = odd or act is not None and act.odd
