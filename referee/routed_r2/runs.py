@@ -67,6 +67,7 @@ JOBS = {
                      many("norm_trained", [8, 32, 128], 20000, route="norm"),
                      many("norm_trained_adam", [8, 32, 128], 20000, route="norm", opt=("adam", 0.1)),
                      many("raw_trained_adam", [8, 32, 128], 20000, opt=("adam", 0.1))],
+    "norm_adam_eps1": lambda: many("norm_trained_adam_eps1", [32, 128, 512], 20000, route="norm", opt=("adam", 1.0)),
     "mup_tangent": lambda: mup_tangent([16, 64, 256, 512], 64),
 }
 
