@@ -3,9 +3,8 @@
    program is moment free and pseudo-Lipschitz; a jointly pseudo-Lipschitz map's empirical gap between the two
    executions is bounded, by Cauchy–Schwarz in place of Hölder, by the growth budgets of both executions times the
    empirical moments of the scalar and vector gaps. -/
-import TensorEngine.Proofs.Limits.PLMono
-import TensorEngine.Proofs.VardimPL.Moments
 import TensorEngine.Proofs.Programs.NoRank.JointStab
+import TensorEngine.Proofs.VardimPL.ClipError
 import TensorEngine.Proofs.VardimReal.Plus
 
 open MeasureTheory Finset

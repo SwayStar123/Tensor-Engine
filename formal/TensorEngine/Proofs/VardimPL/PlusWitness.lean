@@ -4,7 +4,6 @@
    N(0, 9 (ρ_true / ρ_false) tanh⁸ 1): the energy and the fourth moment (a degree-3 test) depend on the ratio, so
    (ρ_false, ρ_true) = (√2, 1) and (1, 1) give different limits. -/
 import TensorEngine.Proofs.VardimPL.PlusMaster
-import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

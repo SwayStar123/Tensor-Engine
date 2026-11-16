@@ -7,7 +7,8 @@
    g = 1 / √(max μ 0 + ε), ε > 0, by `invSqrt_abs_le`, `invSqrt_lipschitz`), u_j², (u_j - μ_a)² and Σ u_j²
    (`momentFeedback_coord_sq`, `momentFeedback_centred_sq`, `momentFeedback_sum_sq`). -/
 import TensorEngine.Proofs.Limits.PLMono
-import TensorEngine.Proofs.VardimReal.Identified
+import TensorEngine.Proofs.VardimPL.Defs
+import TensorEngine.Proofs.VardimReal.RealRecursion
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
