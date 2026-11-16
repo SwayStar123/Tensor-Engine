@@ -21,10 +21,6 @@ section Indep
 
 variable {β : Type*} [MeasurableSpace β] {n : ℕ} (ρ : Measure β) [IsProbabilityMeasure ρ] {w : β → Fin n → ℝ}
 
-instance : IsProbabilityMeasure (stdPi n) := by
-  unfold stdPi
-  infer_instance
-
 /-- The functional Σ_l e_l w_l(f) of the prefix f and the fresh column e. -/
 def unitFun (w : β → Fin n → ℝ) (p : β × (Fin n → ℝ)) : ℝ := ∑ l, p.2 l * w p.1 l
 
