@@ -27,13 +27,13 @@ SELECTION, REPEATS = Flag("selects_entries"), Flag("repeats_entries")
 
 REPRESENTATIVE_SELECTION = Stated(
     "representative selection",
-    "a selection's kept entries have a mean square of the whole input's order (claims.SELECT_FORWARD): not a slice or "
-    "gather holding a vanishing or a dominant share of the input's energy",
+    "the kept entries of the input and of its change have a mean square of the whole's order (claims.SELECT_FORWARD): "
+    "not a slice or gather holding a vanishing or a dominant share of the energy",
     consequence=("select_forward",))
 NONCANCELLING_COPIES = Stated(
     "noncancelling repeated copies",
-    "a gather taking an entry several times (a fixed index table, so a bounded number of times): no cancellation "
-    "among a repeated index's copies, whose gradients its backward adds (claims.SELECT_BACKWARD_SCATTER)",
+    "a gather taking an entry several times: each entry taken a bounded number of times (implied by a recorded fixed "
+    "table) and no cancellation among its copies, whose gradients its backward adds (claims.SELECT_BACKWARD_SCATTER)",
     consequence=("select_backward_scatter",))
 
 
@@ -44,8 +44,7 @@ def repeats_entries(op) -> bool:
     if not attrs.get("slice"):
         return False
     if "position_index" in attrs:
-        index = attrs["position_index"]
-        selector = index[1] if isinstance(index, tuple) else index
+        selector = attrs["position_index"][1]
         if isinstance(selector, (Integral, slice)):
             return False
         entries = np.asarray(selector)
@@ -247,7 +246,8 @@ class Reshape(Gather, Primitive):
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
               position_index=None) -> Tensor:
-        """Select fractional feature ranges or positions, then regroup into the output dimensions."""
+        """Select fractional feature ranges or positions (``position_index``: (axis, selector)), then regroup into the
+        output dimensions."""
         attrs = {} if select is None else {"select": dict(select)}
         if position_index is not None:
             attrs["position_index"] = position_index

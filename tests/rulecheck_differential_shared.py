@@ -457,7 +457,7 @@ def selections_graph() -> Graph:
     g = Graph()
     width, out = g.dim("width", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
-    index = {"one": (1, 0), "range": (1, slice(0, 2)), "strided": slice(None, None, 2), "distinct": (1, [0, 2]),
+    index = {"one": (1, 0), "range": (1, slice(0, 2)), "strided": (1, slice(None, None, 2)), "distinct": (1, [0, 2]),
              "repeated": (1, [0, 0, 2]), "mask": (1, [True, False, True, False])}
     parts = [g.slice(h, (width,), name, position_index=selector) for name, selector in index.items()]
     for k, part in enumerate(parts):

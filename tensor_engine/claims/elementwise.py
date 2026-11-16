@@ -1230,8 +1230,10 @@ SELECT_FORWARD = Claim(
                "m ms(out) = sum_j c_j x_j^2, c_j the number of times entry j is selected (0 or 1 for a slice, any "
                "count for a gather with repeats). The rules read [x]: the selected entries' mean square is of the "
                "whole input's order. The selection does not decide that (a slice holding all the energy has a larger "
-               "scale, one holding none a smaller): the reading rests on the stated premise "
-               "(`reshape.REPRESENTATIVE_SELECTION`). Deterministic."),
+               "scale, one holding none a smaller). A reshape's reading rests on the stated premise "
+               "`reshape.REPRESENTATIVE_SELECTION`. The concat backward's rests on its own premises: g = W^T delta's "
+               "rows exchangeable at init (`RANDOM_BACKWARD_INDEPENDENCE`), `CONTRACTED_CONCAT_AXIS` and "
+               "`INPUT_PROPORTIONAL_UPDATE` in training. Deterministic."),
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
@@ -1250,8 +1252,8 @@ SELECT_BACKWARD_SCATTER = Claim(
     statement=("The backward of a selection of m output entries from n input entries scatter-adds each output "
                "gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. The rules read "
                "g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)): read for a gather that may "
-               "repeat an index, whose copies' gradients add; with a fixed index table each entry is taken a bounded "
-               "number of times, so it holds when there is no cancellation among a repeated index's copies, the "
+               "repeat an index, whose copies' gradients add. It holds when each entry is taken a bounded number of "
+               "times (implied by a recorded fixed index table) and there is no cancellation among its copies, the "
                "stated premise (`reshape.NONCANCELLING_COPIES`). Selections taking each entry at most once read "
                "`reshape_backward_scatter`."),
     terms=((('g', F(1)), ('output_size', F(1, 2)), ('input_size', F(-1, 2))),),

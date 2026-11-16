@@ -695,7 +695,7 @@ def reshape_backward_scatter_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
-/-- A selection of entries as executed (`Ops.reindex sigma x` for any sigma: entry i is x[sigma i]) has m ms(out) = sum_j c_j x_j^2, c_j the number of times entry j is selected (0 or 1 for a slice, any count for a gather with repeats). The rules read [x]: the selected entries' mean square is of the whole input's order. The selection does not decide that (a slice holding all the energy has a larger scale, one holding none a smaller): the reading rests on the stated premise (`reshape.REPRESENTATIVE_SELECTION`). Deterministic.
+/-- A selection of entries as executed (`Ops.reindex sigma x` for any sigma: entry i is x[sigma i]) has m ms(out) = sum_j c_j x_j^2, c_j the number of times entry j is selected (0 or 1 for a slice, any count for a gather with repeats). The rules read [x]: the selected entries' mean square is of the whole input's order. The selection does not decide that (a slice holding all the energy has a larger scale, one holding none a smaller). A reshape's reading rests on the stated premise `reshape.REPRESENTATIVE_SELECTION`. The concat backward's rests on its own premises: g = W^T delta's rows exchangeable at init (`RANDOM_BACKWARD_INDEPENDENCE`), `CONTRACTED_CONCAT_AXIS` and `INPUT_PROPORTIONAL_UPDATE` in training. Deterministic.
     Used by: rules.forward / rules.delta (a selection, `Reshape` with `slice`: a feature slice, an index select, a position gather) and the concat backward (each part's slice of g): [x] / [dx].
     Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def select_forward_identity : Prop :=
@@ -708,7 +708,7 @@ def select_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)): read for a gather that may repeat an index, whose copies' gradients add; with a fixed index table each entry is taken a bounded number of times, so it holds when there is no cancellation among a repeated index's copies, the stated premise (`reshape.NONCANCELLING_COPIES`). Selections taking each entry at most once read `reshape_backward_scatter`.
+/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)): read for a gather that may repeat an index, whose copies' gradients add. It holds when each entry is taken a bounded number of times (implied by a recorded fixed index table) and there is no cancellation among its copies, the stated premise (`reshape.NONCANCELLING_COPIES`). Selections taking each entry at most once read `reshape_backward_scatter`.
     Used by: rules.backward (a selection: scatter-add the output gradient into the input).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def select_backward_scatter_identity : Prop :=

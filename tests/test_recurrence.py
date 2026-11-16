@@ -954,7 +954,7 @@ def _use_pairs(keys):
 def _use_declared():
     g, x = _use_graph((("d", {"width": 1}),), seq=ONE)
     h = g.linear(x, g.dim("h"), "W_in", uses=Mono.of(seq=1))
-    a = g.act(g.slice(h, h.dims, "strided", position_index=slice(None, None, 2)), "relu", "a")
+    a = g.act(g.slice(h, h.dims, "strided", position_index=(1, slice(None, None, 2))), "relu", "a")
     g.loss(g.linear(a, g.dim("out"), "W_out"))
     return g
 
@@ -1072,7 +1072,7 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
                                          MLP_PARAMS),
     "per-op uses, then an unrecorded slice": (_use_declared, MLP_PARAMS),
     "strided slice, no layout": (lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
-        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=slice(None, None, 2))), MLP_PARAMS),
+        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=(1, slice(None, None, 2)))), MLP_PARAMS),
     "growing heads": (lambda: _use_heads({"width": 1}), {"W_in"}),
     "fixed heads": (lambda: _use_heads({}), set()),
     "pool over a growing block": (_use_pool, {"W_in", "W_logits", "blocked_bias", "W_out"}),
