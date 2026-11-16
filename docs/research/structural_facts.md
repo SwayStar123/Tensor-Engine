@@ -97,11 +97,11 @@ points: a witness that it is not identically zero) or *open*. Liveness reads *ca
    instance. They need an op-local probe: the op executed alone at sizes its own dims make consistent. That probe is
    phase 3's prerequisite and its shape dependence is new; a fact holds at the probe's sizes only (below).
    `changes` (f(x₁) − f(x₀)) needs value numbering of whole subexpressions so unchanged ones cancel exactly.
-3. **Dense gradient support** (phase 2, as a check). The premise is checked on the model (O11): every coordinate of each
-   parameter stating it is witnessed *nonzero* by a whole-model backward at generic points, and none is proved *zero*
-   by liveness with the derived demand. Lookups read every column at the dense generic inputs. Deciding *where* the
-   dense entry law applies (`gradient_support`: full, columns, or none for a routed member, a slice, an unread
-   attribute) stays declared until phase 3: a routed member's support depends on the selection.
+3. **Dense gradient support** (phase 2, the proof half of O11's check). `validate.dense_gradient_support` witnesses
+   coordinates statistically; it refutes only where liveness (the derived demand, or its invariance pass) proves
+   coordinates dead on the same build, and reads zeros at every seed that no proof backs as partial (an init's or the
+   data's zero, an algebraic cancellation). Deciding *where* the dense entry law applies (`gradient_support`: full,
+   columns, or none for a routed member, a slice, an unread attribute) stays declared until phase 3.
 4. **Absorption.** A change of operand k is absorbed exactly iff the JVP with only tangent k varying is *zero*. The
    refuted cases are equalities between entries upstream (lerp of equal operands; values equal at every key), so the
    leaves need relations: value numbers (`Step.same`) and copy labels per axis. Cancellation invariances (a softmax's

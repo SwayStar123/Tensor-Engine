@@ -219,7 +219,7 @@ class Linear(Primitive):
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
@@ -382,7 +382,7 @@ class Linear(Primitive):
         p, out = op.param, sweep.out
         if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
             return None
-        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)     # coherent along some dim
         steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
         return "gaussian" if _selects(op) or steady else None
 
@@ -428,9 +428,13 @@ class Linear(Primitive):
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
-            reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
+            # its weight's entries are independent: terms correlate only through a shared mean, along every summed dim
+            grown = tuple(d for d in summed_side(op) if provenance.grows((d,)))
+            shares = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
+            reason = f"input shares source {p.name}" if shares else f"input independent of {p.name}"
+            coherent = grown if shares else ()
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
+                                                                 reason))
             return {}                                          # an LLN limit is deterministic
         y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
         if not after:

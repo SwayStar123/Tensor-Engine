@@ -3,12 +3,111 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
+
+`validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
+`qkv.bias`: coordinates 8–15 of 24 (the key slice) are exactly zero at every seed, above the float rounding witness.
+A key bias adds q·b_k to every score of a row, which softmax removes, so its gradient is structurally zero for every
+input. The engine states dense support for the whole fused bias; its batch-law, range and onset reads count those
+coordinates as receiving signal. Not yet resolved in theory: per-slice gradient support of a fused parameter.
+## 2026-11-16 — Any sum into no growing dim dilutes its reads, not only a contract
+
+The same score summed as `(q * k).sum(-1)` read k undiluted (derived 1 vs executed 0.49): dilution lived in
+`Contract.lineage`. `provenance.summed_reads` now marks it for every op from its summed links (`rules.summed_links`)
+and output dims, before the op's lineage rule: a feature reduction and a mix as a contract (each entry in O(1) terms
+of a linear or bilinear sum, mean or sum alike); a linear map's input is read only through its norm, its weight's use
+is a new source. Reads through a fixed-size input's norm are not diluted (one entry moves every term). The premise
+missed a common factor: `z · (z sum(z))` = sum(z)|z|² is odd under z's source only through the diluted sum(z), so it
+read CLT (n vs the true n^3/2, `test_claims_attention`). `product_coherence` now reads the oddness with the diluted
+factors held fixed: even in a source an operand reads only diluted, mixed in one it also reads otherwise. Derivation
+golden unchanged.
+
 ## 2026-11-15 — A hand demand rule placed OLMoE's dead padding row on the wrong entries
 
 `linear.demand` zeroed the padding entry of a column lookup through its stored layout; on OLMoE's traced embedding
 (`execution_transpose`, a parameter view) it called 8 live entries of column 1 dead and the padding row live: an
 unsound zero in `lint`'s dead finding. The demand derived from the executed definition (`structural`, O13 phase 2)
 finds the padding row exactly, as autograd does at generic points (`tests/test_lint_demo.py`, `OLMOE_PADDING`).
+
+## 2026-11-15 — A read through a fixed number of width sums does not make a product coherent
+
+`first = softmax(q·k) source` reads k only through scores summed over the width, yet `product_coherence` counted that
+spread read as k shared along the width and read `first · k` coherent (0 vs executed −0.53; master's −½ was right).
+One entry of k moves such a sum, and any non-saturating function of a fixed number of them, by O(n^-1/2) relative, so
+its terms' mean adds at most N·m^-1/2 ≤ √N (m ≥ N summed terms): the CLT size. The non-saturating premise is
+stated where a dilution leaves a dim CLT (`DILUTED_READS`, `Contraction.diluted`). `Contract.lineage` marks the sources
+a fixed-count contract reads at distinct entries along its growing dims (`lineage.diluted`, the summed width
+exponent); `product_coherence` leaves those pieces out of its shared test when they cover all its summed terms. Not
+a re-concentration: a sum over a growing count of statistics is not diluted (spread pieces are repeated along it).
+The first-step constant still refuses (`correlated_operands` reads the meeting); derivation golden unchanged.
+
+## 2026-11-15 — A product's per-dim CLT needs a source no two terms differing along the dim share
+
+The per-dim verdict of a contract or mix (`provenance.product_coherence`) reads a dim CLT only where the product is
+odd under a source whose entries no two terms differing along it read: a flip of one term's entries then fixes the
+other. Three under-statements of the per-axis verdict (break-it review), each now executed-bounded:
+- copies only counted repeats of a fixed-size frame axis: a repeat of a growing frame (k ~ √n entries over n) read CLT
+  (½ vs executed ¾). The dropped set is now everything `lineage.repeated_along` finds along the dim, over both
+  operands' lineages together (a spread piece too); `apart`'s renamed sources are renamed in the lineage where the two
+  read disjoint entries, so a packed projection's halves stay CLT.
+- `Bias.init_parity` records W x + β (β read once, broadcast along c) odd under W by a joint flip with β; dropping β
+  as a copy along c left "odd under W" (0 vs ~½). An operand whose lineage reads a source shared along the dim that
+  its parity omits is no longer read odd along it.
+- mix factorised E[w_i x_i w_j x_j] = E[w_i w_j] E[x_i x_j], valid only for independent sides: weights T and values
+  T·R (R copied along b) read c and b CLT (1 vs 1.5). Sides sharing an unnormed source take the product test alone.
+Also: z · (z Σz) (`test_a_contract_of_one_source_keeps_its_unproved_moments_stated`) was read CLT (1 vs its true 3/2,
+under premises); it now reads coherent, exact. A partly coherent contract keeps its CLT part's premises
+(`CONTRACT_FORWARD_*`, `GIVEN_INPUT`); a contract or mix over a fixed dim alone had dropped them (and
+`ORTHOGONAL_TERMS`) since the per-axis change (ONE == ONE). A supplied `init_coherent` names summed dims
+(`rules.summed_dims`, from `axis_links`, each as often as summed), all growing ones for a linear or delta rule. The
+derivation golden is unchanged.
+
+## 2026-11-15 — Rope reads each entry and its pair, not its whole input
+
+Executed rope (rotate-half) makes entry i of the rotary dim read i and i ± d/2 at its own coordinates elsewhere.
+`lineage.paired` says so (own pieces: halves placed onto each other; spread pieces widened to their pair's region),
+replacing the spread. `repeated_along` no longer counts two own pieces of one frame read along the axis by one map, or
+two spread pieces of one region and coupling, as a repetition (each alone reads distinct entries / reads as one does).
+Rope over independent heads, a fixed-head norm, then a sum over heads: 0.5 (executed 0.5; was 1); rotated copies stay
+1, a rotated self product over the rotary dim stays coherent, x + rope(x) still meets. Derivation golden unchanged.
+
+## 2026-11-15 — A sum's init coherence is per summed dim: C√B sums derive, a copied weight's contract no longer under-states
+
+A summed dim is read CLT only where any two terms differing along it (whatever their other summed coordinates) are
+uncorrelated; a shared nonzero mean makes every dim coherent; then Var(Σ) ≤ σ² Π_coh n² Π_CLT n. Each `Contraction`
+records its coherent dims and the rules read an aligned sum over them of CLT sums over the rest. Executed over (c, b)
+growing together, terms copied along c and distinct along b (`test_a_sum_over_a_copy_axis_and_a_clt_axis_...`):
+feature_reduce and mix 2 → 3/2, contract (relative) 1 → 1/2, all = executed; controls (copies along both, a relu's
+shared mean, distinct entries) unchanged. Two findings on the way:
+- `lineage.repeated_along` required off-axis overlap on every other axis; for a multi-dim sum the other summed axes
+  are free (pairs differ along them too): now a parameter.
+- a `contract` of `W u` with `u` copied along c read c CLT through `u`'s source, which `W u`'s lineage does not record
+  (a Gaussian product reads its input only through its Gram): under-stated 0 vs executed ½. A source no operand's
+  lineage reads no longer certifies CLT along any dim. Cost: `Wx · Wy` of one W on inputs of odd product is read
+  coherent (an over-statement; its CLT comes from the Gaussian rows).
+- a linear's weight entries are independent: its terms correlate only through a shared mean, so its verdict is uniform
+  (the premise that a linear over a copy in-dim is C√B is wrong: it is √(C B), executed).
+## 2026-11-15 — The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment
+
+Todo O9. **The −0.32 row.** `moe_block("sqrt_softplus", shared_act=None)` along g (Adam, training reading, step 51,
+g = 1..32, 6 seeds): the routed change measures g^−0.46 ± 0.015 (−0.48 with the softplus shared expert). The engine's
+0 is the weights' change summed aligned (`route.WEIGHTS`; ablating the rule's terms moves it only with WEIGHTS); the
+members' own changes add uncorrelated (local channel, g^−½). Measured at the route: the members' term is 7–18× the
+weights' and goes as g^−0.49, so it sets the slope. Two causes, neither recorded by the derivation:
+- the terms' ratio at the base is a base constant: W_router's lr ×10 / ×30 / ×100 gives −0.33 / −0.27 / −0.22 to
+  −0.29 (the recorded −0.32, settings not logged, matches ×10); ×1000 diverges;
+- the weights' term itself goes as g^−0.2 to −0.3, not g^0, even where it dominates: its off-gradient part (5–7× the
+  along part) adds nearly uncorrelated, and ⟨ĝ, v_e⟩²/(|v_e|²/D) = 1.0 (random labels build no alignment), so the
+  training reading's aligned weights are unattained.
+No exponent bug (`test_training_routed_change_along_granularity_is_below_its_unattained_reading`, slow).
+
+**c.** The routed product's cross-member correlation ρ (count 1 + ρ (k − 1)), unnormalised, init reading, lr 0.1, 8
+seeds (held-out seeds 5000+, 16): D = 2: 0.12 ± 0.04 / 0.052 ± 0.015 at k = 8 / 32 (0.11 / 0.061); D = 8:
+0.027 ± 0.014 / 0.012 ± 0.003 (0.013 / 0.013); D = 32: 0.017 ± 0.006 / 0.0071 ± 0.0009 (0.012 / 0.0087). Dρ at
+k = 32 is 0.12 / 0.10 / 0.28 (held-out; D = 32 vs 8 differ by 7σ): no one c fits ρ = c/D. At D = 2 the shared stream's
+change carries it (embedding and norm frozen: ρ ≈ 0). c ≈ 1/16 (the law 1 + c k / D fitted to the count's slope
+over k = 2..64 at D = 2; the direct ρ above gives c = 0.10–0.24 under that law) is marked fitted, pending derivation
+in `ALIGNED_ROUTED_PRODUCT`; no rule reads it. Posed to gpt-6-pro (P59).
 
 ## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
 

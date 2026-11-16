@@ -105,11 +105,6 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (ho : op.over = some o) (hf : ctx.factor = some k) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * n N ^ 2 * qx N * qy N)) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | contractCoherent {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {o : Exp} {k : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "contract")
-      (hcoh : initCoherent op ctx.assumptions = true) (ho : op.over = some o) (hf : ctx.factor = some k)
-      (hkk : Upper A r kk k) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
-      (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * n N ^ 2 * qx N * qy N)) :
-      FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
   | softmax {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "softmax") (hkeys : op.keys = some kx)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N * n N ^ 2 ≤ K) :
       FwdHypPrim A r op p ctx (qx :: rest) qz

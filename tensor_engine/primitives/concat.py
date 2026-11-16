@@ -146,7 +146,7 @@ class Concat(Gather, Primitive):
                              f"({', '.join(map(str, parts))}) as {lead}")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):

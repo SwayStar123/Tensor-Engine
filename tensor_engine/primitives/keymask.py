@@ -76,7 +76,7 @@ class Keymask(Primitive):
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
 
     builders = ("keymask",)

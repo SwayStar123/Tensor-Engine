@@ -185,6 +185,10 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
     assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
+    _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
+    failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
+    assert failed["stated"][target.name]["failures"] == {"op": "row 3 non-finite"}
+    assert f"| {target.name} | refuted | op (row 3 non-finite) | 1 |" in reach.report({MODEL: failed}, golden_only=True)
     run = reach.run_check("stub_check", MODEL, None)
     for runs in ({target.name: reach.run_check("stub_check", "grid:another model", None)},
                  {target.name: replace(run, check="conformance")}):
@@ -510,13 +514,15 @@ def _exp_of_data() -> Graph:
 
 
 def test_undeclared_data_facts_count_unchecked():
-    """Uniform ids and bounded dense entries are facts of data the derivation is not given: stated, so unchecked."""
+    """Uniform ids and bounded dense entries are facts of data the derivation is not given: the first's check reads
+    no undeclared ids, the second is stated; both unchecked."""
     _, ids = reach.analyse(MODEL)
     d = derive_for(_exp_of_data(), ADAM)
     dense = _assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
-    for data, name in ((ids, "uniform ids"), (dense, "bounded data entries at x")):
-        assert data["stated"][name]["rung"] == data["stated"][name]["status"] == Rung.STATED.value
+    for data, name, status in ((ids, "uniform ids", "unmeasured"), (dense, "bounded data entries at x", "stated")):
+        assert data["stated"][name]["status"] == status
         assert reach.unchecked(data) == reach.unchecked(_without(data, name)) + 1
+    assert set(ids["stated"]["uniform ids"]["unmeasured"].values()) == {"ids are not declared data"}
 
 
 def _norm_mlp(eps: float) -> Graph:
@@ -609,15 +615,19 @@ def _availability(data: dict) -> dict:
 
 
 def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
-    """``control``'s check reads ``status``: unchecked in its report row and the totals, one more than the confirmed
-    model's, which a tool counting availability would not see."""
+    """``control``'s norm eps check reads ``status``: unchecked in its report row and the totals, one more than the
+    confirmed model's per checkable assumption it confirms and the control does not (the eps one among them); a tool
+    counting availability would see none of the control's unconfirmed checkable ones."""
     eps = NORM_EPS_DOMINANCE.name
     assert confirmed["stated"][eps]["status"] == "checked" and control["stated"][eps]["status"] == status
     assert control["stated"][eps]["rung"] == Rung.CHECKABLE.value
+    lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
+               and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items())
     dump = {"control": control, "confirmed": confirmed}
-    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + 1
-    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + 1
-    assert reach.unchecked(_availability(control)) == reach.unchecked(control) - 1
+    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + lost
+    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + lost
+    unseen = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked" for a in control["stated"].values())
+    assert reach.unchecked(_availability(control)) == reach.unchecked(control) - unseen
 
 
 @pytest.mark.parametrize("path", ["shipped", "module"])

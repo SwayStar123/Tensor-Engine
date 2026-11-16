@@ -21,6 +21,7 @@ from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES,
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph, total_size
 from tests.patching import patch_claim
+from tests.coherence import coherent
 
 N = Mono.of(width=1)
 X_A, X_B = Mono.of(width=F(1, 2)), Mono.of(width=F(-1, 2))    # distinct input scales, so a and b are told apart
@@ -100,7 +101,8 @@ def test_contract_forward_matches_rule():
 
 @pytest.mark.parametrize("n", [2, 3])
 def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
-    """Execute z . (z sum(z)); integrate its Gaussian moments exactly despite noncoherent parity."""
+    """Execute z . (z sum(z)); integrate its Gaussian moments exactly despite noncoherent parity. The lineage reads it
+    coherent (z sum(z) reads z's source at every coordinate), the true 3/2; read CLT, it rests on its premises."""
     from itertools import product
     from math import prod
     from types import SimpleNamespace
@@ -122,7 +124,8 @@ def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
     b = graph.mul(z, copied, "b")
     score = graph.contract(z, b, width, "score")
     graph.loss(score)
-    assert not next(c for c in provenance.init_coherence(graph) if c.op == score.name).coherent
+    verdict = next(c for c in provenance.init_coherence(graph) if c.op == score.name)
+    assert verdict.coherent == verdict.over == (width,)
     for tensor in (z, total, copied, b):
         assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
     reading_ctx = _Ctx(rules.Assumptions(init_coherent=()))
@@ -429,8 +432,7 @@ def _shared_block() -> Graph:
 
 def test_shared_projection_scores_are_derived_coherent():
     from tensor_engine.provenance import init_coherence
-    coherent = {c.op for c in init_coherence(_shared_block()) if c.coherent}
-    assert coherent == {"scores"}
+    assert {c.op for c in init_coherence(_shared_block()) if c.coherent == c.over} == {"scores"}
     assert not any(c.coherent for c in init_coherence(_block()))
 
 
@@ -440,7 +442,7 @@ def test_coherent_contract_uses_the_diagonal_claim(monkeypatch):
     a, b = op.inputs
     assert a is not b
     size = total_size(op.attrs["over"])
-    ctx = _Ctx(rules.Assumptions(init_coherent=(op.output,)))
+    ctx = _Ctx(rules.Assumptions(init_coherent=((op.output, tuple(d.name for d in op.attrs["over"])),)))
     (claimed,) = CONTRACT_SELF_DIAGONAL.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
     assert rules.forward(op, [X_A, X_B], None, ctx) == [claimed] == [X_A + X_B + N + FACTOR]
     assert rules.forward(op, [X_A, X_B], None, _Ctx(rules.Assumptions(init_coherent=()))) ==         CONTRACT_INIT_FORWARD.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
@@ -456,7 +458,7 @@ def test_shared_projection_derivation():
     from tensor_engine import SGD, derive_for
     from tests.tp_models import attention_graph, unit
     d = derive_for(unit(lambda: attention_graph(shared_qk=True, scale_heads=False), "scores")(), SGD)
-    assert d.assumptions.init_coherent == (d.graph.tensors["scores"],)
+    assert d.assumptions.init_coherent == coherent(d.graph, "scores")
     assert d.factors["scores"] == Mono.of(width=-1)
     assert d.forward["scores"] == Mono()
 

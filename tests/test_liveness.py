@@ -633,7 +633,7 @@ def test_assumptions_naming_dead_tensors_are_dropped_with_them():
     graph, dead = _chain_with_dead_linear(True)
     reference = derive(_chain_with_dead_linear(False)[0])
     for field in ("init_coherent",):
-        d = derive(graph, Assumptions(**{field: (dead,)}))
+        d = derive(graph, Assumptions(**{field: ((dead, tuple(d.name for d in dead.producer.inputs[0].dims)),)}))
         assert getattr(d.assumptions, field) == ()
         assert d.scales == reference.scales
     d = derive(graph, Assumptions(depth_tied=(dead.name,), copy_common=(dead.name,), grown_starts=(dead.name,),
