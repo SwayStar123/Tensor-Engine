@@ -736,6 +736,12 @@ class Transform:
     # different uses add (`step_constants.ParamStep.coupling`)
     spectral = False
 
+    def singular_value_rules(self):
+        """Where its executed step is exactly U f(s / (|G|_F + eps)) V^T of its filtered state G (thin SVD U s V^T):
+        the rules declaring f (`newton_schulz.OrthogonaliserRules`: its ``singular_value_map`` and
+        ``universal_damping``); None otherwise. A wrapper's step is its own: not forwarded."""
+        return None
+
     def first_step(self, law, betas) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
@@ -2098,6 +2104,9 @@ class Orthogonal(Transform):
                              "polar branch applies")
 
     spectral = True
+
+    def singular_value_rules(self):
+        return self.orthogonaliser.rules     # `execute`: the orthogonaliser of the filtered momentum, nothing after
 
     @property
     def orthogonalised(self) -> Expression:

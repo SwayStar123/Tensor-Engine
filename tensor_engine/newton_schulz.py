@@ -129,7 +129,11 @@ def _rank_cut_violation(a, b) -> float:
     return 2 * min(a.shape) * abs(taus[0] - taus[1])
 
 
-QUINTIC_DECREASING_AT = Fraction(1, 160)            # q'(1/160) < 0 for the executed singular-value map q (claim quintic_deriv_rational)
+# eps_0 >= 301 makes the quintic's mean susceptibility PSD for any centred law: |q'(t) - A| <= A K0 t^2 on [-1, 1]
+# (A = a^5, K0 < 90000) gives sym J >= (A / sigma) [eps_0 / (1 + eps_0)^2 - K0 / eps_0^3] (pro answer P92 (9.4)-(9.8),
+# refereed; claim ns_universal_damping_301 proves its scalar core)
+QUINTIC_UNIVERSAL_DAMPING = 301
+QUINTIC_DECREASING_AT = Fraction(1, 160)   # q'(1/160) < 0, q the executed singular-value map (claim quintic_deriv_rational)
 QUINTIC_WITNESS = (Fraction(1, 200), Fraction(1, 125))     # A = diag(1, x), B = diag(1, y)
 
 
@@ -172,24 +176,26 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "derives no such form from structure); iid isotropic entries (P91 (55); tr J > 0 in Lean, claim "
         "post_filter_muon_susceptibility_trace); near-isotropic, ||Sigma / v - I||_F <= 1/4 for some v, 2 <= h <= 1000, "
         "eps = 0 (P82 Thm 7); eps / sqrt(tr Sigma) >= 301 for any centred law (P92 (9.8); claim "
-        "ns_universal_damping_301, being formalised). Everything else is premised, per layer. False for independent "
+        "ns_universal_damping_301, its scalar core in Lean). Everything else is premised, per layer. False for independent "
         "entries and for two-sided Kronecker Sigma (the K-FAC form E[delta delta^T] (x) E[x x^T], separable V = a c^T "
         "by bi-orthogonal equivariance): a 513x513 independent-entry array has j_11 in (-0.003, -0.002) (P91, "
         "exact-integer certificate); separable V at 1001x1001, condition number 37.6 per side, has j_00 = -0.112 +- "
         "0.019 (numerical, P91-P93 referee). Concentrated cross-star arms put two normalised singular values where "
         "h(u) = sqrt(u) q(sqrt(u)) decreases: h' < 0 on 11 intervals of (0, 1], h'(1/2) < 0 (claim "
-        "quintic_h_deriv_rational, being formalised). Also false at 2x2 for vec(I) vec(I)^T / 2 + I / 1000 (P82 Thm 9, "
+        "quintic_h_deriv_rational). Also false at 2x2 for vec(I) vec(I)^T / 2 + I / 1000 (P82 Thm 9, "
         "exact integers). Effective rank is no proxy: Gaussian factors of rank 2 are indefinite in 34/34 draws, rank 3 "
         "in 13/34, rank >= 4 positive in 154/154, but the quaternion (rank 4) and octonion (rank 8) laws are negative "
         "(numerical, referee). Damping: the 2x2 rank-2 limit is negative at eps / sqrt(tr Sigma) in (0, 0.011), "
         "(0.21, 0.71), (2.36, 10.7) and (48.3, 66.7), so a reading holds only at its executed eps. Checked per layer at "
         "the base shape by `validate.mean_susceptibility` (numerical, on the fitted law F F^T + lambda P at the "
-        "executed eps, participation ratio and damping window reported as flags; eps / sqrt(tr Sigma) >= 301 "
-        "confirms by proof). Every proof reads iid gradients with a deterministic mean; in training the "
+        "executed eps, P93's one-SVD operator, participation ratio and damping reported as flags; eps / sqrt(tr "
+        "Sigma) >= `QUINTIC_UNIVERSAL_DAMPING` confirms by proof). Every proof reads iid gradients with a "
+        "deterministic mean; in training the "
         "filtered mean H x_{t-j} carries the iterate's own noise, correlated with the noise in the same filter window "
         "(P94 referee G3), which none covers.",
         special_cases=("post_filter_muon_susceptibility_trace", "quintic_ge_linear", "quintic_iterate_bound",
-                       "linear_filter_susceptibility"), check="mean_susceptibility"),
+                       "linear_filter_susceptibility", "quintic_h_deriv_rational", "ns_universal_damping_301"),
+        check="mean_susceptibility"),
     unit_dimension=QUINTIC_VECTOR_MONOTONICITY)
 QUINTIC_RESPONSE_WINDOW = ResponseWindow(
     0.465, 0.206, "about +0.07 (Nesterov 0.95: +0.071, +0.067, +0.079 at A / sigma 0.1; +0.043 at 0.025)", Stated(
@@ -302,6 +308,8 @@ class OrthogonaliserRules:
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
     unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
+    # eps_0 = eps / sqrt(E |G|_F^2) at or above which sym E D O(G) is PSD for any centred law of G (None: none proved)
+    universal_damping: float | None = None
 
 
 class Orthogonaliser(Choice):
@@ -326,7 +334,7 @@ RULES = {
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
-        flat_spectrum=True),
+        flat_spectrum=True, universal_damping=QUINTIC_UNIVERSAL_DAMPING),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
