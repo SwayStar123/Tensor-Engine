@@ -2,7 +2,7 @@
 import math
 
 from .. import provenance, rulelang
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
@@ -75,12 +75,13 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
     valid = valid.expand_as(indices)
     if not bool(valid.any(-1).all()):
         raise LimitRefusal("max pooling has an all-padding window (-inf), requiring a structural output mask")
-    candidates = Series()
+    def gathered(c):
+        return physical(c.expand(shape)).flatten(2).unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
+    candidates = Series(floor=value.floor and value.floor.mapped(gathered, [shape]))     # its incomplete orders decide nothing
     for e, term in value.items():
-        flat = physical(term.coef.expand(shape)).flatten(2)
-        candidates.add_term(e, flat.unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices), {})
+        candidates.add_term(e, gathered(term.coef), {})
     if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):
-        raise ValueError("max pooling over a non-finite entry has no limit selection")
+        raise LimitRefusal("max pooling over a non-finite entry has no limit selection")
     chosen, ties = topk_mask(candidates, 1, -1, indices.shape, valid)
     position = chosen.to(torch.int64).argmax(-1, keepdim=True)
     orders = sorted(candidates.terms, reverse=True)
@@ -90,7 +91,7 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
         every = torch.arange(indices.shape[-1]).expand(indices.shape)
         _, first, _ = _compare(keys, position, every)
         used = {orders[i] for i in first[..., 0, :][valid].unique().tolist() if i < len(orders)}
-    selection = Series({e: term for e, term in value.items() if e in used})
+    selection = Series({e: term for e, term in value.items() if e in used}, value.floor)
     return indices.gather(-1, position).squeeze(-1), out_shape, selection, ties
 
 
@@ -149,7 +150,8 @@ class SpatialPool(Reshape):
         input_shape = reduction_shape(x, name, input_shape)
         reduced = fixed_reduction_dims(x, (2, 3), name, input_shape)
         if any(dim in x.dims for dim in reduced):
-            raise ValueError(f"{name}: spatial_pool feature-axis reduction is not represented in output dimensions")
+            raise DerivationError(f"{name}: spatial_pool feature-axis reduction is not represented in output "
+                                  "dimensions")
         if (len(input_shape) != 4 or input_shape[0] != "batch"
                 or factors(input_shape[1]) != x.dims):
             raise ValueError(f"{name}: spatial_pool unverified reduction layout for {x.name}; "
@@ -212,10 +214,10 @@ class SpatialPool(Reshape):
         return _pool(config.pop("kind"), xs[0], config)
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
+        raise DerivationError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: spatial pooling requires first-step gradient statistics")
+        raise DerivationError(f"{op.output.name}: spatial pooling requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         model.validate_axes(xs[0], op.inputs[0], op, name)

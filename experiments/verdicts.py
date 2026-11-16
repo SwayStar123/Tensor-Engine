@@ -15,6 +15,7 @@ import numpy as np
 from scipy import integrate, special, stats
 
 from experiments import quantiles
+from experiments.looks import look_level, look_schedule
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.validate import t_isf
@@ -534,6 +535,29 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
                                          thresholds[side]))
     return {"slope": None if None in optima else float(a @ optima), "bounds": bounds,
             **drift_verdicts(bounds, tolerance), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
+
+
+DRIFT_LOOKS = tuple(look_schedule(24, 96))
+"""PROTOCOL 2.1's registered looks (n0 24, cap 96): each arm's compared seeds 2..n + 1 at look k."""
+
+
+def drift_levels(look):
+    """The shares look ``look`` (from 0) spends of each DRIFT_LEVELS share (`looks.look_level`)."""
+    return {share: look_level(level, look) for share, level in DRIFT_LEVELS.items()}
+
+
+def drift_seeds(look):
+    """The compared seeds look ``look`` reads."""
+    return range(2, DRIFT_LOOKS[look] + 2)
+
+
+def drift_look(curves, axis, tolerance, look):
+    """`optimum_drift` at registered look ``look``'s levels (`drift_levels`); ValueError unless every width holds exactly
+    that look's DRIFT_LOOKS seeds (a reading at an unregistered look)."""
+    if look not in range(len(DRIFT_LOOKS)) or {len(table) for _, table in curves} != {DRIFT_LOOKS[look]}:
+        raise ValueError(f"look {look} with {sorted({len(table) for _, table in curves})} seeds: gate 2.1 reads only its "
+                         f"registered looks {DRIFT_LOOKS}")
+    return optimum_drift(curves, axis, tolerance, drift_levels(look))
 
 
 def differences(losses, reference):

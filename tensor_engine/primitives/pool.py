@@ -95,8 +95,8 @@ class Pool(Primitive):
             return None
         return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
 
-    def stated(self, op, assumptions=None):
-        return super().stated(op, assumptions) + (
+    def own_stated(self, op, assumptions=None):
+        return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     @staticmethod

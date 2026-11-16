@@ -4,6 +4,65 @@
   reproducers and a CLI (`python -m experiments.fuzz.understate hunt|summarize`). Seven historical under-statements are
   controls (`controls.py`); four planted ones were detected on 13 of the 20 seeds whose derivation they change (the
   fifth changes none in 2300).
+- **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
+  `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
+  law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
+  `uniform_ids` (collision count, Monte-Carlo null, declared data), `spread_attention` (row score variance against the
+  derived score scale), `use_sum_noncancellation` (sign-flip null, declared data and loss). Each checked part's
+  remainder is a `Stated.remainder` stated beside it. Declared P_eff stays stated: a `Mono` has no base-build value.
+  Reach: checked 30 → 307; unchecked 8182 → 8493 (four remainders added, data-gated checks unmeasured).
+- **Dilution from the sum, not the primitive (O16 fix, 2026-11-16).** Every op summing over growing dims into no growing
+  dim dilutes its reads (`provenance.summed_reads`), not through a fixed-size norm; `DILUTED_READS` only where the
+  engine's own `init_coherent` reading rests on it.
+- **Diluted reads stated; coherent size reads no layout (O16 fix, 2026-11-15).** A dim read CLT only through a
+  diluted read states its non-saturating premise (`DILUTED_READS`); `rules.coherent_size` reads only the validated
+  names (`solve._check_coherent_tensors` checks them against `rules.summed_dims`), no attribute the protocol omits.
+- **Per-dim product test (O16 review, 2026-11-15).** A contract's or mix's dim reads CLT only under a source no two
+  terms differing along it share (`provenance.product_coherence`): repeats of a growing frame, read-once biases'
+  joint flips and mixes of shared sources no longer under-state; supplied `init_coherent` dims are checked.
+- **Rope pair rotation (O16, 2026-11-15).** `Rope.lineage` reads each entry and its pair i ± d/2 (`lineage.paired`),
+  not a spread: a fixed-head norm after rope over independent heads sums CLT (0.5, executed 0.5; was 1).
+- **Crossover constants from Lean (O16, 2026-11-15).** A claim template's `{t<i>}` is its term constant, so a Lean
+  statement fixing them reads them from `Claim.term_constants`; routed_effective_positions (E M = 1 + n q) carries (1, 1)
+  and its crossovers are upper bounds. Its 20 lists still state "unit crossover constant" through other crossovers.
+- **Per-axis coherence (O16, 2026-11-15).** A sum's init verdict is per summed dim (`Contraction.coherent`, the dims
+  read LLN; `Assumptions.init_coherent` per output), its size coherent part × √(CLT part): a feature_reduce, contract
+  or mix over a copy axis and a CLT axis reads C√B, executed. A contract through a weight applied along a copy axis no
+  longer under-states (0 → ½). Rule model and protocol carry `coherentSize`; Lean: `contract_coherent_forward_reads`.
+- **Typed refusals (O15, 2026-11-16).** Every refusal raise is typed (`errors.REFUSALS`): `DerivationError`,
+  `LimitRefusal`, `FrontendError`, `UnsupportedMeasurementError`. 115 `NotImplementedError` sites (65 derivation, 11
+  executor, 3 bug guards, 36 abstract stubs kept) and 807 `ValueError` / `KeyError` sites (560 input, 180 bug, 67
+  refusals converted) classified per site. `tests/test_typed_refusals.py` runs the zoo and 40 fuzz graphs through
+  `derive_for` + `parameterize` and fails on any untyped error, plus one test per reachable converted site.
+- **Task 131's Llama-MoE derives at depth 4 (2026-11-16).** moe1 / moe4 (seq 16, width and granularity) derive with
+  nothing unresolved or capped (98 s / 87 s): each block's w1 / w3 is pinned `built shares bounded` and every rule is
+  qualified. Master refused both (a reduced scale of 41 monomials, more than `MAX_MONOMIALS` 32).
+- **Bounded built shares owned and qualifying (2026-11-15).** A built share read at an upper bound, a use pinned at the
+  scale cap included (no longer an untyped issue), is a `Checked.BOUNDED` premise of the rules around its weight (every
+  parameter and multiplier upstream or downstream of any of its uses: `provenance.share_owners`), reaching
+  `Rule.qualified_by` (was `product_kept`), the JSON's "qualified" status and codegen's `QUALIFIED_BY`. The nested-share
+  premise is stated on every path reading a share below 1, for the same owners.
+- **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
+  train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
+  never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
+  The derivation golden is one file per grid graph (`tests/golden/derivation/`), plus the calculus and rank cases.
+- **Random parameters are not deterministic (O8 a, 2026-11-15).** `init_provenance` no longer marks an op reading a
+  random parameter deterministic when its lineage hook adds no source (a once-read random bias on a zero-init map).
+- **Declared rank one checked (O8 b, 2026-11-15).** A declared rank='one' whose declared counts read a gradient rank
+  above one at the base is refused (`calculus.check_rank_one`): a declared rank-one Muon / SOAP router over 16
+  positions no longer reads aligned (rank='auto' still reads it as one: todo).
+- **Route reads the executed step (O8, 2026-11-15).** A sign / aligned step rescaled by a size of the whole step
+  (`grades.Norm.whole`, `grades.rescaled`: a normalised sphere, `UnitRMS` "actual", `Relative`, a graft) keeps no split:
+  as a router or a routed member it is refused, not read split or stated as the summed bound.
+- **Flat-piece saddles (O8 d, 2026-11-15).** A zero matrix plus a constant on an activation's flat piece (or a kink
+  torch differentiates as 0) is an exact saddle: `onset` reads `Activation.flat` at a known uniform value.
+- **Absorbed-only parameters (O8 e, 2026-11-15).** The reverse invariance sweep follows a shift the same at every
+  feature (add, expand, centring norm, the cross-entropy's logsumexp): a scalar whose every use is absorbed is invariant.
+- **Tape soundness holes (O8, 2026-11-15).** A `linear_map` dropping growing dims must select one coordinate per
+  output (its rows read exactly by the VJP; else refused); `Tape.reduce` builds its sum from array dims and derives
+  `over` from them.
+- **Crossed-fan "stable" (O8, 2026-11-15).** A held crossed init's verdict now reads the attributed failed
+  requirements its rows enter (`Derivation.violations`, `rests_on`): `NotDerived` there. No known zoo graph reaches it.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
@@ -50,6 +109,10 @@
 - **Moonshots 4 shipped subset (task 106, 2026-11-11).** #157: balanced exposure remains conditional on the realised
   selector; no shipped balancer establishes it. #158: stream transport is stated along executed streams, with p32's
   failure modes recorded.
+- **Gate 1a.1 by design (task 125, 2026-11-12; unverified until its cloud run).** Uses and vocabulary derived so
+  every reaching crossover lies below width 128, with a data-free certificate (`design.py`); a decay-exclusion test
+  per low-side row, levels α_A / α_B, registered looks at 2^-(k+1) of each share (Lean `spent_level`,
+  `sequential_rejection_level`); the count, its pilots and `seed_options.py` deleted. Open: todo item 27.
 - **Audit fixes 1 (task 127, 2026-11-11).** No `builtins.isinstance` patch (guarded `is_mono` / `is_envelope`, a
   package-wide scan); `TE_REQUIRE_LEAN=1` and a `lean skips: N` line; formalisation credit only where engine code
   computes from a two-sided claim resting on no undischarged `Stated` (`Claim.bounds` / `conditional_on` / `witness`,

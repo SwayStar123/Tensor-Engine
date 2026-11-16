@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, derive_for
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
 from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
 from tensor_engine.exponents import ONE, Mono
@@ -89,7 +90,7 @@ def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
             assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
             continue
         for read in (lambda: rank_one_lifts(d, "width", optimizer), lambda: bounds(d, d, "width", optimizer)):
-            with pytest.raises(ValueError, match="tangent constrained step has no transform-derived first-step"):
+            with pytest.raises(UnsupportedMeasurementError, match="tangent constrained step has no transform-derived first-step"):
                 read()
     assert torch.equal(*steps)
 
@@ -114,7 +115,7 @@ def test_a_tangent_step_is_refused_only_where_it_needs_an_underived_lift(branch,
     run = lambda: measure(graph, optimizer, "width", (1, 2), base, {}, batch=batch, seq=1, seeds=1,  # noqa: E731
                           derivation=d)
     if refused:
-        with pytest.raises(ValueError, match="tangent constrained step has no transform-derived first-step"):
+        with pytest.raises(UnsupportedMeasurementError, match="tangent constrained step has no transform-derived first-step"):
             run()
     else:
         assert run()[3].first_step is optimizer
@@ -126,7 +127,7 @@ def test_an_undeclared_constraint_refuses_transform_rank_one_certificates():
     for constraint in (Constraint(), SpectralBall()):
         optimizer = Assignment([(lambda param, geometry: True, MUON, constraint)], "undeclared constraint")
         d = derive_for(_one_use(mlp(biases=False)), optimizer)
-        with pytest.raises(ValueError, match="constrained step has no transform-derived first-step"):
+        with pytest.raises(UnsupportedMeasurementError, match="constrained step has no transform-derived first-step"):
             rank_one_lifts(d, "width", optimizer)
 
 
@@ -221,7 +222,7 @@ def test_a_primitive_must_declare_its_outer_product_certificate(monkeypatch):
     op = next(op for op in graph.ops if op.param is not None)
     assert rank_one_lifts(d, "width", ADAMUON)["W_h1"] != 0
     monkeypatch.setattr(type(of(op)), "gradient_outer_product", Primitive.gradient_outer_product)
-    with pytest.raises(ValueError, match="no primitive-declared single outer-product certificate"):
+    with pytest.raises(UnsupportedMeasurementError, match="no primitive-declared single outer-product certificate"):
         rank_one_lifts(d, "width", ADAMUON)
 
 
@@ -232,7 +233,7 @@ def test_an_undeclared_linear_layout_has_no_outer_product_certificate():
     assert of(op).gradient_outer_product(op)
     op.attrs["unproved_layout"] = True
     assert not of(op).gradient_outer_product(op)
-    with pytest.raises(ValueError, match="no primitive-declared single outer-product certificate"):
+    with pytest.raises(UnsupportedMeasurementError, match="no primitive-declared single outer-product certificate"):
         rank_one_lifts(d, "width", ADAMUON)
 
 
@@ -378,9 +379,9 @@ def test_a_rank_one_step_past_its_executed_damping_is_refused():
             assert abs(u[0, 0].item() / expected - 1) <= error
             measured.append(u[0, 0].item())
         assert measured[0] < measured[1]
-    with pytest.raises(ValueError, match="damping regime"):
+    with pytest.raises(UnsupportedMeasurementError, match="damping regime"):
         rank_one_lifts(d, "width", optimizer)
-    with pytest.raises(ValueError, match="damping regime"):
+    with pytest.raises(UnsupportedMeasurementError, match="damping regime"):
         bounds(d, d, "width", optimizer)
 
 
@@ -428,9 +429,9 @@ def test_coupled_l2_removes_the_grafts_rank_one_premise(width):
         assert divisor.item() == pytest.approx(1.0 if decay == 0 else width ** 0.5, rel=1e-12)
     uncoupled = Chain(transform)
     assert rank_one_lifts(derive_for(d.graph, uncoupled), "width", uncoupled)["W_h1"] == Fraction(1, 2)
-    with pytest.raises(ValueError, match="coupled-l2-rank"):
+    with pytest.raises(UnsupportedMeasurementError, match="coupled-l2-rank"):
         rank_one_lifts(d, "width", optimizer)
-    with pytest.raises(ValueError, match="coupled-l2-rank"):
+    with pytest.raises(UnsupportedMeasurementError, match="coupled-l2-rank"):
         bounds(d, d, "width", optimizer)
 
 
@@ -605,7 +606,7 @@ def test_an_unknown_use_count_refuses_a_lift():
     """Without the measured counts a first gradient's rank is not decided: a nonzero lift is refused, not assumed."""
     d = derive_for(mlp(biases=False), ADAMUON)
     assert d.params["W_h1"].geometry.base_uses is None
-    with pytest.raises(ValueError, match="uses per step at the measured counts are unknown"):
+    with pytest.raises(UnsupportedMeasurementError, match="uses per step at the measured counts are unknown"):
         rank_one_lifts(d, "width", ADAMUON)
 
 
@@ -637,7 +638,7 @@ def test_a_depth_tied_parameter_runs_once_per_layer():
     assert {k: int(torch.linalg.matrix_rank(p.grad)) for k, p in model.params.items() if k[0] in "AW"} == {
         **{f"A__{layer}": 1 for layer in range(layers)}, "W__0": layers}
     assert set(rank_one_lifts(d, "width", LIFTED)) == {"A", "B"}
-    with pytest.raises(ValueError, match="W: its executed uses per step at the measured counts are unknown"):
+    with pytest.raises(UnsupportedMeasurementError, match="W: its executed uses per step at the measured counts are unknown"):
         rank_one_lifts(derive_for(_tied_block({}), LIFTED), "width", LIFTED)
 
 
@@ -1065,5 +1066,5 @@ def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
         assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == ratio
 
     for read in (lambda: rank_one_lifts(d, "t", LIFTED), lambda: bounds(d, d, "t", LIFTED)):
-        with pytest.raises(ValueError, match="W: overlapping-stream-blocks"):
+        with pytest.raises(UnsupportedMeasurementError, match="W: overlapping-stream-blocks"):
             read()

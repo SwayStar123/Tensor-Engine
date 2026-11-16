@@ -18,7 +18,7 @@ from fractions import Fraction
 from tensor_engine import Graph, Mono
 from tensor_engine.activations import ACTIVATIONS as ACTIVATION_TABLE
 from tensor_engine.calculus import ADAM, LION, MUON, SGD
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import REFUSALS as TYPED_REFUSALS
 from tensor_engine.exponents import ONE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
@@ -30,9 +30,9 @@ OPTIMIZERS = {o.name: o for o in (SGD, ADAM, MUON, LION, HYPERP)}     # the one 
 SWEEP_OPTIMIZERS = tuple(OPTIMIZERS[n] for n in ("sgd", "adam", "muon", "lion"))    # what a recipe sweep derives under
 # derived as `validate.measure` derives (init held independent of depth), so a recipe that derives is one it measures
 INIT_INDEPENDENT_OF = ("depth",)
-# What an engine refusal raises: the engine refuses with a plain ValueError, so a ValueError is a refusal (the message
-# says which), and anything else escaping `build` or a derivation is a crash, not a rejection.
-REFUSALS = (ValueError, NotImplementedError, DerivationError)
+# What a refusal is: a typed one (`errors.REFUSALS`) or a plain ValueError (the message says which); anything else
+# escaping `build` or a derivation is a crash, not a rejection.
+REFUSALS = (ValueError, *TYPED_REFUSALS)
 # reserved keys tagging an encoded reference, dim name or monomial (a one-key dict with one of them is never plain data)
 REF, PARAM, DIM, MONO = "$ref", "$param", "$dim", "$mono"
 REF_KINDS = (REF, PARAM)    # REF: step i's value; PARAM: the name of the parameter step i's op uses

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
+from ..errors import DerivationError
 from ..exponents import Mono, Scale, is_mono
 from ..sde import Undetermined
 
@@ -25,9 +26,9 @@ class Quantity:
         if self.base is None:
             raise ValueError("no base value supplied")
         if not is_mono(self.exponent):
-            raise ValueError(f"piecewise ({self.exponent}): a value needs one power law")
+            raise DerivationError(f"piecewise ({self.exponent}): a value needs one power law")
         if self.open and any(ratios.get(axis, 1) != 1 for axis in self.open.axes):
-            raise ValueError(f"{', '.join(sorted(self.open.axes))}: {self.open.why.reason}")
+            raise DerivationError(f"{', '.join(sorted(self.open.axes))}: {self.open.why.reason}")
         return self.base * self.exponent.value(ratios)
 
     def crossing(self, threshold: float, axis: str, base_size: float) -> float | None:

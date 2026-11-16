@@ -14,7 +14,7 @@ from experiments.tp_reference import _entry
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine import onset
-from tensor_engine.assumptions import EXACT_CANCELLATION
+from tensor_engine.assumptions import EXACT_CANCELLATION, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.graph import Count, Reduction
@@ -499,7 +499,9 @@ def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real
     for r in result.rows:
         if r.quantity in STEP_QUANTITIES and r.step - STEP_QUANTITIES[r.quantity][1] >= fixed:
             quantity = STEP_QUANTITIES[r.quantity][0]
-            rests = r.kind == "real" and r.verdict.startswith("TP smaller") and ahead.rests_on_alignment(quantity, r.name)
+            verdict = r.verdict.removeprefix("open (limit refused): ")     # refused: the query's undetermined Adam step
+            rests = r.kind in ("real", "refused") and verdict.startswith("TP smaller") and ahead.rests_on_alignment(
+                quantity, r.name)
             assert (TRAINED_ALIGNMENT.name in r.note) == rests, r
             cited |= {(r.quantity, r.name, r.step)} if rests else set()
     assert {("update", "read_out30", k) for k in range(fixed, 4)} <= cited
@@ -725,8 +727,11 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
     assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 1): engine - Fraction(1, 2)}).kind == \
         "nondegeneracy"
     assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 2): engine}).kind == "nondegeneracy"
+    # the mean-zero reading reads W_gate's built share below 1: its nested-share premise follows
+    nested = nested_share(["W_gate"], False)
     assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
-                                                     "tell its mean from zero below 0.26 sd at this step")
+                                                     "tell its mean from zero below 0.26 sd at this step; "
+                                                     f"{nested.name}: {nested.statement}")
     assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("tensor", "scalar@0", 1): math.inf}).note
     assert judged(Fraction(-1, 2), {}).kind == "real"
     assert judged(Fraction(-1, 2), {("tensor", "gate@0", 1): 0.26}).kind == "real"

@@ -209,7 +209,7 @@ fail explicitly with the operation or parameter name; there are no silent skips.
 
 `tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales,
 premises=coefficient_premises(derivation))` emits the same initialization, multipliers, numeric op constants, and parameter
-groups as standalone Python importing only torch, with each coefficient's premises (`PRODUCT_KEPT`).
+groups as standalone Python importing only torch, with each coefficient's premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
@@ -318,9 +318,12 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
 - **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (modelled
   unread: todo); gauges as for Llama, the router moving with its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's
-  q and k each cancelled by their norm. With the experts growing at k = 2 the experts are `starved`; the router too under
-  normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
-  an expert's, is `fading`); details in `docs/findings_log.md` (2026-11-02). DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
+  q and k each cancelled by their norm. The router's top-k margin is `vanishing` against its trained scale (n^-1/2 at
+  init, Θ(1) per step: the first steps re-rank; `docs/findings.md`, routing). With the experts growing at k = 2 the
+  experts are `starved`; the router too under normalised weights, not under the default raw softmax weights (checked on
+  the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
+  init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
+  stream sweep does not settle. DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
   its exact reason.
 
 ### Geometry
@@ -486,15 +489,15 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
-Status (`docs/formalization_map.md`): the engine's rules compute from 179 of 1101 claims (single source); 28 of those
-are credited (declared bounds, or a statement Lean finds total, covering the reading; no undischarged premise). Every claim's
-proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
-`python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
+Every claim's proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`).
+Verify it with `python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 
-Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). What each Lean area verifies, and through
-which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It separately reports hand-written Lean
-reachable from single-source claim roots and from the sampled differential-test rule model; line volume is dominated
-by a few large files, so neither percentage is a fraction of engine behavior proved.
+Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). Status, what each Lean area verifies and through
+which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It counts the claims the engine's rules
+compute from (single source) and those credited (declared bounds, or a statement Lean finds total, covering the
+reading; no undischarged premise), and separately reports hand-written Lean reachable from single-source claim roots
+and from the sampled differential-test rule model; line volume is dominated by a few large files, so neither
+percentage is a fraction of engine behavior proved.
 
 ## Layout
 
@@ -618,8 +621,8 @@ secrets and local paths out of the tree at every commit.
    (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
    venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
-   never uploads), and Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
-   `formal/`.
+   never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
+   `formal/`, and `python -m tools.formalization_map --check` (the published map is current).
 4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
 5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 

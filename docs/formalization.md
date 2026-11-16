@@ -2810,8 +2810,8 @@ lands, an adversarial reviewer answers for each headline theorem:
 
 ### P0.8.4 Formalization map follow-ups
 
-The map is done 2026-10-04 (`docs/formalization_map.md`, `tools/formalization_map.py`, regenerate after formal changes,
-~20 min; `docs/done.md` "P0.8.4 formalization map"). (a), (b) done (`docs/done.md`). Open, from the map:
+The map is done 2026-10-04 (`docs/formalization_map.md`, `tools/formalization_map.py`; an integration train
+regenerates it, ~20 min; `docs/done.md` "P0.8.4 formalization map"). (a), (b) done (`docs/done.md`). Open, from the map:
 - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) are about `PNTf` (fixed H,
   head size ∝ width), not `Deep.ops` (heads ∝ width): missing ops lists, builtins and `evaluates` lemmas for
   `deep_transformer(scale_heads=False)` and a ChangeQ of the stream;

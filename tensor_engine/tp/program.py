@@ -67,8 +67,8 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, Families, Origin, Saturated, Scalar, Series, Term, par_generic, par_merge, par_mul,
-                     smooth as series_smooth, sum_origin)
+from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged, par_generic,
+                     par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
@@ -119,7 +119,7 @@ def _takes(transform: Transform | None, setting: str) -> bool:
 def mark_init(value: Series, init: Series | None) -> Series:
     """``value`` with each order holding apart the part that is the same random variable as at init (a new series:
     an output's series may be shared, e.g. a detached parameter's)."""
-    out = Series(value.terms)
+    out = Series(value.terms, value.floor)
     if init is None:
         return out
     for e, t in value.terms.items():
@@ -132,7 +132,7 @@ def mark_init(value: Series, init: Series | None) -> Series:
 
 def with_init(init: Series, moves: Series) -> Series:
     """Combine initialization and unpruned updates before choosing the retained window."""
-    out = Series(moves.terms)
+    out = Series(moves.terms, merged(init.floor, moves.floor))
     for e, t0 in init.terms.items():
         tm = moves.terms.get(e)
         out.terms[e] = t0 if tm is None else _with_init_parts(t0, tm.parts(), sum_origin(t0.origin, tm.origin))
@@ -171,8 +171,8 @@ class Trace:
     fluctuations: dict = field(default_factory=dict)
     issues: list = field(default_factory=list)     # stated approximations the run rests on (`LimitModel.issue`)
     refusals: list = field(default_factory=list)   # what the limit could not determine (`Tape.refuse`)
-    refused: dict = field(default_factory=dict)    # ("value" / "grad", t, key) or ("update", t, param key): the refusals
-                                                   # it reads, where any (`Node.refused`)
+    refused: dict = field(default_factory=dict)    # ("value" / "grad" / "delta", t, key) or ("update", t, param key): the
+                                                   # refusals it reads, where any (`Node.refused`)
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     saturation: str = ""                           # why (`Saturated`)
@@ -240,6 +240,9 @@ class GrownMatrix:
         if self.gauss is not None:
             skew = Fraction(self.grow_out - self.grow_in, 2)
             hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
+            if x.floor is not None:
+                out.floor = x.floor.shifted(self.scale.exp + max(hat_shift, dot_shift),
+                                            self.gauss.unknown_parity(x.floor.parity, transpose))
             for e, t in x.terms.items():
                 parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
                 for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
@@ -249,7 +252,7 @@ class GrownMatrix:
                         out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
             applied = u.apply(x, transpose)
-            self.sampled |= not applied.prune().is_zero
+            self.sampled |= applied.prune().top is not None
             out = out + applied
         saturated = saturated or self.gauss is not None and self.gauss.side_fill(transpose, ("regression",)) >= 1
         self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
@@ -401,6 +404,7 @@ class LimitModel:
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
         self.moves: dict[str, Series] = {}      # unpruned: initialization may cancel the leading updates
         self.noise_refused: dict = {}           # the last `noise`'s refusals per tensor
+        self.update_refused: dict = {}          # the last `step`'s undetermined explicit updates' refusals
 
     # ----- setup ----------------------------------------------------------------------------
     def blocks_of(self, stream: str) -> int:
@@ -416,7 +420,7 @@ class LimitModel:
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
-        return self.blocks[stream].residuals * self.base_depth[stream]
+        return self.blocks[stream].residuals * self.shape.base_blocks(stream)
 
     def _init(self, op: Op, key: str):
         p, h, init = op.param, self.hyper[op.param.name], self.init[op.param.name]
@@ -524,6 +528,7 @@ class LimitModel:
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
         self._runtime_shapes = {}
+        self.drawn = set()      # the keys a fresh draw (`Primitive.noise_channel`) reaches in this pass
         self._buffer_values = {}
         for t in self.graph.tensors.values():
             if t.producer is not None:
@@ -783,6 +788,8 @@ class LimitModel:
         elif self._on_init_batch():
             out.value = mark_init(out.value, self.init_values.get(key))
         values[key] = out
+        if primitive.noise_channel(op) is not None or any(self._key(t, layer, block) in self.drawn for t in op.inputs):
+            self.drawn.add(key)
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
         """An op linear in a tensor whose LLN limit is zero at init carries its fluctuation
@@ -872,11 +879,10 @@ class LimitModel:
         node = Node(value, axes, out_shape, name)
         w.uses.append((node, x))
         node.set_noise(self._grown_noise(x, w.sampled, name))
-        x_lead = cols.leading()
 
         def vjp(g: Series):
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
-            w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
+            w.pairs.append((cols, g_cols) if transpose else (g_cols, cols))
             if w.gauss is not None:
                 w.applied |= node.grad_refused
             back = w.act(g_cols, not transpose)
@@ -905,10 +911,10 @@ class LimitModel:
             out[:, g] = c.T
             return out
 
-        value, x_leads, sampled = Series(), [], False
+        value, xs_cols, sampled = Series(), [], False
         for g, member in enumerate(w.members):
             cols = x.value.map(lambda c, g=g: columns(c, g))
-            x_leads.append(cols.leading())
+            xs_cols.append(cols)
             if member.gauss is not None:
                 member.applied |= x.refused
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
@@ -923,7 +929,7 @@ class LimitModel:
             back = Series()
             for g, member in enumerate(w.members):
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
-                member.pairs.append((g_cols, x_leads[g]))
+                member.pairs.append((g_cols, xs_cols[g]))
                 if member.gauss is not None:
                     member.applied |= node.grad_refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
@@ -1044,7 +1050,7 @@ class LimitModel:
 
     def step(self, t: int) -> dict:
         """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change}."""
-        sizes = {}
+        sizes, self.update_refused = {}, {}
         for key, p in self.params.items():
             if self.hyper[key.rsplit("__", 1)[0]].transform is None:
                 if self.is_grown(p):
@@ -1063,15 +1069,21 @@ class LimitModel:
         name = key.rsplit("__", 1)[0]
         h, st = self.hyper[name], self.state[key]
         g = node.cotangent() or Series()
-        node.refused |= node.grad_refused       # its value and state read its gradients from now on
+        # its value and state read its gradients from now on; an undetermined one's floor reaches the update (`explicit_step`)
+        node.refused |= node.grad_refused - {node.undetermined}
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
-        moves = Series(self.moves.get(key, Series()).terms)
+        moved = self.moves.get(key, Series())
+        moves = Series(moved.terms, merged(moved.floor, delta.floor))
         for e, term in delta.terms.items():
             moves.add_parts(e, term.parts(), term.origin)
         self.moves[key] = moves
         node.value = with_init(self.param_init[key], self.moves[key])
-        if not self.moves[key].is_zero:          # its gradient's sampled moments are not tracked
+        if delta.undetermined:
+            self.update_refused[key] = self.tape.refusal(f"{key} (update {t}): {UNDETERMINED}")
+        if node.value.undetermined:
+            node.refused |= self.tape.refusal(f"{key}: {UNDETERMINED}")
+        if self.moves[key].top is not None:          # its gradient's sampled moments are not tracked
             node.set_noise(lambda: Unknown(f"{key} (updated)"))
         if delta.is_zero:
             return None
@@ -1086,9 +1098,13 @@ class LimitModel:
         first = dict(self.forward(tokens, step=step, inputs=inputs))
         second = dict(self.forward(tokens, step=step, inputs=inputs))
         self.tape.clear()
-        self.noise_refused = {k: first[k].refused | second[k].refused for k in first
-                              if first[k].refused | second[k].refused}
-        return {k: (first[k].value - second[k].value).scale(2 ** -0.5) for k in first}
+        # a tensor no fresh draw reaches is the same random variable in both passes
+        noise = {k: (first[k].value - second[k].value).scale(2 ** -0.5) if k in self.drawn else Series() for k in first}
+        undetermined = {k: self.tape.refusal(f"{k[0]}@{k[1]} (noise): {UNDETERMINED}") for k in first
+                        if noise[k].undetermined}
+        self.noise_refused = {k: first[k].refused | second[k].refused | undetermined.get(k, frozenset()) for k in first
+                              if first[k].refused | second[k].refused or k in undetermined}
+        return noise
 
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None,
@@ -1105,6 +1121,10 @@ class LimitModel:
                 trace.saturated, trace.saturation, trace.saturation_refused = t, f"step {t}: {e}", e.refused
                 break
             trace.values.append({k: v.value for k, v in values.items()})
+            if t:
+                trace.refused.update({("delta", t, k): self.tape.refusal(f"{k[0]}@{k[1]} (change {t}): {UNDETERMINED}")
+                                      for k, v in values.items()
+                                      if k in trace.values[t - 1] and (v.value - trace.values[t - 1][k]).undetermined})
             trace.masks.append({k: v.mask for k, v in values.items() if v.mask is not None})
             trace.refused.update({("value", t, k): v.refused for k, v in values.items() if v.refused})
             if t == steps:
@@ -1113,7 +1133,8 @@ class LimitModel:
             trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
             trace.refused.update({("grad", t, k): v.grad_refused for k, v in values.items() if v.grad_refused})
             trace.updates.append(self.step(t + 1))
-            trace.refused.update({("update", t + 1, k): p.refused for k, p in self.params.items() if p.refused})
+            trace.refused.update({("update", t + 1, k): p.refused | self.update_refused.get(k, frozenset())
+                                  for k, p in self.params.items() if p.refused or k in self.update_refused})
             for v in values.values():
                 v.clear()
         self.tape.clear()
