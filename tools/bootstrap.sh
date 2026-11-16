@@ -1,7 +1,8 @@
 #!/bin/sh
 # One-command setup of a fresh Linux cloud VM, idempotent: the package with its dev extra (pytest, xdist), the pinned
-# corpus packages (tests/requirements-corpus.txt), full git history (a test reads it); with --lean also elan, the
-# toolchain of formal/lean-toolchain and Mathlib's prebuilt modules (`lake exe cache get`, as tools/lean_cache.py). Ends with a self-check and prints BOOTSTRAP OK; any failure exits non-zero.
+# corpus packages (tests/requirements-corpus.txt), full git history (a test reads it). With --lean also elan, the
+# toolchain of formal/lean-toolchain and Mathlib's prebuilt modules (`lake exe cache get`, as tools/lean_cache.py;
+# this VM's proxy needed no login for it). Ends with a self-check and prints BOOTSTRAP OK; any failure exits non-zero.
 #   tools/bootstrap.sh [--lean]
 set -eu
 cd "$(dirname "$0")/.."
@@ -10,7 +11,10 @@ lean=0
 for arg in "$@"; do
     case "$arg" in
         --lean) lean=1 ;;
-        *) echo "usage: tools/bootstrap.sh [--lean]" >&2; exit 2 ;;
+        *)
+            echo "usage: tools/bootstrap.sh [--lean]" >&2
+            exit 2
+            ;;
     esac
 done
 

@@ -64,7 +64,7 @@ def test_a_damaged_entry_is_rebuilt(root, sources, damage):
     first = bytes(disk_cache.payload("n", RANDOM, (100,), sources))
     [entry] = (root / "disk_cache").glob("n-*.bin")
     data = entry.read_bytes()
-    entry.write_bytes({"flip": data[:-1] + b"y", "truncate": data[:-10], "empty": b""}[damage])
+    entry.write_bytes({"flip": data[:-1] + bytes([data[-1] ^ 0xFF]), "truncate": data[:-10], "empty": b""}[damage])
     rebuilt = bytes(disk_cache.payload("n", RANDOM, (100,), sources))
     assert len(rebuilt) == 100 and rebuilt != first
     assert bytes(disk_cache.payload("n", RANDOM, (100,), sources)) == rebuilt

@@ -82,29 +82,25 @@ def parse_shard(text: str) -> dict[tuple, list[Row]]:
     """Row key (case, table, key) -> its rows in file order (a key can repeat within a case)."""
     rows: dict[tuple, list[Row]] = defaultdict(list)
     lines = text.splitlines()
-    case, table, tables, i = "", "", 0, 0
+    case, label, tables, i = "", "", 0, 0
     while i < len(lines):
         line = lines[i]
         if line.startswith("=== "):
-            case, table, tables = line[4:], "", 0
+            case, label, tables = line[4:], "", 0
         elif line.startswith("--- "):
-            table = line[4:]
+            label = line[4:]
         elif line.startswith("param ") and i + 1 < len(lines) and DASHES.match(lines[i + 1]):
-            if not table or tables:
-                table = f"table {tables}"
-            tables += 1
-            j = i + 2
-            while j < len(lines) and not lines[j].startswith(("=== ", "--- ")) and not (
-                    lines[j].startswith("param ") and j + 1 < len(lines) and DASHES.match(lines[j + 1])):
+            table = label or f"table {tables}"
+            tables, label, j = tables + 1, "", i + 2
+            while j < len(lines) and lines[j] and not lines[j][0].isspace() and not lines[j].startswith(("=== ", "--- ")):
                 j += 1
             for key, row in _table_rows(line, lines[i + 1], lines[i + 2:j]):
                 rows[case, table, key].append(row)
             i = j
-            table = ""
             continue
         elif line.strip():
             key, row = _line_row(line.strip())
-            rows[case, table, key].append(row)
+            rows[case, label, key].append(row)
         i += 1
     return rows
 
@@ -136,9 +132,9 @@ def _classify(key: tuple, a: Row, b: Row, out: ShardDiff) -> None:
     if (a.stated is None) != (b.stated is None):
         out.values.append((key, (("stated", str(a.stated), str(b.stated)),)))
     elif a.stated is not None and a.stated != b.stated:
-        added, removed = set(b.stated) - set(a.stated), set(a.stated) - set(b.stated)
+        added, removed = Counter(b.stated) - Counter(a.stated), Counter(a.stated) - Counter(b.stated)
         if added or removed:
-            out.stated.append((key, sorted(added), sorted(removed)))
+            out.stated.append((key, sorted(added.elements()), sorted(removed.elements())))
         else:
             out.annotations["stated reordered"] += 1
     if a.star != b.star:
@@ -233,7 +229,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", default="origin/master", help="revision of the old golden (default origin/master)")
     ap.add_argument("--head", help="revision of the new golden (default the working tree)")
-    ap.add_argument("--fail-on-values", action="store_true", help="exit 1 if any rule value changed")
+    ap.add_argument("--fail-on-values", action="store_true", help="exit 1 if any value changed (not stated sets, rows)")
     args = ap.parse_args(argv)
     diffs = diff_revisions(args.base, args.head)
     print(format_report(diffs))

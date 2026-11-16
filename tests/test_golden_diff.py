@@ -1,4 +1,6 @@
 """`tools/golden_diff.py` classifies derivation-golden changes (synthetic shard pairs, one real historical pair)."""
+import subprocess
+
 import pytest
 
 from tools import golden_diff
@@ -72,6 +74,22 @@ def test_changed_table_columns_are_a_reported_value_change():
     assert d.values[0][1][0][0] == "columns"
 
 
+def test_every_table_of_a_case_is_keyed_by_its_label():
+    second = "--- rules mup TrainingScale(a=100)\n" + TABLE
+    old = BASE + second
+    assert counts(diff(old.replace("a=100", "a=7"), old)) == (0, 0, 0, 2, 2)
+
+
+def test_a_line_after_a_table_is_not_a_table_row():
+    assert counts(diff(BASE + "  forward q: 1\n")) == (0, 0, 0, 1, 0)
+    assert next(k for k in golden_diff.parse_shard(BASE + "  forward q: 1\n") if k[2] == "forward q")[:2] == (
+        "m / sgd / default", "")
+
+
+def test_duplicate_stated_names_are_not_a_reorder():
+    assert counts(diff(BASE.replace("['a', 'b']", "['a', 'a', 'b']"))) == (0, 1, 0, 0, 0)
+
+
 def test_added_and_removed_rows():
     grown = BASE.replace("  forward x: 1\n", "  forward x: 1\n  forward y: 1\n")
     assert counts(diff(grown)) == (0, 0, 0, 1, 0)
@@ -105,7 +123,7 @@ def test_real_commit_pair_that_only_reorders_stated_lists():
     """7055850 (O16) reordered the moe shards' stated lists: no value or set moved."""
     try:
         diffs = golden_diff.diff_revisions("7055850^", "7055850")
-    except Exception as error:
+    except subprocess.CalledProcessError as error:
         pytest.fail(f"commit 7055850 is not in this clone (fetch full history): {error}")
     report = golden_diff.format_report(diffs)
     assert report.splitlines()[-1] == (
