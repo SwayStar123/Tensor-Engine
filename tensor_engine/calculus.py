@@ -84,6 +84,10 @@ class Optimizer:
     def __hash__(self) -> int:
         return hash((type(self).__qualname__, self.name))
 
+    def __repr__(self) -> str:
+        """Its descriptor, so equal optimizers (a copy) print alike."""
+        return f"{type(self).__qualname__}({', '.join(f'{k}={v!r}' for k, v in vars(self).items())})"
+
     def _descriptor(self) -> tuple:
         return type(self).__module__, type(self).__qualname__, vars(self)
 
