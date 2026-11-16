@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import pickle
+import subprocess
 from pathlib import Path
 import sys
 
@@ -39,11 +41,28 @@ def _row(found) -> dict:
 
 
 def _steps(name: str, replicas: int, virtual: int) -> dict:
+    """{group: its `FirstStep` or why undetermined}, each group run in its own process (a run's limit models are
+    not all released between groups) and kept under `OUT` / steps."""
+    cfg = tiny(name, depth=DEPTH)
+    found = {}
+    for group in groups(architecture_part.graph_model(cfg), cfg):
+        path = OUT / "steps" / f"{name}-{replicas}-{virtual}-{group}.pkl"
+        if not path.exists():
+            subprocess.run([sys.executable, "-m", "experiments.demos.kappa_ratios", "--one", name, group,
+                            "--replicas", str(replicas), "--virtual", str(virtual)], check=True)
+        found[group] = pickle.loads(path.read_bytes())
+    return found
+
+
+def _one(name: str, group: str, replicas: int, virtual: int) -> None:
     cfg = tiny(name, depth=DEPTH)
     model = architecture_part.graph_model(cfg)
-    return first_steps(model, ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq,
-                       data=architecture_part.data_law(model), replicas=replicas, virtual=virtual,
-                       groups=groups(model, cfg))
+    (found,) = first_steps(model, ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq,
+                           data=architecture_part.data_law(model), replicas=replicas, virtual=virtual,
+                           groups={group}).values()
+    path = OUT / "steps" / f"{name}-{replicas}-{virtual}-{group}.pkl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pickle.dumps(found))
 
 
 def table(variant: str, dense: dict, hybrid: dict) -> dict:
@@ -68,10 +87,14 @@ def table(variant: str, dense: dict, hybrid: dict) -> dict:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("variants", nargs="+")
+    p.add_argument("variants", nargs="*")
+    p.add_argument("--one", nargs=2, metavar=("VARIANT", "GROUP"))
     p.add_argument("--replicas", type=int, default=16)
     p.add_argument("--virtual", type=int, default=16)
     a = p.parse_args()
+    if a.one:
+        _one(*a.one, a.replicas, a.virtual)
+        return
     dense = _steps("dense", a.replicas, a.virtual)
     OUT.mkdir(parents=True, exist_ok=True)
     for variant in a.variants:
