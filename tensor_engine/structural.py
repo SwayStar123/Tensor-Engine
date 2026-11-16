@@ -454,9 +454,11 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
         return _softmax(ip, args[0], args[1])
     if packet is aten._softmax_backward_data:
         return _softmax_backward(ip, args[0], args[1], args[2])
-    if packet in POINTWISE_VJPS or (torch.Tag.pointwise in func.tags
-                                    and func.__name__.split(".")[0].endswith("_backward")
-                                    and func._schema.arguments[0].name == "grad_output"):
+    named = packet in POINTWISE_VJPS or (torch.Tag.pointwise in func.tags
+                                         and func.__name__.split(".")[0].endswith("_backward")
+                                         and func._schema.arguments[0].name == "grad_output")
+    # doubling is exact in floats: a map linear in grad_output doubles its output exactly (the name is no proof)
+    if named and torch.equal(func(2 * args[0], *args[1:], **kwargs), 2 * out):
         # a pointwise VJP: grad_output times a coefficient, exact where the other operands are fixed
         rest = torch.zeros(out.shape, dtype=torch.bool)
         for a in args[1:]:

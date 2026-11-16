@@ -373,3 +373,31 @@ def test_a_hook_added_after_the_fact_is_refused():
 @pytest.mark.parametrize("select", [lambda x: x.max(0).values, lambda x: x.sort().values, lambda x: x.topk(1).values])
 def test_a_selection_of_a_scalar_runs(select):
     _zeros_hold(lambda xs, w: select(xs[0] * xs[1]), [((), None), ((), None)], torch.ones((), dtype=torch.bool))
+
+
+def _routed(xs, w):
+    # gather two operands by one top-k index, weigh (a quotient, a product, a sum over the routed dim), copy, scatter
+    index = xs[0].topk(2, 1).indices
+    weights = xs[1].gather(1, index)
+    weights = (weights / weights.sum(1, keepdim=True)).clone()
+    values = xs[2].gather(1, index)
+    return torch.zeros(3, 4, dtype=torch.float64).scatter_add(1, index, weights * values)
+
+
+def test_entries_tied_to_one_index_pass_nothing_to_a_member_they_are_zero_at():
+    # member 1's weight is fixed at 0: whenever it is routed its value meets that zero, so its value gets no gradient
+    # (each tie rule on the way, gather, quotient, sum, copy, product and the scatter by the same index, is needed)
+    weight_zero = _with_zeros((3, 4), (slice(None), 1))
+    ins = _zeros_hold(_routed, [((3, 4), None), ((3, 4), weight_zero), ((3, 4), None)],
+                      torch.ones(3, 4, dtype=torch.bool))
+    assert ins[2].zero[:, 1].all() and ins[2].nonzero[:, [0, 2, 3]].all()
+
+
+def test_a_routed_score_whose_value_row_is_zero_gets_no_gradient():
+    # unnormalised route: a score's gradient is its routed value row summed with the cotangent over the features (a
+    # sum along which the tie is constant); member 2's row is fixed at 0, so its score gets none
+    values = torch.full((3, 4, 2), float("nan"), dtype=torch.float64)
+    values[:, 2] = 0.0
+    ins = _zeros_hold(lambda xs, w: torch_ops.route(xs[0], xs[1], k=2, normalize=False),
+                      [((3, 4), None), ((3, 4, 2), values)], torch.ones(3, 2, dtype=torch.bool))
+    assert ins[0].zero[:, 2].all() and ins[0].nonzero[:, [0, 1, 3]].all()
