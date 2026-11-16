@@ -279,8 +279,8 @@ def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_boun
     assert (d.params["W_side"].sigma, d.params["W_main"].sigma) == (W * F(-1, 2), W * -1)
     assert d.issues == [] and d.capped_shares == {"W_main": "a reduced scale of 33 monomials (more than 32)"}
     pin = Verdict(Checked.BOUNDED, ("W_h", "W_in", "W_main"),
-                  "built share of W_main: its evaluation outgrew the scale cap (a reduced scale of 33 monomials (more "
-                  f"than 32)): {provenance.WHOLE_CHANGE_READ}")
+                  "built share of W_main: its evaluation is past a tractability bound (a reduced scale of 33 "
+                  f"monomials (more than 32)): {provenance.WHOLE_CHANGE_READ}")
     assert pin in d.joint_optimality_unchecked
     assert_qualifies(d, pin)
 
@@ -882,12 +882,14 @@ def test_an_evaluation_outgrowing_the_cap_is_run_at_coarser_ratios():
                 raise ScaleTooComplex(f"{key} monomials")
             return key
         return at
-    result, note = provenance._coarsened(read, run(cap // 8), 0)
+    result, refused, budget = provenance._coarsened(read, run(cap // 8), 0)
     assert result == cap // 8 and runs == [(cap // 4, cap), (cap // 8, cap // 8)]
-    assert note == (f"its evaluation outgrew the scale cap ({cap // 4} monomials): each ratio read within {cap // 8} "
-                    f"monomials")
-    assert provenance._coarsened(read, run(cap), 0) == (cap // 4, None)
-    assert provenance._coarsened(read, run(cap), cap // 4) == (cap // 4, None)      # the whole itself fits: exact
+    assert (str(refused), budget) == (f"{cap // 4} monomials", cap // 8)
+    assert provenance._coarsened(read, run(cap), 0) == (cap // 4, None, cap)
+    assert provenance._coarsened(read, run(cap), cap // 4) == (cap // 4, None, cap)     # the whole itself fits: exact
+    del runs[:]     # started below the cap after an earlier refusal: the whole skipped, the refusal kept
+    assert provenance._coarsened(read, run(cap), cap // 4, cap // 2, refused) == (cap // 8, refused, cap // 8)
+    assert [key for key, _ in runs] == [cap // 8]
     del runs[:]
     assert provenance._coarsened(read, run(cap // 8), cap // 8)[0] == cap // 16         # the whole skipped
     assert [key for key, _ in runs] == [cap // 4, cap // 16]
@@ -913,8 +915,9 @@ def test_a_built_sweep_rerun_at_coarser_ratios_is_noted_on_the_part_and_in_its_v
     share's `RATIO_READ` verdict (`tests/test_damping.py` takes it from there to the step's status)."""
     _, d = audited(W * F(-3, 2))
     real = provenance._coarsened
-    note = "its evaluation outgrew the scale cap (forced): each ratio read within 1 monomials"
-    monkeypatch.setattr(provenance, "_coarsened", lambda read, run, whole: (real(read, run, whole)[0], note))
+    note = "its evaluation is past a tractability bound (forced): each ratio read within 1 monomials"
+    monkeypatch.setattr(provenance, "_coarsened", lambda read, run, whole, start, refused: (
+        real(read, run, whole)[0], ScaleTooComplex("forced"), 1))
     assert all(p.truncated == (note,) for p in built_parts(d) if p.change is not None)
     derive_propagation(d)
     assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
@@ -1045,3 +1048,15 @@ def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_
     assert set(d.under_read) == _above_per_axis(d) == {"W_gate", "W_up"}
     assert all(n.kind is Checked.KEPT and n.owners == provenance.share_owners(d.graph, use)
                and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
+
+
+def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
+    """`hourglass` under Adam with no normal-form search step allowed to a built sweep (`BUILT_SEARCH_STEPS`): each use
+    whose built sweep searches is read as the whole change built, recorded capped and noted `Checked.BOUNDED` (owned
+    by `share_owners`), never silently."""
+    monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", 0)
+    d = derive_for(M.hourglass(), ADAM)
+    why = "its built sweep's normal-form searches took more than 0 steps"
+    assert d.capped_shares == dict.fromkeys(("merge", "split", "W_out"), why)
+    assert d.assumptions.propagation == Propagation()
+    assert all(provenance.capped_share(d.graph, use, why) in d.joint_optimality_unchecked for use in d.capped_shares)

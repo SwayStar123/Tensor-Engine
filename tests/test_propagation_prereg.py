@@ -64,10 +64,11 @@ ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over 
                    "(not derived)")
 # why the routed experts' inputs (and, on V4.1, the other listed uses) are read as the whole change built under Adam
 SHARES_PINNED = {
-    "deepseek_v41": ("not re-derived on this branch (its regeneration did not finish within 2 hours, 2026-11-15): the "
-                     "row is master's, where these uses' built-part evaluations outgrew `exponents.MAX_MONOMIALS` "
-                     "(33-38 monomials) and were read as the whole change built (the operator-norm bound), the expert "
-                     "inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); the indexers keep their None share"),
+    "deepseek_v41": ("these nine uses' built sweeps outgrow the scale cap at the full ratio budget (33-39 monomials) "
+                     "and fit it only with every ratio read within 1 monomial (`provenance._coarsened`, an upper "
+                     "bound, `RATIO_READ`): the expert inputs, enc_collapse and both KV projections then read the "
+                     "whole change built, the expert inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD), as "
+                     "master's capped reading gave; the indexers keep their None share"),
     "deepseek_v4": ("the routed experts' input shares are above their per-axis products where n and g grow together, "
                     "and requirements resting on them fail there: pinned at the whole change built "
                     "(`solve.under_read`), the inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD)"),
@@ -92,26 +93,24 @@ STEP_SIZED_USES = {
     "transformer_tied_head/sgd": ("q_norm", "k_norm"),
     "transformer_unembed/sgd": ("q_norm", "k_norm"),
 }
-# DeepSeek / Adam's issues: V4's (master reports them too: re-run 2026-11-15), V4.1's master row's capped uses
+# DeepSeek / Adam's issues (master reports V4's too: re-run 2026-11-15)
 GROWN_MAP_ISSUE = re.compile(r"(\S+): its sign update's RMS operator norm outgrows its tested gain "
                              r"\(claims\.NORMALIZED_UPDATE_OPERATOR's floor\), so `grown-map near identity` at that "
                              r"gain is false and the stream's grown-map response is not certified")
 HELD_INIT_ISSUE = re.compile(r"(\S+)'s init is held at n\^-1, the product of its per-axis rules \(\1: every crossed "
                              r"fan's init: held, as the coupled derivation fails its evaluation at the returned rules "
                              r".+\): below the largest init its uses' fans keep stable, .+ which is not derived")
-CAPPED_ISSUE = re.compile(r"the built shares of the changes read by (\S+) are not derived \(a reduced scale of \d+ "
-                          r"monomials \(more than 32\)\): read as the whole change built \(the operator-norm bound\)")
+# the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the coupled
+# derivation fails its evaluation, so the routers' crossed inits are held (`Checked.HELD`); master's capped-share issues
+# are gone (the uses are pinned, V4, or read coarsened, V4.1, and stated)
+GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held, as on master (its row "
+                  "predates them)")
 DEEPSEEK_ISSUES = {
-    "deepseek_v4": ([(GROWN_MAP_ISSUE, f"blocks.0.moe{i}.body.{w}") for i in (1, 2) for w in ("w_up", "w_gate")]
-                    + [(HELD_INIT_ISSUE, f"blocks.0.moe{i}.body.router.weight") for i in (1, 2)],
-                    "master's engine reports these too (re-run 2026-11-15; its recorded row predates them): the "
-                    "experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and "
-                    "the coupled derivation fails its evaluation, so the routers' crossed inits are held "
-                    "(`Checked.HELD`); master's capped-share issues are gone (the uses are pinned and stated instead)"),
-    "deepseek_v41": ([(CAPPED_ISSUE, use) for use in (
-        "enc.0.moe.body.router.weight", "enc.0.moe.body.w_gate", "enc.0.moe.body.w_up", "enc_collapse.fn.weight",
-        "wkv_global.weight", "dec.0.attn.body.wkv.weight", "dec.0.moe.body.router.weight", "dec.0.moe.body.w_gate",
-        "dec.0.moe.body.w_up")], SHARES_PINNED["deepseek_v41"]),
+    "deepseek_v4": [(GROWN_MAP_ISSUE, f"blocks.0.moe{i}.body.{w}") for i in (1, 2) for w in ("w_up", "w_gate")]
+                   + [(HELD_INIT_ISSUE, f"blocks.0.moe{i}.body.router.weight") for i in (1, 2)],
+    "deepseek_v41": [(GROWN_MAP_ISSUE, f"{stage}.0.moe.body.{w}") for stage in ("enc", "dec")
+                     for w in ("w_up", "w_gate")]
+                    + [(HELD_INIT_ISSUE, f"{stage}.0.moe.body.router.weight") for stage in ("dec", "enc")],
 }
 
 
@@ -231,8 +230,8 @@ def _deepseek_changes(version, optimizer):
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     if capped:
-        issues, reason = DEEPSEEK_ISSUES[version]
-        changes[("issues",)] = ([], [_Issue(pattern, use) for pattern, use in issues], reason)
+        changes[("issues",)] = ([], [_Issue(pattern, use) for pattern, use in DEEPSEEK_ISSUES[version]],
+                                GROWN_AND_HELD)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
                   else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))

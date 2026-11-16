@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+import threading
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce, wraps
@@ -15,7 +16,7 @@ from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
-from .errors import ScaleTooComplex
+from .errors import ScaleTooComplex, SearchExhausted
 
 Number = Union[int, Fraction, str]
 
@@ -106,6 +107,57 @@ def free_budget():
         yield
     finally:
         _FREE_BUDGET.reset(token)
+
+
+# the steps (`_choose` branches) every normal-form search has taken in this thread, counted alike whether a result is
+# computed or read from a cache (`_metered`), so a budget over them is a function of the computation alone
+_STEPS = threading.local()
+_STEP_LIMIT: ContextVar[int | None] = ContextVar("step_limit", default=None)
+
+
+def _steps() -> int:
+    return getattr(_STEPS, "n", 0)
+
+
+def _spend(steps: int) -> None:
+    _STEPS.n = _steps() + steps
+    limit = _STEP_LIMIT.get()
+    if limit is not None and _STEPS.n > limit:
+        raise SearchExhausted("the normal-form searches outgrew their step budget")
+
+
+@contextmanager
+def search_budget(steps: int):
+    """The normal-form searches inside take at most ``steps`` steps between them (and an enclosing budget's rest), else
+    `SearchExhausted`: deterministic, cache hits charging what their computation took."""
+    limit = _steps() + steps
+    outer = _STEP_LIMIT.get()
+    token = _STEP_LIMIT.set(limit if outer is None else min(limit, outer))
+    try:
+        yield
+    finally:
+        _STEP_LIMIT.reset(token)
+
+
+def _metered(maxsize: int):
+    """`lru_cache` whose hits charge the steps (`_spend`) their computation took, so a `search_budget` reads a cached
+    search as its computation."""
+    def decorate(f):
+        @lru_cache(maxsize=maxsize)
+        def cached(*args):
+            start = _steps()
+            result = f(*args)
+            return result, _steps() - start
+
+        @wraps(f)
+        def run(*args):
+            start = _steps()
+            result, steps = cached(*args)
+            if _steps() == start:       # read from the cache (or computed with no step): charge its steps
+                _spend(steps)
+            return result
+        return run
+    return decorate
 
 
 _BUDGET: ContextVar[int | None] = ContextVar("budget", default=None)
@@ -628,7 +680,7 @@ def _unswept(groups) -> None:
 
 
 @_exact
-@lru_cache(maxsize=1 << 16)
+@_metered(1 << 16)
 def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     """(the irredundant form, its monomials)."""
     groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
@@ -639,7 +691,7 @@ def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     return result, sum(map(len, _groups(result)))
 
 
-@lru_cache(maxsize=1 << 16)
+@_metered(1 << 16)
 def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     """Return an irredundant sorted form; the representation is not proven unique. Every group or monomial dropped is
     one whose removal `_violation` proves leaves the max unchanged on every ray, so the value is exact."""
@@ -700,7 +752,7 @@ def _same(f, g) -> bool:
 
 
 @_exact
-@lru_cache(maxsize=1 << 16)       # results are shared: callers must not mutate a ray
+@_metered(1 << 16)       # results are shared: callers must not mutate a ray
 def _violation(f, g) -> dict[str, Fraction] | None:
     """Return a nonnegative ray where f > g, or None."""
     for group in f:
@@ -713,7 +765,7 @@ def _violation(f, g) -> dict[str, Fraction] | None:
 
 
 @_exact
-@lru_cache(maxsize=1 << 16)
+@_metered(1 << 16)
 def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
     """Return group pairs that attain f + g on an open set of rays."""
     def options(groups):
@@ -733,6 +785,7 @@ def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fra
 def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     (group, first), rest = options[0], options[1:]
     for h in first:
+        _spend(1)
         new = [m - h for m in group if m != h] + [o - h for o in first if o != h]
         # the parent's ray serves where it already lies in this cone
         w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + tuple(new))

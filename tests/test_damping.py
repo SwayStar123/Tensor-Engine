@@ -432,7 +432,7 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         p.trainable = name in ("W_q", "W_k")
     r = _report(graph, ADAM)
     assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
-        f"step damping at step 2: built share of W_k: its evaluation outgrew the scale cap ({WHY}): "
+        f"step damping at step 2: built share of W_k: its evaluation is past a tractability bound ({WHY}): "
         f"{WHOLE_CHANGE_READ}"]
     assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}

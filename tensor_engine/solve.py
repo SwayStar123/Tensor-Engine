@@ -108,7 +108,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray, averages,
-                         gradient_premises, backward_regimes, broadcast_parameter_means, capped_share,
+                         gradient_premises, backward_regimes, broadcast_parameter_means, built_ceilings, capped_share,
                          coherent_averages, contractions, copy_common, correlated_operands, damp_propagation,
                          derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          score_readers, share_owners, stated_for)
@@ -3601,7 +3601,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
                                          hold_inits),
             floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
-    with rule_memo.scope():         # one memo for both attempts
+    with rule_memo.scope(), built_ceilings():         # one memo and one record of refused budgets for both attempts
         _check_gradient_free_rays(graph)
         try:
             return held(False)

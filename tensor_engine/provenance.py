@@ -51,7 +51,7 @@ from itertools import product
 from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
-from .errors import ScaleTooComplex
+from .errors import ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import DENSE, Graph, Param, Tensor, along_scale
@@ -1172,7 +1172,7 @@ class BuiltPart:
     change: Mono | None      # the input's change per step (None: it does not change)
     built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
     settled: bool = True     # the evaluations it was read off reached their fixed points
-    capped: str | None = None   # why its own evaluation outgrew the scale cap (`built` is then the change: the bound)
+    capped: str | None = None   # why its own evaluation is past a tractability bound (`built` is then the change)
     bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point
     truncated: tuple[str, ...] = ()     # the ratios (an update's built part, the share) read above their value
     # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
@@ -1271,6 +1271,32 @@ def _size(channels: dict) -> Mono | None:
     return mono_max(v for v in channels.values() if v is not None)
 
 
+# the normal-form search steps (`exponents.search_budget`) one built sweep may take, past which its use is read at the
+# bound (`capped_share`): a tractability bound, as the scale cap is, not derived. A cached search charges its steps, so
+# the outcome is the computation's alone. (Measured, 2026-11-15: sweeps that fit the cap took at most 0.37M steps on
+# DeepSeek-V4, 0.47M on V4.1; one of V4.1's over-cap expert sweeps ran for hours, the others 0.3-2.7M before the cap.)
+BUILT_SEARCH_STEPS = 1_000_000
+
+
+# id(graph) -> use -> (the largest ratio budget to try, the refusal above it; 0: none fits), kept through a
+# `built_ceilings` block: an evaluation refused at a finer budget is not run there again (each refusal costs up to
+# `BUILT_SEARCH_STEPS` steps), so its later reads can depend on the path, as a pin does
+_CEILINGS: ContextVar[dict | None] = ContextVar("built_ceilings", default=None)
+
+
+@contextmanager
+def built_ceilings():
+    """`built_parts` inside keeps each use's refused ratio budgets (`_CEILINGS`), unless an enclosing block does."""
+    if _CEILINGS.get() is not None:
+        yield
+        return
+    token = _CEILINGS.set({})
+    try:
+        yield
+    finally:
+        _CEILINGS.reset(token)
+
+
 def built_parts(d) -> list[BuiltPart]:
     """The built part of every contraction's input change, for the parameterization of a `solve.Derivation` ``d``.
 
@@ -1295,9 +1321,9 @@ def built_parts(d) -> list[BuiltPart]:
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
     settled = ctx.settled
-    # scaled scales -> the sweep's settledness, changes and logs, or its `ScaleTooComplex` (its other inputs are this
-    # call's)
+    # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
     swept = {}
+    ceilings = _CEILINGS.get().setdefault(id(graph), {}) if _CEILINGS.get() is not None else {}
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -1332,28 +1358,41 @@ def built_parts(d) -> list[BuiltPart]:
                 return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
 
             def built_sweep(key, scaled):
-                if isinstance(swept.get(key), ScaleTooComplex):     # outgrew the cap for an earlier use
+                if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
                     raise swept[key]
                 if key in swept and not regimes_active():   # (a replay would skip the regimes read in `regimes_read`)
                     swept[key][3].replay()
                 else:
                     try:
-                        with fixpoint.bounded() as raised:
+                        with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
                             (built_ctx, _, built_change, _), logs = rule_memo.recorded(
                                 lambda: solve._sweep(graph, scaled[0], a, factors, like=ctx, ceiling=streams))
                     except ScaleTooComplex as error:
                         swept[key] = error
                         raise
+                    except SearchExhausted:
+                        swept[key] = SearchExhausted(f"its built sweep's normal-form searches took more than "
+                                                     f"{BUILT_SEARCH_STEPS} steps")
+                        raise swept[key] from None
                     swept[key] = built_ctx.settled, built_change, tuple(raised), logs
                 return swept[key][:3], scaled[1]
 
             unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
-            ((built_settled, built_change, bounds), truncated), coarsened = _coarsened(scaled_updates, built_sweep,
-                                                                                       unscaled)
-            truncated += [coarsened] * (coarsened is not None)
+            start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
+            if start < 1:
+                raise refused
+            try:
+                ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
+                    scaled_updates, built_sweep, unscaled, start, refused)
+            except (ScaleTooComplex, SearchExhausted) as error:
+                ceilings[use.output.name] = 0, error
+                raise
+            if refused is not None:
+                ceilings[use.output.name] = budget, refused
+                truncated.append(_coarsened_note(refused, budget))
             built = _size(built_change[x])
             forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
-        except ScaleTooComplex as error:        # this use alone is read at the bound; the others keep their shares
+        except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
             continue
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
@@ -1363,26 +1402,28 @@ def built_parts(d) -> list[BuiltPart]:
     return parts
 
 
-def _coarsened(read, run, whole):
-    """(``run(*read(budget))``, a note or None) at the largest monomial budget, the scale cap halved down to 1, at
-    which ``run`` does not outgrow the cap: ``read(budget)`` returns (a key, a value), each value at least the exact
-    one (`_relative`; not ordered by the budget: its fold is greedy), so an upper bound where ``run`` is monotone,
-    noted. A key that outgrew the cap is not run again, nor, after a refusal, the key ``whole`` (nothing read below
-    the whole: no bound). The first `ScaleTooComplex` is raised where no budget is left."""
-    budget, failed, error = exponents.MAX_MONOMIALS, set(), None
+def _coarsened(read, run, whole, start: int = exponents.MAX_MONOMIALS, refused: Exception | None = None):
+    """(``run(*read(budget))``, the first refusal or None, the budget) at the largest monomial budget, ``start`` (the
+    scale cap) halved down to 1, at which ``run`` does not outgrow the cap: ``read(budget)`` returns (a key, a value),
+    each value at least the exact one (`_relative`; not ordered by the budget: its fold is greedy), so an upper bound
+    where ``run`` is monotone. A key that outgrew the cap or its step budget (`BUILT_SEARCH_STEPS`) is not run again,
+    nor, after a refusal (or ``refused``: an earlier evaluation's, above ``start``), the key ``whole`` (nothing read
+    below the whole: no bound). The first refusal is raised where no budget is left."""
+    budget, failed, error = start, set(), refused
     while budget >= 1:
         key, value = read(budget)
         if key not in failed and (error is None or key != whole):
             try:
-                result = run(key, value)
-            except ScaleTooComplex as outgrown:
+                return run(key, value), error, budget
+            except (ScaleTooComplex, SearchExhausted) as outgrown:
                 failed.add(key)
                 error = error or outgrown
-            else:
-                return result, None if error is None else (f"its evaluation outgrew the scale cap ({error}): each "
-                                                           f"ratio read within {budget} monomials")
         budget //= 2
     raise error
+
+
+def _coarsened_note(error: Exception, budget: int) -> str:
+    return f"its evaluation is past a tractability bound ({error}): each ratio read within {budget} monomials"
 
 
 def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | None = None) -> Scale:
@@ -1523,7 +1564,7 @@ def capped_share(graph: Graph, use: str, why: str) -> Verdict:
     """The note of ``use``'s share pinned at the bound, its evaluation having outgrown the scale cap (``why``:
     `solve._derived_propagation`)."""
     return Verdict(Checked.BOUNDED, share_owners(graph, use),
-                   f"built share of {use}: its evaluation outgrew the scale cap ({why}): {WHOLE_CHANGE_READ}")
+                   f"built share of {use}: its evaluation is past a tractability bound ({why}): {WHOLE_CHANGE_READ}")
 
 
 @dataclass(frozen=True)

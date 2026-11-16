@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Coarsened built sweeps need a work bound
+
+With ratios read within a budget (`provenance._relative`), DeepSeek-V4.1's over-cap expert built sweeps ran (master
+refused them at the ratio): one normal-form search ran for hours, the others 0.3-2.7M steps before the cap, repeated at
+every iterate. Each built sweep now has a step budget (`BUILT_SEARCH_STEPS`, cache-transparent: `exponents._metered`),
+past which its use is read at the bound, and a refused ratio budget is not retried in the derivation
+(`built_ceilings`). V4.1 / Adam: hours to 467 s (master 383 s), its rules master's; V4 830 s to 355 s, unchanged.
+
 ## 2026-11-15 — Held inits under-read joint built shares
 
 A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis product;

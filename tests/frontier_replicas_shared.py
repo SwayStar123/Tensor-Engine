@@ -215,16 +215,11 @@ ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "d
 # DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
 # experts' input shares are above their per-axis products where n and granularity grow together, where their held inits
 # read them at that product. On V4 the fixed point violates desiderata there, so they are pinned at the whole change
-# built (`solve.under_read`, stated); on V4.1 (as last re-derived, on master) the built-part evaluations of these
-# and other uses exceed `exponents.MAX_MONOMIALS` and are pinned so (`provenance.capped_share`). The others keep their
-# derived shares (the indexers' None).
-PINNED_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
-# the uses pinned at the bound on the full replicas under Adam, in `Derivation.capped_shares` or `under_read` order
-CAPPED_USES = {
-    "deepseek_v41": ["enc.0.moe.body.router.weight", "enc.0.moe.body.w_gate", "enc.0.moe.body.w_up",
-                     "enc_collapse.fn.weight", "wkv_global.weight", "dec.0.attn.body.wkv.weight",
-                     "dec.0.moe.body.router.weight", "dec.0.moe.body.w_gate", "dec.0.moe.body.w_up"],
-}
+# built (`solve.under_read`, stated). On V4.1 nothing is pinned: these and other uses' built sweeps fit the cap only
+# with their ratios read within 1 monomial (`provenance._coarsened`, `RATIO_READ`; the frozen prereg row holds the
+# rules). The others keep their derived shares (the indexers' None).
+PINNED_SHARES = {("deepseek_v4", "adam")}
+# the uses pinned at the bound on the full replicas under Adam, in `under_read` order (none capped)
 UNDER_READ_USES = {"deepseek_v4": [f"blocks.0.moe{i}.body.{use}" for i in (1, 2) for use in ("w_gate", "w_up")]}
 
 
@@ -304,7 +299,7 @@ def define_tests(namespace):
             assert all(capped_share(d.graph, use, why) in d.joint_optimality_unchecked
                        for use, why in d.capped_shares.items())
             if registry(replica_tier)[model] is REPLICAS[model]:    # a reduced replica of fewer blocks pins fewer uses
-                assert (capped, under) == (CAPPED_USES.get(model, []), UNDER_READ_USES.get(model, []))
+                assert (capped, under) == ([], UNDER_READ_USES[model])
             # beside the pinned ones, exact shares kept: None for the uses whose input reaches parameters only through a
             # stop-gradient (the indexers)
             carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
