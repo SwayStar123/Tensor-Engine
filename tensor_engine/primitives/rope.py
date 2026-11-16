@@ -5,7 +5,6 @@ import math
 from dataclasses import replace
 
 import numpy as np
-import torch
 
 from .. import lineage, rulelang
 from ..capture import Law
@@ -264,6 +263,8 @@ def _rotated(op, model, law, name: str, transpose: bool):
 def _rotation(op, model, law) -> np.ndarray:
     """The rotation's matrix over ``law``'s rows (output row, input row): at each position, the pairs (i, i + d/2) turned
     by that position's angle (`torch_ops.rope`)."""
+    import torch
+
     from ..torch_ops import rope_angles
     over = op.attrs["over"]
     d, position = model.size(over), law.row_axes.index("P")
