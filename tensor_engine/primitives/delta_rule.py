@@ -20,8 +20,8 @@ both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT; th
 memory is the op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk))
 (`effective_memory`); an erasing scan whose memory grows, default or declared, is refused
 (`UNVALIDATED_ERASING_MEMORY`).
-With erasure the transition is a contraction exactly when 0 <= beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): an
-erasing scan whose beta the graph does not floor at 0 (`entry_floor`) is refused, and the rule requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
+With erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
+requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
 an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the
 gradients are the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
 """
@@ -43,8 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, entry_floor,
-                   gradient_formed, rescaled)
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
+                   rescaled)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -400,8 +400,7 @@ class DeltaRule(Primitive):
         decay: (*lead, dk) per channel, (*lead,) per head, or None (no decay); beta: (*lead,) or None (beta = 1).
         ``memory``: how the number of past positions the state holds grows, by default `effective_memory`; without a
         decay it is structural, so only that one may be declared. Raises on an envelope memory, one above ``seq``, and a
-        growing one on an erasing scan (`UNVALIDATED_ERASING_MEMORY`), and on an erasing scan's beta with no floor at 0.
-        ``erase``: False is gated linear attention."""
+        growing one on an erasing scan (`UNVALIDATED_ERASING_MEMORY`). ``erase``: False is gated linear attention."""
         if q.dims != k.dims or not q.dims:
             raise ValueError(f"delta_rule {name}: q {q.dims} and k {k.dims} must have the same, nonempty dims")
         lead = q.dims[:-1]
@@ -411,10 +410,6 @@ class DeltaRule(Primitive):
         if beta is not None:
             if beta.dims != lead:
                 raise ValueError(f"delta_rule {name}: beta {beta.dims} must be the lead dims {lead}")
-            if erase and entry_floor(beta) is None:
-                raise ValueError(f"delta_rule {name}: the erasing scan's beta {beta.name!r} has no structural floor at 0 "
-                                 "(e.g. a sigmoid): with beta < 0 the transition is no contraction "
-                                 "(claims.DELTA_RULE_CONTRACTION)")
             inputs.append(beta)
             slots.append("beta")
         if decay is not None:

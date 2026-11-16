@@ -20,7 +20,7 @@ BOUNDED_LOGITS = Stated(
     "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
     "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
     "range (sharpening) makes these rules under-estimates",
-    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
+    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity", "sinkhorn_step_derivative"))
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",

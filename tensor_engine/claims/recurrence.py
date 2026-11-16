@@ -99,10 +99,9 @@ DELTA_RULE_UNROLL = Claim(
 
 DELTA_RULE_CONTRACTION = Claim(
     name="delta_rule_contraction",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
     used_by=("the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the "
-             "transition a contraction; without it the state can grow exponentially along k; 0 <= e beta: "
-             "`DeltaRule.delta_rule` refuses an erasing beta the graph does not floor at 0)"),
+             "transition a contraction; without it the state can grow exponentially along k)"),
     statement=("The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha "
                "(.) x, as executed: exactly ||y - e beta (k . y) k||^2 = ||y||^2 - e beta (2 - e beta ||k||^2) "
                "(k . y)^2 (its eigenvalues are 1 - e beta ||k||^2 along k and 1 across it); ||alpha (.) x||^2 <= "

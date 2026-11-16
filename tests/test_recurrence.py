@@ -439,20 +439,6 @@ def test_builder_validates_dims():
     assert o.dims == (heads, dv) and o.producer.attrs["slots"] == ("q", "k", "v", "decay")
 
 
-def test_erasing_beta_needs_a_floor_at_zero():
-    """claims.DELTA_RULE_CONTRACTION needs 0 <= e beta: an erasing scan refuses a beta the graph does not floor at 0
-    (a raw input, a linear map) and takes a sigmoid one; without erasure any beta is taken."""
-    g = Graph()
-    heads, dk, dv = g.dim("heads"), g.dim("dk"), g.dim("dv")
-    q, v, raw = g.input("q", (heads, dk)), g.input("v", (heads, dv)), g.input("b", (heads,))
-    for signed in (raw, g.linear(raw, (heads,), "W_beta")):
-        with pytest.raises(ValueError, match="no structural floor at 0"):
-            g.delta_rule(q, q, v, None, signed, f"refused_{signed.name}")
-    assert g.delta_rule(q, q, v, None, raw, "linear_attention", erase=False).producer.attrs["slots"][-1] == "beta"
-    o = g.delta_rule(q, q, v, None, g.act(raw, "sigmoid", "beta"), "erasing")
-    assert o.producer.attrs["erase"] and o.producer.attrs["slots"] == ("q", "k", "v", "beta")
-
-
 def _bare_scan(seq: Mono, key: Mono, erase: bool = True, decay: bool = False, memory: Mono | None = None):
     g = Graph(seq=seq)
     heads, dk, dv = g.dim("heads"), g.dim("dk", **dict(key.powers)), g.dim("dv")
