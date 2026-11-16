@@ -1789,7 +1789,7 @@ def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, 
 
 
 def _mean_noise_factor(filt: Filter) -> float:
-    """sum h / sqrt(sum h^2): the filtered state's mean-to-noise ratio over the per-step one under white noise."""
+    """sum h / sqrt(sum h^2), summed directly (independent of `Filter.amplification`'s closed form)."""
     return filt.dc_gain / math.sqrt(float(np.sum(filt(np.arange(20000)) ** 2)))
 
 

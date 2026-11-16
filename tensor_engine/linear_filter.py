@@ -99,6 +99,11 @@ class Filter:
         return sum(self.taps) + sum(c * r / (1 - r) for c, r in self.tails)
 
     @property
+    def amplification(self) -> float:
+        """dc_gain / sqrt(sum_k h_k^2): the factor the filter multiplies a mean-to-noise ratio by under white noise."""
+        return self.dc_gain / math.sqrt(self.power_sum(2))
+
+    @property
     def slowest(self) -> float:
         """The largest tail ratio |r| (0: a finite filter): the filter's memory is ~1 / (1 - slowest) steps."""
         return max((abs(r) for _, r in self.tails), default=0.0)

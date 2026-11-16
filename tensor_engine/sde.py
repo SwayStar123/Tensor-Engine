@@ -683,8 +683,8 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono, gain:
 
 
 def _filter_constant(data: TransformRuleData, betas: tuple[float, float] | None) -> tuple[float, float] | str:
-    """Bounds on sum_k h_k / sqrt(sum_k h_k^2), the factor the readout's executed momentum filter h multiplies its
-    state's mean-to-noise ratio by under white per-step noise: its value at the base ``betas`` (or where h reads no
+    """Bounds on the readout's executed momentum filter's `Filter.amplification` of its state's mean-to-noise ratio
+    (sum_k h_k / sqrt(sum_k h_k^2), white per-step noise): its value at the base ``betas`` (or where h reads no
     beta); else, over every base beta, [1, inf) with each weight certified nonnegative (Cauchy-Schwarz), (0, inf)
     otherwise; or why it is not read."""
     name = data.transform.name
@@ -705,11 +705,9 @@ def _filter_constant(data: TransformRuleData, betas: tuple[float, float] | None)
             heads, _, tails = parts
             return (1.0 if all(part.sign == 1 for part in (*heads, *(c for c, _ in tails))) else 0.0), math.inf
         filt = data.momentum_filter(betas)
-    gain = filt.dc_gain
-    if gain <= 0:
-        return f"transform {name}: its filter's DC gain {gain:g} is not positive"
-    value = gain / math.sqrt(filt.power_sum(2))
-    return value, value
+    if filt.dc_gain <= 0:
+        return f"transform {name}: its filter's DC gain {filt.dc_gain:g} is not positive"
+    return filt.amplification, filt.amplification
 
 
 def _clock_powers(clocks) -> tuple[list[Fraction] | None, str | None]:

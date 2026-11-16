@@ -2142,8 +2142,7 @@ def _filtered_dominance(drawn: torch.Tensor, filter_: Filter) -> tuple[torch.Ten
     varies = sd > 0
     ratio = torch.where(varies, mean / torch.where(varies, sd, 1.0), torch.where(mean > 0, math.inf, 0.0))
     se = torch.where(varies, torch.sqrt(1 / batches + ratio.square() / (2 * (batches - 1))), 0.0)
-    amplification = filter_.dc_gain / math.sqrt(filter_.power_sum(2))
-    return amplification * ratio, amplification * se
+    return filter_.amplification * ratio, filter_.amplification * se
 
 
 def _dominance_margin(ratio: torch.Tensor, se: torch.Tensor, critical: float) -> float | None:
