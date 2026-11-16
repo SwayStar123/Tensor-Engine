@@ -22,13 +22,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
-  - Sign atoms (`tp.atoms`; P80, P87–P90): derived only for a readout's one-class exact ties under Gaussian features.
-    Open: multi-class environments (E[W^T H0 W] over rank d ≥ 2: a 2d-angle integral), hidden whole-group ties (P87
-    w(F), `LOCAL_AVERAGING`), partial / kink-stratum hidden atoms (P96), limit-only ties (P89: uniform attention at
-    init derivable, "E a unchanged" a conjecture, P115), eps at the fluctuation's size (P80 T11.1), the first-order
-    term (a1 only on fully tied events, alpha_bd on partial ties, P90 W-3), a rate (small-ball condition), a fully
-    cancelled gradient under damped Adam in `LimitModel.train` (its order unknown), primitives without
-    `value_number` (rope, delta rule, keymask, pools refuse), token-dependent label laws (`DataLaw` lacks them).
+  - Sign atoms (`tp.atoms`; P80, P87–P90, round 2 `pro_answers/verify/sign_atoms_r2.md`): derived only for a
+    readout's one-class exact ties under Gaussian features; everything else refuses. Open, each with its source:
+    - multi-class readout environments (E[W^T H0 W] over rank d ≥ 2, a 2d-angle integral; P80 (7.2));
+    - hidden whole-group ties (W = -eta E_loc[b sgn(q^T F)], local averaging at depth; r2 table §2, goldens tanh2
+      0.07785 / 0.06602, deep 0.08550);
+    - hidden partial atoms: B_lead + E[W^T H0 W] is false; the mixed acceleration 2E[r0^T Q(L, A)] (+ 2E[T0^T H0 W]
+      at even order) is zero only under the W-5 local-readout certificate (goldens pooled 1.1284, embed 0.03840);
+    - limit-only ties in one attention layer (W_V / W_O, ± residual: P113 Thm 7.1, goldens 0.05066 / 0.05935 /
+      0.05935); deeper ones refuse until O-2 (golden attn_deep 0.0218); "E a unchanged" there a conjecture (P115);
+    - the limit-only witness at the check width (P95 Thm 1); now any limit-level relation the finite level lacks
+      refuses;
+    - reporting: ΔB split (tangent square, cross, mixed), the exact atom probability over count vectors ((56) under
+      independent signatures), the environment covariance and rank, a1 only on fully tied events or with alpha_bd
+      (P90 W-3, golden 0.0551 / 0.3308), an m^-1/2 rate only under a certified small-ball condition;
+    - W_Q / W_K at uniform attention: A0 = B0 = 0 (refused as "a -> 0"), say kappa undefined in the reason;
+    - eps at the fluctuation's size (P80 T11.1, r2 (75)); damped Adam's O(m^-1/2) error is not reported;
+    - a fully cancelled gradient under damped Adam in `LimitModel.train` (its order unknown);
+    - primitives without `value_number` (rope, delta rule, keymask, pools refuse); token-dependent label laws
+      (`DataLaw` lacks them).
   - κ comes from the TP limit (`tp.kappa`, held-out, bounded). Open: the bound is dominated by the particle bias
     (V ≥ 64 and ≥ 32 replicas needed; the proxy's vocab and sequence need a large box), so arm (d)'s export is not
     regenerated; paired replicas across the two models would shrink a ratio's scatter.
