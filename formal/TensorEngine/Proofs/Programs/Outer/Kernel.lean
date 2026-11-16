@@ -2,7 +2,6 @@
    u ↦ ∫ f(u, W) dμ (P73 §2.1) is pseudo-Lipschitz of the same degree with constant |L| ∫ (1 + 2‖W‖)^p dμ. The order-r
    integrated kernel `vlim Φ r q` integrates the r summed rows against iid copies of a limit row Φ(ξ), ξ ~ N(0, I_j),
    one row at a time; it stays pseudo-Lipschitz in the parameters, of the same degree (`vlim_pl`). -/
-import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.StableDegree.Upgrade
 

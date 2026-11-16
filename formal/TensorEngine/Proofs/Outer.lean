@@ -2,7 +2,6 @@
    `tensor_engine/claims/outer.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/Programs/Outer/`. -/
 import TensorEngine.Generated.Outer
 import TensorEngine.Proofs.Programs.Outer.MomBdd
-import TensorEngine.Proofs.Programs.Outer.Witness
 
 namespace TensorEngine
 
