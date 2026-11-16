@@ -2928,7 +2928,7 @@ def _joins_unequal_parts(d: Derivation, other: Derivation, t, axis: int) -> bool
             return t.dims[axis].name in joined
         try:
             links = primitives.of(op).axis_links(op)
-        except NotImplementedError:     # links not read: the blocks are unread wherever such a concat is upstream
+        except (NotImplementedError, DerivationError):  # links undeclared or underived: blocks unread upstream
             return _unequal_concat_upstream(d, other, op)
         linked = [slot[1:] for group in links if ("out", axis) in group for slot in group if slot[0] == "in"]
         if len(linked) != 1:
