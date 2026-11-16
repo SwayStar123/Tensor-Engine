@@ -1,0 +1,74 @@
+
+== P88 A1: kernel positive-definiteness of atomic features (empirical Gram at finite width)
+  depth-2 residual + RMSNorm + uniform attention, distinct multisets: lambda_min/lambda_max at m=2048,8192: 8.20e-03, 8.31e-03 (expect PD)  PASS
+  same, GELU-like SiLU activation: lambda_min/lambda_max at m=2048,8192: 8.62e-03, 9.62e-03 (expect PD)  PASS
+  uniform attention AB and BA (same multiset): rank drop: lambda_min/lambda_max at m=2048,8192: -1.08e-16, 2.29e-17 (expect singular)  PASS
+  uniform attention: averages are not new atoms (A, B, AB pre-activation means): lambda_min/lambda_max at m=2048,8192: 2.03e-16, 9.84e-17 (expect singular)  PASS
+  RMS_0(e) vs RMS_0(2e): identical: lambda_min/lambda_max at m=2048,8192: 0.00e+00, 0.00e+00 (expect singular)  PASS
+  RMS_eps(e) vs RMS_eps(2e), eps = 1 (distinct, Thm 6): lambda_min/lambda_max at m=2048,8192: 6.69e-04, 7.27e-04 (expect PD)  PASS
+  RMS_eps, eps = 1e-3: PD but no margin (no uniform eigenvalue bound): ratio 2.10e-09  PASS
+  LN_eps(e) vs LN_eps(e + 3*1): shift removed (Counterexample 2): lambda_min/lambda_max at m=2048,8192: 0.00e+00, 3.57e-17 (expect singular)  PASS
+
+== P88 Theorem 5/6: ridge-feature relations
+  tanh: X, 2X (parallel, different magnitude): lambda ratio 6.99e-03 (expect PD)  PASS
+  tanh: X, 2X, -X (antipodal: d_alpha relation): lambda ratio 2.20e-17 (expect singular)  PASS
+  tanh': X, -X (even: s_alpha relation): lambda ratio 0.00e+00 (expect singular)  PASS
+  tanh': X, 2X, constant 1: lambda ratio 5.40e-03 (expect PD)  PASS
+  SiLU: X, -X, Y, -Y, X+Y (5 features): lambda ratio 2.52e-02 (expect PD)  PASS
+  SiLU: + (-X-Y): identity (4.9): lambda ratio -2.19e-17 (expect singular)  PASS
+  GELU: X, -X, Y, -Y, X+Y: lambda ratio 3.06e-02 (expect PD)  PASS
+  GELU: + (-X-Y): identity (4.9): lambda ratio 7.31e-17 (expect singular)  PASS
+  SiLU': X, -X, constant 1 (phi'(t) + phi'(-t) = 1): lambda ratio 1.70e-17 (expect singular)  PASS
+  Thm 5 no uniform bound, delta=0.3: lambda_min 1.99e-02 <= delta^2/2 = 4.50e-02  PASS
+  Thm 5 no uniform bound, delta=0.1: lambda_min 2.31e-03 <= delta^2/2 = 5.00e-03  PASS
+  Thm 5 no uniform bound, delta=0.03: lambda_min 2.09e-04 <= delta^2/2 = 4.50e-04  PASS
+  softmax shift identity: max diff 2.2e-16  PASS
+
+== P88 ReLU strata: K=2, B=3, two tokens, readout per-column atoms
+  closed form = stratum enumeration: 0.006714 vs 0.006714  PASS
+  dB = 0.0067 (P80 fact): dB = 0.006714  PASS
+ m=1024
+  E[b gauss - b lead]: MC 0.0069 ± 0.0002  pred 0.0067  |err| 0.0001 tol 0.0009  PASS
+ m=4096
+  E[b gauss - b lead]: MC 0.0068 ± 0.0002  pred 0.0067  |err| 0.0001 tol 0.0008  alt 0.0000 excluded=True  PASS
+
+== P88 Theorem 10: hidden ReLU coordinate atom probability 13/32 (finite width)
+  m=8 Pr(G_ab = 0): 0.4053 ± 0.0016 vs 0.4062 (alt 0.3125)  PASS
+  m=8 Pr(all inactive): 0.3112 ± 0.0015 vs 0.3125  PASS
+  m=8 Pr(active cancellation): 0.0941 ± 0.0009 vs 0.0938  PASS
+  Thm 14: actual gradient nonzero on active-cancellation atoms: 0 exact zeros  PASS
+  m=64 Pr(G_ab = 0): 0.4059 ± 0.0016 vs 0.4062 (alt 0.3125)  PASS
+  m=64 Pr(all inactive): 0.3120 ± 0.0015 vs 0.3125  PASS
+  m=64 Pr(active cancellation): 0.0939 ± 0.0009 vs 0.0938  PASS
+  Thm 14: actual gradient nonzero on active-cancellation atoms: 0 exact zeros  PASS
+
+== P88 Theorem 11: value-projection limit tie (bidirectional attention, (A,B) vs (B,A))
+  m=64: Pr(G = 0) = 0: 0 zeros  PASS
+  m=64: E(mG)^2 <= (7.3) and >= 0.5 bound (tight, decays 1/m): 4.10e-03 ± 2.0e-04 vs bound 4.28e-03  PASS
+  m=256: Pr(G = 0) = 0: 0 zeros  PASS
+  m=256: E(mG)^2 <= (7.3) and >= 0.5 bound (tight, decays 1/m): 1.04e-03 ± 6.0e-05 vs bound 1.00e-03  PASS
+  m=512: Pr(G = 0) = 0: 0 zeros  PASS
+  m=512: E(mG)^2 <= (7.3) and >= 0.5 bound (tight, decays 1/m): 4.63e-04 ± 2.2e-05 vs bound 4.94e-04  PASS
+
+== P88 (7.4): RMSNorm vs LayerNorm, limit-only identity
+  m=64 eps=0.1: E(A-B)^2 1.43e-02 <= 7.02e-01  PASS
+  m=64 eps=1.0: E(A-B)^2 7.77e-03 <= 3.16e-02  PASS
+  m=1024 eps=0.1: E(A-B)^2 8.83e-04 <= 2.10e-02  PASS
+  m=1024 eps=1.0: E(A-B)^2 4.85e-04 <= 1.95e-03  PASS
+
+== exact vs limit ties: symbolic classifier vs finite-width simulation
+  identical rows, balanced (K=2): classifier exact, simulation exact (ratios 0.0e+00, 0.0e+00), want exact  PASS
+  sum pooling A, B, A+B labels 1,1,2 (unbalanced): classifier exact, simulation exact (ratios 0.0e+00, 0.0e+00), want exact  PASS
+  mean pooling AB vs BA (commutative): classifier exact, simulation exact (ratios 0.0e+00, 0.0e+00), want exact  PASS
+  bidirectional attention AB vs BA at pos 1: classifier limit, simulation limit (ratios 9.4e-03, 1.7e-03), want limit  PASS
+  causal attention AB vs BA at pos 2: classifier limit, simulation limit (ratios 9.4e-03, 1.7e-03), want limit  PASS
+  attention, same query, keys permuted (equivariance): classifier exact, simulation exact (ratios 0.0e+00, 0.0e+00), want exact  PASS
+  attention average vs A+B mean (limit tie with exact mean): classifier limit, simulation limit (ratios 1.2e-02, 8.1e-04), want limit  PASS
+  distinct tokens A vs B (no tie): classifier none, simulation none (ratios 7.4e-01, 7.1e-01), want none  PASS
+
+== P88 Theorem 13 complexity bound on the K=2, B=3, V=2, T=1 example
+  (8.2) P <= V^{BT} K^N: P = 64, bound 64  PASS
+  count-vector enumeration (iid rows): C(VK + B - 1, B) batches suffice: 20 multisets vs 64 ordered batches  PASS
+
+ALL CHECKS PASSED
+exit 0
