@@ -32,7 +32,7 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def position_map(self, op):
-        return PositionMap(rows=1 if "value" in op.attrs else table_rows(op))
+        return PositionMap(rows=1 if "value" in op.attrs else table_rows(op), keeps=True)
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,

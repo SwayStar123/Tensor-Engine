@@ -132,6 +132,17 @@ Merged with the TP-gaps stack: the per-coordinate prune records its cut as a flo
 `Series.reaches` (2026-11-10 below): the SGD LoRA stack's trained tokens / stream gradients are decided again (their
 r^-3/2 coordinate lies above the r^-2 floor). A clamp branch or pool winner decided only at or below a floor is refused.
 
+## 2026-11-15 — A parameter's gradient is its uses' mean times their positions over the loss's
+
+Each loss input is its own mean over its positions, so a use's gradient is the mean over its own positions times
+their count over the loss's: before an r-fold pool, compression^0 (executed), not compression^-1; joined along the
+positions with T more, 1 / (r + 1) (executed exactly). `counts.position_counts` derives the counts (a pairwise tensor's
+is its queries'); `solve.mean_shares` applies them and states `USE_POSITIONS` for a pairwise use, losses at different
+counts, or a count not derived. Gradients through a pool's logits are centred per block: at init their mean over the
+T / r blocks is noise, P_eff^-1/2 above the coherent reading (biases +0.5 to +0.7, logit weights +0.3).
+Open: the logit weights' +1/2 is approached from below at the case's sizes (undeclared); pooled-KV attention's W_z
+reads -1, measures -0.21 (as on master).
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

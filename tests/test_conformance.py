@@ -1526,14 +1526,14 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
 
 
 def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient, a
-    deviation offset by its derived +1 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, a
+    deviation offset by its derived +1/2 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
                     case.deviations(), "compression")
-    fired = _fired(checks, case.allowance, "param   W_z ")
-    assert fired and "(lower deviation, offset +1.00)" in fired[0], validate.fired(checks, case.allowance)
+    fired = _fired(checks, case.allowance, "param   pooled_bias ")
+    assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
