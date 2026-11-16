@@ -77,3 +77,29 @@ def test_a_first_step_with_non_finite_values_is_refused(monkeypatch):
     monkeypatch.setattr(validate.EngineOptimizer, "step", poison)
     with pytest.raises(UnsupportedMeasurementError, match="first step's .* measured nan"):
         validate.measure_first_step(dropout_mlp(), ADAM, BASE, {}, batch=4, seq=4)
+
+
+def test_a_key_masked_tensors_masked_entries_are_not_a_non_finite_reading():
+    """`measure_noise_layers` over every tensor of a causal-window graph leaves the -inf scores out (as `_rms`)."""
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.model_zoo.models import parallel_block
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = parallel_block()
+    d = derive_for(graph, ADAM)
+    base = {"vocab": 32, "d_model": 16, "d_ff": 16, "heads": 2, "kv_heads": 1, "head_dim": 8}
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    tokens = torch.nn.functional.one_hot(torch.randint(0, 32, (2, 8)), 32).float()
+    for pairs in validate.measure_noise_layers(model, {"tokens": tokens}, pairs=1).values():
+        assert all(math.isfinite(v) for layer in pairs for v in layer)
+
+
+def test_a_nan_loss_gradient_is_not_called_zero(monkeypatch):
+    record = validate._record_pass
+
+    def nan_gradient(*args, **kwargs):
+        logits, rec, t_out = record(*args, **kwargs)
+        rec[t_out.name][0].grad.fill_(math.nan)
+        return logits, rec, t_out
+    monkeypatch.setattr(validate, "_record_pass", nan_gradient)
+    with pytest.raises(UnsupportedMeasurementError, match="loss gradient's norm measured nan"):
+        validate.measure_first_step(dropout_mlp(), ADAM, BASE, {}, batch=4, seq=4, groups={"readout": ["W_out"]})

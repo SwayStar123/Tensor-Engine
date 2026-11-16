@@ -294,13 +294,16 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
                         role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
              for name, p in graph.params.items()}
-    sizes = dict(sizes or {})
-    known = lambda dim: sizes.get(dim.name, dim.extent or size)     # noqa: E731
-    for op in graph.ops:                    # in order: a part's extent is fixed before the whole's
-        for name, extent in of(op).derived_extents(op, known).items():
-            sizes.setdefault(name, extent)
-    for d in graph.dims.values():
-        sizes.setdefault(d.name, d.extent or size)
+    given = dict(sizes or {})
+    derived: dict[str, int] = {}
+    known = lambda dim: given.get(dim.name, derived.get(dim.name, dim.extent or size))     # noqa: E731
+    while True:                             # to a fixpoint: a concatenation may read a dim a later one fixes
+        found = {name: extent for op in graph.ops for name, extent in of(op).derived_extents(op, known).items()
+                 if name not in given}
+        if found == derived:
+            break
+        derived = found
+    sizes = {d.name: known(d) for d in graph.dims.values()} | given
     shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}

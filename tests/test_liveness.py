@@ -683,3 +683,16 @@ def test_the_executed_model_takes_the_graphs_exact_extents_and_concat_sums(name,
             assert model.shape.size(graph, op.output.dims[axis].name) == sum(
                 model.shape.size(graph, x.dims[axis].name) for x in op.inputs) == 8
     lint(graph)
+
+
+def test_a_concat_reading_a_dim_that_a_later_concat_fixes_sums_its_final_extent():
+    g = Graph()
+    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    h = g.linear(x, d, "W_d")
+    early = g.concat([h, g.linear(x, n, "W_n")], (e,), "early")
+    late = g.concat([g.linear(x, n, "W_a"), g.linear(x, n, "W_b")], (d,), "late")
+    g.loss(g.linear(g.add(g.add(late, h, "res"), g.linear(early, d, "W_e"), "res2"), g.dim("out"), "W_o"))
+    model, _ = executed(g)
+    size = lambda name: model.shape.size(g, name)    # noqa: E731
+    assert size("d") == 2 * size("n") and size("e") == size("d") + size("n")

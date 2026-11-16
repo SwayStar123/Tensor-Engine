@@ -669,7 +669,6 @@ def _decay(energy: Tensor) -> RotatedSpread:
     rank = torch.arange(1, len(energy) + 1, dtype=torch.float64, device=energy.device)
     x, y = rank.log(), energy.log()
     slope = ((x - x.mean()) * (y - y.mean())).sum() / (x - x.mean()).square().sum()
-    _finite(slope, "the rotated-energy decay")
     return RotatedSpread(float(-slope), float(_participation_ratio(energy)))
 
 

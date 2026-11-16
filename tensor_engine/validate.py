@@ -1491,7 +1491,7 @@ def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
             model.eval()
             _, rec = model(None, record=True, inputs=inputs)
             names = list(rec) if names is None else list(names)
-            signal = {n: [x.double().pow(2).mean().item() for x in rec[n]] for n in names}
+            signal = {n: [_rms([x]) ** 2 for x in rec[n]] for n in names}
             model.train()
             noise = {n: [0.0] * len(rec[n]) for n in names}
             for _ in range(pairs):
@@ -1499,7 +1499,7 @@ def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
                 _, b = model(None, record=True, inputs=inputs)
                 for n in names:
                     for layer, (x, y) in enumerate(zip(a[n], b[n])):
-                        noise[n][layer] += (x - y).double().pow(2).mean().item() / 2 / pairs
+                        noise[n][layer] += _rms([x - y], [x]) ** 2 / 2 / pairs
     finally:
         model.train(was_training)
     return {n: [(math.sqrt(_finite_reading(v, f"{n}'s noise mean square")),
@@ -2696,6 +2696,8 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
         flat = x.detach().reshape(batch * seq, -1)
         if flat.shape[0] < flat.shape[1]:
             return None
+        if not bool(torch.isfinite(flat).all()):
+            raise UnsupportedMeasurementError("the spectral probe's features are non-finite")
         return (torch.linalg.svdvals(flat) ** 2 / flat.shape[0]).numpy()
     forward, backward = {}, {}
     for name, values in rec.items():
@@ -2755,7 +2757,8 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     aligned, rms = {}, {}
     before = logits.detach()
     dl_norm = float(dl.norm())
-    if groups and not dl_norm > 0:
+    _finite_reading(dl_norm, "the loss gradient's norm")
+    if groups and dl_norm == 0:
         raise UnsupportedMeasurementError("the first step's aligned change is undefined at a zero loss gradient")
     for name, params in (groups or {}).items():
         active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
