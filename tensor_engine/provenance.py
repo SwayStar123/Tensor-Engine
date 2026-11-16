@@ -1754,14 +1754,15 @@ class CopySum:
 def copy_sums(graph: Graph) -> list[CopySum]:
     """The sums over copies a gradient reads (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2): an ``expand``'s over
     `Primitive.copy_axes`, a broadcast parameter's over the axes no parameter axis indexes, along those that grow.
-    Copies nothing separates (`separated`) have identical gradients (coherent); copies a random weight separates on
-    every path are odd in it at init, mean zero up to an r^-1/2 Stein term (CLT; experiments/copy_gradient.py);
-    otherwise (data alone, or a path left unseparated) the coherent reading is an upper bound (``bound``)."""
+    Copies nothing separates (`separated`) have identical gradients (coherent); copies separated on every path by a
+    random weight they are odd in are mean zero at init up to an r^-1/2 Stein term (CLT; experiments/copy_gradient.py);
+    otherwise (data, an even map of a weight, a path left unseparated) the coherent reading is an upper bound
+    (``bound``)."""
     from .primitives import of
     from .primitives.base import linked_slots
 
     def compute() -> list[CopySum]:
-        data, out = {t.name for t in graph.tensors.values() if t.producer is None} | {TARGETS}, []
+        out = []
         for op in graph.ops:
             axes, linked = of(op).copy_axes(op, repeated=True), {}
             if not axes:
@@ -1776,14 +1777,14 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             if not paths:
                 continue                # no live path: an identically zero sum
             over = tuple(op.output.dims[k].name for k in axes)
-            if paths == {frozenset()}:
+            if all(not p for p, _ in paths):
                 out.append(CopySum(op.output.name, over, True))
                 continue
             bound = None
-            if not all(p - data for p in paths):
-                bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor separated by a "
-                         "random weight on every path (unseparated, or apart by data alone), so their mean is not "
-                         "derived zero and its size is not derived")
+            if not all(zero for _, zero in paths):
+                bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor separated on "
+                         "every path by a random source they are odd in (unseparated, apart by data, or by an even map "
+                         "of a weight), so their mean is not derived zero and its size is not derived")
             common = op.param is None and bound is None and _trained_after(graph, op)
             out.append(CopySum(op.output.name, over, False, common, bound))
         return out
@@ -1796,15 +1797,17 @@ def broadcast_axes(op, linked: dict) -> tuple[int, ...]:
     return tuple(k for k in range(len(op.output.dims)) if not any(s[0] == "param" for s in linked.get(("out", k), ())))
 
 
-def _term_paths(graph: Graph, op, k: int, linked: dict) -> set[frozenset[str]]:
+def _term_paths(graph: Graph, op, k: int, linked: dict) -> set[tuple[frozenset[str], bool]]:
     """`separated` for the gradient terms of copy axis ``k`` of ``op``'s output: a matrix's term g_k x_k^T is also
-    separated by the sources its input reads apart along the linked axis (`read_apart`)."""
+    separated by the sources its input reads apart along the linked axis (`read_apart`), to mean zero by those it is
+    odd in (`odd_apart`)."""
     paths = separated(graph, op.output, k)
     if op.param is None or not op.param.is_matrix:
         return paths
-    apart = frozenset().union(*(read_apart(graph, op.inputs[s[1]], s[2])
-                                for s in linked.get(("out", k), ()) if s[0] == "in"))
-    return {p | apart for p in paths}
+    ins = [(op.inputs[s[1]], s[2]) for s in linked.get(("out", k), ()) if s[0] == "in"]
+    apart = frozenset().union(*(read_apart(graph, y, j) for y, j in ins))
+    zero = any(odd_apart(graph, y, j) for y, j in ins)
+    return {(p | apart, z or zero) for p, z in paths}
 
 
 def copy_common(graph: Graph) -> list[str]:
@@ -1886,52 +1889,66 @@ def _random_sources(graph: Graph) -> set[str]:
 TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)
 
 
-def separated(graph: Graph, t: Tensor, axis: int) -> set[frozenset[str]]:
+def odd_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
+    """The random weights ``t`` reads apart along ``axis`` (`read_apart`) that it is odd in at init
+    (`Primitive.init_parity`): copies they separate have mean zero; an even map of one keeps a common part."""
+    parity = init_provenance(graph).parity[t.name]
+    inputs = {x.name for x in graph.tensors.values() if x.producer is None}
+    return frozenset(k for k in read_apart(graph, t, axis) - inputs if parity.get(k) == -1)
+
+
+def separated(graph: Graph, t: Tensor, axis: int) -> set[tuple[frozenset[str], bool]]:
     """Per live path from the copies along ``t``'s ``axis`` to the loss, the random sources separating them (empty:
-    none): an op's parameter drawn per entry along them, and, unless the op is affine, an operand read apart along its
-    linked axis (`read_apart`, the copies' own values included). A path ends at a separating random weight, at the
-    loss (separated by its targets along any axis, `TARGETS`) or at an op reading the copies along no output axis;
-    data separating them is carried on. Inputs given no gradient (`Primitive.backward_zero`) are not followed; a
-    stream's last update carries the copies into its next block."""
+    none) and whether one leaves them mean zero: an op's parameter drawn per entry along them (odd in it), and, unless
+    the op is affine, an operand read apart along its linked axis (`read_apart`, the copies' own values included; to
+    mean zero by a weight it is odd in, `odd_apart`). A path ends at such a weight, at the loss (separated by its
+    targets along any axis, `TARGETS`) or at an op summing the copies (no output axis linked; one summing nothing,
+    `Sums.NONE`, regroups them onto its output's axes); other separators are carried on. Inputs given no gradient
+    (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next block."""
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
-    from .primitives.base import linked_slots
+    from .primitives.base import Sums, linked_slots
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
-    inputs = {x.name for x in graph.tensors.values() if x.producer is None}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
 
-    def sources(op, slot) -> frozenset[str]:
+    def sources(op, slot) -> tuple[frozenset[str], frozenset[str]]:
+        """The sources separating the copies at ``slot``, and those of them leaving them mean zero."""
         if slot[0] == "param":
-            return frozenset() if shared(op) else frozenset((op.param.name,))
+            own = frozenset() if shared(op) else frozenset((op.param.name,))
+            return own, own
         if slot[0] != "in" or of(op).affine:
-            return frozenset()
-        return read_apart(graph, op.inputs[slot[1]], slot[2])
+            return frozenset(), frozenset()
+        y = op.inputs[slot[1]]
+        return read_apart(graph, y, slot[2]), odd_apart(graph, y, slot[2])
 
     paths, seen, todo = set(), set(), [(t, axis, frozenset())]
     while todo:
-        x, k, data = todo.pop()
-        if (x.name, k, data) in seen:
+        x, k, carried = todo.pop()
+        if (x.name, k, carried) in seen:
             continue
-        seen.add((x.name, k, data))
+        seen.add((x.name, k, carried))
         if x.name in loss:
-            paths.add(data | {TARGETS})
+            paths.add((carried | {TARGETS}, False))
         if x.name in streams:
-            todo.append((streams[x.name], k, data))
+            todo.append((streams[x.name], k, carried))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
             linked = linked_slots(op, of(op).axis_links(op))
             cut, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
-                read = data.union(*(sources(op, slot) for slot in group))
-                if read - inputs:
-                    paths.add(read)
+                found = [sources(op, slot) for slot in group]
+                read = carried.union(*(r for r, _ in found))
+                if any(z for _, z in found):
+                    paths.add((read, True))
                     continue
                 outs = [slot[1] for slot in group if slot[0] == "out"]
+                if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
+                    outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read) for m in outs]
                 if not outs:
-                    paths.add(read)
+                    paths.add((read, False))
     return paths
 
 

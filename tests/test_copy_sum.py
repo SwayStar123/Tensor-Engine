@@ -208,7 +208,8 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
 def _copy_graph(site: str, read: str) -> Graph:
     """A sum over copies along a growing d: an expand of W1's output into d copies (``site`` "expand") or a bias
     broadcast over d (``site`` "bias"), whose copies are averaged over d (``read`` "mean"), passed through a gelu and
-    averaged ("gelu": apart by the bias's data input), or contracted with a per-copy weight W2 ("weight")."""
+    averaged ("gelu": apart by the bias's data input), contracted with a per-copy weight W2 ("weight"), or gated by a
+    map of a per-copy weight Wp of a token and averaged ("gate_sigmoid": even in Wp; "gate_tanh": odd)."""
     g = Graph()
     d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
     if site == "expand":
@@ -219,6 +220,9 @@ def _copy_graph(site: str, read: str) -> Graph:
     copies.layout = ("batch", ONE, d, f)
     if read == "weight":
         out = g.linear(copies, (g.dim("o", width=1),), "W2", over=(d, f))
+    elif read.startswith("gate"):
+        gate = _gate(g, (d, f), read.removeprefix("gate_"))
+        out = g.feature_reduce(g.mul(copies, gate, "gated"), d, (one, f), "mean", "mean", (2,), True)
     else:
         out = g.feature_reduce(g.act(copies, "gelu", "act") if read == "gelu" else copies, d, (one, f), "mean", "mean",
                                (2,), True)
@@ -226,14 +230,22 @@ def _copy_graph(site: str, read: str) -> Graph:
     return g
 
 
+def _gate(g: Graph, dims, fn: str):
+    """``fn`` of a per-copy random weight Wp of a one-hot token, laid out over ``dims``."""
+    return g.act(g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), dims, "Wp"), fn, "gate")
+
+
 COPY_SITES = {"expand": ("W1", "copies"), "bias": ("b", "b")}       # the parameter reading the sum, the sum's site
-COPY_BASE = {"d": 8, "f": 8, "o": 8, "one": 1, "classes": 8, "vocab": 16}
+COPY_BASE = {"d": 8, "f": 8, "o": 8, "one": 1, "classes": 8, "vocab": 16, "tokens": 16}
 COPY_SEEDS = validate.powered_seeds(46)        # 46 needed (the weight-read bias's gradient), rounded up
 
 
 @pytest.mark.parametrize("site, read, reading", [("expand", "mean", "identical"), ("bias", "mean", "identical"),
                                                  ("bias", "gelu", "bound"), ("expand", "weight", "mean-zero"),
-                                                 ("bias", "weight", "mean-zero")])
+                                                 ("bias", "weight", "mean-zero"), ("expand", "gate_sigmoid", "bound"),
+                                                 ("bias", "gate_sigmoid", "bound"),
+                                                 ("expand", "gate_tanh", "mean-zero"),
+                                                 ("bias", "gate_tanh", "mean-zero")])
 def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, reading):
     """Copies nothing separates (a mean over them) have identical gradients: their sum is coherent at init, not a CLT
     sum; copies apart by data alone (a gelu of the bias's input) have no derived zero mean: read coherent, an upper
@@ -247,4 +259,24 @@ def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, read
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
                                   batch=2, seq=8, seeds=COPY_SEEDS)
     read_sum = [c for c in checks if c.name == param and c.quantity in ("grad", "param")]
+    assert read_sum and validate.off(read_sum, MLP_SIZES) == []
+
+
+@pytest.mark.parametrize("fn, reading", [("sigmoid", "bound"), ("gelu", "bound"), ("tanh", "mean-zero")])
+def test_a_weight_separates_a_linears_prefix_terms_to_mean_zero_only_through_an_odd_map(fn, reading):
+    """A linear W over f applied to each of d copies of x, gated by ``fn`` of a per-copy weight Wp: W's gradient sums
+    its d terms (the prefix copy sum). A map odd in Wp (tanh) leaves them mean zero (CLT); an even one (sigmoid, gelu)
+    keeps a common part, read coherent as a bound. The engine's init-scale gradient of W against execution."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    o = g.dim("o", width=1)
+    copies = g.expand(g.input("x", (f,), "dense"), (d, f), "copies", new=(0,))
+    y = g.linear(g.mul(copies, _gate(g, (d, f), fn), "gated"), (o,), "W", over=(f,))
+    y.layout = ("batch", ONE, d, o)
+    g.loss(g.linear(g.feature_reduce(y, d, (one, o), "mean", "mean", (2,), True), (k,), "W_out"))
+    (c,) = (c for c in provenance.copy_sums(g) if c.site == "W")
+    assert (c.bound is not None) == (reading == "bound") and not c.identical
+    checks = validate.conformance(g, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    read_sum = [c for c in checks if c.name == "W" and c.quantity == "param"]
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
