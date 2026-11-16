@@ -1,0 +1,2075 @@
+# What can be proved, and where the proposed rule needs strengthening
+
+**The engine can have a rigorous derive-or-refuse rule, but μP scaling and a leading-order Tensor Programs limit are not sufficient certificates for all eight targets.** Several requested conclusions are false as stated; others require an additional theorem about conditional local averaging or fluctuations.
+
+The most consequential distinctions are these:
+
+- **Whole-group exact ties:** the curvature correction follows from a finite-width permutation argument plus explicit moment bounds. Proving \(W=w(F)\) is a separate task.
+- **Partial exact ties:** the general correction contains a mixed acceleration term. Its cancellation must be proved.
+- **Limit-only ties:** the general correction also contains a tangent cross term. A suitable hidden-fluctuation symmetry removes it.
+- **Detection:** analyticity identifies almost-sure relations with functional identities. It does not prove that a specified value-numbering system generates every identity.
+- **First-order corrections:** a small-ball bound gives a stability estimate, not necessarily a first-order coefficient.
+- **Particles:** neither a universal \(V^{-1/2}\) leading term nor a universal expansion in powers of \(V^{-1/2}\) exists.
+
+Below, **Proved** means proved under the hypotheses stated with that result. Statements identified as **Heuristic / unproved** are not used as engine certificates. I do not claim to settle the arbitrary-depth conditional local-averaging and fluctuation theorem for the entire architecture class in your question.
+
+The distinction from the usual Tensor Programs result is substantive: the cited master theorem gives convergence of empirical averages and program scalars under its hypotheses. A coupled fluctuation theorem and a derivative formula across moving sign boundaries are additional results. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c-supp.pdf?utm_source=chatgpt.com)
+
+---
+
+# 1. A general theorem that separates the necessary obligations
+
+Throughout, center logits in class space:
+\[
+P=I-\frac{\mathbf1\mathbf1^{\mathsf T}}K,\qquad
+H_0=\frac PK.
+\]
+Centering logits and their derivatives does not change cross-entropy.
+
+It suffices to work with one randomly selected held-out loss row; averaging over held-out rows gives the same formulas.
+
+For a frozen update direction \(u\), define
+\[
+\theta(c)=\theta-c\eta u,
+\]
+\[
+T_m=f_m'(0),\qquad Q_m=f_m''(0).
+\]
+There is **no factor \(1/2\)** in \(Q_m\).
+
+## Theorem 1 — Exact loss identities and quantitative limit transfer
+
+**Proved.** At every finite width,
+\[
+\boxed{
+a_m=-r(f_m)^{\mathsf T}T_m,
+\qquad
+b_m=T_m^{\mathsf T}H(f_m)T_m+r(f_m)^{\mathsf T}Q_m.
+}
+\tag{1}
+\]
+
+Suppose proposed limiting fields \(T,Q\) are defined on a coupling with the finite-width fields. Put
+\[
+A=-\mathbb E[r_0^{\mathsf T}T],\qquad
+B=\mathbb E[T^{\mathsf T}H_0T+r_0^{\mathsf T}Q].
+\]
+Then
+\[
+\boxed{
+|\mathbb E a_m-A|
+\le
+\|T_m-T\|_{L^1}
++\frac12\|f_m\|_{L^2}\|T_m\|_{L^2},
+}
+\tag{2}
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+|\mathbb E b_m-B|
+\le{}&
+\frac1K\|T_m-T\|_{L^2}
+  \bigl(\|T_m\|_{L^2}+\|T\|_{L^2}\bigr)\\
+&+\frac32\|f_m\|_{L^2}\|T_m\|_{L^4}^{\,2}\\
+&+\|Q_m-Q\|_{L^1}
++\frac12\|f_m\|_{L^2}\|Q_m\|_{L^2}.
+\end{aligned}}
+\tag{3}
+\]
+
+These are explicit error bounds, not merely convergence statements.
+
+### Proof
+
+The chain rule gives (1). The softmax Hessian is a categorical covariance matrix. For a unit vector \(v\),
+\[
+v^{\mathsf T}H(f)v
+=\operatorname{Var}_{k\sim p(f)}v_k
+\le \frac{(\max_kv_k-\min_kv_k)^2}{4}
+\le\frac12.
+\]
+Thus
+\[
+\|H(f)\|_{\rm op}\le\frac12,\qquad
+\|p(f)-p(g)\|_2\le\frac12\|f-g\|_2.
+\]
+For probability vectors \(p,q\),
+\[
+\|\operatorname{diag}(p-q)-pp^{\mathsf T}+qq^{\mathsf T}\|_{\rm op}
+\le 3\|p-q\|_2.
+\]
+Consequently,
+\[
+\|H(f)-H_0\|_{\rm op}\le\frac32\|f\|_2.
+\]
+Use these inequalities, \(\|r_0\|_2\le1\), Cauchy–Schwarz, and
+\[
+|x^{\mathsf T}H_0x-y^{\mathsf T}H_0y|
+\le \frac1K\|x-y\|(\|x\|+\|y\|).
+\]
+This proves (2)–(3). ∎
+
+The theorem exposes the actual obligations:
+
+1. determine the correct limiting direction;
+2. establish convergence of the resulting tangent;
+3. control the acceleration;
+4. justify passage to expectations.
+
+An initialization or learning-rate exponent alone does not supply all four.
+
+For the stated readout, an explicit logit bound is immediate. If
+\[
+\frac1m\mathbb E\|x_H\|^2\le C_x,
+\]
+then, for centered logits,
+\[
+\boxed{
+\|f_H\|_{L^2}
+\le \frac{\lambda_R\sqrt{(K-1)C_x}}{\sqrt m}.
+}
+\tag{4}
+\]
+This follows by conditioning on the hidden features and computing the Gaussian readout variance.
+
+---
+
+# 2. Whole-group exact ties: the curvature theorem is available
+
+## Theorem 2 — Finite-width permutation cancellation
+
+**Proved.** Fix a training data event and hidden initialization. Allow training-row weights \(w_i\). Suppose the whole hidden group satisfies
+\[
+\sum_i w_i r_{0,ik}J_i=0
+\quad\text{for every class }k,
+\tag{5}
+\]
+as an identity in the hidden variables. Equivalently,
+\[
+\sum_{i:y_i=k}w_iJ_i=\frac1K\sum_iw_iJ_i.
+\tag{6}
+\]
+
+Assume the readout law is invariant under class permutations, and the update rule is a fixed coordinatewise function of the actual training gradient, with class-invariant learning-rate constants. Then
+\[
+\boxed{
+\mathbb E[r_{0,H}^{\mathsf T}T_H]
+=
+\mathbb E[r_{0,H}^{\mathsf T}Q_H]
+=0
+}
+\tag{7}
+\]
+at every finite width, whenever these expectations exist.
+
+This includes sign descent and the damped update \(g/(|g|+\varepsilon_A)\).
+
+### Proof
+
+For a class-permutation matrix \(\Pi\),
+\[
+\begin{aligned}
+g(\Pi R)
+&=\sum_iw_iJ_i^{\mathsf T}R^{\mathsf T}
+\Pi^{\mathsf T}\bigl(p(\Pi Rx_i)-e_{y_i}\bigr)\\
+&=\sum_iw_iJ_i^{\mathsf T}R^{\mathsf T}
+\bigl(p(Rx_i)-\Pi^{\mathsf T}e_{y_i}\bigr).
+\end{aligned}
+\]
+The label term is unchanged by (6), so
+\[
+g(\Pi R)=g(R).
+\]
+Therefore the parameter direction is unchanged, while
+\[
+T_H(\Pi R)=\Pi T_H(R),\qquad Q_H(\Pi R)=\Pi Q_H(R).
+\]
+Their expectations are consequently class-constant vectors. Since
+\(\mathbf1^{\mathsf T}r_{0,H}=0\), (7) follows. ∎
+
+## Corollary 2.1 — Explicit whole-atom bounds
+
+**Proved.** Under Theorem 2,
+\[
+\boxed{
+|\mathbb E a_m|
+\le\frac12\|f_H\|_{L^2}\|T_H\|_{L^2},
+}
+\tag{8}
+\]
+and
+\[
+\boxed{
+\left|
+\mathbb E b_m-\mathbb E[T_H^{\mathsf T}H_0T_H]
+\right|
+\le
+\frac32\|f_H\|_{L^2}\|T_H\|_{L^4}^{\,2}
++\frac12\|f_H\|_{L^2}\|Q_H\|_{L^2}.
+}
+\tag{9}
+\]
+
+In particular, if
+\[
+\|f_H\|_{L^2}\le C_fm^{-1/2},\quad
+\|T_H\|_{L^4}\le C_T,\quad
+\|Q_H\|_{L^2}=o(\sqrt m),
+\tag{10}
+\]
+then
+\[
+\mathbb E a_m=O(m^{-1/2}),
+\]
+with constant \(C_fC_T/2\), and
+\[
+\mathbb E b_m-\mathbb E[T_H^{\mathsf T}H_0T_H]\longrightarrow0.
+\]
+If additionally \(T_H\to W_H\) in \(L^2\), then
+\[
+\boxed{
+A_{\rm atom}=0,\qquad
+B_{\rm atom}=\mathbb E[W_H^{\mathsf T}H_0W_H].
+}
+\tag{11}
+\]
+
+### Proof
+
+Insert (7) into (1), then apply the inequalities proved above. ∎
+
+This proves the requested whole-group curvature conclusion under explicit quantitative hypotheses **without first proving \(W=w(F)\)**.
+
+Two limitations matter:
+
+- The estimates are on the whole-tie event. A global \(O(m^{-1/2})\) comparison also requires a rate on the complementary events.
+- “No pooled scalar has an exploding first derivative” is not itself a proof of the acceleration bound in (10).
+
+---
+
+# 3. When \(W=w(F)\) is justified, and its Gaussian dimension
+
+## Theorem 3 — Conditional local averaging
+
+**Proved.** Suppose a resolved atom tangent has the representation
+\[
+W_m=\frac1{n_m}\sum_{j=1}^{n_m}
+b_{mj}\operatorname{sign}(q_{mj}^{\mathsf T}F_m)+e_m,
+\qquad e_m\to0\text{ in }L^2.
+\tag{12}
+\]
+Assume:
+
+1. the empirical measures
+   \[
+   \nu_m=\frac1{n_m}\sum_j\delta_{(b_{mj},q_{mj})}
+   \]
+   converge weakly in probability to a deterministic probability measure \(\nu\);
+2. the \(b\)-envelopes are uniformly integrable;
+3. \(F_m\Rightarrow F\);
+4. for almost every \(F\),
+   \[
+   \nu\{(b,q):q^{\mathsf T}F=0,\ b\ne0\}=0;
+   \tag{13}
+   \]
+5. \(\{\|W_m\|^2\}\) is uniformly integrable.
+
+Then
+\[
+\boxed{
+W_m\Rightarrow w(F),\qquad
+w(f)=\int b\,\operatorname{sign}(q^{\mathsf T}f)\,d\nu,
+}
+\tag{14}
+\]
+and
+\[
+\mathbb E[W_m^{\mathsf T}H_0W_m]
+\to
+\mathbb E[w(F)^{\mathsf T}H_0w(F)].
+\]
+
+### Proof
+
+Because \(\nu_m\) converges to a deterministic limit,
+\[
+(\nu_m,F_m)\Rightarrow(\nu,F).
+\]
+After truncating \(b\), the integral in (14) is continuous at every pair satisfying (13): its only relevant discontinuities lie on the sign hyperplane. Weak convergence therefore gives convergence of the truncated integrals. Uniform integrability removes the truncation. The final assertion follows from uniform integrability of the squared norms. ∎
+
+The representation may include a gradient remainder if one separately proves that its **weighted sign disagreements** vanish.
+
+### Dimension statement
+
+**Proved.** If the only nonconcentrating environment in (12) is the centered training-readout fluctuation, then
+\[
+F\sim N(0,\lambda_R^2C_{\rm train}\otimes P),
+\]
+and its dimension can be reduced to
+\[
+\boxed{
+d_F=\operatorname{rank}(C_{\rm train})(K-1).
+}
+\tag{15}
+\]
+
+This bound applies to every group for which the \(F\)-only representation is certified. It applies to the supplied readout cases and to the explicit separable hidden-vector case below.
+
+**Heuristic / unproved in the requested generality.** It is not established here that every arbitrary-depth μP matrix or bias group admits that representation with no additional global variables. The backward local field must be included in the empirical tape; its conditional law and the acceleration average must be justified.
+
+Also, a first-order coefficient involving \(F_{\rm held}\) generally needs the joint training/held-out readout environment, potentially of larger rank than (15).
+
+## Theorem 3.1 — Arcsine reduction beyond the readout group
+
+**Proved.** If \(F\sim N(0,\Sigma)\), \(\int\|b\|\,d\nu<\infty\), and \(w\) is given by (14), then
+\[
+\boxed{
+\begin{aligned}
+\mathbb E[w(F)^{\mathsf T}H_0w(F)]
+={}&\frac2\pi\iint b^{\mathsf T}H_0b'\\
+&\quad\cdot
+\arcsin\!\left(
+\frac{q^{\mathsf T}\Sigma q'}
+{\sqrt{q^{\mathsf T}\Sigma q}\sqrt{q'^{\mathsf T}\Sigma q'}}
+\right)d\nu\,d\nu'.
+\end{aligned}}
+\tag{16}
+\]
+Set the integrand’s sign-correlation factor to zero when either variance is zero.
+
+### Proof
+
+Expand the quadratic form and use Fubini. For two centered jointly Gaussian projections, rotational symmetry in their two-dimensional Gaussian plane gives
+\[
+\Pr(\text{different signs})=\frac{\arccos\rho}{\pi}.
+\]
+Thus their sign-product expectation is \(2\arcsin\rho/\pi\). ∎
+
+This is an exact extension of the readout arcsine calculation to any certified hidden local-averaging law.
+
+---
+
+# 4. Partial atoms and limit-only ties: the full algebraic correction
+
+Define the held-out tangent and acceleration maps
+\[
+\mathcal V_R(u)=Df[-\eta u],\qquad
+\mathcal Q_R(u,v)=D^2f[-\eta u,-\eta v].
+\]
+For a hidden group, these maps are respectively linear and symmetric bilinear in the directions, and both are odd in \(R\) when their direction arguments are held fixed.
+
+The following identities concern the limiting surrogate using \(r_0,H_0\). Theorem 1 supplies the passage from the actual finite-width loss.
+
+## Theorem 4 — Partial exact atoms
+
+**Proved.** Suppose
+
+- the leading nonatom direction \(S_0\) is readout-odd;
+- the resolved quadratic atom direction \(S_A\) is readout-even;
+- the required expectations exist.
+
+Write
+\[
+T_0=\mathcal V_R(S_0),\qquad W=\mathcal V_R(S_A).
+\]
+Then
+\[
+\boxed{\Delta A=0,}
+\tag{17}
+\]
+but
+\[
+\boxed{
+\Delta B=
+\mathbb E[W^{\mathsf T}H_0W]
++
+2\mathbb E[r_0^{\mathsf T}\mathcal Q_R(S_0,S_A)].
+}
+\tag{18}
+\]
+
+### Proof
+
+Under \(R\mapsto-R\),
+\[
+T_0\mapsto T_0,\qquad W\mapsto-W.
+\]
+Therefore the gain increment and the tangent cross term have zero expectation. The pure atom acceleration
+\(\mathcal Q_R(S_A,S_A)\) is odd and also averages to zero. The mixed acceleration is even:
+\[
+\mathcal Q_{-R}(-S_0,S_A)=\mathcal Q_R(S_0,S_A).
+\]
+It remains in the expansion. ∎
+
+Thus the simple positive correction is valid whenever
+\[
+\boxed{
+\mathbb E[r_0^{\mathsf T}\mathcal Q_R(S_0,S_A)]=0.
+}
+\tag{19}
+\]
+
+Sufficient certificates include:
+
+- \(\mathcal Q_R=0\), as for a readout update or an affine hidden group;
+- a diagonal group Hessian with disjoint supports of \(S_0,S_A\);
+- a proved conditional local symmetry making the mixed acceleration average zero.
+
+**Heuristic / unproved:** the claim that maximal-update scaling forces (19) for every listed deep architecture. Formula (18) identifies the missing obligation; it is not a counterexample proving that obligation false throughout μP.
+
+## An explicit hidden subclass where the partial-atom rule is proved
+
+Consider a separable vector group with i.i.d. local tapes across \(j\). Let \(d_i\) be the local derivative of training feature \(i\), \(d_H\) the held derivative, and
+\[
+c=\sum_i r_{0,i}d_i,\qquad
+v(F)=\sum_i(H_0F_i)d_i.
+\]
+The local readout is \(Z\sim N(0,I_K)\), independent of the primal local tape.
+
+Assume finite moments sufficient for Theorem 3 and for the second-derivative average, and assume \(v(F)\ne0\) almost surely on each nonharmless atom stratum \(\{c=0\}\).
+
+**Proved.** With \(\mu=\sqrt{2/\pi}\),
+\[
+\boxed{
+T_0=-\eta\lambda_R\mu\,
+\mathbb E\left[d_H\frac c{\|c\|}\mathbf1_{\{c\ne0\}}\right],
+}
+\tag{20}
+\]
+\[
+\boxed{
+W(F)=-\eta\lambda_R\mu\,
+\mathbb E\left[d_H\frac{v(F)}{\|v(F)\|}
+                  \mathbf1_{\{c=0\}}\right].
+}
+\tag{21}
+\]
+Moreover the limiting acceleration is zero, and
+\[
+\boxed{
+A=A_{\rm lead},\qquad
+B=B_{\rm lead}+\mathbb E[W^{\mathsf T}H_0W].
+}
+\tag{22}
+\]
+
+### Proof
+
+The normalized gradient expands as
+\[
+Z^{\mathsf T}c+tZ^{\mathsf T}v(F_m)+O(t^2),
+\qquad t=m^{-1/2},
+\]
+with an integrable local envelope. The empirical-law theorem therefore selects the stated signs.
+
+For any \(v\ne0\),
+\[
+\mathbb E[Z\operatorname{sign}(Z^{\mathsf T}v)]
+=\mu\frac v{\|v\|},
+\]
+by resolving \(Z\) into its component along \(v\) and its independent orthogonal component. This gives (20)–(21).
+
+The local acceleration has the form
+\[
+\eta^2\lambda_R Z\,d_H''\,u^2.
+\]
+Conditional on \(F\) and the primal tape, \(u\) is odd under the **local** reversal \(Z\mapsto-Z\), so \(u^2\) is even and the acceleration average is zero. Finally \(W(-F)=-W(F)\), while \(T_0\) is independent of \(F\). ∎
+
+This covers ordinary single-layer bias/vector examples, including suitable ReLU strata. It demonstrates what the deeper theorem must reproduce.
+
+## Theorem 4.1 — Full limit-only correction
+
+**Proved.** Suppose the first resolved atom gradient is
+\[
+O+E,
+\]
+with \(O\) readout-odd and \(E\) readout-even.
+
+An always-valid parity decomposition is
+\[
+S_e=\frac{\operatorname{sign}(O+E)+\operatorname{sign}(E-O)}2,
+\]
+\[
+S_o=\frac{\operatorname{sign}(O+E)-\operatorname{sign}(E-O)}2.
+\tag{23}
+\]
+The strict-indicator formulas in the question require
+\[
+\Pr(|O|=|E|\ne0)=0.
+\]
+Otherwise half-values occur in the parity components.
+
+Set
+\[
+W_e=\mathcal V_R(S_e),\qquad W_o=\mathcal V_R(S_o).
+\]
+Then
+\[
+\boxed{\Delta A=-\mathbb E[r_0^{\mathsf T}W_o],}
+\tag{24}
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+\Delta B={}&
+\mathbb E\!\left[
+W_e^{\mathsf T}H_0W_e+
+W_o^{\mathsf T}H_0W_o+
+2T_0^{\mathsf T}H_0W_o
+\right]\\
+&+2\mathbb E\!\left[
+r_0^{\mathsf T}\mathcal Q_R(S_0+S_o,S_e)
+\right].
+\end{aligned}}
+\tag{25}
+\]
+
+### Proof
+
+Here \(T_0,W_o\) are readout-even and \(W_e\) is readout-odd. Expand the tangent square and the quadratic acceleration. Exactly the terms in (24)–(25) survive readout reversal. ∎
+
+If an additional measure-preserving involution reverses \(O\) while fixing
+\[
+E,S_0,\mathcal V_R,\mathcal Q_R,r_0,
+\]
+then \(W_o\) reverses under that involution. Hence
+\[
+\Delta A=0,\qquad
+\mathbb E[T_0^{\mathsf T}H_0W_o]=0.
+\]
+It also removes the \( \mathcal Q_R(S_o,S_e)\) expectation.
+
+Gaussianity of an auxiliary variable is not, by itself, that entire certificate: the involution must fix the other fields appearing in the observable.
+
+---
+
+# 5. If the quadratic atom term vanishes, continue the hierarchy
+
+## Theorem 5 — First nonzero jet rule
+
+**Proved.** On a stratum, suppose
+\[
+g_m/s_m=t^rZ_r+o_{\mathbb P}(t^r),
+\qquad t=m^{-1/2},
+\]
+with \(\Pr(Z_r=0)=0\). Then
+\[
+\operatorname{sign}(g_m)\Rightarrow\operatorname{sign}(Z_r).
+\tag{26}
+\]
+Bounded weighted expectations converge whenever the weights converge jointly and are uniformly integrable.
+
+### Proof
+
+Divide by \(t^r>0\) and apply continuity of sign away from zero. ∎
+
+Thus a vanishing quadratic atom term does **not** justify assigning direction zero. A harmless stratum has a stronger property: the actual training gradient is identically zero there, for example because every training Jacobian vanishes.
+
+There is also a finite algebraic bound for cancellations arising solely from softmax as the readout is scaled.
+
+## Theorem 5.1 — A finite softmax jet bound
+
+**Proved.** Freeze all hidden features and Jacobians at any finite width. Scale the readout as
+\[
+R=\alpha\widehat R.
+\]
+For one hidden parameter coordinate, write
+\[
+g(\alpha)=\alpha h(\alpha).
+\]
+With \(N\) training rows and \(K\) classes, either
+
+1. \(g(\alpha)\equiv0\) for all real \(\alpha\), or
+2. the first nonzero Taylor coefficient of \(h\) at zero has order at most
+   \[
+   \boxed{K^N-1.}
+   \tag{27}
+   \]
+
+For a readout-coordinate gradient, the same bound applies directly to \(g(\alpha)\).
+
+### Proof
+
+Put
+\[
+\ell_{ik}=(\widehat Rx_i)_k,\qquad
+a_{ik}=\widehat R_kJ_i,
+\qquad
+S_i(\alpha)=\sum_ke^{\alpha\ell_{ik}}.
+\]
+Then
+\[
+h(\alpha)
+=\sum_iw_i\left(
+\frac{\sum_ka_{ik}e^{\alpha\ell_{ik}}}{S_i(\alpha)}
+-a_{i,y_i}\right).
+\]
+Multiply by \(D(\alpha)=\prod_iS_i(\alpha)\). The numerator is
+\[
+N(\alpha)=
+\sum_{k_1,\ldots,k_N}
+\left[\sum_iw_i(a_{i,k_i}-a_{i,y_i})\right]
+e^{\alpha\sum_i\ell_{i,k_i}}.
+\tag{28}
+\]
+After merging equal exponents, this is an exponential polynomial
+\[
+N(\alpha)=\sum_{\ell=1}^{L}c_\ell e^{\beta_\ell\alpha},
+\qquad L\le K^N,
+\]
+with distinct \(\beta_\ell\).
+
+If the first \(L\) derivatives at zero vanish, then
+\[
+\sum_\ell c_\ell\beta_\ell^j=0,\qquad j=0,\ldots,L-1.
+\]
+The Vandermonde matrix is invertible, so all \(c_\ell=0\). Otherwise the order of vanishing is at most \(L-1\). Since \(D(0)=K^N\ne0\), division by \(D\) preserves this order. ∎
+
+This bound does not replace a width-fluctuation analysis: the hidden coefficients in (28) also depend on width. It does show that, for frozen hidden tapes, checking a sufficiently long finite softmax jet is enough to distinguish a genuine readout-scale identity.
+
+### Example with a later resolving jet
+
+**Proved, with an explicitly zero-initialized bias vector.** Let \(K=3\), and use three training rows
+\[
+x_1(b)=-h+b,\quad x_2(b)=b,\quad x_3(b)=h+b,
+\]
+with labels \(1,2,3\), evaluated at \(b=0\).
+
+The leading bias gradient is identically zero. Its quadratic readout term is also zero because \(x_1+x_2+x_3=0\). Writing \(Rh=tF\), with \(\mathbf1^{\mathsf T}F=0\),
+\[
+g=R^{\mathsf T}\bigl[p(-tF)+p(0)+p(tF)-\mathbf1\bigr],
+\]
+and
+\[
+\boxed{
+p(-tF)+p(0)+p(tF)-\mathbf1
+=
+\frac{t^2}{3}
+\left(F^{\odot2}-\frac{\|F\|^2}{3}\mathbf1\right)+O(t^4).
+}
+\tag{29}
+\]
+This follows by Taylor expansion of softmax; odd terms cancel. The displayed coefficient is nonzero for nonzero centered \(F\in\mathbb R^3\).
+
+The first normalized resolving gradient is therefore at scale \(m^{-1}\), and the damping crossover is at that scale. This example uses the stated zero-bias initialization; it is not being presented as an example with every bias coordinate initialized nondegenerately Gaussian.
+
+---
+
+# 6. The fluctuation conjecture: what is true and what is false
+
+## Theorem 6 — Independence from the readout
+
+**Proved.** Let \(\mathcal H_m\) contain the hidden initialization. Suppose
+\[
+F_m\mid\mathcal H_m\sim N(0,C_m),
+\qquad C_m\to C
+\]
+in probability, with deterministic \(C\). If a hidden-measurable fluctuation vector \(Y_m\Rightarrow Y\), then
+\[
+\boxed{
+(Y_m,F_m)\Rightarrow(Y,F),\qquad
+F\sim N(0,C),\quad F\perp Y.
+}
+\tag{30}
+\]
+
+### Proof
+
+For fixed \(u,v\),
+\[
+\mathbb E e^{iu^{\mathsf T}Y_m+iv^{\mathsf T}F_m}
+=
+\mathbb E\!\left[
+e^{iu^{\mathsf T}Y_m}
+e^{-\frac12v^{\mathsf T}C_mv}
+\right].
+\]
+The second factor converges in probability, and boundedly in \(L^1\), to a deterministic constant. The limit factors into the two characteristic functions. ∎
+
+Notice that **\(Y\) need not be Gaussian**.
+
+## Counterexample — The full first hidden correction need not be Gaussian
+
+**Proved.** Take two independent Gaussian token embeddings \(A,B\), independent Gaussian \(W_Q,W_K,W_V\), and scores
+\[
+\ell_{ps}=q_p^{\mathsf T}k_s/m.
+\]
+Let \(s^2=\sigma_Q^2\sigma_K^2\). The four scaled scores converge jointly to independent \(N(0,s^2)\) variables:
+\[
+L_{ps}=\lim\sqrt m\,\ell_{ps}.
+\]
+
+At the final positions of \(AB\) and \(BA\), the leading value mean is identical. Their first feature difference at coordinate \(j\) is
+\[
+Y_j=\frac14D(v_{Aj}-v_{Bj}),
+\]
+where
+\[
+D=L_{BA}-L_{BB}-L_{AA}+L_{AB}\sim N(0,4s^2),
+\]
+independently of the limiting value difference
+\[
+v_{Aj}-v_{Bj}\sim N(0,2\sigma_V^2).
+\]
+Therefore
+\[
+\operatorname{Var}(Y_j)=\frac{s^2\sigma_V^2}{2},
+\qquad
+\boxed{
+\mathbb EY_j^4=9(\operatorname{Var}Y_j)^2.
+}
+\tag{31}
+\]
+A centered Gaussian would have fourth moment \(3(\operatorname{Var}Y_j)^2\).
+
+The same product appears in the first \(W_V\)-Jacobian difference, with the embedding-coordinate difference replacing the value difference.
+
+### Interpretation
+
+This refutes Gaussianity of the **entire coordinate-level correction conditional only on deterministic LLN kernels**.
+
+It does not refute a better formulation:
+
+> There is a centered Gaussian global innovation vector; conditional on the local primal tape, the first correction is a linear function of those innovations.
+
+That formulation holds in this attention example.
+
+**Proved propagation statement.** Conditional on a fixed primal tape, the first jet of every \(C^1\) primitive is linear in the input first jets. Hence sums, products, tanh, SiLU, GELU, positive-\(\varepsilon\) normalization, and softmax preserve simultaneous innovation-reversal symmetry at first order.
+
+**Heuristic / unproved for the full requested class.** Establishing the required joint conditional CLT for reused matrices and backward fields at arbitrary depth is a separate issue. The chain rule does not prove that CLT.
+
+If width pooling and ReLU are included, there is a direct kink obstruction:
+\[
+a_m=\frac1m\sum_jZ_j,\qquad
+\sqrt m\,\operatorname{ReLU}(a_m)\Rightarrow Z_+.
+\]
+The limit is neither centered nor Gaussian. This uses an ordinary mean and a ReLU, with no exploding pooled tangent.
+
+## Computing \(\Gamma\)
+
+Write the raw correction as \(\Delta_m\), and \(Y_m=\sqrt m\,\Delta_m\). The consistent notation is
+\[
+\boxed{
+\Gamma=\lim_m m\,\operatorname{Cov}(\Delta_m)
+      =\lim_m\operatorname{Cov}(Y_m).
+}
+\tag{32}
+\]
+If \(Y_m\) already denotes the scaled correction, multiplying its covariance by \(m\) again usually diverges.
+
+For an exchangeable empirical average
+\[
+U_m=\frac1m\sum_j\psi_{mj},
+\]
+the exact identity is
+\[
+\boxed{
+m\,\operatorname{Cov}(U_m)
+=
+\operatorname{Cov}(\psi_{m1})
++(m-1)\operatorname{Cov}(\psi_{m1},\psi_{m2}).
+}
+\tag{33}
+\]
+The second term can survive even when the coordinates become asymptotically independent. A first-order empirical-law theorem does not determine it.
+
+The additional machinery needed is therefore a joint fluctuation theorem, including cross-coordinate and cross-layer covariances, stable joint convergence with local tapes, and moment bounds. Smooth global recursions then propagate those fluctuations by their Jacobians.
+
+---
+
+# 7. Uniform attention: exact covariance and general one-layer formulas
+
+The following subsection concerns a **single attention layer followed by a linear readout**, with independent Gaussian query, key, value, and optional output matrices. It does not silently include additional nonlinear layers.
+
+## Theorem 7 — Score covariance
+
+**Proved.** For input rows \(x_p\), put
+\[
+C_m(p,p')=\frac{x_p^{\mathsf T}x_{p'}}m.
+\]
+Then
+\[
+\boxed{
+m\,\operatorname{Cov}(\ell_{ps},\ell_{p's'}\mid X)
+=
+\sigma_Q^2\sigma_K^2C_m(p,p')C_m(s,s').
+}
+\tag{34}
+\]
+
+If \(C_m\to C\), then
+\[
+\sqrt m\,\ell\Rightarrow L,
+\]
+with
+\[
+\boxed{
+\Gamma_L[(p,s),(p',s')]
+=\sigma_Q^2\sigma_K^2C(p,p')C(s,s').
+}
+\tag{35}
+\]
+
+### Proof
+
+Conditional on \(X\), the coordinate pairs \((q_{:a},k_{:a})\) are i.i.d. across \(a\), with independent query and key factors. Computing the covariance of their products gives (34). The multivariate CLT gives (35); it can also be obtained directly by expanding the characteristic function of one summand to second order and raising it to the \(m\)-th power. ∎
+
+For a uniform allowed-key distribution \(a_i\), define
+\[
+D_i=\operatorname{diag}(a_i)-a_ia_i^{\mathsf T}.
+\]
+Taylor expansion gives
+\[
+\boxed{
+\alpha_i=a_i+tD_iL_i+o_{\mathbb P}(t).
+}
+\tag{36}
+\]
+Before masking and contrasts, \(\operatorname{rank}\Gamma_L\le(\operatorname{rank}C)^2\).
+
+## Theorem 7.1 — General-batch \(W_V/W_O\) tie formula
+
+**Proved under the following one-layer hypotheses.**
+
+- The number of input rows, training rows, and keys is fixed.
+- Input columns have the Gaussian empirical law \(N(0,C)\).
+- The matrices are independent Gaussian maps with variances \(\sigma_\bullet^2/m\).
+- One selected matrix is updated by \(-c(\eta/m)\operatorname{sign}g\).
+- The whole leading group tie satisfies
+  \[
+  \sum_i r_{0,i}(a_i^{\mathsf T}\xi)=0
+  \quad\text{almost surely}.
+  \tag{37}
+  \]
+- The resolving first margin below is nonzero except on certified harmless strata.
+
+For \(W_V\), let
+\[
+\xi\sim N(0,C),\qquad
+\tau_i=a_i^{\mathsf T}\xi,\qquad
+\delta\tau_i=(D_iL_i)^{\mathsf T}\xi,
+\]
+and define
+\[
+c_1(\xi;F,L)=
+\sum_i\left[
+r_{0,i}\delta\tau_i+(H_0F_i)\tau_i
+\right].
+\tag{38}
+\]
+Then
+\[
+\boxed{
+W_H(F,L)=
+-\eta\lambda_R\sigma_O\mu\,
+\mathbb E_\xi\left[
+\tau_H\frac{c_1(\xi;F,L)}{\|c_1(\xi;F,L)\|}
+\right].
+}
+\tag{39}
+\]
+If there is no output projection, take \(\sigma_O=1\) in this formula.
+
+For \(W_O\), use
+\[
+\xi\sim N(0,\sigma_V^2C)
+\]
+in (38)–(39), and replace the prefactor \(\lambda_R\sigma_O\) by \(\lambda_R\).
+
+In both cases,
+\[
+\boxed{
+A_{\rm atom}=0,\qquad
+B_{\rm atom}=\mathbb E[W_H^{\mathsf T}H_0W_H],
+}
+\tag{40}
+\]
+and the acceleration is exactly zero.
+
+### Gaussian environment, including a residual
+
+Let \(A\) be the matrix with rows \(a_i^{\mathsf T}\), and let \(C_Q\) be the Gram matrix of the residual/query input rows. Then
+\[
+\boxed{
+\operatorname{Cov}(F)
+=
+\lambda_R^2
+\left[
+\delta_{\rm res}C_Q+
+\sigma_O^2\sigma_V^2ACA^{\mathsf T}
+\right]\otimes P,
+}
+\tag{41}
+\]
+where \(\delta_{\rm res}\in\{0,1\}\). The limits \(F,L\) are independent.
+
+Thus a sufficient global Gaussian dimension is
+\[
+\operatorname{rank}\operatorname{Cov}(F)
++\operatorname{rank}\Gamma_L,
+\tag{42}
+\]
+reduced further by the contrasts actually appearing in (38).
+
+A residual can leave a \(W_V/W_O\) Jacobian tie intact while changing \(F\) and its covariance. A readout-feature tie can instead be destroyed by the residual.
+
+### Proof of the tangent formula
+
+For \(W_V\), the local effective readout satisfies
+\[
+m(RW_O)_{:a}\Rightarrow
+\lambda_R\sigma_O Z,\qquad Z\sim N(0,I_K).
+\]
+Its joint empirical law with a fixed number of input coordinates and the global \(F,L\) factors in the limit. One way to verify this is to condition successively on the independent Gaussian matrices: their conditional covariance matrices converge to deterministic limits, and deleting finitely many coordinates does not change the global reductions.
+
+The leading gradient cancels by (37). Expanding attention and the residual gives the first normalized margin
+\[
+Z^{\mathsf T}c_1(\xi;F,L).
+\]
+The two-index empirical average for the held tangent therefore converges to
+\[
+-\eta\lambda_R\sigma_O
+\mathbb E_{\xi,Z}\bigl[
+\tau_HZ\operatorname{sign}(Z^{\mathsf T}c_1)
+\bigr].
+\]
+Gaussian sign projection yields (39). The \(W_O\) derivation is the same with local value coordinates.
+
+Both parameter groups enter the logits affinely when the other matrices are frozen, so \(Q=0\). Simultaneous reversal
+\((F,L)\mapsto(-F,-L)\) reverses \(W_H\), proving zero leading gain.
+
+Finally, (41) follows from the limiting feature Gram matrix. The residual/output-projection cross Gram tends to zero by the centered independent output matrix. Readout independence follows from Theorem 6. ∎
+
+Equations (35), (38), and (39) are an explicit finite Gaussian integral for a general batch. Since the first margin is linear in the global Gaussian environment, (16) also gives an arcsine reduction. This is a computable closed integral representation; I am not claiming an elementary scalar formula for every batch.
+
+## \(W_Q/W_K\) in this one-layer model
+
+**Proved.** With a finite number of keys,
+\[
+f_H(c)=f_{\rm res,H}+\sum_s\alpha_{Hs}(c)\,RW_Ov_s.
+\]
+Suppose
+\[
+\|RW_Ov_s\|_{L^4}\le c_st,\quad
+\|\alpha'_{Hs}(0)\|_{L^4}\le d_s,\quad
+\|\alpha''_{Hs}(0)\|_{L^4}\le e_s.
+\]
+Then
+\[
+\|T_H\|_{L^2}\le t\sum_sc_sd_s,\qquad
+\|Q_H\|_{L^2}\le t\sum_sc_se_s.
+\tag{43}
+\]
+Writing these sums as \(C_T,C_Q\),
+\[
+|\mathbb Ea_m|\le\sqrt2\,C_Tt,
+\]
+\[
+|\mathbb Eb_m|
+\le\frac12C_T^2t^2+\sqrt2\,C_Qt.
+\tag{44}
+\]
+Hence
+\[
+\boxed{A_0=B_0=0}
+\tag{45}
+\]
+for these groups in this particular model.
+
+### Proof
+
+Differentiate the finite sum and apply Hölder. Then use
+\(\|r(f)\|\le\sqrt2\) and \(\|H(f)\|_{\rm op}\le1/2\). ∎
+
+Thus the engine must compute a later nonzero order for these \(W_Q/W_K\) groups; the leading ratio is \(0/0\). Additional nonlinear layers can change this conclusion.
+
+## Recovering the two \(AB/BA\) constants
+
+Assume the held row uses the same limiting uniform average, \(K=2\), no output projection, and
+\[
+e=\frac{(1,-1)}{\sqrt2},\quad
+F\sim N(0,v^2),\quad Y\sim N(0,q^2),
+\]
+independently.
+
+For Gaussian embedding coordinates, (39) gives
+\[
+\boxed{
+W=-\frac{\eta\lambda_R\mu^2}{\sqrt2}\,
+e\,\frac F{\sqrt{F^2+Y^2}}.
+}
+\tag{46}
+\]
+Indeed, the local mean and difference coordinates are independent standard Gaussians, and Gaussian sign projection integrates them.
+
+Since \(e^{\mathsf T}H_0e=1/2\),
+\[
+B=\frac{\eta^2\lambda_R^2}{\pi^2}
+\mathbb E\frac{F^2}{F^2+Y^2}.
+\]
+For independent standard \(Z_1,Z_2\), polar coordinates yield
+\[
+\begin{aligned}
+\mathbb E\frac{v^2Z_1^2}{v^2Z_1^2+q^2Z_2^2}
+&=\frac2\pi\int_0^{\pi/2}
+\frac{v^2\cos^2\theta}
+{v^2\cos^2\theta+q^2\sin^2\theta}\,d\theta\\
+&=\frac v{v+q},
+\end{aligned}
+\]
+where the last integral follows by \(u=\tan\theta\) and partial fractions. Therefore
+\[
+\boxed{
+B_{\rm Gaussian}
+=\frac{\eta^2\lambda_R^2}{\pi^2}\frac v{v+q}.
+}
+\tag{47}
+\]
+
+For the two orthogonal block profiles
+\[
+\xi=(\sqrt2,0),\ (0,\sqrt2)
+\]
+with equal frequencies, direct averaging gives
+\[
+W=-\frac{\eta\lambda_R\mu}{\sqrt2}\,
+e\,\operatorname{sign}(F)\mathbf1_{\{|F|>|Y|\}}.
+\]
+The angular probability is
+\[
+\Pr(|F|>|Y|)=\frac2\pi\arctan(v/q).
+\]
+Consequently,
+\[
+\boxed{
+B_{\rm block}
+=\frac{\eta^2\lambda_R^2}{\pi^2}\arctan(v/q).
+}
+\tag{48}
+\]
+
+These are **proved**, with the held-feature assumption made explicit.
+
+---
+
+# 8. Detection: semantic identities, not merely value numbering
+
+## Theorem 8 — Exact finite-width Gaussian criterion for a hidden coordinate
+
+**Proved.** Conditional on the hidden initialization, define
+\[
+a_{kj}=\sum_iw_ir_{0,ik}J_i[:,j].
+\]
+The leading gradient coordinate is a centered Gaussian with variance
+\[
+\boxed{
+\operatorname{Var}(G_j\mid\text{hidden})
+=\frac{\lambda_R^2}{m^2}\sum_k\|a_{kj}\|^2.
+}
+\tag{49}
+\]
+Thus it is identically zero as a readout function iff
+\[
+a_{kj}=0\quad\text{for every }k.
+\tag{50}
+\]
+
+### Proof
+
+Expand \(G_j=\sum_kR_k a_{kj}\) and use independence of the Gaussian readout entries. ∎
+
+For hidden groups, the relevant relation space is therefore a **Jacobian/tangent relation space**, not automatically the final-feature relation space.
+
+## Theorem 8.1 — What analyticity proves
+
+**Proved.** Fix a finite width and a graph with real-analytic coordinate functions \(f_i\), driven by a nondegenerate Gaussian parameter vector \(Z\). With probability one, every rational relation among the realized \(f_i(Z)\) is a functional identity:
+\[
+\sum_ic_if_i(z)\equiv0,\qquad c_i\in\mathbb Q.
+\tag{51}
+\]
+
+### Proof
+
+A nonzero real-analytic scalar function has a Lebesgue-null zero set. For a nonidentity vector relation, select a nonzero component and apply that fact. There are countably many rational coefficient vectors, so the union of their exceptional sets is null.
+
+For completeness, the zero-set fact follows by induction on dimension: expand in one coordinate on a product box; some coefficient is a nonzero analytic function of the remaining coordinates. Outside its null zero set, the one-variable section has isolated zeros. Apply Fubini and a countable box cover. ∎
+
+The analytic zero-set result is also documented in Mityagin’s short proof. [arxiv.org](https://arxiv.org/abs/1512.07276?utm_source=chatgpt.com)
+
+This theorem identifies relations with **all functional identities**. It does not identify them with the output of a particular rewrite list.
+
+## Counterexample to the stated rewrite completeness
+
+**Proved.** Softmax attention satisfies
+\[
+\operatorname{Att}(q;A,B)
+=
+\operatorname{Att}(q;A,A,B,B).
+\tag{52}
+\]
+Writing \(a=e^{q^{\mathsf T}k_A/c}\), \(b=e^{q^{\mathsf T}k_B/c}\), the outputs are
+\[
+\frac{av_A+bv_B}{a+b}
+\quad\text{and}\quad
+\frac{2av_A+2bv_B}{2a+2b}.
+\]
+They are exactly equal at every width.
+
+The key multisets differ. This identity is not supplied by linearity or ridge parity. Final-\(B\) rows in \(AB\) and \(AABB\), with suitable masks/padding and no positional encoding, realize it using shared Gaussian maps.
+
+An implementation that additionally normalizes common key multiplicities handles this example. That additional rule still does not establish completeness of the resulting system.
+
+Two other corrections are relevant:
+
+- **Proved:** with \(\varepsilon>0\), RMSNorm is not positively scale-invariant. Equality of \(\operatorname{RMSNorm}_\varepsilon(cx)\) and \(\operatorname{RMSNorm}_\varepsilon(x)\), for \(x\ne0,c>0\), forces
+  \[
+  (c^2-1)\varepsilon=0,
+  \]
+  hence \(c=1\).
+- **Proved:** balanced labels on identical rows give whole-group ReLU ties too. The probability \(2^{-m}\) describes a particular all-inactive event, not every possible whole-group ReLU tie.
+
+## A valid ridge-independence certificate
+
+**Proved.** Let \(a_i\) be nonzero pairwise nonparallel vectors, and let \(\phi_i\) be analytic nonpolynomial functions. Then the ridge functions
+\[
+\phi_i(a_i^{\mathsf T}z+b_i)
+\]
+are linearly independent.
+
+### Proof
+
+Fix \(i\). For each \(j\ne i\), choose \(v_j\perp a_j\) with \(v_j^{\mathsf T}a_i\ne0\). Apply \(\prod_{j\ne i}D_{v_j}\) to a putative relation. Every term except \(i\) vanishes, leaving a nonzero constant times
+\[
+c_i\phi_i^{(S-1)}(a_i^{\mathsf T}z+b_i).
+\]
+That derivative is not identically zero because \(\phi_i\) is nonpolynomial. Hence \(c_i=0\). ∎
+
+This is a certificate for an actual ridge representation. Residual sums, products, and normalization need further reasoning.
+
+### An explicit NNGP eigenvalue certificate
+
+**Proved.** Let normalized jointly Gaussian ridge arguments have correlation matrix \(R\), with
+\[
+|R_{ij}|\le r<1\quad(i\ne j),
+\]
+and let
+\[
+\phi(x)=\sum_{n\ge0}a_nH_n(x)/\sqrt{n!}
+\]
+be its Hermite expansion. The kernel is
+\[
+K=\sum_{n\ge0}a_n^2R^{\circ n}.
+\]
+For any \(n\) with \(a_n\ne0\) and \((S-1)r^n<1\),
+\[
+\boxed{
+\lambda_{\min}(K)
+\ge a_n^2[1-(S-1)r^n]>0.
+}
+\tag{53}
+\]
+
+Each \(R^{\circ n}\) is the Gram matrix of the corresponding normalized Hermite features. For any vector \(v\),
+\[
+v^{\mathsf T}R^{\circ n}v
+\ge \|v\|^2-r^n\sum_{i\ne j}|v_iv_j|
+\ge[1-(S-1)r^n]\|v\|^2.
+\]
+This proves the bound. A nonpolynomial \(L^2\) activation has arbitrarily high nonzero Hermite coefficients.
+
+Pairwise correlations below one do not suffice for arbitrary features: \(X_3=X_1+X_2\), with independent standard \(X_1,X_2\), has Gram eigenvalues \(0,1,3\), despite all pairwise correlations having magnitude below one.
+
+## What is decidable
+
+**Proved using real quantifier elimination.** At a fixed finite width, a graph using algebraic constants, arithmetic, positive square roots, ReLU, and fixed masks is semialgebraic. This includes positive-\(\varepsilon\) RMSNorm/LayerNorm.
+
+Quantifier elimination decides whether a relation is identically zero and whether its zero set has positive Gaussian probability. For the latter, a semialgebraic set has positive measure iff it has nonempty interior, expressible as
+\[
+\exists x,\delta>0\ \forall y:
+\|y-x\|^2<\delta^2\Longrightarrow \operatorname{relation}(y)=0.
+\tag{54}
+\]
+
+This does not include arbitrary tanh, exponential softmax, SiLU, or GELU expressions, nor does it automatically decide identities uniformly over all widths.
+
+**Heuristic / unproved:** a complete decision procedure for your full analytic graph grammar. I am not asserting undecidability; that would require a valid reduction for the precise grammar.
+
+---
+
+# 9. Detection complexity after signatures are certified
+
+Let \(L\) be the number of supported **complete labeled-example cells**.
+
+For one label per length-\(T\) sequence, \(L\le V^TK\). For unrestricted labels at every position, the corresponding upper bound is \(V^TK^T\). Count-vector reduction also requires that the batch computation be invariant under permutation of examples.
+
+The number of batch count vectors is
+\[
+\boxed{\binom{L+B-1}{B}.}
+\tag{55}
+\]
+It is not jointly polynomial in \(L,B\).
+
+## Independent signatures
+
+**Proved.** Suppose there are \(S\) independent signature classes, with cell probabilities \(p_{sk}\). A whole-class leading cancellation requires equal label counts within each signature. Its exact probability is
+\[
+\boxed{
+B![z^B]\prod_{s=1}^S
+\left[
+\sum_{n=0}^{\lfloor B/K\rfloor}
+\frac{(\prod_kp_{sk})^n}{(n!)^K}z^{Kn}
+\right].
+}
+\tag{56}
+\]
+
+### Proof
+
+For signature \(s\), all \(K\) label counts equal some \(n_s\). The multinomial probability is
+\[
+B!\prod_s\frac{\prod_kp_{sk}^{n_s}}{(n_s!)^K},
+\]
+subject to \(\sum_sKn_s=B\). Coefficient extraction gives exactly this sum. ∎
+
+Truncated polynomial multiplication uses \(O(SB^2+SKB)\) rational arithmetic operations. Bit complexity must additionally account for the rational output sizes.
+
+## Arbitrary rational signature relations
+
+**Proved.** For unrestricted rational signature tables, existence of a cancelling batch is NP-complete, and exact batch-cancellation probability is \(\#P\)-hard.
+
+### Proof
+
+Reduce SUBSET SUM \(a_1,\ldots,a_n,T\). Take \(K=2,B=n+1\), and supported cells
+
+- label 1 with signature \((e_i,a_i)\);
+- label 1 with signature \((e_i,0)\);
+- label 2 with signature \((1,\ldots,1,T)\).
+
+If the label-2 cell appears \(k\) times, the first \(n\) coordinates of cancellation force the total count of each item’s two alternatives to equal \(k\). Batch size forces \((n+1)k=n+1\), hence \(k=1\). Exactly one alternative is selected per item, and the last coordinate is the subset-sum equation.
+
+Membership in NP follows by checking the count vector. Under uniform cell probabilities, every satisfying count vector has probability
+\[
+\frac{B!}{(2n+1)^B}.
+\]
+Exact probability therefore determines the number of subset-sum solutions. ∎
+
+For a **given batch**, checking a supplied rational relation remains polynomial. This hardness statement concerns the unrestricted signature-table stage, not every particular neural architecture.
+
+---
+
+# 10. First-order coefficients and small-ball bounds
+
+## Theorem 10 — A boundary derivative with an explicit remainder
+
+**Proved.** Let \(X,Y,Z,H\) be real random variables. Conditional on \((Y,Z)\), suppose the signed measure
+\[
+A\mapsto\mathbb E[H\mathbf1_{\{X\in A\}}\mid Y,Z]
+\]
+has a \(C^1\) density \(j(x;Y,Z)\), with
+\[
+|j|\le J_0(Y,Z),\qquad |\partial_xj|\le J_1(Y,Z).
+\]
+Assume the expectations below are finite. For
+\[
+X_t=X+tY+t^2Z,
+\]
+\[
+\boxed{
+\mathbb E[H\operatorname{sign}X_t]
+=
+\mathbb E[H\operatorname{sign}X]
++2t\,\mathbb E[Yj(0;Y,Z)]+R_t,
+}
+\tag{57}
+\]
+where
+\[
+\boxed{
+|R_t|\le t^2
+\left[
+2\mathbb E(|Z|J_0)
++\mathbb E\bigl((|Y|+t|Z|)^2J_1\bigr)
+\right].
+}
+\tag{58}
+\]
+
+### Proof
+
+Conditional on \(Y,Z\), put \(\delta=tY+t^2Z\). Then
+\[
+\mathbb E[H(\operatorname{sign}(X+\delta)-\operatorname{sign}X)\mid Y,Z]
+=2\int_{-\delta}^{0}j(x)\,dx,
+\]
+with an oriented integral for negative \(\delta\). Moreover
+\[
+\left|2\int_{-\delta}^0j(x)\,dx-2\delta j(0)\right|
+\le J_1\delta^2.
+\]
+Subtract \(2tYj(0)\) and average. ∎
+
+This conditional **weighted-density** formulation allows \(H\) to depend on \(X\), which is important for neural tangent observables.
+
+## The general gain boundary term
+
+Suppose
+\[
+\widehat g_t=G+tG_1+t^2G_2+\cdots.
+\]
+On the continuous part \(\{G\ne0\}\), apply (57) with \(X=G,Y=G_1\). On the atom \(\{G=0\}\), divide the sign argument by \(t\) and use \(X=G_1,Y=G_2\).
+
+For a linear sign observable with coefficient \(\omega\), the two contributions are
+\[
+\boxed{
+\alpha_{\rm bd}
+=
+2\mathbb E[\omega G_1\,\delta(G);G\ne0]
++
+2\mathbb E[\omega G_2\,\delta(G_1);G=0].
+}
+\tag{59}
+\]
+Here \(\delta\) is notation for the conditional-density integral in (57), not a random variable.
+
+For gain, \(\omega\) includes the minus sign from \(-r_0^{\mathsf T}\mathcal V(u)\). Sum (59) over coordinates or integrate it over the certified local tape. An infinite-width interchange requires absolute summability or an appropriate uniform envelope.
+
+If \(G_1\) has a further atom at zero, resolve that subatom before applying the formula.
+
+## The corresponding \(b_1\)
+
+For a finite sign vector and observable \(\Psi\), define the jump
+\[
+\Delta_j\Psi=\Psi(u_j=+1)-\Psi(u_j=-1).
+\]
+Under the weighted-density assumptions and a transversality bound ensuring simultaneous distinct crossings have probability \(O(t^2)\),
+\[
+\boxed{
+\frac{d}{dt}\mathbb E\Psi(\operatorname{sign}(X+tY))\bigg|_{t=0}
+=
+\sum_j\mathbb E[Y_j\Delta_j\Psi\,\delta(X_j)].
+}
+\tag{60}
+\]
+For symmetric \(M\),
+\[
+\Psi(u)=u^{\mathsf T}Mu
+\quad\Longrightarrow\quad
+\Delta_j\Psi=4\sum_{k\ne j}M_{jk}u_k.
+\tag{61}
+\]
+
+### Proof and remainder control
+
+Telescope isolated sign flips. The discrepancy is supported on simultaneous crossings. For a quadratic observable, the pairwise discrepancy is bounded by
+\[
+8\sum_{j<k}|M_{jk}|
+\Pr(\text{crossing }j\text{ and }k).
+\tag{62}
+\]
+Thus a certified bound
+\[
+\Pr(\text{both crossings})\le C_{jk}t^2
+\]
+adds at most \(8t^2\sum_{j<k}|M_{jk}|C_{jk}\) to the scalar-boundary remainders.
+
+Coincident margins must be grouped into a common boundary and treated with the **total jump**. Marginal small-ball bounds do not imply this transversality.
+
+### Smooth contributions
+
+If the regular fields have first-order expansions
+\[
+f=tF+o(t),\quad T=T_0+tT_1+o(t),\quad Q=Q_0+tQ_1+o(t),
+\]
+in norms justifying differentiation of expectations, then
+\[
+\boxed{
+a_{1,\rm smooth}
+=-\mathbb E[(H_0F)^{\mathsf T}T_0+r_0^{\mathsf T}T_1],
+}
+\tag{63}
+\]
+\[
+\boxed{
+\begin{aligned}
+b_{1,\rm smooth}=\mathbb E\big[
+&2T_0^{\mathsf T}H_0T_1+
+T_0^{\mathsf T}H_1(F)T_0\\
+&+(H_0F)^{\mathsf T}Q_0+r_0^{\mathsf T}Q_1
+\big],
+\end{aligned}}
+\tag{64}
+\]
+where
+\[
+H_1(F)=
+\operatorname{diag}(H_0F)
+-(H_0F)p_0^{\mathsf T}
+-p_0(H_0F)^{\mathsf T}.
+\]
+For centered \(F,T_0\),
+\[
+T_0^{\mathsf T}H_1(F)T_0=\frac1K\sum_kF_kT_{0,k}^2.
+\]
+Add the boundary contributions to obtain the total \(a_1,b_1\).
+
+There is no general reason for \(b_1=0\).
+
+## Why (SB) alone is insufficient
+
+**Proved counterexample.** Let \(G=-X\), where \(0<X<1\) has density
+\[
+f_X(x)=\frac43\left(1+\frac12\sin(\log x)\right).
+\]
+It integrates to one and is bounded by \(2\), so (SB) holds with \(L=2\). But
+\[
+\boxed{
+\mathbb E\operatorname{sign}(G+t)-\mathbb E\operatorname{sign}G
+=
+\frac83t\left[
+1+\frac14(\sin\log t-\cos\log t)
+\right].
+}
+\tag{65}
+\]
+Dividing by \(t\) gives no limit.
+
+This is a counterexample to deriving a coefficient from (SB) alone; it is not claimed to be a realization of your restricted neural grammar.
+
+Even a width rate needs a coupling hypothesis. For example, let
+\[
+G\sim\operatorname{Unif}(0,1),\qquad
+\Delta_t=-2G\mathbf1_{\{G\le\sqrt t\}}.
+\]
+Then
+\[
+\mathbb E|\Delta_t|=t,
+\]
+but
+\[
+\mathbb E|\operatorname{sign}(G+\Delta_t)-\operatorname{sign}G|
+=2\sqrt t.
+\tag{66}
+\]
+
+The safe elementary bounds are:
+
+**Proved.** If
+\[
+\Pr(0<|G|\le s)\le Ls^\alpha,\quad
+|\Delta_t|\le Ct,\quad |\omega|\le M,
+\]
+then
+\[
+\boxed{
+\left|\mathbb E\omega[
+\operatorname{sign}(G+\Delta_t)-\operatorname{sign}G]
+\mathbf1_{\{G\ne0\}}\right|
+\le2MLC^\alpha t^\alpha.
+}
+\tag{67}
+\]
+If only \(\mathbb E|\Delta_t|^q\le C_qt^q\) is known, then for every \(s>0\),
+\[
+\boxed{
+|\text{error}|
+\le2M\left(Ls^\alpha+\frac{C_qt^q}{s^q}\right).
+}
+\tag{68}
+\]
+Both follow because a sign disagreement implies \(|G|\le|\Delta_t|\).
+
+The exponent in (67) is sharp: take \(\Pr(G\le s)=s^\alpha\) on \((0,1)\) and perturb by \(-t\).
+
+## Checkable small-ball certificates
+
+### Centered Gaussian mixtures
+
+**Proved.** If
+\[
+G\mid\mathcal H\sim N(0,\sigma(\mathcal H)^2),
+\]
+allowing \(\sigma=0\) atoms, then a finite linear small-ball constant exists iff
+\[
+\mathbb E[\sigma^{-1}\mathbf1_{\{\sigma>0\}}]<\infty.
+\]
+The optimal constant is
+\[
+\boxed{
+L_{\rm opt}
+=\sqrt{\frac2\pi}\,
+\mathbb E[\sigma^{-1}\mathbf1_{\{\sigma>0\}}].
+}
+\tag{69}
+\]
+
+The upper bound follows by conditioning and bounding the normal density. Necessity follows by dividing by \(s\), taking \(s\downarrow0\), and applying Fatou; dominated convergence gives equality when the inverse moment is finite.
+
+A variance floor \(\sigma\ge\sigma_0\) gives \(L\le\sqrt{2/\pi}/\sigma_0\). Finite Gaussian mixtures yield an explicit finite sum.
+
+### A complete rank criterion for bilinear Gaussian margins
+
+**Proved.** Let
+\[
+G=X^{\mathsf T}AY
+\]
+with independent standard Gaussian vectors \(X,Y\).
+
+- Rank \(0\): \(G=0\) identically.
+- Rank \(1\): no finite linear small-ball constant exists.
+- Rank \(r\ge2\): if the smallest nonzero singular value is \(s_*>0\), then
+  \[
+  \boxed{
+  L\le
+  \frac{\Gamma((r-1)/2)}
+       {s_*\sqrt\pi\,\Gamma(r/2)}.
+  }
+  \tag{70}
+  \]
+
+### Proof
+
+Condition on \(X\). The conditional standard deviation is
+\(\|A^{\mathsf T}X\|\), which is at least \(s_*\chi_r\). Polar integration gives
+\[
+\mathbb E\chi_r^{-1}
+=
+2^{-1/2}\frac{\Gamma((r-1)/2)}{\Gamma(r/2)}
+\]
+for \(r>1\), and it diverges for \(r=1\). Apply (69). ∎
+
+This is a decidable, explicit certificate for an important restricted column-law family.
+
+### Logarithmic failure in an ordinary Gaussian product
+
+For independent standard \(X,Y\), \(G=XY\) satisfies, for \(0<s<1\),
+\[
+\boxed{
+\frac{2}{\pi e}s\log(1/s)
+\le\Pr(|G|\le s)
+\le\frac2\pi s\log(1/s)+2\sqrt{\frac2\pi}s.
+}
+\tag{71}
+\]
+To prove it, integrate over \(|X|\), splitting at \(s\) and \(1\); on \([s,1]\), bound both normal densities between their values at \(1\) and \(0\).
+
+Such products occur in ordinary hidden matrix-entry leading gradients. Since \(G\) is symmetric,
+\[
+\mathbb E\operatorname{sign}(G+t)=\Pr(|G|\le t),
+\]
+so this perturbation has order \(t\log(1/t)\).
+
+There is therefore no single “true rate when SB fails.”
+
+---
+
+# 11. Damped Adam: the full scale hierarchy
+
+Put
+\[
+e_m=\varepsilon_A/s_m,\qquad t=m^{-1/2}.
+\]
+
+## Theorem 11 — Limiting directions
+
+**Proved.** If
+\[
+g_m/s_m=G+tH+o_{\mathbb P}(t),
+\]
+then:
+
+1. If \(e_m\to e>0\),
+   \[
+   \boxed{u_m\Rightarrow \psi_e(G)=\frac G{|G|+e}.}
+   \tag{72}
+   \]
+   Exact leading atoms have limiting direction zero.
+
+2. If \(e_m\to0\) and \(e_m/t\to c<\infty\), then
+   \[
+   u\!=\!
+   \begin{cases}
+   \operatorname{sign}G,&G\ne0,\\[2mm]
+   H/(|H|+c),&G=0,\ H\ne0.
+   \end{cases}
+   \tag{73}
+   \]
+
+3. If \(e_m\to0\) and \(e_m/t\to\infty\), resolved \(t\)-scale atom directions vanish.
+
+4. On a later stratum
+   \[
+   g_m/s_m=t^rH_r+o_{\mathbb P}(t^r),
+   \]
+   compare \(e_m\) with \(t^r\), yielding \(H_r/(|H_r|+c)\).
+
+### Proof
+
+Divide numerator and denominator by the relevant scale and use continuity away from unresolved zeros. ∎
+
+The resulting \(A(e),B(e)\) are obtained by substituting this direction into (1) and passing to the limit using Theorem 1. In particular, all mixed tangent and acceleration terms must still be included.
+
+For fixed \(e>0\),
+\[
+\operatorname{Lip}(\psi_e)\le1/e,
+\]
+and
+\[
+\boxed{
+|\psi_e(x+\delta)-\psi_e(x)-\psi'_e(x)\delta|
+\le\delta^2/e^2,\qquad
+\psi'_e(x)=\frac e{(|x|+e)^2}.
+}
+\tag{74}
+\]
+The derivative is \(2/e^2\)-Lipschitz, which proves the bound.
+
+Thus fixed positive damping gives a generic \(O(t)\) perturbation estimate. An \(O(t^2)=O(m^{-1})\) expectation error needs cancellation of the first Taylor contribution. Your supplied readout result can have that cancellation; it is not automatic for every group.
+
+### Exact local Gaussian crossover
+
+**Proved.** For \(Z\sim N(0,I)\), \(v\ne0\),
+\[
+\boxed{
+\mathbb E\left[
+Z\,\frac{Z^{\mathsf T}v}{|Z^{\mathsf T}v|+c}
+\right]
+=
+\frac v{\|v\|}\,
+k\!\left(\frac c{\|v\|}\right),
+}
+\tag{75}
+\]
+where
+\[
+k(a)=2\int_0^\infty\frac{x^2}{x+a}\varphi(x)\,dx,
+\]
+\[
+k(0)=\mu,\qquad
+0\le k(a)\le\min(\mu,1/a).
+\]
+Resolve \(Z\) along \(v\) to prove the identity.
+
+Substituting (75) for Gaussian sign projection gives an explicit one-dimensional integral for the intermediate regime in the local-averaging formulas.
+
+Curvature need not interpolate monotonically between endpoint values. For example,
+\[
+W(c)=\frac1{1+c}-\frac2{2+c}
+=-\frac c{(1+c)(2+c)}
+\]
+has \(W(0)=W(\infty)=0\), but \(W(1)^2=1/36\).
+
+---
+
+# 12. Particle estimators: exact formulas, cancellations, and obstructions
+
+## Theorem 12 — Exact Gaussian particle formulas
+
+**Proved.** Suppose \(G_i\sim N(g,\Sigma)\) i.i.d., with positive coordinate variances
+\(\sigma_j^2=\Sigma_{jj}\). Define
+\[
+t_j=\sqrt V\,g_j/\sigma_j,\qquad
+\rho_{jk}=\Sigma_{jk}/(\sigma_j\sigma_k).
+\]
+Then
+\[
+\boxed{
+a_V=\sum_j\ell_j[2\Phi(t_j)-1],
+}
+\tag{76}
+\]
+and, for symmetric \(M\),
+\[
+\boxed{
+b_V=\sum_jM_{jj}
++2\sum_{j<k}M_{jk}
+\left[
+1-2\Phi(-t_j)-2\Phi(-t_k)
++4\Phi_2(-t_j,-t_k;\rho_{jk})
+\right].
+}
+\tag{77}
+\]
+
+### Proof
+
+The sample mean is exactly \(N(g,\Sigma/V)\). The first formula is the normal sign expectation; the second follows by dividing the two-coordinate plane into its four sign quadrants. ∎
+
+At \(g_j=g_k=0\),
+\[
+\mathbb E[u_ju_k]=\frac2\pi\arcsin\rho_{jk},
+\]
+independently of \(V\). Also \(u_j^2=1\) almost surely.
+
+Therefore the particle estimator can have an **order-one discrepancy** from evaluating \(\operatorname{sign}(g)\) at an exact atom. Increasing \(V\) does not remove that discrepancy.
+
+## Smooth mean densities can eliminate the \(V^{-1/2}\) gain term
+
+Let coordinate means have density \(f\), take constant Gaussian particle-noise standard deviation \(\sigma\), and put
+\[
+h(g)=\ell(g)f(g),\qquad t=\sigma/\sqrt V.
+\]
+Then
+\[
+a(t)-a(0)
+=
+2\int_0^\infty\overline\Phi(x/t)[h(-x)-h(x)]\,dx.
+\tag{78}
+\]
+
+**Proved.** If \(h\in C^3\cap L^1\) and \(\|h'''\|_\infty\le H_3\), then
+\[
+\boxed{
+a_V-a_\infty
+=-\frac{\sigma^2h'(0)}V+R_V,\qquad
+|R_V|\le\frac{H_3\sigma^4}{4V^2}.
+}
+\tag{79}
+\]
+
+### Proof
+
+For fixed \(s\),
+\[
+\int h(g)[\operatorname{sign}(g+s)-\operatorname{sign}g]\,dg
+=2\int_{-s}^{0}h(x)\,dx.
+\]
+Taylor expansion gives
+\[
+2h(0)s-h'(0)s^2+\frac{h''(0)}3s^3
+\]
+with remainder at most \(H_3|s|^4/12\). Average over \(s=tZ\). Odd moments vanish and \(\mathbb EZ^4=3\). ∎
+
+Thus a smooth mean density does not generally produce a \(V^{-1/2}\) gain coefficient proportional to \(f(0)\).
+
+If instead \(h\) has one-sided limits \(h_-,h_+\), with
+\[
+|h(\pm x)-h_\pm|\le L_\pm x,
+\]
+then (78) gives
+\[
+\boxed{
+a_V-a_\infty
+=
+\sqrt{\frac2\pi}\frac{\sigma}{\sqrt V}(h_--h_+)+R_V,
+\quad
+|R_V|\le\frac{(L_-+L_+)\sigma^2}{2V}.
+}
+\tag{80}
+\]
+A discontinuity in the observable weight can therefore restore the half-power term even when \(f\) is smooth.
+
+## A smooth mean-field example where curvature has a half-power term
+
+**Proved.** Let two coordinates share the same mean \(g\), whose density \(f\) is globally \(L\)-Lipschitz. Their sample-mean noises are
+\[
+t(Z_1,Z_2),\qquad t=\sigma/\sqrt V,
+\]
+with standard Gaussian correlation \(\rho\). Then
+\[
+\boxed{
+\mathbb E[u_1u_2]
+=
+1-4f(0)\sqrt{\frac{1-\rho}{\pi}}
+\frac{\sigma}{\sqrt V}+R_V,
+\quad
+|R_V|\le2L\sigma^2/V.
+}
+\tag{81}
+\]
+
+### Proof
+
+Conditional on \(Z_1,Z_2\), the signs differ precisely when \(g\) lies between \(-tZ_1\) and \(-tZ_2\). Therefore
+\[
+1-\mathbb E[u_1u_2]
+=
+2\mathbb E\int_{\min(-tZ_1,-tZ_2)}^{\max(-tZ_1,-tZ_2)}f(x)\,dx.
+\]
+Replacing \(f(x)\) by \(f(0)\) yields
+\[
+2tf(0)\mathbb E|Z_1-Z_2|
+=4tf(0)\sqrt{(1-\rho)/\pi}.
+\]
+The error is at most
+\[
+2L\mathbb E\int_a^b|x|\,dx
+\le L t^2\mathbb E(Z_1^2+Z_2^2)=2Lt^2.
+\]
+∎
+
+Choose the positive semidefinite observable
+\[
+b_V=\mathbb E\frac{(u_1+u_2)^2}{4}.
+\]
+It inherits half the coefficient in (81).
+
+If \(g\sim N(\mu,\tau^2)\), \(\mu>0\), and
+\[
+a_V=\mathbb E[(u_1+u_2)/2],
+\]
+then exactly
+\[
+a_V=2\Phi\!\left(\frac{\mu}{\sqrt{\tau^2+\sigma^2/V}}\right)-1.
+\]
+Hence \(a_V-a_\infty=O(V^{-1})\), while \(b_V-b_\infty\) has a nonzero \(V^{-1/2}\) term for \(\rho<1\).
+
+Repeating coordinate pairs with an empirical mean distribution tending to \(f\) gives a genuine \(D\to\infty\) mean-field family.
+
+Therefore marginal mean density and coordinate variances are insufficient: joint mean geometry, noise correlations, weights, and \(M\) matter. The ratio does not generally cancel the leading bias.
+
+## No universal half-power expansion
+
+### Bounded lattice obstruction
+
+**Proved.** Take scalar Rademacher particles, \(g=0,M=1\). Then
+\[
+b_V=
+\begin{cases}
+1,&V\text{ odd},\\
+1-\binom V{V/2}2^{-V},&V\text{ even}.
+\end{cases}
+\]
+Thus
+\[
+\sqrt V(b_V-1)\to0
+\]
+along odd widths and
+\[
+\sqrt V(b_V-1)\to-\sqrt{2/\pi}
+\]
+along even widths.
+
+The central-binomial asymptotic follows from the Wallis-integral recursion:
+\[
+I_{2n}=\frac\pi2\binom{2n}{n}4^{-n},\qquad
+I_{2n+1}=\frac1{(2n+1)\binom{2n}{n}4^{-n}},
+\]
+together with \(I_{2n+1}\le I_{2n}\le I_{2n-1}\).
+
+So no fixed \(V^{-1/2}\) coefficient exists. Lattice Edgeworth expansions require their own corrections; they are a distinct subject from a nonlattice expansion. [arxiv.org](https://arxiv.org/abs/1710.08845?utm_source=chatgpt.com)
+
+### Continuous mean density with a fractional exponent
+
+**Proved.** Even with Gaussian particle noise, take
+\[
+f(g)=\frac12\left[1+c\,\operatorname{sign}(g)|g|^\alpha\right],
+\quad -1<g<1,
+\]
+where \(0<c<1\), \(0<\alpha<1\), and \(\ell=1,\sigma=1\).
+
+This is a probability density continuous at zero. Equation (78) yields
+\[
+\boxed{
+a_V-a_\infty
+=
+-\frac{2c}{\alpha+1}\mathbb EZ_+^{\alpha+1}
+\,V^{-(\alpha+1)/2}+R_V,
+}
+\tag{82}
+\]
+with
+\[
+\boxed{
+0\le R_V\le2cV^{-3/2}\varphi(\sqrt V).
+}
+\tag{83}
+\]
+
+### Proof
+
+Equation (78) becomes
+\[
+-2ct^{\alpha+1}\int_0^{1/t}x^\alpha\overline\Phi(x)\,dx.
+\]
+Fubini gives
+\[
+\int_0^\infty x^\alpha\overline\Phi(x)\,dx
+=\frac{\mathbb EZ_+^{\alpha+1}}{\alpha+1}.
+\]
+Mills’ bound on the omitted tail gives (83). ∎
+
+For \(\alpha=1/2\), the leading power is \(V^{-3/4}\), which is not an integer power of \(V^{-1/2}\).
+
+## What Edgeworth does imply when supplied with a valid remainder
+
+**Proved conditional implication.** Suppose a continuous standardized scalar sample mean has the certified CDF expansion
+\[
+F_V(x)=\Phi(x)+\frac{\gamma}{6\sqrt V}(1-x^2)\varphi(x)+R_V(x),
+\quad
+\sup_x|R_V(x)|\le C/V.
+\]
+At standardized margin \(z=\sqrt V\,g/\sigma\),
+\[
+\boxed{
+\mathbb E\operatorname{sign}(\bar G_V)
+=
+2\Phi(z)-1
+-\frac{\gamma}{3\sqrt V}(1-z^2)\varphi(z)
++\widetilde R_V,
+\quad |\widetilde R_V|\le2C/V.
+}
+\tag{84}
+\]
+This is obtained by evaluating \(1-2F_V(-z)\). It does not establish the required uniform Edgeworth hypothesis, and lattice point masses add another term.
+
+## Certified extrapolation and ratio errors
+
+**Proved.** If
+\[
+X_V=X_\infty+c_1V^{-1/2}+c_2V^{-1}+R_V,
+\quad |R_V|\le CV^{-3/2},
+\]
+then
+\[
+\boxed{
+\widehat X_\infty
+=\frac13X_V-2X_{4V}+\frac83X_{16V},
+}
+\tag{85}
+\]
+satisfies
+\[
+\boxed{
+|\widehat X_\infty-X_\infty|
+\le\frac58CV^{-3/2}.
+}
+\tag{86}
+\]
+The weights sum to one and cancel the first two powers; the absolute remainder weights sum to \(1/3+2/8+(8/3)/64=5/8\).
+
+For
+\[
+A(t)=A_0+a_1t+R_A,\quad
+B(t)=B_0+b_1t+R_B,\quad A_0\ne0,
+\]
+the ratio coefficient is
+\[
+\boxed{
+\kappa_1=\frac{b_1A_0-B_0a_1}{A_0^2}.
+}
+\tag{87}
+\]
+Cancellation occurs precisely when \(b_1A_0=B_0a_1\).
+
+If \(|R_A|\le C_At^2\), \(|R_B|\le C_Bt^2\), and
+\[
+|a_1|t+C_At^2\le|A_0|/2,
+\]
+then, putting \(\kappa_0=B_0/A_0\),
+\[
+\boxed{
+|\kappa(t)-\kappa_0-\kappa_1t|
+\le
+\frac2{|A_0|}
+\left[
+C_B+|\kappa_0|C_A+
+|\kappa_1|(|a_1|+C_At)
+\right]t^2.
+}
+\tag{88}
+\]
+Multiply \(\kappa_0+\kappa_1t\) by \(A(t)\), subtract \(B(t)\), and use the denominator lower bound to prove this.
+
+Without an expansion certificate, neither integer-power nor half-power Richardson is universally justified.
+
+---
+
+# 13. The engine rule
+
+## Theorem 13 — A sound derive-or-refuse procedure
+
+**Proved, conditional on verification of the listed certificates.** For each parameter group and each positive-probability data stratum, use the following procedure.
+
+### 1. Certify the leading relation space
+
+Use exact symbolic identities, a proved ridge/kernel certificate, or a complete procedure for a supported restricted grammar.
+
+For hidden groups, certify the relevant Jacobian relations, using (49). Distinguish:
+
+- no leading atom;
+- exact leading tie;
+- limit-only tie;
+- unresolved relation.
+
+A failed numerical rank test is not an exact-identity certificate.
+
+### 2. Resolve the actual direction
+
+For pure sign:
+
+- retain \(\operatorname{sign}G\) off atoms;
+- on exact atoms, find the first nonzero residual/readout jet;
+- on limit-only atoms, include hidden fluctuation jets;
+- assign zero only when the actual gradient is certified identically zero.
+
+For damped Adam, use Theorem 11 at the first nonzero scale.
+
+### 3. Certify the limiting tangent and acceleration
+
+Require either a directly proved joint limit or a verified local-averaging representation.
+
+For the simple correction
+\[
+B=B_{\rm lead}+\mathbb E[W^{\mathsf T}H_0W],
+\]
+require the applicable cancellation certificate:
+
+- whole exact tie plus Theorem 2’s moment bounds;
+- affine group;
+- separable-vector theorem;
+- or a proved mixed-acceleration cancellation.
+
+For a general partial or limit-only tie, use (18) or (25).
+
+### 4. Certify the requested accuracy level
+
+For a leading limit, verify convergence and uniform integrability.
+
+For an \(m^{-1/2}\) rate, additionally verify a quantitative coupling and suitable small-ball or conditional-density estimates.
+
+For \(a_1,b_1\), additionally verify:
+
+- the next gradient and field jets;
+- the weighted boundary densities;
+- treatment of all subatoms;
+- common-boundary grouping or transversality;
+- summable explicit remainder constants.
+
+For particle extrapolation, require its own expansion certificate.
+
+### 5. Report only quantities supported by those certificates
+
+The report should contain:
+
+| Quantity | Required content |
+|---|---|
+| \(A,B\) | Corrected limiting gain and curvature |
+| Correction | Tangent-square, tangent-cross, and acceleration contributions separately |
+| Gaussian environment | Covariance, rank, and which local tape is integrated out |
+| \(a_1\) | Smooth contribution plus \(\alpha_{\rm bd}\) |
+| \(b_1\) | Smooth contribution plus boundary jumps |
+| Error | Explicit width and particle bounds, with their valid ranges |
+| \(\kappa,c^*\) | Only with a certified nonzero denominator; a positive quadratic optimum requires \(A>0,B>0\) |
+
+If a required certificate is unavailable, the procedure returns **REFUSE with the specific missing obligation**, rather than setting a correction or coefficient to zero.
+
+### Proof of soundness
+
+The relation certificate identifies the relevant strata. The first-nonzero-jet theorem or damping theorem identifies the limiting direction. The tangent/acceleration certificate and Theorem 1 identify \(A,B\). The parity theorems justify exactly the omitted terms. The boundary theorem and its explicit remainders justify \(a_1,b_1\). Finally, (88) transfers the certified errors to the ratio. ∎
+
+This is a sound procedure with a finite certificate checker. It is **not** a completeness theorem saying that every graph in the full analytic architecture language will receive a derivation.
+
+---
+
+## What remains unproved for the full μP class
+
+The remaining mathematical work is concentrated in three places:
+
+1. **Arbitrary-depth local averaging:** prove the appropriate conditional empirical law for forward fields, backward fields, sign-selected directions, and acceleration kernels.
+2. **Arbitrary-depth fluctuations:** prove a joint conditional fluctuation theorem with the local tape and readout, including reused-matrix covariance terms and degeneracies.
+3. **Complete analytic identity detection:** characterize or decide all functional identities of the full primitive grammar, rather than assuming a finite rewrite list is complete.
+
+The whole-group exact-tie curvature theorem does not need those three problems solved in full. The broader partial-atom and limit-only engine rule does need the relevant certificates for each accepted group. The formulas above specify exactly what must be checked, what correction follows when it is checked, and what cannot safely be inferred from μP scaling alone.

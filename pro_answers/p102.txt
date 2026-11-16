@@ -1,0 +1,1875 @@
+# Main result
+
+**Proved.** Your cubic coefficient depends on the signal spectrum **only through**
+\[
+\tau(u):=\sum_i s_i(u)^4.
+\]
+More precisely, for \(m,n\ge2\),
+\[
+\boxed{
+k(u)=
+-\frac{1}{2(mn+2)}
++\beta_{m,n}
+\left(
+\sum_i s_i(u)^4-\frac{m+n+1}{mn+2}
+\right),
+}
+\]
+where \(\beta_{m,n}\) is given explicitly below by two scalar spectral expectations. Those expectations, and hence \(\beta_{m,n}\), also have finite exact rational formulas.
+
+There are two distinctions relevant to the scaling engine:
+
+- **The full matrix response need not remain parallel to \(u\).** Its cubic relative error depends on \(\sum_i s_i^6\) as well.
+- **The cubic coefficient alone does not determine an exact 10% window.** I give an explicit sufficient window with a rigorous remainder, an exact finite expression for the entire response, and the actual large-dimension window.
+
+For the stated map, the \(1\times8\) value is exactly \(-1/20\). My numerical checks at \(8\times8\) give approximately \(-0.0423\) for rank one, rather than \(-0.0391\).
+
+All mathematical results below are **proved** unless explicitly labelled **numerical** or **heuristic**.
+
+---
+
+# 1. Definitions and the exact cubic formula — proved
+
+Assume throughout that \(m,n\) are positive integers. Put
+\[
+d=mn,\qquad r=\min(m,n),\qquad L=m+n+1.
+\]
+All norms and inner products without another subscript are Frobenius norms and inner products.
+
+Set \(\Phi(0)=0\); this choice does not affect any Gaussian expectation. Define
+\[
+F(h):=\mathbb E\Phi(G+h).
+\]
+
+Write the Gaussian polar decomposition as
+\[
+G=R\Theta,\qquad R=\|G\|,\qquad \|\Theta\|=1.
+\]
+Then \(R\) and \(\Theta\) are independent, \(\Theta\) is uniform on the Frobenius unit sphere, and
+\[
+\mu_d:=\mathbb ER
+=\sqrt2\,\frac{\Gamma((d+1)/2)}{\Gamma(d/2)}.
+\]
+Let \(t_1,\dots,t_r\) denote the singular values of \(\Theta\), and define
+\[
+T_0:=\mathbb E\sum_{i=1}^r t_iq(t_i),
+\qquad
+T_1:=\mathbb E\sum_{i=1}^r t_i^3q(t_i).
+\]
+Thus
+\[
+\boxed{j=\frac{\mu_d}{d}T_0.}
+\]
+
+For \(m,n\ge2\), put
+\[
+D=(m-1)(n-1)(m+2)(n+2),
+\qquad
+\nu=\frac{L}{d+2},
+\]
+and define
+\[
+\boxed{
+\beta_{m,n}
+=
+\frac{(d+1)(d+2)}{D}
+\left(\frac{T_1}{T_0}-\nu\right),
+}
+\]
+\[
+\boxed{
+\alpha_{m,n}
+=
+-\frac{1}{2(d+2)}-\nu\beta_{m,n}.
+}
+\]
+
+Then the complete cubic term of the mean response is
+\[
+\boxed{
+F(h)
+=
+j\left[
+h+\alpha_{m,n}\|h\|^2h
++\beta_{m,n}hh^\top h
+\right]+R_5(h).
+}
+\tag{1}
+\]
+Section 5 gives explicit bounds on \(R_5\).
+
+In particular, for \(\|u\|=1\),
+\[
+\boxed{
+k(u)=\alpha_{m,n}+\beta_{m,n}\tau(u)
+=
+-\frac1{2(d+2)}
++\beta_{m,n}\bigl(\tau(u)-\nu\bigr).
+}
+\tag{2}
+\]
+
+When \(r=1\), the answer is instead written without the singular denominator \(D\):
+\[
+\boxed{k(u)=-\frac1{2(d+2)}.}
+\tag{3}
+\]
+
+The structural statement behind (1)–(2) is more general than this particular quintic: the same proof applies to any bounded, odd, degree-zero homogeneous, \(O(m)\times O(n)\)-equivariant matrix map with nonzero scalar linear response \(j\).
+
+---
+
+# 2. Proof of the cubic formula
+
+## 2.1. Positivity and boundedness
+
+Write
+\[
+p(t)=a_0t-b_0t^3+c_0t^5,
+\qquad
+a_0=\frac{6889}{2000},\quad
+b_0=\frac{191}{40},\quad
+c_0=\frac{4063}{2000}.
+\]
+Completing the square in \(t^2\) gives
+\[
+\frac{p(t)}t
+=a_0-b_0t^2+c_0t^4
+\ge
+a_0-\frac{b_0^2}{4c_0}
+=
+\frac{2594691}{4063000}
+=:\delta>0.
+\]
+Consequently,
+\[
+q(t)\ge\delta^5t\qquad(t\ge0),
+\]
+so
+\[
+T_0\ge\delta^5,\qquad
+\boxed{j\ge\delta^5\frac{\mu_d}{d}>0.}
+\tag{4}
+\]
+
+We will also use
+\[
+\boxed{\|\Phi(X)\|\le M:=\frac54\sqrt r.}
+\tag{5}
+\]
+Here is an entirely rational certificate. The polynomial \(5/4-p(t)\), expressed in the degree-five Bernstein basis on each indicated interval, has all its coefficients at least the listed positive number:
+
+| Interval | Minimum Bernstein coefficient |
+|---|---:|
+| \([0,1/2]\) | \(3913/64000\) |
+| \([1/2,3/4]\) | \(23191/640000\) |
+| \([3/4,1]\) | \(407539/2048000\) |
+| \([1,5/4]\) | \(29041/409600\) |
+
+These are verified by the coefficient formula
+\[
+B_i=\sum_{k=0}^i
+\frac{\binom ik}{\binom5k}
+\frac{(b-a)^k}{k!}
+\left(\frac54-p\right)^{(k)}(a)
+\]
+on an interval \([a,b]\). Bernstein basis functions are nonnegative and sum to one. Thus \(p([0,5/4])\subset[0,5/4]\), and hence \(q([0,1])\subset[0,5/4]\). This proves (5).
+
+## 2.2. Gaussian differentiation
+
+The Gaussian shift identity gives
+\[
+F(h)
+=
+\mathbb E\!\left[
+\Phi(G)e^{\langle G,h\rangle-\|h\|^2/2}
+\right].
+\]
+Boundedness of \(\Phi\) justifies differentiation and power-series expansion on every compact set of \(h\).
+
+Using the probabilists’ Hermite convention,
+\[
+e^{az-a^2/2}
+=
+\sum_{k=0}^{\infty}\frac{a^k}{k!}H_k(z),
+\qquad H_3(z)=z^3-3z.
+\]
+This is the standard Hermite generating identity; the arguments below also follow directly by differentiating the exponential. [dlmf.nist.gov](https://dlmf.nist.gov/18.12?utm_source=chatgpt.com)
+
+Oddness removes all even terms. The cubic homogeneous term is therefore
+\[
+C(h)
+=
+\frac16\mathbb E\!\left[
+\Phi(G)
+\left(
+\langle G,h\rangle^3
+-3\|h\|^2\langle G,h\rangle
+\right)
+\right].
+\tag{6}
+\]
+
+Entry sign changes and row and column permutations imply
+\[
+\mathbb E[\Phi(G)\otimes G]=jI_d.
+\tag{7}
+\]
+Indeed, sign changes annihilate different-entry covariances, permutations make the diagonal covariances equal, and their sum is \(\mathbb E\langle\Phi(G),G\rangle=dj\).
+
+Thus the linear term is \(jh\).
+
+## 2.3. Classification of the cubic term
+
+The map \(C\) is homogeneous cubic and satisfies
+\[
+C(UhV^\top)=UC(h)V^\top
+\]
+for orthogonal \(U,V\).
+
+For a padded diagonal matrix
+\[
+D_s=\operatorname{diag}(s_1,\dots,s_r),
+\]
+simultaneous left and right sign changes fixing \(D_s\) force \(C(D_s)\) to be diagonal. Independent sign changes show that its \(i\)-th diagonal entry is odd in \(s_i\) and even in every other \(s_j\). Homogeneity and permutation equivariance therefore give
+\[
+C(D_s)_{ii}
+=A_1s_i^3+A_2s_i\sum_{j\ne i}s_j^2.
+\]
+Applying an SVD proves that, for some scalars \(a,b\),
+\[
+C(h)=a\|h\|^2h+b\,hh^\top h.
+\tag{8}
+\]
+For \(r=1\), these two covariants coincide.
+
+This argument does not differentiate singular values or singular vectors.
+
+## 2.4. First equation for \(a,b\)
+
+Polar coordinates give
+\[
+\mathbb ER^3=(d+1)\mu_d.
+\]
+Taking the Euclidean Laplacian in \(h\) in (6),
+\[
+\Delta C(h)
+=
+\mathbb E\!\left[
+\Phi(G)(R^2-d-2)\langle G,h\rangle
+\right]
+=-jh.
+\]
+The last equality follows from radial independence and
+\[
+\mathbb ER^3-(d+2)\mathbb ER=-\mu_d.
+\]
+
+Direct differentiation gives
+\[
+\Delta(\|h\|^2h)=2(d+2)h,
+\qquad
+\Delta(hh^\top h)=2Lh.
+\]
+Hence
+\[
+\boxed{(d+2)a+Lb=-j/2.}
+\tag{9}
+\]
+
+## 2.5. Second equation for \(a,b\)
+
+Define the cubic Hermite polynomials
+\[
+P_3(G)=(R^2-d-2)G,
+\qquad
+Q_3(G)=GG^\top G-LG.
+\]
+For a homogeneous cubic vector polynomial \(T\), its third Hermite part is
+\[
+T_3=T-\frac12\Delta T.
+\]
+
+To verify the required projection identity explicitly, flatten matrix indices and put
+\[
+H_{ijk}(G)
+=
+G_iG_jG_k-\delta_{ij}G_k-\delta_{ik}G_j-\delta_{jk}G_i.
+\]
+Wick’s formula gives
+\[
+\mathbb E[H_{ijk}H_{abc}]
+=
+\sum_{\pi\in S_3}
+\delta_{i,a_{\pi(1)}}
+\delta_{j,a_{\pi(2)}}
+\delta_{k,a_{\pi(3)}}.
+\]
+Combining this with (6) proves
+\[
+\mathbb E\langle \Phi(G),T_3(G)\rangle
+=
+\mathbb E\langle C(G),T_3(G)\rangle.
+\tag{10}
+\]
+
+The relevant Gram matrix is
+\[
+\begin{aligned}
+\mathbb E\|P_3\|^2&=2d(d+2),\\
+\mathbb E\langle P_3,Q_3\rangle&=2dL,\\
+\mathbb E\|Q_3\|^2&=d(d+L+2).
+\end{aligned}
+\tag{11}
+\]
+
+For completeness, the moment calculations behind (11) are
+\[
+\mathbb E\operatorname{tr}(GG^\top)^2=dL,
+\]
+\[
+\mathbb E\operatorname{tr}(GG^\top)^3
+=
+d\left(m^2+n^2+3mn+3m+3n+4\right).
+\]
+For the second expression, the fifteen Wick pairings contribute
+\[
+m^3n,\quad mn^3,\quad
+3m^2n^2,\quad3m^2n,\quad3mn^2,\quad4mn.
+\]
+Also, by radial independence,
+\[
+\mathbb E\!\left[R^2\operatorname{tr}(GG^\top)^2\right]
+=(d+4)dL.
+\]
+Expanding \(P_3,Q_3\) now gives (11).
+
+Taking \(T(h)=hh^\top h\) in (10) yields
+\[
+\mathbb E\langle\Phi(G),GG^\top G\rangle-Ldj
+=
+2dLa+d(d+L+2)b.
+\tag{12}
+\]
+The spectral definitions give
+\[
+\mathbb E\langle\Phi(G),GG^\top G\rangle
+=(d+1)\mu_dT_1,
+\qquad
+dj=\mu_dT_0.
+\]
+Solving (9) and (12), using
+\[
+(d+2)(d+L+2)-2L^2
+=(m-1)(n-1)(m+2)(n+2),
+\]
+gives
+\[
+a=j\alpha_{m,n},\qquad b=j\beta_{m,n}.
+\]
+This proves (1)–(2).
+
+For \(r=1\), (9) alone gives
+\[
+C(h)=-\frac{j}{2(d+2)}\|h\|^2h,
+\]
+which proves (3). ∎
+
+---
+
+# 3. Exact computation and extrema — proved
+
+## 3.1. The coefficients are rational after dividing by \(j\)
+
+Write the exact polynomial
+\[
+q(t)=\sum_{\ell=0}^{1562}c_\ell t^{2\ell+1},
+\qquad c_\ell\in\mathbb Q.
+\]
+Define the spherical Wishart moments
+\[
+M_k
+=
+\mathbb E\operatorname{tr}((\Theta\Theta^\top)^k).
+\]
+Then
+\[
+\boxed{
+T_0=\sum_{\ell=0}^{1562}c_\ell M_{\ell+1},
+\qquad
+T_1=\sum_{\ell=0}^{1562}c_\ell M_{\ell+2}.
+}
+\tag{13}
+\]
+
+Every \(M_k\) is rational. One exact finite formula is
+\[
+\boxed{
+M_k=
+\frac{
+\left[\Delta^k\operatorname{tr}((XX^\top)^k)\right]_{X=0}
+}{
+2^k k!\,d(d+2)\cdots(d+2k-2)
+}.
+}
+\tag{14}
+\]
+The numerator formula follows by expanding the Gaussian expectation of a homogeneous polynomial of degree \(2k\), or directly from Wick’s formula. The denominator is \(\mathbb ER^{2k}\).
+
+Thus \(\alpha_{m,n},\beta_{m,n},k_{\min},k_{\max}\) are exact rational numbers for each integer \(m,n\). Formula (14) is a finite algebraic specification suitable for formalisation. Expanding this degree-3125 polynomial in floating point would be poorly conditioned; the exact formula does not require that numerical implementation.
+
+## 3.2. Extreme values
+
+For a unit matrix,
+\[
+\sum_i s_i^2=1,
+\qquad
+\boxed{\frac1r\le\tau(u)\le1.}
+\tag{15}
+\]
+The lower bound is Cauchy–Schwarz, with equality exactly when all \(r\) singular values equal \(1/\sqrt r\). The upper bound follows from
+\[
+\left(\sum_i s_i^2\right)^2
+=
+\sum_i s_i^4+2\sum_{i<j}s_i^2s_j^2,
+\]
+with equality exactly at rank one.
+
+Every value in the interval is attained: take squared singular values
+\[
+\lambda_1=t+\frac{1-t}{r},
+\qquad
+\lambda_2=\cdots=\lambda_r=\frac{1-t}{r},
+\quad 0\le t\le1.
+\]
+Their purity is
+\[
+\sum_i\lambda_i^2=\frac1r+\left(1-\frac1r\right)t^2.
+\]
+
+Therefore define
+\[
+k_{\mathrm{flat}}
+=
+-\frac1{2(d+2)}
++\beta_{m,n}\left(\frac1r-\nu\right),
+\]
+\[
+k_{\mathrm{rank1}}
+=
+-\frac1{2(d+2)}
++\beta_{m,n}(1-\nu).
+\]
+The exact extrema are
+\[
+\boxed{
+k_{\min}=\min(k_{\mathrm{flat}},k_{\mathrm{rank1}}),
+\qquad
+k_{\max}=\max(k_{\mathrm{flat}},k_{\mathrm{rank1}}).
+}
+\tag{16}
+\]
+
+If \(\beta_{m,n}<0\), rank one minimizes \(k\). If \(\beta_{m,n}>0\), rank one maximizes it. If \(\beta_{m,n}=0\), every spectrum has the same coefficient.
+
+**One cannot universally assert \(\beta_{m,n}<0\) for this \(q\).** Section 10 gives a fully explicit counterexample, including a positive rank-one coefficient.
+
+## 3.3. Gaussian directions
+
+If \(U\) is a normalized iid Gaussian matrix, independent of \(G\), then \(U\) is uniform on the Frobenius sphere. Wick’s formula gives
+\[
+\mathbb E\tau(U)=M_2=\frac{m+n+1}{mn+2}=\nu.
+\]
+Consequently,
+\[
+\boxed{\mathbb E_U k(U)=-\frac1{2(d+2)}.}
+\tag{17}
+\]
+
+At \(8\times8\), this is exactly
+\[
+-\frac1{132}=-0.0075757575\ldots.
+\]
+A particular sampled Gaussian direction can have \(k=-0.0082\); “Gaussian direction” does not specify a single spectrum.
+
+### Numerical check at \(8\times8\)
+
+**Numerical, not rigorous enclosures.** A 400,000-sample calculation of the two spectral averages gave
+\[
+T_0\approx2.15561703,\qquad T_1\approx0.44000162,
+\]
+and the following values. The uncertainty column is the estimated Monte Carlo standard error.
+
+| Quantity | Estimate | Estimated standard error |
+|---|---:|---:|
+| \(\beta_{8,8}\) | \(-0.0468023\) | \(0.0000345\) |
+| \(k_{\mathrm{rank1}}\) | \(-0.0423229\) | \(0.0000256\) |
+| \(k_{\mathrm{flat}}\) | \(-0.00137091\) | \(0.00000457\) |
+
+An independent direct evaluation of your original Hermite expectation, using 800,000 samples, gave
+\[
+k_{\mathrm{rank1}}\approx-0.04221
+\]
+with estimated standard error \(0.00096\). The spectral formula has much lower sampling variance.
+
+Under the exact coefficients and five compositions in the question, these checks support approximately \(-0.0423\), rather than \(-0.0391\).
+
+---
+
+# 4. Which coefficient controls a 10% mean-response window? — proved
+
+For a unit \(u\), define
+\[
+\tau=\sum_i s_i^4,
+\qquad
+\zeta=\sum_i s_i^6.
+\]
+The normalized cubic matrix is
+\[
+B_3(u)=\alpha_{m,n}u+\beta_{m,n}uu^\top u.
+\]
+Its projection onto \(u\) is \(k(u)\), but its norm is
+\[
+\boxed{
+\gamma(u)
+:=
+\|B_3(u)\|
+=
+\sqrt{\alpha_{m,n}^2+2\alpha_{m,n}\beta_{m,n}\tau
++\beta_{m,n}^2\zeta}.
+}
+\tag{18}
+\]
+Equivalently,
+\[
+\boxed{
+\gamma(u)^2
+=
+k(u)^2+\beta_{m,n}^2(\zeta-\tau^2).
+}
+\tag{19}
+\]
+
+To prove this, use
+\[
+\langle u,uu^\top u\rangle=\tau,
+\qquad
+\|uu^\top u\|^2=\zeta.
+\]
+The nonnegative quantity \(\zeta-\tau^2\) is precisely
+\[
+\|uu^\top u-\tau u\|^2.
+\]
+
+Thus distinguish
+\[
+E_\parallel(a,u)
+=
+\left|
+\frac{\langle F(au),u\rangle}{ja}-1
+\right|,
+\]
+and
+\[
+E_F(a,u)
+=
+\left\|
+\frac{F(au)}{ja}-u
+\right\|.
+\]
+Their leading errors are respectively
+\[
+|k(u)|a^2
+\quad\text{and}\quad
+\gamma(u)a^2.
+\]
+
+For example, squared singular values
+\[
+(1/2,1/2,0)
+\quad\text{and}\quad
+(2/3,1/6,1/6)
+\]
+both give \(\tau=1/2\), but give
+\[
+\zeta=1/4
+\quad\text{and}\quad
+\zeta=11/36.
+\]
+Their squared full-response cubic coefficients differ by
+\[
+\beta_{m,n}^2/18.
+\]
+So a fourth-moment-only rule does not describe the full matrix error.
+
+When all nonzero singular values are equal, including rank one, stabilizer symmetry forces \(F(au)\) to be parallel to \(u\) for every \(a\). In this case \(\gamma=|k|\).
+
+---
+
+# 5. Explicit finite-dimensional 10% guarantees — proved
+
+## 5.1. A global fifth-order remainder
+
+For every \(d\ge1\), every unit \(u\), and every \(a\ge0\),
+\[
+\boxed{
+\frac{\|R_5(au)\|}{ja}\le C_{\mathrm{basic}}a^4,
+\qquad
+C_{\mathrm{basic}}
+=
+\frac{5\sqrt r}{4j\sqrt{120}}.
+}
+\tag{20}
+\]
+
+**Proof.** Gaussian differentiation gives
+\[
+\frac{d^5}{dt^5}F(tu)
+=
+\mathbb E\!\left[
+\Phi(G+tu)H_5(\langle G,u\rangle)
+\right].
+\]
+The Hermite generating identity implies
+\[
+\mathbb EH_5(Z)^2=5!=120.
+\]
+Therefore
+\[
+\left\|\frac{d^5}{dt^5}F(tu)\right\|
+\le M\sqrt{120}.
+\]
+Taylor’s integral remainder after degree four, together with oddness of \(F\), gives
+\[
+\|R_5(au)\|\le \frac{M}{\sqrt{120}}a^5.
+\]
+Divide by \(ja\). ∎
+
+A dimension-sensitive alternative is useful asymptotically. Let
+\[
+D_5
+=
+\sum_{\ell=0}^{1562}|c_\ell|(4\ell+2)_5,
+\]
+where \((x)_5=x(x+1)(x+2)(x+3)(x+4)\). For \(d>5\),
+\[
+\boxed{
+\frac{\|R_5(au)\|}{ja}
+\le C_{\mathrm{dim}}a^4,
+\qquad
+C_{\mathrm{dim}}
+=
+\frac{D_5d}
+{120\delta^5(d-1)(d-3)(d-5)}.
+}
+\tag{21}
+\]
+
+**Proof.** Put
+\[
+P_\ell(X)=X(X^\top X)^\ell,\qquad N=2\ell+1.
+\]
+For a unit direction \(u\),
+\[
+\|D_u^sP_\ell(X)\|
+\le (N)_{\underline s}\|X\|^{N-s},
+\]
+by differentiating the \(N\) matrix factors.
+
+Also,
+\[
+|D_u^t\|X\|^{-N}|
+\le (N)_t\|X\|^{-N-t}.
+\]
+One direct proof factors
+\[
+\|X+zu\|^2
+=
+\|X\|^2
+(1+ze^{i\theta}/\|X\|)
+(1+ze^{-i\theta}/\|X\|),
+\]
+where \(\cos\theta=\langle X,u\rangle/\|X\|\), and bounds binomial-series coefficients by their absolute values. Their convolution is the coefficient sequence of \((1-z/\|X\|)^{-N}\).
+
+Leibniz’s rule and the rising-factorial Vandermonde identity give
+\[
+\left\|
+D_u^5\frac{P_\ell(X)}{\|X\|^N}
+\right\|
+\le (2N)_5\|X\|^{-5}.
+\]
+For \(d>5\), these derivatives are locally integrable, and integration by parts across a sphere of radius tending to zero has vanishing boundary terms.
+
+Finally, the positive Laplace integral for inverse powers and Gaussian completion of the square imply
+\[
+\mathbb E\|G+h\|^{-5}
+\le \mathbb ER^{-5}.
+\]
+Indeed, its noncentral Laplace transform differs by the factor
+\[
+\exp\!\left(-\frac{t\|h\|^2}{1+2t}\right)\le1.
+\]
+Polar integration gives
+\[
+\frac{\mathbb ER^{-5}}{\mu_d}
+=
+\frac1{(d-1)(d-3)(d-5)}.
+\]
+Apply Taylor’s remainder and (4). ∎
+
+Use
+\[
+C=
+\begin{cases}
+C_{\mathrm{basic}},&d\le5,\\
+\min(C_{\mathrm{basic}},C_{\mathrm{dim}}),&d>5.
+\end{cases}
+\tag{22}
+\]
+
+These constants are explicit and global, though conservative.
+
+## 5.2. A closed-form sufficient window
+
+The remainder proves
+\[
+\boxed{
+\big|E_\parallel(a,u)-|k(u)|a^2\big|\le Ca^4,
+}
+\tag{23}
+\]
+and
+\[
+\boxed{
+\big|E_F(a,u)-\gamma(u)a^2\big|\le Ca^4.
+}
+\tag{24}
+\]
+
+Let \(K=|k(u)|\) for the projected criterion, or \(K=\gamma(u)\) for the full criterion. Then the following is a **proved sufficient 10% window**:
+\[
+\boxed{
+0\le a\le a_{\mathrm{safe}},
+\qquad
+a_{\mathrm{safe}}^2
+=
+\frac{0.2}{K+\sqrt{K^2+0.4C}}.
+}
+\tag{25}
+\]
+This is exactly the positive solution of
+\[
+Ka^2+Ca^4=0.1.
+\]
+The upper bound is increasing in \(a\), so the guarantee holds throughout the interval.
+
+Conversely,
+\[
+Ka^2-Ca^4>0.1
+\]
+certifies failure at that amplitude.
+
+**Heuristic: cubic-only radius.** Dropping the remainder gives
+\[
+a_{\mathrm{cubic},\parallel}
+=
+\sqrt{\frac{0.1}{|k(u)|}},
+\qquad
+a_{\mathrm{cubic},F}
+=
+\sqrt{\frac{0.1}{\gamma(u)}}.
+\tag{26}
+\]
+These are approximations, not exact 10% boundaries. In particular, \(k(u)=0\) does not certify an unlimited linear-response regime.
+
+## 5.3. A sharper Hermite certificate
+
+There is also a bound using
+\[
+V_q:=\mathbb E\|\Phi(G)\|^2
+=\sum_{\ell,k}c_\ell c_kM_{\ell+k+1}.
+\]
+Define
+\[
+\Psi(a)
+=
+\frac{\sqrt{\sinh(a^2)-a^2-a^6/6}}{a},
+\qquad \Psi(0)=0.
+\]
+Then
+\[
+\boxed{
+\left|
+\frac{\langle F(au),u\rangle}{ja}-1-k(u)a^2
+\right|
+\le
+\sqrt{\frac{V_q}{dj^2}-1-6k(u)^2}\,\Psi(a).
+}
+\tag{27}
+\]
+
+For the full matrix response, let \(g(u)\) be the number of distinct positive singular values of \(u\). Then
+\[
+\boxed{
+\left\|
+\frac{F(au)}{ja}-u-a^2B_3(u)
+\right\|
+\le
+\sqrt{\frac{g(u)V_q}{dj^2}-1-6\gamma(u)^2}\,\Psi(a).
+}
+\tag{28}
+\]
+
+**Proof.** Sign changes and permutations imply
+\[
+\mathbb E\langle\Phi(G),v\rangle^2=V_q/d
+\]
+for every unit \(v\). The normalized Hermite coefficients of degrees one and three in the projected response are \(j\) and \(\sqrt6\,jk(u)\). Bessel’s inequality bounds the remaining squared coefficients by
+\[
+V_q/d-j^2-6j^2k(u)^2.
+\]
+Cauchy–Schwarz and
+\[
+\sum_{\substack{k\ge5\\k\text{ odd}}}\frac{a^{2k}}{k!}
+=
+\sinh(a^2)-a^2-a^6/6
+\]
+give (27).
+
+For (28), the stabilizer of \(u\) confines every response coefficient to the \(g(u)\)-dimensional span of the identity matrices on equal-positive-singular-value blocks. Projection of \(\Phi(G)\) onto that space has expected squared norm \(g(u)V_q/d\). Apply the same Hilbert-space Bessel argument. ∎
+
+Either Hermite bound can replace \(Ca^4\) in the 10% certificate.
+
+---
+
+# 6. Exact finite-dimensional response and exact window — proved
+
+There is an exact finite expression for \(F(h)\), so the answer need not stop at a sufficient Taylor window.
+
+For \(0<A<B\) and \(z\ge0\), define
+\[
+\mathcal H_{A,B}(z)
+=
+\frac1{\mathrm B(A,B-A)}
+\int_0^1e^{-zt}t^{A-1}(1-t)^{B-A-1}\,dt.
+\]
+Equivalently,
+\[
+\mathcal H_{A,B}(z)
+=
+\sum_{k=0}^{\infty}
+\frac{(A)_k}{(B)_k}\frac{(-z)^k}{k!}
+=
+{}_1F_1(A;B;-z).
+\]
+This is the usual beta-integral representation of the confluent hypergeometric function. [dlmf.nist.gov](https://dlmf.nist.gov/13.4?utm_source=chatgpt.com)
+
+Let
+\[
+P_\ell(X)=X(X^\top X)^\ell,
+\]
+and define the rational coefficient
+\[
+R_{\ell v}(d)
+=
+2^{-(\ell+v)}
+\frac{((d+1)/2)_{\ell-v}}
+{v!\,(d/2+1)_{2\ell-v}}.
+\]
+Then
+\[
+\boxed{
+F(h)
+=
+\frac{\mu_d}{d}
+\sum_{\ell=0}^{1562}c_\ell
+\sum_{v=0}^{\ell}
+R_{\ell v}(d)\,
+(\Delta^vP_\ell)(h)\,
+\mathcal H_{\ell+1/2,\ d/2+2\ell+1-v}
+\left(\frac{\|h\|^2}{2}\right).
+}
+\tag{29}
+\]
+
+Every polynomial and coefficient in this finite sum is explicit.
+
+### Proof
+
+For \(N=2\ell+1\),
+\[
+\|X\|^{-N}
+=
+\frac1{\Gamma(N/2)}
+\int_0^\infty t^{N/2-1}e^{-t\|X\|^2}\,dt.
+\]
+Absolute integrability follows from \(\|P_\ell(X)\|\le\|X\|^N\).
+
+Set \(v_t=(1+2t)^{-1}\). Completing the Gaussian square gives
+\[
+\mathbb E\!\left[e^{-t\|G+h\|^2}P_\ell(G+h)\right]
+=
+v_t^{d/2}e^{-tv_t\|h\|^2}
+\mathbb EP_\ell(v_th+\sqrt{v_t}G).
+\]
+The finite Gaussian polynomial expansion is
+\[
+\mathbb EP_\ell(v_th+\sqrt{v_t}G)
+=
+\sum_{v=0}^{\ell}
+\frac{v_t^{N-v}}{2^vv!}
+(\Delta^vP_\ell)(h).
+\]
+Substitute \(z=2t/(1+2t)\) in each integral. The resulting beta parameters are
+\[
+A=\ell+\frac12,\qquad
+B=\frac d2+2\ell+1-v.
+\]
+Simplifying the gamma prefactor relative to \(\mu_d/d\) gives \(R_{\ell v}(d)\). ∎
+
+## 6.1. Explicit dependence on the signal spectrum
+
+For a spectrum \(s=(s_1,\dots,s_r)\), put \(D_s=\operatorname{diag}(s)\) and define
+\[
+\begin{aligned}
+\mathcal R_i(a;s)
+:={}&
+\frac1{T_0}
+\sum_{\ell=0}^{1562}c_\ell
+\sum_{v=0}^{\ell}
+R_{\ell v}(d)\,
+a^{2(\ell-v)}
+(\Delta^vP_\ell(D_s))_{ii}\\
+&\hspace{12mm}\times
+\mathcal H_{\ell+1/2,\ d/2+2\ell+1-v}(a^2/2).
+\end{aligned}
+\tag{30}
+\]
+Then exactly
+\[
+\frac{F(au)}{ja}
+=
+U\operatorname{diag}(\mathcal R_i(a;s))V^\top.
+\]
+Hence
+\[
+\boxed{
+E_F(a,u)
+=
+\left[\sum_i(\mathcal R_i(a;s)-s_i)^2\right]^{1/2},
+}
+\tag{31}
+\]
+\[
+\boxed{
+E_\parallel(a,u)
+=
+\left|\sum_i s_i\mathcal R_i(a;s)-1\right|.
+}
+\tag{32}
+\]
+
+Equations (30)–(32) are an exact finite-dimensional spectral characterization of the requested window.
+
+## 6.2. Rigorous evaluation and first exit
+
+For any integer \(N\ge0\),
+\[
+\left|
+\mathcal H_{A,B}(z)
+-
+\sum_{k=0}^{N}\frac{(A)_k}{(B)_k}\frac{(-z)^k}{k!}
+\right|
+\le
+\frac{(A)_{N+1}}{(B)_{N+1}}
+\frac{z^{N+1}}{(N+1)!}.
+\tag{33}
+\]
+The remainder has the sign of the first omitted term. This follows from Taylor’s theorem for \(e^{-zt}\), integrated against the positive beta density.
+
+Thus (30) admits arbitrarily accurate certified enclosures. The common gamma factor has cancelled.
+
+Without an additional monotonicity proof, define the exact full-response radius by
+\[
+\boxed{
+a_{10,F}(u)
+=
+\sup\left\{
+A\ge0:
+E_F(a,u)\le0.1\ \text{for every }0\le a\le A
+\right\}.
+}
+\tag{34}
+\]
+Define \(a_{10,\parallel}\) analogously.
+
+Both radii are positive and finite. Positivity follows from the expansion at zero. Finiteness follows from boundedness:
+\[
+E_F(a,u)\ge1-\frac{M}{ja},
+\qquad
+E_\parallel(a,u)\ge1-\frac{M}{ja}.
+\]
+In particular, each radius is at most \(10M/(9j)\).
+
+This first-exit definition accommodates the nonmonotonicity of the quintic composition.
+
+---
+
+# 7. Exact vector case and random-direction average — proved
+
+If \(r=1\), then
+\[
+\Phi(X)=q(1)\frac{X}{\|X\|}.
+\]
+Equation (29), applied to the radial map \(X/\|X\|\), gives
+\[
+\boxed{
+\frac{F(au)}{ja}
+=
+L_d(a)u,
+\qquad
+L_d(a)
+=
+\mathcal H_{1/2,\,(d+2)/2}(a^2/2).
+}
+\tag{35}
+\]
+Equivalently,
+\[
+L_d(a)=\mathbb E e^{-a^2T/2},
+\qquad
+T\sim\operatorname{Beta}\left(\frac12,\frac{d+1}{2}\right).
+\]
+
+It follows that
+\[
+L_d(a)
+=
+1-\frac{a^2}{2(d+2)}
++\frac{3a^4}{8(d+2)(d+4)}
+-\frac{5a^6}{16(d+2)(d+4)(d+6)}
++\cdots.
+\]
+Thus
+\[
+k=-\frac1{2(d+2)}.
+\]
+
+The error \(1-L_d(a)\) is strictly increasing from zero to one. Its exact 10% radius is the unique solution of
+\[
+L_d(a)=0.9.
+\]
+The elementary inequality \(e^{-x}\ge1-x\) proves the sufficient window
+\[
+a\le\sqrt{0.2(d+2)}.
+\]
+
+### Certified \(1\times8\) result
+
+Using 31 terms of (33) with exact rational arithmetic gives
+\[
+\boxed{
+1.5124506122<a_{10}<1.5124506123.
+}
+\tag{36}
+\]
+Specifically,
+\[
+L_8(1.5124506122)-0.9
+\in(1.2544,1.2545)\times10^{-12},
+\]
+\[
+L_8(1.5124506123)-0.9
+\in(-1.0300,-1.0299)\times10^{-11}.
+\]
+The first omitted term bounds are below \(1.51\times10^{-38}\).
+
+The cubic radius is \(\sqrt2\), so it is a sufficient estimate here, but is not the exact boundary.
+
+## A stronger identity for Gaussian signal directions
+
+If \(U\) is uniform on the Frobenius unit sphere, then for **every amplitude**
+\[
+\boxed{
+\mathbb E_U\frac{\langle F(aU),U\rangle}{ja}
+=L_d(a).
+}
+\tag{37}
+\]
+Thus the direction-averaged longitudinal response is independent of \(q\), except for its linear scale \(j\).
+
+**Proof.** The shift identity gives
+\[
+\mathbb E_U\langle F(aU),U\rangle
+=
+e^{-a^2/2}
+\mathbb E_G
+\left\langle
+\Phi(G),
+\mathbb E_U[Ue^{a\langle G,U\rangle}]
+\right\rangle.
+\]
+The inner expectation is parallel to \(G\), with magnitude depending only on \(R\). Angular integration of \(\Phi(G)\) therefore retains only
+\[
+T_0=\mathbb E\langle\Phi(\Theta),\Theta\rangle.
+\]
+The result equals that of the radial map \(X\mapsto T_0X/\|X\|\), whose normalized response is (35). ∎
+
+This is an average identity; it does not assert the same window for every sampled Gaussian direction.
+
+---
+
+# 8. Large \(m,n\) at fixed aspect ratio — proved
+
+In this section both dimensions tend to infinity, with
+\[
+\frac{\max(m,n)}{\min(m,n)}\le\Lambda<\infty.
+\]
+The number of polynomial compositions stays fixed at five.
+
+Let
+\[
+A:=c_0=a_0^5
+=484.87628710018292028125,
+\]
+\[
+B:=c_1=-b_0a_0^4\sum_{j=0}^{4}a_0^{2j},
+\qquad
+c:=\frac BA.
+\]
+Thus
+\[
+\boxed{
+c=-\frac{b_0}{a_0}\sum_{j=0}^{4}a_0^{2j}.
+}
+\tag{38}
+\]
+**Numerical evaluation:**
+\[
+c=-29998.13659541722949\ldots.
+\]
+
+## 8.1. Cubic asymptotics
+
+Uniformly over all unit matrices \(u\),
+\[
+\boxed{
+d\,k(u)
+=
+-\frac12+c\,\tau(u)+O(r^{-1}).
+}
+\tag{39}
+\]
+The explicit remainder is in Section 9.
+
+For the full matrix error,
+\[
+\boxed{
+d\,\gamma(u)
+=
+\sqrt{\frac14-c\,\tau(u)+c^2\zeta(u)}
++O(r^{-1}),
+}
+\tag{40}
+\]
+also uniformly, with an explicit bound below.
+
+In particular:
+
+- For rank one,
+  \[
+  dk(u)\longrightarrow c-\frac12.
+  \]
+- For diffuse spectra with \(\tau(u)\to0\),
+  \[
+  dk(u)\longrightarrow-\frac12,
+  \qquad d\gamma(u)\longrightarrow\frac12.
+  \]
+
+The corresponding **heuristic cubic radii** are
+\[
+a_{\mathrm{cubic},\parallel}
+\sim
+\sqrt{
+\frac{0.1d}{|-\frac12+c\tau|}
+},
+\]
+and
+\[
+a_{\mathrm{cubic},F}
+\sim
+\sqrt{
+\frac{0.1d}{
+\sqrt{\frac14-c\tau+c^2\zeta}
+}
+}.
+\]
+
+## 8.2. Actual response at the window scale
+
+Set
+\[
+a=z\sqrt d.
+\]
+Then the stronger, nonperturbative limit is
+\[
+\boxed{
+\frac{F(z\sqrt d\,u)}{jz\sqrt d}
+=
+U\operatorname{diag}\left[
+\frac{
+q\!\left(zs_i/\sqrt{1+z^2}\right)
+}{Az}
+\right]V^\top
++o_F(1).
+}
+\tag{41}
+\]
+The convergence is uniform in unit \(u\) and in \(z\) on compact intervals, including zero by continuous extension. Section 9 gives explicit bounds.
+
+Consequently, define
+\[
+\boxed{
+D_\infty(z;s)
+=
+\left[
+\sum_i
+\left(
+\frac{q(zs_i/\sqrt{1+z^2})}{Az}-s_i
+\right)^2
+\right]^{1/2}.
+}
+\tag{42}
+\]
+The large-dimension full-response window is the first interval on which
+\[
+D_\infty(z;s)\le0.1.
+\]
+For the projected criterion, replace (42) by
+\[
+\boxed{
+D_{\infty,\parallel}(z;s)
+=
+\left|
+\frac{\sum_i s_iq(zs_i/\sqrt{1+z^2})}{Az}-1
+\right|.
+}
+\tag{43}
+\]
+
+These actual windows depend on the full spectrum.
+
+### Diffuse signals
+
+If \(\|u\|_{\mathrm{op}}\to0\), then
+\[
+D_\infty(z;s)\longrightarrow
+1-\frac1{\sqrt{1+z^2}}.
+\]
+Therefore the exact asymptotic 10% radius is
+\[
+\boxed{
+a_{10}\sim\frac{\sqrt{19}}9\sqrt{mn}.
+}
+\tag{44}
+\]
+The constant is approximately \(0.4843221\).
+
+The cubic estimate instead gives \(\sqrt{0.2}\sqrt{mn}\), approximately \(0.4472136\sqrt{mn}\).
+
+### Rank-one signals
+
+For rank one, the limiting response is parallel to \(u\), and the first 10% boundary solves
+\[
+\boxed{
+\frac{q(z_*/\sqrt{1+z_*^2})}{Az_*}=0.9.
+}
+\tag{45}
+\]
+A rational interval certificate gives
+\[
+\boxed{
+0.00187356362<z_*<0.00187356363,
+\qquad
+a_{10}\sim z_*\sqrt{mn}.
+}
+\tag{46}
+\]
+
+To establish that this is the first crossing, observe that for \(0<t\le0.002\),
+\[
+p^{\circ j}(t)\le a_0^jt<0.282,\qquad 0\le j\le4.
+\]
+On \([0,0.282]\),
+\[
+p'(t)\ge a_0-3b_0(0.282)^2>2.3,
+\]
+and \(p(t)/t\) strictly decreases. Hence
+\[
+q(t)/t
+=
+\prod_{j=0}^4
+\frac{p(p^{\circ j}(t))}{p^{\circ j}(t)}
+\]
+strictly decreases there. This makes the ratio in (45) strictly decreasing on \(0<z\le0.002\).
+
+For the enclosure, outward rational interval evaluation, with elementary operations rounded to multiples of \(10^{-50}\), gives
+\[
+\begin{aligned}
+z=0.00187356362:\quad&
+\frac{q(z/\sqrt{1+z^2})}{Az}
+\in[0.900000000426318,\ 0.900000000426319],\\
+z=0.00187356363:\quad&
+\frac{q(z/\sqrt{1+z^2})}{Az}
+\in[0.899999999413785,\ 0.899999999413786].
+\end{aligned}
+\]
+Square-root endpoints are obtained by integer square roots after scaling, so the certificate uses only integer arithmetic and the five polynomial evaluations.
+
+**Numerical comparison.** The cubic rank-one constant is approximately
+\[
+\sqrt{\frac{0.1}{1/2-c}}
+=0.00182578335,
+\]
+about \(2.55\%\) below the actual limiting constant.
+
+These are fixed-five-iteration asymptotics. The large magnitude of \(c\) makes their onset late; the rank-one asymptotic constant should not be substituted for the finite \(8\times8\) answer.
+
+---
+
+# 9. Explicit bounds and proofs for the large-dimension claims
+
+## 9.1. Spherical trace moments
+
+For every integer \(k\ge1\),
+\[
+\boxed{
+M_k\le\frac{(2k-1)!!}{r^{k-1}}.
+}
+\tag{47}
+\]
+
+**Proof.** Suppose \(m=r\le n=R_*\). Expand
+\[
+\mathbb E\operatorname{tr}((GG^\top)^k)
+\]
+using Wick pairings of an alternating cycle of \(2k\) matrix entries. For each pairing, the quotient graph is connected, has at most \(k\) edges, and hence at most \(k+1\) vertices. If it has \(a\) row vertices and \(b\) column vertices, its contribution is
+\[
+r^aR_*^b\le rR_*^k.
+\]
+There are \((2k-1)!!\) pairings. Divide by
+\[
+\mathbb ER^{2k}=d(d+2)\cdots(d+2k-2)\ge d^k.
+\]
+The case \(n\le m\) follows by transposition. ∎
+
+The first moments are
+\[
+M_1=1,\qquad M_2=\nu,
+\]
+\[
+M_3=
+\frac{m^2+n^2+3mn+3m+3n+4}{(d+2)(d+4)}.
+\]
+In particular,
+\[
+\boxed{
+M_3-\nu^2
+=
+\frac{D}{(d+2)^2(d+4)}.
+}
+\tag{48}
+\]
+
+## 9.2. Explicit cubic remainder
+
+Define the finite constants
+\[
+Q_2
+=
+\sum_{\ell=2}^{1562}|c_\ell|(2\ell+1)!!,
+\]
+\[
+Q_\Delta
+=
+\sum_{\ell=2}^{1562}|c_\ell|
+\left((2\ell+3)!!+3(2\ell+1)!!\right).
+\]
+Equation (47), and \(\nu\le3/r\), imply
+\[
+T_0=A+B\nu+e_0,
+\qquad |e_0|\le Q_2/r^2,
+\tag{49}
+\]
+\[
+T_1-\nu T_0
+=
+B\frac{D}{(d+2)^2(d+4)}+e_\Delta,
+\qquad
+|e_\Delta|\le Q_\Delta/r^3.
+\tag{50}
+\]
+
+Assume explicitly that
+\[
+r\ge2,\qquad
+\frac{\max(m,n)}r\le\Lambda,\qquad
+\frac{3|B|}{r}+\frac{Q_2}{r^2}\le A/2.
+\]
+Put
+\[
+E_\beta
+=
+\frac{6c^2}{r}
++\frac{2|c|Q_2}{Ar^2}
++\frac{5|c|}{d}
++\frac{4\Lambda Q_\Delta}{Ar},
+\]
+and
+\[
+E_k
+=
+\frac1{d+2}
++E_\beta
++\frac{3(|c|+E_\beta)}r.
+\]
+Then
+\[
+\boxed{|d\beta_{m,n}-c|\le E_\beta,}
+\tag{51}
+\]
+\[
+\boxed{
+\left|dk(u)+\frac12-c\tau(u)\right|\le E_k,
+}
+\tag{52}
+\]
+\[
+\boxed{
+\left|
+d\gamma(u)
+-\sqrt{\frac14-c\tau(u)+c^2\zeta(u)}
+\right|
+\le E_k.
+}
+\tag{53}
+\]
+
+**Proof.** Substituting (49)–(50) into the exact \(\beta\) formula gives
+\[
+\beta
+=
+\frac B{T_0}\frac{d+1}{(d+2)(d+4)}
++
+\frac{(d+1)(d+2)}D\frac{e_\Delta}{T_0}.
+\]
+Use
+\[
+T_0\ge A/2,\qquad D\ge d^2,
+\]
+\[
+0\le1-\frac{d(d+1)}{(d+2)(d+4)}\le5/d.
+\]
+The three error contributions are bounded by
+\[
+\frac{6c^2}{r}+\frac{2|c|Q_2}{Ar^2},
+\qquad \frac{5|c|}{d},
+\qquad \frac{4\Lambda Q_\Delta}{Ar},
+\]
+respectively. This proves (51).
+
+Equation (52) follows from (2), \(\tau\le1\), and \(\nu\le3/r\). For (53), compare the vectors
+\[
+d\alpha u+d\beta uu^\top u
+\quad\text{and}\quad
+-\frac12u+c\,uu^\top u
+\]
+and use the reverse triangle inequality. ∎
+
+## 9.3. Explicit bound for the entire response
+
+Define the polynomial matrix map
+\[
+P(X)=\sum_{\ell=0}^{1562}c_\ell X(X^\top X)^\ell.
+\]
+For \(s\ge0\), put
+\[
+\mathcal M_s
+=
+\sum_{v=0}^s\binom sv(2v-1)!!,
+\qquad (-1)!!=1.
+\]
+Define
+\[
+C_N
+=
+\sum_{\ell=0}^{1562}
+|c_\ell|(2\ell+1)
+\sqrt{1+\mathcal M_{2\ell}},
+\]
+\[
+C_P
+=
+\sum_{\ell=1}^{1562}|c_\ell|
+\sum_{v=1}^{\ell}
+\binom{2\ell+1}{2v}\sqrt{(4v-1)!!}.
+\]
+Then, for every \(z\ge0\) and unit \(u\),
+\[
+\boxed{
+\left\|
+F(z\sqrt d\,u)
+-
+P\left(\frac{zu}{\sqrt{1+z^2}}\right)
+\right\|
+\le
+\sqrt{\frac2d}\,C_N+\frac{zC_P}{\sqrt r}.
+}
+\tag{54}
+\]
+
+**Proof.** Let
+\[
+Z=G/\sqrt d,\quad W=zu+Z,\quad b=\sqrt{1+z^2},
+\quad Y=\|W\|/b.
+\]
+First compare the random and deterministic normalizers. For a degree-\(N\) matrix monomial,
+\[
+\left\|
+\frac{P_\ell(W)}{\|W\|^N}
+-\frac{P_\ell(W)}{b^N}
+\right\|
+\le |1-Y^N|.
+\]
+Moreover,
+\[
+\mathbb E(Y^2-1)^2
+=
+\frac{2+4z^2}{d(1+z^2)^2}
+\le\frac2d.
+\]
+Since
+\[
+|1-Y^N|
+\le N|1-Y^2|\max(1,Y)^{N-1},
+\]
+Cauchy–Schwarz bounds its expectation by
+\[
+N\sqrt{2/d}\sqrt{1+\mathbb EY^{2N-2}}.
+\]
+The inequality
+\[
+\frac{(z+\|Z\|)^2}{1+z^2}\le1+\|Z\|^2
+\]
+and
+\[
+\mathbb E\|Z\|^{2v}
+=\prod_{j=0}^{v-1}(1+2j/d)\le(2v-1)!!
+\]
+give \(\mathbb EY^{2s}\le\mathcal M_s\). Summing proves the \(C_N\) term.
+
+Next expand each matrix word in \(P(W/b)\). Words with an odd number of noise factors have zero expectation. A surviving mixed word has \(2v\ge2\) noise factors and at least one signal factor, and its norm is at most
+\[
+\frac{z^{N-2v}}{b^N}\|Z\|_{\mathrm{op}}^{2v}
+\le z\|Z\|_{\mathrm{op}}^{2v}.
+\]
+From the Gaussian trace bound,
+\[
+\mathbb E\|Z\|_{\mathrm{op}}^{2v}
+\le
+\sqrt{\mathbb E\operatorname{tr}((ZZ^\top)^{2v})}
+\le
+\frac{\sqrt{(4v-1)!!}}{r^{v-1/2}}
+\le\frac{\sqrt{(4v-1)!!}}{\sqrt r}.
+\]
+Counting the positions of the \(2v\) noise factors proves the \(C_P\) term. ∎
+
+To normalize (54), define
+\[
+Q_0=\sum_{\ell=0}^{1562}|c_\ell|,
+\qquad
+\varepsilon_j=\frac{3|B|}{r}+\frac{Q_2}{r^2}+\frac Ad.
+\]
+Then
+\[
+\boxed{|j\sqrt d-A|\le\varepsilon_j.}
+\tag{55}
+\]
+Indeed,
+\[
+j\sqrt d=(\mu_d/\sqrt d)T_0,
+\]
+and
+\[
+1-\frac1d\le\mu_d/\sqrt d\le1.
+\]
+For the lower bound, use
+\[
+2(1-\mu_d/\sqrt d)
+=
+\mathbb E(R/\sqrt d-1)^2
+\le
+\mathbb E(R^2/d-1)^2=2/d.
+\]
+
+If \(\varepsilon_j<A\), then for \(z>0\), the difference between the actual normalized response and the right side of (41) is at most
+\[
+\boxed{
+\frac{\sqrt2C_N/(z\sqrt d)+C_P/\sqrt r}{A-\varepsilon_j}
++
+\frac{Q_0\varepsilon_j}{A(A-\varepsilon_j)}.
+}
+\tag{56}
+\]
+
+For completeness, a uniform bound including \(z=0\) follows without a hidden constant. Assume \(d\ge16\), put
+\[
+Q_3=\sum_{\ell=1}^{1562}|c_\ell|,
+\]
+\[
+H_d
+=
+d(|\alpha|+|\beta|)
++\frac12+\frac{Q_3}{A}
++\frac{D_5}{60\delta^5},
+\]
+and define
+\[
+\boxed{
+\varepsilon_{\mathrm{unif}}
+=
+\max\left\{
+H_dd^{-1/3},
+\
+\frac{\sqrt2C_Nd^{-1/3}+C_P/\sqrt r}{A-\varepsilon_j}
++\frac{Q_0\varepsilon_j}{A(A-\varepsilon_j)}
+\right\}.
+}
+\tag{57}
+\]
+Then the normalized-response difference is bounded by \(\varepsilon_{\mathrm{unif}}\) for every \(z\ge0\).
+
+To see this, use (56) when \(z\ge d^{-1/6}\). When \(z\le d^{-1/6}\), (21) gives
+\[
+E_F(z\sqrt d,u)
+\le d(|\alpha|+|\beta|)z^2
++\frac{D_5}{60\delta^5}z^4,
+\]
+because \(d^3/[(d-1)(d-3)(d-5)]\le2\) for \(d\ge16\). The limiting spectral response differs from \(u\) by at most
+\[
+\left(\frac12+\frac{Q_3}{A}\right)z^2.
+\]
+Their difference is therefore at most \(H_dd^{-1/3}\).
+
+At fixed aspect ratio, (51) shows \(H_d\) stays bounded, so (57) tends to zero. This proves the uniform limit (41).
+
+Finally,
+\[
+\left\|
+\frac{P(zu/\sqrt{1+z^2})}{Az}
+-\frac{u}{\sqrt{1+z^2}}
+\right\|
+\le
+\frac{Q_3}{A}
+\frac{z^2}{(1+z^2)^{3/2}}\|u\|_{\mathrm{op}}^2.
+\tag{58}
+\]
+This follows term by term from
+\[
+\|u(u^\top u)^\ell\|\le\|u\|_{\mathrm{op}}^{2\ell}.
+\]
+It proves the diffuse limit. Uniform convergence and the strict crossings established in Section 8 justify the asymptotic first-exit radii, not just pointwise response limits.
+
+---
+
+# 10. Counterexample: rank-one \(k\) can be positive — proved
+
+The exact quintic does **not** have a universally negative cubic coefficient.
+
+Here is a completely explicit, deliberately conservative counterexample. Let
+\[
+\boxed{
+H=1564^3\,11^{781},\qquad m=12,\qquad n\ge H^2
+}
+\]
+with \(n\) an integer. Then
+\[
+\boxed{
+\beta_{12,n}>0,\qquad
+k_{\mathrm{flat}}<0,\qquad
+k_{\mathrm{rank1}}
+\ge\frac{127}{9240n}>0.
+}
+\tag{59}
+\]
+Thus rank one maximizes \(k\) in these dimensions. Since the attainable values form an interval, some spectra have exactly \(k(u)=0\).
+
+The example uses the limit with one dimension fixed, distinct from the fixed-aspect limit.
+
+## 10.1. A rational derivative certificate
+
+Let \(x=1/\sqrt{12}\). Exact squaring verifies
+\[
+x\in[0.2886751345,\ 0.2886751346].
+\]
+Iterate
+\[
+y\leftarrow p(y),\qquad v\leftarrow p'(y)v
+\]
+using the old \(y\) in both updates, starting from \(y=x,v=1\). Standard interval operations, rounded outward to multiples of \(10^{-8}\), give:
+
+| Iteration | Interval for \(y\) | Interval for \(v\) |
+|---|---|---|
+| 1 | \([0.88354537,0.88354538]\) | \([2.32128819,2.32128820]\) |
+| 2 | \([0.84371306,0.84371327]\) | \([-3.59377381,-3.59377255]\) |
+| 3 | \([0.90685090,0.90685485]\) | \([5.77027485,5.77031354]\) |
+| 4 | \([0.80846457,0.80855185]\) | \([-8.46269728,-8.46135771]\) |
+| 5 | \([0.96236377,0.96386054]\) | \([13.34566779,13.38075069]\) |
+
+All endpoints are exact rationals. Consequently,
+\[
+q(x)<1,\qquad xq'(x)-q(x)>2.8,
+\]
+and
+\[
+\boxed{\frac{xq'(x)-q(x)}{2x}>4.}
+\tag{60}
+\]
+
+## 10.2. Polynomial and fluctuation bounds
+
+The absolute coefficient sum of \(q\) is less than
+\[
+(a_0+b_0+c_0)^{1+5+25+125+625}<11^{781}.
+\]
+Therefore
+\[
+L_q:=\sum_{\ell=0}^{1562}|c_\ell|(\ell+2)^3\le H.
+\]
+Define the polynomials
+\[
+f(z)=\sqrt z\,q(\sqrt z),\qquad g(z)=zf(z).
+\]
+On \([0,1]\),
+\[
+|f''|,\ |f'''|,\ |g'''|\le L_q.
+\tag{61}
+\]
+
+Put
+\[
+T=\frac{GG^\top}{\|G\|^2},\qquad
+D_T=T-I_{12}/12,\qquad t=1/12,
+\]
+and
+\[
+v=\mathbb E\operatorname{tr}D_T^2
+=\frac{154}{12(12n+2)}.
+\]
+Then
+\[
+\frac{11}{12n}\le v\le\frac2n.
+\tag{62}
+\]
+
+We also have
+\[
+\mathbb E\|D_T\|^4\le4/n^2,
+\qquad
+\mathbb E\|D_T\|^3\le3/n^{3/2}.
+\tag{63}
+\]
+To prove this, let \(z_j\) be the columns of \(G\), and set
+\[
+Y_j=z_jz_j^\top-\frac{\|z_j\|^2}{12}I.
+\]
+These are independent and centered, with
+\[
+\mathbb E\|Y_j\|^2=154,
+\qquad
+\mathbb E\|Y_j\|^4=40656.
+\]
+Expansion of the fourth power and Cauchy–Schwarz give
+\[
+\mathbb E\left\|\sum_jY_j\right\|^4
+\le40656n+3n(n-1)154^2
+\le71148n^2.
+\]
+But \(\sum_jY_j=R^2D_T\). Radial independence and
+\[
+\mathbb ER^8
+=d(d+2)(d+4)(d+6)\ge12^4n^4
+\]
+give the fourth-moment bound. The third follows by Hölder. The same second-moment calculation gives (62).
+
+## 10.3. Positive cubic slope
+
+Taylor-expand \(f,g\) at \(t=1/12\), using \(\operatorname{tr}D_T=0\):
+\[
+T_0=12f(t)+\frac12f''(t)v+e_f,
+\]
+\[
+T_1=12tf(t)+\left(f'(t)+\frac t2f''(t)\right)v+e_g,
+\]
+where
+\[
+|e_f|,\ |e_g|
+\le\frac{L_q}{6}\mathbb E\|D_T\|^3.
+\]
+Since \(\nu=t+v\le1\),
+\[
+T_1-\nu T_0
+=
+[f'(t)-12f(t)]v
+-\frac12f''(t)v^2
++e_g-\nu e_f.
+\]
+By (60),
+\[
+f'(t)-12f(t)
+=
+\frac{xq'(x)-q(x)}{2x}>4.
+\]
+Equations (61)–(63) therefore give
+\[
+T_1-\nu T_0
+\ge
+\frac{11}{3n}-\frac{3L_q}{n^{3/2}}
+\ge\frac2{3n},
+\]
+because \(n\ge H^2\). Hence \(\beta_{12,n}>0\).
+
+Moreover \(T_0<5\): its constant term is
+\[
+12f(t)=\sqrt{12}\,q(x)<4,
+\]
+and the Taylor errors are bounded by
+\[
+H/n+H/(2n^{3/2})<1.
+\]
+Using
+\[
+(n-1)(n+2)\le\frac98n^2,
+\]
+the prefactor \((d+1)(d+2)/D\) is at least \(64/77\). Thus
+\[
+\beta_{12,n}\ge\frac{128}{1155n}.
+\]
+For \(n\ge4\), \(\nu\le1/2\), so
+\[
+k_{\mathrm{rank1}}
+\ge
+-\frac1{24n}+\frac{64}{1155n}
+=
+\frac{127}{9240n}>0.
+\]
+Finally, \(\nu>1/12\), so
+\[
+k_{\mathrm{flat}}
+=
+-\frac1{2(d+2)}
++\beta_{12,n}(1/12-\nu)<0.
+\]
+This proves (59). ∎
+
+The engine can therefore use the exact affine formula (2) for the projected cubic coefficient, (18) for the full cubic error, and either the rigorous bounds (25), (27)–(28) or the exact spectral response (30)–(34) to certify its chosen 10% criterion.

@@ -1,0 +1,1341 @@
+## 1. The requested bound is false, although the batch exponent does converge to \(1/2\)
+
+**Proved.** Under the stated protocol, for fixed \(h>0\), \(x_0\neq0\), and \(0\le\beta<1\), the leading correction is proportional to
+\[
+\frac{\log K_0}{K_0(1-\beta)}.
+\]
+Consequently, there is **no duration-independent constant** \(C=C(h,x_0,\beta)\) such that
+\[
+\left|s-\frac12\right|
+\le \frac{C}{K_{\min}(1-\beta)}
+\]
+for all sufficiently large \(K_0\). This already fails at \(\beta=0\).
+
+There is a correct expansion, including the effects of the actual \(v_t\), zero-initialized momentum, and the discrete dynamics. I give it below with an explicit remainder. Its first coefficient accounts for the sign change in your examples.
+
+Two definitions matter:
+
+1. **The discrete protocol defines a fitted exponent, not a derivative.** The quantity matching your numbers is
+   \[
+   \boxed{
+   s_N=\frac12+\frac{\log c^*(4)-\log c^*(1)}{\log4},
+   \qquad N:=K_0.
+   }
+   \tag{1}
+   \]
+   This is also the ordinary least-squares slope of \(\log\lambda^*(B)\) against \(\log B\) at \(B=1,2,4\). A literal derivative requires an additional continuous-horizon interpolation, which the protocol does not specify.
+
+2. **The full duration rule differs from \(N^{-1/2}\) for this terminal-loss objective.** The optimum satisfies
+   \[
+   c^*(B)\sim
+   \frac{(1-\beta)\sqrt{v_\infty}}{2h}
+   \frac{\log(4Nh^2x_0^2)}{N}.
+   \tag{2}
+   \]
+   Thus the asymptotic batch factor is \(\sqrt B\), but the duration factor is \(\log N/N\).
+
+All mathematical statements below are **proved**. The numerical comparisons are separately labeled **numerical**.
+
+---
+
+## 2. Exact finite-duration computation
+
+Assume throughout
+\[
+h>0,\qquad x_0\neq0,\qquad 0\le\beta<1,\qquad
+K=N/B\in\mathbb N,\qquad c\ge0.
+\]
+If \(x_0=0\), the optimum is \(c=0\), so its logarithmic exponent is undefined.
+
+### Proposition 1 — Exact second-moment recurrence
+
+**Proved.** Define
+\[
+y_t=\frac{hx_t}{\sigma},\qquad
+p_t=\frac{m_{t-1}}{\sigma},\qquad
+r_B=\frac{hx_0}{\sigma}=hx_0\sqrt B,
+\]
+and
+\[
+a_t=\frac{hcB}{\sqrt{v_t}},
+\quad
+A_t=1-(1+\beta)a_t,
+\quad
+D_t=-\beta^2a_t,
+\quad
+e_t=-(1+\beta)a_t.
+\]
+Then
+\[
+\binom{y_{t+1}}{p_{t+1}}
+=
+\begin{pmatrix}
+A_t&D_t\\
+1&\beta
+\end{pmatrix}
+\binom{y_t}{p_t}
++
+\binom{e_t}{1}\xi_t.
+\tag{3}
+\]
+
+Writing
+\[
+U_t=\mathbb E y_t^2,\qquad
+V_t=\mathbb E(y_tp_t),\qquad
+W_t=\mathbb E p_t^2,
+\]
+gives the exact recurrence
+\[
+\boxed{
+\begin{aligned}
+U_{t+1}
+&=A_t^2U_t+2A_tD_tV_t+D_t^2W_t+e_t^2,\\
+V_{t+1}
+&=A_tU_t+(A_t\beta+D_t)V_t+D_t\beta W_t+e_t,\\
+W_{t+1}
+&=U_t+2\beta V_t+\beta^2W_t+1,
+\end{aligned}}
+\tag{4}
+\]
+with
+\[
+(U_0,V_0,W_0)=(r_B^2,0,0),
+\qquad
+\mathbb E x_K^2=\frac{\sigma^2}{h^2}U_K.
+\tag{5}
+\]
+
+**Proof.** Substitute \(g_t=hx_t+\sigma\xi_t\) into the two updates to obtain (3). Expand the three products in (4). Every cross term containing one factor \(\xi_t\) and a preceding state has zero expectation, while \(\mathbb E\xi_t^2=1\). ∎
+
+The separation into deterministic bias and accumulated noise variance is the standard framework for stochastic momentum on quadratics; here (4) includes your particular time-dependent normalization exactly. [proceedings.mlr.press](https://proceedings.mlr.press/v216/ganesh23a/ganesh23a.pdf?utm_source=chatgpt.com)
+
+### Proposition 2 — Existence and a finite search interval
+
+**Proved.** A positive global minimizer exists. Every global minimizer satisfies
+\[
+\boxed{
+0<hcB\le
+\frac{|r_B|\sqrt{v_{K-1}}}{1+\beta}.
+}
+\tag{6}
+\]
+
+**Proof.** The final innovation contributes independently to \(y_K\), so
+\[
+U_K\ge \frac{(hcB)^2(1+\beta)^2}{v_{K-1}}.
+\]
+At \(c=0\), \(U_K=r_B^2\). This proves (6) and coercivity.
+
+The variance has zero derivative at \(c=0\). The derivative of the deterministic mean is
+\[
+\left.\frac{\partial \mathbb E x_K}{\partial c}\right|_{c=0}
+=
+-\frac{Bhx_0}{1-\beta}
+\sum_{t=0}^{K-1}
+\frac{1-\beta^{t+2}}{\sqrt{v_t}}.
+\]
+Therefore the loss derivative at zero is strictly negative. A global minimizer is consequently positive. ∎
+
+For arbitrary short horizons I do not assume uniqueness. The asymptotic theorem below proves uniqueness under its explicit hypotheses.
+
+---
+
+## 3. The exact first correction, including startup
+
+Put
+\[
+\delta=1-\beta,\qquad
+V=\sqrt{v_\infty},
+\qquad
+v_\infty=(1+\beta)^2+\frac{\beta^4}{1-\beta^2},
+\]
+and define the protocol-invariant quantities
+\[
+\boxed{
+M=Nh^2x_0^2=K\left(\frac{hx_0}{\sigma}\right)^2,
+\qquad
+z=\frac{Nhc}{\delta V}.
+}
+\tag{7}
+\]
+Thus both \(M\) and \(z\) are independent of \(B\) when \(N,c\) are fixed.
+
+### 3.1 Explicit constants depending only on \(\beta\)
+
+Define
+\[
+w_t=\frac{V}{\sqrt{v_t}}
+=
+\left(1-\alpha\beta^{2t}\right)^{-1/2},
+\qquad
+\alpha=\frac{\beta^4}{1+2\beta-2\beta^3}.
+\tag{8}
+\]
+
+The deterministic startup lag is
+\[
+\boxed{
+H=\sum_{t=0}^{\infty}
+\left[1-w_t(1-\beta^{t+2})\right].
+}
+\tag{9}
+\]
+
+The eventual first-order effect of noise inserted at time \(j\) is described by
+\[
+T_j=\delta\left[
+(1+\beta)w_j+
+\sum_{k=1}^{\infty}\beta^{k+1}w_{j+k}
+\right].
+\tag{10}
+\]
+Set
+\[
+\Delta=\sum_{j\ge0}(T_j-1),\qquad
+Q=\sum_{j\ge0}(T_j-1)^2,
+\]
+\[
+\Omega=2\Delta+Q,\qquad S=\Delta+Q.
+\tag{11}
+\]
+
+Finally, define
+\[
+L_\beta=\frac{\beta^2}{\delta},
+\qquad
+\gamma=\frac12+L_\beta,
+\qquad
+J_\beta=\frac{\beta^2(2\beta+1)}{1+\beta},
+\]
+\[
+P=L_\beta+H+J_\beta,
+\qquad
+D=\frac14-\frac{J_\beta}{2},
+\qquad
+D_s=\frac14+\frac{3L_\beta}{2}.
+\tag{12}
+\]
+
+These are explicit convergent series, with certified truncation bounds given in §6.1.
+
+### 3.2 Leading optimum
+
+Let \(z_0>0\) be the unique solution
+\[
+\boxed{
+e^{2z_0}+2z_0=1+4M.
+}
+\tag{13}
+\]
+Define
+\[
+\boxed{
+c_0=\frac{\delta Vz_0}{hN}.
+}
+\tag{14}
+\]
+
+The first relative correction is the following explicit function:
+\[
+\boxed{
+\mathcal F_\beta(z)=
+-\gamma z
++\frac{P}{1+e^{-2z}}
+-\frac{H}{2z}\tanh z
++\frac{2S(z-1)}{e^{2z}+1}.
+}
+\tag{15}
+\]
+
+In particular,
+\[
+\boxed{\mathcal F_0(z)=-\frac z2.}
+\tag{16}
+\]
+
+### Theorem 3 — Expansion with a fully explicit remainder
+
+**Proved.** Define
+\[
+r_\beta=\frac{\delta}{256w_0},
+\qquad
+C_\beta=\frac{2^{20}}{r_\beta^4},
+\qquad
+A_\beta=4096C_\beta^2,
+\tag{17}
+\]
+and
+\[
+Z=1+z_0+z_0^{-1},
+\qquad
+U=\max\left\{
+8Z,\,
+\frac12\log\frac{20480\delta}{r_\beta}
+\right\}.
+\tag{18}
+\]
+
+Suppose
+\[
+\boxed{
+K_{\min}=\frac N4
+\ge512C_\beta(1+U)^6.
+}
+\tag{19}
+\]
+Then the global minimizer is unique for each \(B=1,2,4\), and
+\[
+\boxed{
+\log\frac{c^*(B)}{c_0}
+=
+\frac{B}{N}\mathcal F_\beta(z_0)+E_B,
+\qquad
+|E_B|\le
+A_\beta Z^8\frac{B^2}{N^2}.
+}
+\tag{20}
+\]
+
+Consequently,
+\[
+\boxed{
+s_N
+=
+\frac12+
+\frac{3\mathcal F_\beta(z_0)}{N\log4}
++R_N,
+\qquad
+|R_N|\le
+\frac{17A_\beta Z^8}{N^2\log4}.
+}
+\tag{21}
+\]
+
+The constants in (17)–(19) are deliberately conservative. They establish a uniform, rigorous asymptotic theorem. For a useful certificate at ordinary durations, §8 gives an exact finite-duration procedure.
+
+Written in the parameter requested in the question, (21) is
+\[
+s_N
+=
+\frac12+
+\frac{3\delta\mathcal F_\beta(z_0)}{\log4}
+\frac1{N\delta}
++R_N.
+\tag{22}
+\]
+The essential qualification is that its coefficient depends on
+\[
+z_0=z_0\!\left(K(hx_0/\sigma)^2\right),
+\]
+which grows logarithmically with duration when \(h,x_0\) are fixed. It is therefore a logarithmic asymptotic expansion, rather than a power series with duration-independent coefficients.
+
+---
+
+## 4. Why the proposed \(C/[K_{\min}(1-\beta)]\) bound fails
+
+### Corollary 4 — Exact asymptotic obstruction
+
+**Proved.** For every fixed \(h>0\), \(x_0\neq0\), and \(0\le\beta<1\),
+\[
+\boxed{
+\lim_{N\to\infty}
+\frac{N(s_N-\tfrac12)}{\log N}
+=
+-\frac{3}{2\log4}
+\left(\frac12+\frac{\beta^2}{1-\beta}\right).
+}
+\tag{23}
+\]
+
+Thus
+\[
+K_{\min}(1-\beta)\left|s_N-\frac12\right|
+\longrightarrow\infty.
+\tag{24}
+\]
+
+**Proof.** Equation (15) can be written as
+\[
+\mathcal F_\beta(z)
+=
+-\gamma z+P-\frac{H}{2z}
++
+\frac{2S(z-1)-P+H/z}{e^{2z}+1}.
+\tag{25}
+\]
+Therefore
+\[
+\lim_{z\to\infty}\frac{\mathcal F_\beta(z)}z=-\gamma.
+\]
+
+For an explicit bound on \(z_0\), put
+\[
+A=1+4M,\qquad u=\frac12\log A.
+\]
+Equation (13) implies
+\[
+\boxed{
+0\le u-z_0\le\frac{u}{A-2u}.
+}
+\tag{26}
+\]
+Indeed,
+\[
+u-z_0
+=\frac12\log\frac A{A-2z_0},
+\]
+and \(-\log(1-x)\le x/(1-x)\), together with \(z_0\le u\), proves (26).
+
+Hence, for fixed \(h,x_0\),
+\[
+\frac{z_0}{\log N}\longrightarrow\frac12.
+\]
+The remainder in (21), multiplied by \(N/\log N\), tends to zero because \(Z\) grows proportionally to \(\log N\). Substituting into (21) proves (23), and \(K_{\min}=N/4\) proves (24). ∎
+
+### A correct tolerance bound
+
+**Proved.** For all \(z>0\),
+\[
+\boxed{
+|\mathcal F_\beta(z)|
+\le \gamma z+P+\frac H2+S.
+}
+\tag{27}
+\]
+This follows from
+\[
+0\le\frac{\tanh z}{z}\le1,
+\qquad
+\frac{2|z-1|}{e^{2z}+1}\le1.
+\]
+
+Thus, under Theorem 3,
+\[
+\boxed{
+\left|s_N-\frac12\right|
+\le
+\frac{3(\gamma z_0+P+H/2+S)}{N\log4}
++
+\frac{17A_\beta Z^8}{N^2\log4}.
+}
+\tag{28}
+\]
+
+This is the rigorous replacement for the requested bound. A duration-independent inverse-duration constant becomes available if the total signal-to-noise quantity
+\[
+M=K(hx_0/\sigma)^2
+\]
+is restricted to a fixed compact interval inside \((0,\infty)\). With fixed \(h,x_0\), that restriction does not hold.
+
+### Removing the ordinary SGD discretization term does not remove the logarithm
+
+**Proved.** Since \(\mathcal F_0(z)=-z/2\),
+\[
+\mathcal F_\beta(z)-\mathcal F_0(z)
+=
+-L_\beta z+P-\frac{H}{2z}
++
+\frac{2S(z-1)-P+H/z}{e^{2z}+1}.
+\tag{29}
+\]
+For every fixed \(\beta>0\), the momentum contribution itself therefore contains a logarithmic term. Even when “filter lag and startup alone” means subtracting the \(\beta=0\) correction, a duration-independent \(C/[K_{\min}(1-\beta)]\) bound still fails.
+
+---
+
+## 5. Numerical check against all six supplied values
+
+**Numerical, not interval-certified.** Direct minimization of the exact recurrence (4) gives:
+
+| \(h\) | \(N=K_0\) | Supplied \(s\) | Exact-recurrence numerical \(s_N\) | First-order formula (21), omitting \(R_N\) |
+|---:|---:|---:|---:|---:|
+| \(0.1\) | 128 | 0.699 | 0.6994735156 | 0.6376174689 |
+| \(0.1\) | 512 | 0.517 | 0.5172242328 | 0.5078684984 |
+| \(0.1\) | 2048 | 0.490 | 0.4903039756 | 0.4906919749 |
+| \(0.025\) | 128 | 0.698 | 0.6984809375 | 0.6353993992 |
+| \(0.025\) | 512 | 0.542 | 0.5422502001 | 0.5361656008 |
+| \(0.025\) | 2048 | 0.509 | 0.5089867266 | 0.5086010918 |
+
+The corresponding numerical minimizers are:
+
+| \(h\) | \(N\) | \(c^*(1)\) | \(c^*(2)\) | \(c^*(4)\) |
+|---:|---:|---:|---:|---:|
+| \(0.1\) | 128 | 0.01118327362 | 0.01227274286 | 0.01474565178 |
+| \(0.1\) | 512 | 0.00499334355 | 0.00502128022 | 0.00511400878 |
+| \(0.1\) | 2048 | 0.00184924359 | 0.00184109749 | 0.00182455322 |
+| \(0.025\) | 128 | 0.00450556893 | 0.00494148556 | 0.00593262735 |
+| \(0.025\) | 512 | 0.00380205166 | 0.00387204140 | 0.00403139329 |
+| \(0.025\) | 2048 | 0.00260661041 | 0.00261726312 | 0.00263928734 |
+
+At \(\beta=0.95\), the coefficient constants are numerically
+\[
+\begin{aligned}
+H&=16.3077006738,\\
+L_\beta&=18.05,\\
+\gamma&=18.55,\\
+\Omega&=3.6746700652,\\
+S&=1.9323707390,\\
+P&=35.6998801610.
+\end{aligned}
+\tag{30}
+\]
+
+At \(N=128\),
+\[
+K_{\min}(1-\beta)=32(0.05)=1.6.
+\]
+The first-order approximation has substantial error there. At \(N=2048\), it captures both the sign and the size of the correction much more closely.
+
+The distinction between a fit and a derivative is visible numerically. For \(h=0.1,N=128\), the two adjacent fitted slopes are approximately
+\[
+s_{1\to2}=0.634115,\qquad s_{2\to4}=0.764832.
+\]
+Their average is the reported three-point fitted exponent.
+
+---
+
+## 6. Proof of the general expansion and its remainder
+
+### 6.1 Startup identities and certified coefficient sums
+
+**Proved.** The constants in §3 satisfy
+\[
+\boxed{
+0\le H\le L_\beta,\qquad
+\Delta=L_\beta-H,\qquad
+\Omega=\sum_{j\ge0}(T_j^2-1).
+}
+\tag{31}
+\]
+
+Let
+\[
+L=w_0-1.
+\]
+Then
+\[
+0\le w_t-1\le L\beta^{2t},
+\qquad
+0\le T_j-1\le L\beta^{2j}.
+\tag{32}
+\]
+In particular, after truncating the sums for \(\Delta,Q\) at \(j<J\),
+\[
+\boxed{
+0\le\sum_{j\ge J}(T_j-1)
+\le\frac{L\beta^{2J}}{1-\beta^2},
+}
+\tag{33}
+\]
+\[
+\boxed{
+0\le\sum_{j\ge J}(T_j-1)^2
+\le\frac{L^2\beta^{4J}}{1-\beta^4}.
+}
+\tag{34}
+\]
+
+**Proof.** The denominator in (8) gives \(\alpha\le\beta^4\). Hence
+\[
+(1-\beta^{t+2})^2\le1-\alpha\beta^{2t},
+\]
+which implies
+\[
+0\le1-w_t(1-\beta^{t+2})\le\beta^{t+2}.
+\]
+Summation proves \(0\le H\le\beta^2/\delta\).
+
+The function \(u\mapsto(1-\alpha u)^{-1/2}-1\) is convex and vanishes at zero. Its chord between zero and one gives
+\[
+w_t-1\le(w_0-1)\beta^{2t}.
+\]
+The nonnegative weights defining \(T_j\) sum to one, so the same bound holds for \(T_j-1\).
+
+Interchanging nonnegative sums,
+\[
+\begin{aligned}
+\sum_j(T_j-1)
+&=\sum_t(w_t-1)
+ \left[\delta(1+\beta)+\delta\sum_{j<t}\beta^{t+1-j}\right]\\
+&=\sum_t(w_t-1)(1-\beta^{t+2})\\
+&=L_\beta-H.
+\end{aligned}
+\]
+The formula for \(\Omega\) follows by expanding \(T_j^2-1\). Equations (33)–(34) are geometric sums. ∎
+
+### 6.2 A useful state transformation
+
+Put
+\[
+a=\frac zK=\frac{hcB}{\delta V},
+\qquad
+e_t=\frac{\delta m_{t-1}}{\sigma}-\frac{hx_t}{\sigma}.
+\]
+The state \((y_t,e_t)\), with \(y_t=hx_t/\sigma\), obeys
+\[
+\binom{y_{t+1}}{e_{t+1}}
+=
+\mathsf M(aw_t)\binom{y_t}{e_t}
++\mathsf b(aw_t)\xi_t,
+\tag{35}
+\]
+where
+\[
+\mathsf M(a)=
+\begin{pmatrix}
+1-a&-\beta^2a\\
+a&\beta+\beta^2a
+\end{pmatrix},
+\qquad
+\mathsf b(a)=
+\binom{-(1-\beta^2)a}
+{\delta+(1-\beta^2)a}.
+\tag{36}
+\]
+
+Let \(\mu_K(a)\) be the deterministic first-coordinate response from initial state \((1,-1)\), and let \(\mathcal V_K(a)\) be the first-coordinate noise variance from zero initial state. Then
+\[
+\boxed{
+G_K(z):=Nh^2\mathbb E x_K^2
+=M\mu_K(z/K)^2+K\mathcal V_K(z/K).
+}
+\tag{37}
+\]
+
+### 6.3 Constant-filter eigenvalue and stationary covariance
+
+The two eigenvalues \(\rho(a),\nu(a)\), chosen with
+\[
+\rho(0)=1,\qquad \nu(0)=\beta,
+\]
+solve
+\[
+r^2-(1+\beta)(1-\delta a)r+\beta(1-\delta a)=0.
+\tag{38}
+\]
+Substitution of \(r=1+r_1a+r_2a^2+\cdots\) gives
+\[
+r_1=-1,\qquad r_2=-L_\beta.
+\]
+Thus
+\[
+\boxed{
+\rho(a)=1-a-L_\beta a^2+\cdots,
+\qquad
+\log\rho(a)=-a-\gamma a^2+\cdots.
+}
+\tag{39}
+\]
+
+The exact stationary first-coordinate variance for constant \(w_t=1\) is
+\[
+\boxed{
+\mathcal V_\infty(a)=
+\frac{a[(1+\beta)+\beta\delta(2\beta+1)a]}
+{(1+\beta a)[2(1+\beta)-\delta(2\beta+1)a]}.
+}
+\tag{40}
+\]
+It follows that
+\[
+\mathcal V_\infty(a)=\frac a2+Da^2+\cdots.
+\tag{41}
+\]
+
+For verification of (40), use the state
+\[
+(y,p),\qquad p=\delta m_{t-1}/\sigma.
+\]
+With the common denominator in (40), its stationary covariance entries are
+\[
+\begin{aligned}
+\mathbb E y^2
+&=\frac{a[(1+\beta)+\beta\delta(2\beta+1)a]}{\mathrm{den}},\\
+\mathbb E(yp)
+&=-\frac{a\delta(2\beta+1)}{\mathrm{den}},\\
+\mathbb E p^2
+&=\frac{2\delta}{\mathrm{den}}.
+\end{aligned}
+\]
+Substitution into the three stationary second-moment equations verifies all entries directly.
+
+### 6.4 Mean and variance amplitudes
+
+There are analytic functions \(A(a)\) and \(C(a)\), near \(a=0\), such that
+\[
+\mu_K(a)=\rho(a)^K[A(a)+E^m_K(a)],
+\tag{42}
+\]
+\[
+\mathcal V_K(a)
+=\mathcal V_\infty(a)
++\rho(a)^{2K}[C(a)+E^v_K(a)].
+\tag{43}
+\]
+Their relevant coefficients are
+\[
+\boxed{
+A(a)=1+Ha+\cdots,
+\qquad
+C(a)=-\frac a2+(\Omega-D_s)a^2+\cdots.
+}
+\tag{44}
+\]
+
+Here is a direct derivation of those coefficients.
+
+At \(a=0\), differentiating the deterministic recursion gives
+\[
+\mu_K'(0)
+=-\sum_{t=0}^{K-1}w_t(1-\beta^{t+2}).
+\]
+Since \((\rho^{-K})'(0)=K\), the limiting derivative in (42) is precisely \(H\).
+
+For the variance, the coefficient of noise \(\xi_j\) in \(y_K\), to first order in \(a\), is
+\[
+-aT_{jK},
+\]
+where
+\[
+T_{jK}
+=\delta\left[
+(1+\beta)w_j+
+\sum_{k=1}^{K-j-1}\beta^{k+1}w_{j+k}
+\right].
+\]
+Therefore the coefficient of \(a^2\) in \(\mathcal V_K(a)\) is
+\[
+\sum_{j=0}^{K-1}T_{jK}^2.
+\tag{45}
+\]
+
+When \(w_t=1\),
+\[
+T_{jK}=1-\beta^{K+1-j},
+\]
+and hence
+\[
+\sum_{j=0}^{K-1}T_{jK}^2-K
+\longrightarrow
+-\frac{2\beta^2}{\delta}+\frac{\beta^4}{1-\beta^2}.
+\tag{46}
+\]
+The additional limit caused by \(w_t-1\) is \(\Omega\). To justify passage through the sum, the difference from the constant-filter term is bounded by
+\[
+L(2+L)\beta^{2j},
+\]
+which is summable.
+
+Now \(\rho^{-2K}=1+2Ka+\cdots\). Combining (41), (45), and (46), the coefficient of \(a^2\) in
+\(\rho^{-2K}(\mathcal V_K-\mathcal V_\infty)\) tends to
+\[
+\Omega-D-\frac{2\beta^2}{\delta}
++\frac{\beta^4}{1-\beta^2}
+=\Omega-D_s.
+\]
+This proves (44).
+
+### 6.5 The objective correction
+
+Using (39), (42), and (44), with \(a=z/K\), gives
+\[
+G_K(z)=G_0(z)+\frac1K G_1(z)+\mathcal R_K(z),
+\tag{47}
+\]
+where
+\[
+\boxed{
+G_0(z)=Me^{-2z}+\frac z2(1-e^{-2z}),
+}
+\tag{48}
+\]
+and
+\[
+\boxed{
+G_1(z)
+=
+Me^{-2z}(2Hz-2\gamma z^2)
++Dz^2
++e^{-2z}\big[(\Omega-D_s)z^2+\gamma z^3\big].
+}
+\tag{49}
+\]
+
+The leading derivative is
+\[
+G_0'(z)
+=\frac{e^{-2z}}2\bigl(e^{2z}+2z-1-4M\bigr).
+\]
+It has exactly one zero, namely (13), and
+\[
+G_0''(z_0)=1+e^{-2z_0}.
+\tag{50}
+\]
+
+The first optimum displacement is consequently
+\[
+z_1=-\frac{G_1'(z_0)}{1+e^{-2z_0}}.
+\tag{51}
+\]
+
+To simplify it, use
+\[
+S=H+\Omega-L_\beta
+\]
+and the identity
+\[
+G_1(z)
+=
+z(\gamma z-H)G_0'(z)
++\frac{Hz}{2}
+-\frac{(L_\beta+J_\beta)z^2}{2}
++e^{-2z}\left(Sz^2-\frac{Hz}{2}\right).
+\tag{52}
+\]
+Differentiate, set \(z=z_0\), and use \(G_0'(z_0)=0\). The result is
+\[
+\frac{z_1}{z_0}=\mathcal F_\beta(z_0),
+\]
+with \(\mathcal F_\beta\) exactly as in (15).
+
+### 6.6 Explicit analytic estimates
+
+This subsection supplies the remainder bounds used above.
+
+Let \(r=r_\beta\), \(\theta=1-\delta/2\), and extend the finite recurrences algebraically to complex \(a\). On \(|a|\le r\), the two eigenvalues satisfy
+\[
+|\rho-1|\le2|a|,
+\qquad
+|\nu-\beta|\le2|a|,
+\qquad
+|\nu/\rho|\le\theta.
+\tag{53}
+\]
+These follow from the two disjoint row disks of the matrix in (36): each is contained in the radius-\(2|a|\) disk about \(1\) or \(\beta\), respectively. Their separation is at least \(\delta-4r\).
+
+For the spectral projectors \(\mathsf P,\mathsf Q\),
+\[
+\|\mathsf P-\operatorname{diag}(1,0)\|_\infty
+\le\frac{5|a|}{\delta},
+\]
+and similarly for \(\mathsf Q-\operatorname{diag}(0,1)\). In particular,
+\[
+\|\mathsf P\|_\infty,\|\mathsf Q\|_\infty\le2,
+\qquad
+\|(\mathsf M/\rho)^k\|_\infty\le3.
+\tag{54}
+\]
+
+The normalized startup perturbation has norm at most
+\[
+3|a|(w_t-1),
+\]
+whose sum is bounded by
+\[
+\frac{3rL}{1-\beta^2}\le\frac3{256}.
+\]
+Variation of constants, followed by the elementary discrete Gronwall inequality, therefore bounds every normalized mean product by
+\[
+3\exp(9/256)<4.
+\]
+
+Projecting onto \(\mathsf P\), and summing the remaining geometric tails, yields
+\[
+|A(a)|\le2,
+\qquad
+|E^m_K(a)|\le4\theta^K.
+\tag{55}
+\]
+
+For completeness, the corresponding covariance estimates are
+\[
+\|\mathsf S_\infty(a)\|_{\max}\le32\delta,
+\qquad
+|C(a)|\le256\delta,
+\qquad
+|E^v_K(a)|\le2048\delta\theta^K.
+\tag{56}
+\]
+
+The constants in (56) follow as follows. If \(b=\mathsf b(a)\), then
+\[
+\|\mathsf P b\|_\infty\le10|a|,
+\qquad
+\|\mathsf Qb\|_\infty\le3\delta.
+\]
+The three denominators in the spectral stationary-covariance formula satisfy
+\[
+|1-\rho^2|\ge |a|/2,\qquad
+|1-\rho\nu|\ge\delta/2,\qquad
+|1-\nu^2|\ge\delta/2.
+\]
+Thus its slow, mixed, and fast parts are bounded by
+\[
+200|a|,\qquad120|a|,\qquad18\delta,
+\]
+whose sum is less than \(32\delta\).
+
+The normalized covariance perturbation has norm at most
+\[
+6|a|(w_t-1).
+\]
+The forcing obtained after subtracting stationary covariance is bounded by
+\[
+512\delta |a|L\,\theta^{2t}.
+\]
+Its sum is at most \(4\delta\). The normalized covariance is therefore bounded by
+\[
+9(32\delta+4\delta)e^{54/256}<512\delta.
+\]
+Its slow limit is bounded by \(256\delta\). The three tail contributions are bounded by
+\[
+384\delta\theta^K,\qquad
+672\delta\theta^K,\qquad
+112\delta\theta^K,
+\]
+whose sum is below \(2048\delta\theta^K\). This proves (56).
+
+Uniform geometric convergence makes the amplitudes analytic and permits coefficient limits. Also
+\[
+E^m_K(0)=0,\qquad E^v_K(0)=(E^v_K)'(0)=0.
+\]
+The variance identities follow because the first-coordinate noise variance starts at order \(a^2\).
+
+Cauchy’s coefficient bound, summed as a geometric series, now gives, for \(|a|\le r/2\),
+\[
+\begin{aligned}
+|A(a)^2-1-2Ha|
+&\le \frac{8|a|^2}{r^2},\\
+|\log\rho(a)+a+\gamma a^2|
+&\le \frac{8|a|^3}{r^2},\\
+|\mathcal V_\infty(a)-a/2-Da^2|
+&\le \frac{64\delta|a|^3}{r^3},\\
+|C(a)+a/2-(\Omega-D_s)a^2|
+&\le \frac{512\delta|a|^3}{r^3}.
+\end{aligned}
+\tag{57}
+\]
+
+These estimates give the following explicit remainder lemma.
+
+**Remainder lemma — proved.** If \(u\ge0\) and
+\[
+K\ge C_\beta(1+u)^3,
+\]
+then
+\[
+\boxed{
+|\mathcal R_K(u)|
+\le
+\frac{C_\beta(Me^{-2u}+1)(1+u)^5}{K^2},
+}
+\tag{58}
+\]
+and
+\[
+\boxed{
+|G_K(u)-G_0(u)|
+\le
+\frac{C_\beta(Me^{-2u}+1)(1+u)^3}{K}.
+}
+\tag{59}
+\]
+At the root \(z_0\),
+\[
+\boxed{
+\sup_{|z-z_0|\le1}|\mathcal R_K(z)|
+\le \frac{C_\beta Z^5}{K^2},
+}
+\tag{60}
+\]
+provided \(K\ge C_\beta Z^3\). Also, on \(|z-z_0|\le1/2\),
+\[
+|G_1'(z)|,\ |G_1''(z)|\le C_\beta Z^3.
+\tag{61}
+\]
+
+Here are explicit arithmetic bounds verifying the chosen constant. Put \(Y=1+u\), \(T=\Omega-D_s\), and
+\[
+E_\rho(Y)=48Y^3/r^2+6\gamma^2Y^4.
+\]
+Expanding the exponential in \(\rho^{2K}\) using (57), its second-order error is at most \(E_\rho(Y)/K^2\). The remaining mean and variance errors have coefficients bounded by
+\[
+4\gamma HY^3+2E_\rho(Y)+24Y^2/r^2,
+\]
+and
+\[
+1600\delta Y^3/r^3+Y E_\rho(Y)+2|T|\gamma Y^4.
+\]
+Use
+\[
+H,\gamma\le r^{-1},\qquad
+|T|\le256\delta/r^2,\qquad
+|D|\le1/2.
+\]
+Their sum is below \(2302Y^5/r^3\).
+
+The geometric-tail coefficient is at most
+\[
+192Y/r+12288\delta Y^2/r^2.
+\]
+Since
+\[
+K\theta^K\le1/\delta,
+\qquad
+\delta\ge256r,
+\]
+its contribution is below \(49Y^5/(r^3K^2)\). Thus \(2^{12}r^{-3}Y^5/K^2\) bounds the real remainder. The complex disk in (60) costs less than a factor \(16\). Direct differentiation of (49) bounds its first two derivatives by \(2^{15}r^{-2}Z^3\). All are below the stated \(C_\beta=2^{20}r^{-4}\). This proves (58)–(61).
+
+### 6.7 Global localization and optimum error
+
+It remains to ensure that the expansion concerns the global optimum.
+
+First, (59) and the hypothesis (19) give
+\[
+G_K(z_0)\le Z.
+\tag{62}
+\]
+The last innovation gives
+\[
+G_K(z)\ge K a^2(1-\beta^2)^2.
+\]
+Hence any global minimizer has
+\[
+a\le\sqrt{\frac{Z}{K(1-\beta^2)^2}}\le r/2.
+\tag{63}
+\]
+
+For real \(0<a\le r/2\), (40) gives
+\[
+\mathcal V_\infty(a)\ge a/4.
+\]
+Also
+\[
+0<\rho(a)\le1-a,
+\]
+as follows by evaluating the characteristic polynomial at \(1-a\); its value is \(\beta^2a^2\), and \(1-a\) lies above the fast root.
+
+Equations (55)–(57) imply
+\[
+|C(a)+E^v_K(a)|\le2560\delta a/r.
+\]
+Consequently, when
+\[
+z\ge\frac12\log(20480\delta/r),
+\]
+\[
+\mathcal V_K(a)\ge a/8.
+\]
+Together with (62), this implies \(z\le8Z\). Every global minimizer therefore lies in \([0,U]\).
+
+Set
+\[
+\varepsilon=\frac{C_\beta(1+U)^3}{K}.
+\]
+On that interval, (59) gives
+\[
+|G_K-G_0|\le\varepsilon(G_0+1),
+\]
+and (19) ensures
+\[
+\varepsilon\le\frac1{96(Z+3)}.
+\tag{64}
+\]
+
+The function \(G_0\) decreases before \(z_0\) and increases afterward. On \(|z-z_0|\le1/2\),
+\[
+G_0''(z)\ge1/3.
+\]
+Thus any nonnegative \(z\) outside that interval satisfies
+\[
+G_0(z)\ge G_0(z_0)+1/24.
+\]
+Using (64), its exact loss exceeds \(G_K(z_0)\) by at least
+\[
+\frac1{24}-\varepsilon(Z+3)\ge\frac1{32}.
+\]
+All global minimizers are therefore inside \(|z-z_0|<1/2\).
+
+Cauchy’s derivative estimates applied to (60) give
+\[
+|\mathcal R_K'|\le2C_\beta Z^5/K^2,\qquad
+|\mathcal R_K''|\le8C_\beta Z^5/K^2
+\]
+on that interval. Equations (19), (50), and (61) imply
+\[
+G_K''\ge1/6.
+\]
+The global minimizer is unique.
+
+Write \(d_K=z_K^*-z_0\). The mean value theorem gives
+\[
+|d_K|\le12C_\beta Z^3/K.
+\tag{65}
+\]
+On the same interval, \(|G_0'''|\le24\). Taylor expansion of the stationary equation, using (51), gives
+\[
+\left|d_K-\frac{z_1}{K}\right|
+\le\frac{2048C_\beta^2Z^6}{K^2}.
+\tag{66}
+\]
+Indeed, the three remainder contributions are bounded by
+\[
+12d_K^2,\qquad
+(C_\beta Z^3/K)|d_K|,\qquad
+2C_\beta Z^5/K^2;
+\]
+substitution of (65) bounds their sum by the right side of (66).
+
+Condition (19) also implies \(|d_K|\le z_0/2\). Using
+\[
+|\log(1+x)-x|\le x^2,\qquad |x|\le1/2,
+\]
+and \(z_0^{-1}\le Z\), yields
+\[
+\left|
+\log\frac{z_K^*}{z_0}
+-\frac{z_1}{z_0K}
+\right|
+\le\frac{4096C_\beta^2Z^8}{K^2}.
+\]
+This is (20). Taking the difference between \(B=4\) and \(B=1\) gives the factor \(16+1=17\) in (21). Theorem 3 is proved. ∎
+
+---
+
+## 7. A sharper counterexample at \(\beta=0\)
+
+The general theorem has large constants. The following elementary result gives a much sharper, independent counterexample.
+
+### Theorem 5 — Exact SGD optimum and a small explicit remainder
+
+**Proved.** Let
+\[
+r=h^2x_0^2>0,\qquad N=K_0,
+\]
+and let \(\tau>0\) solve
+\[
+\boxed{e^\tau+\tau=1+4rN.}
+\tag{67}
+\]
+For \(\beta=0\), the global minimizer is unique. If
+\[
+K=N/B\ge\max\{1,\tau\},
+\]
+then
+\[
+\boxed{
+\log c^*(B)
+=
+\log\frac{\tau}{2hN}
+-\frac{\tau}{4K}
++E_K,
+\qquad
+0\le E_K\le\frac{\tau/2+\tau^2/24}{K^2}.
+}
+\tag{68}
+\]
+
+For the fitted exponent,
+\[
+\boxed{
+s_N
+=
+\frac12-\frac{3\tau}{4N\log4}+R_N,
+\qquad
+|R_N|
+\le
+\frac{16(\tau/2+\tau^2/24)}{N^2\log4}.
+}
+\tag{69}
+\]
+
+### Proof
+
+Put \(a=hcB\), \(t=1-a\), and \(R=rB\). The exact scaled loss is
+\[
+F_K(a)
+=h^2B\,\mathbb E x_K^2
+=
+Rt^{2K}+a^2\sum_{j=0}^{K-1}t^{2j}.
+\tag{70}
+\]
+
+A global minimizer lies in \(0<a<1\). For \(a\ge2\), the loss exceeds its value at zero. For \(1<a<2\), replacing \(a\) by \(2-a\) leaves the signal term unchanged and decreases the noise term. Finally,
+\[
+F_K'(0)=-2KR<0,\qquad F_K'(1)=2>0.
+\]
+
+For \(0<a<1\),
+\[
+F_K'(a)
+=
+2Kt^{2K-1}\bigl(H_K(a)-R\bigr),
+\]
+where
+\[
+H_K(a)
+=
+\frac{a}{2-a}
+\left[
+1+\frac1K\sum_{j=0}^{K-1}t^{-(2j+1)}
+\right].
+\]
+This function increases strictly from zero to infinity. The minimizer is unique.
+
+Set
+\[
+u_K=-2K\log(1-a^*).
+\]
+The stationary equation becomes
+\[
+\boxed{
+S_K(u_K):=
+4K\tanh\frac{u_K}{4K}
++
+(e^{u_K}-1)\operatorname{sech}^2\frac{u_K}{4K}
+=4rN.
+}
+\tag{71}
+\]
+
+Write \(A=4rN=e^\tau+\tau-1\). Direct differentiation gives
+\[
+S_K'(u)
+=
+\operatorname{sech}^2\frac{u}{4K}
+\left[
+1+e^u-\frac{e^u-1}{2K}\tanh\frac{u}{4K}
+\right]>0.
+\tag{72}
+\]
+
+At \(w=\tau/(4K)\),
+\[
+A-S_K(\tau)
+=
+\frac{A\sinh^2w-2K\sinh(2w)+\tau}{\cosh^2w}.
+\]
+Since \(A\ge2\tau\) and \(x\cosh x-\sinh x\ge0\), this is nonnegative. Also
+\[
+0\le A-S_K(\tau)\le A\tanh^2w
+\le\frac{A\tau^2}{16K^2}.
+\tag{73}
+\]
+
+On \(u\in[\tau,2\tau]\), the assumption \(K\ge\tau\) gives
+\[
+S_K'(u)\ge e^\tau/4.
+\]
+Using \(A/e^\tau<2\), equation (73) first shows that \(u_K\le2\tau\), and then gives
+\[
+\boxed{
+0\le u_K-\tau\le\frac{\tau^2}{2K^2}.
+}
+\tag{74}
+\]
+
+Now
+\[
+c^*(B)
+=
+\frac{u_K}{2hN}
+e^{-u_K/(4K)}
+\frac{\sinh(u_K/(4K))}{u_K/(4K)}.
+\]
+Therefore
+\[
+\begin{aligned}
+\log c^*(B)
+={}&\log\frac{\tau}{2hN}-\frac{\tau}{4K}\\
+&+\int_\tau^{u_K}
+\left(\frac1u-\frac1{4K}\right)\,du
++\log\frac{\sinh(u_K/(4K))}{u_K/(4K)}.
+\end{aligned}
+\tag{75}
+\]
+
+Both remaining terms are nonnegative because \(u_K\le2\tau\le2K\). The integral is at most
+\[
+\frac{u_K-\tau}{\tau}\le\frac{\tau}{2K^2}.
+\]
+The elementary inequality
+\[
+1\le\frac{\sinh z}{z}\le e^{z^2/6}
+\]
+gives an upper bound \(\tau^2/(24K^2)\) for the last term. Its upper inequality follows term by term from
+\[
+(2j+1)!\ge6^j j!.
+\]
+This proves (68).
+
+Taking the difference at \(K=N/4\) and \(K=N\) proves (69). Because both errors in (68) are nonnegative, their difference is bounded by the larger bound, producing \(16\), rather than \(17\).
+
+Finally,
+\[
+\log(A+1-\log(A+1))
+\le\tau\le\log(A+1).
+\]
+Thus \(\tau/\log N\to1\), and (69) implies
+\[
+N(s_N-\tfrac12)\longrightarrow-\infty.
+\]
+This is an explicit analytic counterexample to the requested uniform bound. ∎
+
+---
+
+## 8. What the scaling engine can certify exactly
+
+### Proposition 6 — Exact finite-duration tolerance certificate
+
+**Proved.** Suppose \(h,x_0,\beta\) are algebraic numbers and the horizons are integers. Then the finite-duration loss is a polynomial in \(c\), of degree at most \(2K\), with algebraic coefficients.
+
+A global minimizer can therefore be certified by:
+
+1. Restricting to the finite interval (6).
+2. Isolating all roots of the loss derivative in that interval.
+3. Comparing the loss at those roots and at the endpoints.
+4. Proving uniqueness, or applying a declared tie-breaking convention if necessary.
+
+The recurrence (4), differentiated with respect to \(c\), evaluates the polynomial and its derivatives without requiring a symbolic expansion.
+
+If certified optimizer enclosures are
+\[
+c^*(1)\in[\ell_1,u_1],\qquad
+c^*(4)\in[\ell_4,u_4],
+\]
+with positive endpoints, then
+\[
+\boxed{
+\frac12+\frac{\log(\ell_4/u_1)}{\log4}
+\le s_N\le
+\frac12+\frac{\log(u_4/\ell_1)}{\log4}.
+}
+\tag{76}
+\]
+
+For a rational tolerance \(\varepsilon\), the exact condition is especially simple:
+\[
+\boxed{
+\left|s_N-\frac12\right|\le\varepsilon
+\quad\Longleftrightarrow\quad
+4^{-\varepsilon}
+\le\frac{c^*(4)}{c^*(1)}
+\le4^\varepsilon.
+}
+\tag{77}
+\]
+All quantities in the comparisons on the right are algebraic, so this gives an exact algebraic decision once the minimizers are identified.
+
+**Proof.** Each transition matrix and noise vector is affine in \(c\). Induction through the finite recurrence proves the polynomial claim. Proposition 2 supplies a compact search interval. Polynomial root isolation and algebraic-number comparison give the optimizer certificate. Equations (76)–(77) follow from monotonicity of the logarithm. ∎
+
+### Extension beyond Gaussian noise
+
+**Proved.** Every exact recurrence and every asymptotic result above remains valid if the Gaussian assumption is replaced by
+\[
+\mathbb E[\xi_t\mid\mathcal F_t]=0,
+\qquad
+\mathbb E[\xi_t^2\mid\mathcal F_t]=1,
+\]
+where \(\mathcal F_t\) contains the preceding states and noises. The proof uses only these two conditional moments.
+
+For this engine, the valid rule is therefore: compute the coefficient \(\mathcal F_\beta(z_0)\) using the total signal-to-noise quantity \(K(hx_0/\sigma)^2\), retain its logarithmic duration dependence, and use the exact finite recurrence when certifying a tolerance at a particular duration. The filter memory length alone does not determine a duration-independent error bound for the optimally tuned terminal-loss problem.

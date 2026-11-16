@@ -1,0 +1,1639 @@
+The exact-zero claim with the member term omitted is true. The \(F\)-linear expansion is also true, with an explicit uniform remainder. **The universal nonnegativity claim and the universal \(V=2\) cancellation claim are false.**
+
+There is one missing parameter in the question: the number of label classes. I denote it by \(A\), and use \(A=V\) when comparing with your numerical checks.
+
+Here is the status of the targets.
+
+| Target | Result |
+|---|---|
+| \(c=0\) when the logits omit the members’ term | **Proved**, exactly, for every \(F\). |
+| \(c\ge 0\) | **Refuted**, by an explicit finite-\(N\), finite-\(F\) counterexample below. |
+| \(c=Fc_1+O(1)\) | **Proved**, with an explicit Gaussian integral for \(c_1\) and an explicit remainder constant. |
+| \(c=0\), or \(c_1=0\), at \(V=2\) | **Refuted**, even with \(A=V=2\). |
+| A single joint Gaussian integral of dimension uniformly \(V+O(P)\) when \(A=V\) grows | **Not established here.** The explicit useful dimension bounds are given below. For fixed \(A,N\), they are \(O(P)\), independent of \(F,V\). |
+
+All mathematical results below are **proved**. The final Monte Carlo table is separately labelled **numerical**.
+
+---
+
+# 1. Conventions and an exact reduction
+
+Assume
+
+\[
+A\ge2,\qquad P,V,F\ge1,\qquad 2\le k\le N,
+\qquad \kappa=k/N\in(0,1].
+\]
+
+Labels are independent uniform elements of \(\{1,\dots,A\}\). Interpret \(e\ne f\) as **ordered pairs**. Define every normalized zero vector to be zero:
+
+\[
+T_p(0)=0.
+\]
+
+This convention is necessary: a member can receive no observed tokens, so some grouped gradients are identically zero. The expectation in the denominator will nevertheless be strictly positive.
+
+Write
+
+\[
+\gamma=\sqrt{\frac2\pi},\qquad
+f(q)=\operatorname{silu}(q),\qquad
+s(z)=\sqrt{\operatorname{softplus}(z)},\qquad
+r(z)=s'(z).
+\]
+
+Useful elementary bounds are
+
+\[
+|f(q)|\le |q|,
+\qquad
+|f'(q)|\le\frac54<2,
+\qquad
+0<r(z)\le\frac12.
+\tag{1.1}
+\]
+
+For the derivative bound, putting \(t=|q|\),
+
+\[
+|q|\operatorname{sigmoid}(q)(1-\operatorname{sigmoid}(q))
+=\frac{t}{4\cosh^2(t/2)}
+\le\frac14,
+\]
+
+because \(\cosh^2(t/2)\ge1+t^2/4\ge t\). Also
+
+\[
+r(z)^2
+=\frac{\operatorname{sigmoid}(z)^2}
+{4\operatorname{softplus}(z)}
+\le\frac14,
+\]
+
+using \(\operatorname{sigmoid}(z)\le\operatorname{softplus}(z)\).
+
+## 1.1 Group the residuals by token
+
+Let
+
+\[
+n_v=\#\{p:t_p=v\},
+\qquad
+y_v=\sum_{p:t_p=v}e_{c_p}.
+\]
+
+Every occurrence of token \(v\) has the same logits, so define
+
+\[
+D_v=n_v\operatorname{softmax}(\ell_v)-y_v.
+\tag{1.2}
+\]
+
+Only observed tokens matter. Write their number as \(j\), with
+
+\[
+j\le J:=\min(P,V).
+\]
+
+All \(D_v\) lie in the centered output space
+
+\[
+H=\{x\in\mathbb R^A:\mathbf1^\top x=0\},
+\qquad d:=\dim H=A-1.
+\]
+
+Choose an orthonormal identification \(H\cong\mathbb R^d\). Henceforth output vectors are written in these coordinates.
+
+**Proved reduction.** The common-class component of \(M_e\beta_e\) contributes zero to every expected cross-member inner product.
+
+Indeed, conditional on the centered weights, activations, gates and data, the common-class Gaussian weights remain independent and centered across members. Neither the residuals, \(d\), nor \(\beta\) depends on them. Thus their cross expectation is zero. Consequently, the numerator can be computed exactly in \(H\).
+
+Write the centered columns of \(M_e\) as
+
+\[
+M_{e,:,h}=\frac{G_{eh}}{\sqrt F},
+\qquad G_{eh}\sim N(0,I_d).
+\]
+
+Define
+
+\[
+X_{ev}
+=\frac1{\sqrt F}\sum_{h=1}^F
+G_{eh}f(Q_{ehv})U_{ehv},
+\qquad
+\tau_{ev}=X_{ev}\cdot D_v.
+\tag{1.3}
+\]
+
+Then the router update is exactly
+
+\[
+\boxed{
+d_{ev}
+=
+-\gamma
+\frac{I_{ev}r_{ev}^{\,2}\tau_{ev}}
+{\left(\sum_w I_{ew}r_{ew}^{\,2}\tau_{ew}^{\,2}\right)^{1/2}}.
+}
+\tag{1.4}
+\]
+
+## 1.2 An exact formula for one feature-row update
+
+For a single feature row of member \(e\), put
+
+\[
+g=G_{eh},\qquad
+H_w=f'(Q_{ehw})U_{ehw},\qquad
+J_w=f(Q_{ehw}),
+\qquad
+Y_w=g\cdot D_w.
+\]
+
+Let
+
+\[
+R_H=\left(\sum_w I_{ew}s_{ew}^2Y_w^2H_w^2\right)^{1/2},
+\qquad
+R_J=\left(\sum_w I_{ew}s_{ew}^2Y_w^2J_w^2\right)^{1/2}.
+\]
+
+The row update is
+
+\[
+\boxed{
+\mathcal B_{ev}(g,Q,U;D,z)
+=
+-\gamma I_{ev}s_{ev}Y_v
+\left(
+\frac{H_v^2}{R_H}+
+\frac{J_v^2}{R_J}
+\right).
+}
+\tag{1.5}
+\]
+
+This is exactly \(\beta_{evh}\): the \(F^{-1/2}\) in \(m_{evh}\) cancels in each normalization.
+
+In particular,
+
+\[
+|d_{ev}|\le\frac{\gamma}{2},
+\qquad
+|\mathcal B_{ev}|
+\le\gamma\bigl(|H_v|+|J_v|\bigr)
+\le\gamma(2|U_v|+|Q_v|).
+\tag{1.6}
+\]
+
+Notice a property that will be central to the proof:
+
+\[
+\boxed{\mathcal B_{ev}\text{ depends on }U\text{ only through }U_w^2.}
+\tag{1.7}
+\]
+
+## 1.3 An exact finite-width identity
+
+Define the tagged-row expectations
+
+\[
+A_F=
+\mathbb E\sum_p\sum_{e\in S_p}
+d_{pe}^2\beta_{pe,1}^2,
+\tag{1.8}
+\]
+
+and
+
+\[
+B_F=
+\mathbb E\sum_p
+\sum_{\substack{e\ne f\\e,f\in S_p}}
+d_{pe}d_{pf}
+\bigl(G_{e1}\beta_{pe,1}\bigr)\cdot
+\bigl(G_{f1}\beta_{pf,1}\bigr).
+\tag{1.9}
+\]
+
+Independent feature-row exchangeability within each member gives
+
+\[
+\mathbb E\sum_{p,e\in S_p}d_{pe}^2\|\beta_{pe}\|^2
+=FA_F,
+\]
+
+and
+
+\[
+\mathbb E\sum_{p,e\ne f\in S_p}
+d_{pe}d_{pf}
+\langle M_e\beta_{pe},M_f\beta_{pf}\rangle
+=FB_F.
+\]
+
+Therefore
+
+\[
+\boxed{
+c_F=\frac{F B_F}{(k-1)A_F}.
+}
+\tag{1.10}
+\]
+
+This identity is exact, not an asymptotic approximation.
+
+---
+
+# 2. Exact cancellation with external logits
+
+## Theorem 1 — **Proved**
+
+If the members’ term is omitted from the logits, so that
+
+\[
+\ell_p=b_{:,t_p},
+\]
+
+then
+
+\[
+\boxed{c_F=0\qquad\text{for every }F.}
+\tag{2.1}
+\]
+
+### Proof
+
+Fix a member \(e\), and change every one of its variables by
+
+\[
+U_{ehv}\longmapsto-U_{ehv}.
+\]
+
+The joint distribution is unchanged. Since the logits omit the members, all residuals remain unchanged.
+
+For member \(e\):
+
+\[
+a_{ev}\mapsto-a_{ev},\qquad
+\tau_{ev}\mapsto-\tau_{ev},\qquad
+C^r_e\mapsto-C^r_e,\qquad
+d_{ev}\mapsto-d_{ev}.
+\]
+
+Meanwhile \(C^G_{eh}\) and \(f'(Q_{ehv})U_{ehv}\) both reverse sign, so their product in \(\beta\) is unchanged. The \(C^U\) term is unchanged as well. Thus
+
+\[
+\beta_{ev}\mapsto\beta_{ev}.
+\]
+
+Every other member’s variables are unchanged. Consequently, any cross term involving \(e\) changes sign:
+
+\[
+d_{ev}d_{fv}
+\langle M_e\beta_{ev},M_f\beta_{fv}\rangle
+\mapsto
+-
+d_{ev}d_{fv}
+\langle M_e\beta_{ev},M_f\beta_{fv}\rangle.
+\]
+
+The bounds in (1.6) give integrability, so its expectation is zero. Summing proves the result. ∎
+
+The same proof works whenever the residual map is invariant under the independent sign flip of one member’s entire \(U\)-array.
+
+---
+
+# 3. The leading coefficient \(c_1\)
+
+Define
+
+\[
+\nu=\mathbb E f(Q)^2,\qquad Q\sim N(0,1).
+\tag{3.1}
+\]
+
+Symmetry gives the explicit bounds
+
+\[
+\boxed{\frac14\le\nu\le\frac12.}
+\tag{3.2}
+\]
+
+Indeed,
+
+\[
+\nu
+=\frac12\mathbb E\!\left[
+Q^2\{\sigma(Q)^2+(1-\sigma(Q))^2\}
+\right],
+\]
+
+and the expression in braces lies in \([1/2,1]\).
+
+## 3.1 The Gaussian integral
+
+Independently sample the following macro variables:
+
+\[
+X_{ev}\sim N(0,\nu I_d),
+\qquad
+b_v\sim N(0,I_d),
+\qquad
+z_{ev}\sim N(0,1),
+\tag{3.3}
+\]
+
+along with the original finite token and label data.
+
+Form the routes and logits
+
+\[
+L_v=b_v+\sum_e I_{ev}s_{ev}X_{ev},
+\]
+
+then form \(D_v,\tau_{ev},d_{ev}\) by (1.2)–(1.4).
+
+Conditional on these macro variables, sample fresh independent
+
+\[
+g\sim N(0,I_d),\qquad Q,U\sim N(0,I_j),
+\]
+
+and define
+
+\[
+a_{ev}:=\mathbb E_{g,Q,U}\mathcal B_{ev}^2,
+\qquad
+\mu_{ev}:=\mathbb E_{g,Q,U}[g\mathcal B_{ev}].
+\tag{3.4}
+\]
+
+Finally, put
+
+\[
+A_0=
+\mathbb E\sum_v n_v
+\sum_{e:I_{ev}=1}d_{ev}^2a_{ev},
+\tag{3.5}
+\]
+
+\[
+B_0=
+\mathbb E\sum_v n_v
+\sum_{\substack{e\ne f\\I_{ev}=I_{fv}=1}}
+d_{ev}d_{fv}\,\mu_{ev}\cdot\mu_{fv}.
+\tag{3.6}
+\]
+
+## Theorem 2 — **Proved**
+
+The leading coefficient is
+
+\[
+\boxed{
+c_1=\frac{B_0}{(k-1)A_0}.
+}
+\tag{3.7}
+\]
+
+Moreover, \(A_0>0\), and the explicit theorem in §4 gives
+
+\[
+\boxed{c_F=Fc_1+O(1).}
+\]
+
+Thus (3.3)–(3.7) give a width-independent Gaussian quadrature formula for the coefficient.
+
+## 3.2 A smaller macro Gaussian integral
+
+The preceding construction can be reduced by conditioning on the total logits. This uses the standard Gaussian regression decomposition; the needed instance follows directly by subtracting the linear regression and checking that the remaining Gaussian vectors have zero covariance. [PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC6363920/?utm_source=chatgpt.com)
+
+Set
+
+\[
+w_{ev}=I_{ev}s_{ev},
+\qquad
+\lambda_v=1+\nu\sum_e w_{ev}^2.
+\]
+
+Conditional on \(z\),
+
+\[
+L_v\sim N(0,\lambda_v I_d).
+\]
+
+Given \(L,z\), the projections \(\tau_{ev}=X_{ev}\cdot D_v\) are jointly Gaussian, with
+
+\[
+\boxed{
+\mathbb E[\tau_{ev}\mid L,z]
+=
+\frac{\nu w_{ev}}{\lambda_v}(L_v\cdot D_v),
+}
+\tag{3.8}
+\]
+
+and
+
+\[
+\boxed{
+\operatorname{Cov}(\tau_{ev},\tau_{fv}\mid L,z)
+=
+\|D_v\|^2
+\left(
+\nu\delta_{ef}
+-\frac{\nu^2w_{ev}w_{fv}}{\lambda_v}
+\right).
+}
+\tag{3.9}
+\]
+
+Different tokens are conditionally independent.
+
+To verify these formulas, observe that
+
+\[
+\operatorname{Cov}(X_{ev},L_v)=\nu w_{ev}I_d,
+\qquad
+\operatorname{Cov}(L_v)=\lambda_v I_d.
+\]
+
+The vectors
+
+\[
+X_{ev}-\frac{\nu w_{ev}}{\lambda_v}L_v
+\]
+
+are jointly Gaussian and independent of \(L_v\). Their covariance is the matrix in parentheses in (3.9), tensored with \(I_d\). Taking inner products with the now-fixed \(D_v\) gives the formulas.
+
+This reduces the macro Gaussian dimension to
+
+\[
+\boxed{j(d+2N)}
+\tag{3.10}
+\]
+
+including the routers, total logits and Gaussian \(\tau\)-variables.
+
+## 3.3 Closed Laplace formulas for the normalized Gaussian projections
+
+The remaining \(\tau\)-integrals can themselves be eliminated.
+
+For \(T\sim N(m,\Sigma)\) and \(C\succeq0\), define
+
+\[
+Z(C)=
+\det(I+2\Sigma C)^{-1/2}
+\exp\!\left[
+-m^\top C(I+2\Sigma C)^{-1}m
+\right],
+\]
+
+\[
+m_C=(I+2\Sigma C)^{-1}m,
+\qquad
+\Sigma_C=(I+2\Sigma C)^{-1}\Sigma.
+\]
+
+Completing the square in the Gaussian density gives
+
+\[
+\boxed{
+\mathbb E[T_iT_j e^{-T^\top CT}]
+=
+Z(C)\bigl((\Sigma_C)_{ij}+(m_C)_i(m_C)_j\bigr).
+}
+\tag{3.11}
+\]
+
+Let
+
+\[
+R_e=\operatorname{diag}(I_{ew}r_{ew}^2).
+\]
+
+For an active route \(I_{ev}=1\), apply (3.11) to \(T=\tau_e\), conditionally on \(L,z\). Since \(x^{-1}=\int_0^\infty e^{-tx}\,dt\),
+
+\[
+\boxed{
+\mathbb E[d_{ev}^2\mid L,z]
+=
+\gamma^2r_{ev}^4
+\int_0^\infty
+Z(tR_e)
+\left[
+(\Sigma_{tR_e})_{vv}+(m_{tR_e})_v^2
+\right]dt.
+}
+\tag{3.12}
+\]
+
+For a pair of active routes, take \(T=(\tau_e,\tau_f)\) and
+
+\[
+C(s,t)=\operatorname{diag}(sR_e,tR_f).
+\]
+
+Then
+
+\[
+\boxed{
+\begin{aligned}
+\mathbb E[d_{ev}d_{fv}\mid L,z]
+={}&\frac{\gamma^2r_{ev}^2r_{fv}^2}{\pi}
+\int_0^\infty\!\!\int_0^\infty
+\frac{Z(C(s,t))}{\sqrt{st}}\\
+&\quad{}\times
+\left[
+(\Sigma_C)_{ev,fv}+(m_C)_{ev}(m_C)_{fv}
+\right]\,ds\,dt .
+\end{aligned}
+}
+\tag{3.13}
+\]
+
+The identity used here is
+
+\[
+(xy)^{-1/2}
+=
+\frac1\pi\int_0^\infty\!\!\int_0^\infty
+(st)^{-1/2}e^{-sx-ty}\,ds\,dt.
+\]
+
+Absolute Fubini is justified by
+
+\[
+\frac{|\tau_{ev}\tau_{fv}|}
+{\sqrt{(\tau_e^\top R_e\tau_e)(\tau_f^\top R_f\tau_f)}}
+\le\frac1{r_{ev}r_{fv}}.
+\]
+
+Every determinant in the pair formula factors into token blocks of size at most \(2\times2\).
+
+### Dimension qualification
+
+After (3.12)–(3.13), the macro Gaussian integral has dimension
+
+\[
+j(N+d).
+\]
+
+Each local integral in (3.4) needs at most
+
+\[
+2j+\min(d,j)
+\]
+
+Gaussian variables, because \(\mathcal B\) depends on \(g\) only through its projection onto the span of the active \(D_v\).
+
+These are explicit \(O(P)\) bounds when \(A,N\) are fixed. If \(A=V\) varies, the displayed joint dimension is generally \(O(VP+NP)\). **I do not claim that this proves a uniform single-integral dimension bound \(V+O(P)\) in that regime.**
+
+---
+
+# 4. An explicit uniform bound for \(c_F-Fc_1\)
+
+The important point is that the proof does **not** differentiate the normalized gradients. It differentiates Gaussian densities, so it does not need inverse-norm moment assumptions.
+
+## 4.1 Constants
+
+Put \(J=\min(P,V)\), \(d=A-1\), and define
+
+\[
+K_0=
+16(8+\sqrt{2d}+4d)
+\left(9J+\frac{J(J-1)}4\right),
+\qquad
+K_1=\sqrt{\frac{dJ}{2}},
+\tag{4.1}
+\]
+
+\[
+C_A=
+\frac{5\gamma^4}{2}
+\left[NK_0+K_1+d(J+11)\right],
+\tag{4.2}
+\]
+
+\[
+C_B=
+\frac{9\gamma^6d}{4}
+\left[NK_0+2K_1+2(d+1)(J+7)\right].
+\tag{4.3}
+\]
+
+Also define
+
+\[
+r_0^2=
+\frac1{4(1+e)^2\log(1+e)}
+\]
+
+and
+
+\[
+\boxed{
+a_*=
+\frac{PkV^{1-P}}{\pi^2}\,
+r_0^2\bigl(\gamma e^{-1/2}\bigr)^N.
+}
+\tag{4.4}
+\]
+
+Finally, for \(r\ge1\), put
+
+\[
+\rho_r
+=
+\frac{(\mathbb E\chi_r)^2}{r}
+=
+\frac{2\Gamma((r+1)/2)^2}
+{r\Gamma(r/2)^2},
+\qquad
+r_*=\min(d,J).
+\tag{4.5}
+\]
+
+## Theorem 3 — **Proved**
+
+For every integer \(F\ge1\),
+
+\[
+|A_F-A_0|\le\frac{PkC_A}{F},
+\tag{4.6}
+\]
+
+\[
+|B_F-B_0|\le\frac{Pk(k-1)C_B}{F},
+\tag{4.7}
+\]
+
+and
+
+\[
+A_F,A_0\ge a_*>0.
+\tag{4.8}
+\]
+
+Consequently,
+
+\[
+\boxed{
+|c_F-Fc_1|
+\le
+R:=
+\frac{Pk}{a_*}
+\left(C_B+\rho_{r_*}C_A\right).
+}
+\tag{4.9}
+\]
+
+These constants are deliberately conservative.
+
+## 4.2 Gaussian covariance comparison lemma — **Proved**
+
+Let
+
+\[
+a_h=(f(Q_{hv})U_{hv})_{v=1}^j.
+\]
+
+Its entries are independent, centered, with variance \(\nu\), and
+
+\[
+H_j:=\mathbb E\|a_h\|^4
+=j\mu_4+j(j-1)\nu^2,
+\qquad
+\mu_4=3\mathbb E f(Q)^4\le9.
+\tag{4.10}
+\]
+
+Suppose a member has \(t\in\{0,1\}\) tagged rows. Conditional on its untagged activations, its untagged output matrix has \(d\) independent Gaussian rows with covariance
+
+\[
+S=\frac1F\sum_{h=t+1}^F a_ha_h^\top.
+\]
+
+Writing \(\Delta=S-\nu I_j\),
+
+\[
+\mathbb E\Delta=-\frac{t\nu}{F}I_j,
+\qquad
+\mathbb E\|\Delta\|_F^2\le\frac{H_j}{F}.
+\tag{4.11}
+\]
+
+For any bounded measurable test function \(|h|\le L\), independent of \(S\),
+
+\[
+\boxed{
+\left|\mathbb Eh(Z_S)-\mathbb Eh(Z_{\nu I})\right|
+\le
+\frac L F
+\left[
+\frac{(8+\sqrt{2d}+4d)H_j}{\nu^2}
++t\sqrt{\frac{dj}{2}}
+\right].
+}
+\tag{4.12}
+\]
+
+### Proof
+
+Let \(\rho_S\) be the density of a matrix with \(d\) independent Gaussian rows of covariance \(S\). At \(S=\nu I\),
+
+\[
+\|D_\Delta\rho_{\nu I}\|_1
+\le
+\frac{\sqrt{d/2}}{\nu}\|\Delta\|_F.
+\tag{4.13}
+\]
+
+On \(\|\Delta\|_{\mathrm{op}}\le\nu/2\),
+
+\[
+\|D_\Delta^2\rho_{\nu I+u\Delta}\|_1
+\le
+\frac{8d}{\nu^2}\|\Delta\|_F^2,
+\qquad 0\le u\le1.
+\tag{4.14}
+\]
+
+For completeness, put \(B=S^{-1/2}\Delta S^{-1/2}\). The first logarithmic density derivative has variance
+
+\[
+\frac d2\operatorname{tr}(B^2).
+\]
+
+The absolute expectation of its derivative is at most
+
+\[
+\frac{3d}{2}\operatorname{tr}(B^2).
+\]
+
+Adding the squared first score gives a second-density-derivative \(L^1\) bound of \(2d\operatorname{tr}(B^2)\). On the stated event this is at most the right side of (4.14).
+
+Taylor’s formula therefore bounds the good-event remainder by
+
+\[
+\frac{4dL}{\nu^2}\mathbb E\|\Delta\|_F^2.
+\]
+
+The bad event has probability at most \(4\mathbb E\|\Delta\|_F^2/\nu^2\), giving a zeroth-order cost at most
+
+\[
+\frac{8L}{\nu^2}\mathbb E\|\Delta\|_F^2.
+\]
+
+Removing the bad part of the linear term costs at most
+
+\[
+\frac{\sqrt{2d}L}{\nu^2}\mathbb E\|\Delta\|_F^2,
+\]
+
+because
+
+\[
+\|\Delta\|_F1_{\rm bad}\le\frac2\nu\|\Delta\|_F^2.
+\]
+
+Finally, use the exact mean in (4.11) for the untruncated linear term. This proves (4.12). Singular covariances on the bad event are harmless because only boundedness is used there. ∎
+
+## 4.3 The tagged-row shift has no first-order contribution
+
+After the covariance comparison, the tagged row contributes the macro shift
+
+\[
+T=\frac1{\sqrt F}g\,a^\top.
+\]
+
+Condition on \(g,Q,|U|\). By (1.7), the test integrand depends on the signs of \(U\) only through this shift. Those signs are independent and symmetric, hence
+
+\[
+\mathbb E_{\operatorname{sign}U}T=0.
+\tag{4.15}
+\]
+
+For a covariance-\(\nu I\) Gaussian density,
+
+\[
+\|D_T^2\rho_{\nu I}\|_1
+\le\frac{2\|T\|_F^2}{\nu}.
+\]
+
+The linear translation term cancels by (4.15). Taylor’s formula bounds the remaining shift error by
+
+\[
+\boxed{
+\frac{L\|g\|^2\|a\|^2}{\nu F}.
+}
+\tag{4.16}
+\]
+
+This is the source of the \(F^{-1}\), rather than merely \(F^{-1/2}\), error.
+
+## 4.4 Applying the two lemmas
+
+A denominator summand has envelope
+
+\[
+L_A\le\frac{\gamma^4}{2}(4U_v^2+Q_v^2),
+\]
+
+so
+
+\[
+\mathbb EL_A\le\frac{5\gamma^4}{2},
+\]
+
+and direct Gaussian moment bounds give
+
+\[
+\frac1\nu
+\mathbb E[L_A\|g\|^2\|a\|^2]
+\le
+\frac{5\gamma^4d}{2}(J+11).
+\tag{4.17}
+\]
+
+For a numerator summand use
+
+\[
+L_B\le
+\frac{\gamma^4}{4}
+\|g_e\|\|g_f\|
+(2|U_{ev}|+|Q_{ev}|)
+(2|U_{fv}|+|Q_{fv}|).
+\]
+
+Then
+
+\[
+\mathbb EL_B\le\frac{9\gamma^6d}{4},
+\]
+
+and its two tagged-shift costs sum to at most
+
+\[
+\frac{9\gamma^6d(d+1)}2(J+7).
+\tag{4.18}
+\]
+
+Here one uses
+
+\[
+\mathbb E\|g\|^3\,\mathbb E\|g\|
+\le d(d+1),
+\]
+
+together with the Gaussian absolute moments and \(|f(Q)|\le|Q|\).
+
+Telescope the covariance comparison over the \(N\) members. There is one tagged row for a denominator term and two for a cross term. Equations (4.12), (4.16)–(4.18), \(\nu\ge1/4\), and \(H_j\le9J+J(J-1)/4\) give (4.6)–(4.7).
+
+## 4.5 Denominator positivity and its explicit lower bound
+
+With probability \(V^{1-P}\), all positions carry one token. On this event,
+
+\[
+d_e^2=\gamma^2r_e^2,
+\qquad
+\beta_{e1}^2=\gamma^2(|f'(Q)U|+|f(Q)|)^2
+\tag{4.19}
+\]
+
+almost surely.
+
+The relevant inner products are nonzero almost surely. To see this, condition on the nonzero centered weight or output vector and vary the independent Gaussian background. A zero inner product would impose a nonconstant affine equation on the softmax probabilities. After multiplying by the softmax denominator, fixing all but one background coordinate leaves at most one possible value of its exponential, hence a null event.
+
+On \(|z_e|\le1\) for every member,
+
+\[
+r_e^2\ge r_0^2,
+\]
+
+and
+
+\[
+\Pr(|Z|\le1)\ge\gamma e^{-1/2}.
+\]
+
+Finally,
+
+\[
+\mathbb E(|f'(Q)U|+|f(Q)|)^2\ge\nu\ge\frac14.
+\]
+
+Multiplying these bounds gives (4.8).
+
+The bound (4.9) now follows from (1.10), (4.6)–(4.8), and the bound on \(c_1\) proved next. ∎
+
+---
+
+# 5. What can be proved about the sign and size of \(c_1\)?
+
+## Theorem 4 — **Proved**
+
+With \(\rho_r\) as in (4.5),
+
+\[
+\boxed{
+-\frac{\rho_{r_*}}{k-1}
+\le c_1\le \rho_{r_*}<1.
+}
+\tag{5.1}
+\]
+
+In particular,
+
+\[
+\rho_1=\frac2\pi,\qquad
+\rho_2=\frac\pi4,\qquad
+\rho_3=\frac8{3\pi}.
+\]
+
+### Proof
+
+Fix the macro variables. The local update \(\mathcal B\) is homogeneous of degree zero in \(g\), and depends only on the projection of \(g\) onto the span of the active residuals.
+
+If that span has dimension \(r\), write its Gaussian projection as
+
+\[
+g=R\Theta,
+\]
+
+where \(R\sim\chi_r\) and \(\Theta\) is uniform on the sphere, independently. Then
+
+\[
+\mu=(\mathbb ER)\mathbb E[\Theta\mathcal B].
+\]
+
+The functions \(\sqrt r\,\Theta_i\) are orthonormal in \(L^2\). Bessel’s inequality gives
+
+\[
+\boxed{\|\mu\|^2\le\rho_r a.}
+\tag{5.2}
+\]
+
+The sequence \(\rho_r\) is increasing. To prove this, apply concavity of square root to the average of the \(r+1\) leave-one-out means of \(r+1\) independent variables \(Z_i^2\), then take expectations. Thus \(\rho_r\le\rho_{r_*}\).
+
+At a token, put \(v_e=d_e\mu_e\). The elementary identities
+
+\[
+\sum_{e\ne f}v_e\cdot v_f
+=\left\|\sum_e v_e\right\|^2-\sum_e\|v_e\|^2
+\]
+
+and Cauchy–Schwarz imply
+
+\[
+-\sum_e\|v_e\|^2
+\le
+\sum_{e\ne f}v_e\cdot v_f
+\le
+(k-1)\sum_e\|v_e\|^2.
+\]
+
+Use (5.2), average and divide by \((k-1)A_0\). ∎
+
+The local bound (5.2) is sharp over all measurable degree-zero maps: equality holds for \(\mathcal B=b\cdot\Theta\).
+
+## An additional exact zero
+
+**Proved.** If \(A=2\) and only one token is occupied, then \(c_F=0\) for every \(F\), even with the member logits included.
+
+In the one-dimensional centered output space, write the residual as a scalar \(\rho\). Then
+
+\[
+\beta_{eh}
+=-\gamma\operatorname{sign}(G_{eh}\rho)
+\bigl(|f'(Q_{eh})U_{eh}|+|f(Q_{eh})|\bigr),
+\]
+
+and
+
+\[
+d_e=-\gamma r_e\operatorname{sign}(\rho X_e).
+\]
+
+The sign and magnitude of \(\rho\) cancel in \(d_eM_e\beta_e\). The resulting member contribution is odd under \(U_e\mapsto-U_e\), independently for each member. Its cross expectation is zero.
+
+This explains a real binary cancellation, but it requires **one occupied token**, not merely a vocabulary of size two.
+
+---
+
+# 6. An explicit counterexample to nonnegativity and to \(V=2\) cancellation
+
+Here is a completely specified finite counterexample.
+
+## Theorem 5 — **Proved**
+
+Take
+
+\[
+\boxed{
+A=V=P=2,\qquad
+\kappa=1,\qquad
+k=N=2^{3000},\qquad
+F=2^{\,4N+330}.
+}
+\tag{6.1}
+\]
+
+Then
+
+\[
+\boxed{
+c_1\le-\frac{2^{-301}}{N-1}<0,
+}
+\tag{6.2}
+\]
+
+and
+
+\[
+\boxed{
+c_F\le-2^{\,3N+28}<0.
+}
+\tag{6.3}
+\]
+
+The enormous sizes result from intentionally crude estimates. This is an analytic certificate; it uses no Monte Carlo or unverified numerical enclosure.
+
+The counterexample uses the allowed endpoint \(\kappa=1\).
+
+## 6.1 Binary reduction
+
+Put
+
+\[
+W=f'(Q)U,\qquad
+L=|W|+|f(Q)|,
+\]
+
+\[
+h_0=\mathbb EL,\qquad h_2=\mathbb EL^2,
+\qquad C=\gamma^3h_0.
+\]
+
+We have
+
+\[
+h_0\ge\gamma,\qquad h_2<4,\qquad C<1.
+\tag{6.4}
+\]
+
+Indeed,
+
+\[
+\mathbb E|f(Q)|=\frac\gamma2,
+\qquad
+\mathbb Ef'(Q)=\frac12,
+\]
+
+so \(h_0\ge\gamma\). Minkowski’s inequality and (1.1) give
+
+\[
+\sqrt{h_2}\le\frac54+\frac1{\sqrt2}<2.
+\]
+
+Also \(h_0\le7\gamma/4\), whence \(C\le7/\pi^2<1\).
+
+The positions have the same token with probability \(1/2\); that event has zero numerator by the exact binary cancellation above.
+
+Conditional on distinct tokens, tokenwise Gaussian sign symmetry lets us fix both labels to the same class. Write
+
+\[
+H_{ev}\sim N(0,\nu),\qquad B_v\sim N(0,1),
+\]
+
+\[
+L_v=B_v+\sum_{e=1}^N s_{ev}H_{ev},
+\qquad
+t_N=\frac{\sigma(\sqrt2L_1)}{\sigma(\sqrt2L_2)}.
+\tag{6.5}
+\]
+
+For fixed gates define
+
+\[
+\begin{aligned}
+\psi_1(t)=\mathbb E\bigg[
+&|W_1|
+\frac{s_1t|W_1|}
+{\sqrt{s_1^2t^2W_1^2+s_2^2W_2^2}}\\
+&+
+|f(Q_1)|
+\frac{s_1t|f(Q_1)|}
+{\sqrt{s_1^2t^2f(Q_1)^2+s_2^2f(Q_2)^2}}
+\bigg].
+\end{aligned}
+\]
+
+The scalar leading member contribution at token \(1\) is
+
+\[
+d_{e1}\mu_{e1}
+=\epsilon_{e1}A_{e1}(t),
+\qquad
+\epsilon_{ev}=\operatorname{sign}(H_{ev}),
+\]
+
+where
+
+\[
+A_{e1}(t)
+=
+\gamma^3r_{e1}\psi_{e1}(t)
+\frac{r_{e1}t|H_{e1}|}
+{\sqrt{r_{e1}^2t^2H_{e1}^2+r_{e2}^2H_{e2}^2}}.
+\tag{6.6}
+\]
+
+This is increasing in \(t\), with
+
+\[
+A_{e1}(0)=0,\qquad A_{e1}(\infty)=Cr_{e1}.
+\tag{6.7}
+\]
+
+The token \(2\) amplitude is decreasing, with the reverse endpoint behavior.
+
+Define
+
+\[
+S_v(t)=N^{-1/2}\sum_e\epsilon_{ev}A_{ev}(t),
+\qquad
+Q_v(t)=N^{-1}\sum_e A_{ev}(t)^2.
+\]
+
+Then, with \(B_0,A_0\) from §3,
+
+\[
+\mathscr A_N:=\frac{B_0}{N}
+=\frac12\mathbb E\sum_{v=1}^2(S_v(t_N)^2-Q_v(t_N)),
+\tag{6.8}
+\]
+
+\[
+0<\mathscr D_N:=\frac{A_0}{N}\le2,
+\tag{6.9}
+\]
+
+and
+
+\[
+c_1(N)=\frac{\mathscr A_N}{(N-1)\mathscr D_N}.
+\tag{6.10}
+\]
+
+## 6.2 A monotone Rademacher bound
+
+**Lemma — Proved.** Let \(a_i(t)\) be nondecreasing functions with \(0\le a_i(t)\le d_i\), and let \(\epsilon_i\) be independent Rademachers. For \(p=2,4\),
+
+\[
+\left\|\sup_t\left|
+N^{-1/2}\sum_i\epsilon_i a_i(t)
+\right|\right\|_p
+\le
+2\left(N^{-1}\sum_i d_i^2\right)^{1/2}.
+\tag{6.11}
+\]
+
+To prove it, introduce independent uniforms \(U_i\) and write
+
+\[
+a_i(t)
+=
+\mathbb E_U[d_i1_{\{U_i\le a_i(t)/d_i\}}].
+\]
+
+Jensen transfers the supremum bound to the indicator process. Conditional on the uniforms, the indicators switch on once each, in an order independent of the Rademachers. The process is therefore a sequence of weighted Rademacher partial sums. Doob’s inequality gives the \(L^2\) bound. For \(L^4\), use Doob’s \(4/3\) constant and
+
+\[
+\mathbb E\left(\sum_i d_i\epsilon_i\right)^4
+\le3\left(\sum_i d_i^2\right)^2.
+\]
+
+The same argument applies to one-sided increments.
+
+## 6.3 Quantitative replacement of the residual ratio
+
+Define a surrogate ratio \(t_N^*\):
+
+\[
+t_N^*=
+\begin{cases}
+1,&L_1,L_2>0,\\
+\infty,&\text{otherwise and }L_1>L_2,\\
+0,&\text{otherwise and }L_1<L_2.
+\end{cases}
+\]
+
+Let \(\mathscr A_N^*\) be (6.8) with \(t_N\) replaced by \(t_N^*\).
+
+We will use
+
+\[
+\boxed{
+|\mathscr A_N-\mathscr A_N^*|
+\le1000N^{-1/8},
+\qquad N\ge16.
+}
+\tag{6.12}
+\]
+
+Here are the details establishing the bound.
+
+For \(0<t\le1\),
+
+\[
+\mathbb E A_{e1}(t)^2\le64t^{1/2},
+\tag{6.13}
+\]
+
+and for \(t\ge1\),
+
+\[
+\mathbb E(Cr_{e1}-A_{e1}(t))^2\le64t^{-1/2}.
+\tag{6.14}
+\]
+
+Also
+
+\[
+\left|\frac{dA_{e1}}{d\log t}\right|\le2.
+\tag{6.15}
+\]
+
+To verify these estimates, use
+
+\[
+U(x,y)=\frac{x}{\sqrt{x^2+y^2}},
+\]
+
+\[
+U(x,y)\le(x/y)^{1/4},
+\qquad
+1-U(x,y)\le(y/x)^{1/4},
+\]
+
+and the moment bounds
+
+\[
+\mathbb E r(Z)^{-1/2}<5,\quad
+\mathbb E s(Z)^{-1/2}<8,\quad
+\mathbb E s(Z)^{1/2}<2,
+\]
+
+\[
+\mathbb E|G_1/G_2|^{1/2}<3.
+\]
+
+These follow from
+
+\[
+r(z)^{-1}\le4e^{|z|/2},
+\qquad
+s(z)^2\ge\tfrac12e^{-|z|},
+\qquad
+\mathbb Ee^{a|Z|}\le2e^{a^2/2},
+\]
+
+and splitting the negative Gaussian moment integral at \(1\).
+
+For (6.13), (6.6) gives the bound
+
+\[
+\gamma^6h_0^2 t^{1/2}
+\mathbb E[r_1^{5/2}r_2^{-1/2}]
+\mathbb E|G_1/G_2|^{1/2}
+<15t^{1/2}.
+\]
+
+For (6.14), split the endpoint error into the error of the last normalized factor in (6.6), and \(h_0-\psi_1(t)\). Their squared-error bounds are respectively at most \(6t^{-1/2}\) and \(32t^{-1/2}\). For the second bound use
+
+\[
+h_0-\psi_1(t)
+\le h_0t^{-1/4}(s_2/s_1)^{1/4},
+\]
+
+which follows from Hölder’s inequality. Finally,
+
+\[
+\frac{d}{d\log t}U(tx,y)=U(tx,y)(1-U(tx,y)^2)\le1
+\]
+
+proves (6.15).
+
+Now put \(a=N^{1/4}\). Conditional on the gates,
+
+\[
+L_v\sim N(0,T_v),
+\qquad
+T_v=1+\nu\sum_e s_{ev}^2.
+\]
+
+The function softplus is \(1\)-Lipschitz, so
+
+\[
+\operatorname{Var}(\operatorname{softplus}(Z))\le1.
+\]
+
+Furthermore
+
+\[
+\mathbb E\operatorname{softplus}(Z)>\frac23.
+\]
+
+Thus
+
+\[
+\Pr(T_v<N/16)\le93/N.
+\]
+
+Gaussian density bounds now give
+
+\[
+\Pr\bigl(
+|L_1|\le a
+\ \text{or}\ |L_2|\le a
+\ \text{or}\ |L_1-L_2|\le a
+\bigr)
+\le200N^{-1/4}.
+\tag{6.16}
+\]
+
+Outside this bad event, either
+
+\[
+t_N\le e^{-a},\qquad
+t_N\ge e^a,\qquad\text{or}\qquad
+|\log t_N|\le2e^{-a},
+\]
+
+with the corresponding surrogate endpoint.
+
+For any of these one-sided intervals, let
+
+\[
+v=\mathbb E\sup_t|A_e(t)-A_e(t_0)|^2.
+\]
+
+The Rademacher lemma gives an \(L^2\) increment bound \(2\sqrt v\). Therefore the expected change of \(S_v^2-Q_v\) is at most \(10\sqrt v\). Equations (6.13)–(6.15) give \(\sqrt v\le8e^{-a/4}\). Counting two endpoint intervals, two sides of \(1\), and two tokens gives a good-event bound
+
+\[
+640e^{-a/4}.
+\]
+
+On the bad event, the \(L^4\) Rademacher bound and Cauchy–Schwarz give at most \(270N^{-1/8}\). Since \(e^{-N^{1/4}/4}\le N^{-1/8}\), (6.12) follows.
+
+## 6.4 The surrogate has negative cross expectation
+
+The both-positive and mixed-sign quadrant contributions are exactly zero. At the surrogate ratio they are fixed-ratio or fixed-endpoint cross products. Such a cross product is invariant under a global sign flip at either token, so its expectation on a specified quadrant is one quarter of its unconditional expectation. The unconditional cross expectation is zero by independent member signs.
+
+Only the both-negative quadrant remains. It selects the token with smaller absolute logit.
+
+For one token and one ordered pair, condition on the routers and write
+
+\[
+L_1=A\epsilon_1+B\epsilon_2+Z,
+\qquad
+Z\sim N(0,T),
+\]
+
+after conditioning on the two absolute Gaussian member outputs. Independently \(L_2\sim N(0,U)\). Put
+
+\[
+g(m)=\Pr(|N(0,T)+m|<|N(0,U)|).
+\]
+
+Averaging the two independent signs gives
+
+\[
+\frac12\{g(A+B)-g(|A-B|)\}<0,
+\tag{6.17}
+\]
+
+because \(g\) is strictly decreasing on \(m>0\). This follows directly by differentiating:
+
+\[
+-g'(m)
+=
+\int_0^\infty
+f_{|N(0,U)|}(x)
+\bigl[\varphi_T(x-m)-\varphi_T(x+m)\bigr]\,dx>0.
+\]
+
+We need an explicit bound, so restrict to
+
+\[
+z_1,z_2\in[-1,1],\qquad
+|G_1|,|G_2|\in[1,2],
+\qquad
+T,U\in[N/16,4N].
+\]
+
+For \(N\ge2^{16}\), this event has probability at least
+
+\[
+\frac1{9}\cdot\frac1{144}\cdot\frac12=\frac1{2592}.
+\]
+
+The first two factors are elementary Gaussian density bounds. The last follows from Chebyshev using the moments of softplus; \(T\) excludes the two fixed pair members.
+
+On this event,
+
+\[
+r_1r_2\ge\frac1{144},
+\qquad
+A,B\in[1/4,4],
+\]
+
+so
+
+\[
+m_+=A+B\le8,
+\qquad
+m_+-m_-\ge\frac12,
+\quad m_-=|A-B|.
+\]
+
+For
+
+\[
+m\in[m_+-1/4,m_+],\qquad x\in[\sqrt N,2\sqrt N],
+\]
+
+the Gaussian densities satisfy
+
+\[
+\varphi_T(x-m)-\varphi_T(x+m)
+\ge
+\frac{e^{-72}}{8\sqrt{8\pi}\,N},
+\]
+
+and
+
+\[
+f_{|N(0,U)|}(x)
+\ge
+\frac{2e^{-32}}{\sqrt{8\pi N}}.
+\]
+
+Integrating over \(x\), then over the interval of \(m\)-length \(1/4\), yields
+
+\[
+g(m_-)-g(m_+)\ge\frac{e^{-104}}{128\pi N}.
+\]
+
+Including the sign average, gate factor and event probability gives
+
+\[
+\mathbb E[
+r_1r_2\epsilon_1\epsilon_2
+1_{\{|L_1|<|L_2|\}}
+]
+\le-\frac{2^{-237}}{N}.
+\tag{6.18}
+\]
+
+Outside the restricted event the conditional expectation is still nonpositive, so discarding it is valid.
+
+Accounting for the two tokens, ordered pairs, the probability \(1/2\) of distinct data tokens, and the probability \(1/4\) of the both-negative quadrant,
+
+\[
+\mathscr A_N^*
+\le
+-\frac{C^2(N-1)}{4N}\,2^{-237}
+\le-2^{-244}
+<-2^{-299}.
+\tag{6.19}
+\]
+
+For \(N=2^{3000}\),
+
+\[
+1000N^{-1/8}<2^{-365}.
+\]
+
+Combining (6.12) and (6.19),
+
+\[
+\mathscr A_N\le-2^{-300}.
+\]
+
+Since \(\mathscr D_N\le2\), (6.10) proves (6.2).
+
+## 6.5 Conversion to an explicit finite width
+
+For \(A=V=P=2\), \(k=N\), the remainder in §4 satisfies the elementary bound
+
+\[
+\boxed{|c_F-Fc_1|\le2^{3N+28}.}
+\tag{6.20}
+\]
+
+Indeed, \(d=1,J=2\), so
+
+\[
+K_0<2^{13},\quad K_1=1,\quad
+C_A,C_B<2^{15}N,
+\]
+
+and
+
+\[
+a_*\ge N2^{-2N-11}.
+\]
+
+Substitution into (4.9) gives (6.20).
+
+For \(F=2^{4N+330}\), (6.2) implies
+
+\[
+Fc_1
+\le-\frac{2^{4N+29}}{N-1}
+\le-2^{3N+29}.
+\]
+
+Adding the remainder proves
+
+\[
+c_F\le-2^{3N+28}<0.
+\]
+
+This completes the finite counterexample. ∎
+
+---
+
+# 7. Numerical checks and the usable engine rule
+
+## Numerical evaluation of \(c_1\)
+
+The following are **numerical estimates**, not rigorous quadrature enclosures. They evaluate the Gaussian coefficient (3.7) directly, rather than extrapolating finite-\(F\) simulations.
+
+For each row: \(P=4,k=2,N=4\), \(10{,}000{,}000\) independent macro samples, four independent local feature rows per member per sample, and 1,000 batches. The displayed uncertainty is one batch delta-method standard error.
+
+| \(A\) | \(V\) | \(A_0\), estimate | \(B_0\), estimate | \(c_1\), estimate |
+|---:|---:|---:|---:|---:|
+| 4 | 4 | \(0.2174302\) | \(0.00500477\) | \(0.0230178\pm0.0001266\) |
+| 2 | 2 | \(0.2876011\) | \(0.00044959\) | \(0.0015633\pm0.0001071\) |
+
+The numerical feature variance was
+
+\[
+\nu\approx0.35577551981735217.
+\]
+
+The \(V=4\) estimate has the same slope scale as your reported values. Under the interpretation \(A=V=2\), the corresponding \(P=4,k=2,N=4\) integral gives a **small positive** leading term, rather than numerical evidence of zero. Your \(V=2\) check does not specify \(F\), so it cannot be compared directly with this slope.
+
+## A proved certificate for the scaling engine
+
+If certified quadrature gives
+
+\[
+c_1\in[L,U],
+\]
+
+then the finite-width result gives
+
+\[
+\boxed{
+c_F\in[FL-R,\ FU+R].
+}
+\tag{7.1}
+\]
+
+Thus:
+
+- If \(L>0\) and \(FL>R\), then \(c_F>0\).
+- If \(U<0\) and \(F|U|>R\), then \(c_F<0\).
+- If \(c_1\ne0\), the relative approximation error obeys
+  \[
+  \left|\frac{c_F}{Fc_1}-1\right|
+  \le\frac{R}{F|c_1|}.
+  \]
+
+The collision-based denominator lower bound makes the universal \(R\) very loose. A more useful certified bound follows once quadrature supplies \(A_0>0\). If
+
+\[
+F\ge \frac{2PkC_A}{A_0},
+\]
+
+then \(A_F\ge A_0/2\), and
+
+\[
+\boxed{
+|c_F-Fc_1|
+\le
+\frac{2Pk}{A_0}
+\left(C_B+|c_1|C_A\right).
+}
+\tag{7.2}
+\]
+
+A further generalization is already contained in the proof: the covariance and tagged-shift estimates work for **any measurable residual map of the macro outputs**, with auxiliary randomness independent of the feature rows. Softmax smoothness is unnecessary. For such a replacement residual map, one only needs a positive denominator bound to turn those estimates into a ratio theorem.
+
+The rule justified by the mathematics is therefore to **compute and certify the signed coefficient \(c_1\)**. Neither nonnegativity nor binary-vocabulary cancellation is a valid premise to build into the engine.

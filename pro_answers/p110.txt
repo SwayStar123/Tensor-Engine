@@ -1,0 +1,1228 @@
+**The requested reduction is exact, at finite \(V\) and \(K\), with the realised softmax residual retained.** It works for arbitrary real \(Q\), including nonsymmetric \(Q\), and when \(h_H,h_T\) are linearly dependent or zero.
+
+The result requires only \(O(V^2)\) preprocessing for a dense tape and \(O(K)\) work per remaining logit draw. No \(K\times K\) matrices need to be formed.
+
+Every identity and bound below is **proved** under the stated hypotheses. No asymptotic approximation or numerical assumption is used.
+
+## 1. Conditioning on the logits
+
+Assume throughout that \(V,K\geq1\) are integers, \(\lambda\in\mathbb R\), and \(Q,h_H,h_T\) are deterministic. Write
+\[
+u=r(f_H),\qquad r=r(f_T),\qquad H=H(f_H).
+\]
+Thus
+\[
+a=\lambda V\,u^\top RQR^\top r,
+\qquad
+b=\lambda^2V^2(RQR^\top r)^\top H(RQR^\top r).
+\]
+
+Define
+\[
+X=\begin{bmatrix}h_H&h_T\end{bmatrix}\in\mathbb R^{V\times2},
+\qquad
+F=\begin{bmatrix}f_H&f_T\end{bmatrix}=RX,
+\]
+and let
+\[
+d=\operatorname{rank}X\leq \min(2,V).
+\]
+
+Let \(\Pi\) be the orthogonal projector onto
+\[
+\operatorname{span}(h_H,h_T)^\perp.
+\]
+Using the Moore–Penrose pseudoinverse,
+\[
+\Pi=I_V-X(X^\top X)^\dagger X^\top.
+\]
+
+The rows of \(F\) are independent centered Gaussian vectors with covariance
+\[
+\Gamma
+=
+\frac1{V^2}
+\begin{pmatrix}
+\|h_H\|^2&h_H^\top h_T\\
+h_H^\top h_T&\|h_T\|^2
+\end{pmatrix}.
+\]
+This specifies the requested \(2K\)-dimensional Gaussian law, allowing a singular covariance.
+
+### Proposition 1 — Conditional Gaussian decomposition: proved
+
+A version of the conditional mean is
+\[
+\boxed{
+M=\mathbb E[R\mid F]
+=
+F(X^\top X)^\dagger X^\top.
+}
+\]
+The conditional law is
+\[
+\boxed{
+R\mid F\ \overset{\mathrm{law}}=\ M+\widetilde R\Pi,
+}
+\tag{1}
+\]
+where \(\widetilde R\) is independent of \(F\) and has independent \(N(0,V^{-2})\) entries.
+
+In particular, the residual rows are independent centered Gaussian vectors with covariance
+\[
+C=\frac{\Pi}{V^2}.
+\]
+
+This is the Gaussian projection decomposition for a linear observation. [the Linear Case](https://arxiv.org/abs/1710.09285?utm_source=chatgpt.com) Here is a proof covering all ranks in this problem.
+
+**Proof.** Choose \(U\in\mathbb R^{V\times d}\) with orthonormal columns spanning \(\operatorname{range}X\), and complete its columns to an orthonormal basis of \(\mathbb R^V\). An orthogonal transformation preserves the standard Gaussian density, so the coordinates of each row of \(VR\) along \(U\) and along its orthogonal complement are independent standard Gaussian vectors. This holds independently across rows.
+
+Consequently,
+\[
+R=RUU^\top+R\Pi,
+\]
+and \(R\Pi\) is independent of \(RU\). Also \(F=RX\) and \(RU\) determine one another: writing \(X=UB_0\), the matrix \(B_0\in\mathbb R^{d\times2}\) has full row rank. Thus conditioning on \(F\) fixes \(RUU^\top\) and leaves \(R\Pi\) unchanged.
+
+Finally,
+\[
+RUU^\top
+=
+RX(X^\top X)^\dagger X^\top
+=
+F(X^\top X)^\dagger X^\top.
+\]
+The statements remain valid with empty matrices when \(d=0\). ∎
+
+## 2. Exact formulas over the logits alone
+
+Define the three scalar tape coefficients
+\[
+\boxed{
+\tau=\operatorname{tr}(Q\Pi),\qquad
+\alpha=\operatorname{tr}(Q\Pi Q^\top\Pi),\qquad
+\beta=\operatorname{tr}(Q\Pi Q\Pi).
+}
+\tag{2}
+\]
+They can equivalently be written as
+\[
+\tau=\operatorname{tr}(\Pi Q\Pi),\qquad
+\alpha=\|\Pi Q\Pi\|_F^2,\qquad
+\beta=\operatorname{tr}\big((\Pi Q\Pi)^2\big).
+\]
+
+For each realised pair of logit vectors, set
+\[
+t=M^\top r,\qquad \rho=r^\top r,
+\]
+and
+\[
+\boxed{
+\mu=MQt+\frac{\tau}{V^2}r.
+}
+\tag{3}
+\]
+
+### Theorem 2 — Exact expected gain and curvature: proved
+
+Under the hypotheses above,
+\[
+\boxed{
+\mathbb E[a]
+=
+\lambda V\,
+\mathbb E_F\!\left[u^\top\mu\right].
+}
+\tag{4}
+\]
+
+The curvature is
+\[
+\boxed{
+\begin{aligned}
+\mathbb E[b]
+={}&\lambda^2V^2\,\mathbb E_F\Bigg[
+\mu^\top H\mu\\
+&\quad+\frac1{V^2}\Big\{
+\rho\,\operatorname{tr}\!\left(HMQ\Pi Q^\top M^\top\right)
++\left(t^\top Q^\top\Pi Qt\right)\operatorname{tr}H\\
+&\hspace{112pt}
++2r^\top HMQ\Pi Qt
+\Big\}\\
+&\quad+\frac1{V^4}\Big\{
+\alpha\rho\,\operatorname{tr}H
++\beta\,r^\top Hr
+\Big\}
+\Bigg].
+\end{aligned}
+}
+\tag{5}
+\]
+
+Every quantity inside these expectations is a deterministic function of \(F\) and the fixed tape. **All other Gaussian degrees of freedom have been integrated exactly.**
+
+The two fourth-moment traces \(\alpha,\beta\) are distinct for nonsymmetric \(Q\). Also, the cross term contains
+\[
+MQ\Pi Qt,
+\]
+with no transpose on either occurrence of \(Q\).
+
+### The stronger conditional covariance identity
+
+Let
+\[
+Y=RQR^\top r.
+\]
+Then
+\[
+\mathbb E[Y\mid F]=\mu,
+\]
+and, defining
+\[
+\kappa=t^\top Q^\top\Pi Qt,\qquad
+c_0=MQ\Pi Qt,
+\]
+we have
+\[
+\boxed{
+\begin{aligned}
+\operatorname{Cov}(Y\mid F)
+={}&
+\frac1{V^2}
+\left[
+\rho\,MQ\Pi Q^\top M^\top
++\kappa I_K+c_0r^\top+rc_0^\top
+\right]\\
+&+\frac1{V^4}
+\left[
+\alpha\rho I_K+\beta rr^\top
+\right].
+\end{aligned}
+}
+\tag{6}
+\]
+Thus (5) is the mean–covariance decomposition
+\[
+\mathbb E[b\mid F]
+=
+\lambda^2V^2
+\left[
+\mu^\top H\mu+
+\operatorname{tr}\!\left(H\operatorname{Cov}(Y\mid F)\right)
+\right].
+\]
+
+## 3. Complete proof of the conditional moment formula
+
+It is useful to prove a more general Gaussian lemma once.
+
+### Lemma 3 — Arbitrary residual covariance: proved
+
+Let \(M,Q,r\) be deterministic. Let \(\Xi\in\mathbb R^{K\times V}\) have independent centered Gaussian rows with an arbitrary covariance
+\[
+C=C^\top\succeq0,
+\]
+possibly singular. Put
+\[
+R=M+\Xi,\qquad t=M^\top r,\qquad \rho=r^\top r,
+\]
+and define
+\[
+\tau_C=\operatorname{tr}(QC),\quad
+\alpha_C=\operatorname{tr}(QCQ^\top C),\quad
+\beta_C=\operatorname{tr}(QCQC).
+\]
+
+For \(Y=RQR^\top r\),
+\[
+\mathbb EY=MQt+\tau_Cr
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+\operatorname{Cov}(Y)
+={}&
+\rho\,MQCQ^\top M^\top
++\left(t^\top Q^\top CQt+\alpha_C\rho\right)I_K\\
+&+(MQCQt)r^\top+r(MQCQt)^\top
++\beta_Crr^\top.
+\end{aligned}
+}
+\tag{7}
+\]
+
+**Proof.**
+
+#### Gaussian moments
+
+For centered jointly Gaussian scalar variables,
+\[
+\mathbb E[X_1X_2X_3]=0,
+\]
+and
+\[
+\mathbb E[X_1X_2X_3X_4]
+=
+\mathbb E[X_1X_2]\mathbb E[X_3X_4]
++\mathbb E[X_1X_3]\mathbb E[X_2X_4]
++\mathbb E[X_1X_4]\mathbb E[X_2X_3].
+\tag{8}
+\]
+
+For completeness, write the variables as linear combinations of independent standard normals and expand. For independent standard normals, any monomial having an odd exponent has expectation zero. The remaining degree-four cases use
+\[
+\mathbb E[g^2]=1,\qquad \mathbb E[g^4]=3,
+\]
+which follow by integration by parts against the standard Gaussian density. The three pairings in (8) give exactly these values. This also proves (8) for singular Gaussian laws.
+
+Write \(\xi_i\) for row \(i\) of \(\Xi\), viewed as a column vector. Independence of rows gives
+\[
+\mathbb E[\xi_i\xi_j^\top]=\delta_{ij}C.
+\]
+Consequently,
+\[
+\mathbb E[\xi_i^\top Q\xi_j]
+=
+\tau_C\delta_{ij}.
+\tag{9}
+\]
+
+Expanding the two quadratic forms and applying (8) gives
+\[
+\boxed{
+\begin{aligned}
+\mathbb E[
+(\xi_i^\top Q\xi_j)
+(\xi_k^\top Q\xi_\ell)]
+={}&
+\tau_C^2\delta_{ij}\delta_{k\ell}\\
+&+\alpha_C\delta_{ik}\delta_{j\ell}
++\beta_C\delta_{i\ell}\delta_{jk}.
+\end{aligned}
+}
+\tag{10}
+\]
+For example, the second pairing contracts the entries of \(Q\) as
+\[
+\sum_{a,b,c,d}Q_{ab}Q_{cd}C_{ac}C_{bd}
+=
+\operatorname{tr}(QCQ^\top C),
+\]
+whereas the third pairing gives \(\operatorname{tr}(QCQC)\).
+
+#### Constant, linear, and quadratic parts
+
+Expand
+\[
+Y=MQt+L_1+L_2+Z_2,
+\]
+where
+\[
+L_1=MQ\Xi^\top r,\qquad
+L_2=\Xi Qt,\qquad
+Z_2=\Xi Q\Xi^\top r.
+\]
+
+Equation (9) gives
+\[
+\mathbb EZ_2=\tau_Cr,
+\]
+so the asserted mean follows.
+
+The linear terms have covariances
+\[
+\mathbb E[L_1L_1^\top]
+=
+\rho\,MQCQ^\top M^\top,
+\]
+\[
+\mathbb E[L_2L_2^\top]
+=
+(t^\top Q^\top CQt)I_K,
+\]
+and
+\[
+\mathbb E[L_1L_2^\top]
+=
+(MQCQt)r^\top.
+\tag{11}
+\]
+
+For the last identity, its \((i,k)\) entry is
+\[
+\sum_jr_j\,
+\mathbb E[(m_i^\top Q\xi_j)(\xi_k^\top Qt)]
+=
+r_km_i^\top QCQt.
+\]
+
+Contracting (10) with \(r_jr_\ell\) gives
+\[
+\operatorname{Cov}(Z_2)
+=
+\alpha_C\rho I_K+\beta_Crr^\top.
+\tag{12}
+\]
+The linear terms and centered quadratic term have zero cross covariance, because the relevant Gaussian third moments vanish.
+
+Adding (11), its transpose, and (12) proves (7). ∎
+
+### Proof of Theorem 2
+
+Condition on \(F\). The quantities \(u,r,H,M\) are then fixed, and Proposition 1 permits Lemma 3 with
+\[
+C=\frac{\Pi}{V^2}.
+\]
+In particular,
+\[
+\tau_C=\frac{\tau}{V^2},\qquad
+\alpha_C=\frac{\alpha}{V^4},\qquad
+\beta_C=\frac{\beta}{V^4}.
+\]
+This proves (3) and (6).
+
+For any random vector with mean \(\mu\), covariance \(\Sigma\), and fixed symmetric \(H\),
+\[
+\mathbb E[Y^\top HY]=\mu^\top H\mu+\operatorname{tr}(H\Sigma),
+\]
+by expanding \(Y=\mu+(Y-\mu)\). Contracting (6), multiplying by the required powers of \(\lambda V\), and applying the tower property proves (4)–(5). ∎
+
+### Integrability and explicit bounds: proved
+
+For a softmax probability vector \(p\),
+\[
+\|p-e_y\|^2\leq2,\qquad 0\preceq H\preceq\frac12I_K.
+\tag{13}
+\]
+Indeed,
+\[
+x^\top Hx
+=
+\sum_{i<j}p_ip_j(x_i-x_j)^2
+\leq
+2\sum_i p_i(1-p_i)x_i^2
+\leq\frac12\|x\|^2.
+\]
+
+Therefore
+\[
+|a|
+\leq
+2|\lambda|V\|Q\|_{\mathrm{op}}\|R\|_F^2,
+\]
+and
+\[
+0\leq b
+\leq
+\lambda^2V^2\|Q\|_{\mathrm{op}}^2\|R\|_F^4.
+\]
+The independent Gaussian entries give
+\[
+\mathbb E\|R\|_F^2=\frac KV,
+\qquad
+\mathbb E\|R\|_F^4
+=
+\frac{KV(KV+2)}{V^4}.
+\]
+Thus
+\[
+\boxed{
+\mathbb E|a|
+\leq2|\lambda|K\|Q\|_{\mathrm{op}},
+}
+\]
+\[
+\boxed{
+\mathbb Eb
+\leq
+\lambda^2\|Q\|_{\mathrm{op}}^2
+\left(K^2+\frac{2K}{V}\right).
+}
+\tag{14}
+\]
+These bounds justify the conditional expectations and tower operations above. The same pointwise bounds also imply finite second moments of \(a,b\), since Gaussian moments of every fixed order are finite.
+
+## 4. An \(O(K)\) formula for implementation
+
+The coordinate-free formulas should not be implemented by constructing \(M\), \(H\), or their large products. The conditioned feature span has dimension at most two.
+
+Choose \(U\) as in Proposition 1 and define
+\[
+Z=VRU\in\mathbb R^{K\times d}.
+\]
+Its entries are independent \(N(0,1)\), and
+\[
+M=\frac1VZU^\top,
+\]
+\[
+f_H=\frac1VZ\,U^\top h_H,\qquad
+f_T=\frac1VZ\,U^\top h_T.
+\tag{15}
+\]
+
+Moreover, \(Z\) is determined by the observed logits. If \(B_0=U^\top X\), then, for \(d>0\),
+\[
+Z=VF B_0^\top(B_0B_0^\top)^{-1}.
+\]
+Thus using \(Z\) introduces no additional Gaussian randomness beyond \(F\).
+
+### Proposition 4 — Compact formula: proved
+
+Precompute four \(d\times d\) matrices:
+\[
+\boxed{
+\begin{aligned}
+q&=U^\top QU,\\
+S&=U^\top Q\Pi Q^\top U,\\
+T&=U^\top Q^\top\Pi QU,\\
+D&=U^\top Q\Pi QU,
+\end{aligned}
+}
+\tag{16}
+\]
+and the three scalars \(\tau,\alpha,\beta\) from (2).
+
+For a logit draw, compute
+\[
+w=Z^\top r,\qquad \rho=r^\top r,
+\]
+\[
+L=Z^\top HZ,\qquad c=Z^\top Hr,
+\]
+\[
+\chi=r^\top Hr,\qquad \theta=\operatorname{tr}H.
+\]
+
+Then
+\[
+\boxed{
+\mathbb E[a\mid F]
+=
+\frac{\lambda}{V}
+\left[
+u^\top Zqw+\tau\,u^\top r
+\right].
+}
+\tag{17}
+\]
+Also,
+\[
+\boxed{
+\begin{aligned}
+\mathbb E[b\mid F]
+=
+\frac{\lambda^2}{V^2}\Big[
+&(qw)^\top L(qw)
++2c^\top(\tau q+D)w\\
+&+(\tau^2+\beta)\chi
++\rho\,\operatorname{tr}(LS)
++(w^\top Tw+\alpha\rho)\theta
+\Big].
+\end{aligned}
+}
+\tag{18}
+\]
+
+**Proof.** From (15),
+\[
+t=\frac1VUw,
+\qquad
+\mu=\frac1{V^2}(Zqw+\tau r).
+\]
+Substituting these identities into (5) gives
+\[
+\begin{aligned}
+\mathbb E[b\mid F]
+=\frac{\lambda^2}{V^2}\Big[
+&(Zqw+\tau r)^\top H(Zqw+\tau r)\\
+&+\rho\operatorname{tr}(LS)
++(w^\top Tw+\alpha\rho)\theta
++2c^\top Dw+\beta\chi
+\Big].
+\end{aligned}
+\]
+Expanding the first term proves (18). Equation (17) follows identically from (4). ∎
+
+### Preprocessing without dense matrix products: proved
+
+Put
+\[
+P_1=QU,\qquad P_2=Q^\top U.
+\]
+The coefficients satisfy
+\[
+\boxed{
+\begin{aligned}
+S&=P_2^\top P_2-qq^\top,\\
+T&=P_1^\top P_1-q^\top q,\\
+D&=P_2^\top P_1-q^2,\\
+\tau&=\operatorname{tr}Q-\operatorname{tr}q,
+\end{aligned}
+}
+\tag{19}
+\]
+and
+\[
+\boxed{
+\alpha
+=
+\|Q\|_F^2-\|P_1\|_F^2-\|P_2\|_F^2+\|q\|_F^2,
+}
+\tag{20}
+\]
+\[
+\boxed{
+\beta
+=
+\operatorname{tr}(Q^2)
+-2\operatorname{tr}(P_2^\top P_1)
++\operatorname{tr}(q^2).
+}
+\tag{21}
+\]
+
+**Proof.** Substitute \(\Pi=I-UU^\top\) to obtain (19). For the remaining identities, express \(Q\) in an orthonormal basis beginning with \(U\):
+\[
+Q\sim
+\begin{pmatrix}
+q&B\\
+C&D_\perp
+\end{pmatrix}.
+\]
+Then
+\[
+\alpha=\|D_\perp\|_F^2,
+\qquad
+\beta=\operatorname{tr}(D_\perp^2).
+\]
+The Frobenius norm decomposes into the squared norms of the four blocks, while
+\[
+\operatorname{tr}(Q^2)
+=
+\operatorname{tr}(q^2)+2\operatorname{tr}(BC)
++\operatorname{tr}(D_\perp^2).
+\]
+Also
+\[
+P_2^\top P_1=q^2+BC.
+\]
+These identities give (20)–(21). ∎
+
+In particular,
+\[
+\operatorname{tr}(Q^2)=\sum_{i,j}Q_{ij}Q_{ji}
+\]
+can be evaluated in \(O(V^2)\); computing \(Q^2\) is unnecessary.
+
+### Evaluation without constructing \(H\): proved
+
+Let \(p=\operatorname{softmax}(f_H)\), and let \(z_i^\top\) be row \(i\) of \(Z\). Then
+\[
+\bar z=\sum_i p_i z_i,
+\]
+\[
+L=\sum_i p_i z_i z_i^\top-\bar z\bar z^\top,
+\]
+\[
+c=\sum_i p_i z_i r_i-\bar z(p^\top r),
+\]
+\[
+\chi=\sum_i p_i r_i^2-(p^\top r)^2,
+\qquad
+\theta=1-\sum_i p_i^2.
+\tag{22}
+\]
+These follow directly from \(H=\operatorname{diag}(p)-pp^\top\).
+
+For general rank \(d\), the costs are
+\[
+O(V^2d+Vd^2+d^3)
+\]
+for dense preprocessing and
+\[
+O(Kd^2+d^3)
+\]
+per logit draw. Since here \(d\leq2\),
+\[
+\boxed{
+\text{preprocessing }O(V^2),\qquad
+\text{each draw }O(K).
+}
+\]
+For \(N\) outer draws, the total is \(O(V^2+NK)\).
+
+After preprocessing, all tape dependence is contained in four \(d\times d\) matrices, three scalars, and the two projected feature vectors in (15).
+
+## 5. Required check: \(h_H=h_T\), \(Q=I/V\)
+
+Assume first that \(h_H=h_T=h\neq0\), and define
+\[
+v=\frac{\|h\|^2}{V^2},
+\qquad
+z=\frac{Rh}{\sqrt v}\sim N(0,I_K).
+\]
+Then
+\[
+f_H=f_T=\sqrt v\,z.
+\]
+Write
+\[
+p=\operatorname{softmax}(\sqrt v\,z),\qquad
+r=p-e_y,\qquad H=\operatorname{diag}(p)-pp^\top.
+\]
+
+Rotating the hidden coordinates so that the first direction is \(h/\|h\|\) gives
+\[
+V^2RR^\top=zz^\top+W,
+\]
+where
+\[
+W\sim\operatorname{Wishart}(V-1,I_K),\qquad W\perp z.
+\]
+Here, for every integer \(n\geq0\), \(\operatorname{Wishart}(n,I_K)\) means
+\[
+W=\sum_{\ell=1}^{n}x_\ell x_\ell^\top,
+\qquad x_\ell\stackrel{\mathrm{iid}}{\sim}N(0,I_K);
+\]
+this includes singular Wishart matrices and \(W=0\) when \(n=0\).
+
+Define
+\[
+G=\frac{zz^\top+W}{V}.
+\]
+The original normalization gives
+\[
+RQR^\top=\frac{G}{V^2},
+\qquad
+\dot f=-\frac{\lambda}{V}Gr.
+\]
+Therefore
+\[
+\boxed{
+\mathbb E[a]=\frac{\lambda}{V}\mathbb E[r^\top Gr],
+\qquad
+\mathbb E[b]=\frac{\lambda^2}{V^2}\mathbb E[r^\top GHGr].
+}
+\tag{23}
+\]
+
+### Proposition 5 — Exact finite-\(V\) expansion: proved
+
+Define the following scalar functions of \(z\):
+\[
+s=\|r\|^2,\qquad t=z^\top r,\qquad
+g=z^\top Hr,
+\]
+\[
+\delta=r^\top Hr,\qquad
+\zeta=z^\top Hz,\qquad
+\theta=\operatorname{tr}H.
+\]
+
+Then
+\[
+\boxed{
+\mathbb E[r^\top Gr]
+=
+A(v)+\frac{J(v)}V,
+}
+\tag{24}
+\]
+where
+\[
+\boxed{
+A(v)=\mathbb E_z[s],
+\qquad
+J(v)=\mathbb E_z[t^2-s].
+}
+\tag{25}
+\]
+
+Likewise,
+\[
+\boxed{
+\mathbb E[r^\top GHGr]
+=
+B(v)+\frac{D_1(v)}V+\frac{D_2(v)}{V^2},
+}
+\tag{26}
+\]
+where
+\[
+\boxed{
+\begin{aligned}
+B(v)&=\mathbb E_z[\delta],\\
+D_1(v)&=\mathbb E_z[2tg+s\theta-\delta],\\
+D_2(v)&=\mathbb E_z[t^2\zeta-2tg-s\theta].
+\end{aligned}
+}
+\tag{27}
+\]
+
+These are exact identities. If \(v\) changes with \(V\), the coefficients are evaluated at that changing \(v\); no fixed-\(v\) assumption is needed for the identities.
+
+**Proof.** Put \(n=V-1\). We have
+\[
+\mathbb EW=nI_K.
+\]
+For every fixed symmetric \(H\),
+\[
+\boxed{
+\mathbb E[WHW]
+=
+n(n+1)H+n\operatorname{tr}(H)I_K.
+}
+\tag{28}
+\]
+Indeed, in
+\[
+WHW=\sum_{\ell,m}x_\ell x_\ell^\top Hx_mx_m^\top,
+\]
+the \(n(n-1)\) terms with \(\ell\neq m\) each have expectation \(H\). The \(n\) diagonal terms satisfy
+\[
+\mathbb E[xx^\top Hxx^\top]
+=
+2H+\operatorname{tr}(H)I_K
+\]
+by the three Gaussian pairings.
+
+Condition on \(z\), so \(r,H\) are fixed. Then
+\[
+\mathbb E_W[r^\top Gr]
+=
+\frac{t^2+ns}{V}
+=
+s+\frac{t^2-s}{V}.
+\]
+Similarly,
+\[
+\mathbb E_W[r^\top GHGr]
+=
+\frac{
+t^2\zeta+2ntg+n(n+1)\delta+ns\theta
+}{V^2}.
+\]
+Substituting
+\[
+n=V-1,\qquad n(n+1)=V^2-V
+\]
+gives
+\[
+\boxed{
+\mathbb E_W[r^\top GHGr]
+=
+\delta
++\frac{2tg+s\theta-\delta}{V}
++\frac{t^2\zeta-2tg-s\theta}{V^2}.
+}
+\tag{29}
+\]
+Taking expectation over \(z\) proves (24)–(27). ∎
+
+### Additional probability-only formulas: proved
+
+Let
+\[
+S_j=\sum_{i=1}^Kp_i^j.
+\]
+Then
+\[
+\boxed{
+A(v)=1-\frac2K+\mathbb ES_2,
+}
+\tag{30}
+\]
+\[
+\boxed{
+J(v)
+=
+v\,\mathbb E\!\left[1-S_2-6S_3+6S_2^2\right],
+}
+\tag{31}
+\]
+and
+\[
+\boxed{
+B(v)
+=
+\mathbb E\!\left[
+S_3-S_2^2+\frac{1-S_2}{K}
+\right].
+}
+\tag{32}
+\]
+Thus the explicit Gaussian factors in \(J\) can themselves be removed by integration by parts.
+
+**Proof.** Permutation symmetry of \(z\) implies
+\[
+\mathbb Ep_y=\frac1K.
+\]
+Since
+\[
+\|r\|^2=1-2p_y+S_2,
+\]
+this proves (30).
+
+Also,
+\[
+r^\top Hr
+=
+S_3-S_2^2+p_y-3p_y^2+2p_yS_2.
+\]
+By exchangeability,
+\[
+\mathbb Ep_y^2=\frac{\mathbb ES_2}{K},
+\qquad
+\mathbb E[p_yS_2]=\frac{\mathbb ES_2}{K},
+\]
+which proves (32).
+
+For (31), Gaussian integration by parts twice gives
+\[
+\mathbb E[z_i z_j\phi(z)]
+=
+\delta_{ij}\mathbb E[\phi(z)]
++\mathbb E[\partial_{z_i}\partial_{z_j}\phi(z)].
+\]
+Apply this to \(\phi=r_i r_j\), sum over \(i,j\), and use
+\[
+\partial_{z_i}=\sqrt v\,\partial_{f_i}.
+\]
+Then
+\[
+J(v)
+=
+v\,\mathbb E\sum_{i,j}
+\partial_{f_i}\partial_{f_j}(r_i r_j).
+\]
+Because \(D_fr=H\), the product rule yields
+\[
+\sum_{i,j}\partial_{f_i}\partial_{f_j}(r_i r_j)
+=
+(\operatorname{tr}H)^2+\operatorname{tr}(H^2)
++2r^\top\nabla_f\operatorname{tr}H.
+\]
+Now
+\[
+\operatorname{tr}H=1-S_2,\qquad
+\operatorname{tr}(H^2)=S_2-2S_3+S_2^2,
+\]
+and
+\[
+\nabla_f\operatorname{tr}H=-2Hp.
+\]
+Furthermore,
+\[
+p^\top Hp=S_3-S_2^2.
+\]
+The expected coordinates of \(Hp\) are equal by exchangeability and sum to zero because \(\mathbf1^\top H=0\). Hence
+\[
+\mathbb E[e_y^\top Hp]=0,
+\]
+so
+\[
+\mathbb E[r^\top Hp]
+=
+\mathbb E[S_3-S_2^2].
+\]
+Substitution gives (31).
+
+All integrations by parts are justified: each fixed-order softmax derivative is a bounded polynomial in the probabilities, and the remaining Gaussian factors have polynomial growth. ∎
+
+## 6. The zero-logit check and the vocabulary-size effect
+
+### Proposition 6 — Exact zero-logit values: proved
+
+The preceding coefficients extend to \(v=0\), with
+\[
+\boxed{
+A(0)=\frac{K-1}{K},\qquad J(0)=0,
+}
+\]
+\[
+\boxed{
+B(0)=\frac{K-1}{K^2},\qquad
+D_1(0)=\frac{K-1}{K},\qquad
+D_2(0)=0.
+}
+\tag{33}
+\]
+Consequently,
+\[
+\boxed{
+\mathbb E[r^\top GHGr]
+=
+\frac{K-1}{K^2}\left(1+\frac KV\right).
+}
+\tag{34}
+\]
+
+**Proof.** At zero logits,
+\[
+p=\frac1K\mathbf1,\qquad
+r=p-e_y,\qquad
+H=\frac1K\left(I_K-\frac1K\mathbf1\mathbf1^\top\right).
+\]
+Thus
+\[
+s=\frac{K-1}{K},\qquad
+\delta=\frac{s}{K},\qquad
+\theta=\frac{K-1}{K}.
+\]
+For a standard Gaussian \(z\),
+\[
+\mathbb Et^2=s,\qquad
+\mathbb E[tg]=\delta,
+\]
+and the fourth-moment identity gives
+\[
+\mathbb E[t^2\zeta]=s\theta+2\delta.
+\]
+Equations (25) and (27) now yield (33).
+
+When \(h=0\), choose any unit hidden direction to split the Gaussian readout into \(z\) and \(W\). The logits remain \(0=\sqrt v\,z\), so this proves the formulas directly at \(v=0\). ∎
+
+For \(K\geq2\), replacing \(G\) by its mean \(I_K\) predicts only
+\[
+r^\top Hr=\frac{K-1}{K^2}.
+\]
+The omitted term divided by that mean-Gram prediction is exactly
+\[
+\boxed{\frac KV.}
+\tag{35}
+\]
+This is an exact mechanism for a discrepancy growing linearly with vocabulary size.
+
+### A necessary distinction about “sampling bias”: proved
+
+At fixed \(V\), independently sampling the stated \(R\) and averaging the exact quantities \(a,b\) is unbiased:
+\[
+\mathbb E\!\left[\frac1N\sum_{j=1}^N a(R_j)\right]=\mathbb Ea,
+\qquad
+\mathbb E\!\left[\frac1N\sum_{j=1}^N b(R_j)\right]=\mathbb Eb.
+\]
+This follows immediately from linearity of expectation.
+
+The conditional formulas are a Rao–Blackwell reduction:
+\[
+\operatorname{Var}(\mathbb E[a\mid F])
+\leq \operatorname{Var}(a),
+\qquad
+\operatorname{Var}(\mathbb E[b\mid F])
+\leq \operatorname{Var}(b).
+\tag{36}
+\]
+Indeed, each inequality follows from
+\[
+\operatorname{Var}(X)
+=
+\operatorname{Var}(\mathbb E[X\mid F])
++\mathbb E[\operatorname{Var}(X\mid F)].
+\]
+
+Therefore the stated model does not, by itself, imply an intrinsic bias from readout Monte Carlo. A particle-width substitution or omission of covariance terms can change the expected answer. Equation (35) quantifies one such effect exactly, but \(K=50304\) alone does not determine the reported value near \(970\).
+
+## 7. Positivity and degenerate cases
+
+### Proposition 7 — Covariance positivity: proved
+
+For arbitrary \(Q\),
+\[
+\boxed{
+\alpha+\beta
+=
+2\|\operatorname{sym}(\Pi Q\Pi)\|_F^2,
+\qquad
+\alpha-\beta
+=
+2\|\operatorname{skew}(\Pi Q\Pi)\|_F^2.
+}
+\tag{37}
+\]
+In particular,
+\[
+\alpha\geq|\beta|.
+\]
+
+**Proof.** Write \(D_\perp=\Pi Q\Pi=S_\perp+A_\perp\), where \(S_\perp\) is symmetric and \(A_\perp\) is skew-symmetric. These parts are orthogonal in the Frobenius inner product, so
+\[
+\alpha=\|S_\perp\|_F^2+\|A_\perp\|_F^2,
+\]
+while
+\[
+\beta=\operatorname{tr}(D_\perp^2)
+=\|S_\perp\|_F^2-\|A_\perp\|_F^2.
+\]
+Adding and subtracting proves (37). ∎
+
+The quadratic residual contribution to (18) can thus be written
+\[
+\boxed{
+\alpha\rho\theta+\beta\chi
+=
+\alpha(\rho\theta-\chi)
++2\|\operatorname{sym}(\Pi Q\Pi)\|_F^2\chi.
+}
+\tag{38}
+\]
+Both terms are nonnegative because \(H\succeq0\) and
+\[
+\rho I_K-rr^\top\succeq0,
+\]
+which implies
+\[
+\rho\theta-\chi
+=
+\operatorname{tr}\!\left(H(\rho I_K-rr^\top)\right)\geq0.
+\]
+
+More generally, (6) is a covariance matrix, so
+\[
+\boxed{
+\mathbb E[b\mid F]
+-
+\lambda^2V^2\mu^\top H\mu
+=
+\lambda^2V^2\operatorname{tr}\!\left(H\operatorname{Cov}(Y\mid F)\right)
+\geq0.
+}
+\tag{39}
+\]
+Replacing the random update by its conditional mean therefore discards a nonnegative curvature contribution.
+
+The formulas include the following cases:
+
+- **\(K=1\):** \(r=u=0\) and \(H=0\), so \(a=b=0\).
+- **\(d=0\):** both feature vectors vanish; \(M=0\), and all expectations are closed-form trace expressions with no remaining Gaussian integral.
+- **\(d=V\):** \(\Pi=0\); conditioning fixes the whole readout.
+- **Symmetric \(Q\):** \(\alpha=\beta\) and \(S=T=D\) in (16).
+- **Skew-symmetric \(Q\), with \(u=r\):** the gain is identically zero, since \(r^\top RQR^\top r=0\).
+
+Each statement follows directly from the displayed definitions and identities.
+
+## 8. Stronger general results
+
+Two extensions give more than the requested scalar expectations.
+
+### 8.1 Multiple conditioned features and arbitrary residual functions: proved
+
+Replace the two columns of \(X\) by any finite family of deterministic feature vectors. Let \(d\) be their span dimension and let \(\Pi\) project onto its orthogonal complement.
+
+Proposition 1 and Lemma 3 apply unchanged. Hence the same conditional formulas hold for any vectors \(u,r\) and symmetric matrix \(H\) that are measurable functions of those conditioned logits, provided the relevant moments are finite.
+
+**Proof.** The orthogonal decomposition in Proposition 1 uses only the column space of \(X\), not its number of columns. After conditioning, Lemma 3 treats \(u,r,H\) as fixed. ∎
+
+Thus softmax is needed for the specific residual and Hessian, the bounds in (13), and the efficient diagonal-minus-rank-one contractions. It is not needed for the Gaussian integration theorem itself.
+
+### 8.2 Full cross moments for several updates: proved
+
+Under Lemma 3’s hypotheses, let
+\[
+Y_1=RQ_1R^\top r,\qquad
+Y_2=RQ_2R^\top s.
+\]
+Define
+\[
+t_1=M^\top r,\qquad t_2=M^\top s,
+\]
+\[
+\mu_1=MQ_1t_1+\operatorname{tr}(Q_1C)r,
+\]
+\[
+\mu_2=MQ_2t_2+\operatorname{tr}(Q_2C)s.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\mathbb E[Y_1Y_2^\top]
+={}&\mu_1\mu_2^\top\\
+&+(r^\top s)\,MQ_1CQ_2^\top M^\top\\
+&+\Big[
+t_1^\top Q_1^\top CQ_2t_2
++(r^\top s)\operatorname{tr}(Q_1CQ_2^\top C)
+\Big]I_K\\
+&+(MQ_1CQ_2t_2)r^\top
++s(MQ_2CQ_1t_1)^\top\\
+&+\operatorname{tr}(Q_1CQ_2C)\,sr^\top.
+\end{aligned}
+}
+\tag{40}
+\]
+
+**Proof.** Expand each \(Y_i\) into its constant, linear, and centered quadratic parts as in Lemma 3. The two linear–linear direct pairings give
+\[
+(r^\top s)MQ_1CQ_2^\top M^\top,
+\qquad
+(t_1^\top Q_1^\top CQ_2t_2)I_K.
+\]
+The two crossed linear pairings give
+\[
+(MQ_1CQ_2t_2)r^\top,
+\qquad
+s(MQ_2CQ_1t_1)^\top.
+\]
+All linear–quadratic pairings vanish.
+
+For the quadratic terms, the fourth-moment identity gives
+\[
+\begin{aligned}
+&\operatorname{Cov}
+\big((\Xi Q_1\Xi^\top)_{ij},
+     (\Xi Q_2\Xi^\top)_{k\ell}\big)\\
+&\qquad=
+\operatorname{tr}(Q_1CQ_2^\top C)\delta_{ik}\delta_{j\ell}
++\operatorname{tr}(Q_1CQ_2C)\delta_{i\ell}\delta_{jk}.
+\end{aligned}
+\]
+Contracting with \(r_js_\ell\) supplies the remaining terms in (40). ∎
+
+This integrates the curvature of a sum of updates
+\[
+\sum_j RQ_jR^\top r_j
+\]
+by summing all corresponding cross moments. Shared-readout cross terms are retained exactly.
+
+### 8.3 The outer Gaussian dimension can be reduced further: proved
+
+Define the class-centering projector
+\[
+J_K=I_K-\frac1K\mathbf1\mathbf1^\top.
+\]
+For softmax cross-entropy,
+\[
+r(f+c\mathbf1)=r(f),\qquad
+H(f+c\mathbf1)=H(f),
+\]
+\[
+\mathbf1^\top r=0,\qquad H\mathbf1=0.
+\]
+Consequently, \(a,b\) depend on \(R\) only through \(J_KR\).
+
+**Proof.** Put \(R_c=J_KR\). Shift invariance gives the same residuals and Hessian from \(R_ch_H,R_ch_T\). Since \(R^\top r=R_c^\top r\),
+\[
+RQR^\top r-R_cQR_c^\top r
+=
+(I_K-J_K)RQR_c^\top r,
+\]
+which is a multiple of \(\mathbf1\). Both \(u^\top\) and \(H\) annihilate that difference. Hence
+\[
+a=\lambda V\,u^\top R_cQR_c^\top r,
+\]
+\[
+b=\lambda^2V^2(R_cQR_c^\top r)^\top H(R_cQR_c^\top r).
+\]
+
+The classwise common component \((I_K-J_K)R\) is independent of \(J_KR\), by the same Gaussian orthogonal-projection argument used earlier. It can therefore be integrated out completely.
+
+Equivalently, the scalar formulas (4)–(5) are invariant under \(M\mapsto J_KM\): \(M^\top r\) is unchanged, and all remaining changes are annihilated by \(u^\top\) or \(H\). Thus the conditional answers already depend only on the centered logits \(J_KF\). ∎
+
+The intrinsic dimension of the remaining Gaussian integral is therefore
+\[
+\boxed{
+d(K-1)\leq2(K-1),
+}
+\tag{41}
+\]
+with \(d=\dim\operatorname{span}(h_H,h_T)\). This preserves the realised nonzero-logit residual while integrating out even the common classwise Gaussian component.

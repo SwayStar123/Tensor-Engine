@@ -1,0 +1,1382 @@
+## 1. Verdict and the distinction that matters
+
+**Proved — The proposed completeness statement is false.** It fails under both interpretations of “rational relation”:
+
+1. **A fixed rational linear relation**
+   \[
+   \sum_i c_iF_i=0,\qquad c_i\in\mathbb Q.
+   \]
+   Normalization and attention introduce identities beyond the stated activation identities. Canonicalizing their arguments as multisets does not capture all of them.
+
+2. **A polynomial or rational-function relation**
+   \[
+   P(F_1,\ldots,F_N)=0,\qquad P\in\mathbb Q[X_1,\ldots,X_N].
+   \]
+   Even a single tanh layer with pairwise nonparallel ridge directions can have additional relations.
+
+There are, however, strong exact replacements:
+
+- At finite width, **the almost-sure rational relations are exactly the analytic functional identities of the program**.
+- For one fresh Gaussian ridge layer, **all constant linear relations can be classified explicitly**. The classification is stronger than the proposed nonparallel-direction criterion.
+- For one tanh ridge layer, **all polynomial relations have an explicit integer-lattice characterization**.
+- Under an explicit effective-field hypothesis, **identities of the entire finite network are decidable**, including normalization and attention. The procedure is a theoretical exact algorithm; no claim of practical complexity is needed.
+- An NNGP kernel determines limiting **linear** relations. It cannot generally decide whether a limiting relation was already exact at finite width.
+
+I use exact GELU,
+\[
+\operatorname{GELU}(t)=t\Phi(t),
+\]
+throughout.
+
+---
+
+# 2. Exact counterexamples
+
+## 2.1 Normalization already gives additional linear identities
+
+**Proved.** Consider normalization without learned affine parameters, a permitted special case.
+
+Write
+\[
+\operatorname{RMS}_\varepsilon(x)
+=\frac{x}{\sqrt{\varepsilon+\|x\|^2/m}},
+\]
+and
+\[
+\operatorname{LN}_\varepsilon(x)
+=\frac{x-\bar x\mathbf1}
+{\sqrt{\varepsilon+m^{-1}\|x-\bar x\mathbf1\|^2}},
+\qquad
+\bar x=\frac1m\sum_{j=1}^m x_j.
+\]
+
+Then, for every \(m\ge1\), every \(\varepsilon>0\), and every \(x,c\),
+
+\[
+\operatorname{RMS}_\varepsilon(-x)
+=-\operatorname{RMS}_\varepsilon(x),
+\tag{2.1}
+\]
+
+\[
+\operatorname{LN}_\varepsilon(x+c\mathbf1)
+=\operatorname{LN}_\varepsilon(x),
+\tag{2.2}
+\]
+
+\[
+\sum_{j=1}^m\operatorname{LN}_\varepsilon(x)_j=0.
+\tag{2.3}
+\]
+
+At width one,
+
+\[
+\boxed{\operatorname{LN}_\varepsilon(x)=0.}
+\tag{2.4}
+\]
+
+**Proof.** Equation (2.1) follows because the squared norm is unchanged by negation. For (2.2), the mean changes from \(\bar x\) to \(\bar x+c\), so the centered numerator and its squared norm are unchanged. Summing the centered numerator proves (2.3). At \(m=1\), the centered numerator is \(x-x=0\), proving (2.4). ∎
+
+These identities persist through subsequent shared maps. For example, (2.2) implies
+\[
+\tanh\!\left(W\operatorname{LN}_\varepsilon(x+c\mathbf1)\right)
+=
+\tanh\!\left(W\operatorname{LN}_\varepsilon(x)\right).
+\]
+
+Thus restricting the final atom library to activation outputs does not eliminate the issue: upstream normalization can identify apparently distinct activation arguments.
+
+---
+
+## 2.2 Softmax attention gives additional linear identities at every width
+
+**Proved.** Define
+\[
+A(q;M)
+=
+\frac{\sum_{i=1}^r e^{q^\top k_i/m}v_i}
+{\sum_{i=1}^r e^{q^\top k_i/m}},
+\qquad
+M=\{(k_i,v_i)\}_{i=1}^r,
+\quad r\ge1.
+\]
+
+For every positive integer \(a\),
+\[
+\boxed{A(q;aM)=A(q;M),}
+\tag{2.5}
+\]
+where \(aM\) repeats every key–value pair \(a\) times.
+
+Also, for every common key shift \(u\),
+\[
+\boxed{
+A\bigl(q;\{(k_i+u,v_i)\}_i\bigr)
+=
+A\bigl(q;\{(k_i,v_i)\}_i\bigr).
+}
+\tag{2.6}
+\]
+
+Finally,
+\[
+A(q;\{(k,v)\})=v.
+\tag{2.7}
+\]
+
+**Proof.** In (2.5), numerator and denominator both multiply by \(a\). In (2.6), every summand acquires the same positive factor \(e^{q^\top u/m}\), which cancels. Equation (2.7) follows by cancelling its single exponential. ∎
+
+The multisets in (2.5) are different. Therefore, **multiset canonicalization alone is insufficient**. The replication example can be realized with repeated tokens and fixed masks while keeping the query identical.
+
+These are fixed rational linear relations between attention-output nodes. They hold deterministically, independently of Gaussian initialization.
+
+---
+
+## 2.3 Pairwise nonparallel tanh ridges can be algebraically dependent
+
+**Proved.** Let
+\[
+T_1=\tanh u,\qquad
+T_2=\tanh v,\qquad
+T_3=\tanh(u+v).
+\]
+Then
+\[
+\boxed{
+T_3(1+T_1T_2)-T_1-T_2=0.
+}
+\tag{2.8}
+\]
+
+**Proof.** Substituting
+\[
+\tanh t=\frac{e^{2t}-1}{e^{2t}+1}
+\]
+and using \(e^{2(u+v)}=e^{2u}e^{2v}\) gives
+\[
+\tanh(u+v)
+=\frac{\tanh u+\tanh v}{1+\tanh u\,\tanh v}.
+\]
+The denominator is positive because \(|\tanh u\,\tanh v|<1\). ∎
+
+Now take
+\[
+u=w^\top x,\qquad
+v=w^\top y.
+\]
+If \(x,y\) are linearly independent, the three directions
+\[
+x,\quad y,\quad x+y
+\]
+are pairwise nonparallel.
+
+For embeddings of two distinct tokens, \(x,y\) are linearly independent almost surely when \(m\ge2\): conditional on nonzero \(x\), the line \(\mathbb Rx\) has Gaussian measure zero.
+
+Therefore:
+
+\[
+\boxed{\text{Pairwise nonparallel ridge directions do not imply algebraic independence.}}
+\]
+
+The displayed identity is not a consequence of linearity and oddness alone. For example, replacing tanh by the odd function \(t^3\) preserves those axioms but violates (2.8), already at \(u=v=1\).
+
+---
+
+# 3. The exact general finite-width theorem
+
+## Theorem 1 — Almost-sure relations are precisely analytic identities
+
+**Proved.** Fix:
+
+- a finite graph and a finite width;
+- fixed tokens and masks;
+- nonempty permitted-key sets for every softmax row;
+- positive normalization constants;
+- finitely many independent Gaussian parameters of positive variance.
+
+Let \(\theta\in\mathbb R^D\) collect the actual random weight and embedding entries. Parameter sharing means reusing coordinates of \(\theta\).
+
+Let
+\[
+F_1,\ldots,F_N:\mathbb R^D\to\mathbb R
+\]
+be scalar network coordinates. Define
+\[
+I_F
+=
+\left\{
+P\in\mathbb Q[X_1,\ldots,X_N]:
+P(F_1(\theta),\ldots,F_N(\theta))\equiv0
+\right\}.
+\tag{3.1}
+\]
+
+Then, with probability one, simultaneously for every rational polynomial \(P\),
+
+\[
+\boxed{
+P(F_1(\theta),\ldots,F_N(\theta))=0
+\quad\Longleftrightarrow\quad
+P\in I_F.
+}
+\tag{3.2}
+\]
+
+Thus randomness introduces no accidental rational algebraic relations. The issue is identifying the program’s actual functional identities.
+
+### Proof: analyticity of the program
+
+Every listed primitive is real analytic:
+
+- linear maps, sums, means and residual additions are polynomial;
+- tanh and SiLU are real analytic on \(\mathbb R\);
+- exact GELU is real analytic;
+- \(x\mapsto x^{-1/2}\) is analytic on \((0,\infty)\), and normalization arguments are at least \(\varepsilon>0\);
+- softmax denominators are positive sums of exponentials.
+
+Composition proves that every \(F_i\) is real analytic on \(\mathbb R^D\).
+
+### Lemma 1.1 — Analytic zero sets
+
+**Proved.** A nonzero real-analytic function \(f:\mathbb R^D\to\mathbb R\) has a Lebesgue-null zero set. This is the standard analytic zero-set theorem; Mityagin gives a short reference proof. [arxiv.org](https://arxiv.org/abs/1512.07276?utm_source=chatgpt.com)
+
+Here is the proof needed here.
+
+For \(D=1\), a zero of a nonzero analytic function is isolated: its Taylor expansion factors locally as
+\[
+f(t)=(t-t_0)^k g(t),\qquad g(t_0)\ne0.
+\]
+Hence its zero set is countable.
+
+For the induction step, choose \((x'_0,t_0)\) with \(f(x'_0,t_0)\ne0\). Then
+\[
+g(x')=f(x',t_0)
+\]
+is nonzero analytic. Its zero set is null by induction. Outside that exceptional set, the slice \(t\mapsto f(x',t)\) is nonzero analytic and has a null zero set. Fubini on bounded boxes proves the claim. ∎
+
+A nondegenerate Gaussian has a Lebesgue density. Consequently, each nonidentity \(P(F)\) vanishes with probability zero. There are countably many rational polynomials, so their exceptional sets have a null union. This proves (3.2). ∎
+
+### Consequences
+
+**Proved.**
+
+1. The positive variance scales, including \(\sigma^2/\mathrm{fan\_in}\), do not affect this identity ideal. They change the density but not its full support.
+
+2. Zero-variance parameters can be fixed first; the theorem then applies on the remaining Gaussian support.
+
+3. The theorem holds over any specified countable coefficient field in place of \(\mathbb Q\).
+
+4. For rational expressions, clear denominators. If
+   \[
+   B(F)\not\equiv0,
+   \]
+   then \(B(F)\ne0\) almost surely, and
+   \[
+   \frac{A(F)}{B(F)}=0\text{ a.s.}
+   \quad\Longleftrightarrow\quad
+   A(F)\equiv0.
+   \tag{3.3}
+   \]
+   If \(B(F)\equiv0\), the proposed rational feature is invalid.
+
+5. \(I_F\) is prime. Indeed, if \(P(F)Q(F)\equiv0\) and \(P(F)\not\equiv0\), then \(Q(F)\) vanishes on a nonempty open set and therefore everywhere by analyticity.
+
+### The relevant quantifier
+
+**Proved.** For each *fixed* real coefficient vector, the same zero-one conclusion holds. The simultaneous statement over all rational coefficient vectors follows from countability.
+
+It does not say that a sampled feature matrix has no real relations whose coefficients are chosen after observing that matrix. For example, \(N>m\) vectors in \(\mathbb R^m\) always have a sample-dependent real linear relation. That observation alone does not refute rational genericity.
+
+---
+
+# 4. A complete linear-relation theorem for a Gaussian ridge layer
+
+This is the part of the proposed route that can be made exact—and strengthened.
+
+## 4.1 Setup
+
+**Proved — hypotheses.** Let
+\[
+X\sim N(0,I_d),\qquad
+Z_i=v_i^\top X,\qquad
+Q_{ij}=v_i^\top v_j,
+\quad 1\le i,j\le N.
+\]
+
+Discard zero vectors temporarily. Partition the remaining indices by
+
+\[
+i\sim j
+\quad\Longleftrightarrow\quad
+v_i=v_j\ \text{or}\ v_i=-v_j.
+\tag{4.1}
+\]
+
+For each class \(C\), choose a representative \(u_C\), and write
+\[
+v_i=s_i u_C,\qquad s_i\in\{-1,1\}.
+\]
+
+**The equivalence is exact equality up to sign. It does not merge \(v\) and \(2v\).**
+
+---
+
+## 4.2 Taylor coefficients
+
+**Proved.** Write
+\[
+\tanh t=\sum_{n\ge0}(-1)^n b_n t^{2n+1}.
+\]
+The coefficients satisfy
+\[
+b_0=1,\qquad
+(2n+1)b_n=\sum_{a+b=n-1}b_a b_b
+\quad(n\ge1).
+\tag{4.2}
+\]
+Therefore every \(b_n>0\).
+
+**Proof.** Substitute the series into
+\[
+(\tanh t)'=1-\tanh^2t
+\]
+and compare coefficients. Positivity follows inductively from (4.2). ∎
+
+For SiLU,
+\[
+\operatorname{SiLU}(t)
+=\frac t2+g_{\rm S}(t),
+\qquad
+g_{\rm S}(t)=\frac t2\tanh\frac t2,
+\]
+so
+\[
+g_{\rm S}(t)
+=
+\sum_{n\ge0}
+\frac{(-1)^n b_n}{2^{2n+2}}t^{2n+2}.
+\tag{4.3}
+\]
+
+For exact GELU,
+\[
+\operatorname{GELU}(t)=\frac t2+g_{\rm G}(t),
+\]
+where
+\[
+g_{\rm G}(t)
+=
+\frac1{\sqrt{2\pi}}
+\sum_{n\ge0}
+\frac{(-1)^n}{2^n n!(2n+1)}t^{2n+2}.
+\tag{4.4}
+\]
+
+Equation (4.4) follows by integrating the power series for \(e^{-t^2/2}\) and multiplying by \(t\).
+
+Thus:
+
+- tanh has a nonzero coefficient at every positive odd degree;
+- both \(g_{\rm S}\) and \(g_{\rm G}\) are even and have a nonzero coefficient at every positive even degree.
+
+---
+
+## Lemma 2 — A finite generic-line construction
+
+**Proved.** Suppose \(u_1,\ldots,u_C\in\mathbb R^d\) are nonzero and
+\[
+u_i\ne\pm u_j\qquad(i\ne j).
+\]
+There exists \(w\) for which
+\[
+a_i=u_i^\top w\ne0,
+\qquad
+a_i^2\ne a_j^2.
+\tag{4.5}
+\]
+
+One can choose \(w\) from the explicit finite list
+\[
+w(t)=(1,t,\ldots,t^{d-1}),
+\qquad
+t=0,1,\ldots,C^2(d-1).
+\tag{4.6}
+\]
+
+**Proof.** The forbidden conditions are
+\[
+u_i^\top w(t)=0,\qquad
+(u_i-u_j)^\top w(t)=0,\qquad
+(u_i+u_j)^\top w(t)=0.
+\]
+These are \(C^2\) nonzero polynomials, each of degree at most \(d-1\). Their combined set of real roots has cardinality at most \(C^2(d-1)\). The list (4.6) has one more element. ∎
+
+---
+
+## Lemma 3 — Independence modulo arbitrary polynomials
+
+**Proved.** Let \(h\) be tanh, \(g_{\rm S}\), or \(g_{\rm G}\). Under the hypotheses of Lemma 2, if
+\[
+P(x)+\sum_{i=1}^C d_i h(u_i^\top x)=0
+\qquad\text{for all }x,
+\tag{4.7}
+\]
+where \(P\) is a polynomial, then every \(d_i=0\) and \(P=0\).
+
+**Proof.** Choose \(w\) from Lemma 2 and restrict to \(x=tw\). Choose:
+
+- an odd \(k_0>\deg P\) for tanh;
+- an even \(k_0>\deg P\), \(k_0\ge2\), for either even function.
+
+Comparing coefficients of
+\[
+t^{k_0},t^{k_0+2},\ldots,t^{k_0+2(C-1)}
+\]
+and dividing by the nonzero Taylor coefficients yields
+\[
+\sum_{i=1}^C d_i a_i^{k_0}(a_i^2)^j=0,
+\qquad j=0,\ldots,C-1.
+\]
+
+The determinant of this system is
+\[
+\boxed{
+\left(\prod_i a_i^{k_0}\right)
+\prod_{i<j}(a_j^2-a_i^2)\ne0.
+}
+\tag{4.8}
+\]
+Hence every \(d_i=0\); equation (4.7) then gives \(P=0\). ∎
+
+This is a specialized result for these activations. Classical ridge-function uniqueness results generally use pairwise nonparallel directions; Pinkus discusses that framework. [pinkus.net.technion.ac.il](https://pinkus.net.technion.ac.il/files/2021/02/indag.pdf?utm_source=chatgpt.com)
+
+---
+
+## Theorem 4 — Exact ridge linear relations
+
+**Proved.** Let \(P\) be any real polynomial on \(\mathbb R^d\).
+
+For tanh,
+\[
+P(X)+\sum_i c_i\tanh(Z_i)=0\quad\text{a.s.}
+\]
+if and only if
+\[
+\boxed{
+P=0,\qquad
+\sum_{i\in C}s_i c_i=0
+\quad\text{for every nonzero class }C.
+}
+\tag{4.9}
+\]
+
+For either SiLU or exact GELU,
+\[
+P(X)+\sum_i c_i\phi(Z_i)=0\quad\text{a.s.}
+\]
+if and only if
+\[
+\boxed{
+\sum_{i\in C}c_i=0
+\quad\text{for every nonzero class }C,
+}
+\tag{4.10}
+\]
+and
+\[
+\boxed{
+P(x)+\frac12\sum_i c_i v_i^\top x=0
+\quad\text{as a polynomial}.
+}
+\tag{4.11}
+\]
+
+Coefficients of zero-argument nodes are unrestricted because all three activations vanish at zero.
+
+**Proof.** A continuous function that is zero almost surely under a full-support Gaussian is zero everywhere: a nonzero value would produce an open ball of nonzero values, of positive Gaussian probability.
+
+For tanh, group terms using oddness and apply Lemma 3.
+
+For SiLU/GELU, write \(\phi(t)=t/2+g(t)\), group the even functions \(g\) by exact sign classes, and apply Lemma 3. ∎
+
+This theorem gives exactly the linearity-plus-reflection classification **for a single common Gaussian ridge family**.
+
+---
+
+## 4.3 What the conditional depth argument actually requires
+
+**Proved.** Suppose upstream vectors \(v_i(U)\) depend on earlier parameters \(U\), and the row \(X\) used in the next linear map is independent of \(U\). Conditional on \(U\), Theorem 4 applies.
+
+But the induction must establish the following facts:
+
+1. The current row really is fresh and independent of the conditioned variables.
+2. The activation arguments are linear in that row.
+3. Any coefficients in the proposed relation do not depend on that fresh row.
+4. The required equality/sign classes of the upstream vectors have been proved.
+
+Value numbering alone does not establish item 4.
+
+There is a useful exact certificate. If \(v_i(U)\) is analytic, then
+\[
+\|v_i(U)\|^2,\qquad
+\|v_i(U)-v_j(U)\|^2,\qquad
+\|v_i(U)+v_j(U)\|^2
+\]
+are analytic. A single parameter assignment making one of these quantities nonzero proves that it is nonzero almost surely, by Theorem 1.
+
+Thus the conditional argument is valid when its upstream noncollision hypotheses are certified. It does not prove those hypotheses merely from different value numbers.
+
+---
+
+# 5. The exact NNGP analogue and kernel procedures
+
+## 5.1 Use the uncentered Gram kernel
+
+**Proved.** For square-integrable scalar features \(F_1,\ldots,F_N\), set
+\[
+K_{ij}=\mathbb E[F_iF_j].
+\]
+Then
+\[
+\boxed{
+\sum_i c_iF_i=0\text{ a.s.}
+\iff
+c^\top Kc=0
+\iff
+Kc=0.
+}
+\tag{5.1}
+\]
+
+**Proof.**
+\[
+c^\top Kc=\mathbb E\left[\left(\sum_i c_iF_i\right)^2\right].
+\]
+This is zero exactly when the combination vanishes almost surely. In that case each coordinate of \(Kc\) is
+\[
+\mathbb E\left[F_j\sum_i c_iF_i\right]=0.
+\]
+The reverse implication is immediate. ∎
+
+For general features, centered covariance instead detects combinations that are constant. Use the uncentered kernel, or adjoin the constant feature explicitly.
+
+Also, singularity over \(\mathbb R\) need not give a rational relation. For example,
+\[
+(F_1,F_2)=(Z,\sqrt2 Z)
+\]
+has a singular Gram matrix but no nonzero rational linear relation.
+
+---
+
+## Theorem 5 — Exact activation-kernel nullspaces
+
+**Proved.** In the Gaussian setup of Section 4, let
+\[
+K^\phi_{ij}=\mathbb E[\phi(Z_i)\phi(Z_j)].
+\]
+
+Let \(S\) be the signed class-incidence matrix,
+\[
+S_{Ci}=s_i\,1_{\{i\in C\}},
+\]
+and \(T\) the unsigned class-incidence matrix,
+\[
+T_{Ci}=1_{\{i\in C\}}.
+\]
+Zero-argument columns are zero columns.
+
+Then
+\[
+\boxed{\ker K^{\tanh}=\ker S,}
+\tag{5.2}
+\]
+and
+\[
+\boxed{
+\ker K^\phi=\ker T\cap\ker Q,
+\qquad \phi=\operatorname{SiLU},\operatorname{GELU}.
+}
+\tag{5.3}
+\]
+
+**Proof.** Apply Theorem 4 with \(P=0\), then use
+\[
+\left\|\sum_i c_i v_i\right\|^2=c^\top Qc.
+\]
+Equation (5.1) gives the asserted kernel nullspaces. ∎
+
+In particular,
+\[
+\operatorname{rank}K^{\tanh}
+=
+\#\{\text{nonzero exact sign classes}\}.
+\tag{5.4}
+\]
+
+For SiLU/GELU, let \(B\) contain one representative from each class in which both signs occur. Then
+\[
+\boxed{
+\operatorname{rank}K^\phi=C+\operatorname{rank}Q_B,
+}
+\tag{5.5}
+\]
+where \(C\) is the number of nonzero sign classes.
+
+**Proof of (5.5).** Choose one activation from each class. Those \(C\) functions are independent modulo all polynomials. An additional opposite-sign activation contributes exactly the linear function
+\[
+\phi(Z)-\phi(-Z)=Z.
+\]
+The span of these linear functions has dimension \(\operatorname{rank}Q_B\), and its intersection with the selected nonlinear span is zero by Lemma 3. ∎
+
+---
+
+## 5.2 The requested correlation criterion
+
+**Proved.** If
+\[
+Q_{ii}>0
+\]
+and
+\[
+|\rho_{ij}|<1,\qquad
+\rho_{ij}=\frac{Q_{ij}}{\sqrt{Q_{ii}Q_{jj}}},
+\quad i\ne j,
+\tag{5.6}
+\]
+then \(K^\phi\) is positive definite for tanh, SiLU, and exact GELU.
+
+**Proof.** Condition (5.6) excludes proportional vectors, hence excludes exact signed duplicates. Every nonzero sign class is a singleton. Equations (5.2)–(5.3) then have zero nullspace. ∎
+
+This condition is sufficient, not necessary:
+
+- \(Z_2=2Z_1\) has correlation \(1\), but \(\tanh(Z_1)\) and \(\tanh(2Z_1)\) are linearly independent.
+- \(\phi(Z)\) and \(\phi(-Z)\) are linearly independent for SiLU/GELU when \(\operatorname{Var}Z>0\). Their difference is \(Z\), rather than zero.
+
+**Proved — No uniform spectral margin follows from (5.6).** For unit-variance Gaussian arguments with correlation \(\rho<1\), the difference eigenvalue of the tanh kernel is
+\[
+\lambda_-=\frac12\mathbb E[(\tanh Z_1-\tanh Z_2)^2].
+\]
+Since tanh is \(1\)-Lipschitz,
+\[
+0<\lambda_-\le
+\frac12\mathbb E[(Z_1-Z_2)^2]
+=1-\rho.
+\tag{5.7}
+\]
+Thus strict correlation separation without a quantitative gap does not give a uniform positive eigenvalue bound.
+
+---
+
+## 5.3 An exact decision procedure for one Gaussian activation block
+
+**Proved.** Given exact access to the required equality tests in \(Q\), proceed as follows:
+
+1. Identify zero arguments using
+   \[
+   Q_{ii}=0.
+   \]
+
+2. Identify equal arguments using
+   \[
+   Q_{ii}+Q_{jj}-2Q_{ij}=0.
+   \]
+
+3. Identify opposite arguments using
+   \[
+   Q_{ii}+Q_{jj}+2Q_{ij}=0.
+   \]
+
+4. Construct \(S,T\).
+
+5. Return:
+   \[
+   Sc=0
+   \]
+   for a tanh relation, or
+   \[
+   Tc=0,\qquad Qc=0
+   \]
+   for a SiLU/GELU relation.
+
+The equality tests are correct because the three expressions are respectively
+\[
+\|v_i\|^2,\quad
+\|v_i-v_j\|^2,\quad
+\|v_i+v_j\|^2.
+\]
+
+**No Gaussian quadrature is needed to determine these activation-kernel nullspaces.**
+
+---
+
+## 5.4 A terminating symbolic kernel recursion for a restricted graph class
+
+**Proved.** Suppose the limiting program is built from:
+
+- centered Gaussian ridge blocks;
+- rational deterministic linear combinations and pooling;
+- positive rescalings of Gaussian projection covariance;
+- independent fresh blocks, with residual additions performed after adjoining the blocks.
+
+Suppose the incoming kernel nullspace \(R=\ker K\) is given by rational linear equations.
+
+For a rational mixing matrix \(A\),
+\[
+Q=AKA^\top,
+\]
+and
+\[
+\boxed{
+\ker Q=\{c:A^\top c\in R\}.
+}
+\tag{5.8}
+\]
+
+Therefore zero/equal/opposite arguments can be detected by membership of
+\[
+A^\top e_i,\qquad
+A^\top(e_i-e_j),\qquad
+A^\top(e_i+e_j)
+\]
+in \(R\).
+
+Theorem 5 gives the new activation nullspace. A rational pooling matrix \(P\) then gives
+\[
+\boxed{
+R_{\rm out}=\{c:P^\top c\in R_{\rm activation}\}.
+}
+\tag{5.9}
+\]
+
+All these operations are finite rational linear algebra.
+
+For independent old and new feature blocks, the relation spaces combine directly, provided the new ridge span contains no nonzero constant.
+
+**Proof of the last assertion.** If independent variables
+\[
+U=a^\top F,\qquad V=b^\top H
+\]
+satisfy \(U+V=0\), then
+\[
+0=\operatorname{Var}(U+V)
+=\operatorname{Var}U+\operatorname{Var}V.
+\]
+Both are constants. A combination of the new ridge features that is constant must be zero: its continuous functional identity can be evaluated at Gaussian input \(0\), where all the activations vanish. Therefore \(U=V=0\). ∎
+
+This gives a complete structural recursion for this restricted class, including uniform attention represented as rational averaging.
+
+### Normalization and general residuals
+
+**Proved.** If a valid limiting kernel recursion is already established, the following transformations are exact:
+
+| Operation | Kernel transformation |
+|---|---|
+| Deterministic mixing \(F\mapsto AF\) | \(K\mapsto AKA^\top\) |
+| RMS normalization | \(K\mapsto D K D\), \(D_{ii}=(K_{ii}+\varepsilon)^{-1/2}\) |
+| Layer normalization | \(K\mapsto D(K-\mu\mu^\top)D\), \(D_{ii}=(K_{ii}-\mu_i^2+\varepsilon)^{-1/2}\) |
+| Deterministic attention weights \(A\) | \(K_V\mapsto A K_VA^\top\) |
+
+Here \(\mu_i=\mathbb E F_i\), and the normalization formulas assume convergence of the channel means and second moments to these deterministic quantities.
+
+For residuals, apply a linear map to the **joint** feature library. Its kernel includes the cross terms. Replacing it by a sum of branch kernels requires those cross terms to vanish.
+
+The table follows by substituting the limiting feature transformations into \(\mathbb E[FF^\top]\).
+
+These formulas do not automatically provide a terminating exact-equality algorithm for arbitrary transcendental entries. They do provide an exact procedure whenever the relevant constants have an effective exact representation. The rational-nullspace recursion above avoids this issue in its stated graph class.
+
+---
+
+# 6. All polynomial relations of a tanh Gaussian layer
+
+The linear result has a stronger algebraic counterpart.
+
+## Theorem 6 — Integer-lattice characterization
+
+**Proved.** Let
+\[
+T_i=\tanh(v_i^\top X)
+\]
+and define
+\[
+L
+=
+\left\{
+\ell\in\mathbb Z^N:
+\sum_i\ell_i v_i=0
+\right\}.
+\tag{6.1}
+\]
+Equivalently,
+\[
+\boxed{L=\mathbb Z^N\cap\ker Q.}
+\tag{6.2}
+\]
+
+For \(P\in\mathbb Q[T_1,\ldots,T_N]\), set \(d_i=\deg_{T_i}P\), and form
+\[
+\widetilde P(Y)
+=
+\left(\prod_i(Y_i+1)^{d_i}\right)
+P\left(
+\frac{Y_1-1}{Y_1+1},\ldots,
+\frac{Y_N-1}{Y_N+1}
+\right).
+\tag{6.3}
+\]
+Write
+\[
+\widetilde P(Y)=\sum_{a\in F}r_aY^a
+\]
+with finite \(F\subset\mathbb N^N\).
+
+Partition \(F\) by
+\[
+a\sim b\quad\Longleftrightarrow\quad a-b\in L.
+\]
+
+Then
+\[
+\boxed{
+P(T)=0\text{ a.s.}
+\iff
+\sum_{a\in C}r_a=0
+\quad\text{for every such class }C.
+}
+\tag{6.4}
+\]
+
+### Proof
+
+Put
+\[
+Y_i=e^{2v_i^\top x}.
+\]
+Then \(T_i=(Y_i-1)/(Y_i+1)\), and all \(Y_i+1>0\). Thus
+\[
+P(T(x))=0
+\iff
+\sum_a r_a
+\exp\left(2\left(\sum_i a_i v_i\right)^\top x\right)=0.
+\tag{6.5}
+\]
+
+Distinct exponential linear forms are linearly independent. To prove this, choose a line \(x=tw\) on which their exponents \(\alpha_1,\ldots,\alpha_s\) are distinct. If
+\[
+\sum_j c_j e^{\alpha_jt}=0,
+\]
+order the exponents, divide by the largest exponential, and let \(t\to+\infty\). The coefficient of the largest exponent is zero. Repeating proves every coefficient is zero.
+
+The exponent vectors in (6.5) agree exactly when \(a-b\in L\). Grouping them proves (6.4). Almost-sure and functional identities agree by full support. Equation (6.2) follows from
+\[
+\ell^\top Q\ell=\left\|\sum_i\ell_i v_i\right\|^2.
+\]
+∎
+
+### Algebraic independence criterion
+
+**Proved.**
+\[
+\boxed{
+T_1,\ldots,T_N
+\text{ are algebraically independent over }\mathbb Q
+\iff
+L=\{0\}.
+}
+\tag{6.6}
+\]
+
+If \(L=0\), the exponent groups in (6.4) are singletons, and the invertible rational substitution in (6.3) cannot turn a nonzero polynomial into zero.
+
+If \(0\ne\ell\in L\), the nonzero polynomial
+\[
+\begin{aligned}
+R_\ell(T)
+={}&
+\prod_{\ell_i>0}(1+T_i)^{\ell_i}
+\prod_{\ell_i<0}(1-T_i)^{-\ell_i}\\
+&-
+\prod_{\ell_i>0}(1-T_i)^{\ell_i}
+\prod_{\ell_i<0}(1+T_i)^{-\ell_i}
+\end{aligned}
+\tag{6.7}
+\]
+vanishes. Under the inverse rational substitution it is, up to a nonzero factor, the nonzero Laurent polynomial \(Y^\ell-1\). ∎
+
+The relevant independence of the directions is over \(\mathbb Q\), not over \(\mathbb R\). For example, \(\tanh X\) and \(\tanh(\sqrt2X)\) are algebraically independent over \(\mathbb Q\).
+
+### Exact generators
+
+**Proved.** If \(\ell^{(1)},\ldots,\ell^{(r)}\) is an integer basis of \(L\), the complete polynomial identity ideal is
+\[
+\boxed{
+I_T
+=
+(R_{\ell^{(1)}},\ldots,R_{\ell^{(r)}}):
+\left(\prod_i(1-T_i^2)\right)^\infty.
+}
+\tag{6.8}
+\]
+
+Here \(J:S^\infty=\{P:S^kP\in J\text{ for some }k\ge0\}\).
+
+**Proof.** In the Laurent polynomial ring, all binomials \(Y^\ell-1\), \(\ell\in L\), are generated by the basis binomials, because
+\[
+Y^{a+b}-1=Y^a(Y^b-1)+(Y^a-1),
+\]
+and
+\[
+Y^{-a}-1=-Y^{-a}(Y^a-1).
+\]
+Every exponential identity is a combination of such binomials: within each equal-exponent class, subtract one chosen monomial and use that the coefficients sum to zero.
+
+The substitutions
+\[
+Y_i=\frac{1+T_i}{1-T_i},
+\qquad
+T_i=\frac{Y_i-1}{Y_i+1}
+\]
+give an isomorphism after inverting \(1-T_i^2\) on the \(T\)-side and \(Y_i,Y_i+1\) on the \(Y\)-side. Contracting the generated ideal back to the polynomial ring gives precisely the saturation in (6.8). ∎
+
+For rational or exactly represented algebraic \(Q\), the lattice \(L\) is computable by integer-kernel computation after expanding algebraic entries in a rational number-field basis.
+
+---
+
+# 7. A singular limiting kernel need not mean a finite-width atom
+
+## Theorem 7 — Explicit attention counterexample, with finite-width bounds
+
+**Proved.** Let
+\[
+e_1,e_2\stackrel{\rm iid}{\sim}N(0,I_m).
+\]
+Let \(W_Q,W_K,W_V\) be independent, with respective entry variances
+\[
+\sigma_Q^2/m,\qquad \sigma_K^2/m,\qquad \sigma_V^2/m,
+\]
+where all three scales are positive.
+
+Both queries attend to the same two keys and values. For one output coordinate, define
+\[
+q_p=W_Qe_p,\qquad
+k_p=W_Ke_p,\qquad
+v_p=(W_Ve_p)_r,
+\]
+\[
+d_p=\frac{q_p^\top(k_1-k_2)}m,
+\qquad
+s(t)=\frac1{1+e^{-t}},
+\]
+and
+\[
+y_p=s(d_p)v_1+(1-s(d_p))v_2.
+\]
+
+Then, at every finite width,
+\[
+\boxed{\Pr(y_1=y_2)=0.}
+\tag{7.1}
+\]
+
+Nevertheless,
+\[
+\boxed{
+K_\infty
+=
+\frac{\sigma_V^2}{2}
+\begin{pmatrix}
+1&1\\
+1&1
+\end{pmatrix}.
+}
+\tag{7.2}
+\]
+
+The collapse of independent-query/key attention under \(1/d\) scaling to average pooling is also identified in the infinite-attention literature. The following proof supplies a concrete finite-versus-limit separation and explicit constants. [proceedings.mlr.press](https://proceedings.mlr.press/v119/hron20a/hron20a.pdf?utm_source=chatgpt.com)
+
+### Finite-width proof
+
+The analytic difference is
+\[
+y_1-y_2=[s(d_1)-s(d_2)](v_1-v_2).
+\]
+
+It is not identically zero. Choose
+\[
+e_1=(1,0,\ldots,0),\qquad e_2=0,
+\]
+choose \(W_Q,W_K\) with only their \((1,1)\) entries equal to \(1\), and choose the relevant row of \(W_V\) to extract the first coordinate. Then
+\[
+y_1-y_2=s(1/m)-\frac12>0.
+\]
+Theorem 1 proves (7.1).
+
+### Explicit convergence bounds
+
+Set
+\[
+\mu=\frac{v_1+v_2}{2},\qquad
+u=e_1-e_2,\qquad
+C_\sigma=\sigma_Q^2\sigma_K^2\sigma_V^2.
+\]
+
+Since \(0<s'(t)\le1/4\),
+\[
+|y_p-\mu|
+\le\frac14|d_p|\,|v_1-v_2|.
+\]
+
+Conditional on the embeddings,
+\[
+\mathbb E[d_1^2\mid e_1,e_2]
+=
+\frac{\sigma_Q^2\sigma_K^2}{m}
+\frac{\|e_1\|^2}{m}\frac{\|u\|^2}{m},
+\]
+and
+\[
+\mathbb E[(v_1-v_2)^2\mid e_1,e_2]
+=
+\sigma_V^2\frac{\|u\|^2}{m}.
+\]
+
+The projection families are conditionally independent, so
+\[
+\mathbb E[(y_1-\mu)^2]
+\le
+\frac{C_\sigma}{16m}
+\mathbb E\left[\frac{\|e_1\|^2\|u\|^4}{m^3}\right].
+\tag{7.3}
+\]
+
+Write
+\[
+z=\frac{e_1+e_2}{2}.
+\]
+Then \(u\sim N(0,2I_m)\), \(z\sim N(0,I_m/2)\), independently, and \(e_1=u/2+z\). Hence
+\[
+\mathbb E[\|e_1\|^2\mid u]=\frac{\|u\|^2}{4}+\frac m2.
+\]
+Using
+\[
+\mathbb E\|u\|^4=4m(m+2),\qquad
+\mathbb E\|u\|^6=8m(m+2)(m+4),
+\]
+gives
+\[
+\mathbb E[\|e_1\|^2\|u\|^4]=4m(m+2)^2.
+\]
+The displayed Gaussian moments follow by expanding powers of \(\sum_jG_j^2\), using \(\mathbb EG_j^2=1\), \(\mathbb EG_j^4=3\), and \(\mathbb EG_j^6=15\).
+
+Therefore
+\[
+\boxed{
+\mathbb E[(y_p-\mu)^2]
+\le
+\frac{C_\sigma}{4m}(1+2/m)^2,
+\qquad p=1,2.
+}
+\tag{7.4}
+\]
+
+Similarly,
+\[
+d_1-d_2=\frac{(W_Qu)^\top(W_Ku)}m,
+\]
+so the same conditional calculation gives
+\[
+\boxed{
+\mathbb E[(y_1-y_2)^2]
+\le
+\frac{C_\sigma}{2m}(1+6/m+8/m^2).
+}
+\tag{7.5}
+\]
+
+Finally,
+\[
+\mathbb E\mu^2=\sigma_V^2/2.
+\]
+The cross terms \(\mathbb E[\mu(y_p-\mu)]\) are zero: changing \(W_Q\) to \(-W_Q\) changes \(y_p-\mu\) to its negative while leaving \(\mu\) fixed. Cauchy–Schwarz and (7.4) therefore give the entrywise bound
+\[
+\boxed{
+\left|
+\mathbb E[y_py_q]-\frac{\sigma_V^2}{2}
+\right|
+\le
+\frac{C_\sigma}{4m}(1+2/m)^2.
+}
+\tag{7.6}
+\]
+This proves (7.2). ∎
+
+A kernel-only test at infinite width therefore cannot be a complete detector of exact finite-width zeros.
+
+---
+
+# 8. A total exact identity procedure for the finite graph
+
+There is a stronger replacement than merely searching for counterexamples to proposed identities.
+
+## Theorem 8 — Decidability through a polynomial differential presentation
+
+**Proved — explicit computational hypotheses.** Suppose the graph has an enlarged analytic state
+\[
+Z=(Z_1,\ldots,Z_s):\mathbb R^D\to\mathbb R^s
+\]
+such that:
+
+1. requested outputs are polynomial in \(Z\), after clearing any proposed rational denominators;
+2. for each parameter coordinate \(j\),
+   \[
+   \partial_j Z_a=F_{ja}(Z),\qquad F_{ja}\in K[Z];
+   \tag{8.1}
+   \]
+3. \(K\subset\mathbb R\) is an effectively represented field with computable arithmetic and decidable equality;
+4. \(z_0=Z(0)\in K^s\).
+
+Then whether
+\[
+P(Z(\theta))\equiv0
+\]
+is decidable.
+
+### Why the listed primitives admit this presentation
+
+**Proved.** Include intermediate values and the following auxiliaries in \(Z\):
+
+| Auxiliary | Derivative with respect to parameter \(\theta_j\) |
+|---|---|
+| \(r=d^{-1}\) | \(-r^2\partial_jd\) |
+| \(r=d^{-1/2}\) | \(-\tfrac12r^3\partial_jd\) |
+| \(e=e^u\) | \(e\,\partial_ju\) |
+| \(t=\tanh u\) | \((1-t^2)\partial_ju\) |
+| \(s=(1+e^{-u})^{-1}\) | \(s(1-s)\partial_ju\) |
+| \(E=e^{-u^2/2}\) | \(-uE\,\partial_ju\) |
+| \(C=\Phi(u)\) | \(\kappa E\,\partial_ju\), \(\kappa=(2\pi)^{-1/2}\) |
+
+SiLU is \(us\); GELU is \(uC\). Products, dot products and sums use the product rule. Every derivative is polynomial in the enlarged state.
+
+### The algorithm
+
+Define derivations on \(K[Z]\):
+\[
+D_jP
+=
+\sum_{a=1}^sF_{ja}\frac{\partial P}{\partial Z_a}.
+\tag{8.2}
+\]
+The chain rule gives
+\[
+\partial_j(P(Z(\theta)))=(D_jP)(Z(\theta)).
+\]
+
+Start with \(I_0=(P)\). At each stage:
+
+1. Compute a Gröbner basis \(G_k\) of \(I_k\).
+2. Form
+   \[
+   I_{k+1}
+   =
+   I_k+
+   \left(D_jg:g\in G_k,\ 1\le j\le D\right).
+   \tag{8.3}
+   \]
+3. Stop when the new derivatives reduce to zero modulo \(G_k\), so \(I_{k+1}=I_k\).
+4. Return **identity** exactly when
+   \[
+   g(z_0)=0\qquad\text{for every }g\in G_k.
+   \tag{8.4}
+   \]
+
+### Termination and correctness
+
+**Proof.** The ascending ideal chain stabilizes because the polynomial ring \(K[Z]\) is Noetherian.
+
+At stabilization, closure under every \(D_j\) on the generators implies closure on the whole ideal. Indeed,
+\[
+D_j\left(\sum_g a_gg\right)
+=
+\sum_g(D_ja_g)g+\sum_ga_gD_jg.
+\]
+
+Thus the final ideal contains every iterated derivative polynomial
+\[
+D_{j_r}\cdots D_{j_1}P.
+\]
+Conversely, the ideal generated by all those derivative polynomials is differential-stable and contains \(P\); hence it contains every intermediate ideal. It is therefore exactly the final ideal.
+
+If \(P(Z(\theta))\equiv0\), every derivative vanishes at \(0\), and therefore every final generator vanishes at \(z_0\).
+
+If every final generator vanishes at \(z_0\), every Taylor coefficient of \(P(Z(\theta))\) at \(0\) vanishes. Analyticity gives local vanishing, and analytic continuation on connected \(\mathbb R^D\) gives global vanishing.
+
+This proves both answers of the decision procedure. ∎
+
+The formal derivations need not commute on arbitrary polynomials. Closing under all derivative words suffices, and evaluation on the actual analytic state agrees with the usual commuting partial derivatives.
+
+### Effective constants for the standard setting
+
+**Proved.** Suppose the deterministic architecture coefficients and \(\varepsilon\)’s are algebraic, and every data-carrying signal vanishes at the all-zero weight/embedding assignment. This includes the stated bias-free linear/residual/normalization/activation/attention graphs.
+
+The auxiliary initial values are algebraic:
+\[
+0,\quad1,\quad\tfrac12,\quad\varepsilon^{-1/2},\quad1/r.
+\]
+
+Let \(A\) be a number field containing these values and the deterministic algebraic coefficients. For exact GELU use
+\[
+K=A(\kappa),\qquad \kappa=(2\pi)^{-1/2}.
+\]
+By the standard transcendence theorem for \(\pi\), \(\kappa\) is transcendental over \(A\); therefore equality in \(K\) is equality of rational functions in one transcendental indeterminate over a number field.
+
+Using the actual weight entries as parameter coordinates avoids any requirement that their positive variance scales belong to \(K\).
+
+For arbitrary real constants, or arbitrary nonzero offset graphs with additional transcendental initial values, the effective-field hypothesis must be supplied explicitly.
+
+---
+
+## Theorem 9 — Computing all rational linear relations at once
+
+**Proved.** Under Theorem 8’s hypotheses, the entire space
+\[
+\left\{c\in\mathbb Q^N:
+\sum_i c_iF_i(\theta)\equiv0
+\right\}
+\tag{8.5}
+\]
+is computable.
+
+**Proof.** Introduce coefficient indeterminates \(C_1,\ldots,C_N\), declare
+\[
+D_jC_i=0,
+\]
+and start the same differential-ideal procedure with
+\[
+P(C,Z)=\sum_iC_iF_i(Z).
+\]
+For vector features, use one such polynomial per output coordinate.
+
+After stabilization, specialize the resulting generators at \(Z=z_0\). Their ideal in \(K[C]\) is generated by the linear forms
+\[
+\sum_iC_i\,\partial^\alpha F_i(0).
+\tag{8.6}
+\]
+
+Extract the homogeneous degree-one part of each specialized generator. These form a finite matrix \(M\) over \(K\), with
+\[
+\sum_i c_iF_i\equiv0
+\iff
+Mc=0.
+\tag{8.7}
+\]
+
+To justify extraction, every specialized generator has zero constant term. If a linear form belongs to their ideal, taking the degree-one part of an ideal representation expresses it as a constant linear combination of their degree-one parts. Conversely, the ideal is generated by linear forms, so those homogeneous parts belong to it.
+
+For \(K=A(\kappa)\), clear denominators, expand in powers of \(\kappa\), and expand each algebraic coefficient in a rational basis of \(A\). For rational \(c\), equation (8.7) becomes a finite rational linear system. ∎
+
+The same construction applied to the monomials \(F^\alpha\), \(|\alpha|\le d\), computes all polynomial relations of any specified degree bound \(d\).
+
+This supplies a complete finite-width specification. It does not assert that large Gröbner computations are affordable at network scale.
+
+---
+
+# 9. Certificates suitable for the scaling engine
+
+## 9.1 A single certified witness can prove generic independence
+
+**Proved.** Analytic scalar functions \(F_1,\ldots,F_N\) are real-linearly independent as functions if and only if there exist parameter assignments \(\theta_1,\ldots,\theta_N\) such that
+\[
+\det[F_j(\theta_i)]_{i,j=1}^N\ne0.
+\tag{9.1}
+\]
+
+The assignments may be chosen rational.
+
+**Proof.** If all evaluation vectors lie in a proper subspace of \(\mathbb R^N\), a nonzero orthogonal vector gives a functional linear relation. Otherwise choose \(N\) spanning evaluation vectors. Their determinant is nonzero. Continuity allows the assignments to be replaced by nearby rational assignments. ∎
+
+Consequently, a certified nonzero evaluation determinant proves absence of every nontrivial rational linear identity, and Theorem 1 upgrades that to an almost-sure statement.
+
+Similarly, a certified nonzero minor of a finite feature matrix at one parameter assignment proves that this minor is nonzero almost surely at that fixed width.
+
+These are alternatives to proving a generic depth-induction theorem.
+
+---
+
+## 9.2 Certified kernel positivity
+
+**Proved.** If a symmetric approximation \(\widehat K\in\mathbb R^{N\times N}\) satisfies
+\[
+|K_{ij}-\widehat K_{ij}|\le\delta
+\]
+for every entry, then
+\[
+\|K-\widehat K\|_{\rm op}\le N\delta.
+\]
+Therefore
+\[
+\boxed{
+\lambda_{\min}(\widehat K)>N\delta
+\ \Longrightarrow\ K\succ0.
+}
+\tag{9.2}
+\]
+
+**Proof.**
+\[
+\|K-\widehat K\|_{\rm op}
+\le\|K-\widehat K\|_F
+\le N\delta.
+\]
+Apply the quadratic-form bound to unit vectors. ∎
+
+The eigenvalue lower bound in (9.2) must itself be certified—for example, by exact positive-definiteness verification of a rational lower-bound matrix.
+
+---
+
+## 9.3 Interpretation of the supplied numerical references
+
+**Numerical — supplied values, not independently reproduced.**
+
+| Activation | Reported \(\lambda_{\min}/\lambda_{\max}\), \(m=2048\) |
+|---|---:|
+| tanh | \(8.2\times10^{-3}\) |
+| SiLU | \(8.6\times10^{-3}\) |
+
+These values can support a proof for the particular tested feature matrix if accompanied by rigorous error bounds establishing positive definiteness. They do not establish the proposed universal rewrite theorem.
+
+**Proved.** Under uniform attention with token-dependent values,
+\[
+A(t_1,\ldots,t_L)=\frac1L\sum_{j=1}^L v(t_j).
+\]
+Therefore the attention output depends on the normalized token histogram. Equal multisets give equal outputs; even different multisets such as
+\[
+(a,b),\qquad(a,a,b,b)
+\]
+give equal outputs.
+
+This proves a zero Gram direction whenever the measured features actually factor through that uniform pooled representation. A residual path, positional information, or a query-dependent feature may retain additional information, so the conclusion must be attached to the actual feature being compared.
+
+---
+
+## 9.4 Consequence for exact-zero gradients
+
+**Proved.** Suppose the data law has finite support \(\mathcal D\), with probabilities \(p_d\), and for each fixed datum \(d\), the pre-sign gradient coordinate \(g_d(\theta)\) is analytic. Then
+\[
+\boxed{
+\Pr(g_D(\theta)=0)
+=
+\sum_{d\in\mathcal D}
+p_d\,1_{\{g_d\equiv0\}}.
+}
+\tag{9.3}
+\]
+
+**Proof.** Condition on \(D=d\) and apply Theorem 1’s zero-set argument to \(g_d\), then sum over the finite data law. ∎
+
+For implementation, this separates three mathematically distinct certificates:
+
+- **A finite-width identity certificate:** proves the relevant gradient expression is identically zero.
+- **A finite-width nonidentity certificate:** a nonzero witness or the exact decision procedure proves its zero event has probability zero.
+- **A limiting kernel certificate:** proves a relation or independence in the limiting feature law.
+
+Theorem 7 proves that the third certificate cannot substitute for either of the first two.

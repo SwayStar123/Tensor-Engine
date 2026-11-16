@@ -1,0 +1,1591 @@
+## Result
+
+**Proved, for the lag-free SDE with independently refreshed update noise:** the leading nonlinear correction does **not** approach a nonzero constant. Writing \(d=mn\), its large-duration behavior is
+
+\[
+\boxed{
+\Delta_1
+=
+\frac{\kappa(e)\rho^2 d r_0^2}{z_0}
++\text{an explicitly bounded smaller term},
+\qquad
+z_0\sim\log K.
+}
+\]
+
+Consequently,
+
+\[
+\boxed{\Delta_1\longrightarrow 0.}
+\]
+
+The nonlinear correction to the **mean** decays only logarithmically. The nonlinear correction to the **noise** decays much faster, at order \((\log K)/K\).
+
+There are two qualifications to the original question.
+
+1. **Proved:** ignoring the filter’s signal lag does not make its noise independent over time. For the actual momentum process, \(c,v,\rho\) and the marginal noise function \(V(a)\) do not determine the SDE diffusion coefficient. I give an exact counterexample below.
+2. **Proved:** on this fixed-curvature quadratic, optimizing a **constant** learning rate for final loss gives a duration dependence \((\log D)/D\), not \(D^{-1/2}\). Its batch exponent under your fixed-total-samples protocol is nevertheless exactly \(1/2\) at linear response.
+
+For ideal, exactly zero-homogeneous Muon, there is also useful additional structure:
+
+\[
+\boxed{
+\nu=\frac{j^2}{S},
+\qquad
+S:=\mathbb E\|\Phi(G)\|^2.
+}
+\]
+
+The off-direction cubic response can be handled exactly. It does not require assuming that Muon’s mean response is radial.
+
+I distinguish below:
+
+- **Proved:** mathematical statements about the specified SDE, including its first nonlinear variation.
+- **Heuristic:** identifying that SDE with the discrete filtered optimizer, or using a first-order formula outside a certified perturbative regime.
+
+---
+
+# 1. Precise model and normalization
+
+Assume throughout
+
+\[
+h>0,\qquad \sigma_1>0,\qquad \rho>0,\qquad
+q_0:=\|x_0\|^2>0,
+\qquad e:=x_0/\sqrt{q_0}.
+\]
+
+All matrix norms and inner products are Frobenius norms and inner products. Identify \(\mathbb R^{m\times n}\) with \(\mathbb R^d\), \(d=mn\).
+
+Define the Gaussian-smoothed mean and centered covariance
+
+\[
+M(y):=\mathbb E\Phi(G+y),
+\]
+
+\[
+C(y):=\mathbb E\big[(\Phi(G+y)-M(y))
+(\Phi(G+y)-M(y))^\top\big].
+\]
+
+Let
+
+\[
+S:=\operatorname{tr}C(0)=\mathbb E\|\Phi(G)\|^2>0.
+\]
+
+The batch protocol is
+
+\[
+\sigma_B=\frac{\sigma_1}{\sqrt B},
+\qquad
+K_B=\frac DB.
+\]
+
+Ignoring signal lag replaces the filtered signal by \(chx\). Its normalized signal is therefore
+
+\[
+s_Bx,\qquad s_B:=\frac{\rho h}{\sigma_B}.
+\]
+
+The initial squared signal in the Gaussian response is
+
+\[
+\boxed{
+A_B:=s_B^2q_0
+=\rho^2 d r_0^2B.
+}
+\tag{1}
+\]
+
+In particular, the initial scalar argument along the unit direction \(e\) is
+
+\[
+\sqrt{A_1}=\rho\sqrt d\,r_0.
+\]
+
+It is not \(\rho r_0\) under the normalization in your question.
+
+## SDE assumption — heuristic as a discrete-process approximation
+
+First consider the Itô model
+
+\[
+dX_t=-\eta M(s_BX_t)\,dt
++\eta C(s_BX_t)^{1/2}\,dW_t,
+\qquad 0\le t\le K_B.
+\tag{2}
+\]
+
+This uses **marginal** update covariance. It is the model obtained by independently refreshing the filtered Gaussian at every step. It is not automatically the diffusion approximation of an actual momentum filter.
+
+All results below about (2) are mathematical results conditional on this model.
+
+Suppose
+
+\[
+DM(0)=jI,\qquad j>0,
+\qquad C(0)=\frac SdI.
+\tag{3}
+\]
+
+Define
+
+\[
+z:=2\eta j s_BK_B,
+\qquad
+R:=\frac{4j^2A_BK_B}{S}.
+\tag{4}
+\]
+
+Under the fixed-sample batch transformation, \(R\) is constant, whereas \(A_B\propto B\).
+
+Rescaling \(Y_\tau=X_{K_B\tau}/\sqrt{q_0}\) gives
+
+\[
+\boxed{
+dY_\tau
+=
+-\frac{z}{2j\sqrt A}M(\sqrt A\,Y_\tau)\,d\tau
++\frac{z}{\sqrt{RS}}C(\sqrt A\,Y_\tau)^{1/2}\,dW_\tau,
+\quad Y_0=e,
+}
+\tag{5}
+\]
+
+where \(A=A_B\).
+
+Write
+
+\[
+F(z,A;R):=\mathbb E\|Y_1\|^2.
+\]
+
+Minimizing final expected loss is equivalent to minimizing \(F\).
+
+---
+
+# 2. The linear-response optimum
+
+## Theorem 1 — proved
+
+At linear response, the normalized process is
+
+\[
+dY_\tau=-\frac z2Y_\tau\,d\tau
++\frac{z}{\sqrt{Rd}}\,dW_\tau.
+\tag{6}
+\]
+
+Its terminal second moment is
+
+\[
+\boxed{
+F_0(z)=e^{-z}+\frac zR(1-e^{-z}).
+}
+\tag{7}
+\]
+
+There is a unique positive global minimizer \(z_0\), characterized by
+
+\[
+\boxed{e^{z_0}+z_0-1=R.}
+\tag{8}
+\]
+
+At that minimizer,
+
+\[
+\boxed{
+F_0''(z_0)=\frac{1+e^{-z_0}}R>0.
+}
+\tag{9}
+\]
+
+### Proof
+
+The solution of (6) is Gaussian, with mean \(e^{-z\tau/2}e\) and covariance
+
+\[
+\frac{z}{Rd}(1-e^{-z\tau})I.
+\]
+
+Taking the squared norm expectation at \(\tau=1\) gives (7).
+
+Differentiation gives
+
+\[
+F_0'(z)
+=
+\frac{1-(R+1-z)e^{-z}}R.
+\]
+
+Its sign is the sign of
+
+\[
+e^z+z-1-R.
+\]
+
+That function is strictly increasing, equals \(-R\) at zero, and tends to infinity. Thus it has exactly one root, and \(F_0\) decreases before the root and increases afterward. Differentiating again and substituting (8) gives (9). ∎
+
+## Corollary 1 — proved: the baseline batch exponent is exactly \(1/2\)
+
+Since \(R\) is constant along the batch protocol, \(z_0\) is constant. Therefore
+
+\[
+\eta_0^*
+=
+\frac{z_0}{2js_BK_B}
+=
+\frac{\sigma_1}{2j\rho hD}\sqrt B\,z_0,
+\]
+
+so
+
+\[
+\boxed{
+\frac{d\log\eta_0^*}{d\log B}=\frac12.
+}
+\tag{10}
+\]
+
+## Corollary 2 — proved: the duration law is different
+
+At fixed \(B\), \(R\) grows linearly with \(K\). Equation (8) implies
+
+\[
+\log(1+R/2)\le z_0\le\log(1+R).
+\tag{11}
+\]
+
+Indeed, \(e^{z_0}=R+1-z_0\le R+1\), while
+\(z_0\le e^{z_0}-1\) gives \(R\le2(e^{z_0}-1)\).
+
+Thus \(z_0/\log R\to1\), and
+
+\[
+\boxed{
+\eta_0^*
+\sim \frac{\sigma_B}{2j\rho h}\frac{\log R}{K}.
+}
+\tag{12}
+\]
+
+The fixed-sample batch law and the duration law are separate conclusions.
+
+---
+
+# 3. Identities supplied by exact zero-homogeneity
+
+These identities are what allow the off-direction response to be included.
+
+Assume additionally that:
+
+- \(\Phi\) is measurable, odd and zero-homogeneous;
+- \(\|\Phi(x)\|\le M_*<\infty\);
+- \(\Phi\) is equivariant under row sign changes, column sign changes, row permutations and column permutations.
+
+The exact undamped Newton–Schulz matrix map has these symmetries. The theorem concerns that idealization; finite precision and a nonzero normalization clamp are additional features of implementations such as PyTorch’s. [GitHub](https://github.com/pytorch/pytorch/blob/main/torch/optim/_muon.py?utm_source=chatgpt.com)
+
+## Lemma 1 — proved: isotropic linear response and covariance
+
+The stated symmetries imply
+
+\[
+DM(0)=jI,\qquad C(0)=\frac SdI.
+\]
+
+They also imply that every invariant scalar quadratic polynomial is a multiple of \(\|y\|^2\).
+
+### Proof
+
+For two different matrix coordinates, some row or column sign change changes the sign of one coordinate but not the other. Equivariance therefore forces the corresponding off-diagonal coefficient of an invariant linear operator or quadratic form to vanish.
+
+Row and column permutations equate all diagonal coefficients. ∎
+
+## Lemma 2 — proved: the heat-scaling identity
+
+Let
+
+\[
+T(y):=\mathbb E\|\Phi(G+y)\|^2.
+\]
+
+Then
+
+\[
+\boxed{
+\Delta M(y)+y\cdot\nabla M(y)=0,
+\qquad
+\Delta T(y)+y\cdot\nabla T(y)=0.
+}
+\tag{13}
+\]
+
+### Proof
+
+For \(t>0\), set
+
+\[
+H(y,t)=\mathbb E\Phi(y+\sqrt t\,G).
+\]
+
+Gaussian convolution satisfies
+
+\[
+\partial_tH=\frac12\Delta_yH.
+\]
+
+Zero-homogeneity gives
+
+\[
+H(y,t)=M(y/\sqrt t).
+\]
+
+Differentiating at \(t=1\),
+
+\[
+\frac12\Delta M(y)
+=-\frac12y\cdot\nabla M(y).
+\]
+
+The same proof applies to the bounded zero-homogeneous scalar function \(\|\Phi\|^2\). ∎
+
+If \(M_k,T_k\) denote homogeneous Taylor components, (13) also proves the recurrence
+
+\[
+\boxed{
+\Delta M_{k+2}=-kM_k,\qquad
+\Delta T_{k+2}=-kT_k.
+}
+\tag{14}
+\]
+
+## Lemma 3 — proved: the marginal noise coefficient is fixed
+
+The quadratic Taylor component of \(T\) is zero. Consequently,
+
+\[
+\boxed{\nu=\frac{j^2}{S}.}
+\tag{15}
+\]
+
+Moreover,
+
+\[
+\boxed{0<\nu\le\frac1d.}
+\tag{16}
+\]
+
+### Proof
+
+By symmetry, \(T_2(y)=b\|y\|^2\). The degree-zero part of (13) gives
+
+\[
+0=\Delta T_2=2db,
+\]
+
+so \(T_2=0\).
+
+Because \(M(y)=jy+\) terms of degree at least three,
+
+\[
+\operatorname{tr}C(y)=T(y)-\|M(y)\|^2
+=S-j^2\|y\|^2+\text{terms of degree at least four}.
+\]
+
+Comparing with \(S(1-\nu\|y\|^2)\) proves (15).
+
+For any coordinate \(i\),
+
+\[
+j=\mathbb E[\Phi_i(G)G_i].
+\]
+
+Cauchy–Schwarz and Lemma 1 give
+
+\[
+j^2\le \mathbb E\Phi_i(G)^2=\frac Sd.
+\]
+
+This proves (16). ∎
+
+Thus, in this exact symmetry class, \(\kappa\) and \(\nu\) are not independently adjustable scalar parameters.
+
+## Lemma 4 — proved: the cubic energy response
+
+Write
+
+\[
+M(y)=jy+M_3(y)+\text{terms of degree at least five},
+\]
+
+and define the homogeneous quartic polynomial
+
+\[
+P(y):=-\frac1j\langle y,M_3(y)\rangle.
+\tag{17}
+\]
+
+The directional coefficient in the question is
+
+\[
+\boxed{\kappa(e)=P(e).}
+\tag{18}
+\]
+
+Furthermore,
+
+\[
+\boxed{
+\Delta P(y)=2\|y\|^2,\qquad
+\Delta^2P=4d.
+}
+\tag{19}
+\]
+
+### Proof
+
+Projecting \(M(ae)\) onto \(e\) gives
+
+\[
+\langle e,M(ae)\rangle
+=ja+a^3\langle e,M_3(e)\rangle+\cdots
+=ja\{1-\kappa(e)a^2\}+\cdots,
+\]
+
+which proves (18).
+
+Equation (14) gives
+
+\[
+\Delta M_3=-jy.
+\]
+
+The polynomial \(\operatorname{div}M_3\) is an invariant scalar quadratic, so it equals \(b\|y\|^2\). Taking divergence in the preceding equation,
+
+\[
+2db
+=\Delta\operatorname{div}M_3
+=-jd.
+\]
+
+Hence \(\operatorname{div}M_3=-(j/2)\|y\|^2\). The product rule now gives
+
+\[
+\begin{aligned}
+\Delta P
+&=-\frac1j
+\left(
+\langle y,\Delta M_3\rangle
++2\operatorname{div}M_3
+\right)\\
+&=2\|y\|^2.
+\end{aligned}
+\]
+
+Applying another Laplacian proves \(\Delta^2P=4d\). ∎
+
+## Lemma 5 — proved: the required Gaussian contraction
+
+For \(t\ge0\), \(b\in\mathbb R\), and \(G\sim N(0,I_d)\),
+
+\[
+\boxed{
+\mathbb E P(be+\sqrt t\,G)
+=
+\kappa(e)b^4+tb^2+\frac d2t^2.
+}
+\tag{20}
+\]
+
+### Proof
+
+Gaussian averaging of a quartic polynomial terminates after two Laplacians:
+
+\[
+\mathbb EP(\mu+\sqrt tG)
+=P(\mu)+\frac t2\Delta P(\mu)
++\frac{t^2}{8}\Delta^2P.
+\]
+
+This identity follows directly by expanding the polynomial and using
+\(\mathbb EG_iG_j=\delta_{ij}\) and the Gaussian fourth-moment pairing formula. Substitute (19) and \(\mu=be\). ∎
+
+**Consequence:** one directional \(\kappa(e)\) is enough for the first nonlinear loss correction in this symmetry class. The stochastic mixed terms are fixed by zero-homogeneity, even when \(M_3(e)\) has an off-direction component.
+
+---
+
+# 4. The leading correction as a trajectory functional
+
+All derivatives with respect to \(z\) below hold \(R\) fixed.
+
+Let \(Y_\tau^{(0)}\) be the OU process (6), and define
+
+\[
+u_\tau=e^{-z\tau},
+\qquad
+v_\tau=\frac zR(1-e^{-z\tau}).
+\tag{21}
+\]
+
+Here \(u_\tau\) is its squared mean norm and \(v_\tau\) its total centered variance. Therefore
+
+\[
+\mathbb E\|Y_\tau^{(0)}\|^2=u_\tau+v_\tau,
+\]
+
+and Lemma 5 gives
+
+\[
+\mathbb EP(Y_\tau^{(0)})
+=
+\kappa(e)u_\tau^2
++\frac{u_\tau v_\tau}{d}
++\frac{v_\tau^2}{2d}.
+\tag{22}
+\]
+
+## Theorem 2 — proved: first nonlinear variation of terminal loss
+
+The first correction to \(F_0\) is
+
+\[
+F(z,A;R)=F_0(z)+A F_1(z)+\text{terms of order at least }A^2,
+\]
+
+where
+
+\[
+\boxed{
+F_1(z)
+=
+\int_0^1e^{-z(1-\tau)}
+\left[
+z\left(
+\kappa(e)u_\tau^2
++\frac{u_\tau v_\tau}{d}
++\frac{v_\tau^2}{2d}
+\right)
+-\frac{\nu z^2}{R}(u_\tau+v_\tau)
+\right]d\tau.
+}
+\tag{23}
+\]
+
+A fully explicit bound on the loss remainder is given in §8.
+
+### Proof
+
+Apply Itô’s formula to \(\|Y\|^2\) in (5). To first order in \(A\),
+
+\[
+\frac d{d\tau}\mathbb E\|Y_\tau\|^2
+=
+-z\mathbb E\|Y_\tau\|^2+\frac{z^2}{R}
++
+A\left[
+z\mathbb EP(Y_\tau)
+-\frac{\nu z^2}{R}\mathbb E\|Y_\tau\|^2
+\right].
+\]
+
+In the coefficient of \(A\), substitute the zeroth-order OU law. The first variation starts from zero and solves a linear inhomogeneous equation with integrating factor \(e^{z\tau}\). Substitution of (22) gives (23). ∎
+
+This is the requested functional of the optimal-learning-rate trajectory. For the leading correction, the trajectory is evaluated at the optimal **linear-response** value \(z=z_0\).
+
+## Closed form — proved
+
+Set
+
+\[
+E=e^{-z},\qquad w=\frac zR,
+\]
+
+and define
+
+\[
+D_0(z)=E(1-E),
+\]
+
+\[
+D_1(z)
+=
+2wE(z-1+E)
++w^2(1-E^2-2zE),
+\]
+
+\[
+N(z)=\frac{z^2}{R^2}\left[1+(R-z-1)E\right].
+\tag{24}
+\]
+
+Then
+
+\[
+\boxed{
+F_1(z)=
+\kappa(e)D_0(z)+\frac{D_1(z)}{2d}-\nu N(z).
+}
+\tag{25}
+\]
+
+To verify this, expand \(v_\tau=w(1-u_\tau)\) in (23) and use
+
+\[
+\int_0^1e^{-z(1-\tau)}\,d\tau=\frac{1-E}{z},
+\]
+
+\[
+\int_0^1e^{-z(1-\tau)}u_\tau\,d\tau=E,
+\]
+
+\[
+\int_0^1e^{-z(1-\tau)}u_\tau^2\,d\tau=\frac{E(1-E)}z.
+\]
+
+These three integrals give every term in (25).
+
+---
+
+# 5. The optimal-learning-rate exponent
+
+The following statement concerns the nondegenerate minimizing branch that continues the unique OU optimum. If a full nonlinear model has competing global minima, identifying the global branch requires an additional check. The generic assumptions in the question do not guarantee global uniqueness.
+
+## Theorem 3 — proved: exact sensitivity and first variation
+
+Suppose the selected optimum \(z_*(A)\) is differentiable, interior, and satisfies
+
+\[
+F_z(z_*(A),A)=0,\qquad F_{zz}(z_*(A),A)>0.
+\]
+
+Then
+
+\[
+\boxed{
+\frac{d\log\eta^*}{d\log B}
+=
+\frac12+\frac{A z_*'(A)}{z_*(A)}
+=
+\frac12-
+\frac{A F_{zA}}{z_*F_{zz}},
+}
+\tag{26}
+\]
+
+with the last derivatives evaluated at the optimum.
+
+Its first nonlinear correction is
+
+\[
+\boxed{
+\Delta_1
+=
+-\frac{AR}{z_0(1+e^{-z_0})}
+\left[
+\kappa(e)D_0'(z_0)
++\frac{D_1'(z_0)}{2d}
+-\nu N'(z_0)
+\right].
+}
+\tag{27}
+\]
+
+### Proof
+
+From (4),
+
+\[
+\eta^*(B)=\frac{\sigma_1}{2j\rho hD}\sqrt B\,z_*(A_B),
+\qquad
+\frac{dA_B}{d\log B}=A_B.
+\]
+
+Logarithmic differentiation proves the first equality in (26). Differentiating the stationarity equation proves the second.
+
+At \(A=0\), implicit differentiation gives
+
+\[
+z_*'(0)
+=
+-\frac{F_1'(z_0)}{F_0''(z_0)}
+=
+-\frac{R F_1'(z_0)}{1+e^{-z_0}}.
+\]
+
+Substituting this into the first variation of (26) proves (27). ∎
+
+## Explicit formula without numerical differentiation — proved
+
+In the remainder of this section let
+
+\[
+z=z_0,\qquad E=e^{-z},\qquad R=e^z+z-1.
+\]
+
+Define
+
+\[
+H(z)=
+-2z^2+8z-2
++E(2z^2-12z+4)
+-2(z-1)^2E^2.
+\tag{28}
+\]
+
+Direct differentiation of (24), followed by substitution of the optimum equation, gives
+
+\[
+D_0'=-E(1-2E),
+\]
+
+\[
+R^2D_1'=H(z),
+\]
+
+\[
+R^2N'=z(4-z)(1-E).
+\]
+
+Therefore
+
+\[
+\boxed{
+\begin{aligned}
+\Delta_{\mathrm{mean}}
+&=
+\frac{A\kappa(e)RE(1-2E)}{z(1+E)}
+-\frac{AH(z)}{2dRz(1+E)},\\[2mm]
+\Delta_{\mathrm{noise}}
+&=
+\frac{A\nu}{R}(4-z)\tanh(z/2),\\[2mm]
+\Delta_1&=\Delta_{\mathrm{mean}}+\Delta_{\mathrm{noise}}.
+\end{aligned}
+}
+\tag{29}
+\]
+
+For exactly zero-homogeneous Muon with marginal update covariance, \(\nu=j^2/S\), so \(R=4\nu AK\). Hence
+
+\[
+\boxed{
+\Delta_{\mathrm{noise}}
+=
+\frac{4-z}{4K}\tanh(z/2).
+}
+\tag{30}
+\]
+
+The noise correction is positive for \(z<4\), zero at \(z=4\), and negative for \(z>4\).
+
+---
+
+# 6. The duration limit, with explicit constants
+
+## Theorem 4 — proved
+
+For \(z=z_0\ge1\),
+
+\[
+\boxed{
+\left|
+\Delta_1-\frac{\kappa(e)A}{z}
+\right|
+\le
+\frac{Az}{R}
+\left(
+14|\kappa(e)|+\frac{16}{d}+5|\nu|
+\right).
+}
+\tag{31}
+\]
+
+Consequently, at fixed \(r_0,\rho,d,j,S\), as \(K\to\infty\),
+
+\[
+\boxed{\Delta_1\to0.}
+\tag{32}
+\]
+
+If \(\kappa(e)\ne0\), then
+
+\[
+\boxed{
+\frac{\Delta_1}{\kappa(e)A/z_0}\longrightarrow1,
+\qquad
+\frac{z_0}{\log R}\longrightarrow1.
+}
+\tag{33}
+\]
+
+### Proof
+
+First,
+
+\[
+RE=1+(z-1)E\le2,
+\qquad E\le\frac2R
+\quad(z\ge1).
+\]
+
+The deterministic part of the mean correction satisfies
+
+\[
+\frac{RE(1-2E)}{1+E}-1
+=
+\frac{(z-4)E-2(z-1)E^2}{1+E}.
+\]
+
+For \(z\ge1\), its absolute value is at most
+
+\[
+7zE\le\frac{14z}{R}.
+\]
+
+After multiplication by \(A|\kappa(e)|/z\), this is bounded by
+\(14A|\kappa(e)|/R\), which is at most the corresponding term in (31).
+
+Next, from (28),
+
+\[
+\begin{aligned}
+|H(z)|
+&\le
+2z^2+8z+2
++(2z^2+12z+4)
++2z^2\\
+&=6z^2+20z+6
+\le32z^2.
+\end{aligned}
+\]
+
+Thus the mixed mean term has magnitude at most
+
+\[
+\frac{16Az}{dR}.
+\]
+
+Finally, \(\tanh(z/2)\le1\) and \(|4-z|\le5z\) for \(z\ge1\), so
+
+\[
+|\Delta_{\mathrm{noise}}|
+\le\frac{5A|\nu|z}{R}.
+\]
+
+Adding the bounds proves (31).
+
+At fixed initial signal, \(A\) is fixed and \(R\propto K\). By (11), \(z\to\infty\), \(z/\log R\to1\), and \(z/R\to0\). Equations (32)–(33) follow. ∎
+
+### Scope of this limit
+
+**Proved:** this is the large-\(K\) limit of the leading nonlinear correction.
+
+**Not established by this calculation:** a uniform all-orders theorem for the full nonlinear optimizer at an arbitrary fixed initial signal. A cubic Taylor coefficient alone cannot establish such a theorem. In particular, one must not silently differentiate an uncontrolled Taylor remainder or interchange the small-signal and large-duration limits.
+
+## What your numerical parameters imply
+
+For your values,
+
+\[
+A=0.329476\,d,
+\qquad
+R=1.317904\,(d\nu)K,
+\qquad 0<d\nu\le1.
+\tag{34}
+\]
+
+**Proved within the marginal-noise SDE:** the noise correction alone is much too small to produce \(+0.07\). At \(K=512\), (11), (30), and (34) give
+
+\[
+|\Delta_{\mathrm{noise}}|<0.002.
+\]
+
+At \(K=8192\), they give
+
+\[
+|\Delta_{\mathrm{noise}}|<0.000184.
+\]
+
+For example, at \(K=512\), \(z<7\), so \(|4-z|\le4\) and
+\(|\Delta_{\mathrm{noise}}|\le1/512\). At \(K=8192\), \(z<10\), giving
+\(|\Delta_{\mathrm{noise}}|<6/(4\cdot8192)\).
+
+**Heuristic interpretation of the reported plateau:** a logarithmically decaying mean correction can appear persistent over a finite duration range. But an accurately measured offset that remains unchanged as duration grows is not explained by a genuinely nonzero limiting value of the correction derived here. Its magnitude also cannot be predicted from \(\rho,r_0\) alone: \(j,S,\kappa(e)\), and the actual temporal covariance matter.
+
+---
+
+# 7. Why the actual momentum filter needs additional data
+
+## Theorem 5 — proved: \(c,v,\rho,\kappa,\nu\) are insufficient
+
+Let
+
+\[
+Z_t=\frac{\sum_{\ell\ge0}w_\ell\xi_{t-\ell}}{\sigma\sqrt v}.
+\]
+
+Its temporal correlations are
+
+\[
+\gamma_k
+=
+\frac{\sum_{\ell\ge0}w_\ell w_{\ell+k}}v.
+\tag{35}
+\]
+
+Ignoring signal lag gives updates with frozen-state form
+
+\[
+\Phi(y+Z_t).
+\]
+
+If a diffusion limit of their centered partial sums exists, its covariance must be the long-run covariance
+
+\[
+\boxed{
+\Gamma(y)=
+\sum_{k\in\mathbb Z}
+\operatorname{Cov}\bigl(\Phi(y+Z_0),\Phi(y+Z_k)\bigr),
+}
+\tag{36}
+\]
+
+whenever the series converges absolutely. This is the covariance-sum appearing in asymptotic variances for stationary processes. [stat.umn.edu](https://www.stat.umn.edu/geyer/8054/notes/initseq.html?utm_source=chatgpt.com)
+
+The need for (36) already follows from expanding the variance of a partial sum; it does not require assuming a central limit theorem.
+
+### Exact counterexample
+
+Take the scalar map
+
+\[
+\Phi(x)=\operatorname{sign}(x)
+\]
+
+and the two filters
+
+\[
+w^{(1)}=(1,1,0),
+\qquad
+w^{(2)}=(4/3,1/3,1/3).
+\]
+
+Both have
+
+\[
+c=2,\qquad v=2,\qquad \rho=\sqrt2.
+\]
+
+Both have identical marginal response:
+
+\[
+j=\sqrt{\frac2\pi},\qquad
+\kappa=\frac16,\qquad
+S=1,\qquad
+\nu=\frac2\pi.
+\tag{37}
+\]
+
+But their positive-lag correlations are
+
+\[
+\gamma^{(1)}_1=\frac12,
+\]
+
+\[
+\gamma^{(2)}_1=\frac5{18},\qquad
+\gamma^{(2)}_2=\frac29.
+\]
+
+For correlated standard normals \(Z,W\) with correlation \(r\),
+
+\[
+\mathbb E[\operatorname{sign}Z\operatorname{sign}W]
+=\frac2\pi\arcsin r.
+\tag{38}
+\]
+
+A proof of (38) represents the pair as two projections of a rotationally invariant two-dimensional Gaussian. The angle is uniform; the signs disagree on a fraction \(\arccos(r)/\pi\) of the circle.
+
+Therefore the two long-run update variances are
+
+\[
+S_{\mathrm{LR}}^{(1)}=\frac53,
+\]
+
+\[
+S_{\mathrm{LR}}^{(2)}
+=
+1+\frac4\pi
+\left(
+\arcsin\frac5{18}+\arcsin\frac29
+\right)
+<\frac53.
+\tag{39}
+\]
+
+The strict inequality follows because, for positive \(x,y\) with \(x+y<1\),
+
+\[
+\arcsin(x+y)-\arcsin x
+=
+\int_0^y\frac{dt}{\sqrt{1-(x+t)^2}}
+>
+\int_0^y\frac{dt}{\sqrt{1-t^2}}.
+\]
+
+For these finite-dependent processes,
+
+\[
+\frac1T\operatorname{Var}\left(\sum_{t=1}^TU_t\right)
+=
+C_0+2\sum_{k\ge1}\left(1-\frac kT\right)C_k
+\]
+
+for sufficiently large \(T\), so (39) is forced by an exact finite-sum calculation. ∎
+
+This example also applies to scalar undamped Newton–Schulz, whose output is a positive constant times \(\operatorname{sign}(x)\).
+
+## The nonlinear noise correction also differs — proved
+
+For correlated normals with \(0\le r<1\), define
+
+\[
+C_r(a)
+=
+\operatorname{Cov}
+\bigl(\operatorname{sign}(a+Z),\operatorname{sign}(a+W)\bigr).
+\]
+
+Then its quadratic coefficient is
+
+\[
+\boxed{
+\frac12C_r''(0)
+=
+-\frac2\pi
+\left(
+1-\sqrt{\frac{1-r}{1+r}}
+\right).
+}
+\tag{40}
+\]
+
+To prove this, let \(H_r(a)\) be the uncentered product expectation and set
+\(t_r=\sqrt{(1-r)/(1+r)}\). Differentiating the bivariate normal quadrant probability gives
+
+\[
+H_r'(a)=4\phi(a)\,[2\Phi_{\mathrm N}(t_ra)-1].
+\]
+
+Thus \(H_r''(0)=4t_r/\pi\). Subtracting the second derivative of
+\([2\Phi_{\mathrm N}(a)-1]^2\), which equals \(4/\pi\), proves (40).
+
+Consequently,
+
+\[
+\boxed{
+\nu_{\mathrm{LR}}
+=
+\frac{
+\frac2\pi
+\left[
+1+2\sum_{k\ge1}
+\left(
+1-\sqrt{\frac{1-\gamma_k}{1+\gamma_k}}
+\right)
+\right]
+}{
+1+\frac4\pi\sum_{k\ge1}\arcsin\gamma_k
+}.
+}
+\tag{41}
+\]
+
+It is not the marginal \(\nu=2/\pi\).
+
+### Corrected SDE rule — proved conditionally on that SDE
+
+If the chosen lag-free Itô approximation uses \(\Gamma\) and has
+
+\[
+\Gamma(0)=\frac{S_{\mathrm{LR}}}{d}I,
+\]
+
+\[
+\operatorname{tr}\Gamma(y)
+=
+S_{\mathrm{LR}}
+\{1-\nu_{\mathrm{LR}}\|y\|^2\}
++\text{higher-order terms},
+\]
+
+then equations (23)–(29) hold with
+
+\[
+S\mapsto S_{\mathrm{LR}},
+\qquad
+\nu\mapsto\nu_{\mathrm{LR}}.
+\]
+
+The mean-response identities remain unchanged. Equation (30), however, generally does not survive.
+
+Establishing the approximation from the discrete filtered process, including any additional drift correction, is a separate homogenization problem.
+
+## General explanation through Hermite components — proved
+
+At zero signal, let \(Q_\ell\succeq0\) be the covariance carried by the degree-\(\ell\) Gaussian Hermite component of \(\Phi\). Then
+
+\[
+\operatorname{Cov}(\Phi(Z_0),\Phi(Z_k))
+=
+\sum_{\ell\ge1}\gamma_k^\ell Q_\ell.
+\]
+
+Oddness leaves only odd \(\ell\). Hence
+
+\[
+\boxed{
+\Gamma(0)
+=
+\sum_{\ell\ \mathrm{odd}}
+\left(1+2\sum_{k\ge1}\gamma_k^\ell\right)Q_\ell.
+}
+\tag{42}
+\]
+
+This follows by comparing coefficients in the joint Gaussian generating function
+\(\exp(\gamma_k t\cdot u)\), then applying the orthogonal Hermite expansion.
+
+The filter constants determine only
+
+\[
+1+2\sum_{k\ge1}\gamma_k
+=
+\frac{c^2}{v}
+=\rho^2.
+\]
+
+They do not determine the multipliers of the cubic, quintic, and higher Hermite components.
+
+---
+
+# 8. Explicit remainder and optimization certificates
+
+This section makes precise what is needed to turn the first variation into a certified exponent approximation.
+
+## Lemma 6 — proved: global Gaussian-response remainder bounds
+
+Under the boundedness and symmetry hypotheses of §3,
+
+\[
+\|M(y)-jy\|
+\le\frac{M_*}{\sqrt6}\|y\|^3,
+\tag{43}
+\]
+
+\[
+\|M(y)-jy-M_3(y)\|
+\le\frac{M_*}{\sqrt{120}}\|y\|^5.
+\tag{44}
+\]
+
+Also,
+
+\[
+\|C(y)-C(0)\|_*
+\le C_2\|y\|^2,
+\]
+
+\[
+\left|
+\operatorname{tr}C(y)-S+S\nu\|y\|^2
+\right|
+\le C_4\|y\|^4,
+\tag{45}
+\]
+
+where the nuclear norm is denoted by \(\|\cdot\|_*\), and
+
+\[
+\boxed{
+C_2=M_*^2\left(\frac1{\sqrt2}+\frac2\pi\right),
+\qquad
+C_4=M_*^2\left(\frac1{\sqrt{24}}+\frac2{\sqrt{3\pi}}\right).
+}
+\tag{46}
+\]
+
+### Proof
+
+For a unit vector \(u\), Gaussian differentiation gives
+
+\[
+D_u^kM(y)
+=
+\mathbb E[\Phi(y+G)\operatorname{He}_k(G\cdot u)].
+\]
+
+Since \(\mathbb E\operatorname{He}_k(Z)^2=k!\),
+
+\[
+\|D_u^kM(y)\|\le M_*\sqrt{k!}.
+\]
+
+Taylor’s theorem, with oddness, gives (43)–(44).
+
+The same argument applied to the matrix-valued raw second moment gives a second-order nuclear-norm bound \(M_*^2\|y\|^2/\sqrt2\). Moreover,
+
+\[
+\|M(y)\|\le M_*\sqrt{2/\pi}\|y\|,
+\qquad j\le M_*\sqrt{2/\pi}.
+\]
+
+Subtracting \(M(y)M(y)^\top\) gives the \(C_2\) bound.
+
+The raw scalar second moment has zero quadratic term by Lemma 3, and its fourth-order remainder is at most \(M_*^2\|y\|^4/\sqrt{24}\). Finally,
+
+\[
+\begin{aligned}
+\big|\|M(y)\|^2-j^2\|y\|^2\big|
+&\le
+(\|M(y)\|+j\|y\|)\|M(y)-jy\|\\
+&\le
+\frac{2M_*^2}{\sqrt{3\pi}}\|y\|^4.
+\end{aligned}
+\]
+
+This proves (45)–(46). ∎
+
+## Theorem 6 — proved: explicit terminal-loss error
+
+Set
+
+\[
+\beta=\frac{z^2}{RS},
+\qquad
+C_P=\frac{9M_*}{2j\sqrt6},
+\]
+
+\[
+A_4=\frac{C_P}{4},
+\qquad
+A_2=\frac{z}{R\,\mathrm e}\left(\frac1d+|\nu|\right),
+\]
+
+\[
+H_*=8\exp\left(
+\frac{3zM_*\sqrt{2/\pi}}j+15\beta M_*^2
+\right).
+\]
+
+Define
+
+\[
+\boxed{
+\begin{aligned}
+\mathcal R(z)={}&
+\frac{zM_*}{j\sqrt{120}}+\beta C_4\\
+&+\frac{zM_*}{2j\sqrt6}(4A_4+2A_2)
++\frac{\beta C_2}{2}(12A_4+2A_2).
+\end{aligned}
+}
+\tag{47}
+\]
+
+Then
+
+\[
+\boxed{
+|F(z,A;R)-F_0(z)-AF_1(z)|
+\le A^2H_*\mathcal R(z).
+}
+\tag{48}
+\]
+
+### Proof
+
+The symmetric trilinear form associated with \(M_3\) has norm at most
+\(9M_*/(2\sqrt6)\). Indeed, (43) bounds its diagonal values, and the trilinear polarization formula contributes the factor \(3^3/3!=9/2\).
+
+Therefore the associated quartic form \(P\) satisfies
+
+\[
+\|\nabla P(y)\|\le4C_P\|y\|^3,
+\qquad
+\|\nabla^2P(y)\|_{\mathrm{op}}\le12C_P\|y\|^2.
+\tag{49}
+\]
+
+Let \(V_0(T,y)\) be the OU backward value at remaining time \(T\):
+
+\[
+V_0(T,y)
+=e^{-zT}\|y\|^2+\frac zR(1-e^{-zT}).
+\]
+
+The first backward correction has the form
+
+\[
+V_1(T,y)
+=
+e^{-zT}(1-e^{-zT})P(y)+b_2(T)\|y\|^2+b_0(T),
+\]
+
+where
+
+\[
+b_2(T)=
+\frac zR e^{-zT}
+\left[
+\frac{zT-1+e^{-zT}}d-\nu zT
+\right].
+\]
+
+Because \(0\le zT-1+e^{-zT}\le zT\) and
+\(zT e^{-zT}\le1/\mathrm e\), its derivatives satisfy
+
+\[
+\|\nabla V_1\|\le4A_4\|y\|^3+2A_2\|y\|,
+\]
+
+\[
+\|\nabla^2V_1\|_{\mathrm{op}}
+\le12A_4\|y\|^2+2A_2.
+\tag{50}
+\]
+
+For the true generator \(L_A\), applying Itô’s formula to
+\((1+\|y\|^2)^3\), using bounded covariance and the linear-growth bound on \(M\), gives
+
+\[
+L_A(1+\|y\|^2)^3
+\le
+\left[
+\frac{3zM_*\sqrt{2/\pi}}j+15\beta M_*^2
+\right](1+\|y\|^2)^3.
+\]
+
+The initial value is \(8\). Gronwall yields
+
+\[
+\sup_{0\le\tau\le1}\mathbb E\|Y_\tau\|^{2k}\le H_*,
+\qquad k=1,2,3.
+\tag{51}
+\]
+
+Apply Itô’s formula to \(V_0+AV_1\). Its residual is
+
+\[
+(L_A-L_0-AL_1)V_0+A(L_A-L_0)V_1.
+\]
+
+Equations (43)–(46), (50), and (51) bound the four residual contributions respectively by the four terms in (47), multiplied by \(A^2H_*\). Integrating for time one proves (48). ∎
+
+### Important distinction — proved
+
+A bound on the value remainder such as (48) does not, by itself, bound its derivative with respect to \(z\). An exponent certificate needs derivative control.
+
+## Theorem 7 — proved: explicit exponent-error certificate
+
+Suppose on
+
+\[
+I=[z_0-\delta,z_0+\delta]\subset(0,\infty)
+\]
+
+one has
+
+\[
+F(z,A)=F_0(z)+AF_1(z)+A^2R_2(A,z),
+\]
+
+with certified bounds
+
+\[
+F_0''\ge m_0>0,\qquad |F_0'''|\le M_3,
+\]
+
+\[
+|F_1'|\le M_1,\qquad |F_1''|\le M_2,
+\]
+
+\[
+|(R_2)_z|\le r_1,\quad
+|(R_2)_{zz}|\le r_2,\quad
+|(R_2)_{Az}|\le r_3.
+\]
+
+Choose \(A_{\max}\) satisfying
+
+\[
+A_{\max}M_2+A_{\max}^2r_2\le m_0/2,
+\]
+
+\[
+A_{\max}M_1+A_{\max}^2r_1\le m_0\delta/2.
+\tag{52}
+\]
+
+Set
+
+\[
+v_*=-\frac{F_1'(z_0)}{F_0''(z_0)},
+\qquad
+D_*=\frac{2(M_1+A_{\max}r_1)}{m_0},
+\]
+
+\[
+C_*=
+\frac{2(M_2D_*+2r_1+A_{\max}r_3)}{m_0}
++
+\frac{2M_1(M_3D_*+M_2+A_{\max}r_2)}{m_0^2}.
+\]
+
+Then the minimizing branch in \(I\) is unique, and for \(0\le A\le A_{\max}\),
+
+\[
+\boxed{
+\left|
+\frac{Az_*'(A)}{z_*(A)}
+-\frac{Av_*}{z_0}
+\right|
+\le
+A^2
+\left[
+\frac{C_*}{z_0-\delta}
++\frac{|v_*|D_*}{z_0(z_0-\delta)}
+\right].
+}
+\tag{53}
+\]
+
+### Proof
+
+The first inequality in (52) gives \(F_{zz}\ge m_0/2\). The second preserves opposite signs of \(F_z\) at the endpoints of \(I\). Hence there is exactly one stationary point in \(I\), and it is a minimum.
+
+The stationarity equation and the derivative lower bound give
+
+\[
+|z_*(A)-z_0|\le D_*A.
+\]
+
+Next,
+
+\[
+z_*'(A)=-\frac{F_{Az}}{F_{zz}}.
+\]
+
+The numerator differs from \(F_1'(z_0)\) by at most
+
+\[
+A(M_2D_*+2r_1+A_{\max}r_3),
+\]
+
+and the denominator differs from \(F_0''(z_0)\) by at most
+
+\[
+A(M_3D_*+M_2+A_{\max}r_2).
+\]
+
+Using \(F_{zz}\ge m_0/2\) proves
+\(|z_*'(A)-v_*|\le C_*A\). Finally subtract the two ratios in (53), using \(z_*(A)\ge z_0-\delta\). ∎
+
+This certificate states exactly what an engine must establish before treating the first-order exponent as an approximation with a numerical error bar.
+
+---
+
+# 9. Two stronger consequences
+
+## A. Random initial orientation — proved
+
+If \(U\) is uniform on the unit sphere, then
+
+\[
+\boxed{
+\mathbb E\kappa(U)=\frac1{2(d+2)}.
+}
+\tag{54}
+\]
+
+Indeed, (20) at zero mean gives \(\mathbb EP(G)=d/2\). Writing \(G=\|G\|U\), using independence of radius and direction and
+\(\mathbb E\|G\|^4=d(d+2)\), proves (54).
+
+Thus, if the objective is also averaged over an independent uniform initial orientation, the first correction uses this universal average in place of \(\kappa(e)\).
+
+For a genuinely radial response, \(\kappa(e)\) is constant and must equal (54). A radial cubic model with an arbitrary independent \(\kappa\) is a broader surrogate, not an exact consequence of zero-homogeneity.
+
+## B. Generic radial surrogate — proved first variation
+
+If one deliberately assumes
+
+\[
+M(y)=jy-j\kappa\|y\|^2y+\cdots,
+\qquad
+\operatorname{tr}C(y)=S(1-\nu\|y\|^2)+\cdots,
+\]
+
+without imposing the homogeneity identities, put \(\theta=1+2/d\). Then replace (25) by
+
+\[
+F_1^{\mathrm{rad}}(z)=\kappa P_{\mathrm{rad}}(z)-\nu N(z),
+\]
+
+where
+
+\[
+P_{\mathrm{rad}}(z)
+=
+E(1-E)
++2\theta wE(z-1+E)
++\theta w^2(1-E^2-2zE).
+\]
+
+The exponent is
+
+\[
+\boxed{
+\Delta_1^{\mathrm{rad}}
+=
+\frac{AR}{z_0(1+e^{-z_0})}
+\left[
+\nu N'(z_0)-\kappa P_{\mathrm{rad}}'(z_0)
+\right].
+}
+\tag{55}
+\]
+
+The proof substitutes the exact OU fourth moment
+
+\[
+\mathbb E\|Y_\tau^{(0)}\|^4
+=u_\tau^2+2\theta u_\tau v_\tau+\theta v_\tau^2
+\]
+
+into the integrating-factor calculation. For
+\(\kappa=1/[2(d+2)]\), this agrees with the symmetry-respecting formula.
+
+---
+
+## What the scaling engine can conclude
+
+**Proved:** in the specified lag-free white-noise SDE, use (27) or the explicit formula (29). The dependence on the initial signal and momentum amplification enters through
+
+\[
+A=\rho^2mn\,r_0^2,
+\qquad
+R=\frac{4j^2AK}{S}.
+\]
+
+**Proved:** the leading correction approaches zero, with dominant term
+
+\[
+\frac{\kappa(e)\rho^2mn\,r_0^2}{\log K}.
+\]
+
+The marginal-noise correction is given exactly at this order by (30), and cannot account for \(+0.07\) at your stated parameters.
+
+**Proved:** for the actual filtered process, the supplied marginal statistics are insufficient. The engine needs the long-run covariance and its signal dependence, or an explicit assumption that replaces the correlated updates by independent ones.
+
+**Heuristic interpretation:** a persistent measured \(+0.07\) may reflect a finite-duration regime, higher response terms, or a mismatch between the marginal-noise surrogate and the filtered process. It is not a nonzero asymptotic exponent offset produced by the two leading nonlinear terms derived here.

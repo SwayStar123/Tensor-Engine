@@ -1,0 +1,1673 @@
+There is a substantial analytic theory here, but I cannot honestly claim a complete solution of all six targets. In particular, I do **not** establish the general \(P>1\) joint-width limit, the first nonzero many-member term for a frozen stream, general nonnegativity of \(c\), or the requested \(O(1)\) remainder in \(c(F)=Fc_1+O(1)\).
+
+What I can establish is stronger than a collection of examples:
+
+- An **exact finite-size formula** for the frozen-stream model, integrating out the part of \(B_e\) invisible to the loss.
+- An explicit **joint-width law for \(P=1\)**, for both the stated per-group rates and equal steps, covering fixed \(V\) and **every** sequence \(V\to\infty\), including \(V/D\ge1\).
+- A general large-\(F\) theorem for your coefficient:
+  \[
+  c(F)=F c_\infty+o(F),
+  \]
+  with an explicit limiting integral and a reduction of its inner Gaussian expectations to matrices of rank at most the number of occupied tokens.
+- A **many-member theorem for \(P=1\), arbitrary finite \(D,F,V\)**: an ordinary trained Gaussian embedding gives a strictly positive limiting correlation; its conditional mean has a closed form.
+- Exact results showing why normalised routing, fixed-damping Adam, and relative group learning rates require separate treatment.
+- A count certificate that the engine can use without silently converting an unproved correlation rate into a learning-rate exponent.
+
+All results labelled **Proved** below have their hypotheses stated. The numerical observations in the question are not used as proofs.
+
+---
+
+# 1. The exact quantity that determines the scaling
+
+Fix \(k\ge2\), hold selection fixed, and write
+\[
+A_{pe}:=\dot s_{pe}\dot v_{pe}.
+\]
+Thus
+\[
+\frac{X_{pe}(\eta)}{\eta^2}\longrightarrow A_{pe}.
+\]
+
+All sums below can be taken at one position, or summed over positions. Because the positions are exchangeable in your data law, the two conventions give the same ratio of expectations.
+
+## Theorem 1 — Exact count and equality conditions
+
+**Proved.** Suppose
+\[
+Q:=\mathbb E\sum_{e\in S_p}\|A_{pe}\|^2\in(0,\infty).
+\]
+Then
+\[
+\boxed{
+\mathcal C:=1+(k-1)\rho_0
+=\frac{\mathbb E\|\sum_{e\in S_p}A_{pe}\|^2}{Q}.
+}
+\tag{1}
+\]
+Moreover,
+\[
+0\le\mathcal C\le k,
+\qquad
+-\frac1{k-1}\le\rho_0\le1.
+\tag{2}
+\]
+
+The exact upper bound \(\mathcal C=k\) holds if and only if all selected products are equal almost surely:
+\[
+A_{pe}=A_{pf}\qquad(e,f\in S_p).
+\tag{3}
+\]
+
+**Proof.** Expand the square for (1). For the upper bound, use
+\[
+\left\|\sum_{e=1}^k a_e\right\|^2
+\le k\sum_{e=1}^k\|a_e\|^2.
+\]
+More precisely,
+\[
+k\sum_e\|a_e\|^2-\left\|\sum_ea_e\right\|^2
+=\sum_{e<f}\|a_e-a_f\|^2.
+\]
+Taking expectations proves the equality condition. ∎
+
+Consequently, these are distinct assertions:
+
+| Assertion | Required correlation behaviour |
+|---|---|
+| Exact upper bound \(\mathcal C=k\) | \(\rho_0=1\) |
+| Aligned exponent, \(\mathcal C=\Theta(k)\) | Positive lower bound on \(\mathcal C/k\) |
+| Uncorrelated exponent, \(\mathcal C=\Theta(1)\) | \(k\rho_0=O(1)\), and \(\mathcal C\) bounded away from zero |
+| Exact uncorrelated limit, \(\mathcal C\to1\) | \(k\rho_0\to0\) |
+| Merely \(\rho_0\to0\) | Only \(\mathcal C=o(k)\) |
+
+In particular, an estimate
+\[
+|\rho_0(k)|\le C k^{-1/4}
+\]
+allows a count of order \(k^{3/4}\). It does not establish a bounded count.
+
+Your statement that the frozen-stream count “stays 1” therefore needs its own quantified theorem if it is meant independently of the quoted correlation bound. I do not disprove that conclusion for the actual model; I do not derive it from the stated bound either.
+
+### What the count does—and does not—say about learning rates
+
+**Proved.** If \(q_k\) is the second moment of one uniformly selected member product, then
+\[
+\mathbb E\left\|\sum_e X_{pe}\right\|^2
+=\eta^4\,kq_k\mathcal C_k+o(\eta^4).
+\tag{4}
+\]
+Thus a count exponent is only one input to the learning-rate calculation. Normalised routing, for example, also changes \(q_k\).
+
+Also, \(X=\Delta s\,\Delta v\) is a **second-order** term:
+\[
+\begin{aligned}
+\Delta y_p
+={}&\eta\sum_e(s_{pe}\dot v_{pe}+\dot s_{pe}v_{pe})\\
+&+\eta^2\sum_e\left(
+\dot s_{pe}\dot v_{pe}
++\tfrac12s_{pe}\ddot v_{pe}
++\tfrac12\ddot s_{pe}v_{pe}\right)
++O(\eta^3).
+\end{aligned}
+\tag{5}
+\]
+The engine must control the other terms before using this count to determine the scaling of the whole layer update.
+
+---
+
+# 2. Exact dependence on group learning rates
+
+Let \(\lambda_\theta\) denote the multiplier multiplying the common scalar \(\eta\). Fix the initialisation and, for Adam, the damping parameters while varying these multipliers.
+
+The initial update directions are
+\[
+H_\theta=-\lambda_\theta\,\Psi_\theta(\nabla_\theta L),
+\]
+where \(\Psi=\operatorname{sign}\) or \(g/(|g|+\epsilon_\theta)\).
+
+For raw routing, the exact directional equations are
+\[
+\dot z_{pe}=H_{r_e}^{\mathsf T}x_p+r_e^{\mathsf T}\dot x_p,
+\tag{6}
+\]
+\[
+\dot q_{pe}=H_{G_e}x_p+G_e\dot x_p,\qquad
+\dot u_{pe}=H_{U_e}x_p+U_e\dot x_p,
+\tag{7}
+\]
+\[
+\dot a_{pe}
+=\psi'(q_{pe})\odot u_{pe}\odot\dot q_{pe}
++\psi(q_{pe})\odot\dot u_{pe},
+\tag{8}
+\]
+\[
+\dot v_{pe}=H_{B_e}a_{pe}+B_e\dot a_{pe},
+\qquad
+\dot s_{pe}=\phi'(z_{pe})\dot z_{pe}.
+\tag{9}
+\]
+Here \(\psi=\operatorname{silu}\), and \(\dot x_p\) includes the derivative of RMSNorm when present.
+
+## Theorem 2 — A finite Gram-matrix law for all group multipliers
+
+**Proved.** There are unit-group derivatives such that
+\[
+\dot s_e=\lambda_r s_e^r+\lambda_Es_e^E,
+\]
+\[
+\dot v_e
+=\lambda_Bv_e^B+\lambda_Gv_e^G+\lambda_Uv_e^U+\lambda_Ev_e^E.
+\]
+Index the eight pairs
+\[
+i=(a,b)\in\{r,E\}\times\{B,G,U,E\},
+\]
+and define
+\[
+Z_{e,i}=s_e^a v_e^b,\qquad c_i=\lambda_a\lambda_b.
+\]
+Set
+\[
+Q_{ij}=\mathbb E\sum_e\langle Z_{e,i},Z_{e,j}\rangle,
+\]
+\[
+T_{ij}=\mathbb E\left\langle\sum_eZ_{e,i},\sum_eZ_{e,j}\right\rangle.
+\]
+Then
+\[
+0\preceq T\preceq kQ
+\]
+and
+\[
+\boxed{
+\mathcal C(\lambda)=\frac{c^{\mathsf T}Tc}{c^{\mathsf T}Qc},
+\qquad
+\rho_0(\lambda)=
+\frac{c^{\mathsf T}(T-Q)c}{(k-1)c^{\mathsf T}Qc}.
+}
+\tag{10}
+\]
+
+**Proof.** The directional derivative is linear in the update direction, so \(A_e=\sum_i c_iZ_{e,i}\). Expanding the two quadratic moments gives (10). The matrix inequality follows by applying the pointwise inequality in Theorem 1 to every linear combination of the \(Z_{e,i}\). ∎
+
+This yields several exact conclusions.
+
+- The readout learning-rate multiplier has **no effect on \(X\), even at finite \(\eta\)**, for this simultaneous first step. The initial \(W\) affects the gradients, but the subsequent update of \(W\) does not enter \(s\) or \(v\).
+- A common multiplier on all relevant directions cancels from \(\rho_0\).
+- Relative multipliers generally do not cancel.
+- With frozen \(E\), the router multiplier cancels separately, and the Gram matrix reduces to \(3\times3\), indexed by \(r\times\{B,G,U\}\).
+- With frozen \(E\) and \(F=D\), equal steps and the stated \(\mu P\) steps give **exactly the same \(\rho_0\) at every finite size**.
+- With frozen \(E\) and \(F/D=\gamma\), the stated \(\mu P\) law is equivalent, for this ratio, to
+  \[
+  \lambda_G=\lambda_U=1,\qquad \lambda_B=\gamma^{-1}.
+  \tag{11}
+  \]
+
+The mixed entries of \(T-Q\) are why assigning the correlation additively to individual parameter groups is generally invalid.
+
+---
+
+# 3. An exact finite-size formula for every frozen-stream regime
+
+This is useful before taking any limit.
+
+Let
+\[
+H_V=I_V-\frac1V\mathbf1\mathbf1^{\mathsf T},
+\qquad
+\mathcal W=H_VW,
+\]
+and let
+\[
+r=\operatorname{rank}\mathcal W,\qquad
+P_{\mathcal W}=\mathcal W^+\mathcal W.
+\]
+Softmax depends only on centred logits. Consequently, the relevant rank is
+\[
+\boxed{r=\min(V-1,D)\quad\text{almost surely}.}
+\tag{12}
+\]
+At \(V=D\), the raw \(W\) has full rank but the loss-sensitive readout has rank \(D-1\). It becomes full rank at \(V\ge D+1\).
+
+## Theorem 3 — Exact Gaussian elimination of the invisible part of \(B\)
+
+**Proved.** Assume:
+
+1. The stream is frozen, including any fixed normalisation.
+2. Selection is fixed during the step.
+3. The update rule is a deterministic coordinate function of the initial gradient.
+4. The required second moments are finite.
+
+This includes raw or normalised routing, sign descent, and first-step damped Adam.
+
+Condition on the data, \(W\), all router and hidden weights, and
+\[
+M_e=\mathcal W B_e.
+\]
+All score and hidden-feature tangents are measurable under this conditioning. Write
+\[
+d_{pe}=\dot s_{pe},\qquad \beta_{pe}=\dot a_{pe},
+\]
+and
+\[
+u_{pe}
+=d_{pe}\left(H_{B_e}a_{pe}+\mathcal W^+M_e\beta_{pe}\right).
+\tag{13}
+\]
+
+Define
+\[
+U=\mathbb E\sum_{p,e\in S_p}\|u_{pe}\|^2,
+\]
+\[
+T=\mathbb E\sum_p\left\|\sum_{e\in S_p}u_{pe}\right\|^2,
+\]
+\[
+R=\frac{D-r}{F}\,
+\mathbb E\sum_{p,e\in S_p}d_{pe}^2\|\beta_{pe}\|^2.
+\tag{14}
+\]
+If \(U+R>0\), then
+\[
+\boxed{
+\mathcal C=\frac{T+R}{U+R},
+\qquad
+\rho_0=\frac{T-U}{(k-1)(U+R)}.
+}
+\tag{15}
+\]
+
+**Proof.** Gaussian regression gives
+\[
+B_e=\mathcal W^+M_e+Z_e,
+\]
+where, conditionally, the columns of \(Z_e\) are independent with law
+\[
+N\!\left(0,\frac{I-P_{\mathcal W}}F\right),
+\]
+independently across experts.
+
+The initial loss and all frozen-stream gradients depend on \(B_e\) only through \(M_e\). Thus
+\[
+A_{pe}=u_{pe}+d_{pe}Z_e\beta_{pe}.
+\]
+The second term is conditionally centred. For distinct experts its cross expectation is zero, while
+\[
+\mathbb E\!\left[
+\|d_{pe}Z_e\beta_{pe}\|^2
+\mid\text{conditioning}
+\right]
+=\frac{D-r}{F}d_{pe}^2\|\beta_{pe}\|^2.
+\]
+Expanding the diagonal and summed moments proves (15). ∎
+
+If \(U>0\), put
+\[
+\alpha=\frac{U}{U+R}.
+\]
+Since \(0\le T\le kU\),
+\[
+\boxed{
+1-\alpha\le\mathcal C\le1+(k-1)\alpha,
+\qquad
+-\frac{\alpha}{k-1}\le\rho_0\le\alpha.
+}
+\tag{16}
+\]
+
+This formula identifies what the readout-rank transition actually does: it changes the independent residual energy \(R\). Full readout rank sets \(R=0\); it does **not** imply \(T=kU\), positive correlation, or perfect alignment.
+
+The formula ceases to apply directly when the stream is trained, because its shared update can depend on the \(Z_e\)'s.
+
+---
+
+# 4. A joint-width law with explicit constants: \(P=1\), frozen stream
+
+This settles a substantial special case of targets 2 and 3, including growing vocabulary.
+
+Assume throughout this section:
+
+- \(P=1\), \(\sigma_E=\sigma>0\), and \(E\) is frozen;
+- \(2\le k\le N<\infty\) are fixed;
+- \(D,F\to\infty\), with \(F/D\to\gamma\in(0,\infty)\);
+- the rates are
+  \[
+  \lambda_r=\frac{r_0}{D},\quad
+  \lambda_G=\frac{a_G}{D},\quad
+  \lambda_U=\frac{a_U}{D},\quad
+  \lambda_B=\frac bF,
+  \tag{17}
+  \]
+  with \(r_0>0\), \(a_G,a_U,b\ge0\), and a nonzero value update.
+
+Define
+\[
+\mu=\sqrt{\frac2\pi},\qquad h=\mu\sigma.
+\]
+For independent \(q,u\sim N(0,\sigma^2)\), let
+\[
+a=\psi(q)u,
+\qquad
+L=a_G|\psi'(q)u|+a_U|\psi(q)|.
+\]
+Set
+\[
+A=\mathbb E|a|=\frac{\sigma^2}{\pi},\qquad
+Q_a=\mathbb Ea^2,\qquad
+L_1=\mathbb EL,\qquad L_2=\mathbb EL^2.
+\tag{18}
+\]
+These require only one-dimensional Gaussian quadrature after integrating \(u\). For example,
+\[
+L_1
+=\sigma\left(
+a_G\mu\,\mathbb E|\psi'(\sigma Z)|
++\frac{a_U}{\sqrt{2\pi}}\right),
+\tag{19}
+\]
+and
+\[
+L_2
+=a_G^2\sigma^2\mathbb E\psi'(\sigma Z)^2
++a_U^2\mathbb E\psi(\sigma Z)^2
++2a_Ga_U\sigma\mu\,
+\mathbb E|\psi'(\sigma Z)\psi(\sigma Z)|.
+\tag{20}
+\]
+
+Define the common and residual energies
+\[
+\boxed{
+K=(bA)^2
++2bA\sqrt\gamma\,h\mu^2L_1
++\gamma h^2\mu^2L_1^2,
+\qquad
+J=h^2L_2.
+}
+\tag{21}
+\]
+
+## Theorem 4A — Fixed vocabulary
+
+**Proved.** Fix \(V\ge2\). Take independent
+\[
+z_e\sim N(0,\sigma^2),\quad
+b_0\sim N(0,\sigma^2I_V),\quad
+Z_e\sim N(0,Q_aI_V).
+\]
+Let \(S=\operatorname{topk}(z)\), \(s_e=\phi(z_e)\), and, by label symmetry, use label \(1\):
+\[
+\delta=\operatorname{softmax}\!\left(b_0+\sum_{e\in S}s_eZ_e\right)-e_1.
+\]
+Put
+\[
+\mathcal T_V=
+\frac{
+\mathbb E\sum_{e\ne f\in S}
+\phi'(z_e)\phi'(z_f)
+\operatorname{sign}(\delta^{\mathsf T}Z_e)
+\operatorname{sign}(\delta^{\mathsf T}Z_f)
+}{
+(k-1)\mathbb E\sum_{e\in S}\phi'(z_e)^2
+}.
+\tag{22}
+\]
+Then
+\[
+\boxed{
+\rho_0(D,F,V)\longrightarrow
+\frac{K}{K+J}\,\mathcal T_V.
+}
+\tag{23}
+\]
+
+The router multiplier \(r_0\) cancels. General nonnegativity of \(\mathcal T_V\) is not proved here. The exact bounds are
+\[
+-\frac1{k-1}\le\mathcal T_V\le1.
+\]
+For \(V=2\),
+\[
+\mathcal T_2=0.
+\tag{24}
+\]
+
+### Proof
+
+Let \(g=W^{\mathsf T}\delta\), \(m_e=B_e^{\mathsf T}g\), and \(h_D=\|x\|_1\). The one-position sign identities are
+\[
+\dot s_e
+=-\lambda_rh_D\phi'(z_e)
+  \operatorname{sign}(g^{\mathsf T}v_e),
+\tag{25}
+\]
+\[
+\dot a_{eh}
+=-\frac{h_D}{D}L_{eh}\operatorname{sign}(m_{eh}),
+\tag{26}
+\]
+\[
+H_{B_e}a_e=-\frac bF\|a_e\|_1\operatorname{sign}(g).
+\tag{27}
+\]
+
+Let \(C=WW^{\mathsf T}\), \(M_e=WB_e\). For large \(D\), Gaussian regression gives
+\[
+B_e=W^{\mathsf T}C^{-1}M_e+R_e.
+\]
+Conditional on \(W\), write
+\[
+\sqrt F\,M_{e,:,h}=C^{1/2}G_{eh},
+\qquad G_{eh}\stackrel{\rm iid}{\sim}N(0,I_V).
+\]
+These vectors are independent of the hidden features.
+
+For fixed \(V\), a uniform law of large numbers on the unit sphere gives
+\[
+\frac1F\sum_hL_{eh}G_{eh}\operatorname{sign}(G_{eh}^{\mathsf T}n)
+\longrightarrow\mu L_1n
+\]
+uniformly in \(n\). This permits the endogenous choice
+\[
+n=\frac{C^{1/2}\delta}{\|C^{1/2}\delta\|}.
+\]
+Since \(h_D/D\to h\),
+\[
+W^{\mathsf T}C^{-1}M_e\dot a_e
+=-\sqrt F\,h\mu L_1\frac g{\|g\|}
++o_{\mathbb P}(\sqrt D).
+\tag{28}
+\]
+Also
+\[
+\|\dot a_e\|^2/F\to J.
+\]
+
+Thus every expert has the same leading visible value-update component
+\[
+U_*=-bA\operatorname{sign}(g)
+-\sqrt F\,h\mu L_1\frac g{\|g\|}.
+\tag{29}
+\]
+A second uniform sphere law gives
+\[
+\frac{\|g\|_1}{\sqrt D\,\|g\|}\to\mu.
+\]
+Therefore \(\|U_*\|^2/D\to K\).
+
+The regression residuals give
+\[
+\frac{\|\dot v_e\|^2}{D}\to K+J,
+\qquad
+\frac{\langle\dot v_e,\dot v_f\rangle}{D}\to K
+\quad(e\ne f).
+\tag{30}
+\]
+Finally,
+\[
+(Wx,WB_1a_1,\ldots,WB_Na_N,z)
+\Rightarrow(b_0,Z_1,\ldots,Z_N,z).
+\]
+The limiting sign arguments have no atoms at zero. Substituting into (25) and (30), and using uniform integrability, proves (23).
+
+The required envelopes follow from bounded \(\phi'\), bounded \(\psi'\), \(|\psi(q)|\le|q|\), and Gaussian moments. For \(V=2\), the residual direction is fixed up to a scalar; the product of two signs reduces to the product of signs of two independent centred Gaussian class differences, proving (24). ∎
+
+### A conditional \(V\)-dimensional quadrature
+
+For fixed router logits, put
+\[
+R_0=\sigma^2+Q_a\sum_{e\in S}s_e^2,
+\qquad Y\sim N(0,R_0I_V),
+\qquad
+t=\frac{\delta(Y)^{\mathsf T}Y}{\|\delta(Y)\|}.
+\]
+Conditional Gaussian regression yields
+\[
+a_e=
+\frac{Q_as_et/R_0}
+{\sqrt{Q_a(1-Q_as_e^2/R_0)}},
+\]
+\[
+r_{ef}=
+-\frac{Q_as_es_f/R_0}
+{\sqrt{(1-Q_as_e^2/R_0)(1-Q_as_f^2/R_0)}}.
+\]
+Then the sign product in (22), conditional on \(Y,z\), is exactly
+\[
+4\Phi_2(a_e,a_f;r_{ef})
+-2\Phi(a_e)-2\Phi(a_f)+1.
+\tag{31}
+\]
+This integrates out all individual expert-output Gaussian vectors. The router expectation remains.
+
+## Theorem 4B — Growing vocabulary, including \(V/D\ge1\)
+
+**Proved.** Under the same hypotheses, let \(V=V(D)\to\infty\) at **any rate**. Define
+\[
+b(s)=2\Phi(s\sqrt{Q_a})-1
+\]
+and
+\[
+\mathcal T_\infty=
+\frac{
+\mathbb E\sum_{e\ne f\in S}
+\phi'(z_e)\phi'(z_f)b(s_e)b(s_f)
+}{
+(k-1)\mathbb E\sum_{e\in S}\phi'(z_e)^2
+}.
+\tag{32}
+\]
+Then
+\[
+\boxed{
+\rho_0(D,F,V)\longrightarrow
+\frac{K}{K+J}\,\mathcal T_\infty,
+\qquad 0<\mathcal T_\infty<1.
+}
+\tag{33}
+\]
+
+In particular, this limit is independent of \(\nu\) for
+\[
+V/D\to\nu\in(0,\infty],
+\]
+and also applies when \(V/D\to0\) while \(V\to\infty\).
+
+There is no transition at \(\nu=1\) in this one-position frozen-stream regime.
+
+### Proof
+
+Fix the label to be class \(1\). Let
+\[
+w=W_{1,:}^{\mathsf T},\qquad
+\bar w=\sum_a p_aW_{a,:}^{\mathsf T},
+\qquad g=\bar w-w,
+\]
+and let
+\[
+o=x+\sum_{e\in S}s_ev_e.
+\]
+Before drawing \(W\), all these network vectors except the readout are fixed. Their normalised inner products obey
+\[
+\frac{\|o\|^2}{D}\to
+\sigma^2+Q_a\sum_es_e^2,
+\qquad
+\frac{o^{\mathsf T}v_e}{D}\to s_eQ_a,
+\tag{34}
+\]
+\[
+\frac{v_e^{\mathsf T}v_f}{D}\to Q_a\mathbf1_{\{e=f\}}.
+\]
+
+Here is an explicit estimate for the softmax average. Conditional on \(o,v\), put
+\[
+R=\|o\|^2/D,\quad Q_v=\|v\|^2/D,\quad C_v=o^{\mathsf T}v/D.
+\]
+For every \(\varepsilon>0\),
+\[
+\boxed{
+\Pr\!\left(
+|\bar w^{\mathsf T}v-C_v|>\varepsilon\mid o,v
+\right)
+\le
+\frac{4(e^R-1)}V+
+\frac{4(Q_v+C_v^2)e^R}{V\varepsilon^2}.
+}
+\tag{35}
+\]
+Indeed, with \(\ell_a=W_a^{\mathsf T}o\) and \(Z_a=W_a^{\mathsf T}v\),
+\[
+\mathbb Ee^{\ell_a}=e^{R/2},\qquad
+\mathbb E[e^{\ell_a}(Z_a-C_v)]=0,
+\]
+\[
+\mathbb E[e^{2\ell_a}(Z_a-C_v)^2]
+=(Q_v+C_v^2)e^{2R}.
+\]
+Apply Chebyshev to the numerator and to the event that the denominator is below half its mean.
+
+Localising the tight quantities in (34) gives
+\[
+g^{\mathsf T}v_e=s_eQ_a-w^{\mathsf T}v_e+o_{\mathbb P}(1).
+\tag{36}
+\]
+The variables \(w^{\mathsf T}v_e\) converge jointly to independent \(N(0,Q_a)\). This gives precisely the positive bias \(b(s_e)\).
+
+We also need the value-update signs. Decompose each readout row along \(o\):
+\[
+W_a=\frac{o}{\|o\|^2}\ell_a+\xi_a.
+\]
+Conditional on the logits, the perpendicular part of \(\bar w\) has second moment at most \(\sum_ap_a^2\), and the same denominator argument gives
+\[
+\mathbb E\!\left[\sum_ap_a^2\mid o\right]\le\frac{8e^R}{V}.
+\]
+The parallel part is \(O_{\mathbb P}(D^{-1/2})\). Hence
+\[
+\|\bar w\|\to0.
+\tag{37}
+\]
+
+For every fixed \(t>0\),
+\[
+\frac1D\#\{j:\operatorname{sign}(g_j)\ne-\operatorname{sign}(w_j)\}
+\le
+\frac1D\sum_j\mathbf1_{\{|\sqrt D\,w_j|\le t\}}
++\frac{\|\bar w\|^2}{t^2}.
+\tag{38}
+\]
+Likewise,
+\[
+\begin{aligned}
+\frac1F\#\{h:\operatorname{sign}(B_h^{\mathsf T}g)
+\ne-\operatorname{sign}(B_h^{\mathsf T}w)\}
+\le{}&
+\frac1F\sum_h\mathbf1_{\{|\sqrt F\,B_h^{\mathsf T}w|\le t\}}\\
+&+\frac{\|B^{\mathsf T}\bar w\|^2}{t^2}.
+\end{aligned}
+\tag{39}
+\]
+The Gaussian small-ball terms tend to zero as \(t\downarrow0\). Also \(\|B\|_{\rm op}=O_{\mathbb P}(1)\), since \(F/D\to\gamma>0\).
+
+For completeness, a \(1/4\)-net argument gives the explicit tail bound
+\[
+\Pr(\|B\|_{\rm op}>s)
+\le 2\,9^{D+F}e^{-Fs^2/8},
+\tag{40}
+\]
+which implies the needed bounded moments when \(D/F\) stays bounded.
+
+The weighted hidden-sign errors also vanish, because
+\[
+\frac1F\sum_hL_h^2\mathbf1_{\{\text{disagreement}\}}
+\le
+\left(\frac1F\sum_hL_h^4\right)^{1/2}
+\left(\frac1F\sum_h\mathbf1_{\{\text{disagreement}\}}\right)^{1/2}.
+\]
+Thus \(g\) can be replaced by \(-w\) in the value update, with error \(o_{\mathbb P}(\sqrt D)\).
+
+Conditioning only on \(w\), Gaussian regression along its one-dimensional span now gives the same energies \(K,J\) as in (30). Combining this with (36) proves (33).
+
+Finally, \(0<b(s)<1\) for every finite \(s>0\), and \(\phi'>0\). The numerator of (32) is positive. Cauchy–Schwarz, followed by the strict factors \(b(s_e)b(s_f)<1\), gives \(\mathcal T_\infty<1\). ∎
+
+### Equal steps versus the stated \(\mu P\) steps
+
+**Proved.**
+
+For the stated \(\mu P\) rates, \(a_G=a_U=b=1\):
+\[
+K_{\mu P}
+=A^2+2A\sqrt\gamma\,h\mu^2L_1
++\gamma h^2\mu^2L_1^2.
+\tag{41}
+\]
+
+For equal steps, divide all directions by \(D\), which leaves \(\rho_0\) unchanged. This corresponds to \(a_G=a_U=1\), \(b=F/D\to\gamma\):
+\[
+K_{\rm equal}
+=\gamma^2A^2+2\gamma^{3/2}Ah\mu^2L_1
++\gamma h^2\mu^2L_1^2.
+\tag{42}
+\]
+
+The direct \(B\) update supplies the common \(\operatorname{sign}(g)\) term. The \(G,U\) updates supply both a common \(g/\|g\|\) term and independent residual energy.
+
+These theorems give limits, not a first finite-\(D\) correction. Moreover, a unique \(D^{-1}\) correction is not specified merely by \(F/D\to\gamma\): deviations of \(F/D\) from \(\gamma\) can be much larger than \(D^{-1}\).
+
+The fixed-\(k,N\) restriction is essential. Estimate (35) contains \(e^R/V\); when \(k\) grows, \(R\) need not remain tight.
+
+---
+
+# 5. The coefficient \(c(F)\): a general leading-order theorem
+
+I use your supplied wide-stream theorem and its coefficient in the explicit form
+\[
+c(F)=
+F\,
+\frac{
+\mathbb E\sum_p\sum_{e\ne f\in S_p}
+d_{pe}d_{pf}\langle M_e\beta_{pe},M_f\beta_{pf}\rangle
+}{
+(k-1)\mathbb E\sum_p\sum_{e\in S_p}
+d_{pe}^2\|\beta_{pe}\|^2
+}.
+\tag{43}
+\]
+
+This section concerns that limiting Gaussian program. It does not interchange \(F\to\infty\) with the original \(D\to\infty\) limit.
+
+## Theorem 5 — General large-\(F\) limit of \(c(F)\)
+
+**Proved.** Keep \(N,k,P,V\) fixed. Group positions by occupied token \(j=1,\ldots,T\), where \(T\le P\). Let \(n_j\) be the multiplicity and \(n_{j,\cdot}\) the vector of label counts.
+
+Take independent
+\[
+z_{ej}\sim N(0,\sigma^2),\quad
+H_{ej}\sim N(0,Q_aI_V),\quad
+b_j\sim N(0,\sigma^2I_V).
+\]
+Write \(I_{ej}\) for top-\(k\) selection at token \(j\), and set
+\[
+\ell_j=b_j+\sum_eI_{ej}s_{ej}H_{ej},
+\qquad
+\Delta_j=n_j\operatorname{softmax}(\ell_j)-n_{j,\cdot}.
+\tag{44}
+\]
+Define
+\[
+C^r_{ej}=I_{ej}\phi'(z_{ej})\Delta_j^{\mathsf T}H_{ej},
+\qquad
+d_{ej}=-h\phi'(z_{ej})
+\frac{C^r_{ej}}{\sqrt{\sum_l(C^r_{el})^2}},
+\tag{45}
+\]
+with the zero-denominator convention \(d=0\).
+
+For a fresh hidden particle, take \(g\sim N(0,I_V)\) and independent
+\(q_j,u_j\sim N(0,\sigma^2)\). Put
+\[
+A_j=\psi'(q_j)u_j,\qquad B_j=\psi(q_j).
+\]
+Define
+\[
+\begin{aligned}
+\beta_{ej}
+=-h I_{ej}s_{ej}(g^{\mathsf T}\Delta_j)
+\Bigg[
+&\frac{A_j^2}
+{\sqrt{\sum_l(I_{el}s_{el}A_l)^2(g^{\mathsf T}\Delta_l)^2}}\\
++{}&
+\frac{B_j^2}
+{\sqrt{\sum_l(I_{el}s_{el}B_l)^2(g^{\mathsf T}\Delta_l)^2}}
+\Bigg].
+\end{aligned}
+\tag{46}
+\]
+Let
+\[
+m_{ej}=\mathbb E[g\beta_{ej}\mid\Delta,z],
+\qquad
+b_{ej}=\mathbb E[\beta_{ej}^2\mid\Delta,z].
+\tag{47}
+\]
+Assume the denominator below is positive. Then
+\[
+\boxed{
+\frac{c(F)}F\longrightarrow c_\infty
+=
+\frac{
+\mathbb E\sum_jn_j
+\sum_{e\ne f}I_{ej}I_{fj}
+d_{ej}d_{fj}\langle m_{ej},m_{fj}\rangle
+}{
+(k-1)\mathbb E\sum_jn_j
+\sum_e I_{ej}d_{ej}^2b_{ej}
+}.
+}
+\tag{48}
+\]
+Therefore
+\[
+\boxed{c(F)=Fc_\infty+o(F).}
+\tag{49}
+\]
+
+### Proof
+
+Write each column of \(M_e\) as \(g_h/\sqrt F\). The relevant empirical quantities are
+\[
+\frac{M_e\beta_{ej}}{\sqrt F}
+=\frac1F\sum_hg_h\beta_{ej,h},
+\qquad
+\frac{\|\beta_{ej}\|^2}{F}
+=\frac1F\sum_h\beta_{ej,h}^2.
+\tag{50}
+\]
+
+The dependence of \(\beta\) on the same particles through the residual is handled by a uniform law of large numbers, not an independence assumption.
+
+For each expert, normalise its nonzero active residual array to
+\[
+\sum_{j:I_{ej}=1}\|\Delta_j\|^2=1.
+\]
+This parameter space is compact. For each fixed parameter, the denominators in (46) are nonzero almost surely. Moreover,
+\[
+|\beta_{ej}|\le h(|A_j|+|B_j|).
+\tag{51}
+\]
+Thus \(\beta_{ej}\), \(g\beta_{ej}\), and \(\beta_{ej}^2\) are almost surely continuous in the parameter and have integrable envelopes.
+
+Here is a direct uniform-LLN argument. At a parameter \(\theta\), take the supremum oscillation of the integrand over a ball of radius \(\varepsilon\). It tends to zero almost surely as \(\varepsilon\downarrow0\); dominated convergence makes its expectation tend to zero. Choose sufficiently small neighbourhoods and a finite subcover of the compact parameter space. Apply the ordinary strong law to the finitely many centre functions and oscillation envelopes. This proves uniform convergence, so it remains valid at the endogenous residual \(\Delta_F\).
+
+Meanwhile, the finite vector
+\[
+F^{-1/2}\sum_hg_h\,\psi(q_{hj})u_{hj}
+\]
+converges by the multivariate CLT to the Gaussian array \(H_{ej}\). Distinct occupied tokens have zero feature covariance because \(u_{hj}\) is centred and independent across tokens.
+
+The continuous mapping theorem and the polynomial envelopes yield convergence of the expectations in (43). Substituting (50) proves (48). ∎
+
+This proves leading linear growth. It does **not** supply the stronger \(O(1)\) remainder. A quantitative expansion through the sign and normalisation singularities would be needed for that.
+
+## Explicit low-rank Gaussian integration
+
+The inner expectations in (47) can be reduced further.
+
+For fixed features and residuals, define
+\[
+K_A=\sum_l(I_{el}s_{el}A_l)^2\Delta_l\Delta_l^{\mathsf T},
+\quad
+K_B=\sum_l(I_{el}s_{el}B_l)^2\Delta_l\Delta_l^{\mathsf T}.
+\]
+Both have rank at most \(T\).
+
+For \(\Delta\in\operatorname{ran}K\), define the vector integral
+\[
+\mathcal R_K(\Delta)
+=\frac1{\sqrt\pi}\int_0^\infty
+t^{-1/2}\det(I+2tK)^{-1/2}
+(I+2tK)^{-1}\Delta\,dt.
+\tag{52}
+\]
+Then
+\[
+\boxed{
+m_{ej}
+=-hs_{ej}\,
+\mathbb E_{q,u}\left[
+A_j^2\mathcal R_{K_A}(\Delta_j)
++B_j^2\mathcal R_{K_B}(\Delta_j)
+\right].
+}
+\tag{53}
+\]
+
+For the second moment, let
+\[
+Q_j(L)=\det(I+2L)^{-1/2}
+\Delta_j^{\mathsf T}(I+2L)^{-1}\Delta_j.
+\]
+Then
+\[
+\begin{aligned}
+b_{ej}=h^2s_{ej}^2\mathbb E_{q,u}\Bigg[
+&A_j^4\int_0^\infty Q_j(tK_A)\,dt\\
++{}&B_j^4\int_0^\infty Q_j(tK_B)\,dt\\
++{}&\frac{2A_j^2B_j^2}{\pi}
+\int_0^\infty\!\!\int_0^\infty
+(tu)^{-1/2}Q_j(tK_A+uK_B)\,dt\,du
+\Bigg].
+\end{aligned}
+\tag{54}
+\]
+
+**Proof.** Use
+\[
+\mathbb E[gg^{\mathsf T}e^{-g^{\mathsf T}Lg}]
+=\det(I+2L)^{-1/2}(I+2L)^{-1},
+\]
+together with the Laplace representations of \(x^{-1/2}\) and \(x^{-1}\). Tonelli applies to the nonnegative second-moment integrands. Sylvester’s determinant identity reduces the determinants and inverses to dimension at most \(T\). ∎
+
+The vector restriction in (52) matters: the corresponding full matrix integral can diverge on \(\ker K\).
+
+This is a genuine dimensional reduction of the inner law. The outer law still contains \(T\) vocabulary-sized logit vectors and the router variables. I have not reduced the **total** integral to dimension \(V+O(P)\).
+
+## Exact nulls and the \(P=1\) coefficient
+
+**Proved.**
+
+1. If the residual tape is independent of all \(M_e\), then \(c(F)=0\). Under \(M_e\mapsto-M_e\), both \(d_e\) and \(\beta_e\) change sign, so \(M_e\beta_e\) is unchanged and every pair numerator is odd.
+
+2. For \(P=1\),
+   \[
+   \boxed{
+   \lim_{F\to\infty}\frac{c(F)}F
+   =\frac{\mu^2L_1^2}{L_2}\,\mathcal T_V,
+   }
+   \tag{55}
+   \]
+   with \(a_G=a_U=1\).
+
+   Indeed,
+   \[
+   \beta=-hL\operatorname{sign}(g^{\mathsf T}\delta),
+   \]
+   so
+   \[
+   m=-h\mu L_1\frac{\delta}{\|\delta\|},
+   \qquad b=h^2L_2.
+   \]
+   Substitution into (48) gives (55).
+
+3. For \(P=1,V=2\), the coefficient vanishes exactly, at every \(F\).
+
+4. For \(P=F=1\), it also vanishes for every \(V\). In that case
+   \[
+   d\,M\beta
+   =h^2\phi'(z)L\,\operatorname{sign}(a)\,M,
+   \]
+   so the dependence on the residual cancels and the pair expectation is odd in each independent \(M\).
+
+For \(P>1,V=2\), fixed residual direction alone does not prove a null: the position-dependent residual magnitudes occur inside sums before taking signs.
+
+Also, “omit the experts from the logits” needs a precise interpretation. If this means using an exogenous residual while retaining the original backward paths, the reflection null above applies. If the experts are literally removed from the differentiable loss graph, their gradients vanish and the requested ratio has zero denominator.
+
+### What remains unproved about \(c\)
+
+The formulas above do not prove \(c(F)\ge0\) for the general raw model. The Stein identity in the question is insufficient by itself: positive mean scalar alignments do not imply positive pairwise products of their signs. For example, the exchangeable pair taking values \((2,-1)\) and \((-1,2)\) equally often has positive marginal means and sign product \(-1\).
+
+That example is not a counterexample to your MoE coefficient. It identifies the missing implication.
+
+---
+
+# 6. Many members: a theorem for arbitrary finite \(D,F,V\) when \(P=1\)
+
+Here \(D,F,V\) are fixed, \(k/N\to\kappa\in(0,1]\), and all local sign-step multipliers are positive constants. This includes the stated \(\mu P\) multipliers, because \(D,F\) are fixed in this limit.
+
+Write
+\[
+r=\|x\|,\qquad L_x=\|x\|_1.
+\]
+For a fresh selected expert, let
+\[
+a=\psi(Gx)\odot Ux,\qquad A_x=J_xa.
+\]
+Given a nonzero backpropagated direction \(g\) and a common physical stream velocity \(u\), decompose
+\[
+\dot s=R+S,\qquad \dot v=V_{\rm loc}+T,
+\]
+where
+\[
+R=-\lambda_r\phi'(z)L_x\operatorname{sign}(g^{\mathsf T}Ba),
+\qquad
+S=\phi'(z)r_e^{\mathsf T}u,
+\tag{56}
+\]
+\[
+T=BA_xu,
+\]
+\[
+V_{\rm loc}
+=-\lambda_B\|a\|_1\operatorname{sign}(g)
+-B\bigl(C\odot\operatorname{sign}(B^{\mathsf T}g)\bigr),
+\tag{57}
+\]
+\[
+C_h=L_x\left[
+\lambda_G|\psi'(q_h)(Ux)_h|
++\lambda_U|\psi(q_h)|
+\right].
+\]
+
+## Theorem 6A — Closed conditional mean
+
+**Proved.** Let
+\[
+t_\kappa=\frac r{\sqrt D}\Phi^{-1}(1-\kappa),
+\]
+with \(t_1=-\infty\), and define
+\[
+m_0=\mathbb E[\phi'(z)\mid z>t_\kappa],
+\qquad
+m_1=\mathbb E[z\phi'(z)\mid z>t_\kappa],
+\]
+where \(z\sim N(0,r^2/D)\).
+
+Let
+\[
+H_F(r)=\mathbb E\|a(x)\|_2,
+\]
+and
+\[
+\overline C
+=L_xF\left[
+\lambda_G\frac r{\sqrt D}\mu\,
+\mathbb E\left|\psi'\!\left(\frac r{\sqrt D}Z\right)\right|
++\lambda_U\frac r{\sqrt{2\pi D}}
+\right].
+\]
+Define
+\[
+\mathcal A(x)=
+\sqrt{\frac2{\pi F}}
+\left[
+\lambda_rL_xm_0\frac{H_F'(r)}r
++\frac{m_1}{r^2}\overline C
+\right],
+\]
+\[
+\mathcal B(x)=\frac{\lambda_BFm_1}{\pi D}.
+\tag{58}
+\]
+Then
+\[
+\boxed{
+\mathbb E[(R+S)(V_{\rm loc}+T)\mid x,g,u,\text{selected}]
+=-(x^{\mathsf T}u)
+\left[
+\mathcal A(x)\frac g{\|g\|}
++\mathcal B(x)\operatorname{sign}(g)
+\right].
+}
+\tag{59}
+\]
+Both \(\mathcal A(x)\) and \(\mathcal B(x)\) are strictly positive.
+
+### Proof
+
+Under \(B\mapsto-B\), \(R,T\) are odd and \(S,V_{\rm loc}\) are even. Only \(RT+SV_{\rm loc}\) survives expectation.
+
+The Gaussian identity
+\[
+\mathbb E[Y\operatorname{sign}Z]
+=\sqrt{\frac2\pi}
+\frac{\operatorname{Cov}(Y,Z)}
+{\sqrt{\operatorname{Var}Z}}
+\]
+gives
+\[
+\mathbb E_B[RT]
+=-\lambda_r\phi'(z)L_x
+\sqrt{\frac2{\pi F}}\,
+\frac g{\|g\|}
+\frac{a^{\mathsf T}A_xu}{\|a\|}.
+\]
+It also gives
+\[
+\mathbb E_BV_{\rm loc}
+=-\lambda_B\|a\|_1\operatorname{sign}(g)
+-\sqrt{\frac2{\pi F}}\frac g{\|g\|}\sum_hC_h.
+\]
+Rotational invariance and Gaussian regression imply
+\[
+\mathbb E\frac{a^{\mathsf T}A_xu}{\|a\|}
+=H_F'(r)\frac{x^{\mathsf T}u}{r},
+\]
+\[
+\mathbb E[\phi'(z)r_e^{\mathsf T}u\mid\text{selected}]
+=\frac{x^{\mathsf T}u}{r^2}m_1.
+\]
+Finally,
+\[
+\mathbb E\|a\|_1=\frac{Fr^2}{\pi D}.
+\]
+These identities prove (59).
+
+For positivity, first observe
+\[
+\phi'(z)>\phi'(-z)\quad(z>0).
+\]
+With \(t=e^z>1\), this is equivalent to
+\[
+t^2\log(1+t^{-1})>\log(1+t).
+\]
+The difference vanishes at \(1\) and has derivative
+\[
+2t\log(1+t^{-1})-1>0.
+\]
+Gaussian symmetry, and then truncation of either a negative tail or to a positive half-line, gives \(m_1>0\).
+
+Also,
+\[
+H_F'(r)\ge\frac{2H_F(r)}r>0.
+\tag{60}
+\]
+To prove this, write
+\[
+a_h=\frac{r^2}{D}Z_hZ'_h
+\operatorname{sigmoid}\!\left(\frac r{\sqrt D}Z_h\right).
+\]
+Conditional on the absolute Gaussian values, the signs of \(Z_h\) give independent symmetric coordinate perturbations whose magnitudes increase with \(r\). The expectation of a norm is nondecreasing in each such magnitude, by convexity and symmetry. Thus \(H_F(r)/r^2\) is nondecreasing. Differentiation is justified by Gaussian polynomial bounds. This proves (60) and the positivity in (58). ∎
+
+If desired, \(H_F\) itself has a scalar Laplace representation:
+\[
+H_F(r)=\frac1{2\sqrt\pi}\int_0^\infty
+[1-\mathcal L(r,t)^F]t^{-3/2}\,dt,
+\]
+\[
+\mathcal L(r,t)
+=\mathbb E_Z
+\left[
+1+2t\frac{r^2}{D}
+\psi\!\left(\frac r{\sqrt D}Z\right)^2
+\right]^{-1/2}.
+\tag{61}
+\]
+
+## Theorem 6B — Actual many-member limit
+
+**Proved.** Assume an ordinary Gaussian embedding with \(\sigma_E>0\), \(P=1\), \(D,F\ge1\), \(V\ge2\), and raw routing.
+
+Conditional on \(x,W,c\), define one threshold-selected mark
+\[
+I=\mathbf1_{\{z>t_\kappa\}},
+\]
+\[
+Y=Isv,\qquad
+J_e=I\left(sJ_xv+v(\phi'(z)r_e)^{\mathsf T}\right).
+\]
+Let \((Z,H)\) be the centred Gaussian vector/matrix with covariance
+\[
+\operatorname{Cov}(\operatorname{vec}(Y,J_e)).
+\tag{62}
+\]
+Set
+\[
+j_*=\arg\max_{j\ne c}W_j^{\mathsf T}Z,
+\qquad
+g=W_{j_*}-W_c.
+\tag{63}
+\]
+For a trained embedding put
+\[
+u=-\lambda_E\operatorname{sign}(H^{\mathsf T}g);
+\]
+for a frozen embedding put \(u=0\).
+
+Draw a fresh selected expert independently of \((Z,H)\), conditional on \(x,W,c\), and form
+\[
+A_*=(R+S)(V_{\rm loc}+T).
+\]
+Let
+\[
+q_*=\mathbb E\|A_*\|^2,
+\qquad
+m_*=\mathbb E\|\mathbb E[A_*\mid x,W,c,Z,H]\|^2.
+\]
+Then
+\[
+\boxed{\rho_0(k)\longrightarrow \rho_\infty=\frac{m_*}{q_*}.}
+\tag{64}
+\]
+
+For a trained ordinary embedding,
+\[
+\boxed{0<\rho_\infty<1,\qquad \mathcal C_k\sim\rho_\infty k.}
+\tag{65}
+\]
+For a frozen embedding,
+\[
+\rho_0(k)\to0.
+\tag{66}
+\]
+Equation (66) alone supplies no first nonzero order of the count.
+
+### Proof
+
+The essential residual identity is
+\[
+\frac{\delta}{1-\operatorname{softmax}(\ell)_c}
+=
+\sum_{j\ne c}
+\frac{e^{\ell_j}}{\sum_{a\ne c}e^{\ell_a}}(e_j-e_c).
+\tag{67}
+\]
+The removed factor is positive and cancels from every one-position sign update. Thus the effective residual selects the largest **nonlabel** logit. When the label wins, this is the runner-up. Replacing the residual by \(e_{\arg\max}-e_c\) would incorrectly discard that event.
+
+Both \(Y\) and \(J_e\) are linear in centred \(B_e\), so they have mean zero. The top-\(k\) threshold converges to \(t_\kappa\). Replacing the empirical threshold by \(t_\kappa\) changes the normalised sum by \(o_{L^2}(1)\): condition on routers and hidden weights; the discrepancy is a sum of independent centred Gaussian-linear \(B_e\) marks in a shrinking quantile band, whose total variance divided by \(N\) tends to zero.
+
+The finite-dimensional CLT therefore gives
+\[
+N^{-1/2}\left(\sum_{e\in S}sv,\sum_{e\in S}J_e\right)
+\Rightarrow(Z,H).
+\]
+Any fixed number of tagged experts become independent of this Gaussian pair. Equation (67) then gives (63), and the embedding-gradient sign converges to \(\operatorname{sign}(H^{\mathsf T}g)\).
+
+The output covariance is a positive scalar multiple of \(I_D\), so the relevant class maximum is unique almost surely. Each coordinate of \(H^{\mathsf T}g\) has positive variance: writing \(J_e=IBK\), its variance is
+\[
+\frac{\|g\|^2}{F}\mathbb E[I\|K_{:,i}\|^2]>0.
+\]
+The coefficient \(K_{:,i}\) is a nonzero analytic function of the Gaussian router and expert parameters on the open selection region. Hence the sign-continuity conditions hold.
+
+Polynomial envelopes, with coordinatewise bounded stream velocity, give uniform integrability of tagged diagonal and pair moments. For two fixed expert indices, exchangeability gives
+\[
+\rho_0(k)=
+\frac{N-1}{k-1}
+\frac{\mathbb E[I_1I_2\langle A_1,A_2\rangle]}
+{\mathbb E[I_1\|A_1\|^2]}.
+\]
+The numerator and denominator converge to \(\kappa^2m_*\) and \(\kappa q_*\), respectively. This proves (64).
+
+For a trained embedding, \(u\in\{\pm\lambda_E\}^D\) almost surely. A Gaussian \(x\) lies on none of the finitely many hyperplanes \(x^{\mathsf T}s=0\), \(s\in\{\pm1\}^D\). Thus \(x^{\mathsf T}u\ne0\) almost surely. Formula (59) gives \(m_*>0\).
+
+The conditional variance is also positive. Fix generic router and hidden weights and compare \(B=tB_0\) and \(-tB_0\) as \(t\downarrow0\). The odd part of the product tends to
+\[
+R[-\lambda_B\|a\|_1\operatorname{sign}(g)]\ne0.
+\]
+Thus the product is not conditionally constant, giving \(m_*<q_*\). For a frozen stream, (59) gives zero conditional mean. ∎
+
+This generalises the scalar positive-limit example to arbitrary finite \(D,F,V\), for \(P=1\). It supplies an explicit integral for the constant, not the quoted decimal value.
+
+### Exact frozen-stream nulls
+
+**Proved.** For raw routing and sign descent, at every finite size,
+\[
+P=1,\ E\text{ frozen},\quad
+\bigl[V=2\ \text{or}\ D=1\bigr]
+\quad\Longrightarrow\quad
+\rho_0=0.
+\tag{68}
+\]
+
+For \(V=2\), (67) makes the effective direction independent of every expert. For \(D=1\), the scalar residual sign cancels from \(\dot s\,\dot v\). In either case, reflecting one \(B_e\) makes its product odd without changing the others.
+
+### Near ties
+
+**Proved for the leading limit above.** Near ties do not carry a positive fraction of the limiting diagonal or pair moments: the limiting class scores have no ties, and the products have uniformly integrable envelopes.
+
+They may still determine the first vanishing correction when the limiting pair moment is zero. The proof above does not settle that correction.
+
+For \(P>1\), the one-position cancellation (67) is insufficient. Different positions have different positive factors. Correctly classified rows can have exponentially small gradients whose signs still determine a parameter update when larger contributions are absent or cancel. This is one of the unresolved obstacles to a general many-position rate theorem.
+
+---
+
+# 7. Normalisation changes both the sign and the limiting mechanism
+
+## An exact negative-correlation example
+
+**Proved.** Take
+\[
+D=P=1,\qquad V=2,\qquad N=k=2,
+\]
+freeze the stream, and normalise the two positive scores. With positive local sign-step multipliers,
+\[
+\boxed{-1<\rho_0<0,\qquad 0<\mathcal C<1.}
+\tag{69}
+\]
+
+**Proof.** Let \(g=W^{\mathsf T}\delta\ne0\). Every scalar expert has
+\[
+\dot v_e=-\operatorname{sign}(g)C_e,
+\]
+where
+\[
+C_e=
+\lambda_B\sum_h|a_{eh}|
++|x|\sum_h|B_{eh}|
+\left[
+\lambda_G|\psi'(q_{eh})u_{eh}|
++\lambda_U|\psi(q_{eh})|
+\right]>0.
+\]
+Write the normalised scores as \(\pi_1,\pi_2\), and
+\[
+h_e=\phi'(z_e)/\phi(z_e)>0.
+\]
+Their router gradients have opposite signs:
+\[
+\nabla_{r_1}L=\pi_1\pi_2h_1g(v_1-v_2)x,
+\]
+\[
+\nabla_{r_2}L=-\pi_1\pi_2h_2g(v_1-v_2)x.
+\]
+Consequently
+\[
+t:=\dot\pi_1=-\dot\pi_2
+=-\lambda_r|x|\pi_1\pi_2(h_1+h_2)
+\operatorname{sign}(g(v_1-v_2)).
+\]
+Almost surely \(t\ne0\). Therefore
+\[
+\rho_0=
+-\frac{2\mathbb E[t^2C_1C_2]}
+{\mathbb E[t^2(C_1^2+C_2^2)]}<0,
+\]
+and
+\[
+\mathcal C=
+\frac{\mathbb E[t^2(C_1-C_2)^2]}
+{\mathbb E[t^2(C_1^2+C_2^2)]}\in(0,1).
+\]
+The strict inequalities follow from the continuous independent expert weights. ∎
+
+This also remains a strict negative-correlation example for damped Adam: each scalar expert value velocity retains sign \(-\operatorname{sign}(g)\), while \(\dot\pi_1=-\dot\pi_2\).
+
+## Many members with normalised routing, \(P=1\)
+
+**Proved.** Under the fixed-size hypotheses of Theorem 6, normalised routing gives
+\[
+y\to0,\qquad
+g\to W^{\mathsf T}(\operatorname{softmax}(Wx)-e_c).
+\]
+For sign descent and an ordinary trained embedding,
+\[
+u=-\lambda_E\operatorname{sign}(g).
+\]
+
+Let \(m_s=\mathbb E[s\mid\text{selected}]\) and
+\[
+b_0=\frac{\mathbb E[S\mid\text{selected}]}{m_s}.
+\]
+The scaled tagged product converges to
+\[
+\widetilde A=
+\frac{R+S-sb_0}{m_s}(V_{\rm loc}+T).
+\tag{70}
+\]
+Its conditional mean is
+\[
+\boxed{
+\mathbb E[\widetilde A\mid x,W,c]
+=-(x^{\mathsf T}u)
+\frac{\lambda_rL_xm_0}{m_s}
+\sqrt{\frac2{\pi F}}\frac{H_F'(r)}r
+\frac g{\|g\|}.
+}
+\tag{71}
+\]
+Hence the trained ordinary-stream sign model again has
+\[
+0<\rho_\infty^{\rm norm}<1.
+\tag{72}
+\]
+
+**Proof.** The numerator of \(y\) is a centred sum of order \(\sqrt k\), and its denominator is order \(k\). The embedding Jacobian contribution from the experts tends to zero, leaving the residual gradient \(g\).
+
+Differentiating the score normalisation gives
+\[
+\dot\pi_e
+=\frac{\dot s_e-\pi_e\sum_f\dot s_f}{\sum_fs_f}.
+\]
+The law of large numbers gives (70). In expectation, \(RV_{\rm loc}\) and \((S-sb_0)T\) vanish by \(B\)-parity. Moreover \(V_{\rm loc}\) is independent of the router and
+\[
+\mathbb E[S-sb_0\mid\text{selected}]=0,
+\]
+so the embedding–expert term cancels. The surviving \(RT\) expectation is exactly (71), by Theorem 6A. Tagged moment convergence and strict positivity follow as in Theorem 6B. ∎
+
+Thus raw routing has two mixed contributions to the directing mean; score normalisation removes one of them.
+
+## RMS normalisation of a trained embedding
+
+**Proved.** Formula (59) depends on the physical stream velocity only through \(x^{\mathsf T}u\).
+
+For exact norm normalisation, \(x^{\mathsf T}u=0\), so the leading directing mean vanishes. For positive RMS epsilon, writing
+\[
+a=(\|e\|^2/D+\epsilon_{\rm norm})^{-1/2},\qquad x=ae,
+\]
+gives
+\[
+\boxed{x^{\mathsf T}u=\epsilon_{\rm norm}a^4e^{\mathsf T}\dot e.}
+\tag{73}
+\]
+With positive epsilon and a sign update this is nonzero almost surely, so the positive-limit mechanism survives. Its constant need not have a positive lower bound uniform as \(\epsilon_{\rm norm}\downarrow0\).
+
+---
+
+# 8. Adam: damping is a scaling variable
+
+For
+\[
+\Psi_\epsilon(g)=\frac g{|g|+\epsilon},
+\]
+the exact identity is
+\[
+\boxed{\Psi_\epsilon(ag)=\Psi_{\epsilon/a}(g)\qquad(a>0).}
+\tag{74}
+\]
+
+Therefore an Adam theorem needs the gradient scale **and** the epsilon scale.
+
+## Finite-size sign limit
+
+**Proved.** At fixed finite dimensions, \(\epsilon\downarrow0\) recovers the sign tangents and their moments, with \(\operatorname{sign}(0)=0\), provided the derivative envelopes above hold.
+
+If a scalar gradient has density bounded by \(L\), then
+\[
+\mathbb E|\Psi_\epsilon(g)-\operatorname{sign}(g)|^2
+\le2L\epsilon.
+\tag{75}
+\]
+This follows by integrating \((\epsilon/(|g|+\epsilon))^2\). It gives a quantitative replacement only when the small-gradient bound is uniform in the scaling regime.
+
+## Normalised routing with fixed damping
+
+**Proved.** For \(P=1\), fixed \(D,F,V\), normalised routing, a trained stream, and fixed positive local Adam epsilons, the local router and expert gradients are \(O(1/k)\). Their velocities therefore vanish at that scale.
+
+The embedding velocity remains order one. The leading scaled product is
+\[
+\widetilde A_{\rm Adam}
+=\frac{S-sb_0}{m_s}\,T.
+\tag{76}
+\]
+It is odd in the fresh \(B\), so its conditional mean is zero. Provided its diagonal moment is nonzero,
+\[
+\rho_0(k)\to0.
+\tag{77}
+\]
+This still does not establish a bounded count.
+
+For a local gradient \(d/k\),
+\[
+\Psi_{\epsilon_k}(d/k)
+=\frac d{|d|+k\epsilon_k}.
+\tag{78}
+\]
+Thus the transition is governed by \(k\epsilon_k\):
+
+- \(k\epsilon_k\to0\): sign-like local updates;
+- \(k\epsilon_k\to c\in(0,\infty)\): a nontrivial damped limit;
+- \(k\epsilon_k\to\infty\): local updates disappear relative to a trained stream.
+
+For raw routing with growing \(k\), softmax saturation creates additional, potentially exponential, gradient scales. The positive scalar removed in (67) cancels for sign descent but not for fixed-damping Adam. A general raw-routing Adam law is therefore not established by the sign theorem.
+
+---
+
+# 9. Two qualifications for the stated “\(\mu P\)” variant
+
+## 9.1 A trained embedding can create a \(\sqrt D\) router tangent
+
+The specified rate table is a set of learning-rate multipliers. A full \(\mu P\) specification also includes initialisation and forward multipliers; this distinction is explicit in the reference implementation. [GitHub](https://github.com/microsoft/mup/blob/main/README.md?utm_source=chatgpt.com)
+
+Here is a direct calculation for your given initialisation.
+
+**Proved.** For \(P=1\), condition on \(x,z_e\) and all parameters except the residual of a selected router row. Write
+\[
+\nabla_xL=A r_e+b,\qquad
+A=\phi'(z_e)g^{\mathsf T}v_e.
+\]
+Under this conditioning,
+\[
+m=\frac{z_ex}{\|x\|^2},\qquad
+\operatorname{Var}(r_{ej})=
+\tau_j^2=\frac{1-x_j^2/\|x\|^2}{D}.
+\]
+For \(A\ne0\),
+\[
+\begin{aligned}
+\mathbb E[r_e^{\mathsf T}\operatorname{sign}(Ar_e+b)]
+=\sum_j\Bigg[
+&m_j\left(2\Phi\!\left(\frac{Am_j+b_j}{|A|\tau_j}\right)-1\right)\\
+&+2\operatorname{sign}(A)\tau_j
+\varphi\!\left(\frac{Am_j+b_j}{|A|\tau_j}\right)
+\Bigg].
+\end{aligned}
+\tag{79}
+\]
+If \(\max_jx_j^2/\|x\|^2\le1/2\), then
+\[
+\boxed{
+\operatorname{sign}(A)\,
+\mathbb E[r_e^{\mathsf T}\operatorname{sign}(Ar_e+b)]
+\ge
+\sqrt{\frac D\pi}
+e^{-\|b+Am\|^2/A^2}
+-\frac{\sqrt D\,|z_e|}{\|x\|}.
+}
+\tag{80}
+\]
+
+**Proof.** Apply the one-dimensional Gaussian sign identity to each coordinate. Use \(\tau_j^2\ge1/(2D)\), bound the mean contribution by \(\|m\|_1\), and apply Jensen to the sum of exponentials. ∎
+
+On a bounded nondegenerate event, the right side is \(c_0\sqrt D-O(1)\). The embedding multiplier \(1\) can therefore generate a router-logit tangent of order \(\sqrt D\), whereas the direct \(1/D\) router step is bounded by
+\[
+\|x\|_1/D=O(1).
+\]
+
+The correlation ratio may still have a joint-width limit. Its derivation must retain these embedding terms at their correct order. A finite-\(\eta\) interpretation also needs control of \(\eta\sqrt D\).
+
+## 9.2 The first correction in \(\eta\)
+
+**Proved.** At fixed finite dimensions, fixed selection, and positive RMS damping, let
+\[
+A_e(\eta)=X_e(\eta)/\eta^2
+=A_e+\eta B_e+O_{L^2}(\eta^2),
+\]
+where
+\[
+A_e=\dot s_e\dot v_e,\qquad
+B_e=\tfrac12(\ddot s_e\dot v_e+\dot s_e\ddot v_e).
+\]
+Define
+\[
+Q_0=\mathbb E\sum_e\|A_e\|^2,\quad
+Q_1=\mathbb E\sum_e\langle A_e,B_e\rangle,
+\]
+\[
+R_0=\mathbb E\sum_{e\ne f}\langle A_e,A_f\rangle,\quad
+R_1=\mathbb E\sum_{e\ne f}\langle A_e,B_f\rangle.
+\]
+Then
+\[
+\boxed{
+\rho(\eta)=\rho_0+\eta
+\frac{2(R_1Q_0-R_0Q_1)}{(k-1)Q_0^2}
++O(\eta^2).
+}
+\tag{81}
+\]
+There is no general parity argument forcing the linear coefficient to vanish.
+
+Here is an explicit remainder. In the tuple \(L^2\) norm, suppose
+\[
+\|A(\eta)-A-\eta B\|\le M\eta^2,\qquad |\eta|\le h_0.
+\]
+Let \(a=\|A\|>0\), \(b=\|B\|\), and assume
+\[
+h_0b+h_0^2M\le a/2.
+\]
+Then
+\[
+\boxed{
+|\rho(\eta)-\rho_0-\eta\rho_1|
+\le\frac{k}{k-1}\eta^2
+\left[
+\frac{2M}{a}
++\frac{20(b+Mh_0)^2}{a^2}
+\right].
+}
+\tag{82}
+\]
+
+**Proof.** The count is the Rayleigh quotient
+\[
+f(Z)=\frac{\|\sum_eZ_e\|^2}{\sum_e\|Z_e\|^2}
+\]
+of an operator between \(0\) and \(kI\). Direct differentiation gives
+\[
+\|Df(Z)\|\le2k/\|Z\|,
+\qquad
+\|D^2f(Z)\|\le10k/\|Z\|^2.
+\]
+The interpolation segment stays at norm at least \(a/2\). Taylor’s theorem gives (82).
+
+An explicit sufficient \(M\) follows from directional derivative suprema:
+\[
+M^2=\mathbb E\sum_e
+\left(
+\frac{S_{3,e}V_{1,e}}6+
+\frac{S_{2,e}V_{2,e}}4+
+\frac{S_{1,e}V_{3,e}}6
+\right)^2,
+\tag{83}
+\]
+where \(S_{j,e}=\sup_{|t|\le h_0}|s_e^{(j)}(t)|\) and
+\(V_{j,e}=\sup_{|t|\le h_0}\|v_e^{(j)}(t)\|\).
+This follows by differentiating
+\(\Delta s/\eta=\int_0^1s'(t\eta)\,dt\), and similarly for \(v\). ∎
+
+Thus \(\rho_0\) is independent of the common \(\eta\), but a finite-step estimate requires a bound such as (82).
+
+---
+
+# 10. The statement the engine can safely ship
+
+The general engine law should be the exact moment ratio (10), or the sharper frozen-stream form (15), with explicit regime certificates.
+
+## Quantitative transfer from a proposed limiting model
+
+**Proved.** Suppose actual products \(A_e\) and comparison products \(B_e\) satisfy
+\[
+\mathbb E\sum_e\|A_e-B_e\|^2
+\le\varepsilon^2\mathbb E\sum_e\|B_e\|^2,
+\qquad \varepsilon<1.
+\]
+Then their counts satisfy
+\[
+\boxed{
+\left[
+\frac{(\sqrt{\mathcal C_B}-\sqrt k\,\varepsilon)_+}{1+\varepsilon}
+\right]^2
+\le\mathcal C_A\le
+\left[
+\frac{\sqrt{\mathcal C_B}+\sqrt k\,\varepsilon}{1-\varepsilon}
+\right]^2.
+}
+\tag{84}
+\]
+
+**Proof.** Apply the \(L^2\) triangle inequality to the tuple and to its sum, using
+\[
+\left\|\sum_e(A_e-B_e)\right\|_{L^2}
+\le\sqrt k
+\left(\mathbb E\sum_e\|A_e-B_e\|^2\right)^{1/2}.
+\]
+∎
+
+This quantifies the distinction:
+
+- Preserving a positive \(\Theta(k)\) count needs a sufficiently small fixed relative error.
+- Preserving a \(\Theta(1)\) count generally needs error of order \(k^{-1/2}\).
+- Preserving its limiting constant needs \(o(k^{-1/2})\).
+
+Unquantified convergence of two tagged experts is not enough for the second claim.
+
+## Regime table
+
+| Regime | Established count law | What the engine may claim |
+|---|---|---|
+| Any finite model, positive denominator | Exact Gram ratio (10) | Certified count; no automatic exponent |
+| Frozen stream | Exact regression formula (15) | Readout-visible and residual energies handled exactly |
+| Raw, sign, frozen, \(P=1\), \(V=2\) or \(D=1\) | \(\mathcal C=1\) exactly | Uncorrelated member-product gain |
+| Fixed \(F,V,P,k,N\), \(D\to\infty\) | Your supplied \(1+(k-1)c(F)/D+o(D^{-1})\) | Fixed-parameter wide-stream statement |
+| Frozen, \(P=1\), \(F/D\to\gamma\), fixed \(V,k,N\) | \(1+(k-1)\frac K{K+J}\mathcal T_V\) | Explicit joint-width coefficient |
+| Same, but \(V\to\infty\) | \(1+(k-1)\frac K{K+J}\mathcal T_\infty\) | Strictly positive limiting correlation; no \(\nu=1\) transition |
+| Ordinary trained stream, \(P=1\), fixed \(D,F,V\), \(k/N\to\kappa\), sign | \(\mathcal C\sim\rho_\infty k\), \(0<\rho_\infty<1\) | Aligned exponent |
+| Frozen stream, same many-member limit, outside exact nulls | \(\rho_0\to0\), hence \(\mathcal C=o(k)\) | Sharp count rate remains unproved here |
+| Normalised routing, scalar two-expert example | \(0<\mathcal C<1\) | Cancellation is possible |
+| Normalised routing, trained \(P=1\), sign, many members | Positive constant limiting correlation | Aligned exponent, while also tracking score normalisation in \(q_k\) |
+| Normalised routing, trained \(P=1\), fixed-damping Adam | Limiting directing mean zero | No aligned-exponent claim; no \(\sqrt k\) claim without a rate |
+
+For granularity, if \(Fk=H\) is a **fixed integer**, there are only finitely many possible integer pairs \((F,k)\). With \(V,P\) fixed, your supplied fixed-\(F,k\) wide-stream theorem then gives \(\mathcal C\to1\) uniformly over that finite family. A genuine \(k\to\infty\) limit requires \(H\to\infty\); it needs a uniform remainder theorem.
+
+For example, a certified bound
+\[
+|\rho_0-c(F)/D|\le R_{D,F,k},
+\qquad |c(F)|\le C F
+\]
+would imply
+\[
+|\mathcal C-1|
+\le C\frac{kF}{D}+kR_{D,F,k}.
+\tag{85}
+\]
+Hence \(kF=o(D)\) and \(kR_{D,F,k}\to0\) would establish the uncorrelated limit. The sequential statement \(c(F)/F\to c_\infty\) alone does not provide that uniform estimate.
+
+The remaining proof obligations are therefore precise:
+
+1. General \(P>1\) joint-width limits, particularly with a trained stream.
+2. General sign of \(c(F)\) and \(c_\infty\).
+3. A quantitative remainder improving \(c(F)=Fc_\infty+o(F)\) to the requested \(O(1)\), if true.
+4. The first nonzero frozen-stream many-member correlation and count.
+5. Uniform simultaneous limits when \(k,P,V,F,D\) grow together.
+6. Raw-routing Adam limits that retain the saturation-dependent gradient scale.
+
+Those are the places where the engine should retain an explicit unresolved assumption. The derived formulas above replace the fitted constant in the regimes they cover; they do not justify a universal \(c/D\), a universal positive correlation, or a universal choice between \(k\) and \(\sqrt k\).

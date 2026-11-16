@@ -1,0 +1,1621 @@
+## Main conclusions
+
+**Proved.** Your proposed limit for \(F_\varepsilon\) is correct. However, the stated assumptions do **not** determine a universal convergence rate: admissible densities can give convergence slower than every positive power of \(\varepsilon\).
+
+There are nevertheless sharp conclusions:
+
+1. **For \(m=2\), opposite signs and unequal coefficient magnitudes:** an \(O(\varepsilon)\) error is impossible under your assumptions. The neighborhood of zero alone forces an \(\varepsilon\log(1/\varepsilon)\) contribution. With a mild additional condition on the densities away from zero, this is the leading term, and both its coefficient and the following \(\varepsilon\) coefficient are explicit.
+2. **For general \(m\), with bounded-variation density bounds:** the leading coefficient is an explicit sum over opposite-sign pairs, with an explicit \(O(\varepsilon)\) remainder.
+3. **For the coincident expectation, under exactly your stated assumptions:**
+   \[
+   T_\varepsilon\longrightarrow
+   \operatorname{sign}(a_1)\frac{2p_1(0)}{\sqrt{u_1}}.
+   \]
+   If any coefficient opposes \(a_1\), the first correction is a nonzero multiple of \(\sqrt\varepsilon\), with an explicit \(O(\varepsilon\log(1/\varepsilon))\) remainder. The next logarithmic coefficient is also identifiable.
+
+**Numerical evaluation.** The log-log secant slope of the function \(\varepsilon\log(1/\varepsilon)\) between \(10^{-4}\) and \(10^{-10}\) is
+\[
+1-\frac{\log(2.5)}{6\log 10}
+=0.9336766652\ldots.
+\]
+Thus your reported \(0.93\) is precisely consistent with the logarithmic correction.
+
+All results below are labelled **proved**, except that interpretation of the reported numerical experiment.
+
+---
+
+# 1. Normalization, the limit, and a bound valid without additional assumptions
+
+Define
+\[
+X_r=\sqrt{u_r}|s_r|,
+\qquad
+f_r(x)=\frac{2}{\sqrt{u_r}}
+p_r\!\left(\frac{x}{\sqrt{u_r}}\right),\quad x\ge0,
+\]
+and
+\[
+c_r=f_r(0)=\frac{2p_r(0)}{\sqrt{u_r}}.
+\]
+The \(X_r\) are independent positive random variables with densities \(f_r\). Because the common factor \(\varepsilon\) cancels inside the sign,
+\[
+F_\varepsilon
+=
+\mathbb E\operatorname{sign}H_\varepsilon,
+\qquad
+H_\varepsilon=\sum_{r=1}^m a_r(\varepsilon+X_r^2)^{-3/2}.
+\]
+Put
+\[
+H_0=\sum_{r=1}^m a_rX_r^{-3},
+\qquad
+W=\sum_{r=1}^m |a_r|X_r^{-5}.
+\]
+
+## Theorem 1 — Proved: universal convergence and an explicit modulus
+
+Under your assumptions,
+\[
+\boxed{F_\varepsilon\longrightarrow F_0=\mathbb E\operatorname{sign}H_0.}
+\]
+Moreover, for every \(\varepsilon>0\),
+\[
+\boxed{
+|F_\varepsilon-F_0|
+\le
+2\mathbb P\!\left(
+|H_0|\le \frac32\varepsilon W
+\right).
+}
+\tag{1.1}
+\]
+The right-hand side tends to zero.
+
+### Proof
+
+Almost surely, every \(X_r>0\), so \(H_\varepsilon\to H_0\) and \(W<\infty\).
+
+Condition on \(X_2,\ldots,X_m\). Since \(a_1\ne0\), the equation
+\[
+a_1X_1^{-3}+\sum_{r=2}^ma_rX_r^{-3}=0
+\]
+has at most one positive solution for \(X_1\). Its conditional probability is zero because \(X_1\) has a density. Thus
+\[
+\mathbb P(H_0=0)=0.
+\]
+Consequently \(\operatorname{sign}H_\varepsilon\to\operatorname{sign}H_0\) almost surely, and bounded convergence proves the limit.
+
+For \(x>0\), the mean-value theorem gives
+\[
+0\le x^{-3}-(x^2+\varepsilon)^{-3/2}
+\le \frac32\varepsilon x^{-5}.
+\]
+Therefore
+\[
+|H_\varepsilon-H_0|\le \frac32\varepsilon W.
+\]
+A change of sign requires \(|H_0|\le |H_\varepsilon-H_0|\), proving (1.1). The indicator on the right tends to zero almost surely. ∎
+
+### Remark — Proved: why \(\omega_r\) does not exclude the counterexamples below
+
+In fact, the \(\omega_r<\infty\) condition follows from the other density assumptions.
+
+If
+\[
+|p_r(s)-p_r(0)|\le Ls^2,\qquad |s|\le R,
+\]
+then
+\[
+\omega_r
+\le
+2LR+\frac1{R^2}+\frac{2p_r(0)}R.
+\tag{1.2}
+\]
+The first term controls the neighborhood of zero. Outside it, use \(s^{-2}\le R^{-2}\) for the density term and integrate the constant term directly. Thus \(\omega_r\) gives no control over aligned density singularities away from zero.
+
+---
+
+# 2. A counterexample: convergence slower than every power
+
+## Theorem 2 — Proved: the original assumptions do not imply \(O(\varepsilon^\alpha)\) for any \(\alpha>0\)
+
+Take
+\[
+m=2,\qquad u_1=u_2=1,\qquad
+a_1=1,\qquad a_2=-2^{3/2}.
+\]
+We construct densities satisfying all your assumptions for which
+\[
+\boxed{
+F_\varepsilon-F_0
+\sim -\frac1{2\log^2(1/\varepsilon)}.
+}
+\tag{2.1}
+\]
+
+### Construction
+
+Let \(Y_r=s_r^2\), and define
+\[
+q_b(y)=y^{-1/2}\mathbf 1_{(0,1/16)}(y),
+\]
+which has total mass \(1/2\). Let
+\[
+g(t)=
+\frac{\mathbf 1_{(0,e^{-1})}(t)}
+{t\log^2(1/t)}.
+\]
+Its total mass is one, and
+\[
+\int_0^t g(v)\,dv=\frac1{\log(1/t)},
+\qquad 0<t\le e^{-1}.
+\]
+
+Give \(Y_1,Y_2\) the densities
+\[
+q_1(y)=q_b(y)+\frac12g(1-y),
+\qquad
+q_2(y)=q_b(y)+\frac12g(y-2),
+\]
+where \(g\) is extended by zero.
+
+The corresponding even densities of \(s_r\) are
+\[
+p_r(s)=|s|q_r(s^2).
+\]
+They satisfy
+\[
+p_r(s)=1\quad\text{for }|s|<\frac14,
+\]
+so they are \(C^\infty\) near zero and \(p_r(0)=1\). Also, by (1.2),
+\[
+\omega_r\le24.
+\]
+
+### Proof of the asymptotic
+
+An exact comparison of the two kernel magnitudes gives
+\[
+\operatorname{sign}\!\left(
+K_{\varepsilon,1}(s_1)-2^{3/2}K_{\varepsilon,1}(s_2)
+\right)
+=
+\operatorname{sign}(Y_2-2Y_1-\varepsilon).
+\]
+Hence
+\[
+F_\varepsilon-F_0
+=-2\mathbb P(0<Y_2-2Y_1\le\varepsilon).
+\tag{2.2}
+\]
+
+On the component where both variables come from the second terms of their mixture densities, write
+\[
+Y_1=1-T,\qquad Y_2=2+V,
+\]
+where \(T,V\) are independent with density \(g\). Then
+\[
+Y_2-2Y_1=2T+V.
+\]
+This component contributes
+\[
+-\frac12\mathbb P(2T+V\le\varepsilon).
+\]
+For sufficiently small \(\varepsilon\),
+\[
+\frac1{\log(4/\varepsilon)\log(2/\varepsilon)}
+\le
+\mathbb P(2T+V\le\varepsilon)
+\le
+\frac1{\log(2/\varepsilon)\log(1/\varepsilon)}.
+\tag{2.3}
+\]
+The lower bound uses \(T\le\varepsilon/4\), \(V\le\varepsilon/2\); the upper bound uses the necessary conditions \(T\le\varepsilon/2\), \(V\le\varepsilon\).
+
+The two cross components stay a fixed distance from the sign boundary. The base-base component has crossing probability \(B_\varepsilon\) satisfying, for \(0<\varepsilon\le1/64\),
+\[
+0\le B_\varepsilon
+\le
+4\varepsilon+
+\frac{\varepsilon}{\sqrt2}\log\frac1{32\varepsilon}.
+\tag{2.4}
+\]
+Indeed,
+\[
+B_\varepsilon
+\le
+2\int_0^{1/32}
+y^{-1/2}\bigl(\sqrt{2y+\varepsilon}-\sqrt{2y}\bigr)\,dy.
+\]
+Split at \(y=\varepsilon\); use \(\sqrt{2y+\varepsilon}-\sqrt{2y}\le\sqrt\varepsilon\) below it and
+\[
+2\bigl(\sqrt{2y+\varepsilon}-\sqrt{2y}\bigr)
+\le\frac{\varepsilon}{\sqrt{2y}}
+\]
+above it.
+
+Combining (2.2)–(2.4) proves (2.1). ∎
+
+### Stronger impossibility statement — Proved
+
+There is no distribution-independent rate modulus tending to zero, even while keeping the coefficients, \(p_r(0)=1\), the constant-density neighborhood \(|s|<1/4\), and \(\omega_r\le24\) fixed.
+
+To see this, replace \(g\) above by a density consisting of narrow bumps of masses \(2^{-n}\), supported in
+\[
+(\varepsilon_n/16,\varepsilon_n/8),
+\]
+where \(\varepsilon_n\downarrow0\) sufficiently rapidly. For any proposed rate \(r(\varepsilon)\to0\), choose
+\[
+r(\varepsilon_n)\le2^{-3n},
+\qquad \varepsilon_{n+1}<\varepsilon_n/16.
+\]
+With probability at least
+\[
+\left(\sum_{k\ge n}2^{-k}\right)^2=2^{2-2n},
+\]
+both \(T,V\) lie below \(\varepsilon_n/8\), so \(2T+V<\varepsilon_n\). Equation (2.2) then gives
+\[
+|F_{\varepsilon_n}-F_0|\ge2^{1-2n},
+\qquad
+\frac{|F_{\varepsilon_n}-F_0|}{r(\varepsilon_n)}
+\ge2^{n+1}.
+\]
+All assumptions near \(s=0\) remain unchanged.
+
+---
+
+# 3. The sharp two-kernel result
+
+For this section, define
+\[
+r_i=|a_i|^{1/3},\qquad
+t_i=r_i^{-2},
+\qquad
+Z_i=\frac{X_i}{r_i}.
+\]
+The density of \(Z_i\) is
+\[
+g_i(z)=r_i f_i(r_i z),\qquad
+\gamma_i=g_i(0)=\frac{2r_ip_i(0)}{\sqrt{u_i}}.
+\]
+
+## Proposition 3 — Proved: exact reduction
+
+Suppose \(a_1a_2<0\), and put
+\[
+\sigma=\operatorname{sign}(a_1),\qquad
+h=\varepsilon(t_2-t_1).
+\]
+Then
+\[
+\boxed{
+\operatorname{sign}\!\left(
+a_1K_{\varepsilon,u_1}(s_1)+a_2K_{\varepsilon,u_2}(s_2)
+\right)
+=
+\sigma\operatorname{sign}(Z_2^2-Z_1^2+h).
+}
+\tag{3.1}
+\]
+
+This follows by comparing the positive magnitudes and taking their increasing \(2/3\)-powers.
+
+Consequently:
+
+- If \(a_1a_2>0\), then \(F_\varepsilon=\operatorname{sign}(a_1)\) exactly.
+- If \(a_1a_2<0\) and \(|a_1|=|a_2|\), then \(h=0\), and
+  \[
+  \boxed{F_\varepsilon=F_0\quad\text{for every }\varepsilon>0.}
+  \]
+- Otherwise \(F_\varepsilon-F_0\) has the fixed sign \(\sigma(t_2-t_1)\).
+
+## 3.1 A weak additional hypothesis giving two complete terms
+
+Let \(Q_i=Z_i^2\). Its density, extended by zero to \(x\le0\), is
+\[
+q_i(x)=\frac{g_i(\sqrt x)}{2\sqrt x}.
+\]
+Set
+\[
+b_i=\frac{\gamma_i}{2}
+=\frac{|a_i|^{1/3}p_i(0)}{\sqrt{u_i}}.
+\]
+The local assumptions imply
+\[
+q_i(x)=b_ix^{-1/2}+O(x^{1/2}).
+\]
+
+Choose \(L>0\) small enough that this local regularity holds on \((0,2L)\), and define
+\[
+k_L(x)=x^{-1/2}\mathbf1_{(0,L)}(x),
+\qquad
+v_i=q_i-b_i k_L.
+\]
+The original assumptions already imply
+\[
+v_i\in L^1(\mathbb R),
+\qquad
+v_i\text{ is bounded on }[0,2L].
+\]
+
+**Additional hypothesis for the following theorem:** for some conjugate exponents \(p,p'\),
+\[
+v_1\in L^p,\qquad v_2\in L^{p'},
+\qquad \frac1p+\frac1{p'}=1.
+\tag{3.2}
+\]
+The endpoints \(1,\infty\) are allowed.
+
+This hypothesis holds, in particular, if **one of the original densities is globally bounded**. It also holds if both squared-variable densities are square-integrable away from zero.
+
+Define the finite part
+\[
+C_*=
+b_1b_2\log(4L)
++
+\int_0^\infty
+\left[
+q_1(x)q_2(x)
+-\frac{b_1b_2}{x}\mathbf1_{(0,L)}(x)
+\right]dx.
+\tag{3.3}
+\]
+This integral is absolutely convergent, and \(C_*\) is independent of the admissible choice of \(L\).
+
+Let
+\[
+M_i^*=\operatorname*{ess\,sup}_{0\le x\le2L}|v_i(x)|,
+\quad
+N_1=\|v_1\|_p,\quad N_2=\|v_2\|_{p'},
+\]
+and
+\[
+\Omega_1(z)=\sup_{|t|\le z}\|v_1(\cdot+t)-v_1\|_p,
+\qquad
+\Omega_2(z)=\sup_{|t|\le z}\|v_2(\cdot+t)-v_2\|_{p'}.
+\]
+Set
+\[
+\Psi(z)=\min\{N_2\Omega_1(z),N_1\Omega_2(z)\}.
+\tag{3.4}
+\]
+At an endpoint, retain the branch involving translation continuity in the finite exponent. Thus \(\Psi(z)\to0\).
+
+## Theorem 4 — Proved: two-term expansion and explicit remainder
+
+For \(0<|h|\le L/2\),
+\[
+\boxed{
+F_\varepsilon-F_0
+=
+\sigma\left[
+2b_1b_2h\log\frac1{|h|}
++2(C_*+b_1b_2)h
+\right]+R(h),
+}
+\tag{3.5}
+\]
+where
+\[
+\boxed{
+|R(h)|
+\le
+\frac{2b_1b_2}{L}|h|^2
++\frac{16}{3}(b_1M_2^*+b_2M_1^*)|h|^{3/2}
++2|h|\Psi(|h|).
+}
+\tag{3.6}
+\]
+
+Writing \(k=t_2-t_1\ne0\), this becomes
+\[
+\boxed{
+F_\varepsilon-F_0
+=A\,\varepsilon\log\frac1\varepsilon
++B\,\varepsilon+o(\varepsilon),
+}
+\tag{3.7}
+\]
+with
+\[
+\boxed{
+A=
+\frac{2\sigma p_1(0)p_2(0)}{\sqrt{u_1u_2}}
+\left[
+\left(\frac{|a_1|}{|a_2|}\right)^{1/3}
+-
+\left(\frac{|a_2|}{|a_1|}\right)^{1/3}
+\right],
+}
+\tag{3.8}
+\]
+and
+\[
+\boxed{
+B=2\sigma k
+\left[C_*+b_1b_2(1-\log|k|)\right].
+}
+\tag{3.9}
+\]
+
+### Proof
+
+The density of \(D=Q_2-Q_1\) is
+\[
+\kappa(d)=\int_{\mathbb R}q_1(x)q_2(x+d)\,dx.
+\]
+From (3.1), using an oriented integral,
+\[
+F_\varepsilon-F_0
+=2\sigma\int_0^h\kappa(-t)\,dt.
+\tag{3.10}
+\]
+
+The singular-singular correlation is explicit:
+\[
+I_L(d)=\int_{\mathbb R}k_L(x)k_L(x+d)\,dx
+=
+2\operatorname{arsinh}
+\sqrt{\frac{L-|d|}{|d|}},
+\qquad 0<|d|<L.
+\]
+For \(0<|d|\le L/2\),
+\[
+\left|
+I_L(d)-\log\frac1{|d|}-\log(4L)
+\right|
+\le\frac{2|d|}{L}.
+\tag{3.11}
+\]
+Indeed, the difference equals
+\[
+2\log\left(\frac{1+\sqrt{1-|d|/L}}2\right),
+\]
+and the bound follows from elementary logarithm inequalities.
+
+Direct integration also gives
+\[
+\|k_L(\cdot+d)-k_L\|_1=4\sqrt{|d|},
+\qquad |d|\le L.
+\tag{3.12}
+\]
+Move the translation onto \(k_L\) in each mixed correlation. On the relevant supports, the residuals are bounded by \(M_i^*\). Thus the mixed terms differ from their values at zero by at most
+\[
+4(b_1M_2^*+b_2M_1^*)\sqrt{|d|}.
+\]
+Hölder’s inequality bounds the residual-residual difference by \(\Psi(|d|)\). Therefore
+\[
+\left|
+\kappa(d)-b_1b_2\log\frac1{|d|}-C_*
+\right|
+\le
+\frac{2b_1b_2}{L}|d|
++4(b_1M_2^*+b_2M_1^*)\sqrt{|d|}
++\Psi(|d|).
+\]
+Integrating in (3.10), and using
+\[
+\int_0^h\log(1/t)\,dt=h\log(1/h)+h
+\]
+for positive \(h\), proves (3.5)–(3.6); the negative case is the same oriented integral. Substitution \(h=k\varepsilon\) proves (3.7)–(3.9). ∎
+
+## 3.2 What survives without the additional hypothesis
+
+### Proposition 5 — Proved: the nontrivial two-kernel error cannot be \(O(\varepsilon)\)
+
+Under the original assumptions alone, if \(a_1a_2<0\) and \(|a_1|\ne|a_2|\), then
+\[
+\boxed{
+\liminf_{\varepsilon\downarrow0}
+\frac{|F_\varepsilon-F_0|}
+{\varepsilon\log(1/\varepsilon)}
+\ge |A|>0,
+}
+\tag{3.13}
+\]
+where \(A\) is given by (3.8).
+
+### Proof
+
+Restrict the correlation defining \(\kappa(d)\) to the region where both squared variables lie in \((0,L)\). On that region,
+\[
+q_i(x)=b_ix^{-1/2}+O(x^{1/2}).
+\]
+The singular-singular part is \(b_1b_2I_L(d)\); the mixed and residual parts are bounded uniformly for small \(d\). Thus the restricted correlation is
+\[
+b_1b_2\log(1/|d|)+O(1).
+\]
+The omitted part of the correlation is nonnegative. Moreover, all crossings in (3.10) contribute with the same sign. Integrating gives
+\[
+|F_\varepsilon-F_0|
+\ge
+2b_1b_2|h|\log(1/|h|)-O(|h|).
+\]
+Since \(h=k\varepsilon\), this is (3.13). ∎
+
+### Interpretation of the observed slope — Heuristic
+
+For ordinary regular densities satisfying (3.2), mixed signs and unequal magnitudes force the \(\varepsilon\log(1/\varepsilon)\) law. Its exact secant-slope formula gives the numerical value stated at the beginning.
+
+The measured slope alone does not establish that the leading coefficient is nonzero or that the asymptotic regime has been reached. Also, \(d_k=8\) has no independent mathematical role in the stated hypotheses; its role would be through the particular densities in your application.
+
+---
+
+# 4. A quantitative lemma for competing rare kernels
+
+This lemma will be used both for general \(F_\varepsilon\) and for \(T_\varepsilon\).
+
+## Lemma 6 — Proved: pairwise additivity with an explicit error
+
+Let \(X_1,\ldots,X_n\) be independent positive random variables. Suppose their densities satisfy
+\[
+f_j(x)\le M_j\quad(0\le x\le L_j),
+\qquad
+\mathbb P(X_j\le x)\le A_jx\quad(x\ge0).
+\]
+Fix nonzero \(b_j\), and set
+\[
+\beta_j=|b_j|^{1/3},\qquad
+O=\{j:b_j<0\}.
+\]
+For \(h>0,\tau\ge0\), define
+\[
+Y_j=\frac{b_j}{(\tau+(X_j/h)^2)^{3/2}}
+\]
+and
+\[
+\mathcal A(h,\tau)
+=
+\mathbb E\left[
+\operatorname{sign}\!\left(1+\sum_jY_j\right)-1
+-\sum_j\bigl(\operatorname{sign}(1+Y_j)-1\bigr)
+\right].
+\tag{4.1}
+\]
+
+For \(n\ge1\), put
+\[
+q_0=\frac1{2n},
+\qquad
+D_0=\frac43\,2^{5/3},
+\]
+and
+\[
+\begin{aligned}
+C_A={}&
+2nq_0^{-2/3}
+\sum_{j<k}A_jA_k\beta_j\beta_k\\
+&+
+6\sqrt{D_0}\,q_0^{1/6}
+\sum_{j\in O}M_j\beta_j
+\sum_{k\ne j}A_k\beta_k.
+\end{aligned}
+\tag{4.2}
+\]
+If
+\[
+2^{1/3}\beta_jh\le L_j\qquad\text{for every }j,
+\tag{4.3}
+\]
+then
+\[
+\boxed{|\mathcal A(h,\tau)|\le C_Ah^2.}
+\tag{4.4}
+\]
+For all \(h,\tau\),
+\[
+\boxed{|\mathcal A(h,\tau)|\le2n.}
+\tag{4.5}
+\]
+Empty sums vanish, so \(C_A=0\) for \(n=1\).
+
+### Proof
+
+For every \(t>0\),
+\[
+\mathbb P(|Y_j|>t)
+\le A_j\beta_jh\,t^{-1/3}.
+\tag{4.6}
+\]
+Indeed, \(|Y_j|>t\) requires
+\[
+X_j<h\sqrt{(\beta_j^2t^{-2/3}-\tau)_+}
+\le h\beta_jt^{-1/3}.
+\]
+Layer-cake integration gives
+\[
+\mathbb E\min(\sqrt{|Y_j|},\sqrt{q_0})
+\le3A_j\beta_jh\,q_0^{1/6}.
+\tag{4.7}
+\]
+
+Call \(Y_j\) large if \(|Y_j|>q_0\).
+
+If none is large, the integrand in (4.1) is zero. If at least two are large, independence gives
+\[
+\mathbb P(\text{at least two large})
+\le
+q_0^{-2/3}h^2
+\sum_{j<k}A_jA_k\beta_j\beta_k.
+\]
+The absolute integrand is at most \(2n\). This gives the first term in (4.2).
+
+If exactly one is large and positive, the integrand is again zero. If exactly one is large and negative, indexed by \(j\), put
+\[
+W=\sum_{k\ne j}|Y_k|
+\le(n-1)q_0<\frac12.
+\]
+The integrand can be nonzero only if
+\[
+|1+Y_j|\le W.
+\]
+For fixed other variables, the corresponding \(X_j\)-interval has length at most
+\[
+h\beta_j
+\sqrt{(1-W)^{-2/3}-(1+W)^{-2/3}}
+\le h\beta_j\sqrt{D_0W}.
+\tag{4.8}
+\]
+Here we used
+\[
+\sqrt{v_+}-\sqrt{u_+}\le\sqrt{v-u}
+\]
+and the derivative bound for \(t^{-2/3}\) on \([1/2,3/2]\).
+
+Its upper endpoint is at most \(2^{1/3}\beta_jh\), so (4.3) permits the density bound \(M_j\). The integrand has magnitude at most two on this event. Finally,
+\[
+\mathbf1_{\{\text{all others small}\}}\sqrt W
+\le
+\sum_{k\ne j}\min(\sqrt{|Y_k|},\sqrt{q_0}),
+\]
+and (4.7) gives the second term of (4.2).
+
+The pointwise range of the integrand also proves (4.5). ∎
+
+---
+
+# 5. General \(m\): the logarithmic coefficient under global density bounds
+
+Continue using
+\[
+Z_i=\frac{X_i}{r_i},\quad
+r_i=|a_i|^{1/3},\quad
+t_i=r_i^{-2},\quad
+\sigma_i=\operatorname{sign}(a_i),
+\]
+with density \(g_i\) and \(\gamma_i=g_i(0)\). Then
+\[
+F_\varepsilon
+=
+\mathbb E\operatorname{sign}
+\sum_i\sigma_i(Z_i^2+t_i\varepsilon)^{-3/2}.
+\]
+
+## Theorem 7 — Proved: general pairwise coefficient and explicit \(O(\varepsilon)\) bound
+
+Assume, in addition to the original local hypotheses, that all \(g_i\) are bounded and of bounded variation on \([0,\infty)\). Choose finite common bounds
+\[
+\|g_i\|_\infty\le M,\qquad
+\operatorname{Var}(g_i)\le V.
+\]
+Absolute continuity with \(\int_0^\infty|g_i'|\le V\) is a sufficient special case.
+
+Then
+\[
+\boxed{
+F_\varepsilon-F_0
+=C_F\varepsilon\log(1/\varepsilon)+O(\varepsilon),
+}
+\tag{5.1}
+\]
+where
+\[
+\boxed{
+C_F=
+2\sum_{\substack{i:a_i>0\\j:a_j<0}}
+\frac{p_i(0)p_j(0)}{\sqrt{u_iu_j}}
+\left[
+\left(\frac{a_i}{|a_j|}\right)^{1/3}
+-
+\left(\frac{|a_j|}{a_i}\right)^{1/3}
+\right].
+}
+\tag{5.2}
+\]
+
+Thus \(C_F\ne0\) gives exact order \(\varepsilon\log(1/\varepsilon)\). If \(C_F=0\), the result is \(O(\varepsilon)\); the next coefficient depends on more than the values of the densities at zero.
+
+Here is one fully explicit remainder constant.
+
+### Constants
+
+Let \(G_i(z)=\int_0^zg_i(x)\,dx\), and choose
+\[
+A\ge\max_i\int_0^1\frac{|g_i(z)-\gamma_i|}{z}\,dz,
+\qquad
+D\ge\max_i\sup_{0<z\le1}
+\frac{|G_i(z)-\gamma_i z|}{z^2}.
+\tag{5.3}
+\]
+Both are finite. For example, if
+\[
+|g_i(z)-\gamma_i|\le H_i z^2\quad(0\le z\le\rho_i\le1),
+\]
+one can use
+\[
+\int_0^1\frac{|g_i-\gamma_i|}{z}\,dz
+\le
+\frac{H_i\rho_i^2}{2}
++(M+\gamma_i)\log(1/\rho_i),
+\]
+and
+\[
+\sup_{0<z\le1}\frac{|G_i(z)-\gamma_i z|}{z^2}
+\le
+\max\left\{\frac{H_i\rho_i}{3},
+\rho_i^{-2}+\gamma_i\rho_i^{-1}\right\}.
+\]
+
+For \(m\ge2\), put \(N=m-1\), \(q=1/(2N)\), and
+\[
+\mathcal C
+=
+N(N-1)M^2
+\left[Nq^{-2/3}+6\sqrt{D_0}\,q^{1/6}\right],
+\]
+\[
+E=\max\{\mathcal C+2ND,\ 2+2NM\},
+\]
+\[
+W_*=1+\frac M3+2V,
+\]
+\[
+J_*=M\left[\frac14+\frac12\log(1+\sqrt2)\right]+\frac A2+M.
+\]
+Define
+\[
+\lambda_i=\sum_{j:\sigma_j=-\sigma_i}\gamma_j,
+\qquad
+b_i=(2M+V)\sqrt{t_i},
+\]
+\[
+Q=\prod_i(1+b_i)-1-\sum_i b_i,
+\qquad
+\varepsilon_0=\min\{1,\min_i t_i^{-1}\},
+\]
+and
+\[
+R_F=
+Q+\sum_i t_i
+\left[
+2\lambda_iJ_*+EW_*
++\frac{\gamma_i\lambda_i}{2}|\log t_i|
+\right].
+\tag{5.4}
+\]
+Then, for \(0<\varepsilon\le\varepsilon_0\),
+\[
+\boxed{
+|F_\varepsilon-F_0-C_F\varepsilon\log(1/\varepsilon)|
+\le R_F\varepsilon.
+}
+\tag{5.5}
+\]
+
+The \(m=1\) case is constant exactly.
+
+## Proof
+
+### Step 1: the conditional sign is linear near zero
+
+Condition on \(Z_i=z\), and write
+\[
+\phi_i(z)=
+\mathbb E\operatorname{sign}
+\left(\sigma_i z^{-3}+\sum_{j\ne i}\sigma_jZ_j^{-3}\right).
+\]
+Apply Lemma 6 with \(h=z,\tau=0,\beta_j=1\), and global density/CDF bounds \(M\). Its constant is at most \(\mathcal C\). Thus, for \(0<z\le1\),
+\[
+\phi_i(z)
+=
+\sigma_i-2\sigma_i\sum_{j:\sigma_j=-\sigma_i}G_j(z)
++\text{error},
+\]
+where the error has magnitude at most \(\mathcal C z^2\).
+
+Let \(L(z)=\min(z,1)\). By (5.3), and by \(|\phi_i|\le1\) for \(z\ge1\),
+\[
+\boxed{
+\phi_i(z)=\sigma_i-2\sigma_i\lambda_iL(z)+R_i(z),
+\qquad
+|R_i(z)|\le E\min(z^2,1).
+}
+\tag{5.6}
+\]
+
+### Step 2: bounds for transporting one marginal
+
+Let \(Z\) have density \(g\), with \(\|g\|_\infty\le M\) and variation at most \(V\), and let
+\[
+\nu_h=\operatorname{Law}(\sqrt{Z^2+h})-\operatorname{Law}(Z).
+\]
+Using total variation without the probability-theory factor \(1/2\),
+\[
+\boxed{\|\nu_h\|_{\mathrm{TV}}\le(2M+V)\sqrt h,}
+\tag{5.7}
+\]
+and, for \(0<h\le1\),
+\[
+\boxed{
+\int\min(w^2,1)\,|\nu_h|(dw)\le W_*h.
+}
+\tag{5.8}
+\]
+
+For completeness, the transported density is
+\[
+q_h(w)=
+\mathbf1_{\{w>\sqrt h\}}
+g(\sqrt{w^2-h})\frac{w}{\sqrt{w^2-h}}.
+\]
+On \(w>\sqrt h\), set \(z=\sqrt{w^2-h}\) and split
+\[
+q_h(w)-g(w)
+=
+g(z)\left(\frac wz-1\right)+g(z)-g(w).
+\]
+
+The missing interval has mass at most \(M\sqrt h\). The Jacobian term, after changing variables to \(z\), is at most
+\[
+M\int_0^\infty\left(1-\frac z{\sqrt{z^2+h}}\right)dz
+=M\sqrt h.
+\]
+For the variation term, use
+\[
+|g(z)-g(w)|\le |dg|([z,w]).
+\]
+For a fixed variation point \(t\), the permitted \(w\)-interval is contained in
+\([t,\sqrt{t^2+h}]\), of length at most \(\sqrt h\). Fubini gives \(V\sqrt h\), proving (5.7).
+
+For (5.8), the missing interval contributes at most \(Mh^{3/2}/3\le Mh/3\). The weighted Jacobian integrand is bounded by
+\[
+g(z)\min(z^2+h,1)
+\left(1-\frac z{\sqrt{z^2+h}}\right)\le hg(z).
+\]
+For the variation term, the inner weighted interval is at most
+\[
+\min(t^2+h,1)(\sqrt{t^2+h}-t)\le2h.
+\]
+This proves (5.8).
+
+### Step 3: the clipped linear part produces the logarithm
+
+For \(0<h\le1\),
+\[
+\boxed{
+\left|
+\mathbb E[L(\sqrt{Z^2+h})-L(Z)]
+-\frac{\gamma h}{4}\log(1/h)
+\right|
+\le J_*h,
+}
+\tag{5.9}
+\]
+where \(\gamma=g(0)\).
+
+Indeed,
+\[
+\begin{aligned}
+\int_0^1(\sqrt{z^2+h}-z)\,dz
+={}&
+\frac12(\sqrt{1+h}-1)
++\frac h2\log(1+\sqrt{1+h})\\
+&+\frac h4\log(1/h).
+\end{aligned}
+\]
+The first two terms have magnitude at most
+\[
+h\left[\frac14+\frac12\log(1+\sqrt2)\right].
+\]
+Replacing \(g(z)\) by \(\gamma\) costs at most \(hA/2\), because
+\[
+\sqrt{z^2+h}-z\le\frac h{2z}.
+\]
+Clipping at one changes the integral only for
+\(z\in[\sqrt{1-h},1]\), at cost at most \(Mh^2\le Mh\). This proves (5.9).
+
+### Step 4: expand the product measure
+
+Let \(\mu_i=\operatorname{Law}(Z_i)\), and
+\[
+\nu_i=\operatorname{Law}(\sqrt{Z_i^2+t_i\varepsilon})-\mu_i.
+\]
+Then
+\[
+F_\varepsilon=
+\int\operatorname{sign}\left(\sum_i\sigma_iw_i^{-3}\right)
+\,d\bigotimes_i(\mu_i+\nu_i).
+\]
+Expand the finite product.
+
+The empty-subset term is \(F_0\). By (5.7), the sum of all terms containing at least two \(\nu_i\)'s has magnitude at most \(Q\varepsilon\).
+
+For a one-marginal term, (5.6), (5.8), and (5.9) give
+\[
+\left|
+\int\phi_i\,d\nu_i
++\frac{\sigma_i\lambda_i\gamma_i}{2}
+t_i\varepsilon\log\frac1{t_i\varepsilon}
+\right|
+\le
+t_i\varepsilon(2\lambda_iJ_*+EW_*).
+\]
+Summing yields (5.5), with logarithmic coefficient
+\[
+-\frac12\sum_i\sigma_it_i\gamma_i\lambda_i
+=
+\frac12\sum_{\substack{i:\sigma_i=1\\j:\sigma_j=-1}}
+\gamma_i\gamma_j(t_j-t_i).
+\]
+Substitution of \(\gamma_i=2|a_i|^{1/3}p_i(0)/\sqrt{u_i}\) gives (5.2). ∎
+
+---
+
+# 6. The coincident expectation: a universal \(\sqrt\varepsilon\) correction
+
+Return to the folded coordinates \(X_r\), densities \(f_r\), and constants
+\[
+c_r=\frac{2p_r(0)}{\sqrt{u_r}}.
+\]
+Put
+\[
+\delta=\sqrt\varepsilon,\qquad
+k_\delta(x)=\frac{\delta^2}{(\delta^2+x^2)^{3/2}},
+\]
+\[
+\sigma=\operatorname{sign}(a_1),\qquad
+\beta_j=\left|\frac{a_j}{a_1}\right|^{1/3},
+\qquad
+O=\{j\ge2:a_ja_1<0\},
+\qquad n=m-1.
+\]
+
+Define
+\[
+\boxed{
+J(\lambda)=
+\int_0^\infty
+\frac{\sqrt{(\lambda(1+t^2)-1)_+}}{(1+t^2)^{3/2}}\,dt.
+}
+\tag{6.1}
+\]
+The substitution \(t=\tan\theta\) gives
+\[
+J(\lambda)
+=
+\int_0^{\pi/2}\sqrt{(\lambda-\cos^2\theta)_+}\,d\theta.
+\tag{6.2}
+\]
+In particular,
+\[
+J(1)=1,\qquad
+0<J(\lambda)\le\frac{\pi}{2}\sqrt\lambda
+\quad(\lambda>0).
+\]
+
+## Local constants
+
+Choose \(L_j>0\) on which \(f_j\) is \(C^2\), and set
+\[
+M_j=\sup_{0\le x\le L_j}f_j(x),
+\qquad
+D_j=\frac12\sup_{0\le x\le L_j}|f_j''(x)|,
+\qquad
+A_j=\max(M_j,L_j^{-1}).
+\]
+Evenness gives
+\[
+|f_j(x)-c_j|\le D_jx^2,
+\qquad
+\mathbb P(X_j\le x)\le A_jx.
+\tag{6.3}
+\]
+
+Choose \(R>0\) such that
+\[
+R\le L_1,\qquad 2\beta_jR\le L_j\quad(j\ge2).
+\tag{6.4}
+\]
+Let \(C_A\) be the constant from Lemma 6 applied to indices \(2,\ldots,m\), with \(b_j=a_j/a_1\). Set \(C_A=0\) if \(n=0\).
+
+For \(j\in O\), define
+\[
+E_j=
+\frac{D_j\beta_j^3}{3}
++c_jD_1\beta_jR
++\frac1{R^3}
++\frac{c_1c_j\beta_j}{R}.
+\tag{6.5}
+\]
+
+## Theorem 8 — Proved: leading coincident expansion with explicit remainder
+
+Under exactly the original assumptions, for \(0<\sqrt\varepsilon\le R\),
+\[
+\boxed{
+T_\varepsilon
+=
+\sigma c_1
+-2\sigma c_1\sqrt\varepsilon
+\sum_{j\in O}c_jJ(\beta_j^2)
++\mathcal R_\varepsilon,
+}
+\tag{6.6}
+\]
+where
+\[
+\boxed{
+\begin{aligned}
+|\mathcal R_\varepsilon|
+\le\varepsilon\Bigg[
+&(D_1+M_1C_A)
+\operatorname{arsinh}\!\left(\frac R{\sqrt\varepsilon}\right)\\
+&+\frac{1+2n}{R^3}
++\frac{c_1}{2R^2}
++2\sum_{j\in O}E_j
+\Bigg].
+\end{aligned}
+}
+\tag{6.7}
+\]
+
+Thus
+\[
+\boxed{
+T_\varepsilon\to
+\operatorname{sign}(a_1)\frac{2p_1(0)}{\sqrt{u_1}}.
+}
+\]
+If \(O\ne\varnothing\), every summand in the \(\sqrt\varepsilon\) coefficient is positive, so that coefficient is nonzero. The leading order is exactly \(\sqrt\varepsilon\).
+
+## Proof
+
+Condition on \(X_1=x\), and put
+\[
+h=\sqrt{\delta^2+x^2},
+\qquad
+\tau=\frac{\delta^2}{h^2},
+\qquad
+Y_j=\frac{a_j/a_1}{(\tau+(X_j/h)^2)^{3/2}}.
+\]
+Then
+\[
+\operatorname{sign}\sum_ra_r(\delta^2+X_r^2)^{-3/2}
+=
+\sigma\operatorname{sign}\left(1+\sum_{j\ge2}Y_j\right).
+\]
+
+For \(j\in O\), let
+\[
+z_j(x)=
+\sqrt{\bigl(\beta_j^2(\delta^2+x^2)-\delta^2\bigr)_+}
+\]
+and
+\[
+P_j=
+\mathbb E\left[
+k_\delta(X_1)\mathbf1_{\{X_j<z_j(X_1)\}}
+\right].
+\]
+The exact decomposition is
+\[
+T_\varepsilon
+=
+\sigma I_\varepsilon
+-2\sigma\sum_{j\in O}P_j
++\sigma V_\varepsilon,
+\tag{6.8}
+\]
+where
+\[
+I_\varepsilon=\mathbb E k_\delta(X_1),
+\qquad
+V_\varepsilon=
+\int_0^\infty k_\delta(x)f_1(x)\mathcal A(h,\tau)\,dx.
+\]
+
+### Kernel mass
+
+Since \(\int_0^\infty k_\delta(x)\,dx=1\), local Taylor control and tail bounds give
+\[
+\boxed{
+|I_\varepsilon-c_1|
+\le
+\varepsilon\left[
+D_1\operatorname{arsinh}(R/\delta)
++\frac1{R^3}+\frac{c_1}{2R^2}
+\right].
+}
+\tag{6.9}
+\]
+For the local part, use
+\[
+\int_0^R\frac{x^2}{(\delta^2+x^2)^{3/2}}\,dx
+=
+\operatorname{arsinh}(R/\delta)
+-\frac R{\sqrt{\delta^2+R^2}}.
+\]
+For the tails, use
+\[
+\int_R^\infty f_1(x)k_\delta(x)\,dx\le\frac{\varepsilon}{R^3},
+\qquad
+c_1\int_R^\infty k_\delta(x)\,dx\le\frac{c_1\varepsilon}{2R^2}.
+\]
+
+### One opposing kernel
+
+For \(x\le R\), the threshold \(z_j(x)\) lies below \(L_j\), and
+\[
+\left|\mathbb P(X_j<z_j(x))-c_jz_j(x)\right|
+\le\frac{D_j}{3}z_j(x)^3.
+\]
+Because
+\[
+z_j(x)\le\beta_j\sqrt{\delta^2+x^2},
+\]
+the resulting local error is at most \(D_j\beta_j^3\varepsilon/3\).
+
+Replacing \(f_1(x)\) by \(c_1\) in the local model costs at most
+\[
+c_jD_1\beta_j\varepsilon
+\int_0^R\frac{x^2}{\delta^2+x^2}\,dx
+\le c_jD_1\beta_jR\varepsilon.
+\]
+The original tail costs at most \(\varepsilon/R^3\); the constant-density model tail costs at most \(c_1c_j\beta_j\varepsilon/R\).
+
+Finally, scaling \(x=\delta t\) evaluates the full constant-density model:
+\[
+c_1c_j\int_0^\infty k_\delta(x)z_j(x)\,dx
+=c_1c_j\delta J(\beta_j^2).
+\]
+Hence
+\[
+\boxed{
+|P_j-c_1c_j\delta J(\beta_j^2)|\le E_j\varepsilon.
+}
+\tag{6.10}
+\]
+
+### Interaction between opposing events
+
+For \(x\le R\), \(\delta\le R\) and (6.4) ensure the local condition of Lemma 6. Therefore
+\[
+|\mathcal A(h,\tau)|\le C_Ah^2.
+\]
+Integrating locally, and using the global bound \(2n\) on the tail, gives
+\[
+\boxed{
+|V_\varepsilon|
+\le
+M_1C_A\varepsilon\operatorname{arsinh}(R/\delta)
++\frac{2n\varepsilon}{R^3}.
+}
+\tag{6.11}
+\]
+Combining (6.8)–(6.11) proves the theorem. ∎
+
+---
+
+# 7. The next coincident coefficient, including general \(m\)
+
+The next logarithmic term has two sources: the curvature of \(f_1\) at zero and the interaction between two other kernels.
+
+Define
+\[
+Q_*=
+\frac13B(2/3,2/3)
+=
+\frac{\Gamma(2/3)^2}{\Gamma(1/3)},
+\]
+and
+\[
+S_2=
+\sum_{\substack{2\le j<k\le m\\j\in O\ \text{or}\ k\in O}}
+c_jc_k\beta_j\beta_k.
+\tag{7.1}
+\]
+
+## Theorem 9 — Proved: refined expansion under the original assumptions
+
+\[
+\boxed{
+\begin{aligned}
+T_\varepsilon={}&
+\sigma c_1
+-2\sigma c_1\sqrt\varepsilon
+\sum_{j\in O}c_jJ(\beta_j^2)\\
+&+
+\sigma\varepsilon\log(1/\varepsilon)
+\left[
+\frac{f_1''(0)}4+c_1Q_*S_2
+\right]
++o\!\left(\varepsilon\log(1/\varepsilon)\right).
+\end{aligned}
+}
+\tag{7.2}
+\]
+Here
+\[
+\frac{f_1''(0)}4=\frac{p_1''(0)}{2u_1^{3/2}}.
+\]
+
+In particular, for \(m=2\) with opposite signs, \(S_2=0\), and
+\[
+\boxed{
+\begin{aligned}
+T_\varepsilon
+=\sigma\Bigg[
+&\frac{2p_1(0)}{\sqrt{u_1}}
+-\frac{8p_1(0)p_2(0)}{\sqrt{u_1u_2}}
+J\!\left(\left|\frac{a_2}{a_1}\right|^{2/3}\right)\sqrt\varepsilon\\
+&+\frac{p_1''(0)}{2u_1^{3/2}}
+\varepsilon\log(1/\varepsilon)
+\Bigg]
++o\!\left(\varepsilon\log(1/\varepsilon)\right).
+\end{aligned}
+}
+\tag{7.3}
+\]
+
+Thus equal-magnitude opposite coefficients make \(F_\varepsilon\) exactly constant, while \(T_\varepsilon\) still has a nonzero \(\sqrt\varepsilon\) correction, since \(J(1)=1\).
+
+## 7.1 Proof of the interaction coefficient
+
+We first prove
+\[
+\boxed{
+\frac{\mathcal A(h,\tau)}{h^2}
+\longrightarrow 2Q_*S_2
+\quad\text{as }h\downarrow0,\ \tau\downarrow0.
+}
+\tag{7.4}
+\]
+
+For each \(j\), the finite measures
+\[
+h^{-1}\mathcal L(Y_j),
+\]
+restricted away from zero, converge to
+\[
+\nu_j(dy)=
+\frac{c_j\beta_j}{3}|y|^{-4/3}\,dy
+\]
+on the ray with sign \(\operatorname{sign}(a_j/a_1)\).
+
+This follows directly by substituting \(X_j=hv\): on \(\{|Y_j|>\eta\}\), \(v\) lies in a bounded interval, \(f_j(hv)\to c_j\) uniformly, and
+\[
+Y_j\to \frac{a_j/a_1}{v^3}.
+\]
+
+To justify using this limit in the sign defect, fix \(0<\eta<1/(4n)\) and call \(|Y_j|>\eta\) large.
+
+- With no large variable the defect is zero.
+- The contribution of exactly one large variable is at most
+  \[
+  6\sqrt{D_0}\,\eta^{1/6}h^2
+  \sum_{j\in O}M_j\beta_j
+  \sum_{k\ne j}A_k\beta_k.
+  \tag{7.5}
+  \]
+  This is the same square-root band argument as in Lemma 6.
+- At least three large variables have probability at most
+  \[
+  h^3\eta^{-1}
+  \sum_{j<k<\ell}A_jA_kA_\ell\beta_j\beta_k\beta_\ell.
+  \]
+  After division by \(h^2\), their contribution tends to zero.
+- With exactly two large variables, the rescaled joint finite measures converge. The remaining variables tend to zero in probability. The discontinuity sets
+  \[
+  1+y+z=0,\qquad 1+y=0,\qquad 1+z=0
+  \]
+  have zero limiting measure because the limiting measures have densities. Hence the normalized contribution converges to the corresponding double integral.
+
+The strips omitted from that integral when one variable has magnitude at most \(\eta\) have absolute integral \(O(\eta^{1/6})\), again by the square-root band estimate:
+\[
+\int_0^\eta y^{1/2}y^{-4/3}\,dy=6\eta^{1/6}.
+\]
+Therefore the full limiting integral is absolutely convergent, and
+\[
+\lim\frac{\mathcal A(h,\tau)}{h^2}
+=
+\sum_{j<k}
+\iint
+\left[
+\operatorname{sign}(1+y+z)
+-\operatorname{sign}(1+y)
+-\operatorname{sign}(1+z)+1
+\right]\nu_j(dy)\nu_k(dz).
+\tag{7.6}
+\]
+
+After rescaling by \(\beta_j,\beta_k\), this integral is zero for two positive coefficients. It is
+\[
+2Q_*c_jc_k\beta_j\beta_k
+\]
+whenever at least one coefficient is negative. Here are direct evaluations.
+
+For one positive and one negative coefficient, half the universal integral is
+\[
+\begin{aligned}
+\int_0^\infty
+\left[1-\frac{v}{(1+v^3)^{1/3}}\right]dv
+&=
+\int_0^\infty v(1+v^3)^{-4/3}\,dv\\
+&=\frac13B(2/3,2/3)=Q_*.
+\end{aligned}
+\tag{7.7}
+\]
+The first equality is integration by parts.
+
+For two negative coefficients, half the universal integral is \(1-J_-\), where
+\[
+J_-=\int_1^\infty
+\left[\frac{v}{(v^3-1)^{1/3}}-1\right]dv.
+\]
+Substitute \(t=1/v\), and use
+\[
+\frac{(1-t^3)^{-1/3}-1}{t^2}
+=
+-\frac{d}{dt}
+\left[\frac{(1-t^3)^{2/3}-1}{t}\right]
+-t(1-t^3)^{-1/3}.
+\]
+Integrating gives
+\[
+J_-=1-\frac13B(2/3,2/3)=1-Q_*.
+\]
+This proves (7.4).
+
+Now
+\[
+V_\varepsilon
+=
+\varepsilon
+\int_0^\infty
+\frac{f_1(x)}{\sqrt{\varepsilon+x^2}}
+\frac{\mathcal A(h,\tau)}{h^2}\,dx.
+\tag{7.8}
+\]
+The local bound \(|\mathcal A|\le C_Ah^2\), together with (7.4), yields
+\[
+\boxed{
+\frac{V_\varepsilon}{\varepsilon\log(1/\varepsilon)}
+\longrightarrow c_1Q_*S_2.
+}
+\tag{7.9}
+\]
+
+For an explicit justification, split the integral at \(A\sqrt\varepsilon\) and at a fixed small \(r\). The inner and outer pieces are \(O(\varepsilon)\) for fixed \(A,r\). On the middle piece, choose \(A\) large and \(r\) small so that (7.4) is uniformly accurate, and use
+\[
+\int_{A\sqrt\varepsilon}^{r}
+\frac{dx}{\sqrt{\varepsilon+x^2}}
+\sim\frac12\log(1/\varepsilon).
+\]
+The pair terms have \(O(\varepsilon)\) errors by (6.10). The remaining logarithmic coefficient comes from the self mass, established next. ∎
+
+---
+
+# 8. Explicit remainders for the refined coincident expansion
+
+The first remainder (6.7) uses only explicit local constants. For the finer expansion (7.2), the following bounds specify the remaining moduli.
+
+## 8.1 Self-mass remainder — Proved
+
+Set
+\[
+d=\frac12f_1''(0),
+\qquad
+\rho(t)=\frac12\sup_{0\le y\le t}|f_1''(y)-f_1''(0)|.
+\]
+Then
+\[
+|f_1(x)-c_1-dx^2|\le\rho(x)x^2,
+\qquad \rho(t)\to0.
+\]
+For \(0<\delta=\sqrt\varepsilon\le R\),
+\[
+\boxed{
+\left|
+I_\varepsilon-c_1-\frac d2\varepsilon\log(1/\varepsilon)
+\right|
+\le\varepsilon H_{\rm self}(\varepsilon),
+}
+\tag{8.1}
+\]
+where
+\[
+\begin{aligned}
+H_{\rm self}(\varepsilon)={}&
+|d|\left[|\log R|+\log(1+\sqrt2)+1\right]
++\frac1{R^3}+\frac{c_1}{2R^2}\\
+&+\int_0^R\frac{\rho(x)}{\sqrt{\varepsilon+x^2}}\,dx.
+\end{aligned}
+\tag{8.2}
+\]
+Moreover,
+\[
+H_{\rm self}(\varepsilon)=o(\log(1/\varepsilon)).
+\]
+
+### Proof
+
+The quadratic model integrates exactly:
+\[
+\int_0^R\frac{x^2}{(\varepsilon+x^2)^{3/2}}\,dx
+=
+\operatorname{arsinh}(R/\delta)
+-\frac R{\sqrt{R^2+\varepsilon}}.
+\]
+Subtracting \(\tfrac12\log(1/\varepsilon)\) leaves a quantity bounded by
+\[
+|\log R|+\log(1+\sqrt2)+1.
+\]
+The Taylor remainder is bounded by the integral in (8.2), and the tail bounds are those of (6.9).
+
+To prove the little-\(o\) statement, fix a small \(r\). On \((0,r)\), bound \(\rho(x)\le\rho(r)\); on \((r,R)\), the integral is bounded independently of \(\varepsilon\). Divide by \(\log(1/\varepsilon)\), then let \(r\downarrow0\). ∎
+
+If the Dini condition
+\[
+\int_0^R\frac{\rho(x)}x\,dx<\infty
+\tag{8.3}
+\]
+holds, \(H_{\rm self}\) is bounded explicitly by replacing the last integral in (8.2) with the Dini integral.
+
+For \(m=2\), the interaction term is identically zero. Consequently (8.1) and (6.10) give the particularly simple refined remainder
+\[
+\boxed{
+|R_{\rm refined}(\varepsilon)|
+\le
+\varepsilon\left[H_{\rm self}(\varepsilon)+2E_2\right]
+}
+\tag{8.4}
+\]
+in the opposite-sign case. Under (8.3), this is \(O(\varepsilon)\).
+
+## 8.2 General interaction remainder — Proved
+
+Put
+\[
+C_2=2Q_*S_2.
+\]
+For \(A\ge1\) and \(0<r\le R\), define
+\[
+\Theta(A,r)=
+\sup_{\substack{0<h\le\sqrt2r\\0\le\tau\le1/(1+A^2)}}
+\left|
+\frac{\mathcal A(h,\tau)}{h^2}-C_2
+\right|.
+\tag{8.5}
+\]
+The proved joint limit (7.4) implies
+\[
+\Theta(A,r)\to0
+\quad\text{as }A\to\infty,\ r\downarrow0.
+\]
+
+For \(0<\delta\le r/A\),
+\[
+\boxed{
+\left|
+V_\varepsilon-\frac{c_1C_2}{2}
+\varepsilon\log(1/\varepsilon)
+\right|
+\le
+\varepsilon H_{\rm int}(\varepsilon;A,r),
+}
+\tag{8.6}
+\]
+where
+\[
+\begin{aligned}
+H_{\rm int}(\varepsilon;A,r)={}&
+\frac{D_1C_A r^2}{2}
++c_1(C_A+C_2)\operatorname{arsinh}A\\
+&+c_1\Theta(A,r)\operatorname{arsinh}(r/\delta)\\
+&+c_1C_2\left[|\log r|+\log(1+\sqrt2)\right]
++\frac{2n}{r^3}.
+\end{aligned}
+\tag{8.7}
+\]
+
+### Proof
+
+On \([0,r]\), replace \(f_1(x)\) by \(c_1\) in (7.8). Since
+\[
+|f_1(x)-c_1|\le D_1x^2,
+\qquad
+\left|\frac{\mathcal A(h,\tau)}{h^2}\right|\le C_A,
+\]
+the cost is at most
+\[
+\varepsilon D_1C_A\int_0^r\frac{x^2}{\sqrt{\varepsilon+x^2}}dx
+\le\frac12\varepsilon D_1C_A r^2.
+\]
+
+Split the remaining response error at \(x=A\delta\). On the inner interval use the bound \(C_A+C_2\), giving the \(\operatorname{arsinh}A\) term. On the outer interval,
+\[
+h\le\sqrt2r,\qquad \tau\le\frac1{1+A^2},
+\]
+so use \(\Theta(A,r)\).
+
+Finally,
+\[
+\operatorname{arsinh}(r/\delta)-\log(1/\delta)
+=
+\log(r+\sqrt{r^2+\delta^2}),
+\]
+whose absolute value is at most
+\[
+|\log r|+\log(1+\sqrt2).
+\]
+The original tail is at most \(2n\varepsilon/r^3\). This proves (8.6). ∎
+
+Combining the three independently bounded pieces gives a complete explicit remainder for (7.2):
+\[
+\boxed{
+|R_{\rm refined}(\varepsilon)|
+\le
+\varepsilon\left[
+H_{\rm self}(\varepsilon)
++2\sum_{j\in O}E_j
++H_{\rm int}(\varepsilon;A,r)
+\right],
+\qquad
+\sqrt\varepsilon\le r/A.
+}
+\tag{8.8}
+\]
+
+---
+
+# 9. Why \(C^2\) alone does not justify an \(O(\varepsilon)\) remainder after the logarithm
+
+## Proposition 10 — Proved counterexample
+
+Even after subtracting the \(\sqrt\varepsilon\) and \(\varepsilon\log(1/\varepsilon)\) terms, an \(O(\varepsilon)\) remainder is false under mere \(C^2\) regularity.
+
+Choose, near zero,
+\[
+f_1(x)=c+dx^2+\frac{x^2}{\log(e/x)},
+\]
+and complete it away from zero to a nonnegative probability density. The additional term is \(C^2\) at zero and has second derivative tending to zero, so
+\[
+f_1''(0)=2d.
+\]
+Its contribution to the kernel mass is
+\[
+\varepsilon\int_0^R
+\frac{x^2}{(\varepsilon+x^2)^{3/2}\log(e/x)}\,dx.
+\]
+Replacing the integrand on \([\sqrt\varepsilon,R]\) by
+\[
+\frac{\varepsilon}{x\log(e/x)}
+\]
+costs \(O(\varepsilon)\); the interval below \(\sqrt\varepsilon\) also contributes \(O(\varepsilon)\). Therefore the extra contribution is
+\[
+\boxed{
+\varepsilon\log\log(1/\varepsilon)+O(\varepsilon).
+}
+\]
+Taking all coefficients with the same sign gives
+\[
+T_\varepsilon=\sigma I_\varepsilon
+\]
+exactly, so this is already a counterexample within the coincident problem.
+
+Accordingly, the certifiable distinctions are:
+
+- **Original assumptions, general \(F_\varepsilon\):** convergence with the modulus (1.1), but no universal rate.
+- **Nontrivial \(m=2\):** the error is at least logarithmic in the sense of (3.13); under (3.2), use the sharp two-term expansion (3.5).
+- **Bounded-variation densities, general \(F_\varepsilon\):** use the pair coefficient (5.2) and the explicit bound (5.5).
+- **Original assumptions, \(T_\varepsilon\):** use the universal \(\sqrt\varepsilon\) formula (6.6)–(6.7), or the refined coefficient (7.2) with the explicit remainder (8.8).

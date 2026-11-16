@@ -1,0 +1,1906 @@
+# The main correction
+
+**Proved:** the stated assumptions do **not** determine a universal optimal-learning-rate law
+\[
+\eta^*\propto B^{1/2+\Delta}D^{-1/2-\Delta}.
+\]
+
+Three different questions need separate answers:
+
+1. **Does averaging the update over gradient noise produce a positive linear response?**
+2. **Which changes preserve an approximate stochastic training trajectory?**
+3. **Which learning rate minimises a particular finite-horizon loss?**
+
+Positive susceptibility addresses the first question. It does not, by itself, answer the other two.
+
+The strongest conclusions I can establish here are:
+
+- **Proved:** at fixed momentum, fixed total tokens, and within a valid linear-response diffusion approximation, the batch rule is \(\eta\propto\sqrt B\).
+- **Proved:** the duration exponent \(-1/2\) is not a general consequence. Even the corresponding quadratic diffusion has a terminal-loss optimum behaving as
+  \[
+  \eta^*(B,D)\sim \frac{\sqrt B\,\log D}{D}.
+  \]
+- **Proved:** momentum requires the **time-integrated covariance** of the updates. Their one-step variance is insufficient. For frozen Gaussian noise, this correction has an exact Hermite-series formula.
+- **Proved:** the self-induced filtered signal is correlated with the filtered innovation. Its covariance and variance are available in closed form for the linear quadratic surrogate.
+- **Proved:** covariance eigenvalues, participation ratio, condition number, and damping do not determine susceptibility positivity. The orientation of the covariance eigenspaces relative to matrix structure matters.
+- **Proved:** there are averaged, matrix-free positivity certificates with explicit statistical and numerical error requirements.
+- **Unresolved here:** automatic positivity for the **fivefold quintic** under every independent-entry or two-sided Kronecker Gaussian law; the optimal universal damping threshold; and a numerical derivation of your measured \(+0.07\) from the summary statistics supplied.
+
+I do prove automatic positivity for a **single standard cubic iteration** and for a **single iteration of your quintic** under independent-entry and two-sided Kronecker noise. Those proofs do not extend automatically to five compositions.
+
+Below, **proved** means a mathematical result under the hypotheses stated in that section. Results explicitly adopted from your list are identified. **Numerical** denotes arithmetic evaluations or your supplied experiments. **Heuristic** denotes an interpretation or proposed approximation that is not established by the preceding proofs.
+
+---
+
+# 1. What the scaling argument actually establishes
+
+## 1.1 Exact nondimensionalisation of the discrete problem
+
+**Proved.** Assume:
+
+- \(\varepsilon=0\), or damping is co-scaled with gradient amplitude;
+- \(\xi_t=(\sigma/\sqrt B)Z_t\), with a fixed innovation law for \(Z_t\);
+- the update map is zero-homogeneous;
+- momentum, curvature, and the schedule shape are otherwise fixed.
+
+Set
+\[
+y_t=\frac{\sqrt B}{\sigma}x_t,
+\qquad
+\alpha=\frac{\sqrt B}{\sigma}\eta.
+\]
+
+After scaling the momentum buffer by the same factor, the recursion for \(y_t\) depends on \(B\) only through
+\[
+K=\frac DB,\qquad y_0=\frac{\sqrt B}{\sigma}x_0.
+\]
+
+Consequently, whenever an optimum is defined,
+\[
+\boxed{
+\eta^*(B,D)
+=
+\frac{\sigma}{\sqrt B}
+\alpha^*\!\left(
+\frac DB,\frac{\sqrt B}{\sigma}x_0;
+H,\beta,\text{noise law},\text{schedule}
+\right).
+}
+\tag{1}
+\]
+
+**Proof.** Substitute \(x_t=(\sigma/\sqrt B)y_t\) into the gradient and momentum recursions. The common factor \(\sigma/\sqrt B\) disappears inside the zero-homogeneous map. It remains outside the parameter update, giving the dimensionless step \(\alpha\). ∎
+
+If the optimum and a specified interpolation in \(K\) are differentiable, (1) gives
+\[
+\boxed{
+s_D=\partial_{\log K}\log\alpha^*,
+}
+\]
+\[
+\boxed{
+s_B
+=
+-\frac12-\partial_{\log K}\log\alpha^*
++\frac12y_0\cdot\nabla_{y_0}\log\alpha^*.
+}
+\tag{2}
+\]
+
+Additional terms appear if the protocol changes momentum, damping, covariance, or the schedule.
+
+Thus **fixed starting SNR** and **fixed starting parameters** are different protocols. Also, \(K=D/B\) is integer-valued: a derivative in \(B\) requires an interpolation; a fitted finite-ratio exponent does not.
+
+## 1.2 Square-root batch scaling does not imply square-root duration scaling
+
+Consider the linear-response diffusion
+\[
+dX_t=-a\eta\sqrt B\,X_t\,dt+\eta\sqrt v\,dW_t,
+\qquad 0\le t\le K=D/B,
+\]
+where \(a,v>0\), and \(X_0=x_0\ne0\).
+
+**Proved.** Its terminal mean square is
+\[
+R(\eta)
+=
+x_0^2e^{-2a\eta D/\sqrt B}
++
+\frac{\eta v}{2a\sqrt B}
+\left(1-e^{-2a\eta D/\sqrt B}\right).
+\tag{3}
+\]
+
+Put
+\[
+z=\frac{2a\eta D}{\sqrt B}.
+\]
+The unique positive minimiser satisfies
+\[
+\boxed{
+e^z+z-1=\frac{4a^2Dx_0^2}{v},
+\qquad
+\eta^*=\frac{\sqrt B}{2aD}z.
+}
+\tag{4}
+\]
+
+Therefore
+\[
+\boxed{s_B=\frac12}
+\]
+at fixed \(D\), but
+\[
+\boxed{
+s_D
+=
+-1+
+\frac{e^z+z-1}{z(e^z+1)}.
+}
+\tag{5}
+\]
+
+In particular,
+\[
+z=\log D+O(1),\qquad
+s_D=-1+\frac1{\log D}+o\!\left(\frac1{\log D}\right).
+\]
+
+**Proof.** Solve the scalar Ornstein–Uhlenbeck equation to obtain (3). Substitution gives
+\[
+R(z)=x_0^2e^{-z}
++\frac{v}{4a^2D}z(1-e^{-z}).
+\]
+Its derivative has the sign of
+\[
+e^z+z-1-\frac{4a^2Dx_0^2}{v}.
+\]
+This expression is strictly increasing from a negative value to infinity, proving uniqueness and (4). Implicit differentiation gives (5). ∎
+
+This is an exact result for the diffusion, not an exact solution of nonlinear Muon. It nevertheless disproves the claimed inference from the linear-response SDE to a universal \(D^{-1/2}\) optimum.
+
+**Proved distinction:**
+\[
+\eta\propto\sqrt{B/D}
+\]
+preserves the accumulated diffusion scale \(\eta^2K\), when the integrated update covariance is fixed. It does not generally preserve contraction or minimise terminal loss.
+
+The established Adam/RMSprop SDE scaling literature likewise derives matching rules under particular simultaneous scalings of optimizer state and noise; it is not a general theorem about terminal-loss-optimal duration exponents. [papers.neurips.cc](https://papers.neurips.cc/paper_files/paper/2022/file/32ac710102f0620d0f28d5d05a44fe08-Paper-Conference.pdf?utm_source=chatgpt.com)
+
+---
+
+# 2. Susceptibility: exact reductions and new positive cases
+
+Write
+\[
+d=mn,\qquad h=\min(m,n),
+\]
+and identify matrices with \(\mathbb R^d\).
+
+## 2.1 The two exact representations
+
+**Proved.** For \(\Sigma\succ0\), bounded measurable \(\Psi\), and \(G\sim N(0,\Sigma)\),
+\[
+\boxed{
+J_{\Sigma,\varepsilon}
+=
+\mathbb E\!\left[
+\Psi_\varepsilon(G)(\Sigma^{-1}G)^\top
+\right].
+}
+\tag{6}
+\]
+
+When differentiation under the expectation is justified,
+\[
+\boxed{J_{\Sigma,\varepsilon}=\mathbb E D\Psi_\varepsilon(G).}
+\tag{7}
+\]
+
+**Proof.** Differentiate the Gaussian density in
+\(\int\Psi_\varepsilon(x)p_\Sigma(x-\mu)\,dx\). Boundedness gives domination by an integrable Gaussian times a polynomial. Formula (7) follows by differentiation under the integral, or Gaussian integration by parts. ∎
+
+Equation (6) is useful for exact identities. Equation (7) is usually preferable for a global matrix certificate.
+
+## 2.2 Independent entries and two-sided Kronecker noise
+
+**Proved.** If the entries of \(G\) are independent, centred Gaussian variables with variances \(\sigma_{ij}^2>0\), then \(J\) is diagonal in the matrix-entry basis:
+\[
+\boxed{
+J(E_{ij})=j_{ij}E_{ij},
+\qquad
+j_{ij}=\frac{\mathbb E[G_{ij}\Phi_\varepsilon(G)_{ij}]}
+{\sigma_{ij}^2}.
+}
+\tag{8}
+\]
+
+**Proof.** The law is invariant under independent row and column sign changes. Equivariance implies that \(J\) commutes with every such transformation. Distinct entries have distinct row-column sign characters, so all off-diagonal matrix elements of \(J\) vanish. Its diagonal entries follow from (6). ∎
+
+For
+\[
+\Sigma=A\otimes C,
+\]
+diagonalise \(A\) and \(C\) orthogonally. In the resulting left-right eigenbasis, the entries are independent with variances \(a_i c_j\). Equivariance transports (8) back to the original coordinates.
+
+Thus:
+
+\[
+\boxed{
+\text{For K-FAC Gaussian laws, positivity reduces exactly to }mn
+\text{ scalar inequalities.}
+}
+\tag{9}
+\]
+
+This is a substantial computational simplification. It is not yet a proof that all those scalars are positive for \(q=p^{\circ5}\).
+
+## 2.3 A single cubic iteration is positive for every independent-entry law
+
+Consider
+\[
+\Psi_\varepsilon(G)
+=
+a\frac{G}{R+\varepsilon}
+-b\frac{GG^\top G}{(R+\varepsilon)^3},
+\qquad R=\|G\|_F,
+\]
+with \(a>b\ge0\).
+
+**Proved.**
+\[
+\boxed{
+j_{ij}\ge
+\frac{a-b}
+{\sqrt{S+2\sigma_{ij}^2}+\varepsilon},
+\qquad S=\sum_{kl}\sigma_{kl}^2.
+}
+\tag{10}
+\]
+
+This includes the standard Newton–Schulz cubic \(a=3/2,b=1/2\).
+
+**Proof.** Condition on all entry magnitudes and average over their independent signs. Expanding the matrix product gives
+\[
+\mathbb E_{\rm signs}
+[G_{ij}(GG^\top G)_{ij}]
+=
+G_{ij}^2
+\left(
+\|\text{row}_iG\|^2+\|\text{col}_jG\|^2-G_{ij}^2
+\right)
+\le G_{ij}^2R^2.
+\]
+Hence
+\[
+\mathbb E[G_{ij}\Psi_\varepsilon(G)_{ij}]
+\ge
+(a-b)\mathbb E\frac{G_{ij}^2}{R+\varepsilon}.
+\]
+Under the probability measure tilted by \(G_{ij}^2/\sigma_{ij}^2\),
+\[
+\mathbb E_{\rm tilted}R
+\le
+\sqrt{\mathbb E_{\rm tilted}R^2}
+=
+\sqrt{S+2\sigma_{ij}^2}.
+\]
+Jensen’s inequality for \(r\mapsto1/(r+\varepsilon)\) proves (10). ∎
+
+By (9), the same theorem applies to every two-sided Kronecker covariance.
+
+## 2.4 A single iteration of the specified quintic is also positive
+
+Now use \(p\), rather than \(q=p^{\circ5}\).
+
+**Proved.**
+\[
+\boxed{
+j_{ij}^{(p)}
+\ge
+\frac{309/1600}
+{\sqrt{S+2\sigma_{ij}^2}+\varepsilon}.
+}
+\tag{11}
+\]
+
+**Proof.** Isolate the distinguished entry:
+\[
+G=\begin{pmatrix}x&r^\top\\ c&B\end{pmatrix},
+\qquad
+A=x^2+\|r\|^2+\|c\|^2\le R^2.
+\]
+Independent-sign averaging gives
+\[
+\mathbb E_{\rm signs}[x(GG^\top G)_{11}]=x^2A
+\]
+and
+\[
+\begin{aligned}
+\mathbb E_{\rm signs}[x(GG^\top GG^\top G)_{11}]
+=
+x^2\bigg[
+A^2-\|r\|^2\|c\|^2
++\sum_{kl}B_{kl}^2(r_l^2+c_k^2)
+\bigg].
+\end{aligned}
+\]
+Since \(\|r\|^2\|c\|^2\le A^2/4\), the latter is at least \(3x^2A^2/4\).
+
+With \(u=A/(R+\varepsilon)^2\in[0,1]\), the resulting coefficient is bounded below by
+\[
+3.4445-4.775u+\frac34(2.0315)u^2.
+\]
+This polynomial decreases on \([0,1]\), and its value at one is
+\[
+3.4445-4.775+\frac34(2.0315)=\frac{309}{1600}.
+\]
+Finish with the weighted Jensen argument used in (10). ∎
+
+**Unresolved target:** after one iteration, the transformed entries are dependent. Consequently, neither proof can be iterated to prove the fivefold-quintic claim. I do not have a proof or a counterexample for that full claim.
+
+## 2.5 An independent-entry spike is positive even for the fivefold quintic
+
+There is another useful positive family.
+
+**Proved.** Let
+\[
+\Sigma=\delta I_d+\tau^2\operatorname{vec}(E_{11})
+\operatorname{vec}(E_{11})^\top,
+\qquad \delta>0.
+\]
+Then, for the specified fivefold quintic and every \(\varepsilon\ge0\),
+\[
+\boxed{
+\lambda_{\min}J_{\Sigma,\varepsilon}
+\ge
+\left(\frac{\delta}{\delta+\tau^2}\right)^{3/2}
+\frac{17/25}{\sqrt{\delta(d+2)}+\varepsilon}.
+}
+\tag{12}
+\]
+
+Here is a proof retaining the orientation information.
+
+Relative to isotropic \(N(0,\delta I)\), the density is
+\[
+C e^{\gamma G_{11}^2},
+\qquad
+C=\sqrt{\frac{\delta}{\delta+\tau^2}},
+\quad
+\gamma=\frac{\tau^2}{2\delta(\delta+\tau^2)}.
+\]
+
+Condition on singular values under the isotropic law and write \(G=USV^\top\), with independent Haar left and right bases. Put
+\[
+T=\sum_i s_i q_i,\quad
+x_i=s_iU_{1i},\quad y_i=q_iU_{1i},\quad
+T_a=x^\top y,
+\]
+where \(q_i=q(s_i/(R+\varepsilon))\).
+
+For the first row \(v\) of \(V\), rotational symmetry gives
+\[
+\mathbb E_v[vv^\top e^{\gamma(x^\top v)^2}]
+=aI+b\widehat x\widehat x^\top,
+\qquad a\ge\frac1n,\quad b\ge0.
+\]
+The first inequality follows from the weight being at least one. The second follows because exponentially weighting the square of one spherical coordinate increases its second moment.
+
+The weighted \(11\) contribution is \((a+b)T_a\); the rest of row one contributes \((n-1)aT_a\). The bulk, excluding row and column one, contributes
+\[
+(n-1)a(T-T_a)+b(T-W),
+\]
+where
+\[
+W=\frac{x^\top\operatorname{diag}(s_iq_i)x}{\|x\|^2}\le T.
+\]
+All additional terms are nonnegative. Averaging over \(U\), using
+\(\mathbb ET_a=T/m\), shows that every coordinate covariance is at least \(C\) times its isotropic value. Divide by the corresponding entry variance in (8).
+
+Finally, isotropy and the supplied alignment bound give
+\[
+j_{\delta I,\varepsilon}
+\ge
+\frac{17/25}{\sqrt{\delta(d+2)}+\varepsilon}
+\]
+by the same weighted Jensen calculation. The worst variance divisor is \(\delta+\tau^2\), yielding (12). ∎
+
+### Consequence: identical covariance spectra can have opposite signs
+
+**Proved, using your supplied negative enclosure.** In \(2\times2\), take \(\delta=1/999\):
+\[
+\Sigma_{\rm bad}
+=\frac12\operatorname{vec}(I)\operatorname{vec}(I)^\top+\delta I,
+\]
+\[
+\Sigma_{\rm good}
+=\operatorname{vec}(E_{11})\operatorname{vec}(E_{11})^\top+\delta I.
+\]
+
+They have exactly the same covariance eigenvalues:
+\[
+\left\{\frac{1000}{999},\frac1{999},\frac1{999},\frac1{999}\right\}.
+\]
+Your supplied enclosure gives a negative eigenvalue for the first. For the second, (12) gives
+\[
+\lambda_{\min}J_{\rm good}
+\ge
+\frac{17}{25}\frac{\sqrt{999}}{1000^{3/2}\sqrt6}
+>0.00027.
+\]
+
+Therefore **no test using only covariance eigenvalues, participation ratio, condition number and damping can decide positivity.**
+
+---
+
+# 3. Near-degenerate laws: what rank can and cannot tell you
+
+## 3.1 Explicit derivative constants
+
+The following conservative constants will be useful:
+\[
+\boxed{
+L=7776,\qquad H_2=233795808.
+}
+\]
+
+**Proved.** For the fivefold quintic at zero damping,
+\[
+\|D\Phi(X)\|\le\frac L{\|X\|_F},
+\qquad
+\|D^2\Phi(X)\|\le\frac{H_2}{\|X\|_F^2}.
+\tag{13}
+\]
+
+For nonzero damping,
+\[
+\|D\Phi_\varepsilon(X)\|
+\le\frac L{\|X\|_F+\varepsilon}.
+\tag{14}
+\]
+
+**Proof.** On \([0,5/4]\), \(|p'|\le6\). The Frobenius operator norm of the derivative of its spectral matrix map is bounded by the maximum absolute divided difference, hence by six. Direct differentiation of the cubic and quintic matrix products bounds its second derivative by
+\[
+6(4.775)(5/4)+20(2.0315)(5/4)^3<116.
+\]
+Five compositions therefore have first-derivative bound \(6^5\) and second-derivative bound
+\[
+116\,6^4(1+6+6^2+6^3+6^4)=233772480.
+\]
+The normalisation \(X/\|X\|\) has derivative norm at most \(1/\|X\|\) and second-derivative norm at most \(3/\|X\|^2\). The chain rule proves (13). The derivative of \(X/(\|X\|+\varepsilon)\) has norm at most \(1/(\|X\|+\varepsilon)\), proving (14). ∎
+
+These constants are intentionally loose; they are proof constants, not performance predictions.
+
+## 3.2 Rank-one concentration detects pointwise nonmonotonicity
+
+This gives a general theorem beyond Muon.
+
+**Proved.** Let \(d\ge2\). Suppose \(\Psi\) is odd, zero-homogeneous and \(C^2\) off zero, with
+\[
+\|D\Psi(x)\|\le L/\|x\|,
+\qquad
+\|D^2\Psi(x)\|\le M/\|x\|^2.
+\]
+For a unit vector \(a\), define
+\[
+\Sigma_\delta=\sigma^2aa^\top+\delta I.
+\]
+Then
+\[
+\boxed{
+\frac{J_{\Sigma_\delta,0}}{\log(1/\delta)}
+\longrightarrow
+\frac{D\Psi(a)}{\sigma\sqrt{2\pi}}.
+}
+\tag{15}
+\]
+
+There is an explicit bounded remainder. Let \(k=d-1\), \(v=\sigma^2+\delta\), and
+\[
+c_k=\gamma_{\rm E}+\psi(k/2).
+\]
+Then
+\[
+J_{\Sigma_\delta,0}
+=
+\frac{D\Psi(a)}{\sqrt{2\pi v}}
+\left[\log(v/\delta)-c_k+e_\delta\right]+E_\delta,
+\tag{16}
+\]
+where
+\[
+0\le e_\delta\le\frac{\delta k}{2v},
+\qquad
+\|E_\delta\|\le\frac{2(L+M)}{\sqrt{2\pi v}}.
+\]
+
+For \(0<\delta\le\sigma^2\), if
+\[
+\lambda_{\min}(\operatorname{sym}D\Psi(a))\le-\alpha<0,
+\]
+then negativity is guaranteed whenever
+\[
+\boxed{
+\log(\sigma^2/\delta)>
+\frac{2(L+M)+L\left(|c_k|+k/4+\log2+1/(2e)\right)}{\alpha}.
+}
+\tag{17}
+\]
+
+**Proof.** Decompose
+\[
+G_\delta=Ta+\sqrt\delta W,
+\]
+where \(T\sim N(0,v)\), \(W\) is a standard Gaussian in \(a^\perp\), and they are independent. Condition on \(W=w\), put \(b=\sqrt\delta\|w\|\), and \(z=w/\|w\|\).
+
+Oddness makes \(D\Psi\) even. The conditional expectation is
+\[
+\int_0^\infty\varphi_v(t)
+\left[D\Psi(ta+bz)+D\Psi(ta-bz)\right]dt.
+\]
+
+The part \(0<t<b\) has norm at most \(2L\varphi_v(0)\). For \(t\ge b\), compare each derivative with \(D\Psi(a)/t\). Along the orthogonal segment, the norm stays at least \(t\), so the error integrates to at most \(2M\varphi_v(0)\).
+
+The remaining scalar integral is
+\[
+2\int_b^\infty\varphi_v(t)\frac{dt}{t}
+=
+\varphi_v(0)E_1\!\left(\frac{b^2}{2v}\right).
+\]
+Use
+\[
+E_1(x)=-\gamma_{\rm E}-\log x+r(x),
+\qquad 0\le r(x)\le x,
+\]
+and
+\[
+\mathbb E\log\chi_k^2=\log2+\psi(k/2).
+\]
+This proves (16). Bounding the change from \(v\) to \(\sigma^2\) gives (17) and the limit. ∎
+
+### Universal Gaussian positivity has a sharp structural criterion
+
+**Proved.** Under these regularity assumptions,
+\[
+\boxed{
+\operatorname{sym}J_{\Sigma,0}\succeq0
+\text{ for every }\Sigma\succ0
+\iff
+\operatorname{sym}D\Psi(x)\succeq0
+\text{ for every }x\ne0.
+}
+\tag{18}
+\]
+
+The forward implication follows from (15). The reverse implication follows by averaging derivatives. Strict positivity for every full Gaussian additionally requires that no nonzero direction have zero quadratic form everywhere.
+
+This does not make pointwise tests useful for a **specified** covariance. Averaging can rescue a nonmonotone map for that covariance. It says that a map which is positive for **all arbitrarily anisotropic covariances** must survive concentration near every ray.
+
+## 3.3 Why even a monotone scalar cubic can fail for general covariance
+
+For a componentwise normalised spectral function \(r(t_i)\), let \(t_i>0\), \(\sum_i t_i^2=1\), and
+\[
+D=\operatorname{diag}(r'(t_i)).
+\]
+The symmetric diagonal block is
+\[
+A=D-\frac12(Dtt^\top+tt^\top D).
+\]
+It satisfies
+\[
+t^\top At=0,
+\qquad
+At=\frac12\left(Dt-(t^\top Dt)t\right).
+\]
+
+**Proved.** If the \(r'(t_i)\) are not all equal, then \(A\) is indefinite.
+
+**Proof.** A positive semidefinite symmetric matrix with \(t^\top At=0\) must annihilate \(t\). Here it does not. More explicitly, the quadratic forms at \(t\pm sAt\) have opposite signs for sufficiently small positive \(s\). ∎
+
+For the standard cubic, \(r'(t)=\frac32(1-t^2)\), so unequal positive singular values give such a block. Equation (15) then produces Gaussian counterexamples.
+
+Thus the following statements are compatible:
+
+- **Proved:** a single cubic is positive for all independent-entry/K-FAC Gaussian laws.
+- **Proved:** it is not positive for every Gaussian covariance.
+
+The scalar monotonicity of \(r\) is insufficient because the Frobenius normalisation couples its coordinates.
+
+## 3.4 Rank \(k>1\): exact angular criterion and perturbation bound
+
+**Proved.** Let \(F:\mathbb R^k\to\mathbb R^d\) be injective, \(k>1\), and \(G=Fw\), \(w\sim N(0,I_k)\). Then
+\[
+\boxed{
+J_{FF^\top,0}
+=
+\frac{\Gamma((k-1)/2)}{\sqrt2\,\Gamma(k/2)}
+\mathbb E_{\omega\sim{\rm Unif}(S^{k-1})}D\Phi(F\omega).
+}
+\tag{19}
+\]
+
+**Proof.** Write \(w=R\omega\). Radius and direction are independent, and homogeneity gives \(D\Phi(RF\omega)=R^{-1}D\Phi(F\omega)\). The stated gamma ratio is \(\mathbb E\chi_k^{-1}\). ∎
+
+There is also a quantitative continuity bound. Let \(\lambda_-\) be the least positive eigenvalue of \(FF^\top\). For
+\[
+1<p\le2,\qquad p<k,
+\]
+define
+\[
+M_p=
+\lambda_-^{-p/2}2^{-p/2}
+\frac{\Gamma((k-p)/2)}{\Gamma(k/2)}.
+\]
+Then
+\[
+\boxed{
+\|J_{FF^\top+\delta I,0}-J_{FF^\top,0}\|
+\le
+2^p(L+H_2)M_p(\delta d)^{(p-1)/2}.
+}
+\tag{20}
+\]
+
+**Proof.** Couple \(X=Fw\) and \(X+Y\), \(Y=\sqrt\delta Z\). Split at
+\(\|Y\|\le\|X\|/2\). On that event, the second-derivative bound gives
+\[
+\|D\Phi(X+Y)-D\Phi(X)\|
+\le
+2^pH_2\|Y\|^{p-1}\|X\|^{-p}.
+\]
+On its complement, Markov and Hölder give the two first-derivative tails with total bound
+\[
+2^pL M_p(\delta d)^{(p-1)/2}.
+\]
+The negative moment of \(X+Y\) is at most \(M_p\), because its projection onto \(\operatorname{range}F\) has covariance at least \(\lambda_-I_k\). Combine the bounds. ∎
+
+Thus a positive or negative angular gap in (19) persists whenever the right side of (20) is smaller than that gap.
+
+## 3.5 There are no rank-only almost-sure thresholds
+
+**Proved.** For the specified quintic, \(h\ge2\), and every
+\[
+2\le k\le d,
+\]
+there are open sets of rank-\(k\) factors \(F\) with positive susceptibility, and open sets with a negative susceptibility eigenvalue.
+
+**Positive construction.** Start with
+\[
+G=e_1(Z_1e_1+Z_2e_2)^\top.
+\]
+Every nonzero sample is a rank-one matrix. If \(u=G/\|G\|\), direct spectral differentiation gives
+\[
+D\Phi(G)\succeq
+\frac{17/25}{\|G\|}(I-uu^\top).
+\]
+Here \(u\) is uniform on a circle, so
+\[
+J\succeq \frac{17}{50}\mathbb E\chi_2^{-1}I\succ0.
+\]
+Add arbitrarily small independent Gaussian components in \(k-2\) additional ambient directions. Continuity, proved as in (20), preserves positivity.
+
+**Negative construction.** Choose a ray with a negative pointwise Jacobian direction, and add small Gaussian noise in any \(k-1\) independent perpendicular directions. The proof of (15), with a \(\chi_{k-1}\) perpendicular radius, gives negativity for sufficiently small added variance.
+
+For \(k>1\), the angular formula and domination by \(L/(\sigma_{\min}(F)\chi_k)\) show continuity in \(F\). Both signs therefore persist on open sets. ∎
+
+This rules out an almost-sure sign determined solely by rank under a full-support distribution on \(F\). It does **not** rule out useful high-probability thresholds for a particular normalised random ensemble. Such a theorem must specify that ensemble, its singular-value normalisation, the shape, damping, and confidence level. “Generic \(F\)” does not specify them.
+
+## 3.6 A rigorous quaternion obstruction and damping derivative
+
+Let \(O_0=I,O_1,O_2,O_3\) be the real matrices for left multiplication by the quaternion units, and set \(A_a=O_a/2\). These are Frobenius-orthonormal. Take
+\[
+G=\sum_{a=0}^3Z_aA_a.
+\]
+Every nonzero sample has four equal normalised singular values \(1/2\).
+
+Put \(q_0=q(1/2)\), \(d_0=q'(1/2)\), and \(c_\chi=\mathbb E\chi_4^{-1}=\sqrt\pi/(2\sqrt2)\).
+
+**Proved.** On the quaternion subspace \(S\) and its orthogonal complement,
+\[
+\boxed{
+J|_S=c_\chi\frac{3q_0}{2}I,\qquad
+J|_{S^\perp}=c_\chi\left(\frac{3d_0}{4}+\frac{q_0}{2}\right)I.
+}
+\tag{21}
+\]
+
+**Proof.** For a scaled orthogonal matrix, differentiate in symmetric, skew-symmetric and radial directions. The averaging operator
+\[
+T(H)=\mathbb E[OH^\top O]
+\]
+equals \(-H/2\) on the left-quaternion subspace and \(H/2\) on its complement. This follows by evaluating it on the basis of left-right quaternion multiplication matrices. The radial projection averages to \(\Pi_S/4\). Substitution gives (21). ∎
+
+Exact rational evaluation of the five polynomial compositions gives the certified bounds
+\[
+0.7654<q_0<0.7655,\qquad
+-5.4376<d_0<-5.4375.
+\]
+Therefore the limiting signature is \((4,12)\), with complementary eigenvalue in
+\[
+(-2.317,-2.314).
+\]
+
+Using (20), with \(k=4,d=16,\lambda_-=1,p=2\), adding \(\delta I\) changes the operator by at most
+\[
+1\,870\,428\,672\sqrt\delta.
+\]
+At \(\delta=10^{-20}\), this is below \(0.188\), giving a fully nondegenerate Gaussian counterexample with the same signature.
+
+There is an exact damping statement too. The complementary eigenvalue is
+\[
+j_\perp(\varepsilon)
+=
+\mathbb E\left[
+\frac1{R+\varepsilon}
+\left(
+\frac34q'(t)+\frac{q(t)}{4t}
+\right)
+\right],
+\quad
+R\sim\chi_4,\quad
+t=\frac{R}{2(R+\varepsilon)}.
+\]
+Consequently
+\[
+\boxed{
+j_\perp'(0)
+=
+-\frac12\left[q'(1/2)+\frac38q''(1/2)\right]<-38.
+}
+\tag{22}
+\]
+The inequality follows from exact rational bounds \(221<q''(1/2)<223\). Thus damping initially makes this negative response worse.
+
+### Hurwitz–Radon and the universal damping threshold
+
+**Proved classical result.** If
+\[
+h=2^{4a+b}u,\qquad u\text{ odd},\quad0\le b\le3,
+\]
+the maximal dimension of a square real matrix subspace whose nonzero members are scaled orthogonal matrices is
+\[
+\boxed{\rho_{\rm HR}(h)=8a+2^b.}
+\tag{23}
+\]
+This is the Hurwitz–Radon/Clifford-module restriction on such exceptional supports, not a generic positivity threshold. The classical matrix-space results are discussed by Adams, Lax and Phillips. [studylib.net](https://studylib.net/doc/7954703/on-matrices-whose-real-linear-combinations-are-nonsingular?utm_source=chatgpt.com)
+
+For example, the values at \(h=4,8,16,512,768,1000\) are \(4,8,9,18,17,8\).
+
+Define the universal *eventual* damping threshold using
+\(\varepsilon_0=\varepsilon/\sqrt{\operatorname{tr}\Sigma}\):
+\[
+e_*=\inf\left\{
+e:\ J_{\Sigma,\varepsilon}\succ0
+\text{ for every permitted shape and }\Sigma\succ0
+\text{ whenever }\varepsilon_0\ge e
+\right\}.
+\]
+Your supplied large-damping theorem gives \(e_*\le310\). The quaternion construction proves \(e_*>0\); the derivative bounds above can give the very coarse explicit lower bound \(e_*>10^{-9}\).
+
+**Unresolved:** these results do not identify the infimum. Nor is there a universal positivity region in only \((\kappa,\varepsilon_0)\): the equal-spectrum example already disproves that reduction.
+
+---
+
+# 4. A certificate that preserves averaging
+
+## 4.1 Why ray tests and an unqualified Lanczos result are insufficient
+
+**Proved.**
+
+- Positive Rayleigh quotients on tested rays establish positivity only on the tested directions.
+- A smallest Ritz value from Lanczos is an **upper bound** on the full smallest eigenvalue, not a lower bound.
+- The raw empirical Stein matrix cannot be positive definite with fewer than \(d\) samples.
+
+For the last statement, write
+\[
+\widehat J_N
+=
+\operatorname{sym}\frac1N\sum_i
+\Phi(G_i)(\Sigma^{-1}G_i)^\top.
+\]
+If \(N<d\), choose nonzero \(v\) orthogonal to every score vector \(\Sigma^{-1}G_i\). Then \(v^\top\widehat J_Nv=0\). ∎
+
+This is one reason to estimate the averaged derivative operator instead.
+
+## 4.2 An explicit averaged-derivative certificate
+
+Choose a radius cutoff \(r_0>0\), and sample
+\[
+A_i=\operatorname{sym}D\Phi_\varepsilon(G_i)
+\,\mathbf1_{\{\|G_i\|\ge r_0\}},
+\qquad
+\bar A_N=\frac1N\sum_iA_i.
+\]
+Set
+\[
+M_0=\frac{L}{r_0+\varepsilon},
+\]
+and bound the truncation bias by
+\[
+b_0
+=
+L\mathbb E\left[
+\frac{\mathbf1_{\{\|G\|<r_0\}}}{\|G\|+\varepsilon}
+\right].
+\tag{24}
+\]
+For \(\varepsilon>0\), one may take \(r_0=0\), \(b_0=0\), \(M_0=L/\varepsilon\).
+
+**Proved.** With \(\ell=\log(2d/\alpha)\), with probability at least \(1-\alpha\),
+\[
+\boxed{
+\|\bar A_N-\operatorname{sym}J\|
+\le
+b_0+
+M_0\left[
+\sqrt{\frac{2\ell}{N}}+\frac{4\ell}{3N}
+\right].
+}
+\tag{25}
+\]
+
+**Proof.** The centred summands have norm at most \(2M_0\) and matrix variance at most \(M_0^2I\). Expanding their exponential and using
+\[
+e^x-1-x\le\frac{x^2}{2(1-|x|/3)}
+\]
+gives the Bernstein exponential-moment bound. Applying the trace exponential argument to both signs gives
+\[
+\Pr(\|\bar A_N-\mathbb EA_i\|\ge t)
+\le
+2d\exp\left(
+-\frac{Nt^2}{2(M_0^2+2M_0t/3)}
+\right).
+\]
+The displayed radius implies this probability is at most \(\alpha\). Add (24). This is the standard matrix Bernstein method. [tropp.caltech.edu](https://tropp.caltech.edu/papers/Tro11-User-Friendly-preprint.pdf?utm_source=chatgpt.com) ∎
+
+The small-radius bias is explicitly computable. If a rank-\(r\) projection of \(G\) has covariance at least \(\lambda I_r\), \(r>1\), then at zero damping
+\[
+b_0\le
+\frac{L}{\sqrt\lambda}
+\frac{2^{1-r/2}}{\Gamma(r/2)}
+\int_0^{r_0/\sqrt\lambda}
+x^{r-2}e^{-x^2/2}\,dx.
+\tag{26}
+\]
+Use either the isotropic floor or the well-conditioned dominant subspace, whichever gives the better bound.
+
+The result is a genuine averaged certificate: it does not require the individual \(D\Phi(G_i)\) to be positive.
+
+## 4.3 Making Lanczos into a global certificate
+
+Here is an explicit probabilistic enclosure rather than an unsupported Ritz-value interpretation.
+
+**Proved.** Let \(A\) be symmetric with known spectrum in \([a,b]\), \(W=b-a\). Start Lanczos from an independent standard Gaussian vector. If \(\theta_q\) is the smallest Ritz value in the degree-\(q\) Krylov space, then, with probability at least \(1-\gamma\),
+\[
+\lambda_{\min}(A)\ge\theta_q-\xi
+\]
+provided
+\[
+\boxed{
+q\ge
+\frac14\sqrt{\frac{2W}{\xi}}\,
+\log\frac{64dW}{\gamma^3\xi},
+\qquad0<\xi<W.
+}
+\tag{27}
+\]
+
+**Proof.** Use a degree-\(q\) Chebyshev polynomial equal to one at the lowest eigenvalue and bounded by
+\[
+2e^{-2q\sqrt{\xi/(2W)}}
+\]
+above that eigenvalue plus \(\xi/2\). With probability at least \(1-\gamma\), the Gaussian start has squared norm at most \(2d/\gamma\) and squared component along a fixed lowest eigenvector at least \(\gamma^2/4\). The filtered Rayleigh quotient then differs from the minimum by at most
+\[
+\frac{\xi}{2}
++\frac{32dW}{\gamma^3}e^{-4q\sqrt{\xi/(2W)}}.
+\]
+The Krylov minimum is no larger than this quotient. Equation (27) makes the second term at most \(\xi/2\). ∎
+
+Apply this to \(\bar A_N\), with \(W\le2M_0\). If
+\[
+\theta_q-\xi
+>
+b_0+
+M_0\left[
+\sqrt{\frac{2\ell}{N}}+\frac{4\ell}{3N}
+\right]
++\text{numerical-error bound},
+\]
+positivity is certified.
+
+A Rayleigh quotient below the negative of the same error bound refutes positivity.
+
+Otherwise the correct result is **inconclusive**.
+
+## 4.4 The cheaper certificate for independent entries and K-FAC
+
+In the independent-entry basis, use (8). Let \(Z_{ij}=G_{ij}/\sigma_{ij}\), and truncate each scalar score at \(|Z_{ij}|\le T\).
+
+Since \(|\Phi(G)_{ij}|\le121/100=:M_1\), scalar Bernstein and a union bound give:
+
+**Proved.** Simultaneously for all \(d\) entries, with probability at least \(1-\alpha\),
+\[
+\boxed{
+|\widehat j_{ij}-j_{ij}|
+\le
+\frac{M_1}{\sigma_{ij}}
+\left[
+\sqrt{\frac{2\ell}{N}}
++\frac{4T\ell}{3N}
++\sqrt{\frac2\pi}e^{-T^2/2}
+\right].
+}
+\tag{28}
+\]
+The last term is the exact Gaussian first-moment tail bound.
+
+One map evaluation supplies all \(d\) scores. No Lanczos is needed for this covariance class.
+
+## 4.5 Cost at \(1000\times1000\), rank 31
+
+**Proved complexity statement.** For
+\[
+\Sigma=FF^\top+\delta I,\qquad F\in\mathbb R^{10^6\times31},
+\]
+sampling \(G=Fw+\sqrt\delta Z\) costs \(O(31\cdot10^6)\) arithmetic operations before evaluating the matrix map.
+
+A matrix-free derivative implementation needs:
+
+- one SVD per sample, followed by spectral derivative actions; **or**
+- Jacobian and adjoint actions through the five polynomial iterations, with no SVD.
+
+Thus it satisfies an \(O(k)\)-SVD-per-node requirement—in fact, \(O(1)\) suffices. But the full cost is approximately
+\[
+\boxed{O(Nq\,n^3)}
+\]
+for \(N\) samples and \(q\) dense derivative/Lanczos actions, apart from factor sampling.
+
+At \(n=1000\):
+
+- \(F\) occupies about \(248\) MB in float64;
+- one dense matrix occupies \(8\) MB;
+- explicitly storing the \(d\times d\) operator would require about \(8\) TB;
+- a dense matrix multiplication has order \(10^9\) arithmetic work.
+
+This is matrix-free and computable, but there is **no uniform cheap sample count**. It depends on the positivity margin, truncation error, covariance uncertainty and derivative variance. The conservative constants in (13) can make (25) expensive. A practical certificate needs sharper validated bounds for the actual law.
+
+## 4.6 What 32 gradients can establish
+
+**Proved.** A centred sample covariance from 32 gradients has rank at most 31 regardless of the true covariance rank. It cannot be treated as evidence that the population covariance has rank 31.
+
+The engine should obtain noise samples at a **frozen parameter state**. Paired differences
+\[
+\frac{g^{(1)}-g^{(2)}}{\sqrt2}
+\]
+remove the unknown mean without interpreting parameter drift as noise.
+
+For centred Gaussian samples, write
+\[
+S=\operatorname{tr}\Sigma,\quad T=\operatorname{tr}\Sigma^2,\quad
+U=\operatorname{tr}\Sigma^4.
+\]
+The estimators
+\[
+\widehat S=\frac1N\sum_i\|G_i\|^2,
+\]
+\[
+\widehat T=
+\frac1{N(N-1)}\sum_{i\ne j}(G_i^\top G_j)^2
+\]
+are unbiased, with
+\[
+\boxed{
+\operatorname{Var}\widehat S=\frac{2T}{N},
+\qquad
+\operatorname{Var}\widehat T=
+\frac{8U}{N}+\frac{4(T^2+U)}{N(N-1)}.
+}
+\tag{29}
+\]
+
+**Proof.** Gaussian fourth moments give the first formula. For the second, condition the kernel \((G_i^\top G_j)^2\) on one argument. Its first-order projection has variance \(2U\), and its degenerate remainder has variance \(2T^2+2U\). Expanding the U-statistic variance gives (29). ∎
+
+These yield explicit confidence intervals for \(S^2/T\). But participation ratio remains a diagnostic, not a positivity certificate.
+
+Dominant-subspace estimation also requires an eigengap and a covariance-error bound. General relative covariance accuracy needs sample counts growing with ambient dimension; under a validated known-subspace model, the relevant dimension can be reduced.
+
+The certificate must therefore distinguish:
+
+1. uncertainty from estimating the gradient law;
+2. Monte Carlo error in averaging its susceptibility;
+3. numerical error in the operator and eigensolver.
+
+Certifying a fitted covariance while ignoring the first uncertainty is not a certificate for the user’s gradients.
+
+---
+
+# 5. The nonlinear response: exact coefficients and remainders
+
+## 5.1 Gaussian Hermite expansion
+
+Let \(Z\sim N(0,I_d)\), \(\|u\|=1\), and assume \(\Psi\) is odd and bounded by \(M\). For Muon one may take \(M=(121/100)\sqrt h\).
+
+**Proved.**
+\[
+F(au):=\mathbb E\Psi(Z+au)
+=
+aJu+a^3W(u)+R_5,
+\]
+where
+\[
+\boxed{
+W(u)=\frac16\mathbb E[
+\Psi(Z)(\ell^3-3\ell)],
+\qquad\ell=u^\top Z,
+}
+\tag{30}
+\]
+and
+\[
+\boxed{
+\|R_5\|
+\le
+M\sqrt{\sinh(a^2)-a^2-a^6/6}
+\le
+\frac{M|a|^5e^{a^2/2}}{\sqrt{120}}.
+}
+\tag{31}
+\]
+
+**Proof.** Gaussian change of measure gives
+\[
+F(au)=\mathbb E[\Psi(Z)e^{a\ell-a^2/2}].
+\]
+Expand the exponential in probabilists’ Hermite polynomials. Oddness removes even degrees; Hermite orthogonality and Cauchy–Schwarz bound the omitted series. ∎
+
+For general covariance, apply this to \(z\mapsto\Psi(\Sigma^{1/2}z)\). The expansion parameter is the Mahalanobis norm
+\[
+a=\|\Sigma^{-1/2}\mu\|.
+\]
+
+## 5.2 Cubic dependence on the singular-value spectrum
+
+**Proved.** Under isotropic noise and bi-orthogonal equivariance,
+\[
+\boxed{
+F(X)=jX+\alpha\|X\|_F^2X+\gamma XX^\top X+R_5(X).
+}
+\tag{32}
+\]
+
+For \(\|U\|_F=1\),
+\[
+\boxed{
+\frac{\langle F(aU),U\rangle}{ja}
+=
+1+\frac{a^2}{j}\left(\alpha+\gamma P(U)\right)
++\mathcal R,
+\quad
+P(U)=\sum_i s_i(U)^4,
+}
+\tag{33}
+\]
+with
+\[
+|\mathcal R|
+\le\frac{Ma^4e^{a^2/2}}{j\sqrt{120}}.
+\]
+
+**Proof.** Evaluate the cubic Taylor term on a diagonal matrix. Row-column sign symmetry forces its \(i\)-th diagonal component to be a linear combination of \(s_i^3\) and \(s_i s_j^2\). Permutation symmetry makes the coefficients independent of indices. SVD equivariance gives (32). ∎
+
+Thus the entire cubic spectrum dependence is singular-value purity:
+\[
+1/h\le P(U)\le1.
+\]
+Two probes—rank one and flat rank \(h\)—determine \(\alpha,\gamma\).
+
+A computable directional linear-response window is
+\[
+\boxed{
+\frac{|\alpha+\gamma P(U)|}{j}A^2
++
+\frac{MA^4e^{A^2/2}}{j\sqrt{120}}
+\le\theta.
+}
+\tag{34}
+\]
+This certifies response accuracy for \(|a|\le A\). It does not yet certify an optimal-LR exponent.
+
+## 5.3 Why adding a “noise drop” can double count
+
+Let
+\[
+S(a)=\mathbb E[\Psi(Z+au)\Psi(Z+au)^\top].
+\]
+The even Hermite expansion gives
+\[
+S(a)=S_0+a^2T_2(u)+R_4^S,
+\]
+\[
+T_2(u)=\frac12\mathbb E[
+\Psi(Z)\Psi(Z)^\top(\ell^2-1)],
+\]
+\[
+\|R_4^S\|_{\rm op}
+\le\frac{M^2a^4e^{a^2/2}}{\sqrt{24}}.
+\tag{35}
+\]
+
+**Proved.** If \(\Psi\) is also zero-homogeneous and bi-orthogonally equivariant,
+\[
+\boxed{\operatorname{tr}T_2(u)=0.}
+\tag{36}
+\]
+Therefore
+\[
+\mathbb E\|\Psi(Z+au)\|^2
+=
+\mathbb E\|\Psi(Z)\|^2+O(a^4),
+\]
+while
+\[
+\operatorname{tr}\operatorname{Cov}\Psi(Z+au)
+=
+\mathbb E\|\Psi(Z)\|^2-j^2a^2+O(a^4).
+\]
+
+**Proof.** Put \(W(Z)=\|\Psi(Z)\|^2\). Symmetry implies
+\[
+\mathbb E[W(Z)ZZ^\top]=cI.
+\]
+Zero homogeneity and radial independence give
+\[
+dc=\mathbb E[W(Z)\|Z\|^2]=d\,\mathbb EW.
+\]
+Hence \(\mathbb E[W(Z)(\ell^2-1)]=0\). ∎
+
+For an isotropic quadratic, the one-step loss uses the **raw second moment**, not just the centred covariance. The quadratic covariance decrease includes subtraction of the squared mean. Adding that decrease independently to a mean-response correction can count the same effect twice.
+
+For exact polar, \(\|\Psi\|_F^2=h\) almost surely, so raw energy is constant at every signal amplitude. For a normalised vector step, it is one. For non-isotropic \(H\), the weighted quantity \(\operatorname{tr}(HS(a))\) need not have the same cancellation.
+
+---
+
+# 6. Momentum changes the entire temporal noise spectrum
+
+## 6.1 Exact filter constants
+
+For the stated Nesterov convention,
+\[
+c=\frac1{1-\beta},
+\qquad
+v=(1+\beta)^2+\frac{\beta^4}{1-\beta^2}.
+\]
+At startup,
+\[
+c_t=c-\frac{\beta^{t+2}}{1-\beta},
+\qquad
+v_t=v-\frac{\beta^{2t+4}}{1-\beta^2}.
+\tag{37}
+\]
+
+The frozen mean-response amplification is \(\rho=c/\sqrt v\). That is only one part of the filter’s effect.
+
+## 6.2 Exact Green–Kubo covariance
+
+Let the underlying innovations be iid standard Gaussian vectors, and standardise the stationary filtered noise:
+\[
+Z_t=\frac{\sum_jw_jG_{t-j}}{\sqrt v}.
+\]
+Its lag correlation is
+\[
+\operatorname{Cov}(Z_0,Z_\ell)=r_\ell I,
+\qquad
+r_\ell=r_1\beta^{\ell-1},
+\]
+where
+\[
+r_1=
+\frac{(1+\beta)\beta^2+\beta^5/(1-\beta^2)}{v}.
+\tag{38}
+\]
+
+Expand the odd map in orthogonal Gaussian Hermite degrees:
+\[
+\Psi=\sum_{q\ {\rm odd}}\Psi_q,
+\qquad
+C_q=\mathbb E[\Psi_q(Z)\Psi_q(Z)^\top]\succeq0.
+\]
+
+**Proved.**
+\[
+\boxed{
+\operatorname{Cov}(\Psi(Z_0),\Psi(Z_\ell))
+=
+\sum_{q\ {\rm odd}}r_\ell^qC_q.
+}
+\tag{39}
+\]
+Consequently the integrated covariance is
+\[
+\boxed{
+\Gamma_\beta
+=
+\sum_{q\ {\rm odd}}A_qC_q,
+\qquad
+A_q=1+\frac{2r_1^q}{1-\beta^q}.
+}
+\tag{40}
+\]
+
+**Proof.** The Hermite generating function for correlated standard Gaussians gives
+\[
+\mathbb E[H_a(X)H_b(Y)]
+=\mathbf1_{a=b}a!r^a.
+\]
+Apply this coordinatewise, expand finite Hermite sums, and take the \(L^2\) limit. Summing the geometric lag series proves (40). Boundedness and summability justify the interchange. ∎
+
+The first-chaos multiplier is
+\[
+\boxed{A_1=c^2/v=\rho^2.}
+\]
+If \(C=\sum C_q\), then
+\[
+\boxed{
+A_1C_1+(C-C_1)
+\preceq\Gamma_\beta
+\preceq
+A_1C_1+A_3(C-C_1).
+}
+\tag{41}
+\]
+For isotropic equivariant noise, \(C_1=j^2I\).
+
+**Numerical evaluations of the exact formulas:**
+
+| \(\beta\) | \(\rho\) | \(A_1\) | \(A_3\) | \(A_5\) |
+|---:|---:|---:|---:|---:|
+| \(0.95\) | \(5.73624\) | \(32.90445\) | \(8.11555\) | \(3.85402\) |
+| \(0.5\) | \(1.30931\) | \(1.71429\) | \(1.01302\) | \(1.00037\) |
+
+At high momentum, different nonlinear Hermite degrees experience very different temporal amplification. Replacing \(\Gamma_\beta\) by the marginal variance \(\sum C_q\) misses this effect even before training feedback enters.
+
+For a nonzero frozen mean, centre \(z\mapsto\Psi(z+a)\), include every degree \(q\ge1\), and use exactly the same multipliers \(A_q\).
+
+## 6.3 Exact finite-horizon correction
+
+**Proved.** For stationary frozen noise,
+\[
+\operatorname{Cov}\left(K^{-1/2}\sum_{t=0}^{K-1}\Psi(Z_t)\right)
+=
+\sum_qA_{q,K}C_q,
+\]
+where
+\[
+A_{q,K}
+=
+1+
+\frac{2r_1^q[(K-1)-K\beta^q+\beta^{qK}]}
+{K(1-\beta^q)^2}.
+\]
+In particular,
+\[
+\boxed{
+A_q-A_{q,K}
+=
+\frac{2r_1^q(1-\beta^{qK})}
+{K(1-\beta^q)^2}.
+}
+\tag{42}
+\]
+
+**Proof.** Sum the lag-\(\ell\) covariance with multiplicity \(K-\ell\), then evaluate the finite geometric-arithmetic series. ∎
+
+The first-chaos relative correction has scale \(1/[K(1-\beta)]\). This is a rigorous finite-duration filter correction, rather than an empirical exponent fit.
+
+For zero-momentum startup, define
+\[
+r_{s,t}
+=
+\frac{\sum_{j=0}^s w_jw_{j+t-s}}{\sqrt{v_sv_t}}
+\quad(t\ge s).
+\]
+At zero signal and zero damping,
+\[
+\operatorname{Cov}\left(\sum_{t<K}\Psi(Z_t)\right)
+=
+\sum_q
+\left[K+2\sum_{s<t}r_{s,t}^q\right]C_q.
+\tag{43}
+\]
+This incorporates startup exactly.
+
+---
+
+# 7. Linear lag and self-induced signal on the quadratic
+
+The next results are exact for the **linear surrogate**. They are not a Gaussian closure for nonlinear Muon.
+
+Let
+\[
+x_{t+1}=x_t-a u_t,\qquad
+g_t=h x_t+\xi_t,\quad \operatorname{Var}\xi_t=\sigma^2,
+\]
+and put \(z=ah\), \(y_t=h x_t\).
+
+## 7.1 Exact finite-time recursion
+
+**Proved.**
+\[
+Y_{t+1}=A_zY_t+b_z\xi_t,
+\quad
+Y_t=\binom{y_t}{m_{t-1}},
+\]
+\[
+A_z=
+\begin{pmatrix}
+1-(1+\beta)z&-\beta^2z\\
+1&\beta
+\end{pmatrix},
+\qquad
+b_z=\binom{-(1+\beta)z}{1}.
+\tag{44}
+\]
+Hence
+\[
+\mathbb EY_K=A_z^KY_0,
+\qquad
+\operatorname{Cov}Y_K
+=
+\sigma^2\sum_{j=0}^{K-1}
+A_z^jb_zb_z^\top(A_z^\top)^j.
+\tag{45}
+\]
+
+These follow by direct substitution and independence of innovations. Time-varying startup normalisation replaces \(A_z\) by the appropriate matrix product. A spectrum of \(H\) with isotropic noise is handled mode by mode.
+
+The exact stability interval is
+\[
+\boxed{
+0<z<\frac{2(1+\beta)}{1+2\beta}.
+}
+\tag{46}
+\]
+This follows from the Schur conditions for
+\[
+\lambda^2-(1+\beta)(1-z)\lambda+\beta(1-z).
+\]
+
+## 7.2 An explicit lag/startup expansion with remainder
+
+Set \(e=1-\beta\), assume \(0<z\le e^2/8\), \(m_{-1}=0\), and \(x_0\ne0\).
+
+**Proved.**
+\[
+\boxed{
+\log\frac{\mathbb Ex_K}{x_0}
+=
+-K\left[
+\frac ze+
+\left(\frac{\beta^2}{e^3}+\frac1{2e^2}\right)z^2
+\right]
++\frac{\beta^2z}{e^2}+R_K,
+}
+\tag{47}
+\]
+with
+\[
+\boxed{
+|R_K|
+\le
+20K\frac{z^3}{e^5}
++32\frac{z^2}{e^4}
++5\frac z{e^2}e^{-Ke/\sqrt2}.
+}
+\tag{48}
+\]
+
+**Proof.** Define
+\[
+\Delta_z=e^2-2(1+\beta^2)z+(1+\beta)^2z^2,
+\]
+\[
+\lambda_\pm=
+\frac{(1+\beta)(1-z)\pm\sqrt{\Delta_z}}2,
+\qquad
+A=\frac12+\frac{e-(1+\beta)z}{2\sqrt{\Delta_z}}.
+\]
+Solving the two-mode recursion gives
+\[
+\frac{\mathbb Ex_K}{x_0}
+=A\lambda_+^K+(1-A)\lambda_-^K.
+\]
+On the stated interval, \(\Delta_z\ge e^2/2\). Direct differentiation yields
+\[
+\lambda_+'''(z)
+=
+-\frac{6\beta^2[1+\beta^2-(1+\beta)^2z]}
+{\Delta_z^{5/2}},
+\]
+and therefore
+\[
+\left|\lambda_+-1+\frac ze+\frac{\beta^2z^2}{e^3}\right|
+\le12\beta^2z^3/e^5.
+\]
+The logarithm expansion gives the first remainder term. Also
+\[
+A'(z)=\frac{\beta^2[e+(1+\beta)z]}{\Delta_z^{3/2}},
+\qquad |A''(z)|\le54\beta^2/e^4,
+\]
+which gives the second. Finally
+\[
+\lambda_-/\lambda_+\le e^{-e/\sqrt2},
+\qquad (A-1)/A\le3z/e^2,
+\]
+giving the startup remainder. ∎
+
+This is an explicit lag expansion. Turning it into an expansion of an **optimal learning-rate slope** additionally requires the variance term in (45) and a nondegenerate minimiser. There is no universal coefficient depending only on \(K(1-\beta)\).
+
+## 7.3 Closed-form stationary self-induced signal
+
+Assume (46). Define
+\[
+D_z=(1-\beta+\beta z)
+[2(1+\beta)-(1+2\beta)z].
+\]
+The stationary covariance of \(Y=(y,m)\) is
+
+\[
+\boxed{
+P=\frac{\sigma^2}{D_z}
+\begin{pmatrix}
+z[1+\beta+\beta(1+2\beta)z]&-z(1+2\beta)\\
+-z(1+2\beta)&2
+\end{pmatrix}.
+}
+\tag{49}
+\]
+
+Let the bare-noise momentum be
+\[
+n_{t-1}=\sum_{j\ge0}\beta^j\xi_{t-1-j}.
+\]
+Put
+\[
+\zeta=1+\beta-\beta^2,
+\quad
+E_z=(1-\beta)^2(1+\beta)+z\beta\zeta.
+\]
+Then
+\[
+\boxed{
+r:=\operatorname{Cov}(Y,n)
+=
+\frac{\sigma^2}{E_z}
+\binom{-z\zeta}{1-\beta},
+\qquad
+\operatorname{Var}n=\frac{\sigma^2}{1-\beta^2}.
+}
+\tag{50}
+\]
+
+With \(\ell=(1+\beta,\beta^2)^\top\), split the actual filtered input into
+\[
+S=\ell^\top Y-\beta^2n,
+\qquad
+N=(1+\beta)\xi_t+\beta^2n.
+\]
+Then
+
+\[
+\boxed{
+\operatorname{Var}S
+=
+\ell^\top P\ell-2\beta^2\ell^\top r
++\frac{\beta^4\sigma^2}{1-\beta^2},
+}
+\tag{51}
+\]
+\[
+\boxed{
+\operatorname{Var}N=\sigma^2v,
+\qquad
+\operatorname{Cov}(S,N)
+=
+-\frac{\sigma^2\beta^2z\zeta^2}
+{(1-\beta^2)E_z}.
+}
+\tag{52}
+\]
+
+**Proof.** Substitute (49) into the discrete Lyapunov equation
+\(P=A_zPA_z^\top+\sigma^2b_zb_z^\top\). The cross covariance solves
+\(r=\beta A_zr+\sigma^2b_z\), giving (50). Expanding \(S,N\) gives (51)–(52). ∎
+
+The negative covariance is precisely what an independent “self-induced signal plus noise” model discards.
+
+At fixed \(\beta\),
+\[
+\frac{\operatorname{Var}S}{\sigma^2v}
+=
+\frac{c^3}{2v}z+O_\beta(z^2).
+\tag{53}
+\]
+
+**Numerical evaluations:** the leading coefficient is \(329.0445\) at \(\beta=.95\), and \(1.714286\) at \(\beta=.5\).
+
+There is also a nontrivial joint limit.
+
+**Proved.** If \(z=\gamma(1-\beta)^2\) and \(\beta\uparrow1\), then
+\[
+\boxed{
+\frac{\operatorname{Var}S}{\sigma^2v}\to\frac{2\gamma}{2+\gamma},
+\quad
+\frac{\operatorname{Cov}(S,N)}{\sigma^2v}\to-\frac{\gamma}{2+\gamma},
+\quad
+\frac{\operatorname{Var}u}{\sigma^2v}\to1.
+}
+\tag{54}
+\]
+This follows directly from the rational formulas.
+
+The feedback parameter is therefore related to \(z/(1-\beta)^2\), not just horizon length or \(\rho\) times the mean-path SNR.
+
+---
+
+# 8. The exact nonlinear trajectory functional
+
+Now return to actual Muon and assume fresh iid Gaussian innovations
+\(\xi_t\sim N(0,\Sigma_B)\).
+
+Condition on \((x_t,m_{t-1})\), and define
+\[
+a_t=(1+\beta)Hx_t+\beta^2m_{t-1},
+\]
+\[
+F_B(a)=\mathbb E\Phi_\varepsilon(a+(1+\beta)\xi),
+\]
+\[
+S_B(a)=\mathbb E[
+\Phi_\varepsilon(a+(1+\beta)\xi)
+\Phi_\varepsilon(a+(1+\beta)\xi)^\top].
+\]
+
+**Proved.**
+\[
+\boxed{
+\mathbb E[f(x_{t+1})-f(x_t)]
+=
+-\eta\,\mathbb E\langle Hx_t,F_B(a_t)\rangle
++\frac{\eta^2}{2}
+\mathbb E\operatorname{tr}[HS_B(a_t)].
+}
+\tag{55}
+\]
+
+This follows by expanding the quadratic exactly. Summing it gives an exact functional for final expected loss.
+
+The cross-moment recursion contains another necessary term. With \(b_t=Hx_t+\beta m_{t-1}\),
+\[
+\boxed{
+\mathbb E[x_{t+1}m_t^\top\mid x_t,m_{t-1}]
+=
+x_tb_t^\top-\eta F_B(a_t)b_t^\top
+-\eta(1+\beta)DF_B(a_t)\Sigma_B.
+}
+\tag{56}
+\]
+The last term is Gaussian integration by parts.
+
+An illuminating exact state change is
+\[
+e_t=m_{t-1}-\frac{Hx_t}{1-\beta}.
+\]
+It gives
+\[
+\boxed{
+\begin{aligned}
+u_t&=\frac{Hx_t}{1-\beta}+\beta^2e_t+(1+\beta)\xi_t,\\
+x_{t+1}&=x_t-\eta\Phi_\varepsilon(u_t),\\
+e_{t+1}&=\beta e_t+\xi_t+
+\frac{\eta}{1-\beta}H\Phi_\varepsilon(u_t).
+\end{aligned}}
+\tag{57}
+\]
+
+The final term is the exact feedback omitted by frozen-window Gaussian averaging.
+
+## 8.1 Why SNR and signal spectrum cannot determine \(\Delta\)
+
+**Proved counterexample.** Take the scalar normalised map \(\Psi(z)=\operatorname{sign}z\), \(H=h>0\), and \(\beta>0\). Let \(X=\pm c\) equiprobably. Compare two augmented-state laws:
+\[
+A=+a\,\operatorname{sign}X,
+\qquad
+A=-a\,\operatorname{sign}X,
+\]
+and choose momentum
+\[
+M=\frac{A-(1+\beta)hX}{\beta^2}.
+\]
+
+Both laws have the same marginal iterate distribution, same marginal predictable-input distribution, same SNR magnitude and same spectrum. Write
+\[
+F(a)=\mathbb E\operatorname{sign}(a+(1+\beta)\xi)>0.
+\]
+Their expected next losses are
+\[
+\frac h2c^2\mp\eta hcF(a)+\frac h2\eta^2.
+\]
+The first is minimised at \(\eta=cF(a)\); the second, over \(\eta\ge0\), at zero. ∎
+
+The missing quantity is the **joint alignment** between the current gradient and filtered state. For a specified zero-momentum initialisation, that joint law is determined by the full recursion, but it is still not recoverable from marginal SNR and spectrum alone.
+
+## 8.2 The exact correction to an optimal exponent
+
+Let
+\[
+z=\log\eta,\qquad b=\log B,
+\]
+and let \(\mathcal L(z,b)\) be the fully specified expected final loss, with a chosen horizon interpolation. Suppose the optimum is interior, differentiable, and
+\[
+\mathcal L_z=0,\qquad \mathcal L_{zz}>0.
+\]
+
+**Proved.**
+\[
+\boxed{
+s_B=-\frac{\mathcal L_{zb}}{\mathcal L_{zz}}.
+}
+\tag{58}
+\]
+
+Equivalently, using \(q=z-b/2\),
+\[
+\boxed{
+s_B=\frac12+\Delta,\qquad
+\Delta=-\frac{\mathcal L_{qb}}{\mathcal L_{qq}}.
+}
+\tag{59}
+\]
+
+**Proof.** Differentiate the first-order optimality condition. ∎
+
+A genuine computable tolerance certificate is therefore
+\[
+\boxed{
+\mathcal L_{qq}\ge m>0,\qquad
+|\mathcal L_{qb}|\le\theta m
+\quad\Longrightarrow\quad |\Delta|\le\theta.
+}
+\tag{60}
+\]
+
+This is the strongest general correction formula available without solving the trajectory law. Equations (30)–(57) specify its ingredients and their approximations.
+
+A bound involving only \(\beta\), SNR and spectral purity cannot replace the positive denominator in (60). Near a flat optimum, an arbitrarily small response perturbation can cause a large change in the fitted optimum.
+
+## 8.3 What can be concluded about the measured \(+0.07\)
+
+**Proved mechanisms relevant to your observation:**
+
+- At \(\beta=.95\), mean response is evaluated at a much larger amplified signal.
+- Different Hermite noise degrees have temporal multipliers \(32.9,8.12,3.85,\ldots\), rather than a common marginal-variance multiplier.
+- The stationary linear surrogate has a much larger self-induced signal coefficient at \(.95\) than at \(.5\).
+- The self-induced signal and innovation are negatively correlated.
+- Cubic response depends on singular-value purity.
+- A centred-variance correction can double count the squared mean if inserted incorrectly.
+
+**Heuristic interpretation:** these mechanisms make a substantially larger nonlinear deviation at \(.95\) plausible, and explain why a mean-only model can capture part of it while an independently added variance correction overshoots.
+
+**Not proved:** that they sum to \(+0.07\), or that the excess has a nonzero \(K\to\infty\) limit.
+
+At fixed \(\beta\), the self-induced component in the linear surrogate vanishes as the effective step tends to zero. In the joint limit (54), it does not. A statement about a limiting \(\Delta\) must specify which of those regimes—or another regime—is being taken.
+
+Your nondecay through \(K_0=8192\) is **numerical evidence over that range**, not an asymptotic theorem.
+
+---
+
+# 9. The rule I would ship
+
+## 9.1 Match both drift and integrated diffusion
+
+For a frozen state, let \(A_B\) denote the local linear drift operator and \(\Gamma_B\) the integrated update covariance.
+
+**Proved within the diffusion description:** preserving the same normalised-horizon process requires
+\[
+\boxed{
+K'\eta'A_{B'}=K\eta A_B,
+\qquad
+K'\eta'^2\Gamma_{B'}=K\eta^2\Gamma_B.
+}
+\tag{61}
+\]
+
+A single scalar learning rate need not satisfy both matrix equations.
+
+When symmetry reduces the covariance to a scalar factor, diffusion-budget matching gives
+\[
+\boxed{
+\frac{\eta'}{\eta}
+=
+\sqrt{\frac{K\Gamma_B}{K'\Gamma_{B'}}}
+=
+\sqrt{\frac{B'D}{BD'}}
+\sqrt{\frac{\Gamma_B}{\Gamma_{B'}}}.
+}
+\tag{62}
+\]
+
+This is a derived correction to the square-root budget rule. It must also pass the drift check in (61).
+
+At fixed \(\beta\), fixed damping in noise units, fixed \(D\), and valid linear response,
+\[
+A_B\propto\sqrt B,\qquad \Gamma_B\text{ is fixed},
+\]
+so both equations give \(\eta'\!/\eta=\sqrt{B'/B}\).
+
+For terminal-loss optimisation across durations, use the objective or its validated surrogate; do not assign \(s_D=-1/2\) from homogeneity alone.
+
+In a deterministic, mean-dominated trajectory-matching regime, \(K\eta\) is the relevant clock, giving \(\eta\propto B/D\). That is again a trajectory-matching statement, not an unconditional optimality theorem.
+
+## 9.2 Momentum and damping clocks
+
+**Proved clock identities.**
+
+To preserve exponential memory measured in tokens:
+\[
+\boxed{\beta'=\beta^{B'/B}.}
+\tag{63}
+\]
+
+To preserve memory as a fraction of training:
+\[
+\boxed{
+\beta'=\beta^{(B'/D')/(B/D)}.
+}
+\tag{64}
+\]
+
+These are different choices. The engine must declare which clock it uses.
+
+For the raw Nesterov input, preserving damping relative to filtered noise requires
+\[
+\boxed{
+\varepsilon'
+=
+\varepsilon
+\sqrt{\frac{v(\beta')}{v(\beta)}}
+\sqrt{\frac B{B'}}.
+}
+\tag{65}
+\]
+Startup uses the corresponding \(v_t\).
+
+For Adam’s \(\sqrt{\widehat v}+\varepsilon\) denominator in a noise-dominated setting, preserving the ratio to gradient RMS gives
+\[
+\varepsilon'=\varepsilon\sqrt{B/B'}.
+\]
+An epsilon inside a square root instead has squared-gradient units and scales by \(B/B'\).
+
+### Rescaling momentum can change the nominal batch exponent
+
+**Proved for frozen Gaussian noise:**
+\[
+\boxed{
+(1-\beta)\Gamma_\beta
+\longrightarrow
+2\sum_{q\ {\rm odd}}\frac{C_q}{q}
+\qquad(\beta\uparrow1).
+}
+\tag{66}
+\]
+This follows from (40) by dominated convergence.
+
+Under a token-memory clock,
+\[
+1-\beta'\approx(B'/B)(1-\beta),
+\]
+so \(\Gamma_{\beta'}\approx(B/B')\Gamma_\beta\). At fixed \(D\), (62) then gives
+\[
+\boxed{\eta'/\eta\approx B'/B.}
+\tag{67}
+\]
+
+Thus the engine cannot independently ship square-root LR scaling and token-clock momentum scaling without accounting for the resulting change in integrated noise.
+
+## 9.3 HyperP’s normalised sphere step
+
+For the ambient normalised vector map
+\[
+\Psi_\varepsilon(g)=\frac{g}{\|g\|+\varepsilon},
+\]
+positivity is much simpler.
+
+**Proved.** For every \(\Sigma\succ0\),
+\[
+\boxed{
+\lambda_{\min}J_{\Sigma,\varepsilon}
+\ge
+\frac1{\sqrt{\operatorname{tr}\Sigma+2\lambda_{\max}(\Sigma)}
++\varepsilon}.
+}
+\tag{68}
+\]
+
+**Proof.** Diagonalise \(\Sigma\). Symmetry makes \(J\) diagonal, and Stein’s identity gives
+\[
+j_i=\mathbb E\frac{Z_i^2}{\|G\|+\varepsilon}.
+\]
+Weighted Jensen gives
+\[
+j_i\ge
+\frac1{\sqrt{\mathbb E[Z_i^2\|G\|^2]}+\varepsilon}
+=
+\frac1{\sqrt{\operatorname{tr}\Sigma+2\lambda_i}+\varepsilon}.
+\]
+∎
+
+For isotropic unit Gaussian noise, its cubic response is
+\[
+\boxed{
+F(\mu)
+=
+j\mu\left[
+1-\frac{\|\mu\|^2}{2(d+2)}+O(\|\mu\|^4)
+\right],
+\qquad j=\frac{\mathbb E\chi_d}{d}.
+}
+\tag{69}
+\]
+To verify the coefficient, use
+\(\mathbb E\theta_1^2=1/d\),
+\(\mathbb E\theta_1^4=3/[d(d+2)]\), and
+\(\mathbb E\chi_d^3=(d+1)\mathbb E\chi_d\) in (30).
+
+At \(d=8\), the relative cubic coefficient is exactly \(-1/20\).
+
+For a step actually constrained to a parameter sphere, these statements apply in tangent coordinates. The retraction or exponential map contributes its own second-order geometry. Its exact definition is needed before asserting a full HyperP SDE.
+
+Positive susceptibility does not remove nonlinear response, temporal noise correlation, or feedback.
+
+## 9.4 General spectral maps
+
+For an odd, equivariant, zero-homogeneous spectral map, the relevant properties are:
+
+| Question | Deciding mathematical object |
+|---|---|
+| Isotropic positivity | \(\mathbb E\langle G,\Psi(G)\rangle\) |
+| Positivity for a specified covariance | \(\operatorname{sym}\mathbb E D\Psi(G)\) |
+| Positivity for all full Gaussian covariances, under the regularity in §3 | Pointwise monotonicity plus absence of a common null direction |
+| Cubic mean-response error at isotropy | Two coefficients \(\alpha,\gamma\), with spectral purity \(P(U)\) |
+| Frozen temporal noise | Hermite covariance matrices \(C_q(a)\) and filter multipliers \(A_q\) |
+| Optimal-LR exponent | Derivatives of the full tuning objective, including state feedback |
+
+For exact polar, the map is a nuclear-norm subgradient, so convexity supplies monotonicity; your supplied strict Gaussian positivity result then applies. Its raw update energy is constant, but its mean response remains nonlinear.
+
+For the standard cubic, §2 proves independent-entry/K-FAC positivity, while §3 gives arbitrary-covariance failures.
+
+For the specified quintic, a single iteration has the positive bound (11), whereas the fivefold map requires a covariance-specific certificate unless one of the established positive families applies.
+
+Changing coefficients requires recomputing these objects. A positive singular-value band or good pointwise alignment does not replace them.
+
+---
+
+# 10. A concrete engine contract
+
+I would make the engine return the following, rather than a single unconditional exponent.
+
+1. **Susceptibility status:** certified positive, certified negative, or inconclusive, with a margin and confidence/error budget. Use analytic covariance families where proved, the scalar certificate for K-FAC, and the averaged derivative certificate otherwise.
+
+2. **Law diagnostics:** noise scale, dominant covariance subspace, residual floor, participation ratio, Gaussian-model assumptions, and uncertainty from estimating them. Participation ratio must not be promoted to a sign certificate.
+
+3. **Response diagnostics:** Mahalanobis filtered signal, signal spectral purity at isotropy, cubic coefficients and remainder, plus the alignment of current gradient with filtered state.
+
+4. **Temporal diagnostics:** \(c_t,v_t\), the integrated covariance \(\Gamma\), startup error, and feedback measures such as \(z/(1-\beta)^2\).
+
+5. **Scaling output:**
+   - \(\sqrt B\) at fixed tokens only when its stated approximation checks pass;
+   - the correction (62) for diffusion-budget matching, accompanied by the drift check;
+   - an objective-derived duration rule;
+   - the exact sensitivity criterion (60) when claiming an exponent tolerance.
+
+6. **Optimizer-clock output:** explicit token-clock or training-fraction-clock momentum, with damping scaled in its actual units.
+
+Finally, validate the mathematical map against the implementation. For example, the current PyTorch implementation uses a clamped norm and bfloat16 polynomial iterations; those are different from the exact additive-\(\varepsilon\), real-arithmetic map in this question. [GitHub](https://github.com/pytorch/pytorch/blob/main/torch/optim/_muon.py?utm_source=chatgpt.com)
+
+The result supported here is therefore **a conditional square-root batch rule, explicit temporal and nonlinear response corrections, and a trajectory-dependent optimality calculation**. The supplied information does not support a universal \(+0.07\) correction, a universal \(-1/2\) duration exponent, or automatic fivefold-quintic positivity for every K-FAC law.

@@ -1,0 +1,1033 @@
+## 1. What is true, and what needs an additional hypothesis
+
+**Proved.** The coefficients have a factorial bound
+\[
+\boxed{|c_k|\le M\rho^k k!}
+\]
+with an explicit \(\rho\) given below. Factorial growth is necessary, even for one fixed, globally bounded smooth function.
+
+**Proved.** A finite-width threshold depending only on \(p,r,M\) and \(c_2\) does **not** exist under the stated local analyticity assumption. A quantitative remainder bound also needs control of \(F\) on sample means outside the analytic neighborhood. A sufficient additional input is
+\[
+|F(x)|\le L
+\quad\text{on all possible real sample means.}
+\]
+If “smooth” means smooth on a neighborhood of the whole real cube, such an \(L\) exists, but it is not controlled by \(p,r,M\).
+
+**Proved.** With this additional bound and \(c_2\ne0\), an explicit sufficient threshold is
+\[
+\boxed{
+V\ge
+\max\left\{2,\;32\rho,\;\frac{20C}{|c_2|}\right\},
+\qquad V\text{ even},
+}
+\]
+where \(C=C(p,r,M,L)\) is explicit in Section 4. There is also a certificate using the three-width estimate of \(c_2\), including sampling uncertainty.
+
+All mathematical results below are **proved**; none relies on numerical evidence or a heuristic approximation.
+
+### Convention: expectation and Richardson weights
+
+Write
+\[
+A_n=\mathbb E F(\bar Z_n),\qquad c_0=F(\theta).
+\]
+I use three-width Richardson to mean the combination cancelling the first two inverse-width powers, following the usual multilevel cancellation convention. [Society for Industrial and Applied Mathematics](https://www.di.ens.fr/~fbach/Richardson_SIAM_2021.pdf?utm_source=chatgpt.com) Thus
+\[
+\boxed{
+\mathcal R_V A
+=\frac13 A_{V/2}-2A_V+\frac83 A_{2V}.
+}
+\]
+
+For every integer \(k\ge0\),
+\[
+\mathcal R_V[n^{-k}]
+=\frac{\lambda_k}{V^k},
+\qquad
+\lambda_k=\frac{2^k-6+2^{3-k}}3.
+\]
+In particular,
+\[
+\lambda_0=1,\quad \lambda_1=\lambda_2=0,\quad
+\lambda_3=1,\quad \lambda_4=\frac72.
+\]
+
+Consequently, \(c_2\) cancels from this extrapolate: the first possible surviving term is \(c_3/V^3\). The quantity \(|c_2|/(4V^2)\) is the requested comparison scale.
+
+The main bounds concern the **expected extrapolate**. Section 5 gives the additional terms required for realized particle estimates.
+
+---
+
+## 2. Exact coefficients and their factorial bound
+
+Assume throughout:
+
+- \(p\ge1\), \(r>0\), \(M>0\);
+- \(Z_1,Z_2,\ldots\) are independent copies of \(Z\in[-1,1]^p\);
+- \(\theta=\mathbb EZ\);
+- \(F\) is holomorphic on
+  \[
+  D_r(\theta)=\{z\in\mathbb C^p:\|z-\theta\|_\infty<r\},
+  \qquad |F(z)|\le M.
+  \]
+
+Coordinates within one vector \(Z\) may be dependent.
+
+Define
+\[
+d=\min\{p,e\},\qquad
+a=\frac d r,\qquad
+\boxed{\rho=4a(1+a).}
+\]
+
+Let \(\kappa_m\) be the order-\(m\) joint cumulant tensor of \(Z\). For tensors, “\(:\)” denotes complete contraction of corresponding coordinate indices. All derivatives below are evaluated at \(\theta\).
+
+### Theorem 1 — exact finite coefficient formula **[Proved]**
+
+For \(k\ge1\),
+\[
+\boxed{
+c_k=
+\sum_{J=1}^{k}\frac1{J!}
+\sum_{\substack{m_1,\ldots,m_J\ge2\\
+\sum_{\ell=1}^J(m_\ell-1)=k}}
+\frac{
+D^{k+J}F:
+(\kappa_{m_1}\otimes\cdots\otimes\kappa_{m_J})
+}{
+m_1!\cdots m_J!
+}.
+}
+\tag{1}
+\]
+
+In particular,
+\[
+c_1=\frac12D^2F:\kappa_2,
+\]
+\[
+\boxed{
+c_2=\frac16D^3F:\kappa_3
++\frac18D^4F:(\kappa_2\otimes\kappa_2),
+}
+\tag{2}
+\]
+and
+\[
+\boxed{
+c_3=
+\frac1{24}D^4F:\kappa_4
++\frac1{12}D^5F:(\kappa_2\otimes\kappa_3)
++\frac1{48}D^6F:\kappa_2^{\otimes3}.
+}
+\tag{3}
+\]
+
+Thus \(c_k\) depends only on derivatives through order \(2k\) and cumulants through order \(k+1\).
+
+These finite formulas are defined using only the local analytic function. Under the real-domain bound introduced in Section 3, they are the actual asymptotic coefficients of \(A_n\).
+
+#### Proof
+
+Set \(X=Z-\theta\). The formal cumulant identity is
+\[
+\log\mathbb E e^{t\cdot X}
+=\sum_{m\ge2}\frac{\kappa_m:t^{\otimes m}}{m!}.
+\]
+Cumulants of order at least two are unchanged by centering.
+
+Independence gives
+\[
+\log\mathbb E e^{t\cdot\bar X_n}
+=n\log\mathbb E e^{t\cdot X/n}
+=\sum_{m\ge2}n^{1-m}
+\frac{\kappa_m:t^{\otimes m}}{m!}.
+\]
+
+Expand the exponential. A term containing \(J\) cumulants of orders \(m_1,\ldots,m_J\) has inverse-width order
+\[
+k=\sum_{\ell=1}^J(m_\ell-1)
+\]
+and total tensor degree
+\[
+m_1+\cdots+m_J=k+J.
+\]
+Contracting against the corresponding Taylor derivative gives (1).
+
+Because each \(m_\ell\ge2\), one has \(1\le J\le k\), so \(k+J\le2k\). Extracting the cases \(k=1,2,3\) gives the displayed formulas.
+
+This argument can be performed after truncation at any finite tensor degree. It does not assume convergence of an infinite differential-operator series. ∎
+
+### Theorem 2 — explicit coefficient bound **[Proved]**
+
+For every \(k\ge0\),
+\[
+\boxed{
+|c_k|\le M[4a(1+a)]^k k!.
+}
+\tag{4}
+\]
+
+Thus one answer to the requested bound is
+\[
+C_{\rm coef}(p,r,M)=M,\qquad
+\rho=4\frac{\min\{p,e\}}r
+\left(1+\frac{\min\{p,e\}}r\right),
+\qquad
+g(k)=k!.
+\]
+
+The bound also holds for the unsigned majorant of any coefficient obtained by retaining only some derivative orders in (1). This stronger fact is needed for the remainder proof.
+
+#### Proof: derivative bounds
+
+If \(\|v_j\|_\infty\le1\), coordinatewise Cauchy estimates give
+\[
+|D^mF[v_1,\ldots,v_m]|
+\le Mm!(p/r)^m.
+\]
+
+There is a dimension independent alternative. Apply the \(m\)-variable Cauchy estimate to
+\[
+(t_1,\ldots,t_m)\longmapsto
+F\!\left(\theta+\sum_{j=1}^m t_jv_j\right).
+\]
+It is bounded by \(M\) whenever \(|t_j|<r/m\). Therefore
+\[
+|D^mF[v_1,\ldots,v_m]|
+\le M(m/r)^m.
+\]
+Since
+\[
+e^m=\sum_{j\ge0}\frac{m^j}{j!}\ge\frac{m^m}{m!},
+\]
+we obtain
+\[
+\boxed{
+|D^mF[v_1,\ldots,v_m]|
+\le Mm!a^m.
+}
+\tag{5}
+\]
+
+#### Proof: cumulant combinatorics
+
+For a set partition \(\pi\) of \(\{1,\ldots,m\}\), the moment-cumulant formula is
+\[
+\kappa(Y_1,\ldots,Y_m)
+=
+\sum_{\pi}
+(-1)^{|\pi|-1}(|\pi|-1)!
+\prod_{B\in\pi}\mathbb E\prod_{j\in B}Y_j.
+\tag{6}
+\]
+It follows directly by expanding the formal series
+\(\log(1+u)=\sum_{b\ge1}(-1)^{b-1}u^b/b\): ordering \(b\) nonempty blocks produces the factor \(b!/b=(b-1)!\).
+
+Put
+\[
+L_m=\sum_{\pi}(|\pi|-1)!.
+\]
+This counts partitions whose blocks are ordered with the block containing label \(1\) first. Represent such an object by listing each block internally in increasing order, concatenating the blocks, and recording the cuts. This injects the objects into permutations beginning with \(1\), together with subsets of the \(m-1\) possible cuts. Hence
+\[
+L_m\le(m-1)!2^{m-1},
+\]
+and, for \(m\ge2\),
+\[
+\frac{L_m}{m!}\le\frac{2^{m-1}}m\le2^{m-2}.
+\tag{7}
+\]
+
+Expand every cumulant tensor in (1) using (6). Each resulting derivative contraction is an expectation of
+\[
+D^{k+J}F[Z^{(1)},\ldots,Z^{(k+J)}],
+\]
+with appropriately repeated independent copies of \(Z\). Every argument has sup norm at most one, so (5) applies.
+
+For a fixed ordered composition \(m_1,\ldots,m_J\), its absolute contribution is therefore at most
+\[
+\frac{M(k+J)!a^{k+J}}{J!}
+\prod_{\ell=1}^J\frac{L_{m_\ell}}{m_\ell!}
+\le
+\frac{M(k+J)!}{J!}a^{k+J}2^{k-J}.
+\]
+
+There are \(\binom{k-1}{J-1}\) such compositions. Also,
+\[
+\frac{(k+J)!}{J!}
+=k!\binom{k+J}{k}
+\le k!2^{k+J}.
+\]
+Consequently,
+\[
+\begin{aligned}
+|c_k|
+&\le
+M4^k k!\sum_{J=1}^k
+\binom{k-1}{J-1}a^{k+J}\\
+&=
+M4^k k!\,a^{k+1}(1+a)^{k-1}\\
+&\le M[4a(1+a)]^k k!.
+\end{aligned}
+\]
+All inequalities were applied to absolute contributions before summation, proving the asserted unsigned-majorant version as well. ∎
+
+---
+
+## 3. An explicit all-order remainder theorem
+
+For the actual expectation, add the following hypothesis:
+
+> \(F\) is defined and measurable on the possible real sample means, agrees there with its local analytic extension, and
+> \[
+> |F(x)|\le L.
+> \tag{8}
+> \]
+
+A bound on the entire cube \([-1,1]^p\) is sufficient. If \(r>2\), the original analytic bound covers that cube, so one may take \(L=M\).
+
+Set
+\[
+\boxed{
+b=\frac2{r^2},\qquad \beta=\frac{r^2}{8}.
+}
+\tag{9}
+\]
+Notice that
+\[
+\rho\ge\frac4{r^2}=2b.
+\tag{10}
+\]
+
+### Theorem 3 — uniform finite-order remainder **[Proved]**
+
+For every integer \(q\ge1\) and every integer \(n\ge8q\rho\),
+\[
+\boxed{
+\begin{aligned}
+\left|A_n-\sum_{k=0}^q\frac{c_k}{n^k}\right|
+\le B_q(n):={}&
+\frac{(q+1)!M\left[2\rho^{q+1}+4p\,b^{q+1}\right]}
+{n^{q+1}}\\
+&+2pL e^{-\beta n}
++4pM e^{-\beta n/2}.
+\end{aligned}
+}
+\tag{11}
+\]
+
+In particular, the coefficients in (1) give a genuine asymptotic expansion to every fixed order.
+
+#### Proof, step 1: concentration and moments
+
+Let
+\[
+W_n=\|\bar Z_n-\theta\|_\infty.
+\]
+For each coordinate,
+\[
+\Pr(|\bar Z_{n,j}-\theta_j|>t)\le2e^{-nt^2/2}.
+\tag{12}
+\]
+
+Here is a proof with the needed constant. For \(Y\in[-1,1]\), let
+\[
+h(s)=\log\mathbb E e^{s(Y-\mathbb EY)}.
+\]
+Under exponential tilting, the variable remains supported in \([-1,1]\), so its variance is at most one. Therefore \(h''(s)\le1\). Since \(h(0)=h'(0)=0\), integration gives \(h(s)\le s^2/2\). Independence, Markov’s inequality, and optimization at \(s=nt\) give (12).
+
+A union bound yields
+\[
+\Pr(W_n>t)\le2p e^{-nt^2/2}.
+\tag{13}
+\]
+Tail integration then gives, for every integer \(m\ge1\),
+\[
+\begin{aligned}
+\mathbb EW_n^{2m}
+&=\int_0^\infty 2m\,t^{2m-1}\Pr(W_n>t)\,dt\\
+&\le
+\boxed{2p(2/n)^m m!.}
+\end{aligned}
+\tag{14}
+\]
+The final integral follows by substituting \(u=nt^2/2\), followed by \(m-1\) integrations by parts.
+
+#### Proof, step 2: local Taylor remainder
+
+Write the homogeneous Taylor terms as
+\[
+H_j(x)=\frac1{j!}D^jF(\theta)[x,\ldots,x],
+\]
+and put
+\[
+P_{2q+1}(x)=\sum_{j=0}^{2q+1}H_j(x).
+\]
+
+One-variable Cauchy applied to \(t\mapsto F(\theta+tx)\) gives
+\[
+|H_j(x)|\le M(\|x\|_\infty/r)^j.
+\tag{15}
+\]
+Thus, on \(W_n\le r/2\),
+\[
+|F(\bar Z_n)-P_{2q+1}(\bar Z_n-\theta)|
+\le2M(W_n/r)^{2q+2}.
+\]
+Using (14), its expected contribution is at most
+\[
+\frac{4pM\,b^{q+1}(q+1)!}{n^{q+1}}.
+\tag{16}
+\]
+
+#### Proof, step 3: the complementary event
+
+Let
+\[
+E_n=\{W_n>r/2\}.
+\]
+By (13),
+\[
+\Pr(E_n)\le2p e^{-\beta n}.
+\]
+The \(F\) contribution on this event is at most
+\[
+2pL e^{-\beta n}.
+\tag{17}
+\]
+
+For each Taylor term, Cauchy–Schwarz, (14), and (15) give
+\[
+\mathbb E\bigl[|H_j(\bar Z_n-\theta)|\mathbf1_{E_n}\bigr]
+\le
+2pM(b/n)^{j/2}\sqrt{j!}\,e^{-\beta n/2}.
+\tag{18}
+\]
+This also holds for \(j=0\).
+
+The successive ratios of
+\[
+u_j=(b/n)^{j/2}\sqrt{j!}
+\]
+satisfy, for \(j+1\le2q+1\),
+\[
+\frac{u_{j+1}}{u_j}
+=\sqrt{\frac{b(j+1)}n}
+\le
+\sqrt{\frac{2q+1}{16q}}
+\le\sqrt{\frac3{16}}<\frac12.
+\]
+We used \(b\le\rho/2\) and \(n\ge8q\rho\). Therefore
+\[
+\sum_{j=0}^{2q+1}u_j\le2,
+\]
+and the whole Taylor polynomial contributes at most
+\[
+4pM e^{-\beta n/2}
+\tag{19}
+\]
+on \(E_n\).
+
+#### Proof, step 4: expectation of the Taylor polynomial
+
+The expectation of \(P_{2q+1}\) is an exact polynomial in \(n^{-1}\), of degree at most \(2q\).
+
+Indeed, a degree-\(m\) term with \(J\) cumulants has inverse-width degree \(m-J\), with
+\[
+1\le J\le\lfloor m/2\rfloor.
+\]
+Every coefficient through order \(q\) equals \(c_k\), because \(c_k\) uses derivatives only through order \(2k\).
+
+The remaining coefficients, at orders \(q+1,\ldots,2q\), obey the unsigned bound from Theorem 2. Their total contribution is at most
+\[
+M\sum_{k=q+1}^{2q}\frac{\rho^k k!}{n^k}.
+\]
+Successive terms have ratio at most \(2q\rho/n\le1/4\), so this finite sum is bounded by
+\[
+\frac{2M\rho^{q+1}(q+1)!}{n^{q+1}}.
+\tag{20}
+\]
+
+Combining (16)–(20) proves (11). ∎
+
+**Proved extension.** A global supremum is not essential. In (11), the term \(2pL e^{-\beta n}\) can be replaced by any certified upper bound on
+\[
+\mathbb E\left[
+|F(\bar Z_n)|\mathbf1_{\{W_n>r/2\}}
+\right].
+\]
+This follows directly from step 3 and identifies exactly where nonlocal information is needed.
+
+---
+
+## 4. The requested three-width threshold
+
+Define
+\[
+D=12M\rho^3+24pM b^3
+=12M\rho^3+\frac{192pM}{r^6},
+\]
+and
+\[
+\boxed{
+C=
+D
++2pL\left(\frac3{e\beta}\right)^3
++4pM\left(\frac6{e\beta}\right)^3.
+}
+\tag{21}
+\]
+
+### Corollary 4 — order-two remainder **[Proved]**
+
+For \(n\ge16\rho\),
+\[
+\boxed{
+\left|A_n-c_0-\frac{c_1}{n}-\frac{c_2}{n^2}\right|
+\le
+\frac D{n^3}
++2pL e^{-\beta n}
++4pM e^{-\beta n/2}
+\le\frac C{n^3}.
+}
+\tag{22}
+\]
+
+#### Proof
+
+The first inequality is Theorem 3 with \(q=2\). For the second, use
+\[
+\sup_{x\ge0}x^3e^{-tx}=\left(\frac3{et}\right)^3,
+\]
+whose proof follows by differentiating \(x^3e^{-tx}\). ∎
+
+### Corollary 5 — Richardson certificate **[Proved]**
+
+For every even \(V\ge\max\{2,32\rho\}\),
+\[
+\boxed{
+|\mathcal R_VA-c_0|\le\frac{5C}{V^3}.
+}
+\tag{23}
+\]
+
+Consequently, if \(c_2\ne0\), then
+\[
+\boxed{
+V\ge
+\max\left\{2,\;32\rho,\;\frac{20C}{|c_2|}\right\}
+\quad\Longrightarrow\quad
+|\mathcal R_VA-c_0|
+\le\frac{|c_2|}{4V^2}.
+}
+\tag{24}
+\]
+
+A certified lower bound \(\ell\le|c_2|\), \(\ell>0\), can replace \(|c_2|\) in the denominator of the threshold.
+
+#### Proof
+
+Write
+\[
+A_n=c_0+c_1n^{-1}+c_2n^{-2}+r_n.
+\]
+The first two inverse powers cancel, so
+\[
+\mathcal R_VA-c_0
+=\frac13r_{V/2}-2r_V+\frac83r_{2V}.
+\]
+By (22),
+\[
+|\mathcal R_VA-c_0|
+\le
+\frac C{V^3}
+\left(\frac83+2+\frac13\right)
+=\frac{5C}{V^3}.
+\]
+The final comparison is equivalent to \(V|c_2|\ge20C\). ∎
+
+### A sharper directly evaluable version **[Proved]**
+
+Absorbing the exponentials into \(C\) is convenient but conservative. Let \(B_2(n)\) be the first bound in (22), and define
+\[
+B_R(V)=\frac13B_2(V/2)+2B_2(V)+\frac83B_2(2V).
+\]
+Then
+\[
+|\mathcal R_VA-c_0|\le B_R(V).
+\tag{25}
+\]
+This follows by the same triangle inequality and can be used directly by the engine.
+
+**Proved clarification.** If the intended remainder instead concerns the finest *two-width* extrapolate
+\[
+Q_V=2A_{2V}-A_V,
+\]
+then
+\[
+\left|Q_V-c_0+\frac{c_2}{2V^2}\right|
+\le\frac{5C}{4V^3}.
+\]
+For this remainder, the comparison to \(|c_2|/(4V^2)\) requires only
+\[
+V\ge\max\{2,32\rho,5C/|c_2|\}.
+\]
+The proof uses \(Q_V-c_0+c_2/(2V^2)=2r_{2V}-r_V\).
+
+---
+
+## 5. Making “estimable \(c_2\)” into a certificate
+
+Define the expectation-based three-width estimate
+\[
+\boxed{
+\widehat c_2(V)
+=\frac{2V^2}{3}
+\left(A_{V/2}-3A_V+2A_{2V}\right).
+}
+\tag{26}
+\]
+
+### Corollary 6 — estimation error and an observable condition **[Proved]**
+
+For even \(V\ge\max\{2,32\rho\}\),
+\[
+\boxed{
+|\widehat c_2(V)-c_2|
+\le\frac{15C}{2V}.
+}
+\tag{27}
+\]
+Therefore the fully specified sufficient condition
+\[
+\boxed{
+V|\widehat c_2(V)|\ge\frac{55C}{2}
+}
+\tag{28}
+\]
+implies the target bound (24).
+
+#### Proof
+
+The combination in (26) cancels \(c_0,c_1\), and its \(c_2\) coefficient equals one. Its remainder is bounded by
+\[
+\frac{2V^2}{3}
+\left(
+\frac{8C}{V^3}+\frac{3C}{V^3}
++\frac{2C}{8V^3}
+\right)
+=\frac{15C}{2V}.
+\]
+Hence (28) implies
+\[
+|c_2|
+\ge|\widehat c_2|-\frac{15C}{2V}
+\ge\frac{20C}{V},
+\]
+which is sufficient by Corollary 5. ∎
+
+### Estimated expectations, including sampling noise **[Proved]**
+
+Suppose the observed values \(\widetilde A_n\) satisfy certified bounds
+\[
+|\widetilde A_n-A_n|\le\epsilon_n
+\]
+at the three widths. These may hold deterministically or on a stated confidence event.
+
+Define \(\widetilde R_V\) and \(\widetilde c_2(V)\) using the same linear combinations. Put
+\[
+\epsilon_R=
+\frac{\epsilon_{V/2}}3+2\epsilon_V+\frac83\epsilon_{2V},
+\]
+\[
+\epsilon_c=
+\frac{2V^2}{3}
+\left(\epsilon_{V/2}+3\epsilon_V+2\epsilon_{2V}\right),
+\]
+and
+\[
+\ell_V=
+\left(
+|\widetilde c_2(V)|-\frac{15C}{2V}-\epsilon_c
+\right)_+.
+\]
+Then
+\[
+|c_2|\ge\ell_V,\qquad
+|\widetilde R_V-c_0|
+\le\frac{5C}{V^3}+\epsilon_R.
+\]
+Thus
+\[
+\boxed{
+\frac{5C}{V^3}+\epsilon_R
+\le\frac{\ell_V}{4V^2}
+}
+\tag{29}
+\]
+certifies the requested bound for the observed extrapolate, on the same confidence event. The proof is the triangle inequality applied to (23) and (27).
+
+For real-valued \(F\), averaging \(m_n\) independent replicates at each width gives one explicit choice:
+\[
+\epsilon_n
+=L\sqrt{\frac{2\log(6/\delta)}{m_n}}.
+\]
+The three bounds then hold simultaneously with probability at least \(1-\delta\), by the bounded-variable concentration argument used in (12), followed by a union bound. Cross-width coupling is allowed.
+
+**Proved limitation.** A deterministic guarantee for the raw random \(T_n\) does not follow from a bias expansion. For example, take Rademacher \(Z\) and \(F(x)=x+x^4\). Here \(c_2=3\). With independent samples at the three widths, the event that every sample equals \(+1\) has positive probability; on it the random Richardson value is \(2\), at every \(V\).
+
+---
+
+## 6. Counterexamples to the missing hypotheses
+
+### 6.1 Local analyticity does not control the finite-width error **[Proved]**
+
+Take \(p=1\), Rademacher \(Z\), \(\theta=0\), and fix
+\[
+r=\frac14,\qquad M=1.
+\]
+For integers \(m\ge3\), define the entire polynomials
+\[
+F_m(x)=x^4+(1-r^4)(x/r)^{2m}.
+\]
+On \(|z|<r\),
+\[
+|F_m(z)|\le r^4+(1-r^4)=1,
+\]
+and every member has \(c_2=3\).
+
+Fix any even \(V\ge6\). Since each sample mean has finite support,
+\[
+\bar Z_n^{2m}\longrightarrow
+\mathbf1_{\{|\bar Z_n|=1\}}
+\]
+inside each of the three finite expectations. Also,
+\[
+\Pr(|\bar Z_n|=1)=2^{1-n}.
+\]
+Writing \(t=2^{-V/2}\le1/8\), the limiting Richardson value is
+\[
+\frac{2t}{3}(1-6t+8t^3)
+\ge\frac t6>0.
+\]
+
+The quartic contribution is \(-2/V^3\), so
+\[
+\mathcal R_V[\mathbb EF_m(\bar Z_n)]
+=
+-\frac2{V^3}
++(1-r^4)r^{-2m}
+\mathcal R_V[\mathbb E\bar Z_n^{2m}]
+\longrightarrow+\infty.
+\]
+
+Thus, with \(p,r,M,c_2\) all fixed, the finite-width remainder is unbounded. No uniform threshold using only those quantities exists. Taking \(m\) larger also preserves any prescribed finite prefix of the coefficients of the quartic example.
+
+### 6.2 When \(c_2=0\), the proposed zero comparator can fail at every width **[Proved]**
+
+With Rademacher \(Z\), take \(F(x)=x^6\). Direct moment counting gives
+\[
+A_n=\frac{15}{n^3}-\frac{30}{n^4}+\frac{16}{n^5}.
+\tag{30}
+\]
+Indeed, the nonzero index patterns in the sixth moment have block sizes \(6\), \(4+2\), or \(2+2+2\), giving
+\[
+n+15n(n-1)+15n(n-1)(n-2).
+\]
+Division by \(n^6\) yields (30).
+
+Here \(c_2=0\), but
+\[
+\mathcal R_VA
+=\frac{15}{V^3}-\frac{105}{V^4}+\frac{140}{V^5}
+=\frac{5(3V^2-21V+28)}{V^5}.
+\]
+The quadratic has discriminant \(105\), so it has no integer root. The error is therefore nonzero at every even \(V\), while the comparator is zero.
+
+When \(c_2=0\), a valid general replacement is the absolute bound (23). For example, an absolute tolerance \(\varepsilon>0\) is ensured by
+\[
+V\ge
+\max\left\{2,32\rho,(5C/\varepsilon)^{1/3}\right\}.
+\]
+
+### 6.3 Shrinking-radius counterexample, with \(c_2=3\), at every width **[Proved]**
+
+This example retains uniform real-domain and complex-domain bounds.
+
+For \(0<a\le1\), define
+\[
+H_a(x)=\frac{x^6}{a^6+x^6},
+\qquad
+F_a(x)=x^4+H_a(x).
+\]
+It is smooth on the whole real line, and
+\[
+0\le F_a(x)\le2,\qquad x\in[-1,1].
+\]
+Its nearest complex poles have modulus \(a\). On \(|z|<a/2\),
+\[
+|H_a(z)|\le\frac1{63},
+\qquad
+|F_a(z)|\le\frac1{16}+\frac1{63}<1.
+\]
+Thus \(M=1\) and \(L=2\) work uniformly, with controlled radius \(r=a/2\).
+
+For each even \(V\ge2\), choose
+\[
+\boxed{
+a_V=\frac1{8V},\qquad r_V=\frac1{16V}.
+}
+\tag{31}
+\]
+Use the **same function \(F_{a_V}\)** at all three widths \(V/2,V,2V\).
+
+For every fixed \(a\), its Taylor expansion begins
+\[
+F_a(x)=x^4+a^{-6}x^6+\cdots,
+\]
+so its fixed-function coefficients satisfy
+\[
+c_0=c_1=0,\qquad c_2=3.
+\tag{32}
+\]
+
+We now prove that its Richardson error exceeds \(3/(4V^2)\) at every even \(V\).
+
+Let \(J(x)=\mathbf1_{\{x\ne0\}}\). Every nonzero sample mean at one of the three widths has \(|x|\ge1/(2V)\). Hence
+\[
+0\le J(x)-H_{a_V}(x)
+\le(a_V/|x|)^6
+\le\frac1{4096}.
+\tag{33}
+\]
+
+Write \(q_n=\Pr(\bar Z_n=0)\). Odd \(n\) have \(q_n=0\), while
+\[
+q_{2m}=\binom{2m}{m}4^{-m},\qquad
+\frac{q_{2m+2}}{q_{2m}}=\frac{2m+1}{2m+2}.
+\]
+Therefore
+\[
+q_{2V}\le q_V\le\frac12,\qquad q_{V/2}\le\frac12.
+\]
+It follows that
+\[
+\begin{aligned}
+\mathcal R_V[\mathbb EJ(\bar Z_n)]
+&=1-\frac13q_{V/2}+2q_V-\frac83q_{2V}\\
+&\ge1-\frac13q_{V/2}-\frac23q_V\\
+&\ge\frac12.
+\end{aligned}
+\tag{34}
+\]
+
+In replacing \(J\) by \(H_{a_V}\), only the positive Richardson weights can lower this value. Their sum is \(3\), so (33)–(34) imply
+\[
+\mathcal R_V[\mathbb EH_{a_V}(\bar Z_n)]
+\ge\frac12-\frac3{4096}.
+\]
+Finally,
+\[
+\mathbb E\bar Z_n^4=\frac3{n^2}-\frac2{n^3},
+\]
+and thus its Richardson value is \(-2/V^3\). Consequently,
+\[
+\boxed{
+\begin{aligned}
+\mathcal R_V[\mathbb EF_{a_V}(\bar Z_n)]-F_{a_V}(0)
+&\ge\frac12-\frac3{4096}-\frac2{V^3}\\
+&\ge\frac{1021}{4096}\\
+&>\frac3{16}
+\ge\frac{|c_2|}{4V^2}.
+\end{aligned}
+}
+\tag{35}
+\]
+
+This proves the requested every-width failure with a nonzero, fixed \(c_2\).
+
+**Proved interpretation.** This is a family of problems. For one fixed admissible \(F\) with \(c_2\ne0\), Corollary 5 forces eventual success. Reporting smaller radii for that same fixed function does not change its actual error.
+
+---
+
+## 7. Stronger results and sharpness
+
+### 7.1 Factorial growth occurs for one fixed function **[Proved]**
+
+Take Rademacher \(Z\) and
+\[
+G_a(x)=\frac1{1+x^2/a^2}.
+\]
+Then \(0<G_a\le1\) on the real line and \(|G_a(z)|\le4/3\) on \(|z|<a/2\).
+
+Its coefficients satisfy
+\[
+\boxed{
+(-1)^kc_k>0,\qquad
+|c_k|\ge(2k-1)!!\,a^{-2k}\ge k!a^{-2k}.
+}
+\tag{36}
+\]
+
+#### Proof
+
+Odd Rademacher cumulants vanish. The even cumulants have sign
+\[
+\operatorname{sign}(\kappa_{2j})=(-1)^{j-1}.
+\]
+To verify this without a sign assumption, write
+\[
+\tanh t=\sum_{\ell\ge0}(-1)^\ell d_\ell t^{2\ell+1}.
+\]
+The equation \((\tanh t)'=1-(\tanh t)^2\) gives \(d_0=1\) and
+\[
+(2\ell+1)d_\ell
+=\sum_{i+j=\ell-1}d_i d_j>0.
+\]
+Integration, using \((\log\cosh t)'=\tanh t\), proves the cumulant signs.
+
+The Taylor coefficient of \(x^{2j}\) in \(G_a\) has sign \((-1)^j\). A cumulant partition with \(b\) even-sized blocks contributes at inverse-width order
+\[
+k=2j-b
+\]
+and has cumulant-product sign \((-1)^{j-b}\). Therefore every contribution to \(c_k\) has sign
+\[
+(-1)^j(-1)^{j-b}=(-1)^k.
+\]
+There is no cancellation.
+
+The all-pairs contribution, from derivative order \(2k\), is
+\[
+(-1)^k\frac{(2k)!}{2^k k!}a^{-2k},
+\]
+which proves (36). ∎
+
+For arbitrary prescribed \(r,M>0\), use
+\[
+F(x)=\frac{3M/4}{1+x^2/(4r^2)}.
+\]
+It obeys the radius-\(r\), bound-\(M\) hypothesis and
+\[
+|c_k|\ge\frac{3M}{4}(4r^2)^{-k}(2k-1)!!.
+\]
+
+Thus no bound \(C\widetilde\rho^k(k!)^s\) with \(s<1\) is possible, even for this single fixed function. Its inverse-width series diverges for every fixed positive \(n\), because its terms do not approach zero. The finite-order remainder theorem remains valid.
+
+### 7.2 Optimal truncation gives exponential accuracy **[Proved]**
+
+For \(n\ge8\rho\), choose
+\[
+q=\left\lfloor\frac{n}{8\rho}\right\rfloor.
+\]
+Then
+\[
+\boxed{
+\left|A_n-\sum_{k=0}^q\frac{c_k}{n^k}\right|
+\le
+\bigl[(5p+2)M+2pL\bigr]
+\exp\!\left(-\frac{\log4}{8\rho}n\right).
+}
+\tag{37}
+\]
+
+#### Proof
+
+Put \(m=q+1\ge2\). Since \(b\le\rho/2\),
+\[
+2M\rho^m+4pMb^m\le(p+2)M\rho^m.
+\]
+Also,
+\[
+\frac{\rho m}{n}\le\frac14,\qquad
+m!\le m^m.
+\]
+The algebraic term in (11) is therefore at most
+\[
+(p+2)M4^{-m}
+\le(p+2)M
+\exp\!\left(-\frac{\log4}{8\rho}n\right).
+\]
+
+Finally,
+\[
+\frac{\beta}{2}=\frac{r^2}{16}
+\ge\frac{\log4}{8\rho},
+\]
+because \(\rho r^2\ge4>2\log4\). Both exponential tails in (11) are bounded by the same exponential. Adding their prefactors proves (37). ∎
+
+### 7.3 The \(r^{-6}\) threshold dependence is necessary **[Proved]**
+
+For fixed \(p,M,L\), the constant \(C\) in (21) is \(O(r^{-6})\) as \(r\downarrow0\). This power cannot generally be improved when \(c_2\) is fixed and nonzero.
+
+Use \(F_a\) from Section 6.3, now with \(a\) fixed while evaluating the three widths. Its third coefficient is
+\[
+c_3=15a^{-6}-2.
+\]
+More quantitatively,
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathcal R_V[\mathbb EF_a(\bar Z_n)]
++\frac2{V^3}
+-a^{-6}\left(
+\frac{15}{V^3}-\frac{105}{V^4}+\frac{140}{V^5}
+\right)
+\right|
+\le\frac{1943865}{8a^{12}V^6}.
+\end{aligned}
+}
+\tag{38}
+\]
+
+To prove this, observe that
+\[
+|H_a(x)-a^{-6}x^6|\le a^{-12}x^{12}.
+\]
+Moreover,
+\[
+\mathbb E\bar Z_n^{12}\le10395\,n^{-6}.
+\]
+Indeed, expand the twelfth power of the sum. Each nonzero Rademacher moment term is bounded by the corresponding independent standard Gaussian moment term. The Gaussian sum divided by \(n\) has variance \(1/n\), and its twelfth moment is \(11!!\,n^{-6}=10395n^{-6}\), by repeated integration by parts.
+
+The absolute Richardson weight factor for \(n^{-6}\) is
+\[
+\frac13\,2^6+2+\frac83\,2^{-6}=\frac{187}{8},
+\]
+and \(10395\cdot187=1943865\), proving (38).
+
+Now let \(a\downarrow0\) and choose even \(V_a\) with
+\[
+a^6V_a\longrightarrow t>0.
+\]
+Divide (38) by the comparison term \(3/(4V_a^2)\). The result is
+\[
+\boxed{
+\frac{\mathcal R_{V_a}[\mathbb EF_a(\bar Z_n)]}
+{3/(4V_a^2)}
+\longrightarrow\frac{20}{t}.
+}
+\tag{39}
+\]
+The error term vanishes because
+\[
+a^{-12}V_a^{-4}
+=\frac{a^{12}}{(a^6V_a)^4}\longrightarrow0.
+\]
+All lower-order displayed terms vanish as well.
+
+Thus the comparison fails for every \(t<20\) when \(a\) is sufficiently small. Since \(r=a/2\), any uniform threshold \(N(r)\) valid for the class with
+\[
+p=1,\qquad M=1,\qquad L=2,\qquad c_2=3
+\]
+must satisfy
+\[
+\boxed{
+\liminf_{r\downarrow0}r^6N(r)\ge\frac5{16}.
+}
+\tag{40}
+\]
+
+The constants in the upper certificate are conservative, but its factorial coefficient order and its small-radius threshold power are both necessary.
+
+For formalization, the useful separation is: define \(c_k\) by the finite sum (1), prove its **unsigned** majorant, prove the finite Taylor remainder (11), and then apply the explicit Richardson and coefficient-estimation weights. No convergence claim for the infinite inverse-width series is needed.

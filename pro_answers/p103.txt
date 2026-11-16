@@ -1,0 +1,1735 @@
+## 1. Main conclusions — **proved**
+
+Assume first that \(\sigma_a>0\). The expansion has exactly the three terms you anticipated:
+\[
+\varepsilon^{-1/2},\qquad \log(1/\varepsilon),\qquad 1.
+\]
+The remainder after those terms is generally **of order \(\varepsilon^{1/3}\)**. Its coefficient can also be given by an absolutely convergent one-dimensional integral; including it leaves an explicit \(O(\sqrt\varepsilon)\) remainder.
+
+Two features matter:
+
+- In the scalar problem, **\(\sigma_b\) and \(\rho\) do not enter any coefficient through the constant term**.
+- In the \(CC^\top\)-weighted problem, **the logarithmic term is supported only on the subspace perpendicular to \(\ell_1\)**. It vanishes in the \(\ell_1\) direction.
+
+All results below are **proved**. No heuristic or numerical assertions are used. The constants in the error bounds are explicit and conservative; the powers of \(\varepsilon\) and the displayed asymptotic coefficients are sharp.
+
+Write
+\[
+c=\sqrt{\frac2\pi},\qquad
+\chi=\frac{\log2-\gamma-1}{2},\qquad
+\Lambda=7\log2-7-\gamma,
+\]
+where \(\gamma\) is Euler’s constant. One integral characterization used below is
+\[
+-\gamma
+=
+\int_0^1\frac{e^{-t}-1}{t}\,dt
++\int_1^\infty\frac{e^{-t}}t\,dt.
+\]
+This is the standard Euler-constant identity. [dlmf.nist.gov](https://dlmf.nist.gov/5.9?utm_source=chatgpt.com)
+
+For readability, put
+\[
+k_\varepsilon(s)=K_{\varepsilon,u}(s).
+\]
+
+### Density constants
+
+Choose \(r_p>0\) such that \(p\) is \(C^2\) on \([-r_p,r_p]\), and choose a finite \(M_p\) satisfying
+\[
+|p(s)-p_0|\le M_p s^2\qquad (|s|\le r_p).
+\]
+For example, evenness gives \(p'(0)=0\), so the explicit choice
+\[
+M_p=\frac12\sup_{|s|\le r_p}|p''(s)|
+\]
+works.
+
+Define
+\[
+\boxed{
+\Delta_p(\varepsilon)
+=
+\frac{\pi M_p}{8u^{3/2}}\sqrt\varepsilon
++\frac{\omega}{u^3r_p^4}\varepsilon^2.
+}
+\tag{1}
+\]
+
+All the error bounds below hold for **every \(\varepsilon>0\)**.
+
+---
+
+# 2. Scalar expansion — **proved**
+
+Set
+\[
+\alpha=\sigma_a>0,\qquad \beta=\sigma_b\ge0,
+\]
+and assume \(|\rho|\le1\). Define
+\[
+A=\frac{2c\eta}{\alpha},
+\qquad
+h=\log\frac{\alpha}{\eta}+\chi.
+\]
+
+Then the requested approximation through the constant term is
+\[
+\boxed{
+\begin{aligned}
+S_\varepsilon
+={}&
+\frac{3\pi p_0}{8\sqrt u}\varepsilon^{-1/2}
+-\frac{2c\eta p_0}{\alpha\sqrt u}\log\frac1\varepsilon\\
+&-\frac{2c\eta p_0}{\alpha\sqrt u}
+\left(
+2\log\frac{\alpha}{\eta}
++7\log2-7-\gamma
+\right).
+\end{aligned}
+}
+\tag{2}
+\]
+
+In particular,
+\[
+\boxed{
+\mathcal Q_\varepsilon
+=
+S_\varepsilon+O(\varepsilon^{1/3}).
+}
+\tag{3}
+\]
+
+Here is a completely explicit bound for that \(O(\varepsilon^{1/3})\).
+
+## 2.1 Explicit remainder after the constant
+
+Put
+\[
+r_a=\frac{\beta}{\alpha},\qquad T_a=\max(1,2r_a),
+\]
+and define
+\[
+\boxed{
+C_a=
+\max\left\{
+T_a^2+A(1+|h|)T_a,\;
+2Ar_a(|h|+3)+\frac{12\eta^2}{\alpha^2}
+\right\}.
+}
+\tag{4}
+\]
+
+Then
+\[
+\boxed{
+|\mathcal Q_\varepsilon-S_\varepsilon|
+\le
+\frac{21p_0C_a}{2\sqrt u}\varepsilon^{1/3}
++\Delta_p(\varepsilon).
+}
+\tag{5}
+\]
+
+This is uniform over \(\rho\in[-1,1]\), including perfectly correlated or anticorrelated Gaussians.
+
+## 2.2 The next coefficient and an \(O(\sqrt\varepsilon)\) remainder
+
+Let \(Z\sim N(0,1)\), and define, for \(w\ge0\),
+\[
+D_0(w)
+=
+\mathbb E\left[
+1-\left(\frac{w|Z|}{w|Z|+\eta}\right)^2
+\right],
+\qquad D_0(0)=1.
+\]
+Set
+\[
+v(t)=\sqrt{\alpha^2t^2+2\rho\alpha\beta t+\beta^2},
+\]
+and define the renormalized deficit
+\[
+\boxed{
+R_a(t)
+=
+t^2D_0(v(t))-At\log t-Aht,
+\qquad t>0.
+}
+\tag{6}
+\]
+
+The integral
+\[
+\boxed{
+J_a
+=
+\int_{\mathbb R}R_a(|x|^{-3})\,dx
+=
+\frac23\int_0^\infty R_a(t)t^{-4/3}\,dt
+}
+\tag{7}
+\]
+converges absolutely, with
+\[
+|J_a|\le\frac{21}{2}C_a.
+\tag{8}
+\]
+
+Define
+\[
+\begin{aligned}
+L_{a,\mathrm{low}}
+={}&
+2T_a^2+\frac{8c\alpha}{27\eta}T_a^3\\
+&+A\left[
+\frac1e+T_a\log T_a+(1+|h|)T_a
+\right],
+\\[1mm]
+L_{a,\mathrm{high}}
+={}&
+A\left[
+2r_a+r_a^2
+\left(
+\frac8e+8|h|+16+12\log2
+\right)
+\right]
++\frac{72\eta^2}{\alpha^2},
+\\
+L_a={}&\max(L_{a,\mathrm{low}},L_{a,\mathrm{high}}).
+\end{aligned}
+\tag{9}
+\]
+
+Then the stronger expansion is
+\[
+\boxed{
+\mathcal Q_\varepsilon
+=
+S_\varepsilon
+-\frac{p_0J_a}{\sqrt u}\varepsilon^{1/3}
++\mathcal E_{a,\varepsilon},
+}
+\tag{10}
+\]
+with
+\[
+\boxed{
+|\mathcal E_{a,\varepsilon}|
+\le
+\frac{3\pi p_0L_a}{\sqrt u}\sqrt\varepsilon
++\Delta_p(\varepsilon).
+}
+\tag{11}
+\]
+
+Thus \((\beta,\rho)\) first affect the expansion at order \(\varepsilon^{1/3}\), through \(J_a\).
+
+---
+
+# 3. Common analytic lemmas and scalar proof — **proved**
+
+## 3.1 Gaussian averaging must precede the expansion
+
+For every fixed \(t\ge0\),
+\[
+b+at\sim N(0,v(t)^2).
+\]
+Consequently,
+\[
+\boxed{
+\mathcal Q_\varepsilon
+=
+\int_{\mathbb R}
+p(s)k_\varepsilon(s)^2
+\bigl[1-D_0(v(k_\varepsilon(s)))\bigr]\,ds.
+}
+\tag{12}
+\]
+
+This identity is valid even when \(v(t)=0\), as can happen at a positive \(t\) when \(\rho=-1\).
+
+The relevant Gaussian asymptotic is a logarithmic one, rather than an expansion involving \(\mathbb E|a|^{-1}\).
+
+## 3.2 Global Gaussian deficit bounds
+
+We will also need
+\[
+D_2(w)
+=
+\mathbb E\left[
+Z^2\left\{
+1-\left(\frac{w|Z|}{w|Z|+\eta}\right)^2
+\right\}
+\right].
+\]
+
+For every \(w>0\),
+\[
+\boxed{
+D_0(w)
+=
+\frac{2c\eta}{w}
+\left(\log\frac w\eta+\chi\right)
++e_0(w),
+\qquad
+0\le e_0(w)\le\frac{3\eta^2}{w^2},
+}
+\tag{13}
+\]
+and
+\[
+\boxed{
+D_2(w)
+=
+\frac{2c\eta}{w}+e_2(w),
+\qquad
+-\frac{3\eta^2}{w^2}\le e_2(w)\le0.
+}
+\tag{14}
+\]
+
+The derivatives satisfy
+\[
+\boxed{
+|e_j'(w)|\le\frac{6\eta^2}{w^3},
+\qquad j\in\{0,2\}.
+}
+\tag{15}
+\]
+
+These are global inequalities: no lower bound on \(w/\eta\) is required.
+
+### Proof of (13)
+
+Let \(X=|Z|\), \(\delta>0\), and
+\[
+J(\delta)=\mathbb E\frac1{X+\delta}
+=c\int_0^\infty\frac{e^{-x^2/2}}{x+\delta}\,dx.
+\]
+Integration by parts gives
+\[
+J'(\delta)=-\frac c\delta+1-\delta J(\delta).
+\tag{16}
+\]
+
+The finite part at zero is
+\[
+\lim_{\delta\downarrow0}
+\bigl[J(\delta)+c\log\delta\bigr]
+=
+\frac c2(\log2-\gamma).
+\tag{17}
+\]
+Indeed,
+\[
+\begin{aligned}
+\frac{J(\delta)}c+\log\delta
+={}&
+\int_0^1\frac{e^{-x^2/2}-1}{x+\delta}\,dx
++\int_1^\infty\frac{e^{-x^2/2}}{x+\delta}\,dx
++\log(1+\delta).
+\end{aligned}
+\]
+Dominated convergence applies to the two integrals. Substitution \(t=x^2/2\), followed by the displayed integral identity for \(\gamma\), gives (17).
+
+Define
+\[
+U(\delta)
+=
+J(\delta)
+-c\left[-\log\delta+\frac{\log2-\gamma}{2}\right].
+\]
+Then
+\[
+U(0+)=0,
+\qquad
+U'(\delta)
+=
+1-\delta J(\delta)
+=
+\mathbb E\frac X{X+\delta}\in[0,1].
+\tag{18}
+\]
+Therefore
+\[
+0\le U(\delta)\le\delta.
+\tag{19}
+\]
+Also
+\[
+U''(\delta)
+=
+-\mathbb E\frac X{(X+\delta)^2},
+\qquad
+-\delta U''(\delta)\le U'(\delta).
+\tag{20}
+\]
+
+With \(\delta=\eta/w\),
+\[
+D_0(w)=2\delta J(\delta)+\delta^2J'(\delta).
+\]
+Substitution gives
+\[
+D_0(w)
+=
+2c\delta\left(\log\frac1\delta+\chi\right)
++\underbrace{2\delta U(\delta)+\delta^2U'(\delta)}_{E_0(\delta)}.
+\tag{21}
+\]
+Equations (18)–(19) imply
+\[
+0\le E_0(\delta)\le3\delta^2.
+\]
+Furthermore,
+\[
+E_0'(\delta)
+=
+2U+4\delta U'+\delta^2U'',
+\]
+and (19)–(20) imply
+\[
+0\le E_0'(\delta)\le6\delta.
+\]
+Since \(e_0(w)=E_0(\eta/w)\), this proves (13) and the \(j=0\) case of (15). ∎
+
+### Proof of (14)
+
+A pointwise algebraic identity gives
+\[
+2\delta X
+-X^2\left[1-\left(\frac X{X+\delta}\right)^2\right]
+=
+\delta^2\frac{X(3X+2\delta)}{(X+\delta)^2}.
+\]
+Since \(\mathbb EX=c\),
+\[
+2c\delta-D_2(w)
+=
+\delta^2\mathbb E
+\frac{X(3X+2\delta)}{(X+\delta)^2}.
+\tag{22}
+\]
+The fraction belongs to \([0,3]\), proving (14).
+
+For its derivative, put
+\[
+g_X(\delta)=\frac{X(3X+2\delta)}{(X+\delta)^2}.
+\]
+Direct differentiation gives
+\[
+g_X'(\delta)
+=
+-\frac{2X(2X+\delta)}{(X+\delta)^3},
+\]
+and
+\[
+0\le-\delta g_X'(\delta)\le g_X(\delta)\le3.
+\]
+Hence
+\[
+0\le
+\frac d{d\delta}\bigl[\delta^2\mathbb Eg_X(\delta)\bigr]
+\le6\delta.
+\]
+Changing variables \(\delta=\eta/w\) proves the remaining case of (15). ∎
+
+## 3.3 Exact kernel integrals
+
+Direct substitution \(s=\sqrt{\varepsilon/u}\,x\) gives
+\[
+\boxed{
+\int_{\mathbb R}k_\varepsilon(s)^2\,ds
+=
+\frac{3\pi}{8\sqrt{u\varepsilon}},
+\qquad
+\int_{\mathbb R}k_\varepsilon(s)\,ds
+=
+\frac2{\sqrt u},
+}
+\tag{23}
+\]
+and
+\[
+\boxed{
+\int_{\mathbb R}k_\varepsilon(s)\log k_\varepsilon(s)\,ds
+=
+\frac1{\sqrt u}
+\left[
+\log\frac1\varepsilon+6(\log2-1)
+\right].
+}
+\tag{24}
+\]
+
+For the constant in (24), put
+\[
+z=\frac{x}{\sqrt{1+x^2}}.
+\]
+Then
+\[
+(1+x^2)^{-3/2}\,dx=dz,
+\qquad
+\log(1+x^2)^{-3/2}
+=\frac32\log(1-z^2).
+\]
+Thus
+\[
+\begin{aligned}
+\int_{\mathbb R}(1+x^2)^{-3/2}
+\log(1+x^2)^{-3/2}\,dx
+&=\frac32\int_{-1}^1\log(1-z^2)\,dz\\
+&=6(\log2-1).
+\end{aligned}
+\]
+
+We also have
+\[
+\boxed{
+\int_{\mathbb R}s^2k_\varepsilon(s)^2\,ds
+=
+\frac{\pi}{8u^{3/2}}\sqrt\varepsilon.
+}
+\tag{25}
+\]
+
+## 3.4 A general residual-transform lemma
+
+This lemma applies to scalar or finite-dimensional matrix-valued functions, using the operator norm in the matrix case.
+
+Define the increasing function
+\[
+q_*(t)=
+\begin{cases}
+t(1-\log t),&0<t\le1,\\
+1+\log t,&t\ge1.
+\end{cases}
+\]
+
+Suppose a function \(R:(0,\infty)\to E\) satisfies
+\[
+\|R(t)\|\le Cq_*(t).
+\tag{26}
+\]
+Then
+\[
+J_R
+=
+\int_{\mathbb R}R(|x|^{-3})\,dx
+=
+\frac23\int_0^\infty R(t)t^{-4/3}\,dt
+\]
+converges absolutely and
+\[
+\boxed{\|J_R\|\le\frac{21}{2}C.}
+\tag{27}
+\]
+
+Moreover,
+\[
+\boxed{
+\left\|\int_{\mathbb R}R(k_\varepsilon(s))\,ds\right\|
+\le
+\frac{21C}{2\sqrt u}\varepsilon^{1/3}.
+}
+\tag{28}
+\]
+
+If, additionally, \(R\) is locally absolutely continuous and
+\[
+t\|R'(t)\|\le L
+\quad\text{for almost every }t>0,
+\tag{29}
+\]
+then
+\[
+\boxed{
+\left\|
+\int_{\mathbb R}R(k_\varepsilon(s))\,ds
+-\frac{J_R}{\sqrt u}\varepsilon^{1/3}
+\right\|
+\le
+\frac{3\pi L}{\sqrt u}\sqrt\varepsilon.
+}
+\tag{30}
+\]
+
+### Proof
+
+First,
+\[
+\begin{aligned}
+\int_{\mathbb R}q_*(|x|^{-3})\,dx
+&=
+2\int_0^1(1-3\log x)\,dx
++2\int_1^\infty x^{-3}(1+3\log x)\,dx\\
+&=8+\frac52=\frac{21}{2}.
+\end{aligned}
+\tag{31}
+\]
+This proves (27).
+
+Now substitute
+\[
+s=\frac{\varepsilon^{1/3}}{\sqrt u}x.
+\]
+Exactly,
+\[
+k_\varepsilon(s)
+=
+(x^2+\varepsilon^{1/3})^{-3/2}.
+\]
+Because \(q_*\) is increasing,
+\[
+q_*((x^2+\varepsilon^{1/3})^{-3/2})
+\le q_*(|x|^{-3}).
+\]
+This proves (28).
+
+Under (29),
+\[
+\|R(t_1)-R(t_2)\|
+\le L|\log t_1-\log t_2|.
+\]
+Consequently, for \(h>0\),
+\[
+\begin{aligned}
+&\left\|
+R((x^2+h)^{-3/2})-R(|x|^{-3})
+\right\|\\
+&\hspace{20mm}\le
+\frac32L\log\left(1+\frac h{x^2}\right).
+\end{aligned}
+\]
+The exact integral
+\[
+\int_{\mathbb R}\log(1+h/x^2)\,dx=2\pi\sqrt h
+\tag{32}
+\]
+follows by writing the logarithm as
+\[
+\int_0^h\frac{dv}{x^2+v}
+\]
+and applying Tonelli. Hence
+\[
+\left\|
+\int R((x^2+h)^{-3/2})\,dx-J_R
+\right\|
+\le3\pi L\sqrt h.
+\]
+Take \(h=\varepsilon^{1/3}\) and multiply by \(\varepsilon^{1/3}/\sqrt u\). ∎
+
+## 3.5 Density replacement costs only \(O(\sqrt\varepsilon)\)
+
+For any scalar response \(F\) satisfying \(0\le F(t)\le t^2\),
+\[
+\left|
+\int_{\mathbb R}(p(s)-p_0)F(k_\varepsilon(s))\,ds
+\right|
+\le\Delta_p(\varepsilon).
+\tag{33}
+\]
+
+Indeed, on \(|s|\le r_p\), use \(|p-p_0|\le M_ps^2\) and (25). On \(|s|\ge r_p\),
+\[
+s^2k_\varepsilon(s)^2
+=
+\frac{\varepsilon^2s^2}{(\varepsilon+us^2)^3}
+\le\frac{\varepsilon^2}{u^3r_p^4}.
+\]
+Thus
+\[
+\int_{|s|\ge r_p}|p-p_0|k_\varepsilon^2
+\le
+\frac{\varepsilon^2}{u^3r_p^4}
+\int_{\mathbb R}\frac{|p-p_0|}{s^2}\,ds.
+\]
+This proves (33).
+
+The matrix version is identical: if
+\[
+0\preceq F(t)\preceq Mt^2I,
+\]
+the operator-norm error is at most \(M\Delta_p(\varepsilon)\).
+
+## 3.6 Verification of the scalar constants
+
+We now prove
+\[
+|R_a(t)|\le C_aq_*(t),
+\qquad
+t|R_a'(t)|\le L_a.
+\tag{34}
+\]
+
+For \(0<t\le T_a\), \(0\le D_0\le1\), so
+\[
+|R_a(t)|
+\le t^2+At|\log t|+A|h|t.
+\]
+The first entry in the maximum defining \(C_a\) bounds this by \(C_aq_*(t)\).
+
+For \(t\ge T_a\), set
+\[
+q=\frac{v(t)}{\alpha t}.
+\]
+The triangle inequality for the Gaussian coefficient vectors gives
+\[
+\frac12\le q\le\frac32,
+\qquad
+|q-1|\le\frac{r_a}{t}.
+\tag{35}
+\]
+Using (13),
+\[
+R_a(t)
+=
+At\left[
+(q^{-1}-1)(\log t+h)+\frac{\log q}{q}
+\right]
++t^2e_0(v(t)).
+\tag{36}
+\]
+On \(q\in[1/2,3/2]\),
+\[
+|q^{-1}-1|\le2|q-1|,
+\qquad
+\frac{|\log q|}{q}\le4|q-1|.
+\]
+Also \(v(t)\ge\alpha t/2\). Therefore
+\[
+|R_a(t)|
+\le
+2Ar_a(\log t+|h|+2)+\frac{12\eta^2}{\alpha^2},
+\]
+which proves the envelope in (34).
+
+For the derivative at small \(t\), observe that
+\[
+\sup_{z\in\mathbb R}|(\psi(z)^2)'|
+=\frac{8}{27\eta}.
+\tag{37}
+\]
+It follows that
+\[
+|D_0'(w)|\le\frac{8c}{27\eta}.
+\]
+Since \(v\) is \(\alpha\)-Lipschitz,
+\[
+t\left|\frac d{dt}[t^2D_0(v(t))]\right|
+\le
+2T_a^2+\frac{8c\alpha}{27\eta}T_a^3
+\]
+for \(t\le T_a\). Combining this with
+\[
+\sup_{0<t\le T_a}t|\log t|
+\le \frac1e+T_a\log T_a
+\]
+gives \(L_{a,\mathrm{low}}\).
+
+For \(t\ge T_a\), write
+\[
+r=\frac{r_a}{t},\qquad
+q(r)=\sqrt{1+2\rho r+r^2},
+\]
+\[
+f(r)=q(r)^{-1}-1,\qquad
+g(r)=\frac{\log q(r)}{q(r)}.
+\]
+For \(0\le r\le1/2\),
+\[
+|f(r)|\le2r,\qquad
+|f(r)-rf'(r)|\le8r^2,
+\]
+\[
+|g(r)-rg'(r)|\le(16+12\log2)r^2.
+\tag{38}
+\]
+To verify these constants, \(q\in[1/2,3/2]\), \(|q'|\le1\), and
+\[
+q''=\frac{1-(q')^2}{q}.
+\]
+Differentiating gives
+\[
+|f''|\le16,\qquad |g''|\le32+24\log2.
+\]
+Since \(f(0)=g(0)=0\), integrate
+\[
+f(r)-rf'(r)=-\int_0^r zf''(z)\,dz,
+\]
+and likewise for \(g\).
+
+The logarithmic derivative of the first term in (36) is therefore bounded by
+\[
+A\left[
+2r_a+r_a^2
+\left(
+\frac8e+8|h|+16+12\log2
+\right)
+\right].
+\]
+Here we used \((\log t)/t\le1/e\) for \(t\ge1\).
+
+Finally, (13), (15), \(v\ge\alpha t/2\), and \(|v'|\le\alpha\) give
+\[
+\begin{aligned}
+t\left|\frac d{dt}[t^2e_0(v(t))]\right|
+&\le
+2t^2\frac{3\eta^2}{v^2}
++t^3\alpha\frac{6\eta^2}{v^3}\\
+&\le\frac{72\eta^2}{\alpha^2}.
+\end{aligned}
+\]
+This proves the second part of (34). Possible zeros of \(v\) cause no problem: \(1-D_0(w)=O(w^2)\) at zero, so the composition is locally absolutely continuous there.
+
+## 3.7 Completion of the scalar proof
+
+With density replaced by \(p_0\), (6) and (12) give
+\[
+\mathcal Q_\varepsilon^{(p_0)}
+=
+p_0\int
+\left[
+k_\varepsilon^2
+-Ak_\varepsilon\log k_\varepsilon
+-Ah k_\varepsilon
+-R_a(k_\varepsilon)
+\right]ds.
+\]
+Use (23)–(24). The constant accompanying \(A\) is
+\[
+6(\log2-1)+2h
+=
+2\log\frac{\alpha}{\eta}+7\log2-7-\gamma.
+\]
+This gives \(S_\varepsilon\).
+
+Apply (28) for the remainder after the constant, or (30) for the next coefficient. Finally apply (33) to restore \(p\). This proves (5) and (10)–(11). ∎
+
+---
+
+# 4. The boundary layer and sharpness — **proved**
+
+## 4.1 The boundary-layer scale in \(a\) is \(\sqrt\varepsilon\)
+
+Represent the jointly Gaussian pair as
+\[
+b=\frac{\rho\beta}{\alpha}a
++\beta\sqrt{1-\rho^2}\,Z,
+\]
+where \(Z\) is independent of \(a\).
+
+In the core spatial scaling
+\[
+s=\sqrt{\frac{\varepsilon}{u}}\,x,
+\qquad
+k_\varepsilon(s)
+=
+\varepsilon^{-1/2}(1+x^2)^{-3/2},
+\]
+set
+\[
+a=\sqrt\varepsilon\,y.
+\]
+Then, exactly,
+\[
+\boxed{
+b+ak_\varepsilon(s)
+=
+\beta\sqrt{1-\rho^2}\,Z
++y(1+x^2)^{-3/2}
++\frac{\rho\beta}{\alpha}\sqrt\varepsilon\,y.
+}
+\tag{39}
+\]
+
+For fixed \(x,y\), this has a nontrivial limit. Since \(\psi^2\) is bounded and continuous, its conditional expectation converges by dominated convergence.
+
+Thus the small-\(a\) boundary layer is
+\[
+\boxed{a=\sqrt\varepsilon\,y.}
+\tag{40}
+\]
+
+There is a separate spatial scale:
+\[
+\boxed{s=\frac{\varepsilon^{1/3}}{\sqrt u}\,x,}
+\tag{41}
+\]
+on which \(k_\varepsilon(s)\to|x|^{-3}\). This is the scale producing \(J_a\varepsilon^{1/3}\).
+
+## 4.2 Closed next coefficient when \(b=0\)
+
+Let
+\[
+\zeta=\mathbb E|Z|^{1/3}
+=\frac{2^{1/6}\Gamma(2/3)}{\sqrt\pi}.
+\]
+If \(\beta=0\), then
+\[
+\boxed{
+J_a
+=
+\frac{16\pi\zeta}{3\sqrt3}
+\left(\frac{\eta}{\alpha}\right)^{5/3}
+>0.
+}
+\tag{42}
+\]
+
+### Proof
+
+Put \(\lambda=\eta/\alpha\). From (21),
+\[
+R_a(t)=t^2E_0(\lambda/t).
+\]
+Consequently,
+\[
+J_a
+=
+\frac23\lambda^{5/3}
+\int_0^\infty E_0(\delta)\delta^{-8/3}\,d\delta.
+\]
+Since
+\[
+E_0=2\delta U+\delta^2U',
+\]
+integration by parts yields
+\[
+\int_0^\infty E_0(\delta)\delta^{-8/3}\,d\delta
+=
+4\int_0^\infty U'(\delta)\delta^{-2/3}\,d\delta.
+\tag{43}
+\]
+The boundary terms vanish: \(U(\delta)\le\delta\) near zero, while
+\(U(\delta)=O(1+\log\delta)\) at infinity, directly from its definition and \(J(\delta)\le1/\delta\).
+
+By (18), Tonelli, and substitution \(\delta=Xy\),
+\[
+\begin{aligned}
+4\int_0^\infty U'(\delta)\delta^{-2/3}\,d\delta
+&=
+4\mathbb E\int_0^\infty
+\frac X{X+\delta}\delta^{-2/3}\,d\delta\\
+&=
+4\zeta\int_0^\infty\frac{y^{-2/3}}{1+y}\,dy\\
+&=\frac{8\pi}{\sqrt3}\zeta.
+\end{aligned}
+\]
+The last integral equals \(2\pi/\sqrt3\), obtained by \(y=z^3\) and elementary partial fractions. This proves (42). ∎
+
+Therefore the remainder after the constant cannot generally be improved to \(o(\varepsilon^{1/3})\).
+
+## 4.3 Sharpness with both Gaussians nondegenerate
+
+The sharpness does not rely on taking \(b=0\).
+
+Take
+\[
+\sigma_a=\sigma_b=\eta,\qquad \rho=0.
+\tag{44}
+\]
+For this strictly nondegenerate example,
+\[
+\boxed{J_a>\frac{86}{135}>0.}
+\tag{45}
+\]
+
+To prove this, define
+\[
+f(w)=\mathbb E\left(\frac{w|Z|}{1+w|Z|}\right)^2.
+\]
+Differentiation gives
+\[
+0\le f'(w)\le\min\left(2w,\frac8{27w}\right).
+\tag{46}
+\]
+The first bound uses \(\mathbb EZ^2=1\); the second uses
+\[
+\sup_{z\ge0}\frac{2z^2}{(1+z)^3}=\frac8{27}.
+\]
+
+Let \(J_0\) denote (42) with \(\alpha=\eta\). Adding independent \(b\) of standard deviation \(\eta\) changes the deficit coefficient by
+\[
+J_a
+=
+J_0-\frac23
+\int_0^\infty
+w^{2/3}\bigl[f(\sqrt{w^2+1})-f(w)\bigr]\,dw.
+\]
+Equation (46) bounds the bracket by \(1\) for \(w\le1\) and by \(4/(27w^2)\) for \(w\ge1\). Hence
+\[
+0\le J_0-J_a
+\le
+\frac23\left(\frac35+\frac49\right)
+=\frac{94}{135}.
+\]
+Also
+\[
+J_0=
+\frac{16\,2^{1/6}\sqrt\pi\,\Gamma(2/3)}{3\sqrt3}
+>\frac43.
+\]
+For example,
+\[
+\Gamma(2/3)>
+e^{-1}\int_0^1t^{-1/3}\,dt
+=\frac{3}{2e}>\frac12,
+\]
+and \(\sqrt3<2\), \(\sqrt\pi>1\). Therefore
+\[
+J_a>\frac43-\frac{94}{135}=\frac{86}{135}.
+\]
+This gives an exact counterexample to a universal \(O(\sqrt\varepsilon)\) remainder **after only the constant term**.
+
+---
+
+# 5. Matrix-weighted expansion — **proved**
+
+Now let
+\[
+C\sim N(0,\tau^2I_K),
+\]
+and let \(\ell',\ell_1\in\mathbb R^K\) be deterministic.
+
+Assume
+\[
+\tau>0,\qquad \lambda=\|\ell_1\|>0.
+\]
+Let \(d\) be independent of \((C,s)\). The stated boundedness assumption can be weakened to
+\[
+\boxed{\mathbb E d^2<\infty.}
+\tag{47}
+\]
+
+Define
+\[
+\mathsf Q_\varepsilon
+=
+\mathbb E\left[
+CC^\top d^2
+\int_{\mathbb R}
+p(s)k_\varepsilon(s)^2
+\psi\!\left(C\cdot(\ell'+\ell_1d k_\varepsilon(s))\right)^2ds
+\right].
+\]
+
+Put
+\[
+P=\frac{\ell_1\ell_1^\top}{\lambda^2},
+\qquad T=I_K-P,
+\]
+and
+\[
+m_2=\mathbb Ed^2,\quad
+m_1=\mathbb E|d|,\quad
+m_{1/3}=\mathbb E|d|^{1/3},
+\]
+\[
+m_{\log}=\mathbb E[|d|\log|d|],
+\]
+with \(0\log0=0\).
+
+These moments are finite under (47): near zero, \(|x\log x|\le1/e\), and for \(x\ge1\), \(x\log x\le x^2\).
+
+Set
+\[
+a_*=\frac{2c\tau\eta}{\lambda},
+\qquad
+h_*=\log\frac{\tau\lambda}{\eta}+\chi.
+\]
+
+The approximation through the constant is
+\[
+\boxed{
+\begin{aligned}
+\mathsf S_\varepsilon
+={}&
+\frac{3\pi p_0\tau^2m_2}{8\sqrt u}
+\varepsilon^{-1/2}I_K\\
+&-\frac{a_*p_0}{\sqrt u}
+\Bigg\{
+m_1T\log\frac1\varepsilon\\
+&\hspace{16mm}
++\left[
+m_1\left(
+2\log\frac{\tau\lambda}{\eta}+\Lambda
+\right)+2m_{\log}
+\right]T
++2m_1P
+\Bigg\}.
+\end{aligned}
+}
+\tag{48}
+\]
+
+Thus:
+
+- the leading term is isotropic;
+- the logarithmic coefficient is proportional to \(T\);
+- the constant along \(P\) is
+  \[
+  -\frac{4c\tau\eta p_0m_1}{\lambda\sqrt u}P;
+  \]
+- \(\ell'\) does not enter any coefficient through the constant.
+
+## 5.1 Explicit matrix remainder
+
+Define
+\[
+r_\ell=\frac{\|\ell'\|}{\lambda},
+\qquad
+T_\ell=\max(1,2r_\ell),
+\]
+and
+\[
+\boxed{
+C_\ell=
+\max\left\{
+\tau^2T_\ell^2+a_*T_\ell(|h_*|+2),\;
+a_*r_\ell(24+8\log2+8|h_*|)
++\frac{12\eta^2}{\lambda^2}
+\right\}.
+}
+\tag{49}
+\]
+
+Then, in operator norm,
+\[
+\boxed{
+\|\mathsf Q_\varepsilon-\mathsf S_\varepsilon\|
+\le
+\frac{21p_0C_\ell m_{1/3}}{2\sqrt u}
+\varepsilon^{1/3}
++\tau^2m_2\Delta_p(\varepsilon).
+}
+\tag{50}
+\]
+
+No negative moment of \(d\) occurs.
+
+## 5.2 The next matrix coefficient
+
+For \(\sigma\in\{-1,+1\}\), define
+\[
+\begin{aligned}
+R_\sigma(t)
+={}&
+t^2\mathbb E_C\left[
+CC^\top
+\left\{
+1-\psi\bigl(C\cdot(\ell'+\sigma\ell_1t)\bigr)^2
+\right\}
+\right]\\
+&-a_*t\bigl[(\log t+h_*)T+P\bigr].
+\end{aligned}
+\tag{51}
+\]
+The integrals
+\[
+\boxed{
+J_\sigma
+=
+\frac23\int_0^\infty R_\sigma(t)t^{-4/3}\,dt
+}
+\tag{52}
+\]
+are absolutely convergent, with
+\[
+\|J_\sigma\|\le\frac{21}{2}C_\ell.
+\tag{53}
+\]
+
+Define
+\[
+\begin{aligned}
+L_{\ell,\mathrm{low}}
+={}&
+2\tau^2T_\ell^2
++\frac{8\sqrt3\,\tau^3\lambda}{27\eta}T_\ell^3\\
+&+a_*\left[
+\frac1e+T_\ell\log T_\ell+(|h_*|+2)T_\ell
+\right],
+\\
+L_{\ell,\mathrm{high}}
+={}&
+a_*\left[
+8r_\ell+r_\ell^2
+\left(
+\frac{24}{e}+24|h_*|+52+24\log2
+\right)
+\right]
++\frac{120\eta^2}{\lambda^2},
+\\
+L_\ell={}&\max(L_{\ell,\mathrm{low}},L_{\ell,\mathrm{high}}).
+\end{aligned}
+\tag{54}
+\]
+
+Let
+\[
+p_*=\Pr(d\ne0).
+\]
+Then
+\[
+\boxed{
+\mathsf Q_\varepsilon
+=
+\mathsf S_\varepsilon
+-\frac{p_0}{\sqrt u}\varepsilon^{1/3}
+\mathbb E\!\left[
+|d|^{1/3}J_{\operatorname{sgn}d}
+\right]
++\mathsf E_\varepsilon,
+}
+\tag{55}
+\]
+where the integrand is defined to be zero at \(d=0\), and
+\[
+\boxed{
+\|\mathsf E_\varepsilon\|
+\le
+\frac{3\pi p_0L_\ell p_*}{\sqrt u}\sqrt\varepsilon
++\tau^2m_2\Delta_p(\varepsilon).
+}
+\tag{56}
+\]
+
+In particular, atoms at \(d=0\), or a distribution of \(d\) accumulating arbitrarily rapidly at zero, create no additional terms.
+
+---
+
+# 6. Proof of the matrix expansion — **proved**
+
+## 6.1 Exact Gaussian tensor decomposition
+
+For \(L\ne0\), put
+\[
+P_L=\frac{LL^\top}{\|L\|^2}.
+\]
+Decompose
+\[
+C=\tau(Ze_L+Y),
+\qquad e_L=\frac L{\|L\|},
+\]
+where \(Z\sim N(0,1)\), \(Y\) is independent of \(Z\), and
+\[
+\mathbb EYY^\top=I-P_L.
+\]
+Then
+\[
+\boxed{
+\mathbb E_C[CC^\top(1-\psi(C\cdot L)^2)]
+=
+\tau^2\left[
+D_0(\tau\|L\|)(I-P_L)
++D_2(\tau\|L\|)P_L
+\right].
+}
+\tag{57}
+\]
+
+At \(L=0\), the left side equals \(\tau^2I\).
+
+Equation (57), together with (13)–(14), is the reason the longitudinal logarithm disappears: \(D_2\) has a \(1/w\) term but no \((\log w)/w\) term.
+
+## 6.2 Bounds on \(R_\sigma\)
+
+We prove, uniformly in \(\sigma\),
+\[
+\boxed{
+\|R_\sigma(t)\|\le C_\ell q_*(t),
+\qquad
+t\|R_\sigma'(t)\|\le L_\ell.
+}
+\tag{58}
+\]
+
+### Small \(t\)
+
+Because \(0\le1-\psi^2\le1\),
+\[
+0\preceq
+t^2\mathbb E[CC^\top(1-\psi^2)]
+\preceq\tau^2t^2I.
+\]
+Hence
+\[
+\|R_\sigma(t)\|
+\le
+\tau^2t^2+a_*t(|\log t|+|h_*|+1).
+\tag{59}
+\]
+For \(t\le T_\ell\), the first entry in (49) gives the required envelope.
+
+For derivatives, (37) and Cauchy–Schwarz give, for every unit vector \(v\),
+\[
+\begin{aligned}
+\mathbb E[(v\cdot C)^2|\ell_1\cdot C|]
+&\le
+\sqrt{\mathbb E(v\cdot C)^4\,
+      \mathbb E(\ell_1\cdot C)^2}\\
+&=\sqrt3\,\tau^3\lambda.
+\end{aligned}
+\tag{60}
+\]
+Thus the logarithmic derivative of the first term in (51) has norm at most
+\[
+2\tau^2T_\ell^2
++\frac{8\sqrt3\,\tau^3\lambda}{27\eta}T_\ell^3.
+\]
+Differentiating the subtraction in (51) and bounding \(t|\log t|\) as before gives \(L_{\ell,\mathrm{low}}\).
+
+### Large \(t\)
+
+Let
+\[
+e=\frac{\ell_1}{\lambda},\qquad
+v=\frac{\ell'}{\lambda},\qquad
+w(t)=\sigma e+\frac vt.
+\]
+For \(t\ge T_\ell\),
+\[
+\frac12\le\|w(t)\|\le\frac32.
+\tag{61}
+\]
+
+For \(w\ne0\), define
+\[
+P_w=\frac{ww^\top}{\|w\|^2},
+\qquad
+F(w)=\frac{I-P_w}{\|w\|},
+\]
+\[
+H(w)=\log\|w\|\,F(w)+\frac{P_w}{\|w\|}.
+\tag{62}
+\]
+At \(w_0=\sigma e\),
+\[
+F(w_0)=T,\qquad H(w_0)=P.
+\]
+
+Applying (13)–(14) in (57), the residual decomposes as
+\[
+R_\sigma(t)
+=
+a_*\left[
+g_F(t)(\log t+h_*)+g_H(t)
+\right]+N(t),
+\tag{63}
+\]
+where
+\[
+g_J(t)=t[J(w_0+v/t)-J(w_0)]
+\]
+for \(J=F,H\), and
+\[
+N(t)
+=
+\tau^2t^2
+\left[
+e_0(\tau\lambda t\|w\|)(I-P_w)
++e_2(\tau\lambda t\|w\|)P_w
+\right].
+\tag{64}
+\]
+
+The following derivative bounds hold throughout the annulus in (61):
+\[
+\|DF\|\le8,\qquad
+\|D^2F[z,z]\|\le48\|z\|^2,
+\tag{65}
+\]
+\[
+\|DH\|\le16+8\log2,
+\qquad
+\|D^2H[z,z]\|
+\le(104+48\log2)\|z\|^2.
+\tag{66}
+\]
+
+Here is a verification. Writing \(q=\|w\|\), differentiation of \(P_w\) gives
+\[
+\|DP_w[z]\|\le\frac{\|z\|}{q},
+\qquad
+\|D^2P_w[z,z]\|\le\frac{2\|z\|^2}{q^2}.
+\tag{67}
+\]
+For the second inequality, decompose \(z=ae+b\), \(b\perp e=w/q\). On the span of \(e,b\), the second derivative is
+\[
+\frac2{q^2}
+\begin{pmatrix}
+-\|b\|^2&-a\|b\|\\
+-a\|b\|&\|b\|^2
+\end{pmatrix},
+\]
+whose norm is \(2\|b\|\|z\|/q^2\).
+
+Product differentiation of \(F=(I-P_w)/q\) then gives
+\[
+\|DF\|\le\frac2{q^2},
+\qquad
+\|D^2F[z,z]\|\le\frac6{q^3}\|z\|^2.
+\]
+Use \(q\ge1/2\) to get (65).
+
+Finally,
+\[
+H=(\log q-1)F+\frac Iq.
+\]
+Using \(|\log q|\le\log2\), the product rule gives
+\[
+\|DH\|\le\frac{4+2\log2}{q^2},
+\qquad
+\|D^2H[z,z]\|
+\le\frac{13+6\log2}{q^3}\|z\|^2,
+\]
+which proves (66).
+
+It follows that
+\[
+\|g_F(t)\|\le8r_\ell,
+\qquad
+\|g_H(t)\|\le(16+8\log2)r_\ell.
+\tag{68}
+\]
+Also, from (13)–(14) and (61),
+\[
+\|N(t)\|\le\frac{12\eta^2}{\lambda^2}.
+\tag{69}
+\]
+Equations (63), (68), and (69) give
+\[
+\|R_\sigma(t)\|
+\le
+a_*r_\ell
+[8\log t+8|h_*|+16+8\log2]
++\frac{12\eta^2}{\lambda^2},
+\]
+which is bounded by the second entry of (49) times \(1+\log t\).
+
+For the derivative, Taylor’s formula about the endpoint implies
+\[
+\|g_J'(t)\|
+\le
+\frac{\sup\|D^2J\|}{2}\frac{r_\ell^2}{t^2}.
+\tag{70}
+\]
+Indeed,
+\[
+g_J'(t)
+=
+J(w)-J(w_0)-DJ(w)[v/t],
+\]
+and the integral remainder is bounded by one half the Hessian bound times \(\|v/t\|^2\).
+
+Consequently, the first term in (63) has logarithmic derivative bounded by
+\[
+a_*\left[
+8r_\ell+
+r_\ell^2
+\left(
+\frac{24}{e}+24|h_*|+52+24\log2
+\right)
+\right].
+\tag{71}
+\]
+
+For \(N(t)\), use (15), \(\tau\|\ell'+\sigma\ell_1t\|\ge\tau\lambda t/2\), and
+\[
+\left|\frac d{dt}\tau\|\ell'+\sigma\ell_1t\|\right|
+\le\tau\lambda.
+\]
+The terms from differentiating \(t^2\) and the Gaussian errors are bounded by
+\[
+\frac{24\eta^2}{\lambda^2}
++\frac{48\eta^2}{\lambda^2}.
+\]
+The projector term is bounded using
+\[
+\left\|\frac d{dt}P_{w(t)}\right\|
+\le\frac{2r_\ell}{t^2},
+\]
+and \(t\ge2r_\ell\); it contributes at most \(24\eta^2/\lambda^2\). Thus
+\[
+t\|N'(t)\|
+\le\frac{96\eta^2}{\lambda^2}
+\le\frac{120\eta^2}{\lambda^2}.
+\]
+Together with (71), this proves the high-\(t\) derivative bound and hence (58).
+
+## 6.3 Averaging over \(d\) without inverse moments
+
+Fix \(d\ne0\), and put
+\[
+z=|d|,\qquad \sigma=\operatorname{sgn}d.
+\]
+The conditional deficit is exactly
+\[
+\begin{aligned}
+&d^2k^2
+\mathbb E_C[
+CC^\top\{1-\psi(C\cdot(\ell'+\ell_1dk))^2\}
+]\\
+&\quad=
+a_*zk[(\log(zk)+h_*)T+P]+R_\sigma(zk).
+\end{aligned}
+\tag{72}
+\]
+
+The first term produces \(\mathbb E|d|\) and \(\mathbb E[|d|\log|d|]\).
+
+For the residual, a scaled version of the kernel lemma gives
+\[
+\boxed{
+\left\|\int R_\sigma(z k_\varepsilon(s))\,ds\right\|
+\le
+\frac{21C_\ell}{2\sqrt u}
+\varepsilon^{1/3}z^{1/3}.
+}
+\tag{73}
+\]
+To see this, use
+\[
+s=\frac{\varepsilon^{1/3}z^{1/3}}{\sqrt u}x.
+\]
+Then
+\[
+z k_\varepsilon(s)
+=
+\left(x^2+\varepsilon^{1/3}z^{-2/3}\right)^{-3/2}.
+\]
+
+The stronger estimate is
+\[
+\boxed{
+\left\|
+\int R_\sigma(z k_\varepsilon(s))\,ds
+-\frac{\varepsilon^{1/3}z^{1/3}}{\sqrt u}J_\sigma
+\right\|
+\le
+\frac{3\pi L_\ell}{\sqrt u}\sqrt\varepsilon.
+}
+\tag{74}
+\]
+The cancellation of \(z\) is exact:
+\[
+\varepsilon^{1/3}z^{1/3}
+\sqrt{\varepsilon^{1/3}z^{-2/3}}
+=
+\sqrt\varepsilon.
+\]
+
+At \(d=0\), the entire contribution is zero. Averaging (73) or (74) proves the stated bounds, with \(m_{1/3}\) or \(p_*\), respectively.
+
+Finally, the complete matrix response satisfies
+\[
+0\preceq
+\mathbb E[CC^\top d^2\psi(\cdots)^2]
+\preceq\tau^2m_2I.
+\]
+The matrix version of (33) bounds density replacement by
+\(\tau^2m_2\Delta_p(\varepsilon)\).
+
+Combining (72), the exact kernel integrals, and these residual bounds proves (48)–(56). ∎
+
+---
+
+# 7. Closed matrix coefficient when \(\ell'=0\) — **proved**
+
+When \(\ell'=0\), the two signs give the same coefficient:
+\[
+\boxed{
+J_+=J_-
+=
+\frac{16\pi\zeta}{3\sqrt3}
+\eta^{5/3}\tau^{1/3}\lambda^{-5/3}
+\left(T-\frac23P\right).
+}
+\tag{75}
+\]
+
+Thus the next term in (55) is completely explicit:
+\[
+\boxed{
+-\frac{16\pi p_0\zeta}{3\sqrt{3u}}
+\eta^{5/3}\tau^{1/3}\lambda^{-5/3}
+m_{1/3}\varepsilon^{1/3}
+\left(T-\frac23P\right).
+}
+\tag{76}
+\]
+
+The \(\varepsilon^{1/3}\) correction is negative in transverse directions and positive in the longitudinal direction.
+
+### Proof
+
+Set \(y=\tau\lambda t/\eta\). The common scale factor in the Mellin integral is
+\[
+\frac{\eta^2}{\lambda^2}
+\left(\frac{\tau\lambda}{\eta}\right)^{1/3}
+=
+\eta^{5/3}\tau^{1/3}\lambda^{-5/3}.
+\]
+
+The transverse dimensionless residual is exactly the scalar residual with \(\alpha=\eta=1\), so its coefficient is \(16\pi\zeta/(3\sqrt3)\).
+
+For the longitudinal residual, with \(X=|Z|\) and \(w=yX\),
+\[
+y^2D_2(y)-2cy
+=
+-\mathbb E\frac{w(3w+2)}{(1+w)^2}.
+\]
+Tonelli and \(w=yX\) therefore give
+\[
+\begin{aligned}
+\frac23\int_0^\infty
+[y^2D_2(y)-2cy]y^{-4/3}\,dy
+&=
+-\frac23\zeta
+\int_0^\infty
+\frac{w^{-1/3}(3w+2)}{(1+w)^2}\,dw\\
+&=-\frac{32\pi\zeta}{9\sqrt3}.
+\end{aligned}
+\]
+For the last integral, let
+\[
+L=\int_0^\infty\frac{w^{-1/3}}{1+w}\,dw=\frac{2\pi}{\sqrt3}.
+\]
+Integration by parts gives
+\[
+\int_0^\infty\frac{w^{2/3}}{(1+w)^2}\,dw=\frac23L,
+\]
+while subtraction gives
+\[
+\int_0^\infty\frac{w^{-1/3}}{(1+w)^2}\,dw=\frac13L.
+\]
+The required integral is therefore \((8/3)L=16\pi/(3\sqrt3)\). This proves (75). ∎
+
+For any \(m_{1/3}>0\), (75) is nonzero. Hence the matrix \(O(\varepsilon^{1/3})\) remainder after the constant is also generally sharp.
+
+---
+
+# 8. Degenerate cases — **proved**
+
+These require separate statements because the leading saturation coefficient changes.
+
+### Scalar: \(\sigma_a=0\)
+
+Then \(a=0\) almost surely, and exactly
+\[
+\mathcal Q_\varepsilon
+=
+\mathbb E\psi(b)^2\,I_2.
+\]
+Consequently,
+\[
+\boxed{
+\mathcal Q_\varepsilon
+=
+\frac{3\pi p_0}{8\sqrt u}
+\mathbb E\psi(b)^2\,\varepsilon^{-1/2}
++E_\varepsilon,
+\qquad
+|E_\varepsilon|
+\le
+\mathbb E\psi(b)^2\,\Delta_p(\varepsilon).
+}
+\tag{77}
+\]
+There is no logarithmic or constant term. If \(a=b=0\) almost surely, the quantity is identically zero.
+
+### Matrix: \(\tau=0\)
+
+Then \(C=0\) almost surely and
+\[
+\mathsf Q_\varepsilon=0.
+\]
+
+### Matrix: \(\ell_1=0\)
+
+Put
+\[
+M(\ell')
+=
+\mathbb E[CC^\top\psi(C\cdot\ell')^2].
+\]
+Exactly,
+\[
+\mathsf Q_\varepsilon=m_2M(\ell')I_2.
+\]
+Therefore
+\[
+\boxed{
+\mathsf Q_\varepsilon
+=
+\frac{3\pi p_0m_2}{8\sqrt u}
+M(\ell')\varepsilon^{-1/2}
++\mathsf E_\varepsilon,
+\qquad
+\|\mathsf E_\varepsilon\|
+\le\tau^2m_2\Delta_p(\varepsilon).
+}
+\tag{78}
+\]
+Again there is no logarithmic or constant term.
+
+### Matrix: \(K=1\), \(\ell_1\ne0\)
+
+Here \(T=0\), \(P=1\), so the entire logarithm disappears:
+\[
+\boxed{
+\mathsf Q_\varepsilon
+=
+\frac{3\pi p_0\tau^2m_2}{8\sqrt u}\varepsilon^{-1/2}
+-\frac{4c\tau\eta p_0m_1}{\lambda\sqrt u}
++O(\varepsilon^{1/3}),
+}
+\tag{79}
+\]
+with the explicit bounds already given.
+
+---
+
+# 9. A certificate for using the limit form — **proved**
+
+For the scalar leading approximation
+\[
+Q_{\mathrm{lead},\varepsilon}
+=
+\frac{3\pi p_0}{8\sqrt u}\varepsilon^{-1/2},
+\]
+equation (5) yields the relative-error certificate
+\[
+\boxed{
+\begin{aligned}
+\left|
+\frac{\mathcal Q_\varepsilon}
+     {Q_{\mathrm{lead},\varepsilon}}-1
+\right|
+\le{}&
+\frac{8A}{3\pi}\sqrt\varepsilon
+\left|
+\log\frac1\varepsilon
++2\log\frac{\alpha}{\eta}
++\Lambda
+\right|\\
+&+\frac{28C_a}{\pi}\varepsilon^{5/6}
++\frac{8\sqrt u}{3\pi p_0}
+\sqrt\varepsilon\,\Delta_p(\varepsilon).
+\end{aligned}
+}
+\tag{80}
+\]
+
+Thus the engine can certify a relative tolerance by evaluating the right-hand side. For the approximation through the constant, use (5) directly. If it also computes the single coefficient \(J_a\), use the stronger certificate (11).
+
+For the matrix problem, (50) and (56) provide the corresponding operator-norm certificates. Their constants are independent of the ambient dimension \(K\), apart from the explicit projections and moments.
+
+The proofs also establish a general reusable rule: whenever an averaged response has the form
+\[
+F(t)=Mt^2-At\log t-Bt-R(t),
+\]
+with a quadratic bound on \(F\), the envelope (26), and the logarithmic derivative bound (29), the three elementary kernel integrals determine the terms through the constant, and the Mellin integral of \(R\) determines the \(\varepsilon^{1/3}\) term. The density contributes only the explicit error (1). This isolates the part that can be formalized once and reused for other bounded optimizer step maps.

@@ -1,0 +1,1597 @@
+The coincident exponent you conjecture is correct **after adding control of the relevant ratio distribution and excluding cancellation**. It is not implied by the stated small-ball probability alone. The independent case has a different threshold, and fixed Adam damping changes that case substantially.
+
+Here are the proved exponents for the nonlinear contribution, before adding the contribution from small \(U\):
+
+| Case | Tail exponent | Nonlinear contribution |
+|---|---:|---:|
+| Coincident | \(0<\gamma<2/3\) | \(\varepsilon^{\gamma/2}\) |
+| Coincident | \(\gamma=2/3\) | \(\varepsilon^{1/3}\log(1/\varepsilon)\) |
+| Coincident | \(\gamma>2/3\) | \(\varepsilon^{1/3}\) |
+| Independent, sign | \(0<\gamma'<1/3\) | \(\varepsilon^{\gamma'}\) |
+| Independent, sign | \(\gamma'=1/3\) | \(\varepsilon^{1/3}\log(1/\varepsilon)\) |
+| Independent, sign | \(\gamma'>1/3\) | \(\varepsilon^{1/3}\) |
+
+The exponents in this table must describe the appropriate **weighted ratio tails**, defined below. Conditions translating your amplitude small-ball assumptions into those ratio-tail assumptions are given in §6.
+
+For \(U\sim\operatorname{Gamma}(\nu,\lambda)\), \(1/2<\nu\le1\), there is also a contribution of order
+\[
+\boxed{\varepsilon^{\nu-1/2}.}
+\]
+There is **no forced logarithm at \(\nu=1\)**. With a regular nonzero nonlinear coefficient, the transition is at \(\nu=5/6\).
+
+All results and counterexamples below are **proved**, with explicit error bounds. No numerical or heuristic claims are used.
+
+---
+
+# 1. Conventions and an exact reduction for Adam
+
+Use the shape–rate Gamma convention:
+\[
+f_U(u)=\frac{\lambda^\nu}{\Gamma(\nu)}u^{\nu-1}e^{-\lambda u},
+\qquad u>0.
+\]
+Write
+\[
+m_r=\mathbb E U^{-r}
+=\lambda^r\frac{\Gamma(\nu-r)}{\Gamma(\nu)},\qquad r<\nu,
+\quad m=m_{1/2}.
+\]
+For deterministic \(U=u\), interpret \(m_r=u^{-r}\).
+
+Let
+\[
+q(s)=p(s)-p_0,\qquad
+Q_j=\int_{\mathbb R}q(s)|s|^{-j}\,ds,\qquad
+\Omega_j=\int_{\mathbb R}|q(s)||s|^{-j}\,ds.
+\]
+Thus \(\Omega_2=\omega\).
+
+Choose explicit \(h\in(0,1]\) and \(L_p\ge0\) such that
+\[
+|p(s)-p_0|\le L_ps^2,\qquad |s|\le h. \tag{1.1}
+\]
+For example, \(L_p=\frac12\sup_{|s|\le h}|p''(s)|\) works. Evenness gives \(p'(0)=0\).
+
+**Proved.** For \(1<j<3\),
+\[
+\Omega_j
+\le
+\frac{2L_ph^{3-j}}{3-j}
++h^{-j}
++\frac{2p_0h^{1-j}}{j-1}<\infty. \tag{1.2}
+\]
+This follows by using (1.1) on \(|s|\le h\) and \(|q|\le p+p_0\) outside. In particular, when \(1/2<\nu\le1\),
+\[
+\Omega_{2\nu}\le \omega+1+\frac{2p_0}{2\nu-1}. \tag{1.3}
+\]
+
+I use
+\[
+\mathrm B(x,y)=\int_0^1 t^{x-1}(1-t)^{y-1}\,dt
+=\frac{\Gamma(x)\Gamma(y)}{\Gamma(x+y)}
+\]
+for \(x,y>0\). These are the standard beta-integral identities. [dlmf.nist.gov](https://dlmf.nist.gov/8.17?utm_source=chatgpt.com)
+
+## Proved: Adam is exactly an average of sign updates
+
+Let \(Z_\eta\), independent of all original variables, have density
+\[
+f_\eta(z)=\frac{\eta}{2(\eta+|z|)^2}.
+\]
+Then
+\[
+\boxed{
+\frac{t}{|t|+\eta}
+=\mathbb E_{Z_\eta}\operatorname{sign}(t+Z_\eta).
+} \tag{1.4}
+\]
+
+Indeed, both sides are odd, and for \(t\ge0\),
+\[
+\mathbb E\operatorname{sign}(t+Z_\eta)
+=2\int_0^t\frac{\eta}{2(\eta+z)^2}\,dz
+=\frac{t}{t+\eta}.
+\]
+
+Henceforth define
+\[
+B=
+\begin{cases}
+b,&\text{sign},\\
+b+Z_\eta,&\text{Adam}.
+\end{cases} \tag{1.5}
+\]
+Every expectation involving \(B\) includes the independent \(Z_\eta\) expectation for Adam.
+
+Also, for \(0<r<1\),
+\[
+\mathbb E|Z_\eta|^r
+=\eta^r\Gamma(r+1)\Gamma(1-r). \tag{1.6}
+\]
+This follows by substituting \(z=\eta t\) in its absolute-moment integral.
+
+---
+
+# 2. Coincident gain: an exact scalar transform
+
+Assume throughout this section that \(a\ne0\) almost surely and \(|V|\le M_V\).
+
+Define
+\[
+W=V\operatorname{sign}(a)\mathbf1_{\{aB<0\}},
+\qquad R=\left|\frac aB\right|
+\quad\text{on }\{aB<0\}.
+\]
+Off this event, set \(R=\infty\); there \(W=0\).
+
+The signed and absolute cumulative functions are
+\[
+H(t)=\mathbb E[W\mathbf1_{\{R\le t\}}],
+\qquad
+H_*(t)=\mathbb E[|W|\mathbf1_{\{R\le t\}}],
+\qquad M=\mathbb E|W|.
+\]
+
+Set
+\[
+\delta=\sqrt\varepsilon,\qquad \alpha=\frac23,
+\qquad
+\Phi(z)=1-\sqrt{(1-z^\alpha)_+},
+\]
+and
+\[
+T_\delta=\mathbb E[W\Phi(\delta/R)]. \tag{2.1}
+\]
+
+## Proved: exact constant-density formula
+
+For fixed \(u>0\),
+\[
+\boxed{
+\mu_\varepsilon-\mu_0
+=-\frac{4p_0}{\sqrt u}T_\delta+E_{\varepsilon,u},
+\qquad
+|E_{\varepsilon,u}|
+\le
+\frac{2\omega M_V}{3\sqrt3\,u}\delta.
+} \tag{2.2}
+\]
+
+### Proof
+
+The antiderivative
+\[
+\int K_{\varepsilon,u}(s)\,ds
+=\frac{s}{\sqrt{\varepsilon+us^2}}
+\]
+gives
+\[
+\int_{\mathbb R}K_{\varepsilon,u}(s)\,ds=\frac2{\sqrt u}.
+\]
+
+If \(aB\ge0\), the sign is \(\operatorname{sign}(a)\). If \(aB<0\), it differs from \(\operatorname{sign}(a)\) where
+\[
+K_{\varepsilon,u}(s)<|B/a|.
+\]
+Put \(x=\sqrt u\,s/\delta\). Then
+\[
+K_{\varepsilon,u}(s)\,ds
+=\frac1{\sqrt u}(1+x^2)^{-3/2}\,dx.
+\]
+When \(z=\delta|B/a|<1\), the disagreement region is
+\[
+|x|>\sqrt{z^{-2/3}-1},
+\]
+whose mass under \((1+x^2)^{-3/2}dx\) is
+\[
+2\bigl(1-\sqrt{1-z^{2/3}}\bigr)=2\Phi(z).
+\]
+For \(z\ge1\), the disagreement has the full mass \(2\). Multiplication by the sign difference \(-2\operatorname{sign}(a)\) proves the constant-density term.
+
+For the density error,
+\[
+s^2K_{\varepsilon,u}(s)
+=\frac{\delta}{u}\frac{x}{(1+x)^{3/2}},
+\qquad x=\frac{us^2}{\varepsilon}.
+\]
+The last fraction has maximum \(2/(3\sqrt3)\), attained at \(x=2\). Since \(|\psi|\le1\),
+\[
+\left|\int q(s)K_{\varepsilon,u}(s)\psi(B+aK_{\varepsilon,u}(s))\,ds\right|
+\le\frac{2\omega\delta}{3\sqrt3\,u}.
+\]
+This proves (2.2). ∎
+
+## Proved: exact tail transform
+
+For every \(\delta>0\),
+\[
+\boxed{
+T_\delta
+=\frac{\alpha}{2}\delta^\alpha
+\int_\delta^\infty
+\frac{H(t)t^{-\alpha-1}}
+{\sqrt{1-(\delta/t)^\alpha}}\,dt.
+} \tag{2.3}
+\]
+
+For \(t>\delta\),
+\[
+-\frac d{dt}\Phi(\delta/t)
+=\frac{\alpha}{2}\delta^\alpha
+t^{-\alpha-1}\bigl(1-(\delta/t)^\alpha\bigr)^{-1/2}.
+\]
+Integrating this derivative expresses \(\Phi(\delta/R)\) as an integral of \(\mathbf1_{\{R\le t\}}\). Fubini is justified by \(M<\infty\). This proves (2.3).
+
+This formula is the main replacement for inverse-moment assumptions.
+
+---
+
+## 2.1. Proved bounds under only a small-ball upper bound
+
+Suppose
+\[
+H_*(t)\le Ct^\gamma,\qquad 0<t\le1,
+\]
+and put \(\bar C=\max(C,M)\). Since
+\[
+\frac12\min(z^\alpha,1)
+\le \Phi(z)\le\min(z^\alpha,1), \tag{2.4}
+\]
+layer-cake integration gives, for \(0<\delta\le1\),
+\[
+\boxed{
+|T_\delta|\le
+\begin{cases}
+\displaystyle
+\bar C\frac{\alpha}{\alpha-\gamma}\delta^\gamma,
+&0<\gamma<\alpha,\\[2mm]
+\displaystyle
+\bar C\delta^\alpha\bigl(1+\alpha\log(1/\delta)\bigr),
+&\gamma=\alpha,\\[2mm]
+\displaystyle
+\bar C\frac{\gamma}{\gamma-\alpha}\delta^\alpha,
+&\gamma>\alpha.
+\end{cases}
+} \tag{2.5}
+\]
+
+For example, the layer-cake expression being bounded is
+\[
+\mathbb E\!\left[|W|\min\{(\delta/R)^\alpha,1\}\right]
+=\alpha\delta^\alpha\int_\delta^\infty H_*(t)t^{-\alpha-1}\,dt.
+\]
+Split at \(t=1\) and integrate the powers.
+
+If, additionally, \(W\ge0\) and
+\[
+H(t)\ge ct^\gamma,\qquad 0<t\le1,\qquad c>0,
+\]
+then
+\[
+T_\delta\ge
+\begin{cases}
+c\delta^\gamma,&\gamma<\alpha,\\
+\frac{\alpha c}{2}\delta^\alpha\log(1/\delta),&\gamma=\alpha,\\
+\frac c2\delta^\alpha,&\gamma>\alpha.
+\end{cases} \tag{2.6}
+\]
+The first bound uses \(R\le\delta\), the second uses the lower bound in (2.4) and layer cake, and the third uses \(R\le1\).
+
+Thus the conjectured rates are sharp for fixed \(u\) under these weighted, noncancelling tail assumptions.
+
+---
+
+## 2.2. Proved coefficients and explicit remainders
+
+All bounds below hold for \(0<\varepsilon\le1/8\), so \(\delta<1/2\). Define
+\[
+D=(1-2^{-\alpha})^{-1/2},\qquad
+\mathcal C_r=\frac12\mathrm B\left(1-\frac r\alpha,\frac12\right),
+\quad 0<r<\alpha.
+\]
+
+### Subcritical: \(0<\gamma<2/3\)
+
+Assume, for specified \(c\in\mathbb R\), \(L\ge0\), and \(\tau>0\),
+\[
+|H(t)-ct^\gamma|\le Lt^{\gamma+\tau},
+\qquad 0<t\le1. \tag{2.7}
+\]
+Choose any
+\[
+\gamma<r<\min(\alpha,\gamma+\tau).
+\]
+Then
+\[
+\boxed{
+T_\delta=c\mathcal C_\gamma\delta^\gamma+R_T,
+} \tag{2.8}
+\]
+where
+\[
+\boxed{
+|R_T|
+\le
+L\mathcal C_r\delta^r
++\frac D2
+\left(M+\frac{\alpha|c|}{\alpha-\gamma}\right)\delta^\alpha.
+} \tag{2.9}
+\]
+
+Consequently, for fixed \(u\),
+\[
+\boxed{
+\mu_\varepsilon-\mu_0
+=
+-\frac{2p_0c}{\sqrt u}
+\mathrm B\left(1-\frac{3\gamma}{2},\frac12\right)
+\varepsilon^{\gamma/2}
++\mathcal R_\varepsilon,
+} \tag{2.10}
+\]
+with
+\[
+|\mathcal R_\varepsilon|
+\le\frac{4p_0}{\sqrt u}|R_T|
++\frac{2\omega M_V}{3\sqrt3\,u}\sqrt\varepsilon.
+\]
+
+**Proof.** Insert \(H(t)=ct^\gamma+(H(t)-ct^\gamma)\) in (2.3). Extending the pure power to infinity gives
+\[
+\frac{\alpha}{2}\delta^\alpha
+\int_\delta^\infty
+\frac{t^{\gamma-\alpha-1}}{\sqrt{1-(\delta/t)^\alpha}}\,dt
+=\mathcal C_\gamma\delta^\gamma
+\]
+by \(z=(\delta/t)^\alpha\). On \(t\le1\), bound the error by \(Lt^r\) and use the same integral. On \(t\ge1\), the denominator is at least \(D^{-1}\), and
+\[
+|H(t)-ct^\gamma|\le M+|c|t^\gamma.
+\]
+Integrating these two powers gives (2.9). ∎
+
+### Critical: \(\gamma=2/3\)
+
+Assume
+\[
+|H(t)-ct^\alpha|\le Lt^{\alpha+\tau},
+\qquad 0<t\le1. \tag{2.11}
+\]
+Then
+\[
+\boxed{
+T_\delta
+=\frac{\alpha c}{2}\delta^\alpha\log(1/\delta)+R_T,
+} \tag{2.12}
+\]
+with
+\[
+\boxed{
+|R_T|
+\le
+\left[
+\frac{\alpha L}{2\tau}
++(|c|+L)\log2+\frac{MD}{2}
+\right]\delta^\alpha.
+} \tag{2.13}
+\]
+
+Therefore the requested coincident critical coefficient is
+\[
+\boxed{
+\mu_\varepsilon-\mu_0
+=
+-\frac{2p_0c}{3\sqrt u}\,
+\varepsilon^{1/3}\log(1/\varepsilon)
++\mathcal R_\varepsilon.
+} \tag{2.14}
+\]
+Its remainder is bounded by \(4p_0u^{-1/2}\) times (2.13), plus the density error in (2.2).
+
+**Proof.** In (2.3), first replace the denominator by \(1\) on \([\delta,1]\). The error from this replacement is at most
+\[
+(|c|+L)\delta^\alpha\log2,
+\]
+because
+\[
+\int_0^1\frac{(1-z)^{-1/2}-1}{z}\,dz=2\log2.
+\]
+The integral of the power-law error is at most
+\[
+\frac{\alpha L}{2}\delta^\alpha
+\int_\delta^1t^{\tau-1}\,dt
+\le\frac{\alpha L}{2\tau}\delta^\alpha.
+\]
+The tail \(t\ge1\) is bounded by \(MD\delta^\alpha/2\). Finally,
+\(\log(1/\delta)=\frac12\log(1/\varepsilon)\). ∎
+
+### Supercritical: \(2/3<\gamma\le1\)
+
+Only the absolute bound \(H_*(t)\le Ct^\gamma\), \(0<t\le1\), is needed. Let
+\[
+L_\alpha=\mathbb E[WR^{-\alpha}].
+\]
+This expectation exists absolutely, with
+\[
+\mathbb E[|W|R^{-\alpha}]
+\le M+\frac{\alpha C}{\gamma-\alpha}.
+\]
+
+Then
+\[
+\boxed{
+T_\delta=\frac12L_\alpha\delta^\alpha+R_T,
+} \tag{2.15}
+\]
+where
+\[
+\boxed{
+|R_T|
+\le
+\frac{\bar C}{2}
+\left(
+\frac{\gamma}{\gamma-\alpha}
++\frac{2\alpha}{2\alpha-\gamma}
+\right)\delta^\gamma.
+} \tag{2.16}
+\]
+Thus
+\[
+\boxed{
+\mu_\varepsilon-\mu_0
+=
+-\frac{2p_0}{\sqrt u}
+\mathbb E\!\left[
+V\operatorname{sign}(a)\mathbf1_{\{aB<0\}}
+|B/a|^{2/3}
+\right]\varepsilon^{1/3}
++\mathcal R_\varepsilon.
+} \tag{2.17}
+\]
+
+**Proof.** The elementary bounds
+\[
+\left|\Phi(z)-\frac12z^\alpha\right|
+\le
+\begin{cases}
+\frac12z^{2\alpha},&z\le1,\\
+\frac12z^\alpha,&z\ge1
+\end{cases}
+\]
+follow from
+\[
+1-\sqrt{1-x}-\frac x2
+=\frac{x^2}{2(1+\sqrt{1-x})^2},\quad 0\le x\le1.
+\]
+Split the expectation at \(R=\delta\). Layer-cake integration gives
+\[
+\mathbb E[|W|R^{-\alpha}\mathbf1_{\{R<\delta\}}]
+\le\frac{\bar C\gamma}{\gamma-\alpha}\delta^{\gamma-\alpha},
+\]
+and
+\[
+\mathbb E[|W|R^{-2\alpha}\mathbf1_{\{R\ge\delta\}}]
+\le\frac{2\alpha\bar C}{2\alpha-\gamma}\delta^{\gamma-2\alpha}.
+\]
+These prove (2.16). ∎
+
+**Further proved replacement for the moment premise.** The leading formula (2.17), with an \(o(\varepsilon^{1/3})\) remainder, only needs
+\[
+\mathbb E[|W||B/a|^{2/3}]<\infty.
+\]
+For an explicit power remainder, any \(r\in(2/3,4/3]\) gives
+\[
+\left|T_\delta-\tfrac12L_\alpha\delta^\alpha\right|
+\le\frac12\delta^r\mathbb E[|W||B/a|^r]. \tag{2.18}
+\]
+In particular, \(r=5/6\) gives the familiar \(\varepsilon^{5/12}\) remainder. That moment is sufficient for that remainder, but it is not necessary for the \(\varepsilon^{1/3}\) leading term.
+
+---
+
+# 3. Random \(U\): the additional term and its explicit remainder
+
+Assume now that \(U\) is independent of \((V,a,B)\), with \(1/2<\nu\le1\). Define
+\[
+\beta_\nu=\nu-\frac12,\qquad
+H_0=\mathbb E[V\operatorname{sign}(a)],
+\]
+\[
+C_\nu=\lambda^\nu\frac{\Gamma(3/2-\nu)}{\Gamma(3/2)},
+\qquad
+D_\nu=C_\nu Q_{2\nu}, \tag{3.1}
+\]
+and
+\[
+A_\nu=
+\frac{\lambda^{5/4}\Gamma(5/4)\Gamma(1/4)}
+{\Gamma(\nu)\Gamma(3/2)}. \tag{3.2}
+\]
+
+For \(0<r<1-2\nu/3\), set
+\[
+C_{\nu,r}
+=
+\lambda^\nu
+\frac{\Gamma(3(1-r)/2-\nu)}
+{\Gamma(3(1-r)/2)}. \tag{3.3}
+\]
+
+## Proved: complete coincident decomposition
+
+For every \(\varepsilon>0\),
+\[
+\boxed{
+\mu_\varepsilon-\mu_0
+=
+-4p_0mT_{\sqrt\varepsilon}
++H_0D_\nu\varepsilon^{\beta_\nu}
++R_\varepsilon.
+} \tag{3.4}
+\]
+For any \(r\) in the range above,
+\[
+\boxed{
+\begin{aligned}
+|R_\varepsilon|
+\le{}&
+|H_0|A_\nu\Omega_{5/2}\varepsilon^{3/4}\\
+&+2\Omega_{2\nu}\varepsilon^{\beta_\nu}
+\mathbb E\!\left[
+|W|\min\left\{
+C_\nu,\,
+C_{\nu,r}(\sqrt\varepsilon/R)^r
+\right\}
+\right].
+\end{aligned}
+} \tag{3.5}
+\]
+
+This remains valid without any inverse-\(a\) moment. The second expectation tends to zero by bounded convergence, so
+\[
+R_\varepsilon=o(\varepsilon^{\beta_\nu}). \tag{3.6}
+\]
+
+If \(H_*(t)\le Ct^\gamma\), \(0<t\le1\), choose
+\[
+0<r<\min\{\gamma,1-2\nu/3\}.
+\]
+Then the completely explicit power bound is
+\[
+\boxed{
+|R_\varepsilon|
+\le
+|H_0|A_\nu\Omega_{5/2}\varepsilon^{3/4}
++
+2C_{\nu,r}\Omega_{2\nu}
+\left(M+\frac{Cr}{\gamma-r}\right)
+\varepsilon^{\beta_\nu+r/2}.
+} \tag{3.7}
+\]
+
+### Proof
+
+Split \(p=p_0+q\). The \(p_0\) part is exactly the transform already proved.
+
+For the density-mass term, put
+\[
+\mathcal A_\varepsilon
+=\mathbb E_U\int p(s)K_{\varepsilon,U}(s)\,ds,
+\qquad \mathcal A_0=2p_0m.
+\]
+Substitution \(t=us^2/\varepsilon\) gives
+\[
+\begin{aligned}
+\mathcal A_\varepsilon-\mathcal A_0
+={}&
+\frac{\lambda^\nu\varepsilon^{\beta_\nu}}{\Gamma(\nu)}
+\int q(s)|s|^{-2\nu}\\
+&\qquad\times
+\int_0^\infty
+t^{\nu-1}(1+t)^{-3/2}
+e^{-\lambda\varepsilon t/s^2}\,dt\,ds.
+\end{aligned} \tag{3.8}
+\]
+Replacing the exponential by \(1\) gives \(D_\nu\varepsilon^{\beta_\nu}\).
+
+Use
+\[
+0\le1-e^{-x}\le x^d,\qquad 0<d\le1,
+\]
+with \(d=5/4-\nu\). The resulting \(s\)-weight is \(|s|^{-5/2}\), and the beta integral is
+\[
+\int_0^\infty t^{1/4}(1+t)^{-3/2}\,dt
+=\frac{\Gamma(5/4)\Gamma(1/4)}{\Gamma(3/2)}.
+\]
+Therefore
+\[
+\boxed{
+\left|\mathcal A_\varepsilon-\mathcal A_0
+-D_\nu\varepsilon^{\beta_\nu}\right|
+\le A_\nu\Omega_{5/2}\varepsilon^{3/4}.
+} \tag{3.9}
+\]
+
+It remains to bound the density correction multiplied by the sign disagreement. On \(\{aB<0\}\),
+\[
+|\operatorname{sign}(B+ak)-\operatorname{sign}(a)|
+\le2\min\{1,(|B/a|/k)^r\}.
+\]
+It is zero off that event.
+
+Dropping \(e^{-\lambda u}\) in the Gamma integral gives
+\[
+\mathbb E_UK_{\varepsilon,U}(s)
+\le C_\nu\varepsilon^{\beta_\nu}|s|^{-2\nu},
+\]
+and
+\[
+\mathbb E_UK_{\varepsilon,U}(s)^{1-r}
+\le C_{\nu,r}\varepsilon^{\beta_\nu+r/2}|s|^{-2\nu}.
+\]
+The condition \(r<1-2\nu/3\) is exactly the second beta-integrability condition. Apply both estimates, take their minimum, and integrate against \(|q|\). This gives (3.5).
+
+Finally,
+\[
+\mathbb E[|W|R^{-r}]
+\le M+\frac{Cr}{\gamma-r},
+\]
+which proves (3.7). ∎
+
+## Proved consequences for the rate
+
+Insert the appropriate leading expression for \(T_\delta\) from §2 into (3.4). A bound for the resulting remainder is
+\[
+4p_0m\,|R_T|+\text{the right side of (3.5) or (3.7)}. \tag{3.10}
+\]
+
+Thus, subject to the stated ratio-tail hypotheses and a nonzero leading coefficient, the competing powers are
+\[
+\boxed{
+\min\left\{\frac13,\frac\gamma2,\nu-\frac12\right\}.
+} \tag{3.11}
+\]
+
+The logarithm occurs at \(\gamma=2/3\). It determines the leading order only when its term is not dominated by a nonzero smaller-power density term.
+
+In particular:
+
+- For regular \(a\), \(1/2<\nu<5/6\), and \(H_0D_\nu\ne0\), the leading order is \(\varepsilon^{\nu-1/2}\).
+- For regular \(a\), \(5/6<\nu\le1\), and a nonzero nonlinear coefficient, it is \(\varepsilon^{1/3}\).
+- At \(\nu=5/6\), the ordinary \(\varepsilon^{1/3}\) coefficients add:
+  \[
+  -2p_0m\,\mathbb E[W|B/a|^{2/3}]+H_0D_{5/6}.
+  \]
+  Equality of powers creates no logarithm.
+- At \(\gamma=2/3\), the coincident logarithmic coefficient is
+  \[
+  \boxed{-\frac{2p_0m}{3}\,c.} \tag{3.12}
+  \]
+
+Under the absolute ratio-tail bound, the remainder from the density–sign interaction can always be made smaller than the nonlinear leading scale. Indeed, with
+\[
+b_*=\min(1/3,\gamma/2),
+\]
+one can choose
+\[
+\max\{0,2b_*-2\beta_\nu\}<r<
+\min\{\gamma,1-2\nu/3\}.
+\]
+This interval is nonempty because \(\nu>1/2\). Thus if \(H_0D_\nu=0\) but the nonlinear coefficient is nonzero, the nonlinear rate still holds.
+
+At \(\nu=1\),
+\[
+D_1=2\lambda Q_2,
+\]
+so the density contribution is
+\[
+2\lambda H_0Q_2\sqrt\varepsilon.
+\]
+**There is no logarithm at \(\nu=1\).** A logarithm obtained by integrating the coarse bound \(\sqrt\varepsilon/U\) is an artifact of that bound.
+
+For integer \(d_v\), the interval \(1/2<\nu=d_v/2\le1\) contains only \(d_v=2\), hence \(\nu=1\).
+
+---
+
+# 4. Independent gain
+
+Here assume that \(U_H,U_1\) are mutually independent and independent of \((V,a,b)\), with the same Gamma law for simplicity. Independence of the two \(s\)-integrals alone would not justify the following factorization if \(U_H,U_1\) were correlated.
+
+Write
+\[
+\mu_\varepsilon^{\mathrm{ind}}
+=\mathcal A_\varepsilon\mathcal B_\varepsilon,
+\]
+where
+\[
+\mathcal A_\varepsilon
+=\mathbb E_{U_H}\int p(s)K_{\varepsilon,U_H}(s)\,ds,
+\]
+\[
+\mathcal B_\varepsilon
+=\mathbb E\left[V\int p(s)\operatorname{sign}
+(B+aK_{\varepsilon,U_1}(s))\,ds\right].
+\]
+For sign assume \(\Pr(b=0)=0\). For Adam, \(B=b+Z_\eta\) automatically has no atom at zero.
+
+Set
+\[
+\mathcal B_0=\mathbb E[V\operatorname{sign}(B)]
+=\mathbb E[V\psi(b)].
+\]
+
+On \(\{aB<0\}\), define
+\[
+Q=|B/a|,\qquad
+F(t)=\mathbb E[W\mathbf1_{\{Q\le t\}}],
+\qquad
+F_*(t)=\mathbb E[|W|\mathbf1_{\{Q\le t\}}].
+\]
+
+## Proved: exact independent reduction
+
+\[
+\boxed{
+\mathcal B_\varepsilon-\mathcal B_0
+=2\mathbb E_{U_1,s}F(K_{\varepsilon,U_1}(s)).
+} \tag{4.1}
+\]
+Equivalently,
+\[
+\mathcal B_\varepsilon-\mathcal B_0
+=2\mathbb E[W\,P_s(r_\varepsilon(Q,U_1))], \tag{4.2}
+\]
+where
+\[
+P_s(r)=\Pr(|s|\le r)
+\]
+and
+\[
+\boxed{
+r_\varepsilon(q,u)
+=
+\varepsilon^{1/3}u^{-1/2}q^{-1/3}
+\sqrt{\bigl(1-(\sqrt\varepsilon q)^{2/3}\bigr)_+}.
+} \tag{4.3}
+\]
+
+The proof is the identity
+\[
+\operatorname{sign}(B+aK)-\operatorname{sign}(B)
+=2\operatorname{sign}(a)\mathbf1_{\{aB<0,K>|B/a|\}},
+\]
+followed by solving \(K>q\). Equality sets have zero \(s\)-measure.
+
+This explains the different threshold: the disagreement interval has macroscopic width when \(|B/a|\) is of order \(\varepsilon\), rather than \(\sqrt\varepsilon\).
+
+Define, for \(0\le j<1\),
+\[
+P_j=\int_{\mathbb R}p(s)|s|^{-j}\,ds.
+\]
+The explicit bound
+\[
+P_j\le
+\frac{2(p_0+L_ph^2)h^{1-j}}{1-j}+h^{-j} \tag{4.4}
+\]
+follows from (1.1).
+
+Also put
+\[
+C_s=\max\{2(p_0+L_ph^2),h^{-1}\}.
+\]
+Then
+\[
+P_s(r)\le C_sr,\qquad r>0. \tag{4.5}
+\]
+
+---
+
+## 4.1. Proved subcritical formula: \(0<\kappa<1/3\)
+
+Here \(\kappa\) is the exponent of \(F\); under the transfer conditions in §6, \(\kappa=\gamma'\).
+
+Assume
+\[
+|F(t)-ct^\kappa|\le Lt^{\kappa+\tau},
+\qquad 0<t\le1. \tag{4.6}
+\]
+Choose
+\[
+0<\zeta<\min\{\tau,1/3-\kappa\},\qquad q_*=\kappa+\zeta,
+\qquad D_I=\max(L,M+|c|).
+\]
+Then
+\[
+\boxed{
+\mathcal B_\varepsilon-\mathcal B_0
+=
+2c\,m_{3\kappa/2}P_{3\kappa}\varepsilon^\kappa
++R_B,
+} \tag{4.7}
+\]
+with
+\[
+\boxed{
+|R_B|
+\le
+2\varepsilon^{q_*}
+\left[
+D_I m_{3q_*/2}P_{3q_*}
++|c|m_{3\kappa/2+\zeta}P_{3\kappa+2\zeta}
+\right].
+} \tag{4.8}
+\]
+Every displayed moment is finite for \(\nu>1/2\).
+
+### Proof
+
+The hypothesis and \(|F|\le M\) imply globally
+\[
+|F(t)-ct^\kappa|\le D_It^{q_*}.
+\]
+Also
+\[
+K_{\varepsilon,u}(s)\le\varepsilon u^{-3/2}|s|^{-3}.
+\]
+This bounds the error in replacing \(F(K)\) by \(cK^\kappa\).
+
+Next,
+\[
+K^\kappa
+=
+\varepsilon^\kappa u^{-3\kappa/2}|s|^{-3\kappa}
+\left(1+\frac{\varepsilon}{us^2}\right)^{-3\kappa/2}.
+\]
+Because \(3\kappa/2<1\),
+\[
+0\le1-(1+x)^{-3\kappa/2}\le\min(1,x)\le x^\zeta.
+\]
+The second term of (4.8) follows. Multiply by \(2\) from (4.1). ∎
+
+The coefficient depends on the full density through \(P_{3\kappa}\), not only on \(p_0\).
+
+---
+
+## 4.2. Proved critical formula: \(\kappa=1/3\)
+
+Assume (4.6) with \(\kappa=1/3\). Put
+\[
+\beta=\frac13+\tau,\qquad D_I=\max(L,M+|c|),
+\]
+\[
+C_p=2p_0(1+|\log h|)+\frac43L_ph^2+h^{-1},
+\]
+\[
+L_U=\mathbb E[U^{-1/2}|\log U|].
+\]
+Then, for \(0<\varepsilon\le1/8\),
+\[
+\boxed{
+\mathcal B_\varepsilon-\mathcal B_0
+=
+\frac{4cp_0m}{3}\,
+\varepsilon^{1/3}\log(1/\varepsilon)+R_B,
+} \tag{4.9}
+\]
+where
+\[
+\boxed{
+|R_B|\le C_{\mathrm{crit}}\varepsilon^{1/3},
+} \tag{4.10}
+\]
+with
+\[
+\boxed{
+C_{\mathrm{crit}}
+=
+\left[
+2|c|C_p+3|c|C_s
++2D_IC_s\frac{3\beta}{3\beta-1}
+\right]m
++4|c|p_0L_U.
+} \tag{4.11}
+\]
+For a Gamma-moment-only bound, any \(0<d<\nu-1/2\) gives
+\[
+L_U\le\frac{m_{1/2-d}+m_{1/2+d}}d. \tag{4.12}
+\]
+
+### Proof
+
+Let \(f_0(t)=c\min(t^{1/3},1)\). Then
+\[
+|F(t)-f_0(t)|\le D_I\min(t^\beta,1).
+\]
+For \(k>1\), (4.5) and layer cake give
+\[
+\mathbb E_s\min\{(r/|s|)^k,1\}
+=kr^k\int_r^\infty P_s(t)t^{-k-1}\,dt
+\le C_s\frac{k}{k-1}r.
+\]
+Thus
+\[
+\mathbb E_s\min(K_{\varepsilon,u}^\beta,1)
+\le C_s\frac{3\beta}{3\beta-1}
+\varepsilon^{1/3}u^{-1/2}. \tag{4.13}
+\]
+
+Put
+\[
+R=\varepsilon^{1/3}u^{-1/2},\qquad d^2=\varepsilon/u.
+\]
+Then \(K^{1/3}=R/\sqrt{s^2+d^2}\). The capped functions
+\[
+\min(R/|s|,1),\qquad
+\min(R/\sqrt{s^2+d^2},1)
+\]
+agree for
+\[
+|s|\le R\sqrt{1-\varepsilon^{1/3}}\ge R/\sqrt2.
+\]
+Outside that interval their difference is at most \(Rd^2/(2|s|^3)\). Since
+\[
+\mathbb E[|s|^{-3}\mathbf1_{\{|s|\ge r\}}]
+\le\frac32C_sr^{-2},
+\]
+their integrated difference is at most \(\frac32C_sR\).
+
+Finally define
+\[
+J(R)=\mathbb E_s\min(R^{-1},|s|^{-1}).
+\]
+For \(R\le h\), direct splitting at \(R\) and \(h\), followed by (1.1), gives
+\[
+|J(R)-2p_0\log(1/R)|\le C_p.
+\]
+For \(R>h\), use \(J(R)\le R^{-1}\). Together,
+\[
+|J(R)-2p_0\log(1/R)|
+\le C_p+2p_0\log_+R. \tag{4.14}
+\]
+Now
+\[
+2p_0\log(1/R)
+=\frac{2p_0}{3}\log(1/\varepsilon)+p_0\log u,
+\]
+and, for \(\varepsilon\le1\),
+\[
+\log_+R\le\tfrac12\log_+(1/u).
+\]
+Average \(RJ(R)\), include the preceding two errors, and multiply by \(2\) from (4.1). This gives (4.9)–(4.11).
+
+Inequality (4.12) follows from
+\[
+|\log u|\le(u^d+u^{-d})/d.
+\]
+∎
+
+---
+
+## 4.3. Proved supercritical formula: \(\kappa>1/3\)
+
+Assume
+\[
+F_*(t)\le Ct^\kappa,\qquad 0<t\le1.
+\]
+For \(r<\kappa\), define
+\[
+T_r=\mathbb E[|W|Q^{-r}]
+\le M+\frac{Cr}{\kappa-r}. \tag{4.15}
+\]
+Let
+\[
+L_{1/3}=\mathbb E[WQ^{-1/3}].
+\]
+Choose
+\[
+1<\theta<\min\{3,2\nu,3\kappa\},
+\]
+and put
+\[
+D_\theta=
+\max\left\{
+\frac{2L_p}{3}h^{3-\theta},
+\ h^{-\theta}+2p_0h^{1-\theta}
+\right\}.
+\]
+Then
+\[
+\boxed{
+\mathcal B_\varepsilon-\mathcal B_0
+=4p_0mL_{1/3}\varepsilon^{1/3}+R_B,
+} \tag{4.16}
+\]
+with
+\[
+\boxed{
+|R_B|
+\le
+2D_\theta m_{\theta/2}T_{\theta/3}\varepsilon^{\theta/3}
++4p_0mM\varepsilon^{1/2}.
+} \tag{4.17}
+\]
+
+### Proof
+
+For every \(r>0\),
+\[
+|P_s(r)-2p_0r|\le D_\theta r^\theta.
+\]
+For \(r\le h\), integrate (1.1); for \(r>h\), use
+\(|P_s(r)-2p_0r|\le1+2p_0r\).
+
+Let
+\[
+r_\infty=\varepsilon^{1/3}u^{-1/2}q^{-1/3}.
+\]
+Formula (4.3) gives
+\[
+0\le r_\infty-r_\varepsilon
+\le\varepsilon^{1/2}u^{-1/2}.
+\]
+Indeed, writing \(z=\sqrt\varepsilon q\), the difference is
+\[
+\sqrt\varepsilon\,u^{-1/2}z^{-1/3}\Phi(z),
+\]
+and \(z^{-1/3}\Phi(z)\le1\).
+
+Apply these two bounds to (4.2). ∎
+
+**Further proved replacement.** The coefficient in (4.16), with an \(o(\varepsilon^{1/3})\) remainder, only requires \(T_{1/3}<\infty\). To see this, divide (4.2) by \(\varepsilon^{1/3}\), use
+\[
+P_s(r)/r\longrightarrow2p_0,
+\]
+and dominate by
+\[
+2C_sU^{-1/2}|W|Q^{-1/3}.
+\]
+The higher moment in (4.17) is needed only for that explicit power remainder.
+
+---
+
+## 4.4. Proved bounds under mere comparability
+
+Suppose
+\[
+F_*(t)\le C\min(t^\kappa,1),\qquad t>0.
+\]
+Then:
+
+\[
+|\mathcal B_\varepsilon-\mathcal B_0|
+\le
+2C m_{3\kappa/2}P_{3\kappa}\varepsilon^\kappa,
+\qquad \kappa<1/3; \tag{4.18}
+\]
+
+\[
+|\mathcal B_\varepsilon-\mathcal B_0|
+\le
+2CC_s\frac{3\kappa}{3\kappa-1}m\varepsilon^{1/3},
+\qquad \kappa>1/3; \tag{4.19}
+\]
+
+and, at \(\kappa=1/3\),
+\[
+\begin{aligned}
+|\mathcal B_\varepsilon-\mathcal B_0|
+\le{}&
+2CC_s\varepsilon^{1/3}
+\left[
+m\left(1+\frac13\log(1/\varepsilon)
++\log_+(1/C_s)\right)\right.\\
+&\hspace{38mm}\left.
++\frac12\mathbb E(U^{-1/2}\log_+U)
+\right].
+\end{aligned} \tag{4.20}
+\]
+
+The first two follow from the preceding power and layer-cake estimates. For the third, use
+\[
+\mathbb E_s\min(R/|s|,1)
+\le C_sR[1+\log_+(1/(C_sR))].
+\]
+
+These orders are also lower bounds under noncancellation. Specifically, assume \(W\ge0\), \(F(t)\ge ct^\kappa\) for \(0<t\le1\), and choose \(h\le1\) so that \(p\ge p_0/2\) on \([-h,h]\). Let
+\[
+\pi=\Pr(1\le U_1\le2)>0.
+\]
+Then explicit lower bounds are
+\[
+\mathcal B_\varepsilon-\mathcal B_0\ge
+\begin{cases}
+c p_0\pi\,3^{-3\kappa/2}h^{1-3\kappa}\varepsilon^\kappa,
+&\kappa<1/3,\ \varepsilon\le h^3/8,\\[1mm]
+\displaystyle
+\frac{cp_0\pi}{3\sqrt3}\,
+\varepsilon^{1/3}\log(1/\varepsilon),
+&\kappa=1/3,\ \varepsilon\le h^6,\\[2mm]
+2cp_0\pi\,27^{-\kappa}\varepsilon^{1/3},
+&\kappa>1/3,\ \varepsilon\le(h/2)^3.
+\end{cases} \tag{4.21}
+\]
+For the three lines, restrict respectively to
+\[
+h/2\le|s|\le h,\qquad
+\varepsilon^{1/3}\le|s|\le h,\qquad
+\varepsilon^{1/3}\le|s|\le2\varepsilon^{1/3},
+\]
+and \(1\le U_1\le2\), then apply (4.1). The bounds on \(K\) are respectively
+\[
+K\ge\frac{\varepsilon}{3^{3/2}h^3},\qquad
+K^{1/3}\ge\frac{\varepsilon^{1/3}}{\sqrt3|s|},
+\qquad K\ge1/27,
+\]
+while \(K\le1\) on each chosen region. These prove (4.21).
+
+---
+
+# 5. Combining the independent terms, and what Adam changes
+
+## Proved: complete independent remainder
+
+From (3.9),
+\[
+\mathcal A_\varepsilon
+=\mathcal A_0+a_\varepsilon+r_A,
+\qquad
+\mathcal A_0=2p_0m,
+\qquad
+a_\varepsilon=D_\nu\varepsilon^{\nu-1/2},
+\]
+with
+\[
+|r_A|\le A_\nu\Omega_{5/2}\varepsilon^{3/4}.
+\]
+
+Let \(b_\varepsilon\) be the leading inner term from (4.7), (4.9), or (4.16), and let \(E_B\) denote its displayed remainder bound. Then
+\[
+\boxed{
+\mu_\varepsilon^{\mathrm{ind}}-\mathcal A_0\mathcal B_0
+=
+\mathcal A_0b_\varepsilon+\mathcal B_0a_\varepsilon
++R_{\mathrm{ind}},
+} \tag{5.1}
+\]
+where, putting \(E_A=A_\nu\Omega_{5/2}\varepsilon^{3/4}\),
+\[
+\boxed{
+|R_{\mathrm{ind}}|
+\le
+\mathcal A_0E_B+|\mathcal B_0|E_A
++(|a_\varepsilon|+E_A)(|b_\varepsilon|+E_B).
+} \tag{5.2}
+\]
+This follows simply by multiplying the two expansions.
+
+Consequently, provided the leading coefficient does not vanish or cancel, the independent sign gain has power
+\[
+\boxed{\min\{\nu-1/2,\ 1/3,\ \kappa\}.} \tag{5.3}
+\]
+At \(\kappa=1/3\), the full gain’s logarithmic coefficient is
+\[
+\boxed{
+\frac{8cp_0^2m^2}{3}.
+} \tag{5.4}
+\]
+For different laws of \(U_H,U_1\), replace \(m^2\) by
+\(\mathbb E U_H^{-1/2}\mathbb E U_1^{-1/2}\).
+
+At equality of two nonlogarithmic powers, their coefficients add. At simultaneous criticality \(\kappa=1/3,\nu=5/6\), a nonzero logarithmic term dominates the density term of the same power.
+
+## Proved: fixed Adam damping removes the independent small-\(b\) singularity
+
+For every \(0<r<1\), uniformly in \(b\),
+\[
+\boxed{
+\mathbb E_{Z_\eta}|b+Z_\eta|^{-r}
+\le\frac{2-r}{1-r}\eta^{-r}.
+} \tag{5.5}
+\]
+Indeed, \(f_\eta\le1/(2\eta)\). Integrating this bound on \(|b+Z_\eta|\le\eta\), and using \(|b+Z_\eta|^{-r}\le\eta^{-r}\) outside, proves (5.5).
+
+It follows that
+\[
+\mathbb E[|W||a/B|^r]
+\le
+\frac{2-r}{1-r}\eta^{-r}
+\mathbb E[|V||a|^r]. \tag{5.6}
+\]
+
+Thus, if
+\[
+\mathbb E[|V||a|^{1/3}]<\infty,
+\]
+the independent Adam inner gain always satisfies
+\[
+\boxed{
+\mathcal B_\varepsilon-\mathcal B_0
+=
+4p_0m\,
+\mathbb E\!\left[
+V\operatorname{sign}(a)\mathbf1_{\{a(b+Z_\eta)<0\}}
+\left|\frac a{b+Z_\eta}\right|^{1/3}
+\right]\varepsilon^{1/3}
++o(\varepsilon^{1/3}).
+} \tag{5.7}
+\]
+This holds regardless of the original small-ball exponent of \(b\).
+
+For an explicit remainder, choose
+\[
+1<\theta<\min(3,2\nu)
+\]
+and assume \(\mathbb E[|V||a|^{\theta/3}]<\infty\). Use (4.17) with
+\[
+T_{\theta/3}
+\le
+\frac{2-\theta/3}{1-\theta/3}
+\eta^{-\theta/3}\mathbb E[|V||a|^{\theta/3}].
+\]
+
+Therefore anomalous independent powers caused solely by small \(b\) are a **sign-descent phenomenon at fixed \(\eta>0\)**. Heavy \(a\) can still invalidate the needed moments. These bounds are not uniform as \(\eta\downarrow0\).
+
+---
+
+# 6. Translating the requested small-ball assumptions
+
+## Proved: sufficient conditions for the coincident upper rates
+
+Suppose, with a uniform constant,
+\[
+\Pr(|a|\le t\mid b)\le C_at^\gamma,\qquad t>0.
+\]
+For sign, if \(\mathbb E|b|^\gamma<\infty\), then
+\[
+\boxed{
+H_*(t)\le M_VC_a\mathbb E|b|^\gamma\,t^\gamma.
+} \tag{6.1}
+\]
+For Adam the same statement holds with \(b+Z_\eta\), because the added noise is conditionally independent of \(a,V\) given \(b\):
+\[
+H_*(t)\le M_VC_a\mathbb E|b+Z_\eta|^\gamma\,t^\gamma. \tag{6.2}
+\]
+For \(\gamma<1\), (1.6) gives
+\[
+\mathbb E|b+Z_\eta|^\gamma
+\le\mathbb E|b|^\gamma+\eta^\gamma
+\Gamma(\gamma+1)\Gamma(1-\gamma).
+\]
+At \(\gamma=1\), use any exponent in \((2/3,1)\) instead, since
+\[
+\min(1,C_at)\le(C_at)^r,\qquad 0<r<1.
+\]
+
+A small-ball estimate stated only on \(t\le t_0\) extends to all \(t>0\) by replacing \(C_a\) with \(\max(C_a,t_0^{-\gamma})\).
+
+## Proved: the signed coefficient requires one-sided weighted information
+
+For example, suppose
+\[
+\mathbb E[V\mathbf1_{\{0<\pm a\le x\}}\mid b]
+=c_\pm(b)x^\gamma+\text{error},
+\]
+with an error bounded by \(L_\pm(b)x^{\gamma+\tau}\) for all \(x>0\). Then the coincident signed coefficient is
+\[
+\boxed{
+c_C=
+\mathbb E\!\left[
+|B|^\gamma
+\left(
+\mathbf1_{\{B<0\}}c_+(b)
+-\mathbf1_{\{B>0\}}c_-(b)
+\right)
+\right].
+} \tag{6.3}
+\]
+The error constant in (2.7) is bounded by
+\[
+\mathbb E\!\left[
+|B|^{\gamma+\tau}(L_+(b)+L_-(b))
+\right].
+\]
+Both statements follow by substituting \(x=t|B|\) and conditioning on \(b,Z_\eta\).
+
+In particular, at \(\gamma=2/3\), the requested critical coefficient is
+\[
+-\frac{2p_0m}{3}\,c_C.
+\]
+The probability of \(|a|\le t\) alone does not determine \(c_C\).
+
+## Proved: sufficient conditions for the independent sign upper rates
+
+If \(a,b\) are independent,
+\[
+\Pr(|b|\le t)\le C_bt^{\gamma'},\qquad
+\mathbb E|a|^{\gamma'}<\infty,
+\]
+then
+\[
+\boxed{
+F_*(t)\le M_VC_b\mathbb E|a|^{\gamma'}\,t^{\gamma'}.
+} \tag{6.4}
+\]
+Thus \(\kappa=\gamma'\) in the independent bounds.
+
+A uniform conditional bound on \(\Pr(|b|\le t\mid a)\) also suffices. Alternatively, if \(|a|\le A\), no independence is needed:
+\[
+F_*(t)\le M_V\Pr(|b|\le At).
+\]
+
+As in the coincident case, an asymptotic coefficient requires a signed tail limit, namely
+\[
+c_I=\lim_{t\downarrow0}
+t^{-\gamma'}
+\mathbb E\!\left[
+V\operatorname{sign}(a)
+\mathbf1_{\{aB<0,\ |B|\le t|a|\}}
+\right]. \tag{6.5}
+\]
+
+## Proved Gaussian specialization
+
+For a nondegenerate jointly Gaussian pair, \(|\rho|<1\),
+\[
+a\mid b\sim
+N\left(\rho\frac{\sigma_a}{\sigma_b}b,\,
+\sigma_a^2(1-\rho^2)\right).
+\]
+Completing the square in the joint Gaussian density gives this conditional law. Hence
+\[
+\Pr(|a|\le t\mid b)
+\le
+\frac{\sqrt{2/\pi}}{\sigma_a\sqrt{1-\rho^2}}\,t. \tag{6.6}
+\]
+Thus the conditional exponent is \(\gamma=1\). The cases \(\gamma<1\) necessarily replace the nondegenerate Gaussian assumption on \(a\).
+
+For sign, the preceding \(\gamma=1\) ratio bound applies. For Adam, any \(r<1\) applies after (6.2). In particular, choosing \(r=5/6\) yields an explicit \(\varepsilon^{5/12}\) flat-density remainder. For \(\nu>1\), averaging (2.2) adds only
+\[
+\frac{2\omega M_V}{3\sqrt3}\,
+\mathbb E U^{-1}\sqrt\varepsilon.
+\]
+For \(\nu\le1\), use §3 instead.
+
+---
+
+# 7. Proved counterexamples to the literal targets
+
+## 7.1. The gain may vanish identically
+
+Let \(V=1\) and let \((a,b)\) be any centered jointly Gaussian pair. Its law is invariant under
+\[
+(a,b)\mapsto(-a,-b).
+\]
+Both sign and damped Adam are odd. Therefore
+\[
+\mu_\varepsilon=\mu_0=0
+\]
+for every \(\varepsilon\). The independent gain also vanishes.
+
+Thus no universal nonzero \(\Theta\)-rate follows from an absolute small-ball exponent.
+
+## 7.2. Even without signed cancellation, opposite-sign information is necessary
+
+Take sign descent,
+\[
+p(s)=\tfrac12\mathbf1_{\{|s|\le1\}},\qquad
+V=1,\qquad b=1,
+\]
+and \(a>0\) with \(\Pr(a<t)=t^\gamma\), \(0<t<1\). Here \(p_0=1/2\), \(\omega=1\), and \(p\) is \(C^\infty\) near zero.
+
+Since \(\operatorname{sign}(b+aK)=1\),
+\[
+\mu_\varepsilon=\frac1{\sqrt{u+\varepsilon}},
+\qquad \mu_0=\frac1{\sqrt u}.
+\]
+Exactly,
+\[
+\mu_\varepsilon-\mu_0
+=
+-\frac{\varepsilon}
+{\sqrt u\sqrt{u+\varepsilon}
+(\sqrt{u+\varepsilon}+\sqrt u)}
+\sim-\frac{\varepsilon}{2u^{3/2}}.
+\]
+The exponent is \(1\), independently of \(\gamma\).
+
+## 7.3. A uniform conditional small-\(a\) exponent does not control heavy \(b\)
+
+Let \(a\sim\mathrm{Unif}(0,1)\), independently of \(X\ge1\) with
+\[
+\Pr(X>x)=x^{-\kappa},\qquad 0<\kappa<2/3,
+\]
+and set \(b=-X,V=1\). Then
+\[
+\Pr(a<t\mid b)=t,
+\]
+but
+\[
+\Pr(a/X<t)
+=\frac{t^\kappa-\kappa t}{1-\kappa},
+\qquad 0<t<1.
+\]
+Formula (2.10) gives a nonzero \(\varepsilon^{\kappa/2}\) term, despite the amplitude exponent \(\gamma=1\).
+
+There need not be any polynomial rate at all. With the same \(a,p,V\), fixed \(u=1\), and
+\[
+\Pr(X>x)=\frac1{1+\log x},\qquad x\ge1,
+\]
+the event \(X\ge1/\sqrt\varepsilon\) forces the sign to be negative everywhere. Hence
+\[
+\mu_0-\mu_\varepsilon
+\ge
+\frac{2}
+{\sqrt{1+\varepsilon}\,[1+\log(1/\sqrt\varepsilon)]}.
+\]
+This is not \(O(\varepsilon^r)\) for any \(r>0\).
+
+## 7.4. Marginal small \(b\) does not control heavy \(a\), even under independence
+
+Let \(b\in(0,1)\) have CDF \(t^{\gamma'}\). Independently, let \(A\ge1\) satisfy
+\[
+\Pr(A>x)=x^{-\kappa},\qquad
+0<\kappa<\min(\gamma',1/3),
+\]
+and set \(a=-A\). Then
+\[
+\Pr(|b/a|\le t)
+=
+\frac{\gamma'}{\gamma'-\kappa}t^\kappa
+-\frac{\kappa}{\gamma'-\kappa}t^{\gamma'}.
+\]
+The independent inner correction has order \(\varepsilon^\kappa\), not the rate predicted from \(\gamma'\).
+
+## 7.5. Mere \(\asymp\) does not determine the critical coefficient
+
+Here is a stronger critical statement, which also proves the obstruction.
+
+**Proved.** If
+\[
+H(t)=t^\alpha L(t),\qquad |L(t)|\le C,\quad 0<t\le1,
+\]
+then
+\[
+\boxed{
+\left|
+T_\delta-\frac{\alpha}{2}\delta^\alpha
+\int_\delta^1L(t)\frac{dt}{t}
+\right|
+\le
+\left(C\log2+\frac{MD}{2}\right)\delta^\alpha.
+} \tag{7.1}
+\]
+This is precisely the denominator-replacement argument used in proving (2.13).
+
+Therefore the critical coefficient is controlled by a **logarithmic Cesàro average** of the normalized signed tail. A pointwise limit is sufficient but not necessary.
+
+For a concrete failure, let \(a>0\) have CDF
+\[
+H(t)=t^{2/3}
+\left[
+1+\frac14\sin\bigl(\log\log(e/t)\bigr)
+\right],
+\qquad 0<t\le1,
+\]
+and take \(b=-1,V=1\). This is a valid CDF: its derivative is at least
+\[
+t^{-1/3}\left(\frac23\frac34-\frac14\right)
+=\frac14t^{-1/3}>0.
+\]
+It is comparable to \(t^{2/3}\).
+
+Put \(L_\delta=\log(e/\delta)\). Equation (7.1) and
+\[
+\int_1^L\sin(\log x)\,dx
+=\frac L2(\sin\log L-\cos\log L)+\frac12
+\]
+give
+\[
+\frac{T_\delta}{\delta^{2/3}\log(1/\delta)}
+=
+\frac13\left[
+1+\frac18(\sin\log L_\delta-\cos\log L_\delta)
+\right]+o(1).
+\]
+There is no limiting critical coefficient.
+
+Thus your \(\asymp t^{2/3}\) assumption can give a sharp order under noncancellation, but cannot give a single coefficient. A signed tail limit gives an \(o(\varepsilon^{1/3}\log(1/\varepsilon))\) remainder; the quantitative hypothesis (2.11) gives the stronger \(O(\varepsilon^{1/3})\) remainder.
+
+---
+
+# 8. Sharp examples and further extensions
+
+## Proved: the square-amplitude example
+
+Let \(X\sim\mathrm{Unif}(-1,1)\), \(a=X^2\), \(b=-1,V=1\). Then
+\[
+H(t)=\sqrt t,\qquad 0<t<1.
+\]
+For fixed \(u\),
+\[
+\boxed{
+\mu_\varepsilon-\mu_0
+=
+-\frac{2p_0}{\sqrt u}
+\mathrm B\left(\frac14,\frac12\right)\varepsilon^{1/4}
++O(\varepsilon^{1/3}),
+} \tag{8.1}
+\]
+with an explicit remainder from (2.9), taking \(L=0\).
+
+Likewise, \(a=X^{3/2}\) with \(X\sim\mathrm{Unif}(0,1)\) gives \(H(t)=t^{2/3}\), realizing the critical logarithm with coefficient \(-2p_0/(3\sqrt u)\).
+
+## Proved: sharpness of the small-\(U\) transition within the Gaussian setting
+
+Take
+\[
+p(s)=\tfrac12\mathbf1_{\{|s|\le1\}}.
+\]
+Then
+\[
+Q_{2\nu}=-\frac1{2\nu-1},
+\qquad D_\nu<0.
+\]
+Let \(a,b\) be independent nondegenerate centered Gaussians and \(V=\operatorname{sign}(a)\). Then \(H_0=1\), and
+\[
+W=\mathbf1_{\{ab<0\}}\ge0.
+\]
+The ordinary nonlinear coefficient is strictly negative and finite. The density coefficient is also strictly negative, so no cancellation occurs. Therefore the rates
+\[
+\varepsilon^{\min(1/3,\nu-1/2)}
+\]
+are attained.
+
+At \(\nu=1\), the density correction for this example is
+\[
+-2\lambda\sqrt\varepsilon+O(\varepsilon^{3/4}),
+\]
+again with no logarithm.
+
+## Proved extension to \(1/2<\nu<3/2\)
+
+The Gamma decomposition extends to every \(1/2<\nu<3/2\). Replace the mass remainder in (3.9) by, for any
+\[
+0<d\le1,\qquad \nu+d<3/2,
+\]
+\[
+\boxed{
+\begin{aligned}
+\left|\mathcal A_\varepsilon-\mathcal A_0
+-D_\nu\varepsilon^{\nu-1/2}\right|
+\le{}&
+\frac{\lambda^{\nu+d}\Gamma(\nu+d)\Gamma(3/2-\nu-d)}
+{\Gamma(\nu)\Gamma(3/2)}\\
+&\times\Omega_{2\nu+2d}\,
+\varepsilon^{\nu-1/2+d}.
+\end{aligned}
+} \tag{8.2}
+\]
+The proof is (3.8) with \(1-e^{-x}\le x^d\). The density–sign remainder remains valid for \(0<r<1-2\nu/3\).
+
+## Proved exact characterization without Gamma or inverse-moment assumptions
+
+For any independent positive \(U\) with \(\mathbb E U^{-1/2}<\infty\), define
+\[
+\mathcal A_\varepsilon=\mathbb E_U\int pK_{\varepsilon,U},
+\qquad
+\mathcal A_0=2p_0\mathbb E U^{-1/2}.
+\]
+Then the coincident gain satisfies the exact identity
+\[
+\boxed{
+\mu_\varepsilon-\mu_0
+=
+H_0(\mathcal A_\varepsilon-\mathcal A_0)
+-2\mathbb E_{U,s}\!\left[
+K_{\varepsilon,U}(s)
+H\!\left(K_{\varepsilon,U}(s)^{-1}\right)
+\right],
+} \tag{8.3}
+\]
+where \(s\) is integrated with density \(p\). The independent inner gain satisfies the exact identity (4.1).
+
+These identities follow directly from the sign-disagreement events. They identify the statistics an engine actually needs:
+
+- the signed small-\(|a/B|\) tail for the coincident gain;
+- the signed small-\(|B/a|\) tail for the independent gain;
+- the density-mass correction when \(U\) can be small.
+
+They also remain usable when no prescribed polynomial rate exists. The analytic proofs above have not been Lean-checked; their main reductions use ordinary integrals, indicator-function layer cake, beta substitutions, and dominated convergence, without requiring a Stieltjes-integration formalization.

@@ -1,0 +1,2064 @@
+## Main result
+
+**There is a fixed-\(V\), exactly unbiased construction for the infinite-width gain and curvature whenever the engine can sample the actual limiting tangent features.** It removes the readout Wishart term, needs no vocabulary-sized collection of weight copies, and requires no Richardson extrapolation.
+
+The qualification is essential: **a tape generated using empirical population normalisers is generally not an exact sample of those limiting features.** For arbitrary nonlinear functions of unknown particle means, universal unbiasedness with a fixed finite number of particles is impossible.
+
+The strongest useful construction is therefore:
+
+1. **Take the readout’s infinite-width limit before introducing particles.** Use \(r_0,H_0\), and integrate the limiting readout contractions analytically.
+2. **Represent the limiting tangent, or its kernel, as an expectation under the exact limiting law.**
+3. **Estimate linear contractions by sample means and quadratic contractions by distinct-particle U-statistics.**
+4. **For population statistics that cannot be evaluated exactly, use a certified approximation or an explicitly randomised unbiased construction.**
+5. **Certify the ratio using separate error bounds for \(A,B\), including a denominator-separation test.**
+
+Several requested guarantees are false without additional hypotheses:
+
+- \(Q,h_H,h_T\) determine the finite-tape gain and **Gauss–Newton** curvature, but not the finite-tape network-curvature term.
+- Nonpolynomial softmax does **not**, by itself, preclude unbiased estimation. Nonlinear dependence on an unknown population mean is the relevant obstruction.
+- A leading LLN tape does not determine sign dynamics on all zero-gradient events.
+- Ordinary Student-\(t\) intervals are not finite-sample guarantees for these generally non-Gaussian replica outputs.
+- No relative-error guarantee follows from \(K,V,R,B,T\) alone: the gain can be zero or arbitrarily small.
+
+Below, **Proved** means proved under the hypotheses stated in that result, together with your supplied TP convergence and infinite-width network-curvature-vanishing results. No numerical experiment is used as a proof.
+
+---
+
+# 1. First separate the target from the finite-particle readout
+
+## 1.1 The limiting residual is exactly \(r_0\)
+
+**Proved.** Suppose the final RMSNorm has unit gain. Its output \(h\in\mathbb R^n\) satisfies
+\[
+\|h\|^2
+=
+\frac{\|x\|^2}{n^{-1}\|x\|^2+\varepsilon}
+\le n.
+\]
+Consequently, for the stipulated readout,
+\[
+\mathbb E[\|f\|^2\mid h]
+=
+\frac{K\|h\|^2}{n^2}
+\le \frac Kn.
+\]
+Thus \(f\to0\) in \(L^2\) for fixed \(K\).
+
+The softmax Hessian satisfies \(\|H(f)\|_{\rm op}\le 1/2\): the absolute row sum of row \(i\) is \(2p_i(1-p_i)\le1/2\). Hence
+\[
+\|r(f)-r_0\|\le \frac12\|f\|.
+\]
+For example, if \(\sup_n\mathbb E\|\dot f_n\|^2\le C_{\dot f}\), then
+\[
+\left|\mathbb E[(r(f_n)-r_0)^\top\dot f_n]\right|
+\le \frac{\sqrt{KC_{\dot f}}}{2\sqrt n}.
+\]
+
+Convergence of the Gauss–Newton term follows similarly from convergence of the tangent and uniform integrability of its squared norm. The disappearance of network curvature is your supplied result.
+
+Therefore, **the infinite-width estimator should use \(r_0,H_0\) exactly**. Simulating a readout whose logit variance is \(O(1/V)\) introduces a different, finite-particle object.
+
+## 1.2 Vocabulary compression
+
+Write
+\[
+r_c=\frac1K\mathbf1-e_c.
+\]
+Then, exactly,
+\[
+r_c^\top r_d=\mathbf1_{\{c=d\}}-\frac1K,
+\qquad
+r_c^\top H_0r_d
+=
+\frac1K\left(\mathbf1_{\{c=d\}}-\frac1K\right).
+\tag{1}
+\]
+
+**Proved.** These identities follow by expansion and \(H_0r_d=r_d/K\).
+
+For \(D\) distinct training labels, their residual Gram matrix is
+\[
+C_D=I_D-\frac{\mathbf1\mathbf1^\top}{K}.
+\tag{2}
+\]
+Its eigenvalues are \(1\), and \(1-D/K\) in the all-ones direction.
+
+Hidden gradients at initialisation depend on the output readout through the training-residual projections. Their joint Gaussian law can therefore be represented using \(C_D\), without constructing \(K\) separate hidden tapes.
+
+At \(D\le512,\ K=50304\),
+\[
+\lambda_{\min}(C_D)\ge \frac{389}{393}.
+\tag{3}
+\]
+
+This compression addresses vocabulary memory. It does not, by itself, solve bias in hidden population statistics.
+
+---
+
+# 2. Exact finite-tape readout integration with realised residuals
+
+This answers the Gaussian part of target 1.
+
+## 2.1 Conditional formula
+
+**Proved.** Let \(Q\in\mathbb R^{V\times V}\) be arbitrary, including nonsymmetric matrices. Define
+\[
+X=[h_H,h_T],\qquad F=[f_H,f_T],
+\]
+\[
+M=FX^\dagger,\qquad
+\Pi=I-XX^\dagger,\qquad
+S=\frac{\Pi}{V^2}.
+\]
+Conditional on \(F\),
+\[
+R=M+E,
+\tag{4}
+\]
+where the rows of \(E\) are independent \(N(0,S)\).
+
+No full-rank assumption is needed. This is the Gaussian conditioning rule in your premises; the TP conditioning framework treats singular spans through projections and pseudoinverses. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+Set
+\[
+u=r(f_T),\qquad v=r(f_H),\qquad J=H(f_H),
+\]
+\[
+d=M^\top u,\qquad t=\operatorname{tr}(QS),
+\]
+\[
+m=MQM^\top u+t\,u,
+\]
+and
+\[
+\tau_1=\operatorname{tr}(QSQ^\top S),\qquad
+\tau_2=\operatorname{tr}(QSQS).
+\]
+
+For
+\[
+\dot f=-\lambda V RQR^\top u,
+\]
+the conditional gain is
+\[
+\boxed{
+\mathcal A(F)
+=
+\mathbb E[a\mid F]
+=
+\lambda V\,v^\top m.
+}
+\tag{5}
+\]
+
+The conditional Gauss–Newton curvature is
+\[
+\boxed{
+\begin{aligned}
+\mathcal B_{\rm GN}(F)
+=\lambda^2V^2\bigl[&
+m^\top Jm\\
+&+\|u\|^2\operatorname{tr}(JMQSQ^\top M^\top)\\
+&+\operatorname{tr}(J)d^\top Q^\top SQd\\
+&+2u^\top JMQSQd\\
+&+\tau_1\|u\|^2\operatorname{tr}(J)
++\tau_2u^\top Ju
+\bigr].
+\end{aligned}}
+\tag{6}
+\]
+
+Thus
+\[
+\mathbb Ea=\mathbb E_F\mathcal A(F),
+\qquad
+\mathbb Eb_{\rm GN}=\mathbb E_F\mathcal B_{\rm GN}(F),
+\]
+and only the joint logits remain random.
+
+### Proof
+
+Put \(A_R=RQR^\top\). Expand
+\[
+A_R=MQM^\top+L+W,
+\]
+where
+\[
+L=MQE^\top+EQM^\top,\qquad W=EQE^\top.
+\]
+Since \(\mathbb EW=tI\),
+\[
+\mathbb E[A_Ru\mid F]=m.
+\]
+
+The centered linear Gaussian polynomial \(Lu\) is orthogonal in \(L^2\) to the centered quadratic polynomial \((W-tI)u\). Therefore
+\[
+\begin{aligned}
+\mathbb E[(A_Ru)^\top J(A_Ru)\mid F]
+={}&m^\top Jm\\
+&+\mathbb E[(Lu)^\top J(Lu)]\\
+&+\mathbb E[((W-tI)u)^\top J((W-tI)u)].
+\end{aligned}
+\]
+Now
+\[
+Lu=MQ(E^\top u)+EQd.
+\]
+The two variances and their cross term give the second, third and fourth terms of (6).
+
+For the quadratic part, Wick’s identity gives
+\[
+\operatorname{Cov}(W_{ab},W_{cd})
+=
+\tau_1\delta_{ac}\delta_{bd}
++\tau_2\delta_{ad}\delta_{bc}.
+\]
+Contract with \(J_{ac}u_bu_d\). This gives the final two terms. ∎
+
+## 2.2 What is not determined by \(Q\)
+
+**Proved counterexample.** The full finite-tape quantity
+\[
+b=b_{\rm GN}+r(f_H)^\top\ddot f_H
+\]
+is not determined by \(Q,h_H,h_T\).
+
+Replace a hidden curve by
+\[
+h(c)=h+c\dot h+\frac{\gamma c^2}{2}h.
+\]
+Its value and first derivative are unchanged, but its second derivative changes the expected network-curvature term by
+\[
+\gamma\,\mathbb E[r(f)^\top f].
+\]
+If \(f\sim N(0,s^2I_K)\), Gaussian integration by parts gives
+\[
+\mathbb E[r(f)^\top f]
+=
+s^2\mathbb E\operatorname{tr}H(f)>0
+\]
+for \(s>0,\ K\ge2\).
+
+Hence a first-order hidden kernel cannot identify finite-logit network curvature. Your infinite-width vanishing theorem justifies omitting it **for the limiting target**.
+
+## 2.3 Cost
+
+**Proved, arithmetic model.** Since \(M\) has rank at most two:
+
+- All tape-dependent traces and compressed matrices in (5)–(6) can be computed in \(O(V^2)\) arithmetic, exploiting the rank-two complement in \(\Pi\).
+- Each joint-logit draw costs \(O(K)\).
+- Memory is \(O(V^2+K)\).
+- No \(K\times K\) matrix is needed, since
+  \[
+  Jz=p\odot z-p(p^\top z),\qquad
+  \operatorname{tr}J=1-\|p\|^2.
+  \]
+
+For numerical stability, choose an orthonormal basis \(U\in\mathbb R^{V\times r}\) of \(\operatorname{span}X\), \(r\le2\). Then use
+\[
+M=\frac{ZU^\top}{V},
+\qquad
+F=Z\frac{U^\top X}{V},
+\qquad Z_{ic}\stackrel{\rm iid}{\sim}N(0,1).
+\tag{7}
+\]
+This avoids large pseudoinverse coefficients near a rank change.
+
+## 2.4 The requested Wishart sanity check
+
+**Proved.** Suppose \(h_H=h_T=h\ne0\), set \(s=\|h\|/V\), and write
+\[
+f=sz,\qquad
+G=\frac{zz^\top+W}{V},
+\]
+where \(z\sim N(0,I_K)\) and \(W\sim\operatorname{Wishart}_K(V-1,I)\) are independent. Put
+\[
+r=r(sz),\quad J=H(sz),\quad L_z=zz^\top-I.
+\]
+
+Then exactly
+\[
+\mathbb E[r^\top Gr]
+=
+A_s+\frac{J_s}{V},
+\tag{8}
+\]
+where
+\[
+A_s=\mathbb E\|r\|^2,\qquad
+J_s=\mathbb E[(z^\top r)^2-\|r\|^2].
+\]
+
+Also exactly
+\[
+\mathbb E[r^\top GJG r]
+=
+B_s+\frac{D_{1,s}}V+\frac{D_{2,s}}{V^2},
+\tag{9}
+\]
+where
+\[
+B_s=\mathbb E[r^\top Jr],
+\]
+\[
+C_r=\|r\|^2\operatorname{tr}J+r^\top Jr,
+\]
+\[
+D_{1,s}=\mathbb E[2r^\top JL_zr+C_r],
+\]
+\[
+D_{2,s}=\mathbb E[r^\top L_zJL_zr-C_r].
+\]
+
+**Proof.** Conditional on \(z\),
+\[
+\mathbb EG=I+\frac{L_z}{V},
+\]
+and
+\[
+\operatorname{Cov}(Wr)
+=
+(V-1)(\|r\|^2I+rr^\top).
+\]
+Substitution gives (8)–(9). ∎
+
+At fixed \(r_0,H_0\),
+\[
+J_s=D_{2,s}=0,\qquad
+B_s=w_K,\qquad D_{1,s}=Kw_K,
+\]
+recovering \(w_K(1+K/V)\).
+
+Two qualifications matter:
+
+- These coefficients depend on \(s\). If \(s\) varies with \(V\), they are not fixed asymptotic coefficients.
+- Under your convention \(Q=I/V\),
+  \[
+  \dot f=-\frac{\lambda}{V}Gr.
+  \]
+  Thus actual gain and curvature have additional factors \(\lambda/V\) and \(\lambda^2/V^2\). Taking \(Q=I\) instead gives \(\dot f=-\lambda Gr\).
+
+---
+
+# 3. Reducing the remaining softmax expectation
+
+There are two rigorous options: exact low-dimensional integral representations, or an explicit small-logit expansion.
+
+## 3.1 Exact exchangeability reduction
+
+**Proved.** The formulas above expand into sums of terms with:
+
+- Gaussian-polynomial degree at most four;
+- denominator powers \(S_H^aS_T^b\), with \(0\le a,b\le2\);
+- finitely many class indices, together with the two marked labels.
+
+Here
+\[
+S_H=\sum_i e^{X_i},\qquad S_T=\sum_i e^{Y_i},
+\]
+and the classwise pairs \((X_i,Y_i)\) are iid bivariate Gaussian.
+
+For one pair, define
+\[
+L(t,s)=\mathbb E e^{-te^X-se^Y},
+\]
+\[
+M_{\alpha,\beta}^{k,\ell}(t,s)
+=
+\mathbb E\left[
+X^kY^\ell
+e^{\alpha X+\beta Y-te^X-se^Y}
+\right].
+\]
+
+Group the class indices of each term by their equality pattern. If a pattern occupies \(q\) distinct classes, its expectation is
+\[
+\boxed{
+\frac1{\Gamma(a)\Gamma(b)}
+\int_0^\infty\!\!\int_0^\infty
+t^{a-1}s^{b-1}
+L(t,s)^{K-q}
+\prod_{j=1}^q
+M_{\alpha_j,\beta_j}^{k_j,\ell_j}(t,s)
+\,dt\,ds.
+}
+\tag{10}
+\]
+Omit a Laplace integral when its denominator exponent is zero. Pattern multiplicities are falling factorials in \(K\), with the marked labels handled separately.
+
+### Proof
+
+Use
+\[
+x^{-a}=\frac1{\Gamma(a)}\int_0^\infty t^{a-1}e^{-tx}\,dt
+\]
+for \(a>0\). Independence across classes factorises the Gaussian expectation: occupied classes supply \(M\)-factors, and unoccupied classes supply \(L\).
+
+Absolute Fubini is valid because the original softmax monomial is bounded by one, leaving an integrable Gaussian polynomial. ∎
+
+This requires **two-dimensional Gaussian transforms inside at most a two-dimensional Laplace integral**, rather than \(2K\)-dimensional quadrature. The number of patterns is independent of \(K\). Scaling \(t=\xi/K,\ s=\eta/K\) is convenient.
+
+This is an exact representation, not a claim that a fixed small quadrature grid always suffices.
+
+For a full SGD batch, a gain term involves one held-out and one training row. A curvature cross term involves one held-out and two training rows. The same construction then uses at most three Gaussian logit coordinates per class and three Laplace variables, although naively summing all curvature cross terms costs \(O(N_HN_T^2)\).
+
+## 3.2 A computable small-logit expansion with a \(K\)-uniform remainder
+
+A useful basis is formed by probabilities of equality events among categorical draws.
+
+Let \(I_1,\dots,I_a\) be iid categorical draws from \(p=\operatorname{softmax}(x)\), and \(J_1,\dots,J_b\) iid draws from \(q=\operatorname{softmax}(y)\). For a conjunction \(E\) of slot equalities and fixed-label constraints, let
+\[
+C_E(p,q)=\Pr(E),\qquad d=a+b.
+\]
+Every softmax monomial and every summed monomial needed above can be represented this way.
+
+**Proved.** For the \(x\)-Laplacian,
+\[
+\begin{aligned}
+\Delta_xC_E
+={}&
+\sum_{u\ne v\le a} C_{E\wedge I_u=I_v}\\
+&-2a\sum_{u\le a} C_{E\wedge I_{\rm new}=I_u}\\
+&+a(a+1)C_{E\wedge I_{\rm new,1}=I_{\rm new,2}}.
+\end{aligned}
+\tag{11}
+\]
+Its coefficient absolute sum is \(4a^2\), and its degree increases by at most two.
+
+Similarly,
+\[
+\begin{aligned}
+\sum_j\partial_{x_j}\partial_{y_j}C_E
+={}&
+\sum_{u,v}C_{E\wedge I_u=J_v}\\
+&-b\sum_uC_{E\wedge I_u=J_{\rm new}}\\
+&-a\sum_vC_{E\wedge I_{\rm new}=J_v}\\
+&+abC_{E\wedge I_{\rm new}=J_{\rm new}},
+\end{aligned}
+\tag{12}
+\]
+whose coefficient absolute sum is \(4ab\).
+
+**Proof.** Differentiate the categorical product using
+\[
+\partial_{x_j}p_i=p_i(\mathbf1_{i=j}-p_j).
+\]
+The indicator terms identify existing slots; the \(p_j\) terms introduce new slots. Differentiating twice and summing \(j\) gives (11)–(12). ∎
+
+Let the covariance of one Gaussian logit pair be
+\[
+\Gamma=
+\begin{pmatrix}
+s_H^2&c\\c&s_T^2
+\end{pmatrix},
+\qquad s_*=\max(s_H,s_T),
+\]
+and define
+\[
+\mathcal L
+=
+\frac{s_H^2}{2}\Delta_x+
+\frac{s_T^2}{2}\Delta_y+
+c\sum_j\partial_{x_j}\partial_{y_j}.
+\]
+Since \(|c|\le s_Hs_T\), one application multiplies the coefficient bound by at most \(2s_*^2d^2\).
+
+For every integer \(m\ge1\),
+\[
+\boxed{
+\left|
+\mathbb EC_E-
+\sum_{j=0}^{m-1}\frac{(\mathcal L^jC_E)(0)}{j!}
+\right|
+\le
+\frac{(2s_*^2)^m}{m!}
+\prod_{j=0}^{m-1}(d+2j)^2.
+}
+\tag{13}
+\]
+
+### Proof
+
+For the Gaussian heat semigroup \(P_t\),
+\[
+P_1C_E
+=
+\sum_{j=0}^{m-1}\frac{\mathcal L^jC_E}{j!}
++
+\frac1{(m-1)!}
+\int_0^1(1-t)^{m-1}P_t\mathcal L^mC_E\,dt.
+\]
+Every event probability is between zero and one. Apply the coefficient bound and integrate. All differentiated functions are bounded finite sums of event probabilities, so differentiation under expectation is justified. ∎
+
+At zero logits,
+\[
+C_E(0)=K^{c_{\rm free}-d},
+\tag{14}
+\]
+or zero when fixed-label constraints conflict. Here \(c_{\rm free}\) counts equality components not attached to a fixed label. Every coefficient is therefore computable by finite partition operations and exact arithmetic.
+
+### A sharper bound preserving powers of \(1/K\)
+
+**Proved.** If an event has degree \(d'\) and codimension \(q'=d'-c_{\rm free}\), then
+\[
+\mathbb EC_E\le K^{-q'}e^{s_*^2d'^2/2}.
+\tag{15}
+\]
+
+Indeed, AM–GM gives \(S_H\ge Ke^{\bar X}\), \(S_T\ge Ke^{\bar Y}\). Each label assignment is bounded by \(K^{-d'}\) times a Gaussian exponential moment, at most \(e^{s_*^2d'^2/2}\). There are \(K^{c_{\rm free}}\) assignments.
+
+If the engine explicitly generates
+\[
+\mathcal L^mC_E=\sum_\nu c_\nu C_{E_\nu},
+\]
+it can use
+\[
+\boxed{
+|R_m|
+\le
+\frac1{m!}\sum_\nu
+|c_\nu|K^{-q_\nu}e^{s_*^2d_\nu^2/2}.
+}
+\tag{16}
+\]
+This contains no unverified asymptotic remainder.
+
+### Gaussian-polynomial factors
+
+**Proved.** Repeated Gaussian integration by parts reduces
+\[
+\mathbb E\!\left[\prod_{r=1}^{\ell}Z_{i_r}\,G(Z)\right],
+\qquad \ell\le4,
+\]
+to a finite sum over partial pairings: paired slots contribute covariances, and each unpaired slot contributes a covariance-weighted derivative of \(G\).
+
+A first softmax derivative is again a finite event sum:
+\[
+\partial_{x_j}C_E
+=
+\sum_{u\le a}C_{E\wedge I_u=j}
+-aC_{E\wedge I_{\rm new}=j}.
+\tag{17}
+\]
+Thus the polynomial factors in (5)–(6) can be eliminated exactly, after which (13) or (16) applies term by term.
+
+This gives an explicit expansion and remainder for the entire conditional readout calculation.
+
+## 3.3 Certified quadrature when the expansion is insufficient
+
+**Proved construction.** Formula (10) also admits finite, computable truncation bounds.
+
+In the rank-\(r\) representation (7), let
+\[
+Y=\max_{i,c}|Z_{ic}|,\quad N=Kr,\quad
+a_r=\frac{\sqrt r}{V},\quad q_Q=\|Q\|_{\rm op},\quad s_S=\|S\|_{\rm op}.
+\]
+Using \(\|r\|_1\le2\), \(\|r\|_\infty\le1\), and
+\(\sum_{ij}|H_{ij}|\le2\), one obtains
+\[
+|\mathcal A|
+\le
+|\lambda|V\left(4q_Qa_r^2Y^2+2|t|\right),
+\tag{18}
+\]
+and
+\[
+\begin{aligned}
+0\le\mathcal B_{\rm GN}\le\lambda^2V^2\bigl[
+&2(2q_Qa_r^2Y^2+|t|)^2\\
+&+16q_Q^2s_Sa_r^2Y^2
++2(\tau_1+|\tau_2|)
+\bigr].
+\end{aligned}
+\tag{19}
+\]
+These follow directly by bounding each term of (5)–(6).
+
+For \(L>0\), union bounds and integration of the Gaussian tail give
+\[
+\mathbb P(Y>L)\le T_0,\quad
+\mathbb E[Y^2\mathbf1_{Y>L}]\le T_2,\quad
+\mathbb E[Y^4\mathbf1_{Y>L}]\le T_4,
+\]
+where
+\[
+T_0=2Ne^{-L^2/2},
+\]
+\[
+T_2=2N(L^2+2)e^{-L^2/2},
+\quad
+T_4=2N(L^4+4L^2+8)e^{-L^2/2}.
+\tag{20}
+\]
+Substituting \(1,Y^2,Y^4\mapsto T_0,T_2,T_4\) in (18)–(19) bounds the Gaussian truncation error.
+
+On the retained box,
+\[
+|f_H|\le \sqrt r\,s_HL,\qquad |f_T|\le\sqrt r\,s_TL.
+\]
+Truncating the scaled Laplace variable \(Kt\) at \(D\) leaves gamma-tail factors
+\[
+Q_1(z)=e^{-z},\qquad Q_2(z)=(1+z)e^{-z},
+\]
+evaluated at \(z=De^{-\sqrt r\,s_HL}\), and similarly for \(T\).
+
+The remaining integrals are over compact sets. Interval quadrature supplies a certified error; alternatively, a midpoint grid of maximum side \(h\), on a domain of volume \(\mathcal V\) with \(\|\nabla g\|_1\le L_g\), has error at most
+\[
+\mathcal V L_g h/2.
+\]
+All derivative bounds on these compact sets are computable from exponentials and polynomials.
+
+Thus arbitrary accuracy is certifiable. There is no universal small quadrature-node count.
+
+---
+
+# 4. The exact fixed-\(V\) estimator for the limiting quantity
+
+This is the principal estimator I would use in the engine.
+
+## 4.1 General tangent-mean theorem
+
+**Proved.** Conditional on data and any finite global randomness \(\Omega\), suppose the limiting tangent has an exact representation
+\[
+\dot f_\infty=\mathbb E[\Phi(Z)\mid\Omega],
+\]
+where \(Z_1,\ldots,Z_V\) are iid from the **exact** limiting law, and the held-out residual and Hessian are fixed conditional on \(\Omega\).
+
+Then
+\[
+\widehat A
+=
+-\frac1V\sum_i r_0^\top\Phi(Z_i),
+\]
+\[
+\widehat B
+=
+\frac1{V(V-1)}
+\sum_{i\ne j}\Phi(Z_i)^\top H_0\Phi(Z_j)
+\tag{21}
+\]
+are unbiased for the conditional limiting gain and curvature for every \(V\ge2\).
+
+**Proof.** The gain is linear. For \(i\ne j\), conditional independence gives
+\[
+\mathbb E[\Phi(Z_i)^\top H_0\Phi(Z_j)\mid\Omega]
+=
+(\mathbb E\Phi)^\top H_0(\mathbb E\Phi).
+\]
+Then apply the tower property if \(\Omega\) is resampled. ∎
+
+This theorem does not require SGD. It also applies to sign or damped Adam **when the exact limiting tangent feature can be sampled**, including correct treatment of zero-gradient events.
+
+If the feature representation contains products of several population expectations, use a higher-order U-statistic or compound independent particles. The required particle count is the total polynomial degree, not universally two.
+
+## 4.2 Explicit compressed construction for SGD kernels
+
+Fix training rows \(i=1,\ldots,N_T\), labels \(c_i\), weights \(q_i\ge0\) summing to one; and held-out rows \(a=1,\ldots,N_H\), labels \(d_a\), weights \(v_a\ge0\) summing to one.
+
+Assume the group’s exact limiting tangent is
+\[
+\dot f_a=-\lambda\sum_iq_i k_{ai}r_{c_i},
+\qquad
+k_{ai}=\mathbb E\psi_{ai}(Z),
+\tag{22}
+\]
+with exact iid particles \(Z\).
+
+Let \(\mathcal C\) be the distinct training labels. Define
+\[
+t_{ac}(Z)=\sum_{i:c_i=c}q_i\psi_{ai}(Z),
+\qquad
+t_{a*}(Z)=\sum_{c\in\mathcal C}t_{ac}(Z).
+\]
+Use \(t_{a,d_a}=0\) if \(d_a\notin\mathcal C\).
+
+Define
+\[
+g(Z)=\lambda\sum_av_a
+\left[t_{a,d_a}(Z)-\frac{t_{a*}(Z)}K\right],
+\tag{23}
+\]
+\[
+h(Z,Z')
+=
+\frac{\lambda^2}{K}\sum_av_a
+\left[
+\sum_c t_{ac}(Z)t_{ac}(Z')
+-\frac{t_{a*}(Z)t_{a*}(Z')}{K}
+\right].
+\tag{24}
+\]
+
+**Proved.** By (1),
+\[
+A=\mathbb Eg(Z),\qquad B=\mathbb Eh(Z,Z')
+\]
+for independent \(Z,Z'\). Therefore
+\[
+\boxed{
+\widehat A_V=\frac1V\sum_p g(Z_p),\qquad
+\widehat B_V=\frac1{V(V-1)}\sum_{p\ne q}h(Z_p,Z_q)
+}
+\tag{25}
+\]
+are exactly unbiased for every \(V\ge2\).
+
+There is no \(K/V\) readout self-term and no extrapolation remainder.
+
+### Streaming algorithm
+
+For each held-out row, accumulate
+\[
+S_a=\sum_{p=1}^V t_a(Z_p),
+\qquad
+D_a=\sum_{p=1}^V t_a(Z_p)^\top C_Dt_a(Z_p).
+\]
+Then
+\[
+\boxed{
+\widehat B_V
+=
+\frac{\lambda^2}{KV(V-1)}
+\sum_av_a\left(S_a^\top C_DS_a-D_a\right).
+}
+\tag{26}
+\]
+
+Evaluate
+\[
+x^\top C_Dy=x^\top y-\frac{(\mathbf1^\top x)(\mathbf1^\top y)}K;
+\]
+no dense class Gram multiplication is needed.
+
+**Proved cost.** Excluding generation of \(\psi\), this takes
+\[
+O(VN_HN_T)\text{ time},\qquad O(N_HD)\text{ accumulator memory}.
+\]
+It requires neither \(V^2\) pair enumeration nor any \(K\)-sized feature array.
+
+## 4.3 Exact variance
+
+Define \(F(Z)\) by concatenating
+\[
+\frac{\lambda\sqrt{v_a}}{\sqrt K}\,C_D^{1/2}t_a(Z).
+\]
+Then \(h(Z,Z')=\langle F(Z),F(Z')\rangle\). Put
+\[
+\mu=\mathbb EF,\qquad \Sigma=\operatorname{Cov}F,\qquad B=\|\mu\|^2.
+\]
+
+**Proved.** If \(\mathbb E\|F\|^2<\infty\),
+\[
+\boxed{
+\operatorname{Var}(\widehat B_V)
+=
+\frac4V\mu^\top\Sigma\mu
++
+\frac{2}{V(V-1)}\operatorname{tr}(\Sigma^2).
+}
+\tag{27}
+\]
+Also,
+\[
+\operatorname{Var}(\widehat A_V)=\frac{\operatorname{Var}(g)}V,
+\tag{28}
+\]
+\[
+\operatorname{Cov}(\widehat A_V,\widehat B_V)
+=
+\frac2V
+\mathbb E[(g-A)\langle F-\mu,\mu\rangle].
+\tag{29}
+\]
+
+### Proof
+
+Write \(\epsilon_p=F(Z_p)-\mu\). Then
+\[
+\widehat B_V-B
+=
+\frac2V\sum_p\langle\epsilon_p,\mu\rangle
++
+\frac1{V(V-1)}
+\sum_{p\ne q}\langle\epsilon_p,\epsilon_q\rangle.
+\]
+The two sums are orthogonal. In the second sum, nonzero covariance occurs only when unordered pairs agree, and its value is \(\operatorname{tr}(\Sigma^2)\). This proves (27); the other identities follow by the same conditioning argument. ∎
+
+## 4.4 Explicit bounded-feature constants
+
+**Proved.** If \(|\psi_{ai}(Z)|\le L\) and \(\lambda\ge0\), then
+\[
+|g(Z)|\le\lambda L,\qquad
+\|F(Z)\|^2\le\frac{\lambda^2L^2}{K},
+\]
+and
+\[
+-\frac{\lambda^2L^2}{K(V-1)}
+\le\widehat B_V\le\frac{\lambda^2L^2}{K}.
+\tag{30}
+\]
+
+The proof uses \(\|t_a\|_1\le L\), \(0\preceq C_D\preceq I\), and
+\[
+\widehat B_V
+=
+\frac{\|\sum_pF_p\|^2-\sum_p\|F_p\|^2}{V(V-1)}.
+\]
+
+In particular, an unbiased curvature estimate can be negative. Clamping it to zero introduces bias.
+
+Let
+\[
+b_*=\frac{KB}{\lambda^2}>0.
+\]
+Then
+\[
+\boxed{
+\frac{\operatorname{Var}(\widehat B_V)}{B^2}
+\le
+\frac4V\left(\frac{L^2}{b_*}-1\right)
++
+\frac{2}{V(V-1)}
+\left(\frac{L^2}{b_*}-1\right)^2.
+}
+\tag{31}
+\]
+This follows from (27) and
+\[
+\operatorname{tr}\operatorname{Cov}(\sqrt K F/\lambda)
+\le L^2-b_*.
+\]
+
+There is no compulsory relative factor \(K\). A lower bound on the normalised signal \(b_*\) remains necessary.
+
+---
+
+# 5. Finite-\(V\) bias and explicit extrapolation remainders
+
+## 5.1 Exact coefficients for the preceding construction
+
+**Proved.** For the naive kernel square
+\[
+B_{\rm plug}=\left\|\frac1V\sum_pF(Z_p)\right\|^2,
+\]
+\[
+\mathbb EB_{\rm plug}=B+\frac{\operatorname{tr}\Sigma}{V}
+\tag{32}
+\]
+exactly. Thus
+\[
+A_1=0,
+\]
+\[
+B_1
+=
+\frac{\lambda^2}{K}\sum_av_a
+\left[
+\sum_c\operatorname{Var}(t_{ac})
+-\frac{\operatorname{Var}(t_{a*})}{K}
+\right],
+\tag{33}
+\]
+with zero remainder.
+
+For the U-statistic (25),
+\[
+A_1=B_1=0
+\]
+and every higher particle-bias coefficient is zero.
+
+These statements require exact features. They do not hold after inserting empirical population normalisers into \(\psi\).
+
+## 5.2 A counterexample to uniform relative remainders after readout integration
+
+**Proved.** Let \(X_i\) be iid, independent of the readout, with mean \(\mu\ne0\) and variance \(\sigma^2\). Take the tangent
+\[
+\dot f=-\bar X_V G r_0.
+\]
+There are no empirical normalisers. Exact readout integration gives
+\[
+\begin{aligned}
+\mathbb Eb_V
+&=
+w_K\left(1+\frac KV\right)
+\left(\mu^2+\frac{\sigma^2}{V}\right)\\
+&=
+w_K\mu^2
++\frac{w_K(K\mu^2+\sigma^2)}V
++\frac{w_KK\sigma^2}{V^2}.
+\end{aligned}
+\tag{34}
+\]
+
+Hence
+\[
+\frac{B_2}{B}=\frac{K\sigma^2}{\mu^2}.
+\tag{35}
+\]
+The two-width Richardson estimate has relative residual
+\[
+-\frac{K\sigma^2}{2\mu^2V^2}.
+\tag{36}
+\]
+
+Thus **exact readout integration does not make relative remainder constants uniformly bounded in \(K\)**.
+
+Notice the distinction:
+\[
+|B_2|=\frac{K-1}{K}\sigma^2\le\sigma^2.
+\]
+The absolute coefficient is \(K\)-uniform while the relative coefficient is not.
+
+## 5.3 General smooth-mean theorem
+
+This supplies explicit coefficients for a compiled smooth particle program.
+
+**Proved.** Let \(X_i\in\mathbb R^p\) be iid, \(\mu=\mathbb EX\), \(Y=X-\mu\), \(\Sigma=\operatorname{Cov}X\), and
+\[
+m_j=\mathbb E\|Y\|^j.
+\]
+Suppose \(F\in C^4\) on the convex hull of the support, with
+\[
+M_j=\sup_x\|D^jF(x)\|_{\rm op}<\infty,\qquad j=3,4.
+\]
+Then
+\[
+\mathbb EF(\bar X_V)
+=
+F(\mu)+\frac{c_1}{V}+R_{2,V},
+\]
+where
+\[
+c_1=\frac12D^2F(\mu):\Sigma,
+\tag{37}
+\]
+and
+\[
+\boxed{
+|R_{2,V}|
+\le\frac{C_2}{V^2},
+\qquad
+C_2=\frac{M_3m_3}{6}+\frac{M_4m_4}{8}.
+}
+\tag{38}
+\]
+
+### Proof
+
+Taylor-expand to third order. Independence and centering give
+\[
+\mathbb E D^2F(\mu)[(\bar X-\mu)^2]
+=\frac1V D^2F(\mu):\Sigma,
+\]
+\[
+\mathbb E D^3F(\mu)[(\bar X-\mu)^3]
+=\frac1{V^2}\mathbb ED^3F(\mu)[Y^3].
+\]
+Expanding the fourth moment and eliminating singleton indices gives
+\[
+\mathbb E\|\bar X-\mu\|^4\le\frac{3m_4}{V^2}.
+\]
+The fourth-order Taylor remainder is bounded by \(M_4\|\bar X-\mu\|^4/24\). ∎
+
+If \(F\in C^6\), \(m_6<\infty\), and the corresponding derivative bounds are finite, then
+\[
+\mathbb EF(\bar X_V)
+=
+F(\mu)+\frac{c_1}{V}+\frac{c_2}{V^2}+R_{3,V},
+\tag{39}
+\]
+where, for an independent \(Y'\),
+\[
+c_2
+=
+\frac16\mathbb ED^3F(\mu)[Y,Y,Y]
++
+\frac18\mathbb ED^4F(\mu)[Y,Y,Y',Y'],
+\tag{40}
+\]
+and
+\[
+\boxed{
+|R_{3,V}|
+\le\frac{C_3}{V^3},
+\quad
+C_3=
+\frac{M_4m_4}{6}
++\frac{M_5m_5}{12}
++\frac{M_6m_6}{48}.
+}
+\tag{41}
+\]
+
+**Proof.** In the fourth-order term, the pair-pair partitions give the \(1/V^2\) contribution; its remaining coefficient is bounded by \(4M_4m_4/(24V^3)\). The fifth-order term has only partitions of types \(5\) and \(3+2\), giving at most \(10M_5m_5/(120V^3)\). Finally,
+\[
+\mathbb E\|\bar X-\mu\|^6\le15m_6/V^3.
+\]
+The latter follows by counting the non-singleton partitions \(6\), \(4+2\), \(3+3\), and \(2+2+2\). Apply the sixth-order Taylor remainder. ∎
+
+If the readout-integrated statistic has explicit dependence
+\[
+F_V(\bar X)
+=
+F_0(\bar X)+V^{-1}F_1(\bar X)+V^{-2}F_{2,V}(\bar X),
+\]
+then its first coefficient is
+\[
+\boxed{
+F_1(\mu)+\frac12D^2F_0(\mu):\Sigma.
+}
+\tag{42}
+\]
+If \(\|D^2F_1\|\le L_{1,2}\) and \(|F_{2,V}|\le C_{\rm exp}\), add
+\[
+L_{1,2}m_2/2+C_{\rm exp}
+\]
+to the remainder constant in (38).
+
+These are explicit \(A_1,B_1\) formulas. Their values depend on the hidden law and compiled map; the problem statement does not specify a universal numerical pair.
+
+## 5.4 Valid Richardson bounds
+
+**Proved.** From (38),
+\[
+\left|2\mathbb EF(\bar X_{2V})-\mathbb EF(\bar X_V)-F(\mu)\right|
+\le\frac{3C_2}{2V^2}.
+\tag{43}
+\]
+
+From (41), for even \(V\),
+\[
+\left|
+\frac13\mathbb EF(\bar X_{V/2})
+-2\mathbb EF(\bar X_V)
++\frac83\mathbb EF(\bar X_{2V})
+-F(\mu)
+\right|
+\le\frac{5C_3}{V^3}.
+\tag{44}
+\]
+The weights cancel the displayed powers, and the constants follow by the triangle inequality.
+
+Also, writing \(F_V=\mathbb EF(\bar X_V)\),
+\[
+|F_{2V}-F(\mu)|
+\le
+|F_V-F_{2V}|+\frac{3C_2}{2V^2}.
+\tag{45}
+\]
+The missing remainder term is precisely why the width difference alone is not a certificate.
+
+For the ratio,
+\[
+\kappa_1=\frac{B_1-\kappa A_1}{A},
+\]
+\[
+\kappa_2
+=
+\frac{B_2-\kappa A_2}{A}
+-\frac{A_1(B_1-\kappa A_1)}{A^2}.
+\tag{46}
+\]
+Thus extrapolating numerator and denominator does not permit ignoring the ratio’s own coefficients.
+
+Uniformity in \(K\) follows only when the derivative and moment bounds are uniform in \(K\). Relative guarantees additionally require lower signal bounds.
+
+---
+
+# 6. What must be exact, and what need not be exact
+
+## 6.1 Fixed-budget impossibility
+
+**Proved.** Let an estimator use exactly \(V\) iid observations from
+\[
+P_p=(1-p)P_0+pP_1,
+\]
+plus independent auxiliary randomness. Assume integrability under every component product law. Its expectation is a polynomial in \(p\) of degree at most \(V\).
+
+### Proof
+
+Expand
+\[
+P_p^{\otimes V}
+=
+\sum_{S\subseteq[V]}
+p^{|S|}(1-p)^{V-|S|}
+\bigotimes_iP_{\mathbf1_{i\in S}}.
+\]
+Integrating the estimator gives a finite polynomial. ∎
+
+Taking Bernoulli particles proves that no such estimator can be unbiased for
+\[
+(\varepsilon+\mathbb EX)^{-a},\quad a>0,
+\]
+for all Bernoulli parameters: its \((V+1)\)-st derivative is nonzero. The same obstruction applies to \(\operatorname{sign}(\mathbb EX)\), damped Adam of \(\mathbb EX\), and a general ratio of unknown means.
+
+But
+\[
+\frac1V\sum_i\phi(X_i)
+\]
+is unbiased for \(\mathbb E\phi(X)\) for every integrable pointwise function \(\phi\), including softmax and finite-dimensional normalisation.
+
+**The distinction is**
+\[
+\mathbb E[\phi(X)]
+\quad\text{versus}\quad
+\phi(\mathbb EX).
+\]
+
+In particular, sampling exact Gaussian logits and evaluating (5)–(6) is unbiased for that finite-tape softmax expectation. Softmax nonpolynomiality does not invalidate it.
+
+This is a statistical-oracle impossibility theorem. It does not exclude a special identity for a known parametric law, or deterministic evaluation using the fully specified network law.
+
+## 6.2 General polynomial construction
+
+**Proved.** If
+\[
+P(\mu_1,\ldots,\mu_p),\qquad \mu_j=\mathbb Ef_j(Z),
+\]
+has total degree \(d\), replace each degree-\(q\) monomial by
+\[
+\frac1{(V)_q}
+\sum_{i_1,\ldots,i_q\ {\rm distinct}}
+\prod_{a=1}^q f_{j_a}(Z_{i_a}),
+\qquad V\ge d.
+\tag{47}
+\]
+Each term is unbiased by independence.
+
+Distinct-index sums can be evaluated through the collision-partition identity
+\[
+\sum_{\rm distinct}\prod_af_a(Z_{i_a})
+=
+\sum_{\pi\in\Pi_d}
+\prod_{B\in\pi}
+\left[
+(-1)^{|B|-1}(|B|-1)!
+\sum_i\prod_{a\in B}f_a(Z_i)
+\right].
+\tag{48}
+\]
+This is inclusion–exclusion on equality partitions: a tuple with a given collision partition receives coefficient one exactly when that partition is discrete, and zero otherwise.
+
+For a symmetric order-\(d\) kernel with canonical Hoeffding projections \(h_s\),
+\[
+\operatorname{Var}(U_d)
+=
+\sum_{s=1}^d
+\frac{\binom ds^2}{\binom Vs}\mathbb Eh_s^2.
+\tag{49}
+\]
+The proof expands the kernel into orthogonal projections indexed by subsets; terms with different subsets are orthogonal.
+
+## 6.3 “Smallest bias” needs a model and a variance constraint
+
+**Proved.** On the Bernoulli model, the smallest possible uniform absolute bias among all fixed-\(V\) estimators is
+\[
+\inf_{\deg P\le V}\|P-F\|_{\infty,[0,1]}.
+\tag{50}
+\]
+Every degree-\(V\) polynomial has a unique Bernstein-basis representation
+\[
+P(p)=\sum_{j=0}^V t_j\binom Vj p^j(1-p)^{V-j}.
+\]
+The estimator \(t_S\), \(S=\sum_iX_i\), attains this expectation, with exact variance
+\[
+\operatorname{Var}_p(t_S)
+=
+\sum_{j=0}^Vt_j^2\binom Vj p^j(1-p)^{V-j}-P(p)^2.
+\tag{51}
+\]
+Conversely, the preceding impossibility theorem says every estimator expectation is such a polynomial. Conditioning on \(S\) removes auxiliary variance.
+
+Thus there is no universal “best bias order” independent of the function class and allowed variance.
+
+## 6.4 A bounded, fixed-budget normaliser approximation
+
+**Proved construction.** Suppose \(0\le X\le H\), and target
+\[
+q^{-a},\qquad q=\varepsilon+\mathbb EX,\quad a>0.
+\]
+Set
+\[
+c=\varepsilon+H,\quad \rho=H/c,\quad Y_i=(H-X_i)/c.
+\]
+Let \(U_j\) be the distinct-index estimator of \((\mathbb EY)^j\), with \(U_0=1\). Define
+\[
+T_V=c^{-a}\sum_{j=0}^V\frac{(a)_j}{j!}U_j.
+\tag{52}
+\]
+Then for every \(s\in(\rho,1)\),
+\[
+\boxed{
+0\le q^{-a}-\mathbb ET_V
+\le
+c^{-a}\left(\frac{\rho}{s}\right)^{V+1}(1-s)^{-a}.
+}
+\tag{53}
+\]
+Moreover,
+\[
+c^{-a}\le T_V\le\varepsilon^{-a},
+\]
+and
+\[
+\operatorname{Var}(T_V)
+\le
+\frac{a^2H^2}{2V}\varepsilon^{-2a-2}.
+\tag{54}
+\]
+
+### Proof
+
+Expand \((1-z)^{-a}=\sum_j(a)_jz^j/j!\). Unbiasedness of \(U_j\) gives the truncated series. Bound its tail using
+\[
+\rho^j\le(\rho/s)^{V+1}s^j,\qquad j>V.
+\]
+Since \(0\le Y_i\le\rho\), the estimator is bounded by the full series at \(\rho\).
+
+Changing one observation changes \(U_j\) by at most \(j\rho^j/V\), so it changes \(T_V\) by at most
+\[
+\frac{aH}{V}\varepsilon^{-a-1}.
+\]
+Efron–Stein gives (54). ∎
+
+Elementary-symmetric-polynomial updates compute all \(U_j\) in \(O(V^2)\) time and \(O(V)\) memory.
+
+This is a certified one-draw construction. It may converge slowly when \(\varepsilon/H\) is small, but its error is explicit.
+
+---
+
+# 7. Normalisers and exact recursions for the stated architecture
+
+## 7.1 Width-wide RMSNorm and LayerNorm
+
+**Proved.** For a joint coordinate law \(X_a\), define
+\[
+S_{ab}=\mathbb EX_aX_b,\qquad
+s_a=\sqrt{S_{aa}+\varepsilon}.
+\]
+RMSNorm gives
+\[
+\mathbb E[N(X_a)N(X_b)]
+=
+\frac{S_{ab}}{s_as_b}.
+\tag{55}
+\]
+For a tangent,
+\[
+\dot N_a
+=
+\frac{\dot X_a}{s_a}
+-\frac{X_a\,\mathbb E[X_a\dot X_a]}{s_a^3}.
+\tag{56}
+\]
+
+For LayerNorm, let \(m_a=\mathbb EX_a\), \(Y_a=X_a-m_a\), and
+\[
+s_a=\sqrt{\mathbb EY_a^2+\varepsilon}.
+\]
+Then
+\[
+\mathbb E[N(X_a)N(X_b)]
+=
+\frac{S_{ab}-m_am_b}{s_as_b},
+\tag{57}
+\]
+\[
+\dot N_a
+=
+\frac{\dot X_a-\mathbb E\dot X_a}{s_a}
+-\frac{Y_a\,\mathbb E[Y_a(\dot X_a-\mathbb E\dot X_a)]}{s_a^3}.
+\tag{58}
+\]
+These follow by differentiating the defining population normalisation.
+
+Thus the quantities that matter include:
+
+- means and second moments;
+- tangent means and mixed moments;
+- any covariance or regression coefficient that determines a subsequent Gaussian draw;
+- any population statistic passed through sign, damped Adam, a gate, an inverse, or another nonlinear operation.
+
+Exact forward RMS values alone are not sufficient if the backward law still uses empirical nonlinear coefficients.
+
+## 7.2 Fixed head dimension changes the interpretation
+
+**Proved.** With head dimension fixed as \(n\to\infty\), per-head RMS and \(q,k\) normalisation are finite random operations. They are not population LLNs.
+
+A particle must contain an entire head/source block whenever coordinates share gates or normalisers. Evaluate the finite head’s norm directly. Sampling such a nonlinear finite-head function is unbiased for its expectation.
+
+For an undamped isotropic Gaussian head,
+\[
+\mathbb E\|\sigma G_d\|^{-s}
+=
+\sigma^{-s}2^{-s/2}
+\frac{\Gamma((d-s)/2)}{\Gamma(d/2)}
+\tag{59}
+\]
+when \(d>s\), and diverges for \(d\le s\). This follows by integrating the chi-square density.
+
+Consequently, derivative-moment bounds for undamped \(q/\|q\|\) require dimension or integrability hypotheses. A norm floor \(q/\max(\|q\|,\epsilon)\) has a kink at the threshold, so a global \(C^4\) theorem cannot be applied to it without additional treatment.
+
+## 7.3 Exact forward covariance recursions
+
+Under fresh independent centered output projections, the limiting residual increment is a new Gaussian coordinate vector independent of the preceding residual coordinate. Therefore
+\[
+S^{\ell+1}=S^\ell+\alpha^2K_\ell.
+\tag{60}
+\]
+This is conditional on those independence hypotheses; tied/reused weights require the corresponding cross terms.
+
+For an MLP,
+\[
+K_{\ell,ab}
+=
+\sigma_{\rm out}^2
+\mathbb E[\phi(G_a)\phi(G_b)],
+\qquad
+\operatorname{Cov}(G)=\sigma_{\rm in}^2C^\ell.
+\tag{61}
+\]
+
+For independent SwiGLU branches,
+\[
+K_{\ell,ab}
+=
+\sigma_{\rm out}^2\sigma_{\rm up}^2C^\ell_{ab}
+\mathbb E[\operatorname{SiLU}(G_a)\operatorname{SiLU}(G_b)].
+\tag{62}
+\]
+
+For fixed-dimensional attention heads, with finite causal attention matrix \(A(Q,K)\) and independent value projection,
+\[
+K_{\ell,ab}
+=
+\sigma_{\rm out}^2\sigma_{\rm val}^2
+\mathbb E[A_a^\top C^\ell A_b].
+\tag{63}
+\]
+
+**Proof.** Condition on the branch inputs and integrate the independent centered output projection. Cross terms with the preceding stream vanish. For attention, integrate the independent values conditional on \(Q,K\). ∎
+
+The MLP expectations require only bivariate Gaussian integrals per pair. The attention expectation is a finite Gaussian integral whose dimension grows with head dimension and sequence length.
+
+For a gated delta head, use the actual recurrent head map inside the expectation. For example, under the convention
+\[
+S_t=\alpha_tS_{t-1}(I-\beta_tk_tk_t^\top)+\beta_tv_tk_t^\top,
+\qquad o_t=S_tq_t,
+\tag{64}
+\]
+the exact kernel is the expectation of the appropriately normalised \(o_a^\top o_b\) over the joint Gaussian projection drivers and finite gates.
+
+This is an exact finite-dimensional integral recursion, not a universal low-dimensional moment closure. Covariance alone does not determine a nonlinear expectation: symmetric \(\pm1\) and \(N(0,1)\) have the same first two moments but different expectations of \((\varepsilon+X^2)^{-a}\), by strict Jensen applied to \(X^2\).
+
+Useful moment bounds remain available. If \(0\le\alpha_t,\beta_t\le1\) and \(\|k_t\|=1\), then
+\[
+\|S_t\|_F\le\|S_0\|_F+\sum_{j\le t}\|v_j\|.
+\tag{65}
+\]
+Indeed, \(\|I-\beta kk^\top\|_{\rm op}\le1\). This gives explicit Gaussian-polynomial envelopes for many head statistics.
+
+## 7.4 A special fixed-\(V\) unbiased Gaussian normaliser
+
+The fixed-budget impossibility has useful parametric exceptions.
+
+**Proved.** Suppose \(H_i\stackrel{\rm iid}{\sim}N(0,\sigma^2)\), \(\nu=V/2\ge a>0\), and \(S=\sum_iH_i^2\). Independently draw
+\[
+U\sim\operatorname{Beta}(a,\nu-a)
+\]
+when \(\nu>a\), and set \(U=1\) when \(\nu=a\). Then
+\[
+Z=\varepsilon^{-a}\exp\!\left(-\frac{US}{2\varepsilon}\right)
+\tag{66}
+\]
+is bounded and unbiased for \((\varepsilon+\sigma^2)^{-a}\), with
+\[
+\mathbb EZ^2
+=
+\varepsilon^{-2a}(1+2\sigma^2/\varepsilon)^{-a}.
+\tag{67}
+\]
+
+**Proof.** The beta–gamma identity gives
+\[
+US/2\sim\operatorname{Gamma}(a,\text{scale }\sigma^2).
+\]
+Its Laplace transforms at \(1/\varepsilon\) and \(2/\varepsilon\) give the assertions. The identity itself follows by the change of variables from independent gamma variables to their sum and proportion. ∎
+
+Integrating out \(U\) reduces variance. However, replacing a normaliser by this unbiased random variable **inside another nonlinear map does not preserve unbiasedness**. Correlated numerator factors also require a joint construction or independent samples.
+
+---
+
+# 8. Sign and damped Adam
+
+## 8.1 Exact Gaussian integration still works
+
+**Proved.** Let \(X,Y,G\) be jointly Gaussian, with \(G\in\mathbb R^q\), mean \(m\), covariance \(C\), and
+\[
+c=\operatorname{Cov}(X,G),\qquad d=\operatorname{Cov}(Y,G).
+\]
+Let
+\[
+s=\operatorname{Cov}(X,Y)-cC^\dagger d^\top,
+\]
+and for a function \(\phi\), define
+\[
+M_0=\mathbb E\phi(G),\quad
+M_1=\mathbb E[(G-m)\phi(G)],\quad
+M_2=\mathbb E[(G-m)(G-m)^\top\phi(G)].
+\]
+Then
+\[
+\mathbb E[X\phi(G)]
+=
+(\mathbb EX)M_0+cC^\dagger M_1,
+\tag{68}
+\]
+\[
+\begin{aligned}
+\mathbb E[XY\phi(G)]
+={}&
+\bigl(s+\mathbb EX\,\mathbb EY\bigr)M_0\\
+&+\mathbb EX\,dC^\dagger M_1
++\mathbb EY\,cC^\dagger M_1\\
+&+cC^\dagger M_2C^\dagger d^\top.
+\end{aligned}
+\tag{69}
+\]
+
+**Proof.** Gaussian regression writes
+\[
+X=\mathbb EX+cC^\dagger(G-m)+\xi,
+\]
+and similarly for \(Y\), with centered residuals independent of \(G\). Expand. Null directions of \(C\) cause no problem because their covariance with \(X,Y\) is zero. ∎
+
+At fixed \(r_0\), a hidden scalar gradient is a linear Gaussian readout functional. Gain terms therefore require \(q=1\); curvature terms require \(q=2\), with
+\[
+\phi(g_1,g_2)=\psi(g_1)\psi(g_2).
+\]
+
+For realised residuals, first condition on the relevant logits. The remaining gradient is affine Gaussian, so the same theorem applies with nonzero means. Unlike the polynomial SGD calculation, the resulting dependence on the remaining logits need not close in the finite event basis of Section 3.
+
+### Centered sign moments
+
+For standard correlated Gaussian \(Z,W\), correlation \(\rho\),
+\[
+\mathbb E[\operatorname{sign}Z\operatorname{sign}W]
+=\frac2\pi\arcsin\rho,
+\tag{70}
+\]
+\[
+\mathbb E[Z^2\operatorname{sign}Z\operatorname{sign}W]
+=
+\frac2\pi\left(\arcsin\rho+\rho\sqrt{1-\rho^2}\right),
+\tag{71}
+\]
+\[
+\mathbb E[ZW\operatorname{sign}Z\operatorname{sign}W]
+=
+\frac2\pi\left(\sqrt{1-\rho^2}+\rho\arcsin\rho\right).
+\tag{72}
+\]
+
+**Proved.** Equation (70) follows from the angular measure of the corresponding sectors of an isotropic two-dimensional Gaussian. For (71), condition on \(Z\), put \(a=\rho/\sqrt{1-\rho^2}\), and differentiate
+\[
+F(a)=\mathbb E[Z^2\operatorname{sign}Z(2\Phi(aZ)-1)].
+\]
+One obtains \(F'(a)=4/[\pi(1+a^2)^2]\), and \(F(0)=0\). For (72), differentiating \(L(\rho)=\mathbb E|Z||W|\) under the Gaussian density and integrating by parts gives \(L'(\rho)=2\arcsin\rho/\pi\), with \(L(0)=2/\pi\). Integrate and take endpoint limits. ∎
+
+For \(G=m+\sigma Z\), \(t=m/\sigma\),
+\[
+\mathbb E\operatorname{sign}G=2\Phi(t)-1,
+\]
+\[
+\mathbb E[(G-m)\operatorname{sign}G]=2\sigma\varphi(t),
+\]
+\[
+\mathbb E[(G-m)^2\operatorname{sign}G]
+=
+\sigma^2[2\Phi(t)-1-2t\varphi(t)].
+\tag{73}
+\]
+These follow by integrating \(1,z,z^2\) on either side of \(-t\).
+
+Damped Adam leaves one- or two-dimensional Gaussian integrals in (68)–(69). These can be evaluated with certified Gaussian-tail truncation and quadrature.
+
+## 8.2 Zero gradients require additional information
+
+**Proved counterexample.** The sequences
+\[
+g_n\equiv0,\qquad
+\widetilde g_n=\frac1n\sum_{i=1}^nZ_i,\quad Z_i\sim N(0,1),
+\]
+have the same leading LLN limit. Nevertheless,
+\[
+\operatorname{sign}g_n=0,
+\qquad
+\mathbb E\operatorname{sign}\widetilde g_n=0,
+\qquad
+\mathbb E\operatorname{sign}(\widetilde g_n)^2=1.
+\tag{74}
+\]
+
+Thus a leading LLN tape cannot distinguish graph-exact zeros from limit-only zeros, although their limiting quadratic responses differ by order one.
+
+Because your \(A,B\) are defined by finite width first and then \(n\to\infty\), a limit-only zero may legitimately retain a nontrivial sign law. The engine must either prove an exact zero or carry the first nonzero fluctuation/tie law.
+
+This discrepancy need not cancel in \(\kappa\). At \(K=3\), take
+\[
+r=(-2/3,1/3,1/3),\quad
+d_1=-r,\quad d_2=(0,1,-1)/\sqrt3.
+\]
+A tangent \(d_1+Ud_2\) has
+\[
+a=2/3,\qquad b=\frac29(1+U^2).
+\tag{75}
+\]
+The gain is unchanged between \(U=0\) and a symmetric random sign, while curvature doubles.
+
+## 8.3 Certified sign bias under a margin condition
+
+**Proved.** Let \(Y_i\in[\ell,u]\), \(w=u-\ell\), \(\mu=\mathbb EY_i\ne0\). Then
+\[
+\mathbb E|\operatorname{sign}\bar Y_V-\operatorname{sign}\mu|
+\le
+2e^{-2V\mu^2/w^2}.
+\tag{76}
+\]
+A sign error requires a one-sided deviation of at least \(|\mu|\); apply Hoeffding.
+
+If the conditional margin is random, exact zero atoms are handled separately, and
+\[
+\Pr(0<|\mu|\le t)\le Ct^\alpha,
+\]
+then
+\[
+\boxed{
+\mathbb E|\operatorname{sign}\bar Y_V-\operatorname{sign}\mu|
+\le
+2C\Gamma(1+\alpha/2)
+\left(\frac{w^2}{2V}\right)^{\alpha/2}.
+}
+\tag{77}
+\]
+
+**Proof.** Integrate \(e^{-a\mu^2}\), \(a=2V/w^2\), against the margin distribution:
+\[
+\mathbb Ee^{-a\mu^2}\mathbf1_{\mu\ne0}
+=
+\int_0^\infty2at e^{-at^2}\Pr(0<|\mu|\le t)\,dt.
+\]
+Substitute the margin bound. ∎
+
+Products of bounded sign outputs inherit this bound by
+\[
+|u_1u_2-v_1v_2|\le |u_1-v_1|+|u_2-v_2|.
+\]
+
+A bounded density near zero gives the robust \(V^{-1/2}\) rate. The margin constant must be established from the model, not inferred solely from a histogram.
+
+## 8.4 Edgeworth terms and extrapolation
+
+**Proved implication of a certified Edgeworth bound.** Suppose a standardised mean has
+\[
+F_V(x)
+=
+\Phi(x)+\frac{\gamma}{6\sqrt V}(1-x^2)\varphi(x)+r_V(x),
+\qquad \sup_x|r_V(x)|\le C/V,
+\]
+and no atom at the threshold. For a local margin \(\mu_V=t\sigma/\sqrt V\),
+\[
+\mathbb E\operatorname{sign}\bar Y_V
+=
+2\Phi(t)-1
+-\frac{\gamma}{3\sqrt V}(1-t^2)\varphi(t)
++\widetilde r_V,
+\quad |\widetilde r_V|\le2C/V.
+\tag{78}
+\]
+This follows by evaluating \(1-2F_V(-t)\). Lattice laws need their lattice correction.
+
+If
+\[
+A_V=A+a_{1/2}V^{-1/2}+O(V^{-1}),\quad
+B_V=B+b_{1/2}V^{-1/2}+O(V^{-1}),
+\]
+then
+\[
+\kappa_V
+=
+\kappa+
+\frac{b_{1/2}-\kappa a_{1/2}}{A\sqrt V}
++O(V^{-1}).
+\tag{79}
+\]
+Cancellation occurs exactly when \(b_{1/2}=\kappa a_{1/2}\); no general identity enforces it.
+
+With a certified remainder \(|r_V|\le C/V\), the half-power extrapolation
+\[
+\frac{\sqrt2\,F_{2V}-F_V}{\sqrt2-1}
+\]
+has error at most
+\[
+\frac{1+1/\sqrt2}{\sqrt2-1}\frac CV.
+\tag{80}
+\]
+A fitted half-power curve without a remainder theorem is **heuristic**.
+
+## 8.5 Fixed damping: uniform bounds, but not always integer powers
+
+Let
+\[
+\psi_\epsilon(x)=\frac{x}{|x|+\epsilon},\qquad \epsilon>0.
+\]
+
+**Proved.** If \(\operatorname{Var}Y=\sigma^2<\infty\),
+\[
+\left|\mathbb E\psi_\epsilon(\bar Y_V)-\psi_\epsilon(\mu)\right|
+\le\frac{\sigma^2}{\epsilon^2V},
+\tag{81}
+\]
+\[
+\left|\mathbb E\psi_\epsilon(\bar Y_V)^2-\psi_\epsilon(\mu)^2\right|
+\le\frac{\sigma^2}{\epsilon^2V}.
+\tag{82}
+\]
+
+**Proof.** The derivative
+\[
+\psi_\epsilon'(x)=\epsilon/(\epsilon+|x|)^2
+\]
+is \(2/\epsilon^2\)-Lipschitz. Also
+\[
+(\psi_\epsilon^2)''(x)
+=
+\frac{2\epsilon(\epsilon-2|x|)}{(\epsilon+|x|)^4}
+\]
+has absolute value at most \(2/\epsilon^2\). Apply first-order Taylor with quadratic remainder and \(\mathbb E(\bar Y-\mu)^2=\sigma^2/V\). ∎
+
+Yet integer-power expansions still fail in general.
+
+**Proved example.** If \(Y_i\sim N(0,\sigma^2)\), put \(a_V=\sigma/(\epsilon\sqrt V)\). Then
+\[
+\mathbb E\psi_\epsilon(\bar Y_V)=0,
+\]
+\[
+\boxed{
+\mathbb E\psi_\epsilon(\bar Y_V)^2
+=
+a_V^2-4\sqrt{\frac2\pi}a_V^3+r_V,
+\qquad 0\le r_V\le9a_V^4.
+}
+\tag{83}
+\]
+
+**Proof.** Use
+\[
+(1+x)^{-2}=1-2x+\frac{x^2(3+2x)}{(1+x)^2},
+\]
+whose last term lies in \([0,3x^2]\), and
+\(\mathbb E|Z|^3=2\sqrt{2/\pi}\), \(\mathbb EZ^4=3\). ∎
+
+Thus a \(V^{-3/2}\) curvature term can occur even with fixed positive damping. If damping shrinks as \(\epsilon_V=e\sigma/\sqrt V\), the local-margin response becomes
+\[
+\frac{t+Z}{|t+Z|+e},
+\]
+an order-one transition.
+
+---
+
+# 9. Unbiased substitutes with random sample counts
+
+These escape the fixed-budget obstruction by using an unbounded random number of samples.
+
+## 9.1 A streaming inverse-normaliser estimator
+
+**Proved.** Let \(X\ge0\), \(\mu=\mathbb EX\), \(m_2=\mathbb EX^2<\infty\), and choose \(a,\varepsilon,c,\tau>0\). Draw
+\[
+T\sim\operatorname{Gamma}(a,\text{rate }\tau),
+\qquad
+N\mid T\sim\operatorname{Poisson}(cT),
+\]
+and iid \(X_1,\ldots,X_N\). Define
+\[
+Z=\tau^{-a}e^{-(\varepsilon-\tau)T}
+\prod_{j=1}^N(1-X_j/c).
+\tag{84}
+\]
+If
+\[
+D=2(\varepsilon+\mu)-\tau-m_2/c>0,
+\]
+then
+\[
+\boxed{
+\mathbb EZ=(\varepsilon+\mu)^{-a},\qquad
+\mathbb EZ^2=(\tau D)^{-a},\qquad
+\mathbb EN=ac/\tau.
+}
+\tag{85}
+\]
+
+### Proof
+
+Conditional on \(T=t\), the Poisson product identity gives
+\[
+\mathbb E\prod_j(1-X_j/c)=e^{-\mu t},
+\]
+\[
+\mathbb E\prod_j(1-X_j/c)^2=e^{(-2\mu+m_2/c)t}.
+\]
+Integrate against the gamma density. The second-moment condition ensures absolute integrability. ∎
+
+If \(0\le X\le c\) and \(\tau=\varepsilon\), then \(0\le Z\le\varepsilon^{-a}\).
+
+If \(q_0\le\varepsilon+\mu\) and \(M_2\ge m_2\) are certified, choose
+\[
+\tau=q_0,\qquad c=2M_2/q_0
+\]
+when \(M_2>0\). Then
+\[
+\mathbb EZ^2\le2^aq_0^{-2a},\qquad
+\mathbb EN=2aM_2/q_0^2.
+\tag{86}
+\]
+
+For RMS use \(X=H^2\). For LayerNorm variance use
+\[
+X=(H-H')^2/2.
+\]
+Independent unbiased factors can be multiplied with independent polynomial numerator estimators.
+
+This is constant-memory for a scalar factor. It does not justify feeding the random result through an arbitrary further nonlinear map.
+
+## 9.2 Whole-program random-level debiasing
+
+Randomised telescoping is a general route to unbiased estimation from biased approximations. The construction below is a direct smooth-mean specialisation of that approach. [web.stanford.edu](https://web.stanford.edu/~glynn/papers/2015/RheeG15.pdf?utm_source=chatgpt.com)
+
+**Proved.** Suppose \(F\) is \(L_1\)-Lipschitz, its gradient is \(H\)-Lipschitz, and
+\[
+m_2=\mathbb E\|X-\mu\|^2,\qquad
+m_4=\mathbb E\|X-\mu\|^4<\infty.
+\]
+Let \(n_\ell=n_0\,2^\ell\). Split a level-\(\ell\) sample into halves with means \(A_\ell,B_\ell\), and set
+\[
+\Delta_\ell
+=
+F((A_\ell+B_\ell)/2)
+-\frac{F(A_\ell)+F(B_\ell)}2.
+\]
+Then
+\[
+|\Delta_\ell|\le\frac H8\|A_\ell-B_\ell\|^2,
+\]
+\[
+\mathbb E\Delta_\ell^2
+\le
+\frac{3H^2m_4}{4n_0^2}2^{-2\ell}.
+\tag{87}
+\]
+
+Choose \(1<\gamma<2\),
+\[
+p_\ell=(1-2^{-\gamma})2^{-\gamma(\ell-1)},\qquad \ell\ge1.
+\]
+Independently draw \(L\sim p\) and \(Y_0=F(\bar X_{n_0})\). Then
+\[
+Z=Y_0+\frac{\Delta_L}{p_L}
+\tag{88}
+\]
+is unbiased for \(F(\mu)\), with
+\[
+\operatorname{Var}Z
+\le
+\frac{L_1^2m_2}{n_0}
++
+\frac{3H^2m_4}
+{16n_0^2(1-2^{-\gamma})(1-2^{\gamma-2})},
+\tag{89}
+\]
+and expected sample count
+\[
+n_0+
+\frac{2n_0(1-2^{-\gamma})}{1-2^{1-\gamma}}.
+\tag{90}
+\]
+
+### Proof
+
+The midpoint Taylor remainder gives the first bound in (87); the centered fourth-moment expansion gives the second. Expectations telescope:
+\[
+\mathbb EY_0+\sum_{\ell\ge1}\mathbb E\Delta_\ell=F(\mu).
+\]
+The absolute first-moment series and the variance series are summable. Summing
+\(\mathbb E\Delta_\ell^2/p_\ell\) gives (89); summing \(p_\ell n_\ell\) gives (90). ∎
+
+At \(\gamma=3/2\), the expected sample count is approximately \(5.4142n_0\). This is arithmetic, not a runtime measurement.
+
+More generally, level cost \(O(2^{\alpha\ell})\) and correction second moment \(O(2^{-\beta\ell})\) permit this finite-cost, finite-variance construction when
+\[
+\alpha<\gamma<\beta.
+\tag{91}
+\]
+A quadratic-cost particle evaluator with only \(\beta=2\) does not satisfy that condition.
+
+For a fixed-dimensional mean, samples can be streamed with bounded memory. A general particle tape may require increasing memory or recomputation. A hard level cap restores bounded work but reintroduces a bias bounded by the certified telescoping tail.
+
+---
+
+# 10. A valid confidence statement for \(\kappa\)
+
+## 10.1 Deterministic ratio certificate
+
+**Proved.** Suppose, simultaneously,
+\[
+|\bar A-A|\le e_A,\qquad |\bar B-B|\le e_B.
+\]
+If \(|\bar A|>e_A\), then
+\[
+\boxed{
+\left|\frac{\bar B}{\bar A}-\frac BA\right|
+\le
+\frac{e_B+|\bar B/\bar A|e_A}{|\bar A|-e_A}.
+}
+\tag{92}
+\]
+
+**Proof.**
+\[
+\frac BA-\frac{\bar B}{\bar A}
+=
+\frac{(B-\bar B)-(\bar B/\bar A)(A-\bar A)}{A},
+\]
+and \(|A|\ge|\bar A|-e_A\). ∎
+
+For a useful descent-transfer coefficient, the engine should certify the stronger condition \(\bar A>e_A\).
+
+Use
+\[
+e_A=\beta_A+s_A,\qquad e_B=\beta_B+s_B,
+\tag{93}
+\]
+where \(\beta\) includes every certified structural, quadrature, truncation and numerical error, and \(s\) is a simultaneous sampling radius.
+
+For the exact-feature U-statistic, the particle contribution to \(\beta_A,\beta_B\) is zero.
+
+## 10.2 Why Student-\(t\) alone is insufficient
+
+**Proved limitation.** Standard Student-\(t\) coverage is exact for Gaussian replica outputs. The outputs here are generally nonlinear Gaussian functionals or U-statistics. Curvature is often a nonnegative quadratic form before debiasing, so it is not a nondegenerate Gaussian variable.
+
+If the replica pair actually is jointly Gaussian, marginal intervals
+\[
+|\bar X-\mathbb EX|
+\le
+t_{R-1,1-\delta/4}\frac{s_X}{\sqrt R}
+\tag{94}
+\]
+for \(X=\mathcal A,\mathcal B\), combined by a union bound and (92), are valid.
+
+Without that hypothesis, using (94) is **heuristic**, unless a separate theorem bounds its coverage error. The fact that \(R=32\) does not supply such a theorem.
+
+## 10.3 A self-contained variance-adaptive finite-sample bound
+
+Variance-sensitive bounded-output confidence bounds provide a rigorous replacement for ordinary \(t\)-intervals. [arxiv.org](https://arxiv.org/pdf/0907.3740?utm_source=chatgpt.com)
+
+**Proved.** Let \(X_1,\ldots,X_R\) be iid in \([\ell,u]\), \(w=u-\ell\), \(R\ge2\), and \(m=\lfloor R/2\rfloor\). Define
+\[
+\widehat v
+=
+\frac1m\sum_{j=1}^m
+\frac{(X_{2j-1}-X_{2j})^2}{2},
+\]
+\[
+v_+
+=
+\min\left\{
+\frac{w^2}{4},
+\widehat v+\frac{w^2}{2}\sqrt{\frac{t}{2m}}
+\right\}.
+\]
+Then
+\[
+\boxed{
+\Pr\left(
+|\bar X-\mathbb EX|
+>
+\sqrt{\frac{2v_+t}{R}}+\frac{2wt}{3R}
+\right)
+\le3e^{-t}.
+}
+\tag{95}
+\]
+
+### Proof
+
+Each independent paired difference
+\[
+D_j=(X_{2j-1}-X_{2j})^2/2
+\]
+has mean \(\operatorname{Var}X\) and lies in \([0,w^2/2]\). Hoeffding bounds its downward deviation, giving \(\operatorname{Var}X\le v_+\) except with probability \(e^{-t}\).
+
+For \(U=X-\mathbb EX\), \(|U|\le w\). Expanding the exponential and using
+\[
+|\mathbb EU^k|\le \operatorname{Var}(X)w^{k-2},
+\qquad k!\ge2\cdot3^{k-2},
+\]
+gives
+\[
+\log\mathbb Ee^{\lambda U}
+\le
+\frac{\lambda^2\operatorname{Var}(X)}
+{2(1-|\lambda|w/3)}.
+\]
+Chernoff yields the displayed Bernstein radius with failure probability \(2e^{-t}\). Union the two failure events. ∎
+
+For simultaneous \(A,B\) coverage, take
+\[
+t=\log(6/\delta).
+\]
+Within-replica dependence between \(\mathcal A,\mathcal B\) is allowed.
+
+For (25) under bounded features, the ranges are explicitly available from (30). A sample maximum is not a certified range bound.
+
+## 10.4 Unbounded outputs with certified second moments
+
+**Proved.** If \(\mathbb EX^2\le M_2\), choose \(L>0\) before seeing these replicas and clip \(X\) to \([-L,L]\). Then
+\[
+|\mathbb EX-\mathbb E\operatorname{clip}_L X|
+\le \frac{M_2}{4L},
+\tag{96}
+\]
+because \((|x|-L)_+\le x^2/(4L)\).
+
+Apply (95) to the clipped outputs and add (96). Alternatively, a direct bound is
+\[
+\left|
+\frac1R\sum_i\operatorname{clip}_LX_i-\mathbb EX
+\right|
+\le
+\frac{M_2}{4L}
++\sqrt{\frac{2M_2t}{R}}
++\frac{4Lt}{3R}
+\tag{97}
+\]
+with failure probability at most \(2e^{-t}\).
+
+Choosing
+\[
+L=\sqrt{\frac{3M_2R}{16t}}
+\]
+gives
+\[
+\boxed{
+\text{sampling plus clipping error}
+\le
+\left(\sqrt2+\frac2{\sqrt3}\right)
+\sqrt{\frac{M_2t}{R}}.
+}
+\tag{98}
+\]
+For \(A,B\) together, take \(t=\log(4/\delta)\), then use (92).
+
+## 10.5 What replicas cannot certify by themselves
+
+**Proved counterexample.** Let \(X=0\) with probability \(1-\eta\), and \(X=M\) with probability \(\eta\). With probability \((1-\eta)^R\), all replicas and their sample variance are zero, while
+\[
+\mathbb EX=\eta M
+\]
+can be arbitrarily large.
+
+Thus finitely many replicas cannot supply a finite distribution-free mean-error bound over all finite-variance laws. They also cannot certify an unknown particle bias without analytic assumptions.
+
+There is a separate data-sampling issue. If replicas change only particle seeds on one fixed dataset, their confidence statement concerns the conditional \(A,B\) for that dataset. To estimate expectations over data, the outer sampling or data integration must also be included.
+
+Removing Wishart bias does not remove genuine rare-label variance. For example, with independent uniform training/held-out labels and PSD kernel \(k(c,d)=1+\mathbf1_{c=d}\), direct calculation gives \(A=(1-1/K)/K\) but relative gain variance asymptotic to \(4K\). This is a data effect, not a readout-particle artifact.
+
+---
+
+# 11. Costs at the requested dimensions, and the engine rule
+
+## 11.1 Concrete component costs
+
+For \(K=50304,\ V=64,\ R=32,\ N_T=N_H=BT=512\):
+
+**Proved arithmetic counts, float64.**
+
+| Component | One replica | 32 replicas retained |
+|---|---:|---:|
+| One \(V\times V\) matrix | 32 KiB | 1 MiB |
+| One \(512\times V\) tape field | 256 KiB | 8 MiB |
+| One \(512\times512\) Gram/accumulator | 2 MiB | 64 MiB |
+| Two \(K\)-logit vectors | 0.768 MiB | 24.563 MiB |
+| U-statistic accumulator plus current label aggregates | at most about 4 MiB | streamable |
+
+For the limiting compressed SGD construction, the two \(K\)-logit vectors are unnecessary.
+
+The U-statistic aggregation processes
+\[
+VN_HN_T=16{,}777{,}216
+\]
+kernel-feature entries per replica, or
+\[
+536{,}870{,}912
+\]
+over 32 replicas. Feature generation is additional.
+
+These dimensions do not determine total network runtime or memory. Depth, head dimension, retained tape fields, Gaussian-conditioning ranks and the kernel-feature implementation remain unspecified. The construction does, however, eliminate the factor consisting of one hidden weight representation per vocabulary class.
+
+If all replicas share fixed data and exact iid particle laws, their \(VR\) particles can be pooled into one larger U-statistic. If data are resampled, form particle pairs only within the same conditional dataset.
+
+## 11.2 A general rule for the compiler
+
+The following classification is a consequence of the preceding theorems.
+
+| Program structure | Valid construction | Guarantee |
+|---|---|---|
+| Exact deterministic kernel/statistic recursion | Evaluate it with certified arithmetic/integration | Exact or certified deterministic error |
+| Expectation of a pointwise nonlinear function under an exact law | Ordinary Monte Carlo | Unbiased |
+| Polynomial of population expectations | Distinct-index U-statistic | Unbiased when \(V\) is at least the polynomial degree |
+| Limiting tangent as an exact feature mean | Linear mean plus quadratic U-statistic | Unbiased gain and curvature |
+| Smooth function of unknown means | Explicit Taylor/Richardson bound or polynomial approximation | Certified bias under derivative and moment bounds |
+| Inverse positive moments | Special parametric identity, bounded series, or Poisson–gamma estimator | Fixed-budget in special families; otherwise certified approximation or random-budget unbiasedness |
+| Sign of an estimated population gradient | Exact tie treatment plus margin/fluctuation analysis | No universal integer-power expansion |
+| Arbitrarily nested smooth particle program | Whole-program random-level debiasing, if cost and correction bounds hold | Unbiased under the stated summability conditions |
+
+For smooth graphs, derivative bounds can be propagated mechanically. For composition,
+\[
+D^k(f\circ g)
+\]
+is a sum over partitions of \(\{1,\ldots,k\}\); bounding each term gives
+\[
+\|D^k(f\circ g)\|
+\le
+\sum_{\pi}
+\|D^{|\pi|}f\|
+\prod_{B\in\pi}\|D^{|B|}g\|.
+\tag{99}
+\]
+For inverse powers,
+\[
+\left|\frac{d^k}{dq^k}q^{-a}\right|
+=(a)_kq^{-a-k}\le(a)_k\varepsilon^{-a-k}.
+\tag{100}
+\]
+For inverse Gram matrices, a rank-stable positive eigenvalue bound supplies the corresponding inverse and derivative bounds. Rank changes and sign atoms require separate branches.
+
+These constants may be conservative. A certificate is allowed to fail; replacing a failed certificate by a small empirical width difference would not repair it.
+
+---
+
+## What I would implement
+
+**For the infinite-width quantity, the primary estimator should be (25)–(26), not an extrapolated finite-\(V\) readout model.** Use exact kernel recursions wherever available; otherwise require a proved exact-feature representation or attach an explicit bias certificate to the approximate feature law.
+
+For each parameter group, return:
+
+1. \(\widehat A,\widehat B,\widehat\kappa\);
+2. the structural bias bounds \(\beta_A,\beta_B\), zero when exact-feature U-statistics apply;
+3. a finite-sample sampling certificate;
+4. the ratio radius (92);
+5. whether \(A>0\) has been certified;
+6. for sign groups, whether every zero-gradient event has a proved tie rule.
+
+This gives an estimator whose artificial readout bias does not grow like \(K/V\), whose memory does not grow as \(K\) copies of hidden weights, and whose reported error is checkable. It also identifies precisely where the listed architectures still require additional mathematics: obtaining exact limiting laws through unresolved nonlinear population statistics, and resolving sign updates on limit-only zero-gradient events.

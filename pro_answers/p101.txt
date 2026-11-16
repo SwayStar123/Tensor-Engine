@@ -1,0 +1,1260 @@
+## 1. Exact answer
+
+**Proved.** Write
+\[
+a=\eta h,\qquad b=\beta.
+\]
+For the usual momentum range \(0\le b<1\), assume
+\[
+h>0,\qquad \sigma>0,\qquad
+\boxed{0<a<\frac{2(1+b)}{1+2b}.}
+\tag{1}
+\]
+This is exactly the range in which the recursion has a causal stationary solution with finite second moments.
+
+The requested ratio is an explicit rational function. Its two principal limits are
+\[
+\boxed{
+\frac{\mathbb E f_t^2}{v\sigma^2}
+\sim
+\frac{1+b}{2(1-b)^2(1+2b-2b^3)}\,a
+\quad(a\downarrow0,\ b\text{ fixed}),
+}
+\tag{2}
+\]
+and, for every fixed \(\kappa>0\),
+\[
+\boxed{
+\frac{\mathbb E f_t^2}{v\sigma^2}
+\longrightarrow
+\frac{\kappa+2}{\kappa+1}
+\quad\text{when }b\uparrow1,\quad a=\kappa(1-b).
+}
+\tag{3}
+\]
+
+Thus the second limit is strictly between \(1\) and \(2\). The precise smallness criterion, proved below, is stronger:
+
+\[
+\boxed{
+b\uparrow1:\qquad
+\frac{\mathbb E f_t^2}{v\sigma^2}\longrightarrow0
+\quad\Longleftrightarrow\quad
+\frac{\eta h}{(1-\beta)^2}\longrightarrow0,
+}
+\tag{4}
+\]
+for **any sequence of stable parameters**.
+
+The filtered true gradient and filtered noise are negatively correlated. That dependence persists at stationarity and can remain order one as \(b\uparrow1\).
+
+All mathematical statements below are **proved** under their stated hypotheses. Decimal evaluations are marked **numerical**.
+
+### Notation
+
+Define
+\[
+\begin{aligned}
+\delta&=1-b,& c&=1+b,& k&=1+2b,\\
+s&=1-b^2=\delta c,&
+\ell&=1+b-b^2,&
+N&=1+2b-2b^3,
+\end{aligned}
+\]
+and
+\[
+K=\delta+ab,\qquad
+H=2c-ak,\qquad
+D=\delta^2c+ab\ell.
+\tag{5}
+\]
+Every denominator in what follows is strictly positive under (1). In particular,
+\[
+v=c^2+\frac{b^4}{s}=\frac Ns.
+\tag{6}
+\]
+
+Let
+\[
+e_t=\sigma\sum_{j\ge0}w_j\xi_{t-j},
+\qquad
+u_t=f_t+e_t.
+\]
+Thus \(u_t\) is the full filtered gradient used in the update.
+
+Define two dimensionless quantities:
+\[
+\boxed{
+\gamma=\frac{ab^2\ell^2}{ND},
+\qquad
+Q=\frac{2s(N+abck)}{NKH}.
+}
+\tag{7}
+\]
+
+### The exact stationary formulas
+
+**Proved.**
+\[
+\boxed{
+R(a,b):=\frac{\mathbb E f_t^2}{v\sigma^2}
+=
+\frac{2s(N+abck)}{NKH}
+-1+
+\frac{2ab^2\ell^2}{ND}
+=Q-1+2\gamma.
+}
+\tag{8}
+\]
+
+The associated covariance and total variance are
+\[
+\boxed{
+\frac{\operatorname{Cov}(f_t,e_t)}{v\sigma^2}=-\gamma,
+\qquad
+\frac{\operatorname{Var}(u_t)}{v\sigma^2}=Q=1+R-2\gamma.
+}
+\tag{9}
+\]
+
+Consequently,
+\[
+\boxed{
+\operatorname{Corr}(f_t,e_t)=-\frac{\gamma}{\sqrt R}.
+}
+\tag{10}
+\]
+
+The ratio \(R\) is strictly positive for \(a>0\). It depends on \(h,\eta\) only through \(a=\eta h\), and is independent of \(\sigma\).
+
+As a check, at \(b=0\),
+\[
+R(a,0)=\frac{a}{2-a},\qquad
+\gamma(a,0)=0,\qquad
+Q(a,0)=\frac2{2-a}.
+\tag{11}
+\]
+
+---
+
+## 2. Complete stationary-covariance proof
+
+The proof uses a stationary covariance calculation, a framework also used in primary analyses of noisy accelerated quadratic methods. The identities below are derived for your stated recurrence. [arxiv.org](https://arxiv.org/abs/2209.11920?utm_source=chatgpt.com)
+
+### Lemma 1 — Stability and existence
+
+**Proved.** Normalize
+\[
+y_t=\frac{hx_t}{\sigma},\qquad r_t=\frac{m_t}{\sigma},
+\qquad
+S_t=\begin{pmatrix}y_t\\r_{t-1}\end{pmatrix}.
+\]
+Then
+\[
+S_{t+1}=AS_t+B\xi_t,
+\]
+where
+\[
+A=
+\begin{pmatrix}
+1-ac&-ab^2\\
+1&b
+\end{pmatrix},
+\qquad
+B=\begin{pmatrix}-ac\\1\end{pmatrix}.
+\tag{12}
+\]
+
+The trace and determinant are
+\[
+\tau=c(1-a),\qquad d=b(1-a).
+\]
+For a real quadratic \(z^2-\tau z+d\), both roots lie in the open unit disk exactly when
+\[
+1-\tau+d>0,\qquad
+1+\tau+d>0,\qquad
+1-d>0.
+\tag{13}
+\]
+
+Here these three expressions are respectively
+\[
+a,\qquad H,\qquad K.
+\]
+Since \(K>0\) automatically for \(a>0\) and \(0\le b<1\), this gives precisely (1).
+
+**Proof of the quadratic criterion.** For nonreal roots, the roots are conjugates and their squared modulus is \(d\). For real roots \(r_1,r_2\), the first two inequalities say
+\[
+(1-r_1)(1-r_2)>0,\qquad
+(1+r_1)(1+r_2)>0.
+\]
+They place both roots inside \((-1,1)\), both above \(1\), or both below \(-1\). The last two possibilities contradict \(r_1r_2=d<1\). The converse follows immediately from roots of modulus less than one. ∎
+
+For completeness, existence can be proved with an explicit summability bound. Let \(\lambda_\pm\) be the roots of \(z^2-\tau z+d\), and set
+\[
+r_*=\max(|\lambda_+|,|\lambda_-|),\qquad
+\rho=\frac{1+r_*}{2}<1,
+\]
+\[
+M=\sqrt{(1-ac)^2+a^2b^4+1+b^2}.
+\]
+Cayley–Hamilton gives, for \(j\ge1\),
+\[
+\|A^j\|_2\le j\rho^{j-1}(M+\rho).
+\tag{14}
+\]
+Indeed, the coefficient of \(A\) in the Cayley–Hamilton formula is
+\[
+\sum_{i=0}^{j-1}\lambda_+^{j-1-i}\lambda_-^i,
+\]
+whose modulus is at most \(j\rho^{j-1}\); the coefficient of the identity has modulus at most \((j-1)\rho^j\). This argument also covers repeated roots.
+
+Therefore
+\[
+\sum_{j\ge0}\|A^jB\|_2^2
+\le
+(1+a^2c^2)
+\left[
+1+(M+\rho)^2\frac{1+\rho^2}{(1-\rho^2)^3}
+\right].
+\tag{15}
+\]
+The series
+\[
+S_t=\sum_{j\ge0}A^jB\,\xi_{t-1-j}
+\tag{16}
+\]
+converges in \(L^2\), defines a centered stationary Gaussian process, and solves the recursion. Coupling any square-integrable initial state to this process gives a difference \(A^t(S_0-S_0^{\rm stat})\), which tends to zero in \(L^2\).
+
+The stability condition is also necessary for a finite-variance causal stationary state. Indeed,
+\[
+\det[B,AB]=a\ne0.
+\]
+Thus every nonzero left eigenvector of \(A\) has a nonzero projection on \(B\). Applying such a left eigenvector to the stationary covariance equation rules out an eigenvalue of modulus at least one: it would require
+\[
+V=|\lambda|^2V+|\text{nonzero noise coefficient}|^2,
+\]
+with \(V\ge0\). ∎
+
+### Lemma 2 — State covariance
+
+**Proved.** The stationary covariance is
+\[
+\boxed{
+C:=\operatorname{Cov}(S_t)
+=
+\frac1{KH}
+\begin{pmatrix}
+a(c+abk)&-ak\\
+-ak&2
+\end{pmatrix}.
+}
+\tag{17}
+\]
+
+**Proof.** Put
+\[
+C_0=
+\begin{pmatrix}
+a(c+abk)&-ak\\
+-ak&2
+\end{pmatrix}.
+\]
+Direct polynomial expansion gives the identity
+\[
+C_0-AC_0A^\top
+=
+KH
+\begin{pmatrix}
+a^2c^2&-ac\\
+-ac&1
+\end{pmatrix}
+=KH\,BB^\top.
+\tag{18}
+\]
+Dividing by \(KH>0\) proves the covariance equation
+\[
+C=ACA^\top+BB^\top.
+\]
+
+This solution is unique: if \(X=AXA^\top\), then
+\[
+X=A^jX(A^\top)^j\longrightarrow0.
+\]
+The candidate is positive definite; its determinant is
+\[
+\det C=\frac{a}{K^2H}>0,
+\]
+because \(\det C_0=aH\). ∎
+
+### Lemma 3 — Covariance with the noise momentum
+
+**Proved.** Define
+\[
+z_t=\sum_{j\ge0}b^j\xi_{t-j}.
+\]
+Then
+\[
+z_t=bz_{t-1}+\xi_t,\qquad
+\operatorname{Var}(z_t)=\frac1s.
+\]
+Moreover,
+\[
+\boxed{
+\operatorname{Cov}(S_t,z_{t-1})
+=
+\frac1D
+\begin{pmatrix}
+-a\ell\\ \delta
+\end{pmatrix}.
+}
+\tag{19}
+\]
+
+**Proof.** If \(q=\operatorname{Cov}(S_t,z_{t-1})\), stationarity and independence of the fresh noise give
+\[
+q=bAq+B.
+\]
+Now
+\[
+\det(I-bA)=D.
+\]
+Multiplication verifies
+\[
+(I-bA)
+\begin{pmatrix}-a\ell\\\delta\end{pmatrix}
+=DB.
+\]
+Since \(D>0\), (19) follows. ∎
+
+### Lemma 4 — Signal/noise split
+
+**Proved.** Let
+\[
+F_t=\frac{f_t}{\sigma},\qquad E_t=\frac{e_t}{\sigma},
+\qquad L=(c,b^2).
+\]
+The stationary momentum recursion gives
+\[
+r_{t-1}-z_{t-1}
+=\sum_{j\ge0}b^jy_{t-1-j}.
+\]
+Hence
+\[
+F_t=LS_t-b^2z_{t-1},\qquad
+E_t=c\xi_t+b^2z_{t-1},
+\tag{20}
+\]
+and
+\[
+F_t+E_t=LS_t+c\xi_t.
+\]
+
+Since \(S_t\) is independent of \(\xi_t\),
+\[
+\begin{aligned}
+\operatorname{Var}(F_t+E_t)
+&=LCL^\top+c^2\\
+&=\frac{2(N+abck)}{KH}.
+\end{aligned}
+\tag{21}
+\]
+The second equality follows by inserting (17); after multiplication by \(KH\), it is a polynomial identity.
+
+Using (19),
+\[
+\begin{aligned}
+\operatorname{Cov}(F_t,E_t)
+&=b^2\left(
+\frac{-ac\ell+b^2\delta}{D}-\frac{b^2}{s}
+\right)\\
+&=-\frac{ab^2\ell^2}{sD}.
+\end{aligned}
+\tag{22}
+\]
+For the last step, use
+\[
+cs+b^3=\ell.
+\]
+Finally,
+\[
+\operatorname{Var}(F_t+E_t)
+=\operatorname{Var}(F_t)+v
++2\operatorname{Cov}(F_t,E_t).
+\]
+Equations (8)–(10) follow.
+
+The coefficient of \(\xi_{t-1}\) in \(F_t\) is \(-ac^2\). Therefore
+\[
+\operatorname{Var}(F_t)\ge a^2c^4>0,
+\tag{23}
+\]
+which proves \(R>0\). ∎
+
+---
+
+## 3. Fixed-momentum expansion with explicit remainder
+
+### Theorem 1 — Expansion through second order
+
+**Proved.** Fix \(0\le b<1\). Define
+\[
+p=\frac{bck}{N},\qquad
+q=\frac b\delta,\qquad
+r=\frac{k}{2c},
+\]
+\[
+U=\frac{b^2\ell^2}{N\delta^2c},\qquad
+V=\frac{b\ell}{\delta^2c}.
+\tag{24}
+\]
+Then the exact expressions factor as
+\[
+Q=\frac{1+pa}{(1+qa)(1-ra)},
+\qquad
+\gamma=\frac{Ua}{1+Va}.
+\tag{25}
+\]
+
+Set
+\[
+t_1=p-q+r,
+\]
+\[
+t_2=qr-t_1(q-r),
+\qquad
+t_3=t_1qr-t_2(q-r).
+\]
+Define
+\[
+L_b=t_1+2U
+=\boxed{\frac{c}{2\delta^2N}},
+\qquad
+B_b=t_2-2UV.
+\tag{26}
+\]
+
+For every
+\[
+0<a\le\frac ck
+\]
+—which is half the stability interval—
+\[
+\boxed{
+|R-L_ba|\le C_2(b)a^2,
+}
+\tag{27}
+\]
+where
+\[
+C_2(b)=2|t_2|+|t_1|q+2UV,
+\tag{28}
+\]
+and
+\[
+\boxed{
+|R-L_ba-B_ba^2|\le C_3(b)a^3,
+}
+\tag{29}
+\]
+where
+\[
+C_3(b)=2|t_3|+|t_2|q+2UV^2.
+\tag{30}
+\]
+
+These are explicit rational expressions and absolute values of rational expressions in \(b\).
+
+**Proof.** Write \(D_0=(1+qa)(1-ra)\). Because \(ra\le1/2\),
+\[
+D_0\ge\frac12.
+\]
+Exact division gives
+\[
+Q-1-t_1a
+=
+\frac{t_2a^2+t_1qr\,a^3}{D_0},
+\]
+and
+\[
+Q-1-t_1a-t_2a^2
+=
+\frac{t_3a^3+t_2qr\,a^4}{D_0}.
+\]
+Using \(ra\le1/2\) yields the stated bounds for the \(Q\) terms. Also,
+\[
+\gamma-Ua=-\frac{UVa^2}{1+Va},
+\]
+\[
+\gamma-Ua+UVa^2=\frac{UV^2a^3}{1+Va}.
+\]
+Insert these identities into \(R=Q-1+2\gamma\). The simplification of \(L_b\) in (26) follows by clearing positive denominators and expanding. ∎
+
+For example, an explicit sufficient condition for relative error at most \(\varepsilon>0\) in the leading approximation is
+\[
+0<a\le
+\min\left\{\frac ck,\frac{\varepsilon L_b}{C_2(b)}\right\},
+\tag{31}
+\]
+with the second restriction omitted if \(C_2(b)=0\).
+
+---
+
+## 4. High momentum: a uniform approximation and the exact smallness scale
+
+### Theorem 2 — Uniform approximation across both relevant scales
+
+**Proved.** For
+\[
+0<\delta\le\frac12,\qquad b=1-\delta,\qquad 0<a\le\frac12,
+\]
+define
+\[
+R_*(a,\delta)
+=
+\frac{\delta}{\delta+a}-1+\frac{2a}{a+2\delta^2}.
+\tag{32}
+\]
+Then
+\[
+\boxed{|R(a,1-\delta)-R_*(a,\delta)|\le23\delta.}
+\tag{33}
+\]
+
+The constant can be reduced to \(45/2\); \(23\) is a convenient integer certificate.
+
+**Proof.** Let
+\[
+F=\frac{\delta}{\delta+ab}.
+\]
+From (25),
+\[
+Q=F\frac{1+pa}{1-ra}.
+\]
+Because \(b\ge1/2\),
+\[
+0\le F-\frac{\delta}{\delta+a}
+=\frac{\delta^2a}{(\delta+ab)(\delta+a)}
+\le\frac{\delta}{4b}\le\frac\delta2.
+\tag{34}
+\]
+Furthermore,
+\[
+Fap\le6\delta,\qquad
+Far\le\frac32\delta,\qquad
+1-ar\ge\frac58.
+\]
+Thus
+\[
+0\le Q-\frac{\delta}{\delta+a}
+\le\frac{25}{2}\delta.
+\tag{35}
+\]
+
+For \(\gamma\), write
+\[
+\gamma=\frac{b\ell}{N}\frac{a}{a+d_0\delta^2},
+\qquad
+d_0=\frac{c}{b\ell}.
+\]
+The identities
+\[
+N-b\ell=\delta c^2,
+\qquad
+d_0-2=\frac{\delta(1-2b^2)}{b\ell}
+\]
+give
+\[
+0\le1-\frac{b\ell}{N}\le4\delta,\qquad
+|d_0-2|\le2\delta,\qquad d_0\ge1.
+\]
+Putting \(z=a/\delta^2\),
+\[
+\left|
+\frac{a}{a+d_0\delta^2}
+-\frac{a}{a+2\delta^2}
+\right|
+=
+\frac{z|d_0-2|}{(z+d_0)(z+2)}
+\le\delta.
+\]
+Consequently,
+\[
+\left|\gamma-\frac{a}{a+2\delta^2}\right|\le5\delta.
+\tag{36}
+\]
+Combine (35), (36), and \(R=Q-1+2\gamma\). ∎
+
+### Requested limit: \(a=\kappa(1-b)\)
+
+**Proved.** Fix \(\kappa>0\). If
+\[
+0<\delta\le
+\min\left\{\frac12,\frac1{2\kappa}\right\},
+\qquad a=\kappa\delta,
+\]
+then
+\[
+\boxed{
+\left|
+R-\frac{\kappa+2}{\kappa+1}
+\right|
+\le
+\left(23+\frac4\kappa\right)\delta.
+}
+\tag{37}
+\]
+
+Indeed,
+\[
+R_*=
+\frac1{1+\kappa}-1+\frac{2\kappa}{\kappa+2\delta},
+\]
+whose difference from \((\kappa+2)/(\kappa+1)\) has magnitude
+\[
+\frac{4\delta}{\kappa+2\delta}\le\frac{4\delta}{\kappa}.
+\]
+
+The same estimates give
+\[
+\boxed{
+Q\longrightarrow\frac1{\kappa+1},
+\qquad
+\gamma\longrightarrow1,
+\qquad
+\operatorname{Corr}(f_t,e_t)
+\longrightarrow
+-\sqrt{\frac{\kappa+1}{\kappa+2}}.
+}
+\tag{38}
+\]
+For example,
+\[
+|Q-(1+\kappa)^{-1}|\le\frac{25}{2}\delta,
+\qquad
+|1-\gamma|\le\left(5+\frac2\kappa\right)\delta.
+\tag{39}
+\]
+
+### The finer scale: \(a=\theta(1-b)^2\)
+
+**Proved.** For fixed \(\theta>0\),
+\[
+\boxed{
+R(\theta\delta^2,1-\delta)
+\longrightarrow\frac{2\theta}{\theta+2}.
+}
+\tag{40}
+\]
+More explicitly, when \(\delta\le1/2\) and \(\theta\delta^2\le1/2\),
+\[
+\boxed{
+\left|R-\frac{2\theta}{\theta+2}\right|
+\le(23+\theta)\delta.
+}
+\tag{41}
+\]
+This follows from (33), since
+\[
+R_*=\frac{2\theta}{\theta+2}
+-\frac{\theta\delta}{1+\theta\delta}.
+\]
+
+Also,
+\[
+\gamma\longrightarrow\frac{\theta}{\theta+2},
+\qquad Q\longrightarrow1,
+\]
+and therefore
+\[
+\boxed{
+\operatorname{Corr}(f_t,e_t)
+\longrightarrow
+-\sqrt{\frac{\theta}{2(\theta+2)}}.
+}
+\tag{42}
+\]
+
+### Theorem 3 — Necessary and sufficient condition for a vanishing ratio
+
+**Proved.** Along any sequence satisfying (1) with \(b\uparrow1\),
+\[
+R\to0
+\quad\Longleftrightarrow\quad
+a/\delta^2\to0.
+\]
+
+**Proof.** The lower bound
+\[
+Q\ge\frac{\delta}{\delta+a}
+\]
+holds throughout the entire stable interval, because the factors in (25) are positive and \(1-ra>0\). The estimate (36) also holds for every \(a>0\). Hence
+\[
+R\ge R_*-10\delta.
+\]
+Writing \(z=a/\delta^2\), for \(\delta\le1/2\),
+\[
+R_*=
+\frac{2z}{z+2}-\frac{z\delta}{1+z\delta}
+\ge\frac{z}{z+2}.
+\]
+Thus
+\[
+\boxed{
+R\ge\frac{a}{a+2\delta^2}-10\delta
+}
+\tag{43}
+\]
+throughout the stable interval.
+
+If \(R\to0\), (43) forces \(a/\delta^2\to0\). Conversely, \(a/\delta^2\to0\) implies \(a\to0\), so (33) eventually applies and gives \(R\to0\). ∎
+
+Other consequences of the same uniform approximation are
+\[
+\delta^2\ll a\ll\delta
+\quad\Longrightarrow\quad R\to2,
+\tag{44}
+\]
+and
+\[
+\delta\ll a,\quad a\to0
+\quad\Longrightarrow\quad R\to1.
+\tag{45}
+\]
+
+---
+
+## 5. Exact threshold test, uniqueness, and \(\beta=0.95\)
+
+### Theorem 4 — An exact cubic certificate
+
+**Proved.** Define
+\[
+\begin{aligned}
+n_0&=\delta c^3,\\
+n_1&=-b(4b^6-4b^5-4b^4+6b^3+b^2-5b-2),\\
+n_2&=-b^2k\ell(2b^2-1).
+\end{aligned}
+\tag{46}
+\]
+Then (8) is equivalently
+\[
+\boxed{
+R=\frac{a(n_0+an_1+a^2n_2)}{NKHD}.
+}
+\tag{47}
+\]
+This follows by putting (8) over the common denominator \(NKHD\) and expanding.
+
+For any \(W>0\), define the cubic
+\[
+P_W(a)
+=
+a(n_0+an_1+a^2n_2)-WNKHD.
+\tag{48}
+\]
+Then, everywhere in the stable interval,
+\[
+\boxed{
+R(a,b)>W\quad\Longleftrightarrow\quad P_W(a)>0.
+}
+\tag{49}
+\]
+
+For rational \(a,b,W\), this is an exact finite rational-arithmetic test. It does not require an assumption of monotonicity.
+
+Because \(R\to0\) as \(a\downarrow0\) and \(R\to+\infty\) as \(a\uparrow2c/k\), every positive threshold is attained.
+
+### A useful global uniqueness theorem
+
+**Proved.** Put
+\[
+K_0=4b^4-4b^3+6b+2,\qquad
+M_0=-3b^3+5b^2+5b+1.
+\tag{50}
+\]
+If
+\[
+0<W\le\frac{K_0}{M_0},
+\tag{51}
+\]
+there is exactly one \(a_W\) in the stable interval with \(R(a_W,b)=W\), and
+\[
+\boxed{R(a,b)>W\iff a>a_W.}
+\tag{52}
+\]
+
+In particular, this holds for **every \(0<W\le1/2\), uniformly over \(0\le b<1\)**.
+
+**Proof.** Let \(A_*=2c/k\) and make the increasing substitution
+\[
+z=\frac{a}{A_*-a}>0.
+\]
+The polynomial
+\[
+\frac{(1+z)^3}{2c^2}
+P_W\left(\frac{A_*z}{1+z}\right)
+=q_3z^3+q_2z^2+q_1z+q_0
+\]
+has coefficients
+\[
+q_3=\delta k(1+2b-b^2)>0,
+\]
+\[
+q_2=\frac{N}{k^2}(K_0-WM_0),
+\]
+\[
+q_1=\frac{\delta}{k}
+\left[c^2-2WN(1+2b-2b^2)\right],
+\]
+\[
+q_0=-WN\delta^3<0.
+\tag{53}
+\]
+These identities follow by polynomial expansion.
+
+Under (51), \(q_2\ge0\), so
+\[
+\frac{d}{dz}
+\left(q_3z^2+q_2z+q_1+\frac{q_0}{z}\right)
+=
+2q_3z+q_2-\frac{q_0}{z^2}>0.
+\]
+The expression tends to \(-\infty\) at zero and \(+\infty\) at infinity. It therefore has exactly one root, with the asserted sign orientation.
+
+Finally, \(M_0>0\), and
+\[
+\begin{aligned}
+2K_0-M_0
+&=8b^4-5b^3-5b^2+7b+3\\
+&\ge8b^4+(1-b)(10b+3)>0.
+\end{aligned}
+\]
+Thus \(K_0/M_0>1/2\). ∎
+
+### Global monotonicity is false
+
+**Proved counterexample.** At \(b=19/20\),
+\[
+R(1/20,b)
+=
+\frac{36807405820}{31122251831}
+>
+\frac{7096740945}{6418820936}
+=
+R(1/5,b).
+\tag{54}
+\]
+Thus increasing \(a\) from \(0.05\) to \(0.2\) decreases the ratio.
+
+Multiple threshold crossings really occur. For \(b=19/20\) and \(W=23/20\), exact rational substitution gives
+\[
+\begin{array}{c|cccc}
+a&1/100&1/20&1/5&1/2\\ \hline
+\operatorname{sign}(R-W)&-&+&-&+
+\end{array}
+\tag{55}
+\]
+so there are three distinct roots in the stable interval. Since \(P_W\) is cubic, these are all the roots there.
+
+### Rigorous thresholds at \(b=0.95\)
+
+**Proved.** Here the stable interval is \(0<a<39/29\).
+
+For \(W=0.1\), the unique threshold is the root of
+\[
+-40149735183a^3+74494495879a^2
++7374656991a-2403687=0,
+\]
+and
+\[
+\boxed{0.0003248728<a_{0.1}<0.0003248730.}
+\tag{56}
+\]
+
+For \(W=0.2\), the unique threshold is the root of
+\[
+-49826378449a^3+98356139537a^2
++10260170973a-7211061=0,
+\]
+and
+\[
+\boxed{0.0006981498<a_{0.2}<0.0006981500.}
+\tag{57}
+\]
+
+These are rational certificates: substitution of each lower endpoint gives a negative polynomial value, and substitution of each upper endpoint gives a positive value. The integer polynomials are positive multiples of \(P_W\): the respective multipliers relating them to \(P_W\) are \(3/64000000000\) and \(1/32000000000\).
+
+**Numerical evaluations** of the exact formulas:
+
+| Target \(R\) | Threshold \(a=\eta h\) | \(\operatorname{Corr}(f,e)\) | \(Q=\operatorname{Var}(u)/(v\sigma^2)\) |
+|---:|---:|---:|---:|
+| \(0.1\) | \(0.0003248728791877\) | \(-0.1651194892\) | \(0.9955692656\) |
+| \(0.2\) | \(0.0006981499507482\) | \(-0.2341766543\) | \(0.9905460329\) |
+
+Therefore, at \(b=0.95\),
+\[
+\boxed{
+0.1<R<0.2
+\iff
+a_{0.1}<\eta h<a_{0.2}.
+}
+\tag{58}
+\]
+
+Notice that \(R=0.2\) does **not** make the total filtered-gradient variance \(1.2\,v\sigma^2\). The negative covariance brings it to approximately \(0.99055\,v\sigma^2\).
+
+### High-momentum threshold asymptotic, with an explicit error bound
+
+**Proved.** Fix \(0<W<2\), and let \(a_W\) denote the smallest positive solution of \(R(a,1-\delta)=W\). Put
+\[
+\theta_*=\frac{2W}{2-W},\qquad
+M_*=2\theta_*,\qquad
+C_*=23+M_*,
+\]
+\[
+\Delta_*=
+\frac{2\theta_*}{(\theta_*+1)(\theta_*+2)}.
+\]
+If
+\[
+\delta\le\frac12,\qquad
+M_*\delta^2\le\frac12,\qquad
+C_*\delta\le\frac{\Delta_*}{2},
+\]
+then
+\[
+\boxed{
+\left|a_W-\frac{2W}{2-W}\delta^2\right|
+\le
+\frac{C_*(M_*+2)^2}{4}\,\delta^3.
+}
+\tag{59}
+\]
+
+**Proof.** On \(0\le\theta\le M_*\), (41) gives
+\[
+\left|R(\theta\delta^2,1-\delta)
+-\frac{2\theta}{\theta+2}\right|
+\le C_*\delta.
+\]
+The limiting function exceeds \(W\) by \(\Delta_*\) at \(M_*\), so a first root exists below \(M_*\delta^2\). Its derivative is
+\[
+\frac{4}{(\theta+2)^2}\ge\frac4{(M_*+2)^2}.
+\]
+Apply the mean-value theorem between the root’s \(\theta\)-coordinate and \(\theta_*\). ∎
+
+---
+
+## 6. Correlation bounds and the correct Gaussian model
+
+### Theorem 5 — A uniform correlation bound
+
+**Proved.**
+\[
+\boxed{
+|\operatorname{Corr}(f_t,e_t)|
+\le\frac{b^2}{\sqrt N}<1.
+}
+\tag{60}
+\]
+Equivalently,
+\[
+\gamma^2\le R\,\frac{b^4}{N}<R.
+\tag{61}
+\]
+
+**Proof.** The variable \(f_t\) depends only on noise strictly before time \(t\). Therefore it is independent of \(\xi_t\), whereas
+\[
+e_t=c\sigma\xi_t+b^2\sigma z_{t-1}.
+\]
+Cauchy–Schwarz gives
+\[
+\operatorname{Cov}(f_t,e_t)^2
+\le
+\operatorname{Var}(f_t)\frac{b^4\sigma^2}{s}.
+\]
+Divide by \(\operatorname{Var}(f_t)v\sigma^2\). Strictness follows from
+\[
+N-b^4=c^2s>0.
+\]
+∎
+
+There is also the useful bound
+\[
+\boxed{
+0<\gamma<\frac{b\ell}{N}<1
+\quad\text{when }b>0.
+}
+\tag{62}
+\]
+Indeed,
+\[
+\gamma=\frac{b\ell}{N}\frac{ab\ell}{D},
+\qquad
+N-b\ell=\delta c^2>0.
+\]
+
+### Theorem 6 — Exact replacement for independent signal and noise
+
+**Proved.** At a fixed time,
+\[
+\boxed{
+\begin{pmatrix}f_t\\e_t\end{pmatrix}
+\sim
+N\left(
+0,\,
+v\sigma^2
+\begin{pmatrix}
+R&-\gamma\\
+-\gamma&1
+\end{pmatrix}
+\right).
+}
+\tag{63}
+\]
+
+In particular,
+\[
+\boxed{
+e_t\mid f_t=f
+\sim
+N\left(
+-\frac{\gamma}{R}f,\,
+v\sigma^2\left(1-\frac{\gamma^2}{R}\right)
+\right),
+}
+\tag{64}
+\]
+and
+\[
+\boxed{
+u_t\mid f_t=f
+\sim
+N\left(
+\left(1-\frac{\gamma}{R}\right)f,\,
+v\sigma^2\left(1-\frac{\gamma^2}{R}\right)
+\right).
+}
+\tag{65}
+\]
+
+**Proof.** Joint Gaussianity follows from the causal Gaussian series. Define
+\[
+Z_t=
+\frac{e_t+(\gamma/R)f_t}
+{\sigma\sqrt{v(1-\gamma^2/R)}}.
+\]
+Equation (61) makes the denominator positive. This variable is standard normal and has zero covariance with \(f_t\). Joint Gaussianity therefore makes \(Z_t\) independent of \(f_t\), proving (64)–(65). The independence is a fixed-time statement. ∎
+
+The conditional variance in (64) is at least \(c^2\sigma^2\), by (61).
+
+### A vanishing correlation does not imply a correct conditional signal coefficient
+
+**Proved.** For fixed \(b<1\), as \(a\downarrow0\),
+\[
+\operatorname{Corr}(f_t,e_t)\longrightarrow0,
+\]
+but
+\[
+\boxed{
+\frac{\gamma}{R}
+\longrightarrow
+\frac{2b^2\ell^2}{c^2}.
+}
+\tag{66}
+\]
+This follows from \(\gamma/a\to U\), \(R/a\to L_b\), and \(U/L_b=2b^2\ell^2/c^2\).
+
+Thus the conditional coefficient multiplying \(f_t\) in (65) tends to
+\[
+1-\frac{2b^2\ell^2}{c^2},
+\]
+rather than necessarily tending to \(1\).
+
+At \(b=0.95\), this limiting coefficient is exactly
+\[
+1-\frac{63377521}{121680000}
+=\frac{58302479}{121680000}
+\approx0.4791459484.
+\tag{67}
+\]
+The decimal is **numerical**; the fraction and limit are exact.
+
+### Counterexample to a deterministic-mean Gaussian model
+
+**Proved counterexample.** Take \(b=1/2\) and \(a=1\), which is stable. Then
+\[
+v=\frac73,\qquad
+R=\frac{125}{56},\qquad
+\gamma=\frac{25}{112},\qquad
+Q=\frac{39}{14}.
+\]
+Hence
+\[
+u_t\sim N\left(0,\frac{13}{2}\sigma^2\right),
+\]
+and
+\[
+\operatorname{Cov}(f_t,e_t)=-\frac{25}{48}\sigma^2.
+\tag{68}
+\]
+
+A representation with deterministic mean and noise variance \(v\sigma^2=(7/3)\sigma^2\) cannot have this distribution. Its mean would force the deterministic shift to be zero, after which its variance would be wrong.
+
+### Exact conditioning on the iterate
+
+There is also a direct answer when the intended “signal” is \(hx_t\).
+
+**Proved.** Put
+\[
+A_0=c+abk,\qquad T_0=N+abck.
+\]
+Then
+\[
+\boxed{
+u_t\mid x_t=x
+\sim
+N\left(
+\frac{T_0}{A_0}hx,\,
+\sigma^2\frac{T_0(1+abc)}{KA_0}
+\right).
+}
+\tag{69}
+\]
+
+**Proof.** From (17) and (21),
+\[
+\operatorname{Var}(y_t)=\frac{aA_0}{KH},
+\qquad
+\operatorname{Var}(u_t/\sigma)=\frac{2T_0}{KH}.
+\]
+Stationarity of \(y_{t+1}=y_t-a(u_t/\sigma)\) gives
+\[
+\operatorname{Cov}(y_t,u_t/\sigma)=\frac{aT_0}{KH}.
+\]
+Gaussian regression gives the mean in (69). Its residual variance simplifies using
+\[
+2A_0-aT_0=H(1+abc).
+\]
+∎
+
+For fixed \(b\), the conditional mean coefficient in (69) tends to \(N/c\) as \(a\downarrow0\). Conditioning on an iterate generated by the past noise changes the conditional distribution of that same past noise.
+
+---
+
+## 7. Finite windows, probability tolerances, and nonlinear-step certificates
+
+### Finite-window error
+
+**Proved.** Let
+\[
+e_t^{(J)}=\sigma\sum_{j=0}^{J}w_j\xi_{t-j},
+\qquad J\ge0.
+\]
+Then
+\[
+\boxed{
+\frac{
+|\operatorname{Cov}(f_t,e_t)
+-\operatorname{Cov}(f_t,e_t^{(J)})|
+}{v\sigma^2}
+\le
+b^{J+2}\sqrt{\frac RN}.
+}
+\tag{70}
+\]
+
+**Proof.**
+\[
+\operatorname{Var}(e_t-e_t^{(J)})
+=\frac{\sigma^2b^{2J+4}}s.
+\]
+Apply Cauchy–Schwarz with \(\operatorname{Var}(f_t)=v\sigma^2R\), then use \(sv=N\). ∎
+
+For \(b>0\), the full filter window contains every past innovation. The variable \(f_t\) is itself an \(L^2\) linear combination of those innovations. Consequently, its maximal correlation with arbitrary linear combinations of the full past noise sequence is \(1\). Equation (60) concerns the particular scalar weighted sum \(e_t\).
+
+### Mean-square tolerance versus instantaneous tolerance
+
+**Proved.** For every \(W>0\),
+\[
+\boxed{
+\Pr\left(\frac{f_t^2}{v\sigma^2}>W\right)
+=
+2\overline\Phi\left(\sqrt{\frac WR}\right)
+\le2e^{-W/(2R)}.
+}
+\tag{71}
+\]
+The equality follows from \(f_t/(\sigma\sqrt{vR})\sim N(0,1)\); the inequality is the Gaussian Chernoff bound.
+
+Thus, for \(0<\alpha<1\),
+\[
+\boxed{
+R\le\frac{W}{2\log(2/\alpha)}
+}
+\tag{72}
+\]
+is sufficient to make the instantaneous squared ratio exceed \(W\) with probability at most \(\alpha\).
+
+No finite almost-sure amplitude bound follows: \(R>0\), so the stationary Gaussian signal has unbounded support.
+
+### A rigorous certificate for a specified nonlinear step map
+
+Normalize
+\[
+\bar f=\frac{f_t}{\sigma\sqrt v},\qquad
+\bar e=\frac{e_t}{\sigma\sqrt v},\qquad
+\bar u=\bar f+\bar e.
+\]
+Then \(\bar e\sim N(0,1)\), \(\mathbb E\bar f^2=R\), and
+\(\operatorname{Cov}(\bar f,\bar e)=-\gamma\).
+
+**Proved.** If \(\psi:\mathbb R\to\mathbb R\) is \(L_\psi\)-Lipschitz,
+\[
+\boxed{
+\|\psi(\bar u)-\psi(\bar e)\|_{L^2}
+\le L_\psi\sqrt R.
+}
+\tag{73}
+\]
+This follows pointwise from the Lipschitz inequality and requires no independence.
+
+If \(\psi\in C^2(\mathbb R)\) and
+\[
+\sup_x|\psi''(x)|\le M_\psi,
+\]
+then
+\[
+\boxed{
+\left|
+\mathbb E\psi(\bar u)-\mathbb E\psi(\bar e)
++\gamma\,\mathbb E\psi''(\bar e)
+\right|
+\le\frac{M_\psi}{2}R.
+}
+\tag{74}
+\]
+
+**Proof.** Taylor’s theorem gives
+\[
+|\psi(\bar e+\bar f)-\psi(\bar e)-\psi'(\bar e)\bar f|
+\le\frac{M_\psi}{2}\bar f^2.
+\]
+Gaussian regression gives
+\[
+\mathbb E[\bar f\mid\bar e]=-\gamma\bar e.
+\]
+Gaussian integration by parts then gives
+\[
+\mathbb E[\psi'(\bar e)\bar f]
+=-\gamma\,\mathbb E[\bar e\psi'(\bar e)]
+=-\gamma\,\mathbb E\psi''(\bar e).
+\]
+Taking expectations proves (74). ∎
+
+This identifies an explicit contribution from signal/noise dependence. An independent-signal calculation would omit the term involving \(\gamma\).
+
+**Heuristic transfer to a different optimizer:** using the same \(R\) for the stationary iterates of a nonlinear update rule requires a separate approximation theorem for that optimizer’s stationary law. Equations (73)–(74) are rigorous for a nonlinear map evaluated on the stationary filter output of the linear recursion specified here.
+
+Finally, all second-moment identities—including (8), (9), and the covariance bounds—remain valid for centered temporally white unit-variance noise. Their proofs use only second moments and causality. Gaussianity is needed for the exact conditional distributions and Gaussian tail formulas.

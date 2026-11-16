@@ -1,0 +1,1457 @@
+## Result
+
+**Proved, under the explicit regularity and nondegeneracy hypotheses below:** the general expansion is
+\[
+\boxed{\rho_0(k)=\frac{C}{k}+o(k^{-1}),\qquad
+(k-1)\rho_0(k)=C+o(1).}
+\]
+The constant \(C\) is a fixed-dimensional Gaussian integral given below. It need not be zero.
+
+There is **no universal nonzero leading equivalent** across the models in your question:
+
+- With \(P=1,V=2\), the correlation is **exactly zero for every \(k\)**.
+- With \(P=1,V=3\), the coefficient \(C\) is zero, so \(\rho_0(k)=o(k^{-1})\).
+- With \(P=F=1,\ D\ge2,\ V\ge4,\ \phi(z)=z\), the coefficient is **strictly positive**. This is a counterexample, within the full stated architecture, to a universal \(o(k^{-1})\) or \(k^{-3/2}\) claim.
+
+**Near-tie tokens do not supply a nonzero \(C/k\) term.** That term survives on the interiors of the saturated-gradient regions. With fixed nondegenerate logit-difference directions, a region where two raw logits differ by \(O(1)\) contributes at most \(O(k^{-3/2})\) per pair. When \(C=0\), the next order requires additional analysis; it is not universally \(k^{-3/2}\).
+
+A useful stronger conclusion is
+\[
+\boxed{-1\le C\le r-1,}
+\]
+where \(r\) is the dimension of the Gaussian aggregate-output space. For a generic frozen embedding and \(T\) distinct tokens in the batch,
+\[
+r=DT.
+\]
+
+Thus, writing \(H_{pe}=\lim_{\eta\to0}\eta^{-2}X_{pe}\),
+\[
+\boxed{
+\frac{\mathbb E\sum_p\left\|\sum_e I_{pe}H_{pe}\right\|^2}
+{\mathbb E\sum_{p,e}I_{pe}\|H_{pe}\|^2}
+\longrightarrow 1+C\in[0,r].
+}
+\]
+Increasing \(k\) gives a bounded enhancement over independent-member summation. It does not produce an enhancement proportional to \(k\).
+
+Your prompt leaves \(\phi\) unspecified, so it does not determine a numerical value of \(C\). The reduction below keeps \(\phi\) explicit and covers fixed data or any declared finite data law independent of initialization, including uniform tokens and labels.
+
+All mathematical statements below are **proved** under their stated hypotheses. Decimal evaluations and the interpretation of your supplied measurements are labeled **numerical**.
+
+---
+
+# 1. Definitions and hypotheses
+
+Use componentwise \(\operatorname{sgn}(0)=0\). Let
+\[
+k,N\longrightarrow\infty,\qquad \frac{k}{N}=\kappa\in(0,1],
+\]
+along an integer sequence. The same limits hold if \(k/N\to\kappa\).
+
+For clarity, I use the ordered-cross convention
+\[
+A_k=\mathbb E\sum_{p,e}I_{pe}\|H_{pe}\|^2,
+\]
+\[
+B_k=\mathbb E\sum_p\sum_{e\ne f}
+I_{pe}I_{pf}\langle H_{pe},H_{pf}\rangle,
+\]
+and
+\[
+\rho_0(k)=\frac{B_k}{(k-1)A_k}.
+\]
+If your expectation concerns one position, retain that position throughout; every argument is unchanged.
+
+The general theorem assumes:
+
+1. \(D,F,P\ge1\), \(V\ge2\), and \(E\) is frozen during the step.
+2. \(\phi\in C^1(\mathbb R)\), with explicit polynomial-growth bounds
+   \[
+   |\phi(t)|+|\phi'(t)|\le K_\phi(1+|t|)^s
+   \]
+   for some \(K_\phi<\infty\) and integer \(s\ge0\).
+3. The occurring embedding vectors are nonzero and no two distinct ones are equal up to sign. This holds almost surely for the stated Gaussian embedding.
+4. The limiting routed-output covariance defined below is nondegenerate. A sufficient condition, proved below, is
+   \[
+   \mathbb E\!\left[
+   \mathbf1_{\{Z>a_v\}}\phi(Z)^2
+   \right]>0
+   \]
+   for every occurring token, where
+   \[
+   Z\sim N(0,\|x_v\|^2/D),\qquad
+   a_v=\frac{\|x_v\|}{\sqrt D}\Phi_{\rm N}^{-1}(1-\kappa).
+   \]
+5. The limiting diagonal coefficient \(\mathcal D\) defined below is positive.
+
+These conditions cover ordinary scalar gates such as linear, sigmoid, SiLU, and softplus whenever the product update is nontrivial. A constant gate makes \(\Delta\phi=0\), so the correlation of these products is \(0/0\), rather than a defined asymptotic quantity.
+
+Expectations can be conditional on a fixed \(E,W,\{t_p,c_p\}\), or can also average these variables. I state precisely how to average the coefficients.
+
+---
+
+# 2. Proved: the exact first-order product and its parity
+
+Write \(\sigma=\operatorname{silu}\), and set
+\[
+z_{pe}=r_e^\top x_p,\quad
+q_{pe}=G_ex_p,\quad
+u_{pe}=U_ex_p,
+\]
+\[
+h_{pe}=\sigma(q_{pe})\odot u_{pe},\qquad
+v_{pe}=B_eh_{pe}.
+\]
+Let the upstream gradient be
+\[
+d_p=\frac1P W^\top
+\left(\operatorname{softmax}(\ell_p)-e_{c_p}\right).
+\]
+
+The four relevant parameter gradients are
+\[
+R_e=\sum_p I_{pe}\phi'(z_{pe})
+(d_p^\top v_{pe})x_p,
+\]
+\[
+C_e=\sum_p I_{pe}\phi(z_{pe})d_ph_{pe}^\top,
+\]
+\[
+Q_e=\sum_p I_{pe}\phi(z_{pe})
+\left((B_e^\top d_p)\odot\sigma'(q_{pe})\odot u_{pe}\right)x_p^\top,
+\]
+\[
+T_e=\sum_p I_{pe}\phi(z_{pe})
+\left((B_e^\top d_p)\odot\sigma(q_{pe})\right)x_p^\top.
+\]
+Denote their signs by \(S_{r,e},S_{B,e},S_{G,e},S_{U,e}\).
+
+Define
+\[
+a_{pe}=\phi'(z_{pe})x_p^\top S_{r,e},
+\]
+\[
+b_{pe}
+=
+S_{B,e}h_{pe}
++B_e\left[
+\sigma'(q_{pe})\odot u_{pe}\odot(S_{G,e}x_p)
++\sigma(q_{pe})\odot(S_{U,e}x_p)
+\right].
+\]
+The first-order expansions are
+\[
+\Delta\phi_{pe}=-\eta a_{pe}+o(\eta),
+\qquad
+\Delta v_{pe}=-\eta b_{pe}+o(\eta),
+\]
+hence
+\[
+\boxed{H_{pe}=a_{pe}b_{pe}.}
+\]
+
+These formulas follow directly from the chain and product rules. Updating \(W\) does not add another term to \(H_{pe}\): \(W\) determines the initial gradient directions, but neither \(\phi_{pe}\) nor \(v_{pe}\) directly depends on the subsequently updated \(W\).
+
+### Reflection
+
+Temporarily regard \(d=(d_p)_p\) as a fixed argument. Under \(B_e\mapsto-B_e\),
+\[
+R_e\mapsto-R_e,\qquad C_e\mapsto C_e,\qquad
+Q_e\mapsto-Q_e,\qquad T_e\mapsto-T_e.
+\]
+Consequently,
+\[
+a_{pe}\mapsto-a_{pe},\qquad b_{pe}\mapsto b_{pe},
+\]
+so
+\[
+\boxed{H_{pe}(-B_e;d)=-H_{pe}(B_e;d).}
+\]
+
+There is also a common-scale invariance:
+\[
+\boxed{H_{pe}(B_e;\lambda d)=H_{pe}(B_e;d)
+\quad\text{for every }\lambda\ne0.}
+\]
+Indeed, multiplying all upstream gradients by \(\lambda\) multiplies both \(a_{pe}\) and \(b_{pe}\) by \(\operatorname{sgn}\lambda\).
+
+The reflection identity does **not** imply zero cross expectation at finite \(k\). Conditioning on the actual endogenous loss gradients generally destroys the independent reflection symmetry of the \(B_e\)'s.
+
+### An explicit integrable envelope
+
+Let \(L_p=\|x_p\|_1\) and
+\[
+\tau_{pe}
+=
+|\sigma'(q_{pe})\odot u_{pe}|+|\sigma(q_{pe})|.
+\]
+Since each entry of a sign matrix has absolute value at most one,
+\[
+\|H_{pe}\|
+\le
+|\phi'(z_{pe})|L_p
+\left[
+\sqrt D\,\|h_{pe}\|_1
++L_p\|B_e\|_F\|\tau_{pe}\|_2
+\right].
+\tag{2.1}
+\]
+With
+\[
+\beta_e=\sqrt F\,\operatorname{vec}(B_e)\sim N(0,I_{DF}),
+\]
+the stacked routed mark
+\[
+H_e=(I_{pe}H_{pe})_{p=1}^P
+\]
+therefore satisfies
+\[
+\boxed{\|H_e(\beta_e;d)\|\le U_e+V_e\|\beta_e\|,}
+\tag{2.2}
+\]
+where
+\[
+U_e^2=\sum_p
+\left(|\phi'(z_{pe})|L_p\sqrt D\,\|h_{pe}\|_1\right)^2,
+\]
+\[
+V_e^2=\frac1F\sum_p
+\left(|\phi'(z_{pe})|L_p^2\|\tau_{pe}\|_2\right)^2.
+\]
+All moments of these envelopes are finite under the hypotheses. Here one can use
+\[
+|\sigma(t)|\le |t|,\qquad
+|\sigma'(t)|\le 1+e^{-1}<2.
+\]
+The derivative bound follows from
+\[
+\sigma'(t)=s(t)+t\,s(t)(1-s(t)),\qquad
+|t|s(t)(1-s(t))\le |t|e^{-|t|}\le e^{-1}.
+\]
+
+The same envelopes, with polynomially enlarged constants, justify taking the \(\eta\to0\) limit inside the expectations defining \(\rho_0\).
+
+---
+
+# 3. Proved: the correct saturated-gradient limit
+
+Replacing
+\[
+\operatorname{softmax}(\ell_p)-e_{c_p}
+\]
+by
+\[
+e_{\arg\max\ell_p}-e_{c_p}
+\]
+is insufficient for sign descent. On a correctly classified row, the latter is zero, while the former is exponentially small and still determines signs.
+
+There is an exact finite construction that handles this.
+
+Fix a local member and all its parameters. Consider total streams
+\[
+x_p+t z_{t_p},\qquad t\to+\infty.
+\]
+Write their logits as
+\[
+\ell_{pa}(t)=b_{pa}+t\lambda_{pa},
+\qquad
+b_{pa}=w_a^\top x_p,\quad
+\lambda_{pa}=w_a^\top z_{t_p}.
+\]
+
+For any scalar member parameter coordinate \(\theta_\alpha\),
+\[
+\nabla_{\theta_\alpha}L(t)
+=
+\frac1P\sum_p
+(\partial_{\theta_\alpha}y_p)^\top
+\sum_a
+\frac{e^{b_{pa}+t\lambda_{pa}}}
+{\sum_b e^{b_{pb}+t\lambda_{pb}}}
+(w_a-w_{c_p}).
+\]
+Multiply by the positive product of all \(P\) softmax denominators. The numerator becomes
+\[
+\sum_{\mathbf a\in\{1,\dots,V\}^P}
+C_{\alpha,\mathbf a}e^{t\Lambda_{\mathbf a}},
+\tag{3.1}
+\]
+where
+\[
+\Lambda_{\mathbf a}=\sum_p\lambda_{p,a_p},
+\]
+\[
+C_{\alpha,\mathbf a}
+=
+\frac{e^{\sum_p b_{p,a_p}}}{P}
+\sum_p
+(\partial_{\theta_\alpha}y_p)^\top
+(w_{a_p}-w_{c_p}).
+\tag{3.2}
+\]
+
+Repeated tokens simply create additional equal exponents, which must be grouped.
+
+### Finite exponential-polynomial sign lemma
+
+Group equal exponents in (3.1), obtaining
+\[
+f(t)=\sum_{j=1}^M c_j e^{t\lambda_j},
+\qquad
+\lambda_1>\cdots>\lambda_M.
+\]
+If all coefficients vanish, \(f\equiv0\). Otherwise let \(j_*\) be the first index with \(c_{j_*}\ne0\). Then the eventual sign of \(f\) is \(\operatorname{sgn}c_{j_*}\).
+
+More explicitly, put
+\[
+M_*=\sum_{j>j_*}|c_j|,
+\]
+and, when \(M_*>0\),
+\[
+\delta_*=
+\min_{\substack{j>j_*\\c_j\ne0}}
+(\lambda_{j_*}-\lambda_j)>0.
+\]
+The sign has stabilized whenever
+\[
+t\ge
+\max\left\{0,\,
+\delta_*^{-1}\log\frac{2M_*}{|c_{j_*}|}\right\}.
+\tag{3.3}
+\]
+If \(M_*=0\), it is constant for all \(t\).
+
+**Proof.** After factoring out \(e^{t\lambda_{j_*}}\), the absolute value of the remaining lower-order terms is at most
+\[
+M_*e^{-t\delta_*}\le |c_{j_*}|/2.
+\]
+This proves the claim. ∎
+
+Applying this to every local gradient coordinate proves that
+\[
+\boxed{
+H_\infty(\xi,\beta;z)
+=
+\lim_{t\to\infty}H(\xi,\beta;d(x+t z))
+}
+\tag{3.4}
+\]
+exists. In fact, along each fixed ray the mark is eventually exactly constant.
+
+Here \(\xi=(r,G,U)\) denotes the non-\(B\) member variables. Two properties will be central:
+\[
+H_\infty(\xi,-\beta;z)=-H_\infty(\xi,\beta;z),
+\tag{3.5}
+\]
+\[
+H_\infty(\xi,\beta;a z)=H_\infty(\xi,\beta;z),
+\qquad a>0.
+\tag{3.6}
+\]
+
+Equation (3.6) is positive degree-zero homogeneity. The regions of constancy are determined by a finite collection of central hyperplanes ordering the exponents \(\Lambda_{\mathbf a}\). For multiple tokens these can compare sums of margins, including which correctly classified token has the smallest surviving margin.
+
+---
+
+# 4. Proved: the exact leading coefficient
+
+Fix \(E,W\) and the data for now. Let \(T\) be the number of distinct occurring tokens and use their \(D T\)-dimensional output vector.
+
+For a fresh member \(\xi=(r,G,U)\), define the limiting routing indicators
+\[
+J_v(\xi)=
+\mathbf1_{\{r^\top x_v>a_v\}},
+\qquad
+a_v=\frac{\|x_v\|}{\sqrt D}\Phi_{\rm N}^{-1}(1-\kappa).
+\]
+For \(\kappa=1\), take every \(J_v=1\).
+
+Let
+\[
+Y(\xi,\beta)
+=
+\left(
+J_v(\xi)\phi(r^\top x_v)
+B\bigl(\sigma(Gx_v)\odot Ux_v\bigr)
+\right)_{v=1}^T
+\in\mathbb R^{DT}.
+\tag{4.1}
+\]
+Use these same limiting routing indicators when constructing \(H_\infty\), and include the inactive-position zeros in its stacked mark.
+
+Define
+\[
+\boxed{\Sigma=\frac1\kappa\mathbb E_{\xi,\beta}[YY^\top],}
+\tag{4.2}
+\]
+\[
+\boxed{
+\mathcal A(z)=\frac1\kappa
+\mathbb E_{\xi,\beta}[H_\infty(\xi,\beta;z)Y^\top],
+}
+\tag{4.3}
+\]
+\[
+\boxed{
+d(z)=\frac1\kappa
+\mathbb E_{\xi,\beta}\|H_\infty(\xi,\beta;z)\|^2.
+}
+\tag{4.4}
+\]
+Let \(Z\sim N(0,\Sigma)\), independently of the single-member variables used in these expectations, and put
+\[
+\boxed{\mathcal D=\mathbb E_Z d(Z),}
+\tag{4.5}
+\]
+\[
+\boxed{
+\mathcal J=
+\mathbb E_Z\operatorname{tr}\!\left[
+\mathcal A(Z)\Sigma^{-1}
+(ZZ^\top-\Sigma)\Sigma^{-1}\mathcal A(Z)^\top
+\right].
+}
+\tag{4.6}
+\]
+
+These are fixed-dimensional integrals. Their dimensions do not increase with \(k\).
+
+### Main theorem
+
+Under the hypotheses in §1,
+\[
+\boxed{A_k=k\mathcal D+o(k),\qquad
+B_k=k\mathcal J+o(k).}
+\tag{4.7}
+\]
+Therefore, if \(\mathcal D>0\),
+\[
+\boxed{
+\rho_0(k)=\frac{C}{k}+o(k^{-1}),\qquad
+(k-1)\rho_0(k)\to C,\qquad
+C=\frac{\mathcal J}{\mathcal D}.
+}
+\tag{4.8}
+\]
+
+If the expectation also averages an environment
+\[
+\mathcal E=(E,W,\{t_p,c_p\}),
+\]
+the coefficient is
+\[
+\boxed{
+C_{\rm averaged}
+=
+\frac{\mathbb E_{\mathcal E}\mathcal J(\mathcal E)}
+{\mathbb E_{\mathcal E}\mathcal D(\mathcal E)}.
+}
+\tag{4.9}
+\]
+It is generally not the average of the conditional ratios.
+
+I prove (4.7) next.
+
+---
+
+# 5. Proved: a finite Gaussian expansion with explicit remainder
+
+This is the main technical lemma. It differentiates the Gaussian density, so neither the sign map nor the loss-gradient map needs to be differentiable. Generalized Price theorems provide a broader framework for Gaussian expectations of nonsmooth functions; the exact finite statement needed here is proved directly below. [link.springer.com](https://link.springer.com/article/10.1007/s10959-020-01017-w?utm_source=chatgpt.com)
+
+Let \(\beta_e\in\mathbb R^m\) be independent standard Gaussians, let
+\[
+S_k=\frac1{\sqrt k}\sum_e L_e\beta_e,
+\]
+and suppose
+\[
+H_e(-\beta,z)=-H_e(\beta,z),\qquad
+\|H_e(\beta,z)\|\le M_e(\beta).
+\]
+The marks may depend on \(k\), and their dependence on \(z\) may be arbitrary and measurable.
+
+For \(e\ne f\), define
+\[
+Q_{ef}=\frac1k\sum_{j\ne e,f}L_jL_j^\top.
+\]
+Assume \(Q_{ef}>0\), or work on a common support containing the ranges of \(L_e,L_f\). Put
+\[
+C_e(z)=\mathbb E_\beta[H_e(\beta,z)(L_e\beta)^\top].
+\]
+
+Then
+\[
+\begin{aligned}
+&\mathbb E\langle H_e(\beta_e,S_k),H_f(\beta_f,S_k)\rangle\\
+&\quad=
+\frac1k\int
+\operatorname{tr}\!\left[
+C_e(z)Q_{ef}^{-1}(zz^\top-Q_{ef})
+Q_{ef}^{-1}C_f(z)^\top
+\right]p_{Q_{ef}}(z)\,dz
++R_{ef,k},
+\end{aligned}
+\tag{5.1}
+\]
+with
+\[
+\boxed{
+|R_{ef,k}|
+\le
+\frac1{\sqrt{24}\,k^2}
+\mathbb E_{\beta,\gamma}\!\left[
+M_e(\beta)M_f(\gamma)
+\left\|Q_{ef}^{-1/2}
+(L_e\beta+L_f\gamma)\right\|^4
+\right].
+}
+\tag{5.2}
+\]
+
+There is also an exact bound, without a remainder:
+\[
+\boxed{
+\begin{aligned}
+&\left|\mathbb E\langle H_e,H_f\rangle\right|\\
+&\quad\le \frac{\sqrt2}{k}
+\mathbb E[M_e(\beta)\|Q_{ef}^{-1/2}L_e\beta\|]\,
+\mathbb E[M_f(\gamma)\|Q_{ef}^{-1/2}L_f\gamma\|].
+\end{aligned}}
+\tag{5.3}
+\]
+
+For the diagonal, with
+\[
+Q_e=\frac1k\sum_{j\ne e}L_jL_j^\top,
+\qquad
+D_e(z)=\mathbb E_\beta\|H_e(\beta,z)\|^2,
+\]
+one has
+\[
+\boxed{
+\begin{aligned}
+&\left|
+\mathbb E\|H_e(\beta_e,S_k)\|^2
+-\int D_e(z)p_{Q_e}(z)\,dz
+\right|\\
+&\qquad\le
+\frac1{\sqrt2\,k}
+\mathbb E\!\left[
+M_e(\beta)^2\|Q_e^{-1/2}L_e\beta\|^2
+\right].
+\end{aligned}}
+\tag{5.4}
+\]
+
+### Proof
+
+Integrate out all members other than \(e,f\). The cross expectation becomes
+\[
+\int\mathbb E_{\beta,\gamma}
+\left[
+\langle H_e(\beta,z),H_f(\gamma,z)\rangle
+p_Q\!\left(z-\frac{L_e\beta+L_f\gamma}{\sqrt k}\right)
+\right]dz.
+\tag{5.5}
+\]
+
+Taylor-expand the density through degree three. Oddness in \(\beta\) and separately in \(\gamma\) kills:
+
+- the constant and linear terms;
+- both pure quadratic terms;
+- every cubic term.
+
+The mixed quadratic term is
+\[
+\frac1k D_{L_e\beta}D_{L_f\gamma}p_Q(z).
+\]
+Since
+\[
+\nabla^2p_Q(z)
+=
+Q^{-1}(zz^\top-Q)Q^{-1}p_Q(z),
+\]
+this gives (5.1).
+
+For a Gaussian density and any direction \(v\),
+\[
+\|D_v^j p_Q\|_{L^1}
+\le \sqrt{j!}\,\|Q^{-1/2}v\|^j.
+\tag{5.6}
+\]
+To prove this, whiten the Gaussian and rotate \(v\) to the first coordinate:
+\[
+D_v^jp_Q
+=
+(-1)^j\|Q^{-1/2}v\|^j
+\operatorname{He}_j(G_1)p_Q.
+\]
+The generating identity
+\[
+\mathbb E
+e^{tG-t^2/2}e^{sG-s^2/2}=e^{ts}
+\]
+gives
+\[
+\mathbb E\operatorname{He}_j(G)^2=j!.
+\]
+Cauchy–Schwarz proves (5.6). Taylor’s fourth-order remainder has coefficient \(1/4!\), giving \(1/\sqrt{24}\) in (5.2).
+
+For (5.3), average the four reflected versions of the density in (5.5). The resulting mixed finite difference is an integral of \(D_aD_bp_Q\). If \(a'=Q^{-1/2}a\), \(b'=Q^{-1/2}b\),
+\[
+D_aD_bp_Q
+=
+\bigl[(a'^\top G)(b'^\top G)-a'^\top b'\bigr]p_Q.
+\]
+Its squared \(L^2(p_Q^{-1})\) norm is
+\[
+\|a'\|^2\|b'\|^2+(a'^\top b')^2
+\le2\|a'\|^2\|b'\|^2.
+\]
+Thus
+\[
+\|D_aD_bp_Q\|_1\le\sqrt2\,\|a'\|\|b'\|,
+\]
+which proves (5.3).
+
+For the diagonal, \(\|H_e(\beta,z)\|^2\) is even in \(\beta\). Taylor expansion through degree one therefore leaves only the second-order remainder. Applying (5.6) with \(j=2\) proves (5.4). ∎
+
+### A stronger finite expansion
+
+The same proof works to every order. Expanding through degree \(2J+1\), only terms having an odd degree in each tagged member survive. The remainder satisfies
+\[
+\boxed{
+|R^{(J)}_{ef,k}|
+\le
+\frac{
+\mathbb E\!\left[
+M_eM_f\,
+\|Q_{ef}^{-1/2}(L_e\beta+L_f\gamma)\|^{2J+2}
+\right]
+}{
+\sqrt{(2J+2)!}\,k^{J+1}
+}.
+}
+\tag{5.7}
+\]
+This is a controlled expansion of the Gaussian dependence. The coefficients still contain the finite-\(k\) softmax/sign state; obtaining a power series for those coefficients is a separate boundary analysis.
+
+---
+
+# 6. Proved: passage from exact top-\(k\) routing to (4.7)
+
+There are three issues: the covariance, the random routing thresholds, and integrability. All can be handled without a central limit approximation for the \(B_e\)'s.
+
+## 6.1 Exact conditional Gaussianity and nondegeneracy
+
+Condition on \(E,r,G,U\). Every member output is linear in its Gaussian \(B_e\). Hence the full output vector across distinct tokens is **exactly Gaussian**, with covariance
+\[
+\frac1k\sum_e L_eL_e^\top.
+\]
+
+Its population covariance has blocks
+\[
+\Sigma_{vw}
+=
+\frac1\kappa R_{vw}S_{vw}I_D,
+\tag{6.1}
+\]
+where
+\[
+R_{vw}
+=
+\mathbb E_r[
+J_vJ_w\phi(r^\top x_v)\phi(r^\top x_w)],
+\]
+\[
+S_{vw}
+=
+\mathbb E_{g,u}
+[
+\sigma(g^\top x_v)\sigma(g^\top x_w)
+(u^\top x_v)(u^\top x_w)].
+\tag{6.2}
+\]
+Here \(g,u\sim N(0,I_D/D)\) independently.
+
+I claim \(S>0\) when the \(x_v\)'s satisfy hypothesis 3.
+
+Suppose \(c^\top Sc=0\). Then
+\[
+\sum_v c_v(u^\top x_v)\sigma(g^\top x_v)=0
+\]
+almost surely in \(g,u\). By continuity and full Gaussian support, it holds for every \(g,u\). Therefore
+\[
+\sum_v c_vx_v\sigma(g^\top x_v)=0
+\qquad\text{for every }g.
+\tag{6.3}
+\]
+Choose \(g_0\) such that the numbers
+\[
+a_v=g_0^\top x_v
+\]
+are nonzero and have distinct absolute values. This is possible because the excluded choices lie in finitely many proper hyperplanes.
+
+Set \(g=tg_0\). For \(a\ne0\),
+\[
+\sigma(at)
+=
+\mathbf1_{\{a>0\}}at
+-\frac{|a|t}{1+e^{|a|t}}.
+\]
+First let \(t\to\infty\) in (6.3) after dividing by \(t\), removing the linear contribution. Then multiply the remaining identity by \(e^{t\min_v|a_v|}\) and let \(t\to\infty\). The coefficient with the smallest \(|a_v|\) must vanish. Repeating proves
+\[
+c_vx_v=0
+\]
+for every \(v\), hence \(c=0\). Thus \(S>0\).
+
+Moreover \(R\) is positive semidefinite, being a second-moment matrix. If \(R_{vv}>0\) for every \(v\), then
+\[
+c^\top(R\odot S)c
+\ge
+\lambda_{\min}(S)\sum_v R_{vv}c_v^2>0.
+\]
+This follows by writing \(R=\mathbb E aa^\top\) and applying \(S\succeq\lambda_{\min}(S)I\) to \(\operatorname{diag}(a)c\).
+
+Therefore \(\Sigma>0\), and its dimension is \(r=DT\).
+
+## 6.2 Exact top-\(k\) thresholds
+
+For each token, its empirical routing threshold converges to \(a_v\). A fixed tagged member’s routing vector therefore converges to \(J=(J_v)_v\), except on the zero-probability event that a score equals a limiting threshold.
+
+Weighted empirical covariances also converge:
+\[
+\frac1k\sum_eL_eL_e^\top\longrightarrow\Sigma.
+\tag{6.4}
+\]
+To see this explicitly, once empirical thresholds lie within \(\delta\) of their limits, routing disagreements occur only for members in
+\[
+\bigcup_v\{|r^\top x_v-a_v|\le\delta\}.
+\]
+Apply the law of large numbers to the polynomially bounded covariance weights restricted to this set. Their expected contribution tends to zero as \(\delta\downarrow0\), by dominated convergence and the continuous score distributions.
+
+For completeness, one can obtain an explicit exponentially small exceptional event ensuring the leave-two covariance is uniformly positive.
+
+Choose \(\delta>0\) and \(R<\infty\), and retain only population members satisfying
+\[
+|r^\top x_v-a_v|>\delta\quad\text{for all }v,
+\qquad \|LL^\top\|_{\rm op}\le R.
+\]
+Choose them so that the retained intensity covariance has least eigenvalue \(\lambda>0\). Such a choice exists by \(\Sigma>0\) and dominated convergence.
+
+Let
+\[
+\epsilon=\min_v\min\left\{
+\Pr(r^\top x_v>a_v-\delta)-\kappa,\,
+\kappa-\Pr(r^\top x_v>a_v+\delta)
+\right\}>0.
+\]
+For \(k\ge8R/\lambda\), the event
+\[
+Q_{ef}\succeq(\lambda/4)I
+\]
+fails with probability at most
+\[
+\boxed{
+2T e^{-2N\epsilon^2}
++
+2r^2\exp\!\left(
+-\frac{N\kappa^2\lambda^2}{8r^2R^2}
+\right).
+}
+\tag{6.5}
+\]
+For \(\kappa=1\), omit the threshold term.
+
+The first term is the Bernoulli concentration bound for empirical thresholds. The second bounds each covariance entry, followed by
+\[
+\|M\|_{\rm op}\le r\max_{ij}|M_{ij}|.
+\]
+Removing two retained members changes the covariance by at most \(2R/k\).
+
+The concentration inequality used here follows from
+\[
+\mathbb E e^{t(X-\mathbb EX)}
+\le e^{t^2(b-a)^2/8},\qquad X\in[a,b],
+\]
+and exponential Markov optimization. The displayed moment-generating bound follows by twice integrating the bound \((b-a)^2/4\) on the second derivative of the log moment-generating function.
+
+## 6.3 Applying the Gaussian expansion
+
+Apply §5 after conditioning on all non-\(B\) member variables.
+
+On the good event in (6.5), the remainder in (5.2) is bounded by \(k^{-2}\) times an integrable polynomial envelope. On the bad event, Cauchy–Schwarz and the exponentially small probability make the contribution \(o(k^{-1})\) for a tagged pair.
+
+For fixed tagged members:
+
+- their routing masks converge;
+- \(Q_{ef}\to\Sigma\);
+- their marks converge to \(H_\infty\), by §3;
+- the envelope in (2.2) permits dominated convergence.
+
+Consequently the tagged cross expectation is
+\[
+\frac1k\,
+\mathbb E_Z\operatorname{tr}\!\left[
+M(Z)\Sigma^{-1}(ZZ^\top-\Sigma)\Sigma^{-1}M(Z)^\top
+\right]+o(k^{-1}),
+\tag{6.6}
+\]
+where
+\[
+M(z)=\mathbb E_{\xi,\beta}[H_\infty(\xi,\beta;z)Y^\top]
+=\kappa\mathcal A(z).
+\]
+The two tagged members become independent copies of the population member law in this expression.
+
+There are \(N(N-1)\) ordered raw-member pairs. Since \(N=k/\kappa\), multiplying (6.6) gives
+\[
+B_k=k\mathcal J+o(k).
+\]
+Likewise (5.4) gives a tagged diagonal limit
+\[
+\mathbb E_Z\mathbb E_{\xi,\beta}\|H_\infty\|^2
+=\kappa\mathcal D.
+\]
+Multiplying by \(N\) yields
+\[
+A_k=k\mathcal D+o(k).
+\]
+
+This proves (4.7) for a fixed environment.
+
+## 6.4 A global bound that justifies averaging random embeddings
+
+Inverse covariance moments of random embeddings are unnecessary.
+
+For arbitrary deterministic output maps \(L_e\), set
+\[
+Q=\sum_eL_eL_e^\top,
+\qquad
+\ell_e=\operatorname{tr}(Q^+L_eL_e^\top).
+\]
+On the range of \(Q\),
+\[
+\sum_e\ell_e=r.
+\]
+Suppose the envelope is \(U_e+V_e\|\beta_e\|\), with \(\beta_e\in\mathbb R^m\), and put
+\[
+a_e=U_e+V_e\sqrt{m+2}.
+\]
+
+Call a member light if \(\ell_e\le1/4\). There are at most \(4r\) other members. For two light members, the leave-two covariance is at least \(Q/2\) on its range. Bound (5.3), without normalization by \(k\), gives
+\[
+|\mathbb E\langle H_e,H_f\rangle|
+\le
+2\sqrt2\,a_ea_f\sqrt{\ell_e\ell_f}.
+\tag{6.7}
+\]
+Here the Gaussian identity
+\[
+\mathbb E[\|\beta\|^2\|L\beta\|^2]
+=(m+2)\operatorname{tr}(LL^\top)
+\]
+follows by expanding fourth moments.
+
+If \(L\) is the sum of light marks and \(J\) the sum of the remaining marks,
+\[
+\mathbb E\|L\|^2
+\le(1+2\sqrt2\,r)\sum_{\rm light}a_e^2,
+\]
+by Cauchy–Schwarz and \(\sum\ell_e=r\), while
+\[
+\mathbb E\|J\|^2\le4r\sum_{\rm remaining}a_e^2.
+\]
+Using \(\|L+J\|^2\le2\|L\|^2+2\|J\|^2\), for integer \(r\ge1\),
+\[
+\boxed{
+\mathbb E\left\|\sum_eH_e\right\|^2
+\le8r\sum_ea_e^2,
+\qquad
+\left|\mathbb E\sum_{e\ne f}\langle H_e,H_f\rangle\right|
+\le8r\sum_ea_e^2.
+}
+\tag{6.8}
+\]
+
+After division by \(k\), the expectation of the right side is bounded by a polynomial in the frozen embedding entries. Gaussian embeddings have all such moments. This proves the domination required to average (4.7) over \(E,W\) and any finite data law, giving (4.9). ∎
+
+---
+
+# 7. Proved: angular formula, dimension bound, and gain
+
+Let \(r=\dim\Sigma\), and write
+\[
+Z=\Sigma^{1/2}RU,
+\]
+where \(U\) is uniform on \(S^{r-1}\), \(R\) is independent of \(U\), and
+\[
+\mathbb ER^2=r.
+\]
+Define
+\[
+T(U)=\mathcal A(\Sigma^{1/2}U)\Sigma^{-1/2}.
+\]
+Degree-zero homogeneity gives the exact angular reduction
+\[
+\boxed{
+\mathcal J
+=
+\mathbb E_U\left[
+r\|T(U)U\|^2-\|T(U)\|_F^2
+\right].
+}
+\tag{7.1}
+\]
+
+For each \(z\),
+\[
+\mathcal A(z)\Sigma^{-1}\mathcal A(z)^\top
+\preceq
+\frac1\kappa\mathbb E[H_\infty(z)H_\infty(z)^\top].
+\tag{7.2}
+\]
+Indeed, expand the positive semidefinite matrix
+\[
+\frac1\kappa\mathbb E
+\left[
+(H_\infty-\mathcal A\Sigma^{-1}Y)
+(H_\infty-\mathcal A\Sigma^{-1}Y)^\top
+\right].
+\]
+Taking traces and averaging yields
+\[
+\mathbb E_U\|T(U)\|_F^2\le\mathcal D.
+\]
+Since
+\[
+0\le\|T(U)U\|^2\le\|T(U)\|_F^2,
+\]
+equation (7.1) proves
+\[
+-\mathcal D\le\mathcal J\le(r-1)\mathcal D.
+\]
+Therefore
+\[
+\boxed{-1\le C\le r-1.}
+\tag{7.3}
+\]
+
+For \(r=1\), the two terms in (7.1) cancel identically:
+\[
+\boxed{C=0\quad\text{when }r=1.}
+\]
+
+The interval (7.3) is sharp for the general Gaussian odd-mark reduction. For example, with independent \(b_e\sim N(0,I_r)\), \(Z=k^{-1/2}\sum_e b_e\), and \(u=Z/\|Z\|\):
+
+- \(H_e=u^\top b_e\) gives \(C=r-1\).
+- \(H_e=(I-uu^\top)b_e\), for \(r\ge2\), has \(\sum_eH_e=0\) identically and gives \(C=-1\).
+
+These establish sharpness of the general reduction; they are not additional claims about which endpoints the specific MoE realizes.
+
+Finally,
+\[
+\mathbb E\sum_p\left\|\sum_eI_{pe}H_{pe}\right\|^2
+=A_k+B_k
+=k\mathcal D(1+C)+o(k).
+\tag{7.4}
+\]
+Unless \(C=-1\), the RMS routed sum is \(\Theta(\sqrt k)\). At \(C=-1\), its leading variance cancels and a further expansion is needed.
+
+---
+
+# 8. Proved counterexamples and a positive coefficient inside the full MoE
+
+## 8.1 Exact zero: \(P=1,V=2\)
+
+Take \(\phi(z)=z\), any \(D,F\ge1\), and a nonzero frozen \(x\). Let \(j\) be the other class. Exactly,
+\[
+d=\pi_j(w_j-w_c),\qquad \pi_j>0.
+\]
+Common-scale invariance gives
+\[
+H_e(d)=H_e(w_j-w_c).
+\]
+The right side no longer depends on the logits or other members.
+
+Condition on \(x,W,r,G,U\). The selected \(B_e\)'s remain independent and symmetric, and \(H_e\) is odd in its own \(B_e\). Hence every cross expectation is zero:
+\[
+\boxed{\rho_0(k)=0\quad\text{for every }k\ge2.}
+\tag{8.1}
+\]
+
+The diagonal is positive. One direct verification uses the one-position formula
+\[
+H=
+|\phi'(z)|L\,\operatorname{sgn}(\phi(z))
+\operatorname{sgn}(d^\top Bh)
+\left[
+\|h\|_1\operatorname{sgn}(d)
++LB\bigl(\tau\odot\operatorname{sgn}(B^\top d)\bigr)
+\right],
+\]
+where
+\[
+L=\|x\|_1,\qquad
+\tau=|\sigma'(q)\odot u|+|\sigma(q)|.
+\]
+The inner product of \(d\) with the bracket is
+\[
+\|h\|_1\|d\|_1
++L\sum_j\tau_j|(B^\top d)_j|>0
+\]
+almost surely. The remaining scalar factors are nonzero almost surely for \(\phi(z)=z\).
+
+## 8.2 Vanishing \(1/k\) coefficient: \(P=1,V=3\)
+
+For one position and any \(V\),
+\[
+d
+=(1-\pi_c)
+\sum_{a\ne c}
+\frac{e^{\ell_a}}{\sum_{b\ne c}e^{\ell_b}}(w_a-w_c).
+\tag{8.2}
+\]
+The positive factor \(1-\pi_c\) cancels from \(H\). Thus the limiting direction is determined by the highest **nonlabel** logit, even when the correct label is the overall winner.
+
+With \(V=3\), there are two nonlabel alternatives. Their limiting regions are two halfspaces separated by a central hyperplane. On each halfspace, \(\mathcal A(z)\) is constant.
+
+The matrix-valued Gaussian integrand
+\[
+\Sigma^{-1}(zz^\top-\Sigma)\Sigma^{-1}p_\Sigma(z)
+\]
+is even and has integral zero. Its integral over either central halfspace is therefore zero. Consequently
+\[
+\boxed{C=0,\qquad \rho_0(k)=o(k^{-1})}
+\tag{8.3}
+\]
+for \(P=1,V=3\), for every admissible \(D,F\).
+
+This does not assert exact finite-\(k\) zero or identify a universal next power.
+
+## 8.3 Strictly positive \(1/k\) coefficient: \(P=F=1,D\ge2,V\ge4\)
+
+Take
+\[
+\phi(z)=z,\qquad x\ne0,\qquad
+s=\|x\|_1,\qquad \sigma_x^2=\|x\|_2^2/D.
+\]
+Let \(z,q,u\) be independent \(N(0,\sigma_x^2)\), with only \(z\) conditioned on
+\[
+z>\sigma_x\Phi_{\rm N}^{-1}(1-\kappa).
+\]
+All expectations in the following local moments use this selected-member law.
+
+Set
+\[
+h=\sigma(q)u,\qquad
+a=s^2\bigl(|u\sigma'(q)|+|\sigma(q)|\bigr),
+\]
+\[
+b=s|h|,\qquad t=|zh|.
+\]
+Absorb \(\operatorname{sgn}(zh)\) into the Gaussian output vector \(\gamma=B\). It remains an independent \(N(0,I_D)\) vector. The exact member output and product mark become
+\[
+Y=t\gamma,
+\]
+\[
+\boxed{
+H=a\gamma+
+b\,\operatorname{sgn}(n^\top\gamma)\operatorname{sgn}(n),
+\qquad n=d/\|d\|.
+}
+\tag{8.4}
+\]
+This formula includes the router, \(B\), \(G\), and \(U\) updates.
+
+Define
+\[
+\gamma_0=\sqrt{\frac2\pi},\qquad
+\ell_D=\mathbb E\|U_D\|_1
+=\frac{D\Gamma(D/2)}
+{\sqrt\pi\,\Gamma((D+1)/2)},
+\]
+where \(U_D\) is uniform on \(S^{D-1}\), and
+\[
+\tau^2=\mathbb Et^2,\qquad
+\mu_a=\mathbb E(ta),\qquad
+\mu_b=\mathbb E(tb),
+\]
+\[
+d_*=
+D\,\mathbb E(a^2+b^2)
++2\gamma_0\ell_D\,\mathbb E(ab).
+\tag{8.5}
+\]
+All these moments are finite, and \(\tau^2,\mu_a,\mu_b,d_*\) are strictly positive.
+
+Let \(m=V-1\). Independently take
+\[
+M_m=\max(Z_1,\ldots,Z_m),\quad
+Z_0\sim N(0,1),\quad Q\sim\chi^2_{D-1},
+\]
+with the \(Z_j\)'s independent standard Gaussians. Put
+\[
+\boxed{
+\zeta_{D,m}
+=
+D\,\mathbb E
+\frac{(M_m-Z_0)^2}{(M_m-Z_0)^2+2Q}-1.
+}
+\tag{8.6}
+\]
+
+Then the exact leading coefficient, after averaging the Gaussian readout, is
+\[
+\boxed{
+C=
+\frac{
+2\gamma_0\ell_D\mu_a\mu_b
++D\gamma_0^2\mu_b^2
+}{
+\tau^2d_*
+}\,
+\zeta_{D,V-1}.
+}
+\tag{8.7}
+\]
+
+### Proof of the formula
+
+For a unit vector \(n\),
+\[
+\mathbb E_\gamma[\gamma\,\operatorname{sgn}(n^\top\gamma)]
+=\gamma_0n.
+\]
+Therefore
+\[
+\mathbb E[HY^\top]
+=
+\mu_aI+\gamma_0\mu_b\operatorname{sgn}(n)n^\top,
+\tag{8.8}
+\]
+and
+\[
+\mathbb E_\gamma\|H\|^2
+=
+D(a^2+b^2)+2\gamma_0ab\|n\|_1.
+\tag{8.9}
+\]
+Also \(\Sigma=\tau^2I_D\).
+
+In the saturated limit, by (8.2),
+\[
+n=\frac{w_J-w_c}{\|w_J-w_c\|},
+\qquad
+J=\arg\max_{j\ne c}w_j^\top Z.
+\]
+Write \(Z=RU\) with \(Z\sim N(0,I_D)\). Along \(U\), the selected difference has component
+\[
+\frac{M_m-Z_0}{\sqrt D}.
+\]
+Its perpendicular components are independent \(N(0,2/D)\). Hence
+\[
+D\,\mathbb E(n^\top U)^2-1=\zeta_{D,m}.
+\]
+Rotational invariance gives
+\[
+\mathbb E\|n\|_1=\ell_D,
+\]
+\[
+\mathbb E[(n^\top Z)^2-1]=\zeta_{D,m},
+\]
+\[
+\mathbb E[
+(n^\top Z)(\operatorname{sgn}(n)^\top Z)-\|n\|_1]
+=\ell_D\zeta_{D,m}.
+\]
+For the last identity, condition on the relative angle of \(n,U\). The perpendicular component of \(U\) averages to zero under rotations fixing \(n\), while the parallel component contributes \(\ell_D\).
+
+Substitute (8.8) into (4.6). The \(\mu_a^2I\) term integrates to zero. The other two terms give the numerator in (8.7), and (8.9) gives \(d_*\). ∎
+
+### Proof that \(\zeta_{D,m}>0\) for \(D\ge2,m\ge3\)
+
+For \(x>0\), set \(p=\Phi_{\rm N}(x)\in(1/2,1)\). Then
+\[
+\Pr(|M_m|\le x)=p^m-(1-p)^m.
+\]
+For \(m=1,2\), this equals \(2p-1\), so \(|M_m|\) has the same law as \(|N(0,1)|\).
+
+For \(m\ge3\),
+\[
+p^m-(1-p)^m<2p-1.
+\]
+Indeed, the expression is equal for \(m=1,2\) and strictly decreases thereafter because
+\[
+[p^m-(1-p)^m]-[p^{m+1}-(1-p)^{m+1}]
+=p(1-p)\bigl[p^{m-1}-(1-p)^{m-1}\bigr]>0.
+\]
+Thus \(|M_m|\) strictly stochastically dominates \(|N(0,1)|\).
+
+For every \(a>0\),
+\[
+x\mapsto\Pr(|Z_0+x|\le a)
+\]
+is even and strictly decreasing on \(x>0\). Consequently \(|M_m-Z_0|\) strictly stochastically dominates \(|N_1-Z_0|\).
+
+Since \(Q>0\) almost surely for \(D\ge2\), the function
+\[
+x\mapsto \frac{x^2}{x^2+2Q}
+\]
+is strictly increasing in \(|x|\). For the baseline \(N_1-Z_0\sim N(0,2)\), rotational symmetry gives expected ratio \(1/D\). Therefore
+\[
+\zeta_{D,m}>0.
+\]
+Every other factor in (8.7) is positive, proving \(C>0\). ∎
+
+This establishes a nonzero \(1/k\) term in the actual model.
+
+---
+
+# 9. Proved closed form for the smallest positive example
+
+For \(m=3\), corresponding to \(V=4\), the preceding angular constant has the positive integral
+\[
+\boxed{
+\zeta_{D,3}
+=
+\frac{3(D-1)}{2\pi}
+\int_0^1
+\frac{s^{D/2}}{(s+3)\sqrt{s+2}}\,ds.
+}
+\tag{9.1}
+\]
+In particular,
+\[
+\boxed{
+\zeta_{2,3}
+=
+\frac3\pi(\sqrt3-\sqrt2)
++\frac9\pi\arctan\sqrt2-3.
+}
+\tag{9.2}
+\]
+
+**Numerical evaluation:**
+\[
+\zeta_{2,3}\approx0.04029272789198446.
+\]
+Its positivity follows from (9.1), independently of this numerical evaluation.
+
+### Proof
+
+Let \(T=M_3-Z_0\) and \(L(t)=\mathbb Ee^{-tT^2}\). By symmetry,
+\[
+L(t)=3\mathbb E\left[
+e^{-t(Z_1-Z_0)^2}
+\mathbf1_{\{Z_1-Z_2\ge0,\ Z_1-Z_3\ge0\}}
+\right].
+\]
+Tilting the standard four-dimensional Gaussian by
+\(e^{-t(Z_1-Z_0)^2}\) gives normalization
+\[
+(1+4t)^{-1/2}
+\]
+and covariance
+\[
+I-\frac{2t}{1+4t}(e_1-e_0)(e_1-e_0)^\top.
+\]
+The two differences in the indicator have correlation
+\[
+r(t)=\frac{1+2t}{2+6t}.
+\]
+Their positive-orthant probability is
+\[
+\frac14+\frac{\arcsin r(t)}{2\pi}.
+\]
+To verify this formula, represent them as two linear functionals of an isotropic Gaussian plane. The intersection of their positive halfplanes has angle \(\pi/2+\arcsin r\); divide by \(2\pi\).
+
+Hence
+\[
+L(t)=
+\frac3{\sqrt{1+4t}}
+\left[\frac14+\frac{\arcsin r(t)}{2\pi}\right].
+\tag{9.3}
+\]
+Independently,
+\[
+\mathbb Ee^{-2tQ}=(1+4t)^{-(D-1)/2}.
+\]
+Tonelli’s theorem, using
+\[
+\frac{x}{x+y}=\int_0^\infty xe^{-t(x+y)}\,dt,
+\]
+and then integration by parts yield
+\[
+\mathbb E\frac{T^2}{T^2+2Q}
+=
+1-2(D-1)\int_0^\infty
+L(t)(1+4t)^{-(D+1)/2}\,dt.
+\]
+Substitute \(s=(1+4t)^{-1}\), and use
+\[
+\frac{d}{ds}
+\arcsin\frac{1+s}{3+s}
+=
+\frac1{(s+3)\sqrt{s+2}}.
+\]
+A final integration by parts gives (9.1).
+
+For \(D=2\), setting \(y=\sqrt{s+2}\) changes the integral to
+\[
+\int_{\sqrt2}^{\sqrt3}
+2\frac{y^2-2}{y^2+1}\,dy,
+\]
+which evaluates to (9.2). ∎
+
+Explicit rigorous bounds are
+\[
+\boxed{
+\frac{3(D-1)}{4\pi\sqrt3(D+2)}
+<
+\zeta_{D,3}
+<
+\frac{D-1}{\pi\sqrt2(D+2)}.
+}
+\tag{9.4}
+\]
+They follow by bounding the denominator in (9.1) between \(3\sqrt2\) and \(4\sqrt3\).
+
+One can also bound the full coefficient in the solvable subfamily:
+\[
+\boxed{0<C<\zeta_{D,m}.}
+\tag{9.5}
+\]
+To prove this, put \(v=(a,b)^\top\), \(\mu=\mathbb E(tv)\), and
+\[
+Q_*=
+\begin{pmatrix}
+D&\gamma_0\ell_D\\
+\gamma_0\ell_D&D
+\end{pmatrix},
+\qquad
+N_*=
+\begin{pmatrix}
+0&\gamma_0\ell_D\\
+\gamma_0\ell_D&D\gamma_0^2
+\end{pmatrix}.
+\]
+Then \(Q_*>0\), \(Q_*-N_*>0\), and
+\[
+\mu^\top Q_*\mu
+\le \mathbb Et^2\,\mathbb E(v^\top Q_*v)
+=\tau^2d_*
+\]
+by Cauchy–Schwarz. Equation (8.7) gives (9.5).
+
+For \(\kappa=1/2\), independence of \(z\) from \(q,u\) additionally gives
+\[
+\boxed{0<C<\frac2\pi\zeta_{D,m}.}
+\tag{9.6}
+\]
+Indeed,
+\[
+\frac{(\mathbb E[z\mid z>0])^2}
+{\mathbb E[z^2\mid z>0]}=\frac2\pi
+\]
+factors out of the moment ratio.
+
+**Numerically**, the \(D=2,V=4,P=F=1,\kappa=1/2\) example therefore has
+\[
+0<C<0.0256511473.
+\]
+Your \(P=4,F=2\) coefficient must instead be evaluated from (4.2)–(4.6).
+
+---
+
+# 10. Proved: what near ties contribute
+
+The finite Gaussian expansion gives a precise answer without differentiating softmax.
+
+In §5, restrict the cross expectation to a normalized strip
+\[
+\mathcal T=
+\{z:|n^\top Q^{-1/2}z-b|\le\delta\},
+\qquad \|n\|=1.
+\]
+Let
+\[
+L_e^*=
+\mathbb E[M_e(\beta)\|Q^{-1/2}L_e\beta\|],
+\]
+and define \(L_f^*\) similarly. Restricting the leading term in (5.1) to \(\mathcal T\) gives the bound
+\[
+\boxed{
+\left|\text{restricted leading cross term}\right|
+\le
+\frac{L_e^*L_f^*}{k}
+\sqrt{\frac2\pi}\,
+\delta\left[r+(|b|+\delta)^2\right].
+}
+\tag{10.1}
+\]
+The remainder is still bounded by (5.2).
+
+**Proof.** Write \(G=Q^{-1/2}z\). The absolute leading integrand is at most
+\[
+L_e^*L_f^*(1+\|G\|^2).
+\]
+Rotate \(n\) to the first coordinate. On the strip, \(G_1^2\le(|b|+\delta)^2\), while the other coordinates contribute mean \(r-1\). Finally,
+\[
+\Pr(|G_1-b|\le\delta)\le\sqrt{2/\pi}\,\delta.
+\]
+This proves (10.1). ∎
+
+For a raw logit difference
+\[
+\ell_a-\ell_b=\beta+\sqrt k\,u^\top z,
+\qquad u\ne0,
+\]
+the event \(|\ell_a-\ell_b|\le M\) has
+\[
+\delta=\frac{M}{\sqrt{k\,u^\top Qu}},
+\qquad
+b=-\frac{\beta}{\sqrt{k\,u^\top Qu}}.
+\]
+Thus, with fixed nondegenerate \(u,Q\), its pair contribution is
+\[
+O(k^{-3/2})+O(k^{-2}),
+\]
+with the explicit constants above.
+
+This establishes the distinction:
+
+- If \(C\ne0\), the \(C/k\) term comes from the saturated regions away from shrinking tie strips.
+- If \(C=0\), tie regions can matter to a subsequent term, but the present hypotheses do not identify one universal next exponent.
+- Averaging a quantitative tie bound over environments requires the corresponding inverse-margin moments. The leading coefficient theorem itself does not require those moments.
+
+For one token, (8.2) also shows exactly which ties matter: ties among the strongest **nonlabel** competitors. When the correct label wins, these can be runner-up ties. Replacing all correctly classified gradients by zero changes the sign-descent model.
+
+---
+
+# 11. Your numerical check and the scaling-engine rule
+
+**Numerical transformation of the supplied values:**
+
+| \(k\) | Reported \(\rho_0(k)\) | Reported \((k-1)\rho_0(k)\) |
+|---:|---:|---:|
+| 8 | \(-0.006\pm0.008\) | \(-0.042\pm0.056\) |
+| 32 | \(0.002\pm0.002\) | \(0.062\pm0.062\) |
+| 128 | \(0.0000\pm0.0004\) | \(0.0000\pm0.0508\) |
+
+The uncertainty in the scaled quantity is roughly unchanged. These measurements do not distinguish \(C=0\) from a small nonzero \(C\).
+
+For sign-descent simulations, retain exponentially small but nonzero CE gradients when forming signs. With \(P=1\), the restricted-softmax identity (8.2) removes the irrelevant tiny positive factor exactly. With multiple positions, relative small gradients can determine the sign and must be retained or handled through the exponential-polynomial construction.
+
+The engine rule supported by the proof is
+\[
+\boxed{
+\begin{aligned}
+A_k&=k\mathcal D+o(k),\\
+B_k&=k\mathcal J+o(k),\\
+\rho_0(k)&=\frac{\mathcal J}{\mathcal D}\frac1k+o(k^{-1}),\\
+(k-1)\rho_0(k)&\longrightarrow
+\frac{\mathcal J}{\mathcal D}\in[-1,DT-1].
+\end{aligned}}
+\]
+
+The reflection argument establishes the cancellation of the zeroth-order cross term. The remaining dependence through the aggregate logits produces the second Gaussian moment in (4.6). That term must be computed or certified; reflection alone does not justify setting it to zero.
