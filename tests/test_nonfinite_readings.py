@@ -27,7 +27,7 @@ def test_documented_infinite_answers_stay():
     model = nn.Linear(3, 1)
     gradients = [{p: torch.ones_like(p) * s for p in model.parameters()} for s in (1.0, -1.0)]
     assert probes.gradient_noise_scale(model, gradients)["overall"].noise_scale == math.inf
-    assert probes.effective_positions([torch.tensor([1.0, 0.0]), torch.tensor([-1.0, 0.0])]) == math.inf
+    assert probes.effective_positions([torch.tensor([1.0, 0.0]), torch.tensor([-1.0, 1.0])]) == math.inf
 
 
 def test_attention_effective_keys_of_a_row_with_no_mass_is_refused():
@@ -112,3 +112,25 @@ def test_a_non_finite_rms_along_an_axis_is_a_typed_refusal(monkeypatch):
     with pytest.raises(UnsupportedMeasurementError, match="non-finite or negative RMS"):
         validate.conformance(mlp(), ADAM, "width", ratios=(1, 2), base={"in": 8, "hidden": 8, "out": 8}, seeds=1,
                              batch=2, seq=2)
+
+
+def test_a_non_finite_effective_positions_argument_is_a_typed_refusal():
+    update, values = torch.ones(1, 2), torch.ones(2)
+    with pytest.raises(UnsupportedMeasurementError, match="effective positions is NaN"):
+        probes.tested_use_noncancellation(update, values, math.nan)
+    probes.tested_use_noncancellation(update, values, math.inf)      # infinite: zero response, documented
+
+
+def test_non_finite_spectral_features_are_refused(monkeypatch):
+    from tensor_engine.model_zoo.models import mlp
+    record = validate._backward_pass
+
+    def poisoned(*args, **kwargs):
+        out = record(*args, **kwargs)
+        for values in out[3].values():
+            for x in values:
+                x.data.fill_(math.nan)
+        return out
+    monkeypatch.setattr(validate, "_backward_pass", poisoned)
+    with pytest.raises(UnsupportedMeasurementError, match="spectral probe's features are non-finite"):
+        validate.measure_spectra(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 8}, {"width": 1.0}, batch=64, seq=1)

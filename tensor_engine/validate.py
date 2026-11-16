@@ -961,8 +961,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
                                               f"{seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1))
-        if not math.isfinite(f.slope):
-            raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:

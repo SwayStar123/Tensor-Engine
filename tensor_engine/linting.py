@@ -39,9 +39,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
-    small executed sizes (`liveness.executed`: a trace's base sizes, else exact extents, concat sums, else 4; ``sizes`` per-dim overrides,
-    which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
-    those sizes. ``precision``: the run's number formats, checked against the exponents (`precision.lint`)."""
+    small executed sizes (`liveness.executed`: a trace's base sizes, else exact extents, concat sums,
+    else 4; ``sizes`` per-dim overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two
+    blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked against the exponents (`precision.lint`)."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
@@ -101,8 +101,8 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         return [*unused, Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace "
                                  "does not keep", "dead parameters not checked", "none yet: liveness of a graph that "
                                  "loads module buffers is open (docs/todo.md)")], set()
-    executable, inputs = executed(graph, {**base, **(sizes or {})}, seq=seq)
     try:
+        executable, inputs = executed(graph, {**base, **(sizes or {})}, seq=seq)
         live = liveness(executable, inputs=inputs)
     except Unexecuted as error:
         return [*unused, Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",

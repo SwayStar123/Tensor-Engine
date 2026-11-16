@@ -696,3 +696,23 @@ def test_a_concat_reading_a_dim_that_a_later_concat_fixes_sums_its_final_extent(
     model, _ = executed(g)
     size = lambda name: model.shape.size(g, name)    # noqa: E731
     assert size("d") == 2 * size("n") and size("e") == size("d") + size("n")
+
+
+
+def _dim_cycle():
+    g = Graph()
+    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    y = g.concat([g.linear(x, d, "W_d"), g.linear(x, n, "W_n")], (e,), "y")
+    w = g.concat([y, g.linear(x, n, "W_m")], (d,), "w")
+    g.loss(g.linear(w, g.dim("out"), "W_o"))
+    return g
+
+
+def test_concats_that_fix_each_others_dims_without_end_are_refused_not_looped():
+    from tensor_engine import lint
+    from tensor_engine.liveness import Unexecuted
+    g = _dim_cycle()
+    with pytest.raises(Unexecuted, match="fix each other's extents without end"):
+        executed(g)
+    assert any("fix each other's extents" in str(f) for f in lint(g))

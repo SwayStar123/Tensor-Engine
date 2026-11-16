@@ -227,14 +227,14 @@ def test_effective_positions_of_one_use_follows_its_definition():
 
 @pytest.mark.parametrize("invalid", [math.nan, math.inf, -math.inf])
 def test_effective_positions_rejects_nonfinite_use_gradients(invalid):
-    with pytest.raises(UnsupportedMeasurementError, match="use gradient 1 contains non-finite values"):
+    with pytest.raises(UnsupportedMeasurementError, match="use gradient 1 is non-finite"):
         effective_positions([torch.ones(2), torch.tensor([invalid, 0.0])])
 
 
 def test_effective_positions_rejects_empty_and_nonfinite_reductions():
     with pytest.raises(ValueError, match="no use gradients"):
         effective_positions([])
-    with pytest.raises(UnsupportedMeasurementError, match="non-finite .* reduction"):
+    with pytest.raises(UnsupportedMeasurementError, match="total-gradient energy is non-finite"):
         effective_positions([torch.tensor([1e308], dtype=torch.float64)])
 
 

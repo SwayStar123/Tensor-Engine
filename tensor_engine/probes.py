@@ -27,7 +27,7 @@ Gradient = Mapping[nn.Parameter, Tensor]
 def _finite(value: Tensor, quantity: str) -> Tensor:
     """``value``, or a refusal naming ``quantity`` if any entry is NaN or infinite (a probe never returns one)."""
     if not bool(torch.isfinite(value).all()):
-        raise UnsupportedMeasurementError(f"{quantity} is non-finite (a non-finite or all-zero input, or overflow)")
+        raise UnsupportedMeasurementError(f"{quantity} is non-finite")
     return value
 
 
@@ -250,14 +250,12 @@ def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = 
     detached = []
     for index, gradient in enumerate(use_gradients):
         value = gradient.detach().double().reshape(-1)
-        if not bool(torch.isfinite(value).all()):
-            raise UnsupportedMeasurementError(f"use gradient {index} contains non-finite values")
-        detached.append(value)
+        detached.append(_finite(value, f"use gradient {index}"))
     uses = torch.stack(detached)
     total = uses.sum(0)
     w = total.square().sum()
-    if not bool(torch.isfinite(total).all()) or not bool(torch.isfinite(w)):
-        raise UnsupportedMeasurementError("effective-positions probe has a non-finite total-gradient reduction")
+    _finite(total, "the total use gradient")
+    _finite(w, "the total-gradient energy")
     indices = range(len(uses)) if query is None else (query,)
     values = []
     for q in indices:
@@ -265,8 +263,7 @@ def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = 
         gamma = (uses[q] * total).sum()
         denominator = sqq * w
         reductions = torch.stack((sqq, gamma, denominator))
-        if not bool(torch.isfinite(reductions).all()):
-            raise UnsupportedMeasurementError(f"use gradient {q} has a non-finite coherence reduction")
+        _finite(reductions, f"use gradient {q}'s coherence reduction")
         value = denominator / gamma.square() if bool(gamma != 0) else denominator.new_tensor(torch.inf)
         values.append(value)
     aggregate = torch.stack(values).mean()
@@ -445,9 +442,8 @@ def linear_effective_positions(
                 values, signals = use.signals, use.signals
             else:
                 values, signals = use
-            if not bool(torch.isfinite(values).all()) or not bool(torch.isfinite(signals).all()):
-                raise UnsupportedMeasurementError(
-                    f"linear probe state {state_index} use {use_index} contains non-finite values")
+            _finite(values, f"linear probe state {state_index} use {use_index} values")
+            _finite(signals, f"linear probe state {state_index} use {use_index} signals")
             x = values.detach().double().reshape(-1, values.shape[-1])
             g = signals.detach().double().reshape(-1, signals.shape[-1])
             if x.shape[0] != g.shape[0]:
@@ -561,8 +557,8 @@ def optimizer_response_fraction(
         if any(item.shape != gradient.shape for item in previous):
             raise ValueError(f"optimizer-response state {index} history shape differs from its gradient")
         tensors = (*previous, gradient)
-        if not all(bool(torch.isfinite(item).all()) for item in (*tensors, tested)):
-            raise UnsupportedMeasurementError(f"optimizer-response state {index} contains non-finite values")
+        for item in (*tensors, tested):
+            _finite(item, f"optimizer-response state {index}'s gradients and tested values")
         state = {}
         update = None
         for step, item in enumerate(tensors, 1):
@@ -572,8 +568,8 @@ def optimizer_response_fraction(
             raise ValueError(f"optimizer-response state {index} tested values do not match update rows")
         action = (tested * update).mean(-1).square()
         scale = tested.square().mean(-1) * update.square().mean(-1)
-        if not bool(torch.isfinite(action).all()) or not bool(torch.isfinite(scale).all()):
-            raise UnsupportedMeasurementError(f"optimizer-response state {index} has a non-finite reduction")
+        _finite(action, f"optimizer-response state {index}'s action")
+        _finite(scale, f"optimizer-response state {index}'s energy")
         if not bool(scale.sum() > 0):
             raise UnsupportedMeasurementError(f"optimizer-response state {index} has zero input or update energy")
         fractions.append(action.sum() / scale.sum())
@@ -593,17 +589,19 @@ def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positio
         raise ValueError(f"tested-use shapes do not contract: {tuple(update.shape)} and {tuple(values.shape)}")
     matrix = update.detach().double().reshape(-1, update.shape[-1])
     tested = values.detach().double().reshape(-1, values.shape[-1])
-    if not bool(torch.isfinite(matrix).all()) or not bool(torch.isfinite(tested).all()):
-        raise UnsupportedMeasurementError("tested-use action requires finite updates and values")
+    _finite(matrix, "the tested-use update")
+    _finite(tested, "the tested-use values")
     positions = torch.as_tensor(effective_positions, dtype=torch.double, device=matrix.device)
-    if positions.numel() != 1 or bool(torch.isnan(positions)) or not bool(positions >= 1):
+    if positions.numel() == 1 and bool(torch.isnan(positions)):
+        raise UnsupportedMeasurementError("the tested-use effective positions is NaN")
+    if positions.numel() != 1 or not bool(positions >= 1):
         raise ValueError("tested-use effective positions must be at least one")
     fan_in = matrix.shape[-1]
     action = (tested @ matrix.T).square().mean().sqrt()
     diluted_gain = torch.sqrt(fan_in + fan_in**2 / positions)
     prediction = matrix.square().mean().sqrt() * tested.square().mean().sqrt() * diluted_gain
-    if not bool(torch.isfinite(action)) or not bool(torch.isfinite(prediction)):
-        raise UnsupportedMeasurementError("tested-use action has a nonfinite reduction")
+    _finite(action, "the tested-use action")
+    _finite(prediction, "the tested-use predicted scale")
     if not bool(prediction > 0):
         raise UnsupportedMeasurementError("tested-use action has a zero predicted scale")
     return action / prediction

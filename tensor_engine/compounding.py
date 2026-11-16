@@ -374,14 +374,14 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Form
     onset)."""
     if base.micro_batches < 1:
         raise DerivationError(f"onsets: {base.micro_batches} micro-batches: 1 / M has no value (at least one is read)")
-    if not 0 < level < 1:
-        raise DerivationError(f"onsets: flush level {level} outside (0, 1): a fraction 0 flushes only at unbounded "
-                              "gradients, 1 only at zero gradient, so no gradient RMS sets it")
     _, edge = rise_band(1, 1, grid.unit_roundoff, Execution.TWO_STEP)
     conditions = {"stall": ((e.update, base.update, float(edge)),),
                   "quantise": ((e.update, base.update, float(2 * edge)),),
                   "accumulate": ((e.accumulate, 1 / base.micro_batches, float(edge)),)}
     if e.freeze is not None:
+        if not 0 < level < 1:
+            raise DerivationError(f"onsets: flush level {level} outside (0, 1): a fraction 0 flushes only at "
+                                  "unbounded gradients, 1 only at zero gradient, so no gradient RMS sets it")
         if None in (base.one_minus_beta2, base.gradient_rms, base.eps):
             raise ValueError("a second-moment parameter needs base one_minus_beta2, gradient_rms and eps")
         flush = flush_gradient(base.one_minus_beta2, grid.min_subnormal)

@@ -221,17 +221,16 @@ class Concat(Gather, Primitive):
         if op.attrs.get("along") == "positions":
             return {}
         axis = op.output.dims.index(op.attrs["axis"])
-        return {op.output.dims[axis].name: sum(size(x.dims[axis]) for x in op.inputs)}
+        return {op.attrs["axis"].name: sum(size(x.dims[axis]) for x in op.inputs)}
 
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("along") == "positions":
             return
-        axis = op.output.dims.index(op.attrs["axis"])
-        output_extent = ctx.size(op.output.dims[axis])
-        input_extent = sum(ctx.size(x.dims[axis]) for x in op.inputs)
-        if output_extent != input_extent:
+        output = op.attrs["axis"]
+        input_extent = self.derived_extents(op, ctx.size)[output.name]
+        if ctx.size(output) != input_extent:
             raise ValueError(
-                f"concat {op.output.name}: output feature extent {output_extent} does not equal "
+                f"concat {op.output.name}: output feature extent {ctx.size(output)} does not equal "
                 f"the sum of input extents {input_extent}"
             )
 

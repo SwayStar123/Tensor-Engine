@@ -296,13 +296,19 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
              for name, p in graph.params.items()}
     given = dict(sizes or {})
     derived: dict[str, int] = {}
-    known = lambda dim: given.get(dim.name, derived.get(dim.name, dim.extent or size))     # noqa: E731
-    while True:                             # to a fixpoint: a concatenation may read a dim a later one fixes
-        found = {name: extent for op in graph.ops for name, extent in of(op).derived_extents(op, known).items()
-                 if name not in given}
+    known = lambda dim: given.get(dim.name, dim.extent or derived.get(dim.name, size))     # noqa: E731
+    for _ in range(len(graph.ops) + 1):     # to a fixpoint: a concatenation may read a dim a later one fixes
+        pairs = [(name, extent) for op in graph.ops for name, extent in of(op).derived_extents(op, known).items()
+                 if name not in given]
+        found = dict(pairs)
         if found == derived:
+            conflicts = sorted({name for name, extent in pairs if found[name] != extent})
+            if conflicts:
+                raise Unexecuted(f"the dims {conflicts} are fixed to different extents by different ops")
             break
         derived = found
+    else:
+        raise Unexecuted(f"the dims {sorted(derived)} fix each other's extents without end")
     sizes = {d.name: known(d) for d in graph.dims.values()} | given
     shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
