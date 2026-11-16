@@ -102,7 +102,7 @@ def layer_norm_backward_scaling : Prop :=
       = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2
 
 /-- `Ops.layernormGainVjp eps g dy x` (without a gain `Ops.layernormVjp eps dy x`) is the vector-Jacobian product of `Ops.layernormGain` (`Ops.layernorm`) as executed: for every direction v the derivative at t = 0 of t -> <dy, layernormGain eps g (x + t v)> is <layernormGainVjp eps g dy x, v> (HasDerivAt). Hypotheses: n > 0, ms(centre x) + eps > 0. Deterministic. No exponent reading.
-    Used by: rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps). -/
+    Used by: not yet consumed by the engine; rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps). -/
 def layer_norm_backward_adjoint_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < n → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernormGain eps g (fun j => x j + t * v j) i)

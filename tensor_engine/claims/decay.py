@@ -97,7 +97,7 @@ DECAY_COHERENCE_CERTIFICATE = Claim(
 
 DECAY_RADIUS_BRANCHES = Claim(
     name="decay_radius_branches",
-    used_by=("assumptions.DECAY_EQUILIBRIUM (what a nonzero radial share c does to the radius and to the decay that "
+    used_by=("not yet consumed by the engine; assumptions.DECAY_EQUILIBRIUM (what a nonzero radial share c does to the radius and to the decay that "
              "would restore it; calculus.Optimizer.weight_decay reads K_a = Theta(1), i.e. c_eff = O(sqrt(1 - a)))"),
     statement=("(a) With a constant radial share c, the balance R^2 = a^2 R^2 - 2 a eta c R U + eta^2 U^2 (R >= 0, "
                "0 < a < 1) has R = r_perp (sqrt(1 + z^2) - z), r_perp = eta U / sqrt(1 - a^2), z = a c / sqrt(1 - a^2). "

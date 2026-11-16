@@ -11,7 +11,7 @@ open MeasureTheory
 namespace TensorEngine
 
 /-- Lean: law {1, 3, -1000} with probabilities 500/1002, 500/1002, 2/1002 (mean 0, finite support) and the executed Ops.adamUpdate at step t = 2, (beta1, beta2, e) = (1/10, 1/100, 1/1000), gradients r + xi_1, r + xi_2 (xi iid): R(r) = E u(r) is differentiable at 0 with R'(0) < 0. Finite window t = 2, not the stationary state.
-    Used by: sde.CENTRED_RESPONSE_SUSCEPTIBILITY: positivity needs symmetry (adam_sde_centring); this is the centred skewed counterexample. -/
+    Used by: not yet consumed by the engine; sde.CENTRED_RESPONSE_SUSCEPTIBILITY: positivity needs symmetry (adam_sde_centring); this is the centred skewed counterexample. -/
 def adam_negative_susceptibility_identity : Prop :=
   ∃ (xs ps : Fin 3 → ℝ) (b1 b2 e : ℝ),
     (∀ i, 0 < ps i) ∧ ∑ i, ps i = 1 ∧ ∑ i, ps i * xs i = 0 ∧ 0 < ∑ i, ps i * xs i ^ 2 ∧
@@ -20,7 +20,7 @@ def adam_negative_susceptibility_identity : Prop :=
       Ops.adamUpdate b1 b2 e (fun k => if k = 1 then r + xs i else r + xs j) 2) J 0
 
 /-- Lean: for any probability law, E sign(xi + r) = mu(xi > -r) - mu(xi < -r). Concrete laws: uniform on [-1, 1] has F'(0) = 1/2, R'(0) = 1; Rademacher (variance 1, fourth moment 1) has F'(0) = 0, R'(0) = 0; mass 1/2 at 0 and 1/4 at +-sqrt 2 gives R not differentiable at 0. The general R'(0) = 2 F'(0) criterion is not formalised.
-    Used by: sde.SIGN_SUSCEPTIBILITY: the sign readout's mean response and its slope at 0. -/
+    Used by: not yet consumed by the engine; sde.SIGN_SUSCEPTIBILITY: the sign readout's mean response and its slope at 0. -/
 def sign_response_cdf_identity : Prop :=
   (∀ (μ : Measure ℝ) [IsProbabilityMeasure μ] (r : ℝ),
     ∫ x, Real.sign (x + r) ∂μ = μ.real (Set.Ioi (-r)) - μ.real (Set.Iio (-r))) ∧

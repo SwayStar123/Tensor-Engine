@@ -257,7 +257,7 @@ OPERATOR_NORM_SUBGAUSSIAN = Claim(
 
 ENTRY_LAWS_STANDARDISED = Claim(
     name="entry_laws_standardised",
-    used_by=("`init_law.uniform_` for hidden matrices: its draw U(-√3 std, √3 std) at std 1 is a standardised "
+    used_by=("not yet consumed by the engine; `init_law.uniform_` for hidden matrices: its draw U(-√3 std, √3 std) at std 1 is a standardised "
              "sub-Gaussian law, so the theorems apply to it; vector-like parameters, which `uniform_` also draws, are "
              "not covered; not cited by `init_law.stated`"),
     statement=("(1) The uniform law on [-√3, √3] and the Rademacher law (±1, probability 1/2) are standardised "

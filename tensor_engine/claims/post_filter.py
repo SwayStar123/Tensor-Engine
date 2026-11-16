@@ -230,9 +230,9 @@ DIAG_BLOCK_PSD = Claim(
 
 LINEAR_FILTER_SUSCEPTIBILITY = Claim(
     name="linear_filter_susceptibility",
-    used_by=("validate.executed_step (the fresh-state reading: a linear filter's readout at a positive multiple of the "
-             "law, relative to the damping eps) and validate.mean_susceptibility (the filtered momentum's "
-             "susceptibility from the gradients'); no rule computes from it"),
+    used_by=("newton_schulz.QUINTIC_MONOTONICITY (its premise cites it: the filtered momentum's susceptibility is "
+             "c / sqrt(v) times the unfiltered one at damping eps / sqrt(v), the reading the executed-step check of "
+             "`validate` documents for a fresh state); no rule computes from it"),
     statement=("For T taps w and gradients g_t = z_t + tau E_ij with z_t iid and every entry N(0, V) (independent over "
                "entries and taps), the filtered momentum sum_t w_t g_t = sum_t w_t z_t + c tau E_ij has entries "
                "N(0, v V), c = sum w_t, v = sum w_t^2 > 0. For eps > 0 and any step count, the entry response "
@@ -262,10 +262,9 @@ LINEAR_FILTER_SUSCEPTIBILITY = Claim(
 
 NESTEROV_FILTER_CONSTANTS = Claim(
     name="nesterov_filter_constants",
-    used_by=("calculus.Momentum.filter (its Nesterov taps `Filter.geometric(1 + mu, mu, mu)`: w_0 = 1 + beta, w_j = "
-             "beta^(j+1)) read by linear_filter.Filter.dc_gain and linear_filter.Filter.power_sum, whose ratio "
-             "c / sqrt(v) is the amplification of `linear_filter_susceptibility`; tests/test_claims_post_filter.py "
-             "checks the code's taps against these closed forms"),
+    used_by=("verified against `calculus.Momentum.filter`'s Nesterov taps (`Filter.geometric(1 + mu, mu, mu)`) by "
+             "tests/test_claims_post_filter.py: the code's dc gain, power sum and first moment are these closed forms; "
+             "no engine function evaluates them"),
     statement=("For 0 <= beta < 1 and the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1), a window of T + 1 taps has "
                "c_T = sum w = (1 - beta^(T+2)) / (1 - beta), v_T = sum w^2 = (1 + 2 beta - 2 beta^3) / (1 - beta^2) - "
                "beta^(2T+4) / (1 - beta^2) and l_T = sum j w_j = beta^2 / (1 - beta)^2 - beta^(T+2) ((T+1) / (1 - beta) "
@@ -290,8 +289,9 @@ let ρ2 : ℝ → ℝ := fun β => (1 / (1 - β)) ^ 2 / ((1 + 2 * β - 2 * β ^ 
 
 AFFINE_DRIFT_FILTER = Claim(
     name="affine_drift_filter",
-    used_by=("validate.mean_susceptibility (the filtered momentum's mean under gradients whose mean drifts linearly: "
-             "its lag tau = l_1 / c is the correction a stated drift assumption would add); no rule computes from it"),
+    used_by=("not yet consumed by the engine; the lag tau = l_1 / c of a linearly drifting gradient mean would be read "
+             "by the drift term of the Delta_1 response correction (`response_correction`) or by a drift reading of "
+             "the mean-susceptibility check of `validate`"),
     statement=("For any taps w and gradient means mu - j d (j steps back), sum_(j<=T) w_j (mu - j d) = "
                "(sum w_j) mu - (sum j w_j) d. For the Nesterov taps this is c_T mu - l_T d (closed forms of "
                "`nesterov_filter_constants`), and in the limit (1 / (1 - beta)) mu - (beta^2 / (1 - beta)^2) d, a lag "
@@ -367,8 +367,9 @@ K0 < 90000 ∧ (301 : ℝ) ^ 4 - 90000 * 302 ^ 2 = 181201 ∧ ∀ e : ℝ, 301 �
 
 ONE_SVD_DIAG_DERIVATIVE = Claim(
     name="one_svd_diag_derivative",
-    used_by=("validate.mean_susceptibility (the singular-value-polynomial derivative T its Jacobian reading applies, "
-             "on the diagonal case of P93 (2)); no rule computes from it"),
+    used_by=("not yet consumed by the engine; the singular-value-polynomial derivative T of P93 (2) (diagonal case) "
+             "would be applied by the Jacobian reading of the mean-susceptibility check of `validate` once it "
+             "calls an SVD-based derivative"),
     statement=("For any odd polynomial q(x) = sum_(j<N) c_j x^(2j+1) (the executed quintic's five-step map is one), "
                "Psi(X) = sum_j c_j X (X^T X)^j and a diagonal square X = diag(t): along the line X + tau H the entry "
                "(i, k) of Psi has derivative q[t_i, t_k] (H_ik + H_ki) / 2 + q[t_i, -t_k] (H_ik - H_ki) / 2 at tau = 0, "
@@ -393,9 +394,10 @@ ONE_SVD_DIAG_DERIVATIVE = Claim(
 
 NESTEROV_HERMITE_MULTIPLIER = Claim(
     name="nesterov_hermite_multiplier",
-    used_by=("linear_filter.Filter.power_sum (the filter's v = sum h^2 and the lag sums sum_j h_j h_(j+l) of "
-             "`calculus.Momentum.filter`'s Nesterov taps, whose Hermite multipliers A_q give the long-run covariance "
-             "of the nonlinear readout); the correction of the batch rule that uses A_q is not in the engine yet"),
+    used_by=("verified against `calculus.Momentum.filter`'s Nesterov taps by tests/test_claims_post_filter.py (their "
+             "lag sums are v r_1 beta^l and A_q = 1 + 2 sum_l r_l^q reproduces the referee's table); no engine "
+             "function computes A_q yet: the Delta_1 correction of `response_correction` would read it from the "
+             "declared filter"),
     statement=("For the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1) (0 <= beta < 1), v = sum w^2 = (1 + beta)^2 + "
                "beta^4 / (1 - beta^2) and the lag sums sum_j w_j w_(j+l+1) = v r_1 beta^l, r_1 = ((1 + beta) beta^2 + "
                "beta^5 / (1 - beta^2)) / v, so the standardised lag correlations are r_(l+1) = r_1 beta^l; their "
@@ -423,8 +425,8 @@ let A : ℝ → ℕ → ℝ := fun β q => 1 + 2 * r1f β ^ q / (1 - β ^ q)
 
 SELF_INDUCED_SNR_CLOSED_FORM = Claim(
     name="self_induced_snr_closed_form",
-    used_by=("linear_lag.SnrPath (the stationary fluctuation part of the filtered-gradient signal-to-noise path: the "
-             "closed form R(a, b) it is compared with); no rule computes from it"),
+    used_by=("verified against `linear_lag.stationary_snr` (a numeric Lyapunov solve of the same recursion) by "
+             "tests/test_linear_lag.py: the closed form R(a, b); no engine code evaluates the closed form"),
     statement=("The polynomial identities behind P101's stationary formulas, for the momentum recursion with "
                "step a = eta h and momentum b, in the notation delta = 1 - b, c = 1 + b, k = 1 + 2b, s = 1 - b^2, "
                "l = 1 + b - b^2, N = 1 + 2b - 2b^3, K = delta + a b, H = 2c - a k, D = delta^2 c + a b l: with "
@@ -470,9 +472,9 @@ SELF_INDUCED_SNR_CLOSED_FORM = Claim(
 
 OU_OPTIMUM_UNIQUE = Claim(
     name="ou_optimum_unique",
-    used_by=("linear_lag.optimum (the learning-rate optimum its search finds: the linear-response objective "
-             "F0(z) = e^(-z) + (z / R)(1 - e^(-z)) has the single root of e^z + z - 1 = R as global minimiser); no "
-             "rule computes from it"),
+    used_by=("not yet consumed by the engine; `linear_lag.optimum` grid-searches the exact recursion, not P99's "
+             "linear-response objective F0; the root of e^z + z - 1 = R would seed or check that search at linear "
+             "response"),
     statement=("For R > 0 and F0(z) = e^(-z) + (z / R)(1 - e^(-z)) (P99 (7)): F0'(z) = (1 - (R + 1 - z) e^(-z)) / R, "
                "F0''(z) = (R + 2 - z) e^(-z) / R; e^z + z - 1 = R has exactly one positive root z0 (P99 (8)); at it "
                "F0''(z0) = (1 + e^(-z0)) / R (P99 (9)) and z0 is the strict global minimiser of F0 on the reals. "

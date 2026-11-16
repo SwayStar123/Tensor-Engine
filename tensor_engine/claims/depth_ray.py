@@ -143,7 +143,7 @@ _ALIGN = f"""(∀ l < L, θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act da
 
 PRENORM_ONE_STEP_LOWER_ALPHA_ONE = Claim(
     name="prenorm_one_step_lower_alpha_one",
-    used_by=("`rules.depth_coherence` reading the blocks' own updates (`shared`) as aligned, and the Theta(1/L) per-block "
+    used_by=("not yet consumed by the engine; `rules.depth_coherence` reading the blocks' own updates (`shared`) as aligned, and the Theta(1/L) per-block "
              "exponent, on the executed single-matrix pre-norm stack at alpha = 1 (`depth_ray_sgd_exponents`), first step"),
     statement=("The alignment core of one SGD step at alpha = 1 (c = c0/L, hidden lr η0 L, others η0; `Programs.PreNorm`, "
                "single-matrix block): if every backward signal δ_(l+1) has inner product at least θ ‖δ_L‖² with δ_L (θ >= 0) "
@@ -200,7 +200,7 @@ _MS_S = f"{_TD}.mxs T n ({_TD}.subs S k x0 s0 j)"
 
 DEPTH_COHERENCE_SLACK = Claim(
     name="depth_coherence_slack",
-    used_by=("`assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` (the prop channel read independently over depth) as "
+    used_by=("not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` (the prop channel read independently over depth) as "
              "a formal predicate with additive slack; at alpha = 1 the engine's `prop` entry L^-1/2"),
     statement=("`PrefixSlack S k x0 s0 v L K0 y` says mxs(Σ_{l<j} k v_l) <= K0 k² (Σ_{l<j} mxs s_l + L y) for every j <= L on "
                "the exact sublayer stack, the additive-slack form of the stated prop-channel coherence, uniform in alpha. "
@@ -231,7 +231,7 @@ _ORTH = "(∀ l j, l ≠ j → ∫ ω, inner ℝ (ξ l ω) (ξ j ω) = 0)"
 
 PREFIX_L2 = Claim(
     name="prefix_l2",
-    used_by=("`assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence "
+    used_by=("not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence "
              "predicate in expectation (the independent prop sum plus a coherent drift)"),
     statement=("If the innovations ξ_l are pairwise orthogonal in L² with E‖ξ_l‖² <= (V/L) E d_l² for l < L, and the drifts "
                "b_l satisfy Σ_{l<j} E‖b_l‖² <= (B/L²) Σ_{l<j} E d_l² for j <= L, then E‖Σ_{l<j}(ξ_l + b_l)‖² <= "
@@ -250,7 +250,7 @@ PREFIX_L2 = Claim(
 
 PREFIX_MAX_SLACK = Claim(
     name="prefix_max_slack",
-    used_by=("`assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence "
+    used_by=("not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence "
              "predicate pathwise (Doob's maximal inequality)"),
     statement=("If the orthogonal part's squared partial sums ‖Σ_{l<j} ξ_l‖² form a submartingale, then for y > 0 the running "
                "maximum of ‖Σ_{l<j}(ξ_l + b_l)‖² over j <= L exceeds y with probability at most "
@@ -311,7 +311,7 @@ STREAM_MIN_MS = Claim(
 
 INIT_BACKWARD_ALPHA_HALF = Claim(
     name="init_backward_alpha_half",
-    used_by=("`rules.depth_coherence` at alpha = 1/2 (the init-weight prop channel read independently) and the BACK hypothesis "
+    used_by=("not yet consumed by the engine; `rules.depth_coherence` at alpha = 1/2 (the init-weight prop channel read independently) and the BACK hypothesis "
              "of `oneStep_incoherent` (`Proofs/PreNormLimit/StepIncoherent.lean`): the executed backward signal of the "
              "single-matrix pre-norm stack at init"),
     statement=("For the single-matrix pre-norm network at c = c0/√L with Gaussian blocks, every executed backward signal "
@@ -368,7 +368,7 @@ _OPS_ROW = "(Rules.PreNorm.ops.map fun g => g.p.map fun p => (p.sigma, p.mu))"
 
 PRENORM_MLP_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_mlp_trained_alpha_one",
-    used_by=("solve.evaluate on `prenorm_mlp_stack` at alpha = 1 under AdamW (the scales of `Rules.PreNorm.ops`: W_e init and "
+    used_by=("not yet consumed by the engine; solve.evaluate on `prenorm_mlp_stack` at alpha = 1 under AdamW (the scales of `Rules.PreNorm.ops`: W_e init and "
              "step 1, W_a and W_b init width^-1/2 and step width^-1, branch factor depth^-1): the executed stream stays within "
              "O(1) of its init stream, each block's own update is O(1/L) and the depth sum of the own updates is O(1)"),
     statement=("The conjunction of the rule table's scales (`mlp_rule_scales`, read from `Rules.PreNorm.ops`) and the trained "
@@ -707,7 +707,7 @@ _DH = "DepthRay.DriftHalf"
 
 PREFIX_LINEAR_ONE_STEP_ALPHA_HALF = Claim(
     name="prefix_linear_one_step_alpha_half",
-    used_by=("`assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): "
+    used_by=("not yet consumed by the engine; `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): "
              "the prefix bound on the executed linear Gaussian residual stack"),
     statement=("For the executed linear residual network (`ResNet.netX` / `netStep` with act = id, blocks W_l/√n with W_l "
                "iid N(0, 1)), the linear loss ℓ' ≡ -1 and a Gaussian readout, let δx_l be the derivative at t = 0 of the stream "

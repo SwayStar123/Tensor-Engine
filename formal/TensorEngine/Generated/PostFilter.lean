@@ -135,7 +135,7 @@ def diag_block_psd_identity : Prop :=
     (α = 1 → ((¬ M.PosSemidef ∧ ∃ x : Fin n → ℝ, 0 < dotProduct x (Matrix.mulVec M x)) ↔ ¬ ∃ c : ℝ, ∀ i, d i * u i = c * u i))
 
 /-- For T taps w and gradients g_t = z_t + tau E_ij with z_t iid and every entry N(0, V) (independent over entries and taps), the filtered momentum sum_t w_t g_t = sum_t w_t z_t + c tau E_ij has entries N(0, v V), c = sum w_t, v = sum w_t^2 > 0. For eps > 0 and any step count, the entry response tau -> E orthogonalise(sum_t w_t g_t, eps)_ij is differentiable at 0 with derivative (c / sqrt v) E[G_ij orthogonalise(G, eps / sqrt v)_ij] / V, G with iid N(0, V) entries: (c / sqrt v) times the unfiltered diagonal susceptibility at damping eps / sqrt v (`post_filter_muon_susceptibility_trace`), by the 0-homogeneity with eps co-scaled (`post_filter_muon_scale`). Only the diagonal entry responses of iid-entry noise are proved, as in `post_filter_muon_susceptibility_trace`.
-    Used by: validate.executed_step (the fresh-state reading: a linear filter's readout at a positive multiple of the law, relative to the damping eps) and validate.mean_susceptibility (the filtered momentum's susceptibility from the gradients'); no rule computes from it. -/
+    Used by: newton_schulz.QUINTIC_MONOTONICITY (its premise cites it: the filtered momentum's susceptibility is c / sqrt(v) times the unfiltered one at damping eps / sqrt(v), the reading the executed-step check of `validate` documents for a fresh state); no rule computes from it. -/
 def linear_filter_susceptibility_identity : Prop :=
   ∀ (m n T steps : ℕ) (eps : ℝ) (V : NNReal) (w : Fin T → ℝ), 0 < eps → V ≠ 0 → 0 < m → 0 < n → 0 < ∑ t, w t ^ 2 →
     let c := ∑ t, w t
@@ -152,7 +152,7 @@ def linear_filter_susceptibility_identity : Prop :=
       (c / Real.sqrt v * ((MeasureTheory.integral μ fun g => g i j * Ops.orthogonalise steps (eps / Real.sqrt v) g i j) / V)) 0
 
 /-- For 0 <= beta < 1 and the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1), a window of T + 1 taps has c_T = sum w = (1 - beta^(T+2)) / (1 - beta), v_T = sum w^2 = (1 + 2 beta - 2 beta^3) / (1 - beta^2) - beta^(2T+4) / (1 - beta^2) and l_T = sum j w_j = beta^2 / (1 - beta)^2 - beta^(T+2) ((T+1) / (1 - beta) + beta / (1 - beta)^2); the full sums are c = 1 / (1 - beta), v = (1 + 2 beta - 2 beta^3) / (1 - beta^2), l_1 = beta^2 / (1 - beta)^2. The stationary amplification squared c^2 / v is 12/7 at beta = 1/2, 156000/4741 at 19/20, and their ratio is 91000/4741 (c / sqrt v = 5.736 at 19/20, `post_filter_muon_scale` itself uses none of these constants).
-    Used by: calculus.Momentum.filter (its Nesterov taps `Filter.geometric(1 + mu, mu, mu)`: w_0 = 1 + beta, w_j = beta^(j+1)) read by linear_filter.Filter.dc_gain and linear_filter.Filter.power_sum, whose ratio c / sqrt(v) is the amplification of `linear_filter_susceptibility`; tests/test_claims_post_filter.py checks the code's taps against these closed forms. -/
+    Used by: verified against `calculus.Momentum.filter`'s Nesterov taps (`Filter.geometric(1 + mu, mu, mu)`) by tests/test_claims_post_filter.py: the code's dc gain, power sum and first moment are these closed forms; no engine function evaluates them. -/
 def nesterov_filter_constants_identity : Prop :=
   (∀ β : ℝ, 0 ≤ β → β < 1 →
     let w : ℕ → ℝ := fun j => if j = 0 then 1 + β else β ^ (j + 1)
@@ -166,7 +166,7 @@ def nesterov_filter_constants_identity : Prop :=
   ρ2 (1 / 2) = 12 / 7 ∧ ρ2 (19 / 20) = 156000 / 4741 ∧ ρ2 (19 / 20) / ρ2 (1 / 2) = 91000 / 4741
 
 /-- For any taps w and gradient means mu - j d (j steps back), sum_(j<=T) w_j (mu - j d) = (sum w_j) mu - (sum j w_j) d. For the Nesterov taps this is c_T mu - l_T d (closed forms of `nesterov_filter_constants`), and in the limit (1 / (1 - beta)) mu - (beta^2 / (1 - beta)^2) d, a lag tau = l_1 / c = beta^2 / (1 - beta).
-    Used by: validate.mean_susceptibility (the filtered momentum's mean under gradients whose mean drifts linearly: its lag tau = l_1 / c is the correction a stated drift assumption would add); no rule computes from it. -/
+    Used by: not yet consumed by the engine; the lag tau = l_1 / c of a linearly drifting gradient mean would be read by the drift term of the Delta_1 response correction (`response_correction`) or by a drift reading of the mean-susceptibility check of `validate`. -/
 def affine_drift_filter_identity : Prop :=
   (∀ (T : ℕ) (w : ℕ → ℝ) (μ d : ℝ), ∑ j ∈ Finset.range (T + 1), w j * (μ - j * d)
       = (∑ j ∈ Finset.range (T + 1), w j) * μ - (∑ j ∈ Finset.range (T + 1), (j : ℝ) * w j) * d) ∧
@@ -206,7 +206,7 @@ def ns_universal_damping_301_identity : Prop :=
   K0 < 90000 ∧ (301 : ℝ) ^ 4 - 90000 * 302 ^ 2 = 181201 ∧ ∀ e : ℝ, 301 ≤ e → K0 / e ^ 3 < e / (1 + e) ^ 2
 
 /-- For any odd polynomial q(x) = sum_(j<N) c_j x^(2j+1) (the executed quintic's five-step map is one), Psi(X) = sum_j c_j X (X^T X)^j and a diagonal square X = diag(t): along the line X + tau H the entry (i, k) of Psi has derivative q[t_i, t_k] (H_ik + H_ki) / 2 + q[t_i, -t_k] (H_ik - H_ki) / 2 at tau = 0, q[x, y] = sum_j c_j sum_(l <= 2j) x^l y^(2j-l), which is (q(x) - q(y)) / (x - y) for x != y and q'(x) for x = y (P93 (2) restricted to a square diagonal point). Not proved: general X by the SVD's orthogonal equivariance, the rectangular rows (I - U U^T) H V diag(q(t) / t), and Theorem 1's sym D Phi = (T - (v u^T + u v^T) / 2) / s (the normalisation's chain rule and the self-adjointness of T).
-    Used by: validate.mean_susceptibility (the singular-value-polynomial derivative T its Jacobian reading applies, on the diagonal case of P93 (2)); no rule computes from it. -/
+    Used by: not yet consumed by the engine; the singular-value-polynomial derivative T of P93 (2) (diagonal case) would be applied by the Jacobian reading of the mean-susceptibility check of `validate` once it calls an SVD-based derivative. -/
 def one_svd_diag_derivative_identity : Prop :=
   ∀ (n N : ℕ) (c : ℕ → ℝ) (t : Fin n → ℝ) (H : Matrix (Fin n) (Fin n) ℝ),
     let Ψ : Matrix (Fin n) (Fin n) ℝ → Matrix (Fin n) (Fin n) ℝ := fun X =>
@@ -219,7 +219,7 @@ def one_svd_diag_derivative_identity : Prop :=
       (dd (t i) (t k) * ((H i k + H k i) / 2) + dd (t i) (-t k) * ((H i k - H k i) / 2)) 0
 
 /-- For the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1) (0 <= beta < 1), v = sum w^2 = (1 + beta)^2 + beta^4 / (1 - beta^2) and the lag sums sum_j w_j w_(j+l+1) = v r_1 beta^l, r_1 = ((1 + beta) beta^2 + beta^5 / (1 - beta^2)) / v, so the standardised lag correlations are r_(l+1) = r_1 beta^l; their q-th power sums are r_1^q / (1 - beta^q) (q >= 1), hence A_q = 1 + 2 r_1^q / (1 - beta^q) and A_1 = c^2 / v with c = 1 / (1 - beta). A_1, A_3, A_5 = 32.90445, 8.11555, 3.85402 at beta = 19/20 and 1.71429, 1.01302, 1.00037 at 1/2 (within 5e-6). The Hermite expansion of the nonlinear map (P116 (39)) that makes A_q the multiplier of the q-th chaos is not part of this claim.
-    Used by: linear_filter.Filter.power_sum (the filter's v = sum h^2 and the lag sums sum_j h_j h_(j+l) of `calculus.Momentum.filter`'s Nesterov taps, whose Hermite multipliers A_q give the long-run covariance of the nonlinear readout); the correction of the batch rule that uses A_q is not in the engine yet. -/
+    Used by: verified against `calculus.Momentum.filter`'s Nesterov taps by tests/test_claims_post_filter.py (their lag sums are v r_1 beta^l and A_q = 1 + 2 sum_l r_l^q reproduces the referee's table); no engine function computes A_q yet: the Delta_1 correction of `response_correction` would read it from the declared filter. -/
 def nesterov_hermite_multiplier_identity : Prop :=
   (∀ β : ℝ, 0 ≤ β → β < 1 →
     let w : ℕ → ℝ := fun j => if j = 0 then 1 + β else β ^ (j + 1)
@@ -236,7 +236,7 @@ def nesterov_hermite_multiplier_identity : Prop :=
   |A (1 / 2) 3 - 1.01302| ≤ 5 / 10 ^ 6 ∧ |A (1 / 2) 5 - 1.00037| ≤ 5 / 10 ^ 6
 
 /-- The polynomial identities behind P101's stationary formulas, for the momentum recursion with step a = eta h and momentum b, in the notation delta = 1 - b, c = 1 + b, k = 1 + 2b, s = 1 - b^2, l = 1 + b - b^2, N = 1 + 2b - 2b^3, K = delta + a b, H = 2c - a k, D = delta^2 c + a b l: with A = [[1 - a c, -a b^2], [1, b]] and B = (-a c, 1)^T, C0 = [[a (c + a b k), -a k], [-a k, 2]] solves C0 - A C0 A^T = K H B B^T (the Lyapunov equation for C = C0 / (K H), P101 (17)-(18)); (I - b A)(-a l, delta)^T = D B and det (I - b A) = D (P101 (19)); the stability factors 1 - tr A + det A = a, 1 + tr A + det A = H, 1 - det A = K; v = c^2 + b^4 / s = N / s; L C0 L^T + c^2 K H = 2 (N + a b c k) for L = (c, b^2) ((21)); the covariance b^2 ((-a c l + b^2 delta) / D - b^2 / s) = -a b^2 l^2 / (s D) ((22)); and, from those, R = (Var(F + E) - v - 2 Cov(F, E)) / v = Q - 1 + 2 gamma, Q = 2 s (N + a b c k) / (N K H), gamma = a b^2 l^2 / (N D) (P101 (8)), with R(a, 0) = a / (2 - a) (P101 (11)). Not included: the correlation bound (60), the stationary-process interpretation of C (existence and uniqueness of the stationary law).
-    Used by: linear_lag.SnrPath (the stationary fluctuation part of the filtered-gradient signal-to-noise path: the closed form R(a, b) it is compared with); no rule computes from it. -/
+    Used by: verified against `linear_lag.stationary_snr` (a numeric Lyapunov solve of the same recursion) by tests/test_linear_lag.py: the closed form R(a, b); no engine code evaluates the closed form. -/
 def self_induced_snr_closed_form_identity : Prop :=
   ∀ a b : ℝ,
     let δ := 1 - b
@@ -265,7 +265,7 @@ def self_induced_snr_closed_form_identity : Prop :=
     (b = 0 → a ≠ 2 → 2 * s * (N + a * b * c * k) / (N * K * H) - 1 + 2 * (a * b ^ 2 * l ^ 2 / (N * D)) = a / (2 - a))
 
 /-- For R > 0 and F0(z) = e^(-z) + (z / R)(1 - e^(-z)) (P99 (7)): F0'(z) = (1 - (R + 1 - z) e^(-z)) / R, F0''(z) = (R + 2 - z) e^(-z) / R; e^z + z - 1 = R has exactly one positive root z0 (P99 (8)); at it F0''(z0) = (1 + e^(-z0)) / R (P99 (9)) and z0 is the strict global minimiser of F0 on the reals. The Ornstein-Uhlenbeck derivation of F0 from the SDE is not part of this claim.
-    Used by: linear_lag.optimum (the learning-rate optimum its search finds: the linear-response objective F0(z) = e^(-z) + (z / R)(1 - e^(-z)) has the single root of e^z + z - 1 = R as global minimiser); no rule computes from it. -/
+    Used by: not yet consumed by the engine; `linear_lag.optimum` grid-searches the exact recursion, not P99's linear-response objective F0; the root of e^z + z - 1 = R would seed or check that search at linear response. -/
 def ou_optimum_unique_identity : Prop :=
   ∀ R : ℝ, 0 < R →
     let F0 : ℝ → ℝ := fun z => Real.exp (-z) + z / R * (1 - Real.exp (-z))

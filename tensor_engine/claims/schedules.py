@@ -36,7 +36,7 @@ SDE_STEPS = Claim(
 
 SDE_GRADIENT_NOISE = Claim(
     name="sde_gradient_noise",
-    used_by="sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2)",
+    used_by="not yet consumed by the engine; sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2)",
     statement=("Model assumption of the SDE-matching principle: the minibatch gradient is the mean of n = B "
                "per-sample gradients whose noise parts xi_j are independent (as a family), mean zero, with "
                "the same second moment s^2 (each in L^2). Then E[(mean_j xi_j)^2] = s^2 / n exactly, so the "
