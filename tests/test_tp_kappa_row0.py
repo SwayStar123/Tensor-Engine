@@ -24,26 +24,28 @@ FINITE = "the position-0 row's limit is finite"
 DIVERGES = "a step linear in the gradient on coincident position-0 rows"
 
 
-def gdn(tokens: bool, eps: float = 1e-12) -> Graph:
-    """Token ids (rows can coincide) or dense inputs, L2-normalised q and k over d_k, v, sigmoid gate and per-head decay,
-    the erasing delta rule, an RMS norm over d_v (``eps``), a readout over heads x d_v."""
+def gdn(tokens: bool, eps: float = 1e-12, squash: bool = True) -> Graph:
+    """Token ids (rows can coincide) or dense inputs, L2-normalised q and k over d_k, v, sigmoid gate and per-head decay
+    (``squash`` False: the bare projections, which can vanish), the erasing delta rule, an RMS norm over d_v (``eps``),
+    a readout over heads x d_v."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     x = g.input("x", g.dim("vocab")) if tokens else g.input("x", g.dim("in"), encoding="dense")
     h = g.linear(x, g.dim("d", width=1), "W_in")
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
-    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
-    decay = g.act(g.linear(h, (heads,), "W_decay"), "sigmoid", "decay")
+    beta, decay = (g.linear(h, (heads,), f"W_{n}") for n in ("beta", "decay"))
+    if squash:
+        beta, decay = (g.act(x, "sigmoid", n) for x, n in ((beta, "beta"), (decay, "decay")))
     o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o"), "on", gain=False, over=(dv,),
                eps=eps)
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     return g
 
 
-def _limit(tokens: bool, optimizer, seq_len: int = 1, dv: int = 8) -> LimitModel:
+def _limit(tokens: bool, optimizer, seq_len: int = 1, dv: int = 8, squash: bool = True) -> LimitModel:
     """The init forward of the one-block model in the width limit, where the guards run."""
     base = {**BASE, "dv": dv, "hv": 4 * dv}
-    model = _model(gdn(tokens), optimizer, base)
+    model = _model(gdn(tokens, squash=squash), optimizer, base)
     limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, base, {}, {}, base_lr=1.0,
                        base_eps=DEFAULT_EPS, betas=PROBE["betas"], virtual=4, sample=64, seed=0, data=PROBE["data"])
     ids, _, inputs = probe(model.graph, base, 4, seq_len, PROBE["data"], torch.Generator().manual_seed(0))
@@ -96,6 +98,14 @@ def test_the_guards_on_dv_follow_the_moments_of_u(dv, sgd, adam):
         kinds = {kind for kind, group, text in (("gate", "W_beta", "the position-0 gate's coincident gain reads E U^"),
                                                 ("log", "W_q", "log-divergent in eps")) if text in found[group]}
         assert kinds == refused, (dv, optimizer, found["W_beta"], found["W_q"])
+
+
+def test_a_gate_or_decay_that_can_vanish_is_not_read_as_radial():
+    """Break-it: a bare linear gate or decay vanishes on a hyperplane (its order is not infinite), so its relative change
+    is unbounded there and o_0 = beta_0 (q_0 . k_0) v_0 also vanishes with beta_0: no row theory, refused, at one
+    position (the gate) and at four (the decay)."""
+    assert "no theory of these rows" in _outcome(_limit(False, ADAM, squash=False))["W_beta"]
+    assert "no theory of these rows" in _outcome(_limit(False, ADAM, seq_len=4, squash=False))["W_decay"]
 
 
 def test_the_delta_rules_roles_are_read_from_its_slots():

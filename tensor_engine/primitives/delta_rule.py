@@ -335,10 +335,11 @@ class DeltaRule(Primitive):
         """o_t = sum_(s <= t) beta_s (q_t . Phi(t, s) k_s) v_s vanishes with order min(t + 1, d_k, d_v)
         (`DELTA_RULE_ROWS`): its positions up to the last t of order at most ``threshold`` may be degenerate. Position 0
         alone: o_0 = s v_0, s = beta_0 q_0 . k_0 from the empty state, so q and k move s across its zero set
-        (transverse), beta_0 scales s (a gate), the decay does not enter, and v_0 moves o_0 by |o_0| |dv| / |v_0|
-        (radial, |v_0|^-1's tail of v's order over d_v). Beyond: o_t = V_t w over V_t's t + 1 <= d_v columns, so v and
-        a per-head decay move o_t by O(|o_t| / sigma_min(V_t)) (radial, order v's minus t), beta too without erasure;
-        an erasing beta, a per-channel decay, q and k have no row theory there (open)."""
+        (transverse), a beta that never vanishes (order inf) scales s by a bounded factor (a gate), the decay does not
+        enter, and v_0 moves o_0 by |o_0| |dv| / |v_0| (radial, |v_0|^-1's tail of v's order over d_v). Beyond:
+        o_t = V_t w over V_t's t + 1 <= d_v columns, so v and a never-vanishing per-head decay move o_t by
+        O(|o_t| / sigma_min(V_t)) (radial, order v's minus t), a never-vanishing beta too without erasure; otherwise
+        (an erasing beta, a per-channel or vanishing decay, q, k) no row theory (open)."""
         slots = op.attrs["slots"]
         value = op.inputs[slots.index("v")]
         dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
@@ -346,14 +347,17 @@ class DeltaRule(Primitive):
         order = orders.of(value, dv)
         radial = Row("open") if order is None or last + 1 > dv else Row("radial", order - last)
         lead = len(value.dims) - 1
+
+        def positive(slot):       # a per-head input that never vanishes: its relative change is bounded
+            x = op.inputs[slots.index(slot)] if slot in slots else None
+            return x is not None and len(x.dims) == lead and orders.of(x, 1) == math.inf
         if last == 0:
             roles = {"q": Row("transverse", value=dv), "k": Row("transverse", value=dv), "v": radial,
-                     "beta": Row("gate", value=dv), "decay": Row("absent")}
+                     "beta": Row("gate", value=dv) if positive("beta") else Row("open"), "decay": Row("absent")}
         else:
-            per_head = "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead
             roles = {"q": Row("open"), "k": Row("open"), "v": radial,
-                     "beta": Row("open") if op.attrs["erase"] else radial,
-                     "decay": radial if per_head else Row("open")}
+                     "beta": radial if positive("beta") and not op.attrs["erase"] else Row("open"),
+                     "decay": radial if positive("decay") else Row("open")}
         return tuple(roles[slot] for slot in slots)
 
     def axis_links(self, op):
