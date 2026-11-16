@@ -377,7 +377,7 @@ before they are relied on.
     raw counts are not current beliefs.
   - A depth stack's gradients are read at its earliest entries' (embedding, block 1): L^0 at init, measured flat;
     entries below the first and random queries are stated, not derived (findings log 2026-11-15 'A depth stack's
-    gradients').
+    gradients'). Open: a push with no parameter upstream does not state entries below the first.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
