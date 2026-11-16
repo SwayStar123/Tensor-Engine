@@ -74,7 +74,7 @@ lemma signgap_envelope_integral {ε : ℝ} (hε : 0 < ε) :
 
 lemma signgap_gaussian_mean_square {ε : ℝ} (hε : 0 < ε) {v : NNReal} (hv : v ≠ 0) :
     (∫ y, (y / (|y| + ε) - Real.sign y) ^ 2 ∂(gaussianReal 0 v))
-      ≤ 4 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v) := by
+      ≤ 2 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v) := by
   let C : ℝ := (Real.sqrt (2 * Real.pi * v))⁻¹
   have hC : 0 ≤ C := by
     dsimp [C]
@@ -106,8 +106,6 @@ lemma signgap_gaussian_mean_square {ε : ℝ} (hε : 0 < ε) {v : NNReal} (hv : 
       dsimp [C]
       rw [Real.sqrt_mul (by positivity : 0 ≤ 2 * Real.pi)]
       ring
-    _ ≤ 4 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v) :=
-      div_le_div_of_nonneg_right (by linarith) (by positivity)
 
 lemma signgap_measurable_sign : Measurable Real.sign := by
   unfold Real.sign
@@ -173,7 +171,7 @@ theorem damped_sign_gap :
   (∀ ε y : ℝ, 0 < ε → |y / (|y| + ε) - Real.sign y| ≤ min 1 (ε / |y|)) ∧
   (∀ ε : ℝ, 0 < ε → ∀ v : NNReal, v ≠ 0 →
     ∫ y, (y / (|y| + ε) - Real.sign y) ^ 2 ∂(gaussianReal 0 v)
-      ≤ 4 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v)) ∧
+      ≤ 2 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v)) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X Y : Ω → ℝ) (ε : ℝ), 0 < ε → MemLp X 2 → Measurable Y →
     |(∫ ω, X ω * (Y ω / (|Y ω| + ε))) - ∫ ω, X ω * Real.sign (Y ω)|
       ≤ Real.sqrt (∫ ω, X ω ^ 2) * Real.sqrt (∫ ω, (Y ω / (|Y ω| + ε) - Real.sign (Y ω)) ^ 2)) := by

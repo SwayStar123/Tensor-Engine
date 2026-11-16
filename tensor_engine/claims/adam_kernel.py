@@ -1,7 +1,7 @@
 """Adam's first-step kernel gain in closed form (`Proofs/AdamKernel/`): E[X psi(Y)] for jointly Gaussian X, Y and
 psi the sign or the damped sign (`tp.limits.AdamEntrywise.kernel_gain`'s `_closed`), the damped derivative's half-line
-form and bounds (`tp.expectation.damped_derivative_mean`), the damped step's distance from sign (`tp.limits._sign`'s
-eps term), and the damped sign as a sign mixture (P85 (3.12))."""
+form and bounds (`tp.expectation.damped_derivative_mean`), and the damped step's distance from sign (`tp.limits._sign`'s
+eps term)."""
 from __future__ import annotations
 
 from .core import PROBABILITY, Claim, claim_exports
@@ -53,41 +53,25 @@ DAMPED_DERIVATIVE_KERNEL = Claim(
 
 DAMPED_SIGN_GAP = Claim(
     name="damped_sign_gap",
-    used_by=("tp.limits._sign (the eps part of its error, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2) "
-             "by |psi - sign| <= min(1, eps / |y|): the pointwise gap, its Gaussian mean square and the Cauchy-Schwarz "
+    used_by=("tp.limits._sign (the eps part of its error, at most sqrt(E X^2) (2 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2): "
+             "the exact gap (psi - sign)^2 = eps^2 / (|y| + eps)^2, its Gaussian mean square and the Cauchy-Schwarz "
              "step)"),
     statement=("psi(y) = y / (|y| + eps), eps > 0: (1) |psi(y) - sign y| <= min(1, eps / |y|) for every y (0 at y = 0). "
-               "(2) Y ~ N(0, v), v > 0: E (psi(Y) - sign Y)^2 <= 4 eps / (sqrt(2 pi) sqrt v). (3) Any X in L^2 and "
-               "measurable Y: |E[X psi(Y)] - E[X sign Y]| <= sqrt(E X^2) sqrt(E (psi(Y) - sign Y)^2). Exact; the mean "
-               "square is in fact at most 2 eps / (sqrt(2 pi) sqrt v)."),
+               "(2) Y ~ N(0, v), v > 0: E (psi(Y) - sign Y)^2 <= 2 eps / (sqrt(2 pi) sqrt v) (the exact gap is "
+               "eps^2 / (|y| + eps)^2, whose integral is 2 eps). (3) Any X in L^2 and measurable Y: "
+               "|E[X psi(Y)] - E[X sign Y]| <= sqrt(E X^2) sqrt(E (psi(Y) - sign Y)^2). Exact."),
     terms=(),
     lean_identity="""
 (∀ ε y : ℝ, 0 < ε → |y / (|y| + ε) - Real.sign y| ≤ min 1 (ε / |y|)) ∧
 (∀ ε : ℝ, 0 < ε → ∀ v : NNReal, v ≠ 0 →
   ∫ y, (y / (|y| + ε) - Real.sign y) ^ 2 ∂(gaussianReal 0 v)
-    ≤ 4 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v)) ∧
+    ≤ 2 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v)) ∧
 (""" + PROBABILITY + """ (X Y : Ω → ℝ) (ε : ℝ), 0 < ε → MemLp X 2 → Measurable Y →
   |(∫ ω, X ω * (Y ω / (|Y ω| + ε))) - ∫ ω, X ω * Real.sign (Y ω)|
     ≤ Real.sqrt (∫ ω, X ω ^ 2) * Real.sqrt (∫ ω, (Y ω / (|Y ω| + ε) - Real.sign (Y ω)) ^ 2))
 """,
 )
 
-DAMPED_SIGN_MIXTURE = Claim(
-    name="damped_sign_mixture",
-    used_by=("not yet consumed by the engine: it would make `tp.limits._sign`'s damped case exact, E[X psi(Y)] = "
-             "E[X sign(Y + N)] with N independent of density eta / (2 (eta + |n|)^2), where its eps term now bounds "
-             "the gap (`damped_sign_gap`); P85 (3.12)"),
-    statement=("eta > 0: n -> eta / (2 (eta + |n|)^2) is a probability density, and for every t, "
-               "int sign(t + n) eta / (2 (eta + |n|)^2) dn = t / (|t| + eta): the damped sign is the sign averaged over "
-               "this noise. Exact."),
-    terms=(),
-    lean_identity="""
-∀ η t : ℝ, 0 < η →
-  (∫ n, η / (2 * (η + |n|) ^ 2) = 1) ∧
-    ∫ n, Real.sign (t + n) * (η / (2 * (η + |n|) ^ 2)) = t / (|t| + η)
-""",
-)
-
-CLAIMS = (GAUSSIAN_PSI_CLOSED, DAMPED_DERIVATIVE_KERNEL, DAMPED_SIGN_GAP, DAMPED_SIGN_MIXTURE)
+CLAIMS = (GAUSSIAN_PSI_CLOSED, DAMPED_DERIVATIVE_KERNEL, DAMPED_SIGN_GAP)
 
 __all__ = claim_exports(globals())

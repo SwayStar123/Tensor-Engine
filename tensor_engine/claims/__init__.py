@@ -229,7 +229,6 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, grown_map, gate_level, attention_scale, kappa_kernel,
                              kappa_estimator,
-
                              adam_kernel)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)

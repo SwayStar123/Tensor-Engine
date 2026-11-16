@@ -9,6 +9,5 @@ namespace TensorEngine
 #print axioms gaussian_psi_closed_identity_holds
 #print axioms damped_derivative_kernel_identity_holds
 #print axioms damped_sign_gap_identity_holds
-#print axioms damped_sign_mixture_identity_holds
 
 end TensorEngine

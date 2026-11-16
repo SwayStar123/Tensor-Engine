@@ -1889,10 +1889,8 @@ Cited by `tp.limits` / `tp.expectation`, read by none (research area):
   Gaussian X, Y (`AdamEntrywise.kernel_gain`'s `_closed`).
 - [x] `damped_derivative_kernel`: `tp.expectation.damped_derivative_mean`'s half-line form K(e) / sqrt v and
   K(e) <= min(2 phi(0), 1/e).
-- [x] `damped_sign_gap`: |psi - sign| <= min(1, eps/|y|), its Gaussian mean square <= 4 eps / sqrt(2 pi v) (in fact
-  2 eps), and the Cauchy-Schwarz step of `tp.limits._sign`'s eps term.
-- [x] `damped_sign_mixture`: the damped sign is the sign averaged over noise of density eta / (2 (eta + |n|)^2)
-  (P85 (3.12)); not yet consumed.
+- [x] `damped_sign_gap`: |psi - sign| <= min(1, eps/|y|), its Gaussian mean square <= 2 eps / sqrt(2 pi v) (the exact gap
+  eps^2 / (|y| + eps)^2 integrates to 2 eps), and the Cauchy-Schwarz step of `tp.limits._sign`'s eps term.
 
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the

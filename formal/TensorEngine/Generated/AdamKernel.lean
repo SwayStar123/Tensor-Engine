@@ -29,22 +29,15 @@ def damped_derivative_kernel_identity : Prop :=
     ∫ z, ε / (Real.sqrt v * |z| + ε) ^ 2 ∂(gaussianReal 0 1) = Ke / Real.sqrt v ∧
       0 ≤ Ke ∧ Ke ≤ 2 * gaussianPDFReal 0 1 0 ∧ Ke ≤ 1 / e
 
-/-- psi(y) = y / (|y| + eps), eps > 0: (1) |psi(y) - sign y| <= min(1, eps / |y|) for every y (0 at y = 0). (2) Y ~ N(0, v), v > 0: E (psi(Y) - sign Y)^2 <= 4 eps / (sqrt(2 pi) sqrt v). (3) Any X in L^2 and measurable Y: |E[X psi(Y)] - E[X sign Y]| <= sqrt(E X^2) sqrt(E (psi(Y) - sign Y)^2). Exact; the mean square is in fact at most 2 eps / (sqrt(2 pi) sqrt v).
-    Used by: tp.limits._sign (the eps part of its error, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|): the pointwise gap, its Gaussian mean square and the Cauchy-Schwarz step). -/
+/-- psi(y) = y / (|y| + eps), eps > 0: (1) |psi(y) - sign y| <= min(1, eps / |y|) for every y (0 at y = 0). (2) Y ~ N(0, v), v > 0: E (psi(Y) - sign Y)^2 <= 2 eps / (sqrt(2 pi) sqrt v) (the exact gap is eps^2 / (|y| + eps)^2, whose integral is 2 eps). (3) Any X in L^2 and measurable Y: |E[X psi(Y)] - E[X sign Y]| <= sqrt(E X^2) sqrt(E (psi(Y) - sign Y)^2). Exact.
+    Used by: tp.limits._sign (the eps part of its error, at most sqrt(E X^2) (2 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2): the exact gap (psi - sign)^2 = eps^2 / (|y| + eps)^2, its Gaussian mean square and the Cauchy-Schwarz step). -/
 def damped_sign_gap_identity : Prop :=
   (∀ ε y : ℝ, 0 < ε → |y / (|y| + ε) - Real.sign y| ≤ min 1 (ε / |y|)) ∧
   (∀ ε : ℝ, 0 < ε → ∀ v : NNReal, v ≠ 0 →
     ∫ y, (y / (|y| + ε) - Real.sign y) ^ 2 ∂(gaussianReal 0 v)
-      ≤ 4 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v)) ∧
+      ≤ 2 * ε / (Real.sqrt (2 * Real.pi) * Real.sqrt v)) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X Y : Ω → ℝ) (ε : ℝ), 0 < ε → MemLp X 2 → Measurable Y →
     |(∫ ω, X ω * (Y ω / (|Y ω| + ε))) - ∫ ω, X ω * Real.sign (Y ω)|
       ≤ Real.sqrt (∫ ω, X ω ^ 2) * Real.sqrt (∫ ω, (Y ω / (|Y ω| + ε) - Real.sign (Y ω)) ^ 2))
-
-/-- eta > 0: n -> eta / (2 (eta + |n|)^2) is a probability density, and for every t, int sign(t + n) eta / (2 (eta + |n|)^2) dn = t / (|t| + eta): the damped sign is the sign averaged over this noise. Exact.
-    Used by: not yet consumed by the engine: it would make `tp.limits._sign`'s damped case exact, E[X psi(Y)] = E[X sign(Y + N)] with N independent of density eta / (2 (eta + |n|)^2), where its eps term now bounds the gap (`damped_sign_gap`); P85 (3.12). -/
-def damped_sign_mixture_identity : Prop :=
-  ∀ η t : ℝ, 0 < η →
-    (∫ n, η / (2 * (η + |n|) ^ 2) = 1) ∧
-      ∫ n, Real.sign (t + n) * (η / (2 * (η + |n|) ^ 2)) = t / (|t| + η)
 
 end TensorEngine
