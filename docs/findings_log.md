@@ -10,9 +10,11 @@ t's cross by the last look with probability only 0.82–0.90 of it. Exact bounda
 (`experiments/sequential.py`: the t through a recursion on its cosine, checked against Monte Carlo; the sign counts on
 their binomial walk, checked against enumeration) give the last look 0.57–0.65 of each test's level instead of 0.50; on
 the same 300 draws per law, power at f = 1 rises 1–6 points (0.79–0.93 → 0.83–0.94; fixed 40: 0.87–0.97) and no null
-draw passes. A futility stop once the bounds exclude drift 0 cost no pass and cut the null's mean seeds 40 → 36.4; it
-fires on −τ draws of the cubic laws far more than on +τ (the laws' asymmetry). A stop on the bounds' centre outside ±τ
-loses most of the power at f = 1 (pilot). PROTOCOL "Seeds".
+draw passes; seeds at drift 0 fall by only 0.1–0.6. A futility stop once the bounds exclude drift 0 cut the null's mean
+seeds 40 → 36.4 at no cost at drift 0, but costs power wherever θ ∈ (0, τ) (review: cubic, 0.6τ, f = 0.5, 0.86 → 0.78);
+stopping only once the bounds exclude all of ±τ bounds that cost by the level on every alternative and fires in no
+simulated cell (it ends cells only well beyond τ), so the null still runs to 40 seeds. A stop on the bounds' centre
+outside ±τ loses most of the power at f = 1 (pilot). PROTOCOL "Seeds".
 
 ## 2026-11-13 — Gate 2.1's seeds: weighted-Bonferroni looks beat a blinded pilot; shape-reading estimators fail the double well
 

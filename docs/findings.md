@@ -11,8 +11,8 @@ spread with a largest weight keys^(-1+o(1)); converged scores need not spread: a
 
 Gate 2.1's compared seeds run in weighted-Bonferroni looks (8 / 16 / 24 / 40): fewer seeds where noise is low at the same
 level; shape-reading estimators and a 3-seed blinded pilot fail the double-well or divergence laws ([log](findings_log.md#2026-11-13--gate-21s-seeds-weighted-bonferroni-looks-beat-a-blinded-pilot-shape-reading-estimators-fail-the-double-well)).
-Proposed: exact boundaries at the same spending and a futility stop, +1–6 points of power at f = 1 and 36.4 null seeds
-at the same level ([log](findings_log.md#2026-11-15--gate-21s-looks-exact-boundaries-and-a-futility-stop-at-the-same-level)).
+Proposed: exact boundaries at the same spending, +1–6 points of power at f = 1 at the same level; a futility stop
+that costs no alternative more than its level saves no seeds at the null's edge ([log](findings_log.md#2026-11-15--gate-21s-looks-exact-boundaries-and-a-futility-stop-at-the-same-level)).
 
 A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
 more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
