@@ -253,8 +253,8 @@ def _mixture(lam, mu, tol):
 def _whitened(B, Pi, B_err, Pi_err):
     """(lam, band, R): g = R z' with z' ~ N(0, I), g^T B g = sum_i lam_i z'_i^2 (lam clipped at 0), each true eigenvalue
     within ``band`` of lam (Weyl). M = L^T B L shares its eigenvalues with B^(1/2) Pi B^(1/2), so B's and Pi's entry
-    errors move them by <= tr Pi |dB|_F + |B|_F |dPi|_F + |dB|_F |dPi|_F; whitening, forming M and eigh round by
-    <= (16 + 2k) eps tr Pi |B|_F. A Gram B negative beyond the band is refused."""
+    errors move them by <= tr Pi |dB|_F + |B|_F |dPi|_F + |dB|_F |dPi|_F; whitening, forming M and eigh add
+    (16 + 2k) eps tr Pi |B|_F (rounding: estimate, not derived). A Gram B negative beyond the band is refused."""
     B, Pi = np.asarray(B, dtype=float), np.asarray(Pi, dtype=float)
     k = B.shape[-1]
     lmat = _whiten(Pi)
