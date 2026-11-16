@@ -23,6 +23,7 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, NORMALIS
                                     transform_rule_data)
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, Grade, State
@@ -432,13 +433,13 @@ def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_hal
                             {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=optimizer, graph=graph,
                             base_eps=eps, base_betas=betas)
     assert groups((0.9, 0.85), 1e-8, 2)[0]["betas"] == pytest.approx((0.8, 0.7))
-    with pytest.raises(ValueError, match="needs rendered betas >= 1/2"):
+    with pytest.raises(DerivationError, match="needs rendered betas >= 1/2"):
         groups((0.9, 0.85), 1e-8, 4)        # a 4x shorter run: 1 - beta2 = 0.6
     for betas, eps in (((0.9, 0.8), 1e-8), ((0.9, 0.85), 1e-6)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             groups(betas, eps, 2)
     rule = replace(rule, one_minus_beta1=Mono())        # a fixed b1: c1 grows with the run
-    with pytest.raises(ValueError, match="needs both beta clocks on the run's step clock"):
+    with pytest.raises(DerivationError, match="needs both beta clocks on the run's step clock"):
         groups((0.9, 0.85), 1e-8, 2)
 
 
@@ -969,7 +970,8 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
 
 
 def _muon_head(out_base: int | None):
-    """A ReLU MLP whose head maps the width to a fixed ``out`` dim of base size ``out_base``."""
+    """A ReLU MLP whose head maps the width to a fixed ``out`` dim of base size ``out_base``, its rules at the weak force
+    with Muon's filtered state noise dominated (base ratio half the inverse of its filter's factor)."""
     g = Graph()
     d_in, n = g.dim("in", base_size=8), g.dim("hidden", width=1, base_size=16)
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")

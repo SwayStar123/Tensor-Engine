@@ -17,7 +17,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .linear_filter import Filter
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
@@ -66,7 +66,7 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         distinct = {exposure for _, exposure in entries}
         if len(distinct) > 1:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
-            raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
+            raise DerivationError(f"{name}: parameter uses have different data exposures: {details}")
         result[name] = distinct.pop()
     return result
 
@@ -79,7 +79,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     ``base_betas``: the param groups' (`schedule`'s ``betas``); each carries `BATCH_COUPLED_STATISTICS` where the
     derivation states it."""
     if IN_BATCH_SCORES in d.stated:
-        raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
+        raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph, d.trained_uses)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
@@ -92,14 +92,14 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         group = training[name] if isinstance(training, Mapping) else training
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
-            raise ValueError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
+            raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             scheduled = schedule(data, group, betas=base_betas, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
-        except ValueError as error:
-            raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
     return result
 
@@ -495,7 +495,7 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
     for filter_of in (data.momentum_filter, data.step_scale_filter):
         try:
             filt = filter_of(Gaps.betas())
-        except NotImplementedError:
+        except UnsupportedMeasurementError:
             return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
         except NotEvaluated as reason:
             return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -655,7 +655,7 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
         return None, error
     try:
         filt = data.step_scale_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -695,7 +695,7 @@ def _filter_constant(data: TransformRuleData, betas: tuple[float, float] | None)
     name = data.transform.name
     try:
         filt = data.momentum_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return f"transform {name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -787,7 +787,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
         return None, None, error
     try:
         filt = data.momentum_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return None, None, f"transform {name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return None, None, f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -895,7 +895,7 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
                                        negative_tap, taps)
     try:
         ball = data.transform.unit_ball()
-    except (NotImplementedError, DerivationError):
+    except DerivationError:
         ball = None
     if ball is None:
         return (monotonicity.why,), (f"transform {name}: its readout is monotone but no unit ball's LMO, so its "
@@ -1184,7 +1184,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
     if b is None or (a is None and memory is not MemoryClass.FIXED):
-        raise ValueError(f"transform {name}: required moment scale was not resolved")
+        raise DerivationError(f"transform {name}: required moment scale was not resolved")
     grade = output.grade
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)

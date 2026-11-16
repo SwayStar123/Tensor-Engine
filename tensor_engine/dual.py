@@ -263,12 +263,12 @@ class Dual(Transform):
         self._executed()
         if self.uses:          # the governing use's map, approximate: the rescale s depends on the gradient
             if self.solve and max_norm.solves(self.uses, rows, cols):
-                raise NotImplementedError(f"dual solve: at {rows} x {cols} the step is a convex solve, whose "
-                                          "correlation map is neither stated nor measured")
+                raise DerivationError(f"dual solve: at {rows} x {cols} the step is a convex solve, whose "
+                                      "correlation map is neither stated nor measured")
             leads = [lead for _, _, lead, _ in max_norm.plan(self.uses, rows, cols)]
             if len({lead.kind for lead in leads}) > 1:
-                raise NotImplementedError(f"dual: at {rows} x {cols} its parts are governed by norms of different "
-                                          "kinds: no single stated map")
+                raise DerivationError(f"dual: at {rows} x {cols} its parts are governed by norms of different "
+                                      "kinds: no single stated map")
             return self._of(leads[0]).correlation_map(rows, cols)
         if self.kind == "sign":
             return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact

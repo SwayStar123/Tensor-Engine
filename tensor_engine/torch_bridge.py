@@ -16,6 +16,7 @@ from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import FILTERED_DOMINANCE, H, Undetermined, clock_bound_record, filter_mismatch, horizon_bound_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
+from .errors import DerivationError
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
@@ -62,7 +63,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         for coefficient in ("lr", "eps", "weight_decay"):
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
-                raise ValueError(f"{name}: {coefficient} is undetermined: {value.reason}")
+                raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
@@ -74,19 +75,19 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
-            raise ValueError(f"{name}: trainable parameter has no beta clock rule")
+            raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
         betas = tuple(1 - (1 - beta) * factor.value(ratios)
                       for beta, factor in zip(base_betas, beta_factors))
         invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]
         if invalid:
             index, beta = invalid[0]
-            raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+            raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
-            raise ValueError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta clocks "
-                             f"on the run's step clock {H}, got {beta_factors}")
+            raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta "
+                                  f"clocks on the run's step clock {H}, got {beta_factors}")
         if on_run_clock and min(betas) < 0.5:      # `adam_horizon_bound` needs c_i h <= 1/2 at this size
-            raise ValueError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
-                             f">= 1/2, got {betas}")
+            raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
+                                  f">= 1/2, got {betas}")
         group["betas"] = betas
         if rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
@@ -127,7 +128,7 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     if not transposed:
         return {**config, "out_ndim": rows}
     if param.group_dims:
-        raise NotImplementedError(f"{param.name}: a stack of matrices stored transposed")
+        raise DerivationError(f"{param.name}: a stack of matrices stored transposed")
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}

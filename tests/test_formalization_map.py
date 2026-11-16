@@ -1,6 +1,7 @@
-"""The formalization map's generator (`tools/formalization_map.py`, `docs/formalization_map.md`): the parts that need
-no Lean run. The roots cover every claim, a line counts for the best bridge of the roots that use it, and every Lean
-file of the project is attributed to an area."""
+"""The formalization map's generator (`tools/formalization_map.py`): the parts that need no Lean run. The roots cover
+every claim, a line counts for the best bridge of the roots that use it, and every Lean file of the project is
+attributed to an area. Nothing here reads `docs/formalization_map.md`: an integration train writes it (`--write`), and
+the release checks it current (`--check`)."""
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tensor_engine.claims.core import Bounds
@@ -341,52 +342,6 @@ def test_every_lean_file_has_an_area():
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
 
 
-def test_published_claim_categories_respect_current_demotions():
-    """Presence alone cannot detect an obsolete certification: check category and headline credit too."""
-    import re
-    doc = fm.DOC.read_text(encoding="utf-8")
-    listing = doc.split("### Claims by bridge", 1)[1].split("###", 1)[0]
-    published = {}
-    for category, items in re.findall(r"^- \*\*([^*]+)\*\* \([^\n]*?\): (.+)$", listing, re.M):
-        assert category in fm.ORDER
-        for name in re.findall(r"`([^`]+)`", items):
-            assert name not in published, name
-            published[name] = category
-    expected = {f"{area}.{c.name}" for area, module in AREAS.items() for c in module.CLAIMS}
-    assert set(published) == expected
-    readers, mentions = claim_readers.readers(), claim_readers.mentions()
-    # the claims Lean found total, and the reason given for every undeclared one
-    statements = doc.split("### Claims without declared bounds", 1)[1].split("###", 1)[0]
-    total = frozenset(name.split(".", 1)[1] for name in re.findall(
-        r"`([^`]+)`", re.search(r"^- \*\*total\*\* \(\d+\): (.*)$", statements, re.M).group(1)))
-    assert all(fm.CLAIMS[name].bounds is None for name in total)
-    credited = read_count = 0
-    for area, module in AREAS.items():
-        for claim in module.CLAIMS:
-            category = published[f"{area}.{claim.name}"]
-            if category in fm.ENGINE:
-                assert fm._demoted(claim, category, total) == category, claim.name
-            if category == fm.UNDECLARED:
-                assert f"`{area}.{claim.name}` (`" in statements, claim.name
-            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()),
-                                       total=total)
-            if direct in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
-                assert category == direct, claim.name
-            read = bool({r.split(".")[0] for r in readers.get(claim.name, ())} - set(fm.VALIDATION_MODULES))
-            read_count += read
-            credited += read and category in ("rule", "executor")
-    assert f"**claims: {credited} credited of the {read_count} the engine computes from**" in doc
-    for category in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
-        assert f"| {category} |" in doc
-
-
-@requires_lean
-def test_published_report_matches_final_head():
-    """Recompute all line shares, via-use categories and flags from a fresh Lean dump."""
-    published = fm.DOC.read_text(encoding="utf-8").split(fm.BEGIN, 1)[1].split(fm.END, 1)[0]
-    assert published.strip() == fm.report().strip(), "Regenerate: python -m tools.formalization_map --write"
-
-
 def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged():
     from dataclasses import replace
     from tensor_engine.claims import SDE_GRADIENT_NOISE
@@ -451,22 +406,14 @@ def test_the_dump_is_read_by_line_kind(tmp_path):
 
 
 def test_every_intentionally_unconnected_flag_has_a_reason():
-    """Against the published map, whose categorisation comes from the Lean dump: regenerate it after a change."""
-    import re
-    doc = fm.DOC.read_text(encoding="utf-8")
-    published = doc.split("### Flags: the engine relies on it, nothing proves it")[1]
+    """Every rule gap and every `Stated` has its audited disposition, and the generator publishes each."""
+    published = "\n".join(fm.flags(lambda area, claim: "research" if area in fm.RESEARCH_AREA_REASONS else "rule"))
     gaps = fm.rule_gaps()
     assert set(gaps) == set(fm.INTENTIONAL_RULE_GAPS)
     for key, label in gaps.items():
         assert f"- {label} — {fm.INTENTIONAL_RULE_GAPS[key]}" in published
-    research = published.split("### Flags: proved, nothing relies on it")[1]
-    reasons = dict(re.findall(r"^- \*\*(\w+)\*\* \(.*?\) — (.*)$", research, re.M))
-    listing = doc.split("### Claims by bridge", 1)[1].split("###", 1)[0]
-    rows = re.findall(r"^- \*\*([^*]+)\*\* \([^\n]*?\): (.+)$", listing, re.M)
-    for area, reason in reasons.items():
-        categories = [category for category, items in rows if f"`{area}." in items]
-        assert reason == fm.uncredited_area_reason(area, categories), area
-    assert fm.RESEARCH_AREA_REASONS.keys() <= reasons.keys()
+    for area in fm.RESEARCH_AREA_REASONS:
+        assert f"- **{area}** (" in published and fm.RESEARCH_AREA_REASONS[area] in published
     sites, _ = fm.stated_sites()
     assert _flagged_assumption_names() <= set(sites)
     assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)
@@ -490,9 +437,6 @@ def test_published_retraction_disposition_includes_raw_spheres():
     assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in reason
     generated = next(line for line in fm.flags(lambda *_: "rule") if line.startswith(f"- {name} — "))
     assert generated.startswith(f"- {name} — {reason}. At ")
-    published = fm.DOC.read_text(encoding="utf-8").splitlines()
-    line = next(line for line in published if line.startswith(f"- {name} — "))
-    assert line == generated
 
 
 def test_only_the_serialised_assumption_loader_builds_a_computed_name():
@@ -505,9 +449,7 @@ def test_exchange_execution_arithmetic_has_its_published_disposition():
     from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC
 
     name = EXCHANGE_EXECUTION_ARITHMETIC.name
-    published = fm.DOC.read_text(encoding="utf-8").split(
-        "### Flags: the engine relies on it, nothing proves it", 1)[1].split(
-        "### Flags: proved, nothing relies on it", 1)[0]
+    published = "\n".join(fm.flags(lambda *_: "rule")).split("### Flags: proved, nothing relies on it", 1)[0]
     row = next(line for line in published.splitlines() if line.startswith(f"- {name} — "))
     assert row.startswith(f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}. At ")
 

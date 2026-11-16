@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine.errors import LimitRefusal
+from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.primitives.scale import Scale
 
 
@@ -13,9 +13,9 @@ def test_fixed_table_statistics_reject_on_the_statistics_paths():
     primitive = Scale()
     message = "scale table scale: fixed table statistics are not implemented"
 
-    with pytest.raises(NotImplementedError, match=re.escape(message)):
+    with pytest.raises(DerivationError, match=re.escape(message)):
         primitive.predict(op, [(1.0, 0.0)], None)
-    with pytest.raises(NotImplementedError, match=re.escape(message)):
+    with pytest.raises(DerivationError, match=re.escape(message)):
         primitive.first_step(op, None, None, None)
     with pytest.raises(LimitRefusal, match="joint law with the fixed table"):
         primitive.limit_fluctuation(op, None, None, None, None)

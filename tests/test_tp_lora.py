@@ -19,6 +19,7 @@ from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.limits import ADAM_ENTRYWISE, LINEAR, ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.tp.subleading import SubleadingUndefined, rms_truncation
 from tensor_engine.tp.series import Origin, Series, bilinear, smooth
 from tensor_engine.tp.tape import Layout, Node, Tape
@@ -59,8 +60,9 @@ def test_the_adapters_move_in_the_limit():
 
 
 def test_subleading_truncation_requires_clt_provenance():
-    with pytest.raises(SubleadingUndefined, match=r"no n\^-1/2 correction"):
+    with pytest.raises(LimitRefusal, match=r"no n\^-1/2 correction") as refused:      # the limit's typed refusal
         rms_truncation(Series.of(torch.ones(3), 0), (4, 16))
+    assert refused.type is SubleadingUndefined
     algebraic = Series.of(torch.ones(3), 0)
     algebraic.add_term(Fraction(-1, 2), torch.ones(3), {})
     with pytest.raises(SubleadingUndefined, match="algebraic origin"):
@@ -115,7 +117,7 @@ def test_a_forward_reduction_is_tested_apart_from_gradient_sums():
     resolution = Resolution()
     tape = Tape(Layout(graph, {"width": 1}, 8), resolution=resolution)
     node = Node(Series.of(torch.linspace(1, 2, 8, dtype=torch.float64)), (width,), (8,), "x")
-    tape.reduce(node, lambda value: value.sum(0), (), (width,), name="x")
+    tape.reduce(node, (0,), (), name="x")
     assert resolution.floors and {key[0] for key in resolution.floors} == {"forward"}
     assert _tested(resolution.floors, resolution.step, tensors=("x",)) == {}
     floors = {("param", "W__0", 0): 1.0, ("tensor", "W__0", 0): 2.0}

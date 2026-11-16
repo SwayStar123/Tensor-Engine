@@ -147,7 +147,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     try:
         with torch.no_grad():
             model(tokens, inputs=inputs)
-    except (NotImplementedError, RuntimeError, ValueError) as error:
+    except (RuntimeError, ValueError) as error:
         after = f" after {model.tape[-1][0].output.name!r}" if model.tape else ""
         raise Unexecuted(f"the graph does not execute at these sizes{after}: {error}") from error
     finally:

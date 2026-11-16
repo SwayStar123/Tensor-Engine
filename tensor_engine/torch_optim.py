@@ -30,6 +30,7 @@ import math
 import torch
 
 from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .sde import filter_mismatch
@@ -63,7 +64,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     transform's name, by which experiments pick out groups (`EngineOptimizer` runs ``transform``)."""
     transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
-        raise ValueError(f"no torch execution for {optimizer.name} (transform {transform})")
+        raise UnsupportedMeasurementError(f"no torch execution for {optimizer.name} (transform {transform})")
     manifold = optimizer.manifold_for(param, geometry)
     config = {"transform": transform, "direction": transform.name, "side": side}
     if manifold is None:
@@ -127,7 +128,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             if why := filter_mismatch(records, group["transform"], base_betas):
                 raise ValueError(f"param group {group.get('name', '')!r}: {why}")
         if not group["transform"].executable:
-            raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
+            raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
         undamped_step = Manifold(per=group["per"], step=group["step"]).undamped
         if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
@@ -151,7 +152,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         if not group["sphere"]:
             raise ValueError(f"param group {name!r}: a tangent step needs a manifold (sphere=True)")
         if group["transform"].unit_ball() is None:
-            raise ValueError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
+            raise UnsupportedMeasurementError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
 
     @staticmethod
     def _validate_constraint(group):
@@ -170,7 +171,8 @@ class EngineOptimizer(torch.optim.Optimizer):
             members, rows = self._members(group, p)
             for m in p.view(members, rows, -1):
                 if not m.norm() > 0:
-                    raise ValueError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero init")
+                    raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero "
+                                                      "init")
                 self._retract(m, group, {"radius": m.norm().clone()})
 
     @staticmethod
@@ -233,7 +235,8 @@ class EngineOptimizer(torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")
-                    raise RuntimeError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
+                    raise UnsupportedMeasurementError(f"parameter group {name!r}: sparse gradients have no "
+                                                      "EngineOptimizer update rule")
         for group in self.param_groups:
             for p in group["params"]:
                 if p.grad is None:

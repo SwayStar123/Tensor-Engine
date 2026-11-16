@@ -1,6 +1,7 @@
 """Generality audit 2, primitives (base .. linear), ids GA2-P-n: strict xfails asserting the general behaviour."""
 import pytest
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.exponents import ONE
 from tensor_engine.onset import invariant_params
@@ -205,7 +206,7 @@ def test_routed_lookup_refuses_its_row_gradient(top, normalize):
     """A routed lookup's id share times k / N needs the routing's dependence on the id, which structure does not give,
     whether k / N shrinks or is a constant fraction below one."""
     g = _routed_lookup(top, normalize)
-    with pytest.raises(NotImplementedError, match="routing's dependence on the looked-up id"):
+    with pytest.raises(DerivationError, match="routing's dependence on the looked-up id"):
         _row_gradient(g, derive_for(g, ADAM))
 
 

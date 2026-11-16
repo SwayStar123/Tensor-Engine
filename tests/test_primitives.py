@@ -6,6 +6,7 @@ import pytest
 from tensor_engine import Assumptions, Mono, activations, primitives
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT, declared_positions)
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -34,7 +35,7 @@ def test_the_test_models_use_only_registered_kinds():
                                                                              pos_embed=True)]
     used = {op.kind for g in graphs for op in g.ops}
     assert used <= primitives.KINDS
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(AssertionError):
         primitives.of(type("Op", (), {"kind": "unknown"})())
 
 
@@ -1056,7 +1057,7 @@ def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(stre
                                    op.param, {**op.attrs, "copy_axis": n}), Assumptions())
     assert (STREAM_GRADIENT_INDEPENDENCE in read.get(3, set())) == bool(streams)
     if streams:
-        with pytest.raises(ValueError, match="growing stream axis"):
+        with pytest.raises(DerivationError, match="growing stream axis"):
             _hyper_graph(streams=True)
     else:
         assert _carriers(_hyper_graph(), STREAM_GRADIENT_INDEPENDENCE) == set()
@@ -1220,7 +1221,26 @@ def test_conformance_measures_a_graph_without_token_inputs():
 @pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
 def test_declared_zero_facts_match_the_executed_function(fn):
     a = activations.ACTIVATIONS[fn]
-    assert activations.at_zero(fn) == (a.zero_at_zero, a.flat_at_zero)
+    assert activations.at_zero(fn) == (a.zero_at_zero, a.derivative_at_zero == 0)
+
+
+@pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
+def test_declared_flat_pieces_match_the_executed_function(fn):
+    """Each piece between breakpoints is declared `flat` iff the executed derivative is 0 at every sample inside it."""
+    import torch
+    a = activations.ACTIVATIONS[fn]
+    ends = (-math.inf, *a.breakpoints, math.inf)
+    assert set(a.flat) <= set(zip(ends, ends[1:]))
+    for low, high in zip(ends, ends[1:]):
+        lo = low if math.isfinite(low) else high - 8.0 if math.isfinite(high) else -4.0
+        hi = high if math.isfinite(high) else lo + 8.0
+        x = torch.linspace(lo, hi, 66, dtype=torch.float64)[1:-1].requires_grad_()
+        (dy,) = torch.autograd.grad(activations.resolve(a.torch)(x).sum(), x)
+        assert bool((dy == 0).all()) == ((low, high) in a.flat), (low, high)
+        if (low, high) in a.flat:           # phi is that constant on the closed piece (`Activation.flat_value`)
+            closed = torch.tensor([e for e in (low, high) if math.isfinite(e)], dtype=torch.float64)
+            values = {float(v) for v in activations.resolve(a.torch)(torch.cat([x.detach(), closed]))}
+            assert len(values) == 1 and a.flat_value(lo) in values
 
 
 def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
@@ -1267,7 +1287,7 @@ def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refu
     assert g.act(x, "leaky_relu", "r", negative_slope=0.0).producer.attrs["fn"] == "relu"
     assert g.act(x, "leaky_relu", "i", negative_slope=1.0).producer.attrs["fn"] == "identity"
     assert g.act(x, "leaky_relu", "l", negative_slope=0.3).producer.attrs["negative_slope"] == 0.3
-    with pytest.raises(ValueError, match="negative_slope in"):
+    with pytest.raises(DerivationError, match="negative_slope in"):
         g.act(x, "leaky_relu", "bad", negative_slope=2.0)
     with pytest.raises(ValueError, match="not its parameter"):
         g.act(x, "relu", "bad2", negative_slope=0.3)

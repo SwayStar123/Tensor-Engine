@@ -24,7 +24,7 @@ from typing import Literal, get_args
 from .. import rulelang, rules
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
@@ -172,8 +172,8 @@ class Dropout(Primitive):
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:
             if ctx.training:
-                raise NotImplementedError("prediction of dropout on attention probabilities: dropped softmax weights "
-                                          "are not supported by the attention moment rules")
+                raise DerivationError("prediction of dropout on attention probabilities: dropped softmax weights "
+                                      "are not supported by the attention moment rules")
             ctx.notes[op.output] = ctx.notes[op.inputs[0]]
         x, rho = xs[0]
         if not ctx.training:
@@ -194,11 +194,11 @@ class Dropout(Primitive):
         if not sc.ctx.training:
             return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
         if op.attrs["per"] != "coordinate":
-            raise NotImplementedError("first-step coefficients of dropout with one mask per example: the mask scales a whole "
-                                      "example's gradient at once, so the gradient entries are not independent given the mask")
+            raise DerivationError("first-step coefficients of dropout with one mask per example: the mask scales a whole "
+                                  "example's gradient at once, so the gradient entries are not independent given the mask")
         if op.inputs[0] in sc.ctx.notes:
-            raise NotImplementedError("first-step coefficients of dropout on attention probabilities: attend reads the "
-                                      "softmax's weights (`ctx.notes`), not the dropped ones")
+            raise DerivationError("first-step coefficients of dropout on attention probabilities: attend reads the "
+                                  "softmax's weights (`ctx.notes`), not the dropped ones")
         q = 1.0 - rate(op, sc.ctx)
 
         def masked(stat):

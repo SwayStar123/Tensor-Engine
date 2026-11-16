@@ -34,7 +34,7 @@ from tensor_engine.calculus import (LAG_LIFT, MUON, RANK_READING, Chain, Element
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH,
                                          newton_schulz_polynomial, orthogonal_saturated_branch, orthogonalise,
                                          spectrum_status)
@@ -66,8 +66,8 @@ BASE = {"vocab": 256, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 128}
 
 
 def _transformer_with_uses(uses=ONE, positions=ONE, base_uses=8):
-    """The deep transformer at the base sizes `BASE`, every use counted ``base_uses`` at the base, growing like
-    ``uses``."""
+    """The deep transformer at the base sizes `BASE`, every use counted ``base_uses`` at the base (None: unknown),
+    growing like ``uses``."""
     graph = M.deep_transformer(positions=positions)
     for op in graph.ops:
         if op.param is not None:
@@ -102,7 +102,7 @@ def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
     x = graph.input("x", inp)
     first = graph.linear(x, out, "weight", uses=Mono.of(batch=1))
     graph.loss(graph.linear(first, inp, "tied", shared="weight", uses=Mono.of(seq=1)))
-    with pytest.raises(ValueError, match="parameter 'weight'.*hard use counts.*incomparable"):
+    with pytest.raises(DerivationError, match="parameter 'weight'.*hard use counts.*incomparable"):
         param_geometry(graph)
 
     geometry = param_geometry(with_base_counts(graph.along({"batch": F(1), "seq": F(1)}), {"in": 64, "out": 64}, 4))
@@ -118,7 +118,7 @@ def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
     assert Orthogonal(rank="auto").resolved(many).rank == "full"
     with pytest.raises(ValueError, match="rank 'auto' is unresolved"):     # unresolved: no regime claimed
         Orthogonal(rank="auto").cap
-    with pytest.raises(ValueError, match="unknown base"):
+    with pytest.raises(DerivationError, match="unknown base"):
         Orthogonal(rank="auto").resolved(param_geometry(M.deep_transformer())["W_o"])
     with pytest.raises(ValueError):
         Orthogonal(rank="best")
@@ -130,7 +130,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     exponents hold below the crossover where the fans reach R, except the unembedding and the embedding, whose width
     side (64) is below R and their fixed vocab (256): their rank grows with the width up to the vocab (an `ExactRank`)."""
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
-    a, b = derive_for(graph(), AUTO), derive_for(graph(), explicit)
+    # the explicit regime without the uses, whose reading refuses a declared rank one (`check_rank_one`)
+    a, b = derive_for(graph(), AUTO), derive_for(_transformer_with_uses(base_uses=None), explicit)
     geometry = param_geometry(graph())
     readings = {name: read_rank(geometry[name], AUTO.transform) for name, p in graph().params.items() if p.is_matrix}
     # a step's embedding gradient spans the rows it reads, min(vocab 256, R): R = 8 below the fans, rank one; 256
@@ -165,12 +166,13 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
 def test_stored_update_size_follows_the_base_regime_of_uses_and_width(rho):
     """mu of a hidden matrix = sqrt(r / (fan_in fan_out)), r = R = width^rho (8 at the base, below the fans' 64):
     width^(rho/2 - 1), an explicit cap's min(R, width) where rho <= 1; past rho = 1 that only beyond the crossover at
-    (64 / 8)^(1 / (rho - 1))."""
-    graph = lambda: _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2))
+    (64 / 8)^(1 / (rho - 1)). The explicit cap is given on undeclared uses: declared, they read it or refuse one."""
+    def graph(base_uses=8):
+        return _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2), base_uses=base_uses)
     explicit = Chain(Orthogonal(rank=Mono.of(width=rho)), "muon")
     d, mu = _mu(graph(), AUTO)
     assert mu == Mono.of(width=rho / 2 - 1)
-    assert (mu == _mu(graph(), explicit)[1]) == (rho <= 1)
+    assert (mu == _mu(graph(None), explicit)[1]) == (rho <= 1)
     crossings = read_rank(param_geometry(graph())["W_o"], AUTO.transform).crossings
     assert [(c.holds, c.ratio) for c in crossings] == ([("below", pytest.approx((64 / 8) ** (1 / float(rho - 1))))]
                                                        if rho > 1 else [])
@@ -180,9 +182,10 @@ def test_stored_update_size_follows_the_base_regime_of_uses_and_width(rho):
 
 @pytest.mark.parametrize("rho", [F(1, 2), F(2)])
 def test_lr_and_eps_do_not_depend_on_the_rank_regime(rho):
-    graph = lambda: _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2))
-    tables = {name: format_table(parameterize(derive_for(graph(), opt), opt, MultiplierFree()))
-              for name, opt in [("full", MUON), ("one", ONE_RANK), ("auto", AUTO)]}
+    def graph(base_uses):       # an explicit rank without the uses, whose reading refuses rank one (`check_rank_one`)
+        return _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2), base_uses=base_uses)
+    tables = {name: format_table(parameterize(derive_for(graph(base_uses), opt), opt, MultiplierFree()))
+              for name, opt, base_uses in [("full", MUON, None), ("one", ONE_RANK, None), ("auto", AUTO, 8)]}
     assert tables["auto"] == tables["full"] == tables["one"]
 
 
@@ -412,7 +415,7 @@ def test_linear_branch_refuses_shape_matched_rms():
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
     assert Orthogonal(branch="linear").full_rank_rms(64, 64) is None
     assert not UnitRMS(Orthogonal(branch="linear")).executable
-    with pytest.raises(NotImplementedError, match="no torch execution"):        # refused at execution
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):        # refused at execution
         UnitRMS(Orthogonal(branch="linear")).execute(g, {}, 1, None, 0.0)
     assert derive_for(dense_tanh_mlp(), Chain(UnitRMS(Orthogonal(branch="linear")))).params
     actual = UnitRMS(Orthogonal(branch="linear"), by="actual").execute(g, {}, 1, None, 0.0)
@@ -501,15 +504,16 @@ def test_momentum_history_rank_and_its_lifted_count():
 def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon(rank):
     """The betas do not scale with the graph's axes, so a slow memory's lag lift is a constant there: the derivation
     is the fixed one's. Along batch and duration the clocks move the lift (`LAG_LIFT`), which the schedule does not
-    derive: one shared refusal for every transform counting a rank under non-fixed memory, none at "full"."""
-    graph = _transformer_with_uses()
+    derive: one shared refusal for every transform counting a rank under non-fixed memory, none at "full". A rank one
+    is given on undeclared uses (the 8 declared refuse it, `check_rank_one`)."""
+    graph = _transformer_with_uses(base_uses=None if rank in ("one", ONE) else 8)
     slow, fixed = Chain(Orthogonal(rank=rank, memory_class="slow")), Chain(Orthogonal(rank=rank))
     d = derive_for(graph, slow)
     assert {n: (r.mu, r.structure) for n, r in d.params.items()} == {
         n: (r.mu, r.structure) for n, r in derive_for(graph, fixed).params.items()}
     for counted in (slow, Chain(Kronecker(rank=rank)), Chain(Rotated(rank=rank))):
         assert counted.transform.memory_class == "slow"
-        with pytest.raises(ValueError, match="counts a rank R under slow memory"):
+        with pytest.raises(DerivationError, match="counts a rank R under slow memory"):
             parameterize(d if counted is slow else derive_for(graph, counted), counted, training=TrainingScale())
     full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
     parameterize(derive_for(undeclared, full), full, training=TrainingScale())

@@ -1,0 +1,601 @@
+# rules at the executed base betas (0.9, 0.99) (`torch_optim.DEFAULT_BETAS`)
+=== mlp2_unitbias / sgd / default
+  param W_in: sigma=1 mu=1 grad=n^-1 struct=aligned
+  param b_in: sigma=1 mu=1 grad=n^-1 struct=aligned
+  param W_h1: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=aligned
+  param b_h1: sigma=1 mu=1 grad=n^-1 struct=aligned
+  param W_out: sigma=n^-1 mu=n^-1 grad=1 struct=aligned
+  param b_out: sigma=1 mu=1 grad=1 struct=aligned
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: n^(-1/2)
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'non-lazy tensors', 'random backward independence', 'backward alignment', 'dense gradient support', 'dense gradient support beyond the sample', 'sgd sized by its largest gradient', 'readout coherence']
+  factors={}
+  coupled=[]
+  joint_optimality_unchecked=[]
+--- rules mup None
+param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----  ---  ----  -------  -------
+W_in   hidden x in      1           1         n     -    n^-1  1        1
+b_in   hidden           1           1         n     -    n^-1  1        1
+W_h1   hidden x hidden  1           n^(-1/2)  1     -    1     1        1
+b_h1   hidden           1           1         n     -    n^-1  1        1
+W_out  out x hidden     1           n^-1      n^-1  -    n     1        1
+b_out  out              1           1         1     -    1     1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
+-----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
+W_in   hidden x in      1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_in   hidden           1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
+b_h1   hidden           1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
+b_out  out              1           1         B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
+-----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
+W_in   hidden x in      1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_in   hidden           1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
+b_h1   hidden           1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
+b_out  out              1           1         B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
+-----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
+W_in   hidden x in      1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_in   hidden           1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
+b_h1   hidden           1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
+b_out  out              1           1         B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
+--- rules unit None
+param  shape            multiplier  init std  lr  eps  wd    1-beta1  1-beta2
+-----  ---------------  ----------  --------  --  ---  ----  -------  -------
+W_in   hidden x in      1           1         n   -    n^-1  1        1
+b_in   hidden           1           1         n   -    n^-1  1        1
+W_h1   hidden x hidden  n^(-1/2)    1         n   -    n^-1  1        1
+b_h1   hidden           1           1         n   -    n^-1  1        1
+W_out  out x hidden     n^-1        1         n   -    n^-1  1        1
+b_out  out              1           1         1   -    1     1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr              eps  wd                 1-beta1  1-beta2
+-----  ---------------  ----------  --------  --------------  ---  -----------------  -------  -------
+W_in   hidden x in      1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_in   hidden           1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_h1   hidden           1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_out  out              1           1         B^2 D^(-3/2)    -    B^-1 D^(1/2)       B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr              eps  wd                 1-beta1  1-beta2
+-----  ---------------  ----------  --------  --------------  ---  -----------------  -------  -------
+W_in   hidden x in      1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_in   hidden           1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_h1   hidden           1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_out  out              1           1         B^2 D^(-3/2)    -    B^-1 D^(1/2)       B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr              eps  wd                 1-beta1  1-beta2
+-----  ---------------  ----------  --------  --------------  ---  -----------------  -------  -------
+W_in   hidden x in      1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_in   hidden           1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_h1   hidden           1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
+b_out  out              1           1         B^2 D^(-3/2)    -    B^-1 D^(1/2)       B D^-1   B D^-1
+=== mlp2_unitbias / adam / default
+  param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
+  param b_in: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
+  param b_h1: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_out: sigma=n^-1 mu=n^-1 grad=1 struct=sign
+  param b_out: sigma=1 mu=1 grad=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: n^(-1/2)
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'non-lazy tensors', 'random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence']
+  factors={}
+  coupled=[]
+  joint_optimality_unchecked=[]
+--- rules mup None
+param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----  ----  --  -------  -------
+W_in   hidden x in      1           1         1     n^-1  1   1        1
+b_in   hidden           1           1         1     n^-1  1   1        1
+W_h1   hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1        1
+b_h1   hidden           1           1         1     n^-1  1   1        1
+W_out  out x hidden     1           n^-1      n^-1  1     n   1        1
+b_out  out              1           1         1     1     1   1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                     eps            wd                  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ---------------------  -------------  ------------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)       B^(-1/2)       B^(1/2) D^(-1/2)    B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                     eps            wd                  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ---------------------  -------------  ------------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)       B^(-1/2)       B^(1/2) D^(-1/2)    B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr           eps            wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  -----------  -------------  --  -------  -------
+W_in   hidden x in      1           1         B D^-1       D^(-1/2) n^-1  1   B D^-1   B D^-1
+b_in   hidden           1           1         B D^-1       D^(-1/2) n^-1  1   B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1  n   B D^-1   B D^-1
+b_h1   hidden           1           1         B D^-1       D^(-1/2) n^-1  1   B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B D^-1 n^-1  D^(-1/2)       n   B D^-1   B D^-1
+b_out  out              1           1         B D^-1       D^(-1/2)       1   B D^-1   B D^-1
+--- rules unit None
+param  shape            multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+-----  ---------------  ----------  --------  --------  --------  -------  -------  -------
+W_in   hidden x in      1           1         1         n^-1      1        1        1
+b_in   hidden           1           1         1         n^-1      1        1        1
+W_h1   hidden x hidden  n^(-1/2)    1         n^(-1/2)  n^(-3/2)  n^(1/2)  1        1
+b_h1   hidden           1           1         1         n^-1      1        1        1
+W_out  out x hidden     n^-1        1         1         n^-1      1        1        1
+b_out  out              1           1         1         1         1        1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                         eps                wd                        1-beta1  1-beta2
+-----  ---------------  ----------  --------  -------------------------  -----------------  ------------------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)          B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                         eps                wd                        1-beta1  1-beta2
+-----  ---------------  ----------  --------  -------------------------  -----------------  ------------------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)          B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr               eps                wd       1-beta1  1-beta2
+-----  ---------------  ----------  --------  ---------------  -----------------  -------  -------  -------
+W_in   hidden x in      1           1         B D^-1           D^(-1/2) n^-1      1        B D^-1   B D^-1
+b_in   hidden           1           1         B D^-1           D^(-1/2) n^-1      1        B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)  n^(1/2)  B D^-1   B D^-1
+b_h1   hidden           1           1         B D^-1           D^(-1/2) n^-1      1        B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B D^-1           D^(-1/2) n^-1      1        B D^-1   B D^-1
+b_out  out              1           1         B D^-1           D^(-1/2)           1        B D^-1   B D^-1
+=== mlp2_unitbias / muon / default
+  param W_in: sigma=1 mu=1 grad=n^-1 struct=flat
+  param b_in: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param b_h1: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_out: sigma=n^-1 mu=n^-1 grad=1 struct=flat
+  param b_out: sigma=1 mu=1 grad=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: n^(-1/2)
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'canonical built part', 'unit crossover constant', 'non-lazy tensors', 'random backward independence', 'backward alignment', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence']
+  factors={}
+  coupled=[]
+  joint_optimality_unchecked=[]
+--- rules mup None
+param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----  ---------------  ----------  --------  --------  --------  --------  -------  -------
+W_in   hidden x in      1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+b_in   hidden           1           1         1         n^-1      1         1        1
+W_h1   hidden x hidden  1           n^(-1/2)  1         1         1         1        1
+b_h1   hidden           1           1         1         n^-1      1         1        1
+W_out  out x hidden     1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+b_out  out              1           1         1         1         1         1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd                                                                                                                                                                                              1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  -------  -------
+W_in   hidden x in      1           1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)                                                                                                                                                                                1        1
+W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)                                                                                                                                                                                1        1
+W_out  out x hidden     1           n^-1      undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2)                                                                                                                                                                                        B^(1/2) D^(-1/2)                                                                                                                                                                                1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                         eps                wd                         1-beta1  1-beta2
+-----  ---------------  ----------  --------  -------------------------  -----------------  -------------------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2) n^(1/2)   B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)   B^(1/2) D^(-1/2) n^(1/2)   1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd                                                                                                                                                                                              1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  -------  -------
+W_in   hidden x in      1           1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_in   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1                                                                                                                                                                                               1        1
+W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_h1   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1                                                                                                                                                                                               1        1
+W_out  out x hidden     1           n^-1      undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_out  out              1           1         B D^-1                                                                                                                                                                                          D^(-1/2)                                                                                                                                                                                        1                                                                                                                                                                                               1        1
+--- rules unit None
+param  shape            multiplier  init std  lr       eps       wd        1-beta1  1-beta2
+-----  ---------------  ----------  --------  -------  --------  --------  -------  -------
+W_in   hidden x in      1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+b_in   hidden           1           1         1        n^-1      1         1        1
+W_h1   hidden x hidden  n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+b_h1   hidden           1           1         1        n^-1      1         1        1
+W_out  out x hidden     n^-1        1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+b_out  out              1           1         1        1         1         1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd                                                                                                                                                                                              1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  -------  -------
+W_in   hidden x in      1           1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)                                                                                                                                                                                1        1
+W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)                                                                                                                                                                                1        1
+W_out  out x hidden     n^-1        1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2)                                                                                                                                                                                        B^(1/2) D^(-1/2)                                                                                                                                                                                1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                        eps                wd                         1-beta1  1-beta2
+-----  ---------------  ----------  --------  ------------------------  -----------------  -------------------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)          B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd                                                                                                                                                                                              1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  -------  -------
+W_in   hidden x in      1           1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_in   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1                                                                                                                                                                                               1        1
+W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_h1   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1                                                                                                                                                                                               1        1
+W_out  out x hidden     n^-1        1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  1        1
+b_out  out              1           1         B D^-1                                                                                                                                                                                          D^(-1/2)                                                                                                                                                                                        1                                                                                                                                                                                               1        1
+=== mlp2_unitbias / hyperp / default
+  param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
+  param b_in: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param b_h1: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_out: sigma=n^-1 mu=n^-1 grad=1 struct=sign
+  param b_out: sigma=1 mu=1 grad=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: n^(-1/2)
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'non-lazy tensors', 'random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'readout coherence, generic constants']
+  factors={}
+  coupled=[]
+  joint_optimality_unchecked=[]
+--- rules mup None
+param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  --  ----  --  -------  -------
+W_in   hidden x in      1           1         1   n^-1  1   1        1
+b_in   hidden           1           1         1   n^-1  1   1        1
+W_h1   hidden x hidden  1           n^(-1/2)  1   1     -   1        1
+b_h1   hidden           1           1         1   n^-1  1   1        1
+W_out  out x hidden     1           n^-1      1   1     -   1        1
+b_out  out              1           1         1   1     1   1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)  B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)  1        1
+W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -                 1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)  1        1
+W_out  out x hidden     1           n^-1      undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -                 1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2)                                                                                                                                                                                        B^(1/2) D^(-1/2)  1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
+W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2)       -                 1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
+W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2)  B^(-1/2)       -                 1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)  B^(-1/2)       B^(1/2) D^(-1/2)  1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  --  -------  -------
+W_in   hidden x in      1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1   B D^-1   B D^-1
+b_in   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1   1        1
+W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -   1        1
+b_h1   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1   1        1
+W_out  out x hidden     1           n^-1      undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -   1        1
+b_out  out              1           1         B D^-1                                                                                                                                                                                          D^(-1/2)                                                                                                                                                                                        1   1        1
+--- rules unit None
+param  shape            multiplier  init std  lr  eps       wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  --  --------  --  -------  -------
+W_in   hidden x in      1           1         1   n^-1      1   1        1
+b_in   hidden           1           1         1   n^-1      1   1        1
+W_h1   hidden x hidden  n^(-1/2)    1         1   n^(-1/2)  -   1        1
+b_h1   hidden           1           1         1   n^-1      1   1        1
+W_out  out x hidden     n^-1        1         1   n^-1      -   1        1
+b_out  out              1           1         1   1         1   1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)  B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)  1        1
+W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -                 1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2) n^-1                                                                                                                                                                                   B^(1/2) D^(-1/2)  1        1
+W_out  out x hidden     n^-1        1         undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -                 1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)                                                                                                                                                                                B^(-1/2)                                                                                                                                                                                        B^(1/2) D^(-1/2)  1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                eps                wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)  -                 1        1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      -                 1        1
+b_out  out              1           1         B^(1/2) D^(-1/2)  B^(-1/2)           B^(1/2) D^(-1/2)  1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr                                                                                                                                                                                              eps                                                                                                                                                                                             wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  --  -------  -------
+W_in   hidden x in      1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1   B D^-1   B D^-1
+b_in   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1   1        1
+W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -   1        1
+b_h1   hidden           1           1         B D^-1                                                                                                                                                                                          D^(-1/2) n^-1                                                                                                                                                                                   1   1        1
+W_out  out x hidden     n^-1        1         undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  undetermined (transform adam: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry)  -   1        1
+b_out  out              1           1         B D^-1                                                                                                                                                                                          D^(-1/2)                                                                                                                                                                                        1   1        1
+=== mlp2_unitbias / ngpt / default
+  param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
+  param b_in: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
+  param b_h1: sigma=1 mu=1 grad=n^-1 struct=sign
+  param W_out: sigma=n^-1 mu=n^-1 grad=1 struct=sign
+  param b_out: sigma=1 mu=1 grad=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: n^(-1/2)
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'non-lazy tensors', 'random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
+  factors={}
+  coupled=[]
+  joint_optimality_unchecked=[]
+--- rules mup None
+param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----  ----  --  -------  -------
+W_in   hidden x in      1           1         1     n^-1  -   1        1
+b_in   hidden           1           1         1     n^-1  1   1        1
+W_h1   hidden x hidden  1           n^(-1/2)  n^-1  n^-1  -   1        1
+b_h1   hidden           1           1         1     n^-1  1   1        1
+W_out  out x hidden     1           n^-1      n^-1  1     -   1        1
+b_out  out              1           1         1     1     1   1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                     eps            wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ---------------------  -------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  -                 B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  -                 B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       -                 B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)       B^(-1/2)       B^(1/2) D^(-1/2)  B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                     eps            wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ---------------------  -------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  -                 B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  -                 B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       -                 B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)       B^(-1/2)       B^(1/2) D^(-1/2)  B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr           eps            wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  -----------  -------------  --  -------  -------
+W_in   hidden x in      1           1         B D^-1       D^(-1/2) n^-1  -   B D^-1   B D^-1
+b_in   hidden           1           1         B D^-1       D^(-1/2) n^-1  1   B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1  -   B D^-1   B D^-1
+b_h1   hidden           1           1         B D^-1       D^(-1/2) n^-1  1   B D^-1   B D^-1
+W_out  out x hidden     1           n^-1      B D^-1 n^-1  D^(-1/2)       -   B D^-1   B D^-1
+b_out  out              1           1         B D^-1       D^(-1/2)       1   B D^-1   B D^-1
+--- rules unit None
+param  shape            multiplier  init std  lr        eps       wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  --------  --------  --  -------  -------
+W_in   hidden x in      1           1         1         n^-1      -   1        1
+b_in   hidden           1           1         1         n^-1      1   1        1
+W_h1   hidden x hidden  n^(-1/2)    1         n^(-1/2)  n^(-3/2)  -   1        1
+b_h1   hidden           1           1         1         n^-1      1   1        1
+W_out  out x hidden     n^-1        1         1         n^-1      -   1        1
+b_out  out              1           1         1         1         1   1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                         eps                wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  -------------------------  -----------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -                 B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -                 B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)  B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param  shape            multiplier  init std  lr                         eps                wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  -------------------------  -----------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -                 B D^-1   B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
+b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -                 B D^-1   B D^-1
+b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)  B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param  shape            multiplier  init std  lr               eps                wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ---------------  -----------------  --  -------  -------
+W_in   hidden x in      1           1         B D^-1           D^(-1/2) n^-1      -   B D^-1   B D^-1
+b_in   hidden           1           1         B D^-1           D^(-1/2) n^-1      1   B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)  -   B D^-1   B D^-1
+b_h1   hidden           1           1         B D^-1           D^(-1/2) n^-1      1   B D^-1   B D^-1
+W_out  out x hidden     n^-1        1         B D^-1           D^(-1/2) n^-1      -   B D^-1   B D^-1
+b_out  out              1           1         B D^-1           D^(-1/2)           1   B D^-1   B D^-1
