@@ -311,10 +311,12 @@ def _not_crossing(found) -> bool:
     return isinstance(found, FirstStep) or found.reason.startswith(("kappa ", "no quadratic optimum"))
 
 
-def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and_one_downstream_is_not():
-    """The delta rule's output vanishes with order 1 (`Primitive.vanishing_order`): its per-head RMS norm's backward
-    reads E ||o||^-2, eps-dominated, which the particles do not sample. The projections upstream are refused with it;
-    the readout, whose gradient does not cross it, is not refused for it."""
+def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_through_q_or_k_is_refused_and_v_is_not():
+    """The delta rule's output vanishes with order min(t + 1, d_k, d_v) at position t (`DeltaRule.degenerate_rows`):
+    over SEQ = 4 positions every one is degenerate (order <= 4). Its per-head RMS norm's backward along q or k moves
+    those rows across their zero set, which no row theory derives beyond position 0: W_q, W_k and W_in upstream of
+    them are refused; v moves them by O(|o| / sigma_min(V_t)), its tail of order d_v - 3 = 5 > 4: W_v is not refused
+    for it, nor is the readout, whose gradient does not cross it."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
@@ -323,10 +325,10 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     base = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
     found = first_steps(_model(g, ADAM, base), ADAM, **PROBE, replicas=2, virtual=8)
-    for name in ("W_in", "W_q", "W_k", "W_v"):
-        assert found[name].reason.startswith("its gradient flows back through what the limit refuses: on@0: its input "
-                                             "o: it vanishes with order 1:"), name
-    assert _not_crossing(found["W_out"]), found["W_out"]
+    crossing = "its gradient flows back through what the limit refuses: on@0: its input o (it vanishes with order 1)"
+    for name, through in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
+        assert found[name].reason.startswith(f"{crossing}, through {through}: no theory of these rows"), name
+    assert _not_crossing(found["W_v"]) and _not_crossing(found["W_out"]), (found["W_v"], found["W_out"])
 
 
 def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too():

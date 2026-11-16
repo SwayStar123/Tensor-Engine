@@ -31,9 +31,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     particle only, exact elsewhere (the control variate), then wire into `tp.kappa`. Also open: a fold whose slices
     differ in law (real RoPE frequencies) is refused though a periodic mixture is exact. A bias on a split's fixed
     axis is refused (its gradient a CLT sum over the particle), though SGD's E[a] is the Gram n·E[g_H g_S].
-  - GDN / KDA: every group whose gradient crosses a delta mixer's output norm is refused (order-1 tail, ε-dominated);
-    the mixer's own projections read it per particle only (refused conservatively). Closing it needs the ε-scale tail
-    in closed form over the stated law.
+  - GDN / KDA behind a delta mixer's output norm: v and a per-head decay are read (radial; P85's table per slot,
+    `DeltaRule.degenerate_rows`); q, k and upstream stay refused. Open: (1) wire `tp.row0`'s certified quadrature
+    over s into the particle program (per head at its U and gradient coefficients: Rao-Blackwellise position 0's s),
+    which un-refuses the transverse groups at one position (sign, Adam, SGD off coincidence; SGD on coincidence
+    diverges); it needs the law of s (spherical only for isotropic q, k: silu-then-normalise is not); (2) positions
+    1..3 (order 2..4) have no row theory, so with more than one position q, k and an erasing beta stay refused.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.

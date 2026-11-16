@@ -1,0 +1,133 @@
+"""The delta rule's degenerate rows behind its output norm (`DeltaRule.degenerate_rows`, `norm._row_verdict`): P85's
+per-group table on a one-position GDN block (`docs/research/cross_arch_conversion.md` §2), coincidence decided by the
+declared data (token ids, `LimitModel.coincident_rows`) and the guards on d_v by the moments of U = |v|^2 / d_v
+(`tp.row0.value_moment`); the executed first step of a coincident SGD query projection, where the refusal's eps^-1
+really shows."""
+import math
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, SGD, Graph
+from tensor_engine.assumptions import DELTA_RULE_ROWS, ROW0_REGULAR_JOINT
+from tensor_engine.primitives import of
+from tensor_engine.primitives.norm import Orders
+from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.tp.kappa import executed_stencils, probe, refused_through
+from tensor_engine.tp.program import LimitModel
+
+from .test_tp_kappa import PROBE, _model
+
+BASE = {"vocab": 2, "in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
+GROUPS = ("W_in", "W_q", "W_k", "W_v", "W_beta", "W_decay", "W_out")
+FINITE = "the position-0 row's limit is finite"
+DIVERGES = "a step linear in the gradient on coincident position-0 rows"
+
+
+def gdn(tokens: bool, eps: float = 1e-12) -> Graph:
+    """Token ids (rows can coincide) or dense inputs, L2-normalised q and k over d_k, v, sigmoid gate and per-head decay,
+    the erasing delta rule, an RMS norm over d_v (``eps``), a readout over heads x d_v."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    x = g.input("x", g.dim("vocab")) if tokens else g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, g.dim("d", width=1), "W_in")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads,), "W_decay"), "sigmoid", "decay")
+    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o"), "on", gain=False, over=(dv,),
+               eps=eps)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+def _limit(tokens: bool, optimizer, seq_len: int = 1, dv: int = 8) -> LimitModel:
+    """The init forward of the one-block model in the width limit, where the guards run."""
+    base = {**BASE, "dv": dv, "hv": 4 * dv}
+    model = _model(gdn(tokens), optimizer, base)
+    limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, base, {}, {}, base_lr=1.0,
+                       base_eps=DEFAULT_EPS, betas=PROBE["betas"], virtual=4, sample=64, seed=0, data=PROBE["data"])
+    ids, _, inputs = probe(model.graph, base, 4, seq_len, PROBE["data"], torch.Generator().manual_seed(0))
+    limit.forward(ids, step=0, inputs=inputs)
+    return limit
+
+
+def _outcome(limit: LimitModel) -> dict[str, str]:
+    return {group: "; ".join(refused_through(limit, group)) for group in GROUPS}
+
+
+def test_one_position_rows_take_the_per_group_table():
+    """At one position o_0 = s v_0: q and k are transverse, beta a gate, the decay absent, v radial of order d_v = 8.
+    Adam (bounded), and SGD off coincidence: every transverse group is refused because its finite value is the
+    quadrature over s the particles do not run; v, the gate, the decay and the readout are not refused. SGD on coincident
+    token rows: the transverse groups diverge as eps^-1/2, v's order 8 is at most 8 (b reads the row twice); the gate's
+    E U^-3/2 is finite at d_v = 8."""
+    for tokens, optimizer in ((False, ADAM), (True, ADAM), (False, SGD)):
+        limit = _limit(tokens, optimizer)
+        found = _outcome(limit)
+        assert {("on", DELTA_RULE_ROWS), ("on", ROW0_REGULAR_JOINT)} <= set(limit.stated), limit.stated
+        for group in ("W_in", "W_q", "W_k"):
+            assert FINITE in found[group] and DIVERGES not in found[group], (tokens, optimizer, group, found[group])
+        assert not any(found[g] for g in ("W_v", "W_beta", "W_decay", "W_out")), (tokens, optimizer, found)
+    limit = _limit(True, SGD)
+    found = _outcome(limit)
+    assert ("on", DELTA_RULE_ROWS) not in limit.stated and ("on", ROW0_REGULAR_JOINT) in limit.stated
+    for group in ("W_in", "W_q", "W_k"):
+        assert DIVERGES in found[group], (group, found[group])
+    assert "over a factor vanishing with order 8, at most 8" in found["W_v"], found["W_v"]
+    assert not any(found[g] for g in ("W_beta", "W_decay", "W_out")), found
+
+
+def test_beyond_position_0_only_v_and_the_per_head_decay_stay():
+    """Over four positions every one is degenerate (order <= 4): q, k and the erasing gate have no row theory there;
+    v moves the rows by O(|o| / sigma_min(V_3)), order 8 - 3 = 5 > 4, and the per-head decay alike."""
+    found = _outcome(_limit(False, ADAM, seq_len=4))
+    for group in ("W_in", "W_q", "W_k", "W_beta"):
+        assert "no theory of these rows" in found[group], (group, found[group])
+    assert not any(found[g] for g in ("W_v", "W_decay", "W_out")), found
+
+
+@pytest.mark.parametrize("dv, sgd, adam", [(1, {"gate", "log"}, {"gate", "log"}), (2, {"gate"}, {"gate"}),
+                                          (3, {"gate"}, set()), (4, set(), set())])
+def test_the_guards_on_dv_follow_the_moments_of_u(dv, sgd, adam):
+    """The coincident gate's gain reads E U^-3/2 under SGD, E U^-1 under Adam (P85 (9.2)), U ~ Gamma(d_v / 2): finite
+    from d_v = 4 and 3; the transverse kernel's E U^-1/2 is infinite only at d_v = 1 (log-divergent, P85 (11.3))."""
+    for optimizer, refused in ((SGD, sgd), (ADAM, adam)):
+        found = _outcome(_limit(True, optimizer, dv=dv))
+        kinds = {kind for kind, group, text in (("gate", "W_beta", "the position-0 gate's coincident gain reads E U^"),
+                                                ("log", "W_q", "log-divergent in eps")) if text in found[group]}
+        assert kinds == refused, (dv, optimizer, found["W_beta"], found["W_q"])
+
+
+def test_the_delta_rules_roles_are_read_from_its_slots():
+    """The roles are the rule's own (by slot), not names: one position, then four."""
+    limit = _limit(False, ADAM)
+    op = next(o for o in limit.graph.ops if o.kind == "delta_rule")
+    orders = Orders(limit.ctx)
+    one = [(r.kind, r.order) for r in of(op).degenerate_rows(op, orders, 4, 1)]
+    assert one == [("transverse", math.inf), ("transverse", math.inf), ("radial", 8), ("gate", math.inf),
+                   ("absent", math.inf)], one
+    four = [(r.kind, r.order) for r in of(op).degenerate_rows(op, orders, 4, 4)]
+    assert four == [("open", math.inf), ("open", math.inf), ("radial", 5), ("open", math.inf), ("radial", 5)], four
+
+
+def _mean(x: torch.Tensor) -> tuple[float, float]:
+    """(mean, its standard error) over seeds."""
+    return x.mean().item(), x.std().item() / math.sqrt(len(x))
+
+
+@pytest.mark.slow
+def test_the_coincident_sgd_query_step_diverges_as_eps_shrinks():
+    """The executed control behind the refusal: W_q under SGD on coincident token rows moves each held-out row by its
+    own kernel (P85 (8.10)-(8.15)): from eps = 1e-2 to 1e-4 (width ratio 4, 64 seeds) E[a] grows by eps^-1/2's 10 and
+    b's Gauss-Newton part by at least eps^-1's 100 (the head average squared; its O(1 / heads) self-term grows by
+    eps^-3/2's 1000), each within three standard errors of its log ratio. (b's remainder, the self-term's opposite
+    network-curvature part, makes E[b] itself negative at these widths: the per-sample cancellation of §2.)"""
+    found = {}
+    for eps in (1e-2, 1e-4):
+        ((a0, _), (a1, _)), gn = executed_stencils(_model(gdn(True, eps), SGD, BASE, width=4.0), SGD, "W_q",
+                                                   **{**PROBE, "seq_len": 1}, seeds=range(64))
+        found[eps] = _mean((4 * a1 - a0) / 3), _mean(gn)
+    for i, (low, high) in enumerate(((10, 10), (100, 1000))):
+        (small, small_se), (large, large_se) = found[1e-2][i], found[1e-4][i]
+        ratio, spread = large / small, 3 * math.hypot(small_se / small, large_se / large)
+        assert low * math.exp(-spread) <= ratio <= high * math.exp(spread), (i, ratio, spread, found)

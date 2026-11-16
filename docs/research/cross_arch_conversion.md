@@ -113,6 +113,16 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   estimator problem, not $\epsilon$-domination. Moving $v$
   alone is $O(|o|)$. $\mathbb Eb$ truly diverges only when $\dot o$ is transverse to the support of $o$'s law at 0
   (e.g. $o=s\,v$ plus a zero-initialised branch adding $c\,u$, $u\perp v$): $\sim\epsilon^{-1/2}$.
+  Per slot (P85's table, refereed; `DeltaRule.degenerate_rows`, `norm._row_verdict`): at position 0, $q,k$ move $s$
+  across 0 (transverse: the kernel $K=\epsilon/(\epsilon+Us^2)^{3/2}$, mass $2/\sqrt U$, width
+  $\sqrt{\epsilon/U}$, $U=|v_0|^2/d_v$ random), $\beta_0$ scales $s$ (a gate: exactly 0 off coincidence,
+  $\Theta(\sqrt\epsilon)$ on it, reading $\mathbb EU^{-3/2}$ under SGD, $\mathbb EU^{-1}$ bounded), the decay is
+  absent, $v_0$ is radial with tail order $d_v$; beyond position 0, $v$ and a per-head decay are radial with order
+  $d_v-t$, an erasing $\beta$, $q$, $k$ open. Transverse: SGD on coincident rows diverges ($a\sim\epsilon^{-1/2}$);
+  otherwise finite iff $d_v\ge2$, its value the 1-D quadrature over $s$ at the actual $\epsilon$ (`tp.row0`,
+  Taylor models in interval arithmetic: the refereed 30-digit fixtures within its bound; the $\epsilon\to0$ limit
+  misses by $\Gamma\epsilon^{1/3}$, 0.9-8% at $10^{-6}$), which the particle program does not run yet, so refused.
+  With more than one position, positions $1..3$ (order $2..4$) refuse $q,k,\beta$ regardless.
 - *Estimator and refusals (κ undetermined, with the reason).* Per-sample tangents (or differences at
   $h\lesssim\sqrt\epsilon/|\dot s|$) have variance $\sim\epsilon^{-3/2}/H$ at $k=1$. Central differences of the
   replica-averaged loss with common random numbers at $h\gg\sqrt\epsilon/|\dot s|$ do not: per-sample $L$ is bounded,
@@ -178,7 +188,7 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   init under uniform targets has held-out $\mathbb Ea\to0$, so κ needs a declared `DataLaw` with skewed targets. The
   bound and refusals are the two bullets above. A fixed-axis normaliser reads its input's vanishing order $k$, derived
   along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
-  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or underived, every group
+  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0, read per slot as above); at $k\le4$ or underived, every group
   upstream of it, and every group of its block when the block repeats, is refused (its gradient reads
   $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); at $k\le8$ so is each such group whose step is not
   scale-invariant (`Transform.homogeneity`) when its rows can coincide with held-out ones (token inputs only,

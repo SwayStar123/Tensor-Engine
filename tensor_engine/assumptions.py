@@ -1445,6 +1445,23 @@ NORMALISER_TAIL = Stated(
     "lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate (twice that "
     "there), unchecked.")
 
+# `DeltaRule.degenerate_rows`: which delta-rule positions may be degenerate, and why v and a per-head decay move them
+# boundedly (the name and reading of PR #277's)
+DELTA_RULE_ROWS = Stated(
+    "delta-rule output rows",
+    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . Phi(t, s) k_s, vanishes with order at "
+    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), and V_t's t + 1 "
+    "<= dv value columns have sigma_min vanishing with order (v's order over dv) - t, the decay bounded away from 0: so "
+    "a change of v or of a per-head decay moves o_t by O(|o_t| / sigma_min(V_t)).")
+
+# `norm._row_verdict`'s gate at position 0 (P85 §9, `pro_answers/verify/p85.md`)
+ROW0_REGULAR_JOINT = Stated(
+    "row-0 regular joint law",
+    "the delta rule's position-0 scores on a held-out row and a step row, (s_held, s_train), have a bounded Lipschitz "
+    "joint density with no mass on the diagonal unless the rows coincide (a shared token): the gate's held-out gain is "
+    "then exactly 0 off coincidence (an odd integrand against an even law, P85 (9.1)) and Theta(sqrt(eps)) on it "
+    "(P85 (9.2)-(9.3)), not checked from the particles.")
+
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
     "the expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 "

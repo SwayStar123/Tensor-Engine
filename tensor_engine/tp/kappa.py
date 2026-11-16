@@ -199,6 +199,12 @@ class _Replica:
     reach: float
 
 
+def refused_through(limit: LimitModel, group: str) -> list[str]:
+    """Why ``group``'s gradient crosses a backward the limit refused (`LimitModel.refuse_backward`), after a forward."""
+    return [why for name, whys in limit.backward_refused.items() for why, params in whys.items()
+            if group in (limit.behind(name) if params is None else params)]
+
+
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
              held_out) -> tuple:
     """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and
@@ -216,8 +222,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
         limit.forward(tokens, step=0, inputs=inputs)
     except Saturated as e:
         raise _Refused(f"the init forward saturates a bounded map: {e}") from None
-    through = [why for name, whys in limit.backward_refused.items() for why, params in whys.items()
-               if group in (limit.behind(name) if params is None else params)]
+    through = refused_through(limit, group)
     if through:
         raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
     init = [x[held:].clone() for x in _logits(limit)]
@@ -469,6 +474,20 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     first seed and shared) and h / 2, kappa Richardson-extrapolated as there (`_richardson`), b's Gauss-Newton part
     from the held-out logits' slope on the same stencil, Richardson-extrapolated alike; refused (ValueError)
     without a quadratic optimum or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    stencils, gns = executed_stencils(model, optimizer, group, betas=betas, batch=batch, seq_len=seq_len, seeds=seeds,
+                                      data=data)
+    (a0, b0), (a1, b1) = stencils
+    try:
+        kappa, psi, *_ = _richardson(stencils)
+    except _Refused as e:
+        raise ValueError(str(e)) from None
+    a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b), gns.mean().item(), _se(gns))
+
+
+def executed_stencils(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
+                      data: DataLaw) -> tuple[torch.Tensor, torch.Tensor]:
+    """`executed`'s per-seed (a, b) at h and h / 2 (shape (2, 2, seeds)) and b's Gauss-Newton part (seeds)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
     stencils, gns, h = [], [], None
@@ -507,13 +526,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             slopes.append((_flat(up) - _flat(down)) / (2 * c))
         stencils.append(rows)
         gns.append(_gauss_newton(loss, logits, (4 * slopes[1] - slopes[0]) / 3))
-    (a0, b0), (a1, b1) = stencils = torch.tensor(stencils, dtype=torch.float64).permute(1, 2, 0)
-    try:
-        kappa, psi, *_ = _richardson(stencils)
-    except _Refused as e:
-        raise ValueError(str(e)) from None
-    a, b, gn = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3, torch.tensor(gns, dtype=torch.float64)
-    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b), gn.mean().item(), _se(gn))
+    return torch.tensor(stencils, dtype=torch.float64).permute(1, 2, 0), torch.tensor(gns, dtype=torch.float64)
 
 
 def _gauss_newton(loss, logits: list[torch.Tensor], fdot: torch.Tensor) -> float:
