@@ -3,7 +3,6 @@ import csv
 import json
 import math
 import random
-import re
 import shutil
 import statistics
 from pathlib import Path
@@ -29,7 +28,7 @@ from experiments.release import (
 )
 from experiments.release.arms import TUNED_ROLES
 from experiments.release.data import Order
-from experiments.release.train import digest, main as train_main
+from experiments.release.train import NO_EDITS, digest, main as train_main
 from tests import release_fixtures
 from tests.release_fixtures import planted_optimum, write_planted
 from tests.test_release_train import _tiny_config, _write_data
@@ -235,7 +234,7 @@ def test_extend_edge_and_w_seeds_on_seed_ones_finite_grid(tmp_path):
     extended = sweep.generate("small", "W", "extend", tmp_path)
     assert [x["log2_lr"] for x in extended] == [grid[0] - 1, grid[0] - 0.5]
     seeds = sweep.generate("small", "W", "seeds", tmp_path)    # gate 2.1: the compared seeds on seed 1's finite block
-    compared = range(2, sweep.PROTOCOL["w_compared_seeds"] + 2)
+    compared = verdicts.drift_seeds(0)
     assert len(seeds) == len(compared) * 4 and {(x["seed"], x["log2_lr"]) for x in seeds} == {
         (seed, lr) for seed in compared for lr in grid[:4]
     }
@@ -599,8 +598,8 @@ def _gate_line(root):
 
 
 def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
-    """A coord JSON as coord.main writes it at ``arch``'s registered widths: every arm's forward and delta rows of the
-    stream and the logits."""
+    """A coord JSON as coord.main writes it at ``arch``'s registered widths and looks: every arm's forward and delta rows
+    of the stream and the logits."""
     widths = list(coord.WIDTHS[arch])
     rows = [{"arm": arm, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
              "rms": {str(width): 1.0 for width in widths}, "undetermined": None, "passed": True}
@@ -608,17 +607,14 @@ def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
     return {"arch": arch, "widths": widths, "steps": 10, "criteria": rows, "issues": {},
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
-            "checks_passed": True, "passed": True, "seeds": [1, 2], "decay_unpowered": []}
+            "schedule": coord.look_schedule(*coord.LOOKS[arch]), "verdict": "PASS", "passed": True, "seeds": [1, 2],
+            "commit": "0" * 40, "edits": NO_EDITS}
 
 
-def _write_coord(root, arch, result, count=2, widths=None):
-    """``arch``'s coord JSON and, unless ``count`` is None, the count file the gate run would have been given (at
-    ``widths``, default its registered ones)."""
+def _write_coord(root, arch, result):
+    """``arch``'s coord JSON."""
     (root / "coord").mkdir(exist_ok=True)
     (root / "coord" / f"{arch}.json").write_text(json.dumps(result))
-    if count is not None:
-        (root / "coord" / f"{arch}.count.json").write_text(
-            json.dumps({"arch": arch, "widths": widths or list(coord.WIDTHS[arch]), "steps": 10, "seeds": count}))
 
 
 def test_gate_1a1_pass_fail_and_missing(tmp_path):
@@ -630,39 +626,55 @@ def test_gate_1a1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
-@pytest.mark.parametrize("changes, count", [
-    ({"seeds": [1, 2, 3]}, 5), ({"seeds": [1, 2, 3]}, 2), ({"seeds": None}, 2), ({"widths": [128, 512]}, 2),
-    ({"widths": [128, 256, 512]}, 2), ({}, None)])
-def test_gate_1a1_fails_a_gate_result_not_run_at_its_count_files_seeds_and_widths(tmp_path, changes, count):
-    """Every row passes: only the missing or mismatching count file fails it."""
+@pytest.mark.parametrize("schedule", [None, [8, 12, 16], [8, 12, 16, 23, 32, 46, 64, 91, 128, 182, 256, 363]])
+def test_gate_1a1_fails_a_gate_result_not_run_at_its_registered_looks(tmp_path, schedule):
+    """Every row passes: only a schedule other than the registered one (`coord.LOOKS`) fails it, and says so."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
-    result = {**_coord_result(), **changes}
-    _write_coord(tmp_path, "llama", result, count)
+    result = {**_coord_result(), "schedule": schedule}
+    _write_coord(tmp_path, "llama", result)
     assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    assert f"llama: run at looks {schedule}, not its registered" in _gate_line(tmp_path)
 
 
-def test_gate_1a1_fails_a_gate_result_at_its_count_files_widths_when_they_are_not_the_registered_ones(tmp_path):
-    """Llama's registered widths reach 4096 (change log 2026-11-09): a gate and its count at DeepSeek's 128-2048 fail."""
+@pytest.mark.parametrize("changes", [{"edits": "1" * 64}, {"edits": None}, {"commit": None}, {"edits": "absent"}])
+def test_gate_1a1_fails_a_gate_result_run_from_uncommitted_code(tmp_path, changes):
+    """Every row passes: a result whose code git could not tell, or that ran with uncommitted edits, fails."""
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    result = {**_coord_result(), **changes}
+    if changes.get("edits") == "absent":
+        del result["edits"]
+    _write_coord(tmp_path, "llama", result)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    assert "llama: run from commit" in _gate_line(tmp_path) and "not a committed checkout" in _gate_line(tmp_path)
+
+
+def test_protocol_registers_each_models_looks_or_names_them_pending():
+    """PROTOCOL's gate 1a.1 table cell and its "Looks" bullet state, per model, `coord.LOOKS` ("Llama n₀ = A, cap =
+    B") or, for a model in `coord.LOOKS_PENDING`, that its looks are pending: the code and the registration move
+    together, and no stand-in is written as registered."""
+    protocol = (Path(sweep.__file__).parent / "PROTOCOL.md").read_text(encoding="utf-8")
+    cell = next(line for line in protocol.splitlines() if line.startswith("| 1a.1 coordinates |"))
+    assert set(coord.LOOKS_PENDING) <= set(coord.LOOKS) == set(coord.ARCHS)
+    names = {"llama": "Llama", "deepseek": "DeepSeek"}
+    stated = "; ".join(f"{names[arch]} pending" if arch in coord.LOOKS_PENDING else f"{names[arch]} n₀ = {n0}, cap = {cap}"
+                       for arch, (n0, cap) in coord.LOOKS.items())
+    assert f"looks {stated}" in cell
+    assert f"Registered: {stated}" in " ".join(protocol.split())
+
+
+def test_gate_1a1_fails_a_gate_result_at_other_than_its_registered_widths(tmp_path):
+    """Llama's registered widths reach 4096 (change log 2026-11-09): a gate at DeepSeek's 128-2048 fails."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     other = list(coord.WIDTHS["deepseek"])
-    _write_coord(tmp_path, "llama", {**_coord_result(), "widths": other}, widths=other)
+    _write_coord(tmp_path, "llama", {**_coord_result(), "widths": other})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
     assert f"llama: run at widths {other}, not its registered {list(coord.WIDTHS['llama'])}" in _gate_line(tmp_path)
 
 
-def test_gate_1a1_passes_a_gate_result_at_its_count_files_seeds_and_widths(tmp_path):
+def test_gate_1a1_misses_a_model_without_its_result(tmp_path):
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
-    _write_coord(tmp_path, "llama", {**_coord_result(), "seeds": [1, 2, 3, 4, 5]}, 5)
-    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
-
-
-def test_gate_1a1_fails_a_pilot_that_supports_no_seed_count_and_misses_without_either_file(tmp_path):
-    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
-    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"    # neither llama file exists
-    (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": None, "reasons": ["a = 0.0"]}))
-    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"    # the chain ended at the count: no coord JSON follows
-    assert "llama: the pilot supports no seed count: a = 0.0" in _gate_line(tmp_path)
+    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
 
 
 def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
@@ -674,31 +686,10 @@ def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
     assert f"llama {row['arm']} {row['quantity']} {row['tensor']} (a cause)" in _gate_line(tmp_path)
 
 
-def test_gate_1a1_fails_a_fit_whose_decay_is_undetectable_naming_its_reason(tmp_path):
-    """A fit whose decay the count finds undetectable is undetermined (change log 2026-11-11): its result fails even
-    were every row marked passing, the fit named with its reason; a result without that list fails."""
+def test_gate_1a1_fails_a_cpu_check_that_passed(tmp_path):
+    """A check (--gate at other widths or steps, or not on a GPU) has no verdict: passed is None."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
-    item = {"arm": "engine", "quantity": "delta", "tensor": "out.weight", "law": "RMS^2 path mix", "reason": "a cause"}
-    _write_coord(tmp_path, "llama", {**_coord_result(), "decay_unpowered": [item]})
-    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
-    assert ("decay undetectable (undetermined, fails): llama engine delta out.weight RMS^2 path mix (a cause)"
-            in _gate_line(tmp_path))
-    result = _coord_result()
-    del result["decay_unpowered"]
-    _write_coord(tmp_path, "llama", result)
-    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
-
-
-def test_gate_1a1_does_not_let_a_supported_count_stand_in_for_the_gate_run(tmp_path):
-    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
-    (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": 5, "effects": []}))
-    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
-
-
-def test_gate_1a1_fails_a_cpu_check_whose_checks_all_passed(tmp_path):
-    """A CPU check (--count at other widths or steps) has no verdict: passed is None."""
-    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
-    _write_coord(tmp_path, "llama", {**_coord_result(), "kind": "CPU check", "checks_passed": True, "passed": None})
+    _write_coord(tmp_path, "llama", {**_coord_result(), "kind": "check", "verdict": "PASS", "passed": None})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
@@ -1187,6 +1178,7 @@ def _stage2_fixture(root):
     for stage in ("W", "P"):
         for phase in ("grid", "extend", "seeds"):    # exact W optima: gate 2.1 tests their slope, not the seed noise
             write_planted(root, sweep.generate("small", stage, phase, root / "runs"), noise=stage != "W")
+    assert not sweep.generate("small", "W", "w-seeds", root / "runs")    # exact optima: decided at gate 2.1's first look
     while looks := sweep.generate("small", "P", "kappa-seeds", root / "runs"):    # P's κ looks until the walk is done
         write_planted(root, looks)
     for phase in ("target", "target-seeds"):
@@ -1201,7 +1193,7 @@ def planted(tmp_path_factory):
     built = {}
 
     def copy_into(root, build):
-        key = build, json.dumps(sweep.PROTOCOL, sort_keys=True, default=repr)
+        key = build, json.dumps(sweep.PROTOCOL, sort_keys=True, default=repr), verdicts.DRIFT_LOOKS
         if key not in built:
             built[key] = tmp_path_factory.mktemp(build.__name__)
             build(built[key])
@@ -1529,6 +1521,8 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
     for stage in ("W", "L", "D", "P"):
         for phase in ("grid", "extend", "seeds"):
             save(stage, phase)
+    while save("W", "w-seeds"):    # gate 2.1's later looks until every arm's walk is decided
+        pass
     while save("P", "kappa-seeds"):    # P's κ looks until the walk is done
         pass
     for stage, phase in (
@@ -1600,7 +1594,7 @@ def _anchored_statuses(root):
 
 
 def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path, monkeypatch, planted):
-    monkeypatch.setitem(sweep.PROTOCOL, "w_compared_seeds", 2)    # few enough seeds for the fixture's noise to move a mean
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))    # few enough seeds for the fixture's noise to move a mean
     planted(tmp_path, _synthetic_small_run)
     _passing_parity(tmp_path)
     assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
@@ -1682,7 +1676,7 @@ def _engine_seed_drift(root, drift):
 
 
 def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp_path, monkeypatch):
-    monkeypatch.setitem(sweep.PROTOCOL, "w_compared_seeds", 2)    # the last case is two disagreeing seeds
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))    # the last case is two disagreeing seeds
     _stage2_fixture(tmp_path)
     tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
     _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)    # seed 1 fixed: only seeds 2 and 3 enter, and they agree
@@ -1693,12 +1687,41 @@ def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
-def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path):
+def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_path, monkeypatch):
+    """Looks (2, 6): seeds alternating ±0.05τ leave look 0 (1 df) unshown, so look 1's seeds 4..7 are due for the
+    Engine arms alone, on each width's block, and the gate waits for them (MISSING, not FAIL); look 1 shows the slope.
+    Alternating ±τ is not shown by the last look: FAIL."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2, 6))
+    _stage2_fixture(tmp_path)
+    tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
+    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.05 * tau)
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    assert "look 1 of 2 (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
+    due = sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
+    blocks = {(row["arch"], row["width"]): set() for row in due}
+    for row in analyze.load_runs(tmp_path):
+        if row["stage"] == "W" and row["arm"] == "engine" and row["seed"] == 2:
+            blocks.get((row["arch"], row["width"]), set()).add(row["log2_lr"])
+    assert {row["arm"] for row in due} == {"engine"} and set(blocks) == {
+        (arch, width) for arch in ("llama", "deepseek") for width in sweep.PROTOCOL["widths"]}
+    assert sorted((row["arch"], row["width"], row["log2_lr"], row["seed"]) for row in due) == sorted(
+        (arch, width, lr, seed) for (arch, width), lrs in blocks.items() for lr in lrs for seed in range(4, 8))
+    write_planted(tmp_path, due, noise=False)
+    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.05 * tau)
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert not sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
+    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * tau)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert "not shown by the last look (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
+
+
+def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", verdicts.DRIFT_LOOKS[:1])    # one look: SP not shown there has failed
     _stage2_fixture(tmp_path)
     (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=2, log2_lr=-8.0) / "final.json").unlink()
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arm"] == "sp" and row["seed"] > 1,
-                  lambda row: 1 + release_fixtures.CURVATURE / 2 * (    # seeds 2, 3: rising 0.1 per doubling
+                  lambda row: 1 + release_fixtures.CURVATURE / 2 * (    # compared seeds: rising 0.1 per doubling
                       row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
@@ -1723,8 +1746,7 @@ def test_gate_21_reads_a_compared_seeds_divergence_inside_seed_1s_block_as_missi
                                          and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == -6.5),
                   lambda row: None)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
-    summary = (collect.collect("2", tmp_path) / "summary.md").read_text(encoding="utf-8")
-    assert "llama engine: slope" in summary
+    assert "llama engine: look 0 of " in (summary := (collect.collect("2", tmp_path) / "summary.md").read_text())
     assert "(a compared run diverged: the tests reading its loss use certified signs)" in summary
     (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=3, log2_lr=-8.0) / "final.json").unlink()
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"

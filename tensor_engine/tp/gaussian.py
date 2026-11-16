@@ -254,6 +254,15 @@ class GaussianMatrix:
                            independent=dependencies is not None and self.family(True) not in dependencies,
                            direction="forward", dependencies=dependencies)
 
+    def unknown_parity(self, parity: dict, transpose: bool = False) -> Parity:
+        """A parity of W-hat (W-hat^T) applied to an unknown vector of ``parity`` (`series.Floor`): its leaf's merged with
+        every Z-dot pair's it could regress on (the other family's blocks)."""
+        parity = Parity.of(parity)
+        out = par_mul(without_own(parity), source(self.source))
+        for _, _, fed, leaf, _ in (self.fwd if transpose else self.bwd).blocks:
+            out = par_merge(out, zdot_parity(fed, parity, leaf))
+        return out
+
     def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
                independent: bool, direction: str, dependencies):
         """W-hat x with every column of x scaled to unit RMS first (W-hat acts linearly on each column, and the Gaussian

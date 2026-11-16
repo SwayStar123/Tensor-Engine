@@ -4,12 +4,13 @@ weights, so exact at any covariance to second order in those weights (gate 2.1's
 `verdicts.drift_interval`); gate 1a.1's lack-of-fit test holds its
 level at any covariance itself (`coord.low_side`)."""
 
+from functools import cache
 import math
 
 import numpy as np
 
 from experiments import verdicts
-from experiments.release import coord, seeds
+from experiments.release import seeds
 from experiments.release.seeds import smallest
 
 
@@ -40,11 +41,28 @@ def slope_contrast(ratios):
 
 
 def t_count(a, spread, level):
-    """The smallest seed count ≥ 2 at which the low-side t reaches POWER (`seeds.power`), ``spread`` the per-seed sd of
-    a under the design."""
+    """The smallest seed count ≥ 2 at which the low-side t reaches the planner's POWER (`seeds.power`), ``spread`` the
+    per-seed sd of a under the design."""
     if not (a > 0 and 0 < spread < math.inf):
         raise ValueError(f"no seed count: a {a}, spread {spread}")
-    return smallest(lambda n: seeds.power(a, spread, n, level) >= coord.POWER, 2)
+    return smallest(lambda n: seeds.power(a, spread, n, level) >= seeds.POWER, 2)
+
+
+def estimate(power, target, reps, start, cap=math.inf):
+    """A seed count from a simulated ``power`` (over ``reps`` draws): {"n": `seeds.smallest`'s crossing of ``target``,
+    which assumes a monotone power, "band": [the crossings of target ∓ 2 se] (None where not reached by ``cap``),
+    "monotone": whether the power misses ``target`` on n − 2..n − 1 and reaches it on n..n + 2 (within [start, cap]),
+    "se": √(P(1 − P) / reps) at P = ``target``}; None where ``target`` is not reached by ``cap``."""
+    se = math.sqrt(target * (1 - target) / reps)
+    if not target + 2 * se < 1:
+        raise ValueError(f"{reps} draws are too few to band a crossing of {target}")
+    rate = cache(power)
+    n = smallest(lambda k: rate(k) >= target, start, cap)
+    if n is None:
+        return None
+    low, high = (smallest(lambda k: rate(k) >= t, start, cap) for t in (target - 2 * se, target + 2 * se))
+    near = range(max(start, n - 2), int(min(cap, n + 2)) + 1)
+    return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near), "se": se}
 
 
 def drift_count(tolerance, spread, level):

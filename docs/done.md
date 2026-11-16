@@ -1,10 +1,14 @@
 # Done
-- **O2 MoE cap (2026-11-15): `MAX_MONOMIALS` is not the cause.** Task 131's moe1 / moe4 (reproduced from
-  `affd117d3`) refuse at depth 4 on master (41 monomials > 32; 405 / 424 s) because the damped built-share iteration
-  creeps, a breakpoint per step, toward w1 / w3's g^-½, where the coupled step jumps (share 1 at n = g): no fixed
-  point. The 41-term form is irredundant (15 linear pieces); uncapped, forms reach 75 terms and `lp.rational_point`
-  fails. `cl-share-bound` (unmerged) reports both derive there. Fixed: a crossover past the float range is infinite,
-  not an `OverflowError` (it crashed the reproduced model at depth 2), exported as "inf".
+- **O2 MoE cap (2026-11-16): `MAX_MONOMIALS` is not the cause.** Task 131's moe1 / moe4 (from `affd117d3`, depth 4,
+  seq 8) refuse on master at 41 monomials because the damped built-share iteration creeps, a breakpoint per step,
+  toward w1 / w3's g^-½, where the coupled step jumps: no fixed point. The 41-term form is irredundant; with the cap
+  lifted the forms reach 67 terms in 28 min and still grow. On `cl-share-bound` (#251) both derive at depth 4 with at
+  most 9 monomials (cap unread). Fixed: a crossover past the float range is infinite, not an `OverflowError` (master
+  crashed both models at depth 2), exported as "inf".
+- **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
+  train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
+  never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
+  The derivation golden is one file per grid graph (`tests/golden/derivation/`), plus the calculus and rank cases.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
@@ -51,6 +55,10 @@
 - **Moonshots 4 shipped subset (task 106, 2026-11-11).** #157: balanced exposure remains conditional on the realised
   selector; no shipped balancer establishes it. #158: stream transport is stated along executed streams, with p32's
   failure modes recorded.
+- **Gate 1a.1 by design (task 125, 2026-11-12; unverified until its cloud run).** Uses and vocabulary derived so
+  every reaching crossover lies below width 128, with a data-free certificate (`design.py`); a decay-exclusion test
+  per low-side row, levels α_A / α_B, registered looks at 2^-(k+1) of each share (Lean `spent_level`,
+  `sequential_rejection_level`); the count, its pilots and `seed_options.py` deleted. Open: todo item 27.
 - **Audit fixes 1 (task 127, 2026-11-11).** No `builtins.isinstance` patch (guarded `is_mono` / `is_envelope`, a
   package-wide scan); `TE_REQUIRE_LEAN=1` and a `lean skips: N` line; formalisation credit only where engine code
   computes from a two-sided claim resting on no undischarged `Stated` (`Claim.bounds` / `conditional_on` / `witness`,

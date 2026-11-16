@@ -486,15 +486,15 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
-Status (`docs/formalization_map.md`): the engine's rules compute from 179 of 1101 claims (single source); 28 of those
-are credited (declared bounds, or a statement Lean finds total, covering the reading; no undischarged premise). Every claim's
-proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
-`python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
+Every claim's proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`).
+Verify it with `python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 
-Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). What each Lean area verifies, and through
-which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It separately reports hand-written Lean
-reachable from single-source claim roots and from the sampled differential-test rule model; line volume is dominated
-by a few large files, so neither percentage is a fraction of engine behavior proved.
+Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). Status, what each Lean area verifies and through
+which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It counts the claims the engine's rules
+compute from (single source) and those credited (declared bounds, or a statement Lean finds total, covering the
+reading; no undischarged premise), and separately reports hand-written Lean reachable from single-source claim roots
+and from the sampled differential-test rule model; line volume is dominated by a few large files, so neither
+percentage is a fraction of engine behavior proved.
 
 ## Layout
 
@@ -618,8 +618,8 @@ secrets and local paths out of the tree at every commit.
    (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
    venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
-   never uploads), and Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
-   `formal/`.
+   never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
+   `formal/`, and `python -m tools.formalization_map --check` (the published map is current).
 4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
 5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 
