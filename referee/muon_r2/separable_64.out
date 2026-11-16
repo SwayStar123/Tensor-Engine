@@ -1,0 +1,6 @@
+# corner j_00 of the fivefold quintic on P91's separable law (rows (kap, 1/d..), cols (1, 1/(kap d)..)) at 64x64,
+# 4000 central-difference draws (inline scan, kfac_cert.py's earlier `law`); the 256 rows were not completed.
+64x64 kappa=0.0376: j_00*rms = +2.547 +- 0.009
+64x64 kappa=0.04: j_00*rms = +2.546 +- 0.011
+64x64 kappa=0.007: j_00*rms = +11.957 +- 0.058
+64x64 kappa=0.0017: j_00*rms = +42.899 +- 0.365

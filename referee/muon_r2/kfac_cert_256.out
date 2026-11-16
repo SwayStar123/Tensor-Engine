@@ -1,1 +1,2 @@
 256x256 isotropic N=1000: j_00*rms=+11.979 min j*rms=+9.580 median=+11.780; corner radius*rms P116=89.88 EB=131.560; bulk radius*rms P116=89.88 EB=131.393; P116: inconclusive; EB: inconclusive
+256x256 cross N=1000: j_00*rms=-1.876 min j*rms=-1.876 median=+17.558; corner radius*rms P116=35.11 EB=50.625; bulk radius*rms P116=122.98 EB=180.018; P116: inconclusive; EB: inconclusive

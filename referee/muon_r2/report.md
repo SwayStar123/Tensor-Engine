@@ -17,18 +17,22 @@ use PR #249's branch (`claude/muon-hyperp-batch-duration-1fr6ym`) and its harnes
 
     | β | K₀ | predicted Δ (long-run R) | measured Δ_NL | P99 literal (marginal S) |
     |---|---|---|---|---|
-    | 0.95 | 512 | +0.100 | MEASURED_512_95 | +0.053 |
+    | 0.95 | 512 | +0.100 | **+0.072 ± 0.009** | +0.053 |
     | 0.95 | 2048 | +0.075 | **+0.070 ± 0.003** | +0.043 |
     | 0.95 | 8192 | +0.057 | **+0.092 ± 0.018** | +0.036 |
     | 0.95 | 32768 | +0.046 | MEASURED_32768 | — |
-    | 0.5 | 512 | +0.006 | MEASURED_512_5 | +0.006 |
+    | 0.5 | 512 | +0.006 | **+0.008 ± 0.011** | +0.006 |
     | 0.5 | 2048 | +0.004 | **+0.010 ± 0.003** | +0.004 |
-    | 0.5 | 8192 | +0.003 | MEASURED_8192_5 | +0.003 |
+    | 0.5 | 8192 | +0.003 | **+0.010 ± 0.006** | +0.003 |
 
   - The magnitude and the β-dependence are right. The mechanism is the mean response at the run's *initial* filtered
     SNR, which is ρ² larger at β = 0.95: A = ρ²·d·r₀² is 21.1 at β = 0.95 against 1.10 at β = 0.5.
-  - The predicted decay is 1/log K. It is not resolved by the data: 8192 sits 1.9σ above the prediction.
-- **Δ is a function of B/D, which P116 denies.** In the engine's family (iso-horizon force scaling H ∝ D^-½, fixed β,
+  - **The duration dependence is wrong.** First order predicts a 1/log K decay, −43% from K₀ = 512 to 8192. The
+    measured excess is flat or rising: 0.072, 0.070, 0.092 ± 0.017. First order overshoots at 512 (0.100 against
+    0.072), where A·κ·B reaches 0.6, and undershoots at 8192. So P99's "Δ → 0" is a theorem about the first-order
+    model only. On this range the data show no decay, and a mechanism the first-order model omits is open.
+- **Δ is a function of B/D, which P116 denies.** Confirmed on the shipped optimizer: fixed_batch Δ_NL = −0.019 ±
+  0.004 against a predicted −0.020, the opposite sign to fixed_tokens. In the engine's family (iso-horizon force scaling H ∝ D^-½, fixed β,
   ε co-scaled), the SDE limit forces η* = √(B/D)·G(B/D). P116's "no universal B^{½+Δ}D^{−½−Δ} law" (§1.2, (5)) is
   correct for **fixed** curvature, where η* ~ log D / D. It is not about the engine's declared family. P99 Corollary 2
   and P100 (2) make the same point for fixed curvature.
@@ -59,7 +63,7 @@ use PR #249's branch (`claude/muon-hyperp-batch-duration-1fr6ym`) and its harnes
 | (30): Δ_noise = (4 − z) tanh(z/2) / 4K | proved in model | CORRECT in its model; model WRONG for momentum | See W1. |
 | Thm 4, (31)–(33): Δ₁ → 0 like κA / log K | proved in model | CORRECT; (31) holds at the three test points | — |
 | (34) and "noise cannot give +0.07" | proved in model | Conclusion CORRECT (the noise term is +0.013 at most under long-run R); z₀ WRONG | — |
-| "persistent +0.07 is not a nonzero asymptotic offset" | heuristic | OPEN | The corrected first-order theory fits magnitude and β-dependence. The predicted 1/log K decay is not resolved by the data (table above). |
+| "persistent +0.07 is not a nonzero asymptotic offset" | heuristic | UNSUPPORTED (GAP) | The corrected first-order theory fits the magnitude (within 40%) and the β-dependence. Its 1/log K decay is not seen: measured 0.072 → 0.092 from K₀ = 512 to 8192, against a predicted 0.100 → 0.057. |
 | Thm 5, (35)–(39): c, v, ρ, κ, ν do not fix the diffusion | proved | CORRECT | Filters (1,1,0) and (4/3,1/3,1/3): c = v = 2, γ as stated, S_LR = 5/3 and 1.6437. |
 | (40)–(42): sign-map noise curvature; Hermite long-run covariance | proved | CORRECT | (40) against bivariate-normal quadrature at r = 0.2, 0.5, 0.9, agreeing to 10⁻⁴. |
 | Lemma 6, Thms 6–7 | proved | CORRECT as far as checked; VACUOUS | At the operating point H* = 8 exp(3zM*√(2/π)/j + …) ≈ e⁹⁰. |
@@ -128,7 +132,7 @@ gradient as cμ + √v G with deterministic μ.
 | (20)–(28): sufficient windows | proved | CORRECT, loose | Rank one: a₁₀ = 1.70 measured (ρs = 0.213); cubic-only gives 1.54. Harness e: a₁₀ = 4.0 (ρs = 0.50); cubic-only 3.69. |
 | (29)–(35): exact ₁F₁ response; d = 8 radius 1.51245 | proved | CORRECT (the vector case matches P94's refereed 1.512) | — |
 | (38)–(46): large-d limits, c = −29998.137 | proved | CORRECT as limits; IRRELEVANT at shipped sizes | c confirmed in exact rationals. d·k_rank1 = −4.6, −27.6, −128.7 at 16², 64², 256², against the limit −29998.6. (51)–(57)'s constants are astronomically large. |
-| §10: β_{12,n} > 0 needs n ≥ (1564³·11⁷⁸¹)² | proved | CORRECT, but the threshold is ~10¹⁶⁰⁰ too big | β_{12,n} = −0.032, −0.0051, **+0.00078** at n = 12, 48, 192: k_rank1 = +4.9·10⁻⁴ at 12×192. |
+| §10: β_{12,n} > 0 needs n ≥ (1564³·11⁷⁸¹)² | proved | CORRECT, but the threshold is ~10¹⁶⁰⁰ too big | β_{12,n} = −0.032, −0.0051, **+0.00078**, **+0.00108** at n = 12, 48, 192, 768: k_rank1 = +4.9·10⁻⁴ (12×192), +9.4·10⁻⁴ (12×768). |
 
 *Engine reading.* The rank-one coefficient shrinks slowly with size: the rank-one window a₁₀ ≈ √(0.1/|k|) is
 ρs = 0.21, 0.06 and 0.028 at 8², 64² and 256². The Gaussian-direction window stays ρs ≈ 0.45. Real mean gradients
@@ -145,7 +149,7 @@ Carlo per shape, seconds.
 | (6)–(9): Stein form; independent entries make J diagonal; K-FAC reduces to mn scalars | proved | CORRECT | — |
 | (10): one cubic step positive for every independent-entry law | proved | CORRECT | The sign-average identity is exact by enumeration. On the 1001×1001 separable counterexample, j₀₀ = 0.273 ≥ bound 0.187. |
 | (11): one quintic step, bound 309/1600 | proved | CORRECT | The quintic sign-average formula is exact and ≥ ¾x²A². On the same law j₀₀ = 0.579 ≥ 0.036; the fivefold map is −0.112 there. |
-| §2.4 "unresolved" for fivefold | — | GAP (no K* given) | Moreover, the independent-entry 64×64 cross law is negative at 100σ (below), so no threshold depending only on the covariance's Kronecker form can exist below 64×64. |
+| §2.4 "unresolved" for fivefold | — | GAP (no K* given) | The separable profile of the 1001² counterexample is positive at 64² (j₀₀·rms = +2.55 ± 0.01, κ-side 2.4), so any K* is shape-dependent. Separately, the independent-entry (not separable) 64² cross law is negative at 100σ. |
 | (12): spike law positive | proved | CORRECT | 2×2, 4×4 and 8×8 at τ²/δ = 10, 10³, 10⁶: every j_ij > 0. The bound is 10⁻²–10⁻⁷ times the true value. |
 | equal-spectrum pair (Σ_bad, Σ_good) | proved "using your enclosure" | WRONG as stated; conclusion CORRECT | The stated Σ_bad = ½vec(I)vec(I)ᵀ + δI is positive (eigenvalues 1.08–3.68, two estimators). Corrected pair at κ = 1000, spectrum {½+δ, ½+δ, δ, δ}: traceless-symmetric plane −0.145 (signature 2,2) against row-one plane +0.617. |
 | (13)–(14): L = 7776, H₂ | proved | CORRECT, loose | P91 referee: the true sup is 484.9. |
@@ -181,7 +185,11 @@ SDE limit, gives the structure.
 corrections on B and D are opposite, and both are d log G/d log(B/D), which vanishes as the initial filtered SNR goes
 to 0.
 
-Lag and startup break this at O(log(K)/(K(1−β))) (P100). The fixed_batch runs (below) test the predicted sign.
+Lag and startup break this at O(log(K)/(K(1−β))) (P100).
+
+*Test (shipped EngineOptimizer, fixed_batch, K₀ = 2048, 3 seeds).* The structure predicts Δ along D with the opposite
+sign and smaller magnitude, since A falls as 1/D across the path. Predicted −0.020 / −0.001 at β = 0.95 / 0.5;
+measured Δ_NL = **−0.019 ± 0.004** / **0.000 ± 0.005**.
 
 **Scalable check (P116 (28), implemented: `kfac_cert.py`).** The Stein score of every entry comes from one map
 evaluation per draw. Results at α = 0.05, union over the d entries, T = 6:
@@ -190,9 +198,12 @@ evaluation per draw. Results at α = 0.05, union over the d entries, T = 6:
 |---|---|---|---|---|---|---|
 | 64² isotropic | 10³ / 10⁴ / 10⁵ | +4.75 / +5.39 / +5.58 | 19.4 / 4.5 / 1.27 | 27.4 / 3.0 / 0.40 | –/✔/✔ | –/✔/✔ |
 | 64² cross (j₀₀ < 0) | 10³ / 10⁴ / 10⁵ | −1.23 / −1.18 / −1.16 | 30.4 / 7.1 / 1.99 | 41.4 / 4.3 / 0.47 | –/–/– | –/–/**refuted** |
-| 256² isotropic | 10³ / 4·10³ | +9.58 / KFAC256_4K | 89.9 / KFAC256_4K_P | 131.6 / KFAC256_4K_EB | – | – |
+| 256² isotropic | 10³ | +9.58 | 89.9 | 131.6 | – | – |
+| 256² cross | 10³ | −1.88 (single noisy Stein estimate) | 35.1 | 50.6 | – | – |
 
-The margin and the radius both scale like √d, so the N needed is nearly size-independent: about 10⁴ to certify an
+At 256² only N = 10³ was run (the 4·10³ run was cut for time). The cross law reads negative there too, but only as a
+noisy estimate; the 64² value is the established one (central differences, 100σ). The margin and the radius both scale
+like √d, so the N needed is nearly size-independent: about 10⁴ to certify an
 isotropic-like law. At 1000×1000 that is about 10⁴ quintic evaluations, about 1 h on CPU.
 
 This covers only laws known to be independent-entry or exactly K-FAC. Estimating the Kronecker factors adds an error
@@ -215,8 +226,9 @@ term that the certificate does not carry yet.
    - z₀ is the exact linear surrogate's realised contraction, −2 log(E x_K/x₀), which `linear_lag` can already return.
      It replaces the e^z + z − 1 = R root and so absorbs the long-run covariance.
    - Leading term: Δ₁ ≈ κ(e)A/z₀.
-   - The fitted exponent over B ∈ {1, 2, 4} is the slope of log₂(1 + Δ₁·B). Validated at 2048 (0.075 against 0.070 ±
-     0.003); see the table for the other cells.
+   - The fitted exponent over B ∈ {1, 2, 4} is the slope of log₂(1 + Δ₁·B).
+   - It is within 40% of measurement at K₀ = 512–8192 and matches at 2048 (0.075 against 0.070 ± 0.003). It does not
+     track the K-dependence. Ship it as a stated estimate of Δ's size, not as a corrected exponent.
 3. **Checkable conditions (each a number the engine computes):**
    - (a) Lag/startup: |slope_lin − ½| ≤ θ from the exact recursion. This exists.
    - (b) Initial-SNR nonlinearity: |κ(e)|·A_max/z₀ ≤ θ, at the largest B/D in range.
@@ -261,13 +273,14 @@ term that the certificate does not carry yet.
 
 ## Open gaps (givens for the next round)
 
-- **Decay of Δ_NL with K.** First-order theory says 1/log K (0.100 → 0.046 from K₀ = 512 to 32768). The data at
-  2048 / 8192 give 0.070 ± 0.003 / 0.092 ± 0.018. Needed: the second-order term in A (A·κ reaches 0.6 at B = 4) and
+- **Decay of Δ_NL with K.** First-order theory says 1/log K (0.100 → 0.046 from K₀ = 512 to 32768). The data give
+  0.072 ± 0.009 / 0.070 ± 0.003 / 0.092 ± 0.017 at 512 / 2048 / 8192 (β = 0.95), and about +0.01 at every K for
+  β = 0.5. Needed: the second-order term in A (A·κ reaches 0.6 at B = 4) and
   the momentum lag's effect on A (the filtered mean leads μ_t by τ = β²/(1−β) steps).
-- **Structure test.** η* = √(B/D)G(B/D) predicts the fixed_batch Δ with the opposite sign, smaller magnitude
-  (FIXED_BATCH_PRED). Measured: FIXED_BATCH_MEASURED.
-- **Fivefold K-FAC threshold.** No K* exists in the form asked: independent-entry laws are negative at 64². The live
-  question is a sufficient condition on the variance profile, given h(u) = √u q(√u) has 10 decreasing intervals in t.
+- **Fivefold K-FAC threshold.** No answer gives K*. Givens: the separable counterexample needs size (negative at
+  1001², κ = 37.6 per side; the same profile is positive at 64²); independent-entry laws are already negative at 64².
+  Wanted: a sufficient condition on the separable variance profile and shape, given h(u) = √u q(√u) has 10 decreasing
+  intervals in t ∈ (0, 1].
   Given: the cross law (row arm 0.2, column arm 0.27, corner 10⁻⁴, bulk 0.53) has j₀₀·rms = −1.20 at 64².
 - **Gaussian-F rank threshold** (k = 2 indefinite, k ≥ 4 positive in 154/154 draws) and the **sharp universal ε₀***
   (known > 110, ≤ 301): unanswered in this round.

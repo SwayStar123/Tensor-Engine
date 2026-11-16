@@ -1,0 +1,8 @@
+fixed_batch  beta=0.5 K0= 2048 seeds=3: muon -0.509 linear -0.509 Delta_NL -0.000 +- 0.005  per seed [-0.008, -0.002, 0.01]
+fixed_batch  beta=0.95 K0= 2048 seeds=3: muon -0.529 linear -0.510 Delta_NL -0.019 +- 0.004  per seed [-0.017, -0.013, -0.027]
+fixed_tokens beta=0.5 K0=  512 seeds=3: muon 0.514 linear 0.506 Delta_NL +0.008 +- 0.011  per seed [0.029, -0.004, -0.001]
+fixed_tokens beta=0.5 K0= 2048 seeds=3: muon 0.509 linear 0.498 Delta_NL +0.010 +- 0.003  per seed [0.016, 0.009, 0.006]
+fixed_tokens beta=0.5 K0= 8192 seeds=3: muon 0.517 linear 0.508 Delta_NL +0.010 +- 0.006  per seed [0.021, 0.008, -0.0]
+fixed_tokens beta=0.95 K0=  512 seeds=3: muon 0.590 linear 0.518 Delta_NL +0.072 +- 0.009  per seed [0.09, 0.064, 0.062]
+fixed_tokens beta=0.95 K0= 2048 seeds=3: muon 0.570 linear 0.500 Delta_NL +0.070 +- 0.003  per seed [0.066, 0.075, 0.07]
+fixed_tokens beta=0.95 K0= 8192 seeds=3: muon 0.599 linear 0.507 Delta_NL +0.092 +- 0.017  per seed [0.116, 0.102, 0.058]
