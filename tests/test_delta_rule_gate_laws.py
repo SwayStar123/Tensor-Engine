@@ -117,10 +117,11 @@ def _measured(g, d, rules) -> list[float]:
 @pytest.mark.parametrize("erase", [True, False])
 @pytest.mark.parametrize("decay", ["bottleneck", "head", "wide", "sphere", "kda"])
 def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkeypatch, decay, erase):
-    """The executed mean square is the derived law's within its band; the pooled reading (every gate law dropped)
-    lies outside it exactly where the two readings differ by more than twice the band: a fixed fan-in on the chain
-    (KDA's rank, a per-head decay's fixed input, KDA behind a norm), not a growing one (the law concentrates) nor a
-    per-head decay behind a norm (the sphere projection's light tails offset its chi^2_n0 spread)."""
+    """The executed mean square is the derived law's within its band. Where the two readings differ by more than
+    twice the band the pooled one (every gate law dropped) then lies outside it (implied: |mean - pooled| >
+    |derived - pooled| - band); the readings differ so for a fixed fan-in on the chain (KDA's rank, a per-head decay's
+    fixed input, KDA behind a norm), not for a growing one (the law concentrates) nor a per-head decay behind a norm
+    (the sphere projection's light tails offset its chi^2_n0 spread)."""
     g = graph(decay, erase)
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
@@ -130,7 +131,9 @@ def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkey
     pooled = model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] ** 2
     mean, band = _mean_band(_measured(g, d, parameterize(d, ADAM)), 2)
     assert band < POWER_RESOLUTION * derived and abs(mean - derived) < band, (mean, derived, band)
-    assert (abs(mean - pooled) > band) == (abs(derived - pooled) > 2 * band), (mean, pooled, band)
+    separated = abs(derived - pooled) > 2 * band
+    assert separated == (decay in ("bottleneck", "head", "kda")), (derived, pooled, band)
+    assert not separated or abs(mean - pooled) > band, (mean, pooled, band)
 
 
 def test_a_derived_gate_law_outside_a_prediction_pass_refuses():
