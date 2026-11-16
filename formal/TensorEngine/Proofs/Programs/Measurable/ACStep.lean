@@ -9,7 +9,7 @@
    measurable functions of the prefix (`measurable_condMean`, ...). -/
 import TensorEngine.Proofs.Programs.Measurable.CondStep
 import TensorEngine.Proofs.Programs.Measurable.Limit
-import TensorEngine.Proofs.Programs.General.X.LawG
+import TensorEngine.Proofs.Programs.Measurable.RestrictedStep
 
 open Finset Matrix MeasureTheory ProbabilityTheory
 open scoped NNReal

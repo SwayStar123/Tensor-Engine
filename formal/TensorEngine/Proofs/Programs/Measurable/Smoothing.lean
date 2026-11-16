@@ -6,7 +6,7 @@
    |K_f(a, s; u)| ≤ A R₀^p m_p (1 + ‖u‖)^{dp} (`abs_smoothK_le`). For s, s' ∈ [s₀, S] (s₀ > 0), (4.14) holds with
    L_f(u) = A R₀^p (V + 1) m_{p+2} (1 + ‖u‖)^{d(p+1)}/s₀ (`abs_smoothK_sub_le`, from `abs_gauss_affine_sub_le`), and
    K_f(a, s; ·) is Borel (`measurable_smoothK`). -/
-import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
 open MeasureTheory ProbabilityTheory Real Filter Set

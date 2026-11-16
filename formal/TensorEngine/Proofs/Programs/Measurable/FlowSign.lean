@@ -4,6 +4,7 @@
    (`integral_flowP_mul_theta`, using R_ii = 1), so F' = ½ E[P αᵀ(R − 2I)α] ≤ 0 when R ⪯ 2I, and
    E Π √g_i(T_i) = F(1) ≤ F(0) = Π (E g_i(N))^{1/2} (`prodIneq_smooth`). -/
 import TensorEngine.Proofs.Programs.Measurable.Flow
+import TensorEngine.Proofs.Programs.Measurable.GaussStein
 
 open MeasureTheory ProbabilityTheory Real Filter Matrix
 

@@ -5,8 +5,6 @@
 import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
-import TensorEngine.Proofs.Programs.Rate.Ideal
-import TensorEngine.Proofs.ProgramsAS.Coupling
 
 namespace TensorEngine
 

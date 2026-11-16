@@ -4,10 +4,9 @@
    for the same averages of a pseudo-Lipschitz test, so the two limits agree (`eq_of_invSqRate`):
    E_μ_K ψ = E ψ(Z) with Z = `zG K θ*` ξ (`integral_limLaw_eq_zG`). Thickened indicators of closed sets are
    Lipschitz, so the laws agree: μ_K = law of `zG K θ*` ξ (`limLaw_eq_map_zG`). -/
+import Mathlib.MeasureTheory.Measure.HasOuterApproxClosed
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.ProgramsAS.Cor
-import TensorEngine.Proofs.Programs.General.RowCvp
-import Mathlib.MeasureTheory.Measure.HasOuterApproxClosed
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

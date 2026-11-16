@@ -6,9 +6,9 @@
    side: a prefix whose rows satisfy the population zero-pivot relations (`relRes`), with invertible retained Grams,
    q_n > 0 and leverages < 1, is a `GoodPrefix` (`goodPrefix_of_seeds`); leverages are ≤ ½ once ‖D_n⁻¹‖ ≤ 2H, the
    average fourth moment of U is ≤ M and n ≥ N_str (`projU_le_half`, P76 Lemma 3.2). -/
-import TensorEngine.Proofs.Programs.Measurable.SeedCont
-import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.Measurable.ACStep
+import TensorEngine.Proofs.Programs.Measurable.PopGS
+import TensorEngine.Proofs.Programs.Measurable.SeedCont
 
 open Finset Matrix MeasureTheory
 open scoped Ring

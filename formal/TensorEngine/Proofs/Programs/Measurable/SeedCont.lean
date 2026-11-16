@@ -6,9 +6,9 @@
    (Γ|_S)⁻¹ (`continuousAt_invNormF`) and q(Γ) = Γ_kk − Σ_j ((Γ|_S)⁻¹Γ_·k)_j Γ_jk (`continuousAt_qF`), the last two
    at an invertible Γ_*|_S. The constants (5.17)–(5.21) are obtained this way rather than from Lemma 3.1's explicit
    bounds. -/
-import TensorEngine.Proofs.Programs.Measurable.PopGS
 import Mathlib.Analysis.CStarAlgebra.Matrix
 import Mathlib.Topology.Algebra.Module.FiniteDimension
+import TensorEngine.Proofs.Programs.Measurable.BasisEvent
 
 open Finset Matrix Filter Topology
 open scoped Ring

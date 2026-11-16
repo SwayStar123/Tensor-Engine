@@ -5,7 +5,6 @@
    and the C/n² rate for every Borel test of the rows in a class T ((5.3); polynomially bounded for Theorem A,
    controlled for Theorem B). The empty prefix satisfies it with Ω_n = everything (`prefixInvariant_zero`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACZero
-import TensorEngine.Proofs.Programs.Rate.Defs
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

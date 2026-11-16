@@ -4,8 +4,8 @@
    F(t) = E Π_i √V_i(t, T_i), V_i(t, y) = E g_i(√t y + √(1−t) N), satisfies F' = ½ E[Π_i √V_i · αᵀ(R − 2I)α] ≤ 0 with
    α_i = ∂_y V_i/(2√t V_i) (Stein's identity for T), so E Π √g_i(T_i) = F(1) ≤ F(0) = Π (E g_i(N))^{1/2}
    (`prodIneq_smooth`). -/
+import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import TensorEngine.Proofs.Programs.Measurable.Heat
-import TensorEngine.Proofs.Programs.Measurable.GaussStein
 
 open MeasureTheory ProbabilityTheory Real Filter Metric Matrix
 

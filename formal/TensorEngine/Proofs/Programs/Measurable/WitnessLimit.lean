@@ -6,7 +6,6 @@
    program (g¹ = We^{|g⁰|}) the innovation variance of g¹ is q_* = Var e^{|N|} > 0 (`witnessCtrl_innovation`). -/
 import TensorEngine.Proofs.Programs.Measurable.Witness
 import TensorEngine.Proofs.Programs.Measurable.WitnessCtrl
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
 
 open Finset MeasureTheory ProbabilityTheory Real Filter
 

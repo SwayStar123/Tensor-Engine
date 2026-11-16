@@ -4,7 +4,6 @@
    pseudo-Lipschitz and ψ is not continuous (`witness_hyps`). With one matrix used forward then transposed
    (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n), Theorem A gives the n⁻² rate (`witness_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.Limits.PseudoLipschitz
 
 open MeasureTheory
 

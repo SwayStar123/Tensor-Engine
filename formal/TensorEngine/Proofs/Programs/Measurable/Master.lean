@@ -5,11 +5,10 @@
    The executed program is the row-wise GenX program (`gvarsT_eq_rowX`), whose law at every width is that of the
    resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length for the test
    class (`prefixInvariant_all` with `polyClass` or `ctrlClass`) gives the rate there (`rate_of_prefixInvariant`). -/
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.Programs.Measurable.CtrlClass
+import TensorEngine.Proofs.Programs.Measurable.PolyClass
+import TensorEngine.Proofs.Programs.Measurable.RateSucc
 
 open MeasureTheory
 
