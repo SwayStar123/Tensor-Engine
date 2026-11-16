@@ -19,21 +19,27 @@ open TensorEngine.Programs
 
 variable {n : ℕ}
 
+/-- A Gram function Γ restricted to a finset. -/
+def gramMat (Γ : ℕ → ℕ → ℝ) (S : Finset ℕ) : Matrix S S ℝ := Matrix.of fun i j => Γ i j
+
+/-- The solution (Γ|_S)⁻¹ b of the restricted normal equations, extended by 0 off S. -/
+def solveMat (Γ : ℕ → ℕ → ℝ) (S : Finset ℕ) (b : ℕ → ℝ) (j : ℕ) : ℝ :=
+  if h : j ∈ S then ((gramMat Γ S)⁻¹ *ᵥ fun i => b i) ⟨j, h⟩ else 0
+
+lemma solveMat_of_not_mem {Γ : ℕ → ℕ → ℝ} {S : Finset ℕ} {b : ℕ → ℝ} {j : ℕ} (h : j ∉ S) :
+    solveMat Γ S b j = 0 := dite_eq_right h
+
 /-- The Gram matrix ⟨u_i, u_j⟩_n of the vectors indexed by a finset. -/
-def gramOn (u : ℕ → Fin n → ℝ) (S : Finset ℕ) : Matrix S S ℝ := Matrix.of fun i j => ip (u i) (u j)
+abbrev gramOn (u : ℕ → Fin n → ℝ) (S : Finset ℕ) : Matrix S S ℝ := gramMat (fun i j => ip (u i) (u j)) S
 
-/-- The solution (gram u S)⁻¹ b of the restricted normal equations, extended by 0 off S. -/
-def solveOn (u : ℕ → Fin n → ℝ) (S : Finset ℕ) (b : ℕ → ℝ) (j : ℕ) : ℝ :=
-  if h : j ∈ S then ((gramOn u S)⁻¹ *ᵥ fun i => b i) ⟨j, h⟩ else 0
+/-- The empirical normal-equation solution (gram u S)⁻¹ b, extended by 0 off S. -/
+abbrev solveOn (u : ℕ → Fin n → ℝ) (S : Finset ℕ) (b : ℕ → ℝ) : ℕ → ℝ := solveMat (fun i j => ip (u i) (u j)) S b
 
-lemma solveOn_of_not_mem {u : ℕ → Fin n → ℝ} {S : Finset ℕ} {b : ℕ → ℝ} {j : ℕ} (h : j ∉ S) :
-    solveOn u S b j = 0 := dite_eq_right h
-
-/-- A sum over a range containing S of a family weighted by `solveOn` is a sum over S. -/
-lemma sum_range_solveOn {E : Type*} [AddCommMonoid E] [Module ℝ E] {u : ℕ → Fin n → ℝ} {S : Finset ℕ}
+/-- A sum over a range containing S of a family weighted by `solveMat` is a sum over S. -/
+lemma sum_range_solveMat {E : Type*} [AddCommMonoid E] [Module ℝ E] {Γ : ℕ → ℕ → ℝ} {S : Finset ℕ}
     {b : ℕ → ℝ} {k : ℕ} (hS : S ⊆ range k) (y : ℕ → E) :
-    ∑ j ∈ range k, solveOn u S b j • y j = ∑ j ∈ S, solveOn u S b j • y j :=
-  (sum_subset hS fun j _ hj => by rw [solveOn_of_not_mem hj, zero_smul]).symm
+    ∑ j ∈ range k, solveMat Γ S b j • y j = ∑ j ∈ S, solveMat Γ S b j • y j :=
+  (sum_subset hS fun j _ hj => by rw [solveMat_of_not_mem hj, zero_smul]).symm
 
 /-- On the retained vectors: ⟨Σ_{j∈S} d_j u_j, u_i⟩_n = b_i for d = (gram u S)⁻¹ b. -/
 lemma ip_solveOn {u : ℕ → Fin n → ℝ} {S : Finset ℕ} (hS : IsUnit (gramOn u S).det) (b : ℕ → ℝ) {i : ℕ}
@@ -43,7 +49,7 @@ lemma ip_solveOn {u : ℕ → Fin n → ℝ} {S : Finset ℕ} (hS : IsUnit (gram
   rw [← mulVec_mulVec] at h
   rw [ip_sum_left, ← sum_coe_sort S, ← congrFun h ⟨i, hi⟩]
   refine sum_congr rfl fun j _ => ?_
-  rw [ip_smul_left, solveOn, dite_eq_left j.2, ip_comm, mul_comm]
+  rw [ip_smul_left, solveOn, solveMat, dite_eq_left j.2, ip_comm, mul_comm]
   rfl
 
 /-- **Normal equations on the span**: d = (gram u S)⁻¹ b with b_i = ⟨v_i, r⟩_n satisfies
@@ -144,13 +150,13 @@ theorem regression_hyps_of_basis_event (y : ℕ → Fin n → ℝ)
     fun hT j hj => mem_range.2 (hT j hj).1
   refine ⟨fun j _ hj => ?_, fun s hs hc => ?_, fun t _ ht => ?_, fun t ht hc => ?_⟩
   · by_contra hc
-    exact hj (solveOn_of_not_mem fun hm => hc (hSX j hm).2)
+    exact hj (solveMat_of_not_mem fun hm => hc (hSX j hm).2)
   · obtain ⟨α, hx⟩ := hspanX s hs hc
-    rw [ip_sub_left, sum_range_solveOn (hsub hSX),
+    rw [ip_sub_left, sum_range_solveMat (hsub hSX),
       ip_solveOn_span (v := x) hC (x k) ⟨α, hx, hx⟩, ip_comm, sub_self]
   · by_contra hc
-    exact ht (solveOn_of_not_mem fun hm => hc (hSU t hm).2)
-  · rw [sum_range_solveOn (hsub hSU)]
+    exact ht (solveMat_of_not_mem fun hm => hc (hSU t hm).2)
+  · rw [sum_range_solveMat (hsub hSU)]
     exact ip_solveOn_span hD _ (span_pair c x y hV hSU hspanU ht hc)
 
 section GenX
@@ -171,14 +177,14 @@ theorem projOut_eq {G : Fin n → Fin k → ℝ} {SU : Finset ℕ}
   have h := sum_eq_sum_gsDir c x (k := k) (w := oppClass mat tr k) (d := β) (ρ := fun u => ip (gsDir c x u) e)
     (fun t _ ht => by
       by_contra hc
-      exact ht (solveOn_of_not_mem fun hm => hc (hSU t hm).2))
+      exact ht (solveMat_of_not_mem fun hm => hc (hSU t hm).2))
     (fun t ht hc => by
       obtain ⟨α, hx⟩ := hspan t ht hc
-      rw [sum_range_solveOn hsub, ip_solveOn_span (v := x) hD e ⟨α, hx, hx⟩]
+      rw [sum_range_solveMat hsub, ip_solveOn_span (v := x) hD e ⟨α, hx, hx⟩]
       conv_lhs => rw [eq_sum_gsDir c x t]
       rw [ip_sum_left]
       simp_rw [ip_smul_left])
-  rw [← sum_range_solveOn hsub, h, GenX.projOut]
+  rw [← sum_range_solveMat hsub, h, GenX.projOut]
   congr 1
   rw [← Fin.sum_univ_eq_sum_range (fun u => (if c u = oppClass mat tr k then ip (gsDir c x u) e else 0) •
     gsDir c x u)]
@@ -209,8 +215,8 @@ theorem resGen_basis_event (E : Fin n → Fin (k + 1) → ℝ) {G : Fin n → Fi
   have hV := colOf_Fprog mat tr X k A (GenX.colOf A) fun _ _ => rfl
   obtain ⟨hcf, horth, hd, hdn⟩ :=
     regression_hyps_of_basis_event (cls mat tr) _ _ hV hSX hSU hspanX hspanU hC hD
-  rw [resGen_regression mat tr X E hcf horth hd hdn, sum_range_solveOn fun j hj => mem_range.2 (hSX j hj).1,
-    sum_range_solveOn fun j hj => mem_range.2 (hSU j hj).1,
+  rw [resGen_regression mat tr X E hcf horth hd hdn, sum_range_solveMat fun j hj => mem_range.2 (hSX j hj).1,
+    sum_range_solveMat fun j hj => mem_range.2 (hSU j hj).1,
     projOut_eq mat tr X hSU (fun t ht hc => (span_pair _ _ _ hV hSU hspanU ht hc).imp fun _ h => h.1) hD]
   rfl
 
