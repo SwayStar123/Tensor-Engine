@@ -392,7 +392,8 @@ def _explicit(gradient, damp: float) -> tuple:
 def _sign(gradient, damp: float) -> tuple:
     """Two Gaussian factors p, q on independent particles: given q, (X, Y) is Gaussian with C = q^T A q,
     V = q^T B q (A, B from p's covariance), so the sign part is sqrt(2 / pi) E[C V^(-1/2)] (`expectation.sign_gain`;
-    its inputs' errors an estimate, not a bound: relative scalings at their largest relative entry error, by its
+    B's and Pi_q's errors bound its eigenvalues' band, which decides the rank and enters its error; beyond that its
+    inputs' errors are an estimate, not a bound: relative scalings at their largest relative entry error, by its
     homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2)
     E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|), is a model term added to the error."""
     from . import expectation
@@ -400,9 +401,10 @@ def _sign(gradient, damp: float) -> tuple:
     (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
     h, s = np.diag(gradient.held.astype(float)), np.diag(gradient.step.astype(float))
     a_half = h @ pi_p.v @ s
-    a, b = (a_half + a_half.T) / 2, s @ pi_p.v @ s
+    a, b = (a_half + a_half.T) / 2, Num.of(s) @ pi_p @ Num.of(s)
+    b_err = b.e + 2 * len(s) * np.finfo(float).eps * np.abs(s) @ np.abs(pi_p.v) @ np.abs(s)    # its products' rounding
     try:
-        value, error = expectation.sign_gain(a, b, pi_q.v, TOL)
+        value, error = expectation.sign_gain(a, b.v, pi_q.v, b_err, pi_q.e, TOL)
     except KernelRefused as e:
         raise KernelRefused(f"Adam's sign step on two Gaussian gradient factors: {e}") from None
     value *= math.sqrt(2 / math.pi)
@@ -410,7 +412,7 @@ def _sign(gradient, damp: float) -> tuple:
         degree * _relative(x) for degree, x in ((1.0, pi_p), (0.5, pi_p), (0.5, pi_q)))
     if damp:
         second = np.trace(h @ pi_p.v @ h @ pi_q.v)
-        inverse, inverse_error = expectation.inverse_sqrt_mean(b, pi_q.v, TOL)
+        inverse, inverse_error = expectation.inverse_sqrt_mean(b.v, pi_q.v, b_err, pi_q.e, TOL)
         error += math.sqrt(max(second, 0.0) * 4 * damp * (inverse + inverse_error) / math.sqrt(2 * math.pi))
     return Num.of(value * base_p * base_q, error * base_p * base_q), 2
 
