@@ -122,7 +122,8 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   otherwise finite iff $d_v\ge2$, its value the 1-D quadrature over $s$ at the actual $\epsilon$ (`tp.row0`,
   Taylor models in interval arithmetic: the refereed 30-digit fixtures within its bound; the $\epsilon\to0$ limit
   misses by $\Gamma\epsilon^{1/3}$, 0.9-8% at $10^{-6}$), which the particle program does not run yet, so refused.
-  With more than one position, positions $1..3$ (order $2..4$) refuse $q,k,\beta$ regardless.
+  With more than one position, positions $1..3$ (order $2..4$; $1..7$ under the order-8 rule) refuse $q,k$ and an
+  erasing $\beta$ regardless.
 - *Estimator and refusals (κ undetermined, with the reason).* Per-sample tangents (or differences at
   $h\lesssim\sqrt\epsilon/|\dot s|$) have variance $\sim\epsilon^{-3/2}/H$ at $k=1$. Central differences of the
   replica-averaged loss with common random numbers at $h\gg\sqrt\epsilon/|\dot s|$ do not: per-sample $L$ is bounded,
