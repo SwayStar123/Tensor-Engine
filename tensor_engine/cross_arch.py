@@ -374,10 +374,10 @@ class _Matcher:
         return "no candidate"
 
 
-def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> dict:
+def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual) -> dict:
     """Each group's `FirstStep` (`tp.kappa.first_steps`), or why it is undetermined."""
     found = first_steps(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data, replicas=replicas,
-                        virtual=virtual, seed=seed)
+                        virtual=virtual)
     absent = Undetermined("no first step at init (not stepped)")
     return {name: found.get(name, absent) for name in model.graph.params}
 
@@ -436,8 +436,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    steps_a = _first_steps(source, optimizer, betas, batch, seq_len, data, replicas, virtual, 0)
-    steps_b = _first_steps(target, optimizer, betas, batch, seq_len, data, replicas, virtual, 0)
+    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual)
+                        for m in (source, target))
     a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
     b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
     matcher = _Matcher(a, b)

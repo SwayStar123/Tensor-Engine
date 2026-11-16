@@ -84,9 +84,9 @@ class FirstStep:
     ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa_(h/2) - kappa_h) / 3, the h^2
     term the extrapolation removed; ``ratio_bias`` the ratios' O(1/R) delta-method bias; ``error`` the bound (module
     docstring); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`);
-    ``step_bound`` the step term of ``error``; ``seeds`` the replica seeds, ``replicas`` per replica (rows, in seed
-    order) a and b at h and h / 2 at V then at 2V, ``controls`` its control variates (`_controls`): what `ratio` pairs
-    across models."""
+    ``step_bound`` the step term of ``error``; ``seeds`` the replica seeds and ``virtual`` V, ``replicas`` per replica
+    (rows, in seed order) a and b at h and h / 2 at V then at 2V, ``controls`` its control variates (`_controls`): what
+    `ratio` pairs across models."""
     kappa: float
     se: float
     a: float
@@ -100,6 +100,7 @@ class FirstStep:
     reach: float
     step_bound: float
     seeds: tuple[int, ...]
+    virtual: int
     replicas: torch.Tensor
     controls: torch.Tensor
 
@@ -361,9 +362,11 @@ def _se(influence: torch.Tensor) -> float:
 def _adjusted(x: torch.Tensor, controls: torch.Tensor) -> torch.Tensor:
     """``x`` (replicas x p) less its regression on ``controls`` (replicas x q, each of mean exactly 0, `_controls`),
     each replica's coefficients fitted on the other replicas (leave one out): independent of the replica they adjust,
-    so the adjusted mean stays unbiased. Unadjusted with too few replicas for the fit."""
+    so the adjusted mean stays unbiased; a useless control inflates its variance by about q / (R - q - 2), so q live
+    controls need R >= 4 q, else x is returned unadjusted. The adjusted replicas share their fits: the standard errors
+    and t-quantiles read from them as independent are approximate, as the delta method already is."""
     c = torch.unique(controls[:, controls.std(0) > 0], dim=1)
-    if not c.shape[1] or len(x) < c.shape[1] + 4:
+    if not c.shape[1] or len(x) < 4 * c.shape[1]:
         return x
     design = torch.cat((torch.ones(len(x), 1, dtype=x.dtype), c), 1)
     out = x.clone()
@@ -379,19 +382,17 @@ def _histogram(ids: torch.Tensor, law: torch.Tensor) -> torch.Tensor:
 
 
 def _controls(graph, base: dict, data: DataLaw, batches) -> torch.Tensor:
-    """A replica's control variates, statistics of its two probe batches of mean exactly 0 under ``data`` (the batches
-    independent, their entries i.i.d.): the step batch's targets along the target law's skew, the step and held-out
-    token laws' overlap, and each batch's token and the step batch's target dispersion less its multinomial mean."""
+    """A replica's control variates, statistics of its two probe batches of mean 0 under ``data`` (the batches
+    independent, their entries i.i.d.), where the init gradient's data dependence enters: the step batch's targets along
+    the target law's skew (the mean gradient 1/V - pi), the step and held-out token laws' overlap (which rows the step
+    and the held-out loss share), and the step batch's token dispersion less its multinomial mean (how concentrated the
+    step is)."""
     tokens, targets = _laws(graph, base, data)
     (step_ids, step_targets, _), (held_ids, _, _) = batches
-    step_t, held_t, target = (_histogram(step_ids, tokens), _histogram(held_ids, tokens),
-                              _histogram(step_targets, targets))
-
-    def dispersion(dev, law, n):
-        return dev.pow(2).sum() - (law * (1 - law)).sum() / n
-    return torch.stack((target @ (targets - 1 / len(targets)), step_t @ held_t,
-                        dispersion(step_t, tokens, step_ids.numel()), dispersion(held_t, tokens, held_ids.numel()),
-                        dispersion(target, targets, step_targets.numel())))
+    step, held, target = (_histogram(step_ids, tokens), _histogram(held_ids, tokens),
+                          _histogram(step_targets, targets))
+    dispersion = step.pow(2).sum() - (tokens * (1 - tokens)).sum() / step_ids.numel()
+    return torch.stack((target @ (targets - 1 / len(targets)), step @ held, dispersion))
 
 
 def _step_bound(term: float, reach: float) -> float:
@@ -444,7 +445,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     a = (4 * y[:, 6] - y[:, 4]) / 3
     stated = tuple(dict.fromkeys((*stated, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS)))
     return FirstStep(kappa, se, a.mean().item(), _se(a), ((4 * y[:, 7] - y[:, 5]) / 3).mean().item(), bias,
-                     step_error, ratio_bias, error, stated, reach, step_bound, seeds, x, c)
+                     step_error, ratio_bias, error, stated, reach, step_bound, seeds, virtual, x, c)
 
 
 @dataclass(frozen=True)
@@ -457,15 +458,17 @@ class Ratio:
 
 
 def ratio(source: FirstStep, target: FirstStep) -> Ratio | Undetermined:
-    """kappa_source / kappa_target on the replicas the two first steps share (the same seeds: common random numbers
-    wherever the models coincide, `LimitModel.stream`, and the same probe batches), adjusted by both sides' controls
+    """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
+    numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
+    do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
     (`_adjusted`). The bound pairs every Monte Carlo term on the ratio itself: its t-quantile se, its particle bias
     |R_V - R_2V| (`KAPPA_PARTICLE_BIAS` for R) with its paired se, and its O(1/R) delta-method bias; then each side's
     step term s (`FirstStep.step_bound`, relative to that side's lower bound kappa - error) widens it to
     [(R - e) (1 - s_source) / (1 + s_target), (R + e) (1 + s_source) / (1 - s_target)]. Undetermined where a paired
     stencil mean is not positive."""
-    if source.seeds != target.seeds:
-        raise ValueError(f"a paired ratio needs the same replica seeds on both sides ({source.seeds} vs {target.seeds})")
+    if (source.seeds, source.virtual) != (target.seeds, target.virtual):
+        raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
+                         f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
     y = _adjusted(torch.cat((source.replicas, target.replicas), 1), torch.cat((source.controls, target.controls), 1))
     try:
         _quadratic(y)

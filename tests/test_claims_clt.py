@@ -204,7 +204,7 @@ def test_shifted_tanh_witness_uses_the_proved_covariance_recursion(monkeypatch):
     seen = []
 
     def hidden_noise(*shape, **kwargs):
-        if kwargs.get("generator") is model.gen:
+        if kwargs.get("generator") is model.stream("param hidden_weight__0"):
             assert shape == (4, 1)
             seen.append(shape)
             return raw_hidden[:, None].clone()

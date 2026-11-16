@@ -479,6 +479,8 @@ def _expected_objective(t, y, law: torch.Tensor, batch: int):
         return -(logp.sum(1) / finite.sum(1)).sum() / batch
     if len(t.dims) != 1:
         raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
+    if y.shape[-1] < len(law):
+        raise ValueError(f"a target law over {len(law)} classes for {t.name}'s {y.shape[-1]}")
     return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
 
 

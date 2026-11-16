@@ -332,9 +332,8 @@ class DeltaRule(Primitive):
         """o_t = V_t w, w_s = beta_s q_t . P(t, s) k_s (P the decay-and-erase products from s to t): at position t of
         order min(t + 1, dk, dv) (`DELTA_RULE_ROWS`), so the positions t < threshold may be degenerate when threshold
         < min(dk, dv) (else every one). There V_t (t + 1 <= dv values) is injective, |w| <= |o| / sigma_min(V_t): a
-        change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|). Beta (with erasure) and a
-        per-channel decay also enter P, so only position 0 (o_0 = beta_0 (q_0 . k_0) v_0, the decay meeting the zero
-        state) keeps them radial; q and k never are."""
+        change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta too without erasure.
+        An erasing beta and a per-channel decay also enter P, and q, k move w itself: not radial."""
         slots = op.attrs["slots"]
         dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
         if threshold >= min(dk, dv):
@@ -343,8 +342,6 @@ class DeltaRule(Primitive):
         radial = {"v"}
         if "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead:
             radial.add("decay")
-        if threshold < 2:
-            radial |= {"beta", "decay"}
         if not op.attrs["erase"]:
             radial.add("beta")
         return tuple(i for i, s in enumerate(slots) if s in radial)

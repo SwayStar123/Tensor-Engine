@@ -9,9 +9,9 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..errors import FirstStepRefused
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, LAYER_NORM_UNCORRELATED,
-                           DELTA_RULE_ROWS, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
-                           Coherence, Stated)
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, DELTA_RULE_ROWS,
+                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALISER_TAIL,
+                           SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -690,8 +690,9 @@ def _degenerate(op, x, dims, coef, power, eps, held, particles=()) -> tuple[str,
     base shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`). Eps-dominated of order
     above r^0 the limit drops eps that the base shape's value is set by: refused outright (`Norm.limit`); a zero or
     cancelled statistic only where a step moves it. Rows that are ``particles`` (axes) of a law (`_tail_guard`'s, its
-    density near 0 stated) are eps-dominated only where the law is, its median over them at most eps: a sampled row
-    below eps where it is not is a tail draw, of mass O(eps^(k/2)) at the input's order k."""
+    density near 0 stated: mass p = O(eps^(k/2)) below eps at the input's order k) are tail draws where at most one of
+    the N particles of their slice is below eps (two or more have probability at most (N p)^2 / 2 under the law, so
+    they read a sub-population at eps, refused)."""
     what = "norm" if op.attrs.get("clamp") else STATISTICS[op.attrs.get("norm_kind", "rms")]
     if x.lead is None:
         return f"its {what} is zero at init (its input is exactly zero): {SINGULAR}", False, None
@@ -703,7 +704,7 @@ def _degenerate(op, x, dims, coef, power, eps, held, particles=()) -> tuple[str,
                 f"{SINGULAR}", False, cancelled)
     order, dominated = _order(op, x, power), statistic <= _against(op, eps)
     if particles:
-        dominated = dominated & (_median(statistic, particles) <= _against(op, eps))
+        dominated = dominated & (dominated.sum(particles, keepdim=True) > 1)
     if held is None and (order < 0 or dominated.any()):
         then = (" at the base shape, which the limit (where the statistic outgrows eps) does not describe" if order > 0
                 else ", so the loss along a step is eps-dominated")
@@ -711,13 +712,6 @@ def _degenerate(op, x, dims, coef, power, eps, held, particles=()) -> tuple[str,
                 f"{statistic.min().item():.3g} against eps {eps:g}): eps sets its output{then}"), True, (
                     None if order < 0 else dominated)
     return None
-
-
-def _median(x, axes):
-    """x's median over ``axes``, broadcast back over them."""
-    moved = x.movedim(axes, tuple(range(x.dim() - len(axes), x.dim())))
-    median = moved.flatten(x.dim() - len(axes)).median(-1).values
-    return median.reshape(median.shape + (1,) * len(axes)).movedim(tuple(range(x.dim() - len(axes), x.dim())), axes)
 
 
 def _reach(op, x, init, dims, coef, power, eps):
@@ -771,7 +765,7 @@ def _tail_guard(op, model, name) -> None:
     """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
     derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
     particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
-    the tail cut at ||x|| ~ sqrt(eps), and not sampled); under a step linear in the gradient (SGD) 8, as b then reads
+    the tail cut at ||x|| ~ sqrt(eps), and not sampled); 8 under a step linear in the gradient (SGD), whose b reads
     the gradient twice (`NORMALISER_TAIL`). The order is derived along the producers (`Orders`), at most d; at most the
     threshold or underived, the gradient through the input's producer is refused (`LimitModel.refuse_backward`; its
     forward value stands) except along its inputs radial on the degenerate positions (`Primitive.radial_inputs`: their

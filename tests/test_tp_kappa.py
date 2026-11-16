@@ -369,8 +369,8 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial
 
 def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated():
     """Positive control: W_v's limit kappa bounds the executed one at width ratios 1 and 4, which does not move with
-    the norm's eps (1e-12, 1e-3). Negative control: W_q's executed kappa, refused in the limit, moves with eps by many
-    of its standard errors or has no quadratic optimum (its b reads the eps-scale rows)."""
+    the norm's eps (1e-12, 1e-3). Negative control: W_q's executed kappa, refused in the limit, scatters over 10 times
+    as widely at eps 1e-12 as at 1e-3 (its b reads the eps-scale rows: 1250 +- 1180 against 13 +- 52)."""
     found = limit(_delta_readout(), ADAM, DELTA_BASE, "W_v", 16)
     for width in (1.0, 4.0):
         runs = [executed(_model(_delta_readout(eps), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
@@ -378,16 +378,9 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
         for run in runs:
             assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
         assert abs(runs[0].kappa - runs[1].kappa) <= Z * math.hypot(runs[0].se, runs[1].se), (width, runs)
-    query = []
-    for eps in (1e-12, 1e-3):
-        try:
-            query.append(executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE,
-                                  seeds=range(64)))
-        except ValueError as e:
-            assert "no quadratic optimum" in str(e)
-            return
-    assert query[0].se > 10 * query[1].se or abs(query[0].kappa - query[1].kappa) > Z * math.hypot(
-        query[0].se, query[1].se), query
+    tail, smooth = (executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE, seeds=range(64))
+                    for eps in (1e-12, 1e-3))
+    assert tail.se > 10 * smooth.se, (tail, smooth)
 
 
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
@@ -400,31 +393,29 @@ def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
     assert "at order 8 or below" in found["W_v"].reason
 
 
-def test_a_sampled_row_below_eps_is_a_tail_draw_where_its_law_is_not():
-    """Rows over 16 particles (axis 1) of an RMS statistic over 4 features: one particle's row below eps while the law's
-    median is above it is not eps-dominated; a law whose median is below eps is, on its rows below eps (negative
-    control); without particles every row below eps is."""
+def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
+    """Rows over 16 particles (axis 1) of an RMS statistic over 4 features: one particle below eps in its slice is a tail
+    draw, not eps-dominated; two in a slice read a sub-population at eps (negative control), refused on those rows;
+    without particles every row below eps is."""
     op = SimpleNamespace(attrs={"norm_kind": "rms"})
     a = torch.ones(2, 16, 4, dtype=torch.float64)
     a[0, 3] = 1e-5
-    a[1] = 1e-5
-    a[1, 7] = 1.0
+    a[1, 5:7] = 1e-5
     found = _degenerate(op, Series.of(a), (2,), 1.0, 0, 1e-6, None, (1,))
-    assert found[1] and found[2][0].sum() == 0 and found[2][1].sum() == 15
-    assert _degenerate(op, Series.of(a), (2,), 1.0, 0, 1e-6, None)[2].sum() == 16
+    assert found[1] and found[2][0].sum() == 0 and found[2][1].sum() == 2
+    assert _degenerate(op, Series.of(a), (2,), 1.0, 0, 1e-6, None)[2].sum() == 3
 
 
 @pytest.mark.parametrize("decay, beta, erase, threshold, radial", [
     ("head", True, True, 4, {"v", "decay"}),
     ("channel", True, True, 4, {"v"}),
-    ("channel", True, True, 1, {"v", "decay", "beta"}),
     ("head", True, False, 4, {"v", "decay", "beta"}),
     ("head", True, True, 8, set()),
-], ids=["head-decay", "channel-decay", "position-0-only", "no-erase", "threshold-at-dv"])
+], ids=["head-decay", "channel-decay", "no-erase", "threshold-at-dv"])
 def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
-    """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold; beta (erasing) and a
-    per-channel decay only at position 0; nothing once the threshold reaches min(dk, dv) = 8, where those positions'
-    orders are not derived."""
+    """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold, beta too without
+    erasure; an erasing beta and a per-channel decay do not; nothing once the threshold reaches min(dk, dv) = 8, where
+    those positions' orders are not derived."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
@@ -697,7 +688,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
             return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
         return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0)
     monkeypatch.setattr(kappa, "_run", run)
-    monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(5, dtype=torch.float64))
+    monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
     assert seen == [(v, s) for v in (8, 16) for s in range(3, 9)]
     stencils = []
