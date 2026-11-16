@@ -1061,6 +1061,224 @@ def test_many_slices_of_a_dense_inputs_weight_are_sources_and_merge_conservative
     assert len(set(slices)) == 1024 and any(p.get(k) == 0 for _, p, _ in parts for k in slices)
 
 
+def _views(rows: int, cols: int, dims: tuple = (), seed: int = 0):
+    """The slice parts of a random (rows, cols) init sliced along its rows, and the same parts as masked copies."""
+    from tensor_engine.tp.series import Slices
+    value = torch.randn(rows, cols, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
+    index = torch.arange(rows).reshape(rows, 1)
+    parities = [par_mul(source("W"), source(f"W[{i}]")) for i in range(rows)]
+    views = Slices(value, index, rows, dims).views()
+    copies = [value * (index == i).to(value.dtype) for i in range(rows)]
+    return value, list(zip(views, parities)), list(zip(copies, parities))
+
+
+def _same_term(a: Term, b: Term) -> None:
+    assert torch.equal(a.coef, b.coef) and a.parity == b.parity and len(a.parts()) == len(b.parts())
+    for (ca, pa, da), (cb, pb, db) in zip(a.parts(), b.parts()):
+        assert torch.equal(ca, cb) and pa == pb and da == db
+
+
+def test_slice_parts_share_the_init_and_merge_as_their_masked_copies():
+    """A sliced init's parts are views of one weight (`series.SliceView`: no array of their own), equal to its masked
+    copies; a term of them and a weak dense part, past `MAX_PARTS`, merges exactly as the copies do (the same parts,
+    parities and coefficients), and the unmerged slices stay views."""
+    from tensor_engine.tp.series import MAX_PARTS, SliceView
+    value, views, copies = _views(9, 5)
+    assert all(isinstance(c, SliceView) and c.slices.value is value for c, _ in views)
+    assert all(torch.equal(v + 0, c) for (v, _), (c, _) in zip(views, copies))
+    weak = (torch.full((9, 5), 1e-3, dtype=torch.float64), Parity(), Families())
+    for parts in ([(c, p, Families()) for c, p in views], [(c, p, Families()) for c, p in copies]):
+        leaf = Term.of(parts, bound=len(parts))
+        assert torch.equal(leaf.coef, value)
+    made = [Term.of([(c, p, Families()) for c, p in parts] + [weak]) for parts in (views, copies)]
+    _same_term(*made)
+    assert len(made[0].parts()) == MAX_PARTS and any(isinstance(c, SliceView) for c, _, _ in made[0].parts())
+
+
+def _sliced_leaf(layout: Layout, value: torch.Tensor, vocab, d) -> Node:
+    """A (vocab, d) init whose rows are slices (`series.SliceView`), each a parity source of ``layout``."""
+    from tensor_engine.tp.series import Slices
+    rows = value.shape[0]
+    for key in ["W"] + [f"W[{i}]" for i in range(rows)]:
+        layout.add_source(key, (vocab, d))
+    views = Slices(value, torch.arange(rows).reshape(rows, 1), rows, (vocab,)).views()
+    parts = [(c, par_mul(source("W"), source(f"W[{i}]")), Families()) for i, c in enumerate(views)]
+    return Node.leaf(Series({Fraction(0): Term.of(parts, bound=rows)}), (vocab, d), tuple(value.shape))
+
+
+@pytest.mark.parametrize("shift", [0, 1], ids=["aligned", "rolled"])
+def test_a_slice_the_other_operand_is_zero_on_is_skipped_only_when_certified(shift):
+    """`Tape._unread` skips the embedding rows no token reads: fn(row, x) is exactly zero for them. A product that reads
+    the vocabulary shifted (``rolled``) makes that guess wrong; the probe certifies it nonzero, so every row is
+    evaluated. Either way the product equals the one evaluating every slice."""
+    from tensor_engine.tp.series import bilinear as series_bilinear
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    tape = Tape(Layout(g, {"vocab": 6, "d": 1}, 4))
+    w = _sliced_leaf(tape.layout, _views(6, 4)[0], vocab, d)
+    tokens = [1, 3]
+    x = Node.leaf(Series.of(torch.nn.functional.one_hot(torch.tensor([tokens]), 6).double()), ("B", "P", vocab),
+                  (1, 2, 6))
+
+    def fn(ww, xx):
+        return xx.roll(shift, -1) @ ww
+    sliced = tape._sliced(fn, w, x, ("B", "P", d))
+    parts = w.value.terms[0].parts()
+    skipped = [i for i, (c, _, _) in enumerate(parts) if sliced(c, x.value.terms[0].coef, False) is not None]
+    assert skipped == ([i for i in range(6) if i not in tokens] if shift == 0 else [])
+    out = tape.bilinear(fn, w, x, ("B", "P", d))
+    _same_term(out.value.terms[Fraction(0)], series_bilinear(fn, w.value, x.value).terms[Fraction(0)])
+
+
+def _orthogonal_rows_product():
+    """Rows of one orthogonal matrix (a Hadamard matrix / 2: exact entries) and an operand built from them, read with
+    alternating signs: (the init's slices, the operand's coefficient, fn, the product)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    tape = Tape(Layout(g, {"vocab": 4, "d": 1}, 4))
+    h = torch.tensor([[1, 1, 1, 1], [1, -1, 1, -1], [1, 1, -1, -1], [1, -1, -1, 1]], dtype=torch.float64) / 2
+    assert torch.equal(h @ h.T, torch.eye(4, dtype=torch.float64))
+    w = _sliced_leaf(tape.layout, h, vocab, d)
+    y = Node.leaf(Series.of(torch.cat([torch.zeros(2, 4, dtype=torch.float64), h[:2]])), (vocab, d), (4, 4))
+    signs = torch.tensor([1, -1, 1, -1], dtype=torch.float64).reshape(4, 1)
+
+    def fn(u, v):
+        return (signs * u * v.roll(-2, 0)).sum()
+    return tape, w, y, fn, tape.bilinear(fn, w, y, (), moment=(d,))
+
+
+def test_an_orthogonal_inits_cancellation_certifies_no_skip(monkeypatch):
+    """The union of the rows the operand is zero at gives W_0 . W_0 - W_1 . W_1 = 0 exactly (W W^T = I), and so do its
+    squares, though rows 0 and 1 give 1 and -1. `Tape._unread` certifies with a probe independent of the init, so no
+    row is skipped and the product is the one evaluating every slice."""
+    tape, w, y, fn, out = _orthogonal_rows_product()
+    h, coef = w.value.terms[0].coef, y.value.terms[0].coef
+    union = h * torch.tensor([1, 1, 0, 0], dtype=torch.float64).reshape(4, 1)
+    assert fn(union, coef) == 0 and fn(union * union, coef * coef) == 0
+    assert [float(fn(c.dense(), coef)) for c, _, _ in w.value.terms[0].parts()] == [1, -1, 0, 0]
+    sliced = tape._sliced(fn, w, y, ())
+    assert all(sliced(c, coef, False) is None for c, _, _ in w.value.terms[0].parts())
+    monkeypatch.setattr(Tape, "_sliced", lambda *args: None)
+    every = _orthogonal_rows_product()[-1]
+    assert out.value.terms.keys() == every.value.terms.keys()
+    for e in out.value.terms:
+        _same_term(out.value.terms[e], every.value.terms[e])
+
+
+def _readout_and_gather(shift: int):
+    """A readout x . W_v (keeping the vocabulary) and a gather tok @ W (its VJP into tok keeps it), the readout's
+    vocabulary rolled by ``shift``: values and every cotangent."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    tape = Tape(Layout(g, {"vocab": 6, "d": 1}, 4))
+    gen = torch.Generator().manual_seed(1)
+    w = _sliced_leaf(tape.layout, _views(6, 4)[0], vocab, d)
+    x = Node.leaf(Series.of(torch.randn(1, 2, 4, generator=gen, dtype=torch.float64)), ("B", "P", d), (1, 2, 4))
+    tok = Node.leaf(Series.of(torch.nn.functional.one_hot(torch.tensor([[1, 3]]), 6).double()), ("B", "P", vocab),
+                    (1, 2, 6))
+    logits = tape.bilinear(lambda ww, xx: (xx @ ww.T).roll(shift, -1), w, x, ("B", "P", vocab), moment=(d,))
+    h = tape.bilinear(lambda ww, tt: tt @ ww, w, tok, ("B", "P", d))
+    seeds = [(n, Series.of(torch.randn(n.shape, generator=gen, dtype=torch.float64))) for n in (logits, h)]
+    tape.backward(seeds)
+    return [logits.value, h.value] + [n.cotangent() for n in (w, x, tok)]
+
+
+@pytest.mark.parametrize("shift", [0, 1], ids=["aligned", "rolled"])
+def test_a_product_keeping_the_slices_dims_is_one_product_split_per_slice(shift, monkeypatch):
+    """A readout keeping the vocabulary (forward) and a gather's VJP into the one-hot tokens (backward) are each one
+    product at the whole init, split per slice by its coordinates (`Tape._split`: the parts are views of one result);
+    rolling the readout's vocabulary fails the certificate and evaluates per slice. Values and cotangents equal the
+    per-slice evaluation exactly."""
+    certified, split = [], Tape._split
+
+    def spy(*args):
+        out = split(*args)
+        certified.append(out is not None)
+        return out
+    monkeypatch.setattr(Tape, "_split", spy)
+    values = _readout_and_gather(shift)
+    assert certified.count(True) == (4 if shift == 0 else 2)
+    monkeypatch.setattr(Tape, "_split", lambda *args: None)
+    for a, b in zip(values, _readout_and_gather(shift)):
+        assert a.terms.keys() == b.terms.keys()
+        for e in a.terms:
+            _same_term(a.terms[e], b.terms[e])
+
+
+def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
+    """A pointwise map that is zero at zero, of views of the same slices, is a view of the map of the whole value
+    (computed once per map); one that is not (x + 1), or of different slices, runs on the masked copies. An integer
+    sum reads per-slice totals; equal scalars of different types (2, 2.0, True) key apart. Each equals the op on the masked copies."""
+    from tensor_engine.tp.series import SliceView
+    _, views, copies = _views(5, 3)
+    (v, _), (u, _), (c, _), (cu, _) = views[2], views[3], copies[2], copies[3]
+    for op in (lambda t: t * 2.0, lambda t: t.abs().sqrt(), lambda t: t > 0, lambda t: t.clamp_min(0)):
+        out = op(v)
+        assert isinstance(out, SliceView) and torch.equal(out.dense(), op(c))
+    assert op(v).slices is op(views[4][0]).slices
+    for out, want in ((v + 1, c + 1), (v * u, c * cu)):
+        assert not isinstance(out, SliceView) and torch.equal(out, want)
+    assert int((v > 0).sum()) == int((c > 0).sum())
+    for scalar in (2, 2.0, True):       # equal scalars, different results: separate cache entries
+        out, want = (v > 0) * scalar, (c > 0) * scalar
+        assert out.dtype == want.dtype and torch.equal(out.dense(), want)
+
+
+def test_parities_of_many_slices_hash_apart():
+    """One source's bit is 2^i, which an int hashes mod 2^61 - 1: slice parities would share 61 hashes and a term of
+    K slices cost O(K^2) lookups (`Parity.__hash__` hashes the bits instead)."""
+    parities = [par_mul(source("H"), source(f"H[{i}]")) for i in range(610)]
+    assert len({hash(p) for p in parities}) == 610
+
+
+_VOCABULARY_SCRIPT = """
+import resource, sys, torch
+from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.series import SliceView
+torch.set_num_threads(1)        # small ops: thread wake-ups dominate
+rows = int(sys.argv[1])
+g = Graph()
+vocab, d, c = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
+g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h"), c, "head"))
+der = derive_for(g, SGD)
+model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1, "classes": 2})
+trace = model.train(torch.tensor([[0, rows - 1]]), torch.tensor([[1, 0]]), 1)
+init = [c for t in model.param_init["E__0"].terms.values() for c, _, _ in t.parts()]
+assert len(init) == rows and all(isinstance(c, SliceView) and c.slices.value is init[0].slices.value for c in init)
+series = [v for step in trace.values + trace.grads for v in step.values()] + [model.params["E__0"].value]
+parts = [(c, p) for v in series for t in v.terms.values() for c, p, _ in t.parts()]
+views = [c for c, _ in parts if isinstance(c, SliceView)]
+assert len(views) >= rows and all(c.data_ptr() == 0 for c in views + init)
+assert trace.values[1][("h", 0)].lead == 0 and ("update", 1, "E__0") not in trace.refused
+masks = {id(p): sys.getsizeof(p.odd) + sys.getsizeof(p.mixed) for _, p in parts}
+print(sum(masks.values()), resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+"""
+
+
+@pytest.mark.slow
+def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
+    """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
+    part a view of one weight (`series.SliceView`, no storage of its own), the step's products split per row from one
+    product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak
+    RSS over the 64-row run grows linearly in the rows: per row at most twice what it is at 8192 and 16384 rows (RSS
+    slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio."""
+    import subprocess
+    import sys
+
+    def run(rows):
+        out = subprocess.run([sys.executable, "-c", _VOCABULARY_SCRIPT, str(rows)], capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr[-2000:]
+        return [int(x) for x in out.stdout.split()[-2:]]
+    base = run(64)[1]
+
+    def per_row(rows):
+        masks, peak = run(rows)
+        return (peak - base - masks) / rows
+    small = max(per_row(8192), per_row(16384))
+    assert 0 < per_row(50257) <= 2 * small
+
+
 def test_a_momentum_no_transform_takes_is_refused():
     """`LimitModel(momentum=...)` under SGD (its heavy ball runs betas[0]) set nothing: refused, not ignored."""
     from tensor_engine import SGD, derive_for, parameterize

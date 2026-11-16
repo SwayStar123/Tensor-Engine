@@ -135,7 +135,7 @@ class Resolution:
         sum keeps: the others are within the summation's roundoff bound eps * terms * sum |x| <= eps * terms *
         sqrt(terms * second) of zero, an exact zero (a centred tensor's sum), counted per tensor ``name``."""
         mask = total.abs() > torch.finfo(total.dtype).eps * terms * (terms * second.clamp_min(0)).sqrt()
-        zeroed = int((~mask).sum())
+        zeroed = mask.numel() - int(mask.sum())
         if zeroed:
             self.roundoff[name] = self.roundoff.get(name, 0) + zeroed
         return mask

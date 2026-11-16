@@ -69,10 +69,11 @@ class Parity(Mapping):
     names (`bitmask.Registry`). A deep network's tensors carry O(depth) sources each, so the algebra below is word
     arithmetic rather than a walk over them. Built from any such mapping by `of`; equal to any mapping of the same entries
     (safe for hashing: a dict is unhashable); pickled by its entries."""
-    __slots__ = ("odd", "mixed")
+    __slots__ = ("odd", "mixed", "_hash")
 
     def __init__(self, odd: int = 0, mixed: int = 0):
         self.odd, self.mixed = odd, mixed
+        self._hash = None
 
     @staticmethod
     def of(p: Mapping) -> "Parity":
@@ -101,7 +102,11 @@ class Parity(Mapping):
         return dict(self) == dict(other) if isinstance(other, Mapping) else NotImplemented
 
     def __hash__(self) -> int:
-        return hash((self.odd, self.mixed))
+        """Of the masks' bytes, cached: an int hashes mod 2^61 - 1, so slice bits would collide every 61 (a collision
+        only costs lookups: equality decides)."""
+        if self._hash is None:
+            self._hash = hash(tuple(m.to_bytes((m.bit_length() + 7) // 8, "little") for m in (self.odd, self.mixed)))
+        return self._hash
 
     def __reduce__(self):
         return Parity.of, (dict(self),)
