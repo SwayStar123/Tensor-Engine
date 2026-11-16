@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
+
+`validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
+`qkv.bias`: coordinates 8–15 of 24 (the key slice) are exactly zero at every seed, above the float rounding witness.
+A key bias adds q·b_k to every score of a row, which softmax removes, so its gradient is structurally zero for every
+input. The engine states dense support for the whole fused bias; its batch-law, range and onset reads count those
+coordinates as receiving signal. Not yet resolved in theory: per-slice gradient support of a fused parameter.
 ## 2026-11-16 — Any sum into no growing dim dilutes its reads, not only a contract
 
 The same score summed as `(q * k).sum(-1)` read k undiluted (derived 1 vs executed 0.49): dilution lived in

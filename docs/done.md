@@ -1,4 +1,11 @@
 # Done
+- **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
+  `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
+  law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
+  `uniform_ids` (collision count, Monte-Carlo null, declared data), `spread_attention` (row score variance against the
+  derived score scale), `use_sum_noncancellation` (sign-flip null, declared data and loss). Each checked part's
+  remainder is a `Stated.remainder` stated beside it. Declared P_eff stays stated: a `Mono` has no base-build value.
+  Reach: checked 30 → 307; unchecked 8182 → 8493 (four remainders added, data-gated checks unmeasured).
 - **Dilution from the sum, not the primitive (O16 fix, 2026-11-16).** Every op summing over growing dims into no growing
   dim dilutes its reads (`provenance.summed_reads`), not through a fixed-size norm; `DILUTED_READS` only where the
   engine's own `init_coherent` reading rests on it.

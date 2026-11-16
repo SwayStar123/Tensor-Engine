@@ -264,7 +264,8 @@ ASSUMPTION_DISPOSITIONS = {
     "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
-    "use-sum noncancellation": "conditional modelling assumption — a parameter's gradients can cancel across its uses",
+    "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
+    "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
@@ -411,7 +412,8 @@ ASSUMPTION_DISPOSITIONS = {
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
-    "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
+    "bounded radial share": "checked at init on the sampled statistics of the base build (`validate.bounded_radial_share`) — what follows a norm may read only its output's magnitude",
+    "bounded radial share beyond the sample": "conditional modelling assumption — the radial component depends on the current input and update, along the scaling axes and in training",
     "bounded centred share": "conditional modelling assumption — a centred norm's backward annihilates the constant direction and shrinks the output's to its eps scale (layer_norm_backward); the cotangent's share there depends on the consumers and the current input, at init it is ~2/n for a pairwise uncorrelated cotangent (layer_norm_backward_lower_init)",
     "crossed-fan inits held": "decided, never stated (`Derivation.decided`) — bounded: a held crossed-fan init is an `assumptions.NotMaximal` below its joint stable bound (`solve._crossed_init_held`), failed where not below it",
     "grown update operator": "decided, never stated (`Derivation.decided`) — derived where a grown map's tested gain reaches the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) or its transform's history-wide operator bound is within it, failed where its gain is below the floor; otherwise stated per structure (the grown update operator: sign, independent, fractional coherence readings)",
@@ -644,7 +646,8 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian score moment regime": "conditional regime — lambda <= s_0 and head_dim > 32 s_0 eventually; "
                                     "not checked from exponents or base constants, and not proved by the "
                                     "bounded-score Lean theorem",
-    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
+    "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
+    "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
@@ -789,7 +792,8 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded partial sums": "conditional modelling assumption — partial sums no larger than the result (true for nonnegative uncentred products), first order in u K",
     "dominant weight part": "conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts",
     "filtered step RMS": "conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated",
-    "dense gradient support": "conditional structural assumption, not derived — every coordinate of a parameter whose primitives declare full (or a lookup's column) gradient support gets gradient signal (no structural zero in what its applications pair it with, or in its downstream reads); read by the batch law, the range rows and compounding's flush and eps onsets",
+    "dense gradient support": "checked at init on the base build (`validate.dense_gradient_support`) — a coordinate the graph zeroes structurally gets no gradient signal",
+    "dense gradient support beyond the sample": "conditional structural assumption, not derived — every coordinate of a parameter whose primitives declare full (or a lookup's column) gradient support gets gradient signal on the user's data and at every size (no structural zero in what its applications pair it with, or in its downstream reads); read by the batch law, the range rows and compounding's flush and eps onsets",
     "gaussian entries": "conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents",
     "instantaneous second moment": "conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited",
     "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
@@ -814,7 +818,7 @@ ASSUMPTION_DISPOSITIONS = {
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
-    "uniform ids": "conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
+    "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
 }
 
@@ -890,8 +894,8 @@ RESEARCH_AREA_REASONS = {
                    "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
     "SpreadAttention": ("deterministic cores of P42/P49 on the executed softmax: repeated-key spread supports "
                         "only the aggregate/key-count reading; derivative noncancellation is a consequence of "
-                        "`spread attention`; score comparison and concentration transfer limit bounds, "
-                        "no rule computes from them"),
+                        "`spread attention beyond the sample`; score comparison and concentration transfer "
+                        "limit bounds, no rule computes from them"),
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",

@@ -66,7 +66,7 @@ from ..errors import LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated, beside)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -292,7 +292,8 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
     ``ties`` and ``stated``; every slot without a degree is pinned."""
     present = slots(op)
     pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
-    return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties), stated or {})
+    return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties),
+                     {s: beside(found) for s, found in (stated or {}).items()})
 
 
 @dataclass(frozen=True)
@@ -459,8 +460,13 @@ class Primitive:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
-        or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
+        """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
+        remainder beside it (`assumptions.beside`)."""
+        return beside(self.own_stated(op, assumptions))
+
+    def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+        """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
+        the kind), and `count_rate_stated`."""
         return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
@@ -488,6 +494,12 @@ class Primitive:
         epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
         where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
         needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
+        return None
+
+    def tangential_fraction(self, op: Op, use) -> tuple | None:
+        """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
+        |u orthogonal to the input| / |u|, u the gain times the output gradient, in float64: 1 for a zero input, NaN
+        for a zero u; the entries per statistic); None for an op stating none."""
         return None
 
     def floored(self, op: Op) -> bool | None:

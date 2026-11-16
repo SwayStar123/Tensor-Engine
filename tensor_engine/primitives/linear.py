@@ -219,7 +219,7 @@ class Linear(Primitive):
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],

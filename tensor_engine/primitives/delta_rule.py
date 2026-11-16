@@ -345,7 +345,7 @@ class DeltaRule(Primitive):
 
     sums = Sums.DECLARED
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         decay = "decay" in op.attrs["slots"]
         channels = decay and semantics.condition(CHANNEL_DECAY, op)
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)

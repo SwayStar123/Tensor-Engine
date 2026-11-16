@@ -167,7 +167,9 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"norm_eps_dominance": ("norm eps dominance",)}
+CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
+          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
+          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -221,7 +223,8 @@ class Stated:
     ``gradient_rank``: it is a premise on the gradient's rank or spectrum (what a flat update's operator reads,
     `solve._descriptor_operators`); not part of its identity. ``counted_rank``: it premises the gradient's counted
     rank itself, so a flat step reading that rank adds no counted-rank premise (`calculus.with_rank_premise`); not
-    part of its identity.
+    part of its identity. ``remainder``: what it leaves to another statement (a check's base-build part leaves other
+    sizes, rows and training), stated beside it wherever it is stated (`beside`); not part of its identity.
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
@@ -234,6 +237,7 @@ class Stated:
     rise: Callable | None = field(default=None, compare=False, repr=False)
     gradient_rank: bool = field(default=False, compare=False, repr=False)
     counted_rank: bool = field(default=False, compare=False, repr=False)
+    remainder: Stated | None = field(default=None, compare=False, repr=False)
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None
@@ -273,6 +277,16 @@ class Stated:
         scale cap, is no derived result)."""
         return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
                                        f"{type(error).__name__}: {error}")
+
+
+def beside(items: tuple) -> tuple:
+    """``items`` with each statement's `Stated.remainder` right after it, where not already stated."""
+    out = []
+    for item in items:
+        out.append(item)
+        if isinstance(item, Stated) and item.remainder is not None and item.remainder not in (*items, *out):
+            out.append(item.remainder)
+    return tuple(out)
 
 
 class Decision(Choice):
@@ -861,14 +875,22 @@ PATH_CURVATURE = Stated(
     "most the cross block.")
 
 # What reads a parameter's declared gradient support (full, or a lookup's columns) rests on (`param_geometry`).
+DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE = Stated(
+    "dense gradient support beyond the sample",
+    "Every coordinate of the parameter's gradient (for a column lookup, every coordinate of the columns it reads) "
+    "receives signal on the user's data and at every size: the data's inputs have no always-zero coordinate, and no "
+    "coordinate of what its declared applications pair it with is structurally zero (the input a weight or gain "
+    "multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it is added to) "
+    "beyond the base build, and its outputs' downstream reads cover every coordinate. Not derived: that needs "
+    "per-coordinate structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads "
+    "neither). Read by the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.")
 DENSE_GRADIENT_SUPPORT = Stated(
     "dense gradient support",
-    "Every coordinate of the parameter's gradient (for a column lookup, every coordinate of the columns it reads) "
-    "receives signal: no coordinate of what its declared applications pair it with is structurally zero (the input a "
-    "weight or gain multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it "
-    "is added to), and its outputs' downstream reads cover every coordinate. Not derived: that needs per-coordinate "
-    "structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads neither). Read by "
-    "the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.")
+    "at init on the base build, no coordinate of the parameter's gradient (for a column lookup, of the columns its "
+    "ids reach) is structurally zero through the graph: on inputs with no exactly zero entry, each is nonzero beyond "
+    "its rounding at some seed.",
+    check="dense_gradient_support",
+    remainder=DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE)
 
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
@@ -1132,14 +1154,23 @@ TESTED_USE_NONCANCELLATION = Stated(
     special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
 
+# Stated per parameter by `solve._use_sum_stated`.
+USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
+    "use-sum noncancellation beyond the sample",
+    "A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, "
+    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's, at the base build, along the "
+    "scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' "
+    "sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of "
+    "2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. "
+    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound.")
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
-    "A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, "
-    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's: `rules.param_activation` reads "
-    "the mean's coherent part as one use's, so the uses' sum grows as the count. This is a premise on the mean, not on "
-    "a nonzero sum (a sum of norm 2 over T uses is a mean of 2/T of one's). It keeps the coherent part c of "
-    "`TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law assumption: a degenerate data law "
-    "cancels it, so the derived step is a bound.")
+    "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
+    "within each example (positions, broadcast copies and ops, pooled) are positively aligned beyond independent "
+    "sign-symmetric contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 exceeds its sign-flip null. Short-range "
+    "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
+    check="use_sum_noncancellation",
+    remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
 
 
 BALANCED_EXPOSURE = Stated(
@@ -1306,13 +1337,14 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")
-SPREAD_ATTENTION = Stated(
-    "spread attention",
+SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
+    "spread attention beyond the sample",
     "K_eff = 1 / sum_k p_k^2 is Theta(keys) supports only the aggregate reading (weights ~1/keys on average). The "
     "per-entry readings, weights -keys and the softmax derivative v - keys (the softmax and sink_softmax rules), need "
     "every weight in [a/keys, b/keys] with a, b > 0 fixed, i.e. a score range bounded independently of the scaling "
-    "axes; the derivative's lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v| with "
-    "eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings "
+    "axes (at init 2M bounds every weight in [e^-2M / keys, e^2M / keys], claims.SOFTMAX_UNIFORM_INIT), at every "
+    "size and row; the derivative's lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= "
+    "eps |v| with eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings "
     "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
     "Training over a growing key count need not preserve it. In P49/P42's setting (one head, iid N(0,1) "
     "initialization, averaged-loss score-rate exponent beta > 0), for ordinary attention on frozen tokens under "
@@ -1324,6 +1356,13 @@ SPREAD_ATTENTION = Stated(
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
                  "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
+SPREAD_ATTENTION = Stated(
+    "spread attention",
+    "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
+    "is at most the derivation's predicted score mean square in expectation over the init draw (a one-sided bound "
+    "over seeds at the check's level), and every unmasked score is finite.",
+    check="spread_attention",
+    remainder=SPREAD_ATTENTION_BEYOND_SAMPLE)
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
@@ -1439,17 +1478,17 @@ LOADED_TABLE_ENTRIES = Stated(
 
 # Stated by every op dividing by sqrt(moment + eps), on every read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms); the eps
 # crossovers (`solve._eps_crossovers`) place where it stops along an axis (findings 2026-11-09).
+NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
+    "norm eps dominance beyond the sample",
+    "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
+    "least epsilon: an input's change does not cancel its init part below it.")
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
     "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
     "epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled "
     "structurally.",
-    check="norm_eps_dominance")
-# Its remainder, stated beside it by the same ops (`Primitive.stated`; not in `assumes`, read by the init certificates)
-NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
-    "norm eps dominance beyond the sample",
-    "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
-    "least epsilon: an input's change does not cancel its init part below it.")
+    check="norm_eps_dominance",
+    remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",
@@ -1514,11 +1553,19 @@ LAYER_NORM_UNCORRELATED = Stated(
     "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
     consequence=("centred_mean_square",))
 
+# Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.
+BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
+    "bounded radial share beyond the sample",
+    "the output gradient's radial share stays below a constant c < 1 along the scaling axes and in training, so the "
+    "input gradient is the output gradient times the gain over the input's RMS (exact in exponent); a consumer reading "
+    "the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable")
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
-    "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
-    "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
-    "its direction (a loss on it) breaks this: over-estimate, stable")
+    "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "
+    "orthogonal to the normalised input exceeds the rounding floor (what follows reads the output's direction, not only "
+    "its magnitude).",
+    check="bounded_radial_share",
+    remainder=BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE)
 
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
@@ -1578,7 +1625,8 @@ UNIFORM_IDS = Stated(
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained")
+    "bounds the safe size from above only for a K that is attained",
+    check="uniform_ids")
 
 
 INDEPENDENT_TOKENS = Stated(
