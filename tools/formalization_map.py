@@ -356,8 +356,9 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-memory mean-dominated response": ("conditional transfer regime — the delta method at a dominant filtered "
                                              "mean, an exponent reading over the stated dominance range; not proved"),
     "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for some noise laws (2x2 "
-                                              "enclosures); isotropic case by Schur plus a Lean trace bound; checked "
-                                              "at the base shape by `validate.mean_susceptibility`"),
+                                              "enclosures); isotropic noise: tr J > 0 in Lean, J = jI (hence J ≻ 0) "
+                                              "by Schur on paper only; checked at the base shape by "
+                                              "`validate.mean_susceptibility`"),
     "positive normalised-step susceptibility": ("conditional modelling assumption — not proved for any law; checked "
                                                 "at the base shape by `validate.mean_susceptibility`"),
     "normalised manifold step not shown monotone": ("not an assumption: it records that no monotonicity is derived "
@@ -892,7 +893,8 @@ RESEARCH_AREA_REASONS = {
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
     "LrTransfer": "learning-rate-transfer theory for one executed network; the engine's rules are tied to it only by tests/test_learning_rate_transfer_instance.py, not by a rule computing from the claim",
-    "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
+    "PostFilter": ("post-filter clock research (todo P0.11); the Muon scale covariance and susceptibility trace are "
+                   "cited by the quintic's susceptibility premise, no rule computes from them"),
     "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),

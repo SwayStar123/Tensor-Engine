@@ -66,8 +66,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     sphere step in `validate.mean_susceptibility` (needs the stationary second moment), and Muon / sphere steps with
     the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance).
     `validate.mean_susceptibility` above 256 entries searches a 32-dim subspace, blind to a low-dimensional bad
-    ray (a 24x24 one confirmed): a matrix-free λ_min estimate. Explain the MUON preset's (momentum 0.95) fuzzer fixed_tokens slope, 0.733 against 0.5 at K0 = 128 (shrinking
-    with K0: a transient near its 20-step memory?).
+    ray (a 24x24 one confirmed): a matrix-free λ_min estimate. Finite K: the fast-state limit's O(1/((1 − μ)K))
+    correction is on paper, its lr constant not derived and the break-it grid too short (three K0) to confirm the
+    order; formalise it and run more K0 at A/σ well below the filter's dominance (findings 2026-11-15).
   - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
     shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
     (110), spread attention (100), declared P_eff (99).

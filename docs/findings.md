@@ -92,8 +92,10 @@ bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4)
 The sign change is the quintic's: it is not monotone, the exact polar factor (an `Orthogonal` option) is
 ([monotone](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)),
 and no band of singular values makes it monotone. Fixed-memory Muon and HyperP derive √(B/D) under a stated premise
-J ≻ 0 that `validate.mean_susceptibility` checks at the base shape; executed transfer holds at momentum 0.5, the MUON
-preset's fixed_tokens slope does not yet (0.73 against ½); with the mean dominant only entrywise fixed readouts derive
+J ≻ 0 that `validate.mean_susceptibility` checks at the base shape (Lean: tr J > 0 for isotropic noise; J = jI there
+is paper-only); executed transfer holds at momentum 0.5 and 0.95 (K0 = 2048); the fast-state limit needs (1 − μ)K ≫ 1,
+its correction O(1/((1 − μ)K)), consistent with the MUON preset's 0.73 at K0 = 128; with the mean dominant only
+entrywise fixed readouts derive
 ([findings_log](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)).
 
 The Lean master theorems hold almost surely (O(n⁻²)) and at an n^-1/2 rate ([a.s.](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs), [rates](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)), but

@@ -148,19 +148,13 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     premise=Stated(
         "positive Newton-Schulz susceptibility",
         "The executed quintic's mean susceptibility J = E DNS(M) under the Gaussian law of the filtered momentum M at "
-        "the base shape is positive definite. Proved for isotropic noise: NS commutes with M -> Q1 M Q2 (orthogonal "
-        "Q1, Q2), whose action on matrices is absolutely irreducible, so J = jI (Schur), and tr J > 0 (claim "
-        "post_filter_muon_susceptibility_trace); on paper at eps = 0 for ||Sigma / lambda_min(Sigma) - I||_F < 1.36 / "
-        "(sqrt(6) 1.21 sqrt(min(m, n)) sqrt(mn + 1)) (findings 2026-10-31); for independent-entry and Kronecker Sigma J is "
-        "diagonal (sign flips) with positive entries in every case tried (24 shapes, not proved: pro prompt P59). "
-        "False in general: a 2x2 law Sigma = "
-        "vec(I) vec(I)^T / 2 + delta I has a negative eigenvalue at small delta and eps (interval enclosures, findings "
-        "2026-10-31). NS is "
-        "0-homogeneous with eps co-scaled (claim post_filter_muon_scale), so at a fixed shape J scales as the inverse "
-        "noise and its sign does not move along batch and duration. Checked at the base shape by "
-        "`validate.mean_susceptibility`. Executed under isotropic noise, momentum 0.5 transfers on both paths; at "
-        "momentum 0.95 the optimal lr's slope at fixed tokens reads 0.73 against 1/2 at 128 base steps (open, findings "
-        "2026-11-15).",
+        "the base shape is positive definite. Proved: under isotropic Gaussian M (iid entries) only "
+        "tr J > 0 (claim post_filter_muon_susceptibility_trace; J = jI there, hence J positive definite, is a Schur "
+        "argument on paper); "
+        "NS is 0-homogeneous with eps co-scaled (claim post_filter_muon_scale), so at a fixed shape J's sign does not "
+        "move along batch and duration. Checked at the base shape by `validate.mean_susceptibility`. False in general: "
+        "the 2x2 law Sigma = vec(I) vec(I)^T / 2 + delta I has a negative eigenvalue at small delta and eps (interval "
+        "enclosures, findings 2026-10-31).",
         special_cases=("post_filter_muon_susceptibility_trace",), check="mean_susceptibility"))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",

@@ -98,7 +98,8 @@ MUON_ODD = Claim(
 
 MUON_SCALE = Claim(
     name="post_filter_muon_scale",
-    used_by="not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input)",
+    used_by=("newton_schulz.QUINTIC_MONOTONICITY (its premise: J's sign does not move along batch and duration at a "
+             "fixed shape, `Ops.orthogonalise` being 0-homogeneous with eps co-scaled); no rule computes from it"),
     statement=("For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: "
                "orthogonalise(c g, c eps) = orthogonalise(g, eps). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the "
                "Lean op returns 0 where torch returns NaN."),
@@ -127,7 +128,7 @@ MUON_ZERO_MEAN = Claim(
 MUON_DESCENT_MEAN = Claim(
     name="post_filter_muon_descent_mean",
     used_by=("not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` "
-             "(tr J > 0 for the trace of Muon's susceptibility under isotropic noise)"),
+             "(tr J > 0 for Muon's mean susceptibility J under iid Gaussian noise)"),
     statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), <G, orthogonalise(G)> and "
                "‖G‖_F²/(‖G‖_F + eps) are integrable and E<G, orthogonalise(G)> ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] > 0. "
                "The pointwise inequality holds for every G (Capture.orthogonalise_descent); the Gaussian law supplies "
@@ -147,9 +148,9 @@ MUON_DESCENT_MEAN = Claim(
 
 MUON_SUSCEPTIBILITY_TRACE = Claim(
     name="post_filter_muon_susceptibility_trace",
-    used_by=("not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for the trace of "
-             "Muon's susceptibility (tr J) under isotropic noise (docs/research/adam_sde_theorem.md, Muon section 3; "
-             "the isotropy of J itself, J = jI, is paper-only), whence tr J > 0"),
+    used_by=("newton_schulz.QUINTIC_MONOTONICITY (a special case of its premise J ≻ 0: under iid Gaussian noise "
+             "tr J = E<G, orthogonalise(G)>/v > 0; only the trace is proved, J = jI there (hence J ≻ 0) is a Schur "
+             "argument on paper, docs/research/adam_sde_theorem.md Muon section 3); no rule computes from it"),
     statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response "
                "tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0 with derivative "
                "E[G_ij orthogonalise(G)_ij]/v (Gaussian shift), these derivatives sum to "
