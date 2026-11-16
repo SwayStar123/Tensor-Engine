@@ -1,19 +1,25 @@
 """Fixed-memory Muon's weak-force batch / duration schedule, executed by the shipped `EngineOptimizer`.
 
-`sde.schedule(Orthogonal(), TrainingScale.weak_force())` derives lr ~ (B/D)^1/2 over D/B steps. On the fuzzer's frozen
-isotropic matrix quadratic (`experiments.fuzz.quadratic`: g = c_D (W - W*) + sigma xi, xi iid Gaussian, a step the
-mean of B samples, c_D ~ D^-1/2 at a fixed |W0 - W*|) the derived rule predicts the law of the final normalised loss
+`sde.schedule(Orthogonal(), training)` derives lr ~ (B/D)^1/2 over D/B steps. On the fuzzer's frozen isotropic matrix
+quadratic (`experiments.fuzz.quadratic`: g = c_D (W - W*) + sigma xi, xi iid Gaussian, a step the mean of B samples,
+c_D ~ D^-1/2 at a fixed |W0 - W*|) the derived rule predicts the law of the final normalised loss
 |W_T - W*|^2 / |W0 - W*|^2 to be the same at every (B, D). Statistic per scale: z of the mean and of the log spread of
 the log final loss against the base point, its null the base point rerun on independent seed streams. Controls: lr
 ~ B/D, constant lr, and the derived lr on a fixed curvature (off the iso-horizon family the engine refuses).
 
-Run: python -m experiments.muon_batch_duration [--seed-sets N]
+Two setups (`SETUPS`, by momentum): 0.5, and the MUON preset's 0.95 at K0 = 2048 base steps (its filter's memory
+1/(1 - mu) = 20 steps; the stationary-response limit's correction is O(1/((1 - mu) K)), findings 2026-11-15).
+
+Run: python -m experiments.muon_batch_duration [--seed-sets N] [--momentum MU]
 """
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import functools
 import math
+from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 import sys
 
@@ -24,43 +30,80 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments.fuzz.quadratic import Condition, Quadratic, losses, render
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain, Orthogonal
-from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.sde import ScheduleExponents, TrainingScale, schedule
 
-CHAIN = Chain(Orthogonal(momentum=0.5))     # fixed memory; a 2-step momentum keeps K >> memory at every scale
-FORCE = Quadratic()                         # 8 x 8, isotropic curvature ~ D^-1/2 and Gaussian noise
-FIXED = Quadratic(scaling="fixed")          # the same quadratic off the iso-horizon family
-BASE = Condition(4, 64)                     # past the isotropic finite-K transient (anisotropic noise: K0 >= 256)
-LR0_LOG2 = -3                               # base lr 2^-3, set before the family was run
 SEEDS = 32                                  # stacked seeds per run
-SCALES = ((1, 4), (1, 16), (4, 16), (16, 16))  # (B, D) over the base: D at fixed B, then B at fixed D; D/B 1..16
 THRESHOLD = 4.0                             # |z| above which a scale breaks invariance (chosen before any run)
 NULL_PAIRS = 8                              # independent base-vs-base pairs calibrating the statistic
-SCHEDULE = schedule(CHAIN.transform, TrainingScale.weak_force())
 CONTROLS = {"lr ~ B/D": Mono.of(batch=1, tokens=-1), "constant lr": Mono()}
+ARMS = ("rule", *CONTROLS, "fixed curvature")
 
 
-def conditions() -> tuple[Condition, ...]:
-    """The scaled family; each run's steps are the schedule's `steps` rendered at its (B, D)."""
-    result = []
-    for b, d in SCALES:
-        steps = BASE.steps * SCHEDULE.steps.value({"batch": b, "tokens": d})
-        if steps != round(steps):
-            raise ValueError(f"scale {(b, d)} renders {steps} steps")
-        result.append(Condition(BASE.batch * b, round(steps)))
-    return tuple(result)
+@dataclass(frozen=True)
+class Setup:
+    """A fixed-memory Muon run family: ``quad`` (curvature ~ D^-1/2, the iso-horizon family), its ``base`` point,
+    the ``scales`` (B, D) over the base, and the base lr 2^``lr0_log2``."""
+    momentum: float
+    quad: Quadratic
+    base: Condition
+    scales: tuple[tuple[Fraction, Fraction], ...]
+    lr0_log2: int
+
+    @property
+    def chain(self) -> Chain:
+        return Chain(Orthogonal(momentum=self.momentum))
+
+    @property
+    def fixed(self) -> Quadratic:
+        """The same quadratic off the iso-horizon family."""
+        return dataclasses.replace(self.quad, scaling="fixed")
+
+    def conditions(self) -> tuple[Condition, ...]:
+        """The scaled family; each run's steps are D/B."""
+        result = []
+        for b, d in self.scales:
+            batch, tokens = self.base.batch * b, self.base.tokens * d
+            if batch != round(batch) or tokens % batch:
+                raise ValueError(f"scale {(b, d)} renders batch {batch}, steps {tokens / batch}")
+            result.append(Condition(round(batch), round(tokens / batch)))
+        return tuple(result)
+
+    @functools.cached_property
+    def training(self) -> TrainingScale:
+        return self.quad.training((self.base, *self.conditions()), self.base)
+
+    @functools.cached_property
+    def schedule(self) -> ScheduleExponents:
+        """The engine's derivation at this family's own TrainingScale."""
+        return schedule(self.chain.transform, self.training)
+
+    def filtered_ratio(self) -> float:
+        """The largest filtered A/sigma over the family's points: the per-step A/sigma (the quadratic's base-point
+        ratio per sample, c_D ~ D^-1/2, noise ~ B^-1/2) times the executed filter's |sum h| / sqrt(sum h^2)."""
+        filt = self.chain.transform.momentum_filter((self.momentum, 0.0))
+        gain = abs(filt.dc_gain) / math.sqrt(filt.power_sum(2))
+        return gain * max(self.quad.ratio * math.sqrt(c.batch * self.base.tokens / c.tokens)
+                          for c in (self.base, *self.conditions()))
 
 
-TRAINING = FORCE.training((BASE, *conditions()), BASE)
+SETUPS = {
+    # 8 x 8, isotropic curvature ~ D^-1/2, Gaussian noise; past the isotropic finite-K transient (anisotropic noise:
+    # K0 >= 256); base lr 2^-3, set before the family was run
+    0.5: Setup(0.5, Quadratic(), Condition(4, 64), ((1, 4), (1, 16), (4, 16), (16, 16)), -3),
+    # mean-to-noise per sample 0.025: noise-dominated after the filter at every point (`filtered_ratio`); D at fixed
+    # B, then B at fixed D, D/B x4; base lr 2^-7, the break-it grid's held-out optimum at K0 = 2048 (2^-6.8)
+    0.95: Setup(0.95, Quadratic(ratio=0.025), Condition(4, 2048), ((1, 4), (Fraction(1, 4), 1)), -7),
+}
 
 
 @functools.cache
-def log_losses(arm: str, condition: Condition, seed: int) -> np.ndarray:
+def log_losses(setup: Setup, arm: str, condition: Condition, seed: int) -> np.ndarray:
     """Log final normalised losses of ``SEEDS`` shipped runs; ``arm``: "rule", a `CONTROLS` key or "fixed curvature"."""
-    lr = render(CHAIN, FORCE, BASE, BASE, TRAINING).rule.lr
+    lr = render(setup.chain, setup.quad, setup.base, setup.base, setup.training).rule.lr
     mutant = {"lr": CONTROLS[arm] - lr} if arm in CONTROLS else None
-    quad = FIXED if arm == "fixed curvature" else FORCE
-    rendered = render(CHAIN, FORCE, condition, BASE, TRAINING, mutant=mutant)
-    return np.log(losses(rendered, quad, condition, BASE, "lr", [LR0_LOG2], SEEDS, seed)[0])
+    quad = setup.fixed if arm == "fixed curvature" else setup.quad
+    rendered = render(setup.chain, setup.quad, condition, setup.base, setup.training, mutant=mutant)
+    return np.log(losses(rendered, quad, condition, setup.base, "lr", [setup.lr0_log2], SEEDS, seed)[0])
 
 
 def _log_sd_variance(x: np.ndarray) -> float:
@@ -76,53 +119,53 @@ def z_scores(x: np.ndarray, y: np.ndarray) -> tuple[float, float]:
     return float(mean), float(spread)
 
 
-def null_z(seed_set: int = 0) -> list[tuple[float, float]]:
+def null_z(setup: Setup, seed_set: int = 0) -> list[tuple[float, float]]:
     """The statistic on ``NULL_PAIRS`` disjoint pairs of base runs from independent seed streams."""
     first = 1000 * (seed_set + 1)
-    return [z_scores(log_losses("rule", BASE, first + 2 * i), log_losses("rule", BASE, first + 2 * i + 1))
-            for i in range(NULL_PAIRS)]
+    return [z_scores(log_losses(setup, "rule", setup.base, first + 2 * i),
+                     log_losses(setup, "rule", setup.base, first + 2 * i + 1)) for i in range(NULL_PAIRS)]
 
 
-def family_z(arm: str, seed_set: int = 0) -> list[tuple[float, float]]:
+def family_z(setup: Setup, arm: str, seed_set: int = 0) -> list[tuple[float, float]]:
     """The statistic at each scale of the family against the base point (one seed stream per seed set)."""
-    base = log_losses(arm, BASE, seed_set)
-    return [z_scores(log_losses(arm, condition, seed_set), base) for condition in conditions()]
+    base = log_losses(setup, arm, setup.base, seed_set)
+    return [z_scores(log_losses(setup, arm, condition, seed_set), base) for condition in setup.conditions()]
 
 
 def breaks(z: list[tuple[float, float]]) -> bool:
     return max(abs(value) for pair in z for value in pair) > THRESHOLD
 
 
-def drift_slope(arm: str, seed_set: int = 0) -> float:
+def drift_slope(setup: Setup, arm: str, seed_set: int = 0) -> float:
     """d (mean log final loss) / d log(D/B) over the base and the family (least squares)."""
-    points = (BASE, *conditions())
+    points = (setup.base, *setup.conditions())
     x = [math.log(c.steps) for c in points]
-    y = [log_losses(arm, c, seed_set).mean() for c in points]
+    y = [log_losses(setup, arm, c, seed_set).mean() for c in points]
     return float(np.polyfit(x, y, 1)[0])
-
-
-ARMS = ("rule", *CONTROLS, "fixed curvature")
 
 
 def main(argv=None) -> None:
     args = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     args.add_argument("--seed-sets", type=int, default=1)
-    seed_sets = args.parse_args(argv).seed_sets
-    print(f"schedule: lr {SCHEDULE.lr}, steps {SCHEDULE.steps}, decoupled decay {SCHEDULE.weight_decay_decoupled}")
-    for s in range(seed_sets):
-        null = null_z(s)
+    args.add_argument("--momentum", type=float, choices=sorted(SETUPS), default=0.5)
+    parsed = args.parse_args(argv)
+    setup = SETUPS[parsed.momentum]
+    print(f"schedule: lr {setup.schedule.lr}, steps {setup.schedule.steps}, decoupled decay "
+          f"{setup.schedule.weight_decay_decoupled}; largest filtered A/sigma {setup.filtered_ratio():.3f}")
+    for s in range(parsed.seed_sets):
+        null = null_z(setup, s)
         print(f"seed set {s}: null max |z| {max(abs(v) for p in null for v in p):.2f}, "
               f"mean z^2 {np.mean([p[0] ** 2 for p in null]):.2f} (mean), "
               f"{np.mean([p[1] ** 2 for p in null]):.2f} (spread)")
-        print("arm               " + "  ".join(f"B{c.batch}K{c.steps}".rjust(14) for c in conditions())
+        print("arm               " + "  ".join(f"B{c.batch}K{c.steps}".rjust(14) for c in setup.conditions())
               + "   slope  verdict")
         for arm in ARMS:
-            z = family_z(arm, s)
+            z = family_z(setup, arm, s)
             cells = "  ".join(f"{m:+6.1f}/{v:+6.1f}" for m, v in z)
             verdict = "breaks" if breaks(z) else "invariant"
-            print(f"{arm:17} {cells}  {drift_slope(arm, s):+.3f}  {verdict}")
-            means = "  ".join(f"{log_losses(arm, c, s).mean():14.3f}" for c in conditions())
-            print(f"  mean log loss   {means}  (base {log_losses(arm, BASE, s).mean():.3f})")
+            print(f"{arm:17} {cells}  {drift_slope(setup, arm, s):+.3f}  {verdict}")
+            means = "  ".join(f"{log_losses(setup, arm, c, s).mean():14.3f}" for c in setup.conditions())
+            print(f"  mean log loss   {means}  (base {log_losses(setup, arm, setup.base, s).mean():.3f})")
 
 
 if __name__ == "__main__":
