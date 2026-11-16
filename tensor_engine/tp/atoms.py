@@ -94,6 +94,7 @@ class Numbering:
         self.atoms: dict = {}
         self.kinked: set[int] = set()       # atoms whose coordinates are exactly zero with positive probability
         self.kinks = False                  # some map's derivative is 0 on an interval: backward zeros per unit
+        self.flat: set[int] = set()         # atoms constant across a row's features (phi(0) times the ones)
         self.one = self.atom(("1",))
         self.values: dict = {}
 
@@ -131,7 +132,10 @@ class Numbering:
         self.kinks |= act is not None and act.plateau
         kinked = zeros or any(a in self.kinked for a, _ in s)
         if not s:
-            return () if odd or act is not None and act.zero_at_zero else self.unit((tag, ()), kinked)
+            if odd or act is not None and act.zero_at_zero:
+                return ()
+            self.flat.add(self.atom((tag, ()), kinked))
+            return self.unit((tag, ()), kinked)
         scale = Fraction(1)
         if act is not None and act.scale == "homogeneous":
             scale, s = abs(s[0][1]), combine((1 / abs(s[0][1]), s))

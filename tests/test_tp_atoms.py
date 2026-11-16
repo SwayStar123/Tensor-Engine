@@ -40,16 +40,19 @@ def _mlp(fn: str | None = None, bias: bool = False) -> Graph:
     return g
 
 
-def _head(normed: bool) -> Graph:
-    """One causal attention head over the growing width (μP scores: uniform in the limit), then a readout: of the head
-    alone, or of a residual stream after a final RMSNorm."""
+def _head(normed: bool, layers: int = 1) -> Graph:
+    """``layers`` causal attention heads over the growing width (μP scores: uniform in the limit), then a readout: of
+    the last head alone, or of a residual stream after a final LayerNorm (and one between layers)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in), n, "embed")
-    s = g.contract(g.linear(h, n, "W_q"), g.linear(h, n, "W_k"), over=n, name="scores", scale=None,
-                   free_axes=("width",))
-    o = g.linear(g.attend(g.softmax(s, "probs"), g.linear(h, n, "W_v"), "attn"), n, "W_o")
-    g.loss(g.linear(g.norm(g.add(h, o, "res"), "ln_f") if normed else o, d_out, "unembed"))
+    for i in range(layers):
+        x = g.norm(h, f"ln{i}", kind="layer") if i else h
+        s = g.contract(g.linear(x, n, f"W_q{i}"), g.linear(x, n, f"W_k{i}"), over=n, name=f"scores{i}", scale=None,
+                       free_axes=("width",))
+        o = g.linear(g.attend(g.softmax(s, f"probs{i}"), g.linear(x, n, f"W_v{i}"), f"attn{i}"), n, f"W_o{i}")
+        h = g.add(h, o, f"res{i}") if normed else o
+    g.loss(g.linear(g.norm(h, "ln_f", kind="layer") if normed else h, d_out, "unembed"))
     return g
 
 
@@ -94,13 +97,15 @@ def test_the_declared_parities_hold_for_the_executed_activation(fn):
     assert not torch.allclose(torch.tanh(t) - torch.tanh(-t), t, atol=1e-3)
 
 
-@pytest.mark.parametrize("normed", [True, False])
-def test_equal_value_numbers_are_equal_rows_of_the_executed_model(normed):
-    """Every sequence of 3 tokens over 2 under one causal head at width 64: rows of one finite-level class have equal
-    executed logits (the multiset gcd: AAA at positions 1, 2 is A at 0), rows of distinct classes differ. Without the
-    stream the limit level merges classes the executed rows keep apart (AB and BA at position 1: limit-only)."""
-    graph, base = _head(normed), {"in": 2, "hidden": WIDTH, "out": 2}
-    atlas = Atlas(_limit(graph, base), DataLaw(targets=(0.6, 0.4)), 2, 3, 2, frozenset({("probs", 0)}))
+@pytest.mark.parametrize("normed, layers", [(True, 1), (False, 1), (True, 2)])
+def test_equal_value_numbers_are_equal_rows_of_the_executed_model(normed, layers):
+    """Every sequence of 4 tokens over 2 under causal heads at width 64: rows of one finite-level class have equal
+    executed logits (normalised key histograms: AAA at position 2 is A at 0, ABAB at 3 is AB at 1, also through a
+    second layer), rows of distinct classes differ. Without the stream the limit level merges classes the executed
+    rows keep apart (AB and BA at position 1: limit-only)."""
+    graph, base = _head(normed, layers), {"in": 2, "hidden": WIDTH, "out": 2}
+    uniform = frozenset((f"probs{i}", 0) for i in range(layers))
+    atlas = Atlas(_limit(graph, base), DataLaw(targets=(0.6, 0.4)), 2, 4, 2, uniform)
     torch.manual_seed(0)
     net = GraphModel(graph, derive_for(graph, ADAM), parameterize(derive_for(graph, ADAM), ADAM),
                      Shape(base, _ratios_of({"width": 4.0}), {})).double()
@@ -110,7 +115,7 @@ def test_equal_value_numbers_are_equal_rows_of_the_executed_model(normed):
     for i, j in itertools.combinations(range(len(cls)), 2):
         gap = np.abs(logits[i] - logits[j]).max()
         assert gap <= 1e-12 if cls[i] == cls[j] else gap > 1e-6, (i, j, cls[i], cls[j], gap)
-    assert (atlas.limit_only is None) == normed
+    assert (atlas.limit_only is None) == normed or layers > 1
 
 
 # ----- the batch search against brute force ----------------------------------------------------------------------------

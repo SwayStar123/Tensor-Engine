@@ -645,9 +645,15 @@ class Norm(Primitive):
         return out
 
     def value_number(self, op, numbering, xs, layer):
-        """The normaliser of the row (odd: N(-x) = -N(x), with or without eps), then its gain: a fixed per-row map."""
+        """The normaliser of the row (odd: N(-x) = -N(x), with or without eps; a centred one drops the row's parts
+        constant across its features), then its gain: a fixed per-row map."""
         from ..tp.atoms import each, rows_of
-        out = each(lambda s: numbering.nonlinear(("norm", op.output.name), s, odd=True), rows_of(xs[0], op.output.name))
+        centred = op.attrs.get("norm_kind", "rms") == "layer"
+
+        def normalised(s):
+            kept = tuple((a, c) for a, c in s if not (centred and a in numbering.flat))
+            return numbering.nonlinear(("norm", op.output.name), kept, odd=True)
+        out = each(normalised, rows_of(xs[0], op.output.name))
         if op.param is None:
             return out
         return each(lambda s: numbering.linear(s, numbering.weight(op, layer), False), out)
