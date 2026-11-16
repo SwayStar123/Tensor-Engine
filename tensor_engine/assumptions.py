@@ -596,7 +596,8 @@ KERNEL_FIRST_ORDER_ERROR = Stated(
     "theorem for Gaussian expectations, products' linear terms plus their cross term), their higher orders dropped. "
     "Adam's sign gain on two Gaussian factors is the exception: its covariances' errors enter as an estimate (relative "
     "scalings at their largest relative entry error, by its homogeneity), not a bound, and its error also carries the "
-    "bound on eps's part of the step (|psi - sign| <= min(1, eps / |y|)), a model term, not a numerical one.",
+    "Cauchy-Schwarz bound on eps's part of the step ((psi - sign)^2 = eps^2 / (|y| + eps)^2), a model term, not a "
+    "numerical one.",
 )
 
 BP_LIKE_READOUT = Stated(
