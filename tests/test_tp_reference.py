@@ -1,5 +1,6 @@
 """`limit_reference`: the caller's derivation against the Tensor Programs limit, its rows those of `tp.compare`, what is
 out of its reach, and a planted fault it must catch."""
+import copy
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -241,7 +242,6 @@ def test_optimizer_without_a_limit_rule_lists_every_parameter():
 
 
 def test_live_unstepped_parameter_needs_no_transform_limit():
-    import copy
     import torch
     from tensor_engine.calculus import Assignment
     from tensor_engine.tp.finite import finite_trace
@@ -481,18 +481,9 @@ def test_the_fixed_point_is_the_first_step_every_order_holds():
     assert fixed([None, zero, zero], [zero, zero, zero]) == 2
 
 
-def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real():
-    """fuzz 34's minimal recipe (`experiments.onset_attainment`): a depth read whose query update the limit keeps
-    r^-1/2 below the engine's at every step from onset's fixed point. That order rests on the training-scale alignment
-    (`Orders.trained_alignment`): stated on its parameter and on the orders, cited on exactly the real rows from the
-    fixed point that rest on it, which stay real."""
-    optimizer, parts = RECIPES["fuzz 34"]
-    recipe = Recipe.from_json("".join(parts))
-    graph, kwargs = build_recipe(recipe), measure_kwargs(recipe)
-    d = derive_for(graph, optimizer)
-    ahead = orders(d, optimizer)
-    assert TRAINED_ALIGNMENT in ahead.stated and ahead.rests_on_alignment("update", "read_out30")
-    assert TRAINED_ALIGNMENT in d.param_stated["read_out30"]
+def _cited_from_the_fixed_point(d, ahead, kwargs) -> set:
+    """Runs ``d``'s limit; asserts each row from onset's fixed point cites `TRAINED_ALIGNMENT` exactly where it is TP
+    smaller and its order rests on the alignment; returns the cited rows."""
     result = run(d, kwargs["base"], base_depth=kwargs["base_depth"], steps=3, robust=0, virtual=32, sample=128)
     fixed = ahead.fixed_point()
     cited = set()
@@ -504,7 +495,32 @@ def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real
                 quantity, r.name)
             assert (TRAINED_ALIGNMENT.name in r.note) == rests, r
             cited |= {(r.quantity, r.name, r.step)} if rests else set()
-    assert {("update", "read_out30", k) for k in range(fixed, 4)} <= cited
+    return cited
+
+
+def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real():
+    """fuzz 34's minimal recipe (`experiments.onset_attainment`): a depth read whose query gradient rests on the
+    training-scale alignment (`Orders.trained_alignment`). Its eps sits at the smallest reading of both brackets
+    (`solve.size_eps`), so its update does not: the alignment is stated on the orders, not on the parameter (Adam's
+    step reads no other gradient), and no row cites it. With eps forced to the training-scale gradient (negative
+    control) the unaligned bracket's step is damped: the update rests on the alignment, the limit keeps it r^-1/2
+    below the engine's from onset's fixed point, and exactly the real rows from there resting on it cite it."""
+    optimizer, parts = RECIPES["fuzz 34"]
+    recipe = Recipe.from_json("".join(parts))
+    graph, kwargs = build_recipe(recipe), measure_kwargs(recipe)
+    d = derive_for(graph, optimizer)
+    ahead = orders(d, optimizer)
+    assert TRAINED_ALIGNMENT in ahead.stated and ahead.rests_on_alignment("grad", "read_out30")
+    assert not ahead.rests_on_alignment("update", "read_out30")
+    assert TRAINED_ALIGNMENT not in d.param_stated["read_out30"]
+    assert not _cited_from_the_fixed_point(d, ahead, kwargs)
+    forced = copy.copy(d)
+    forced.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
+    forced.orders_memo = {}
+    ahead = orders(forced, optimizer)
+    assert ahead.rests_on_alignment("update", "read_out30")
+    cited = _cited_from_the_fixed_point(forced, ahead, kwargs)
+    assert {("update", "read_out30", k) for k in range(ahead.fixed_point(), 4)} <= cited
 
 
 def test_no_order_of_an_mlp_rests_on_the_training_alignment():
