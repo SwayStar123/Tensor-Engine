@@ -102,6 +102,10 @@ lemma vn_sum_le {ι : Type*} (s : Finset ι) (f : ι → Fin n → ℝ) : vn (�
       rw [sum_insert hc, sum_insert hc]
       exact (vn_add_le _ _).trans (add_le_add le_rfl ih)
 
+lemma vn_zero : vn (0 : Fin n → ℝ) = 0 := by
+  unfold vn
+  rw [WithLp.toLp_zero, norm_zero]
+
 lemma vn_fin_zero (x : Fin 0 → ℝ) : vn x = 0 := by
   rw [← Real.sqrt_sq (vn_nonneg x), vn_sq, Fin.sum_univ_zero, Real.sqrt_zero]
 
