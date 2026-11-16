@@ -185,4 +185,178 @@ theorem unif_lln [ProperSpace E] (hΦ : CoordPL Φ) (hR : LawConv μ R Φ) (hQ :
     (∫ ξ, Q (v, Φ ξ) ∂(stdPi j))
   linarith
 
+/-! ### V-statistics -/
+
+/-- The V-statistic n^-r Σ_(β ∈ [n]^r) q(R_β₁, …, R_β_r), diagonals included. -/
+def vstat {n r : ℕ} (q : (Fin r → Fin k → ℝ) → ℝ) (Rs : Fin n → Fin k → ℝ) : ℝ :=
+  (∑ β : Fin r → Fin n, q fun l => Rs (β l)) / (n : ℝ) ^ r
+
+lemma vstat_zero {n : ℕ} (q : (Fin 0 → Fin k → ℝ) → ℝ) (Rs : Fin n → Fin k → ℝ) : vstat q Rs = q Fin.elim0 := by
+  unfold vstat
+  rw [Fintype.sum_unique, pow_zero, div_one]
+  congr 1
+  funext l
+  exact l.elim0
+
+/-- Peel the first summed row. -/
+lemma vstat_succ {n r : ℕ} (q : (Fin (r + 1) → Fin k → ℝ) → ℝ) (Rs : Fin n → Fin k → ℝ) :
+    vstat q Rs = (∑ γ, vstat (fun w => q (Fin.cons (Rs γ) w)) Rs) / n := by
+  unfold vstat
+  rw [← Finset.sum_div, div_div, ← pow_succ, ← (Fin.consEquiv fun _ => Fin n).sum_comp, Fintype.sum_prod_type]
+  congr 1
+  refine sum_congr rfl fun γ _ => sum_congr rfl fun β _ => ?_
+  congr 1
+  funext l
+  exact Fin.cases rfl (fun _ => rfl) l
+
+/-- A V-statistic of a kernel dominated by a product is dominated by the power of the average. -/
+lemma vstat_abs_le {n r : ℕ} {q : (Fin r → Fin k → ℝ) → ℝ} {C : ℝ} {g : (Fin k → ℝ) → ℝ} (hg : ∀ z, 0 ≤ g z)
+    (hq : ∀ w, |q w| ≤ C * ∏ l, g (w l)) (Rs : Fin n → Fin k → ℝ) :
+    |vstat q Rs| ≤ C * ((∑ i, g (Rs i)) / n) ^ r := by
+  unfold vstat
+  rw [abs_div, abs_of_nonneg (a := (n : ℝ) ^ r) (by positivity), div_pow, mul_div_assoc']
+  refine div_le_div_of_nonneg_right ?_ (by positivity)
+  rw [← Fin.prod_const r (∑ i, g (Rs i)), Fintype.prod_sum, mul_sum]
+  exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun β _ => hq _)
+
+lemma one_add_norm_prod_le {X : Type*} [SeminormedAddCommGroup X] (a : E) (b : X) :
+    1 + ‖(a, b)‖ ≤ (1 + ‖a‖) * (1 + ‖b‖) := by
+  rw [Prod.norm_def]
+  have := norm_nonneg a
+  have := norm_nonneg b
+  have : max ‖a‖ ‖b‖ ≤ ‖a‖ + ‖b‖ := max_le (by linarith) (by linarith)
+  nlinarith
+
+lemma one_add_norm_pi_le {X : Type*} [SeminormedAddCommGroup X] {r : ℕ} (w : Fin r → X) :
+    1 + ‖w‖ ≤ ∏ l, (1 + ‖w l‖) := by
+  have hP : 1 ≤ ∏ l, (1 + ‖w l‖) := one_le_prod₀ fun l _ => by linarith [norm_nonneg (w l)]
+  suffices ‖w‖ ≤ ∏ l, (1 + ‖w l‖) - 1 by linarith
+  refine (pi_norm_le_iff_of_nonneg (by linarith)).2 fun l => ?_
+  rw [← mul_prod_erase _ _ (mem_univ l)]
+  have h1 : 1 ≤ ∏ i ∈ univ.erase l, (1 + ‖w i‖) := one_le_prod₀ fun i _ => by linarith [norm_nonneg (w i)]
+  nlinarith [norm_nonneg (w l)]
+
+/-- Growth of a kernel, split into the parameter and the summed rows. -/
+lemma PLn.growth_split {r : ℕ} {q : E × (Fin r → Fin k → ℝ) → ℝ} (hq : PLn q L p) (v : E)
+    (w : Fin r → Fin k → ℝ) :
+    |q (v, w)| ≤ (|q 0| + |L|) * (1 + ‖v‖) ^ (p + 1) * ∏ l, (1 + ‖w l‖) ^ (p + 1) := by
+  refine (hq.growth _).trans ?_
+  rw [mul_assoc, prod_pow, ← mul_pow]
+  gcongr
+  exact (one_add_norm_prod_le v w).trans (mul_le_mul_of_nonneg_left (one_add_norm_pi_le w) (by positivity))
+
+/-- Outside the ball ‖z‖ ≤ ρ the weight (1 + ‖z‖)^(p+1) is at most (1 + ‖z‖)^(p+2) / (1 + ρ). -/
+lemma tail_weight {ρ : ℝ} (hρ : 0 ≤ ρ) {z : Fin k → ℝ} (hz : ρ < ‖z‖) (p : ℕ) :
+    (1 + ‖z‖) ^ (p + 1) ≤ (1 + ‖z‖) ^ (p + 2) / (1 + ρ) := by
+  rw [le_div_iff₀ (by linarith), pow_succ _ (p + 1)]
+  exact mul_le_mul_of_nonneg_left (by linarith) (by positivity)
+
+lemma avg_const_le {n : ℕ} {c : ℝ} (hc : 0 ≤ c) : (∑ _i : Fin n, c) / n ≤ c := by
+  rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+  rcases Nat.eq_zero_or_pos n with h | h
+  · simp [h, hc]
+  · rw [mul_div_cancel_left₀ c (by positivity : (n : ℝ) ≠ 0)]
+
+/-- **Uniform LLN for V-statistics of every order.** For q pseudo-Lipschitz on (parameter, r summed rows),
+    n^-r Σ_β q(v; R_β) → `vlim Φ r (q v)` uniformly over ‖v‖ ≤ ρ, in probability. -/
+theorem unif_vstat (hΦ : CoordPL Φ) (hR : LawConv μ R Φ) : ∀ (r : ℕ) {E : Type*} [SeminormedAddCommGroup E]
+    [ProperSpace E] {q : E × (Fin r → Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}, PLn q L p →
+      UnifSmall μ fun n ω v => vstat (fun w => q (v, w)) (R n ω) - vlim Φ r (fun w => q (v, w))
+  | 0, E, _, _, q, L, p, _ => fun ρ ε hε => by
+      have h : ∀ n, {ω | ∃ v : E, ‖v‖ ≤ ρ ∧ ε ≤ |vstat (fun w => q (v, w)) (R n ω) - vlim Φ 0 (fun w => q (v, w))|}
+          = ∅ := fun n => Set.eq_empty_of_forall_notMem fun ω ⟨v, _, hv⟩ => by
+        rw [vstat_zero, vlim, sub_self, abs_zero] at hv
+        linarith
+      simp only [Vanish, h, measure_empty]
+      exact tendsto_const_nhds
+  | r + 1, E, _, _, q, L, p, hq => by
+      have hq' := hq.comp_hom (consHom E (Fin k → ℝ) r) norm_consHom
+      have ih := unif_vstat hΦ hR r hq'
+      obtain ⟨LQ, hQ⟩ := vlim_pl hΦ r hq'
+      have hl := unif_lln hΦ hR hQ
+      refine UnifSmall.of_nonneg fun ρ ε hρ hε => ?_
+      set q' := fun x : (E × (Fin k → ℝ)) × (Fin r → Fin k → ℝ) => q (consHom E (Fin k → ℝ) r x)
+      set Q := fun x : E × (Fin k → ℝ) => vlim Φ r (fun w => q' (x, w))
+      set A := ∫ ξ, (1 + ‖Φ ξ‖) ^ (p + 1) ∂(stdPi j)
+      set B := ∫ ξ, (1 + ‖Φ ξ‖) ^ (p + 1 + 1) ∂(stdPi j)
+      have hB : 0 ≤ B := integral_nonneg fun _ => by positivity
+      set C1 := |q' 0| + |(|L|)|
+      set CQ := |Q 0| + |LQ|
+      set K0 := (1 + ρ) ^ (p + 1) * (C1 * (A + 1) ^ r + CQ)
+      have hK0 : 0 ≤ K0 := by
+        have : 0 ≤ A := integral_nonneg fun _ => by positivity
+        positivity
+      set ρ' := max ρ (3 * K0 * (B + 1) / ε)
+      have hρ' : 0 ≤ ρ' := hρ.trans (le_max_left _ _)
+      have htail : K0 * (B + 1) / (1 + ρ') ≤ ε / 3 := by
+        rw [div_le_div_iff₀ (by linarith) (by norm_num)]
+        have h1 : 3 * K0 * (B + 1) / ε ≤ ρ' := le_max_right _ _
+        rw [div_le_iff₀ hε] at h1
+        nlinarith [mul_nonneg hK0 (by linarith : (0 : ℝ) ≤ B + 1)]
+      refine (((ih ρ' (ε / 3) (by positivity)).union (hl ρ (ε / 3) (by positivity))).union
+        ((CvP.vanish_gt (hR.momA p)).union (CvP.vanish_gt (hR.momA (p + 1))))).mono fun n ω ⟨v, hv, hD⟩ => ?_
+      by_contra hnot
+      simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_exists, not_and, not_le] at hnot
+      obtain ⟨⟨hI, hL⟩, hm1, hm2⟩ := hnot
+      have hM : 0 ≤ momA (p + 1) (R n ω) := momA_nonneg _ _
+      -- one summed row peeled: the remaining V-statistic against its integrated kernel, per row γ
+      have hrow : ∀ γ, |vstat (fun w => q' ((v, R n ω γ), w)) (R n ω) - Q (v, R n ω γ)|
+          ≤ ε / 3 + K0 * ((1 + ‖R n ω γ‖) ^ (p + 1 + 1) / (1 + ρ')) := fun γ => by
+        by_cases hγ : ‖R n ω γ‖ ≤ ρ'
+        · have hn : ‖(v, R n ω γ)‖ ≤ ρ' := by
+            rw [Prod.norm_def]
+            exact max_le (hv.trans (le_max_left _ _)) hγ
+          have := hI (v, R n ω γ) hn
+          have : 0 ≤ K0 * ((1 + ‖R n ω γ‖) ^ (p + 1 + 1) / (1 + ρ')) := by positivity
+          linarith
+        · have hvz : (1 + ‖(v, R n ω γ)‖) ^ (p + 1) ≤ (1 + ρ) ^ (p + 1) * (1 + ‖R n ω γ‖) ^ (p + 1) := by
+            rw [← mul_pow]
+            gcongr
+            exact (one_add_norm_prod_le v _).trans (by gcongr)
+          have h1 : |vstat (fun w => q' ((v, R n ω γ), w)) (R n ω)|
+              ≤ C1 * (1 + ‖(v, R n ω γ)‖) ^ (p + 1) * momA (p + 1) (R n ω) ^ r :=
+            vstat_abs_le (g := fun z => (1 + ‖z‖) ^ (p + 1)) (fun _ => by positivity)
+              (fun w => hq'.growth_split (v, R n ω γ) w) (R n ω)
+          have h2 : |Q (v, R n ω γ)| ≤ CQ * (1 + ‖(v, R n ω γ)‖) ^ (p + 1) := hQ.growth _
+          have h3 : momA (p + 1) (R n ω) ^ r ≤ (A + 1) ^ r := pow_le_pow_left₀ hM hm1.le r
+          have hw := tail_weight hρ' (not_le.1 hγ) p
+          have : |vstat (fun w => q' ((v, R n ω γ), w)) (R n ω) - Q (v, R n ω γ)|
+              ≤ K0 * (1 + ‖R n ω γ‖) ^ (p + 1) := by
+            refine (abs_sub _ _).trans ((add_le_add h1 h2).trans ?_)
+            have hC1 : 0 ≤ C1 := by positivity
+            have hCQ : 0 ≤ CQ := by positivity
+            calc C1 * (1 + ‖(v, R n ω γ)‖) ^ (p + 1) * momA (p + 1) (R n ω) ^ r
+                  + CQ * (1 + ‖(v, R n ω γ)‖) ^ (p + 1)
+                ≤ C1 * ((1 + ρ) ^ (p + 1) * (1 + ‖R n ω γ‖) ^ (p + 1)) * (A + 1) ^ r
+                  + CQ * ((1 + ρ) ^ (p + 1) * (1 + ‖R n ω γ‖) ^ (p + 1)) := by gcongr
+              _ = K0 * (1 + ‖R n ω γ‖) ^ (p + 1) := by ring
+          have : K0 * (1 + ‖R n ω γ‖) ^ (p + 1) ≤ K0 * ((1 + ‖R n ω γ‖) ^ (p + 1 + 1) / (1 + ρ')) :=
+            mul_le_mul_of_nonneg_left hw hK0
+          linarith
+      have hsplit : vstat (fun w => q (v, w)) (R n ω) - vlim Φ (r + 1) (fun w => q (v, w))
+          = (∑ γ, (vstat (fun w => q' ((v, R n ω γ), w)) (R n ω) - Q (v, R n ω γ))) / n
+            + ((∑ γ, Q (v, R n ω γ)) / n - ∫ ξ, Q (v, Φ ξ) ∂(stdPi j)) := by
+        rw [vstat_succ, sum_sub_distrib, sub_div]
+        simp only [vlim, q', Q, consHom, AddMonoidHom.coe_mk, ZeroHom.coe_mk]
+        ring
+      have hfirst : |(∑ γ, (vstat (fun w => q' ((v, R n ω γ), w)) (R n ω) - Q (v, R n ω γ))) / n|
+          ≤ ε / 3 + ε / 3 := by
+        rw [abs_div, Nat.abs_cast]
+        refine (div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun γ _ => hrow γ))
+          (Nat.cast_nonneg n)).trans ?_
+        rw [sum_add_distrib, add_div]
+        have hc := avg_const_le (n := n) (by positivity : (0 : ℝ) ≤ ε / 3)
+        have : (∑ γ, K0 * ((1 + ‖R n ω γ‖) ^ (p + 1 + 1) / (1 + ρ'))) / n
+            = K0 * momA (p + 1 + 1) (R n ω) / (1 + ρ') := by
+          rw [← mul_sum, ← sum_div, momA]
+          ring
+        rw [this]
+        have : K0 * momA (p + 1 + 1) (R n ω) / (1 + ρ') ≤ K0 * (B + 1) / (1 + ρ') := by
+          gcongr
+        linarith
+      have := hL v hv
+      rw [hsplit] at hD
+      linarith [abs_add_le ((∑ γ, (vstat (fun w => q' ((v, R n ω γ), w)) (R n ω) - Q (v, R n ω γ))) / n)
+        ((∑ γ, Q (v, R n ω γ)) / n - ∫ ξ, Q (v, Φ ξ) ∂(stdPi j))]
+
 end TensorEngine.Programs.Outer
