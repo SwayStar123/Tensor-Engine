@@ -1,0 +1,1869 @@
+# Main result
+
+**Proved.** For the model in your question, there is an exactly unbiased estimator of **all three quantities \(A,B,\kappa\)** at every \(V\ge2\). It uses the two population normalisers, integrates out the Gaussian readout analytically, and estimates one remaining feature moment by a sample mean or a pairwise U-statistic.
+
+For the original estimator with empirical normalisers, I give:
+
+- exact finite-\(V\) formulas after Gaussian integration;
+- exact \(V^{-1}\) and \(V^{-2}\) coefficients in terms of particle moments;
+- explicit \(V^{-3}\) remainder bounds;
+- an exact, convergent moment-series representation with a truncation bound;
+- corrected Richardson rules, including a counterexample **within this tanh model** to the proposed two-width error bound;
+- a separate sign-step theorem, because the smooth expansion can fail at order \(V^{-1/2}\), or even at order one.
+
+Every mathematical result below is **proved** under its stated hypotheses. No heuristic or numerical claims are used.
+
+---
+
+# 1. Precise tangent and necessary qualifications
+
+## 1.1 Completion of the tangent — **proved**
+
+The displayed tangent in the question leaves \(\Delta_i\) and some cross terms implicit. I use the full differential obtained from
+\[
+f_V(x)=\frac{1}{V}\sum_{i=1}^V
+\frac{\rho_i h_i(x)}{\sqrt{\widehat q(x)}},
+\qquad
+\delta w_i=-\eta V\nabla_{w_i}\bigl(r_0^\top f_V(x_T)\bigr).
+\tag{1}
+\]
+This gives exactly the stated direct term and differentiates both the training and held-out normalisers.
+
+I also assume
+\[
+w_i\perp \rho_i
+\tag{2}
+\]
+within each particle. Gaussian marginals and independence between particle pairs alone do not imply (2). The Gaussian integration below requires it.
+
+The vectors \(r_0\) and matrix \(H_0\) remain fixed as in the question. Replacing them at finite \(V\) by the softmax gradient and Hessian at the random logits would define a different estimator.
+
+Write
+\[
+\lambda=\eta(x_T\cdot x_H),\qquad
+R=\|r_0\|^2=\frac{K-1}{K}.
+\tag{3}
+\]
+For the ratio, assume \(K\ge2\) and \(\lambda\ne0\). If \(K=1\) or \(\lambda=0\), then \(A=B=0\), so \(B/A\) is undefined.
+
+For each particle, put
+\[
+u_i=h_i(x_H),\qquad v_i=h_i(x_T),\qquad
+c_i=(1-u_i^2)(1-v_i^2).
+\tag{4}
+\]
+Thus \(0<c_i\le1\).
+
+Let \(\mathcal R\in\mathbb R^{K\times V}\) have columns \(\rho_i\), and define
+\[
+q=\varepsilon+\frac{\|u\|^2}{V},\qquad
+t=\varepsilon+\frac{\|v\|^2}{V},
+\]
+\[
+P_H=I-\frac{uu^\top}{Vq},\qquad
+P_T=I-\frac{vv^\top}{Vt},\qquad
+D=\operatorname{diag}(c_1,\ldots,c_V),
+\qquad Q=P_HDP_T.
+\tag{5}
+\]
+
+Then the complete tangent is
+\[
+\boxed{
+\dot f_V=-\frac{\lambda}{V\sqrt{qt}}\,
+\mathcal RQ\mathcal R^\top r_0.
+}
+\tag{6}
+\]
+
+**Proof.** Set \(m_x=V^{-1}\sum_i\rho_i h_i(x)\). Direct differentiation gives
+\[
+D_{w_i}f_V(x)[a]
+=
+\frac{\phi'_{x,i}(x\cdot a)}{V\sqrt{\widehat q(x)}}
+\left(\rho_i-\frac{h_i(x)m_x}{\widehat q(x)}\right).
+\]
+Substitute the training gradient from (1) into this expression at \(x_H\). The training bracket supplies \(P_T\); the held-out bracket supplies \(P_H\); the two activation derivatives supply \(D\). This is (6). ∎
+
+## 1.2 Two corrections to the supplied facts — **proved**
+
+The statement
+\[
+\mathbb EZ=1,\qquad \mathbb EZ^2=1
+\quad\Longrightarrow\quad
+\mathbb E\frac1{\overline{Z^2}_V}=\frac{V}{V-2}
+\]
+is false as written. Those assumptions imply
+\[
+\mathbb E(Z-1)^2=0,
+\]
+so \(Z=1\) almost surely and the reciprocal expectation equals \(1\).
+
+The corrected Gaussian identity is
+\[
+Z_i\stackrel{\rm iid}{\sim}N(0,1),\quad V>2
+\quad\Longrightarrow\quad
+\mathbb E\frac{V}{\sum_iZ_i^2}=\frac{V}{V-2}.
+\tag{7}
+\]
+For \(V\le2\), the expectation diverges.
+
+Indeed, integrating \(V/s\) against the chi-square density gives
+\[
+\frac V2\frac{\Gamma(V/2-1)}{\Gamma(V/2)}
+=\frac{V}{V-2};
+\]
+integrability at zero requires \(V>2\).
+
+Also, for a general real matrix \(J\),
+\[
+\boxed{
+\mathbb E[G_VJG_V]
+=
+J+\frac{J^\top+\operatorname{tr}(J)I}{V}.
+}
+\tag{8}
+\]
+Your displayed version holds when \(J\) is symmetric, as \(H_0\) is. Equation (8) follows by the same Gaussian fourth-moment calculation used next.
+
+---
+
+# 2. Exact finite-\(V\) reduction to eleven bounded statistics
+
+## 2.1 Gaussian integration — **proved**
+
+Conditionally on \(w_1,\ldots,w_V\), \(Q\) is deterministic. Independence and the Gaussian fourth moments give
+\[
+\begin{aligned}
+&\mathbb E_\rho[
+(\mathcal RQ\mathcal R^\top)_{ab}
+(\mathcal RQ\mathcal R^\top)_{cd}]\\
+&\quad=
+\delta_{ab}\delta_{cd}(\operatorname{tr}Q)^2
++\delta_{ac}\delta_{bd}\operatorname{tr}(QQ^\top)
++\delta_{ad}\delta_{bc}\operatorname{tr}(Q^2).
+\end{aligned}
+\tag{9}
+\]
+
+Consequently,
+\[
+\boxed{
+\mathbb E_\rho[\widehat a\mid w]
+=
+\frac{\lambda R}{\sqrt{qt}}\frac{\operatorname{tr}Q}{V},
+}
+\tag{10}
+\]
+and
+\[
+\boxed{
+\mathbb E_\rho[\widehat b\mid w]
+=
+\frac{\lambda^2R}{Kqt}
+\left[
+\left(\frac{\operatorname{tr}Q}{V}\right)^2+
+\frac{\operatorname{tr}(Q^2)+(K-1)\operatorname{tr}(QQ^\top)}
+{V^2}
+\right].
+}
+\tag{11}
+\]
+
+**Proof.** Expand the four Gaussian entries in the left side of (9). A nonzero expectation requires paired Gaussian indices. The three pairings give the three displayed terms; when all four entries coincide, their sum is \(3=\mathbb EZ^4\). The identities \(\mathbb EZ^2=1,\mathbb EZ^4=3\) follow by Gaussian integration by parts.
+
+Now contract (9), using
+\[
+H_0r_0=\frac{r_0}{K},\qquad
+r_0^\top H_0r_0=\frac RK,\qquad
+\operatorname{tr}H_0=R.
+\]
+This gives (10)–(11). ∎
+
+## 2.2 The eleven statistics — **proved**
+
+Define the single-particle vector
+\[
+Z=
+\bigl(
+u^2,v^2,c,c^2,cu^2,cv^2,uv,cuv,c^2u^2,c^2v^2,c^2uv
+\bigr).
+\tag{12}
+\]
+Write its empirical mean as
+\[
+\bar Z=(z_H,z_T,m,m_2,a,b,s,d,a_2,b_2,e).
+\tag{13}
+\]
+All coordinates lie in \([-1,1]\), and \(z_H,z_T\in[0,1]\).
+
+For a generic value of these coordinates, define
+\[
+q=\varepsilon+z_H,\qquad t=\varepsilon+z_T,
+\]
+\[
+\ell=-\frac aq-\frac bt+\frac{sd}{qt},
+\qquad
+j=-\frac{a_2}{q}-\frac{b_2}{t}+\frac{d^2}{qt},
+\tag{14}
+\]
+\[
+\chi=2j+\ell^2-\frac{2(ab-se)}{qt},
+\tag{15}
+\]
+\[
+\gamma_H=\frac2q-\frac{z_H}{q^2},\qquad
+\gamma_T=\frac2t-\frac{z_T}{t^2},
+\]
+\[
+\omega=-\gamma_Ha_2-\gamma_Tb_2+\gamma_H\gamma_Td^2.
+\tag{16}
+\]
+
+Then
+\[
+\boxed{
+\operatorname{tr}Q=Vm+\ell,\qquad
+\operatorname{tr}(Q^2)=Vm_2+\chi,\qquad
+\operatorname{tr}(QQ^\top)=Vm_2+\omega.
+}
+\tag{17}
+\]
+
+**Proof.** Let \(E=Q-D\). Factor it as
+\[
+E=\frac1V U C W^\top,
+\]
+where
+\[
+U=[u,Dv],\qquad W=[Du,v],\qquad
+C=
+\begin{pmatrix}
+-1/q&d/(qt)\\
+0&-1/t
+\end{pmatrix}.
+\]
+Also
+\[
+\frac{W^\top U}{V}=
+\begin{pmatrix}
+a&e\\
+s&b
+\end{pmatrix}.
+\]
+Therefore
+\[
+\operatorname{tr}E=\ell,\qquad \operatorname{tr}(DE)=j.
+\]
+For a \(2\times2\) matrix \(M\),
+\(\operatorname{tr}(M^2)=(\operatorname{tr}M)^2-2\det M\). Hence
+\[
+\operatorname{tr}(E^2)
+=\ell^2-\frac{2(ab-se)}{qt},
+\]
+which proves the first two formulas.
+
+Finally,
+\[
+P_H^2=I-\gamma_H\frac{uu^\top}{V},\qquad
+P_T^2=I-\gamma_T\frac{vv^\top}{V}.
+\]
+Expand the trace of \(P_H^2DP_T^2D\). It is
+\(Vm_2+\omega\), proving the third formula. ∎
+
+Define the following six scalar functions:
+\[
+F_0=\frac m{\sqrt{qt}},\qquad
+F_1=\frac\ell{\sqrt{qt}},
+\tag{18}
+\]
+\[
+G_0=\frac{m^2}{qt},\qquad
+G_1=\frac{2m\ell+Km_2}{qt},\qquad
+G_2=\frac{\ell^2+\chi+(K-1)\omega}{qt}.
+\tag{19}
+\]
+
+Equations (10)–(17) yield the exact finite-\(V\) formulas
+\[
+\boxed{
+\mathbb E\widehat a
+=\lambda R\,
+\mathbb E\left[F_0(\bar Z)+\frac{F_1(\bar Z)}V\right],
+}
+\tag{20}
+\]
+\[
+\boxed{
+\mathbb E\widehat b
+=\frac{\lambda^2R}{K}\,
+\mathbb E\left[
+G_0(\bar Z)+\frac{G_1(\bar Z)}V+\frac{G_2(\bar Z)}{V^2}
+\right].
+}
+\tag{21}
+\]
+
+These formulas integrate out every \(\rho_i\). Their remaining dimension is eleven, independently of \(K\).
+
+## 2.3 Population limits — **proved**
+
+Let
+\[
+q_\infty=\varepsilon+\mathbb Eu^2,\qquad
+t_\infty=\varepsilon+\mathbb Ev^2,\qquad
+\mu=\mathbb Ec,\qquad \nu=\operatorname{Var}(c).
+\tag{22}
+\]
+Then
+\[
+\boxed{
+A=\frac{\lambda R\mu}{\sqrt{q_\infty t_\infty}},\qquad
+B=\frac{\lambda^2R\mu^2}{Kq_\infty t_\infty},\qquad
+\kappa=\frac{\lambda\mu}{K\sqrt{q_\infty t_\infty}}.
+}
+\tag{23}
+\]
+In particular,
+\[
+\boxed{B=\frac{A^2}{K-1},\qquad \kappa=\frac{A}{K-1}.}
+\tag{24}
+\]
+
+**Proof.** The empirical means converge to their expectations. The functions in (18)–(19) are bounded on the feature box because \(q,t\ge\varepsilon\). Dominated convergence in (20)–(21) therefore gives (23). Equation (24) follows algebraically. ∎
+
+There is also an explicit lower bound:
+\[
+\mu\ge
+\exp\left[
+-2\sqrt{\frac2\pi}\,
+\frac{\|x_H\|+\|x_T\|}{\sqrt{d_0}}
+\right]>0.
+\tag{25}
+\]
+Indeed, \(\cosh z\le e^{|z|}\), so
+\(c\ge e^{-2(|w\cdot x_H|+|w\cdot x_T|)}\); Jensen’s inequality and the Gaussian absolute first moment give (25).
+
+---
+
+# 3. Exact \(V^{-1}\), \(V^{-2}\) coefficients and explicit remainder
+
+## 3.1 Moment operators — **proved**
+
+Set
+\[
+\theta=\mathbb EZ,\qquad X=Z-\theta,
+\]
+\[
+\Sigma_{ij}=\mathbb E[X_iX_j],\qquad
+M_{ijk}=\mathbb E[X_iX_jX_k].
+\tag{26}
+\]
+All derivatives below are evaluated at \(\theta\). Define
+\[
+\mathcal L_1F
+=\frac12\sum_{i,j=1}^{11}\Sigma_{ij}\,\partial_{ij}F,
+\tag{27}
+\]
+\[
+\mathcal L_2F
+=
+\frac16\sum_{i,j,k=1}^{11}M_{ijk}\,\partial_{ijk}F
++
+\frac18\sum_{i,j,k,l=1}^{11}
+\Sigma_{ij}\Sigma_{kl}\,\partial_{ijkl}F.
+\tag{28}
+\]
+
+Define
+\[
+\alpha_0=F_0(\theta),
+\]
+\[
+\boxed{\alpha_1=\mathcal L_1F_0+F_1(\theta),}
+\qquad
+\boxed{\alpha_2=\mathcal L_2F_0+\mathcal L_1F_1,}
+\tag{29}
+\]
+and
+\[
+\beta_0=G_0(\theta)=\alpha_0^2,
+\]
+\[
+\boxed{\beta_1=\mathcal L_1G_0+G_1(\theta),}
+\qquad
+\boxed{\beta_2=\mathcal L_2G_0+\mathcal L_1G_1+G_2(\theta).}
+\tag{30}
+\]
+
+Then
+\[
+\boxed{
+\mathbb E\widehat a
+=A+\frac{A_1}{V}+\frac{A_2}{V^2}+r_A(V),
+\qquad A_j=\lambda R\alpha_j,
+}
+\tag{31}
+\]
+\[
+\boxed{
+\mathbb E\widehat b
+=B+\frac{B_1}{V}+\frac{B_2}{V^2}+r_B(V),
+\qquad B_j=\frac{\lambda^2R}{K}\beta_j.
+}
+\tag{32}
+\]
+
+These are finite formulas in population particle moments. They require no limiting covariance or unspecified correction term.
+
+For clarity, two first-order coefficients can be written without derivative notation. In the next formulas, all quantities are population moments, and \(q=q_\infty,t=t_\infty,m=\mu\):
+\[
+\begin{aligned}
+\alpha_1=\frac1{\sqrt{qt}}\bigg[
+&\ell
+-\frac{\operatorname{Cov}(c,u^2)}{2q}
+-\frac{\operatorname{Cov}(c,v^2)}{2t}\\
+&+\frac{3m}{8}
+\left(\frac{\operatorname{Var}(u^2)}{q^2}
++\frac{\operatorname{Var}(v^2)}{t^2}\right)
++\frac{m\,\operatorname{Cov}(u^2,v^2)}{4qt}
+\bigg],
+\end{aligned}
+\tag{33}
+\]
+and
+\[
+\begin{aligned}
+\beta_1=\frac1{qt}\bigg[
+&2m\ell+K\mathbb Ec^2+\operatorname{Var}(c)\\
+&-2m\left(
+\frac{\operatorname{Cov}(c,u^2)}q+
+\frac{\operatorname{Cov}(c,v^2)}t\right)\\
+&+m^2\left(
+\frac{\operatorname{Var}(u^2)}{q^2}
++\frac{\operatorname{Var}(v^2)}{t^2}
++\frac{\operatorname{Cov}(u^2,v^2)}{qt}\right)
+\bigg].
+\end{aligned}
+\tag{34}
+\]
+
+Equations (27)–(30), together with the explicit functions (14)–(19), are the corresponding exact specification of the second-order coefficients.
+
+### Eliminating derivative notation
+
+Every term is a monomial
+\[
+z^\nu q^{-a}t^{-b}.
+\]
+For a multi-index \(\xi\), its derivative is the finite Leibniz sum
+\[
+\sum_{\substack{\zeta\le\xi,\;\zeta\le\nu\\
+\xi_j=\zeta_j\;(j\ge3)}}
+\binom{\xi}{\zeta}
+(\nu)_{\downarrow\zeta}z^{\nu-\zeta}
+(-1)^{r+s}(a)_{\uparrow r}(b)_{\uparrow s}
+q^{-a-r}t^{-b-s},
+\tag{35}
+\]
+where \(r=\xi_1-\zeta_1,\ s=\xi_2-\zeta_2\). Thus the coefficients can be implemented by finite arithmetic over moments, or by exact automatic differentiation of these six explicit functions.
+
+## 3.2 Fully explicit remainder constants — **proved**
+
+The following constants are conservative but valid for every \(V\ge1\).
+
+Let
+\[
+L=22,\qquad e_\varepsilon=\min(1,\varepsilon),
+\]
+and write \((a)_r=a(a+1)\cdots(a+r-1)\), with \((a)_0=1\).
+
+Let \(D_r(F)\) denote the following explicit upper bound for the \(r\)-th derivative norm induced by \(\ell^1\):
+\[
+D_r(F_0)=e_\varepsilon^{-r}\varepsilon^{-1}(2)_r,
+\tag{36}
+\]
+\[
+D_r(F_1)=e_\varepsilon^{-r}
+\left[2\varepsilon^{-2}(3)_r+\varepsilon^{-3}(5)_r\right],
+\tag{37}
+\]
+\[
+D_r(G_0)=e_\varepsilon^{-r}\varepsilon^{-2}(4)_r,
+\tag{38}
+\]
+\[
+D_r(G_1)=e_\varepsilon^{-r}
+\left[
+4\varepsilon^{-3}(5)_r+
+2\varepsilon^{-4}(7)_r+
+K\varepsilon^{-2}(3)_r
+\right],
+\tag{39}
+\]
+\[
+\begin{aligned}
+D_r(G_2)=e_\varepsilon^{-r}\big[
+&4K\varepsilon^{-3}(4)_r
++(6K+4)\varepsilon^{-4}(6)_r\\
+&+(4K+4)\varepsilon^{-5}(8)_r
++(K+1)\varepsilon^{-6}(10)_r
+\big].
+\end{aligned}
+\tag{40}
+\]
+Set \(D_r(0)=0\).
+
+For a triple of functions define
+\[
+\begin{aligned}
+\mathcal C(P_0,P_1,P_2)
+={}&\frac{L^4D_4(P_0)}6
++\frac{11L^5D_5(P_0)}{120}
++\frac{41L^6D_6(P_0)}{720}\\
+&+\frac{L^3D_3(P_1)}6
++\frac{L^4D_4(P_1)}6
++\frac{L^2D_2(P_2)}2.
+\end{aligned}
+\tag{41}
+\]
+Then valid remainder constants are
+\[
+\boxed{
+C_A=|\lambda|R\,\mathcal C(F_0,F_1,0),\qquad
+C_B=\frac{\lambda^2R}{K}\,\mathcal C(G_0,G_1,G_2),
+}
+\tag{42}
+\]
+with
+\[
+\boxed{
+|r_A(V)|\le\frac{C_A}{V^3},\qquad
+|r_B(V)|\le\frac{C_B}{V^3}.
+}
+\tag{43}
+\]
+
+### Proof of the derivative bounds
+
+For
+\[
+P(z)=a_0z^\nu q^{-a}t^{-b},\qquad d=|\nu|,
+\]
+the multilinear Leibniz rule gives
+\[
+\|D^rP\|_1
+\le |a_0|
+\sum_{k=0}^{\min(d,r)}
+\binom rk(d)_{\downarrow k}
+(a+b)_{r-k}\varepsilon^{-a-b-r+k}.
+\]
+Since
+\[
+(d)_{\downarrow k}\le(d)_k,\qquad
+\varepsilon^{-r+k}\le e_\varepsilon^{-r},
+\]
+the rising-factorial Vandermonde identity yields
+\[
+\boxed{
+\|D^rP\|_1
+\le
+|a_0|\varepsilon^{-a-b}e_\varepsilon^{-r}(d+a+b)_r.
+}
+\tag{44}
+\]
+Expand (18)–(19) into monomials and sum (44).
+
+For example,
+\[
+F_1=-a q^{-3/2}t^{-1/2}
+-bq^{-1/2}t^{-3/2}
++sdq^{-3/2}t^{-3/2},
+\]
+giving (37). For \(G_2\), the absolute coefficient totals grouped by numerator degree and total denominator exponent are
+\[
+\begin{array}{c|c|c}
+\text{numerator degree}&\text{denominator exponent}&
+\text{coefficient total}\\ \hline
+1&3&4K\\
+2&4&6K+4\\
+3&5&4K+4\\
+4&6&K+1
+\end{array}
+\]
+which gives (40).
+
+### Proof of the expansion and constants
+
+Let
+\[
+\delta=\bar Z-\theta=\frac1V\sum_{i=1}^V X_i.
+\]
+For a symmetric multilinear form \(T_r\), independence and centering give
+\[
+\mathbb ET_2[\delta^2]
+=\frac{\mathbb ET_2[X^2]}V,
+\]
+\[
+\mathbb ET_3[\delta^3]
+=\frac{\mathbb ET_3[X^3]}{V^2},
+\]
+\[
+\begin{aligned}
+\mathbb ET_4[\delta^4]
+={}&\frac3{V^2}\mathbb ET_4[X^2,{X'}^2]\\
+&+\frac1{V^3}
+\left(\mathbb ET_4[X^4]
+-3\mathbb ET_4[X^2,{X'}^2]\right),
+\end{aligned}
+\tag{45}
+\]
+and
+\[
+\mathbb ET_5[\delta^5]
+=
+\frac{\mathbb ET_5[X^5]}{V^4}
++\frac{10(V)_2}{V^5}\mathbb ET_5[X^3,{X'}^2].
+\tag{46}
+\]
+Here \(X'\) is an independent copy and \((V)_2=V(V-1)\).
+
+To prove these identities, expand the particle sums. Any index occurring once contributes zero. The surviving partitions have block sizes \(2\), \(3\), \(4\) or \(2+2\), and \(5\) or \(3+2\). The respective pairing counts are \(1,1,1,3,1,10\).
+
+Because each centered coordinate has absolute value at most \(2\), \(\|X\|_1\le L\). Scalar moment expansion followed by the \(L^p\) triangle inequality gives
+\[
+\mathbb E\|\delta\|_1^2\le\frac{L^2}{V},\qquad
+\mathbb E\|\delta\|_1^4\le\frac{4L^4}{V^2},\qquad
+\mathbb E\|\delta\|_1^6\le\frac{41L^6}{V^3}.
+\tag{47}
+\]
+For the sixth moment, the partition counts are
+\[
+1\quad(6),\qquad
+15\quad(4+2),\qquad
+10\quad(3+3),\qquad
+15\quad(2+2+2),
+\]
+whose sum is \(41\).
+
+Taylor-expand \(P_0(\theta+\delta)\) through degree five. Equations (45)–(46) identify the \(V^{-1},V^{-2}\) coefficients. The remaining fourth-order term is bounded by
+\[
+\frac{4D_4(P_0)L^4}{24V^3}.
+\]
+The fifth-order term is bounded by
+\[
+\frac{11D_5(P_0)L^5}{120V^3}.
+\]
+The sixth-order Taylor remainder is bounded by
+\[
+\frac{41D_6(P_0)L^6}{720V^3}.
+\]
+
+Taylor-expand \(P_1\) through degree three and multiply by \(V^{-1}\). Its omitted cubic and fourth-order contributions are bounded by
+\[
+\frac{D_3(P_1)L^3+D_4(P_1)L^4}{6V^3}.
+\]
+Finally, expand \(P_2\) through degree one and multiply by \(V^{-2}\). Its linear term has zero expectation, and its remainder is at most
+\[
+\frac{D_2(P_2)L^2}{2V^3}.
+\]
+Adding these bounds proves (29)–(43). ∎
+
+The constants can be tightened by using actual centered moments in (45)–(47); the displayed constants require only the coordinate bounds.
+
+## 3.3 Dependence on \(K\) — **proved**
+
+The \(\alpha_j\) are independent of \(K\). Both \(\beta_1,\beta_2\) are affine in \(K\). In particular,
+\[
+\beta_1=\beta_1^{(0)}+
+K\frac{\mathbb Ec^2}{q_\infty t_\infty},
+\tag{48}
+\]
+where \(\beta_1^{(0)}\) is independent of \(K\).
+
+Therefore the relative first curvature correction contains
+\[
+\frac KV\frac{\mathbb Ec^2}{(\mathbb Ec)^2}.
+\tag{49}
+\]
+The same term occurs in the relative first correction of the ratio. Since
+\[
+\mathbb Ec^2\ge(\mathbb Ec)^2,
+\]
+this explicit contribution is at least \(K/V\).
+
+At \(K=50{,}000,V=64\), \(K/V=781.25\). Other normalisation terms also contribute, so this is an identified contribution rather than a complete error bound. It explains why a raw readout-particle estimator can be unusable in that regime.
+
+There are no growing powers \(K^j\) in the successive coefficients here: after Gaussian integration, the curvature numerator is affine in \(K\), and the gain denominator is independent of \(K\) apart from its common factor \(R\).
+
+---
+
+# 4. An exact finite-\(V\) moment series
+
+The preceding result gives an asymptotic expansion with a bound. There is also an exact moment representation.
+
+## 4.1 Collision-partition identity — **proved**
+
+For any particle coordinates \(Z_a\),
+\[
+\boxed{
+\mathbb E\prod_{\ell=1}^{m}\bar Z_{a_\ell}
+=
+\frac1{V^m}
+\sum_{\pi\in\operatorname{Part}([m])}
+(V)_{|\pi|}
+\prod_{B\in\pi}
+\mathbb E\prod_{\ell\in B}Z_{a_\ell}.
+}
+\tag{50}
+\]
+
+**Proof.** Expand the averages into sums over \(m\) particle indices. Each assignment determines the partition of positions having equal indices. A partition with \(r\) blocks has \((V)_r\) assignments of distinct particle indices to its blocks. Independence factors the expectation across blocks. ∎
+
+## 4.2 Convergent normaliser expansion — **proved**
+
+Set
+\[
+a_\varepsilon=\varepsilon+\frac12,\qquad
+r_\varepsilon=\frac1{2\varepsilon+1}<1.
+\]
+Then
+\[
+\begin{aligned}
+q^{-a}t^{-b}
+={}&a_\varepsilon^{-a-b}
+\sum_{p,q'\ge0}
+\frac{(-1)^{p+q'}(a)_p(b)_{q'}}{p!\,q'!}\\
+&\times
+\left(\frac{z_H-1/2}{a_\varepsilon}\right)^p
+\left(\frac{z_T-1/2}{a_\varepsilon}\right)^{q'}.
+\end{aligned}
+\tag{51}
+\]
+The series is absolutely and uniformly convergent on the feature box.
+
+If a numerator polynomial has sum of absolute coefficients \(P_*\), truncating (51) to total degree \(p+q'<M\) has error at most
+\[
+\boxed{
+P_*\left(\frac2\varepsilon\right)^{a+b}
+(1+\varepsilon)^{-M}.
+}
+\tag{52}
+\]
+
+**Proof.** Both absolute expansion arguments are at most \(r_\varepsilon\). At total degree \(k\), the absolute coefficient sum is
+\((a+b)_k/k!\). Choose \(r'=(1+r_\varepsilon)/2\). Then
+\[
+\sum_{k\ge M}\frac{(a+b)_k}{k!}r_\varepsilon^k
+\le
+(r_\varepsilon/r')^M(1-r')^{-a-b}.
+\]
+Now
+\[
+r_\varepsilon/r'=\frac1{1+\varepsilon},
+\qquad
+a_\varepsilon(1-r')=\frac\varepsilon2,
+\]
+which proves (52). ∎
+
+Multiplying (51) by each numerator in (18)–(19), and using (50) term by term, gives the **exact finite-\(V\) expectations** in terms of joint particle moments, with a certified truncation error. Subtract (23) to obtain exact finite-\(V\) biases. Take the quotient when \(\mathbb E\widehat a\ne0\) to obtain exact \(\kappa_V\).
+
+This representation generally requires moments of unbounded order; a finite list of moments does not determine an arbitrary nonlinear normaliser expectation exactly.
+
+---
+
+# 5. Exactly unbiased estimators and their variances
+
+## 5.1 Estimators for \(A,B,\kappa\) — **proved**
+
+Suppose \(q_\infty,t_\infty\) are available exactly. Define
+\[
+g=\frac{\lambda}{\sqrt{q_\infty t_\infty}},
+\]
+and
+\[
+U_{V,2}(c)
+=\frac1{V(V-1)}\sum_{i\ne j}c_ic_j.
+\tag{53}
+\]
+This distinct-index construction is a U-statistic; its unbiasedness comes directly from independence. [tandfonline.com](https://www.tandfonline.com/servlet/linkout?type=Scholix\&url=https%3A%2F%2Fdx.doi.org%2F10.1007%252F978-1-4612-0919-5_20\&utm_source=chatgpt.com)
+
+Set
+\[
+\boxed{
+A_*=gR\,\bar c,\qquad
+B_*=\frac{g^2R}{K}\,U_{V,2}(c),\qquad
+\kappa_*=\frac gK\,\bar c.
+}
+\tag{54}
+\]
+Then, for every \(V\ge2\),
+\[
+\boxed{\mathbb EA_*=A,\qquad \mathbb EB_*=B,\qquad
+\mathbb E\kappa_*=\kappa.}
+\tag{55}
+\]
+
+Their exact variances are
+\[
+\boxed{\operatorname{Var}(A_*)=\frac{g^2R^2\nu}{V},}
+\tag{56}
+\]
+\[
+\boxed{
+\operatorname{Var}(B_*)
+=
+\frac{g^4R^2}{K^2}
+\left[
+\frac{4\mu^2\nu}{V}
++\frac{2\nu^2}{V(V-1)}
+\right],
+}
+\tag{57}
+\]
+\[
+\boxed{
+\operatorname{Var}(\kappa_*)=\frac{g^2\nu}{K^2V}.
+}
+\tag{58}
+\]
+Also,
+\[
+\operatorname{Cov}(A_*,B_*)
+=\frac{2g^3R^2\mu\nu}{KV}.
+\tag{59}
+\]
+
+**Proof.** Write \(\delta_i=c_i-\mu\). Then
+\[
+U_{V,2}(c)
+=
+\mu^2+2\mu\bar\delta+
+\frac1{V(V-1)}\sum_{i\ne j}\delta_i\delta_j.
+\tag{60}
+\]
+The final term has expectation zero and is orthogonal in \(L^2\) to \(\bar\delta\): every cross expectation contains a singleton centered index.
+
+In the square of the final term, only
+\((i,j)=(k,l)\) and \((i,j)=(l,k)\) survive. Its variance is therefore
+\[
+\frac{2\nu^2}{V(V-1)}.
+\]
+This proves (55)–(59). ∎
+
+Since \(0\le c\le1\), \(\nu\le1/4\). For example,
+\[
+\operatorname{Var}(B_*)
+\le
+\frac{g^4R^2}{K^2}
+\left[\frac1V+\frac1{8V(V-1)}\right].
+\tag{61}
+\]
+
+The unbiased \(\kappa_*\) uses the special identity \(\kappa=A/(K-1)\). It does not require an unbiased reciprocal estimator.
+
+## 5.2 The random ratio is different — **proved**
+
+Unbiasedness of \(A_*,B_*\) does not make \(B_*/A_*\) unbiased.
+
+Let
+\[
+s_c^2=\overline{c^2}-\bar c^2.
+\]
+Since \(c_i>0\),
+\[
+\frac{B_*}{A_*}
+=\frac gK\left[
+\bar c-\frac{s_c^2}{(V-1)\bar c}
+\right].
+\]
+Therefore
+\[
+\boxed{
+\mathbb E\frac{B_*}{A_*}-\kappa
+=
+-\frac{g}{K(V-1)}
+\mathbb E\frac{s_c^2}{\bar c}.
+}
+\tag{62}
+\]
+This bias is nonzero whenever \(c\) is nonconstant and \(g\ne0\).
+
+Your \(\kappa_V=\mathbb E\widehat b/\mathbb E\widehat a\) is a ratio of expectations; it must remain distinct from an expectation of a random ratio.
+
+## 5.3 What must be exact upstream — **proved**
+
+For (54), it suffices to know exactly:
+
+1. \(q_\infty,t_\infty\);
+2. the symmetry identities
+   \[
+   \mathbb E[\rho h_H]=\mathbb E[\rho h_T]=0;
+   \]
+3. the Gaussian readout moments used in the analytical integration.
+
+Neither \(\mu=\mathbb Ec\) nor \(\mathbb Ec^2\) needs to be computed exactly.
+
+**Replacing only the two denominators in the original finite-\(V\) program does not remove all bias.** Products of empirical estimates of the zero vector means still have diagonal collision terms. One must either substitute their exact zero population values or replace every polynomial product by a distinct-index statistic.
+
+With exact normalisers but without simplifying those known zero means, the tangent is a polynomial of degree at most three in empirical means, and its quadratic contraction has degree at most six. Generic U-statistic substitution then requires \(V\ge3\) and \(V\ge6\), respectively. Simplifying the known identities reduces those degrees to one and two here.
+
+The required normalisers are only one-dimensional Gaussian integrals:
+\[
+q_\infty(x)=
+\varepsilon+
+\mathbb E\left[
+\tanh^2\left(\frac{\|x\|}{\sqrt{d_0}}Z\right)
+\right],\qquad Z\sim N(0,1).
+\tag{63}
+\]
+
+If certified approximations satisfy
+\[
+\widetilde q,\widetilde t\ge\varepsilon,\qquad
+|\widetilde q-q_\infty|\le\delta_H,\qquad
+|\widetilde t-t_\infty|\le\delta_T,
+\]
+the resulting absolute biases are bounded by
+\[
+\frac{|\lambda|R\mu}{2\varepsilon^2}(\delta_H+\delta_T)
+\quad\text{for }A_*,
+\tag{64}
+\]
+\[
+\frac{\lambda^2R\mu^2}{K\varepsilon^3}(\delta_H+\delta_T)
+\quad\text{for }B_*,
+\tag{65}
+\]
+and
+\[
+\frac{|\lambda|\mu}{2K\varepsilon^2}(\delta_H+\delta_T)
+\quad\text{for }\kappa_*.
+\tag{66}
+\]
+These follow from the coordinate derivatives of \((qt)^{-1/2}\) and \((qt)^{-1}\), integrated along the segment between the exact and approximate normalisers.
+
+## 5.4 Retaining readout particles costs variance — **proved**
+
+For comparison, put
+\[
+X_i=c_i\rho_i(\rho_i^\top r_0),\qquad u_2=\mathbb Ec^2.
+\]
+The estimators
+\[
+A_{\rm raw}=g\,r_0^\top\bar X,\qquad
+B_{\rm raw}=\frac{g^2}{V(V-1)}
+\sum_{i\ne j}X_i^\top H_0X_j
+\]
+are unbiased, but
+\[
+\operatorname{Var}(A_{\rm raw})
+=\frac{g^2R^2}{V}(3u_2-\mu^2),
+\tag{67}
+\]
+\[
+\boxed{
+\operatorname{Var}(B_{\rm raw})
+=
+\frac{g^4R^2}{K^2}
+\left[
+\frac{4\mu^2(3u_2-\mu^2)}V
++
+\frac{2\big((3u_2-\mu^2)^2+(K-2)u_2^2\big)}
+{V(V-1)}
+\right].
+}
+\tag{68}
+\]
+
+**Proof.** Gaussian fourth moments give
+\[
+\mathbb EX=\mu r_0,\qquad
+\Sigma_X=Ru_2I+(2u_2-\mu^2)r_0r_0^\top.
+\]
+Apply the centered decomposition (60) to the bilinear kernel \(X_i^\top H_0X_j\). Its linear contribution has variance
+\[
+\frac4V(\mu r_0)^\top H_0\Sigma_XH_0(\mu r_0).
+\]
+Its degenerate contribution has variance
+\[
+\frac{2}{V(V-1)}
+\operatorname{tr}(H_0\Sigma_XH_0\Sigma_X).
+\]
+On the range of \(H_0\), the covariance eigenvalues are
+\(R(3u_2-\mu^2)\) along \(r_0\) and \(Ru_2\) in the other \(K-2\) directions. Substitution proves (67)–(68). ∎
+
+Thus an off-diagonal correction removes readout bias but can leave a \(K/V^2\) relative variance contribution. Analytical readout integration removes it.
+
+---
+
+# 6. A certified \(O(V^{-3})\)-bias estimator using empirical normalisers
+
+## 6.1 Three-level correction — **proved**
+
+This construction is useful when population normalisers are unavailable.
+
+For \(T_n\), use either conditional statistic
+\[
+T_n^{A}=\lambda R[F_0(\bar Z_n)+F_1(\bar Z_n)/n]
+\]
+or
+\[
+T_n^{B}=\frac{\lambda^2R}{K}
+[G_0(\bar Z_n)+G_1(\bar Z_n)/n+G_2(\bar Z_n)/n^2].
+\]
+
+Define
+\[
+v_A=L^2\lambda^2R^2
+[D_1(F_0)+D_1(F_1)]^2,
+\tag{69}
+\]
+\[
+v_B=\frac{L^2\lambda^4R^2}{K^2}
+[D_1(G_0)+D_1(G_1)+D_1(G_2)]^2.
+\tag{70}
+\]
+Then
+\[
+\operatorname{Var}(T_n^A)\le v_A/n,\qquad
+\operatorname{Var}(T_n^B)\le v_B/n.
+\tag{71}
+\]
+
+**Proof.** Each function has the displayed Lipschitz bound in \(\ell^1\). For any deterministic center \(a\),
+\(\operatorname{Var}(T)\le\mathbb E(T-a)^2\). Take \(a\) to be the same function evaluated at \(\theta\), and use (47). ∎
+
+For independent samples of sizes \(n,2n,4n\), set
+\[
+J_n=\frac13T_n-2T_{2n}+\frac83T_{4n}.
+\tag{72}
+\]
+If \(C=C_A\) or \(C_B\), and \(v=v_A\) or \(v_B\), then
+\[
+\boxed{
+|\mathbb EJ_n-T_\infty|\le\frac{5C}{8n^3},
+\qquad
+\operatorname{Var}(J_n)\le\frac{35v}{9n}.
+}
+\tag{73}
+\]
+
+Alternatively, use only \(V=4n\) particles. Average the statistic over the two disjoint halves and over the four disjoint quarters, and set
+\[
+J_V^{\rm nested}
+=\frac83T_V-2\bar T_{V/2}+\frac13\bar T_{V/4}.
+\tag{74}
+\]
+Then
+\[
+\boxed{
+|\mathbb EJ_V^{\rm nested}-T_\infty|
+\le\frac{40C}{V^3},
+\qquad
+\operatorname{Var}(J_V^{\rm nested})\le\frac{25v}{V}.
+}
+\tag{75}
+\]
+
+**Proof.** The weights preserve constants and annihilate \(n^{-1},n^{-2}\). For (73), the absolute remainder-weight sum is
+\[
+\frac13+\frac2{8}+\frac{8/3}{64}=\frac58,
+\]
+and the variance-weight sum is
+\[
+\frac19+\frac42+\frac{64/9}{4}=\frac{35}{9}.
+\]
+For (75), the remainder sum is
+\[
+\frac83+2\cdot8+\frac13\cdot64=40.
+\]
+Each averaged level has variance at most \(v/V\). The triangle inequality for centered \(L^2\) variables gives
+\[
+\sqrt{\operatorname{Var}(J_V^{\rm nested})}
+\le\left(\frac83+2+\frac13\right)\sqrt{v/V}
+=5\sqrt{v/V}.
+\]
+No independence between levels is required. ∎
+
+## 6.2 Delete-one is generally insufficient — **proved**
+
+The ordinary delete-one jackknife has expectation
+\[
+V\,\mathbb ET_V-(V-1)\mathbb ET_{V-1}.
+\]
+Its contribution from a coefficient \(c_2/V^2\) is exactly
+\[
+-\frac{c_2}{V(V-1)}.
+\tag{76}
+\]
+Thus it generally leaves a \(V^{-2}\) bias.
+
+For an exact counterexample, take \(T_V=\bar Z_V^4\) with standard Gaussian particles. Then
+\[
+\mathbb ET_V=\frac3{V^2},
+\]
+and the delete-one jackknife expectation is exactly
+\[
+-\frac3{V(V-1)}.
+\]
+It does not satisfy an \(O(V^{-3})\) bias claim.
+
+---
+
+# 7. Ratio expansion, Richardson residuals, and the error-bound counterexample
+
+## 7.1 Ratio coefficients and remainder — **proved**
+
+Using (31)–(32), define
+\[
+\boxed{
+\kappa_1=\frac{B_1-\kappa A_1}{A},\qquad
+\kappa_2=\frac{B_2-\kappa A_2-\kappa_1A_1}{A}.
+}
+\tag{77}
+\]
+Equivalently,
+\[
+\kappa_1=\frac{\lambda}{K}
+\left(\frac{\beta_1}{\alpha_0}-\alpha_1\right),
+\tag{78}
+\]
+\[
+\kappa_2=\frac{\lambda}{K}
+\left(
+\frac{\beta_2}{\alpha_0}
+-\frac{\beta_1\alpha_1}{\alpha_0^2}
++\frac{\alpha_1^2}{\alpha_0}
+-\alpha_2
+\right).
+\tag{79}
+\]
+
+Choose an integer \(N\ge1\) such that
+\[
+d_N=
+|A|-\frac{|A_1|}{N}-\frac{|A_2|}{N^2}-\frac{C_A}{N^3}>0.
+\tag{80}
+\]
+For example, it is sufficient to make each of the three subtracted terms at most \(|A|/6\).
+
+For \(V\ge N\),
+\[
+\boxed{
+\kappa_V=\kappa+\frac{\kappa_1}{V}
++\frac{\kappa_2}{V^2}+r_\kappa(V),
+\qquad
+|r_\kappa(V)|\le\frac{C_\kappa}{V^3},
+}
+\tag{81}
+\]
+where
+\[
+\boxed{
+C_\kappa=
+\frac{
+C_B+
+C_A\left(|\kappa|+\frac{|\kappa_1|}{N}
++\frac{|\kappa_2|}{N^2}\right)
++|A_1\kappa_2+A_2\kappa_1|
++\frac{|A_2\kappa_2|}{N}
+}{d_N}.
+}
+\tag{82}
+\]
+
+**Proof.** Multiply
+\(\kappa+\kappa_1/V+\kappa_2/V^2\)
+by \(\mathbb E\widehat a\). The coefficients through \(V^{-2}\) equal those of \(\mathbb E\widehat b\). The remaining difference is
+\[
+r_B-r_A\left(\kappa+\frac{\kappa_1}V+\frac{\kappa_2}{V^2}\right)
+-\frac{A_1\kappa_2+A_2\kappa_1}{V^3}
+-\frac{A_2\kappa_2}{V^4}.
+\]
+Divide by \(\mathbb E\widehat a\), whose absolute value is at least \(d_N\), and bound each term. ∎
+
+## 7.2 Richardson residuals — **proved**
+
+The two-width correction satisfies
+\[
+\boxed{
+2\kappa_{2V}-\kappa_V
+=
+\kappa-\frac{\kappa_2}{2V^2}+\mathcal R_{2,V},
+\qquad
+|\mathcal R_{2,V}|\le\frac{5C_\kappa}{4V^3}.
+}
+\tag{83}
+\]
+
+The three-width correction is
+\[
+\boxed{
+R_3(V)=\frac{\kappa_V-6\kappa_{2V}+8\kappa_{4V}}3,
+\qquad
+|R_3(V)-\kappa|\le\frac{5C_\kappa}{8V^3}.
+}
+\tag{84}
+\]
+
+**Proof.** Substitute (81). The coefficients of \(V^{-1}\) cancel in (83); those of \(V^{-1}\) and \(V^{-2}\) cancel in (84). Sum the absolute remainder weights:
+\[
+1+\frac28=\frac54,\qquad
+\frac13+\frac6{3\cdot8}+\frac8{3\cdot64}=\frac58.
+\]
+∎
+
+## 7.3 Correct criterion for the two-width difference — **proved**
+
+Define
+\[
+d_0=\frac{\kappa_1}{2V}+\frac{3\kappa_2}{4V^2},
+\qquad
+e_0=\frac{\kappa_1}{2V}+\frac{\kappa_2}{4V^2}.
+\tag{85}
+\]
+Then
+\[
+|(\kappa_V-\kappa_{2V})-d_0|
+\le\frac{9C_\kappa}{8V^3},
+\]
+\[
+|(\kappa_{2V}-\kappa)-e_0|
+\le\frac{C_\kappa}{8V^3}.
+\]
+Hence
+\[
+\boxed{
+|d_0|-|e_0|\ge\frac{5C_\kappa}{4V^3}
+\ \Longrightarrow\
+|\kappa_V-\kappa_{2V}|
+\ge|\kappa_{2V}-\kappa|.
+}
+\tag{86}
+\]
+The reversed strict inequality proves failure.
+
+In particular:
+
+- If \(\kappa_1\kappa_2\ge0\) and \(\kappa_2\ne0\), the upper bound holds whenever
+  \[
+  V\ge N,\qquad V\ge\frac{5C_\kappa}{2|\kappa_2|}.
+  \tag{87}
+  \]
+- If \(\kappa_1\kappa_2<0\), it fails whenever
+  \[
+  \boxed{
+  V>\max\left\{
+  N,\frac{3|\kappa_2|}{2|\kappa_1|},
+  \frac{5C_\kappa}{2|\kappa_2|}
+  \right\}.
+  }
+  \tag{88}
+  \]
+
+**Proof.** The error estimates follow directly from (81). In the same-sign case,
+\[
+|d_0|-|e_0|=\frac{|\kappa_2|}{2V^2}.
+\]
+In the opposite-sign case, the middle condition in (88) makes both \(d_0,e_0\) have sign \(\kappa_1\), and
+\[
+|e_0|-|d_0|=\frac{|\kappa_2|}{2V^2}.
+\]
+Compare these gaps with the remainder uncertainty. ∎
+
+Thus the answer cannot depend only on \(V/K\).
+
+## 7.4 Counterexample within the stated tanh model — **proved**
+
+Take
+\[
+K=2,\quad d_0=1,\quad \varepsilon=1,\quad
+x_T=x_H=10^{-4},\quad \eta=1.
+\tag{89}
+\]
+Write \(s=10^{-8}\), so \(\lambda=s\).
+
+For this model, the normalized ratio coefficients
+\[
+\kappa_1'=\frac K\lambda\kappa_1,\qquad
+\kappa_2'=\frac K\lambda\kappa_2
+\]
+satisfy
+\[
+\boxed{
+\kappa_1'\ge2-20s>0,\qquad
+|\kappa_2'+4s|\le704000s^2,
+}
+\tag{90}
+\]
+so \(\kappa_2'<0\). Equation (88) proves failure of the proposed upper bound at every sufficiently large \(V\), including arbitrarily large \(V/K\).
+
+Here are explicit details certifying (90).
+
+Let
+\[
+a=\tanh^2(\sqrt s\,G),\qquad G\sim N(0,1).
+\]
+Then \(c=(1-a)^2\). The inequalities
+\[
+|\tanh z|\le|z|,\qquad
+|\tanh z-z|\le |z|^3/3
+\]
+give
+\[
+0\le a\le sG^2,\qquad |\mathbb Ea-s|\le2s^2.
+\tag{91}
+\]
+The second inequality for \(\tanh\) follows by integrating
+\(|1-\tanh'(z)|=\tanh^2z\le z^2\).
+
+At \(s=0\),
+\[
+z_0=(0,0,1,1,0,0,0,0,0,0,0),
+\]
+and the first-order coefficient vector is
+\[
+z_1=(1,1,-2,-4,1,1,1,1,1,1,1).
+\]
+Expanding the eleven polynomial coordinates in \(a\) gives
+\[
+\|Z-z_0\|_1\le15a,
+\]
+\[
+\|\theta-z_0-sz_1\|_1\le105s^2.
+\tag{92}
+\]
+The latter constant is the sum
+\[
+4+7+26+24+2+42=105,
+\]
+from, respectively, the two \(a\) coordinates, \(c\), \(c^2\), the three \(ac\) coordinates, \(uv=a\), and the three \(ac^2\) coordinates.
+
+For every integer \(j\ge2\),
+\[
+\mathbb E\|Z-\theta\|_1^j
+\le30^j(2j-1)!!\,s^j.
+\tag{93}
+\]
+Indeed, \(\|Z-\theta\|_1\le15(a+\mathbb Ea)\), and
+\(\mathbb Ea^j\le s^j\mathbb EG^{2j}\).
+
+Using (36)–(40) at \(K=2,\varepsilon=1\), equations (29)–(30) yield, for \(0<s\le10^{-6}\),
+\[
+\begin{array}{c|c}
+\text{quantity}&\text{certified enclosure}\\ \hline
+\alpha_0&1-3s\le\alpha_0\le1\\
+\alpha_1&|\alpha_1+2s|\le15330s^2\\
+\alpha_2&|\alpha_2|\le72902s^2\\
+\beta_1&|\beta_1-(2-16s)|\le60000s^2\\
+\beta_2&|\beta_2+8s|\le600204s^2.
+\end{array}
+\tag{94}
+\]
+
+The constants follow explicitly as follows. A function \(F\) obeys
+\[
+|F(\theta)-F(z_0)-sDF(z_0)[z_1]|
+\le[105D_1(F)+(225/2)D_2(F)]s^2.
+\]
+Also, from (93),
+\[
+|\mathcal L_1F|\le1350D_2(F)s^2,
+\]
+\[
+|\mathcal L_2F|
+\le67500D_3(F)s^3+911250D_4(F)s^4.
+\]
+Therefore the four error constants in (94) are bounded by
+\[
+15330=105(11)+\frac{225}{2}(54)+1350(6),
+\]
+\[
+72900+1620000s+109350000s^2\le72902,
+\]
+\[
+60000=105(40)+\frac{225}{2}(256)+1350(20),
+\]
+\[
+600195+8100000s+765450000s^2\le600204.
+\]
+The lower bound on \(\alpha_0\) follows from
+\[
+\alpha_0=\frac{\mathbb E(1-a)^2}{1+\mathbb Ea}
+\ge\frac{1-2s}{1+s}\ge1-3s.
+\]
+
+Finally substitute (94) into (78)–(79). For the second coefficient, the four errors around its leading term \(-4s\) are bounded, respectively, by
+\[
+600231s^2,\quad30720s^2,\quad10s^2,\quad72902s^2.
+\]
+Their sum is \(703863s^2<704000s^2\). The first coefficient obeys
+\(|\kappa_1'-2|\le20s\). This proves (90). ∎
+
+---
+
+# 8. Sign steps
+
+## 8.1 Mean and variance alone do not determine an expansion — **proved**
+
+Let \(Y_i\) be i.i.d. with mean \(\mu\), variance \(\sigma^2\), and define \(\operatorname{sign}(0)=0\).
+
+For \(\mu\ne0\), a universal bound is
+\[
+\boxed{
+\left|
+\mathbb E\operatorname{sign}(\bar Y_V)-\operatorname{sign}(\mu)
+\right|
+\le
+\frac{2\sigma^2}{\sigma^2+V\mu^2}.
+}
+\tag{95}
+\]
+This is a bound, not an asymptotic coefficient.
+
+**Proof.** For \(\mu>0\), the left side is at most
+\(2\Pr(\bar Y_V\le0)\). Put \(X=\bar Y_V-\mu\), \(v=\sigma^2/V\). For \(a\ge0\),
+\[
+\Pr(X\le-\mu)
+\le\frac{\mathbb E(X-a)^2}{(\mu+a)^2}
+=\frac{v+a^2}{(\mu+a)^2}.
+\]
+Choose \(a=v/\mu\). The case \(\mu<0\) follows by negation. ∎
+
+## 8.2 Gaussian case: exact transition and explicit outer expansion — **proved**
+
+If
+\[
+\bar Y_V\sim N(\mu,\sigma^2/V),\qquad \sigma>0,
+\]
+then exactly
+\[
+\boxed{
+\mathbb E\operatorname{sign}(\bar Y_V)
+=
+2\Phi\left(\frac{\mu\sqrt V}{\sigma}\right)-1.
+}
+\tag{96}
+\]
+
+For fixed \(\mu\ne0\),
+\[
+\begin{aligned}
+\mathbb E\operatorname{sign}(\bar Y_V)
+=\operatorname{sign}(\mu)\bigg[
+1-&\sqrt{\frac2\pi}
+e^{-V\mu^2/(2\sigma^2)}
+\frac{\sigma}{|\mu|\sqrt V}
++R_V\bigg],
+\end{aligned}
+\tag{97}
+\]
+where
+\[
+\boxed{
+|R_V|\le
+\sqrt{\frac2\pi}
+e^{-V\mu^2/(2\sigma^2)}
+\frac{\sigma^3}{|\mu|^3V^{3/2}}.
+}
+\tag{98}
+\]
+
+**Proof.** Equation (96) is the Gaussian tail probability. For \(t>0\), integration by parts gives
+\[
+\int_t^\infty e^{-s^2/2}\,ds
+=
+\frac{e^{-t^2/2}}t
+-\int_t^\infty s^{-2}e^{-s^2/2}\,ds.
+\]
+A second integration-by-parts bound gives
+\[
+0\le\int_t^\infty s^{-2}e^{-s^2/2}\,ds
+\le e^{-t^2/2}t^{-3}.
+\]
+Take \(t=|\mu|\sqrt V/\sigma\). ∎
+
+The expansion is non-uniform at zero. If
+\[
+\mu=\frac{c\sigma}{\sqrt V},
+\]
+then
+\[
+\mathbb E\operatorname{sign}(\bar Y_V)=2\Phi(c)-1,
+\tag{99}
+\]
+which differs by an order-one amount from \(\operatorname{sign}(c)\).
+
+Thus even the Gaussian case disproves a uniform expansion around the deterministic population sign in powers of \(1/V\).
+
+## 8.3 Explicit non-Gaussian boundary expansion — **proved under additional hypotheses**
+
+A useful corrected expansion is an Edgeworth-type expansion in the boundary variable
+\[
+t=\mu\sqrt V/\sigma.
+\]
+
+Let \(X\) satisfy
+\[
+\mathbb EX=0,\quad \mathbb EX^2=1,\quad
+\gamma=\mathbb EX^3,\quad m_4=\mathbb EX^4<\infty,
+\]
+and assume
+\[
+\left|\mathbb Ee^{isX}\right|
+\le e^{-\alpha s^2/2}
+\quad(s\in\mathbb R),\qquad 0<\alpha\le1.
+\tag{100}
+\]
+For example, an independent Gaussian component of variance \(\alpha\) implies (100).
+
+For \(Y_i=\mu+\sigma X_i\), \(V\ge2\),
+\[
+\boxed{
+\mathbb E\operatorname{sign}(\bar Y_V)
+=
+2\Phi(t)-1
+-\frac{\gamma}{3\sqrt V}(1-t^2)\phi(t)
++\mathcal E_V(t),
+}
+\tag{101}
+\]
+uniformly in \(t\), with
+\[
+\boxed{
+|\mathcal E_V(t)|
+\le\frac2\pi\left[
+\frac{m_4+3}{3\alpha^2V}
++\frac{|\gamma|\sqrt\pi}{\alpha^{5/2}V^{3/2}}
++\frac{8\gamma^2}{9\alpha^3V^2}
++\frac{\gamma^2}{9V}
+\right].
+}
+\tag{102}
+\]
+
+Here is a self-contained proof.
+
+Let \(\chi(u)=\mathbb Ee^{iuX}\) and
+\[
+c(u)=e^{-u^2/2-i\gamma u^3/6}.
+\]
+Taylor’s theorem gives
+\[
+\left|\chi(u)-\left(1-\frac{u^2}2-\frac{i\gamma u^3}6\right)\right|
+\le\frac{m_4u^4}{24}.
+\]
+Using
+\[
+|e^{-x}-1+x|\le x^2/2,\quad 1-e^{-x}\le x,\quad
+|e^{iy}-1-iy|\le y^2/2,
+\]
+gives
+\[
+\left|c(u)-\left(1-\frac{u^2}2-\frac{i\gamma u^3}6\right)\right|
+\le\frac{u^4}{8}+\frac{|\gamma||u|^5}{12}
++\frac{\gamma^2u^6}{72}.
+\]
+Set
+\[
+A_4=(m_4+3)/24,\quad A_5=|\gamma|/12,\quad A_6=\gamma^2/72.
+\]
+Telescoping powers and (100) yield
+\[
+\begin{aligned}
+|\chi(s/\sqrt V)^V-c(s/\sqrt V)^V|
+\le
+\left(
+\frac{A_4s^4}{V}
++\frac{A_5|s|^5}{V^{3/2}}
++\frac{A_6s^6}{V^2}
+\right)e^{-\alpha s^2/4}.
+\end{aligned}
+\tag{103}
+\]
+Here \((V-1)/V\ge1/2\) was used.
+
+Another phase expansion gives
+\[
+\left|
+c(s/\sqrt V)^V
+-e^{-s^2/2}\left(1-\frac{i\gamma s^3}{6\sqrt V}\right)
+\right|
+\le\frac{A_6s^6e^{-s^2/2}}V.
+\tag{104}
+\]
+
+The comparison characteristic function corresponds, by three Gaussian integrations by parts, to the signed density
+\[
+q_V(x)=\phi(x)\left[1+\frac{\gamma}{6\sqrt V}(x^3-3x)\right].
+\]
+Its signed CDF is
+\[
+Q_V(x)=\Phi(x)+\frac{\gamma}{6\sqrt V}(1-x^2)\phi(x).
+\]
+
+To transfer the characteristic-function error to a sign error, use
+\[
+\frac2\pi\int_0^\infty e^{-\delta s}\frac{\sin(sy)}s\,ds
+=\frac2\pi\arctan(y/\delta),\qquad \delta>0.
+\tag{105}
+\]
+This identity follows by differentiating in \(y\), evaluating
+\(\int_0^\infty e^{-\delta s}\cos(sy)\,ds
+=\delta/(\delta^2+y^2)\), and using the value at \(y=0\).
+
+Apply (105) to \(V^{-1/2}\sum_iX_i+t\) and to the signed density \(q_V\), subtract, and let \(\delta\downarrow0\). Fubini holds by finite first moments near zero and exponential damping at infinity. Dominated convergence for the difference follows from (103)–(104) divided by \(s\). Thus the sign error is at most
+\[
+\frac2\pi\int_0^\infty
+\frac{|\chi(s/\sqrt V)^V-\widehat q_V(s)|}{s}\,ds.
+\]
+The comparison sign integral is \(1-2Q_V(-t)\), which is the main term in (101).
+
+Finally,
+\[
+\int_0^\infty s^3e^{-\alpha s^2/4}\,ds=8/\alpha^2,
+\]
+\[
+\int_0^\infty s^4e^{-\alpha s^2/4}\,ds
+=12\sqrt\pi/\alpha^{5/2},
+\]
+\[
+\int_0^\infty s^5e^{-\alpha s^2/4}\,ds=64/\alpha^3,
+\qquad
+\int_0^\infty s^5e^{-s^2/2}\,ds=8.
+\]
+Substituting \(A_4,A_5,A_6\) proves (102). ∎
+
+The qualification on the law matters. Lattice sums also have tie and jump corrections; these are the reason classical lattice Edgeworth theory includes continuity corrections. [galton.uchicago.edu](https://galton.uchicago.edu/~pmcc/pubs/paper16.pdf?utm_source=chatgpt.com)
+
+## 8.4 A Gaussian-particle example with a \(V^{-1/2}\) term — **proved**
+
+Let \(Z,Y\) be independent standard Gaussians and
+\[
+X=\frac{Z^2-1+Y}{\sqrt3}.
+\]
+Then
+\[
+\mathbb EX=0,\quad \mathbb EX^2=1,\quad
+\gamma=\frac8{3\sqrt3},\quad m_4=\frac{25}{3},
+\]
+and (100) holds with \(\alpha=1/3\).
+
+These moments follow from
+\[
+\mathbb E(Z^2-1)^2=2,\quad
+\mathbb E(Z^2-1)^3=8,\quad
+\mathbb E(Z^2-1)^4=60,
+\]
+using the Gaussian recurrence
+\(\mathbb EZ^{2j}=(2j-1)\mathbb EZ^{2j-2}\).
+
+Equation (101) gives
+\[
+\boxed{
+\mathbb E\operatorname{sign}(\bar X_V)
+=-\frac8{9\sqrt{6\pi V}}+R_V,
+}
+\tag{106}
+\]
+where
+\[
+|R_V|
+\le\frac2\pi\left[
+\frac{34+64/243}{V}
++\frac{24\sqrt\pi}{V^{3/2}}
++\frac{512}{9V^2}
+\right].
+\tag{107}
+\]
+
+If a sign-based ratio has a nonzero \(c_{1/2}V^{-1/2}\) term, two-width Richardson leaves
+\[
+(\sqrt2-1)c_{1/2}V^{-1/2},
+\]
+and the three-width rule leaves
+\[
+\left(\frac53-\sqrt2\right)c_{1/2}V^{-1/2}.
+\]
+Neither improves its order.
+
+## 8.5 Curvature can fail to converge to the population-sign program — **proved**
+
+Let
+\[
+S_V=\operatorname{sign}\left(\frac1V\sum_{i=1}^VZ_i\right),
+\qquad Z_i\sim N(0,1).
+\]
+Then
+\[
+\mathbb ES_V=0,\qquad \mathbb ES_V^2=1
+\]
+for every \(V\), whereas \(\operatorname{sign}(0)^2=0\).
+
+Take
+\[
+K=2,\quad r=(-1/2,1/2),\quad
+H=I/2-\mathbf1\mathbf1^\top/4,\quad
+\dot f_V=(-1+S_V)r.
+\]
+Since \(\|r\|^2=1/2\) and \(r^\top Hr=1/4\),
+\[
+\mathbb E\widehat a=\frac12,\qquad
+\mathbb E\widehat b=\frac12,\qquad
+\kappa_V=1.
+\]
+Substituting the population sign \(\operatorname{sign}(0)=0\) instead gives
+\[
+A=\frac12,\qquad B=\frac14,\qquad \kappa=\frac12.
+\tag{108}
+\]
+
+This is an order-one curvature and ratio discrepancy with a nonzero gain background. No Richardson extrapolation fixes it.
+
+The engine must therefore distinguish:
+
+- a sign input with a nonzero population margin;
+- a boundary input of size \(V^{-1/2}\);
+- an exactly zero population input with a nontrivial stochastic sign limit;
+- an identically zero input, where the sign is actually zero.
+
+Curvature requires joint second moments of the limiting signs, not just their means.
+
+---
+
+# 9. General rule for smooth particle programs and exact unbiasedness
+
+## 9.1 General smooth-program rule — **proved**
+
+Suppose a program can be written as
+\[
+T_V=F\left(\frac1V\sum_{i=1}^V Z_i\right)
+\]
+for a fixed finite vector of i.i.d. particle features, with bounded support and \(F\in C^6\) on a neighborhood of its convex hull.
+
+Then
+\[
+\boxed{
+\mathbb ET_V
+=
+F(\theta)+\frac{\mathcal L_1F}{V}
++\frac{\mathcal L_2F}{V^2}
++R_V,
+}
+\tag{109}
+\]
+with the explicit bound obtained from (41) by taking \(P_0=F,P_1=P_2=0\).
+
+Finite compositions of smooth normalisers, softmax maps, and products are covered by flattening their underlying particle means into \(Z\) and composing the deterministic maps into \(F\).
+
+Derivative constants can be propagated explicitly:
+
+- For \(z\mapsto(\varepsilon+z)^{-a}\),
+  \[
+  |D^rF|\le(a)_r\varepsilon^{-a-r}.
+  \]
+- For a scalar softmax component,
+  \[
+  \max_{i_1,\ldots,i_r}
+  |\partial_{i_1}\cdots\partial_{i_r}\operatorname{softmax}_j|
+  \le2^r r!.
+  \tag{110}
+  \]
+- Products use the multilinear Leibniz rule.
+- Compositions use the finite partition form of the chain rule:
+  each partition of the \(r\) derivative directions contributes one outer derivative applied to the inner derivatives indexed by its blocks.
+
+**Proof of (110).** A first derivative satisfies
+\[
+\partial_kp_j=p_j(\delta_{jk}-p_k).
+\]
+After \(r-1\) derivatives, the result is a polynomial in the probabilities of degree at most \(r\). Differentiating a monomial of degree \(d\le r\) multiplies its absolute coefficient sum by at most \(2d\le2r\). Starting from coefficient sum one gives \(2^rr!\). Since all probabilities lie in \([0,1]\), the same quantity bounds the derivative. ∎
+
+Smoothness alone is insufficient without integrability or derivative control. For example, if \(Z_i\) are standard Gaussian and \(F(z)=e^{z^4}\), then
+\[
+\mathbb EF(\bar Z_V)=\infty
+\]
+for every finite \(V\), because the integrand grows like
+\(e^{z^4-Vz^2/2}\). Thus a general engine must check moment and derivative-envelope premises.
+
+Also, a later particle feature depending on earlier empirical means is not automatically a new i.i.d. feature. Its dependence must remain in the full program being expanded.
+
+## 9.2 Fixed-\(V\) obstruction to universal unbiased normalisers — **proved**
+
+A fixed-\(V\) estimator cannot universally estimate an arbitrary nonpolynomial function of population means without bias.
+
+Consider Bernoulli observations with success probability \(p\). For any integrable estimator based on \(V\) observations, its expectation is
+\[
+\sum_{x\in\{0,1\}^V}T(x)\,
+p^{\sum x_i}(1-p)^{V-\sum x_i},
+\tag{111}
+\]
+a polynomial in \(p\) of degree at most \(V\). Independent auxiliary randomness does not change this conclusion after averaging it out.
+
+But
+\[
+p\longmapsto(\varepsilon+p)^{-a},\qquad a>0,
+\]
+has nonzero derivative of every order:
+\[
+\frac{d^{V+1}}{dp^{V+1}}(\varepsilon+p)^{-a}
+=
+(-1)^{V+1}(a)_{V+1}(\varepsilon+p)^{-a-V-1}.
+\]
+It cannot equal (111) on an interval.
+
+This is an impossibility for a common estimator over a family of laws. It is not an impossibility for one completely specified distribution or for special parametric identities.
+
+## 9.3 Constructive exact-unbiased rule — **proved**
+
+Once the required nonpolynomial population quantities have been evaluated exactly, suppose the remaining target is a polynomial of degree \(d\) in particle expectations.
+
+Replace every monomial
+\[
+\prod_{j=1}^d\mathbb Eg_j(Z)
+\]
+by
+\[
+\boxed{
+\frac1{(V)_d}
+\sum_{\substack{i_1,\ldots,i_d\\\text{all distinct}}}
+\prod_{j=1}^d g_j(Z_{i_j}).
+}
+\tag{112}
+\]
+For \(V\ge d\), every summand has the target expectation by independence.
+
+Known population identities should be substituted before this transformation. They can reduce the required degree substantially, as the exact zero readout-feature means do in this problem.
+
+For a symmetric degree-\(d\) kernel \(h\), the exact variance is
+\[
+\boxed{
+\operatorname{Var}(U_{V,d})
+=
+\frac1{\binom Vd}
+\sum_{c=1}^{d}
+\binom dc\binom{V-d}{d-c}\,
+\zeta_c,
+}
+\tag{113}
+\]
+where
+\[
+\zeta_c=
+\operatorname{Var}\left(
+\mathbb E[h(Z_1,\ldots,Z_d)\mid Z_1,\ldots,Z_c]
+\right).
+\]
+Binomial coefficients outside their valid range are zero.
+
+**Proof.** Expand the variance over pairs of \(d\)-subsets. For a fixed first subset, there are
+\(\binom dc\binom{V-d}{d-c}\) second subsets sharing exactly \(c\) elements. Conditional independence given the shared particles identifies their covariance as \(\zeta_c\). Disjoint subsets have covariance zero. ∎
+
+For your engine, this gives a concrete implementation rule:
+
+1. **Use analytical Gaussian readout integration.** Equations (20)–(21) retain the exact original finite-\(V\) expectations.
+2. **For unbiased population quantities, compute the two normalisers and use (54).** The remaining sampling dimension is at most the two correlated Gaussian projections \(w\cdot x_T,w\cdot x_H\), with no \(K\)-dimensional readout sampling.
+3. **If empirical normalisers must remain, use (29)–(43) and the certified three-level correction.**
+4. **For a ratio, certify a nonzero gain denominator before applying (81)–(84).**
+5. **For sign nodes, check the population margin and boundary law before enabling any integer-power extrapolation.** At zero-margin nodes, the relevant curvature limit can retain random-sign second moments even when the mean sign is zero.

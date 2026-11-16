@@ -1,0 +1,1764 @@
+**Proved:** your proposed \(1/m\) coefficients are correct, including the exact cancellation of the logit contribution to \(\mathbb E b\) at that order. The dependence between \(R\) and \(f\) matters at the next order.
+
+Two qualifications are necessary:
+
+- A width threshold guaranteeing a small error cannot depend only on \(K\) and \(\phi _1\). Higher weighted moments are necessary; I give an explicit counterexample.
+- Sign descent is not determined by the moments of \(Q\). It also depends on \(\|y\|_1\). I give an exact general-\(K\) conditional rule, exact zero-logit formulas, and a nonzero-logit \(K=2\) expansion through \(m^{-2}\).
+
+All mathematical results below are **proved**. The coefficients are exact; the remainder constants are explicit, conservative bounds.
+
+# 1. Statements of the SGD results
+
+## 1.1 Hypotheses and notation — **proved**
+
+Assume
+\[
+K\ge2,\qquad m\ge1,\qquad \eta>0,\qquad \alpha\ne0,\qquad q_1>0.
+\]
+
+Set
+\[
+\beta=\alpha^2\sigma_o^2,\qquad
+C(Q)=C_x+\beta Q,
+\]
+and define
+\[
+\phi_s=\frac{\mathbb E[Q\,C(Q)^s]}{q_1},
+\qquad
+\psi_s=\frac{\mathbb E[Q^2C(Q)^s]}{q_2}.
+\]
+Thus
+\[
+\phi_1=C_x+\beta\frac{q_2}{q_1},
+\]
+as in the question. More generally,
+\[
+\phi_s=\sum_{\ell=0}^s
+\binom{s}{\ell}C_x^{s-\ell}\beta^\ell\frac{q_{\ell+1}}{q_1},
+\]
+\[
+\psi_s=\sum_{\ell=0}^s
+\binom{s}{\ell}C_x^{s-\ell}\beta^\ell\frac{q_{\ell+2}}{q_2}.
+\]
+
+Write
+\[
+A_0=\frac{K-1}{K},\qquad
+w=\frac{K-1}{K^2},
+\]
+and
+\[
+a_\infty=\eta\alpha^2q_1A_0,\qquad
+b_\infty=\eta^2\alpha^4q_2w,\qquad
+\kappa_\infty=\frac{\eta\alpha^2}{K}\frac{q_2}{q_1}.
+\]
+
+The statements below are nonasymptotic inequalities at each width. For an asymptotic expansion with width-independent coefficients, the displayed weighted moments must themselves be width-independent, or their width dependence must be expanded separately.
+
+If \(K=1\), or \(\eta\alpha^2q_1=0\), then \(a=b=0\) and the ratio in the question is undefined.
+
+## 1.2 First-order expansion with explicit \(m^{-2}\) remainder — **proved**
+
+Define
+\[
+\boxed{
+C_a=12K(K+2)\phi_1+240K(K+1)\phi_2
+}
+\]
+and
+\[
+\boxed{\begin{aligned}
+C_b={}&
+(80K^4+576K^3+624K^2+124K)\psi_1\\
+&+(2400K^3+2640K^2+240K)\psi_2.
+\end{aligned}}
+\]
+
+Then, for every integer \(m\ge1\),
+\[
+\boxed{
+\mathbb E a
+=a_\infty\left[1+\frac{\phi_1}{Km}+\rho_a\right],
+\qquad
+|\rho_a|\le\frac{C_a}{m^2},
+}
+\]
+and
+\[
+\boxed{
+\mathbb E b
+=b_\infty\left[1+\frac Km+\rho_b\right],
+\qquad
+|\rho_b|\le\frac{C_b}{m^2}.
+}
+\]
+
+The gain bound uses \(\phi_1,\phi_2\), so \(q_3<\infty\) suffices. The curvature bound uses \(\psi_1,\psi_2\), so \(q_4<\infty\) suffices.
+
+For precisely the requested common \(C\,\mathrm{poly}(K)\) form, one valid choice is
+\[
+C=\max\{\phi_1,\phi_2,\psi_1,\psi_2\},
+\]
+\[
+\boxed{
+P(K)=80K^4+2976K^3+3264K^2+364K.
+}
+\]
+Then
+\[
+\boxed{|\rho_a|,\ |\rho_b|\le \frac{C\,P(K)}{m^2}.}
+\]
+
+When \(\beta=0\), the weighted-moment conditions can be weaker than the sufficient raw-moment conditions just stated.
+
+## 1.3 Expansion through \(m^{-2}\), with explicit \(m^{-3}\) remainder — **proved**
+
+Define
+\[
+u_1=\frac{\phi_1}{K},
+\]
+\[
+\boxed{
+u_2=\phi_1+\frac{K-6}{2K^2}\phi_2,
+}
+\]
+and
+\[
+\boxed{
+v_2=\frac{2(K-2)}K\psi_1+\frac{2K-7}{K^2}\psi_2.
+}
+\]
+
+Then
+\[
+\boxed{
+\frac{\mathbb E a}{a_\infty}
+=1+\frac{u_1}{m}+\frac{u_2}{m^2}+\varepsilon_a,
+}
+\]
+\[
+\boxed{
+\frac{\mathbb E b}{b_\infty}
+=1+\frac Km+\frac{v_2}{m^2}+\varepsilon_b.
+}
+\]
+
+Here are explicit polynomial remainder constants:
+\[
+\boxed{\begin{aligned}
+D_a={}&
+\bigl[1+240K(K+1)(K+4)\bigr]\phi_2\\
+&+6720K(K+1)(K+3)\phi_3.
+\end{aligned}}
+\]
+
+Define
+\[
+P_1(K)=80K^4+448K^3+440K^2+56K,
+\]
+\[
+P_2(K)=4800K^4+20496K^3+18144K^2+2448K,
+\]
+\[
+P_3(K)=107520K^4+436800K^3+349440K^2+20160K.
+\]
+Then set
+\[
+\boxed{
+D_b=P_1(K)\psi_1+\bigl[P_2(K)+2\bigr]\psi_2+P_3(K)\psi_3.
+}
+\]
+
+For every \(m\ge1\),
+\[
+\boxed{
+|\varepsilon_a|\le\frac{D_a}{m^3},
+\qquad
+|\varepsilon_b|\le\frac{D_b}{m^3}.
+}
+\]
+
+These bounds need \(q_4<\infty\) for gain and \(q_5<\infty\) for curvature.
+
+## 1.4 Ratio expansions — **proved**
+
+There is an exact lower bound
+\[
+\boxed{\mathbb E a\ge a_\infty>0}
+\]
+at every width. Consequently, the ratio requires no large-width denominator condition.
+
+Set
+\[
+c_1=K-\frac{\phi_1}{K}.
+\]
+Then
+\[
+\boxed{
+\kappa_m
+=\kappa_\infty
+\left[1+\frac{c_1}{m}+\rho_\kappa\right],
+}
+\]
+with
+\[
+\boxed{
+|\rho_\kappa|
+\le
+\frac{
+C_b+C_a+u_1|c_1|+|c_1|C_a/m
+}{m^2}.
+}
+\]
+In particular, the width-independent constant
+\[
+\boxed{
+C_\kappa=C_b+(1+|c_1|)C_a+u_1|c_1|
+}
+\]
+gives \(|\rho_\kappa|\le C_\kappa/m^2\).
+
+At the next order, define
+\[
+c_2=v_2-u_2-u_1c_1.
+\]
+Explicitly,
+\[
+\boxed{\begin{aligned}
+c_2={}&
+\frac{2(K-2)}K\psi_1
++\frac{2K-7}{K^2}\psi_2
+-2\phi_1\\
+&+\frac{\phi_1^2-(K-6)\phi_2/2}{K^2}.
+\end{aligned}}
+\]
+
+Then
+\[
+\boxed{
+\kappa_m
+=\kappa_\infty
+\left[1+\frac{c_1}{m}+\frac{c_2}{m^2}+\varepsilon_\kappa\right],
+}
+\]
+where
+\[
+\boxed{\begin{aligned}
+|\varepsilon_\kappa|
+\le \frac1{m^3}\Bigg[
+&D_b+D_a+|u_1c_2+u_2c_1|\\
+&+\frac{|u_2c_2|+D_a|c_1|}{m}
++\frac{D_a|c_2|}{m^2}
+\Bigg].
+\end{aligned}}
+\]
+
+For deterministic \(Q\), put \(C=C_x+\beta Q\). The second ratio coefficient simplifies to
+\[
+\boxed{
+c_2=-\frac{4C}{K}
++\frac{3(K-2)C^2}{2K^2}.
+}
+\]
+
+# 2. Proofs of the SGD expansions
+
+## 2.1 Residual norm moments — **proved**
+
+Conditional on \(y\), the coordinates of \(W_oy\) are independent centered Gaussians with variance \(\sigma_o^2Q\). Therefore
+\[
+h\mid Q\ \overset d=\ x+\sqrt{\beta Q}\,\xi,
+\qquad \xi\sim N(0,I_m).
+\]
+
+Put
+\[
+S=\frac{\|h\|^2}{m},\qquad
+t=\beta Q,\qquad C=C_x+t,
+\]
+and
+\[
+D=4C_xt+2t^2,\qquad E=24C_xt^2+8t^3.
+\]
+
+Then
+\[
+\boxed{\mathbb E[S\mid Q]=C,}
+\]
+\[
+\boxed{\mathbb E[S^2\mid Q]=C^2+\frac Dm,}
+\]
+\[
+\boxed{
+\mathbb E[S^3\mid Q]
+=C^3+\frac{3CD}{m}+\frac E{m^2}.
+}
+\]
+
+To verify these identities, write
+\[
+S=C+A+B,
+\]
+where
+\[
+A=\frac{2\sqrt t}{m}x^\top\xi,
+\qquad
+B=\frac t m(\|\xi\|^2-m).
+\]
+Gaussian parity gives
+\[
+\mathbb EA=\mathbb EB=\mathbb EAB
+=\mathbb EA^3=\mathbb EAB^2=0.
+\]
+Using \(\|x\|^2=mC_x\),
+\[
+\mathbb EA^2=\frac{4tC_x}{m},
+\qquad
+\mathbb EB^2=\frac{2t^2}{m}.
+\]
+Moreover,
+\[
+\mathbb E[(x^\top\xi)^2(\|\xi\|^2-m)]=2\|x\|^2,
+\]
+so
+\[
+\mathbb EA^2B=\frac{8C_xt^2}{m^2}.
+\]
+Finally,
+\[
+\mathbb E(\|\xi\|^2-m)^3=8m,
+\]
+which gives \(\mathbb EB^3=8t^3/m^2\). Expanding \(S^2,S^3\) proves the formulas.
+
+Since
+\[
+D\le2C^2,\qquad E\le8C^3,
+\]
+we obtain the all-width bounds
+\[
+\boxed{
+\mathbb E[S^2\mid Q]\le3C^2,
+\qquad
+\mathbb E[S^3\mid Q]\le15C^3.
+}
+\]
+
+These constants \(3\) and \(15\) will account for all averaging over \(W_o\).
+
+## 2.2 Exact Gaussian/Wishart conditioning — **proved**
+
+The Gaussian outer-product construction used here is the standard Wishart construction; the particular conditioning and all required identities are derived below. [proceedings.neurips.cc](https://proceedings.neurips.cc/paper_files/paper/2021/file/33ceb07bf4eeb3da587e268d663aba1a-Paper.pdf?utm_source=chatgpt.com)
+
+Write \(Z=mR\), so \(Z\) has independent standard Gaussian entries. For fixed \(h\ne0\), rotate the input-coordinate basis so that its first basis vector is \(h/\|h\|\). Right orthogonal invariance of \(Z\) then gives
+\[
+\boxed{
+f=\sqrt{S/m}\,z,\qquad
+G=\frac{zz^\top+W}{m},
+}
+\]
+where
+\[
+z\sim N(0,I_K),\qquad
+W=\sum_{\ell=1}^{m-1}z_\ell z_\ell^\top,
+\]
+and \(z,z_1,\ldots,z_{m-1}\) are independent standard Gaussian vectors.
+
+For \(h=0\), choose any input-coordinate basis. The same representation holds with \(S=0\).
+
+For any symmetric matrix \(J\), independent of \(W\),
+\[
+\mathbb EW=(m-1)I,
+\]
+and
+\[
+\boxed{
+\mathbb E[WJW]
+=m(m-1)J+(m-1)\operatorname{tr}(J)I.
+}
+\]
+Indeed, writing \(N=m-1\), the distinct-column terms contribute \(N(N-1)J\), while each equal-column term contributes
+\[
+\mathbb E[zz^\top Jzz^\top]=2J+\operatorname{tr}(J)I.
+\]
+The last identity follows by expanding coordinates and using
+\[
+\mathbb E[z_iz_jz_kz_\ell]
+=\delta_{ij}\delta_{k\ell}
++\delta_{ik}\delta_{j\ell}
++\delta_{i\ell}\delta_{jk}.
+\]
+This proof also covers \(m=1\), when \(W=0\).
+
+For \(v\ge0\), let expectations in the following definitions be over \(z\):
+\[
+p=\operatorname{softmax}(\sqrt v\,z),\quad r=p-e_j,
+\]
+\[
+A(v)=\mathbb E\|r\|^2,\qquad
+B(v)=\mathbb E[r^\top Hr],
+\]
+\[
+J(v)=\mathbb E(r^\top z)^2-A(v),
+\]
+\[
+T(v)=\mathbb E[\operatorname{tr}(H)\|r\|^2],
+\]
+\[
+C_1(v)=\mathbb E[(r^\top z)(z^\top Hr)],
+\]
+\[
+C_2(v)=\mathbb E[(r^\top z)^2(z^\top Hz)].
+\]
+Finally, define
+\[
+D_1=-B+T+2C_1,\qquad
+D_2=-T-2C_1+C_2.
+\]
+
+Expanding \(G\) and integrating out \(W\) gives the exact identities
+\[
+\boxed{
+F_a(S,m):=\mathbb E[r^\top Gr\mid h]
+=A(S/m)+\frac{J(S/m)}m,
+}
+\]
+\[
+\boxed{
+F_b(S,m):=\mathbb E[r^\top GHGr\mid h]
+=B(S/m)+\frac{D_1(S/m)}m+\frac{D_2(S/m)}{m^2}.
+}
+\]
+
+For clarity, before collecting terms the second identity is
+\[
+\begin{aligned}
+F_b={}&
+\left(1-\frac1m\right)B
++\left(\frac1m-\frac1{m^2}\right)T\\
+&+\left(\frac2m-\frac2{m^2}\right)C_1
++\frac{C_2}{m^2}.
+\end{aligned}
+\]
+
+This is where the dependence between \(G\) and \(f\) is retained exactly.
+
+## 2.3 Target averaging and scalar polynomial identities — **proved**
+
+Let
+\[
+P=I-\frac{\mathbf1\mathbf1^\top}{K},\qquad
+u=Pz,\qquad s=\sqrt v.
+\]
+Softmax is invariant under adding a common scalar, so it can be evaluated at \(su\).
+
+Because the Gaussian law is invariant under class permutations, every expectation above is the same for every deterministic target \(j\). Thus we may average its integrand over all targets.
+
+Define
+\[
+S_r(s)=\sum_i p_i(su)^r,\qquad
+M_r=\frac1K\sum_i u_i^r,
+\]
+and
+\[
+\mu(s)=\sum_i p_i(su)u_i,
+\]
+\[
+V(s)=\sum_i p_i(su)u_i^2,\qquad
+N(s)=\sum_i p_i(su)^2u_i.
+\]
+Then \(M_1=0\), and direct differentiation gives
+\[
+\mu'=V-\mu^2,\qquad
+S_2'=2(N-\mu S_2).
+\]
+
+Writing an overbar for the target average, direct expansion gives
+\[
+\boxed{\overline{\|r\|^2}=1-\frac2K+S_2,}
+\]
+\[
+\boxed{\overline{r^\top Hr}
+=\frac1K-\frac{S_2}{K}+S_3-S_2^2,}
+\]
+\[
+\boxed{
+\overline{\operatorname{tr}(H)\|r\|^2}
+=1-\frac2K+\frac{2S_2}{K}-S_2^2,
+}
+\]
+\[
+\boxed{
+\overline{(r^\top u)(u^\top Hr)}
+=\mu N-\mu^2S_2+\frac{V-\mu^2}{K}
+=\frac{\mu S_2'}2+\frac{\mu'}K,
+}
+\]
+\[
+\boxed{
+\overline{(r^\top u)^2(u^\top Hu)}
+=(M_2+\mu^2)(V-\mu^2).
+}
+\]
+Also,
+\[
+\boxed{
+J(v)=\mathbb E\mu(\sqrt v)^2-\bigl(A(v)-A_0\bigr).
+}
+\]
+
+For example,
+\[
+\frac1K\sum_j(\mu-u_j)^2=M_2+\mu^2
+\]
+proves the last two identities involving squared projections. The curvature identity follows from
+\[
+r_j^\top Hr_j
+=S_3-S_2^2-3p_j^2+p_j+2S_2p_j
+\]
+and averaging over \(j\).
+
+## 2.4 Computation of all needed Taylor coefficients — **proved**
+
+The following calculations concern Taylor polynomials; quantitative remainders are proved in §2.6.
+
+Put
+\[
+F(s)=\frac1K\sum_i e^{su_i}.
+\]
+Its Taylor polynomial through degree four is
+\[
+1+\frac{M_2s^2}{2}+\frac{M_3s^3}{6}+\frac{M_4s^4}{24}.
+\]
+Since
+\[
+S_r(s)=K^{1-r}\frac{F(rs)}{F(s)^r},
+\]
+formal multiplication of these finite Taylor polynomials gives
+\[
+\begin{aligned}
+[S_r]_{\le4}
+=K^{1-r}\Bigg[
+1&+\frac{r(r-1)}2M_2s^2
++\frac{r^3-r}{6}M_3s^3\\
+&+\left(
+\frac{r^4-r}{24}M_4
+-\frac{r(r-1)(2r+1)}8M_2^2
+\right)s^4
+\Bigg].
+\end{aligned}
+\]
+
+In particular,
+\[
+[S_2]_{\le4}
+=\frac1K\left[
+1+M_2s^2+M_3s^3+
+\left(\frac7{12}M_4-\frac54M_2^2\right)s^4
+\right],
+\]
+\[
+[S_3]_{\le4}
+=\frac1{K^2}\left[
+1+3M_2s^2+4M_3s^3+
+\left(\frac{13}4M_4-\frac{21}4M_2^2\right)s^4
+\right],
+\]
+\[
+[S_2^2]_{\le4}
+=\frac1{K^2}\left[
+1+2M_2s^2+2M_3s^3+
+\left(\frac76M_4-\frac32M_2^2\right)s^4
+\right].
+\]
+
+Substitution into the target-averaged curvature gives
+\[
+\boxed{
+[\overline{r^\top Hr}]_{\le4}
+=w+\frac{M_3}{K^2}s^3
++\frac{3M_4-5M_2^2}{2K^2}s^4.
+}
+\]
+**Its entire quadratic Taylor polynomial vanishes after target averaging.**
+
+Let \(d=K-1\), and define
+\[
+N_2=d,\qquad N_4=d(d+2),\qquad N_6=d(d+2)(d+4).
+\]
+Since \(P\) is an orthogonal projection of rank \(d\),
+\[
+\mathbb E\|u\|^2=N_2,\quad
+\mathbb E\|u\|^4=N_4,\quad
+\mathbb E\|u\|^6=N_6.
+\]
+These follow by rotating \(P\) to \(\operatorname{diag}(I_d,0)\) and expanding sums of independent Gaussian squares. In particular,
+\[
+\mathbb EM_2=\frac dK,\qquad
+\mathbb EM_2^2=\frac{d(K+1)}{K^2},\qquad
+\mathbb EM_4=\frac{3d^2}{K^2}.
+\]
+
+Odd polynomials in \(u\) have zero expectation. Consequently, the coefficients of \(A,B\), expressed in \(v=s^2\), are
+\[
+\boxed{
+A(v):
+\quad A_0,\quad
+\frac d{K^2},\quad
+\frac{d(K-6)}{2K^3},
+}
+\]
+\[
+\boxed{
+B(v):
+\quad w,\quad
+0,\quad
+\frac{d(2K-7)}{K^4}.
+}
+\]
+
+For the other functions, differentiation of \(\log F\) gives
+\[
+[\mu]_{\le3}
+=M_2s+\frac{M_3}{2}s^2
++\left(\frac{M_4}{6}-\frac{M_2^2}{2}\right)s^3.
+\]
+Therefore the coefficient of \(v\) in \(J\) is
+\[
+\mathbb EM_2^2-\frac d{K^2}
+=\frac dK=A_0.
+\]
+
+Also,
+\[
+\left[\frac{\mu S_2'}2+\frac{\mu'}K\right]_{\le2}
+=\frac1K\left[
+M_2+M_3s+\frac{M_4-M_2^2}{2}s^2
+\right],
+\]
+so
+\[
+C_1(0)=w,\qquad
+[v]C_1=\frac{d(K-2)}{K^3}.
+\]
+
+The identity
+\[
+\overline{\operatorname{tr}(H)\|r\|^2}
+=\frac{d^2}{K^2}-\left(S_2-\frac1K\right)^2
+\]
+shows
+\[
+T(0)=\frac{d^2}{K^2},\qquad [v]T=0.
+\]
+Finally,
+\[
+C_2(0)=\mathbb EM_2^2=\frac{K^2-1}{K^2}.
+\]
+
+Thus
+\[
+\boxed{
+J(0)=0,\quad [v]J=A_0,
+}
+\]
+\[
+\boxed{
+D_1(0)=Kw,\quad
+[v]D_1=\frac{2d(K-2)}{K^3},\quad
+D_2(0)=0.
+}
+\]
+
+## 2.5 The two terms in the question cancel exactly — **proved**
+
+Let, temporarily,
+\[
+f\sim N(0,\sigma^2I_K).
+\]
+Write the homogeneous Taylor expansion
+\[
+p=p_0+d_1+d_2+\cdots,
+\]
+where
+\[
+p_0=\mathbf1/K,\qquad d_1=H_0f,\qquad
+d_2=\tfrac12D^2p(0)[f,f].
+\]
+The linear and quadratic Hessian terms are
+\[
+H_1=\operatorname{diag}d_1-p_0d_1^\top-d_1p_0^\top,
+\]
+\[
+H_2=\operatorname{diag}d_2-p_0d_2^\top-d_2p_0^\top-d_1d_1^\top.
+\]
+
+The complete quadratic part of \(r^\top Hr\) is
+\[
+d_1^\top H_0d_1
++2r_0^\top H_0d_2
++2r_0^\top H_1d_1
++r_0^\top H_2r_0.
+\]
+
+Exchangeability and \(\sum_i d_{2i}=0\) imply
+\[
+\mathbb Ed_2=0.
+\]
+Furthermore,
+\[
+H_1d_1=d_1^{\odot2}-p_0\|d_1\|^2,
+\]
+whose expectation is zero because all coordinates of \(d_1\) have equal second moments.
+
+Only two expected quadratic contributions remain:
+\[
+\mathbb E[d_1^\top H_0d_1]
+=\sigma^2\operatorname{tr}(H_0^3)
+=\frac{(K-1)\sigma^2}{K^3},
+\]
+and
+\[
+-\mathbb E(r_0^\top d_1)^2
+=-\sigma^2r_0^\top H_0^2r_0
+=-\frac{(K-1)\sigma^2}{K^3}.
+\]
+
+These are exactly the two terms you identified. They cancel.
+
+For the actual dependent pair \((G,f)\), §2.2 shows why this still settles the \(1/m\) logit contribution: the dependence enters through
+\[
+D_1(S/m)/m,\qquad D_2(S/m)/m^2.
+\]
+Their logit-dependent changes begin at order \(m^{-2}\) and \(m^{-3}\), respectively.
+
+## 2.6 Global derivative bounds and every remainder constant — **proved**
+
+Here is a global bound that avoids restricting to a small-logit event.
+
+Let \(U=\|u\|_\infty\). For every integer \(n\ge0\), real \(s\), and coordinate \(i\),
+\[
+\boxed{
+|p_i^{(n)}(su)|\le p_i(su)\,n!2^nU^n.
+}
+\]
+Derivatives here are with respect to \(s\).
+
+To prove it, fix \(s\) and write
+\[
+p_i((s+t)u)
+=p_i(su)\frac{e^{tu_i}}{D(t)},
+\qquad
+D(t)=\sum_\ell p_\ell(su)e^{tu_\ell}.
+\]
+Differentiating \(D(t)p_i((s+t)u)=p_i(su)e^{tu_i}\) \(n\) times at zero and using induction gives
+\[
+|p_i^{(n)}|
+\le p_i n!2^nU^n
+\left[
+\frac1{n!2^n}+
+\sum_{k=1}^n\frac1{k!2^k}
+\right].
+\]
+The bracket is at most
+\[
+2^{-n}+\sum_{k=1}^n2^{-k}=1.
+\]
+
+Leibniz's rule therefore gives, for a product of \(r\) softmax factors,
+\[
+\boxed{
+\left|
+\frac{d^n}{ds^n}\prod_{\ell=1}^r p_{i_\ell}(su)
+\right|
+\le
+\left(\prod_{\ell=1}^r p_{i_\ell}(su)\right)
+n!2^n\binom{n+r-1}{r-1}U^n.
+}
+\]
+
+The coefficient after dividing by \(n!\) is explicitly:
+
+| Derivative order \(n\) | \(r=1\) | \(r=2\) | \(r=3\) | \(r=4\) |
+|---:|---:|---:|---:|---:|
+| 2 | 4 | 12 | 24 | 40 |
+| 4 | 16 | 80 | 240 | 560 |
+| 6 | 64 | 448 | 1792 | 5376 |
+
+For a sum of such monomials, sum the bounds. Explicit factors of \(u_i\) contribute factors of \(U\). The relevant sums of nonnegative probability monomials are at most one.
+
+Apply scalar Taylor's theorem, integrate over \(u\), and use
+\[
+\mathbb EU^{2r}\le\mathbb E\|u\|^{2r}.
+\]
+All odd expected Taylor coefficients vanish by \(u\mapsto-u\).
+
+This proves, for every \(v\ge0\),
+\[
+\boxed{
+|A-A_0-\tfrac d{K^2}v|\le80N_4v^2,
+}
+\]
+\[
+\boxed{
+\left|A-A_0-\tfrac d{K^2}v-\tfrac{d(K-6)}{2K^3}v^2\right|
+\le448N_6v^3,
+}
+\]
+\[
+\boxed{
+|J|\le12(N_4+N_2)v,
+\qquad
+|J-A_0v|\le80(N_6+N_4)v^2,
+}
+\]
+\[
+\boxed{
+|B-w|\le(800+80/K)N_4v^2,
+}
+\]
+\[
+\boxed{
+\left|B-w-\tfrac{d(2K-7)}{K^4}v^2\right|
+\le(7168+448/K)N_6v^3.
+}
+\]
+
+For instance, the fourth-derivative bound for \(B\) is
+\[
+\frac{80}{K}+240+560=800+\frac{80}{K},
+\]
+and the sixth-derivative bound is
+\[
+\frac{448}{K}+1792+5376
+=7168+\frac{448}{K}.
+\]
+
+For \(D_1\), first simplify
+\[
+-\overline B+\overline T
+=1-\frac3K+\frac{3S_2}{K}-S_3.
+\]
+Define
+\[
+L_{10}=(24+36/K)N_2+(128+32/K)N_4,
+\]
+\[
+L_{12}=(240+240/K)N_4+(1600+192/K)N_6.
+\]
+Then
+\[
+\boxed{|D_1-Kw|\le L_{10}v,}
+\]
+\[
+\boxed{
+\left|D_1-Kw-\tfrac{2d(K-2)}{K^3}v\right|
+\le L_{12}v^2.
+}
+\]
+
+Indeed, the terms \(3S_2/K-S_3\) contribute
+\[
+(36/K+24)U^2,\qquad (240/K+240)U^4
+\]
+at derivative orders two and four, divided by the respective factorials.
+
+The four terms in
+\[
+C_1=\mu N-\mu^2S_2+(V-\mu^2)/K
+\]
+have probability degrees \(3,4,1,2\), respectively, and two explicit coordinate factors. Their bounds are
+\[
+(24+40+(4+12)/K)U^4
+=(64+16/K)U^4,
+\]
+\[
+(240+560+(16+80)/K)U^6
+=(800+96/K)U^6.
+\]
+Multiplying these by two gives the remaining terms in \(L_{10},L_{12}\).
+
+Finally, define
+\[
+L_2=(40+24/K)N_2+(128+32/K)N_4+80N_6.
+\]
+Then
+\[
+\boxed{|D_2(v)|\le L_2v.}
+\]
+The contributions are:
+
+- \(T\): \((40+24/K)U^2\);
+- \(2C_1\): \((128+32/K)U^4\);
+- \(C_2=M_2V-M_2\mu^2+\mu^2V-\mu^4\):
+  \[
+  (4+12+24+40)U^6=80U^6.
+  \]
+
+Together with \(D_2(0)=0\), these prove the claimed bound.
+
+Every inequality in this subsection is global in \(v\).
+
+## 2.7 Integration and normalization — **proved**
+
+From the exact conditional gain formula and the preceding bounds,
+\[
+\left|
+F_a-A_0-\frac{dS}{K^2m}
+\right|
+\le
+\frac{80N_4S^2+12(N_4+N_2)S}{m^2}.
+\]
+Multiply by \(Q\), integrate, and use
+\[
+\mathbb E[QS]=q_1\phi_1,\qquad
+\mathbb E[QS^2]\le3q_1\phi_2.
+\]
+After division by \(q_1A_0\), this is exactly the stated \(C_a\).
+
+For curvature,
+\[
+|F_b-w(1+K/m)|
+\le
+\frac{(800+80/K)N_4S^2+L_{10}S}{m^2}
++\frac{L_2S}{m^3}.
+\]
+Since \(m\ge1\),
+\[
+|\rho_b|
+\le\frac{
+3(800+80/K)N_4\psi_2+(L_{10}+L_2)\psi_1
+}{wm^2}.
+\]
+Expanding the polynomial coefficients gives exactly \(C_b\).
+
+For the second-order gain expansion, the conditional remainder is bounded by
+\[
+\frac{
+448N_6S^3+80(N_6+N_4)S^2
+}{m^3}.
+\]
+Its explicit \(S^2/m^2\) coefficient also incurs a correction when
+\[
+\mathbb E[S^2\mid Q]=C^2+D/m
+\]
+is replaced by \(C^2\). Since \(D\le2C^2\), the normalized correction is at most
+\[
+\frac{|K-6|}{K^2}\frac{\phi_2}{m^3}
+\le\frac{\phi_2}{m^3}.
+\]
+Using the bounds \(3C^2\) and \(15C^3\) from §2.1 gives exactly \(D_a\).
+
+For curvature, the conditional remainder is bounded by
+\[
+\frac{
+(7168+448/K)N_6S^3+L_{12}S^2+L_2S
+}{m^3}.
+\]
+The \(S^2\)-moment correction is at most
+\[
+\frac{2|2K-7|}{K^2}\frac{\psi_2}{m^3}
+\le\frac{2\psi_2}{m^3}.
+\]
+Normalization yields
+\[
+\frac{L_2}{w}=P_1(K),\qquad
+\frac{3L_{12}}w=P_2(K),
+\]
+\[
+\frac{15(7168+448/K)N_6}{w}=P_3(K).
+\]
+This proves the stated \(D_b\), and completes the expectation expansions.
+
+# 3. Ratio proof and the width-threshold issue
+
+## 3.1 Exact denominator lower bound — **proved**
+
+Let \(p_0=\mathbf1/K\). Pointwise,
+\[
+\frac1K\sum_j(p-e_j)(p-e_j)^\top
+=(p-p_0)(p-p_0)^\top+\frac PK.
+\]
+The first term has nonnegative contraction with \(G\succeq0\). Class-permutation symmetry therefore gives
+\[
+\mathbb E[Q\,r^\top Gr]
+\ge\frac1K\mathbb E[Q\,\operatorname{tr}(GP)].
+\]
+Since \(Q\) and \(G\) are independent and \(\mathbb EG=I\),
+\[
+\mathbb E[Q\,r^\top Gr]\ge q_1\frac{K-1}{K}.
+\]
+Multiplying by \(\eta\alpha^2\) proves \(\mathbb Ea\ge a_\infty\).
+
+## 3.2 Ratio remainder algebra — **proved**
+
+Write
+\[
+A=\frac{\mathbb Ea}{a_\infty}
+=1+\frac{u_1}{m}+\rho_a,\qquad
+B=\frac{\mathbb Eb}{b_\infty}
+=1+\frac Km+\rho_b.
+\]
+Because \(A\ge1\),
+\[
+\frac BA-1-\frac{c_1}{m}
+=
+\frac{
+\rho_b-\rho_a-u_1c_1/m^2-c_1\rho_a/m
+}{A}.
+\]
+Taking absolute values proves the first ratio bound.
+
+For the second-order expansion, let
+\[
+A=1+\frac{u_1}{m}+\frac{u_2}{m^2}+\varepsilon_a,
+\]
+\[
+B=1+\frac Km+\frac{v_2}{m^2}+\varepsilon_b.
+\]
+Multiply \(A\) by
+\[
+1+\frac{c_1}{m}+\frac{c_2}{m^2}.
+\]
+The coefficients through \(m^{-2}\) agree with those of \(B\), and the difference is
+\[
+\varepsilon_b
+-\varepsilon_a\left(1+\frac{c_1}{m}+\frac{c_2}{m^2}\right)
+-\frac{u_1c_2+u_2c_1}{m^3}
+-\frac{u_2c_2}{m^4}.
+\]
+Division by \(A\ge1\) proves the displayed second-order ratio bound.
+
+## 3.3 What “non-vacuous” can mean — **proved**
+
+There are three distinct questions.
+
+**Denominator positivity.** The exact bound proves it for every \(m\ge1\).
+
+**Positivity of the first-order approximant.** The bracket
+\[
+1+\frac{K-\phi_1/K}{m}
+\]
+is positive exactly when
+\[
+m>\frac{\phi_1}{K}-K.
+\]
+The smallest positive integer satisfying this is
+\[
+\boxed{
+m_{\rm positive}
+=\max\left\{1,\left\lfloor\frac{\phi_1}{K}-K\right\rfloor+1\right\}.
+}
+\]
+This is not an accuracy guarantee.
+
+**An accuracy certificate.** Using the uniform constant \(C_\kappa\),
+\[
+\left|\frac{\kappa_m}{\kappa_\infty}-1\right|
+\le\frac{|c_1|}{m}+\frac{C_\kappa}{m^2}.
+\]
+The smallest integer making this particular certificate strictly less than one is
+\[
+\boxed{
+m_{\rm cert}
+=
+\left\lfloor
+\frac{|c_1|+\sqrt{c_1^2+4C_\kappa}}2
+\right\rfloor+1.
+}
+\]
+It necessarily depends on higher moments through \(C_\kappa\).
+
+There is no accuracy threshold depending only on \(K,\phi_1\).
+
+## 3.4 Explicit counterexample to a \(K,\phi_1\)-only threshold — **proved**
+
+Fix any \(K\ge2\) and any prescribed width \(m\ge1\). Set
+\[
+\eta=\alpha=\sigma_o=1,\qquad C_x=0.
+\]
+Let
+\[
+g_4=K(K+2),\qquad
+g_8=K(K+2)(K+4)(K+6),
+\]
+\[
+\delta=\min\left\{\frac14,\frac{K-1/K}{2m}\right\},
+\]
+and
+\[
+C_*=2K(K-1)\sqrt{(m+1)g_8}.
+\]
+Choose
+\[
+M=\max\left\{
+2,\frac{4g_4}{\delta w},
+\left(\frac{2C_*}{\delta w}\right)^8
+\right\},
+\qquad a_*=\frac1M.
+\]
+Let \(Q=a_*\) with probability \(1-p_*\), and \(Q=M\) with probability
+\[
+p_*=
+\frac{a_*(1-a_*)}{(M-a_*)(M+a_*-1)}.
+\]
+Take, for example, \(y=\sqrt Q\,\mathbf1_m\), independently of \(W_o,R\).
+
+Direct calculation gives
+\[
+q_1=q_2=\frac{a_*M}{M+a_*-1},
+\]
+so
+\[
+\boxed{\phi_1=1.}
+\]
+All moments are finite.
+
+Define
+\[
+B_m(q)=\mathbb E[r^\top GHGr\mid Q=q].
+\]
+We will prove
+\[
+B_m(q)\le2g_4,\qquad
+B_m(q)\le C_*q^{-1/8}.
+\]
+
+The first bound follows from
+\[
+\|r\|^2\le2,\qquad H\preceq I,
+\]
+and
+\[
+\mathbb E(\operatorname{tr}G)^2\le g_4.
+\]
+
+For the second, write \(h=\sqrt q\,\xi\), where \(\xi\sim N(0,I_m)\), and set
+\[
+D_{ij}=(R_i-R_j)^\top\xi.
+\]
+Since
+\[
+p_ip_j\le e^{-|f_i-f_j|},
+\]
+we have
+\[
+\operatorname{tr}H
+=2\sum_{i<j}p_ip_j
+\le2\sum_{i<j}e^{-\sqrt q\,|D_{ij}|}.
+\]
+Therefore, by Cauchy–Schwarz,
+\[
+B_m(q)
+\le4\binom K2\sqrt{g_8}
+\sqrt{\mathbb Ee^{-2\sqrt q|D_{12}|}}.
+\]
+
+Conditional on \(\xi\),
+\[
+D_{12}\sim N\left(0,\frac{2\|\xi\|^2}{m^2}\right).
+\]
+Bounding the Gaussian density by its maximum and integrating the exponential gives
+\[
+\mathbb E[e^{-2\sqrt q|D_{12}|}\mid\xi]
+\le
+\min\left\{
+1,\frac{m}{2\sqrt\pi\sqrt q\,\|\xi\|}
+\right\}.
+\]
+Split at \(\|\xi\|=q^{-1/4}\). The probability of the smaller-norm event is at most
+\[
+\mathbb P(|\xi_1|\le q^{-1/4})\le q^{-1/4},
+\]
+and the complement contributes at most \(mq^{-1/4}\). Hence
+\[
+\mathbb Ee^{-2\sqrt q|D_{12}|}
+\le(m+1)q^{-1/4},
+\]
+which proves the claimed decay bound.
+
+The normalized \(Q^2\)-weight of the smaller atom satisfies
+\[
+\frac{(1-p_*)a_*^2}{q_2}
+=\frac{a_*(M-1)}{M-a_*}\le a_*.
+\]
+Consequently,
+\[
+\frac{\mathbb Eb}{q_2}
+\le\frac{2g_4}{M}+C_*M^{-1/8}
+\le\delta w.
+\]
+The exact denominator bound gives
+\[
+K\kappa_m\le\delta.
+\]
+But the proposed first-order bracket, with \(\phi_1=1\), is
+\[
+1+\frac{K-1/K}{m}.
+\]
+Thus its actual remainder satisfies
+\[
+\boxed{
+\left|K\kappa_m-1-\frac{K-1/K}{m}\right|
+\ge1+\frac{K-1/K}{2m}>1.
+}
+\]
+
+The prescribed width was arbitrary. Each chosen two-point law can be used as a fixed law across widths. This rules out any universal accuracy threshold based only on \(K,\phi_1\).
+
+# 4. Sign descent: obstruction and exact replacements
+
+## 4.1 Exact formulas and the missing statistic — **proved**
+
+Let the sign-step learning rate be \(\eta_s\), and use \(\operatorname{sign}(0)=0\):
+\[
+W_o(c)=W_o-c\eta_s\operatorname{sign}(\nabla_{W_o}L).
+\]
+Since
+\[
+\nabla_{W_o}L=\alpha(R^\top r)y^\top,
+\]
+putting \(s=\operatorname{sign}(R^\top r)\) gives
+\[
+\dot f=-\eta_s|\alpha|\|y\|_1Rs.
+\]
+Therefore
+\[
+\boxed{
+a_s=\eta_s|\alpha|\|y\|_1\|R^\top r\|_1,
+}
+\]
+\[
+\boxed{
+b_s=\eta_s^2\alpha^2\|y\|_1^2(Rs)^\top H(Rs).
+}
+\]
+
+Take
+\[
+y^{\rm dense}=\mathbf1_m,\qquad
+y^{\rm sparse}=\sqrt m\,e_1.
+\]
+Both have \(Q=1\), and hence identical \(q_p=1\). They also give identical joint laws of \((h,R)\). But their \(\ell^1\) norms differ by \(\sqrt m\). Thus, exactly,
+\[
+\mathbb Ea_s^{\rm dense}
+=\sqrt m\,\mathbb Ea_s^{\rm sparse},
+\]
+\[
+\mathbb Eb_s^{\rm dense}
+=m\,\mathbb Eb_s^{\rm sparse},
+\]
+\[
+\boxed{
+\kappa_s^{\rm dense}
+=\sqrt m\,\kappa_s^{\rm sparse}.
+}
+\]
+
+This holds for any common learning-rate sequence \(\eta_s(m)\). The sign extension cannot be determined from the \(Q\)-moments.
+
+For an order-one step when \(\|y\|_1\) is proportional to \(m\), use
+\[
+\eta_s=\frac{\eta}{m},
+\qquad
+S_y=\frac{\|y\|_1}{m}.
+\]
+The elementary norm inequalities give
+\[
+\boxed{\sqrt{Q/m}\le S_y\le\sqrt Q.}
+\]
+
+## 4.2 Exact zero-logit formulas for every \(K\) — **proved**
+
+Suppose \(x=0,\sigma_o=0\), so \(f=0\). Set
+\[
+t=\sqrt{\frac{K-1}{K}},\qquad
+\mu=\sqrt{\frac2\pi},\qquad c=\frac2\pi.
+\]
+With \(\eta_s=\eta/m\),
+\[
+\boxed{
+\mathbb Ea_s=\eta|\alpha|\mu t\,\mathbb ES_y,
+}
+\]
+\[
+\boxed{
+\mathbb Eb_s
+=\frac{\eta^2\alpha^2}{K}\mathbb ES_y^2
+\left[c+\frac{K-1-c}{m}\right].
+}
+\]
+When \(\mathbb ES_y>0\),
+\[
+\boxed{
+\kappa_s
+=
+\frac{\eta|\alpha|\mu}{\sqrt{K(K-1)}}
+\frac{\mathbb ES_y^2}{\mathbb ES_y}
+\left[1+\frac{\pi(K-1)/2-1}{m}\right].
+}
+\]
+The remainder is exactly zero.
+
+**Proof.** Write the columns of \(mR\) as \(z_i\), and let \(e=r_0/t\). Then
+\[
+V=R\operatorname{sign}(R^\top r_0)
+=\frac1m\sum_i z_i\operatorname{sign}(e^\top z_i).
+\]
+Decompose \(z_i=eU_i+w_i\), with independent
+\[
+U_i\sim N(0,1),\qquad w_i\sim N(0,I-ee^\top).
+\]
+It follows that
+\[
+\mathbb EV=\mu e,\qquad
+\operatorname{Cov}(V)=\frac{I-cee^\top}{m}.
+\]
+Since \(H_0e=e/K\) and \(\operatorname{tr}H_0=(K-1)/K\),
+\[
+\mathbb E(r_0^\top V)=\mu t,
+\]
+\[
+\mathbb E(V^\top H_0V)
+=\frac cK+\frac{K-1-c}{Km}.
+\]
+Multiplication by the independent \(S_y\) factors proves the formulas.
+
+## 4.3 An exact conditional rule for arbitrary \(K\) and nonzero logits — **proved**
+
+This gives a finite-width rule retaining the information absent from \(q_p\).
+
+Fix \(h\ne0,f,y\). Define
+\[
+u=\frac h{\|h\|},\quad P_h=I-uu^\top,\quad
+z=\frac{mf}{\|h\|},
+\]
+\[
+e=\frac r{\|r\|},\quad
+\gamma=e^\top z,\quad z_\perp=z-\gamma e.
+\]
+Draw
+\[
+\xi\sim N(0,P_h)
+\]
+and put
+\[
+\zeta=\gamma u+\xi,\quad
+s=\operatorname{sign}\zeta,\quad
+\ell=u^\top s,\quad N=\|\zeta\|_1.
+\]
+
+Then
+\[
+\boxed{
+\mathbb E[a_s\mid h,f,y]
+=
+\frac{\eta_s|\alpha|\|y\|_1\|r\|}{m}
+\,\mathbb E_\xi N,
+}
+\]
+and
+\[
+\boxed{\begin{aligned}
+\mathbb E[b_s\mid h,f,y]
+={}&\frac{\eta_s^2\alpha^2\|y\|_1^2}{m^2}
+\mathbb E_\xi\Big[
+(z_\perp\ell+eN)^\top H(z_\perp\ell+eN)\\
+&\qquad+
+(\|s\|^2-\ell^2)(\operatorname{tr}H-e^\top He)
+\Big].
+\end{aligned}}
+\]
+
+**Proof.** Gaussian projection conditional on \(Zu=z\), where \(Z=mR\), gives
+\[
+Z=zu^\top+e\xi^\top+T,
+\]
+where \(T\) is centered Gaussian, independent of \(\xi\), with covariance
+\[
+\operatorname{Cov}(T_{ki},T_{\ell j})
+=(I-ee^\top)_{k\ell}(P_h)_{ij}.
+\]
+Then
+\[
+Z^\top r=\|r\|\zeta,
+\]
+and
+\[
+Zs=z\ell+e\xi^\top s+Ts
+=z_\perp\ell+eN+Ts.
+\]
+Conditional on \(\xi\),
+\[
+\operatorname{Cov}(Ts)
+=(\|s\|^2-\ell^2)(I-ee^\top).
+\]
+Integrating the linear and quadratic forms over \(T\) proves both identities. Singular \(P_h\) causes no problem. The case \(h=0\) reduces to §4.2.
+
+# 5. Full nonzero-logit sign expansion for \(K=2\)
+
+## 5.1 Statement — **proved**
+
+This result allows arbitrary deterministic \(x\), including concentrated coordinates, and arbitrary \(y\) independent of \(R,W_o\).
+
+Use \(\eta_s=\eta/m\). Define
+\[
+S_y=\frac{\|y\|_1}{m},\qquad
+C=C_x+\beta Q,\qquad c=\frac2\pi,
+\]
+\[
+s_1=\mathbb ES_y,\qquad
+M_r=\mathbb E[S_y^2C^r]\quad(0\le r\le3).
+\]
+
+Then the gain is exact:
+\[
+\boxed{
+\mathbb Ea_s=\frac{\eta|\alpha|}{\sqrt\pi}s_1.
+}
+\]
+
+The curvature expansion is
+\[
+\boxed{\begin{aligned}
+\frac{\mathbb Eb_s}{\eta^2\alpha^2}
+={}&\frac c2M_0\\
+&+\frac1m\left[\frac{1-c}{2}M_0-\frac c4M_1\right]\\
+&+\frac1{m^2}\left[\frac c4M_2-\frac{1+c}{4}M_1\right]
++\varepsilon_s,
+\end{aligned}}
+\]
+with
+\[
+\boxed{
+|\varepsilon_s|\le\frac{D_s}{m^3},
+\qquad
+D_s=\frac{1-c}{2}M_1
++\frac{15+5c}{4}M_2
++\frac{595}{16}M_3.
+}
+\]
+
+If \(s_1>0\), then
+\[
+\boxed{\begin{aligned}
+\kappa_{s,m}
+={}&\frac{\eta|\alpha|M_0}{\sqrt\pi\,s_1}
+\Bigg[
+1+\frac{\pi/2-1-M_1/(2M_0)}m\\
+&\qquad+
+\frac{M_2/(2M_0)-(\pi+2)M_1/(4M_0)}{m^2}
++\delta_s
+\Bigg],
+\end{aligned}}
+\]
+where
+\[
+\boxed{|\delta_s|\le\frac{\pi D_s}{M_0m^3}.}
+\]
+
+Since \(S_y^2\le Q\),
+\[
+\boxed{
+M_r\le
+\sum_{\ell=0}^r
+\binom r\ell C_x^{r-\ell}\beta^\ell q_{\ell+1}.
+}
+\]
+Thus \(q_4<\infty\) suffices, although the coefficients require the additional mixed \(\ell^1\)-norm statistics.
+
+## 5.2 Fixed sign direction and exact gain — **proved**
+
+Take the target to be class \(1\). Put
+\[
+Z_i=\frac m{\sqrt2}(R_{2i}-R_{1i}),
+\]
+so the \(Z_i\) are independent standard Gaussians. Define
+\[
+A=\frac1m\sum_i|Z_i|,
+\qquad
+d=f_2-f_1=\frac{\sqrt2}{m}\sum_i h_iZ_i.
+\]
+Writing \(\sigma\) for the logistic function,
+\[
+r=\sigma(d)(-1,1).
+\]
+Therefore
+\[
+\operatorname{sign}(R^\top r)_i=\operatorname{sign}(Z_i)
+\]
+exactly.
+
+Let
+\[
+g(t)=\sigma(t)(1-\sigma(t))
+=\frac1{4\cosh^2(t/2)}.
+\]
+The pointwise gain and curvature are
+\[
+a_s=\eta|\alpha|S_y\sqrt2\,A\sigma(d),
+\]
+\[
+b_s=2\eta^2\alpha^2S_y^2A^2g(d).
+\]
+
+Under \(Z\mapsto-Z\), \(A\) is fixed and \(d\mapsto-d\). Since
+\[
+\sigma(d)+\sigma(-d)=1,
+\]
+\[
+\mathbb E_R[A\sigma(d)\mid h]
+=\frac12\mathbb EA
+=\frac12\sqrt{\frac2\pi}.
+\]
+This proves the exact gain formula.
+
+## 5.3 Required Gaussian moments — **proved**
+
+For fixed \(h\), put
+\[
+s=\frac{\|h\|^2}{m},\qquad
+T_4=\sum_i h_i^4,\qquad
+C_m=c+\frac{1-c}{m}.
+\]
+The Gaussian absolute moments
+\[
+\mathbb E|Z|=\mu,\quad
+\mathbb E|Z|^3=2\mu,\quad
+\mathbb E|Z|^5=8\mu,\quad \mu^2=c
+\]
+follow by integration by parts on \([0,\infty)\).
+
+Expanding \(A^2\) gives
+\[
+\boxed{\mathbb EA^2=C_m,}
+\]
+and
+\[
+\boxed{
+\mathbb E[A^2d^2]
+=\frac{2s}{m}\left(1+\frac2m\right)C_m.
+}
+\]
+Indeed,
+\[
+\mathbb E[A^2Z_1^2]
+=\frac{(m+2)[1+(m-1)c]}{m^2},
+\]
+and coordinatewise parity kills all cross terms.
+
+For \(m\ge2\), define
+\[
+U_{22}=\mathbb E[A^2Z_1^2Z_2^2],
+\qquad
+U_4=\mathbb E[A^2Z_1^4].
+\]
+The diagonal terms in \(m^2U_{22}\) sum to \(m+4\); its off-diagonal terms sum to \(c(m^2+3m-2)\). Similarly, the corresponding sums for \(m^2U_4\) are \(3m+12\) and \(c(m-1)(3m+10)\). Thus
+\[
+U_{22}=c+\frac{1+3c}{m}+\frac{4-2c}{m^2},
+\]
+\[
+U_4=\frac{3m+12+c(m-1)(3m+10)}{m^2},
+\]
+and
+\[
+U_4-3U_{22}=-\frac{2c(m+2)}{m^2}.
+\]
+
+Expanding the fourth power of \(\sum_i h_iZ_i\) now gives
+\[
+\boxed{
+\mathbb E[A^2d^4]
+=\frac{12U_{22}s^2}{m^2}
+-\frac{8c(m+2)T_4}{m^6}.
+}
+\]
+For \(m=1\), this identity follows directly from \(\mathbb EZ^6=15\).
+
+Since \(T_4\le m^2s^2\),
+\[
+\boxed{
+0\le
+\mathbb E[A^2d^4]-\frac{12cs^2}{m^2}
+\le\frac{(60+12c)s^2}{m^3}.
+}
+\]
+For the lower bound, substitute \(T_4\le m^2s^2\); the remaining coefficient is
+\[
+12+28c+\frac{48-40c}{m}\ge0.
+\]
+For the upper bound, discard the negative \(T_4\) term and use \(m\ge1\).
+
+Finally, Cauchy–Schwarz gives
+\[
+A^2\le\frac{\|Z\|^2}{m}.
+\]
+Rotating \(h\) to the first coordinate and using
+\[
+\mathbb E[\|Z\|^2Z_1^6]
+=105+15(m-1)=15(m+6),
+\]
+we obtain
+\[
+\boxed{
+\mathbb E[A^2d^6]
+\le\frac{120(1+6/m)s^3}{m^3}.
+}
+\]
+
+## 5.4 Global logistic Taylor bound — **proved**
+
+At zero,
+\[
+g(0)=\frac14,\qquad g''(0)=-\frac18,\qquad
+g^{(4)}(0)=\frac14,
+\]
+and odd derivatives vanish.
+
+Put \(u=\tanh(t/2)\). Differentiating using
+\[
+u'=(1-u^2)/2
+\]
+gives
+\[
+g^{(6)}(t)
+=\frac{-315u^8+840u^6-756u^4+248u^2-17}{16}.
+\]
+We need the global bound
+\[
+\boxed{|g^{(6)}(t)|\le17/16.}
+\]
+
+Here is an explicit polynomial certificate. Let
+\[
+F(z)=\frac{-315z^4+840z^3-756z^2+248z-17}{16}.
+\]
+In the degree-four Bernstein basis
+\[
+B_i(w)=\binom4i w^i(1-w)^{4-i},
+\]
+the coefficients of \(F(w/2)\) are
+\[
+\left(
+-\frac{17}{16},\frac78,\frac{27}{32},
+\frac{31}{64},\frac{53}{256}
+\right),
+\]
+and those of \(F((1+w)/2)\) are
+\[
+\left(
+\frac{53}{256},-\frac9{128},-\frac{17}{64},
+\frac1{32},0
+\right).
+\]
+These are polynomial identities obtained by expansion. Every coefficient lies in \([-17/16,17/16]\); the Bernstein basis is nonnegative and sums to one on \([0,1]\). The two intervals cover \(z=u^2\in[0,1]\), proving the bound.
+
+Taylor's theorem therefore gives
+\[
+\boxed{
+\left|g(t)-\frac14+\frac{t^2}{16}-\frac{t^4}{96}\right|
+\le\frac{17|t|^6}{11520}.
+}
+\]
+
+Combining this with §5.3 yields
+\[
+\begin{aligned}
+\mathbb E_R[2A^2g(d)\mid h]
+={}&\frac c2
++\frac{(1-c)/2-cs/4}{m}\\
+&+\frac{cs^2/4-(1+c)s/4}{m^2}
++e_m(h),
+\end{aligned}
+\]
+where
+\[
+\boxed{
+|e_m(h)|
+\le\frac1{m^3}
+\left[
+\frac{1-c}{2}s
++\frac{5+c}{4}s^2
++\frac{119}{48}s^3
+\right].
+}
+\]
+
+The three constants come from:
+
+1. The exact unused quadratic-moment term:
+   \[
+   \frac{1-c}{2}s.
+   \]
+
+2. The fourth-moment error divided by \(48\):
+   \[
+   \frac{60+12c}{48}s^2=\frac{5+c}{4}s^2.
+   \]
+
+3. The sixth-order Taylor error:
+   \[
+   \frac{17}{5760}\cdot120(1+6/m)s^3
+   \le\frac{119}{48}s^3.
+   \]
+
+## 5.5 Averaging over \(h\) — **proved**
+
+Use the norm-moment identities from §2.1:
+\[
+\mathbb E[s\mid y]=C,
+\]
+\[
+\mathbb E[s^2\mid y]=C^2+\frac{4C_x\beta Q+2\beta^2Q^2}{m},
+\]
+\[
+\mathbb E[s^2\mid y]\le3C^2,\qquad
+\mathbb E[s^3\mid y]\le15C^3.
+\]
+
+Replacing \(\mathbb E[s^2\mid y]\) by \(C^2\) in its explicit \(m^{-2}\) coefficient costs at most
+\[
+\frac{cC^2}{2m^3}.
+\]
+After weighting by \(S_y^2\), the total remainder is at most
+\[
+\frac1{m^3}\left[
+\frac{1-c}{2}M_1
++\left(\frac{3(5+c)}4+\frac c2\right)M_2
++\frac{15\cdot119}{48}M_3
+\right].
+\]
+The coefficients simplify to
+\[
+\frac{15+5c}{4},\qquad \frac{595}{16},
+\]
+which proves the stated \(D_s\). Dividing by the exact gain proves the ratio formula.
+
+## 5.6 Even an integer-power sign expansion needs additional assumptions — **proved**
+
+For \(m\ge4\), let
+\[
+k_m=\lfloor m/2+\sqrt m\rfloor,
+\]
+and choose \(y\) with \(k_m\) nonzero coordinates, each equal to \(\sqrt{m/k_m}\). Then \(Q=1\) at every width, while
+\[
+S_y=\sqrt{k_m/m}.
+\]
+Taylor's theorem for the square root gives
+\[
+\boxed{
+\left|
+S_y-\frac1{\sqrt2}-\frac1{\sqrt{2m}}
+\right|
+\le\frac{3}{2\sqrt2\,m}.
+}
+\]
+To verify it, write
+\[
+k_m/m=1/2+\delta,\qquad
+\delta=m^{-1/2}-\theta/m,\quad 0\le\theta<1.
+\]
+On \([1/2,1]\), the quadratic Taylor remainder of the square root is at most \(\delta^2/(2\sqrt2)\). The rounding contribution is at most \(1/(\sqrt2m)\).
+
+For \(K=2\), the exact gain formula therefore has a nonzero \(m^{-1/2}\) correction, despite all \(q_p=1\) and a positive finite gain limit. This example allows positive \(\sigma_o\), since the binary sign-gain identity is independent of the logits.
+
+Accordingly, the SGD rule in §§1–3 is determined by the stated weighted \(Q\)-moments. A sign-descent rule must additionally specify the learning-rate normalization and the width behavior of the relevant \(\ell^1\)-norm statistics.

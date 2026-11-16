@@ -1,0 +1,2198 @@
+## 1. What can be proved
+
+**Proved.** Under the hypotheses in the question, the kernel has the requested \(n^{-1/2}\) bound, with an explicit constant and a matching lower-bound example.
+
+**Proved.** The second-order tensor is uniformly bounded in \(L^2\) and converges to zero. Under the full polynomial-growth assumption, the bound proved below is
+\[
+\|T_n\|_{L^2}
+\le \frac{C_T\,(\text{explicit affine function of }\log n)^{E_T}}{\sqrt n}.
+\]
+Consequently, every rate \(n^{-\rho}\), \(0<\rho<1/2\), holds with an explicit constant. If \(\phi'\) is bounded, or if the selected matrix is the last hidden matrix, I obtain the exact \(C_Tn^{-1/2}\) rate. A polynomial activation gives a matching \(n^{-1/2}\) lower bound.
+
+I do **not** claim that the logarithmic factor is necessary for general unbounded \(\phi'\). The proof below establishes the stated bound, not the necessity of that loss.
+
+**Proved.** The readout-parity cancellation is exact for the tensor itself, or after contraction with vectors independent of the readout. The realised-residual correction is bounded by \(n^{-1}\) times the same logarithmic factor. There is an important distinction for actual SGD: contracting the tensor with realised training residuals destroys the exact parity cancellation. I give an exact counterexample and an explicit replacement bound.
+
+**Proved.** The results extend to the specified pre-norm residual MLP and to pre-norm SwiGLU, with explicit recursions for their kernel constants and explicit tensor bounds.
+
+All results below are proved; there are no numerical or heuristic claims.
+
+---
+
+# 2. Conventions and hypotheses
+
+Assume
+\[
+n,d_0,K\ge1,\qquad L\ge2,\qquad 2\le\ell\le L.
+\]
+The restriction \(\ell\ge2\) is because the selected matrix is \(n\times n\). The first matrix is \(n\times d_0\) and has a different learning-rate scaling.
+
+All initialisation variables are mutually independent. Inputs and labels are independent of initialisation, and
+\[
+\|x\|^2\le d_0M_x
+\]
+holds almost surely. The results are uniform over deterministic admissible input tuples. Therefore they hold for **any joint input distribution** satisfying this bound, including all the independent and repeated-input patterns in the question.
+
+Take \(\sigma,\sigma_R,C_\phi\ge0\), and put
+\[
+P=\max\{1,\lceil\max(p,0)\rceil\}.
+\]
+Then
+\[
+|\phi^{(j)}(u)|\le C_\phi(1+|u|)^P,\qquad 0\le j\le3.
+\]
+
+For every positive even integer \(q\), define
+\[
+g_q=((q-1)!!)^{1/q}.
+\]
+Thus \(g_q=\|Z\|_{L^q}\) for \(Z\sim N(0,1)\), and
+\[
+g_q\le\sqrt q.
+\]
+
+For the tensor, use the Hilbert–Schmidt norm
+\[
+\|T\|_{\mathrm{HS}}^2
+=\sum_{c,a,b=1}^K |T[e_a,e_b]_c|^2.
+\]
+Its bilinear operator norm is at most its Hilbert–Schmidt norm. I also give bounds for fixed \(a,b\).
+
+The constants necessarily contain \(|\eta|\) or \(\eta^2\). If the intended assumption is \(|\eta|\le\eta_{\max}\), replace these by \(\eta_{\max}\) and \(\eta_{\max}^2\).
+
+The estimates concern derivatives at \(c=0\) along the frozen SGD direction. A bound on the finite Taylor remainder at \(c=1\) is a separate question.
+
+---
+
+# 3. The deterministic kernel and its explicit concentration constant
+
+## 3.1 Forward and backward recursions
+
+For a pair \(x_1=x,x_2=z\), define
+\[
+q^0_{ab}=\frac{x_a^\top x_b}{d_0},\qquad a,b\in\{1,2\}.
+\]
+Set
+\[
+c^1=\sigma^2q^0.
+\]
+For \(j=1,\dots,L\), let
+\[
+q^j_{ab}
+=\mathbb E[\phi(U_a)\phi(U_b)],
+\qquad
+\dot q^j_{ab}
+=\mathbb E[\phi'(U_a)\phi'(U_b)],
+\qquad U\sim N(0,c^j),
+\]
+and, for \(j<L\),
+\[
+c^{j+1}=\sigma^2q^j.
+\]
+
+Define the backward scalar recursion
+\[
+b^L_{ab}=\sigma_R^2\dot q^L_{ab},
+\qquad
+b^j_{ab}=\sigma^2\dot q^j_{ab}b^{j+1}_{ab},
+\quad j=L-1,\dots,\ell.
+\]
+
+**Proved.** The limiting kernel for the selected matrix is
+\[
+\boxed{
+k(x,z)=\eta\,q^{\ell-1}_{12}b^\ell_{12}
+=
+\eta\sigma_R^2q^{\ell-1}_{12}\dot q^L_{12}
+\prod_{j=\ell}^{L-1}\bigl(\sigma^2\dot q^j_{12}\bigr).
+}
+\tag{3.1}
+\]
+
+The empty product is \(1\). This is the forward feature covariance times the backward derivative covariance. The backward-dependence issue in such limits is discussed in Tensor Programs II; the finite-width estimates here will instead use an exact forward-probe construction. [arxiv.org](https://arxiv.org/abs/2006.14548?utm_source=chatgpt.com)
+
+## 3.2 Explicit constants
+
+Set
+\[
+d=6,\qquad a=P+1,\qquad D=2a,
+\qquad
+\gamma=\max(1,\sigma),\qquad \beta=\gamma^2.
+\]
+
+For every even \(q\ge2\), define
+\[
+H_1(q)=\sigma\sqrt{M_x},
+\]
+and recursively
+\[
+H_{j+1}(q)
+=
+\gamma C_\phi
+\bigl[1+d\,g_{aq}H_j(aq)\bigr]^a,
+\qquad 1\le j<L.
+\tag{3.2}
+\]
+
+Define
+\[
+N_j(q)
+=
+2g_qC_\phi^2
+\bigl[1+d\,g_{Dq}H_j(Dq)\bigr]^D,
+\tag{3.3}
+\]
+\[
+\Lambda_j(q)
+=
+2C_\phi^2d^2
+\bigl[1+d(d+1)g_DH_j(2qD)\bigr]^D,
+\tag{3.4}
+\]
+and
+\[
+E_0(q)=0,\qquad
+E_j(q)=N_j(q)+\beta\Lambda_j(q)E_{j-1}(2q).
+\tag{3.5}
+\]
+
+These are finite recursive expressions in the requested parameters. No width or input dimension appears.
+
+## Theorem 3.1 — Kernel concentration
+
+**Proved.** For every admissible deterministic pair \(x,z\),
+\[
+\boxed{
+\left(\mathbb E\|K_n(x,z)-k(x,z)I_K\|_{\mathrm{op}}^2\right)^{1/2}
+\le
+\frac{C_K}{\sqrt n},
+}
+\tag{3.6}
+\]
+where
+\[
+\boxed{
+C_K=
+|\eta|\sigma_R^2\sqrt{K(K+2)}\,E_L(2).
+}
+\tag{3.7}
+\]
+
+The same bound holds after averaging over any admissible joint law of \(X,Z\), including \(Z=X\).
+
+The proof occupies the next section.
+
+---
+
+# 4. Full proof of kernel concentration
+
+## Lemma 4.1 — Conditional empirical averaging
+
+**Proved.** Let \(q\ge2\) be even. If \(Y_1,\dots,Y_n\) are conditionally iid given \(\mathcal F\), then
+\[
+\left\|
+\frac1n\sum_{i=1}^n
+\bigl(Y_i-\mathbb E[Y_i\mid\mathcal F]\bigr)
+\right\|_{L^q}
+\le
+\frac{2g_q}{\sqrt n}\|Y_1\|_{L^q}.
+\tag{4.1}
+\]
+
+**Proof.** Introduce conditionally independent copies \(Y_i'\). Conditional Jensen gives
+\[
+\left\|\sum_i(Y_i-\mathbb E[Y_i\mid\mathcal F])\right\|_q
+\le
+\left\|\sum_i(Y_i-Y_i')\right\|_q.
+\]
+The differences are conditionally independent and symmetric. Insert independent Rademacher signs \(\varepsilon_i\).
+
+For deterministic \(b_i\),
+\[
+\mathbb E_\varepsilon\left|\sum_i\varepsilon_i b_i\right|^q
+\le
+g_q^q\left(\sum_i b_i^2\right)^{q/2}.
+\tag{4.2}
+\]
+To see this, expand the even power. Odd multiplicities vanish. Every surviving Rademacher moment is \(1\), while the corresponding even Gaussian moment is at least \(1\). Thus the Rademacher expansion is bounded termwise by the Gaussian expansion, whose value is the right side.
+
+Consequently,
+\[
+\left\|\sum_i(Y_i-Y_i')\right\|_q
+\le
+g_q\left\|\left(\sum_i(Y_i-Y_i')^2\right)^{1/2}\right\|_q.
+\]
+Minkowski in \(L^{q/2}\) bounds this by
+\[
+g_q\left(\sum_i\|Y_i-Y_i'\|_q^2\right)^{1/2}
+\le2g_q\sqrt n\,\|Y_1\|_q.
+\]
+Divide by \(n\). \(\square\)
+
+## Lemma 4.2 — Gaussian covariance interpolation, including singular covariances
+
+**Proved.** Let \(A,B\) be positive semidefinite \(d\times d\) matrices. Let \(F\in C^2(\mathbb R^d)\), with polynomially bounded derivatives through order two. Then
+\[
+\mathbb EF(N(0,B))-\mathbb EF(N(0,A))
+=
+\frac12\sum_{u,v}(B-A)_{uv}
+\int_0^1\mathbb E[\partial_{uv}F(G_t)]\,dt,
+\tag{4.3}
+\]
+where
+\[
+G_t\sim N(0,(1-t)A+tB).
+\]
+
+**Proof.** Take independent \(U\sim N(0,A)\), \(V\sim N(0,B)\), and write
+\[
+G_t=\sqrt{1-t}\,U+\sqrt t\,V.
+\]
+For \(0<t<1\), differentiation under the expectation gives
+\[
+\frac d{dt}\mathbb EF(G_t)
+=
+\sum_u\mathbb E\left[
+\partial_uF(G_t)
+\left(-\frac{U_u}{2\sqrt{1-t}}+\frac{V_u}{2\sqrt t}\right)
+\right].
+\]
+Gaussian integration by parts gives
+\[
+\mathbb E[U_u\partial_uF(G_t)]
+=
+\sqrt{1-t}\sum_v A_{uv}\mathbb E[\partial_{uv}F(G_t)],
+\]
+and the analogous identity for \(V\). These identities follow by representing \(U,V\) as linear images of standard Gaussians and integrating the one-dimensional Gaussian density by parts.
+
+Substitution proves the derivative formula. Polynomial growth supplies an integrable dominating function, so integration over \(t\) and passage to the endpoints are valid. No covariance inverse is used. \(\square\)
+
+## Lemma 4.3 — Quantitative covariance propagation
+
+Consider conditional iid Gaussian rows
+\[
+U_{j,1},\dots,U_{j,n}\in\mathbb R^d,
+\qquad
+U_{j,i}\mid\mathcal F_{j-1}\sim N(0,\Sigma_j).
+\]
+Let \(F:\mathbb R^d\to\mathbb R^d\) satisfy, coordinatewise,
+\[
+|\partial^\alpha F_b(u)|
+\le C_\phi(1+\|u\|_\infty)^a,
+\qquad |\alpha|\le2.
+\tag{4.4}
+\]
+Set
+\[
+Q_j=\frac1n\sum_iF(U_{j,i})F(U_{j,i})^\top.
+\]
+
+Suppose:
+
+1. \(\Sigma_1\) is deterministic, with diagonal entries at most \(\sigma^2M_x\).
+2. Each entry of \(\Sigma_{j+1}\) is either zero or a fixed multiple of one entry of \(Q_j\), with multiplier of absolute value at most \(\beta\).
+3. Each next-layer standard deviation is bounded by
+   \[
+   \sqrt{(\Sigma_{j+1})_{bb}}
+   \le
+   \gamma\left(\frac1n\sum_iF_c(U_{j,i})^2\right)^{1/2}
+   \]
+   for an appropriate coordinate \(c\).
+
+Let \(\bar\Sigma_j,\bar Q_j\) denote the corresponding deterministic Gaussian-expectation recursion.
+
+**Proved.**
+\[
+\max_{b,c}\|(Q_j-\bar Q_j)_{bc}\|_q
+\le \frac{E_j(q)}{\sqrt n},
+\tag{4.5}
+\]
+with exactly the constants in (3.2)–(3.5).
+
+**Proof.**
+
+First, if \(s_{j,b}=\sqrt{(\Sigma_j)_{bb}}\), induction gives
+\[
+\|s_{j,b}\|_q\le H_j(q),
+\qquad
+\sqrt{(\bar\Sigma_j)_{bb}}\le H_j(q).
+\tag{4.6}
+\]
+Indeed,
+\[
+\|(U_{j,i})_b\|_q=g_q\|s_{j,b}\|_q,
+\]
+and therefore
+\[
+\|F_c(U_{j,i})\|_q
+\le
+C_\phi[1+d\,g_{aq}H_j(aq)]^a.
+\tag{4.7}
+\]
+Minkowski gives
+\[
+\left\|
+\left(\frac1n\sum_iF_c(U_{j,i})^2\right)^{1/2}
+\right\|_q
+\le \|F_c(U_{j,1})\|_q.
+\]
+This proves (4.6) using (3.2), for both the random and deterministic recursions.
+
+For
+\[
+\Psi_{bc}(u)=F_b(u)F_c(u),
+\]
+we have
+\[
+|\Psi_{bc}(u)|\le C_\phi^2(1+\|u\|_\infty)^D.
+\]
+Lemma 4.1 therefore bounds the conditional empirical fluctuation by
+\[
+\left\|
+(Q_j)_{bc}-\mathbb E\Psi_{bc}(N(0,\Sigma_j))
+\right\|_q
+\le \frac{N_j(q)}{\sqrt n}.
+\tag{4.8}
+\]
+
+The product rule gives
+\[
+|\partial_{uv}\Psi_{bc}(u)|
+\le4C_\phi^2(1+\|u\|_\infty)^D.
+\tag{4.9}
+\]
+Put
+\[
+S_j=\max_b s_{j,b},\qquad
+\bar S_j=\max_b\sqrt{(\bar\Sigma_j)_{bb}}.
+\]
+For an interpolating Gaussian,
+\[
+\mathbb E[(1+\|G_t\|_\infty)^D\mid\Sigma_j]
+\le[1+d\,g_D(S_j+\bar S_j)]^D.
+\]
+By (4.6), the \(L^{2q}\) norm of this expression is at most
+\[
+[1+d(d+1)g_DH_j(2qD)]^D.
+\tag{4.10}
+\]
+
+Apply Lemma 4.2, sum over the \(d^2\) covariance entries, and use Hölder:
+\[
+\begin{aligned}
+&\left\|
+\mathbb E\Psi_{bc}(N(0,\Sigma_j))
+-\mathbb E\Psi_{bc}(N(0,\bar\Sigma_j))
+\right\|_q\\
+&\qquad\le
+\Lambda_j(q)\max_{u,v}\|(\Sigma_j-\bar\Sigma_j)_{uv}\|_{2q}\\
+&\qquad\le
+\beta\Lambda_j(q)
+\max_{u,v}\|(Q_{j-1}-\bar Q_{j-1})_{uv}\|_{2q}.
+\end{aligned}
+\tag{4.11}
+\]
+At the first layer this covariance error is zero. Combining (4.8) and (4.11) proves the recursion (3.5), and hence (4.5). \(\square\)
+
+## Lemma 4.4 — Exact forward probes for the selected weight matrix
+
+Introduce independent matrices
+\[
+V^1,V^2\in\mathbb R^{n\times n},
+\qquad
+V^r_{ij}\sim N(0,1/n),
+\]
+independent of all network weights.
+
+Let \(v^{r,j}(x)\) be the directional derivative of \(h^j(x)\) with respect to \(W^\ell\), in direction \(V^r\). Then
+\[
+v^{r,j}(x)=0\quad(j<\ell),
+\]
+\[
+v^{r,\ell}(x)=V^r\phi(h^{\ell-1}(x)),
+\]
+\[
+v^{r,j+1}(x)
+=
+W^{j+1}\bigl(\phi'(h^j(x))\odot v^{r,j}(x)\bigr).
+\tag{4.12}
+\]
+
+**Proved.** The six-dimensional row process
+\[
+U_{j,i}=
+\bigl(
+h_i^j(x),h_i^j(z),
+v_i^{1,j}(x),v_i^{1,j}(z),
+v_i^{2,j}(x),v_i^{2,j}(z)
+\bigr)
+\]
+satisfies Lemma 4.3 with
+\[
+F(h_x,h_z,v_x,v_z,w_x,w_z)
+=
+\begin{pmatrix}
+\phi(h_x)\\
+\phi(h_z)\\
+\phi'(h_x)v_x\\
+\phi'(h_z)v_z\\
+\phi'(h_x)w_x\\
+\phi'(h_z)w_z
+\end{pmatrix}.
+\tag{4.13}
+\]
+
+**Proof.** Every partial derivative of each coordinate of \(F\), through order two, is bounded by
+\[
+C_\phi(1+\|u\|_\infty)^{P+1}.
+\]
+In particular, the second derivatives of \(\phi'(h)v\) involve only \(\phi'''(h)v\) and \(\phi''(h)\). Thus \(C^3\) suffices.
+
+The first covariance is
+\[
+\Sigma_1=\operatorname{diag}(\sigma^2q^0,0,0).
+\]
+At layers other than \(\ell\),
+\[
+\Sigma_j=\sigma^2Q_{j-1}.
+\]
+At the selected layer,
+\[
+\Sigma_\ell
+=
+\operatorname{diag}\bigl(
+\sigma^2(Q_{\ell-1})_{BB},
+(Q_{\ell-1})_{BB},
+(Q_{\ell-1})_{BB}
+\bigr),
+\tag{4.14}
+\]
+where \(BB\) is the first \(2\times2\) block. This follows from the independence of \(W^\ell,V^1,V^2\), conditional on the preceding features.
+
+In the deterministic recursion, the base block and the two probe blocks have zero cross covariance. The Gaussian blocks are therefore independent. Applying (4.13) preserves zero base–probe and probe–probe cross covariances.
+
+For either probe, its preactivation covariance \(d^j\) satisfies
+\[
+d^\ell=q^{\ell-1},
+\qquad
+d^{j+1}_{ab}=\sigma^2\dot q^j_{ab}d^j_{ab}.
+\]
+The final probe-feature covariance is \(\dot q^L_{ab}d^L_{ab}\), proving (3.1). \(\square\)
+
+## Lemma 4.5 — Probes control the required matrix traces
+
+Let
+\[
+A_x=D_{W^\ell}\phi(h^L(x)):
+\mathbb R^{n^2}\to\mathbb R^n,
+\]
+and define
+\[
+s(x,z)=k(x,z)/(\eta\sigma_R^2)
+\]
+by the product in (3.1), including when \(\eta\sigma_R^2=0\).
+
+**Proved.**
+\[
+\left\|
+\frac{\operatorname{Tr}(A_xA_z^\top)}{n^2}-s(x,z)
+\right\|_2
+\le\frac{E_L(2)}{\sqrt n},
+\tag{4.15}
+\]
+and
+\[
+\frac{\mathbb E\|A_xA_z^\top\|_F^2}{n^4}
+\le\frac{E_L(2)^2}{n}.
+\tag{4.16}
+\]
+
+**Proof.** Conditional on hidden weights, for independent
+\(v,w\sim N(0,I_{n^2}/n)\),
+\[
+\mathbb E_v\left[\frac1n\langle A_xv,A_zv\rangle\right]
+=
+\frac{\operatorname{Tr}(A_xA_z^\top)}{n^2},
+\tag{4.17}
+\]
+and
+\[
+\mathbb E_{v,w}
+\left[\left(\frac1n\langle A_xv,A_xw\rangle\right)^2\right]
+=
+\frac{\|A_xA_x^\top\|_F^2}{n^4}.
+\tag{4.18}
+\]
+Both follow by expanding coordinates.
+
+The same-probe covariance has deterministic limit \(s(x,z)\). Conditional Jensen and Lemma 4.3 give (4.15).
+
+The different-probe covariance has deterministic limit zero. Hence (4.18) and Lemma 4.3 give
+\[
+\frac{\mathbb E\|A_xA_x^\top\|_F^2}{n^4}
+\le E_L(2)^2/n.
+\]
+Finally,
+\[
+\|A_xA_z^\top\|_F^2
+=
+\langle A_x^\top A_x,A_z^\top A_z\rangle_F
+\le
+\|A_xA_x^\top\|_F\|A_zA_z^\top\|_F.
+\]
+Cauchy–Schwarz proves (4.16). \(\square\)
+
+## Proof of Theorem 3.1
+
+Write
+\[
+R=\frac{\sigma_R}{n}G,
+\]
+where \(G\) is standard Gaussian \(K\times n\), independent of hidden weights. Put
+\[
+C=A_xA_z^\top,\qquad S=\operatorname{Tr}(C)/n^2.
+\]
+Then
+\[
+K_n=\frac{\eta\sigma_R^2}{n^2}GCG^\top,
+\qquad
+\mathbb E[K_n\mid C]=\eta\sigma_R^2SI_K.
+\]
+
+For distinct Gaussian rows \(g_a,g_b\),
+\[
+\mathbb E(g_a^\top Cg_b)^2=\|C\|_F^2.
+\]
+For a single row,
+\[
+\operatorname{Var}(g_a^\top Cg_a)
+=
+\|C\|_F^2+\operatorname{Tr}(C^2)
+\le2\|C\|_F^2.
+\]
+Therefore
+\[
+\mathbb E\!\left[
+\|K_n-\eta\sigma_R^2SI_K\|_F^2\mid C
+\right]
+\le
+\frac{\eta^2\sigma_R^4K(K+1)}{n^4}\|C\|_F^2.
+\tag{4.19}
+\]
+
+The centred readout fluctuation is orthogonal in \(L^2\) to every hidden-weight-measurable matrix. Thus
+\[
+\begin{aligned}
+\mathbb E\|K_n-kI_K\|_F^2
+&=
+\mathbb E\|K_n-\eta\sigma_R^2SI_K\|_F^2
++\eta^2\sigma_R^4K\,\mathbb E|S-s|^2\\
+&\le
+\frac{\eta^2\sigma_R^4K(K+2)E_L(2)^2}{n}.
+\end{aligned}
+\]
+Use \(\|\cdot\|_{\mathrm{op}}\le\|\cdot\|_F\). \(\square\)
+
+---
+
+# 5. Sharpness of the kernel rate
+
+## Proposition 5.1 — Matching lower bound
+
+**Proved.** The exponent \(1/2\) is optimal over the stated class.
+
+Take
+\[
+\phi(u)=u,\qquad \ell=L,
+\]
+a fixed nonzero input \(x=z\), and \(\eta,\sigma,\sigma_R>0\). Put
+\[
+q_0=\|x\|^2/d_0,\qquad
+k=\eta\sigma_R^2\sigma^{2(L-1)}q_0.
+\]
+Then
+\[
+(K_n(x,x))_{11}
+\stackrel d=
+k\prod_{j=1}^L\frac{Z_j}{n},
+\qquad Z_j\stackrel{\mathrm{iid}}{\sim}\chi_n^2.
+\tag{5.1}
+\]
+
+**Proof.** Each linear Gaussian hidden layer multiplies the preceding squared feature norm by an independent factor \(\sigma^2\chi_n^2/n\). The final factor in (5.1) is the independent squared norm of the readout row. The last-hidden-matrix Jacobian is the outer product of that readout row and the penultimate feature vector. \(\square\)
+
+Since
+\[
+\mathbb E(Z_j/n)=1,\qquad
+\mathbb E(Z_j/n)^2=1+2/n,
+\]
+we obtain the exact identity
+\[
+\mathbb E|(K_n)_{11}-k|^2
+=
+k^2\left[\left(1+\frac2n\right)^L-1\right]
+\ge\frac{2Lk^2}{n}.
+\]
+Consequently,
+\[
+\boxed{
+\|K_n(x,x)-kI_K\|_{L^2(\mathrm{op})}
+\ge\frac{\sqrt{2L}\,k}{\sqrt n}.
+}
+\tag{5.2}
+\]
+A point-mass input law covers both the independent-input and repeated-input formulations.
+
+---
+
+# 6. Explicit bounds for the second-order tensor
+
+## 6.1 Coordinate moment constants
+
+Define
+\[
+s_1=\frac12,\qquad b_1=\sigma\sqrt{M_x},
+\]
+and
+\[
+s_{j+1}=\frac12+Ps_j,
+\qquad
+b_{j+1}=\sigma C_\phi(1+b_jP^{s_j})^P.
+\tag{6.1}
+\]
+Set
+\[
+t_j=Ps_j,\qquad
+c_j=C_\phi(1+b_jP^{s_j})^P,
+\qquad
+A_j(q)=c_jq^{t_j}.
+\tag{6.2}
+\]
+
+## Lemma 6.1 — Coordinate moments
+
+**Proved.** Uniformly over widths, coordinates and admissible inputs,
+\[
+\|h_i^j(x)\|_q\le b_jq^{s_j},
+\tag{6.3}
+\]
+and
+\[
+\|\phi^{(r)}(h_i^j(x))\|_q\le A_j(q),
+\qquad 0\le r\le3.
+\tag{6.4}
+\]
+
+**Proof.** The first layer follows from \(g_q\le\sqrt q\). Conditional on layer \(j\),
+\[
+h_i^{j+1}\sim
+N\left(0,\frac{\sigma^2}{n}\sum_r\phi(h_r^j)^2\right).
+\]
+Minkowski yields
+\[
+\|h_i^{j+1}\|_q
+\le\sigma\sqrt q\,\max_r\|\phi(h_r^j)\|_q.
+\]
+Also
+\[
+\|\phi^{(r)}(h_i^j)\|_q
+\le C_\phi(1+\|h_i^j\|_{Pq})^P
+\le c_jq^{t_j}.
+\]
+These are exactly the recursions (6.1)–(6.2). \(\square\)
+
+## Lemma 6.2 — Gaussian matrix operator moments
+
+**Proved.** If \(W_{ij}\sim N(0,\sigma^2/n)\) independently, then
+\[
+\boxed{
+\|\|W\|_{\mathrm{op}}\|_q
+\le \sigma\left(8+4\sqrt{\frac qn}\right)
+}
+\tag{6.5}
+\]
+for even \(q\ge2\).
+
+**Proof.** A \(1/4\)-net of the unit sphere can be chosen with at most \(9^n\) points, by comparing volumes of disjoint radius-\(1/8\) balls. Approximation of both vectors in a bilinear form gives
+\[
+\|W\|_{\mathrm{op}}\le2\max_{u,v\in\mathcal N}|u^\top Wv|.
+\]
+Each bilinear form has variance \(\sigma^2/n\). The Gaussian tail and union bound give
+\[
+\mathbb P(\|W\|_{\mathrm{op}}>2z)
+\le2\cdot81^n e^{-nz^2/(2\sigma^2)}.
+\]
+Substitute \(z=4\sigma+2\sigma\sqrt{t/n}\). Since \(2\log9<5\) and \(\log2<1\),
+\[
+\mathbb P\left(\|W\|_{\mathrm{op}}>8\sigma+4\sigma\sqrt{t/n}\right)
+\le e^{-t}.
+\]
+Integrating this tail gives
+\[
+\left\|(\|W\|_{\mathrm{op}}-8\sigma)_+\right\|_q
+\le
+\frac{4\sigma}{\sqrt n}\Gamma(1+q/2)^{1/q}
+\le4\sigma\sqrt{q/n}.
+\]
+Minkowski proves (6.5). The case \(\sigma=0\) is immediate. \(\square\)
+
+## Lemma 6.3 — Cubic Gaussian contraction
+
+Let \(g_1,\dots,g_K\) be independent \(N(0,I_n)\), and
+\[
+g_a=\sum_k a_kg_k,\qquad g_b=\sum_k b_kg_k.
+\]
+For deterministic matrices \(A,B,C\), vector \(v\), and output index \(c\), put
+\[
+Z=\sum_i v_i(Ag_c)_i(Bg_a)_i(Cg_b)_i.
+\]
+
+**Proved.**
+\[
+\mathbb EZ=0,
+\]
+and
+\[
+\boxed{
+\mathbb EZ^2
+\le
+15\|a\|^2\|b\|^2\|v\|^2
+\|A\|_{\mathrm{op}}^2
+\|B\|_{\mathrm{op}}^2
+\|C\|_{\mathrm{op}}^2.
+}
+\tag{6.6}
+\]
+
+**Proof.** Odd centred Gaussian moments vanish. Repeated Gaussian integration by parts expands a sixth moment into its \(5\cdot3=15\) pairings.
+
+Six pairings connect all three factors in the first copy to the second copy. Their spatial contractions are inner products of permutations of
+\[
+\mathcal V=\sum_i v_iA_i\otimes B_i\otimes C_i,
+\]
+where \(A_i\) is row \(i\). Since
+\[
+\mathcal V
+=
+(A^\top\otimes B^\top\otimes C^\top)
+\sum_i v_ie_i\otimes e_i\otimes e_i,
+\]
+its Frobenius norm is at most
+\[
+\|A\|_{\mathrm{op}}\|B\|_{\mathrm{op}}\|C\|_{\mathrm{op}}\|v\|.
+\]
+
+The other nine pairings contract a pair within each copy. The resulting vectors have forms such as
+\[
+C^\top d,\qquad d_i=v_i\langle A_i,B_i\rangle.
+\]
+Their norms obey the same bound because
+\[
+|\langle A_i,B_i\rangle|
+\le\|A\|_{\mathrm{op}}\|B\|_{\mathrm{op}}.
+\]
+Each pairing’s class-covariance factor has magnitude at most
+\(\|a\|^2\|b\|^2\), by Cauchy–Schwarz. Summing the 15 bounds proves (6.6). \(\square\)
+
+## 6.2 Exact tensor identity
+
+Write
+\[
+a^j(x)=\phi(h^j(x)),\qquad
+S(x,z)=\langle a^{\ell-1}(x),a^{\ell-1}(z)\rangle,
+\]
+and
+\[
+D_j(x)=\operatorname{diag}\phi'(h^j(x)).
+\]
+Define
+\[
+P_\ell(x)=I,
+\qquad
+P_j(x)=W^jD_{j-1}(x)\cdots W^{\ell+1}D_\ell(x)
+\quad(j>\ell),
+\]
+\[
+U_L(x)=I,
+\qquad
+U_j(x)=W^{j+1\top}D_{j+1}(x)\cdots W^{L\top}D_L(x),
+\]
+and
+\[
+B_\ell(x)=D_\ell(x)U_\ell(x).
+\]
+
+## Lemma 6.4 — Layerwise second derivative
+
+**Proved.** If \(r_c=R_{c,:}^\top\), then
+\[
+\nabla_{W^\ell}f_c(z)
+=
+[B_\ell(z)r_c]\,a^{\ell-1}(z)^\top,
+\tag{6.7}
+\]
+and
+\[
+\begin{aligned}
+T_n(x;x',x'')[a,b]_c
+={}&
+\eta^2 S(x,x')S(x,x'')
+\sum_{j=\ell}^L\sum_{i=1}^n
+\phi''(h_i^j(x))\\
+&\quad\cdot[U_j(x)r_c]_i\\
+&\quad\cdot[P_j(x)B_\ell(x')R^\top a]_i\\
+&\quad\cdot[P_j(x)B_\ell(x'')R^\top b]_i.
+\end{aligned}
+\tag{6.8}
+\]
+
+**Proof.** A perturbation \(\Delta W\) changes \(h^\ell(x)\) by
+\(\Delta W a^{\ell-1}(x)\). The first derivative chain rule gives (6.7). For the perturbation \(J_n(x')^\top a\), this change is
+\[
+S(x,x')B_\ell(x')R^\top a.
+\]
+The mixed second derivative with respect to \(h^\ell\) is the sum of the second-derivative contributions of downstream nonlinearities:
+\[
+D^2_{h^\ell}f_c[u,v]
+=
+\sum_{j=\ell}^L\sum_i
+\phi''(h_i^j)
+[U_jr_c]_i[P_ju]_i[P_jv]_i.
+\]
+This identity follows inductively from
+\[
+D^2(F\circ G)[u,v]
+=
+D^2F[DG\,u,DG\,v]+DF\,D^2G[u,v].
+\]
+Linear layers have zero second derivative. Substituting the two perturbations proves (6.8). \(\square\)
+
+In particular, conditional on hidden weights and inputs, \(T_n\) is a homogeneous cubic polynomial in \(R\).
+
+## 6.3 General polynomial-growth theorem
+
+Put
+\[
+H=L-\ell,\qquad t=t_L,\qquad
+c_*=\max(1,c_1,\dots,c_L),
+\]
+\[
+Q_0=16H+10,\qquad d_*=4H+2,\qquad \Gamma=2d_*=8H+4,
+\]
+\[
+q_n=Q_0+2\lceil d_*\log n\rceil,
+\tag{6.9}
+\]
+\[
+w_*=
+\max\left(1,\sigma[8+4\sqrt{Q_0+\Gamma+2}]\right),
+\]
+\[
+E_T=(4H+7)t,
+\tag{6.10}
+\]
+and
+\[
+\boxed{
+C_T=
+\sqrt{15e}\,\eta^2\sigma_R^3(H+1)
+\,2^{4t}c_*^{4H+7}w_*^{4H}.
+}
+\tag{6.11}
+\]
+
+## Theorem 6.5 — Tensor bound
+
+**Proved.**
+\[
+\boxed{
+\|T_n[a,b]_c\|_2
+\le
+C_Tq_n^{E_T}n^{-1/2}\|a\|\|b\|.
+}
+\tag{6.12}
+\]
+Consequently,
+\[
+\boxed{
+\|T_n[a,b]\|_{L^2(\mathbb R^K)}
+\le
+\sqrt K\,C_Tq_n^{E_T}n^{-1/2}\|a\|\|b\|,
+}
+\tag{6.13}
+\]
+and
+\[
+\boxed{
+\|T_n\|_{L^2(\mathrm{HS})}
+\le
+K^{3/2}C_Tq_n^{E_T}n^{-1/2}.
+}
+\tag{6.14}
+\]
+
+**Proof.** Apply Lemma 6.3 to each layer contribution in (6.8), writing \(R=\sigma_RG/n\). Define
+\[
+\bar c_j(x)=
+\left(\frac1n\sum_i|\phi''(h_i^j(x))|^2\right)^{1/2}.
+\]
+Conditional and unconditional Minkowski give
+\[
+\begin{aligned}
+\|T_n[a,b]_c\|_2
+\le{}&
+\frac{\sqrt{15}\eta^2\sigma_R^3}{\sqrt n}\|a\|\|b\|\\
+&\times\sum_{j=\ell}^L
+\left\|
+\frac{S(x,x')}{n}\frac{S(x,x'')}{n}
+\bar c_j
+\|U_j\|_{\mathrm{op}}
+\|P_j\|_{\mathrm{op}}^2
+\|B_\ell(x')\|_{\mathrm{op}}
+\|B_\ell(x'')\|_{\mathrm{op}}
+\right\|_2.
+\end{aligned}
+\tag{6.15}
+\]
+
+For even \(q\),
+\[
+\|S(x,z)/n\|_q\le A_{\ell-1}(2q)^2,
+\qquad
+\|\bar c_j\|_q\le A_j(q),
+\tag{6.16}
+\]
+and
+\[
+\|\|D_j\|_{\mathrm{op}}\|_q
+\le n^{1/q}A_j(q).
+\tag{6.17}
+\]
+
+For \(j=\ell+s\), the operator product in (6.15) has
+\[
+3H+s\quad\text{weight factors},
+\]
+and
+\[
+3H+s+2\quad\text{derivative-diagonal factors}.
+\]
+Including the two inner-product factors and \(\bar c_j\), the number of random factors is
+\[
+6H+2s+5\le8H+5.
+\]
+Thus Hölder applies at \(q=q_n\ge16H+10\).
+
+The dimension cost from all diagonal maxima is at most
+\[
+n^{(4H+2)/q_n}\le e^{1/2}.
+\tag{6.18}
+\]
+Also
+\[
+q_n/n\le Q_0+\Gamma+2,
+\]
+so every weight factor has \(L^{q_n}\) norm at most \(w_*\).
+
+The two inner products contribute at most
+\[
+c_*^4(2q_n)^{4t};
+\]
+the diagonal and second-derivative factors contribute at most
+\[
+c_*^{4H+3}q_n^{(4H+3)t}.
+\]
+Padding shorter factor lists with deterministic factors \(1\) is valid because \(c_*,w_*\ge1\). Summing the \(H+1\) layers proves (6.12). Summing squared component bounds proves (6.13)–(6.14). \(\square\)
+
+## 6.4 An explicit uniform bound and pure power rates
+
+For \(0\le\rho<1/2\), define
+\[
+\delta_\rho=\frac12-\rho,\qquad Q=Q_0+2,
+\]
+\[
+u_\rho=
+\max\left(0,\frac{E_T}{\delta_\rho}-\frac Q\Gamma\right),
+\]
+\[
+U_\rho=e^{-\delta_\rho u_\rho}(Q+\Gamma u_\rho)^{E_T}.
+\tag{6.19}
+\]
+
+**Proved.**
+\[
+\boxed{
+\|T_n\|_{L^2(\mathrm{HS})}
+\le K^{3/2}C_TU_\rho\,n^{-\rho}.
+}
+\tag{6.20}
+\]
+
+**Proof.** Since \(q_n\le Q+\Gamma\log n\), maximize
+\[
+e^{-\delta_\rho u}(Q+\Gamma u)^{E_T}
+\]
+over \(u\ge0\). Its logarithmic derivative is
+\[
+-\delta_\rho+\frac{E_T\Gamma}{Q+\Gamma u},
+\]
+so the maximum occurs at \(u_\rho\). \(\square\)
+
+In particular,
+\[
+\boxed{
+\sup_{n\ge1}\|T_n\|_{L^2(\mathrm{HS})}
+\le K^{3/2}C_TU_0<\infty.
+}
+\tag{6.21}
+\]
+Taking any \(0<\rho<1/2\) proves \(T_n\to0\) in \(L^2\).
+
+---
+
+# 7. Exact \(n^{-1/2}\) tensor rates in two useful cases
+
+## Theorem 7.1 — Bounded first derivative
+
+Assume additionally
+\[
+D_\phi=\max(1,\sup_u|\phi'(u)|)<\infty.
+\]
+Set
+\[
+q=8H+6,\qquad
+A=A_{\ell-1}(2q),\qquad
+C_2=\max_{\ell\le j\le L}A_j(q),
+\]
+\[
+w=\max(1,\sigma[8+4\sqrt q]),
+\]
+\[
+\boxed{
+C_{T,\mathrm{bd}}
+=
+\sqrt{15}\eta^2\sigma_R^3(H+1)
+A^4C_2D_\phi^{4H+2}w^{4H}.
+}
+\tag{7.1}
+\]
+
+**Proved.**
+\[
+\|T_n[a,b]_c\|_2
+\le C_{T,\mathrm{bd}}n^{-1/2}\|a\|\|b\|.
+\tag{7.2}
+\]
+The vector and Hilbert–Schmidt factors are respectively \(\sqrt K\) and \(K^{3/2}\).
+
+**Proof.** In (6.15), bound every derivative-diagonal operator norm by \(D_\phi\). There remain at most \(4H+3\) random factors, so Hölder at \(q=8H+6\) applies. Use (6.16) and Lemma 6.2. No dimension factor remains. \(\square\)
+
+Only \(\phi'\) needs to be bounded here; \(\phi''\) may still have polynomial growth.
+
+## Theorem 7.2 — Last hidden matrix
+
+For \(\ell=L\), set
+\[
+\boxed{
+C_{T,\mathrm{last}}
+=
+\sqrt{15}\eta^2\sigma_R^3
+A_{L-1}(12)^4A_L(18)^3.
+}
+\tag{7.3}
+\]
+
+**Proved under the original assumptions.**
+\[
+\|T_n[a,b]_c\|_2
+\le C_{T,\mathrm{last}}n^{-1/2}\|a\|\|b\|.
+\tag{7.4}
+\]
+
+**Proof.** The exact formula reduces to
+\[
+\begin{aligned}
+T_n[a,b]_c
+={}&\eta^2S(x,x')S(x,x'')
+\sum_iR_{ci}(R^\top a)_i(R^\top b)_i\\
+&\qquad\cdot
+\phi''(h_i^L(x))
+\phi'(h_i^L(x'))
+\phi'(h_i^L(x'')).
+\end{aligned}
+\]
+Conditional on hidden weights, distinct \(i\)-summands are independent and centred. Their sixth Gaussian moments are bounded by
+\[
+15\sigma_R^6n^{-6}\|a\|^2\|b\|^2.
+\]
+For the remaining coefficient, Hölder gives
+\[
+\begin{aligned}
+&\left\|
+\frac{S(x,x')}{n}\frac{S(x,x'')}{n}
+\phi''(h_i^L(x))\phi'(h_i^L(x'))\phi'(h_i^L(x''))
+\right\|_2\\
+&\qquad\le
+A_{L-1}(12)^4A_L(18)^3.
+\end{aligned}
+\]
+Summing the \(n\) conditional variances proves (7.4). \(\square\)
+
+## Proposition 7.3 — Matching tensor lower bound
+
+**Proved.** Take
+\[
+L=\ell=2,\quad d_0=1,\quad x=1,\quad
+\sigma=\sigma_R=\eta=1,\quad
+\phi(u)=u^2/2.
+\]
+This satisfies the hypotheses with \(C_\phi=1,p=2\). Then
+\[
+\boxed{
+\|T_{111}\|_2\ge\frac{81\sqrt5}{64\sqrt n}.
+}
+\tag{7.5}
+\]
+
+**Proof.** Put
+\[
+q=\frac1{4n}\sum_iZ_i^4,\qquad Z_i\stackrel{\mathrm{iid}}{\sim}N(0,1).
+\]
+The first-layer features are \(Z_i^2/2\), so \(S=nq\). Conditional on those features, \(h_i^2\) are iid \(N(0,q)\), and
+\[
+T_{111}=S^2\sum_iR_{1i}^3(h_i^2)^2.
+\]
+Cross terms vanish by readout symmetry. Since
+\[
+\mathbb ER_{1i}^6=15n^{-6},\qquad
+\mathbb E[(h_i^2)^4\mid q]=3q^2,
+\]
+we get the exact identity
+\[
+\mathbb E[T_{111}^2\mid q]=45q^6/n.
+\]
+Now \(\mathbb Eq=3/4\), so Jensen gives
+\[
+\mathbb ET_{111}^2\ge45(3/4)^6/n.
+\]
+Taking square roots proves (7.5). \(\square\)
+
+Thus no uniform tensor bound with a power strictly better than \(n^{-1/2}\) is possible over the stated class.
+
+---
+
+# 8. Readout parity and residual corrections
+
+## Theorem 8.1 — Exact parity
+
+**Proved.** For fixed \(a,b\), or more generally for integrable coefficients independent of the readout,
+\[
+\boxed{
+\mathbb E[r_0^\top T_n[a,b]]=0.
+}
+\tag{8.1}
+\]
+
+**Proof.** Conditional on hidden weights, data and labels, \(r_0\) is fixed and (6.8) is cubic in \(R\). The law of \(R\) is invariant under \(R\mapsto-R\), while the integrand changes sign. \(\square\)
+
+This is an exact identity for the expected residual-contracted bilinear tensor.
+
+## Lemma 8.2 — Softmax residual difference
+
+**Proved.**
+\[
+\|r_n-r_0\|\le\frac12\|f\|,
+\tag{8.2}
+\]
+and
+\[
+\|f(x)\|_{L^2(\mathbb R^K)}
+\le\frac{\sigma_R\sqrt K\,A_L(2)}{\sqrt n}.
+\tag{8.3}
+\]
+
+**Proof.** The softmax Jacobian is
+\[
+H(p)=\operatorname{diag}(p)-pp^\top.
+\]
+Its absolute row sum is
+\[
+p_i(1-p_i)+\sum_{j\ne i}p_ip_j
+=2p_i(1-p_i)\le1/2.
+\]
+It is symmetric, so its operator norm is at most \(1/2\). Integrate the derivative along the segment from \(0\) to \(f\).
+
+For (8.3), condition on final features:
+\[
+\mathbb E_R\|f(x)\|^2
+=\frac{K\sigma_R^2}{n^2}\|a^L(x)\|^2.
+\]
+Take expectations and apply Lemma 6.1. \(\square\)
+
+## Theorem 8.3 — Requested cross-term bound
+
+**Proved.**
+\[
+\boxed{
+\left|\mathbb E[(r_n-r_0)^\top T_n[a,b]]\right|
+\le
+\frac{K\sigma_RA_L(2)C_T}{2}
+\frac{q_n^{E_T}}{n}\|a\|\|b\|.
+}
+\tag{8.4}
+\]
+
+**Proof.** Apply Cauchy–Schwarz to (8.2)–(8.3) and (6.13). \(\square\)
+
+If \(\phi'\) is bounded, replace \(C_Tq_n^{E_T}\) by \(C_{T,\mathrm{bd}}\). For \(\ell=L\), replace it by \(C_{T,\mathrm{last}}\). These give exact \(C/n\) bounds.
+
+## 8.1 A qualification for actual SGD directions
+
+The identity
+\[
+\mathbb E[r_0^\top T_n[r_n',r_n'']]=0
+\]
+is generally false: the two realised training residuals are not invariant under \(R\mapsto-R\).
+
+### Proposition 8.4 — Exact counterexample
+
+**Proved.** Take
+\[
+n=1,\quad L=\ell=2,\quad K=2,\quad x=1,\quad y=1,
+\]
+\[
+\sigma=\sigma_R=\eta=1,\qquad\phi(u)=u^2/2.
+\]
+Use the same point-mass example for training and evaluation. Then
+\[
+\boxed{
+\mathbb E[r_0^\top T_n[r_n,r_n]]
+\ge
+\frac{e^{-5}\tanh(1/16)}{1024\pi^{3/2}}>0.
+}
+\tag{8.5}
+\]
+
+**Proof.** Write
+\[
+U=W^1,\quad V=W^2,\quad d=R_1-R_2\sim N(0,2),
+\]
+and
+\[
+A=\frac{V^2U^4}{8},\qquad C=\frac{V^2U^{12}}{64}.
+\]
+Let \(q(d)=(1+e^{Ad})^{-1}\). Then
+\[
+r_n=(-q,q),\qquad r_0=(-1/2,1/2),
+\]
+and the exact tensor formula gives
+\[
+r_0^\top T_n[r_n,r_n]=-\frac C2d^3q(d)^2.
+\]
+Because \(q(-d)=1-q(d)\),
+\[
+\mathbb E_d[d^3q(d)^2]
+=-\frac12\mathbb E_d[d^3\tanh(Ad/2)].
+\]
+Hence
+\[
+\mathbb E[r_0^\top T_n[r_n,r_n]\mid U,V]
+=\frac C4\mathbb E_d[d^3\tanh(Ad/2)]>0.
+\]
+On \(U,V,d\in[1,2]\), the integrand in this last expression is at least
+\(\tanh(1/16)/256\). Moreover,
+\[
+\mathbb P(U\in[1,2]),\mathbb P(V\in[1,2])
+\ge e^{-2}/\sqrt{2\pi},
+\]
+and
+\[
+\mathbb P(d\in[1,2])\ge e^{-1}/(2\sqrt\pi).
+\]
+Multiplication gives (8.5). \(\square\)
+
+## Theorem 8.5 — Replacement for the actual SGD contraction
+
+Let \(r,s,t\) be the three realised residuals, and \(r_0,s_0,t_0\) their zero-logit versions. Put
+\[
+u=\sqrt{1-\frac1K},\qquad
+d_f=\frac{\sigma_R\sqrt K\,A_L(2)}2,
+\qquad
+D_n=\|T_n\|_{L^2(\mathrm{HS})}.
+\]
+
+**Proved.**
+\[
+\boxed{
+|\mathbb E[r^\top T_n[s,t]]|
+\le
+(2+\sqrt2u+u^2)\frac{D_nd_f}{\sqrt n}.
+}
+\tag{8.6}
+\]
+In particular,
+\[
+\boxed{
+|\mathbb E[r^\top T_n[s,t]]|
+\le
+\frac{(3+\sqrt2)\sigma_RK^2A_L(2)C_T}{2}
+\frac{q_n^{E_T}}n.
+}
+\tag{8.7}
+\]
+
+**Proof.** We have
+\[
+\|r_0\|=\|s_0\|=\|t_0\|=u,\qquad
+\|r\|,\|s\|,\|t\|\le\sqrt2,
+\]
+and each residual difference has \(L^2\) norm at most \(d_f/\sqrt n\).
+
+Use the exact telescoping identity
+\[
+\begin{aligned}
+r^\top T[s,t]-r_0^\top T[s_0,t_0]
+={}&(r-r_0)^\top T[s,t]\\
+&+r_0^\top T[s-s_0,t]\\
+&+r_0^\top T[s_0,t-t_0].
+\end{aligned}
+\]
+The expectation of the zero-logit term is zero by parity. Tensor Cauchy–Schwarz, followed by probabilistic Cauchy–Schwarz, bounds the three terms by
+\[
+2D_nd_f/\sqrt n,\quad
+\sqrt2uD_nd_f/\sqrt n,\quad
+u^2D_nd_f/\sqrt n.
+\]
+This proves (8.6), and (6.14) proves (8.7). \(\square\)
+
+For a batch of size \(B\), average (8.6) over its \(B^2\) ordered pairs. **The same constant works, without a factor of \(B\).**
+
+---
+
+# 9. Extension to a pre-norm residual MLP
+
+Here is a fully specified extension:
+\[
+x^0=W^0x,
+\]
+\[
+x^{j+1}
+=
+x^j+\alpha D^j\phi(U^jN_\varepsilon(x^j)),
+\qquad 0\le j<D,
+\tag{9.1}
+\]
+where
+\[
+N_\varepsilon(v)=\frac{v}{\sqrt{\varepsilon+\|v\|^2/n}},
+\qquad\varepsilon>0.
+\]
+All \(U^j,D^j\) are independent \(n\times n\) matrices with entries \(N(0,\sigma^2/n)\); \(W^0\) has entries \(N(0,\sigma^2/d_0)\). The output is
+\[
+f=Rx^D,\qquad R_{ci}\sim N(0,\sigma_R^2/n^2).
+\]
+Select one \(U^j\) or \(D^j\). There are no learned RMSNorm gains in this definition. RMSNorm’s original formulation is the relevant architectural background; the derivative bounds below concern the explicitly damped map just defined. [arxiv.org](https://arxiv.org/abs/1910.07467?utm_source=chatgpt.com)
+
+## 9.1 Deterministic residual kernel
+
+Set
+\[
+Q^0(x,z)=\sigma^2x^\top z/d_0.
+\]
+At block \(j\), define
+\[
+s_j(x)=\sqrt{Q^j(x,x)+\varepsilon},
+\qquad
+N_j(x,z)=\frac{Q^j(x,z)}{s_j(x)s_j(z)}.
+\]
+For a Gaussian pair with covariance \(\sigma^2N_j\), set
+\[
+A_j(x,z)=\mathbb E[\phi(G_x)\phi(G_z)],
+\qquad
+\dot A_j(x,z)=\mathbb E[\phi'(G_x)\phi'(G_z)].
+\]
+Then
+\[
+Q^{j+1}=Q^j+\alpha^2\sigma^2A_j.
+\tag{9.2}
+\]
+
+Suppose the selected block is \(j_*\). Initialise a tangent covariance \(V\) at its output as follows:
+\[
+V^{j_*+1}
+=
+\begin{cases}
+\alpha^2\sigma^2\dot A_{j_*}N_{j_*},
+&\text{selected }U^{j_*},\\[2mm]
+\alpha^2A_{j_*},
+&\text{selected }D^{j_*}.
+\end{cases}
+\tag{9.3}
+\]
+For later blocks,
+\[
+V^{j+1}(x,z)
+=
+V^j(x,z)
+\left[
+1+\frac{\alpha^2\sigma^4\dot A_j(x,z)}
+{s_j(x)s_j(z)}
+\right].
+\tag{9.4}
+\]
+
+**Proved.**
+\[
+\boxed{k_{\mathrm{res}}(x,z)=\eta\sigma_R^2V^D(x,z).}
+\tag{9.5}
+\]
+
+An explicit concentration constant follows from the covariance rules below.
+
+## 9.2 Explicit covariance-bound rules
+
+These rules provide finite recursive constants for the residual architecture.
+
+For an augmented empirical Gram matrix \(S\), with deterministic reference \(\bar S\), let functions \(M(q),E(q)\) certify
+\[
+\max_{a,b}\bigl\{\|S_{ab}\|_q,|\bar S_{ab}|\bigr\}\le M(q),
+\tag{9.6}
+\]
+\[
+\max_{a,b}\|S_{ab}-\bar S_{ab}\|_q\le E(q)/\sqrt n.
+\tag{9.7}
+\]
+Use \(d=6\) augmented coordinates: two inputs and two independent probes. All rules apply to even \(q\ge2\).
+
+Put
+\[
+e=\max(1,\varepsilon^{-1/2}),\qquad
+\beta=\max(1,\sigma^2).
+\]
+
+### Rule A — Initial lift
+
+**Proved.**
+\[
+M_0(q)=\sigma^2M_xg_{2q}^2,
+\qquad
+E_0(q)=2g_qM_0(q).
+\tag{9.8}
+\]
+
+This is Lemma 4.1 applied to products of two coordinates of the Gaussian lift. Probe coordinates are initially zero.
+
+### Rule B — RMSNorm and its tangent map
+
+For each input, transform its base and probe vectors by
+\[
+y_0=x/s,\qquad
+y_r=v_r/s-x\,S_{0r}/s^3,
+\qquad s=\sqrt{S_{00}+\varepsilon}.
+\tag{9.9}
+\]
+Let
+\[
+H_M(q)=1+(d^2+1)M(q).
+\]
+Then valid updated constants are
+\[
+\boxed{
+M_N(q)=4e^6H_M(3q)^3,
+}
+\tag{9.10}
+\]
+\[
+\boxed{
+E_N(q)=16e^8d^2H_M(6q)^3E(2q).
+}
+\tag{9.11}
+\]
+
+**Proof.** The transformed Gram is \(F(S)=A(S)^\top SA(S)\), where each column of \(A(S)\) has at most two nonzero entries, as displayed in (9.9).
+
+For
+\[
+H=\max(1,\|S\|_{\max},\|T\|_{\max}),
+\]
+each column has \(\ell^1\) norm at most \(2e^3H\). Its difference between \(S,T\) has \(\ell^1\) norm at most
+\[
+3e^5H\|S-T\|_{\max},
+\]
+using the derivatives of \((u+\varepsilon)^{-1/2}\) and \((u+\varepsilon)^{-3/2}\). Consequently,
+\[
+\|F(S)\|_{\max}\le4e^6H^3,
+\tag{9.12}
+\]
+and the three-term product difference gives
+\[
+\|F(S)-F(T)\|_{\max}
+\le16e^8H^3\|S-T\|_{\max}.
+\tag{9.13}
+\]
+Indeed, the three coefficients are at most \(6e^8H^3\), \(4e^8H^3\), and \(6e^8H^3\).
+
+Now
+\[
+\|H\|_q\le1+(d^2+1)M(q),
+\]
+and
+\[
+\|\|S-\bar S\|_{\max}\|_q
+\le d^2E(q)/\sqrt n.
+\]
+Hölder proves (9.10)–(9.11). \(\square\)
+
+### Rule C — Gaussian covariance scaling or probe injection
+
+**Proved.** For a covariance-entry map that copies entries with coefficients bounded by \(\beta\), use
+\[
+M_\Sigma(q)=\beta M(q),\qquad
+E_\Sigma(q)=\beta E(q).
+\tag{9.14}
+\]
+This covers both ordinary Gaussian projections and the independent-probe insertion.
+
+### Rule D — A smooth coordinate map after a Gaussian projection
+
+Suppose every coordinate and every partial derivative through order two of the augmented feature map obeys
+\[
+|\partial^\nu F_a(u)|\le C(1+\|u\|_\infty)^a,
+\qquad |\nu|\le2.
+\]
+Put \(D_a=2a\), and define
+\[
+\mathcal A(q)
+=
+C^2[1+d\,g_{D_aq}\sqrt{M_\Sigma(D_aq)}]^{D_a},
+\tag{9.15}
+\]
+\[
+\mathcal L(q)
+=
+2C^2d^2
+[1+d(d+1)g_{D_a}\sqrt{M_\Sigma(2qD_a)}]^{D_a}.
+\tag{9.16}
+\]
+
+**Proved.** Valid updated constants are
+\[
+\boxed{
+M_F(q)=\mathcal A(q),\qquad
+E_F(q)=2g_q\mathcal A(q)+\mathcal L(q)E_\Sigma(2q).
+}
+\tag{9.17}
+\]
+
+**Proof.** Conditional Gaussian moments bound every coordinate’s \(L^r\) norm by
+\[
+g_r\sqrt{M_\Sigma(r)}.
+\]
+This proves the moment term (9.15). Lemma 4.1 gives the empirical term \(2g_q\mathcal A(q)\). The Hessian of a feature product is bounded by
+\(4C^2(1+\|u\|_\infty)^{2a}\). Lemma 4.2 and Hölder give (9.16), summing the \(d^2\) covariance-entry errors before applying their common bound. \(\square\)
+
+For the residual MLP, use
+\[
+C=C_\phi,\qquad a=P+1.
+\]
+
+### Rule E — Residual addition
+
+Suppose \(X\) has Gram constants \(M_X,E_X\), and, conditional on preceding variables, \(G\) has iid centred Gaussian rows of covariance \(\Sigma\), with constants \(M_\Sigma,E_\Sigma\). Put \(Y=X+\alpha G\).
+
+**Proved.** Valid constants are
+\[
+\boxed{
+M_Y(q)=
+\left[\sqrt{M_X(q)}
++|\alpha|g_{2q}\sqrt{M_\Sigma(q)}\right]^2,
+}
+\tag{9.18}
+\]
+\[
+\boxed{
+\begin{aligned}
+E_Y(q)={}&E_X(q)+\alpha^2E_\Sigma(q)\\
+&+2\alpha^2g_qg_{2q}^2M_\Sigma(q)\\
+&+2|\alpha|g_q\sqrt{M_X(q)M_\Sigma(q)}.
+\end{aligned}
+}
+\tag{9.19}
+\]
+
+**Proof.** Expand
+\[
+S_Y=S_X+\alpha^2\frac{G^\top G}{n}
++\alpha\frac{X^\top G+G^\top X}{n}.
+\]
+Lemma 4.1 bounds the centred \(G^\top G/n\) term by
+\[
+2g_qg_{2q}^2M_\Sigma(q)/\sqrt n.
+\]
+Conditional on \(X,\Sigma\),
+\[
+\frac1n\sum_iX_{ia}G_{ib}
+\]
+is Gaussian of variance \(S_{X,aa}\Sigma_{bb}/n\). Its \(L^q\) norm is at most
+\[
+g_q\sqrt{M_X(q)M_\Sigma(q)}/\sqrt n.
+\]
+There are two cross terms. This proves (9.19). Minkowski for normalized column norms proves (9.18). \(\square\)
+
+## Theorem 9.1 — Residual kernel concentration
+
+Starting with (9.8), perform, for each of the \(D\) blocks:
+
+1. Rule B;
+2. Rule C for the up projection;
+3. Rule D;
+4. Rule C for the down projection;
+5. Rule E, using the pre-block state constants for \(M_X,E_X\).
+
+Let the resulting error function be \(E_{\mathrm{res},D}(q)\).
+
+**Proved.**
+\[
+\boxed{
+\|K_n(x,z)-k_{\mathrm{res}}(x,z)I_K\|_{L^2(\mathrm{op})}
+\le
+\frac{|\eta|\sigma_R^2\sqrt{K(K+2)}
+E_{\mathrm{res},D}(2)}{\sqrt n}.
+}
+\tag{9.20}
+\]
+
+**Proof.** The rules prove concentration of every augmented Gram entry. Their stochastic identities remain exact at probe insertion: for an up-matrix probe, replace its Gaussian tangent block by an independent projection of the normalized base input; for a down-matrix probe, replace its tangent output by an independent projection of the base branch features.
+
+In the deterministic recursion, base–probe covariance is zero. Thus the RMSNorm tangent correction proportional to \(S_{0r}\) vanishes in the limit, although it was retained in the finite-width calculation. This gives (9.3)–(9.4). Fresh down projections have zero conditional mean, giving (9.2).
+
+Finally apply the trace identities (4.17)–(4.18) and the readout calculation (4.19). \(\square\)
+
+---
+
+# 10. Explicit residual tensor bounds
+
+The following deterministic derivative calculus makes the extension short enough to audit.
+
+## Lemma 10.1 — A Hessian contraction calculus
+
+For a smooth map \(F\), let \(a_F\) bound \(\|DF\|_{\mathrm{op}}\). Let \(b_F\) have the following property: after arbitrary linear input and output transformations \(A,B,C\), the coefficient tensor of
+\[
+C\,D^2F[A u,B v]
+\]
+has Frobenius norm and each of its three pairwise trace-vector norms at most
+\[
+\sqrt n\,b_F\|A\|_{\mathrm{op}}\|B\|_{\mathrm{op}}\|C\|_{\mathrm{op}}.
+\tag{10.1}
+\]
+
+**Proved.** The following rules hold:
+\[
+a_{F\circ G}\le a_Fa_G,
+\qquad
+b_{F\circ G}\le b_Fa_G^2+a_Fb_G,
+\tag{10.2}
+\]
+and addition adds the corresponding bounds. Linear maps have \(b=0\).
+
+For coordinatewise \(\phi\),
+\[
+a_\phi\le\max_i|\phi'(h_i)|,
+\qquad
+b_\phi\le\max_i|\phi''(h_i)|.
+\tag{10.3}
+\]
+
+For RMSNorm,
+\[
+\boxed{
+a_N\le\varepsilon^{-1/2},\qquad b_N\le6/\varepsilon.
+}
+\tag{10.4}
+\]
+
+**Proof.** The composition rule is the second derivative chain rule, followed by the defining inequalities. For coordinatewise \(\phi\), its Hessian coefficient tensor is diagonal; the Frobenius and trace bounds are exactly the contractions used in Lemma 6.3.
+
+For RMSNorm, writing \(s=\sqrt{\varepsilon+\|x\|^2/n}\),
+\[
+DN[x]v=v/s-x\langle x,v\rangle/(ns^3),
+\]
+whose eigenvalues are \(1/s\) in transverse directions and \(\varepsilon/s^3\) radially. This proves the first bound.
+
+Direct differentiation gives
+\[
+\begin{aligned}
+D^2N[x][v,w]
+={}&-\frac{
+v\langle x,w\rangle+
+w\langle x,v\rangle+
+x\langle v,w\rangle}{ns^3}\\
+&+\frac{3x\langle x,v\rangle\langle x,w\rangle}{n^2s^5}.
+\end{aligned}
+\tag{10.5}
+\]
+For a tensor of the form \(M_{ij}z_k\), its Frobenius and all pairwise trace-vector norms are at most
+\[
+n\|M\|_{\mathrm{op}}\|z\|.
+\]
+For a rank-one three-tensor, those norms are at most the product of its three vector norms.
+
+Using \(\|x\|\le\sqrt n\,s\), each of the first three terms in (10.5) contributes at most \(\sqrt n/\varepsilon\) to (10.1). The last term contributes at most
+\[
+3\|x\|^3/(n^2s^5)
+\le3/(\sqrt n\,\varepsilon)
+\le3\sqrt n/\varepsilon.
+\]
+Their sum gives \(b_N\le6/\varepsilon\). \(\square\)
+
+## 10.1 Residual MLP constants
+
+Let
+\[
+A=|\alpha|,\qquad e=\max(1,\varepsilon^{-1/2}),
+\]
+\[
+a_0=1+Ae,\qquad b_0=7Ae^2,\qquad P_T=12D+2.
+\tag{10.6}
+\]
+For even \(r\ge2P_T\), define
+\[
+G_r=\sigma(8+4\sqrt r),
+\]
+\[
+U_r=C_\phi(1+\sigma g_{Pr})^P,
+\]
+\[
+H_r=
+\left[1+2D G_r^r+9D U_r^r\right]^{1/r}.
+\tag{10.7}
+\]
+
+## Theorem 10.2 — Residual MLP tensor
+
+**Proved.**
+\[
+\boxed{
+\|T_n\|_{L^2(\mathrm{HS})}
+\le
+\sqrt{15K^3}\,\eta^2\sigma_R^3
+D b_0a_0^{4D-2}H_r^{P_T}
+n^{-1/2+P_T/r}.
+}
+\tag{10.8}
+\]
+
+Thus, for any \(0<\delta<1/2\), choosing the smallest even integer
+\[
+r\ge\max(2P_T,P_T/\delta)
+\]
+gives an explicit \(n^{-1/2+\delta}\) bound.
+
+**Proof.** For the three inputs appearing in \(T_n\), let \(Z\) be the maximum of:
+
+- \(1\);
+- all \(2D\) square weight operator norms;
+- all \(|\phi^{(j)}(h_i)|\), \(j=0,1,2\), at all up projections and the three inputs.
+
+Because normalized inputs have squared norm at most \(n\), every up-projection coordinate has conditional variance at most \(\sigma^2\). Lemmas 6.1–6.2 therefore give
+\[
+\|Z\|_r\le n^{1/r}H_r.
+\tag{10.9}
+\]
+
+Lemma 10.1 bounds each complete residual block by
+\[
+a_{\mathrm{block}}\le a_0Z^3,\qquad
+b_{\mathrm{block}}\le b_0Z^4.
+\]
+Indeed, the branch first derivative is at most \(eZ^3\); its second derivative is at most
+\[
+e^2Z^4+6e^2Z^3\le7e^2Z^4.
+\]
+The portion of the selected block after the chosen matrix obeys the same bounds.
+
+For a composition of at most \(D\) such maps,
+\[
+a_{\mathrm{total}}\le a_0^DZ^{3D},
+\]
+\[
+b_{\mathrm{total}}
+\le D b_0a_0^{2D-2}Z^{6D-2},
+\tag{10.10}
+\]
+by induction using (10.2).
+
+The product of the two normalized input-feature overlaps at the selected matrix is at most \(Z^4\); for an up matrix it is actually at most \(1\). Therefore the total cubic contraction coefficient is bounded by
+\[
+D b_0a_0^{4D-2}Z^{12D+2}.
+\]
+The 15-pairing argument of Lemma 6.3 applies because (10.1) controls both the full and internal Wick contractions. It supplies
+\[
+\sqrt{15K^3}\,\eta^2\sigma_R^3n^{-1/2}
+\]
+times that coefficient’s \(L^2\) norm.
+
+Finally, \(r\ge2P_T\) and (10.9) imply
+\[
+\|Z^{P_T}\|_2\le n^{P_T/r}H_r^{P_T}.
+\]
+This proves (10.8). \(\square\)
+
+A readout moment bound for this architecture is
+\[
+Q_{\mathrm{out}}
+=
+\sigma^2M_x+
+D\alpha^2\sigma^2C_\phi^2(1+\sigma g_{2P})^{2P}.
+\tag{10.11}
+\]
+**Proved.**
+\[
+\|f\|_2\le\sigma_R\sqrt{KQ_{\mathrm{out}}/n}.
+\tag{10.12}
+\]
+To prove it, condition on each fresh down matrix: its residual cross term has mean zero, and its expected squared normalized increment is at most the second term of (10.11) divided by \(D\). Sum over blocks and then condition on the readout.
+
+All the parity and residual-correction results in Section 8 therefore apply, replacing \(A_L(2)\) by \(\sqrt{Q_{\mathrm{out}}}\) and using (10.8).
+
+---
+
+# 11. Extension to SwiGLU
+
+Consider
+\[
+x^{j+1}
+=
+x^j+\alpha D^j
+\left[
+s(U^jN_\varepsilon(x^j))
+\odot
+V^jN_\varepsilon(x^j)
+\right],
+\tag{11.1}
+\]
+where
+\[
+s(u)=u\,\operatorname{sigmoid}(u),
+\]
+and all three square matrices have independent \(N(0,\sigma^2/n)\) entries. This is the two-projection SwiGLU construction. [arxiv.org](https://arxiv.org/abs/2002.05202?utm_source=chatgpt.com)
+
+## Lemma 11.1 — Explicit SiLU and SwiGLU derivative bounds
+
+**Proved.**
+\[
+|s(u)|\le|u|,
+\qquad
+|s^{(j)}(u)|\le2,\quad j=1,2,3.
+\tag{11.2}
+\]
+
+**Proof.** Let \(l=\operatorname{sigmoid}\). Then
+\[
+l'=l(1-l),\quad
+l''=l'(1-2l),\quad
+l'''=l'(1-6l+6l^2).
+\]
+Thus
+\[
+|l'|,|l''|,|l'''|\le1/4
+\]
+and also each is at most \(e^{-|u|}\). Since
+\[
+|u|e^{-|u|}\le1,
+\]
+the identities
+\[
+s'=l+ul',\quad s''=2l'+ul'',\quad s'''=3l''+ul'''
+\]
+give (11.2). \(\square\)
+
+For a base pair \((u,v)\) and a tangent pair \((\dot u,\dot v)\), the augmented feature map is
+\[
+\psi_0=s(u)v,\qquad
+\psi_1=s'(u)v\dot u+s(u)\dot v.
+\tag{11.3}
+\]
+
+**Proved.** Every coordinate and every partial derivative of order at most two of this augmented map is bounded by
+\[
+4(1+\|z\|_\infty)^2.
+\tag{11.4}
+\]
+Indeed, differentiating (11.3) gives at most two terms; each is a product of at most two coordinates with a coefficient bounded by \(2\), using (11.2).
+
+Therefore the residual covariance rules apply with
+\[
+\boxed{d=12,\qquad C=4,\qquad a=2.}
+\tag{11.5}
+\]
+The 12 Gaussian coordinates are the gate and value projections of the two inputs and their two probes. The six output coordinates can be padded with zeros.
+
+## 11.1 SwiGLU limiting kernel
+
+Let \(Q^j,s_j,N_j\) be defined as before. Put
+\[
+G_j=\sigma^2N_j,
+\]
+and, for a Gaussian pair of covariance \(G_j\), define
+\[
+A_j=\mathbb E[s(G_x)s(G_z)],
+\qquad
+\dot A_j=\mathbb E[s'(G_x)s'(G_z)].
+\]
+Here the notation \(G_x,G_z\) denotes the Gaussian variables, while \(G_j\) denotes their covariance matrix.
+
+**Proved.** The forward recursion is
+\[
+Q^{j+1}
+=
+Q^j+\alpha^2\sigma^4N_jA_j.
+\tag{11.6}
+\]
+After the selected block, tangent covariance propagates as
+\[
+V^{j+1}(x,z)
+=
+V^j(x,z)
+\left[
+1+
+\frac{\alpha^2\sigma^4
+\bigl(A_j+\sigma^2N_j\dot A_j\bigr)(x,z)}
+{s_j(x)s_j(z)}
+\right].
+\tag{11.7}
+\]
+
+The injection at the selected block is
+\[
+\boxed{
+V^{j_*+1}
+=
+\begin{cases}
+\alpha^2\sigma^4N_{j_*}^2\dot A_{j_*},
+&\text{gate matrix }U^{j_*},\\[1mm]
+\alpha^2\sigma^2N_{j_*}A_{j_*},
+&\text{value matrix }V^{j_*},\\[1mm]
+\alpha^2\sigma^2N_{j_*}A_{j_*},
+&\text{down matrix }D^{j_*}.
+\end{cases}
+}
+\tag{11.8}
+\]
+Finally,
+\[
+k_{\mathrm{SwiGLU}}=\eta\sigma_R^2V^D.
+\tag{11.9}
+\]
+
+**Proof.** Gate and value projections are independent conditional on the preceding state. The base gated-feature covariance is
+\[
+A_j\cdot(\sigma^2N_j).
+\]
+For a tangent covariance \(V\), the gate and value tangent contributions in (11.3) have covariance
+\[
+\frac{\sigma^2V}{s_j(x)s_j(z)}
+\left[\sigma^2N_j\dot A_j+A_j\right].
+\]
+The mixed terms vanish because base and tangent Gaussian blocks have zero covariance in the deterministic recursion. Multiplication by the down matrix adds \(\sigma^2\), and the residual branch adds \(\alpha^2\). This proves (11.6)–(11.7).
+
+At injection, the selected matrix’s probe has variance \(1/n\), not \(\sigma^2/n\). Substituting this once gives the three cases in (11.8). \(\square\)
+
+**Proved.** The kernel concentration bound is (9.20), using the same explicit covariance rules with (11.5). For the two independent up projections, use a block-diagonal Gaussian covariance; each entry is still bounded by Rule C. The proof is exactly the sequence of established rules, followed by Lemma 4.5 and the readout calculation.
+
+## 11.2 Explicit SwiGLU tensor constant
+
+Put
+\[
+e=\max(1,\varepsilon^{-1/2}),\qquad A=|\alpha|,
+\]
+\[
+a_0=1+6Ae,\qquad b_0=60Ae^2,\qquad P_T=12D+6.
+\tag{11.10}
+\]
+For even \(r\ge2P_T\), define
+\[
+G_r=\sigma(8+4\sqrt r),
+\]
+\[
+H_r=
+\left[
+1+3D G_r^r+6D(\sigma g_r)^r
+\right]^{1/r}.
+\tag{11.11}
+\]
+
+**Proved.**
+\[
+\boxed{
+\|T_n\|_{L^2(\mathrm{HS})}
+\le
+\sqrt{15K^3}\,\eta^2\sigma_R^3
+D b_0a_0^{4D-2}H_r^{P_T}
+n^{-1/2+P_T/r}.
+}
+\tag{11.12}
+\]
+
+**Proof.** Let \(Z\) be the maximum of \(1\), all \(3D\) weight operator norms, and all gate/value preactivation absolute values at the three inputs. Every such preactivation has conditional variance at most \(\sigma^2\), so
+\[
+\|Z\|_r\le n^{1/r}H_r.
+\]
+
+For the rowwise map \(\psi(u,v)=s(u)v\), Lemma 11.1 gives
+\[
+a_\psi\le2\max|v|+\max|u|\le3Z,
+\]
+and
+\[
+b_\psi\le2\max|v|+4\le6Z.
+\]
+The stacked up projection has operator norm at most \(2Z\). Using Lemma 10.1, a branch has
+\[
+a_{\mathrm{branch}}\le6eZ^3,
+\]
+and
+\[
+b_{\mathrm{branch}}
+\le24e^2Z^4+36e^2Z^3
+\le60e^2Z^4.
+\]
+Thus each residual block is bounded by \(a_0Z^3,b_0Z^4\). The selected-block fragments obey the same bounds.
+
+The composition bounds (10.10) still apply. The input to a down matrix now has coordinates bounded by
+\[
+|s(u)v|\le Z^2.
+\]
+The product of the two feature overlaps is therefore at most \(Z^8\), giving total exponent
+\[
+(6D-2)+6D+8=12D+6.
+\]
+Apply the 15-pairing bound and \(\|Z^{P_T}\|_2\le n^{P_T/r}H_r^{P_T}\). \(\square\)
+
+For its readout moment, one may use
+\[
+\boxed{
+Q_{\mathrm{out,SwiGLU}}=\sigma^2M_x+D\alpha^2\sigma^6.
+}
+\tag{11.13}
+\]
+Indeed, conditional independence and \(|s(u)v|\le|uv|\) give gated-feature second moment at most \(\sigma^4\); the down matrix adds \(\sigma^2\). Thus Section 8 applies with \(A_L(2)\) replaced by
+\(\sqrt{Q_{\mathrm{out,SwiGLU}}}\).
+
+## 11.3 Explicit logarithmic rates for both residual extensions
+
+The preceding \(r\)-indexed estimates also give a logarithmic version.
+
+For the residual MLP, put
+\[
+N_*=1+11D,\qquad
+a_*=\frac P2,
+\]
+\[
+H_*=
+\max\left(
+1,12\sigma,
+C_\phi(1+\sigma\sqrt P)^P
+\right).
+\]
+For SwiGLU, put
+\[
+N_*=1+9D,\qquad a_*=\frac12,\qquad
+H_*=\max(1,12\sigma).
+\]
+In either case,
+\[
+H_r\le N_*^{1/r}H_*r^{a_*}.
+\]
+
+Let
+\[
+\mathcal C
+=
+\sqrt{15K^3}\eta^2\sigma_R^3D b_0a_0^{4D-2}.
+\]
+
+**Proved.**
+\[
+\boxed{
+\|T_n\|_{L^2(\mathrm{HS})}
+\le
+\frac{
+\mathcal C\,e^{P_T/2}H_*^{P_T}
+\left[2(P_T+1+\log(nN_*))\right]^{a_*P_T}
+}{\sqrt n}.
+}
+\tag{11.14}
+\]
+
+**Proof.** Choose
+\[
+r=2\left\lceil\max(P_T,\log(nN_*))\right\rceil.
+\]
+Then \(r\ge2P_T\),
+\[
+(nN_*)^{P_T/r}\le e^{P_T/2},
+\]
+and
+\[
+r\le2(P_T+1+\log(nN_*)).
+\]
+Substitute in (10.8) or (11.12). \(\square\)
+
+This also supplies explicit uniform bounds by the same one-variable maximization used in (6.19).
+
+---
+
+# 12. Consequences for the scaling engine
+
+**Proved.** For the original MLP, the following premises are now available with explicit constants:
+
+\[
+\|K_n-kI_K\|_{L^2(\mathrm{op})}
+\le C_Kn^{-1/2},
+\]
+\[
+\|T_n\|_{L^2(\mathrm{HS})}
+\le K^{3/2}C_TU_\rho n^{-\rho},
+\qquad 0\le\rho<1/2,
+\]
+and
+\[
+\left\|\operatorname{softmax}(f)-\frac1K\mathbf1\right\|_2
+\le
+\frac{\sigma_R\sqrt K\,A_L(2)}{2\sqrt n}.
+\]
+
+The exact \(\rho=1/2\) tensor premise is proved when \(\phi'\) is bounded or when \(W^\ell=W^L\). For the full polynomial-growth class, the logarithmic estimate (6.14) is stronger than any fixed exponent \(\rho<1/2\).
+
+For the residual MLP and SwiGLU, the corresponding certified constants are supplied by the covariance rules and (11.14).
+
+**Proved.** Along the frozen SGD direction, for cross-entropy and a batch \((x_i,y_i)_{i=1}^B\), the exact logit derivatives are
+\[
+f'(0;x)
+=
+-\frac1B\sum_i K_n(x,x_i)r_n(x_i),
+\tag{12.1}
+\]
+\[
+f''(0;x)
+=
+\frac1{B^2}\sum_{i,j}
+T_n(x;x_i,x_j)[r_n(x_i),r_n(x_j)].
+\tag{12.2}
+\]
+These follow directly from the definitions and the chain rule. The held-out loss curvature is therefore
+\[
+\boxed{
+\frac{d^2}{dc^2}\ell(f(c;x),y)\Big|_{c=0}
+=
+f'(0;x)^\top H(\operatorname{softmax}(f(x)))f'(0;x)
++
+r_n(x)^\top f''(0;x).
+}
+\tag{12.3}
+\]
+
+The tensor contribution in the second term tends to zero. Its **expected** actual-SGD contraction obeys the stronger bound (8.7), averaged over batch pairs. This conclusion uses the realised-residual correction; applying parity directly to realised training residuals would be incorrect.
+
+The proof structure is suitable for a Lean development in small pieces: conditional averaging, singular Gaussian covariance interpolation, augmented forward covariance propagation, exact Gaussian probe identities, the 15-pairing cubic bound, and deterministic derivative-composition rules. No inverse Gram matrix, nondegeneracy assumption, or asymptotic gradient-independence premise is needed.

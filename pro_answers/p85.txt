@@ -1,0 +1,2217 @@
+## 1. What is true, and what is false
+
+**Proved.** The \(\varepsilon^{1/3}\) term is a valid boundary-layer term, but the targets as stated are false. There are four distinct issues:
+
+1. **Its coefficient can vanish**, even with a nonzero Gaussian background, nonzero training coefficients, positive multipliers, and a nonzero gain limit. I give an example whose first correction is exactly of order \(\varepsilon\).
+2. **The assumptions do not ensure that its coefficient is integrable.** In fact, bounded-density multipliers allowed by your assumptions can produce a first correction of order \(\varepsilon^{1/4}\), even with an independent Gaussian background.
+3. **Replacing only the held multiplier by \(s_H(1-\beta_H)\) gives exact cancellation under the natural reflection symmetry.** The gain is then zero for every \(\varepsilon\). A \(\sqrt\varepsilon\) gain law applies to a different calculation: inserting the gate derivative in the coincident training gradient as well.
+4. **Small \(U\) matters.** The dimensions permitted in the question include cases in which the proposed coefficients are infinite or a claimed finite limit diverges.
+
+The corrected result is:
+
+\[
+\boxed{\mu_\varepsilon
+=\mu_0+\varepsilon^{1/3}\Gamma+R_\varepsilon,}
+\]
+
+with the coefficients and explicit remainders below, **provided the displayed weighted moment bounds are finite**. Under those conditions, the correction is \(\Theta(\varepsilon^{1/3})\) precisely when \(\Gamma\ne0\).
+
+I will use no numerical evidence. The reported fitted slope \(0.333\) is consistent with this theorem when \(\Gamma\ne0\), but it cannot establish the missing moment conditions.
+
+Throughout, \(\operatorname{sign}(0)=0\), \(\sigma_v>0\), and \(\tau_C>0\).
+
+---
+
+# 2. Precise conditional framework and explicit density constants
+
+The joint law across training positions is not completely specified in the question. In particular, pairwise independence of \(s_H\) from each \(s_r\) does not imply independence from their whole vector.
+
+For the expansions below, the precise condition is:
+
+> Conditional on all coefficients, radii \(U_r\), and gates \(\beta_r\), the distinct angular coordinates are independent, with their stated spherical laws. In coincidence, the held angular coordinate is the first training coordinate.
+
+The coefficients, multipliers, and radii can otherwise be dependent. Their dependence is handled by the weighted expectations in the remainder bounds.
+
+Initially, coincidence will mean
+\[
+s_H=s_1,\qquad U_H=U_1.
+\]
+Section 6 gives the correction when only \(s_H=s_1\), as in the literal statement of the question.
+
+Write
+\[
+a_r=Z_rd_r,\qquad b=Z',\qquad V=C\,d_H,
+\qquad h=\varepsilon^{1/3}.
+\]
+Here \(V\) is a vector.
+
+## 2.1 Angular law — **proved**
+
+Assume \(d=d_k\ge2\), and define
+\[
+\alpha=\frac{d-3}{2},
+\qquad
+c=\frac{\Gamma(d/2)}
+        {\sqrt\pi\,\Gamma((d-1)/2)}.
+\]
+For \(X=\widehat q\cdot\widehat k\),
+\[
+f_d(x)=c(1-x^2)^\alpha\,1_{\{|x|<1\}}.
+\]
+Consequently, conditional on \(\beta\),
+\[
+p_\beta(s)
+=\frac c\beta
+ \left(1-\frac{s^2}{\beta^2}\right)^\alpha
+ 1_{\{|s|<\beta\}},
+\qquad
+p_{\beta,0}=\frac c\beta.
+\]
+
+**Proof.** By rotation invariance, \(X\) has the law of the first coordinate of a uniform sphere point. Generate that point by normalizing a vector of independent standard Gaussians. Its squared first coordinate is the ratio of independent chi-square variables with degrees \(1\) and \(d-1\), hence has beta density with parameters \(1/2,(d-1)/2\). Including its independent symmetric sign gives the displayed density. Normalization uses Euler’s beta integral. [dlmf.nist.gov](https://dlmf.nist.gov/5.12?utm_source=chatgpt.com)
+
+Define the density quantity
+\[
+\omega(p)=\int_{\mathbb R}\frac{|p(s)-p(0)|}{s^2}\,ds.
+\]
+For this particular angular law, its value is explicit:
+\[
+\boxed{
+\omega_\beta=\frac{w_d}{\beta^2},
+\qquad
+w_d=
+\begin{cases}
+4/\pi,&d=2,\\
+d-2,&d\ge3.
+\end{cases}}
+\tag{2.1}
+\]
+
+**Proof.** Scaling reduces this to \(\beta=1\). For \(d>3\), integration by parts gives
+\[
+\begin{aligned}
+\omega(f_d)
+&=2c\int_0^1\frac{1-(1-x^2)^\alpha}{x^2}\,dx+2c\\
+&=4\alpha c\int_0^1(1-x^2)^{\alpha-1}\,dx\\
+&=2\alpha c\,B(1/2,\alpha)=2\alpha+1=d-2.
+\end{aligned}
+\]
+For \(d=3\), the density is \(1/2\) on \((-1,1)\), and only the exterior integral remains, giving \(1\). For \(d=2\),
+\[
+\int_0^1\frac{(1-x^2)^{-1/2}-1}{x^2}\,dx=1,
+\]
+as follows from the antiderivative
+\[
+\frac{1-\sqrt{1-x^2}}x.
+\]
+The interior and exterior contributions are each \(2/\pi\). ∎
+
+We will also use
+\[
+\bar P_d=\max\!\left\{1,\ c\max\{1,(3/4)^\alpha\}\right\},
+\qquad
+P_\beta=\frac{\bar P_d}{\beta}.
+\]
+Then
+\[
+\boxed{\Pr(|s|\le R\mid\beta)\le2P_\beta R\qquad(R>0).}
+\tag{2.2}
+\]
+For \(R\le\beta/2\), this follows by bounding the density on that interval; for \(R>\beta/2\), the right side is at least one.
+
+## 2.2 A density-replacement lemma — **proved**
+
+Put
+\[
+\zeta=\frac2{3\sqrt3}.
+\]
+For every measurable \(F\) with \(|F|\le1\),
+\[
+\boxed{
+\left|\int p(s)K_{\varepsilon,u}(s)F(s)\,ds
+-p(0)\int K_{\varepsilon,u}(s)F(s)\,ds\right|
+\le \zeta\,\omega(p)\frac{\sqrt\varepsilon}{u}.}
+\tag{2.3}
+\]
+
+**Proof.**
+\[
+\sup_s s^2K_{\varepsilon,u}(s)
+=\frac{\sqrt\varepsilon}{u}
+ \sup_x\frac{x^2}{(1+x^2)^{3/2}}
+=\zeta\frac{\sqrt\varepsilon}{u}.
+\]
+Multiply this supremum by \(\omega(p)\). ∎
+
+This estimate accommodates \(d_k=2\), including its endpoint density singularities.
+
+## 2.3 Gate and radial moments — **proved**
+
+For integer \(j\ge0\),
+\[
+\boxed{
+M_j:=\mathbb E\beta^{-j}
+=\sum_{i=0}^j\binom ji
+   \exp\!\left(-i\mu+\frac{i^2\tau^2}{2}\right).}
+\tag{2.4}
+\]
+Indeed, \(\beta^{-1}=1+e^{-N}\), and the Gaussian exponential moment follows by completing the square.
+
+Let
+\[
+\nu=\frac{d_v}{2},\qquad
+\lambda=\frac{d_v}{2\sigma_v^2}.
+\]
+Then \(U\) has gamma density
+\[
+f_U(u)=\frac{\lambda^\nu}{\Gamma(\nu)}
+u^{\nu-1}e^{-\lambda u},\qquad u>0,
+\]
+and
+\[
+\boxed{
+\mathbb E U^{-q}
+=\lambda^q\frac{\Gamma(\nu-q)}{\Gamma(\nu)}
+\quad(q<\nu).}
+\tag{2.5}
+\]
+The expectation is infinite for \(q\ge\nu\). These statements follow by polar integration of the Gaussian density and direct integration of \(u^{-q}f_U(u)\).
+
+---
+
+# 3. Exact scalar boundary layers for sign and damped Adam
+
+These are the basic results from which the vector and multichannel formulas follow.
+
+Let \(p\) be a density with \(p_0=p(0)\) and \(\omega=\omega(p)<\infty\).
+
+## 3.1 Independent training coordinate, sign — **proved**
+
+For fixed \(a\ne0\), \(b\ne0\), \(u>0\), define
+\[
+F_\varepsilon(b,a,u)
+=\int p(s)\operatorname{sign}(b+aK_{\varepsilon,u}(s))\,ds.
+\]
+
+Then
+\[
+\boxed{
+F_\varepsilon
+=\operatorname{sign}(b)+hp_0J_i(b,a,u)+R_i,}
+\tag{3.1}
+\]
+where
+\[
+\boxed{
+J_i(b,a,u)
+=\frac{4\operatorname{sign}(a)}{\sqrt u}
+  \left|\frac ab\right|^{1/3}1_{\{ab<0\}},}
+\tag{3.2}
+\]
+and
+\[
+\boxed{
+|R_i|
+\le h^2 1_{\{ab<0\}}
+\left[
+\frac{4p_0}{\sqrt u}\left|\frac ba\right|^{1/3}
++\frac{2\omega}{u}\left|\frac ab\right|^{2/3}
+\right].}
+\tag{3.3}
+\]
+
+If \(ab>0\), the answer is exactly \(\operatorname{sign}(b)\).
+
+**Proof.** When \(ab<0\), a sign change occurs precisely when
+\[
+K_{\varepsilon,u}(s)>\left|\frac ba\right|.
+\]
+Its exact half-width is
+\[
+R_\varepsilon
+=\frac h{\sqrt u}
+ \sqrt{\left(\left|\frac ab\right|^{2/3}-h\right)_+}.
+\tag{3.4}
+\]
+Set
+\[
+R_0=\frac h{\sqrt u}|a/b|^{1/3}.
+\]
+The elementary inequality
+\[
+0\le\sqrt x-\sqrt{(x-y)_+}\le \frac y{\sqrt x}
+\]
+gives
+\[
+0\le R_0-R_\varepsilon
+\le\frac{h^2}{\sqrt u}|b/a|^{1/3}.
+\]
+Also,
+\[
+F_\varepsilon-\operatorname{sign}(b)
+=2\operatorname{sign}(a)
+  \int_{|s|<R_\varepsilon}p(s)\,ds.
+\]
+Replacing the density by \(p_0\) costs at most
+\[
+2R_0^2\omega.
+\]
+Replacing \(R_\varepsilon\) by \(R_0\) costs at most
+\(4p_0(R_0-R_\varepsilon)\). These are exactly the two terms in (3.3). ∎
+
+The coefficient also has the requested integral form:
+\[
+\boxed{
+J_i(b,a,u)
+=\frac2{3\sqrt u}\int_0^\infty
+t^{-4/3}
+[\operatorname{sign}(b+at)-\operatorname{sign}(b)]\,dt.}
+\tag{3.5}
+\]
+
+The exact threshold (3.4) proves the crossover scale
+\[
+\boxed{
+|s|\sim
+\frac{\varepsilon^{1/3}}{\sqrt u}
+\left|\frac ab\right|^{1/3}.}
+\tag{3.6}
+\]
+Thus the proposed heuristic needs the factor \(u^{-1/2}\), as well as the multiplier inside \(a=Zd\).
+
+## 3.2 Coincidence, sign — **proved**
+
+Define
+\[
+T_\varepsilon(b,a,u)
+=\int p(s)K_{\varepsilon,u}(s)
+   \operatorname{sign}(b+aK_{\varepsilon,u}(s))\,ds.
+\]
+For \(a\ne0\),
+\[
+\boxed{
+T_\varepsilon
+=\frac{2p_0}{\sqrt u}\operatorname{sign}(a)
++hp_0J_c(b,a,u)+R_c,}
+\tag{3.7}
+\]
+where
+\[
+\boxed{
+J_c(b,a,u)
+=-\frac{2\operatorname{sign}(a)}{\sqrt u}
+  \left|\frac ba\right|^{2/3}1_{\{ab<0\}}.}
+\tag{3.8}
+\]
+
+An explicit remainder valid for every \(q\in[2/3,4/3]\) is
+\[
+\boxed{
+|R_c|
+\le
+\zeta\omega\frac{\sqrt\varepsilon}{u}
++\frac{2p_0}{\sqrt u}
+ \varepsilon^{q/2}|b/a|^q1_{\{ab<0\}}.}
+\tag{3.9}
+\]
+
+For averaging Gaussian coefficients, a useful choice is \(q=5/6\):
+\[
+|R_c|
+\le
+\zeta\omega\frac{\sqrt\varepsilon}{u}
++\frac{2p_0}{\sqrt u}
+ \varepsilon^{5/12}|b/a|^{5/6}.
+\tag{3.10}
+\]
+
+**Proof.** Replace \(p\) by \(p_0\), using (2.3). If \(ab>0\), the constant-density integral is exactly
+\(2p_0\operatorname{sign}(a)/\sqrt u\).
+
+If \(ab<0\), set
+\[
+x=h|b/a|^{2/3}.
+\]
+The exact constant-density result is
+\[
+\frac{2p_0}{\sqrt u}\operatorname{sign}(a)
+-\frac{2p_0}{\sqrt u}\operatorname{sign}(a)f(x),
+\qquad
+f(x)=2[1-\sqrt{(1-x)_+}].
+\]
+For \(0\le x\le1\),
+\[
+f(x)-x=(1-\sqrt{1-x})^2\le x^2.
+\]
+For \(x\ge1\),
+\[
+|f(x)-x|=|2-x|\le x.
+\]
+Therefore
+\[
+|f(x)-x|\le\min(x^2,x)\le x^{3q/2}
+\]
+when \(2/3\le q\le4/3\). Substituting \(x\) gives (3.9). ∎
+
+The integral coefficient is
+\[
+\boxed{
+J_c(b,a,u)
+=\frac2{3\sqrt u}\int_0^\infty
+t^{-1/3}
+[\operatorname{sign}(b+at)-\operatorname{sign}(a)]\,dt.}
+\tag{3.11}
+\]
+
+The distinction between the two coefficients is substantial:
+
+- Independent coordinate: background crossing probability, with an \(|a/b|^{1/3}\) factor.
+- Coincident coordinate: missing held-kernel tail mass, with a \(|b/a|^{2/3}\) factor.
+
+## 3.3 Damped Adam is an exact sign mixture — **proved**
+
+Write \(\eta=\varepsilon_A>0\). Let \(N\) have density
+\[
+f_\eta(n)=\frac{\eta}{2(\eta+|n|)^2}.
+\]
+Then
+\[
+\boxed{
+\frac{t}{|t|+\eta}
+=\mathbb E_N\operatorname{sign}(t+N).}
+\tag{3.12}
+\]
+
+**Proof.** The right side is \(2F_N(t)-1\), by symmetry. Integrating the displayed density gives \(t/(\eta+|t|)\). ∎
+
+Consequently, **all the sign formulas above transfer to damped Adam by replacing \(b\) by \(b+N\) and averaging**.
+
+In particular,
+\[
+\boxed{
+J_{i,\eta}
+=\frac2{3\sqrt u}\int_0^\infty t^{-4/3}
+[\psi_\eta(b+at)-\psi_\eta(b)]\,dt,}
+\tag{3.13}
+\]
+\[
+\boxed{
+J_{c,\eta}
+=\frac2{3\sqrt u}\int_0^\infty t^{-1/3}
+[\psi_\eta(b+at)-\operatorname{sign}(a)]\,dt.}
+\tag{3.14}
+\]
+
+An equivalent explicit form for coincidence is
+\[
+\boxed{
+J_{c,\eta}(b,a,u)
+=-\frac{2\operatorname{sign}(a)}{\sqrt u}|a|^{-2/3}
+ \mathbb E_N[(-\operatorname{sign}(a)(b+N))_+^{2/3}].}
+\tag{3.15}
+\]
+
+For \(0<q<1\),
+\[
+\mathbb E|N|^q
+=\eta^q\Gamma(1+q)\Gamma(1-q)=:n_q,
+\tag{3.16}
+\]
+and
+\[
+\mathbb E|b+N|^q\le |b|^q+n_q,
+\qquad
+\sup_b\mathbb E|b+N|^{-q}
+\le \eta^{-q}\frac{2-q}{1-q}.
+\tag{3.17}
+\]
+
+The first follows by a beta integral. For the second negative-moment bound, split at \(|b+N|=\eta\), use \(f_\eta\le1/(2\eta)\) inside, and use \(|b+N|^{-q}\le\eta^{-q}\) outside.
+
+Thus, for example,
+\[
+\boxed{
+|R_{c,\eta}|
+\le
+\zeta\omega\frac{\sqrt\varepsilon}{u}
++\frac{2p_0}{\sqrt u}
+ \varepsilon^{5/12}|a|^{-5/6}
+ (|b|^{5/6}+n_{5/6}).}
+\tag{3.18}
+\]
+
+As a consistency check, when \(b=0\),
+\[
+J_{i,\eta}
+=\frac{4\pi}{3\sqrt3\,\sqrt u}
+  \operatorname{sign}(a)(|a|/\eta)^{1/3},
+\]
+\[
+J_{c,\eta}
+=-\frac{4\pi}{3\sqrt3\,\sqrt u}
+  \operatorname{sign}(a)(\eta/|a|)^{2/3}.
+\tag{3.19}
+\]
+These recover the isolated damped-Adam \(\varepsilon^{1/3}\) laws.
+
+---
+
+# 4. Several training positions and the vector gain
+
+For sign, take \(N=0\). For damped Adam, take the noise \(N\) from (3.12). In both cases write
+\[
+\widetilde b=b+N.
+\]
+Expectations below include this auxiliary noise when present.
+
+## 4.1 Independent training coordinates — **proved**
+
+Suppose the \(m\) training coordinates are conditionally independent. Remove identically zero channels. For \(\widetilde b\ne0\), define
+\[
+r_i=\frac1{\sqrt{U_i}}|a_i/\widetilde b|^{1/3},
+\qquad
+v_i=\frac1{\sqrt{U_i}}|\widetilde b/a_i|^{1/3}.
+\]
+Let \(p_{i0}=c/\beta_i\), \(\omega_i=w_d/\beta_i^2\), and \(P_i=\bar P_d/\beta_i\). Put
+\[
+\boxed{
+\begin{aligned}
+\mathcal T(\widetilde b)
+={}&4\sum_i p_{i0}r_i
++12\sum_i p_{i0}v_i
++6\sum_i\omega_i r_i^2\\
+&+8m(2m)^{2/3}
+  \sum_{i<j}P_iP_jr_ir_j .
+\end{aligned}}
+\tag{4.1}
+\]
+
+For \(0<\varepsilon\le1\),
+\[
+\boxed{
+\begin{aligned}
+&\mathbb E_s\operatorname{sign}
+ \left(\widetilde b+\sum_i a_iK_i\right)\\
+&\quad=
+\operatorname{sign}(\widetilde b)
++h\sum_i p_{i0}J_i(\widetilde b,a_i,U_i)
++R_m,
+\qquad
+|R_m|\le\varepsilon^{8/15}\mathcal T(\widetilde b).
+\end{aligned}}
+\tag{4.2}
+\]
+
+### Proof
+
+The scalar terms follow from Section 3. It remains to bound nonadditivity. Set \(x_i=a_iK_i\), and
+\[
+\Delta=
+\operatorname{sign}(\widetilde b+\textstyle\sum_i x_i)
+-\operatorname{sign}(\widetilde b)
+-\sum_i[
+ \operatorname{sign}(\widetilde b+x_i)
+ -\operatorname{sign}(\widetilde b)].
+\]
+Choose
+\[
+\theta=\frac{h^{3/5}}{2m}.
+\]
+Call channel \(i\) large when \(|x_i|>\theta|\widetilde b|\).
+
+If no channel is large, \(\Delta=0\). If exactly one, \(i\), is large,
+\[
+|\Delta|
+\le2\,1_{\{|\widetilde b+x_i|\le m\theta|\widetilde b|\}}.
+\]
+If at least two are large, \(|\Delta|\le2m\).
+
+The concentration estimate (2.2) gives
+\[
+\Pr(i\text{ large})\le2P_ihr_i\theta^{-1/3}.
+\tag{4.3}
+\]
+
+For the single-large-channel cancellation strip, put \(t=m\theta\le1/2\). At normalized threshold \(z\), its half-radius is
+\[
+R_\varepsilon(z)
+=hr_i\sqrt{(z^{-2/3}-h|\widetilde b/a_i|^{2/3})_+}.
+\]
+The square-root inequality used earlier gives
+\[
+|R_\varepsilon(z)-hr_iz^{-1/3}|
+\le h^2v_i z^{1/3}.
+\]
+Since
+\[
+(1-t)^{-1/3}-(1+t)^{-1/3}\le2t
+\]
+and
+\[
+(1-t)^{1/3}+(1+t)^{1/3}\le2,
+\]
+the strip half-width is at most \(2hr_it+2h^2v_i\).
+
+Its probability is therefore at most
+\[
+4p_{i0}hr_it+4p_{i0}h^2v_i+2\omega_i h^2r_i^2.
+\]
+Use independence to bound two-large-channel probabilities by products of (4.3), substitute \(\theta\), and add the scalar errors (3.3). Since \(h^2\le h^{8/5}\), the result is (4.1)–(4.2). ∎
+
+This proof does **not** require the Gaussian background to be independent of the Gaussian projections \(Z_i\). Their correlation remains inside the explicit coefficient moments.
+
+## 4.2 Case (a): independent held coordinate — **proved**
+
+Define
+\[
+A_H=\frac{2p_{H0}}{\sqrt{U_H}}.
+\]
+Then
+\[
+\boxed{
+\mu_\varepsilon^{(a)}
+=\mu_0^{(a)}+h\Gamma_a+R_a,}
+\tag{4.4}
+\]
+where
+\[
+\boxed{
+\mu_0^{(a)}
+=\mathbb E[V A_H\psi(b)],}
+\tag{4.5}
+\]
+\[
+\boxed{
+\Gamma_a
+=\mathbb E_{\Theta,N}\!\left[
+V A_H\sum_{r=1}^m
+p_{r0}J_i(\widetilde b,a_r,U_r)
+\right].}
+\tag{4.6}
+\]
+
+Here \(\Theta\) denotes the conditioned model variables. The explicit error is
+\[
+\boxed{
+\|R_a\|
+\le
+\zeta\sqrt\varepsilon\,
+ \mathbb E\!\left[\|V\|\frac{\omega_H}{U_H}\right]
++\varepsilon^{8/15}
+ \mathbb E_{\Theta,N}[
+ \|V\|A_H\mathcal T(\widetilde b)] .}
+\tag{4.7}
+\]
+
+**Proof.** Conditional on \(\Theta\), write
+\[
+H_\varepsilon=\mathbb E_{s_H}K_H,
+\qquad
+F_\varepsilon=\mathbb E_{s_{1:m}}\psi(G).
+\]
+By conditional independence, the gain is \(VH_\varepsilon F_\varepsilon\). If
+\[
+F_\varepsilon=F_0+hJ+R_m,
+\]
+then exactly
+\[
+H_\varepsilon F_\varepsilon-A_HF_0-hA_HJ
+=(H_\varepsilon-A_H)F_\varepsilon+A_HR_m.
+\]
+Use \(|F_\varepsilon|\le1\), (2.3), and (4.2), multiply by \(\|V\|\), and average. ∎
+
+For one training position, replace the second term in (4.7) by
+\[
+\varepsilon^{2/3}
+\mathbb E_{\Theta,N}\!\left[
+\|V\|A_H
+\left(4p_{10}v_1+2\omega_1r_1^2\right)
+\right].
+\tag{4.8}
+\]
+The held-kernel error can also be sharpened to the explicit \(\varepsilon\log(1/\varepsilon)\) estimate in Section 8.
+
+## 4.3 Case (b): coincident held coordinate — **proved**
+
+Assume \(a_1\ne0\) almost surely and \(U_H=U_1\). Then
+\[
+\boxed{
+\mu_\varepsilon^{(b)}
+=\mu_0^{(b)}+h\Gamma_b+R_b,}
+\tag{4.9}
+\]
+with
+\[
+\boxed{
+\mu_0^{(b)}
+=\mathbb E\!\left[
+V\frac{2p_{10}}{\sqrt{U_1}}\operatorname{sign}(a_1)
+\right],}
+\tag{4.10}
+\]
+\[
+\boxed{
+\Gamma_b
+=\mathbb E_{\Theta,N}
+ [V p_{10}J_c(\widetilde b,a_1,U_1)].}
+\tag{4.11}
+\]
+
+In particular, the leading coincident limit is independent of the nonzero background and of the fixed damping parameter.
+
+Here is a fully explicit multichannel error. Choose
+\[
+q=\frac56,\qquad
+j_q=\sqrt\pi\frac{\Gamma(3/4)}{\Gamma(5/4)},
+\qquad
+m_q=\frac4{5^{5/4}}.
+\]
+Define
+\[
+\mathcal C_b
+=2\mathbb E_{\Theta,N}\!\left[
+\frac{\|V\|p_{10}}{\sqrt{U_1}}
+ \left|\frac{\widetilde b}{a_1}\right|^q
+\right],
+\tag{4.12}
+\]
+\[
+\begin{aligned}
+\mathcal D_b
+=\mathbb E\Bigg[\|V\|\Bigg\{
+&\zeta\frac{\omega_1}{U_1}\\
+&+\frac{2p_{10}}{\sqrt{U_1}}
+ \sum_{r=2}^m
+ \frac{p_{r0}}{\sqrt{U_r}}
+ \left[
+ j_q|a_r/a_1|^q
+ +\pi|a_r/a_1|^{2/3}
+ \right]
+\Bigg\}\Bigg],
+\end{aligned}
+\tag{4.13}
+\]
+\[
+\mathcal E_b
+=2\mathbb E\!\left[
+\frac{\|V\|p_{10}}{\sqrt{U_1}}
+\sum_{r=2}^m\frac{\omega_r}{U_r}
+\left[
+m_q|a_r/a_1|^q+|a_r/a_1|^{2/3}
+\right]\right].
+\tag{4.14}
+\]
+Then
+\[
+\boxed{
+\|R_b\|
+\le
+\mathcal C_b\varepsilon^{5/12}
++\mathcal D_b\sqrt\varepsilon
++\mathcal E_b\varepsilon.}
+\tag{4.15}
+\]
+
+### Proof
+
+Condition on the other training coordinates and apply (3.9) to coordinate \(1\), with background
+\[
+\widetilde b+\sum_{r=2}^m a_rK_r.
+\]
+The function \(J_c\) is \(2/3\)-Hölder in that background:
+\[
+|J_c(b+z,a,u)-J_c(b,a,u)|
+\le\frac2{\sqrt u}|a|^{-2/3}|z|^{2/3}.
+\tag{4.16}
+\]
+This follows from
+\[
+|x_+^{2/3}-y_+^{2/3}|\le|x-y|^{2/3}.
+\]
+
+The required kernel moments are
+\[
+\mathbb E K_r^{2/3}
+\le
+\frac{\pi p_{r0}}{\sqrt{U_r}}\varepsilon^{1/6}
++\frac{\omega_r}{U_r}\varepsilon^{2/3},
+\tag{4.17}
+\]
+and
+\[
+\mathbb E K_r^q
+\le
+\frac{p_{r0}j_q}{\sqrt{U_r}}\varepsilon^{1/12}
++\frac{\omega_rm_q}{U_r}\varepsilon^{7/12}.
+\tag{4.18}
+\]
+To prove them, integrate against constant density using
+\(s=\sqrt{\varepsilon/U_r}\,x\), and bound the density error by
+\(\omega_r\sup_s s^2K_r^q\). The suprema are respectively
+\[
+\frac{\varepsilon^{2/3}}{U_r},
+\qquad
+\frac{4}{5^{5/4}}\frac{\varepsilon^{7/12}}{U_r}.
+\]
+
+Finally use
+\[
+|x_1+\cdots+x_n|^q\le\sum_i|x_i|^q
+\quad(0<q<1).
+\]
+The scalar error multiplied by (4.18) produces \(\sqrt\varepsilon\) and \(\varepsilon\); the coefficient replacement using (4.16) and (4.17) produces the same powers. Collecting terms gives (4.12)–(4.15). ∎
+
+One may use any \(q\in(2/3,1)\) instead of \(5/6\). The corresponding first remainder power is \(\varepsilon^{q/2}\), arbitrarily close to \(\sqrt\varepsilon\), at the cost of larger negative-moment constants.
+
+---
+
+# 5. Why the original hypotheses do not imply these moment conditions
+
+## 5.1 A nonzero \(\Theta(\varepsilon)\) correction — **proved counterexample**
+
+Choose
+\[
+d_k=3,\qquad \beta=\beta_0\in(0,1),\qquad d_v>5,
+\]
+\[
+m=1,\qquad \ell_1=\ell'\ne0,
+\qquad d_1,d_H\stackrel{\mathrm{iid}}{\sim}\mathrm{Unif}[1,2],
+\]
+with all these multipliers independent of the Gaussian variables. Use sign descent.
+
+Then
+\[
+G=(C\cdot\ell')(1+d_1K_1),
+\]
+so
+\[
+\operatorname{sign}(G)=\operatorname{sign}(C\cdot\ell')
+\]
+for every \(\varepsilon\), in either case (a) or case (b).
+
+Since \(s\) is uniform on \([-\beta_0,\beta_0]\),
+\[
+\mathbb E_s K_{\varepsilon,U}(s)
+=(\varepsilon+\beta_0^2U)^{-1/2}.
+\]
+Let
+\[
+v_*=\tau_C\sqrt{\frac2\pi}
+\frac{\ell'}{\|\ell'\|}\,\mathbb E d_H.
+\]
+The Gaussian identity in this expression follows by decomposing \(C\) into its component along \(\ell'\) and its independent orthogonal component. Therefore
+\[
+\mu_\varepsilon
+=v_*\mathbb E(\varepsilon+\beta_0^2U)^{-1/2}.
+\]
+Taylor’s theorem gives
+\[
+\boxed{
+\mu_\varepsilon
+=v_*\left[
+\frac{\mathbb EU^{-1/2}}{\beta_0}
+-\frac{\varepsilon\,\mathbb EU^{-3/2}}{2\beta_0^3}
+\right]+R,}
+\tag{5.1}
+\]
+\[
+\boxed{
+\|R\|
+\le
+\frac{3\|v_*\|}{8\beta_0^5}
+\mathbb EU^{-5/2}\,\varepsilon^2.}
+\tag{5.2}
+\]
+The coefficient of \(\varepsilon\) is nonzero. Thus the claimed universal \(\Theta(\varepsilon^{1/3})\) correction fails even in an otherwise very regular, independent model.
+
+## 5.2 A genuine \(\Theta(\varepsilon^{1/4})\) correction — **proved counterexample**
+
+The following example shows that the issue is not only a possibly zero coefficient.
+
+Take
+\[
+C=(X,Y),\qquad X,Y\stackrel{\mathrm{iid}}{\sim}N(0,1),
+\]
+\[
+\ell_1=e_1,\qquad \ell'=e_2,\qquad
+d_1=\tanh X,\qquad d_H=\tanh Y.
+\]
+Use coincidence, \(d_k=3\), fixed \(\beta\), and \(d_v=6\). All angular and radial variables are independent of \(X,Y\).
+
+Both multipliers have bounded densities. Indeed, at \(t=\tanh x\),
+\[
+f_{\tanh X}(t)=\varphi(x)\cosh^2x
+\le \frac{e^2}{\sqrt{2\pi}}.
+\tag{5.3}
+\]
+Here \(\varphi\) is the standard Gaussian density.
+
+Set
+\[
+A=X\tanh X\ge0,\qquad G=Y+AK.
+\]
+The background \(Y\) is independent of \(A\). Define
+\[
+F(z)=2\int_0^z y\tanh y\,\varphi(y)\,dy,
+\qquad
+\kappa=F(\infty)>0,\qquad H(z)=\kappa-F(z).
+\]
+Symmetry gives
+\[
+\mathbb E_Y[Y\tanh Y\,\operatorname{sign}(Y+z)]=F(z)
+\quad(z\ge0).
+\]
+Thus the second coordinate of the gain is
+\[
+\mu_{\varepsilon,y}=\mathbb E[KF(AK)].
+\]
+With \(p_0=1/(2\beta)\),
+\[
+\mu_{0,y}-\mu_{\varepsilon,y}
+=\kappa\,\mathbb E[M_0-M_\varepsilon]
++\mathbb E[KH(AK)],
+\tag{5.4}
+\]
+where
+\[
+M_\varepsilon=(\varepsilon+\beta^2U)^{-1/2},
+\qquad
+M_0=(\beta\sqrt U)^{-1}.
+\]
+Both terms in (5.4) are nonnegative.
+
+For \(0<\varepsilon\le\min(1,\beta^2)\), restrict to
+\[
+U\in[1,2],\quad |s|\le\sqrt\varepsilon,\quad
+|X|\le\varepsilon^{1/4}.
+\]
+Then
+\[
+K\ge\frac1{3\sqrt3\sqrt\varepsilon},
+\qquad AK\le1.
+\]
+Consequently,
+\[
+\boxed{
+\mu_{0,y}-\mu_{\varepsilon,y}
+\ge
+\frac{4p_0\varphi(1)H(1)}{3\sqrt3}
+\Pr(U\in[1,2])\,\varepsilon^{1/4}.}
+\tag{5.5}
+\]
+
+For an upper bound, put
+\[
+D_0=
+\frac{8^{1/4}\Gamma(1/4)}{2\pi}
++\sqrt{\frac2\pi},
+\qquad
+J_{1/2}=\sqrt\pi\frac{\Gamma(1/4)}{\Gamma(3/4)}.
+\]
+Since
+\[
+H(z)\le\sqrt{2/\pi}\,e^{-z^2/2},
+\]
+and \(X\tanh X\ge X^2/2\) on \(|X|\le1\),
+\[
+\mathbb E_XH(At)\le D_0t^{-1/2}.
+\]
+For completeness, the contribution from \(|X|\le1\) is bounded by
+\[
+\frac1\pi\int_{\mathbb R}e^{-t^2x^4/8}\,dx
+=\frac{8^{1/4}\Gamma(1/4)}{2\pi}t^{-1/2},
+\]
+and that from \(|X|>1\) is bounded by
+\[
+\sqrt{2/\pi}\,e^{-t^2/8}
+\le\sqrt{2/\pi}\,t^{-1/2}.
+\]
+Therefore
+\[
+\boxed{
+\begin{aligned}
+\mu_{0,y}-\mu_{\varepsilon,y}
+\le{}&
+D_0p_0J_{1/2}\mathbb EU^{-1/2}\,\varepsilon^{1/4}\\
+&+\frac{\kappa}{2\beta^3}
+\mathbb EU^{-3/2}\,\varepsilon .
+\end{aligned}}
+\tag{5.6}
+\]
+Equations (5.5)–(5.6) prove the claimed quarter-power behavior.
+
+The failure mechanism is explicit:
+\[
+a_1=X\tanh X\sim X^2\quad\text{near zero},
+\]
+so the formal coincident coefficient requires a nonintegrable
+\(\mathbb E|a_1|^{-2/3}\).
+
+**Thus marginal bounded densities for \(Z_1\) and \(d_1\) do not suffice.**
+
+## 5.3 Practical sufficient moment assumptions — **proved**
+
+If the multipliers are independent of \(C\), bounded, and have bounded densities, their negative moments below order one are finite. More precisely, a variable with density at most \(D\) satisfies
+\[
+\boxed{\mathbb E|X|^{-q}\le\frac{(2D)^q}{1-q},
+\qquad 0<q<1.}
+\tag{5.7}
+\]
+This follows by integrating
+\[
+\Pr(|X|^{-q}>t)\le\min(1,2Dt^{-1/q}).
+\]
+
+Gaussian absolute moments are explicit:
+\[
+\mathbb E|N(0,\sigma^2)|^r
+=\sigma^r2^{r/2}
+ \frac{\Gamma((r+1)/2)}{\sqrt\pi},
+\qquad r>-1.
+\tag{5.8}
+\]
+
+Together with (2.4)–(2.5), these give explicit bounds for all constants above under suitable independence or conditional-density assumptions. For example, \(d_v>3\) is a convenient sufficient radial condition for the bounded-step remainders, even if the radii are shared, provided the multiplier and Gaussian weighted moments factor or have the corresponding conditional bounds.
+
+The theorem itself only requires finiteness of its displayed expectations; that is the less restrictive formulation.
+
+---
+
+# 6. Coincidence when \(U_H\ne U_1\)
+
+**Proved.** Equality of \(s_H\) and \(s_1\) does not make the product a squared kernel unless the \(U\)'s also agree.
+
+For held radius \(v>0\), training radius \(u>0\), and one coincident channel,
+\[
+\begin{aligned}
+&\int p(s)K_{\varepsilon,v}(s)
+ \operatorname{sign}(b+aK_{\varepsilon,u}(s))\,ds\\
+&\qquad=
+\frac{2p_0}{\sqrt v}\operatorname{sign}(a)
++hp_0J_c^{u,v}(b,a)+R,
+\end{aligned}
+\]
+where
+\[
+\boxed{
+J_c^{u,v}(b,a)
+=-2\operatorname{sign}(a)
+ \frac{u}{v^{3/2}}|b/a|^{2/3}1_{\{ab<0\}}.}
+\tag{6.1}
+\]
+For \(p_*\in[1,2]\),
+\[
+\boxed{
+|R|\le
+\zeta\omega\frac{\sqrt\varepsilon}{v}
++\frac{20p_0}{\sqrt v}
+ \max(1,u/v)^{p_*}
+ h^{p_*}|b/a|^{2p_*/3}1_{\{ab<0\}}.}
+\tag{6.2}
+\]
+Damped Adam follows by the same noise average.
+
+**Proof.** Put \(\lambda_*=u/v\) and \(x=h|b/a|^{2/3}\). The constant-density held tail outside the training sign-switch radius is
+\[
+\frac{p_0}{\sqrt v}f_{\lambda_*}(x),
+\]
+where
+\[
+f_{\lambda_*}(x)=
+\begin{cases}
+2\left[1-\sqrt{\dfrac{1-x}{1+(\lambda_*-1)x}}\right],
+&0\le x<1,\\
+2,&x\ge1.
+\end{cases}
+\]
+Its linear coefficient is \(\lambda_*\).
+
+For \(L_*=\max(1,\lambda_*)\),
+\[
+|f_{\lambda_*}(x)-\lambda_*x|
+\le10(L_*x)^{p_*}.
+\]
+To verify this, when \(L_*x\le1/2\), rationalize the square root:
+\[
+f_{\lambda_*}(x)=\frac{2\lambda_*x}
+ {d+\sqrt{d(1-x)}},
+\qquad d=1+(\lambda_*-1)x.
+\]
+The denominator is at least \(1/2\), and differs from \(2\) by at most
+\((7/2)L_*x\), giving an error at most \(7(L_*x)^2\). When \(L_*x>1/2\), use
+\(0\le f_{\lambda_*}\le2\) to obtain the stated bound. The sign difference has magnitude two; density replacement costs (2.3). ∎
+
+For multiple other channels, the proof of Section 4.3 applies with (6.1)–(6.2); the additional radius-ratio moments must be retained.
+
+---
+
+# 7. Correcting the supplied test-function “fact”
+
+**Proved.** The quoted fact for an arbitrary bounded Lipschitz \(\varphi\) is false.
+
+For example, take \(\varphi(s)=\min(|s|,1)\) and a density positive and smooth near zero. Then
+\[
+\int K_{\varepsilon,u}(s)p(s)\varphi(s)\,ds
+=\frac{2p(0)}u\sqrt\varepsilon+o(\sqrt\varepsilon),
+\]
+by scaling or the quoted first absolute moment. Its leading term is not \(\varepsilon\log(1/\varepsilon)\).
+
+Even for smooth \(\varphi\), the logarithmic coefficient involves
+\[
+(p\varphi)''(0),
+\]
+not just \(p''(0)\). Also, \(C^2\) alone does not generally give an \(O(\varepsilon)\) remainder after the logarithm; a quantitative modulus for the second derivative is needed.
+
+The explicit spherical-density estimates below avoid both issues.
+
+---
+
+# 8. Identity step: the coincident divergence and the complete next terms
+
+## 8.1 Explicit kernel expansions — **proved**
+
+Continue with \(d_k\ge2\). Define
+\[
+L=|\alpha|\max\{1,(3/4)^{\alpha-1}\},
+\]
+\[
+D=\frac{|\alpha(\alpha-1)|}{2}
+       \max\{1,(3/4)^{\alpha-2}\}.
+\]
+On \(|x|\le1/2\),
+\[
+|f_d(x)-c|\le cLx^2,
+\qquad
+|f_d(x)-c+\alpha cx^2|\le cDx^4.
+\tag{8.1}
+\]
+These are Taylor estimates for \(z\mapsto(1-z)^\alpha\) on \(0\le z\le1/4\).
+
+Set
+\[
+D_1=8+4c+\frac{cD}{4}
+       +|\alpha|c(2+2\log2),
+\tag{8.2}
+\]
+\[
+D_2=\frac{3\pi cD}{8}
++\frac{25\sqrt5}{216}[32+c(8+4|\alpha|)],
+\tag{8.3}
+\]
+\[
+E_2=\frac{\pi cL}{8}+1+\frac c2.
+\tag{8.4}
+\]
+
+For \(w=u\beta^2\), define
+\[
+A(w)=2cw^{-1/2},
+\qquad
+B(w)=-\alpha cw^{-3/2},
+\]
+\[
+Q(w)=w^{-3/2}[D_1+2|\alpha|c|\log w|].
+\tag{8.5}
+\]
+For \(0<\varepsilon\le1\),
+\[
+\boxed{
+I_1(\varepsilon;u,\beta)
+:=\mathbb E_XK_{\varepsilon,u}(\beta X)
+=A(w)+\varepsilon\log(1/\varepsilon)B(w)+r_1,
+\quad |r_1|\le\varepsilon Q(w).}
+\tag{8.6}
+\]
+
+For every \(\varepsilon>0\),
+\[
+\boxed{
+I_2(\varepsilon;u,\beta)
+:=\mathbb E_XK_{\varepsilon,u}(\beta X)^2
+=\frac{3\pi c}{8\sqrt w}\varepsilon^{-1/2}
+-\frac{\alpha c\pi}{8w^{3/2}}\sqrt\varepsilon+r_2,}
+\tag{8.7}
+\]
+\[
+\boxed{|r_2|\le D_2\varepsilon^{3/2}w^{-5/2}.}
+\tag{8.8}
+\]
+A useful weaker bound is
+\[
+\boxed{
+\left|I_2-\frac{3\pi c}{8\sqrt w}\varepsilon^{-1/2}\right|
+\le E_2\sqrt\varepsilon\,w^{-3/2}.}
+\tag{8.9}
+\]
+
+### Proof of the ordinary-kernel expansion
+
+The constant term uses \(\int K=2/\sqrt w\). For the quadratic term,
+\[
+\begin{aligned}
+&\int_{-1/2}^{1/2}
+x^2\frac{\varepsilon}{(\varepsilon+wx^2)^{3/2}}\,dx\\
+&\quad=
+\frac{2\varepsilon}{w^{3/2}}
+\left[
+\operatorname{arsinh}\!\left(\frac{\sqrt w}{2\sqrt\varepsilon}\right)
+-\frac1{\sqrt{1+4\varepsilon/w}}
+\right].
+\end{aligned}
+\]
+Writing \(\delta=\varepsilon/w\), the bracketed expression, including the factor \(2\), differs from \(\log(1/\delta)\) by at most
+\[
+2+2\log2+\log_+\delta.
+\]
+This follows from
+\[
+2\operatorname{arsinh}(1/(2\sqrt\delta))-\log(1/\delta)
+=2\log\left(\frac{1+\sqrt{1+4\delta}}2\right).
+\]
+
+The central quartic remainder is at most
+\[
+cD\,\varepsilon w^{-3/2}\int_{-1/2}^{1/2}|x|\,dx
+=\frac{cD}{4}\varepsilon w^{-3/2}.
+\]
+The true-density tail contributes at most \(8\varepsilon w^{-3/2}\), and the constant-density tail at most \(4c\varepsilon w^{-3/2}\).
+
+This first yields
+\[
+I_1=\frac{2c}{\sqrt w}
+-\alpha c\varepsilon w^{-3/2}\log(w/\varepsilon)+\widetilde r,
+\]
+\[
+|\widetilde r|
+\le\varepsilon w^{-3/2}
+[D_1+|\alpha|c\log_+(\varepsilon/w)].
+\]
+For \(\varepsilon\le1\),
+\[
+\log_+(\varepsilon/w)\le|\log w|,
+\]
+which proves (8.6). ∎
+
+### Proof of the squared-kernel expansion
+
+Use (8.1), and the moments
+\[
+\int K^2=\frac{3\pi}{8\sqrt{w\varepsilon}},
+\quad
+\int x^2K^2=\frac{\pi\sqrt\varepsilon}{8w^{3/2}},
+\quad
+\int x^4K^2=\frac{3\pi\varepsilon^{3/2}}{8w^{5/2}}.
+\]
+The last identity follows by \(x=\sqrt{\varepsilon/w}\tan\theta\).
+
+The central remainder gives \(3\pi cD/8\). For the tails,
+\[
+K_{\varepsilon,w}(x)^2
+\le
+\frac{25\sqrt5}{216}
+\varepsilon^{3/2}w^{-5/2}|x|^{-5},
+\]
+because
+\[
+\sup_{z\ge0}\frac{\sqrt z}{(1+z)^3}
+=\frac{25\sqrt5}{216}.
+\]
+The actual-density tail costs \(32\), and the constant and quadratic tails cost \(c(8+4|\alpha|)\). This proves (8.7)–(8.8).
+
+For (8.9), use
+\[
+K_{\varepsilon,w}(x)^2
+\le\frac18\sqrt\varepsilon\,w^{-3/2}|x|^{-3}.
+\]
+The central, true-tail, and constant-tail costs are respectively
+\(\pi cL/8\), \(1\), and \(c/2\). ∎
+
+## 8.2 Coincident identity-step coefficient — **proved**
+
+For matching \(U_H=U_1=U\) and \(\beta_H=\beta_1=\beta\), the self contribution is
+\[
+\mathbb E[V a_1 I_2(\varepsilon;U,\beta)].
+\]
+Therefore
+\[
+\boxed{
+\mu_\varepsilon^{\mathrm{self}}
+=\varepsilon^{-1/2}\mathsf A
++\sqrt\varepsilon\,\mathsf B+\mathsf R,}
+\tag{8.10}
+\]
+where
+\[
+\boxed{
+\mathsf A
+=\frac{3\pi c}{8}
+ \mathbb E[CZ_1d_Hd_1\,\beta^{-1}U^{-1/2}],}
+\tag{8.11}
+\]
+\[
+\boxed{
+\mathsf B
+=-\frac{\alpha c\pi}{8}
+ \mathbb E[CZ_1d_Hd_1\,\beta^{-3}U^{-3/2}],}
+\tag{8.12}
+\]
+\[
+\boxed{
+\|\mathsf R\|
+\le D_2\varepsilon^{3/2}
+ \mathbb E[
+ \|C\||Z_1d_Hd_1|\beta^{-5}U^{-5/2}].}
+\tag{8.13}
+\]
+
+The requested expectation over \(v\) is, explicitly,
+\[
+\boxed{
+\mathsf A
+=\frac{3\pi c\sqrt{d_v}}8
+\mathbb E\left[
+\frac{C(C\cdot\ell_1)d_Hd_1}{\beta\|v\|}
+\right].}
+\tag{8.14}
+\]
+Similarly,
+\[
+\mathsf B
+=-\frac{\alpha c\pi d_v^{3/2}}8
+\mathbb E\left[
+\frac{C(C\cdot\ell_1)d_Hd_1}{\beta^3\|v\|^3}
+\right].
+\tag{8.15}
+\]
+If \(C\) is independent of the multipliers and \(v,\beta\), replace
+\(C(C\cdot\ell_1)\) inside these expectations by \(\tau_C^2\ell_1\).
+
+Under bounded independent multipliers, the radial thresholds are:
+
+- \(\mathsf A\): \(d_v>1\);
+- \(\mathsf B\): \(d_v>3\);
+- remainder (8.13): \(d_v>5\).
+
+## 8.3 The actual “next term” includes the regular background — **proved**
+
+For each position let
+\[
+A_r=A(U_r\beta_r^2),\quad
+B_r=B(U_r\beta_r^2),\quad
+Q_r=Q(U_r\beta_r^2),
+\]
+\[
+T_r(\varepsilon)=|B_r|\log(1/\varepsilon)+Q_r.
+\]
+For independent angular positions,
+\[
+\begin{aligned}
+I_{1,H}I_{1,r}
+={}&A_HA_r\\
+&+\varepsilon\log(1/\varepsilon)
+ (A_HB_r+B_HA_r)+\mathcal R_{Hr},
+\end{aligned}
+\]
+with
+\[
+\boxed{
+|\mathcal R_{Hr}|
+\le
+\varepsilon(A_HQ_r+A_rQ_H)
++\varepsilon^2T_H(\varepsilon)T_r(\varepsilon).}
+\tag{8.16}
+\]
+This follows by multiplying (8.6).
+
+For coincidence, define
+\[
+\mathsf M_0
+=\mathbb E\!\left[
+V\left(bA_H+\sum_{r=2}^m a_rA_HA_r\right)\right],
+\tag{8.17}
+\]
+\[
+\mathsf M_1
+=\mathbb E\!\left[
+V\left(bB_H+\sum_{r=2}^m
+a_r(A_HB_r+B_HA_r)\right)\right].
+\tag{8.18}
+\]
+Then the complete expansion is
+\[
+\boxed{
+\mu_\varepsilon^{\mathrm{id},(b)}
+=
+\varepsilon^{-1/2}\mathsf A
++\mathsf M_0
++\sqrt\varepsilon\,\mathsf B
++\varepsilon\log(1/\varepsilon)\mathsf M_1
++\mathsf R+\mathsf R_{\rm reg}.}
+\tag{8.19}
+\]
+The regular error satisfies
+\[
+\boxed{
+\begin{aligned}
+\|\mathsf R_{\rm reg}\|
+\le\mathbb E\Bigg[\|V\|\Bigg\{
+&|b|\varepsilon Q_H\\
+&+\sum_{r=2}^m|a_r|
+\left[
+\varepsilon(A_HQ_r+A_rQ_H)
++\varepsilon^2T_HT_r
+\right]\Bigg\}\Bigg].
+\end{aligned}}
+\tag{8.20}
+\]
+
+Thus the next term after the divergence is generally the **constant**
+\(\mathsf M_0\); the next self-interaction term is \(\sqrt\varepsilon\,\mathsf B\).
+
+For case (a), omit the self term and use the same regular formulas with the sum over all \(r=1,\dots,m\).
+
+## 8.4 Unequal \(U\)'s for the identity step — **proved**
+
+Define
+\[
+J_j(u,w)
+=\int_{\mathbb R}
+\frac{t^j\,dt}
+{(1+ut^2)^{3/2}(1+wt^2)^{3/2}},
+\qquad j=0,2.
+\]
+For \(s_H=s_1\) but possibly \(U_H\ne U_1\), replace the self kernel expansion by
+\[
+\boxed{
+\varepsilon^{-1/2}\frac c\beta J_0(U_H,U_1)
+-\sqrt\varepsilon\,\frac{\alpha c}{\beta^3}
+ J_2(U_H,U_1)+R,}
+\tag{8.21}
+\]
+where
+\[
+|R|\le
+D_2\varepsilon^{3/2}
+\beta^{-5}\min(U_H,U_1)^{-5/2}.
+\tag{8.22}
+\]
+The proof uses \(s=\sqrt\varepsilon\,t\) and the same density Taylor expansion; the kernel product is bounded by the square of the kernel with the smaller radius.
+
+---
+
+# 9. Gate derivative: two different interpretations
+
+## 9.1 Literal replacement of only the held multiplier — **proved**
+
+Suppose the conditioned model is invariant under
+\[
+s_H\longmapsto-s_H
+\]
+with the held gate \(\beta_H\) unchanged, and the training gradient is unchanged by this reflection. This includes the conditional independence framework above, in either case (a) or case (b), because the training dependence on the coincident coordinate is through the even kernel \(K(s_H)\).
+
+Then
+\[
+\boxed{
+\mathbb E[
+C\,K_{\varepsilon,U_H}(s_H)s_H(1-\beta_H)\psi(G)]
+=0
+\quad\text{for every }\varepsilon>0.}
+\tag{9.1}
+\]
+
+**Proof.** The integrand is odd in \(s_H\); its conditional law is even. ∎
+
+This holds for sign, damped Adam, and the identity step. There is no nonzero \(\sqrt\varepsilon\) gain term in this literal version.
+
+## 9.2 If the coincident training derivative is also a gate derivative — **proved**
+
+This is the version in which the proposed square-root gain can occur.
+
+Fix \(u,\beta,B,Z\), put \(\gamma=1-\beta\), and consider
+\[
+\mathcal G_\varepsilon
+=\int p_\beta(s)\,
+ \gamma sK_{\varepsilon,u}(s)\,
+ \psi(B+Z\gamma sK_{\varepsilon,u}(s))\,ds,
+\]
+with \(|\psi|\le1\). Define
+\[
+g(x)=\frac{x}{(1+x^2)^{3/2}},
+\qquad
+a=Z\gamma.
+\]
+Then
+\[
+\boxed{
+\mathcal G_\varepsilon
+=\sqrt\varepsilon\,\frac{\gamma p_{\beta,0}}u
+\int_{\mathbb R}
+g(x)\psi\!\left(B+\frac a{\sqrt u}g(x)\right)\,dx
++R_g,}
+\tag{9.2}
+\]
+\[
+\boxed{|R_g|\le
+\gamma\omega_\beta\frac{\varepsilon}{u^{3/2}}.}
+\tag{9.3}
+\]
+
+**Proof.** Set \(s=\sqrt{\varepsilon/u}\,x\). Then
+\[
+sK_{\varepsilon,u}(s)=u^{-1/2}g(x).
+\]
+Replacing \(p_\beta\) by its value at zero gives the displayed coefficient exactly. The density error is bounded using
+\[
+\sup_s |s|^3K_{\varepsilon,u}(s)
+\le\frac{\varepsilon}{u^{3/2}},
+\]
+multiplied by \(\gamma\omega_\beta\). ∎
+
+The coefficient integral is absolutely convergent because
+\(\int|g|=2\). It may still vanish. For example, a sign step remains constant if the background exceeds the maximum possible gate-gradient perturbation.
+
+---
+
+# 10. Curvature analogues
+
+Use the matrix quantity
+\[
+Q_\varepsilon
+=\mathbb E[
+CC^\top d_H^2K_H^2\psi(G)^2].
+\]
+A scalar class-direction square is obtained by sandwiching this matrix between the chosen direction vector and its transpose.
+
+## 10.1 Sign curvature — **proved**
+
+If \(\Pr(G=0)=0\),
+\[
+\boxed{
+Q_\varepsilon^{\rm sign}
+=\mathbb E[CC^\top d_H^2K_H^2].}
+\tag{10.1}
+\]
+Thus coincidence and background disappear exactly after squaring.
+
+Under the conditional angular assumptions, \(b\ne0\) almost surely guarantees \(\Pr(G=0)=0\): if some \(a_i\ne0\), conditioning on all other coordinates leaves at most two roots in \(s_i\); if all \(a_i=0\), then \(G=b\ne0\).
+
+Let \(W=CC^\top d_H^2\). Applying (8.7),
+\[
+\boxed{
+\begin{aligned}
+Q_\varepsilon^{\rm sign}
+={}&
+\frac{3\pi c}{8}\varepsilon^{-1/2}
+ \mathbb E[W\beta_H^{-1}U_H^{-1/2}]\\
+&-\frac{\alpha c\pi}{8}\sqrt\varepsilon
+ \mathbb E[W\beta_H^{-3}U_H^{-3/2}]
++\mathcal R_Q,
+\end{aligned}}
+\tag{10.2}
+\]
+\[
+\boxed{
+\|\mathcal R_Q\|_{\rm op}
+\le D_2\varepsilon^{3/2}
+ \mathbb E[
+ \|C\|^2d_H^2\beta_H^{-5}U_H^{-5/2}].}
+\tag{10.3}
+\]
+
+If an atom at \(G=0\) is allowed, subtract exactly
+\[
+\mathbb E[W K_H^2\,1_{\{G=0\}}]
+\]
+from (10.1).
+
+## 10.2 Independent held coordinate, damped curvature — **proved**
+
+Let \(N_1,N_2\) be independent copies of the damping noise, and write
+\[
+N_-=\min(N_1,N_2),\qquad N_+=\max(N_1,N_2).
+\]
+Then
+\[
+\boxed{
+\psi_\eta(t)^2
+=1+\mathbb E[
+\operatorname{sign}(t+N_-)
+-\operatorname{sign}(t+N_+)].}
+\tag{10.4}
+\]
+
+**Proof.** The product of the two signs equals
+\[
+1+\operatorname{sign}(t+N_-)-\operatorname{sign}(t+N_+)
+\]
+outside zero-probability equality events. Its expectation is
+\(\psi_\eta(t)^2\) by independence. ∎
+
+Define
+\[
+F_0=\psi_\eta(b)^2,
+\]
+\[
+J^{(2)}
+=\sum_r p_{r0}
+\mathbb E_{N_1,N_2}\!\left[
+J_i(b+N_-,a_r,U_r)
+-J_i(b+N_+,a_r,U_r)\right],
+\tag{10.5}
+\]
+and
+\[
+\mathcal T^{(2)}
+=\mathbb E_{N_1,N_2}[
+\mathcal T(b+N_-)+\mathcal T(b+N_+)].
+\tag{10.6}
+\]
+Applying (4.2) twice,
+\[
+\left|
+\mathbb E_s\psi_\eta(G)^2-F_0-hJ^{(2)}
+\right|
+\le\varepsilon^{8/15}\mathcal T^{(2)}.
+\]
+
+Put
+\[
+a_{2,H}=\frac{3\pi c}{8\beta_H\sqrt{U_H}}.
+\]
+Then
+\[
+\boxed{
+Q_\varepsilon^{(a),\eta}
+=\varepsilon^{-1/2}Q_0
++\varepsilon^{-1/6}Q_1+\mathcal R,}
+\tag{10.7}
+\]
+where
+\[
+Q_0=\mathbb E[W a_{2,H}F_0],
+\qquad
+Q_1=\mathbb E[W a_{2,H}J^{(2)}],
+\tag{10.8}
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+\|\mathcal R\|_{\rm op}\le{}&
+E_2\sqrt\varepsilon\,
+\mathbb E[\|W\|\beta_H^{-3}U_H^{-3/2}]\\
+&+\varepsilon^{1/30}
+\mathbb E[\|W\|a_{2,H}\mathcal T^{(2)}].
+\end{aligned}}
+\tag{10.9}
+\]
+
+**Proof.** Multiply the conditional training expansion by \(I_{2,H}\), and use the exact decomposition
+\[
+I_{2,H}F_\varepsilon
+-a_{2,H}\varepsilon^{-1/2}(F_0+hJ^{(2)})
+=
+(I_{2,H}-a_{2,H}\varepsilon^{-1/2})F_\varepsilon
++a_{2,H}\varepsilon^{-1/2}R_F.
+\]
+Use \(0\le F_\varepsilon\le1\) and (8.9). The powers are
+\[
+\frac13-\frac12=-\frac16,
+\qquad
+\frac8{15}-\frac12=\frac1{30}.
+\]
+∎
+
+For one training channel, the scalar \(O(\varepsilon^{2/3})\) remainder improves the second error power to \(\varepsilon^{1/6}\).
+
+## 10.3 Coincident damped curvature: fixed-coefficient expansion — **proved**
+
+The next correction here is generally a **constant**, not an \(\varepsilon^{1/3}\) term.
+
+Fix \(a\ne0,b,u\), let \(q(z)=\psi_\eta(z)^2\), and define
+\[
+\mathcal Q_\varepsilon
+=\int p(s)K(s)^2q(b+aK(s))\,ds,
+\qquad
+I_j=\int p(s)K(s)^j\,ds.
+\]
+Put
+\[
+\lambda_a=|a|,\qquad H=|b|+\eta,\qquad k=\frac{2\eta}{\lambda_a},
+\]
+\[
+r(t)=t^2[q(b+at)-1]+kt,
+\]
+\[
+\mathcal I(a,b)=\int_{\mathbb R}r(|x|^{-3})\,dx.
+\tag{10.10}
+\]
+Define the explicit constants
+\[
+M=\frac{8H^2}{\lambda_a^2},
+\qquad
+L=\frac{6H+32H^2/(27\eta)}{\lambda_a},
+\]
+\[
+D_*=\frac{24H^3+128H^4/(27\eta)}{\lambda_a^3}.
+\tag{10.11}
+\]
+Then
+\[
+\boxed{
+\mathcal Q_\varepsilon
+=I_2-kI_1
++\frac{p_0}{\sqrt u}\varepsilon^{1/3}\mathcal I(a,b)
++R_Q,}
+\tag{10.12}
+\]
+and, for \(0<\varepsilon\le1\),
+\[
+\boxed{
+|R_Q|
+\le\varepsilon^{2/3}
+\left[
+\frac{p_0}{\sqrt u}
+ \left(3\sqrt2D_*+\frac{3L}{4}\right)
++\frac{\omega M^{1/3}L^{2/3}}u
+\right].}
+\tag{10.13}
+\]
+
+### Proof
+
+First,
+\[
+|r(t)|\le M,\qquad |r'(t)|\le L,\qquad
+t^2|r'(t)|\le D_*.
+\tag{10.14}
+\]
+To verify these, set \(y=\lambda_at\) and \(b_*=\operatorname{sign}(a)b\). Then
+\[
+r(t)=\lambda_a^{-2}
+\{y^2[q(b_*+y)-1]+2\eta y\}.
+\]
+For \(y\le2H\), use \(|q-1|\le1\) and
+\[
+\sup_z|q'(z)|=\frac8{27\eta}.
+\]
+For \(y\ge2H\), let \(e=b_*+\eta\), so \(y+e\ge y/2\). The expression in braces becomes
+\[
+\frac{2\eta e y}{y+e}
++\frac{\eta^2y^2}{(y+e)^2}.
+\]
+Bounding this and its derivative gives \(8H^2\) and
+\(24H^3/y^2\), respectively. Combining the two regions gives (10.14).
+
+Also \(r(0)=0\), so
+\[
+|r(t)|\le\min(M,Lt).
+\tag{10.15}
+\]
+For \(t\le1\), the sharper bound
+\[
+|r(t)|\le(1+k)t
+\]
+shows
+\[
+|\mathcal I(a,b)|\le2M+1+k,
+\]
+so the coefficient integral converges.
+
+The identity
+\[
+\mathcal Q_\varepsilon=I_2-kI_1+\int p(s)r(K(s))\,ds
+\]
+is exact. Set \(s=h x/\sqrt u\). Then
+\[
+K(s)=(x^2+h)^{-3/2}.
+\]
+On \(|x|\le1\), use the \(D_*/t^2\) derivative bound to obtain
+\[
+|r((x^2+h)^{-3/2})-r(|x|^{-3})|
+\le\frac{3\sqrt2}{2}D_*h.
+\]
+On \(|x|\ge1\), use the \(L\) bound:
+\[
+|r((x^2+h)^{-3/2})-r(|x|^{-3})|
+\le\frac32Lh|x|^{-5}.
+\]
+Their integrals total at most
+\[
+h\left(3\sqrt2D_*+\frac{3L}{4}\right).
+\]
+
+Finally, by (10.15) and \(K(s)\le\varepsilon/(u^{3/2}|s|^3)\),
+\[
+\begin{aligned}
+\left|\int(p-p_0)r(K)\right|
+&\le\omega\sup_{s>0}
+ \min\left(Ms^2,\frac{L\varepsilon}{u^{3/2}s}\right)\\
+&=\omega M^{1/3}L^{2/3}\frac{\varepsilon^{2/3}}u.
+\end{aligned}
+\]
+Combining the two errors proves (10.13). ∎
+
+Substituting the kernel expansions gives, at fixed \(a\ne0\),
+\[
+\boxed{
+\mathcal Q_\varepsilon
+=
+\frac{3\pi p_0}{8\sqrt u}\varepsilon^{-1/2}
+-\frac{4\eta p_0}{|a|\sqrt u}
++\frac{p_0\mathcal I(a,b)}{\sqrt u}\varepsilon^{1/3}
++\text{the explicit errors above}.}
+\tag{10.16}
+\]
+
+For \(b=0\), direct beta integration yields
+\[
+\boxed{
+\mathcal I(a,0)
+=\frac{32\pi}{9\sqrt3}
+ \left(\frac{\eta}{|a|}\right)^{5/3}.}
+\tag{10.17}
+\]
+
+## 10.4 Why the fixed-\(a\) curvature coefficient cannot usually be averaged — **proved**
+
+The coefficient in (10.16) contains \(|a|^{-1}\). For a nondegenerate Gaussian \(a\), its expectation is infinite. This is not a removable technicality.
+
+If \(C\) is independent of the coefficients forming
+\[
+L_{\rm vec}=\ell'+\sum_r\ell_rd_rK_r,
+\]
+put
+\[
+e=L_{\rm vec}/\|L_{\rm vec}\|,
+\qquad
+\delta=\frac{\eta}{\tau_C\|L_{\rm vec}\|}.
+\]
+For \(X=|N(0,1)|\), define
+\[
+F_0(\delta)=\mathbb E\frac{X^2}{(X+\delta)^2},
+\qquad
+F_2(\delta)=\mathbb E\frac{X^4}{(X+\delta)^2}.
+\]
+Gaussian orthogonal decomposition gives the exact identity
+\[
+\boxed{
+\mathbb E_C[CC^\top\psi_\eta(C\cdot L_{\rm vec})^2]
+=\tau_C^2[
+F_0(\delta)(I-ee^\top)+F_2(\delta)ee^\top].}
+\tag{10.18}
+\]
+
+Let \(c_0=\sqrt{2/\pi}\). For \(0<\delta\le1\),
+\[
+\boxed{
+|F_0(\delta)-1+2c_0\delta\log(1/\delta)|
+\le\left(2+\frac72c_0\right)\delta,}
+\tag{10.19}
+\]
+and for every \(\delta>0\),
+\[
+\boxed{
+0\le F_2(\delta)-1+2c_0\delta\le3\delta^2.}
+\tag{10.20}
+\]
+
+**Proof.** Write
+\[
+A_j=\mathbb E(X+\delta)^{-j}.
+\]
+Algebra gives
+\[
+F_0=1-2\delta A_1+\delta^2A_2.
+\]
+Splitting the folded-normal integral at \(1\), using
+\[
+|c_0e^{-x^2/2}-c_0|\le c_0x^2/2,
+\]
+gives
+\[
+|A_1-c_0\log(1/\delta)|\le1+\frac54c_0,
+\qquad
+A_2\le c_0/\delta.
+\]
+This proves (10.19). For \(T=\delta/(X+\delta)\),
+\[
+F_2-1+2c_0\delta
+=\delta^2\mathbb E[(1-T)(3-T)],
+\]
+which proves (10.20). ∎
+
+Thus transverse class directions have a logarithmic correction. In the coincident core, \(\delta\) is of order \(1/K\), and the correction involves \(K\log K\). Indeed,
+\[
+\boxed{
+\int_{\mathbb R}K_{\varepsilon,u}(s)\log K_{\varepsilon,u}(s)\,ds
+=
+\frac1{\sqrt u}
+[\log(1/\varepsilon)+6\log2-6].}
+\tag{10.21}
+\]
+This follows by scaling and then substituting \(x=\tan\theta\).
+
+A certified replacement that never averages a divergent coefficient is to choose any \(\delta_*>0\), apply (10.12) on
+\[
+E=\{|a|\ge\delta_*\},
+\]
+and retain \(I_2\) as the baseline on \(E^c\). For a nonnegative matrix weight \(W\),
+\[
+\begin{aligned}
+\mathbb E[W\mathcal Q_\varepsilon]
+={}&\mathbb E[WI_2]
+-\mathbb E[WkI_1\,1_E]\\
+&+h\mathbb E[Wp_0\mathcal I(a,b)U^{-1/2}1_E]
++\mathcal R,
+\end{aligned}
+\]
+with
+\[
+\boxed{
+\|\mathcal R\|_{\rm op}
+\le
+\mathbb E[\|W\|\,R_{\rm bound}\,1_E]
++\mathbb E[\|W\|I_2\,1_{E^c}].}
+\tag{10.22}
+\]
+Here \(R_{\rm bound}\) is exactly (10.13). The second term follows from
+\(0\le\mathcal Q_\varepsilon\le I_2\).
+
+This is directly usable for certified quadrature at the actual \(\varepsilon\).
+
+## 10.5 Gate curvature — **proved**
+
+For the literal held gate derivative and sign descent, define
+\[
+D_g=cD+16+c(16/3+4|\alpha|).
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+&\mathbb E_X[(\beta X)^2K_{\varepsilon,u}(\beta X)^2]\\
+&\quad=
+\frac{\pi c}{8\beta u^{3/2}}\sqrt\varepsilon
+-\frac{3\pi\alpha c}{8\beta^3u^{5/2}}\varepsilon^{3/2}
++R_g,
+\end{aligned}}
+\tag{10.23}
+\]
+\[
+\boxed{
+|R_g|\le
+D_g\frac{\varepsilon^2}{\beta^4u^3}.}
+\tag{10.24}
+\]
+Multiply by \((1-\beta)^2CC^\top\) and average.
+
+**Proof.** Use the same density Taylor expansion. The constant and quadratic terms use
+\[
+\int s^2K^2=\frac{\pi\sqrt\varepsilon}{8u^{3/2}},
+\qquad
+\int s^4K^2=\frac{3\pi\varepsilon^{3/2}}{8u^{5/2}}.
+\]
+For the central remainder,
+\[
+s^6K^2\le\varepsilon^2/u^3.
+\]
+The true-density and polynomial tails have respective constants
+\(16\), \(16c/3\), and \(4c|\alpha|\), giving (10.24). ∎
+
+The radial requirements are \(d_v>3\) for the leading coefficient, \(d_v>5\) for the next coefficient, and \(d_v>6\) for the displayed remainder.
+
+For the version with the gate derivative in training as well, Section 9.2 gives an especially simple general result:
+\[
+\boxed{
+\begin{aligned}
+&\int p_\beta(s)\gamma^2s^2K^2
+ \psi(B+Z\gamma sK)^2\,ds\\
+&\quad=
+\sqrt\varepsilon\,
+\frac{\gamma^2p_{\beta,0}}{u^{3/2}}
+\int_{\mathbb R}g(x)^2
+ \psi\!\left(B+\frac{Z\gamma}{\sqrt u}g(x)\right)^2dx
++R,
+\end{aligned}}
+\tag{10.25}
+\]
+\[
+\boxed{|R|\le
+\frac{4\gamma^2\omega_\beta}{27u^2}\,\varepsilon.}
+\tag{10.26}
+\]
+This follows from the same scaling and
+\[
+\sup_s s^4K^2=\frac{4\varepsilon}{27u^2}.
+\]
+
+---
+
+# 11. Low-dimensional exceptions
+
+## 11.1 \(d_k=1\) — **proved**
+
+Here \(s=\pm\beta\); there is no positive angular density at zero. Direct Taylor expansion gives
+\[
+\mathbb E_sK_{\varepsilon,u}(s)
+=\varepsilon u^{-3/2}M_3
+-\frac32\varepsilon^2u^{-5/2}M_5+R,
+\]
+\[
+|R|\le\frac{15}{8}\varepsilon^3u^{-7/2}M_7,
+\tag{11.1}
+\]
+and
+\[
+\mathbb E_sK_{\varepsilon,u}(s)^2
+=\varepsilon^2u^{-3}M_6
+-3\varepsilon^3u^{-4}M_8+\widetilde R,
+\]
+\[
+|\widetilde R|\le6\varepsilon^4u^{-5}M_{10}.
+\tag{11.2}
+\]
+These follow from Taylor’s theorem for \((1+x)^{-3/2}\) and \((1+x)^{-3}\) on \(x\ge0\).
+
+For example, with \(d_v>10\), the coincident identity self term can tend to zero at order \(\varepsilon^2\), rather than diverging.
+
+## 11.2 \(d_v=1\): even bounded-step gains can diverge — **proved**
+
+For \(d_k\ge2\), let
+\[
+A_1=2cM_1,\qquad
+E_1=\zeta w_dM_2,\qquad
+c_U=\lambda^{1/2}/\Gamma(1/2).
+\]
+From (2.3),
+\[
+|I_1(\varepsilon,u)-A_1u^{-1/2}|
+\le E_1\sqrt\varepsilon/u.
+\]
+For \(0<\varepsilon\le1\),
+\[
+\boxed{
+\left|
+\mathbb E_U I_1(\varepsilon,U)
+-A_1c_U\log(1/\varepsilon)
+\right|
+\le
+c_U\left[
+2+2E_1+
+A_1\left(\lambda+\frac{e^{-\lambda}}{\lambda}\right)
+\right].}
+\tag{11.3}
+\]
+
+**Proof.** Write \(u=\varepsilon w\) in the gamma integral. Below \(w=1\), bound the rescaled kernel by one, giving \(2\). Above one, isolate \(A_1w^{-1/2}\); the remainder integrates to at most \(2E_1\). Finally,
+\[
+\left|
+\int_1^\infty e^{-\lambda\varepsilon w}\frac{dw}{w}
+-\log(1/\varepsilon)
+\right|
+\le\lambda+e^{-\lambda}/\lambda,
+\]
+by splitting at \(1/\varepsilon\), using \(1-e^{-x}\le x\), and bounding the remaining tail. ∎
+
+Applying this to the positive-collinearity sign example in Section 5.1 gives a nonzero logarithmically divergent gain.
+
+For the squared kernel, put
+\[
+A_2=\frac{3\pi cM_1}{8},\qquad E_*=E_2M_3.
+\]
+The analogous calculation gives
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathbb E_U I_2(\varepsilon,U)
+-A_2c_U\varepsilon^{-1/2}\log(1/\varepsilon)
+\right|
+\le{}&
+c_U\left[
+2+E_*+
+A_2\left(\lambda+\frac{e^{-\lambda}}{\lambda}\right)
+\right]\varepsilon^{-1/2}.
+\end{aligned}}
+\tag{11.4}
+\]
+Thus the generic identity self divergence in this dimension has an extra logarithm.
+
+## 11.3 Low-dimensional gate curvature — **proved**
+
+For \(d_v=1\),
+\[
+\boxed{
+\varepsilon^{1/2}
+\mathbb E[s^2(1-\beta)^2K_{\varepsilon,U}(s)^2]
+\longrightarrow
+\frac{3\sqrt\pi}{8\sqrt2\,\sigma_v}
+\mathbb E[\beta(1-\beta)^2]\,
+\mathbb E|X|,}
+\tag{11.5}
+\]
+where
+\[
+\mathbb E|X|=\frac{2c}{d_k-1}.
+\]
+For \(d_v=2\),
+\[
+\boxed{
+\mathbb E[s^2(1-\beta)^2K_{\varepsilon,U}(s)^2]
+\longrightarrow
+\frac1{2\sigma_v^2}\mathbb E(1-\beta)^2.}
+\tag{11.6}
+\]
+
+**Proof.** For fixed nonzero \(s\), substitute \(u=\varepsilon t/s^2\):
+\[
+\begin{aligned}
+\mathbb E_U[s^2K^2]
+={}&
+\frac{\lambda^\nu}{\Gamma(\nu)}
+\varepsilon^{\nu-1}|s|^{2-2\nu}\\
+&\times
+\int_0^\infty
+\frac{t^{\nu-1}e^{-\lambda\varepsilon t/s^2}}{(1+t)^3}\,dt.
+\end{aligned}
+\]
+For \(\nu=1/2\) or \(1\), dominate by the beta integral
+\(B(\nu,3-\nu)\), and use dominated convergence. Substituting
+\(B(1/2,5/2)=3\pi/8\) and \(B(1,2)=1/2\) gives the results. ∎
+
+These are explicit counterexamples to a dimension-free \(\sqrt\varepsilon\) gate-curvature law.
+
+---
+
+# 12. Limits and the error at \(\varepsilon=10^{-6}\)
+
+## 12.1 Limits — **proved under the stated moment conditions**
+
+There is no limits table depending only on \((\psi,\text{case})\) under the original assumptions. The correct table in the conditional angular framework is:
+
+| Step and held relation | Limit, when the displayed moments are finite |
+|---|---|
+| Sign or damped, case (a) | \(\displaystyle \mathbb E\!\left[C d_H\frac{2p_{H0}}{\sqrt{U_H}}\psi(Z')\right]\) |
+| Sign or damped, case (b), \(a_1\ne0\) a.s. | \(\displaystyle \mathbb E\!\left[C d_H\frac{2p_{H0}}{\sqrt{U_H}}\operatorname{sign}(Z_1d_1)\right]\) |
+| Identity, case (a) | \(\mathsf M_0\), using the sum over all training positions in (8.17) |
+| Identity, case (b), \(\mathsf A\ne0\) | No finite vector limit; leading term \(\varepsilon^{-1/2}\mathsf A\) |
+| Identity, case (b), \(\mathsf A=0\), with the full expansion’s moments finite | \(\mathsf M_0\) |
+| Literal held-only gate derivative, with reflection symmetry | Exactly \(0\) for every \(\varepsilon\) |
+
+For bounded steps and \(d_k\ge2\), \(d_v>1\) suffices for existence of the first two limits under the usual bounded-multiplier conditional independence assumptions. This does **not** automatically suffice for an integrable \(\varepsilon^{1/3}\) coefficient or for the quantitative remainder.
+
+To justify limit existence without the stronger remainder moments, use (2.2) and radial monotonicity to bound
+\[
+\mathbb E_sK_{\varepsilon,U}(s)\le\frac{2P_\beta}{\sqrt U}.
+\]
+For coincidence, rescale \(s=\sqrt{\varepsilon/U_H}\,x\); the own-channel gradient tends to signed infinity for \(a_1\ne0\), while the bounded step is dominated by one. Dominated convergence then gives the table.
+
+## 12.2 Explicit bounded-step errors at \(10^{-6}\) — **proved**
+
+For case (a), define
+\[
+\mathcal D_a
+=\zeta\mathbb E[\|V\|\omega_H/U_H],
+\qquad
+\mathcal T_a
+=\mathbb E_{\Theta,N}[\|V\|A_H\mathcal T(\widetilde b)].
+\]
+Then
+\[
+\boxed{
+\left\|\mu_{10^{-6}}^{(a)}
+-\mu_0^{(a)}-0.01\,\Gamma_a\right\|
+\le
+10^{-3}\mathcal D_a
++10^{-16/5}\mathcal T_a.}
+\tag{12.1}
+\]
+Here \(10^{-16/5}\approx0.000630958\).
+
+Consequently, the certified error from using the limit alone is
+\[
+\boxed{
+\|\mu_{10^{-6}}^{(a)}-\mu_0^{(a)}\|
+\le
+0.01\|\Gamma_a\|
++10^{-3}\mathcal D_a
++10^{-16/5}\mathcal T_a.}
+\tag{12.2}
+\]
+
+For coincidence,
+\[
+\boxed{
+\left\|\mu_{10^{-6}}^{(b)}
+-\mu_0^{(b)}-0.01\,\Gamma_b\right\|
+\le
+10^{-5/2}\mathcal C_b
++10^{-3}\mathcal D_b
++10^{-6}\mathcal E_b.}
+\tag{12.3}
+\]
+Thus
+\[
+\boxed{
+\|\mu_{10^{-6}}^{(b)}-\mu_0^{(b)}\|
+\le
+0.01\|\Gamma_b\|
++10^{-5/2}\mathcal C_b
++10^{-3}\mathcal D_b
++10^{-6}\mathcal E_b.}
+\tag{12.4}
+\]
+
+These are parameter-dependent absolute errors, with every constant defined in (4.1), (4.12)–(4.14), and the gamma and gate moment formulas. A small numerical value of \(\varepsilon\) alone gives no universal small error.
+
+For the identity step, (8.19) becomes
+\[
+\boxed{
+\mu_{10^{-6}}^{\mathrm{id},(b)}
+=
+1000\,\mathsf A+\mathsf M_0
++10^{-3}\mathsf B
++(6\log10)10^{-6}\mathsf M_1
++\text{certified remainder}.}
+\tag{12.5}
+\]
+The self remainder is
+\[
+10^{-9}D_2\,
+\mathbb E[
+\|C\||Z_1d_Hd_1|\beta^{-5}U^{-5/2}],
+\]
+and the regular remainder is (8.20) with
+\[
+T_r=6\log10\,|B_r|+Q_r.
+\]
+
+## 12.3 What the scaling engine can certify — **proved**
+
+The appropriate rule is:
+
+1. Compute the relevant coefficient \(\Gamma\) from the explicit integral.
+2. Verify the weighted moment condition used by the selected remainder.
+3. Evaluate the finite-\(\varepsilon\) remainder bound.
+4. Use the limit only if
+   \[
+   \varepsilon^{1/3}\|\Gamma\|+\text{remainder}
+   \]
+   is below the requested absolute tolerance.
+
+If \(\Gamma\ne0\) and
+\[
+\|R_\varepsilon\|\le
+\frac12\varepsilon^{1/3}\|\Gamma\|,
+\]
+then the correction is rigorously bracketed:
+\[
+\frac12\varepsilon^{1/3}\|\Gamma\|
+\le
+\|\mu_\varepsilon-\mu_0\|
+\le
+\frac32\varepsilon^{1/3}\|\Gamma\|.
+\]
+
+If \(\Gamma=0\), the \(\varepsilon^{1/3}\) term is absent and the remainder theorem remains valid. If its coefficient moment diverges, the engine must retain actual-\(\varepsilon\) quadrature or use a different local analysis, such as the proved \(\varepsilon^{1/4}\) example above. For damped coincident curvature, the truncated formula (10.22) provides that certified alternative without assigning a finite value to a divergent inverse moment.

@@ -1,0 +1,1846 @@
+**A certificate that retains the averaging is possible.** It can use **one SVD per sample**, \(k\) derivative–vector products per sample to construct the range and coupling blocks, and matrix-free Lanczos on a Schur complement.
+
+There are three qualifications:
+
+- **Proved:** the proposed low-rank limit is correct, and holds for the **full operator**, not only its compression to \(\operatorname{range}(F)^\perp\).
+- **Proved:** neither rank \(31\) nor positive damping guarantees positivity. Below are rigorously enclosed indefinite examples, including one with rank \(31\), positive isotropic residual covariance, and any prescribed \(\varepsilon>0\). There are also open sets of **positive rank-2 examples**.
+- **Proved:** a Monte Carlo certificate has a stated failure probability. Ordinary positive Lanczos Ritz values do not constitute a certificate. I give a valid probabilistic lower bound, an alternative amenable to interval arithmetic, and a deterministic quadrature version.
+
+**Numerical operation-count illustration:** at \(m=n=1000,\ k=31\), \(1000\) samples and \(200\) Lanczos iterations require approximately
+\[
+1.848\times10^{15}
+\]
+floating-point operations, plus SVDs, pilot calculations, and validation overhead. Caching the sample operators through their SVDs uses approximately \(16\)–\(32\) GB. Whether \(1000\) samples suffice depends on the variance and the positivity margin; it cannot be inferred from \(m,n,k\) alone.
+
+All theorem statements below are **proved**. Numerical evaluations of formulas are marked separately. No empirical positivity assumption is used.
+
+---
+
+# 1. Exact derivative and a matrix-free representation
+
+Identify \(\mathbb R^{m\times n}\) with a Euclidean space \(\mathcal E\) of dimension \(d=mn\), with the Frobenius inner product. Operator norms below are induced by the Frobenius norm.
+
+Define the unnormalized singular-value polynomial
+\[
+\Psi(X)=U\operatorname{diag}(q(s_i(X)))V^\top.
+\]
+Since \(q\) is odd, \(\Psi\) is an ordinary matrix polynomial:
+\[
+q(t)=\sum_j c_jt^{2j+1}
+\quad\Longrightarrow\quad
+\Psi(X)=\sum_j c_jX(X^\top X)^j.
+\]
+
+For vectors in \(\mathcal E\), write
+\[
+a\otimes b:H\longmapsto a\langle b,H\rangle.
+\]
+
+## Theorem 1 — Exact symmetric response operator
+
+**Proved.** For \(G\ne0\), put
+\[
+r=\|G\|_F,\qquad s=r+\varepsilon,\qquad
+u=\frac G r,\qquad X=\frac G s,
+\]
+and
+\[
+T=D\Psi(X),\qquad v=TX.
+\]
+Then \(T\) is self-adjoint and
+\[
+\boxed{
+D\Phi_\varepsilon(G)=\frac{T-v\otimes u}{s},
+}
+\]
+so
+\[
+\boxed{
+H_\varepsilon(G):=\operatorname{sym}D\Phi_\varepsilon(G)
+=
+\frac{T-\frac12(v\otimes u+u\otimes v)}s.
+}
+\tag{1}
+\]
+
+**Proof.** The polynomial \(\Psi\) is the gradient of
+\[
+X\longmapsto
+\sum_j\frac{c_j}{2j+2}\operatorname{tr}\big((X^\top X)^{j+1}\big).
+\]
+Its derivative \(T\) is therefore self-adjoint. Direct differentiation gives
+\[
+D\left(\frac G{\|G\|+\varepsilon}\right)[H]
+=
+\frac{H-X\langle u,H\rangle}{s}.
+\]
+Applying \(D\Psi(X)\) proves the first formula; taking the adjoint proves the second. \(\square\)
+
+The rank-two correction in (1) is essential. In general, \(D\Phi_\varepsilon(G)\) is not self-adjoint.
+
+## Theorem 2 — One-SVD implementation
+
+**Proved.** Suppose \(m\ge n=h\); otherwise transpose. Take a full-column thin SVD
+\[
+X=U\operatorname{diag}(t_1,\ldots,t_h)V^\top,
+\]
+including zero singular values.
+
+For an input \(H\), define
+\[
+H_0=U^\top HV,\qquad
+H_s=\frac{H_0+H_0^\top}{2},\qquad
+H_a=\frac{H_0-H_0^\top}{2}.
+\]
+With continuous divided differences
+\[
+q[x,y]=
+\begin{cases}
+\dfrac{q(x)-q(y)}{x-y},&x\ne y,\\
+q'(x),&x=y,
+\end{cases}
+\]
+put
+\[
+D^s_{ij}=q[t_i,t_j],\qquad
+D^a_{ij}=q[t_i,-t_j].
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+TH={}&U(D^s\odot H_s+D^a\odot H_a)V^\top\\
+&+(I-UU^\top)HV
+  \operatorname{diag}\!\left(\frac{q(t_i)}{t_i}\right)V^\top ,
+\end{aligned}}
+\tag{2}
+\]
+where \(q(0)/0\) means \(q'(0)\).
+
+**Proof.** Apply the polynomial derivative formula to the symmetric dilation
+\[
+\mathscr S(X)=
+\begin{pmatrix}
+0&X\\X^\top&0
+\end{pmatrix}.
+\]
+In an eigenbasis of a symmetric matrix \(A\),
+\[
+Df(A)[K]_{ij}=f[\lambda_i,\lambda_j]K_{ij}.
+\]
+This follows by differentiating each monomial \(A^\ell\). Pairing the \(+t_i\) and \(-t_i\) eigenspaces of \(\mathscr S(X)\) gives (2). Polynomial continuity handles coincident and zero singular values. \(\square\)
+
+There is no need to expand the degree-\(3125\) polynomial:
+\[
+\boxed{
+q[x,y]=\prod_{j=0}^4p[p^{\circ j}(x),p^{\circ j}(y)],
+}
+\tag{3}
+\]
+where
+\[
+p[x,y]
+=a+b(x^2+xy+y^2)
++c(x^4+x^3y+x^2y^2+xy^3+y^4).
+\]
+The identity follows by telescoping divided differences, and remains valid at coincident nodes by continuity.
+
+### Exact single-sample spectral information
+
+**Proved.** In the SVD coordinates, \(u\) and \(v\) belong to the \(h\)-dimensional space of diagonal singular matrices. Therefore \(H_\varepsilon(G)\) acts diagonally on all other singular-coordinate modes:
+
+| Mode | Eigenvalue |
+|---|---:|
+| Symmetric off-diagonal \(i,j\) | \(q[t_i,t_j]/s\) |
+| Skew off-diagonal \(i,j\) | \(q[t_i,-t_j]/s\) |
+| Rectangular extra-row mode \(i\) | \(q(t_i)/(t_is)\) |
+
+On the diagonal singular subspace, its matrix is
+\[
+\boxed{
+\frac1s\left[
+\operatorname{diag}(q'(t_i))
+-\frac12(v_du_d^\top+u_dv_d^\top)
+\right],
+}
+\tag{4}
+\]
+where
+\[
+(u_d)_i=\frac{s_i(G)}r,\qquad
+(v_d)_i=t_iq'(t_i).
+\]
+
+Thus \(\|H_\varepsilon(G)-cI\|\) can be enclosed from \(O(h^2)\) scalar coefficients and an \(h\)-dimensional diagonal-plus-rank-two eigenproblem. It does **not** require forming a \(d\times d\) matrix.
+
+This fact makes the variance certificates below computable.
+
+---
+
+# 2. Explicit global constants
+
+The following constants are conservative, but entirely explicit:
+\[
+\begin{aligned}
+L&=1024,\\
+H_2&=4\,844\,928,\\
+H_3&=17\,486\,960\,128,\\
+C_2&=H_2+6L=4\,851\,072,\\
+C_3&=H_3+18H_2+24L=17\,574\,193\,408,\\
+C_\varepsilon&=H_2+L=4\,845\,952.
+\end{aligned}
+\tag{5}
+\]
+
+## Lemma 3 — Scalar polynomial bounds
+
+**Proved.** Let \(b_* =1203/1000\). Then
+\[
+p([-b_*,b_*])\subseteq[-b_*,b_*],
+\]
+and on this interval
+\[
+|p'|\le4,\qquad |p''|\le37,\qquad |p'''|\le148.
+\]
+Consequently, on \([-1,1]\),
+\[
+|q'|\le1024,\quad
+|q''|\le3\,229\,952,\quad
+|q'''|\le8\,743\,480\,064.
+\tag{6}
+\]
+
+**Proof.** First,
+\[
+4ac-b^2=\frac{2\,594\,691}{500\,000}>0,
+\]
+so \(p(t)/t=a+bt^2+ct^4>0\) for \(t\ne0\).
+
+For the upper bound on \(p\), split \([0,b_*]\) into four intervals.
+
+- On \([0,1/2]\), \(p'>0\), and
+  \[
+  p(1/2)=\frac{76087}{64000}<b_*.
+  \]
+- On \([1/2,3/4]\), \(p''<0\), so \(p\) lies below its tangent at \(111/200\). That tangent is decreasing, and its value at \(1/2\) is
+  \[
+  \frac{96207979553081}{80000000000000}<b_*.
+  \]
+- On \([3/4,1]\), \(p'<0\). Indeed, \(p'\), as a convex quadratic in \(t^2\), is bounded above by its negative endpoint values
+  \[
+  p'(3/4)=-\frac{716501}{512000},\qquad p'(1)=-\frac{723}{1000}.
+  \]
+- On \([1,b_*]\), \(p''>0\), so the maximum of \(p\) is at an endpoint. Here
+  \[
+  p(1)=\frac{701}{1000},\qquad
+  p(b_*)=\frac{1898042493580005309}{2000000000000000000}<b_*.
+  \]
+
+Oddness handles negative arguments.
+
+The convex quadratic \(p'\), viewed as a function of \(t^2\), has maximum at an endpoint:
+\[
+p'(0)<4,\qquad
+p'(b_*)=\frac{1594896063773903}{400000000000000}<4.
+\]
+Also \(p'+2>0\), because its quadratic discriminant is
+\[
+-\frac{1600441}{100000}<0.
+\]
+Thus \(|p'|\le4\).
+
+Since
+\[
+p''(t)=-28.65t+40.63t^3,
+\]
+its negative part has magnitude at most \(28.65b_*<37\); its positive part increases to
+\[
+p''(b_*)=\frac{3627057230901}{100000000000}<37.
+\]
+Finally,
+\[
+p'''(t)=-28.65+121.89t^2
+\]
+has absolute value below \(148\) at both extrema.
+
+For the compositions, use
+\[
+A_{j+1}=4A_j,\quad
+B_{j+1}=37A_j^2+4B_j,\quad
+D_{j+1}=148A_j^3+111A_jB_j+4D_j,
+\]
+starting at \((A_0,B_0,D_0)=(1,0,0)\). The resulting upper bounds are
+
+| \(j\) | \(A_j\) | \(B_j\) | \(D_j\) |
+|---:|---:|---:|---:|
+| 1 | 4 | 37 | 148 |
+| 2 | 16 | 740 | 26,492 |
+| 3 | 64 | 12,432 | 2,026,416 |
+| 4 | 256 | 201,280 | 135,219,904 |
+| 5 | 1,024 | 3,229,952 | 8,743,480,064 |
+
+These are the asserted bounds. \(\square\)
+
+## Lemma 4 — Matrix and normalized-map derivative bounds
+
+**Proved.** On \(\|X\|_F\le1\),
+\[
+\|D\Psi(X)\|\le L,\qquad
+\|D^2\Psi(X)\|\le H_2,\qquad
+\|D^3\Psi(X)\|\le H_3.
+\]
+For \(G\ne0\),
+\[
+\boxed{
+\|H_\varepsilon(G)\|
+\le\|D\Phi_\varepsilon(G)\|
+\le\frac L{r+\varepsilon},
+}
+\tag{7}
+\]
+\[
+\boxed{
+\|D^2\Phi_\varepsilon(G)\|
+\le\frac{C_2}{(r+\varepsilon)^2},
+\qquad
+\|D^3\Phi_\varepsilon(G)\|
+\le\frac{C_3}{r(r+\varepsilon)^2}.
+}
+\tag{8}
+\]
+Also
+\[
+\boxed{
+\|\partial_\varepsilon D\Phi_\varepsilon(G)\|
+\le\frac{C_\varepsilon}{(r+\varepsilon)^2}.
+}
+\tag{9}
+\]
+
+**Proof.** For a symmetric-matrix polynomial \(f\), differentiating monomials gives
+\[
+D^jf(A)[K_1,\ldots,K_j]_{i_0i_j}
+=
+\sum_{\pi\in S_j}\sum_{i_1,\ldots,i_{j-1}}
+f[\lambda_{i_0},\ldots,\lambda_{i_j}]
+\prod_{\ell=1}^j(K_{\pi(\ell)})_{i_{\ell-1}i_\ell}.
+\]
+The scalar divided difference is bounded by
+\(\sup|f^{(j)}|/j!\), as follows by integrating \(f^{(j)}\) over the standard simplex. Entrywise absolute values and
+\(\|AB\|_F\le\|A\|_F\|B\|_F\) then give
+\[
+\|D^jf(A)[K_1,\ldots,K_j]\|_F
+\le\sup|f^{(j)}|\prod_\ell\|K_\ell\|_F.
+\]
+Symmetric dilation multiplies the \(j\)-th derivative bound by \(2^{(j-1)/2}\). Use \(\sqrt2<3/2\) and (6).
+
+For \(N_\varepsilon(G)=G/(r+\varepsilon)\), write \(u=G/r\). Then
+\[
+DN_\varepsilon
+=\frac1{r+\varepsilon}I-\frac r{(r+\varepsilon)^2}u\otimes u.
+\]
+Its eigenvalues are \(1/(r+\varepsilon)\) on \(u^\perp\) and
+\(\varepsilon/(r+\varepsilon)^2\) along \(u\). This proves
+\(\|DN_\varepsilon\|\le1/(r+\varepsilon)\).
+
+For unit \(h,k\), direct differentiation gives
+\[
+\begin{aligned}
+D^2N_\varepsilon[h,k]
+={}&-\frac{
+h\langle u,k\rangle+k\langle u,h\rangle+u\langle h,k\rangle
+}{(r+\varepsilon)^2}\\
+&+u\langle u,h\rangle\langle u,k\rangle
+\left(\frac1{(r+\varepsilon)^2}
++\frac{2r}{(r+\varepsilon)^3}\right).
+\end{aligned}
+\]
+Hence
+\[
+\|D^2N_\varepsilon\|\le\frac6{(r+\varepsilon)^2}.
+\]
+Differentiating the first line contributes at most
+\[
+\frac3{r(r+\varepsilon)^2}+\frac6{(r+\varepsilon)^3},
+\]
+and differentiating the second contributes at most
+\[
+\frac9{r(r+\varepsilon)^2}+\frac6{(r+\varepsilon)^3}.
+\]
+Thus
+\[
+\|D^3N_\varepsilon\|\le\frac{24}{r(r+\varepsilon)^2}.
+\]
+The second- and third-order chain rules give (7)–(8).
+
+Finally,
+\[
+\|\partial_\varepsilon N_\varepsilon\|
+=\frac r{(r+\varepsilon)^2},\qquad
+\|\partial_\varepsilon DN_\varepsilon\|
+\le\frac1{(r+\varepsilon)^2}.
+\]
+The chain rule gives (9). \(\square\)
+
+These bounds are dimension-independent. In particular, the subsequent error bounds do not conceal a factor \(mn\).
+
+---
+
+# 3. The low-rank limit is an exact theorem
+
+Let \(F:\mathbb R^k\to\mathcal E\) have rank \(k\), and write
+\[
+\sigma=s_{\min}(F)>0.
+\]
+For \(0<p<k\), define
+\[
+c_{k,p}
+=
+\mathbb E\chi_k^{-p}
+=
+2^{-p/2}\frac{\Gamma((k-p)/2)}{\Gamma(k/2)}.
+\tag{10}
+\]
+In particular,
+\[
+c_{k,2}=\frac1{k-2},\qquad c_{2,1}=\sqrt{\frac\pi2}.
+\]
+
+## Lemma 5 — Uniform shifted inverse moments
+
+**Proved.** If \(X\) is centered Gaussian with covariance \(\Sigma\succeq FF^\top\), then for every deterministic \(\mu\) and \(0<p<k\),
+\[
+\boxed{
+\mathbb E\|X+\mu\|^{-p}\le\sigma^{-p}c_{k,p}.
+}
+\tag{11}
+\]
+
+**Proof.** Project onto \(\operatorname{range}(F)\). The projected Gaussian has covariance \(C\succeq\sigma^2I_k\). Completing the square gives
+\[
+\mathbb E e^{-t\|Y+a\|^2}
+=
+\det(I+2tC)^{-1/2}
+e^{-ta^\top(I+2tC)^{-1}a}
+\le(1+2t\sigma^2)^{-k/2}.
+\]
+Integrate against \(t^{p/2-1}/\Gamma(p/2)\), using
+\[
+x^{-p/2}
+=
+\frac1{\Gamma(p/2)}
+\int_0^\infty t^{p/2-1}e^{-tx}\,dt.
+\]
+Projection can only decrease the norm. The remaining integral equals
+\(\sigma^{-p}c_{k,p}\). \(\square\)
+
+## Theorem 6 — Susceptibility and the singular-covariance limit
+
+**Proved.** If \(k\ge2\), then for every \(\varepsilon\ge0\),
+\[
+\boxed{
+J_{\Sigma,\varepsilon}
+=\mathbb E D\Phi_\varepsilon(G),
+\qquad
+\operatorname{sym}J_{\Sigma,\varepsilon}
+=\mathbb E H_\varepsilon(G),
+}
+\tag{12}
+\]
+whenever \(\Sigma\succeq FF^\top\).
+
+At \(\lambda=0,\varepsilon=0\),
+\[
+\boxed{
+J_{FF^\top,0}
+=
+c_{k,1}\,
+\mathbb E_{w\sim S^{k-1}}D\Phi_0(Fw).
+}
+\tag{13}
+\]
+
+For every fixed \(V\succeq0\),
+\[
+\boxed{
+J_{FF^\top+\delta V,\varepsilon}
+\longrightarrow J_{FF^\top,\varepsilon}
+\quad\text{in operator norm as }\delta\downarrow0.
+}
+\tag{14}
+\]
+
+Consequently, your conjectured perpendicular-block limit is true.
+
+**Proof.** Choose \(p\in(1,k)\). Equations (7) and (11) show that
+\(D\Phi_\varepsilon(G+\mu)\) has uniformly bounded \(p\)-th moments as \(\mu\) varies. This family is uniformly integrable.
+
+The derivative is continuous away from zero, and the Gaussian has no atom there. Therefore its expectation is continuous in \(\mu\). The fundamental theorem of calculus along \(G+t\mu\), followed by Fubini, proves differentiation under expectation. A segment hitting zero is a null event because the Gaussian support has dimension at least two.
+
+Write a standard \(k\)-dimensional Gaussian as \(Z=Rw\), where \(R\sim\chi_k\) and \(w\) is independent and uniform on the sphere. Co-scaling gives
+\[
+D\Phi_\varepsilon(RA)=R^{-1}D\Phi_{\varepsilon/R}(A).
+\]
+At zero damping this separates into (13).
+
+For (14), couple
+\[
+G_\delta=FZ+\sqrt\delta\,V^{1/2}\xi.
+\]
+Then \(G_\delta\to FZ\) almost surely. The same \(p\)-moment bound gives uniform integrability, so
+\[
+\mathbb E\|D\Phi_\varepsilon(G_\delta)-D\Phi_\varepsilon(FZ)\|
+\longrightarrow0.
+\]
+This implies operator-norm convergence. \(\square\)
+
+### Why \(k\ge2\) is sharp at zero damping
+
+**Proved counterexample.** Take a \(2\times1\) matrix, \(G=(Z,0)\), \(Z\sim N(0,1)\). Then
+\[
+\Phi_0(x)=q(1)\frac x{\|x\|}.
+\]
+For a perpendicular mean shift,
+\[
+\frac{\mathbb E[\Phi_0(Z,t)]_2}{t}
+=q(1)\mathbb E(Z^2+t^2)^{-1/2}\longrightarrow+\infty.
+\]
+Indeed, restricting the integral to \(t<|Z|<1\) gives a positive constant times \(\log(1/t)\). Thus a finite full susceptibility need not exist at rank one.
+
+For \(\varepsilon>0\), differentiation under expectation is valid at every covariance rank because the derivative is bounded by \(L/\varepsilon\). The certificates below use sharper bounds.
+
+---
+
+# 4. Two estimators that retain the average
+
+Let
+\[
+M=\operatorname{sym}J_{\Sigma,\varepsilon}.
+\]
+
+## 4.1 Exact radial integration for low-rank covariance
+
+**Proved.** For \(\Sigma=FF^\top\), define
+\[
+\mathcal H_\varepsilon(w)
+=
+\mathbb E_{R\sim\chi_k}H_\varepsilon(RFw).
+\tag{15}
+\]
+Then
+\[
+M=\mathbb E_w\mathcal H_\varepsilon(w).
+\]
+At zero damping,
+\[
+\boxed{
+\mathcal H_0(w)=c_{k,1}H_0(Fw).
+}
+\tag{16}
+\]
+For \(k\ge2\),
+\[
+\boxed{
+\|\mathcal H_\varepsilon(w)\|
+\le B_{\rm ray}:=\frac{Lc_{k,1}}{\sigma}.
+}
+\tag{17}
+\]
+
+**Proof.** The identity is Gaussian polar decomposition. For the bound,
+\[
+\|H_\varepsilon(RFw)\|
+\le\frac L{R\|Fw\|+\varepsilon}
+\le\frac L{\sigma R}.
+\]
+Integrate. \(\square\)
+
+This removes the small-radius variance problem even at \(k=2\): the ray estimator is bounded although the raw zero-damping derivative can have infinite second moment.
+
+### The perpendicular block
+
+Let \(Q:\mathbb R^k\to\mathcal E\) have orthonormal columns spanning \(\operatorname{range}(F)\), and
+\[
+\Pi=I-QQ^\top.
+\]
+
+**Proved.** At every low-rank sample \(G=Fz\), \(\Pi u=0\), so (1) gives
+\[
+\boxed{
+\Pi H_\varepsilon(G)\Pi
+=\frac{\Pi D\Psi(G/(\|G\|+\varepsilon))\Pi}
+{\|G\|+\varepsilon}.
+}
+\tag{18}
+\]
+This is an exact compression. No pointwise lower bound has replaced the average.
+
+The range block and coupling require just the \(k\) actions
+\[
+\mathcal H_\varepsilon(w)Q_j.
+\]
+
+### Explicit radial quadrature bias
+
+**Proved.** Fix \(w\), put \(u_w=\|Fw\|\), and truncate the radial integral to \([a,b]\), \(0<a<b\). Partition this interval into \(I_j=[\ell_j,r_j]\), use its midpoint \(r_j^*\), and use exact weights
+\[
+\omega_j=\Pr\{\chi_k\in I_j\}.
+\]
+Then
+\[
+\begin{aligned}
+\Big\|\mathcal H_\varepsilon(w)
+-\sum_j\omega_jH_\varepsilon(r_j^*Fw)\Big\|
+\le{}&
+\frac L{u_w}
+\left(
+\mathbb E[\chi_k^{-1};\chi_k<a]
++\mathbb E[\chi_k^{-1};\chi_k>b]
+\right)\\
+&+\frac{C_2}{u_w}
+\sum_j\omega_j\frac{r_j-\ell_j}{2\ell_j^2}.
+\end{aligned}
+\tag{19}
+\]
+Replacing \(u_w\) by \(\sigma\) makes the bound uniform over the sphere.
+
+**Proof.** The tails use (7). On an interval,
+\[
+\left\|\frac d{dr}H_\varepsilon(rFw)\right\|
+\le
+\frac{C_2\|Fw\|}{(r\|Fw\|+\varepsilon)^2}
+\le\frac{C_2}{u_wr^2}.
+\]
+Integrate the midpoint error. \(\square\)
+
+All scalar quantities in (19) are incomplete-gamma integrals with known arguments.
+
+All radial evaluations reuse the SVD of \(Fw\). Only the scalar singular-value coefficients change.
+
+### A finite exact radial quadrature observation
+
+**Proved.** For fixed \(w\) and \(\varepsilon>0\), set
+\[
+\alpha=\frac{R\|Fw\|}{R\|Fw\|+\varepsilon}.
+\]
+As a function of \(\alpha\), \(H_\varepsilon(RFw)\) is an operator-valued polynomial of degree at most \(3126\), divided by \(\varepsilon\).
+
+Indeed, \(D\Psi(\alpha u)\) has degree at most \(3124\), while
+\[
+H_\varepsilon(RFw)
+=
+\frac{1-\alpha}{\varepsilon}
+\operatorname{sym}\!\left[
+D\Psi(\alpha u)(I-\alpha u\otimes u)
+\right].
+\]
+Therefore a \(1564\)-node Gaussian quadrature for the scalar law of \(\alpha\) integrates it exactly.
+
+For completeness, the quadrature exists because this law has positive density on \((0,1)\): its moment Gram matrices are positive definite. The degree-\(1564\) orthogonal polynomial has \(1564\) simple roots in that interval. Dividing any polynomial of degree at most \(3127\) by this orthogonal polynomial proves quadrature exactness. The weights are positive because each equals the integral of the square of its Lagrange basis polynomial.
+
+This is an exact finite reduction, not a claim that constructing a high-order moment quadrature is always the cheapest implementation. Validated evaluation of (19) is another route.
+
+## 4.2 Full-covariance sampling with a small-radius cutoff
+
+This route applies directly to
+\[
+G=FZ+\sqrt\lambda\,P\xi.
+\]
+It does not require \(\lambda\) to be small.
+
+Choose \(\tau>0\), and set
+\[
+Y(G)=H_\varepsilon(G)\mathbf1_{\{\|G\|\ge\tau\}},
+\qquad
+B_\tau=\frac L{\tau+\varepsilon}.
+\tag{20}
+\]
+
+## Theorem 7 — Explicit cutoff bias and variance
+
+**Proved.** Suppose \(\Sigma\succeq FF^\top\), \(\sigma=s_{\min}(F)>0\). Then
+\[
+\|Y\|\le B_\tau.
+\]
+
+For \(k>1\),
+\[
+\boxed{
+\begin{aligned}
+\beta_\tau
+&:=\|M-\mathbb EY\|\\
+&\le
+\frac L{\sigma\,2^{k/2-1}\Gamma(k/2)}
+\int_0^{\tau/\sigma}
+\frac{z^{k-1}e^{-z^2/2}}{z+\varepsilon/\sigma}\,dz\\
+&\le
+\frac{L\tau^{k-1}}
+{\sigma^k2^{k/2-1}\Gamma(k/2)(k-1)}.
+\end{aligned}}
+\tag{21}
+\]
+For \(\varepsilon>0\), also
+\[
+\beta_\tau\le
+\frac{L\tau^k}
+{\varepsilon\sigma^k2^{k/2}\Gamma(k/2+1)}.
+\tag{22}
+\]
+
+The centered operator variance satisfies
+\[
+\boxed{
+\left\|\mathbb E(Y-\mathbb EY)^2\right\|
+\le
+L^2\mathbb E\frac1{(\max(\sigma\chi_k,\tau)+\varepsilon)^2}.
+}
+\tag{23}
+\]
+For \(k>2\), a simpler bound is
+\[
+\boxed{
+v_{\rm det}=\frac{L^2}{\sigma^2(k-2)}.
+}
+\tag{24}
+\]
+
+For \(k=2\), \(\tau/\sigma\le1\),
+\[
+\boxed{
+v_{\rm det}
+\le\frac{L^2}{\sigma^2}
+\left(
+\frac12+\log\frac{\sigma}{\tau}+e^{-1/2}
+\right).
+}
+\tag{25}
+\]
+
+**Proof.** The largest \(k\) eigenvalues of \(\Sigma\) are at least \(\sigma^2\). Diagonalizing \(\Sigma\) gives a coupling such that
+\[
+\|G\|^2\ge\sigma^2\sum_{j=1}^kZ_j^2.
+\tag{26}
+\]
+The function
+\[
+r\longmapsto\frac{\mathbf1_{\{r<\tau\}}}{r+\varepsilon}
+\]
+is decreasing. Equations (7) and (26), followed by insertion of the \(\chi_k\) density, prove the first inequality in (21). Replacing the exponential by \(1\) and the denominator by \(z\) proves its second inequality. Replacing the denominator by \(\varepsilon/\sigma\) gives (22).
+
+For variance,
+\[
+\mathbb E(Y-\mathbb EY)^2
+=\mathbb EY^2-(\mathbb EY)^2
+\preceq \mathbb E\|Y\|^2I.
+\]
+Pointwise,
+\[
+\|Y\|\le\frac L{\max(\|G\|,\tau)+\varepsilon}.
+\]
+Use (26) and monotonicity to obtain (23). Equation (24) follows from
+\(\mathbb E\chi_k^{-2}=1/(k-2)\).
+
+For \(k=2\), put \(a=\tau/\sigma\le1\). Then
+\[
+\begin{aligned}
+\mathbb E\min(a^{-2},\chi_2^{-2})
+&=a^{-2}\int_0^a ze^{-z^2/2}\,dz
++\int_a^\infty z^{-1}e^{-z^2/2}\,dz\\
+&\le\frac12+\log(1/a)+e^{-1/2}.
+\end{aligned}
+\]
+This proves (25). \(\square\)
+
+The integral versions of (21) and (23) also work for \(k=1,\varepsilon>0\). If the covariance is zero, \(J_{\Sigma,\varepsilon}=a^5I/\varepsilon\).
+
+**The relevant distinction is that the variance scales with inverse Gaussian-radius moments, not with \(\varepsilon^{-2}\).**
+
+---
+
+# 5. Explicit bias for dropping the residual covariance or changing damping
+
+These bounds let the engine choose between the low-rank ray calculation and the full-covariance calculation.
+
+## Theorem 8 — Covariance perturbation bound
+
+**Proved.** Let \(V\succeq0\). For \(k\ge2,\varepsilon>0\),
+\[
+\boxed{
+\|J_{FF^\top+V,\varepsilon}-J_{FF^\top,\varepsilon}\|
+\le
+\frac{C_3\operatorname{tr}V}{2}
+\mathbb E\frac1{\sigma\chi_k(\sigma\chi_k+\varepsilon)^2}.
+}
+\tag{27}
+\]
+At zero damping, for \(k\ge4\),
+\[
+\boxed{
+\|J_{FF^\top+V,0}-J_{FF^\top,0}\|
+\le
+\frac{C_3\operatorname{tr}V}{2\sigma^3}c_{k,3}.
+}
+\tag{28}
+\]
+For \(k=2,\varepsilon>0\), (27) implies
+\[
+\boxed{
+\|J_{FF^\top+V,\varepsilon}-J_{FF^\top,\varepsilon}\|
+\le
+\frac{C_3\operatorname{tr}V}{2\sigma^2\varepsilon}.
+}
+\tag{29}
+\]
+
+For \(V=\lambda P\), substitute \(\operatorname{tr}V=\lambda\operatorname{rank}P\).
+
+**Proof.** Let \(X_t\sim N(0,FF^\top+tV)\). The Gaussian heat identity gives
+\[
+\frac d{dt}\mathbb E D\Phi_\varepsilon(X_t)
+=
+\frac12\mathbb E
+\sum_jv_jD^3\Phi_\varepsilon(X_t)[\,\cdot,e_j,e_j],
+\]
+where \(V=\sum_jv_je_je_j^\top\). Thus its norm is at most
+\[
+\frac{C_3\operatorname{tr}V}{2}
+\mathbb E\frac1{\|X_t\|(\|X_t\|+\varepsilon)^2}.
+\]
+The integrand is decreasing in the radius. Equation (26), or Lemma 5 at zero damping, gives the asserted uniform bound. Integrate over \(t\in[0,1]\).
+
+Here is a justification of the heat identity at the origin. For fixed \(t>0\), let the Gaussian support dimension be \(r_0\), its density maximum be \(M_t\), and its covariance on that support be \(C_t\). Integrate by parts outside a ball of radius \(\eta\). The inner boundary terms are bounded by
+\[
+M_t\operatorname{tr}V\,|S^{r_0-1}|
+\left[
+\frac{C_2\eta^{r_0-1}}{(\eta+\varepsilon)^2}
++
+\frac{L\|C_t^{-1}\|\eta^{r_0}}{\eta+\varepsilon}
+\right].
+\]
+They tend to zero for \(\varepsilon>0,r_0\ge2\), or for \(\varepsilon=0,r_0\ge4\). Gaussian decay removes the outer boundary. Theorem 6 supplies continuity at \(t=0\).
+
+Finally, when \(k=2\),
+\[
+\begin{aligned}
+\mathbb E\frac1{\sigma\chi_2(\sigma\chi_2+\varepsilon)^2}
+&=\frac1\sigma\int_0^\infty
+\frac{e^{-z^2/2}}{(\sigma z+\varepsilon)^2}\,dz\\
+&\le\frac1{\sigma^2\varepsilon}.
+\end{aligned}
+\]
+This proves (29). \(\square\)
+
+These conservative perturbation bounds can be too large. That does not invalidate the certificate: it means the engine must sample the full covariance rather than drop \(V\).
+
+## Theorem 9 — Damping bias
+
+**Proved.** Pointwise,
+\[
+\boxed{
+\|D\Phi_\varepsilon(G)-D\Phi_0(G)\|
+\le
+\min\left\{
+\frac{2L}{r},
+\frac{C_\varepsilon\varepsilon}{r(r+\varepsilon)}
+\right\}.
+}
+\tag{30}
+\]
+Consequently, if \(\Sigma\succeq FF^\top\) and \(k\ge3\),
+\[
+\boxed{
+\|J_{\Sigma,\varepsilon}-J_{\Sigma,0}\|
+\le
+\frac{C_\varepsilon\varepsilon}{\sigma^2(k-2)}.
+}
+\tag{31}
+\]
+For \(k=2\) and \(0<\varepsilon\le\sigma\),
+\[
+\boxed{
+\|J_{\Sigma,\varepsilon}-J_{\Sigma,0}\|
+\le
+\frac{\varepsilon}{\sigma^2}
+\left[
+2L+C_\varepsilon
+\left(\log\frac{\sigma}{\varepsilon}+e^{-1/2}\right)
+\right].
+}
+\tag{32}
+\]
+
+**Proof.** Integrate (9) in \(\varepsilon\):
+\[
+\int_0^\varepsilon\frac{C_\varepsilon}{(r+t)^2}\,dt
+=
+\frac{C_\varepsilon\varepsilon}{r(r+\varepsilon)}.
+\]
+Adding the individual derivative bounds gives the other branch of (30).
+
+For \(k\ge3\), average \(C_\varepsilon\varepsilon/r^2\) and apply Lemma 5.
+
+For \(k=2\), the minimum in (30) is decreasing in \(r\), so use the \(\sigma\chi_2\) lower bound. Split the integral at \(z=\varepsilon/\sigma\). The lower interval contributes at most \(2L\varepsilon/\sigma^2\). For the upper interval,
+\[
+\int_{\varepsilon/\sigma}^\infty z^{-1}e^{-z^2/2}\,dz
+\le
+\log(\sigma/\varepsilon)+e^{-1/2}.
+\]
+This proves (32). \(\square\)
+
+These bounds give a certified change in susceptibility. They do not assert monotonicity in damping.
+
+---
+
+# 6. Variance-based concentration with a computable variance bound
+
+The following theorem applies to either:
+
+- the ray estimator \(Y=\mathcal H_\varepsilon(w)\); or
+- the cutoff estimator (20).
+
+Suppose
+\[
+\|Y\|\le B,\qquad
+\mathbb E(Y-\mathbb EY)^2\preceq vI,
+\]
+and let
+\[
+\widehat M=\frac1N\sum_{i=1}^NY_i.
+\]
+
+## Theorem 10 — Matrix Bernstein bound
+
+**Proved.** With
+\[
+x=\log\frac{2d}{\eta_m},
+\]
+one has, with probability at least \(1-\eta_m\),
+\[
+\boxed{
+\|\widehat M-\mathbb EY\|
+\le
+\rho:=
+\sqrt{\frac{2vx}{N}}+\frac{2Bx}{3N}.
+}
+\tag{33}
+\]
+
+**Proof.** Put \(Z=Y-\mathbb EY\), so \(\|Z\|\le R:=2B\). For \(j\ge2\),
+\[
+Z^j\preceq R^{j-2}Z^2,
+\qquad
+j!\ge2\cdot3^{j-2}.
+\]
+Therefore, for \(0\le\theta<3/R\),
+\[
+\mathbb Ee^{\theta Z}
+\preceq
+I+\frac{\theta^2\mathbb EZ^2}{2(1-\theta R/3)}
+\preceq
+\exp\!\left(\frac{\theta^2v}{2(1-\theta R/3)}\right)I.
+\tag{34}
+\]
+
+The finite-dimensional Golden–Thompson inequality and independence imply inductively
+\[
+\mathbb E\operatorname{tr}e^{\theta\sum_i Z_i}
+\le
+d\exp\!\left(\frac{N\theta^2v}{2(1-\theta R/3)}\right).
+\tag{35}
+\]
+Golden–Thompson is the standard background trace inequality used here; its statement and the corresponding matrix Laplace-transform method are given in Tropp’s treatment. [tropp.caltech.edu](https://tropp.caltech.edu/papers/Tro11-User-Friendly-preprint.pdf?utm_source=chatgpt.com)
+
+For \(v>0\), set
+\[
+a=\sqrt{\frac{2x}{Nv}},\qquad
+\theta=\frac a{1+(R/3)a}.
+\]
+Markov’s inequality applied to (35) gives
+\[
+\Pr\left\{
+\lambda_{\max}\Big(\sum_iZ_i\Big)
+\ge\sqrt{2Nvx}+\frac R3x
+\right\}
+\le de^{-x}.
+\]
+Apply the same argument to \(-Z_i\), take a union bound, and divide by \(N\). If \(v=0\), then \(Z=0\) almost surely. \(\square\)
+
+A sufficient sample size for \(\rho\le\zeta\) is
+\[
+\boxed{
+N\ge
+\max\left\{
+\frac{8vx}{\zeta^2},
+\frac{4Bx}{3\zeta}
+\right\}.
+}
+\tag{36}
+\]
+
+This is a variance-based bound. Its range term uses \(B_{\rm ray}\) or \(B_\tau\), not \(L/\varepsilon\).
+
+## Theorem 11 — A scalar pilot variance certificate
+
+**Proved.** Choose \(c\in\mathbb R\) independently of the pilot samples. Let
+\[
+W=\|Y-cI\|^2,\qquad D=(B+|c|)^2.
+\]
+One may replace \(W\) by any computable upper bound on \(\|Y-cI\|^2\) in \([0,D]\).
+
+Take \(M_v\) independent pilot samples, let \(\overline W\) be their average, and put
+\[
+b_v=\frac{D\log(1/\eta_v)}{M_v}.
+\]
+With probability at least \(1-\eta_v\),
+\[
+\boxed{
+v\le v_{\rm pilot}:=
+\left(
+\sqrt{\frac{b_v}{2}}
++\sqrt{\overline W+\frac{5b_v}{6}}
+\right)^2.
+}
+\tag{37}
+\]
+Thus use
+\[
+v=\min(v_{\rm det},v_{\rm pilot}).
+\]
+
+**Proof.** With \(\mu=\mathbb EW\),
+\[
+\mathbb E(Y-\mathbb EY)^2
+=
+\mathbb E(Y-cI)^2-(\mathbb EY-cI)^2
+\preceq\mu I.
+\]
+Since \(0\le W\le D\),
+\[
+\operatorname{Var}(W)\le\mathbb EW^2\le D\mu.
+\]
+The scalar version of the Bernstein argument gives
+\[
+\mu-\overline W
+\le\sqrt{2b_v\mu}+b_v/3
+\]
+except on probability \(\eta_v\). Solve this quadratic inequality in \(\sqrt\mu\) to obtain (37). \(\square\)
+
+The single-sample norm computation in (4) makes \(W\) available without a \(d\times d\) matrix. A separate tuning sample may choose \(c\); the variance pilot and main sample must then be fresh, or the selection must be covered by a union bound.
+
+### A sharper operator-variance option
+
+**Proved.** Instead of averaging scalar norms, choose a fixed self-adjoint center \(T_0\), form
+\[
+W_i=(Y_i-T_0)^2,
+\qquad 0\preceq W_i\preceq DI,
+\]
+and obtain a certified upper bound
+\[
+u\ge\lambda_{\max}\left(\frac1{M_v}\sum_iW_i\right).
+\]
+Then, with \(b_v=D\log(2d/\eta_v)/M_v\),
+\[
+\boxed{
+v\le
+\left(\sqrt{b_v/2}+\sqrt{u+5b_v/6}\right)^2
+}
+\tag{38}
+\]
+with the stated matrix-concentration probability, plus any failure probability used to certify \(u\).
+
+**Proof.** Put \(\mu=\|\mathbb EW_i\|\). Since \(W_i^2\preceq DW_i\), its centered variance is bounded by \(D\mu I\), and its centered norm is at most \(D\). Theorem 10 gives
+\[
+\mu\le u+\sqrt{2b_v\mu}+b_v/3.
+\]
+Solve the same quadratic. Finally,
+\[
+\mathbb E(Y-\mathbb EY)^2
+\preceq\mathbb E(Y-T_0)^2.
+\]
+\(\square\)
+
+This version retains the operator variance. It requires two sample-operator applications per \(W_i\) application. A largest Ritz value alone is not a certified upper bound for \(u\).
+
+---
+
+# 7. The positivity certificate, including coupling
+
+Suppose all deterministic biases have been bounded by \(\beta\). This may include cutoff bias, residual-covariance bias, radial quadrature bias, and covariance-model uncertainty.
+
+Let \(e_{\rm num}\) be a validated operator error for the numerical representation of the empirical average. Set
+\[
+\delta=\beta+\rho+e_{\rm num}.
+\tag{39}
+\]
+On the concentration event,
+\[
+M\succeq\widehat M-\delta I.
+\]
+
+Define
+\[
+\widehat A=Q^\top\widehat M Q,\qquad
+\widehat C=\Pi\widehat M Q,\qquad
+\widehat D=\Pi\widehat M\Pi.
+\]
+Let
+\[
+A_\delta=\widehat A-\delta I_k,
+\]
+and, acting on \(\operatorname{range}(\Pi)\),
+\[
+\boxed{
+S_\delta
+=
+\widehat D-\delta\Pi
+-\widehat C A_\delta^{-1}\widehat C^\top.
+}
+\tag{40}
+\]
+
+## Theorem 12 — Averaging-preserving Schur certificate
+
+**Proved.** Suppose verified bounds give
+\[
+A_\delta\succeq aI_k,\qquad
+S_\delta\succeq s\Pi,\qquad
+\|\widehat C\|\le b_C,
+\]
+where \(a,s>0\). Then
+\[
+\boxed{
+\lambda_{\min}(M)
+\ge
+\frac{\min(a,s)}{(1+b_C/a)^2}>0.
+}
+\tag{41}
+\]
+
+**Proof.** In the decomposition
+\(\operatorname{range}(Q)\oplus\operatorname{range}(\Pi)\),
+\[
+\widehat M-\delta I
+=
+\begin{pmatrix}
+A_\delta&\widehat C^\top\\
+\widehat C&\widehat D-\delta\Pi
+\end{pmatrix}.
+\]
+For \(x,y\) in the corresponding spaces,
+\[
+\begin{aligned}
+&\left\langle
+\binom xy,(\widehat M-\delta I)\binom xy
+\right\rangle\\
+&\quad=
+\langle x+A_\delta^{-1}\widehat C^\top y,
+A_\delta(x+A_\delta^{-1}\widehat C^\top y)\rangle
++\langle y,S_\delta y\rangle\\
+&\quad\ge
+\min(a,s)
+\left(
+\|x+A_\delta^{-1}\widehat C^\top y\|^2+\|y\|^2
+\right).
+\end{aligned}
+\]
+The inverse of the triangular change of variables has norm at most
+\(1+b_C/a\). Combine this with \(M\succeq\widehat M-\delta I\). \(\square\)
+
+This retains the actual averaged coupling. It is stronger than replacing it by the scalar condition \(ac>b_C^2\).
+
+### Separate block errors can improve the certificate
+
+**Proved.** Suppose instead that the three block errors are bounded by
+\[
+\|A-\widehat A\|\le e_A,\qquad
+\|C-\widehat C\|\le e_C,\qquad
+\|D-\widehat D\|\le e_D.
+\]
+For every \(\gamma>0\),
+\[
+M\succeq
+\begin{pmatrix}
+\widehat A-(e_A+\gamma)I&
+\widehat C^\top\\
+\widehat C&
+\widehat D-(e_D+e_C^2/\gamma)\Pi
+\end{pmatrix}.
+\tag{42}
+\]
+Apply the same Schur test to this matrix.
+
+**Proof.** The cross-error quadratic form is bounded below by
+\[
+-2e_C\|x\|\|y\|
+\ge-\gamma\|x\|^2-\frac{e_C^2}{\gamma}\|y\|^2.
+\]
+Add the diagonal error bounds. \(\square\)
+
+Theorem 10 applies separately to the two self-adjoint diagonal blocks and to the self-adjoint dilation of the rectangular coupling. This permits different variances and error budgets for the three blocks.
+
+---
+
+# 8. A Lanczos result that actually gives a lower bound
+
+## Ordinary Ritz values are insufficient
+
+**Proved counterexample.** Let
+\[
+C=\operatorname{diag}(1,\ldots,1,-1),
+\qquad v=e_1.
+\]
+Lanczos terminates immediately with Ritz value \(1\) and zero residual, although \(\lambda_{\min}(C)=-1\).
+
+A smallest Ritz value is an **upper** bound on the true minimum. Random-start error guarantees are the appropriate extra ingredient; this distinction is classical in probabilistic analyses of Lanczos. [epubs.siam.org](https://epubs.siam.org/doi/10.1137/0613066?utm_source=chatgpt.com)
+
+## Theorem 13 — Explicit randomized Lanczos lower certificate
+
+**Proved.** Let \(C\) be self-adjoint on a \(d_0\)-dimensional space, with a known bound
+\[
+\|C\|\le M_0.
+\]
+Draw a fresh standard Gaussian \(g\), independently of \(C\), and start Lanczos at \(v=g/\|g\|\).
+
+For failure probability \(0<\eta_L<1\), define
+\[
+x_L=\log(2/\eta_L),
+\]
+\[
+a_L=
+\frac{\eta_L}
+{2\sqrt{d_0+2\sqrt{d_0x_L}+2x_L}}.
+\tag{43}
+\]
+For \(0<e\le2M_0\), take
+\[
+\boxed{
+t=
+1+\left\lceil
+\frac12\sqrt{\frac{2M_0}{e}}\,
+\log\frac{16M_0}{a_L^2e}
+\right\rceil,
+}
+\tag{44}
+\]
+capped at \(d_0\). In exact arithmetic, the smallest \(t\)-step Ritz value satisfies
+\[
+\boxed{
+\Pr\{\lambda_{\min}(C)\ge\theta_t-e\}\ge1-\eta_L.
+}
+\tag{45}
+\]
+
+**Proof.** Fix a unit minimum eigenvector \(u_*\). The normal density gives
+\[
+\Pr\{|u_*^\top g|<\eta_L/2\}
+\le\frac{\eta_L}{\sqrt{2\pi}}<\frac{\eta_L}{2}.
+\]
+The Gaussian norm bound
+\[
+\Pr\{\|g\|^2>d_0+2\sqrt{d_0x}+2x\}\le e^{-x}
+\tag{46}
+\]
+follows from
+\[
+\mathbb Ee^{\theta(\|g\|^2-d_0)}
+=e^{-\theta d_0}(1-2\theta)^{-d_0/2}
+\]
+and
+\[
+-\frac{d_0}{2}\log(1-2\theta)-d_0\theta
+\le\frac{d_0\theta^2}{1-2\theta},
+\]
+followed by the scalar Chernoff optimization used in Theorem 10.
+
+Thus, with probability at least \(1-\eta_L\),
+\[
+|u_*^\top v|\ge a_L.
+\tag{47}
+\]
+
+Condition on this event. Write
+\[
+\lambda_*=\lambda_{\min}(C),\quad
+\lambda^*=\lambda_{\max}(C),\quad
+w=\lambda^*-\lambda_*\le2M_0.
+\]
+If \(w\le e\), the result is immediate.
+
+Otherwise let \(j=t-1\), and choose the degree-\(j\) Chebyshev polynomial mapping
+\([\lambda_*+e/2,\lambda^*]\) to \([-1,1]\). Its absolute value is at most \(1\) on that interval, while at \(\lambda_*\) it is at least
+\[
+\frac12\exp\left(j\sqrt{\frac e{2M_0}}\right).
+\tag{48}
+\]
+To verify this, use
+\[
+T_j(\cosh z)=\cosh(jz)\ge e^{jz}/2
+\]
+and
+\[
+\operatorname{arcosh}(1+u)\ge\sqrt u,\qquad 0\le u\le1.
+\]
+The latter follows from \(\cosh(\sqrt u)\le1+u\); the Chebyshev argument at \(\lambda_*\) is at least \(1+e/(2M_0)\).
+
+Apply this polynomial to \(v\). The resulting vector lies in the \(t\)-step Krylov space. In its Rayleigh quotient, eigenvalues below \(\lambda_*+e/2\) contribute excess at most \(e/2\). The other eigenvalues contribute at most
+\[
+\frac{8M_0}{a_L^2}
+\exp\left(-2j\sqrt{\frac e{2M_0}}\right).
+\]
+Therefore
+\[
+\theta_t-\lambda_*
+\le
+\frac e2+
+\frac{8M_0}{a_L^2}
+\exp\left(-2j\sqrt{\frac e{2M_0}}\right).
+\]
+The choice (44) makes the second term at most \(e/2\).
+
+If \(t=d_0\), the Krylov space contains the minimum-eigenspace component whenever (47) holds. Earlier exact invariant-subspace termination is also exact on that event. \(\square\)
+
+For the Schur operator, a usable norm bound is
+\[
+\boxed{
+\|S_\delta\|
+\le
+\frac1N\sum_i\|Y_i\|
++\delta+\frac{b_C^2}{a}.
+}
+\tag{49}
+\]
+Apply Theorem 13 to \(C=S_\delta\). If a validated Ritz lower enclosure satisfies
+\[
+\theta_t^{\rm lower}-e>0,
+\]
+then Theorem 12 applies.
+
+The failure probability of the complete scalar-pilot version is at most
+\[
+\boxed{\eta_v+\eta_m+\eta_L.}
+\tag{50}
+\]
+
+### An alternative easier to validate numerically
+
+**Proved.** Suppose \(M_0\ge\|C\|\), \(g\) is a fresh standard Gaussian, and interval arithmetic gives
+\[
+U_j\ge\|(M_0I-C)^jg\|.
+\]
+Then, with probability at least \(1-\eta_L\),
+\[
+\boxed{
+\lambda_{\min}(C)
+\ge
+M_0-\left(\frac{2U_j}{\eta_L}\right)^{1/j}.
+}
+\tag{51}
+\]
+
+**Proof.** On \(|u_*^\top g|\ge\eta_L/2\),
+\[
+U_j\ge
+(M_0-\lambda_*)^j|u_*^\top g|
+\ge
+(M_0-\lambda_*)^j\eta_L/2.
+\]
+Rearrange. The excluded event has probability below \(\eta_L\). \(\square\)
+
+Equation (51) needs only validated operator applications and norm upper bounds. It avoids treating floating-point Lanczos as exact. It generally requires more iterations than (44).
+
+---
+
+# 9. Rigorous sign counterexamples and positive examples
+
+These establish why the covariance-specific spectral calculation is necessary.
+
+## 9.1 An exact indefinite rank-2 example
+
+Let
+\[
+R_2=\begin{pmatrix}0&-1\\1&0\end{pmatrix},
+\quad
+D_2=\begin{pmatrix}1&0\\0&-1\end{pmatrix},
+\]
+\[
+J=\begin{pmatrix}R_2&0\\0&R_2\end{pmatrix},
+\qquad
+K=\begin{pmatrix}0&D_2\\-D_2&0\end{pmatrix}.
+\]
+Set
+\[
+F_1=I_4/2,\qquad F_2=J/2,
+\]
+and
+\[
+H_-=\tfrac12\operatorname{diag}(D_2,D_2),
+\qquad H_+=K/2.
+\]
+These four matrices have unit Frobenius norm where relevant, and
+\(H_\pm\perp F_1,F_2\).
+
+## Theorem 14 — Exact negative and positive eigenvalues
+
+**Proved.** For \(F=[F_1,F_2]\),
+\[
+\boxed{
+J_{FF^\top,0}H_-
+=q'(1/2)\sqrt{\pi/2}\,H_-,
+}
+\]
+\[
+\boxed{
+J_{FF^\top,0}H_+
+=2q(1/2)\sqrt{\pi/2}\,H_+.
+}
+\tag{52}
+\]
+In particular, the perpendicular compression is indefinite.
+
+**Proof.** Write
+\[
+G=\frac R2Q_\theta,\qquad
+Q_\theta=\cos\theta\,I+\sin\theta\,J,
+\]
+where \(R\sim\chi_2\) and \(\theta\) is uniform. Then \(Q_\theta\) is orthogonal, \(\|G\|=R\), and all normalized singular values equal \(1/2\).
+
+The relations \(JH_-=-H_-J\), \(H_-^\top=H_-\) imply that
+\(Q_\theta^\top H_-\) is symmetric. Similarly,
+\(JH_+=-H_+J\), \(H_+^\top=-H_+\) imply that
+\(Q_\theta^\top H_+\) is skew.
+
+Formula (2) therefore gives eigenvalues \(q'(1/2)\) and \(2q(1/2)\). Both directions are perpendicular to \(G\), and the radial rank correction vanishes on them. Divide by \(R\) and average. \(\square\)
+
+### Rigorous enclosures
+
+**Proved by rational interval arithmetic.** With
+\[
+a=\frac{6889}{2000},\quad b=-\frac{191}{40},\quad c=\frac{4063}{2000},
+\]
+five outward-rounded rational interval steps at denominator \(10^{12}\) give:
+
+| Step \(j\) | Enclosure of \(p^{\circ j}(1/2)\) | Enclosure of \((p^{\circ j})'(1/2)\) |
+|---:|---|---|
+| 1 | \([1.188859375000,\ 1.188859375000]\) | \([0.498093750000,\ 0.498093750000]\) |
+| 2 | \([0.896196320895,\ 0.896196320896]\) | \([1.737841958539,\ 1.737841958540]\) |
+| 3 | \([0.824366803441,\ 0.824366803464]\) | \([-2.621523521927,\ -2.621523521829]\) |
+| 4 | \([0.937890193844,\ 0.937890194256]\) | \([4.193011518557,\ 4.193011521511]\) |
+| 5 | \([0.765438525529,\ 0.765438535379]\) | \([-5.437566612607,\ -5.437566504450]\) |
+
+To verify the table, for an interval \([\ell,u]\subset[0,\infty)\), use
+\[
+p([\ell,u])
+\subset
+[a\ell+bu^3+c\ell^5,\; au+b\ell^3+cu^5],
+\]
+\[
+p'([\ell,u])
+\subset
+[a+3bu^2+5c\ell^4,\;a+3b\ell^2+5cu^4],
+\]
+and multiply derivative intervals by the chain rule.
+
+Thus
+\[
+-5.438<q'(1/2)<-5.437,\qquad 2q(1/2)>1.53.
+\tag{53}
+\]
+
+## 9.2 Positive rank-2 examples, and positive examples at every larger row rank
+
+## Theorem 15 — A positive family
+
+**Proved.** Suppose \(2\le k\le n\), and let
+\[
+F_j=E_{1j},\qquad j=1,\ldots,k.
+\]
+Then
+\[
+\boxed{
+\operatorname{sym}J_{FF^\top,0}
+\succeq
+\frac{17}{25}c_{k,1}
+\left(I-\frac1kQQ^\top\right),
+}
+\tag{54}
+\]
+so
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}J_{FF^\top,0})
+\ge
+\frac{17}{25}c_{k,1}\left(1-\frac1k\right)>0.
+}
+\tag{55}
+\]
+
+**Proof.** Every nonzero \(G\) in this subspace has matrix rank one. At its normalized version, the singular values are \(1,0,\ldots,0\).
+
+The radial direction is annihilated by normalization. Every other derivative mode has coefficient either \(q(1)\) or \(q'(0)=a^5\). Both are at least \(17/25\). Hence
+\[
+H_0(G)\succeq\frac{17}{25\|G\|}
+(I-u\otimes u).
+\]
+For this isometric \(F\), \(G=Ru\), with \(R\sim\chi_k\), and
+\[
+\mathbb E(u\otimes u)=QQ^\top/k.
+\]
+Average to obtain (54). \(\square\)
+
+These positive examples are not isolated.
+
+**Proved.** If \(F_0\) has smallest singular value \(\sigma_0\), and
+\(\|F-F_0\|\le h<\sigma_0\), then
+\[
+\boxed{
+\|J_{FF^\top,0}-J_{F_0F_0^\top,0}\|
+\le
+c_{k,1}\frac{C_2h}{(\sigma_0-h)^2}.
+}
+\tag{56}
+\]
+
+**Proof.** For every unit \(w\), the segment
+\((F_0+t(F-F_0))w\) has norm at least \(\sigma_0-h\). Apply the second-derivative bound along that segment, then use (13). \(\square\)
+
+For the rank-2 positive example, \(h=10^{-8}\) makes the right side smaller than its margin. The indefinite rank-2 example is likewise stable under sufficiently small factor perturbations.
+
+Therefore a statement that “rank-2 factors are indefinite almost everywhere” is false for any factor distribution assigning positive probability to every open set. Both sign behaviors occupy open sets. This does not rule out a particular random-factor model overwhelmingly favoring one behavior.
+
+## 9.3 An explicit rank-31 indefinite example with positive damping
+
+The following rank-two perturbation estimate will be useful.
+
+### Lemma 16 — Rank-two covariance modulus
+
+**Proved.** Let \(F\) have rank two and smallest singular value \(\sigma\). For independent \(Y\sim N(0,V)\), put \(b_V=\sqrt{\operatorname{tr}V}\). If \(b_V>0\),
+\[
+\boxed{
+\|J_{FF^\top+V,0}-J_{FF^\top,0}\|
+\le
+\frac{b_V}{\sigma^2}
+\left[
+4L+4C_2\left(
+1+\frac1e+\log_+\frac{\sigma}{2b_V}
+\right)
+\right].
+}
+\tag{57}
+\]
+
+**Proof.** First fix \(y\), with \(h=\|y\|\), and write \(A=D\Phi_0\).
+
+On \(\{\|FZ\|>2h\}\), the segment to \(FZ+y\) stays at radius at least \(\|FZ\|/2\), giving
+\[
+\|A(FZ+y)-A(FZ)\|
+\le\frac{4C_2h}{\|FZ\|^2}.
+\]
+The density of \(FZ\) on its two-dimensional support is at most
+\((2\pi\sigma^2)^{-1}\). Integrating this bound over \(2h<r<\sigma\), and using \(r^{-2}\le\sigma^{-2}\) above \(\sigma\), gives
+\[
+\mathbb E[\|FZ\|^{-2};\|FZ\|>2h]
+\le
+\sigma^{-2}\left(1+\log_+\frac{\sigma}{2h}\right).
+\]
+
+On \(\{\|FZ\|\le2h\}\), each endpoint inverse norm has integral at most \(2h/\sigma^2\). For the shifted endpoint, project \(y\) onto the support and use layer-cake integration: the integral of \(1/\|x+y\|\) over a centered disk is maximized at \(y=0\). Thus this region contributes at most \(4Lh/\sigma^2\).
+
+Average over \(Y\), using \(\mathbb E\|Y\|\le b_V\) and
+\[
+h\log_+(a/h)
+\le h\log_+(a/b_V)+b_V/e.
+\]
+This proves (57). \(\square\)
+
+Now embed the \(4\times4\) example into a \(1000\times1000\) layer. Choose \(29\) further orthonormal matrices \(E_3,\ldots,E_{31}\), supported outside that block, and set
+\[
+\tau=10^{-10},\qquad
+F^{(\tau)}=[F_1,F_2,\tau E_3,\ldots,\tau E_{31}].
+\]
+
+For any prescribed \(\varepsilon>0\), let
+\[
+s_*=10^9\varepsilon,\qquad F=s_*F^{(\tau)},
+\qquad
+\lambda=\frac{s_*^2\tau^2}{10d},\qquad P=I.
+\tag{58}
+\]
+
+**Proved.** This \(F\) has rank \(31\), \(\lambda>0\), and
+\[
+\boxed{
+\langle H_-,\operatorname{sym}J_{FF^\top+\lambda I,\varepsilon}H_-\rangle
+<-\frac{4.8}{s_*},
+}
+\tag{59}
+\]
+while
+\[
+\boxed{
+\langle H_+,\operatorname{sym}J_{FF^\top+\lambda I,\varepsilon}H_+\rangle
+>\frac{0.99}{s_*}.
+}
+\tag{60}
+\]
+Thus the susceptibility is indefinite.
+
+**Proof.** In units where \(s_*=1\), the covariance added to the rank-two example has trace
+\[
+(29+1/10)\tau^2,
+\]
+so its rms size is below \(6\tau\). The function
+\[
+b\longmapsto b\left(1+\frac1e+\log\frac1{2b}\right)
+\]
+is increasing for \(b<1/2\). Since \(\log(10^9)<31\), (57) gives the conservative bound
+\[
+6\cdot10^{-10}
+\left[4096+4(4\,851\,072)\cdot33\right]
+=0.38420736.
+\]
+Scaling makes this \(0.38420736/s_*\).
+
+For damping, apply (32) using the dominant rank-two factor with singular value \(s_*\). Since \(s_*/\varepsilon=10^9\),
+\[
+\|J_{\Sigma,\varepsilon}-J_{\Sigma,0}\|
+<
+\frac{10^{-9}}{s_*}
+[2048+4\,845\,952\cdot32]
+=
+\frac{0.155072512}{s_*}.
+\]
+The total perturbation is below \(0.539279872/s_*\).
+
+By (52)–(53) and \(\sqrt{\pi/2}>1\), the unperturbed negative direction is below \(-5.437/s_*\), and the positive direction exceeds \(1.53/s_*\). Subtract the perturbation margin to obtain (59)–(60). \(\square\)
+
+This covers the entire requested damping interval. At \(\varepsilon=10^{-7}\), for example, \(s_*=100\).
+
+---
+
+# 10. What damping can guarantee universally
+
+## Theorem 17 — Eventual positivity under sufficiently large damping
+
+**Proved.** Put \(a_5=a^5\). For every Gaussian covariance \(\Sigma\) and \(\varepsilon>0\),
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}J_{\Sigma,\varepsilon})
+\ge
+\frac{a_5}{\varepsilon}
+-\frac{(H_2+2a_5)\sqrt{\operatorname{tr}\Sigma}}{\varepsilon^2}.
+}
+\tag{61}
+\]
+Therefore sufficiently large damping always yields positivity.
+
+**Proof.** Since \(D\Psi(0)=a_5I\),
+\[
+\|D\Psi(N_\varepsilon(G))-a_5I\|
+\le H_2\frac r{r+\varepsilon}.
+\]
+Also
+\[
+\|DN_\varepsilon(G)-\varepsilon^{-1}I\|
+\le\frac{2r}{\varepsilon^2}.
+\]
+Consequently,
+\[
+\|D\Phi_\varepsilon(G)-a_5\varepsilon^{-1}I\|
+\le
+(H_2+2a_5)\frac r{\varepsilon^2}.
+\]
+Average and use
+\(\mathbb E r\le\sqrt{\mathbb E r^2}=\sqrt{\operatorname{tr}\Sigma}\). \(\square\)
+
+This is a sufficient condition with conservative constants, not a useful estimate of the smallest damping that restores positivity. Equations (27), (31), and (32), or direct evaluation at the actual damping, give more covariance-specific checks.
+
+---
+
+# 11. Deterministic certification versus statistical certification
+
+## Deterministic angular quadrature
+
+**Proved.** For the low-rank ray operator, its Lipschitz constant in spherical geodesic distance is at most
+\[
+\boxed{
+L_{\rm sphere}
+=
+c_{k,1}\frac{C_2\|F\|}{\sigma^2}.
+}
+\tag{62}
+\]
+
+**Proof.** Along a unit-speed spherical curve \(w(t)\),
+\[
+\left\|\frac d{dt}H_\varepsilon(RFw(t))\right\|
+\le
+\frac{C_2R\|F\|}{(R\sigma+\varepsilon)^2}
+\le\frac{C_2\|F\|}{R\sigma^2}.
+\]
+Integrate over \(R\). \(\square\)
+
+Thus, if a spherical partition has certified cell weights \(\omega_j\), representatives \(w_j\), and geodesic radii \(\Delta_j\), then
+\[
+\boxed{
+\left\|
+\mathbb E_w\mathcal H_\varepsilon(w)
+-\sum_j\omega_j\mathcal H_\varepsilon(w_j)
+\right\|
+\le L_{\rm sphere}\sum_j\omega_j\Delta_j.
+}
+\tag{63}
+\]
+Combine this with validated radial integration and a deterministic spectral lower enclosure to obtain an unconditional certificate.
+
+The same construction applies to any full-column-rank factor of the complete covariance. For a full-rank million-dimensional covariance, however, that sphere has dimension \(999{,}999\). There is no favorable deterministic quadrature node bound supplied by this construction.
+
+The layer-scale route developed above is therefore the probability-qualified certificate, with its failure probability included in the engine output.
+
+### Covariance-estimation uncertainty
+
+**Proved.** If two covariance matrices and the entire segment between them dominate the same \(FF^\top\), the heat proof also gives
+\[
+\boxed{
+\|J_{\Sigma_1,\varepsilon}-J_{\Sigma_0,\varepsilon}\|
+\le
+\frac{C_3\|\Sigma_1-\Sigma_0\|_*}{2}
+\mathbb E\frac1{\sigma\chi_k(\sigma\chi_k+\varepsilon)^2},
+}
+\tag{64}
+\]
+under the same integrability conditions as Theorem 8.
+
+**Proof.** Diagonalize the signed covariance difference in the heat derivative and bound the sum by the sum of absolute eigenvalues, its nuclear norm. \(\square\)
+
+If \(F,\lambda,P\) are fitted from observed gradients, the certificate is about that fitted Gaussian covariance unless a covariance-estimation error is also bounded. Equation (64) provides one way to carry such an error into \(\beta\).
+
+---
+
+# 12. Cost at \(1000\times1000,\ k=31\)
+
+## Arithmetic and memory counts
+
+**Proved for the stated dense implementation.**
+
+Here
+\[
+d=10^6,\qquad \dim\operatorname{range}(\Pi)=999\,969.
+\]
+
+After one SVD, a square-matrix application of (2) uses four dense matrix products:
+\[
+U^\top H,\quad (U^\top H)V,\quad UK,\quad (UK)V^\top.
+\]
+The leading arithmetic count is therefore
+\[
+8n^3=8\times10^9
+\]
+flops per derivative–vector product.
+
+For \(N\) main samples and \(t\) Lanczos steps:
+
+| Work | Count |
+|---|---:|
+| Sample SVDs | \(N\) |
+| Products for range and coupling blocks | \(31N\) |
+| Products for Lanczos | \(tN\) |
+| Leading product arithmetic | \(8\times10^9N(31+t)\) flops |
+
+The \(31\times31\) solve and applications of the stored coupling are lower-order costs.
+
+For \(N=1000,t=200\),
+\[
+\boxed{
+8\times10^9\cdot1000\cdot231
+=1.848\times10^{15}\text{ flops}.
+}
+\tag{65}
+\]
+
+Double-precision storage is approximately:
+
+| Object | Storage |
+|---|---:|
+| Each \(10^6\times31\) array: \(F\), \(Q\), or averaged coupling | 248 MB |
+| \(U,V\) for one sample | 16 MB |
+| Two optional divided-difference tables per sample | 16 MB |
+| 1000 cached samples | 16–32 GB |
+| 200 retained Krylov vectors | 1.6 GB |
+
+**Numerical throughput illustration, not a benchmark:** the arithmetic in (65) alone takes approximately \(31\) minutes at sustained \(1\) TFLOP/s, or \(3.1\) minutes at sustained \(10\) TFLOP/s. SVDs, memory traffic, pilots, and validated arithmetic add to that.
+
+## Certified iteration and sample counts
+
+**Numerical evaluation of proved formulas.** For \(d_0=999\,969\), \(\eta_L=10^{-6}\), equation (44) gives:
+
+| Desired additive eigenvalue error | Guaranteed Lanczos steps |
+|---|---:|
+| \(e/M_0=10^{-1}\) | 109 |
+| \(e/M_0=10^{-2}\) | 357 |
+| \(e/M_0=10^{-3}\) | 1176 |
+
+For \(d=10^6,\eta_m=10^{-6}\),
+\[
+x=\log(2\times10^{12})\approx28.32417.
+\]
+A sufficient sampling budget is therefore
+\[
+\boxed{
+N\ge
+\max\left\{
+226.60\,\frac v{\zeta^2},
+37.77\,\frac B\zeta
+\right\}
+}
+\tag{66}
+\]
+to make the sampling error at most \(\zeta\).
+
+This is why a fixed promise such as “\(1000\) samples suffice for rank \(31\)” is not justified. The quantities that matter are \(v/\zeta^2\), \(B/\zeta\), and the remaining Schur-complement margin.
+
+## The projector assumption
+
+**Proved input-size limitation.** An arbitrary dense projector on \(\mathbb R^{10^6}\) contains \(10^{12}\) entries: \(8\) TB in double precision. A dense application costs approximately \(2\times10^{12}\) flops.
+
+Therefore the layer-scale implementation needs a fast application/sampling representation of \(P\). The choices \(P=I\), \(P=I-QQ^\top\), and other structured projectors satisfy this requirement. Merely saying that \(P\) is “known” does not imply it.
+
+---
+
+# 13. The engine rule
+
+The resulting rule is concrete.
+
+1. **Construct the target estimator.**  
+   Use the exact low-rank ray estimator when \(\lambda=0\). For nonzero \(\lambda\), either include the certified covariance bias (27), or sample the full covariance using (20).
+
+2. **Bound deterministic error.**  
+   Compute the relevant cutoff, radial quadrature, covariance, and numerical errors. Their sum is \(\beta+e_{\rm num}\).
+
+3. **Certify variance and sampling error.**  
+   Use (23)–(25), optionally improved by (37) or (38), followed by (33).
+
+4. **Construct the averaged blocks.**  
+   Compute \(\widehat A,\widehat C\) from \(k\) operator applications per sample. Keep the complement block matrix-free.
+
+5. **Certify the Schur complement.**  
+   Verify \(A_\delta\succ0\), then use (45) or (51) on \(S_\delta\). If both verified margins are positive, return the explicit lower bound (41) and the total failure probability.
+
+6. **Otherwise return a negative witness or “inconclusive.”**  
+   On the same uniform error event, any unit \(h\) satisfying
+   \[
+   \langle h,\widehat M h\rangle+\delta<0
+   \]
+   certifies a negative direction. Failure to obtain either sign is inconclusive.
+
+**Proved adaptive-use rule.** If the engine tries successively larger budgets, allocate the \(j\)-th attempt failure probability \(\eta/2^{j+1}\). A union bound then ensures that the probability of **ever** returning a false certificate is at most \(\eta\). A fixed-\(N\) confidence statement should not be reused under unrestricted repeated stopping.
+
+The acceptance condition is thus
+\[
+\boxed{
+A_\delta\succ0
+\quad\text{and}\quad
+\widehat D-\delta\Pi
+-\widehat C A_\delta^{-1}\widehat C^\top\succ0,
+}
+\]
+with the second inequality supported by a genuine lower eigenvalue certificate. It retains the average, includes the coupling, avoids the \(L_q/\varepsilon\) Hoeffding regime, and has explicit statistical, approximation, and computational costs.

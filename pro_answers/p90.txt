@@ -1,0 +1,1832 @@
+## Result
+
+**Proved.** The \(m^{-1/2}\) convergence rate is valid under explicit moment and small-ball assumptions. However, the proposed coefficient
+\[
+a_1=\mathbb E[-(H_0F_{\mathrm{held}})^\top W]
+\]
+is **not the general first-order coefficient**. It accounts for the change in the held-out residual, but can omit another \(m^{-1/2}\) contribution from movement of the training-gradient sign boundaries.
+
+There are two distinct obstructions:
+
+1. **Proved:** the proposed coefficient can be wrong even when every nonzero leading gradient is separated from zero by a fixed gap. An exact \(K=4\) counterexample appears in §6.
+2. **Proved:** a linear small-ball upper bound alone does not guarantee that *any constant first-order coefficient exists*. A bounded example with corrections that oscillate with \(\log m\) appears in §7.
+
+The useful general replacement is stronger than a convergence-rate statement:
+
+\[
+\boxed{
+\mathbb E a_m=\mathcal A(m^{-1/2})+O(m^{-1}),\qquad
+\mathbb E b_m=\mathcal B(m^{-1/2})+O(m^{-1}),
+}
+\]
+where \(\mathcal A,\mathcal B\) are explicit population Gaussian integrals, and the \(O(m^{-1})\) constants are given below. Thus all \(m^{-1/2}\) corrections are determined by these population integrals; empirical-covariance fluctuations do not supply an additional first-order term under the stated hypotheses.
+
+**Proved, under the explicitly specified one-token Gaussian model in §8:** your \(0.189\) coefficient is correct:
+\[
+a_1=2q(1-q)\frac{\sqrt2}{\pi}
+=0.189066426\ldots
+\quad(q=0.7,\ \lambda=\lambda_R=1).
+\]
+In that model, the curvature has **zero \(m^{-1/2}\) coefficient**, and its \(m^{-1}\) coefficient is also explicit.
+
+All mathematical results below are **proved**. The decimal table in §8 is labelled **numerical**. No heuristic expansion is used.
+
+---
+
+# 1. Precise formulation
+
+We first condition on the training data and one held-out example with label \(y\). Results for an averaged held-out batch follow by averaging the results for its rows.
+
+Let
+\[
+U=(V,H)\in\mathbb R^{N+1},\qquad U_j=(V_j,H_j)\stackrel{\mathrm{iid}}{\sim}\nu.
+\]
+Here \(H\) is the scalar held-out feature, not the cross-entropy Hessian.
+
+Write
+\[
+u=\frac1K\mathbf1,\qquad
+r_0=u-e_y,\qquad
+H_0=\frac1K(I-\mathbf1\mathbf1^\top/K).
+\]
+
+Use summed training gradients:
+\[
+a_{ik}=\frac1K-\mathbf1_{\{y_i=k\}},\qquad
+G_k(V)=a_k^\top V.
+\]
+A positive training-loss averaging factor does not change any sign. If your \(a_k\) includes \(1/N\), rescale the small-ball constants accordingly.
+
+Define
+\[
+C=\mathbb E[VV^\top],\qquad
+\Gamma=\mathbb E[UU^\top].
+\]
+
+The joint limiting Gaussian logits are denoted by
+\[
+\mathcal F=
+\begin{pmatrix}
+F\\ F_{\mathrm{held}}^\top
+\end{pmatrix},
+\]
+with independent class columns, each having covariance \(\lambda_R^2\Gamma\). In particular,
+\[
+F\overset d=\lambda_R C^{1/2}Z.
+\]
+
+**The held-out Gaussian is correlated with \(F\)** according to \(\Gamma\); it must not be replaced by an independent copy.
+
+For \(t>0\), put
+\[
+s_{t,k}(V,F)=
+\operatorname{sign}\!\left(
+G_k(V)+
+\sum_{i=1}^N V_i\bigl[p_k(tF_i)-1/K\bigr]
+\right),
+\]
+and define the population logit tangent
+\[
+d_t(F)=-\lambda\,\mathbb E_\nu[H\,s_t(V,F)].
+\]
+
+Its limiting version is
+\[
+d(F)=T_0+W(F),
+\]
+where
+\[
+T_{0,k}=-\lambda\mathbb E_\nu[H\operatorname{sign}G_k(V)]
+\]
+and
+\[
+W_k(F)=
+-\lambda\mathbb E_\nu\!\left[
+H\,\mathbf1_{\{G_k(V)=0\}}
+\operatorname{sign}(V^\top FH_0e_k)
+\right].
+\]
+
+Finally, define
+\[
+\mathcal A(t)=
+-\mathbb E\bigl[(p(tF_{\mathrm{held}})-e_y)^\top d_t(F)\bigr],
+\]
+\[
+\mathcal B(t)=
+\mathbb E\bigl[d_t(F)^\top
+H(p(tF_{\mathrm{held}}))d_t(F)\bigr].
+\]
+
+The limit constants are
+\[
+A_0=-r_0^\top T_0,
+\]
+\[
+B_\infty
+=
+B_0+\mathbb E[W^\top H_0W],
+\qquad
+B_0=T_0^\top H_0T_0.
+\]
+
+Because the readout map is affine in the stepped parameters,
+\[
+\ddot f=0
+\]
+exactly.
+
+---
+
+# 2. Explicit finite-width bounds
+
+## 2.1 Hypotheses
+
+**Proved theorem under the following hypotheses.**
+
+Assume
+\[
+K\ge2,\qquad \lambda,\lambda_R>0,
+\]
+\[
+|H|\le h_*,\qquad
+\mathbb E\|U\|^4<\infty.
+\]
+
+Suppose \(C\ne0\), and set
+\[
+r=\operatorname{rank}C,\qquad
+c=\lambda_{\min}^{+}(C),\qquad
+T=\|C\|_{\mathrm{op}},
+\]
+\[
+D=rK,\qquad
+\rho_K=\|H_0e_k\|
+=\sqrt{\frac{K-1}{K^3}}.
+\]
+
+The small-ball condition must exclude the exact atom:
+
+\[
+\boxed{
+\Pr\!\left(
+V\ne0,\quad
+0<\frac{|G_k(V)|}{\|V\|}\le z
+\right)
+\le \ell_k z
+\qquad(z\ge0).
+}
+\tag{SB}
+\]
+
+A condition stated only for \(0\le z\le z_0\), with constant \(\ell_k^{\rm loc}\), implies (SB) with
+\[
+\ell_k=\max\{\ell_k^{\rm loc},1/z_0\}.
+\]
+
+Let
+\[
+\pi_k=\Pr(G_k(V)=0,\ V\ne0).
+\]
+
+To define the covariance constant, whiten \(U\) on the range of \(\Gamma\). Thus, in dimension
+\[
+d=\operatorname{rank}\Gamma,
+\]
+let \(X\) satisfy
+\[
+\mathbb E[XX^\top]=I_d,
+\]
+with \(X\) the invertible linear image of \(U\) on that range. Set
+\[
+v=\mathbb E\|X\|^4-d
+=\mathbb E\|XX^\top-I_d\|_F^2.
+\]
+
+Define
+\[
+J_k=
+\ell_k\lambda_R\sqrt{TD}
++
+\frac{2\pi_k\lambda_RTD}{\sqrt c\,\rho_K},
+\tag{2.1}
+\]
+and, for \(q=1,2\),
+\[
+\mathcal D_q
+=
+q\sqrt{\frac{Kv}{2}}
++
+(4K+8+\sqrt{2K})v.
+\tag{2.2}
+\]
+
+Write
+\[
+M_*=\lambda h_*,
+\qquad
+\sigma_H=(\mathbb EH^2)^{1/2}.
+\]
+
+## 2.2 Bounds
+
+**Proved.** For every \(m\ge2\),
+\[
+\boxed{
+|\mathbb Ea_m-A_0|
+\le
+\frac{C_A}{\sqrt m}
++\frac{2M_*\mathcal D_1}{m},
+}
+\tag{2.3}
+\]
+where
+\[
+\boxed{
+C_A=
+M_*\sum_k|r_{0,k}|J_k
++
+M_*\lambda_R\sigma_H\sqrt{\frac K2}.
+}
+\tag{2.4}
+\]
+
+Similarly,
+\[
+\boxed{
+|\mathbb Eb_m-B_\infty|
+\le
+\frac{C_B}{\sqrt m}
++\frac{M_*^2(\mathcal D_2+1)}m,
+}
+\tag{2.5}
+\]
+where
+\[
+\boxed{
+C_B=
+\frac{4M_*^2(K-1)}{K^2}\sum_kJ_k
++
+M_*^2\lambda_R\sigma_H\sqrt{2K}.
+}
+\tag{2.6}
+\]
+
+More precisely,
+\[
+\boxed{
+|\mathbb Ea_m-\mathcal A(m^{-1/2})|
+\le\frac{2M_*\mathcal D_1}{m},
+}
+\tag{2.7}
+\]
+\[
+\boxed{
+|\mathbb Eb_m-\mathcal B(m^{-1/2})|
+\le\frac{M_*^2(\mathcal D_2+1)}m.
+}
+\tag{2.8}
+\]
+
+All constants permit singular feature covariances. In particular, duplicated training sequences cause no problem.
+
+For explicit polynomial majorants in \(K\), use
+\[
+\rho_K^{-1}\le\sqrt2K,\qquad \sqrt K\le K.
+\]
+Consequently,
+\[
+J_k\le
+\ell_k\lambda_R\sqrt{rT}\,K
++
+\frac{2\sqrt2\,\pi_k\lambda_RTr}{\sqrt c}\,K^2,
+\]
+and
+\[
+\mathcal D_q
+\le q\sqrt{v/2}\,K+
+\bigl((4+\sqrt2)K+8\bigr)v.
+\]
+
+If the data law is finite, apply these statements conditionally on each data event and average the displayed constants.
+
+---
+
+# 3. Proof of the finite-width theorem
+
+## 3.1 Softmax estimates
+
+**Proved lemma.** For \(p=\operatorname{softmax}(z)\), and a direction \(x\), put \(\mu=\sum_kp_kx_k\). Direct differentiation gives
+\[
+Dp(z)[x]_k=p_k(x_k-\mu),
+\]
+\[
+D^2p(z)[x,x]_k
+=p_k\bigl((x_k-\mu)^2-\operatorname{Var}_p(x)\bigr).
+\]
+
+If \(a=\min_kx_k\), \(b=\max_kx_k\), then
+\[
+\operatorname{Var}_p(x)
+\le (b-\mu)(\mu-a)
+\le\frac{(b-a)^2}{4}
+\le\frac{\|x\|^2}{2}.
+\]
+The first inequality follows by taking the expectation of
+\((x-a)(b-x)\ge0\).
+
+Therefore
+\[
+\|Dp(z)[x]\|_2\le\frac12\|x\|_2,
+\]
+\[
+\|Dp(z)[x]\|_1
+\le\sqrt{\operatorname{Var}_p(x)}
+\le\frac{\|x\|_2}{\sqrt2},
+\]
+and
+\[
+\|D^2p(z)[x,x]\|_1
+\le2\operatorname{Var}_p(x)
+\le\|x\|_2^2.
+\]
+
+Taylor’s theorem, row by row, gives
+\[
+\|P(tF)-P(0)\|_F\le\frac t2\|F\|_F,
+\tag{3.1}
+\]
+\[
+\|P(tF)-P(0)-tFH_0\|_F
+\le\frac{t^2}{2}\|F\|_F^2.
+\tag{3.2}
+\]
+For (3.2), the row bounds combine using
+\(\sum_i\|F_i\|^4\le(\sum_i\|F_i\|^2)^2\).
+
+## 3.2 Gaussian directional small-ball estimate
+
+**Proved lemma.** If \(S\) is uniform on the unit sphere in \(\mathbb R^D\), \(D\ge2\), then
+\[
+\Pr(|S_1|\le x)\le2\sqrt D\,x,\qquad x\ge0.
+\tag{3.3}
+\]
+
+For \(x\le1/2\), represent \(S=Z/\|Z\|\), with \(Z\) standard Gaussian. The event implies
+\[
+|Z_1|
+\le\frac{x}{\sqrt{1-x^2}}\|Z_{2:D}\|
+\le\frac{2x}{\sqrt3}\|Z_{2:D}\|.
+\]
+Condition on \(Z_{2:D}\), use the normal-density bound \(1/\sqrt{2\pi}\), and then
+\(\mathbb E\|Z_{2:D}\|\le\sqrt D\). This proves (3.3) in this range. For \(x>1/2\), its right side exceeds one.
+
+Polar coordinates show that the Gaussian radius \(R=\|Z\|\) is independent of \(S\), and
+\[
+\mathbb ER\le\sqrt{\mathbb ER^2}=\sqrt D.
+\]
+
+## 3.3 Sign error, including the exact atom
+
+Define
+\[
+s_{0,k}(V,F)
+=
+\operatorname{sign}G_k(V)
++
+\mathbf1_{\{G_k(V)=0\}}
+\operatorname{sign}(V^\top FH_0e_k).
+\]
+
+**Proved lemma.**
+\[
+\boxed{
+\mathbb E|s_{t,k}-s_{0,k}|\le J_kt.
+}
+\tag{3.4}
+\]
+
+On \(G_k(V)\ne0\), a sign discrepancy implies
+\[
+0<\frac{|G_k(V)|}{\|V\|}
+\le\frac t2\|F\|_F.
+\]
+Represent \(F\) using \(rK=D\) standard Gaussian coordinates. Then
+\[
+\|F\|_F\le\lambda_R\sqrt T\,R.
+\]
+Since \(V\) is independent of this population Gaussian, (SB), the bound
+\(|\operatorname{sign}x-\operatorname{sign}y|\le2\), and \(\mathbb ER\le\sqrt D\) give the first term of \(J_k t\).
+
+On \(G_k(V)=0\), divide the actual gradient by \(t\). Its linear term is
+\[
+L=V^\top FH_0e_k,
+\]
+and (3.2) bounds the remainder by
+\[
+\frac t2\|V\|\|F\|_F^2.
+\]
+
+Almost surely \(V\in\operatorname{range}C\): for \(w\in\ker C\),
+\(\mathbb E(w^\top V)^2=0\). Thus, for \(V\ne0\),
+\[
+\operatorname{Var}(L)
+=\lambda_R^2\rho_K^2V^\top CV
+\ge\lambda_R^2\rho_K^2c\|V\|^2.
+\]
+
+After rotating the Gaussian coordinates, sign discrepancy implies
+\[
+|S_1|
+\le
+\frac{t\lambda_RT}{2\sqrt c\,\rho_K}R.
+\]
+Condition on \(R\), apply (3.3), multiply by two for the sign difference, and average. The result is
+\[
+\mathbb E_Z|s_{t,k}-s_{0,k}|
+\le
+\frac{2t\lambda_RTD}{\sqrt c\,\rho_K}.
+\]
+Integration over the tie set supplies \(\pi_k\). At \(V=0\), both signs vanish. This proves (3.4).
+
+Consequently,
+\[
+|d_{t,k}|,\ |d_k|\le M_*,
+\tag{3.5}
+\]
+\[
+\mathbb E|d_{t,k}-d_k|\le M_*J_kt.
+\tag{3.6}
+\]
+The bound on \(d_k\) is \(M_*\), because the leading and tie integrands have disjoint supports.
+
+## 3.4 Population gain and curvature
+
+**Proved.** Since \(W(-F)=-W(F)\),
+\[
+\mathbb EW=0.
+\]
+Therefore
+\[
+-\mathbb E[r_0^\top d]=A_0,\qquad
+\mathbb E[d^\top H_0d]=B_\infty.
+\]
+
+For gain,
+\[
+|\mathcal A(t)-A_0|
+\le
+\sum_k|r_{0,k}|\mathbb E|d_{t,k}-d_k|
++
+M_*\mathbb E\|p(tF_{\mathrm{held}})-u\|_1.
+\]
+Use (3.6), the softmax estimate, and
+\[
+\mathbb E\|F_{\mathrm{held}}\|
+\le\lambda_R\sigma_H\sqrt K.
+\]
+This yields
+\[
+|\mathcal A(t)-A_0|\le C_At.
+\tag{3.7}
+\]
+
+For curvature, if \(|x_k|\le2M_*\), then
+\[
+|(H_0x)_k|
+\le\frac{4M_*(K-1)}{K^2}.
+\]
+Apply this to \(x=d_t+d\), and use (3.6).
+
+For the Hessian change, fix \(z\in[-M_*,M_*]^K\). Because
+\[
+z^\top H(p)z=\operatorname{Var}_p(z),
+\]
+differentiation in logit direction \(x\) gives
+\[
+D\bigl(z^\top H(p)z\bigr)[x]
+=
+\mathbb E_p[(z-\mathbb E_pz)^2(x-\mathbb E_px)].
+\]
+Its absolute value is at most
+\[
+\operatorname{range}(x)\operatorname{Var}_p(z)
+\le\sqrt2\,M_*^2\|x\|.
+\]
+Thus
+\[
+|\mathcal B(t)-B_\infty|\le C_Bt.
+\tag{3.8}
+\]
+
+## 3.5 Gaussian covariance replacement
+
+This is the step that improves a naive \(m^{-1/2}\) covariance bound to an \(m^{-1}\) bound **for expectations**. Gaussian covariance differentiation is the mechanism behind Price’s theorem; the estimates used here are proved directly. [arxiv.org](https://arxiv.org/abs/1710.03576?utm_source=chatgpt.com)
+
+**Proved lemma.** Let
+\[
+S_m=\frac1m\sum_{j=1}^mX_jX_j^\top,\qquad
+\mathbb EXX^\top=I_d,
+\]
+and conditionally on the particles let \(Y_m\) have \(K\) independent Gaussian columns of covariance \(S_m\).
+
+Let \(Z\) be a standard Gaussian matrix independent of the particles. If a measurable function \(\psi\) depends on \(q\le m\) tagged particles and the Gaussian matrix, and
+\[
+|\psi|\le M_\psi,
+\]
+then
+\[
+\boxed{
+|\mathbb E\psi(X_{1:q},Y_m)-\mathbb E\psi(X_{1:q},Z)|
+\le\frac{M_\psi\mathcal D_q}{m}.
+}
+\tag{3.9}
+\]
+
+**Proof.** Put \(\Delta=S_m-I_d\). Independence and centering give
+\[
+\mathbb E\|\Delta\|_F^2=\frac vm.
+\]
+
+Let \(q_\Sigma\) be the density of \(K\) independent \(N(0,\Sigma)\) columns. At \(\Sigma=I\),
+\[
+\frac{Dq_I[A]}{q_I}
+=
+\frac12\sum_{k=1}^K(Z_k^\top AZ_k-\operatorname{tr}A).
+\]
+The Gaussian fourth-moment identity gives variance
+\((K/2)\|A\|_F^2\), hence
+\[
+\|Dq_I[A]\|_1\le\sqrt{K/2}\|A\|_F.
+\tag{3.10}
+\]
+
+For \(B=\Sigma^{-1/2}A\Sigma^{-1/2}\), differentiation again gives
+\[
+\frac{D^2q_\Sigma[A,A]}{q_\Sigma}
+=
+(D\log q_\Sigma[A])^2
++\frac K2\operatorname{tr}B^2
+-\sum_{k=1}^K Z_k^\top B^2Z_k.
+\]
+Its \(L^1\) norm is at most
+\[
+\frac K2\|B\|_F^2+\frac K2\|B\|_F^2+K\|B\|_F^2
+=2K\|B\|_F^2.
+\]
+
+On \(\|\Delta\|_{\rm op}\le1/2\), the covariance segment is bounded below by \(I/2\), so
+\[
+\|D^2q_\Sigma[\Delta,\Delta]\|_1
+\le8K\|\Delta\|_F^2.
+\]
+Taylor’s integral remainder is therefore at most
+\(4K\|\Delta\|_F^2\).
+
+On the complementary event, bound the difference of probability measures by two and use (3.10). Since
+\[
+\Pr(\|\Delta\|_{\rm op}>1/2)\le4\mathbb E\|\Delta\|_F^2,
+\]
+\[
+\mathbb E[\|\Delta\|_F;\|\Delta\|_{\rm op}>1/2]
+\le2\mathbb E\|\Delta\|_F^2,
+\]
+the total nonlinear remainder is bounded by
+\[
+M_\psi(4K+8+\sqrt{2K})\frac vm.
+\]
+
+In the expected linear term, the \(m-q\) untagged summands cancel by centering. Each tagged summand contributes at most
+\[
+\frac{M_\psi}{m}\sqrt{K/2}\,
+\mathbb E\|XX^\top-I\|_F
+\le
+\frac{M_\psi}{m}\sqrt{Kv/2}.
+\]
+Adding these terms proves (3.9). ∎
+
+## 3.6 Applying the lemma
+
+**Proved.** Conditionally on the features, the actual scaled logits are exactly Gaussian:
+\[
+\mathcal F_m
+=
+\frac{\lambda_R}{\sqrt m}\sum_jU_jZ_j^\top,
+\qquad
+\operatorname{Cov}(\mathcal F_{m,:k}\mid U_{1:m})
+=
+\lambda_R^2\Gamma_m,
+\]
+where
+\[
+\Gamma_m=\frac1m\sum_jU_jU_j^\top.
+\]
+
+The gain is a one-tag expectation with kernel
+\[
+\psi_a=\lambda H\,(p(tF_{\mathrm{held}})-e_y)^\top s_t(V,F).
+\]
+Because \(\|p-e_y\|_1\le2\),
+\[
+|\psi_a|\le2M_*.
+\]
+Equation (3.9) proves (2.7).
+
+For curvature, the off-diagonal terms use
+\[
+\psi_b=
+\lambda^2HH'\,s_t(V,F)^\top
+H(p(tF_{\mathrm{held}}))s_t(V',F).
+\]
+For \(s,s'\in[-1,1]^K\),
+\[
+|s^\top H(p)s'|
+=
+|\operatorname{Cov}_p(s,s')|
+\le1.
+\]
+Hence \(|\psi_b|\le M_*^2\).
+
+The diagonal contribution and \(\mathcal B(t)\) both lie in \([0,M_*^2]\), so replacing the diagonal part costs at most \(M_*^2/m\). The two-tag lemma proves (2.8).
+
+Combine with (3.7)–(3.8), taking \(t=m^{-1/2}\), to obtain (2.3)–(2.6). ∎
+
+---
+
+# 4. Extension to unbounded held-out features
+
+The boundedness assumption on \(H\) can be removed.
+
+**Proved extension.** In whitened coordinates put
+\[
+A=XX^\top-I_d,\qquad c_K=4K+8+\sqrt{2K},
+\]
+and assume the following quantities are finite:
+\[
+h_1=\mathbb E|H|,\qquad h_2=\mathbb EH^2,
+\]
+\[
+u_1=\mathbb E[|H|\|A\|_F],\qquad
+u_2=\mathbb E[|H|\|A\|_F^2],\qquad v.
+\]
+
+Then
+\[
+\boxed{
+|\mathbb Ea_m-\mathcal A(t)|
+\le
+2\lambda\left[
+\frac{\sqrt{K/2}\,u_1+c_Kvh_1}{m}
++\frac{c_Ku_2}{m^2}
+\right],
+}
+\tag{4.1}
+\]
+and
+\[
+\boxed{
+|\mathbb Eb_m-\mathcal B(t)|
+\le
+\lambda^2\left[
+\frac{2\sqrt{K/2}\,h_1u_1+c_Kvh_1^2+h_2}{m}
++\frac{4c_Kh_1u_2}{m^2}
+\right].
+}
+\tag{4.2}
+\]
+
+For population rates, replace (SB) by the weighted condition
+\[
+\mathbb E\!\left[
+|H|\mathbf1_{\{0<|G_k(V)|/\|V\|\le z\}}
+\right]\le L_kz.
+\tag{4.3}
+\]
+Let
+\[
+\pi_{k,H}=\mathbb E[|H|\mathbf1_{\{G_k(V)=0,V\ne0\}}],
+\]
+\[
+J_{k,H}
+=
+L_k\lambda_R\sqrt{TD}
++
+\frac{2\pi_{k,H}\lambda_RTD}{\sqrt c\,\rho_K}.
+\]
+Then
+\[
+|\mathcal A(t)-A_0|
+\le
+\left[
+\lambda\sum_k|r_{0,k}|J_{k,H}
++\lambda\lambda_Rh_1\sqrt{h_2}\sqrt{K/2}
+\right]t,
+\]
+\[
+|\mathcal B(t)-B_\infty|
+\le
+\left[
+\frac{4\lambda^2h_1(K-1)}{K^2}\sum_kJ_{k,H}
++\lambda^2\lambda_Rh_1^2\sqrt{h_2}\sqrt{2K}
+\right]t.
+\]
+
+**Proof.** The population proof is unchanged after retaining \(|H|\) inside its expectations.
+
+For covariance replacement, use a feature-dependent envelope \(M(X_{1:q})\). Conditional on the tagged particles,
+\[
+\mathbb E[\|\Delta\|_F^2\mid X_{1:q}]
+=
+\frac{\|\sum_{i=1}^qA_i\|_F^2+(m-q)v}{m^2}.
+\]
+The density proof therefore gives
+\[
+\frac{\sqrt{K/2}}m
+\mathbb E\!\left[M\left\|\sum_{i=1}^qA_i\right\|_F\right]
++
+\frac{c_K}{m^2}
+\left[
+(m-q)v\,\mathbb EM+
+\mathbb E\!\left[M\left\|\sum_{i=1}^qA_i\right\|_F^2\right]
+\right].
+\]
+Use \(M=2\lambda|H|\) for gain. For curvature use
+\(M=\lambda^2|H_1H_2|\), independence, and
+\[
+\mathbb E[|H_1H_2|\|A_1+A_2\|_F]\le2h_1u_1,
+\]
+\[
+\mathbb E[|H_1H_2|\|A_1+A_2\|_F^2]\le4h_1u_2.
+\]
+The curvature diagonal term is bounded by \(\lambda^2h_2/m\). This proves the extension. ∎
+
+For centered jointly Gaussian \(U\), all these constants are explicit:
+\[
+v=d(d+1),\quad
+h_1=\sigma_H\sqrt{2/\pi},\quad h_2=\sigma_H^2,
+\]
+\[
+u_1\le\sigma_H\sqrt{d(d+1)},
+\]
+\[
+u_2\le
+\sigma_H\sqrt{d^4+10d^3+25d^2+24d}.
+\]
+Indeed, if \(Q=\|X\|^2\), then
+\[
+\|A\|_F^2=Q^2-2Q+d,
+\]
+and expanding its square using Gaussian radial moments gives the displayed polynomial.
+
+The ordinary small-ball condition also implies (4.3) in this Gaussian case with
+\[
+L_k=\sigma_H\sqrt{r+2/\pi}\,\ell_k.
+\]
+To prove this, write \(H=b^\top V+\epsilon\), with independent Gaussian \(\epsilon\), and use independence of the Gaussian radius and direction. For every event \(E(V)\) invariant under positive radial scaling,
+\[
+\mathbb E[|H|\mathbf1_E]
+\le
+\sigma_H\sqrt{r+2/\pi}\Pr(E).
+\]
+Both the normalized small-ball events and tie events have this invariance.
+
+---
+
+# 5. The correct first-order decomposition
+
+Return first to the bounded-\(H\) hypotheses, to keep the constants compact.
+
+Set
+\[
+\Delta_t(F)=d_t(F)-d(F).
+\]
+
+Define the held-out derivative contributions
+\[
+\alpha
+=
+-\mathbb E[(H_0F_{\mathrm{held}})^\top W],
+\tag{5.1}
+\]
+\[
+\beta
+=
+\mathbb E[d^\top H_1(F_{\mathrm{held}})d],
+\tag{5.2}
+\]
+where
+\[
+H_1(f)
+=
+\operatorname{diag}(H_0f)
+-u(H_0f)^\top-(H_0f)u^\top.
+\]
+
+The missing boundary quantities are
+\[
+\boxed{
+\alpha_{\rm bd}(t)
+=
+-\frac1t\,r_0^\top\mathbb E\Delta_t,
+}
+\tag{5.3}
+\]
+\[
+\boxed{
+\beta_{\rm bd}(t)
+=
+\frac1t\,
+\mathbb E[d_t^\top H_0d_t-d^\top H_0d].
+}
+\tag{5.4}
+\]
+
+The second expression deliberately retains the entire quadratic difference. In general, it cannot be replaced by only \(2d^\top H_0\Delta_t/t\).
+
+## 5.1 Explicit remainder
+
+Let
+\[
+Q_\Gamma=\|\Gamma\|_{\mathrm{op}},\qquad
+D_\Gamma=K\operatorname{rank}\Gamma,
+\]
+and define
+\[
+\widehat J_k
+=
+\ell_k\lambda_R^2Q_\Gamma D_\Gamma
++
+\frac{
+2\pi_k\lambda_R^2Q_\Gamma^{3/2}D_\Gamma^{3/2}
+}{
+\sqrt c\,\rho_K
+}.
+\]
+Put
+\[
+\mathcal Q=M_*\sum_k\widehat J_k,\qquad
+S_H^2=\lambda_R^2K\sigma_H^2.
+\]
+
+**Proved.** With \(t=m^{-1/2}\),
+\[
+\boxed{
+\left|
+\mathbb Ea_m-A_0-t[\alpha+\alpha_{\rm bd}(t)]
+\right|
+\le\frac{R_A}{m},
+}
+\tag{5.5}
+\]
+where
+\[
+R_A=
+2M_*\mathcal D_1+\frac{\mathcal Q}{K}
++\frac{M_*S_H^2}{2}.
+\tag{5.6}
+\]
+
+Similarly,
+\[
+\boxed{
+\left|
+\mathbb Eb_m-B_\infty-t[\beta+\beta_{\rm bd}(t)]
+\right|
+\le\frac{R_B}{m},
+}
+\tag{5.7}
+\]
+where
+\[
+R_B=
+M_*^2(\mathcal D_2+1)
++\frac{6M_*\mathcal Q}{K}
++2M_*^2S_H^2.
+\tag{5.8}
+\]
+
+**Proof.** The sign-error proof with one additional factor of Gaussian radius gives
+\[
+\mathbb E[\|F_{\mathrm{held}}\|\|\Delta_t\|_1]
+\le\mathcal Q t.
+\tag{5.9}
+\]
+Specifically, use the full \(D_\Gamma\)-dimensional Gaussian representation. The nonatom term uses \(\mathbb ER^2=D_\Gamma\); the atom term uses the spherical bound conditionally on \(R\), again followed by \(\mathbb ER^2=D_\Gamma\). These give exactly the two terms of \(\widehat J_k\).
+
+Taylor-expand the residual:
+\[
+p(tf)-e_y=r_0+tH_0f+R_p,\qquad
+\|R_p\|_1\le\frac{t^2}{2}\|f\|^2.
+\]
+The cross-error is bounded by
+\[
+t\,\mathbb E|(H_0F_{\mathrm{held}})^\top\Delta_t|
+\le\frac{\mathcal Q}{K}t^2.
+\]
+The residual remainder contributes at most \(M_*S_H^2t^2/2\). The constant part of \(d\) contributes nothing to \(-\mathbb E(H_0F_{\mathrm{held}})^\top d\), because the Gaussian is centered. Add (2.7) to obtain (5.5).
+
+For curvature, for every fixed \(z\in[-M_*,M_*]^K\),
+\[
+\left|
+z^\top[H(tf)-H_0-tH_1(f)]z
+\right|
+\le2M_*^2t^2\|f\|^2.
+\tag{5.10}
+\]
+To verify the constant, differentiate
+\(\sum p_kz_k^2-(\sum p_kz_k)^2\) twice and use
+\[
+\|p''\|_1\le\|f\|^2,\qquad
+\|p'\|_1\le\|f\|/\sqrt2.
+\]
+The resulting second derivative is bounded by
+\[
+M_*^2\|f\|^2+M_*^2\|f\|^2+2M_*^2\|f\|^2
+=4M_*^2\|f\|^2,
+\]
+giving (5.10).
+
+Also,
+\[
+|d_t^\top H_1(f)d_t-d^\top H_1(f)d|
+\le\frac{6M_*}{K}\|f\|\|\Delta_t\|_1.
+\]
+This follows directly from the formula for \(H_1\), which gives
+\(\|H_1(f)z\|_\infty\le3M_*\|f\|/K\).
+Now apply (5.9), (5.10), and (2.8). ∎
+
+## 5.2 When fixed coefficients exist
+
+**Proved.** A constant \(m^{-1/2}\) gain coefficient exists precisely when
+\(\alpha_{\rm bd}(m^{-1/2})\) converges. Its value is
+\[
+a_1=\alpha+\lim_{m\to\infty}\alpha_{\rm bd}(m^{-1/2}).
+\]
+The corresponding statement for curvature is
+\[
+b_1=\beta+\lim_{m\to\infty}\beta_{\rm bd}(m^{-1/2}).
+\]
+
+If, for example,
+\[
+|\alpha_{\rm bd}(t)-\alpha_{\rm bd}^*|\le L_At,
+\]
+then (5.5) gives the explicit fixed-coefficient remainder
+\[
+\left|
+\mathbb Ea_m-A_0-\frac{\alpha+\alpha_{\rm bd}^*}{\sqrt m}
+\right|
+\le\frac{R_A+L_A}{m}.
+\]
+The analogous statement holds for \(b\).
+
+The small-ball assumption supplies bounds on these boundary quantities, but does not imply their convergence.
+
+## 5.3 Two useful simplifications
+
+**Proved: closed formula for the proposed contribution.** Let \(c_H=\mathbb E[HV]\). Gaussian regression gives
+\[
+\boxed{
+\alpha
+=
+\lambda\lambda_R\sqrt{\frac2\pi}\rho_K
+\sum_k
+\mathbb E_\nu\!\left[
+H\mathbf1_{\{G_k(V)=0,V\ne0\}}
+\frac{c_H^\top V}{\sqrt{V^\top CV}}
+\right].
+}
+\tag{5.11}
+\]
+Indeed, for centered jointly Gaussian \(Y,L\),
+\[
+\mathbb E[Y\operatorname{sign}L]
+=
+\sqrt{\frac2\pi}\frac{\operatorname{Cov}(Y,L)}
+{\sqrt{\operatorname{Var}L}}.
+\]
+Apply this with \(Y=(H_0F_{\mathrm{held}})_k\) and \(L=V^\top FH_0e_k\).
+
+**Proved: fully tied data events.** If
+\[
+G_k(V)=0\quad\text{almost surely for every }k,
+\]
+then
+\[
+\alpha_{\rm bd}(t)=0
+\quad\text{for every }t>0.
+\]
+The Gaussian class columns are exchangeable, so \(\mathbb Ed_t\) is proportional to \(\mathbf1\); also \(\mathbb Ed=0\). Since \(r_0^\top\mathbf1=0\), the claim follows. Thus the proposed gain coefficient is correct on such a fully tied event, with the explicit remainder (5.6).
+
+This cancellation does not extend automatically to partial ties.
+
+---
+
+# 6. Counterexample with a fixed gap away from the atom
+
+**Proved counterexample.** Take
+\[
+K=N=4,\qquad y_i=i,\qquad
+V=(1,3,0,0),\qquad H=1
+\]
+deterministically in every column, and held label \(1\).
+
+The leading gradients are
+\[
+G=(0,-2,1,1).
+\]
+Hence class \(1\) is an exact tie at every width, while every nonzero normalized leading gradient is at least \(1/\sqrt{10}\).
+
+Let
+\[
+q_*=\sqrt{\frac2{3\pi}}.
+\]
+For every \(m\ge1\),
+\[
+\boxed{
+\left|
+\mathbb Ea_m-\frac\lambda4
+-\frac{57}{40}q_*\frac{\lambda\lambda_R}{\sqrt m}
+\right|
+\le\frac{700\lambda\lambda_R^2}{m},
+}
+\tag{6.1}
+\]
+\[
+\boxed{
+\left|
+\mathbb Eb_m-\frac{7\lambda^2}{8}
+-\frac1{20}q_*\frac{\lambda^2\lambda_R}{\sqrt m}
+\right|
+\le\frac{800\lambda^2\lambda_R^2}{m}.
+}
+\tag{6.2}
+\]
+
+But the proposed gain coefficient is only
+\[
+\alpha=\frac38q_*\lambda\lambda_R,
+\]
+and the held-Hessian contribution to curvature is
+\[
+\beta=-\frac18q_*\lambda^2\lambda_R.
+\]
+
+Thus the omitted contributions are
+\[
+a_1-\alpha=\frac{21}{20}q_*\lambda\lambda_R,
+\]
+\[
+b_1-\beta=\frac7{40}q_*\lambda^2\lambda_R.
+\]
+
+## Proof
+
+Put \(\varepsilon=m^{-1/2}\). Exactly at every width,
+\[
+X=\frac{\lambda_R}{\sqrt m}\sum_jZ_{:j}
+\sim N(0,\lambda_R^2I_4).
+\]
+The training logits are \(\varepsilon X,3\varepsilon X,0,0\), and the held logits are \(\varepsilon X\).
+
+The gradient signs are those of
+\[
+g_k=p_k(\varepsilon X)+3p_k(3\varepsilon X)
+-\mathbf1_{\{k=1\}}-3\mathbf1_{\{k=2\}}.
+\]
+
+Set
+\[
+z=X_1-\bar X,\qquad
+Y_i=X_i-\bar X+z/3,\quad i=2,3,4.
+\]
+Then \(\bar X,z,Y\) are independent Gaussian components,
+\[
+z\sim N(0,3\lambda_R^2/4),\qquad \sum_{i=2}^4Y_i=0.
+\]
+For \(R=\|Y\|\),
+\[
+\mathbb ER^2=2\lambda_R^2,\quad
+\mathbb ER^3=\frac32\sqrt{2\pi}\lambda_R^3,\quad
+\mathbb ER^4=8\lambda_R^4.
+\]
+These follow by integrating the two-dimensional radial density
+\(r\lambda_R^{-2}e^{-r^2/(2\lambda_R^2)}\).
+
+### The tie threshold
+
+For \(R>0\), put \(u_i=Y_i/R\), and define
+\[
+P(a,v)=
+\frac1{1+e^{-4a/3}\sum_{i=2}^4e^{vu_i}},
+\]
+\[
+g(a,v)=P(a,v)+3P(3a,3v)-1.
+\]
+This function is strictly increasing in \(a\). Let \(\tau(v)\) be its unique zero. Then
+\[
+\operatorname{sign}g_1
+=
+\operatorname{sign}(z-T_\varepsilon(Y)),
+\qquad
+T_\varepsilon(Y)=\varepsilon^{-1}\tau(\varepsilon R).
+\]
+
+Write \(Q(v)=\frac13\sum_i e^{vu_i}\). Since
+\[
+(\log Q)''=\operatorname{Var}_{w(v)}(u)\le1,
+\qquad
+\log Q(0)=(\log Q)'(0)=0,
+\]
+we have \(0\le\log Q(v)\le v^2/2\). The root lies between
+\[
+\frac34\log Q(v)
+\quad\text{and}\quad
+\frac14\log Q(3v).
+\]
+Consequently,
+\[
+0\le\tau(v)\le\frac98v^2.
+\tag{6.3}
+\]
+
+Here is an explicit Taylor error without differentiating the root. The logistic derivatives through order three are bounded by \(1/4\). The first three derivatives of
+\(\log\sum e^{avu_i}\) are bounded by \(a,a^2,2a^3\), respectively. Therefore
+\[
+|g_{aa}|\le\frac{112}{9},\qquad
+|g_{av}|\le\frac{28}{3},\qquad
+|g_{vvv}|\le123.
+\]
+At the origin,
+\[
+g_a=\frac52,\qquad g_v=0,\qquad g_{vv}=-\frac74.
+\]
+
+For \(0\le v\le1\), use (6.3) to obtain
+\[
+\left|
+g(\tau(v),v)-\frac52\tau(v)+\frac78v^2
+\right|
+\le
+\tau(v)\left(\frac{112}{9}\tau(v)+\frac{28}{3}v\right)
++\frac{123}{6}v^3
+\le\frac{187}{4}v^3.
+\]
+Since \(g(\tau(v),v)=0\),
+\[
+\left|\tau(v)-\frac7{20}v^2\right|
+\le\frac{187}{10}v^3.
+\]
+For \(v\ge1\), the same bound follows from
+\(\tau(v)+7v^2/20\le59v^2/40\). Hence, globally,
+\[
+0\le T_\varepsilon\le\frac98\varepsilon R^2,
+\]
+\[
+\left|T_\varepsilon-\frac7{20}\varepsilon R^2\right|
+\le\frac{187}{10}\varepsilon^2R^3.
+\tag{6.4}
+\]
+
+Let \(s_\varepsilon=\operatorname{sign}(z-T_\varepsilon)\). The density of \(z\) at zero is \(q_*/\lambda_R\). Independence gives
+\[
+\mathbb Es_\varepsilon
+=-2\mathbb E\int_0^{T_\varepsilon}\phi_z(w)\,dw.
+\]
+Using (6.4), \(\sup|\phi_z'|\le\phi_z(0)/\sigma_z\), and the displayed radial moments,
+\[
+\left|
+\mathbb Es_\varepsilon+
+\frac75q_*\lambda_R\varepsilon
+\right|
+\le
+\left[
+\frac{561}{5\sqrt3}
++\frac{27}{2\sqrt{2\pi}}
+\right]\lambda_R^2\varepsilon^2
+<80\lambda_R^2\varepsilon^2.
+\tag{6.5}
+\]
+
+### Gain
+
+Use the auxiliary tangent
+\[
+\widetilde d=\lambda(-s_\varepsilon,1,-1,-1).
+\]
+The nonatom signs are correct whenever \(5\varepsilon\|X\|<1\), by the softmax Lipschitz bound. Thus their failure probability is at most
+\[
+25\varepsilon^2\mathbb E\|X\|^2
+=100\lambda_R^2\varepsilon^2.
+\]
+Replacing the actual tangent by \(\widetilde d\) costs at most
+\(600\lambda\lambda_R^2\varepsilon^2\) in expected gain.
+
+Class exchangeability gives
+\[
+\mathbb Ea(\widetilde d)
+=
+\frac\lambda4+
+\lambda\mathbb E[(p_1(\varepsilon X)-1)s_\varepsilon].
+\]
+Expand
+\[
+p_1(\varepsilon X)
+=\frac14+\frac{\varepsilon z}{4}+R_p,
+\qquad |R_p|\le\frac{\varepsilon^2}{2}\|X\|^2.
+\]
+Also,
+\[
+\mathbb E|z|=\frac32q_*\lambda_R,
+\]
+\[
+|\mathbb E[zs_\varepsilon]-\mathbb E|z||
+\le2\mathbb ET_\varepsilon
+\le\frac92\varepsilon\lambda_R^2.
+\]
+Together with (6.5), the gain coefficient is
+\[
+\lambda\left[
+\frac34\frac75q_*\lambda_R
++\frac14\frac32q_*\lambda_R
+\right]
+=\frac{57}{40}q_*\lambda\lambda_R.
+\]
+The remainder constant is bounded by
+\[
+600+\frac34(80)+\frac98+2<700.
+\]
+This proves (6.1).
+
+The limiting tie tangent is \(W=-\lambda\operatorname{sign}(z)e_1\), so the proposed coefficient is
+\[
+-\mathbb E[(H_0X)^\top W]
+=\frac\lambda4\mathbb E|z|
+=\frac38q_*\lambda\lambda_R.
+\]
+
+### Curvature
+
+At uniform softmax,
+\[
+\widetilde d^\top H_0\widetilde d
+=\lambda^2\left(\frac78-\frac18s_\varepsilon\right).
+\]
+Its first-order boundary contribution is therefore
+\[
+\frac7{40}q_*\lambda^2\lambda_R.
+\]
+
+Let
+\[
+d_0=\lambda(-\operatorname{sign}z,1,-1,-1).
+\]
+Direct substitution into \(H_1\) gives
+\[
+\mathbb E[d_0^\top H_1(X)d_0]
+=-\frac{\lambda^2}{12}\mathbb E|z|
+=-\frac18q_*\lambda^2\lambda_R.
+\]
+For completeness, use
+\[
+\sum_kd_{0,k}=-\lambda(\operatorname{sign}z+1)
+\]
+and
+\[
+\mathbb E\!\left[\sum_k(X_k-\bar X)d_{0,k}\mid z\right]
+=\lambda(-|z|+z/3)
+\]
+in
+\[
+d_0^\top H_1(X)d_0
+=-\frac18\left(\sum_kd_{0,k}\right)
+\left(\sum_k(X_k-\bar X)d_{0,k}\right).
+\]
+
+The remainder terms are bounded as follows:
+
+- Nonatom sign failures: \(700\lambda^2\lambda_R^2\varepsilon^2\).
+- The remainder in (6.5), divided by eight: \(10\lambda^2\lambda_R^2\varepsilon^2\).
+- Hessian Taylor remainder: \(28\lambda^2\lambda_R^2\varepsilon^2\).
+- Replacing \(\widetilde d\) by \(d_0\) in the linear Hessian term: \(24\lambda^2\lambda_R^2\varepsilon^2\).
+
+Here the Hessian bound follows from
+\[
+\|H(\varepsilon X)-H_0-\varepsilon H_1(X)\|_{\rm op}
+\le\frac74\varepsilon^2\|X\|^2.
+\]
+Indeed,
+\[
+H''=\operatorname{diag}p''-p''p^\top-pp''^\top-2p'p'^\top,
+\]
+whose operator norm is at most \((7/2)\|X\|^2\).
+
+For the last term,
+\[
+\|H_1(X)\|_{\rm op}\le\frac12\|X\|,
+\]
+and the tangents differ only on \(0<z<T_\varepsilon\). Independence and (6.4) give
+\[
+\mathbb E[\|X\|\mathbf1_{\{0<z<T_\varepsilon\}}]
+\le
+\frac1{\sqrt3}\left(\frac9{2\pi}+\frac{63}{8}\right)
+\varepsilon\lambda_R^2
+<6\varepsilon\lambda_R^2.
+\]
+The tangent comparison therefore costs at most \(24\lambda^2\lambda_R^2\varepsilon^2\).
+
+The total remainder is \(762\lambda^2\lambda_R^2\varepsilon^2<800\lambda^2\lambda_R^2\varepsilon^2\), and the coefficient is
+\[
+\left(\frac7{40}-\frac18\right)q_*\lambda^2\lambda_R
+=\frac1{20}q_*\lambda^2\lambda_R.
+\]
+This proves (6.2). ∎
+
+---
+
+# 7. Linear small-ball does not imply existence of a first-order coefficient
+
+**Proved counterexample.** There is a bounded feature law satisfying (SB), with an exact-zero atom, for which neither
+\[
+\sqrt m(\mathbb Ea_m-A_0)
+\quad\text{nor}\quad
+\sqrt m(\mathbb Eb_m-B_\infty)
+\]
+converges.
+
+Take \(K=N=2\), \(\lambda=\lambda_R=1\), training labels \(1,2\), held label \(1\), and
+\[
+V=(1,1+S),\qquad H=1.
+\]
+Give \(S\) an atom \(p=1/4\) at zero. Put \(c_0=3/4\), \(\epsilon=1/4\), \(\omega=1/10\), and prescribe
+\[
+M_S(s)=\Pr(0<S\le s)
+=c_0s[1+\epsilon\sin(\omega\log s)],
+\qquad 0<s\le1.
+\]
+For \(s\ge1\), set \(M_S(s)=c_0\).
+
+Its density satisfies
+\[
+\frac{87}{160}\le M_S'(s)\le\frac{153}{160}.
+\]
+Thus it is a valid probability law. Since
+\[
+G_1=S/2,\qquad G_2=-S/2,\qquad \|V\|\le\sqrt5,
+\]
+(SB) holds with
+\[
+\ell_1=\ell_2=2\sqrt5.
+\]
+
+## Proof and explicit remainder
+
+Let \(D_1,D_2\) be the Gaussian training logit differences in the population integral. The held difference is \(D_1\). Set
+\[
+Q=D_1+D_2,\qquad
+M=\mathbb E(2+S)^2,\qquad \mu=\mathbb E(2+S).
+\]
+Then
+\[
+4\le M\le9,\quad
+\operatorname{Var}D_1=2,\quad
+\operatorname{Var}D_2\le8,
+\]
+\[
+\operatorname{Var}Q=2M,\qquad
+\operatorname{Cov}(D_1,Q)=2\mu.
+\]
+
+For logistic \(\sigma\), the first gradient is
+\[
+g_1(s)=a_t+s b_t,
+\]
+where
+\[
+a_t=\sigma(tD_1)+\sigma(tD_2)-1,\qquad
+b_t=\sigma(tD_2)>0.
+\]
+The identity \(\sigma(-x)=1-\sigma(x)\) implies
+\[
+\operatorname{sign}a_t=\operatorname{sign}Q.
+\]
+Set \(r_t=-a_t/b_t\). The population tangent is \((u_t,-u_t)\), with
+\[
+u_t=-c_0-p\operatorname{sign}Q+2M_S((r_t)_+)
+=u_0+\delta_t.
+\tag{7.1}
+\]
+Here \(\delta_t\ge0\), supported on \(Q<0\), where \(u_0=-1/2\); on \(Q>0\), \(u_0=-1\). Hence
+\[
+A_0=-\frac34,\qquad B_\infty=\frac58.
+\]
+
+For \(0<t\le1/8\), logistic Taylor bounds give
+\[
+\left|r_t+\frac{tQ}{2}\right|
+\le\frac58t^2(D_1^2+D_2^2)e^{t|D_2|}.
+\]
+Using
+\[
+\mathbb E(D_1^2+D_2^2)^2\le300,
+\qquad
+\mathbb Ee^{2t|D_2|}\le2e^{1/4},
+\]
+we obtain
+\[
+\mathbb E\left|r_t+\frac{tQ}{2}\right|
+\le\frac{125}{7}t^2.
+\tag{7.2}
+\]
+Also
+\[
+|r_t|\le\frac t2(|D_1|+|D_2|)e^{t|D_2|},
+\]
+and the same Gaussian moment calculation, now using
+\(\mathbb Ee^{4t|D_2|}\le2e\), gives
+\[
+\mathbb Er_t^2\le25t^2.
+\tag{7.3}
+\]
+
+Put \(X=(-Q/2)_+\). Then
+\[
+\mathbb EX=\frac{\sqrt M}{2\sqrt\pi},\qquad
+\mathbb EX^2=M/4\le9/4.
+\]
+Extend
+\[
+h(x)=c_0x[1+\epsilon\sin(\omega\log x)]
+\]
+to all \(x>0\), with \(h(0)=0\). It is increasing and \(1\)-Lipschitz, and
+\(M_S(x)=\min\{h(x),c_0\}\). Using (7.2) and
+\((z-1)_+\le z^2/4\),
+\[
+\mathbb E|\delta_t-2h(tX)|
+\le
+2\left(\frac{125}{7}+\frac9{16}\right)t^2
+<37t^2.
+\tag{7.4}
+\]
+Equation (7.3) also gives
+\[
+\mathbb E\delta_t^2\le100t^2.
+\tag{7.5}
+\]
+
+Define
+\[
+A=\mathbb E[X\cos(\omega\log X)],\qquad
+B=\mathbb E[X\sin(\omega\log X)],
+\]
+with the integrands zero at \(X=0\), and
+\[
+\mathcal L(t)
+=
+2c_0\left[
+\mathbb EX+
+\epsilon\{A\sin(\omega\log t)+B\cos(\omega\log t)\}
+\right].
+\]
+Then
+\[
+|\mathbb E\delta_t-t\mathcal L(t)|\le37t^2.
+\]
+
+The oscillation is nonzero. Indeed,
+\[
+\mathbb EX>1/2,
+\]
+and
+\[
+\mathbb E[X|\log X|]
+\le\mathbb EX^2+\frac1{2e}<\frac52.
+\]
+Therefore
+\[
+|A-\mathbb EX|
+\le\omega\mathbb E[X|\log X|]<\frac14,
+\qquad A>\frac14.
+\tag{7.6}
+\]
+
+The exact population gain and curvature are
+\[
+\mathcal A(t)
+=\mathbb E[(1-\tanh(tD_1/2))u_t],
+\]
+\[
+\mathcal B(t)
+=\mathbb E[\operatorname{sech}^2(tD_1/2)u_t^2].
+\]
+
+Gaussian regression gives
+\[
+\alpha=\frac{p\mu}{\sqrt{\pi M}}.
+\]
+Use \(|\tanh z-z|\le z^2/2\), (7.4), and (7.5). The gain remainder is at most
+\[
+(37+5\sqrt2+1/4)t^2<45t^2.
+\]
+Since \(\delta_t\) is supported where \(u_0=-1/2\),
+\[
+u_t^2-u_0^2=-\delta_t+\delta_t^2.
+\]
+Together with \(\tanh^2z\le z^2\), this gives curvature remainder at most
+\[
+(37+100+1/2)t^2<138t^2.
+\]
+
+To transfer these bounds to finite width, use coordinates \(Y=(1,S)\). Their covariance has
+\[
+\det\mathbb EYY^\top=\operatorname{Var}S
+\ge\frac12\min_a\int_0^1(s-a)^2\,ds=\frac1{24},
+\]
+and trace at most two. Its least eigenvalue is therefore at least \(1/48\). Since \(\|Y\|^2\le2\), the whitened norm squared is at most \(96\), giving \(v\le190\). Thus
+\[
+\mathcal D_1\le3434,\qquad \mathcal D_2\le3448.
+\]
+
+For every \(m\ge64\), we consequently have the fully explicit statements
+\[
+\boxed{
+\left|
+\mathbb Ea_m+\frac34
+-\frac{\alpha+\mathcal L(m^{-1/2})}{\sqrt m}
+\right|
+\le\frac{7000}{m},
+}
+\tag{7.7}
+\]
+\[
+\boxed{
+\left|
+\mathbb Eb_m-\frac58
++\frac{\mathcal L(m^{-1/2})}{\sqrt m}
+\right|
+\le\frac{3600}{m}.
+}
+\tag{7.8}
+\]
+
+For \(\theta=\pi/2,3\pi/2\), choose
+\[
+m_n^{(\theta)}
+=
+\left\lfloor
+\exp\!\left(\frac{4\pi n-2\theta}{\omega}\right)
+\right\rfloor.
+\]
+Then \(\omega\log(m_n^{-1/2})\to\theta\) modulo \(2\pi\). By (7.6), the two limiting values of \(\mathcal L\) differ by
+\[
+4c_0\epsilon A>\frac3{16}.
+\]
+Equations (7.7)–(7.8) prove nonconvergence of both normalized corrections. ∎
+
+---
+
+# 8. The one-token Gaussian example
+
+Here is a complete result matching your numerical coefficient.
+
+## 8.1 Explicit model
+
+Assume:
+
+- \(K=2\), \(B=2\);
+- both training rows and the held row use the same token;
+- feature columns \(H_j\) are iid \(N(0,1)\), and \(V_j=(H_j,H_j)\);
+- all labels are independent, with probability \(q\) of class \(1\);
+- the held label is independent of the training labels.
+
+Put
+\[
+s=\mathbb E|N(0,1)|=\sqrt{2/\pi},
+\qquad
+\tau=2q(1-q).
+\]
+
+**Proved.**
+\[
+A_0=\lambda s(2q-1)^2,
+\]
+\[
+\boxed{
+a_1=\tau\lambda\lambda_R\frac{\sqrt2}{\pi}.
+}
+\tag{8.1}
+\]
+
+More strongly, for every \(m\ge1\),
+\[
+\boxed{
+\left|
+\mathbb Ea_m-A_0-\frac{a_1}{\sqrt m}
+\right|
+\le
+\frac{\tau\lambda}{\sqrt\pi\,m^{3/2}}
+\left[
+\lambda_R\bigl(\sqrt{2(1-s^2)}+s\bigr)+\lambda_R^3
+\right].
+}
+\tag{8.2}
+\]
+
+For curvature,
+\[
+\boxed{
+\mathbb Eb_m
+=
+\lambda^2s^2+
+\frac{\lambda^2[1-s^2-\lambda_R^2s^2/2]}m
++R_{b,m},
+}
+\tag{8.3}
+\]
+with
+\[
+\boxed{
+|R_{b,m}|
+\le
+\frac{\lambda^2}{2m^2}
+\left[
+\lambda_R^2(3-s^2)+15\lambda_R^4
+\right].
+}
+\tag{8.4}
+\]
+
+Thus \(b_1=0\). For \(\lambda=\lambda_R=1\),
+\[
+\mathbb Eb_m
+=
+\frac2\pi+\frac{1-3/\pi}{m}+R_{b,m}.
+\]
+
+## 8.2 Proof
+
+Let
+\[
+S_m=\frac1m\sum_j|H_j|,\qquad
+Q_m=\frac1m\sum_jH_j^2.
+\]
+Conditional on the features, the initial logit difference has the exact representation
+\[
+D_m=\lambda_R\sqrt{\frac{2Q_m}{m}}\,Z,
+\]
+where \(Z\sim N(0,1)\) is independent of the features.
+
+On the balanced-label event, of probability \(\tau\), the tangent is
+\[
+(-\lambda S_m\operatorname{sign}D_m,\,
++\lambda S_m\operatorname{sign}D_m).
+\]
+On either unbalanced event, its direction is fixed by the training label.
+
+Symmetry of the Gaussian readout shows that the expected unbalanced contribution is exactly
+\[
+A_0=\lambda s(2q-1)^2
+\]
+at every width. The balanced contribution is exactly
+\[
+\tau\lambda\,
+\mathbb E\!\left[
+S_m\tanh\!\left(
+\lambda_R\sqrt{\frac{Q_m}{2m}}\,|Z|
+\right)
+\right].
+\tag{8.5}
+\]
+
+For \(x\ge0\),
+\[
+0\le x-\tanh x\le x^3/3,
+\]
+because \(x-\tanh x=\int_0^x\tanh^2u\,du\le\int_0^xu^2\,du\).
+
+Also,
+\[
+\left|\mathbb E[S_m\sqrt{Q_m}]-s\right|
+\le
+\frac{\sqrt{2(1-s^2)}+s}{m}.
+\tag{8.6}
+\]
+To prove this, use
+\[
+\operatorname{Var}S_m=(1-s^2)/m,\qquad
+\mathbb E(Q_m-1)^2=2/m,
+\]
+\[
+(\sqrt Q-1)^2\le(Q-1)^2,
+\]
+and
+\[
+1-\mathbb E\sqrt{Q_m}
+=\frac12\mathbb E(\sqrt{Q_m}-1)^2\le1/m.
+\]
+Cauchy–Schwarz bounds
+\(\mathbb E[(S_m-s)(\sqrt{Q_m}-1)]\), yielding (8.6).
+
+Now
+\[
+\mathbb E|Z|=\sqrt{2/\pi},\qquad
+\mathbb E|Z|^3=2\sqrt{2/\pi},
+\]
+and
+\[
+S_m\le\sqrt{Q_m},\qquad
+\mathbb EQ_m^2=1+2/m\le3.
+\]
+Apply these facts to (8.5), using (8.6). The linear term gives (8.1), and the cubic remainder gives exactly (8.2).
+
+For curvature, the sign and training labels disappear after squaring:
+\[
+\mathbb Eb_m
+=
+\lambda^2\mathbb E\!\left[
+S_m^2\operatorname{sech}^2(D_m/2)
+\right].
+\tag{8.7}
+\]
+The inequality above implies
+\[
+|\operatorname{sech}^2x-(1-x^2)|
+=
+|x^2-\tanh^2x|
+\le\frac23x^4.
+\]
+
+The required feature moments are
+\[
+\mathbb ES_m^2=s^2+\frac{1-s^2}{m},
+\]
+\[
+\mathbb E[S_m^2Q_m]
+=
+s^2+\frac{1+s^2}{m}+\frac{2(1-s^2)}{m^2}.
+\tag{8.8}
+\]
+For (8.8), expand the three-index sum. The cases \(i=j=k\), \(i=j\ne k\), \(i\ne j\) with \(k=i\) or \(j\), and all indices distinct contribute respectively
+\[
+3m,\quad m(m-1),\quad4s^2m(m-1),\quad
+s^2m(m-1)(m-2)
+\]
+before division by \(m^3\).
+
+Finally,
+\[
+S_m^2Q_m^2\le Q_m^3,\qquad
+\mathbb EQ_m^3=(1+2/m)(1+4/m)\le15.
+\]
+Substitute these identities into (8.7). The linear-in-\(D_m^2\) term gives (8.3), and the two remainder contributions are bounded by
+\[
+\frac{\lambda^2\lambda_R^2(3-s^2)}{2m^2},
+\qquad
+\frac{15\lambda^2\lambda_R^4}{2m^2},
+\]
+which proves (8.4). ∎
+
+## 8.3 Numerical comparison
+
+**Numerical evaluation of the proved coefficient.** For \(q=0.7\) and \(\lambda=\lambda_R=1\),
+\[
+a_1=0.1890664263929923\ldots
+\]
+
+| \(m\) | \(a_1/\sqrt m\) |
+|---:|---:|
+| 64 | 0.0236333033 |
+| 256 | 0.0118166516 |
+| 1024 | 0.0059083258 |
+| 4096 | 0.0029541629 |
+
+These reproduce the predictions in your table after rounding.
+
+**Proved.** More generally, in the iid-feature Gaussian-readout model,
+\[
+\mathbb Ea_{\mathrm{lead},m}=A_0
+\]
+exactly at every width: conditionally on the features, the leading tangent is readout-independent, while class exchangeability gives
+\(\mathbb E[p(f_{\mathrm{held}})\mid U_{1:m}]=u\).
+Thus the gain expansions above also apply directly to
+\(\mathbb E[a_G-a_{\mathrm{lead}}]\).
+
+---
+
+# 9. Rule suitable for the scaling engine
+
+**Proved rule.** Under the stated moment and small-ball conditions, the engine can certify:
+
+\[
+\mathbb Ea_m=A_0+O(m^{-1/2}),\qquad
+\mathbb Eb_m=B_\infty+O(m^{-1/2}),
+\]
+with the explicit constants in §2, or the unbounded-feature extension in §4.
+
+For a more accurate finite-width rule, evaluate
+\[
+\mathcal A(m^{-1/2}),\qquad \mathcal B(m^{-1/2})
+\]
+using the joint training/held Gaussian. Equations (2.7)–(2.8), or (4.1)–(4.2), certify its \(O(m^{-1})\) error.
+
+For a fixed first-order expansion, the engine must additionally establish convergence of the boundary quantities (5.3)–(5.4), or a symmetry that cancels them. The supplied small-ball upper bound alone does not establish this. On fully tied events the gain boundary term cancels by class exchangeability; in the one-token binary Gaussian example the resulting coefficient is exactly your \(0.189066426\ldots\), and the curvature’s first nonconstant term is of order \(m^{-1}\).

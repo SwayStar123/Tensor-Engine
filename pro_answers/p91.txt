@@ -1,0 +1,1248 @@
+## Proved: both universal positivity claims are false
+
+For the exact quintic and five compositions in your question, **there are strictly positive independent-entry Gaussian variance arrays with \(j_{ij}<0\), including separable arrays \(V_{ij}=a_i c_j\)**. The coefficients are those used in the reference Muon implementation; everything below concerns the exact real-arithmetic map you specified. [GitHub](https://github.com/KellerJordan/Muon/blob/master/muon.py?utm_source=chatgpt.com)
+
+Here are two explicit results.
+
+| Variance structure | Matrix size | Damping | Rigorous enclosure |
+|---|---:|---:|---:|
+| General independent entries; two high-variance arms, all remaining variances positive | \(513\times513\) | \(0\) | \(\displaystyle -\frac3{1000}<j_{11}<-\frac2{1000}\) |
+| Separable, \(V_{ij}=a_i c_j>0\) | \((10^{64}+1)\times(10^{64}+1)\) | \(0\) | \(\displaystyle -250<j_{11}<-\frac1{100}\) |
+
+The dimension in the separable example is deliberately conservative: its proof uses elementary fourth moments and a global polynomial Lipschitz bound. It is a completely explicit finite counterexample.
+
+Consequently:
+
+- There is **no uniformly positive lower bound** on \(\sqrt{\sum V_{ij}}\,j_{ij}\) in the requested generality, including separable variances.
+- The proposed support-limit route fails because some support limits are negative.
+- Counterexamples also exist for **every fixed finite \(\varepsilon\ge0\)**, after explicitly rescaling the variances.
+
+I prove these statements below, then give positive replacement theorems with explicit bounds.
+
+**Status convention:** Every mathematical result below is **proved**. Decimal endpoints in certificates are exact rational numbers. The smaller counterexample uses a reproduced exact-integer certificate, not floating-point quadrature or Monte Carlo.
+
+---
+
+# 1. Proved: polynomial and matrix estimates used in the proofs
+
+Write
+\[
+a=\frac{6889}{2000},\qquad
+b=-\frac{9550}{2000},\qquad
+c=\frac{4063}{2000},
+\]
+and define the rectangular matrix polynomial
+\[
+\mathcal P(X)=aX+bXX^\top X+cXX^\top XX^\top X,
+\qquad
+\mathcal Q=\mathcal P^{\circ5}.
+\]
+Thus
+\[
+\Phi_\varepsilon(G)
+=\mathcal Q\!\left(\frac{G}{\|G\|_F+\varepsilon}\right).
+\]
+
+## 1.1. Proved: scalar bounds
+
+The following constants will be used:
+\[
+M=\frac54,\qquad
+A_1=7776,\qquad
+A_2=88672320,\qquad
+A_3=795789735840.
+\]
+They satisfy
+\[
+p([0,M])\subset[0,M],
+\tag{1}
+\]
+and
+\[
+\sup_{[-1,1]}|q'|\le A_1,\qquad
+\sup_{[-1,1]}|q''|\le A_2,\qquad
+\sup_{[-1,1]}|q'''|\le A_3.
+\tag{2}
+\]
+
+### Proof of the invariant interval
+
+For every real \(u\),
+\[
+a+bu+cu^2
+\ge a-\frac{b^2}{4c}
+=\frac{2594691}{4063000}>0.
+\]
+Therefore \(p(t)\ge0\) for \(t\ge0\).
+
+For the upper bound, the following table gives the degree-five Bernstein coefficients of
+\[
+\frac54-p\bigl(\ell+(r-\ell)s\bigr),\qquad 0\le s\le1.
+\]
+Every table entry has denominator \(10240000\).
+
+| Interval \([\ell,r]\) | Numerators of the six Bernstein coefficients |
+|---|---|
+| \([0,1/2]\) | \(12800000,\ 9272832,\ 5745664,\ 2829696,\ 1136128,\ 626080\) |
+| \([1/2,3/4]\) | \(626080,\ 371056,\ 411912,\ 743788,\ 1321194,\ 2037695\) |
+| \([3/4,5/4]\) | \(2037695,\ 3470697,\ 5460079,\ 7154361,\ 6726943,\ 726025\) |
+
+All coefficients are positive. Since the Bernstein basis functions are nonnegative and sum to one, \(p(t)\le5/4\) throughout the interval.
+
+The table is checked by polynomial expansion: if
+\[
+\frac54-p\bigl(\ell+(r-\ell)s\bigr)=\sum_{j=0}^5d_js^j,
+\]
+then its Bernstein coefficient of index \(i\) is
+\[
+\beta_i=\sum_{j=0}^i d_j\frac{\binom ij}{\binom5j}.
+\]
+This proves (1).
+
+### Proof of the derivative constants
+
+On \([0,5/4]\),
+\[
+|p'|\le6,\qquad |p''|\le44,\qquad |p'''|\le162.
+\tag{3}
+\]
+
+For completeness:
+
+- As a quadratic in \(t^2\), \(p'\) has minimum
+  \[
+  -\frac{6525559}{4063000}>-2,
+  \]
+  while
+  \[
+  p'(0)=a<6,\qquad p'(5/4)=\frac{3000459}{512000}<6.
+  \]
+- If \(p''(t)=6bt+20ct^3<0\), its absolute value is at most
+  \[
+  6|b|(5/4)<36.
+  \]
+  If it is nonnegative, its two nonnegative factors
+  \(t(20ct^2-6|b|)\) are bounded by their endpoint values, giving
+  \[
+  p''(t)\le p''(5/4)=\frac{11147}{256}<44.
+  \]
+- Finally,
+  \[
+  p'''(t)=6b+60ct^2
+  \]
+  lies between \(-573/20\) and \(51777/320<162\).
+
+Oddness gives the same absolute bounds on \([-5/4,5/4]\).
+
+Applying the chain rule to successive compositions gives
+\[
+A_{k+1}=6A_k,
+\]
+\[
+B_{k+1}=44A_k^2+6B_k,
+\]
+\[
+C_{k+1}=162A_k^3+132A_kB_k+6C_k,
+\]
+starting at \((A_0,B_0,C_0)=(1,0,0)\). The exact values are:
+
+| \(k\) | \(A_k\) | \(B_k\) | \(C_k\) |
+|---:|---:|---:|---:|
+| 1 | 6 | 44 | 162 |
+| 2 | 36 | 1848 | 70812 |
+| 3 | 216 | 68112 | 16764840 |
+| 4 | 1296 | 2461536 | 3675185136 |
+| 5 | 7776 | 88672320 | 795789735840 |
+
+This proves (2). Also,
+\[
+\alpha:=q'(0)=a^5,\qquad 480<\alpha<485.
+\tag{4}
+\]
+∎
+
+## 1.2. Proved: operator-norm Lipschitz bound
+
+For operator-norm contractions \(X,Y\),
+\[
+\boxed{
+\|\mathcal Q(X)-\mathcal Q(Y)\|_{\rm op}
+\le L\|X-Y\|_{\rm op},
+\qquad
+L=51^5=345025251.
+}
+\tag{5}
+\]
+
+### Proof
+
+For \(\|X\|_{\rm op},\|Y\|_{\rm op}\le5/4\), telescope the products in the cubic and quintic terms:
+\[
+\|\mathcal P(X)-\mathcal P(Y)\|_{\rm op}
+\le
+\left(a+3|b|(5/4)^2+5c(5/4)^4\right)\|X-Y\|_{\rm op}.
+\]
+The coefficient is exactly
+\[
+\frac{25920459}{512000}<51.
+\]
+By (1), all intermediate iterates have operator norm at most \(5/4\). Composing five times proves (5). ∎
+
+## 1.3. Proved: Frobenius derivative bounds
+
+For \(\|Y\|_{\rm op}\le1\),
+\[
+\|D\mathcal Q(Y)\|_{F\to F}\le A_1,
+\qquad
+\|D^2\mathcal Q(Y)[H,K]\|_F
+\le2A_2\|H\|_F\|K\|_F.
+\tag{6}
+\]
+
+Consequently, for \(G\ne0\) and \(R=\|G\|_F\),
+\[
+\boxed{
+\|D\Phi_0(G)\|_{F\to F}\le\frac{7776}{R},
+\qquad
+\|D^2\Phi_0(G)\|
+\le\frac{C}{R^2},
+\quad C=177391296.
+}
+\tag{7}
+\]
+
+### Proof
+
+Use the symmetric dilation
+\[
+\mathscr H(X)=
+\begin{pmatrix}0&X\\X^\top&0\end{pmatrix}.
+\]
+Oddness gives
+\[
+q(\mathscr H(X))=\mathscr H(\mathcal Q(X)).
+\]
+
+In an eigenbasis of a symmetric matrix \(T\),
+\[
+Dq(T)[H]_{ij}=q^{[1]}(\lambda_i,\lambda_j)H_{ij}.
+\]
+The first divided differences are bounded by \(A_1\).
+
+The second derivative is
+\[
+D^2q(T)[H,K]_{ij}
+=
+\sum_\ell q^{[2]}(\lambda_i,\lambda_\ell,\lambda_j)
+\left(H_{i\ell}K_{\ell j}+K_{i\ell}H_{\ell j}\right).
+\]
+The second divided differences are bounded by \(A_2/2\). These formulas follow by differentiating matrix monomials and therefore hold also at repeated eigenvalues.
+
+Taking entrywise absolute values and using
+\(\|HK\|_F\le\|H\|_F\|K\|_F\) bounds the symmetric second derivative by
+\(A_2\|H\|_F\|K\|_F\). Since
+\(\|\mathscr H(H)\|_F=\sqrt2\|H\|_F\), the rectangular bound is
+\(\sqrt2 A_2\), which is at most \(2A_2\). This proves (6).
+
+For \(N(G)=G/R\),
+\[
+\|DN(G)\|\le R^{-1}.
+\]
+Direct differentiation gives
+\[
+D^2N(G)[H,K]
+=
+-\frac{H\langle G,K\rangle+K\langle G,H\rangle+G\langle H,K\rangle}{R^3}
++\frac{3G\langle G,H\rangle\langle G,K\rangle}{R^5},
+\]
+so \(\|D^2N(G)\|\le6/R^2\). The chain rule now gives
+\[
+C=2A_2+6A_1
+=177391296.
+\]
+∎
+
+## 1.4. Proved: the score identity, with one correction to the stated Stein identity
+
+For every strictly positive variance array,
+\[
+J_{ij,kl}
+=
+\frac{\mathbb E[\Phi_\varepsilon(G)_{ij}G_{kl}]}{V_{kl}},
+\tag{8}
+\]
+and \(J\) is diagonal.
+
+Indeed, \(\|\Phi_\varepsilon(G)\|_{\rm op}\le5/4\), so differentiating the Gaussian density under the integral proves (8). Row and column sign flips then make every off-diagonal entry vanish.
+
+The ordinary-derivative identity
+\[
+j_{ij}=\mathbb E[D\Phi_\varepsilon(G)]_{ij,ij}
+\tag{9}
+\]
+holds when \(\varepsilon>0\), and also when \(\varepsilon=0\) and \(mn\ge2\). In the latter case, (7) is locally integrable, and the integration-by-parts boundary around a ball of radius \(r\) is bounded by a constant times \(r^{mn-1}\), which tends to zero.
+
+**There is a scalar exception.** When \(m=n=1,\varepsilon=0\),
+\[
+\Phi_0(g)=q(1)\operatorname{sign}(g),
+\]
+so
+\[
+j=\frac{q(1)}{\sqrt V}\sqrt{\frac2\pi}>0,
+\qquad
+\mathbb E[D\Phi_0(G)]=0.
+\tag{10}
+\]
+The score identity remains valid; the ordinary almost-everywhere derivative misses the jump at zero.
+
+---
+
+# 2. Proved: a strictly positive separable counterexample
+
+Set
+\[
+\boxed{
+\kappa=\frac1{20000},\qquad d=10^{64},\qquad m=n=d+1,\qquad\varepsilon=0.
+}
+\tag{11}
+\]
+Index rows and columns by \(0,\ldots,d\), and take independent entries with
+\[
+\boxed{
+V_{00}=\kappa,\qquad
+V_{0j}=V_{i0}=\frac1d,\qquad
+V_{ij}=\frac1{\kappa d^2}\quad(i,j\ge1).
+}
+\tag{12}
+\]
+
+This is exactly separable:
+\[
+a_0=\kappa,\quad a_i=\frac1d,
+\qquad
+c_0=1,\quad c_j=\frac1{\kappa d},
+\qquad V_{ij}=a_ic_j.
+\]
+All variances are positive, and
+\[
+S:=\sum_{ij}V_{ij}=\kappa+2+\kappa^{-1}.
+\tag{13}
+\]
+
+We will prove
+\[
+\boxed{-250<j_{00}<-\frac1{100}.}
+\tag{14}
+\]
+
+## 2.1. Proved: reduction to an effective two-by-two response
+
+Write
+\[
+G_d=
+\begin{pmatrix}
+X&u^\top\\
+v&B
+\end{pmatrix},
+\]
+where
+\[
+X\sim N(0,\kappa),\qquad
+u,v\sim N(0,I_d/d),\qquad
+B_{ij}\sim N(0,1/(\kappa d^2)),
+\]
+all independently.
+
+Define
+\[
+r(x)=\sqrt{x^2+2+\kappa^{-1}},\qquad
+D(x)=\sqrt{x^2+4},
+\]
+\[
+s_+(x)=\frac{D(x)+x}{2},\qquad
+s_-(x)=\frac{D(x)-x}{2},
+\]
+and
+\[
+\Psi(x)=
+\frac{s_+(x)q(s_+(x)/r(x))
+      -s_-(x)q(s_-(x)/r(x))}
+     {D(x)}.
+\tag{15}
+\]
+Finally, put
+\[
+j_\infty=\frac{\mathbb E[X\Psi(X)]}{\kappa}.
+\tag{16}
+\]
+
+The origin of (15) is exact. Let
+\[
+H_d=
+\begin{pmatrix}
+X&\widehat u^\top\\
+\widehat v&0
+\end{pmatrix},
+\qquad
+\widehat u=\frac u{\|u\|},\quad
+\widehat v=\frac v{\|v\|}.
+\]
+The zero-probability events \(u=0\) or \(v=0\) can be assigned arbitrary unit directions.
+
+In suitable left and right orthonormal bases fixing the first coordinate, \(H_d\) reduces to
+\[
+\begin{pmatrix}X&1\\1&0\end{pmatrix}.
+\]
+Its eigenvalues are \(s_+\) and \(-s_-\). Their spectral projectors have first diagonal entries \(s_+/D\) and \(s_-/D\). Therefore
+\[
+\mathcal Q(H_d/r(X))_{00}=\Psi(X).
+\tag{17}
+\]
+
+## 2.2. Proved: a short rational certificate for the negative scalar response
+
+On the rational interval
+\[
+I=[0.00688,\ 0.00726],
+\]
+we have
+\[
+\boxed{q(t)+tq'(t)<-\frac1{20}.}
+\tag{18}
+\]
+
+Here is the complete interval certificate. Put \(x_0=t\), \(x_{k+1}=p(x_k)\). Every decimal below is exact.
+
+| \(k\) | Enclosure for \(x_k\) | Enclosure for \(p'(x_k)\) |
+|---:|---|---|
+| 0 | \([0.006880,\ 0.007260]\) | \([3.443744,\ 3.443822]\) |
+| 1 | \([0.023696,\ 0.025006]\) | \([3.435546,\ 3.436460]\) |
+| 2 | \([0.081557,\ 0.086059]\) | \([3.338964,\ 3.349667]\) |
+| 3 | \([0.278340,\ 0.293397]\) | \([2.286646,\ 2.395664]\) |
+| 4 | \([0.859168,\ 0.894425]\) | \([-1.595016,\ -1.514707]\) |
+| 5 | \([0.827044,\ 0.882102]\) | — |
+
+These enclosures follow by exact rational endpoint substitution:
+
+- On the first four input intervals, \(p'>0\) and \(p''<0\).
+- On the fifth input interval, \(p'<0\) and \(p''>0\).
+
+Thus both the function and derivative ranges are bounded by the appropriate endpoints; there is no assumption that endpoint evaluation bounds a nonmonotone function.
+
+The product of the first four lower derivative bounds and \(1.514707\) is greater than \(136\). Hence
+\[
+q(t)\le0.882102,\qquad q'(t)<-136.
+\]
+It follows that
+\[
+q(t)+tq'(t)
+<
+0.882102-0.00688\cdot136
+=-0.053578<-\frac1{20},
+\]
+proving (18).
+
+Now suppose \(|x|\le1/20\). Elementary rational bounds give
+\[
+\frac{39}{40}\le s_\pm(x)\le\frac{2051}{2000},
+\qquad
+\frac{707}{5}<r(x)<\frac{283}{2}.
+\]
+Consequently,
+\[
+\frac{39}{5660}
+\le\frac{s_\pm(x)}{r(x)}
+\le\frac{2051}{282800},
+\]
+and both endpoints lie inside \(I\).
+
+For fixed \(r\), let \(h_r(s)=s q(s/r)\). Then
+\[
+h_r'(s)=q(s/r)+(s/r)q'(s/r)<-\frac1{20}
+\]
+between \(s_-\) and \(s_+\). Since \(s_+-s_-=x\), the mean value theorem gives
+\[
+\frac{\Psi(x)}x
+=
+\frac{h_r(s_+)-h_r(s_-)}
+     {(s_+-s_-)D(x)}
+\le-\frac1{20D(x)}
+\le-\frac1{60}.
+\tag{19}
+\]
+The final bound uses \(D(x)<3\). At \(x=0\), the corresponding inequality for \(x\Psi(x)\) holds by continuity.
+
+Globally,
+\[
+|\Psi(x)|\le\frac54
+\tag{20}
+\]
+by the spectral bound from §1.
+
+## 2.3. Proved: Gaussian tails preserve the negative mean
+
+Write \(X=\sqrt\kappa Z\), \(Z\sim N(0,1)\). The event \(|X|>1/20\) is
+\[
+|Z|>5\sqrt2.
+\]
+For \(z=5\sqrt2\),
+\[
+\mathbb E[|Z|\,1_{\{|Z|>z\}}]
+=\sqrt{\frac2\pi}e^{-25}<2^{-25}.
+\tag{21}
+\]
+Integration by parts, followed by
+\[
+\int_z^\infty e^{-u^2/2}\,du
+\le z^{-1}e^{-z^2/2},
+\]
+also gives
+\[
+\mathbb E[Z^2\,1_{\{|Z|>z\}}]
+\le\sqrt{\frac2\pi}(z+z^{-1})e^{-25}
+<9\cdot2^{-25}.
+\tag{22}
+\]
+Here we used \(\pi>2\), \(e>2\), \(z<8\), and \(z^{-1}<1\).
+
+Combining (19)–(22), and using \(1/\sqrt\kappa<200\),
+\[
+\begin{aligned}
+j_\infty
+&\le
+-\frac1{60}\left(1-9\cdot2^{-25}\right)
++\frac54\cdot200\cdot2^{-25}\\
+&=
+-\frac1{60}+\frac{5003}{20\cdot2^{25}}
+<-\frac1{64}.
+\end{aligned}
+\tag{23}
+\]
+The final rational comparison is
+\[
+5003\cdot48<2^{25}.
+\]
+
+## 2.4. Proved: explicit finite-\(d\) error
+
+Let \(R=\|G_d\|_F\) and \(r=r(X)\). The identity
+\[
+\frac{G_d}{R}-\frac{H_d}{r}
+=
+\frac{G_d-H_d}{r}
++\left(\frac1R-\frac1r\right)G_d
+\]
+implies
+\[
+\left\|\frac{G_d}{R}-\frac{H_d}{r}\right\|_{\rm op}
+\le
+\frac{\|G_d-H_d\|_{\rm op}+|R-r|}{r}.
+\tag{24}
+\]
+Both normalized matrices are operator-norm contractions.
+
+Since \(r\ge\kappa^{-1/2}\), and
+\[
+|\|u\|-1|\le|\|u\|^2-1|,
+\]
+the right side of (24) is at most
+\[
+\Delta_d=
+(\sqrt\kappa+\kappa)
+\left(|\|u\|^2-1|+|\|v\|^2-1|\right)
++\sqrt\kappa\|B\|_{\rm op}
++\kappa\left|\|B\|_F^2-\kappa^{-1}\right|.
+\tag{25}
+\]
+Crucially, \(\Delta_d\) is independent of \(X\).
+
+The needed moment bounds are
+\[
+\mathbb E|\|u\|^2-1|\le\sqrt{\frac2d},
+\qquad
+\mathbb E\left|\|B\|_F^2-\kappa^{-1}\right|
+\le\frac{\sqrt2}{\kappa d}.
+\tag{26}
+\]
+
+For a \(d\times d\) standard Gaussian matrix \(Z_d\),
+\[
+\mathbb E\operatorname{tr}(Z_dZ_d^\top)^2=2d^3+d^2.
+\tag{27}
+\]
+Indeed, diagonal row terms contribute \(d(d^2+2d)\); the \(d(d-1)\) off-diagonal row inner products each have second moment \(d\), contributing \(d^2(d-1)\).
+
+Using
+\(\|Z_d\|_{\rm op}^4\le\operatorname{tr}(Z_dZ_d^\top)^2\),
+\[
+\mathbb E\|B\|_{\rm op}
+\le
+\frac{(2d^3+d^2)^{1/4}}{\sqrt\kappa\,d}
+<
+\frac2{\sqrt\kappa\,d^{1/4}}.
+\tag{28}
+\]
+Therefore
+\[
+\mathbb E\Delta_d
+\le
+\frac{2\sqrt2(\sqrt\kappa+\kappa)}{\sqrt d}
++\frac2{d^{1/4}}+\frac{\sqrt2}{d}.
+\tag{29}
+\]
+
+By (5), (17), and the score formula,
+\[
+\boxed{
+|j_{00}^{(d)}-j_\infty|
+\le
+L\sqrt{\frac2{\pi\kappa}}
+\left[
+\frac{2\sqrt2(\sqrt\kappa+\kappa)}{\sqrt d}
++\frac2{d^{1/4}}+\frac{\sqrt2}{d}
+\right].
+}
+\tag{30}
+\]
+This proves convergence as well as an explicit error.
+
+For \(d\ge1\), the bracket is less than \(10d^{-1/4}\). Since \(L<10^9\) and \(\sqrt{2/(\pi\kappa)}<200\),
+\[
+|j_{00}^{(d)}-j_\infty|
+<2\cdot10^{12}d^{-1/4}.
+\]
+At \(d=10^{64}\), this is less than \(1/1024\). Thus
+\[
+j_{00}^{(d)}
+<
+-\frac1{64}+\frac1{1024}
+=-\frac{15}{1024}
+<-\frac1{100}.
+\]
+Also, the score identity and \(|\Phi_{00}|\le5/4\) give
+\[
+|j_{00}^{(d)}|
+\le\frac54\sqrt{\frac2{\pi\kappa}}<250.
+\]
+This proves (14).
+
+Since \(S>140^2\), we additionally have the normalized statement
+\[
+\boxed{\sqrt S\,j_{00}<-\frac75.}
+\tag{31}
+\]
+
+---
+
+# 3. Proved: a \(513\times513\) counterexample with all variances positive
+
+Here is a much smaller counterexample without the separability restriction.
+
+Let \(m=n=513,\varepsilon=0\), with
+\[
+\boxed{
+V_{1j}=V_{i1}=1\quad(2\le i,j\le513),
+\qquad
+V_{ij}=10^{-24}\quad\text{everywhere else}.
+}
+\tag{32}
+\]
+Then
+\[
+\boxed{-\frac3{1000}<j_{11}<-\frac2{1000}.}
+\tag{33}
+\]
+
+## 3.1. Proved: the support calculation
+
+First set the small variances to zero:
+\[
+G_0=
+\begin{pmatrix}
+0&a^\top\\
+b&0
+\end{pmatrix},
+\qquad
+a,b\stackrel{\rm ind}{\sim}N(0,I_{512}).
+\]
+Write
+\[
+A=\|a\|,\qquad B=\|b\|,\qquad R=\sqrt{A^2+B^2}.
+\]
+
+Differentiating in the missing corner gives
+\[
+D\Phi_0(G_0)_{11,11}
+=
+\frac{Aq(A/R)-Bq(B/R)}{A^2-B^2}.
+\tag{34}
+\]
+
+To verify (34), reduce to
+\[
+H(x)=\begin{pmatrix}x&A\\ B&0\end{pmatrix}.
+\]
+The derivative of its Frobenius norm at \(x=0\) is zero. For the fixed value of \(R\), write
+\[
+\Phi(H)=H\,\ell(H^\top H),
+\qquad
+\ell(z)=\frac{q(\sqrt z/R)}{\sqrt z}.
+\]
+Because \(q\) is odd, \(\ell\) is a polynomial. At \(x=0\),
+\(H^\top H=\operatorname{diag}(B^2,A^2)\), and differentiation yields
+\[
+\ell(B^2)+A^2\ell^{[1]}(A^2,B^2)
+=
+\frac{Aq(A/R)-Bq(B/R)}{A^2-B^2}.
+\]
+Repeated values use the polynomial divided-difference extension.
+
+Put
+\[
+T=\frac{A^2}{A^2+B^2}.
+\]
+Changing variables from \((A^2,B^2)\) to \((T,R^2)\) in their gamma densities gives
+\[
+T\sim\operatorname{Beta}(256,256),\qquad
+R^2\sim\chi^2_{1024},
+\]
+independently. Thus (34) equals \(F(T)/R\), where
+\[
+F(t)=
+\frac{\sqrt t\,q(\sqrt t)-\sqrt{1-t}\,q(\sqrt{1-t})}{2t-1}.
+\tag{35}
+\]
+
+The exact certificate below proves
+\[
+\boxed{
+-\frac{75529}{10^6}<\mathbb E F(T)<-\frac{75528}{10^6}.
+}
+\tag{36}
+\]
+
+The radial bounds are
+\[
+\frac1{32}\le\mathbb E R^{-1}\le\frac1{\sqrt{1022}},
+\qquad
+\mathbb E R^{-2}=\frac1{1022}.
+\tag{37}
+\]
+The last identity follows by one gamma-density integration by parts. The upper bound is Cauchy–Schwarz; the lower bound follows from Jensen and \(\mathbb ER\le32\).
+
+## 3.2. Proved: complete exact-integer certificate for (36)
+
+Write
+\[
+q(t)=\frac{tQ(t^2)}D.
+\]
+Starting with \(Q_0=1,D_0=1\), exact substitution gives
+\[
+Q_{k+1}(u)
+=
+6889D_k^4Q_k(u)
+-9550D_k^2uQ_k(u)^3
++4063u^2Q_k(u)^5,
+\]
+\[
+D_{k+1}=2000D_k^5.
+\tag{38}
+\]
+After five steps,
+\[
+\deg Q=1562,\qquad D=2000^{781}.
+\]
+
+Define
+\[
+B_k(t)=\frac{t^k-(1-t)^k}{2t-1},
+\qquad
+b_k=\mathbb E B_k(T),\qquad \mu_k=\mathbb ET^k.
+\]
+The identity
+\[
+B_{k+1}(t)=tB_k(t)+(1-t)^k
+\]
+and symmetry \(B_k(1-t)=B_k(t)\) give
+\[
+b_1=1,\qquad b_{k+1}=\frac12b_k+\mu_k.
+\tag{39}
+\]
+The beta moments give
+\[
+\mu_0=1,\qquad
+\mu_k=\mu_{k-1}\frac{256+k-1}{512+k-1}.
+\tag{40}
+\]
+Finally,
+\[
+\mathbb EF(T)=\frac1D\sum_{k=0}^{1562}Q_k b_{k+1}.
+\tag{41}
+\]
+
+Here is the complete certificate. It uses only exact integers and exact integer division.
+
+```python
+from math import prod
+
+def mul(a, b):
+    out = [0] * (len(a) + len(b) - 1)
+    for i, x in enumerate(a):
+        for j, y in enumerate(b):
+            out[i + j] += x * y
+    return out
+
+# Invariant: p^{circ k}(t) = t * Q(t*t) / D.
+Q, D = [1], 1
+
+for _ in range(5):
+    Q2 = mul(Q, Q)
+    Q3 = mul(Q2, Q)
+    Q5 = mul(Q3, Q2)
+
+    new_Q = [4063 * x for x in ([0, 0] + Q5)]
+    for i, x in enumerate(Q3):
+        new_Q[i + 1] -= 9550 * D**2 * x
+    for i, x in enumerate(Q):
+        new_Q[i] += 6889 * D**4 * x
+
+    Q, D = new_Q, 2000 * D**5
+
+N = len(Q) - 1
+assert N == 1562
+assert D == 2000**781
+
+# Common denominator for all beta moments and b-recurrences.
+Lmom = (1 << N) * prod(range(512, 512 + N))
+
+mu = Lmom
+beta = Lmom
+numerator = Q[0] * beta
+
+for k in range(1, N + 1):
+    assert (mu * (256 + k - 1)) % (512 + k - 1) == 0
+    mu = mu * (256 + k - 1) // (512 + k - 1)
+
+    assert beta % 2 == 0
+    beta = beta // 2 + mu
+    numerator += Q[k] * beta
+
+denominator = D * Lmom
+
+assert -75529 * denominator < 10**6 * numerator
+assert 10**6 * numerator < -75528 * denominator
+
+# A tighter, optional enclosure.
+assert (10**12 * numerator) // denominator == -75528783639
+```
+
+The integer variables `mu` and `beta` represent \(L_{\rm mom}\mu_k\) and \(L_{\rm mom}b_{k+1}\). The common denominator
+\[
+L_{\rm mom}=2^{1562}(512)_{1562}
+\]
+makes every division exact. Thus the final assertions are precisely the rational inequalities in (36). The certificate was executed successfully.
+
+## 3.3. Proved: perturbation to the strictly positive array
+
+Let \(W\) have independent standard Gaussian entries on the complement of the two arms and zeros on the arms. Set
+\[
+G_\delta=G_0+\delta W,\qquad \delta=10^{-12}.
+\]
+This gives exactly (32).
+
+The two matrices have disjoint supports, so
+\[
+\|G_0+t\delta W\|_F\ge R\qquad(0\le t\le1).
+\]
+Using the Hessian bound (7),
+\[
+\begin{aligned}
+\left|
+j_{11}(G_\delta)
+-\mathbb E[D\Phi_0(G_0)]_{11,11}
+\right|
+&\le C\delta\,
+\mathbb E\frac{\|W\|_F}{R^2}\\
+&\le
+C\delta\frac{\sqrt{262145}}{1022}\\
+&<C\delta<\frac1{5000}.
+\end{aligned}
+\tag{42}
+\]
+Here \(262145=513^2-1024\) is the number of small-variance entries, and \(C=177391296\).
+
+By (36)–(37),
+\[
+-\frac{75529}{10^6\sqrt{1022}}
+<
+\mathbb E[D\Phi_0(G_0)]_{11,11}
+<
+-\frac{75528}{32\cdot10^6}.
+\]
+Since \(\sqrt{1022}>31\),
+\[
+-\frac{75529}{31\cdot10^6}-\frac1{5000}>-\frac3{1000},
+\]
+and
+\[
+-\frac{75528}{32\cdot10^6}+\frac1{5000}<-\frac2{1000}.
+\]
+This proves (33).
+
+---
+
+# 4. Proved: the obstruction behind the counterexamples
+
+The negative response comes from a divided difference of
+\[
+h(u)=\sqrt u\,q(\sqrt u),
+\]
+rather than from \(q\) alone.
+
+## 4.1. Proved: a necessary condition for universal positivity
+
+For an odd polynomial \(q\), suppose every finite strictly positive independent Gaussian variance array had nonnegative coordinate susceptibilities at \(\varepsilon=0\). Then necessarily
+\[
+\boxed{
+h(u)\ge h(v)
+\quad\text{whenever }0<v<u,\quad u+v\le1.
+}
+\tag{43}
+\]
+In particular,
+\[
+\boxed{
+q(t)+tq'(t)\ge0
+\qquad(0<t\le1/\sqrt2).
+}
+\tag{44}
+\]
+
+### Proof
+
+Use cross-star arms with entries
+\[
+a_j\sim N(0,u/d),\qquad b_j\sim N(0,v/d).
+\]
+If \(u+v<1\), add a disjoint Gaussian block whose squared Frobenius norm concentrates at \(1-u-v\). For example, a disjoint row of \(d\) entries of variance \((1-u-v)/d\) suffices.
+
+Then
+\[
+A^2\to u,\qquad B^2\to v,\qquad R^2\to1
+\]
+in probability. The missing-corner derivative (34) therefore converges to
+\[
+\frac{h(u)-h(v)}{u-v}.
+\tag{45}
+\]
+For equal arms \(u=v=t^2\), the continuous extension converges to
+\[
+h'(t^2)=\frac{q(t)/t+q'(t)}2.
+\tag{46}
+\]
+
+The convergence also holds in expectation. Indeed,
+\[
+|D\Phi_0(G)_{11,11}|\le\frac{\sup_{[-1,1]}|q'|}{R}.
+\]
+For \(u>0\),
+\[
+R^2\ge \frac ud\,\chi_d^2,
+\qquad
+\mathbb ER^{-2}\le\frac d{u(d-2)}\le\frac2u
+\quad(d\ge4).
+\]
+Thus the derivatives have uniformly bounded second moments and are uniformly integrable.
+
+If (45) or (46) is negative, its expectation is negative for some finite \(d\). Filling the missing entries with sufficiently small positive variances preserves the sign, by the same disjoint-support Hessian argument as (42). This contradicts universal nonnegativity. Taking the equal-arm limit proves (44). ∎
+
+For the present polynomial, the separable construction already supplies a rational interval on which (44) fails. There is also the equal-arm obstruction at \(t=1/\sqrt2\):
+\[
+\boxed{
+-\frac{156672}{10^6}
+<
+h'(1/2)
+<
+-\frac{156670}{10^6}.
+}
+\tag{47}
+\]
+This enclosure is exact-rational despite the square root: if \(q(t)=tQ(t^2)/D\), then
+\[
+h'(1/2)=\frac1D\sum_{k=0}^{1562}(k+1)Q_k\,2^{-k}.
+\]
+It can be verified by the same polynomial recurrence (38).
+
+Thus the proposed “prove all support limits positive” step is false. The large number of independent arm coordinates makes the two singular-value magnitudes concentrate at a negative divided difference. Small support patterns and diagonal support patterns do not test this mechanism.
+
+---
+
+# 5. Proved: counterexamples for every fixed finite damping value
+
+Let \(V\) be the separable array from (12). For every \(G\ne0\), (5) gives
+\[
+\|\Phi_\delta(G)-\Phi_0(G)\|_{\rm op}
+\le
+L\left\|\frac G{R+\delta}-\frac GR\right\|_{\rm op}
+\le\frac{L\delta}{R}.
+\]
+Since \(|G_{00}|=|X|\le R\),
+\[
+|j_{00}(V,\delta)-j_{00}(V,0)|
+\le
+\frac{L\delta}{\kappa}\mathbb E\frac{|X|}{R}
+\le20000L\delta.
+\tag{48}
+\]
+Therefore
+\[
+0\le\delta\le\frac1{4\cdot10^6L}
+\quad\Longrightarrow\quad
+j_{00}(V,\delta)<-\frac1{200}.
+\tag{49}
+\]
+
+For any fixed \(\varepsilon\ge0\), choose
+\[
+c=\max\{1,\ 4\cdot10^6L\varepsilon\}.
+\]
+Scaling gives
+\[
+\Phi_\varepsilon(cG)=\Phi_{\varepsilon/c}(G),
+\]
+and the score identity yields
+\[
+j_{00}(c^2V,\varepsilon)
+=\frac1c\,j_{00}(V,\varepsilon/c)
+<-\frac1{200c}.
+\tag{50}
+\]
+The scaled variance array remains strictly positive and separable.
+
+A fixed absolute damping value therefore cannot restore universal positivity over all variance scales.
+
+---
+
+# 6. Proved: positive replacement theorems and explicit bounds
+
+The following results remain available as engine rules.
+
+## 6.1. Proved: positive weighted row, column, and total responses
+
+Let
+\[
+c_0=\frac{17}{25},\qquad S=\sum_{ij}V_{ij},
+\qquad R=\|G\|_F.
+\]
+Your supplied inequality \(q(t)\ge c_0t\) implies pointwise
+\[
+\Phi_\varepsilon(G)G^\top
+\succeq \frac{c_0}{R+\varepsilon}GG^\top,
+\]
+and similarly after transposition. Consequently,
+\[
+\boxed{
+\sum_j V_{ij}j_{ij}
+\ge
+c_0\,\mathbb E\frac{\sum_jG_{ij}^2}{R+\varepsilon}>0,
+}
+\tag{51}
+\]
+with an analogous column statement.
+
+Summing gives
+\[
+\boxed{
+\sum_{ij}V_{ij}j_{ij}
+\ge c_0\,\mathbb E\frac{R^2}{R+\varepsilon}>0.
+}
+\tag{52}
+\]
+
+There is also a dimension-free quantitative bound. With
+\(\eta=\varepsilon/\sqrt S\),
+\[
+\boxed{
+\sum_{ij}\frac{V_{ij}}S\,\sqrt S\,j_{ij}
+\ge
+\frac{17/25}{\eta+\sqrt3}.
+}
+\tag{53}
+\]
+
+### Proof of the explicit bound
+
+Tilt the probability law by \(R^2/S\). Jensen and Cauchy–Schwarz give
+\[
+\mathbb E\frac{R^2}{R+\varepsilon}
+\ge
+\frac{S}{\varepsilon+\sqrt{\mathbb ER^4/S}}.
+\]
+Independence and Gaussian fourth moments yield
+\[
+\mathbb ER^4=S^2+2\sum_{ij}V_{ij}^2\le3S^2.
+\]
+Substitution into (52) proves (53). ∎
+
+Thus weighted aggregate positivity survives, even though individual coordinates can have negative response.
+
+## 6.2. Proved: one-sided variance arrays have a uniform positive bound
+
+If
+\[
+V_{ij}=a_i,
+\]
+then, for every \(i,j\) and every \(\varepsilon\ge0\),
+\[
+\boxed{
+\sqrt S\,j_{ij}
+\ge
+\frac{17/25}{\eta+\sqrt{1+2a_i/S}}
+\ge
+\frac{17/25}{\eta+\sqrt{1+2/n}}.
+}
+\tag{54}
+\]
+
+For \(V_{ij}=c_j\), the corresponding dimension-only denominator is
+\(\eta+\sqrt{1+2/m}\).
+
+For fully iid entries,
+\[
+\boxed{
+\sqrt S\,j_{ij}
+\ge
+\frac{17/25}{\eta+\sqrt{1+2/(mn)}}.
+}
+\tag{55}
+\]
+
+### Proof
+
+Column permutation symmetry makes \(j_{ij}\) constant within row \(i\). Put
+\[
+W_i=\sum_jG_{ij}^2.
+\]
+Then
+\[
+\mathbb EW_i=na_i,\qquad
+\mathbb E[W_iR^2]=na_i(S+2a_i).
+\]
+Under the probability law tilted by \(W_i/(na_i)\),
+\[
+\frac1{na_i}\mathbb E\frac{W_i}{R+\varepsilon}
+\ge
+\frac1{\varepsilon+\sqrt{S+2a_i}}.
+\]
+Apply (51) and divide by \(na_i\). Since \(S=n\sum_i a_i\), we have \(a_i/S\le1/n\), proving (54). Transposition gives the column case, and \(a_i/S=1/(mn)\) gives (55). ∎
+
+## 6.3. Proved: a universal large-relative-damping bound
+
+For arbitrary strictly positive independent-entry Gaussian variances, let
+\[
+\eta=\frac{\varepsilon}{\sqrt S}>0,\qquad
+\alpha=\left(\frac{6889}{2000}\right)^5.
+\]
+Then every coordinate satisfies
+\[
+\boxed{
+\sqrt S\,j_{ij}
+\ge
+\alpha\frac{\eta}{(1+\eta)^2}
+-\frac{795789735840}{2\eta^3}.
+}
+\tag{56}
+\]
+
+In particular, positivity holds whenever
+\[
+2\alpha\eta^4>795789735840(1+\eta)^2.
+\tag{57}
+\]
+A simple sufficient bound is
+\[
+\boxed{
+\eta\ge100000
+\quad\Longrightarrow\quad
+\sqrt S\,j_{ij}\ge\frac{\alpha}{8\eta}>\frac{60}{\eta}>0.
+}
+\tag{58}
+\]
+
+### Proof
+
+Oddness gives \(q''(0)=0\). By (2),
+\[
+|q'(t)-\alpha|\le\frac{A_3}{2}t^2.
+\tag{59}
+\]
+The first-divided-difference argument from §1.3 therefore shows that, on an operator-norm ball of radius \(\rho\), the Frobenius derivative norm of
+\(\mathcal Q-\alpha I\) is at most \(A_3\rho^2/2\).
+
+Put
+\[
+N_\varepsilon(G)=\frac G{R+\varepsilon}.
+\]
+For a unit coordinate direction \(e\),
+\[
+(DN_\varepsilon)_{e,e}
+=
+\frac1{R+\varepsilon}
+-\frac{G_e^2}{R(R+\varepsilon)^2}
+\ge\frac{\varepsilon}{(R+\varepsilon)^2},
+\]
+while
+\[
+\|DN_\varepsilon\|\le\frac1{R+\varepsilon}.
+\]
+Taking \(\rho=R/(R+\varepsilon)\) gives
+\[
+D\Phi_\varepsilon(G)_{e,e}
+\ge
+\alpha\frac{\varepsilon}{(R+\varepsilon)^2}
+-\frac{A_3R^2}{2(R+\varepsilon)^3}.
+\tag{60}
+\]
+
+Now use Stein, together with
+\[
+\mathbb E(R+\varepsilon)^{-2}
+\ge(\sqrt S+\varepsilon)^{-2},
+\qquad
+\mathbb E\frac{R^2}{(R+\varepsilon)^3}
+\le\frac S{\varepsilon^3}.
+\]
+This proves (56).
+
+For \(\eta\ge1\),
+\[
+\frac{\eta}{(1+\eta)^2}\ge\frac1{4\eta}.
+\]
+If \(\eta^2\ge4A_3/\alpha\), (56) is at least \(\alpha/(8\eta)\). Finally,
+\[
+\alpha>480,\qquad
+\frac{4A_3}{480}<10^{10},
+\]
+so \(\eta\ge100000\) suffices. ∎
+
+---
+
+## Proved conclusion for the scaling engine
+
+The premise
+
+\[
+\text{“independent Gaussian entries, even with }V_{ij}=a_ic_j
+\text{, imply }J\succ0\text{”}
+\]
+
+must be removed. Both counterexamples have a strictly negative diagonal entry of \(J\).
+
+The proved replacements are:
+
+1. **One-sided variance arrays:** use the positive bounds (54)–(55), including zero damping.
+2. **Arbitrary variance arrays with sufficient relative damping:** use (56) and certify its right-hand side as positive.
+3. **Arbitrary arrays without such a certificate:** weighted row, column, and total positivity remain valid, but they do not establish positive-definite susceptibility.
+4. **Support-limit screening:** the necessary condition is positivity of the feasible divided differences of \(\sqrt u\,q(\sqrt u)\). This particular quintic violates it, and the violation survives both finite dimension and strictly positive variances.
+
+The separable counterexample uses only the short rational interval table, Gaussian tail inequalities, Gaussian fourth moments, and explicit polynomial bounds. The \(513\times513\) example additionally uses the exact integer recurrence reproduced above. Neither proof depends on numerical integration or a numerical SVD.

@@ -1,0 +1,1739 @@
+## 1. What is true, and the necessary qualifications
+
+**Proved.** For positive-definite \(\Sigma\), the mean response has an exact cubic correction and a global cubic error bound. The bound does not require monotonicity of \(q\), differentiability of the SVD, or pointwise positivity of \(D\Phi\).
+
+**Proved.** As stated for arbitrary covariance matrices, the cubic claim is false: with singular covariance, the susceptibility can fail to exist, and even positive damping does not always give a cubic remainder. The general replacement is to assume \(\Sigma\succ0\), or to restrict all signal and drift directions to \(\operatorname{Range}\Sigma\).
+
+**Proved.** For the filter weights in the question,
+\[
+\frac{c}{\sqrt v}
+=
+\begin{cases}
+\sqrt{12/7}=1.309307\ldots,&\beta=0.5,\\[2mm]
+\sqrt{156000/4741}=5.736240\ldots,&\beta=0.95.
+\end{cases}
+\]
+Thus \(5.49\) is inconsistent with the stated infinite-history weights.
+
+**Proved.** At fixed covariance and rescaled damping, moving from \(\beta=0.5\) to \(0.95\):
+
+- multiplies the cubic **relative-error bound** by
+  \[
+  \frac{91000}{4741}=19.194262\ldots;
+  \]
+- narrows the certified raw-SNR window by
+  \[
+  \sqrt{\frac{4741}{91000}}=0.2282518\ldots;
+  \]
+- increases the mean lag of the filter from \(0.5\) to \(18.05\) steps.
+
+The proofs, precise windows, counterexamples, and drift corrections follow.
+
+---
+
+## 2. Notation and an explicit bound for the quintic map
+
+Identify \(\mathbb R^{m\times n}\) with a Euclidean space of dimension \(d=mn\), using the Frobenius inner product and norm. Put
+\[
+k=\min(m,n),
+\qquad
+a=\frac{6889}{2000},
+\qquad
+A=a^5=\frac{15516041187205853449}{32000000000000000}.
+\]
+
+For \(\varepsilon=0\), define \(\Phi_0(0)=0\). This preserves oddness and does not affect expectations under a nondegenerate Gaussian.
+
+Define
+\[
+\boxed{
+M=\min\left\{\frac54\sqrt{k},\,A\right\}.
+}
+\]
+
+### Lemma 1 — uniform output bound: **proved**
+
+For every \(\varepsilon\ge0\) and every \(X\),
+\[
+\boxed{\|\Phi_\varepsilon(X)\|_F\le M.}
+\]
+More precisely, for \(X\ne0\),
+\[
+\|\Phi_\varepsilon(X)\|_F
+\le
+\min\left\{
+\frac54\sqrt{k},
+\frac{A\|X\|_F}{\|X\|_F+\varepsilon}
+\right\}.
+\]
+
+### Proof
+
+Write
+\[
+p(t)=at+bt^3+ct^5,\qquad
+b=-\frac{191}{40},\quad c=\frac{4063}{2000}.
+\]
+
+First,
+\[
+b^2-4ac=-\frac{2594691}{500000}<0.
+\]
+Since \(c>0\), the quadratic \(a+bu+cu^2\) is positive for every real \(u\). Thus \(p(t)>0\) for \(t>0\).
+
+We next prove that \([0,5/4]\) is invariant under \(p\). Its derivative is a quadratic in \(t^2\), and direct rational arithmetic gives
+\[
+\begin{aligned}
+p'(11/20)&=\frac{2602383}{64000000}>0,\\
+p'(14/25)&=-\frac{7637667}{156250000}<0,\\
+p'(1)&=-\frac{723}{1000}<0,\\
+p'(11/10)&=\frac{3931383}{4000000}>0.
+\end{aligned}
+\]
+Hence there are exactly two positive critical points: a local maximum
+\(\alpha\in(11/20,14/25)\), and a local minimum in \((1,11/10)\).
+
+The maximum on \([0,5/4]\) is therefore attained at \(\alpha\) or \(5/4\). Using the signs of the coefficients,
+\[
+\begin{aligned}
+p(\alpha)
+&\le
+a\frac{14}{25}
++b\left(\frac{11}{20}\right)^3
++c\left(\frac{14}{25}\right)^5\\
+&=\frac{778975334559}{625000000000}
+<\frac54,
+\end{aligned}
+\]
+while
+\[
+p(5/4)=\frac{482959}{409600}<\frac54.
+\]
+This proves invariance.
+
+Furthermore,
+\[
+b+c(5/4)^2<0,
+\]
+so \(p(t)\le at\) throughout this invariant interval. Iterating five times gives
+\[
+0\le q(t)\le\min\left\{\frac54,At\right\},
+\qquad 0\le t\le1.
+\]
+
+If \(s_i\) are the singular values of \(X\), set
+\[
+t_i=\frac{s_i}{\|X\|_F+\varepsilon}.
+\]
+Then \(t_i\in[0,1]\) and
+\[
+\sum_i t_i^2=\frac{\|X\|_F^2}{(\|X\|_F+\varepsilon)^2}.
+\]
+Applying the two bounds for \(q(t_i)\) and summing squares proves the lemma. \(\square\)
+
+---
+
+## 3. Exact cubic correction and global remainder bounds
+
+For now assume
+\[
+\boxed{\Sigma\succ0.}
+\]
+For a damping parameter \(\delta\ge0\), define
+\[
+F_\delta(h)=\mathbb E[\Phi_\delta(G+h)],
+\qquad G\sim N(0,\Sigma),
+\]
+and write \(J_\delta=J_{\Sigma,\delta}\).
+
+For a displacement \(h\), define
+\[
+r(h)=\sqrt{\langle h,\Sigma^{-1}h\rangle},
+\qquad
+\ell_h(G)=\langle h,\Sigma^{-1}G\rangle.
+\]
+Thus \(\ell_h(G)\sim N(0,r(h)^2)\).
+
+Let \(\varphi(z)=(2\pi)^{-1/2}e^{-z^2/2}\), and define
+\[
+\boxed{
+\kappa_3
+=
+\frac{\mathbb E|Z^3-3Z|}{6}
+=
+\frac{1+4e^{-3/2}}{3\sqrt{2\pi}},
+\qquad Z\sim N(0,1).
+}
+\]
+
+**Numerical.**
+\[
+\kappa_3=0.2516688333550795\ldots.
+\]
+
+### Theorem 2 — cubic correction: **proved**
+
+The exact homogeneous cubic term is
+\[
+\boxed{
+\mathcal C_\delta(h)
+=
+\frac16\,
+\mathbb E\!\left[
+\Phi_\delta(G)
+\left(
+\ell_h(G)^3-3r(h)^2\ell_h(G)
+\right)
+\right].
+}
+\]
+
+For every \(h\),
+\[
+\boxed{
+F_\delta(h)=J_\delta h+\mathcal C_\delta(h)+R_{5,\delta}(h),
+}
+\]
+where
+\[
+\boxed{
+\|R_{5,\delta}(h)\|_F
+\le M\kappa_5\,r(h)^5
+\le\frac{M}{\sqrt{120}}\,r(h)^5.
+}
+\]
+Here the sharper explicit constant is
+\[
+\begin{aligned}
+\kappa_5=\frac1{120}\bigg[
+&6\varphi(0)\\
+&+16(\sqrt{10}-2)\varphi\!\left(\sqrt{5-\sqrt{10}}\right)\\
+&+16(\sqrt{10}+2)\varphi\!\left(\sqrt{5+\sqrt{10}}\right)
+\bigg].
+\end{aligned}
+\]
+
+**Numerical.**
+\[
+\kappa_5=0.0492507151777332\ldots.
+\]
+
+The following global bound holds without evaluating the cubic term:
+\[
+\boxed{
+\|F_\delta(h)-J_\delta h\|_F
+\le M\kappa_3\,r(h)^3.
+}
+\tag{3.1}
+\]
+
+Consequently, an explicit constant in Euclidean/Frobenius norm is
+\[
+\boxed{
+C_3(\Sigma,\delta)
+=
+\frac{M\kappa_3}{\lambda_{\min}(\Sigma)^{3/2}}.
+}
+\tag{3.2}
+\]
+This valid choice is independent of \(\delta\). The actual cubic coefficient \(\mathcal C_\delta\) generally depends on \(\delta\).
+
+### Proof: Gaussian smoothing
+
+Let \(f:\mathbb R^d\to\mathbb R^d\) be any bounded measurable odd map, with \(\|f\|\le M\), and consider
+\[
+F(h)=\mathbb E f(G+h).
+\]
+
+For a fixed nonzero \(h\), put \(r=r(h)\) and
+\[
+Z_h=\frac{\ell_h(G)}r\sim N(0,1).
+\]
+Differentiating the translated Gaussian density gives
+\[
+\boxed{
+\frac{d^j}{dt^j}F(th)
+=
+r^j\mathbb E\!\left[f(th+G)H_j(Z_h)\right],
+}
+\tag{3.3}
+\]
+where \(H_j\) is the probabilists’ Hermite polynomial.
+
+This differentiation is justified by domination: on every bounded interval of \(t\), a derivative of the translated Gaussian density is bounded by a polynomial times an integrable Gaussian density. The boundedness of \(f\) supplies the remaining factor.
+
+In particular,
+\[
+\left\|\frac{d^j}{dt^j}F(th)\right\|
+\le Mr^j\mathbb E|H_j(Z)|.
+\tag{3.4}
+\]
+
+Because \(f\) is odd and \(G\) is symmetric, \(F\) is odd. All even derivatives at zero vanish. Also,
+\[
+DF(0)[h]=\mathbb E[f(G)\ell_h(G)],
+\]
+and
+\[
+D^3F(0)[h,h,h]
+=
+\mathbb E\!\left[
+f(G)\bigl(\ell_h(G)^3-3r^2\ell_h(G)\bigr)
+\right].
+\]
+
+Taylor’s integral remainder through degree two, evaluated at \(t=1\), gives
+\[
+\|F(h)-DF(0)[h]\|
+\le
+\frac{Mr^3}{6}\mathbb E|H_3(Z)|.
+\]
+This is (3.1).
+
+Taylor’s integral remainder through degree four gives
+\[
+\left\|F(h)-DF(0)[h]-\frac16D^3F(0)[h,h,h]\right\|
+\le
+\frac{Mr^5}{120}\mathbb E|H_5(Z)|.
+\]
+This proves the expansion and the sharper fifth-order bound.
+
+For completeness, the Hermite identities used here follow from
+\[
+e^{tz-t^2/2}
+=
+\sum_{j=0}^\infty H_j(z)\frac{t^j}{j!}.
+\]
+Taking the expectation of the product of this identity at parameters \(s,t\) yields
+\[
+\mathbb E[e^{sZ-s^2/2}e^{tZ-t^2/2}]=e^{st},
+\]
+and comparison of coefficients gives
+\[
+\mathbb E[H_i(Z)H_j(Z)]=j!\,\mathbf 1_{\{i=j\}}.
+\]
+Thus
+\[
+\mathbb E|H_5(Z)|\le\sqrt{120}.
+\]
+
+To derive the absolute-moment constants, use
+\[
+(H_{j-1}\varphi)'=-H_j\varphi.
+\]
+The roots of \(H_3\) are \(0,\pm\sqrt3\), giving
+\[
+\mathbb E|H_3(Z)|=2\varphi(0)+8\varphi(\sqrt3).
+\]
+The positive roots of \(H_5\) are
+\[
+\sqrt{5-\sqrt{10}},\qquad \sqrt{5+\sqrt{10}}.
+\]
+At these roots, \(H_4(z)=4(z^2-3)\). Splitting the integral at the roots gives the displayed formula for \(\kappa_5\).
+
+Finally,
+\[
+r(h)\le\frac{\|h\|_F}{\sqrt{\lambda_{\min}(\Sigma)}},
+\]
+which proves (3.2). Apply this general result to \(f=\Phi_\delta\), using Lemma 1. \(\square\)
+
+### Why this avoids the difficult pointwise derivatives
+
+**Proved.** The response derivatives above are obtained by differentiating the Gaussian density. No derivative of \(\Phi_\delta\) is required.
+
+In particular, the changes of sign of \(q'\), repeated singular values, and the singularity of \(\Phi_0\) at zero do not obstruct Theorem 2 under nondegenerate Gaussian smoothing.
+
+---
+
+## 4. Applying the theorem to the filtered gradient
+
+Assume the weights are absolutely summable, \(v=\sum_jw_j^2>0\), and \(c=\sum_jw_j\). Define
+\[
+\rho=\frac{c}{\sqrt v},
+\qquad
+\delta=\frac{\varepsilon}{\sqrt v}.
+\]
+
+### Theorem 3 — filtered nonlinear response: **proved**
+
+For stationary independent Gaussian gradients,
+\[
+\sum_jw_jg_{t-j}\ \overset d=\ c\mu+\sqrt v\,G.
+\]
+By the scaling identity for \(\Phi\),
+\[
+\boxed{
+\mathbb E\Phi_\varepsilon(c\mu+\sqrt v\,G)
+=
+F_\delta(\rho\mu).
+}
+\]
+
+Therefore
+\[
+\boxed{
+\mathbb E\Phi_\varepsilon(c\mu+\sqrt v\,G)
+=
+\rho J_\delta\mu
++\rho^3\mathcal C_\delta(\mu)
++\widetilde R_5,
+}
+\tag{4.1}
+\]
+with
+\[
+\boxed{
+\|\widetilde R_5\|_F
+\le M\kappa_5|\rho|^5r(\mu)^5.
+}
+\tag{4.2}
+\]
+
+In particular, the requested bound is
+\[
+\boxed{
+\left\|
+\mathbb E\Phi_\varepsilon(c\mu+\sqrt v\,G)
+-\frac c{\sqrt v}J_{\Sigma,\varepsilon/\sqrt v}\mu
+\right\|_F
+\le
+C_3(\Sigma,\delta)
+\left(\frac{|c|\|\mu\|_F}{\sqrt v}\right)^3.
+}
+\tag{4.3}
+\]
+Because the choice (3.2) is uniform in damping, it also supplies a constant denoted \(C_3(\Sigma,\varepsilon)\) in the question’s notation.
+
+### Proof
+
+The independent centered Gaussian series converges in \(L^2\), with covariance \(v\Sigma\). Its deterministic mean is \(c\mu\).
+
+For every \(s>0\),
+\[
+\Phi_\varepsilon(sX)=\Phi_{\varepsilon/s}(X).
+\]
+Take \(s=\sqrt v\) and apply Theorem 2 at \(h=\rho\mu\). The cubic expression is homogeneous of degree three. \(\square\)
+
+For Muon’s nonnegative weights, \(c>0\), so the absolute value on \(c\) can be omitted. If a different filter has \(c=0\), its stationary mean response is exactly zero by oddness.
+
+---
+
+## 5. A certified 10% signal-to-noise window
+
+A relative-error statement needs a nonzero linear response. Define
+\[
+s=\frac{\|\mu\|_F}{\sqrt{\operatorname{tr}\Sigma}}.
+\]
+
+There are two useful versions: one for a known signal direction, and one uniform over all directions.
+
+### 5.1 Direction-specific window: **proved**
+
+Suppose \(\mu\ne0\), set
+\[
+u=\frac{\mu}{\|\mu\|_F},
+\qquad
+a_u=\sqrt{\langle u,\Sigma^{-1}u\rangle},
+\qquad
+j_u=\|J_\delta u\|_F,
+\]
+and assume \(j_u>0\).
+
+Then
+\[
+\boxed{
+\frac{\|F_\delta(\rho\mu)-\rho J_\delta\mu\|_F}
+{|\rho|\|J_\delta\mu\|_F}
+\le
+\frac{M\kappa_3\,a_u^3}{j_u}
+\,\rho^2\|\mu\|_F^2.
+}
+\]
+
+Hence a sufficient relative-error tolerance \(\theta\in(0,1)\) is
+\[
+\boxed{
+s\le
+\frac1{|\rho|}
+\sqrt{
+\frac{\theta j_u}
+{M\kappa_3\,(\operatorname{tr}\Sigma)\,a_u^3}
+}.
+}
+\tag{5.1}
+\]
+Use \(\theta=1/10\) for a 10% mean-response certificate.
+
+**Proof.** Divide (3.1), applied at \(\rho\mu\), by
+\(|\rho|\|\mu\|_Fj_u\). \(\square\)
+
+### 5.2 Uniform window with a positivity margin: **proved**
+
+Suppose the engine has certified
+\[
+\boxed{
+\frac{J_\delta+J_\delta^*}{2}\succeq\gamma I,
+\qquad \gamma>0.
+}
+\tag{5.2}
+\]
+No symmetry of \(J_\delta\) is assumed.
+
+Then
+\[
+\|J_\delta x\|_F\ge\gamma\|x\|_F,
+\qquad
+\langle x,J_\delta x\rangle\ge\gamma\|x\|_F^2.
+\]
+Consequently,
+\[
+\boxed{
+s\le
+\frac1{|\rho|}
+\sqrt{
+\frac{\theta\gamma\,\lambda_{\min}(\Sigma)^{3/2}}
+{M\kappa_3\,\operatorname{tr}\Sigma}
+}
+}
+\tag{5.3}
+\]
+guarantees both:
+
+1. relative vector-response error at most \(\theta\);
+2. relative error at most \(\theta\) in the positive directional gain
+   \(\langle\mu,\rho J_\delta\mu\rangle\), when \(\rho>0\).
+
+Equivalently, in terms of any valid Euclidean cubic constant,
+\[
+\boxed{
+|\rho|s
+\le
+W_\theta,
+\qquad
+W_\theta=
+\sqrt{\frac{\theta\gamma}
+{C_3(\Sigma,\delta)\operatorname{tr}\Sigma}}.
+}
+\tag{5.4}
+\]
+
+### Proof
+
+Cauchy–Schwarz and (5.2) imply
+\[
+\|x\|_F\|J_\delta x\|_F
+\ge\langle x,J_\delta x\rangle
+\ge\gamma\|x\|_F^2.
+\]
+The relative vector error is therefore at most
+\[
+\frac{C_3|\rho|^3\|\mu\|_F^3}
+{|\rho|\gamma\|\mu\|_F}
+=
+\frac{C_3\rho^2\|\mu\|_F^2}{\gamma}.
+\]
+For directional gain, take the inner product of the error with \(\mu\) and use the same calculation. \(\square\)
+
+For a norm-only guarantee, (5.2) can be replaced by a certified lower bound on \(\sigma_{\min}(J_\delta)\). Positivity is needed for the positive-gain interpretation, not for the absolute cubic theorem.
+
+### 5.3 A sharper certificate using the actual cubic coefficient: **proved**
+
+The universal constant can be conservative. For a unit signal direction \(u\), define
+\[
+K_u=\|\mathcal C_\delta(u)\|_F,
+\qquad
+B_u=M\kappa_5 a_u^5.
+\]
+For effective amplitude \(t=|\rho|\|\mu\|_F\), the relative error satisfies
+\[
+\boxed{
+\frac{\max\{0,K_ut^2-B_ut^4\}}{j_u}
+\le
+\frac{\|F_\delta(tu)-tJ_\delta u\|_F}{tj_u}
+\le
+\frac{K_ut^2+B_ut^4}{j_u}.
+}
+\tag{5.5}
+\]
+
+Thus:
+
+- \(K_ut^2+B_ut^4\le\theta j_u\) certifies success;
+- \(K_ut^2-B_ut^4>\theta j_u\) certifies failure.
+
+A convenient explicit sufficient radius is
+\[
+\boxed{
+t^2\le
+\frac{2\theta j_u}
+{K_u+\sqrt{K_u^2+4B_u\theta j_u}}.
+}
+\tag{5.6}
+\]
+
+**Proof.** Apply the triangle and reverse-triangle inequalities to
+\[
+F_\delta(tu)-tJ_\delta u
+=t^3\mathcal C_\delta(u)+R_5(tu),
+\qquad
+\|R_5(tu)\|\le B_ut^5.
+\]
+Solving the quadratic inequality in \(t^2\) gives (5.6). \(\square\)
+
+This requires only the directional linear and cubic moments, not a full third-order tensor.
+
+### 5.4 An explicit positivity margin for isotropic Gaussian noise: **proved**
+
+If \(\Sigma=\sigma^2I_d\), bi-orthogonal equivariance and Gaussian invariance imply
+\[
+J_{\Sigma,\delta}=j_\delta I_d.
+\]
+Indeed, row and column sign changes force the matrix of \(J\) in the entry basis to be diagonal, and row and column permutations make all diagonal entries equal.
+
+The Gaussian derivative formula then gives
+\[
+j_\delta
+=
+\frac{\mathbb E\langle\Phi_\delta(G),G\rangle}
+{d\sigma^2}.
+\]
+Using the supplied bound \(q(t)\ge(17/25)t\),
+\[
+j_\delta
+\ge
+\frac{17}{25d\sigma^2}
+\mathbb E\frac{\|G\|_F^2}{\|G\|_F+\delta}.
+\]
+Let
+\[
+m_d=\mathbb E\|Z\|
+=\sqrt2\,\frac{\Gamma((d+1)/2)}{\Gamma(d/2)},
+\qquad Z\sim N(0,I_d).
+\]
+Cauchy–Schwarz gives
+\[
+\mathbb E\frac{R^2}{R+\delta}
+\ge\frac{(\mathbb ER)^2}{\mathbb ER+\delta}.
+\]
+Therefore an explicit valid margin is
+\[
+\boxed{
+\gamma=
+\frac{17m_d^2}{25d(\sigma m_d+\delta)}>0.
+}
+\tag{5.7}
+\]
+The formula for \(m_d\) follows by integrating the radial Gaussian density and substituting \(u=r^2/2\).
+
+---
+
+## 6. Why no covariance-independent trace-SNR threshold exists
+
+### Theorem 4 — a positive susceptibility is not enough: **proved**
+
+There is no constant \(s_0>0\), independent of covariance shape, such that
+\[
+\frac{\|\mu\|}{\sqrt{\operatorname{tr}\Sigma}}\le s_0
+\]
+guarantees 10% linear-response accuracy—even when \(\Sigma\succ0\) and \(J\) is symmetric positive definite.
+
+### Exact counterexample and proof
+
+Use a \(1\times2\) matrix and \(\varepsilon=0\). There is one singular value, so
+\[
+\Phi(x)=Q\frac{x}{\|x\|},
+\qquad
+Q=q(1)\ge\frac{17}{25}>0.
+\]
+
+Let
+\[
+G_\eta=(\eta X,Y),
+\qquad X,Y\overset{\rm iid}{\sim}N(0,1),
+\qquad
+\Sigma_\eta=\operatorname{diag}(\eta^2,1),
+\]
+where \(0<\eta<1\).
+
+Coordinate reflections show that \(J\) is diagonal. Differentiating \(x/\|x\|\), or integrating by parts, gives
+\[
+J_{11}
+=
+Q\,\mathbb E
+\frac{Y^2}{(\eta^2X^2+Y^2)^{3/2}},
+\]
+\[
+J_{22}
+=
+Q\,\mathbb E
+\frac{\eta^2X^2}{(\eta^2X^2+Y^2)^{3/2}}.
+\]
+Both are strictly positive.
+
+These derivative integrals are legitimate: \(1/\|G_\eta\|\) is integrable in two dimensions. An integration-by-parts proof may exclude a disk of radius \(r\); its inner boundary contribution tends to zero with \(r\), and the Gaussian tail boundary contribution also tends to zero.
+
+On
+\[
+|X|\le1,\qquad \eta\le|Y|\le1,
+\]
+we have
+\[
+\frac{Y^2}{(\eta^2X^2+Y^2)^{3/2}}
+\ge\frac1{2^{3/2}|Y|}.
+\]
+The Gaussian density on \([-1,1]\) is at least \(\varphi(1)\). Hence
+\[
+J_{11}\ge Qk_0\log(1/\eta),
+\qquad
+\boxed{k_0=\frac{\sqrt2}{2\pi e}.}
+\]
+
+For any \(t>0\), choose
+\[
+\eta=\exp\!\left(-\frac2{k_0t}\right),
+\qquad h=te_1.
+\]
+Then
+\[
+\|Jh\|=tJ_{11}\ge2Q,
+\]
+whereas boundedness gives \(\|F(h)\|\le Q\). Therefore
+\[
+\boxed{
+\frac{\|F(h)-Jh\|}{\|Jh\|}\ge\frac12.
+}
+\]
+But
+\[
+\frac{\|h\|}{\sqrt{\operatorname{tr}\Sigma_\eta}}
+=
+\frac t{\sqrt{1+\eta^2}}<t.
+\]
+Taking arbitrarily small \(t\) proves the claim. For a fixed filter, use raw mean \(\mu=h/\rho\). \(\square\)
+
+This counterexample explains why (5.3) needs covariance shape and a susceptibility margin, rather than trace SNR alone.
+
+---
+
+## 7. Singular covariance: the exact limitations
+
+### 7.1 Susceptibility can fail to exist: **proved**
+
+In the same row-vector example, take
+\[
+\Sigma=\operatorname{diag}(0,1),
+\qquad \varepsilon=0.
+\]
+For a transverse displacement \(te_1\),
+\[
+F(te_1)
+=
+Q\left(
+t\,\mathbb E\frac1{\sqrt{t^2+Z^2}},\,0
+\right).
+\]
+For \(0<t<1\),
+\[
+\mathbb E\frac1{\sqrt{t^2+Z^2}}
+\ge
+\sqrt2\,\varphi(1)\log(1/t).
+\]
+This follows by integrating over \(t\le|Z|\le1\), where
+\(\sqrt{t^2+Z^2}\le\sqrt2|Z|\).
+
+The first-coordinate difference quotient diverges, so no finite transverse susceptibility exists.
+
+### 7.2 Damping does not always restore a cubic remainder: **proved**
+
+Take a scalar matrix, \(\Sigma=0\), and \(\varepsilon>0\). The derivative at zero exists and equals
+\[
+J=\frac A\varepsilon.
+\]
+For \(h>0\), Lemma 1 gives
+\[
+\Phi_\varepsilon(h)
+=q\!\left(\frac h{\varepsilon+h}\right)
+\le\frac{Ah}{\varepsilon+h}.
+\]
+Thus, for \(0<h\le\varepsilon\),
+\[
+\boxed{
+Jh-\Phi_\varepsilon(h)
+\ge
+\frac{Ah^2}{\varepsilon(\varepsilon+h)}
+\ge
+\frac{A}{2\varepsilon^2}h^2.
+}
+\]
+No finite constant can bound this remainder by \(C_3h^3\) near zero.
+
+The issue is the term \(h|h|\) introduced by the normalization denominator \(|h|+\varepsilon\).
+
+### 7.3 Valid support-restricted replacement: **proved**
+
+If \(\Sigma\succeq0\) is singular, all the Gaussian-smoothing results remain valid for
+\[
+h\in\operatorname{Range}\Sigma.
+\]
+Apply the proof on that Euclidean subspace. Replace
+\[
+\Sigma^{-1}\quad\text{by}\quad\Sigma^\dagger,
+\]
+and replace \(\lambda_{\min}(\Sigma)\) by its smallest positive eigenvalue.
+
+This also requires drift displacements to lie in the same support. It gives a derivative of the restricted response; it does not assert existence of an ambient derivative in transverse directions.
+
+---
+
+## 8. Exact momentum comparison
+
+### Theorem 5 — Nesterov constants: **proved**
+
+For
+\[
+w_0=1+\beta,\qquad
+w_j=\beta^{j+1}\quad(j\ge1),\qquad 0\le\beta<1,
+\]
+\[
+\boxed{
+c=\frac1{1-\beta},
+}
+\]
+\[
+\boxed{
+v=(1+\beta)^2+\frac{\beta^4}{1-\beta^2}
+=\frac{1+2\beta-2\beta^3}{1-\beta^2},
+}
+\]
+and
+\[
+\boxed{
+\rho^2
+=\frac{1+\beta}
+{(1-\beta)(1+2\beta-2\beta^3)}.
+}
+\]
+
+### Proof
+
+Sum the geometric series:
+\[
+c=1+\beta+\frac{\beta^2}{1-\beta},
+\]
+\[
+v=(1+\beta)^2+\frac{\beta^4}{1-\beta^2}.
+\]
+Simplification gives the formulas. \(\square\)
+
+These weights arise from
+\[
+M_t=\beta M_{t-1}+g_t,\qquad
+Y_t=g_t+\beta M_t,
+\]
+which is also the Nesterov convention displayed in PyTorch’s Muon documentation. [PyTorch main documentation](https://docs.pytorch.org/docs/main/generated/torch.optim.Muon.html?utm_source=chatgpt.com)
+
+| Momentum | \(c\) | \(v\) | Exact \(\rho^2\) |
+|---|---:|---:|---:|
+| \(1/2\) | \(2\) | \(7/3\) | \(12/7\) |
+| \(19/20\) | \(20\) | \(4741/390\) | \(156000/4741\) |
+
+**Proved rational enclosures.**
+\[
+1.309307<\rho_{1/2}<1.309308,
+\]
+\[
+5.736240<\rho_{19/20}<5.736241.
+\]
+They follow by squaring the positive rational endpoints and comparing with the table.
+
+Therefore
+\[
+\boxed{
+\frac{\rho_{19/20}^2}{\rho_{1/2}^2}
+=\frac{91000}{4741}.
+}
+\]
+
+**Proved interpretation.** At fixed \(\Sigma,\delta,\mu\), the cubic relative-error bound scales as \(\rho^2\). If the exact directional cubic coefficient is nonzero, its leading relative correction also scales as \(\rho^2\).
+
+Thus the same certified window \( |\rho|s\le W\) becomes
+\[
+s\le\frac W{\rho}.
+\]
+
+**Numerical.**
+\[
+\frac{\rho_{19/20}}{\rho_{1/2}}=4.381125747\ldots,
+\qquad
+\frac{\rho_{1/2}}{\rho_{19/20}}=0.228251837\ldots.
+\]
+
+These comparisons hold with the same **rescaled damping**
+\(\delta=\varepsilon/\sqrt v\), or with \(\varepsilon=0\). If the original \(\varepsilon>0\) is held fixed, \(J_\delta\) and the actual cubic term must be reevaluated at the changed \(\delta\).
+
+---
+
+## 9. A sharp scalar benchmark
+
+This provides an exact numerical window for a fully specified case. It is not a universal matrix threshold.
+
+### Theorem 6 — scalar response: **proved**
+
+Let \(m=n=1\), \(\varepsilon=0\), and \(G\sim N(0,\sigma^2)\). Then
+\[
+\Phi(x)=Q\,\operatorname{sign}(x),
+\]
+\[
+F(h)=Q\,\operatorname{erf}\!\left(\frac h{\sqrt2\sigma}\right),
+\qquad
+J=\frac Q\sigma\sqrt{\frac2\pi}.
+\]
+For \(t=|h|/\sigma\),
+\[
+\frac{F(h)}{Jh}
+=
+R(t):=\int_0^1e^{-t^2u^2/2}\,du.
+\]
+Therefore
+\[
+0\le1-R(t)\le\frac{t^2}{6},
+\]
+and
+\[
+\boxed{
+|F(h)-Jh|
+\le
+\frac Q{6\sigma^3}\sqrt{\frac2\pi}\,|h|^3.
+}
+\]
+This global cubic constant is sharp, because the quotient of the error by \(|h|^3\) tends to that constant at zero.
+
+### Proof
+
+The expectation of the sign is the difference between the two Gaussian half-line probabilities, giving the displayed formula for \(F\). Integration of the Gaussian density gives \(R\).
+
+The inequality
+\[
+0\le1-e^{-x}\le x
+\]
+implies
+\[
+1-R(t)\le\frac{t^2}{2}\int_0^1u^2\,du=\frac{t^2}{6}.
+\]
+The Taylor expansion of the exponential at zero gives sharpness. \(\square\)
+
+### Exact 10% boundary: **proved**
+
+There is a unique \(t_*>0\) satisfying
+\[
+R(t_*)=\frac9{10},
+\]
+and
+\[
+\boxed{
+\frac{8127}{10000}<t_*<\frac{8128}{10000}.
+}
+\tag{9.1}
+\]
+
+For a rational certificate, define
+\[
+P_5(t)
+=
+1-\frac{t^2}{6}+\frac{t^4}{40}
+-\frac{t^6}{336}+\frac{t^8}{3456}
+-\frac{t^{10}}{42240},
+\]
+\[
+P_6(t)=P_5(t)+\frac{t^{12}}{599040}.
+\]
+On \(0\le t\le1\), the alternating exponential series gives
+\[
+P_5(t)\le R(t)\le P_6(t).
+\]
+The exact rational inequalities
+\[
+P_5(8127/10000)>\frac{45001}{50000}>\frac9{10},
+\]
+\[
+P_6(8128/10000)<\frac{899999}{1000000}<\frac9{10}
+\]
+follow by clearing denominators. Since \(R\) is continuous and strictly decreasing on \(t>0\), they prove (9.1).
+
+Thus the exact raw scalar-SNR window under the filter is
+\[
+\boxed{
+\frac{|\mu|}{\sigma}\le\frac{t_*}{\rho}.
+}
+\]
+
+**Numerical evaluation of these proved formulas:**
+
+| Momentum | Exact scalar 10% raw-SNR threshold |
+|---|---:|
+| \(0.5\) | \(0.6207797\ldots\) |
+| \(0.95\) | \(0.1416941\ldots\) |
+
+A simpler sufficient threshold, requiring no root isolation, is
+\[
+\frac{|\mu|}{\sigma}\le\frac1\rho\sqrt{\frac35}.
+\]
+
+---
+
+## 10. Slowly drifting means
+
+Now let
+\[
+g_s=\mu_s+\xi_s,
+\qquad
+\xi_s\overset{\rm iid}{\sim}N(0,\Sigma).
+\]
+The centered noise remains independent; the gradients themselves are no longer identically distributed.
+
+### 10.1 Exact affine drift: **proved**
+
+Suppose
+\[
+\mu_{t-j}=\mu_t-jd_t,\qquad j\ge0.
+\]
+For a general filter, define
+\[
+\ell_1=\sum_jjw_j,\qquad \tau=\frac{\ell_1}{c}.
+\]
+Then
+\[
+\sum_jw_jg_{t-j}
+\ \overset d=\
+c(\mu_t-\tau d_t)+\sqrt v\,G.
+\]
+
+For the Nesterov weights,
+\[
+\boxed{
+\ell_1=\frac{\beta^2}{(1-\beta)^2},
+\qquad
+\tau=\frac{\beta^2}{1-\beta}.
+}
+\tag{10.1}
+\]
+
+Consequently,
+\[
+\boxed{
+\mathbb E\Phi_\varepsilon\!\left(\sum_jw_jg_{t-j}\right)
+=
+F_\delta\!\left(\rho(\mu_t-\tau d_t)\right).
+}
+\tag{10.2}
+\]
+
+### Proof
+
+The differentiated geometric series gives
+\[
+\sum_{j\ge1}j\beta^{j+1}
+=
+\frac{\beta^2}{(1-\beta)^2}.
+\]
+The filtered deterministic mean is
+\[
+\sum_jw_j(\mu_t-jd_t)=c\mu_t-\ell_1d_t.
+\]
+The noise covariance is unchanged, namely \(v\Sigma\). Apply the scaling identity. \(\square\)
+
+### 10.2 Drift bias and nonlinear remainder: **proved**
+
+Equation (10.2) gives
+\[
+\boxed{
+\mathbb E\Phi_\varepsilon(\text{filtered gradient})
+=
+\rho J_\delta\mu_t
+-\rho\tau J_\delta d_t
++R,
+}
+\]
+where
+\[
+\boxed{
+\|R\|_F
+\le
+C_3\rho^3\|\mu_t-\tau d_t\|_F^3
+}
+\tag{10.3}
+\]
+for Muon’s positive \(\rho\).
+
+Thus the leading drift bias relative to the current-mean linear response is
+\[
+\boxed{-\rho\tau J_\delta d_t.}
+\]
+
+The more accurate cubic expansion is
+\[
+\boxed{
+\rho J_\delta(\mu_t-\tau d_t)
++\rho^3\mathcal C_\delta(\mu_t-\tau d_t)
++R_5,
+}
+\]
+with
+\[
+\|R_5\|_F
+\le
+M\kappa_5\rho^5r(\mu_t-\tau d_t)^5.
+\]
+This includes all cubic signal–drift cross terms.
+
+### 10.3 Combined 10% certificate: **proved**
+
+If \(J_\delta\mu_t\ne0\),
+\[
+\boxed{
+\begin{aligned}
+&\frac{
+\|\mathbb E\Phi_\varepsilon-\rho J_\delta\mu_t\|_F
+}{
+\rho\|J_\delta\mu_t\|_F
+}\\
+&\quad\le
+\tau\frac{\|J_\delta d_t\|_F}{\|J_\delta\mu_t\|_F}
++
+C_3\rho^2
+\frac{\|\mu_t-\tau d_t\|_F^3}
+{\|J_\delta\mu_t\|_F}.
+\end{aligned}
+}
+\tag{10.4}
+\]
+
+This directly supplies a combined drift and nonlinearity error budget.
+
+For a simpler uniform version, assume
+\[
+\|J_\delta x\|_F\ge\gamma\|x\|_F,
+\qquad
+\|J_\delta\|_{\rm op}\le L_J,
+\]
+and define
+\[
+a_t=\frac{\|d_t\|_F}{\|\mu_t\|_F},
+\qquad
+s_t=\frac{\|\mu_t\|_F}{\sqrt{\operatorname{tr}\Sigma}}.
+\]
+Then
+\[
+\boxed{
+\text{relative error}
+\le
+\tau\frac{L_J}{\gamma}a_t
++
+\frac{C_3\operatorname{tr}\Sigma}{\gamma}
+\rho^2s_t^2(1+\tau a_t)^3.
+}
+\tag{10.5}
+\]
+
+Whenever \(\tau(L_J/\gamma)a_t<\theta\), a sufficient window is
+\[
+\boxed{
+s_t^2
+\le
+\frac{
+\gamma\left(\theta-\tau(L_J/\gamma)a_t\right)
+}{
+C_3\operatorname{tr}\Sigma\,
+\rho^2(1+\tau a_t)^3
+}.
+}
+\tag{10.6}
+\]
+
+All these bounds follow from the triangle inequality and Theorem 3.
+
+### Drift comparison: **proved**
+
+\[
+\tau_{0.5}=\frac12,
+\qquad
+\tau_{0.95}=\frac{361}{20}=18.05.
+\]
+Thus the relative linear drift term is \(36.1\) times larger at \(0.95\), holding \(J_\delta\), the current mean, and the per-step drift fixed.
+
+For example, if \(J_\delta\) is a positive scalar multiple of the identity and 5% of the error budget is allocated to drift, it suffices to require
+\[
+\frac{\|d_t\|}{\|\mu_t\|}
+\le
+\begin{cases}
+1/10,&\beta=0.5,\\[1mm]
+1/361,&\beta=0.95.
+\end{cases}
+\]
+The second value is approximately \(0.2770\%\) per step.
+
+### 10.4 Approximate drift and history tails: **proved**
+
+Define the effective mean
+\[
+\bar\mu_t=\frac1c\sum_jw_j\mu_{t-j}.
+\]
+The exact response is always
+\[
+F_\delta(\rho\bar\mu_t).
+\]
+
+If the history is globally Lipschitz in the sense that
+\[
+\|\mu_{t-j}-\mu_t\|\le jL,
+\]
+then
+\[
+\boxed{\|\bar\mu_t-\mu_t\|\le\tau L.}
+\]
+The constant is sharp for affine drift along a fixed direction.
+
+If the discrete second differences satisfy
+\[
+\|\mu_s-2\mu_{s-1}+\mu_{s-2}\|\le A_{\rm drift},
+\]
+and \(d_t=\mu_t-\mu_{t-1}\), then
+\[
+\mu_{t-j}=\mu_t-jd_t+e_j,
+\qquad
+\|e_j\|\le\frac{A_{\rm drift}}2j(j-1).
+\]
+Indeed, consecutive increments differ by at most \(A_{\rm drift}\); summing their differences gives the displayed bound.
+
+Since
+\[
+\sum_{j\ge1}j(j-1)\beta^{j+1}
+=
+\frac{2\beta^3}{(1-\beta)^3},
+\]
+we obtain
+\[
+\boxed{
+\bar\mu_t=\mu_t-\tau d_t+e,
+\qquad
+\|e\|
+\le
+A_{\rm drift}\frac{\beta^3}{(1-\beta)^2}.
+}
+\tag{10.7}
+\]
+The multiplier is \(1/2\) at \(\beta=0.5\) and \(6859/20=342.95\) at \(\beta=0.95\).
+
+A claim of linear drift only over one momentum time constant needs an additional tail hypothesis. The normalized mass at lags greater than \(T\) is
+\[
+\boxed{
+\frac1c\sum_{j>T}w_j=\beta^{T+2}.
+}
+\tag{10.8}
+\]
+At \(\beta=0.95\), \(T=20\), this is exactly \((19/20)^{22}\).
+
+**Numerical.**
+\[
+(19/20)^{22}=0.32353354497\ldots.
+\]
+
+Thus about \(32.35\%\) of the normalized mean weight lies beyond that window.
+
+If affine drift is exact for \(j\le T\), and the residual from its affine continuation is at most \(R_{\rm tail}\) for \(j>T\), then
+\[
+\boxed{
+\|\bar\mu_t-(\mu_t-\tau d_t)\|
+\le R_{\rm tail}\beta^{T+2}.
+}
+\]
+Without a tail restriction, the filtered-mean bias has no finite bound determined by the local history: an arbitrarily large older mean with positive weight can change it arbitrarily.
+
+### 10.5 Finite startup: **proved**
+
+For a zero-initialized filter containing lags \(0,\ldots,T\), replace the stationary constants by
+\[
+\boxed{
+c_T=\frac{1-\beta^{T+2}}{1-\beta},
+}
+\]
+\[
+\boxed{
+v_T=v-\frac{\beta^{2T+4}}{1-\beta^2},
+}
+\]
+\[
+\boxed{
+\ell_{1,T}
+=
+\ell_1-\beta^{T+2}
+\left(
+\frac{T+1}{1-\beta}
++\frac{\beta}{(1-\beta)^2}
+\right).
+}
+\]
+Then use
+\[
+\rho_T=c_T/\sqrt{v_T},
+\qquad
+\tau_T=\ell_{1,T}/c_T.
+\]
+These identities follow by subtracting geometric tails. In particular,
+\(\rho_0=1\) and \(\tau_0=0\).
+
+---
+
+## 11. What this proves about duration and the learning-rate rule
+
+### 11.1 Conditional duration threshold: **proved**
+
+Suppose, in addition to the stated model, that the experiment satisfies
+\[
+\boxed{s(B,D)=K\sqrt{B/D}}
+\]
+for a fixed \(K>0\), and that the covariance shape and rescaled damping used in the certificate remain fixed.
+
+If the certified effective-SNR window is
+\[
+\rho s\le W,
+\]
+then
+\[
+\boxed{
+D\ge\frac{\rho^2K^2B}{W^2}
+}
+\tag{11.1}
+\]
+is sufficient.
+
+The ratio of these sufficient duration thresholds at momenta \(0.95\) and \(0.5\) is exactly
+\[
+\boxed{\frac{91000}{4741}.}
+\]
+
+A more explicit realization of the assumption is
+\[
+\Sigma_B=\frac{\Sigma_0}{B},
+\qquad
+\mu_D=\frac{\nu}{\sqrt D}.
+\]
+Then, with \(G_0\sim N(0,\Sigma_0)\),
+\[
+\boxed{
+\mathbb E\Phi_\varepsilon
+=
+F_{\Sigma_0,\ \varepsilon\sqrt{B/v}}
+\left(\rho\sqrt{B/D}\,\nu\right).
+}
+\]
+If the rescaled damping is fixed, the exact expansion becomes
+\[
+\begin{aligned}
+\mathbb E\Phi_\varepsilon
+={}&
+\rho\sqrt{B/D}\,J\nu\\
+&+\rho^3(B/D)^{3/2}\mathcal C(\nu)
++R,
+\end{aligned}
+\]
+where
+\[
+\boxed{
+\|R\|
+\le
+M\kappa_5\rho^5(B/D)^{5/2}
+\left(\nu^\top\Sigma_0^{-1}\nu\right)^{5/2}.
+}
+\tag{11.2}
+\]
+
+For fixed original \(\varepsilon>0\), the damping in this formula changes with \(B\); its effect on \(J\) cannot automatically be absorbed into a constant.
+
+### 11.2 Duration alone does not force linearity: **proved counterexample**
+
+The original setting specifies neither a dependence of \(\mu,\Sigma\) on \(D\), nor an objective defining an optimal learning rate.
+
+For a concrete failure of “sufficiently long duration implies linear response,” take the scalar undamped example with
+\[
+\rho|\mu|/\sigma=1
+\]
+at every duration. Then
+\[
+\frac{F(\rho\mu)}{\rho J\mu}
+=
+\int_0^1e^{-u^2/2}\,du
+\le
+1-\frac16+\frac1{40}
+=
+\frac{103}{120}.
+\]
+The inequality follows from \(e^{-x}\le1-x+x^2/2\).
+
+Hence the relative error is at least
+\[
+\frac{17}{120}>\frac1{10}
+\]
+at every duration. Increasing \(D\) has no effect on this stationary gradient law.
+
+Therefore the response theorem validates a premise of an independently derived learning-rate rule. It does not, by itself, prove an optimal
+\(\mathrm{lr}\propto\sqrt{B/D}\) law.
+
+### 11.3 Interpretation of the observation: **heuristic**
+
+If the observed runs have SNR decreasing approximately as \(D^{-1/2}\), the proved momentum amplification provides a quantitative explanation for a later onset of linear behavior at \(\beta=0.95\): the same response certificate can require roughly \(19.2\) times the duration compared with \(\beta=0.5\).
+
+The much larger drift lag supplies a second possible source of deviation when short runs have rapidly changing means. Establishing that either mechanism explains the experiment requires measuring its SNR and drift.
+
+### 11.4 “10% response” versus “10% learning rate”: **proved**
+
+If a positive scalar response coefficient is approximated with relative error at most \(\theta<1\), its inverse is approximated with relative error at most
+\[
+\frac{\theta}{1-\theta}.
+\]
+Indeed, writing the actual coefficient as \(a(1+e)\), \(|e|\le\theta\),
+\[
+\left|\frac1{1+e}-1\right|
+=\frac{|e|}{|1+e|}
+\le\frac{\theta}{1-\theta}.
+\]
+
+Thus, if the engine’s learning-rate correction uses an inverse response:
+
+- a 10% response certificate gives an \(11.11\ldots\%\) inverse-response certificate;
+- use
+  \[
+  \boxed{\theta=1/11}
+  \]
+  in the preceding windows to guarantee 10% error in that inverse.
+
+Other learning-rate formulas need their own error propagation.
+
+---
+
+## 12. Stronger general results
+
+### 12.1 Entire odd expansion with explicit remainder at every order: **proved**
+
+For the same bounded odd map and nondegenerate Gaussian, let
+\[
+h\ne0,\qquad r=r(h),\qquad Z_h=\ell_h(G)/r.
+\]
+Then
+\[
+\boxed{
+F_\delta(h)
+=
+\sum_{\ell=0}^{\infty}
+\frac{r^{2\ell+1}}{(2\ell+1)!}
+\mathbb E\!\left[
+\Phi_\delta(G)H_{2\ell+1}(Z_h)
+\right].
+}
+\tag{12.1}
+\]
+The series converges absolutely for every \(h\).
+
+After terms through degree \(2N-1\),
+\[
+\boxed{
+\|R_{2N+1}(h)\|
+\le
+\frac{M\,\mathbb E|H_{2N+1}(Z)|}{(2N+1)!}
+r^{2N+1}
+\le
+\frac{M}{\sqrt{(2N+1)!}}r^{2N+1}.
+}
+\tag{12.2}
+\]
+
+### Proof
+
+Apply Taylor’s theorem through degree \(2N\), using (3.3), the vanishing of even derivatives, and Hermite orthogonality. The last bound tends to zero as \(N\to\infty\).
+
+The absolute value of each coefficient term is at most
+\[
+M\frac{r^{2\ell+1}}{\sqrt{(2\ell+1)!}},
+\]
+whose series converges by the ratio test. \(\square\)
+
+The constant \(M\kappa_3\) in the general bounded-odd-map theorem is optimal over that class. In one dimension, the odd map
+\[
+f(z)=M\,\operatorname{sign}(H_3(z))
+\]
+has cubic coefficient \(M\mathbb E|H_3(Z)|/6\). This is an optimality statement for the general theorem, not for the particular Newton–Schulz map.
+
+### 12.2 A covariance-dependent residual-energy certificate: **proved**
+
+Define
+\[
+\boxed{
+S^2
+=
+\mathbb E\|\Phi_\delta(G)\|_F^2
+-
+\|J_\delta\Sigma^{1/2}\|_{\mathrm{HS}}^2.
+}
+\]
+Then \(S^2\ge0\), and
+\[
+\boxed{
+\|F_\delta(h)-J_\delta h\|_F
+\le
+S\sqrt{\sinh(r(h)^2)-r(h)^2}.
+}
+\tag{12.3}
+\]
+
+This may improve on the universal bound when the map has little residual nonlinear energy under the actual Gaussian law.
+
+### Proof
+
+Write
+\[
+G=\Sigma^{1/2}Z,\qquad
+f(Z)=\Phi_\delta(\Sigma^{1/2}Z),
+\qquad
+B=\mathbb E[f(Z)Z^\top]=J_\delta\Sigma^{1/2}.
+\]
+Expanding the square gives
+\[
+S^2=\mathbb E\|f(Z)-BZ\|^2.
+\]
+
+Let \(\Sigma^{-1/2}h=ru\), \(\|u\|=1\). Gaussian change of measure and oddness give
+\[
+F_\delta(h)
+=
+\mathbb E\!\left[
+f(Z)e^{-r^2/2}\sinh(ru^\top Z)
+\right].
+\]
+Set
+\[
+W=e^{-r^2/2}\sinh(ru^\top Z)-ru^\top Z.
+\]
+Its first Gaussian moments vanish, so
+\[
+F_\delta(h)-J_\delta h
+=
+\mathbb E[(f(Z)-BZ)W].
+\]
+A direct Gaussian moment calculation gives
+\[
+\mathbb EW^2=\sinh(r^2)-r^2.
+\]
+Cauchy–Schwarz proves the result. \(\square\)
+
+---
+
+## 13. A sharp dimension-uniform window for isotropic row or column vectors
+
+This is a stronger solvable special case beyond the scalar benchmark. It also shows that the covariance-conditioned universal bound can be substantially conservative.
+
+Assume a \(1\times d\) matrix, \(\varepsilon=0\), and
+\[
+G\sim N(0,\sigma^2I_d).
+\]
+Again,
+\[
+\Phi(x)=Qx/\|x\|.
+\]
+
+### Theorem 7 — exact vector response: **proved**
+
+Put
+\[
+t=\frac{\|h\|}{\sigma},
+\qquad
+j_d=\frac1{\sqrt{2\pi}}
+\int_0^1u^{-1/2}(1-u)^{(d-1)/2}\,du.
+\]
+Then
+\[
+J=\frac{Qj_d}{\sigma}I_d,
+\]
+and
+\[
+\boxed{
+F(h)=Jh\,L_d(t),
+\qquad
+L_d(t)=\mathbb E e^{-t^2U/2},
+}
+\tag{13.1}
+\]
+where
+\[
+U\sim\operatorname{Beta}\!\left(\frac12,\frac{d+1}{2}\right).
+\]
+
+### Proof
+
+For \(r>0\),
+\[
+\frac1r=\frac1{\sqrt\pi}\int_0^\infty s^{-1/2}e^{-sr^2}\,ds.
+\]
+Let \(a=h/\sigma\). Completing the Gaussian square gives
+\[
+\mathbb E[(Z+a)e^{-s\|Z+a\|^2}]
+=
+a(1+2s)^{-d/2-1}
+e^{-s\|a\|^2/(1+2s)}.
+\]
+Fubini is justified coordinatewise because the absolute integrated quantity is bounded by
+\[
+\mathbb E\frac{|Z_i+a_i|}{\|Z+a\|}\le1.
+\]
+Substitute \(u=2s/(1+2s)\). The result is
+\[
+\mathbb E\frac{Z+a}{\|Z+a\|}
+=
+\frac a{\sqrt{2\pi}}
+\int_0^1
+u^{-1/2}(1-u)^{(d-1)/2}e^{-t^2u/2}\,du.
+\]
+Normalizing the beta density proves the theorem. \(\square\)
+
+The beta moments are
+\[
+\mathbb EU=\frac1{d+2},
+\qquad
+\mathbb EU^2=\frac3{(d+2)(d+4)}.
+\]
+These follow by integration by parts, or directly by taking ratios of the defining beta integrals.
+
+Using \(1-x\le e^{-x}\le1-x+x^2/2\) gives:
+
+### Exact cubic coefficient and remainder: **proved**
+
+\[
+\boxed{
+F(h)
+=
+Jh-\frac{Jh\,\|h\|^2}{2\sigma^2(d+2)}
++\mathcal R_5(h),
+}
+\]
+where
+\[
+\boxed{
+\|\mathcal R_5(h)\|
+\le
+\frac{3Qj_d}{8\sigma^5(d+2)(d+4)}\|h\|^5.
+}
+\]
+The globally valid optimal cubic constant in this family is
+\[
+\boxed{
+C_3=\frac{Qj_d}{2\sigma^3(d+2)}.
+}
+\]
+Global validity follows from \(1-L_d(t)\le t^2/[2(d+2)]\), and optimality follows by taking \(h\to0\).
+
+A simple 10% sufficient window is therefore
+\[
+\frac{\|\mu\|}{\sigma\sqrt d}
+\le
+\frac1\rho\sqrt{\frac{d+2}{5d}}.
+\]
+
+### Sharp dimension-uniform 10% window: **proved**
+
+For every \(d\ge1\) and \(t\ge0\),
+\[
+\boxed{
+L_d(t)\ge(1+t^2/d)^{-1/2}.
+}
+\tag{13.2}
+\]
+Consequently,
+\[
+\boxed{
+\rho\,
+\frac{\|\mu\|}{\sqrt{\operatorname{tr}\Sigma}}
+\le
+\frac{\sqrt{19}}9
+}
+\tag{13.3}
+\]
+guarantees 10% accuracy for this isotropic vector family.
+
+The constant \(\sqrt{19}/9\) is optimal uniformly over dimensions.
+
+### Proof of the bound
+
+Compare \(U\) with \(Y/d\), where \(Y\sim\chi_1^2\). On \(0<u<1\), their density ratio is
+\[
+K_d e^{du/2}(1-u)^{(d-1)/2},
+\]
+with
+\[
+K_d=
+\sqrt{\frac2d}
+\frac{\Gamma((d+2)/2)}{\Gamma((d+1)/2)}
+\ge1.
+\]
+The last inequality follows from Cauchy–Schwarz for the gamma integral:
+\[
+\Gamma(x)^2
+\le
+\Gamma(x-\tfrac12)\Gamma(x+\tfrac12)
+=
+\frac{\Gamma(x+\tfrac12)^2}{x-\tfrac12},
+\]
+taking \(x=(d+1)/2\).
+
+For \(d>1\), the logarithmic derivative of the density ratio is
+\[
+\frac{1-du}{2(1-u)}.
+\]
+The ratio begins at least one, first increases, and then decreases to zero. Thus the density difference changes sign once, from positive to negative. Since both densities integrate to one, their cumulative distributions satisfy
+\[
+U\le_{\mathrm{st}}Y/d.
+\]
+For \(d=1\), the ratio is increasing on \((0,1)\), and the sign change occurs where the beta density becomes zero at the endpoint.
+
+Since \(u\mapsto e^{-t^2u/2}\) is decreasing,
+\[
+L_d(t)
+\ge
+\mathbb E e^{-t^2Y/(2d)}
+=
+(1+t^2/d)^{-1/2}.
+\]
+Solving
+\[
+(1+s^2)^{-1/2}\ge9/10
+\]
+gives \(s\le\sqrt{19}/9\).
+
+For optimality, represent
+\[
+U_d=
+\frac{Z_1^2}{Z_1^2+\cdots+Z_{d+2}^2}.
+\]
+This beta representation follows by changing variables from two independent gamma variables to their sum and ratio. The denominator divided by \(d\) converges to one in probability, since its mean is \(1+2/d\) and variance is \(2(d+2)/d^2\). Hence
+\[
+dU_d\longrightarrow Z_1^2
+\]
+in probability. The exponential is bounded, so
+\[
+L_d(s\sqrt d)
+\longrightarrow
+\mathbb E e^{-s^2Z_1^2/2}
+=
+(1+s^2)^{-1/2}.
+\]
+Every larger dimension-uniform constant therefore fails in sufficiently large dimension. \(\square\)
+
+**Numerical evaluation.** The sharp uniform effective-SNR constant is
+\[
+\frac{\sqrt{19}}9=0.4843221\ldots.
+\]
+Its corresponding raw-SNR sufficient thresholds are approximately
+\[
+0.3699071\quad(\beta=0.5),
+\qquad
+0.0844320\quad(\beta=0.95).
+\]
+These last thresholds apply to isotropic row or column vectors; the general matrix certificate remains (5.1), (5.3), or the sharper cubic-moment test (5.5).

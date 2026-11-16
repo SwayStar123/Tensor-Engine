@@ -1,0 +1,2030 @@
+## Result
+
+**Proved.** The conjecture is false under the stated assumptions, but there is a useful replacement that is stronger than the proposed parity argument:
+
+1. **On a whole-group exact-tie event, class-permutation symmetry gives an exact finite-width cancellation**
+   \[
+   \mathbb E[r_0^\top \dot f]=
+   \mathbb E[r_0^\top \ddot f]=0.
+   \]
+   This does not require the atom tangent to be odd.
+
+2. **The proposed curvature correction is correct if the atom acceleration satisfies an appropriate bound**, for example
+   \[
+   \|\ddot f\|_{L^2}=o(\sqrt m).
+   \]
+   Without that condition, a further term can survive:
+   \[
+   \mathbb E[F_{\rm held}^{\top}H_0\,\mathcal Q],
+   \qquad
+   \mathcal Q=\lim_{m\to\infty}\frac{\ddot f}{\sqrt m}.
+   \]
+   I give a smooth, full-\(m\times m\)-matrix counterexample with the step \(\eta/m\), where this term exactly cancels the proposed positive correction.
+
+3. **The training-logit dimension bound is a property of the derivative structure, not of the parameter tensor’s shape.** A full matrix group can retain additional global Gaussian derivative modes. Below is an exact criterion and a sufficient local-averaging theorem with explicit constants.
+
+4. **The proposed \(a_1\) is the correct atom contribution.** It is the coefficient of the total true-minus-leading gain only after controlling the nonatom contribution. A continuum of nonzero leading gradients approaching zero can contribute another term of order \(m^{-1/2}\).
+
+5. **Your one-token numerical target is correct**, provided the three training labels are independent hard labels drawn from \(q=(0.5,0.3,0.2)\). For that model, I prove the curvature limits and
+   \[
+   \mathbb E(a_{\rm true}-a_{\rm lead})
+   =\frac{0.0178058507638\ldots}{\sqrt m}+O(m^{-1}),
+   \]
+   with an explicit remainder below.
+
+All mathematical statements and counterexamples below are **proved**. Decimal evaluations and Monte Carlo results are marked **numerical**.
+
+---
+
+# 1. Conventions and elementary bounds
+
+Let
+\[
+u=\frac{\mathbf1}{K},\qquad
+P=I-\frac{\mathbf1\mathbf1^\top}{K},\qquad H_0=\frac PK,
+\]
+with \(K\ge2\).
+
+The sign update is evaluated at initialization and then held fixed while differentiating in \(c\). Thus, writing its parameter direction as \(v_m\),
+\[
+T_m=P\,R\,Dx_{\rm held}[v_m],\qquad
+Q_m=P\,R\,D^2x_{\rm held}[v_m,v_m].
+\]
+There is no derivative of the optimizer direction in \(Q_m\).
+
+Only centered logits and their derivatives affect cross-entropy, so throughout the proof we use
+\[
+F_m=\sqrt m\,P f_{\rm held}.
+\]
+For a random vector \(X\), write
+\[
+\|X\|_{L^p}=(\mathbb E\|X\|_2^p)^{1/p}.
+\]
+
+At finite width, “leading” means: use \(-\eta_h\operatorname{sign}G\) as the step direction and evaluate the same held-out loss. Its limiting formulas use \(r_0,H_0\) when the bounds below permit that replacement.
+
+An average over held-out rows is handled by selecting a uniformly random held-out row. This preserves all formulas and constants.
+
+## Lemma 1 — explicit softmax bounds
+
+**Proved.** For every \(f\in\mathbb R^K\),
+\[
+\|H(f)\|_{\rm op}\le\frac12,
+\tag{1.1}
+\]
+\[
+\|p(f)-u\|_2\le\frac12\|Pf\|_2,
+\tag{1.2}
+\]
+\[
+\|H(f)-H_0\|_{\rm op}\le\frac32\|Pf\|_2,
+\tag{1.3}
+\]
+and
+\[
+\left\|p(f)-u-\frac{Pf}{K}\right\|_2
+\le\frac34\|Pf\|_2^2.
+\tag{1.4}
+\]
+
+### Proof
+
+For any \(z\),
+\[
+z^\top H(f)z
+=\operatorname{Var}_{J\sim p(f)}(z_J).
+\]
+A real random variable in an interval of length \(d\) has variance at most \(d^2/4\). To see this, if its range is \([a,b]\), then
+\[
+\operatorname{Var}X
+\le \mathbb E\left(X-\frac{a+b}{2}\right)^2
+\le\frac{(b-a)^2}{4}.
+\]
+Also
+\[
+(\max_jz_j-\min_jz_j)^2\le2\|z\|_2^2.
+\]
+This proves (1.1). Integrating \(Dp=H\) along the segment from \(0\) to \(Pf\), and using softmax’s invariance to common shifts, proves (1.2).
+
+Put \(d=p(f)-u\). Then
+\[
+\begin{aligned}
+\|H(f)-H_0\|_{\rm op}
+&\le \|\operatorname{diag}d\|_{\rm op}
+  +\|p(f)p(f)^\top-uu^\top\|_{\rm op}\\
+&\le \|d\|_2+(\|p(f)\|_2+\|u\|_2)\|d\|_2\\
+&\le3\|d\|_2.
+\end{aligned}
+\]
+Equation (1.2) gives (1.3). Finally,
+\[
+p(f)-u-H_0Pf
+=\int_0^1[H(tPf)-H_0]Pf\,dt,
+\]
+whose norm is at most
+\[
+\int_0^1\frac32t\|Pf\|^2\,dt
+=\frac34\|Pf\|^2.
+\]
+This proves (1.4). ∎
+
+---
+
+# 2. The exact symmetry on a whole-group tie event
+
+Let \(\mathcal A\) be an event determined by the data and hidden initialization, independently of the readout. Assume that on \(\mathcal A\), **every coordinate of the selected group** satisfies
+\[
+G_e(R)=\sum_i(u-e_{y_i})^\top R J_{i,e}=0
+\quad\text{identically in }R.
+\tag{2.1}
+\]
+
+We condition on \(\mathcal A\) in this section. Expectations are therefore conditional expectations unless explicitly stated otherwise.
+
+## Theorem 2 — exact class-permutation cancellation
+
+**Proved.** Suppose the hidden features are twice differentiable in the selected group, the readout is used only at the output, and \(T_m,Q_m\) are integrable. Then
+\[
+\boxed{
+\mathbb E[r_0^\top T_m]=0,\qquad
+\mathbb E[r_0^\top Q_m]=0
+}
+\tag{2.2}
+\]
+at every finite width.
+
+### Proof
+
+Fix all data and all hidden weights. By (2.1), the true gradient is exactly
+\[
+g_e(R)
+=\sum_i[p_i(R)-u]^\top RJ_{i,e}.
+\tag{2.3}
+\]
+
+Let \(\Pi\) be any permutation matrix acting on classes. Since
+\[
+p_i(\Pi R)=\Pi p_i(R),\qquad \Pi u=u,
+\]
+equation (2.3) gives
+\[
+g_e(\Pi R)=g_e(R).
+\]
+Hence the entire sign-update direction is unchanged:
+\[
+v_m(\Pi R)=v_m(R).
+\]
+
+The hidden features and their derivatives do not depend on \(R\). Consequently,
+\[
+T_m(\Pi R)=\Pi T_m(R),\qquad
+Q_m(\Pi R)=\Pi Q_m(R).
+\]
+The Gaussian readout law is invariant under \(\Pi\). Therefore the expectations of \(T_m,Q_m\), before projecting by \(P\), are fixed by every class permutation and belong to \(\operatorname{span}\{\mathbf1\}\). Their centered expectations are zero.
+
+Since \(r_0=u-e_y\) is centered, (2.2) follows. Integrating over the fixed data and hidden initialization proves the stated conditional identities. ∎
+
+This proof does not assume that the next nonzero gradient term is quadratic. It also does not assume \(T_m(-R)=-T_m(R)\).
+
+## Theorem 3 — finite-width atom gain and curvature bounds
+
+**Proved.** Under Theorem 2,
+\[
+\mathbb E a_{\mathcal A,m}
+=-\mathbb E[(p(f)-u)^\top T_m],
+\tag{2.4}
+\]
+\[
+\mathbb E b_{\mathcal A,m}
+=\mathbb E[T_m^\top H(f)T_m]
++\mathbb E[(p(f)-u)^\top Q_m].
+\tag{2.5}
+\]
+
+In particular,
+\[
+\boxed{
+|\mathbb E a_{\mathcal A,m}|
+\le
+\frac{\|F_m\|_{L^2}\|T_m\|_{L^2}}{2\sqrt m}
+}
+\tag{2.6}
+\]
+and
+\[
+\boxed{
+\left|
+\mathbb E b_{\mathcal A,m}
+-\frac1K\mathbb E\|T_m\|^2
+\right|
+\le
+\frac{
+3\|F_m\|_{L^2}\|T_m\|_{L^4}^{\,2}
++\|F_m\|_{L^2}\|Q_m\|_{L^2}}
+{2\sqrt m}.
+}
+\tag{2.7}
+\]
+
+### Proof
+
+Write
+\[
+r=r_0+p(f)-u.
+\]
+The terms containing \(r_0\) vanish by Theorem 2, giving (2.4)–(2.5).
+
+Equation (1.2) and Cauchy–Schwarz prove (2.6). For curvature,
+\[
+\left|\mathbb E[T_m^\top(H(f)-H_0)T_m]\right|
+\le
+\frac{3}{2\sqrt m}
+\|F_m\|_{L^2}\|T_m\|_{L^4}^2,
+\]
+and
+\[
+|\mathbb E[(p(f)-u)^\top Q_m]|
+\le
+\frac1{2\sqrt m}\|F_m\|_{L^2}\|Q_m\|_{L^2}.
+\]
+Adding proves (2.7). ∎
+
+### Consequence for the proposed curvature correction
+
+**Proved.** Suppose, conditionally on \(\mathcal A\),
+
+- \(F_m\) is bounded in \(L^2\);
+- \(T_m\to W\) in \(L^2\);
+- \(T_m\) is bounded in \(L^4\);
+- \(\|Q_m\|_{L^2}=o(\sqrt m)\).
+
+Then
+\[
+\mathbb E a_{\mathcal A,m}\to0,\qquad
+\mathbb E b_{\mathcal A,m}\to
+\mathbb E[W^\top H_0W].
+\tag{2.8}
+\]
+
+The proof is immediate from (2.6)–(2.7) and
+\[
+|\mathbb E\|T_m\|^2-\mathbb E\|W\|^2|
+\le
+\|T_m-W\|_{L^2}
+(\|T_m\|_{L^2}+\|W\|_{L^2}).
+\]
+
+## The stronger replacement when acceleration is of order \(\sqrt m\)
+
+**Proved.** Define
+\[
+\widetilde Q_m=\frac{Q_m}{\sqrt m}.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+&\left|
+\mathbb E b_{\mathcal A,m}
+-\frac1K\mathbb E\|T_m\|^2
+-\frac1K\mathbb E[F_m^\top\widetilde Q_m]
+\right|\\
+&\qquad\le
+\frac{3}{2\sqrt m}
+\|F_m\|_{L^2}\|T_m\|_{L^4}^{\,2}
++
+\frac{3}{4\sqrt m}
+\|F_m\|_{L^4}^{\,2}\|\widetilde Q_m\|_{L^2}.
+\end{aligned}
+}
+\tag{2.9}
+\]
+
+This follows from (1.3)–(1.4), exactly as above.
+
+Thus, if
+\[
+F_m\to F,\quad T_m\to W,\quad
+\widetilde Q_m\to\mathcal Q
+\quad\text{in }L^2,
+\]
+and the moment factors on the right of (2.9) are bounded, then
+\[
+\boxed{
+\lim_m\mathbb E b_{\mathcal A,m}
+=
+\mathbb E[W^\top H_0W]
++\mathbb E[F^\top H_0\mathcal Q].
+}
+\tag{2.10}
+\]
+
+The second term in (2.10) is the missing term in the unrestricted conjecture.
+
+---
+
+# 3. The \(m^{-1/2}\) atom gain coefficient
+
+## Theorem 4 — atom coefficient with an explicit error
+
+**Proved.** Under Theorem 2,
+\[
+\boxed{
+\left|
+\sqrt m\,\mathbb E a_{\mathcal A,m}
++\mathbb E[F_m^\top H_0T_m]
+\right|
+\le
+\frac{3}{4\sqrt m}
+\|F_m\|_{L^4}^{\,2}\|T_m\|_{L^2}.
+}
+\tag{3.1}
+\]
+
+If \(F_m\to F\) and \(T_m\to W\) in \(L^2\), write
+\[
+\delta_F=\|F_m-F\|_{L^2},\qquad
+\delta_T=\|T_m-W\|_{L^2}.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\left|
+\sqrt m\,\mathbb E a_{\mathcal A,m}
++\mathbb E[F^\top H_0W]
+\right|
+&\le
+\frac{\delta_F\|T_m\|_{L^2}+\|F\|_{L^2}\delta_T}{K}\\
+&\quad+
+\frac{3\|F_m\|_{L^4}^{\,2}\|T_m\|_{L^2}}{4\sqrt m}.
+\end{aligned}
+}
+\tag{3.2}
+\]
+
+### Proof
+
+Insert (1.4) into (2.4). Its remainder contributes at most
+\[
+\frac{3}{4m}\mathbb E[\|F_m\|^2\|T_m\|]
+\le
+\frac{3}{4m}\|F_m\|_{L^4}^2\|T_m\|_{L^2}.
+\]
+This proves (3.1). The difference between the two bilinear expectations in (3.2) is bounded by
+\[
+\frac1K\left(
+\delta_F\|T_m\|_{L^2}
++\|F\|_{L^2}\delta_T
+\right).
+\]
+∎
+
+If \(p_{\mathcal A}=\Pr(\mathcal A)\), the **unconditional atom contribution** is therefore
+\[
+a_{1,\mathcal A}
+=
+-p_{\mathcal A}\,
+\mathbb E[F^\top H_0W\mid\mathcal A].
+\tag{3.3}
+\]
+Equivalently, include \(\mathbf1_{\mathcal A}\) in \(W\).
+
+## What is additionally needed off the atom?
+
+**Proved.** Let \(T_m^0,Q_m^0\) denote the leading-step tangent and acceleration. Set
+\[
+\tau_m=
+\left(\mathbb E[
+\mathbf1_{\mathcal A^c}\|T_m-T_m^0\|^2]\right)^{1/2},
+\]
+\[
+\nu_m=
+\mathbb E[
+\mathbf1_{\mathcal A^c}\|Q_m-Q_m^0\|].
+\]
+Then
+\[
+\left|
+\mathbb E[\mathbf1_{\mathcal A^c}(a_{\rm true}-a_{\rm lead})]
+\right|
+\le\sqrt2\,\tau_m,
+\tag{3.4}
+\]
+and
+\[
+\begin{aligned}
+&\left|
+\mathbb E[\mathbf1_{\mathcal A^c}(b_{\rm true}-b_{\rm lead})]
+\right|\\
+&\quad\le
+\frac{\tau_m}{2}
+\left(
+\|\mathbf1_{\mathcal A^c}T_m\|_{L^2}
++\|\mathbf1_{\mathcal A^c}T_m^0\|_{L^2}
+\right)
++\sqrt2\,\nu_m.
+\end{aligned}
+\tag{3.5}
+\]
+Indeed, \(\|p-e_y\|\le\sqrt2\), \(\|H\|_{\rm op}\le1/2\), and
+\[
+T^\top HT-(T^0)^\top HT^0
+=(T-T^0)^\top H(T+T^0).
+\]
+
+Thus the conjectured leading-order mean formulas follow from Theorem 3 plus suitable off-atom convergence. For the **total** \(a_1\), one needs the stronger statement
+\[
+\mathbb E[
+\mathbf1_{\mathcal A^c}(a_{\rm true}-a_{\rm lead})]
+=o(m^{-1/2}).
+\tag{3.6}
+\]
+Equation (3.6) is not automatic.
+
+---
+
+# 4. A full-matrix counterexample to the curvature and dimension claims
+
+## Counterexample 1 — exact curvature cancellation
+
+**Proved.** This example uses an \(m\times m\) group with independent \(N(0,1/m)\) entries and the step \(\eta/m\).
+
+Let
+\[
+M_{jk}\stackrel{\rm iid}{\sim}N(0,1/m),\qquad
+\vartheta=m^{-1/2}\sum_{j,k}M_{jk}.
+\]
+Then \(\vartheta\sim N(0,1)\). Independently, take frozen Gaussian arrays
+\[
+U_j,V_j\stackrel{\rm iid}{\sim}N(0,1),
+\]
+and define
+\[
+x_j=U_j\cos\vartheta+V_j\sin\vartheta,\qquad
+d_j=-U_j\sin\vartheta+V_j\cos\vartheta.
+\]
+The frozen arrays can be realized as other Gaussian hidden groups with fan-in one.
+
+Conditionally on \(M\), the pairs \((x_j,d_j)\) are iid \(N(0,I_2)\), and that conditional law does not depend on \(M\).
+
+Take \(K=2\), \(R=\lambda Z/m\), and train on two identical inputs with one label of each class. The leading gradient is identically zero.
+
+Use the unit contrast
+\[
+w=\frac{(1,-1)}{\sqrt2},\qquad z_j=w^\top Z_j,
+\]
+and define
+\[
+S_m=\frac1m\sum_jz_j^2,\qquad
+A_m=\frac1{\sqrt m}\sum_jz_jx_j,\qquad
+B_m=\frac1{\sqrt m}\sum_jz_jd_j.
+\]
+Conditionally on \(z\),
+\[
+A_m,B_m\text{ are independent }N(0,S_m).
+\tag{4.1}
+\]
+
+The contrast logit is
+\[
+\tau=\frac{\lambda A_m}{\sqrt m}.
+\]
+Put
+\[
+\bar r(t)=\frac1{\sqrt2}\tanh(t/\sqrt2),\qquad
+h(t)=\bar r'(t)=\frac1{2\cosh^2(t/\sqrt2)}.
+\]
+The averaged balanced-label training loss has derivative \(\bar r(\tau)\). Hence
+\[
+\frac{\partial L_{\rm train}}{\partial M_{jk}}
+=\frac{\lambda}{m}\bar r(\tau)B_m,
+\]
+whose sign is \(\operatorname{sign}(A_mB_m)\) almost surely.
+
+The \(\eta/m\) matrix step gives
+\[
+\dot\vartheta
+=-\eta\sqrt m\,\operatorname{sign}(A_mB_m).
+\]
+Since \(x''=-x\),
+\[
+\boxed{
+\dot\tau=-\eta\lambda\operatorname{sign}(A_m)|B_m|,
+\qquad
+\ddot\tau=-\eta^2\lambda\sqrt m\,A_m.
+}
+\tag{4.2}
+\]
+
+### Exact expected curvature
+
+For any independent held-out label law, the constant part of its residual has zero contraction with \(\mathbb E\ddot\tau=0\). Therefore
+\[
+\begin{aligned}
+\mathbb E b_{\rm true}
+&=\eta^2\lambda^2
+ \mathbb E[h(\lambda A_m/\sqrt m)B_m^2]\\
+&\quad-\eta^2\lambda\sqrt m\,
+ \mathbb E[A_m\bar r(\lambda A_m/\sqrt m)].
+\end{aligned}
+\tag{4.3}
+\]
+
+For \(A\sim N(0,s)\), integration by parts in the Gaussian density gives
+\[
+\mathbb E[A\phi(cA)]
+=sc\,\mathbb E[\phi'(cA)].
+\]
+Apply this conditionally on \(z\), with \(s=S_m\). By (4.1),
+\[
+\mathbb E[B_m^2\mid z]=S_m,
+\]
+and
+\[
+\mathbb E[A_m\bar r(\lambda A_m/\sqrt m)\mid z]
+=
+S_m\frac{\lambda}{\sqrt m}
+\mathbb E[h(\lambda A_m/\sqrt m)\mid z].
+\]
+The two terms in (4.3) cancel exactly:
+\[
+\boxed{
+\mathbb E b_{\rm true}
+=\mathbb E b_{\rm lead}=0
+\quad\text{for every }m.
+}
+\tag{4.4}
+\]
+
+But \(S_m\to1\), so
+\[
+(A_m,B_m)\Rightarrow(A,B),
+\]
+where \(A,B\) are independent standard normals. The limiting tangent contrast is
+\[
+W=-\eta\lambda\operatorname{sign}(A)|B|.
+\]
+Thus
+\[
+\boxed{
+\mathbb E[W^\top H_0W]
+=\frac{\eta^2\lambda^2}{2}>0.
+}
+\tag{4.5}
+\]
+
+The missing acceleration contribution equals
+\[
+\lim_m\mathbb E[(p-u)^\top Q_m]
+=-\frac{\eta^2\lambda^2}{2}.
+\]
+Here
+\[
+\|Q_m\|_{L^2}=\eta^2\lambda\sqrt m.
+\]
+
+### Failure of the dimension bound
+
+The training fluctuation in the contrast direction is \(F=\lambda A\). Nevertheless,
+\[
+\boxed{
+\operatorname{Var}(W\mid F)
+=\eta^2\lambda^2(1-2/\pi)>0.
+}
+\tag{4.6}
+\]
+Therefore \(W\) is not a function of \(F\).
+
+The training covariance has rank one, and \(K-1=1\), yet the derivative mode \(B\) survives. This counterexample has a full matrix group and the usual \(\eta/m\) step.
+
+### Explicit convergence and gain bounds
+
+Couple
+\[
+(A_m,B_m)=\sqrt{S_m}(A,B),
+\]
+with \(S_m\) independent of \(A,B\). Since
+\[
+\mathbb E(S_m-1)^2=\frac2m,\qquad
+|\sqrt s-1|\le|s-1|,
+\]
+\[
+\mathbb E|F_m-F|^2\le\frac{2\lambda^2}{m},
+\qquad
+\mathbb E|W_m-W|^2\le\frac{2\eta^2\lambda^2}{m}.
+\tag{4.7}
+\]
+
+Also,
+\[
+0\le t-\tanh t\le t^3/3\qquad(t\ge0),
+\tag{4.8}
+\]
+because \(t-\tanh t=\int_0^t\tanh^2s\,ds\) and \(|\tanh s|\le|s|\).
+
+Using
+\[
+\mathbb E|A_m||B_m|=\frac2\pi,
+\qquad
+\mathbb E|A_m|^3|B_m|=\frac4\pi(1+2/m),
+\]
+equation (4.8) gives
+\[
+\boxed{
+0\le
+\frac{\eta\lambda^2}{\pi\sqrt m}-\mathbb E a_{\rm true}
+\le
+\frac{\eta\lambda^4}{3\pi m^{3/2}}(1+2/m).
+}
+\tag{4.9}
+\]
+
+Without a tangent-size condition, even the asserted \(o(1)\) gain correction can fail: change this example’s matrix step to \(\eta/\sqrt m\). Its tangent is multiplied by \(\sqrt m\), so
+\[
+\mathbb E a_{\rm true}\longrightarrow\frac{\eta\lambda^2}{\pi},
+\qquad a_{\rm lead}=0.
+\]
+This uses the unrestricted \(\eta_h\) allowed in the question.
+
+---
+
+# 5. Why oddness is not universal
+
+## The quadratic approximation and its precise limitation
+
+**Proved.** For every coordinate,
+\[
+g_e
+=
+G_e+
+\sum_i(H_0f_i)^\top RJ_{i,e}
++\mathcal R_e,
+\]
+where
+\[
+\boxed{
+|\mathcal R_e|
+\le
+\frac34\sum_i
+\|Pf_i\|^2\,\|PRJ_{i,e}\|.
+}
+\tag{5.1}
+\]
+This is (1.4) applied row by row.
+
+The displayed quadratic term is even under \(R\mapsto-R\). If it is the first nonzero sign-determining term, the atom update is even and its logit tangent is odd. But that quadratic term can vanish identically.
+
+The elementary sign-stability bound is
+\[
+|\operatorname{sign}(x+y)-\operatorname{sign}x|
+\le2\mathbf1_{\{|x|\le|y|\}}.
+\]
+Consequently, for every \(t>0\) and \(p>0\),
+\[
+\Pr(\operatorname{sign}(X+Y)\ne\operatorname{sign}X)
+\le
+\Pr(|X|\le t)+\frac{\mathbb E|Y|^p}{t^p}.
+\tag{5.2}
+\]
+Thus a sign-limit proof needs a nonzero limiting coefficient and control near zero; parity alone supplies neither.
+
+## Counterexample 2 — the atom tangent can be even
+
+**Proved.** Let \(K=3\), use the same Gaussian matrix gate
+\[
+\vartheta=m^{-1/2}\sum_{a,b}M_{ab},
+\]
+and two feature vectors
+\[
+x_1=v\cos\vartheta+w\sin\vartheta,\qquad
+x_2=-v\sin\vartheta+w\cos\vartheta,
+\]
+with independent frozen standard Gaussian \(v,w\).
+
+The six training rows contain each input once with each of the three labels. Therefore \(G\equiv0\).
+
+Writing \(f_s=Rx_s\), the averaged training gradient with respect to \(\vartheta\) is
+\[
+g_\vartheta
+=\frac12\left[
+(p(f_1)-u)^\top f_2
+-(p(f_2)-u)^\top f_1
+\right].
+\tag{5.3}
+\]
+Its quadratic term vanishes exactly, because \(H_0\) is symmetric.
+
+For centered \(z\), softmax satisfies
+\[
+p(z)
+=u+\frac zK+\frac{P(z^{\odot2})}{2K}+E(z),
+\qquad
+\|E(z)\|\le\frac{2\sqrt2}{3}\|z\|^3.
+\tag{5.4}
+\]
+
+To prove the constant, differentiate \(p(tz)\) three times. With \(b_j=z_j-\mathbb E_pz\), variance \(v_p\), and third central moment \(\kappa_3\),
+\[
+p_j'''=p_j(b_j^3-3b_jv_p-\kappa_3).
+\]
+If \(d=\max z-\min z\), then \(|b_j|\le d\), \(v_p\le d^2/4\), and \(|\kappa_3|\le d^3/4\). Hence
+\[
+\|p'''\|_2\le\|p'''\|_1\le2d^3\le4\sqrt2\|z\|^3.
+\]
+The Taylor remainder factor is \(1/6\), giving (5.4).
+
+Put
+\[
+F_{s,m}=\sqrt m f_s,\qquad U_{s,m}=PF_{s,m},
+\]
+and
+\[
+D(a,b)=\sum_k a_k^2b_k-\sum_k b_k^2a_k.
+\]
+Then
+\[
+\boxed{
+\left|
+m^{3/2}g_\vartheta-\frac{D(U_{1,m},U_{2,m})}{4K}
+\right|
+\le
+\frac{\sqrt2}{3\sqrt m}
+\left(
+\|U_{1,m}\|^3\|U_{2,m}\|
++\|U_{2,m}\|^3\|U_{1,m}\|
+\right).
+}
+\tag{5.5}
+\]
+
+The empirical \(2\times2\) feature Gram matrix \(\Gamma_m\) satisfies
+\[
+\mathbb E\|\Gamma_m-I_2\|_F^2=\frac6m.
+\]
+Indeed, the two diagonal sample variances each have variance \(2/m\), and the two off-diagonal entries each have second moment \(1/m\).
+
+Conditional Gaussian representation and coupling through \(\Gamma_m^{1/2}\) therefore give
+\[
+\mathbb E\|(F_{1,m},F_{2,m})-(F_1,F_2)\|^2
+\le\frac{6K\lambda^2}{m},
+\tag{5.6}
+\]
+where \(F_1,F_2\) are independent \(N(0,\lambda^2I_K)\). Here we used
+\[
+(\sqrt t-1)^2\le(t-1)^2.
+\]
+
+The remainder in (5.5) tends to zero in \(L^1\): for example,
+\[
+\mathbb E\|F_{s,m}\|^4\le3\lambda^4K(K+2),
+\]
+so Hölder bounds its expectation by
+\[
+\frac{2\sqrt2\,\lambda^4K(K+2)}{\sqrt m}.
+\]
+
+The polynomial \(D\) is nonzero on the centered support: for
+\[
+a=(1,-1,0),\qquad b=(0,1,-1),
+\]
+one has \(D(a,b)=2\). A nonzero polynomial of a nondegenerate Gaussian vector has zero probability of being zero. This follows by induction on dimension: condition on all but one variable, use finitely many roots for a nonzero one-variable polynomial, and apply the induction hypothesis to the exceptional coefficient-zero set.
+
+Equations (5.2), (5.5), and (5.6) now imply convergence of the gradient sign. The \(\eta/m\) matrix step gives the held centered tangent limit
+\[
+\boxed{
+W=-\eta\,\operatorname{sign}D(PF_1,PF_2)\,PF_2.
+}
+\tag{5.7}
+\]
+Since \(D\) is cubic,
+\[
+W(-F_1,-F_2)=W(F_1,F_2).
+\]
+It is nonzero almost surely. Thus \(W\) is **even**, not odd.
+
+## The proposed cross-acceleration argument
+
+**Proved.** For a whole-group event \(\mathcal A\), define the atom direction to be zero on \(\mathcal A^c\). Then
+\[
+v_{\rm lead}=0\text{ on }\mathcal A,\qquad
+v_{\rm atom}=0\text{ on }\mathcal A^c,
+\]
+and hence
+\[
+D^2x[v_{\rm lead},v_{\rm atom}]=0
+\]
+pointwise. No law of large numbers is needed.
+
+If only some coordinates are tied while others move on the same realization, this argument does not apply. Even under the quadratic parity assumptions,
+\[
+R\,D^2x[v_{\rm lead},v_{\rm atom}]
+\]
+is **even** under global readout inversion: the three factors have parities odd, odd, even. Flipping one readout column also changes the shared training fluctuation used by the atom direction. Own-column oddness therefore requires a separate proof.
+
+---
+
+# 6. The total \(a_1\) need not equal the atom coefficient
+
+## Counterexample 3 — nonatom gradients approaching zero contribute at order \(m^{-1/2}\)
+
+**Proved.** This example has a full Gaussian matrix group, the step \(1/m\), bounded tangent moments, and identically zero acceleration.
+
+Let
+\[
+M_{ab}\stackrel{\rm iid}{\sim}N(0,1/m),\qquad
+\alpha=m^{-1/2}\sum_{a,b}M_{ab}=H\sim N(0,1).
+\]
+Let \(v_j\) be independent frozen standard Gaussian variables and define the feature map
+\[
+x(t)=t\alpha v.
+\]
+
+Take \(K=2\), \(R=Z/m\), and training rows
+\[
+(t_1,y_1)=(1,1),\qquad
+(t_2,y_2)=(1+S,2),
+\]
+where
+\[
+S\sim \pi\delta_0+(1-\pi)\operatorname{Unif}(0,1),
+\qquad 0<\pi<1.
+\]
+The independent held-out row is the deterministic pair \((1,1)\).
+
+The event \(S=0\) is an exact balanced-label atom.
+
+Put
+\[
+\varepsilon=m^{-1/2},\qquad
+U_m=m^{-1/2}\sum_j Z_jv_j,\qquad
+A=\frac{(1,-1)^\top U_m}{\sqrt2}.
+\]
+Then \(A\) is symmetric, independent of \(H\), and
+\[
+\mathbb EA^2=1,\qquad
+\mathbb EA^4=3+\frac6m\le9,\qquad
+\mathbb E|A|^3\le3.
+\tag{6.1}
+\]
+Let \(\mu=\sqrt{2/\pi}\) and
+\[
+z=\frac{\varepsilon AH}{\sqrt2},
+\]
+\[
+D_\varepsilon
+=S+\tanh z+(1+S)\tanh((1+S)z).
+\]
+
+Direct differentiation gives
+\[
+g_{M_{ab}}=\frac{A D_\varepsilon}{2\sqrt2\,m},
+\qquad
+G_{M_{ab}}=\frac{AS}{2\sqrt2\,m}.
+\]
+Therefore the held tangent contrasts are
+\[
+T=-|A|\operatorname{sign}D_\varepsilon,\qquad
+T_{\rm lead}=-|A|\mathbf1_{\{S>0\}}.
+\tag{6.2}
+\]
+The feature map is affine in \(M\), so
+\[
+Q=0.
+\]
+
+The held residual contrast is \((\tanh z-1)/\sqrt2\), giving
+\[
+a=\frac{1-\tanh z}{\sqrt2}\,T.
+\tag{6.3}
+\]
+
+### Atom calculation
+
+At \(S=0\),
+\[
+T=-A\operatorname{sign}H.
+\]
+Symmetry of \(A\), followed by (4.8), yields
+\[
+\mathbb E[a\mid S=0]
+=\frac1{\sqrt2}
+\mathbb E\left[
+|A|\tanh\frac{\varepsilon|AH|}{\sqrt2}
+\right],
+\]
+and
+\[
+\left|
+\mathbb E[a\mid S=0]-\frac{\mu\varepsilon}{2}
+\right|
+\le
+\frac{\varepsilon^3}{12}
+\mathbb EA^4\,\mathbb E|H|^3
+\le\frac32\varepsilon^3.
+\tag{6.4}
+\]
+
+### Nonatom calculation, including the remainder
+
+For \(S\) uniform on \((0,1)\),
+\[
+\Delta a_{\rm non}
+=
+\sqrt2\,\mathbb E[
+|A|(1-\tanh z)\mathbf1_{\{D_\varepsilon<0\}}].
+\tag{6.5}
+\]
+
+Compare \(D_\varepsilon\) with \(D_0=S+2z\). If either is negative, then
+\[
+S\le5|z|,
+\]
+because
+\[
+|D_\varepsilon-S|
+\le |z|+(1+S)^2|z|\le5|z|.
+\]
+The bound \(|\tanh t-t|\le|t|^3/3\) gives
+\[
+|D_\varepsilon-D_0|
+\le3|z|S+\frac{17}{3}|z|^3
+\le15z^2+\frac{17}{3}|z|^3=:\delta.
+\]
+When the two negative indicators disagree, \(|D_0|\le\delta\). Since \(D_0\) has slope one in \(S\), the measure of their disagreement is at most \(2\delta\). Thus
+\[
+\left|
+\sqrt2\,\mathbb E[|A|\mathbf1_{\{D_\varepsilon<0\}}]
+-\sqrt2\,\mathbb E[|A|\mathbf1_{\{D_0<0\}}]
+\right|
+\le(45\sqrt2+102)\varepsilon^2.
+\tag{6.6}
+\]
+For completeness, the constants come from
+\[
+2\sqrt2\,\mathbb E[|A|\delta]
+=
+15\sqrt2\,\varepsilon^2\mathbb E|A|^3
++\frac{17}{3}\varepsilon^3\mathbb EA^4\,\mathbb E|H|^3,
+\]
+using (6.1), \(\mathbb E|H|^3=2\mu\le2\), and \(\varepsilon\le1\).
+
+The ideal indicator integrates to
+\[
+I_0=\sqrt2\,\mathbb E[|A|\min((-2z)_+,1)].
+\]
+Without the truncation at one, this equals \(\mu\varepsilon\). Since \((t-1)_+\le t^2\),
+\[
+|I_0-\mu\varepsilon|
+\le3\sqrt2\,\varepsilon^2.
+\tag{6.7}
+\]
+Finally, the \(\tanh z\) factor in (6.5) contributes at most
+\[
+\sqrt2\,\mathbb E[
+|A||z|\min(1,5|z|)]
+\le\frac{15}{\sqrt2}\varepsilon^2.
+\tag{6.8}
+\]
+Combining,
+\[
+\left|\Delta a_{\rm non}-\mu\varepsilon\right|
+\le
+\left(102+\frac{111}{2}\sqrt2\right)\varepsilon^2
+<181\varepsilon^2.
+\tag{6.9}
+\]
+
+All zero-sign events discarded here have probability zero. For \(S>0\), \(D_\varepsilon\) is analytic in \(A\) and equals \(S\) at \(A=0\); hence its zero set has Lebesgue measure zero. Conditional on \(v\), \(A\) has a nondegenerate Gaussian density. On the atom, \(AH\ne0\) almost surely.
+
+### Contradiction to the total-coefficient formula
+
+Mixing (6.4) and (6.9),
+\[
+\boxed{
+\left|
+\mathbb E(a_{\rm true}-a_{\rm lead})
+-\frac{\mu(1-\pi/2)}{\sqrt m}
+\right|
+\le\frac{181}{m}.
+}
+\tag{6.10}
+\]
+
+But the atom fluctuation and tangent satisfy
+\[
+F_{\rm held}=HU,\qquad
+W_{\rm atom}
+=-\mathbf1_{\{S=0\}}\operatorname{sign}H\,PU,
+\]
+with \(U\sim N(0,I_2)\), independently of \(H\). Therefore
+\[
+\boxed{
+-\mathbb E[F_{\rm held}^\top H_0W_{\rm atom}]
+=\frac{\pi\mu}{2}.
+}
+\tag{6.11}
+\]
+The missing nonatom coefficient is \((1-\pi)\mu\).
+
+For \(\pi=1/2\), the actual coefficient is \(3\mu/4\), whereas the proposed atom-only expression gives \(\mu/4\), with the explicit remainder \(181/m\).
+
+---
+
+# 7. Exactly what the dimension bound means
+
+## Theorem 5 — necessary and sufficient criterion
+
+**Proved.** For square-integrable \(W,F\),
+\[
+\boxed{
+W\text{ is a function of }F\text{ almost surely}
+\iff
+\mathbb E\|W-\mathbb E[W\mid F]\|^2=0.
+}
+\tag{7.1}
+\]
+The forward implication is the defining property of conditional expectation. Conversely, zero expected squared norm implies \(W=\mathbb E[W\mid F]\) almost surely.
+
+This is an exact classification. The matrix counterexample shows that it cannot be replaced by a classification based solely on whether the group is a vector, matrix, or shared scalar.
+
+Here “Gaussian dimension” must mean dependence on the **particular inherited Gaussian field**. Counting how many normals could generate only the marginal law through arbitrary measurable encodings would not express the desired engine property.
+
+## Rank of the training Gaussian field
+
+**Proved.** Let \(X_m\) collect the training feature rows, and assume
+\[
+C_m=\frac1mX_mX_m^\top\longrightarrow C
+\]
+in probability, where \(C\) is deterministic. Conditional on hidden features,
+\[
+F_m^{\rm train}=\sqrt m\,f_{\rm train}P
+\]
+is exactly Gaussian with covariance
+\[
+\lambda_R^2 C_m\otimes P.
+\tag{7.2}
+\]
+Its conditional characteristic function at \(t\) is
+\[
+\exp\left(
+-\frac{\lambda_R^2}{2}
+t^\top(C_m\otimes P)t
+\right).
+\]
+This bounded expression converges in probability to the analogous expression with \(C\), so its expectation converges as well. Hence
+\[
+F_m^{\rm train}\Rightarrow
+F\sim N(0,\lambda_R^2C\otimes P).
+\]
+Since \(\operatorname{rank}P=K-1\),
+\[
+\boxed{
+\dim\operatorname{supp}F
+=\operatorname{rank}(C)(K-1).
+}
+\tag{7.3}
+\]
+
+Thus the proposed dimension bound follows once one proves \(W=w(F)\). If \(C\) remains random because of a global hidden variable, this is a conditional Gaussian statement, and that global variable must also be retained.
+
+## Theorem 6 — a sufficient local-averaging condition
+
+**Proved.** Let \(U_1,\ldots,U_m\) be iid, and let
+\[
+q(U)\in\mathbb R^d,\qquad b(U)\in\mathbb R^k.
+\]
+Define
+\[
+S_m(t)=\frac1m\sum_{j=1}^m
+b(U_j)\operatorname{sign}(q(U_j)^\top t),
+\]
+\[
+w(t)=\mathbb E[
+b(U)\operatorname{sign}(q(U)^\top t)].
+\]
+Write \(\widehat q=q/\|q\|\) when \(q\ne0\).
+
+Assume that for every unit \(v\) and every \(\delta>0\),
+\[
+\Pr(q\ne0,\ |\widehat q^\top v|\le\delta)\le c\delta,
+\qquad c\ge1.
+\tag{7.4}
+\]
+
+Set
+\[
+D=\sqrt k+2+4c,
+\]
+\[
+p_m=\min\left\{
+1,\;
+2(k+1)(1+2m^{1/4})^d e^{-\sqrt m/2}
+\right\}.
+\]
+
+If \(\|b\|\le M\) almost surely, then for **every measurable random \(V_m\)**, including one depending on the same particles,
+\[
+\boxed{
+\mathbb E\|S_m(V_m)-w(V_m)\|^2
+\le M^2(D^2m^{-1/2}+4p_m).
+}
+\tag{7.5}
+\]
+
+### Proof
+
+Take \(\delta=m^{-1/4}\). A maximal \(\delta\)-separated subset of the unit sphere is a \(\delta\)-net of size at most
+\[
+(1+2/\delta)^d.
+\]
+Indeed, the radius-\(\delta/2\) balls around its points are disjoint and lie in the radius-\(1+\delta/2\) ball; compare volumes.
+
+For a bounded variable \(Y\in[-M,M]\), let
+\[
+\psi(t)=\log\mathbb E e^{t(Y-\mathbb EY)}.
+\]
+Under exponential tilting, \(\psi''(t)\) is a variance of a variable still in an interval of length \(2M\), so \(\psi''(t)\le M^2\). Since \(\psi(0)=\psi'(0)=0\),
+\[
+\psi(t)\le t^2M^2/2.
+\]
+Chernoff’s argument therefore gives, for each coordinate and net point,
+\[
+\Pr(|S_{m,\ell}(v)-w_\ell(v)|>M\delta)
+\le2e^{-m\delta^2/2}.
+\]
+
+The same argument for Bernoulli indicators gives
+\[
+\Pr\left(
+\frac1m\sum_j
+\mathbf1_{\{q_j\ne0,\ |\widehat q_j^\top v|\le\delta\}}
+>c\delta+\delta
+\right)
+\le e^{-2m\delta^2}.
+\]
+A union bound gives a common good event of failure probability at most \(p_m\).
+
+For any unit \(t\), choose a net point \(v\) with \(\|t-v\|\le\delta\). If the corresponding signs differ, then
+\[
+q\ne0,\qquad |\widehat q^\top v|\le\delta.
+\]
+On the good event,
+\[
+\|S_m(t)-S_m(v)\|\le2M(c+1)\delta,
+\]
+while
+\[
+\|w(t)-w(v)\|\le2Mc\delta.
+\]
+The coordinate estimates at \(v\) give
+\[
+\|S_m(v)-w(v)\|\le\sqrt k\,M\delta.
+\]
+Thus the total error is at most \(MD\delta\). Positive homogeneity extends the bound to all nonzero \(t\); both functions are zero at \(t=0\). Off the good event, their difference is at most \(2M\). Squaring and averaging proves (7.5). ∎
+
+### Unbounded local weights
+
+**Proved.** If instead
+\[
+\mathbb E\|b\|^4\le\rho^4,
+\]
+then
+\[
+\boxed{
+\mathbb E\|S_m(V_m)-w(V_m)\|^2
+\le
+\rho^2\left[
+(2D^2+10)m^{-3/8}
++8m^{1/8}p_m
+\right].
+}
+\tag{7.6}
+\]
+
+To prove this, truncate \(b\) at \(M_m=\rho m^{1/16}\). Equation (7.5) bounds the truncated error. For
+\[
+X=\|b\|\mathbf1_{\{\|b\|>M_m\}},
+\]
+\[
+\mathbb EX\le\rho m^{-3/16},\qquad
+\mathbb EX^2\le\rho^2m^{-1/8}.
+\]
+The difference between the truncated and original empirical discrepancies is bounded by
+\[
+m^{-1}\sum_jX_j+\mathbb EX,
+\]
+whose squared expectation is at most
+\[
+\rho^2(m^{-9/8}+4m^{-3/8}).
+\]
+Use \((a+b)^2\le2a^2+2b^2\) and \(m^{-9/8}\le m^{-3/8}\). This gives (7.6).
+
+For nonzero \(s,t\), the same sign-disagreement argument gives
+\[
+\|w(s)-w(t)\|
+\le
+2\rho\sqrt{
+c\left\|\frac{s}{\|s\|}-\frac{t}{\|t\|}\right\|
+},
+\]
+so \(w\) is continuous away from zero.
+
+Consequently, if
+\[
+V_m\Rightarrow F,\qquad \Pr(F=0)=0,
+\]
+and the actual atom tangent is
+\[
+W_m=S_m(V_m)+\epsilon_m,\qquad
+\mathbb E\|\epsilon_m\|^2\to0,
+\]
+then jointly
+\[
+(V_m,W_m)\Rightarrow(F,w(F)).
+\tag{7.7}
+\]
+This proves the training-field dimension bound for groups admitting this representation.
+
+### Explicit Gaussian angular constant
+
+**Proved.** If \(\widehat q\) is uniform on \(S^{d-1}\), one may take
+\[
+c=2\sqrt d.
+\]
+For \(d\ge2\), write \(\widehat q=G/\|G\|\), rotate \(v\) to the first coordinate, and take \(0<\delta\le1/2\). Then
+\[
+|\widehat q_1|\le\delta
+\implies |G_1|\le2\delta\|G_{2:d}\|.
+\]
+The standard normal density bound gives conditional probability at most
+\[
+2\sqrt{2/\pi}\,\delta\|G_{2:d}\|.
+\]
+Its expectation is at most \(2\sqrt d\,\delta\). For \(\delta\ge1/2\), use \(1\le2\delta\). The case \(d=1\) is immediate.
+
+### Integrating out local readout modes
+
+**Proved.** For \(z\sim N(0,I_K)\),
+\[
+\mathbb E[z\,\operatorname{sign}(z^\top v)]
+=\mu\frac v{\|v\|},\qquad \mu=\sqrt{2/\pi},
+\tag{7.8}
+\]
+with value zero at \(v=0\). Decompose \(z\) into its component along \(v\) and an independent centered perpendicular component; the along-\(v\) expectation is \(\mathbb E|N(0,1)|=\mu\).
+
+Thus a local-averaging group with local gradient \(z^\top v(S,F)\) and local tangent weight \(\beta(S)z\) has limit
+\[
+w(F)=
+-\eta\lambda_R\mu\,
+\mathbb E_S\left[
+\beta(S)\frac{v(S,F)}{\|v(S,F)\|}
+\right].
+\tag{7.9}
+\]
+The local Gaussian modes are integrated out. The global \(B\)-mode in Counterexample 1 is outside such an averaging mechanism and survives.
+
+---
+
+# 8. Complete solution of the one-token model
+
+Assume \(m\ge2\), \(K\ge2\), \(\lambda=\lambda_R>0\), and \(\eta>0\). If \(\lambda=0\), the hidden gradient and both derivatives are exactly zero.
+
+For the numerical target, the labels are iid hard labels with law \(q\). A fixed soft target \(q=(0.5,0.3,0.2)\) would have no balanced-label atom and would not give the stated uplift.
+
+## 8.1 Exact finite-width formulas
+
+**Proved.** Define
+\[
+L_m=\frac1m\sum_{\ell=1}^m|e_\ell|,
+\qquad
+s_m=\frac{\|e\|}{\sqrt m}.
+\]
+Conditionally on \(e\),
+\[
+h_j=s_m H_j,\qquad H_j\stackrel{\rm iid}{\sim}N(0,1).
+\]
+Put
+\[
+x_j=\tanh(h_j+\tfrac12),\qquad
+a_j=1-x_j^2,\qquad
+c_j=-2x_j(1-x_j^2),
+\]
+\[
+V_m=\frac1m\sum_jx_j^2,\qquad
+D_m=\frac1m\sum_ja_j=1-V_m.
+\]
+
+Let \(Z_j\in\mathbb R^K\) denote the readout columns, and let \(\widehat q\) be the empirical label distribution. Then
+\[
+f=\frac{\lambda}{m}\sum_jx_jZ_j,\qquad
+r=p(f)-\widehat q.
+\]
+Because \(a_j>0\), the gradient sign for \(W_{j\ell}\) is
+\[
+\operatorname{sign}(e_\ell Z_j^\top r).
+\]
+The \(\eta/m\) step therefore gives
+\[
+\dot h_j=-\eta L_m\operatorname{sign}(Z_j^\top r),
+\]
+and the exact, unprojected logit tangent is
+\[
+\boxed{
+T_m=
+-\eta\lambda L_m\frac1m
+\sum_j a_jZ_j\operatorname{sign}(Z_j^\top r).
+}
+\tag{8.1}
+\]
+
+The leading construction replaces \(r\) by
+\[
+v=u-\widehat q.
+\tag{8.2}
+\]
+It is zero on the balanced event \(\mathcal A=\{v=0\}\).
+
+For the true step,
+\[
+\boxed{
+Q_m=
+\eta^2\lambda L_m^2\frac1m\sum_jc_jZ_j
+}
+\tag{8.3}
+\]
+almost surely. The leading acceleration is the same off \(\mathcal A\), and zero on \(\mathcal A\).
+
+To justify \(\operatorname{sign}^2=1\), condition on \(e,h,f\). Put
+\[
+t_j=\frac{x_j}{\sqrt{\sum_i x_i^2}}.
+\]
+The conditional variance of \(Z_j^\top r/\|r\|\) is \(1-t_j^2>0\) almost surely for \(m\ge2\). The residual is nonzero almost surely. Thus every relevant sign is nonzero almost surely.
+
+## 8.2 A conditional Gaussian lemma for the data-dependent direction
+
+This handles the dependence between \(r\) and the readout columns directly.
+
+**Proved.** Fix \(x\ne0\) and \(0\le a_j\le1\). Set \(t=x/\|x\|\) and
+\[
+\xi=\sum_jt_jZ_j.
+\]
+Then
+\[
+\xi\sim N(0,I_K),
+\]
+and conditionally on \(\xi\),
+\[
+\mathbb E[Z_j\mid\xi]=t_j\xi,\qquad
+\operatorname{Cov}(Z_j,Z_k\mid\xi)
+=(\delta_{jk}-t_jt_k)I_K.
+\tag{8.4}
+\]
+
+For any measurable unit direction \(n=n(\xi)\), define
+\[
+\mathcal S_m(n)=\frac1m\sum_j
+a_jZ_j\operatorname{sign}(Z_j^\top n),
+\qquad \bar a=\frac1m\sum_ja_j.
+\]
+Then
+\[
+\boxed{
+\left\|
+\mathbb E[\mathcal S_m(n)\mid\xi]
+-\mu\bar a n
+\right\|
+\le\frac{3(1+\|\xi\|^2)}m,
+}
+\tag{8.5}
+\]
+and
+\[
+\boxed{
+\mathbb E\|\mathcal S_m(n)-\mu\bar a n\|^2
+\le\frac{3K+3}{m}.
+}
+\tag{8.6}
+\]
+
+### Proof of the mean bound
+
+For one column write
+\[
+t=t_j,\quad s=\sqrt{1-t^2},\quad
+\alpha=\xi^\top n,\quad \beta=\xi-\alpha n.
+\]
+Gaussian conditioning gives
+\[
+\mathbb E[Z_j\operatorname{sign}(Z_j^\top n)\mid\xi]
+=
+n\,\mathbb E|t\alpha+sG|
++t\beta\,[2\Phi(t\alpha/s)-1].
+\tag{8.7}
+\]
+
+If \(t^2\le1/2\), then \(s\ge1/\sqrt2\). The function \(a\mapsto\mathbb E|sG+a|\) has second derivative at most \(\mu/s\), so
+\[
+|\mathbb E|t\alpha+sG|-\mu|
+\le\mu t^2+\frac{\mu t^2\alpha^2}{2s}
+\le t^2(1+\alpha^2).
+\]
+Also
+\[
+|t|\,\|\beta\|\,|2\Phi(t\alpha/s)-1|
+\le\sqrt2\mu t^2|\alpha|\|\beta\|
+\le t^2\|\xi\|^2.
+\]
+
+If \(t^2>1/2\), use \(|t|\le\sqrt2t^2\) and \(1-s\le t^2\). The total error in (8.7) is bounded by
+\[
+t^2[\sqrt2|\alpha|+\sqrt2\|\beta\|+\mu]
+\le2t^2(1+\|\xi\|^2).
+\]
+Thus the constant \(2\), and hence \(3\), works in all cases. Sum over \(j\) and use \(\sum_ja_jt_j^2\le1\). This proves (8.5).
+
+### Proof of the second-moment bound
+
+Condition on \(\xi\), hence on \(n\). The component along \(n\) is
+\[
+U=\frac1m\sum_ja_j|Z_j^\top n|.
+\]
+
+For jointly Gaussian \(X,Y\),
+\[
+|\operatorname{Cov}(|X|,|Y|)|
+\le|\operatorname{Cov}(X,Y)|.
+\tag{8.8}
+\]
+One proof interpolates the cross covariance from zero to its actual value. Differentiating the Gaussian density and integrating by parts gives the cross covariance times an expectation of a product of signs, whose absolute value is at most one. Smooth \(|x|\) to \(\sqrt{x^2+\epsilon^2}\) and pass to the limit to justify differentiation.
+
+Using (8.4) and (8.8),
+\[
+\operatorname{Var}(U\mid\xi)
+\le\frac1m+\frac{(\sum_j|t_j|)^2}{m^2}
+\le\frac2m.
+\]
+Coupling \(t_j\alpha+s_jG\) with \(G\) gives
+\[
+|\mathbb E[U\mid\xi]-\mu\bar a|
+\le\frac{|\alpha|}{\sqrt m}+\frac{\mu}{m}.
+\]
+Therefore
+\[
+\mathbb E[(U-\mu\bar a)^2\mid\xi]
+\le\frac{2+2\alpha^2+2\mu^2}{m}.
+\]
+
+The perpendicular part consists of
+\[
+\beta\,\frac1m\sum_ja_jt_j\operatorname{sign}(Z_j^\top n)
+\]
+plus a conditionally centered Gaussian term independent of the scalar projections. The first term has squared norm at most \(\|\beta\|^2/m\); the second has second moment at most \((K-1)/m\), because \(I-tt^\top\preceq I\).
+
+Hence
+\[
+\mathbb E[
+\|\mathcal S_m(n)-\mu\bar a n\|^2\mid\xi]
+\le\frac{K+3+2\|\xi\|^2}{m}.
+\]
+Taking \(\mathbb E\|\xi\|^2=K\) proves (8.6). ∎
+
+## 8.3 Tangent limits, with explicit rates
+
+**Proved.** Define
+\[
+d=\mathbb E[\operatorname{sech}^2(G+\tfrac12)],
+\qquad
+v_0=1-d,
+\qquad
+\kappa=\eta\lambda\mu^2d.
+\tag{8.9}
+\]
+Conditional on \(e,h\),
+\[
+f=\lambda\sqrt{\frac{V_m}{m}}\,\xi,
+\qquad \xi\sim N(0,I_K),
+\tag{8.10}
+\]
+where \(\xi\) can be chosen independent of \(e,h\).
+
+Off the atom,
+\[
+T_*=-\kappa\frac v{\|v\|}.
+\tag{8.11}
+\]
+On the atom,
+\[
+\boxed{
+W=-\kappa\frac{P\xi}{\|P\xi\|}.
+}
+\tag{8.12}
+\]
+Also
+\[
+\sqrt m\,Pf\longrightarrow
+F=\lambda\sqrt{v_0}\,P\xi.
+\tag{8.13}
+\]
+Thus the atom tangent is a function of the \(K-1\) training contrast modes.
+
+Here are explicit constants for the convergence.
+
+Set
+\[
+C_V^2=\frac14+\frac{32\mu^2}{27},
+\]
+\[
+C_{\rm amp}^2
+=
+2\eta^2\lambda^2\mu^2
+\left[(1-\mu^2)+\mu^2C_V^2\right],
+\]
+\[
+C_{\rm basic}=\eta^2\lambda^2(3K+3).
+\]
+For the atom set
+\[
+C_{\rm dir,\mathcal A}
+=4\eta^2\lambda^4\mu^2K^2(K-1),
+\]
+and for \(v\ne0\), set
+\[
+C_{\rm dir,v}
+=\frac{\eta^2\lambda^4\mu^2(K-1)}{\|v\|^2}.
+\]
+Then, with the appropriate direction constant,
+\[
+\boxed{
+\mathbb E\|T_m-T_*\|^2
+\le
+\frac{3(C_{\rm basic}+C_{\rm amp}^2+C_{\rm dir})}{m}.
+}
+\tag{8.14}
+\]
+For the leading step off the atom,
+\[
+\boxed{
+\mathbb E\|T_m^0-T_*\|^2
+\le
+\frac{2(\eta^2\lambda^2K+C_{\rm amp}^2)}m.
+}
+\tag{8.15}
+\]
+
+### Derivation of all constants
+
+The elementary derivative maxima are
+\[
+\sup|(\tanh^2)'|
+=\sup|\tanh''|
+=\frac4{3\sqrt3}.
+\tag{8.16}
+\]
+They follow by maximizing \(2t(1-t^2)\) on \(0\le t\le1\), whose maximum occurs at \(t=1/\sqrt3\).
+
+Also
+\[
+\mathbb E(s_m-1)^2
+\le\mathbb E(s_m^2-1)^2=\frac2m.
+\]
+Conditional variance of the average of variables in \([0,1]\) is at most \(1/(4m)\). The derivative bound in (8.16) gives
+\[
+\mathbb E(V_m-v_0)^2
+\le
+\frac1{4m}
++\frac{16\mu^2}{27}\mathbb E(s_m-1)^2
+\le\frac{C_V^2}{m}.
+\tag{8.17}
+\]
+Moreover,
+\[
+\mathbb EL_m=\mu,\qquad
+\operatorname{Var}L_m=\frac{1-\mu^2}{m},\qquad
+\mathbb EL_m^2\le1.
+\]
+Thus
+\[
+\mathbb E(\eta\lambda\mu L_mD_m-\kappa)^2
+\le\frac{C_{\rm amp}^2}{m}.
+\tag{8.18}
+\]
+
+For \(n(x)=x/\|x\|\), \(n(0)=0\),
+\[
+\|n(x)-n(y)\|
+\le\frac{2\|x-y\|}{\|y\|}\quad(y\ne0).
+\tag{8.19}
+\]
+Indeed, add and subtract \(x/\|y\|\), and use
+\(|\|x\|-\|y\||\le\|x-y\|\).
+
+On the atom, (1.4), weakened from \(3/4\) to \(1\), gives
+\[
+\left\|
+n(p(f)-u)-\frac{P\xi}{\|P\xi\|}
+\right\|
+\le2K\|Pf\|.
+\tag{8.20}
+\]
+Off the atom,
+\[
+\|n(v+p(f)-u)-n(v)\|
+\le\frac{\|Pf\|}{\|v\|}.
+\tag{8.21}
+\]
+Use (8.6), (8.18), (8.20)–(8.21), \(V_m,D_m\le1\), and
+\[
+\|a+b+c\|^2\le3(\|a\|^2+\|b\|^2+\|c\|^2).
+\]
+This proves (8.14). For a fixed leading direction, independence of the columns gives the sharper empirical variance bound \(K/m\), proving (8.15).
+
+## 8.4 Curvature limits and an explicit finite-width error
+
+**Proved.** Let \(\delta=\Pr(\mathcal A)\). Since every active limit tangent is centered and has norm \(\kappa\),
+\[
+\boxed{
+\lim_m\mathbb E b_{\rm true}=\frac{\kappa^2}{K},
+\qquad
+\lim_m\mathbb E b_{\rm lead}
+=(1-\delta)\frac{\kappa^2}{K}.
+}
+\tag{8.22}
+\]
+
+The acceleration is harmless here. From (8.3),
+\[
+\boxed{
+\mathbb E\|PQ_m\|^2
+\le
+\frac{16\eta^4\lambda^2(K-1)}{9m}.
+}
+\tag{8.23}
+\]
+Indeed,
+\[
+\sup|c_j|^2=\frac{16}{27},\qquad
+\mathbb EL_m^4\le\mathbb E|e_1|^4=3,
+\]
+where the latter follows from Jensen. Conditional on \(e,h\), the readout sum in (8.3) is centered Gaussian. Hence \(\mathbb EQ_m=0\), and
+\[
+\boxed{
+|\mathbb E[(p(f)-q)^\top Q_m]|
+\le\frac{2\eta^2\lambda^2(K-1)}{3m}.
+}
+\tag{8.24}
+\]
+This is (1.2), (8.23), and
+\(\mathbb E\|\sqrt m\,Pf\|^2\le\lambda^2(K-1)\).
+The same estimate holds for the leading acceleration.
+
+For a fully explicit curvature error, if
+\[
+\mathbb E\|T_m-T_*\|^2\le C_T^2/m
+\]
+using (8.14) or (8.15), then
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathbb E b-\mathbb E[T_*^\top H_0T_*]
+\right|
+&\le
+\frac{
+2\kappa C_T/K
++\frac{3\sqrt3}{2}\eta^2\lambda^3
+\sqrt{(K-1)K(K+2)}
+}{\sqrt m}\\
+&\quad+
+\frac{
+C_T^2/K+\frac23\eta^2\lambda^2(K-1)
+}{m}.
+\end{aligned}
+}
+\tag{8.25}
+\]
+To verify the remaining moment constant, (8.1), \(a_j\le1\), and Jensen give
+\[
+\mathbb E\|T_m\|^4
+\le3\eta^4\lambda^4K(K+2).
+\]
+Combine this with (1.3). The fixed-\(H_0\) quadratic-form error is bounded by
+\[
+\frac1K\frac{C_T}{\sqrt m}
+\left(2\kappa+\frac{C_T}{\sqrt m}\right).
+\]
+Together with (8.24), this proves (8.25).
+
+## 8.5 The gain coefficient, with an explicit \(O(m^{-1})\) remainder
+
+**Proved.** Define
+\[
+c_\chi=\mathbb E\chi_{K-1}
+=\sqrt2\,\frac{\Gamma(K/2)}{\Gamma((K-1)/2)},
+\]
+\[
+C_g=
+\sqrt{1-\mu^2}
++\mu(1+v_0^{-1/2})C_V,
+\]
+\[
+M_K=\sqrt{K(K^2+4K+1)}.
+\]
+
+The conditional atom coefficient is
+\[
+\boxed{
+a_{1\mid\mathcal A}
+=
+\frac{\kappa\lambda\sqrt{v_0}\,c_\chi}{K}.
+}
+\tag{8.26}
+\]
+Furthermore,
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathbb E[a_{\mathcal A,m}]
+-\frac{a_{1\mid\mathcal A}}{\sqrt m}
+\right|
+&\le
+\frac{
+\eta\lambda^2\mu c_\chi C_g/K
++\eta\lambda^3\mu^2(K-1)
+}{m}\\
+&\quad+
+\frac{3\eta\lambda^2\mu M_K}{2m^{3/2}}.
+\end{aligned}
+}
+\tag{8.27}
+\]
+
+For every nonzero \(v=u-\widehat q\),
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathbb E[a_{\rm true}-a_{\rm lead}\mid v]
+\right|
+\le
+\frac{\eta\lambda\mu}{m}
+\left[
+\mu\lambda^2(K-1)
+\left(\frac3{\|v\|^2}+\frac1{2\|v\|}\right)
++6\sqrt2(K+1)
+\right].
+\end{aligned}
+}
+\tag{8.28}
+\]
+
+These bounds give the total coefficient once the finite set of possible nonzero \(v\)'s is specified.
+
+### Proof of the atom estimate
+
+Theorem 2 gives the exact identity
+\[
+\mathbb E a_{\mathcal A,m}
+=-\mathbb E[(p(f)-u)^\top T_m].
+\]
+Apply (8.5) with direction \(n(p(f)-u)\). Its main term is
+\[
+\eta\lambda\mu\,
+\mathbb E\left[
+L_mD_m\,
+\mathbb E_\xi\|p(\lambda\sqrt{V_m/m}\,\xi)-u\|
+\right].
+\]
+By (1.4), with its constant weakened to \(1\), the inner expectation differs from
+\[
+\frac{\lambda\sqrt{V_m}}{K\sqrt m}\,c_\chi
+\]
+by at most \(\lambda^2(K-1)/m\).
+
+The conditional-mean error contributes at most
+\[
+\frac{3\eta\lambda^2\mu}{2m^{3/2}}
+\mathbb E[\|P\xi\|(1+\|\xi\|^2)]
+\le
+\frac{3\eta\lambda^2\mu M_K}{2m^{3/2}}.
+\]
+Here Cauchy–Schwarz and
+\[
+\mathbb E(1+\|\xi\|^2)^2=K^2+4K+1
+\]
+give the stated \(M_K\).
+
+Finally,
+\[
+|\mathbb E[L_mD_m\sqrt{V_m}]-\mu d\sqrt{v_0}|
+\le\frac{C_g}{\sqrt m}.
+\]
+Indeed,
+\[
+|(1-V)\sqrt V-(1-v_0)\sqrt{v_0}|
+\le(1+v_0^{-1/2})|V-v_0|,
+\]
+and use (8.17) and \(\operatorname{Var}L_m=(1-\mu^2)/m\). This proves (8.27).
+
+### Proof of the nonatom estimate
+
+Put \(d_f=p(f)-u\). Conditional on \(e,h\), class-permutation invariance of the isotropic \(\xi\) gives
+\[
+\mathbb E_\xi d_f=0.
+\tag{8.29}
+\]
+
+The normalization map obeys
+\[
+\|n(v+d_f)-n(v)-Dn(v)d_f\|
+\le12\frac{\|d_f\|^2}{\|v\|^2}.
+\tag{8.30}
+\]
+For \(\|d_f\|\le\|v\|/2\), differentiate:
+\[
+D^2n(x)[h,h]
+=
+-\frac{2h(x^\top h)}{\|x\|^3}
+-\frac{x\|h\|^2}{\|x\|^3}
++\frac{3x(x^\top h)^2}{\|x\|^5}.
+\]
+Its norm is at most \(6\|h\|^2/\|x\|^2\). Along the segment, \(\|x\|\ge\|v\|/2\); Taylor’s integral remainder gives \(12\). Outside that ball,
+\[
+2+\frac{\|d_f\|}{\|v\|}
+\le12\frac{\|d_f\|^2}{\|v\|^2},
+\]
+which proves the same bound.
+
+Apply (8.5) separately to the true and leading directions. Their combined conditional-mean error is at most
+\[
+6(1+\|\xi\|^2)/m.
+\]
+The held residual has norm at most \(\sqrt2\), producing the last term of (8.28).
+
+For the main term, (8.29) removes the linear normalization term. Equations (8.19), (8.30), and
+\[
+\mathbb E_\xi\|d_f\|^2
+\le\frac{\lambda^2(K-1)}{4m}
+\]
+give respectively the coefficients \(1/(2\|v\|)\) and \(3/\|v\|^2\). Finally use \(\|u-q\|\le1\) and \(\mathbb EL_m=\mu\). This proves (8.28). ∎
+
+---
+
+# 9. Specialization to the requested numbers
+
+## Exact formulas
+
+**Proved.** For \(K=B=3\) and iid labels with law
+\[
+q=(1/2,3/10,1/5),
+\]
+the balanced event consists of the six orderings containing each label once. Therefore
+\[
+\delta=6q_1q_2q_3=0.18.
+\]
+Every other empirical distribution satisfies
+\[
+\|u-\widehat q\|\ge\frac{\sqrt2}{3}.
+\]
+Also
+\[
+c_\chi=\mathbb E\chi_2=\sqrt{\frac\pi2}.
+\]
+
+Thus
+\[
+\boxed{
+\mathbb E b_{\rm lead}\longrightarrow
+\frac{\kappa^2(1-6q_1q_2q_3)}{3},
+\qquad
+\mathbb E b_{\rm true}\longrightarrow\frac{\kappa^2}{3}.
+}
+\tag{9.1}
+\]
+
+The unconditional atom tangent is
+\[
+\boxed{
+W_{\rm atom}
+=
+-\mathbf1_{\mathcal A}\,
+\kappa\frac{P\zeta}{\|P\zeta\|},
+\qquad \zeta\sim N(0,I_3).
+}
+\tag{9.2}
+\]
+The indicator is necessary when using an unconditional expectation.
+
+For \(\eta=\lambda=1\),
+\[
+\boxed{
+a_1
+=
+0.18\,
+\frac{\kappa\sqrt{v_0}}{3}
+\sqrt{\frac\pi2}
+=
+-\mathbb E[F_{\rm held}^\top H_0W_{\rm atom}].
+}
+\tag{9.3}
+\]
+
+An explicit remainder for the total gain difference is obtained as follows. Let
+\[
+A_g=\frac{\eta\lambda^2\mu c_\chi C_g}{K}
++\eta\lambda^3\mu^2(K-1),
+\]
+\[
+B_g=\frac{3\eta\lambda^2\mu M_K}{2},
+\]
+and
+\[
+N_g(s)=
+\eta\lambda\mu\left[
+\mu\lambda^2(K-1)\left(\frac3{s^2}+\frac1{2s}\right)
++6\sqrt2(K+1)
+\right].
+\]
+Then
+\[
+\boxed{
+\left|
+\mathbb E(a_{\rm true}-a_{\rm lead})
+-\frac{a_1}{\sqrt m}
+\right|
+\le
+\frac{0.18A_g+0.82N_g(\sqrt2/3)}m
++\frac{0.18B_g}{m^{3/2}}.
+}
+\tag{9.4}
+\]
+Every constant in this bound has been derived above.
+
+## Numerical evaluation
+
+**Numerical.** Gaussian quadrature gives
+\[
+\begin{aligned}
+d&=0.5619929474634902,\\
+v_0&=0.4380070525365098,\\
+\kappa&=0.3577758222863932,\\
+\mathbb E b_{\rm lead}\text{ limit}
+&=0.0349876339968060,\\
+\mathbb E b_{\rm true}\text{ limit}
+&=0.0426678463375683,\\
+a_1&=0.0178058507638113.
+\end{aligned}
+\]
+
+These reproduce the proposed limiting values.
+
+**Numerical.** I also simulated the exact finite-width formulas (8.1)–(8.3), including \(H(f)\) and the residual-acceleration term, at \(m=4096\). With \(30{,}000\) independent trials and seed \(917613\):
+
+| Quantity | Estimate | Monte Carlo standard error |
+|---|---:|---:|
+| \(\mathbb E b_{\rm lead}\) | \(0.0350664\) | \(0.0000948\) |
+| \(\mathbb E b_{\rm true}\) | \(0.0426683\) | \(0.0000112\) |
+
+These are consistent with the exact limiting calculation and the quoted Monte Carlo scale. The standard errors are sampling errors, not rigorous enclosures.
+
+**Proved.** For estimating the atom gain numerically, use
+\[
+-\mathbb E[(p(f)-u)^\top T_m]
+\]
+instead of retaining the zero-mean term \(-r_0^\top T_m\). Theorem 2 proves that removal exactly. It avoids amplifying an unnecessary zero-mean fluctuation by \(\sqrt m\).
+
+---
+
+# 10. A rule the scaling engine can implement
+
+**Proved.** The following conditions are sufficient, and each corresponds to a theorem above.
+
+1. **Establish the exact whole-group tie identity.**  
+   Verify \(G_e(R)\equiv0\) for every selected coordinate on the data event. This grants the finite-width class-permutation cancellation.
+
+2. **Derive the actual atom tangent.**  
+   Use the first nonzero sign-determining gradient term, with a bound such as (5.1) and sign control such as (5.2), or use an exact empirical representation as in (8.1).
+
+3. **Check acceleration at the correct scale.**  
+   If \(Q_m=o_{L^2}(\sqrt m)\), the atom curvature correction is
+   \[
+   \mathbb E[W^\top H_0W].
+   \]
+   If \(Q_m/\sqrt m\to\mathcal Q\), retain
+   \[
+   \mathbb E[W^\top H_0W]
+   +\mathbb E[F_{\rm held}^\top H_0\mathcal Q].
+   \]
+
+4. **Certify the dimension reduction separately.**  
+   The exact criterion is (7.1). The local-averaging theorem supplies a quantitative sufficient certificate. A matrix-shaped group alone does not.
+
+5. **Treat the \(m^{-1/2}\) gain coefficient as an atom contribution until the nonatom part is bounded.**  
+   On the atom it is
+   \[
+   -\mathbb E[F_{\rm held}^\top H_0W_{\rm atom}].
+   \]
+   Equation (8.28) proves that it is the full coefficient in the requested one-token model. Counterexample 3 proves why that conclusion cannot be made for an arbitrary group.
+
+For the one-token tanh matrix group, all five checks succeed, with the explicit bounds above.

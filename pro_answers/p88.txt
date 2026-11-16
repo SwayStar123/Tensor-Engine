@@ -1,0 +1,1886 @@
+## Conclusion
+
+**Proved.** The proposed rule is not valid for the full primitive language as stated. There is, however, an exact replacement that is suitable for an engine:
+
+1. **For an analytic graph**, a fixed batch contributes a zero atom precisely when the relevant feature or Jacobian combination is an analytic identity.
+2. **For an analytic graph with an effective representation of its constants**, those identities can be decided by a terminating symbolic algorithm. It computes complete finite-derivative signatures; it does not require an atomic-independence assumption.
+3. **For a graph containing ReLUs**, one must additionally decide which activation strata have positive probability. Both cancellation strata and completely inactive strata contribute atoms.
+4. **An identity in the limiting graph does not establish an identity at every finite width.** Those require separate certificates.
+
+The narrow Gaussian-ridge version of A1 is true. Its proposed inheritance through arbitrary norms, attention, residual computations, and Jacobians is false.
+
+I give the exact probability theorem, the corrected signature rule, a complete analytic identity algorithm, an exact ReLU example with atom probability \(13/32\), and a finite-width attention example whose normalized leading gradient is nonzero almost surely at every finite width but converges to zero.
+
+All mathematical results below are **proved** under their stated hypotheses. The quoted curvature change \(0.0067\) is addressed separately as a **numerical** observation.
+
+---
+
+# 1. Conventions that matter
+
+We assume \(K\ge 2\) and \(\lambda_R>0\). If \(K=1\), all uniform residuals vanish. If \(\lambda_R=0\), every hidden leading gradient vanishes.
+
+Write a realized training batch as \(D\), with probability \(w_D\in\mathbb Q_{\ge0}\), and define
+
+\[
+c_{ik}:=\frac1K-\mathbf 1_{\{y_i=k\}}.
+\]
+
+For a hidden coordinate \(e\), let
+
+\[
+J_{i,e}(\omega)\in\mathbb R^m
+\]
+
+be its final-feature Jacobian, where \(\omega\) contains all randomness except the readout.
+
+Three different questions must be distinguished:
+
+- whether one coordinate of the gradient has an atom;
+- whether the entire parameter-group gradient has an atom;
+- whether a positive-probability **data event** makes the gradient identically zero.
+
+The ReLU examples below distinguish all three.
+
+There is also a normalization issue. Multiplying a finite-width gradient by a positive deterministic factor preserves its zeros and signs, but changes its limit. Thus a “limiting leading gradient” must mean a specified normalized variable
+
+\[
+\widehat G_m=s_mG_m,\qquad s_m>0.
+\]
+
+Using the unnormalized limit \(G_m\to0\) would incorrectly classify ordinary vanishing-width scales as atoms.
+
+---
+
+# 2. The exact Gaussian-readout criterion
+
+## Theorem 1 — Hidden-gradient atoms
+
+**Proved.** Fix a batch \(D\), a finite width \(m\), and a hidden coordinate \(e\). Define
+
+\[
+C_{k,e}(\omega;D)
+:=
+\sum_{i=1}^N c_{ik}J_{i,e}(\omega;D).
+\]
+
+Then
+
+\[
+G_e=\sum_{k=1}^K\langle R_k,C_{k,e}\rangle,
+\]
+
+and conditionally on \(\omega,D\),
+
+\[
+G_e\mid \omega,D
+\sim
+N\!\left(
+0,\,
+\frac{\lambda_R^2}{m^2}
+\sum_{k=1}^K\|C_{k,e}(\omega;D)\|^2
+\right).
+\]
+
+Consequently,
+
+\[
+\boxed{
+\Pr(G_e=0\mid D)
+=
+\Pr_\omega\!\left(
+C_{k,e}(\omega;D)=0
+\text{ for every }k
+\right).
+}
+\tag{2.1}
+\]
+
+### Proof
+
+The coefficients \(C_{k,e}\) are independent of the readout because the readout is untied and used only at the output. Conditional on those coefficients, \(G_e\) is a linear combination of independent centered Gaussians.
+
+Its variance is the sum of the squared coefficients multiplied by \(\lambda_R^2/m^2\). A centered Gaussian with positive variance assigns zero probability to zero. A centered Gaussian with variance zero equals zero almost surely. The displayed variance vanishes exactly when all \(C_{k,e}\) vanish. Taking the conditional expectation proves (2.1). ∎
+
+This theorem requires neither analyticity nor A1.
+
+For an entire hidden group, replace \(J_{i,e}\) by the whole Jacobian. The same proof applies: a nonconstant Gaussian vector assigns probability zero to the singleton zero, even when its covariance is singular.
+
+The corresponding readout-gradient expression is different:
+
+\[
+g^{R}_{ka}=\sum_i c_{ik}x_{ia}.
+\tag{2.2}
+\]
+
+It contains no additional independent readout Gaussian.
+
+---
+
+## Lemma 2 — Analytic zero sets
+
+**Proved.** Let \(U\subseteq\mathbb R^d\) be connected and open. If \(F:U\to\mathbb R^r\) is real analytic, then either \(F\equiv0\), or
+
+\[
+\operatorname{Leb}\{z\in U:F(z)=0\}=0.
+\]
+
+Therefore, under a distribution with an everywhere-positive density on \(U\),
+
+\[
+\Pr(F=0)>0
+\quad\Longleftrightarrow\quad
+F\equiv0.
+\tag{2.3}
+\]
+
+### Proof
+
+First prove the scalar identity theorem. Let
+
+\[
+S=\{z\in U:\partial^\alpha F(z)=0
+\text{ for every multiindex }\alpha\}.
+\]
+
+This set is closed relative to \(U\), by continuity of every derivative. It is open relative to \(U\), because the analytic Taylor expansion at a point of \(S\) is zero on a neighborhood. If \(F\) vanishes on a nonempty open set, then \(S\ne\varnothing\); connectedness gives \(S=U\).
+
+Now prove the null-set statement by induction on \(d\).
+
+For \(d=1\), a nonzero analytic function has isolated zeros. Its zero set is countable and hence null.
+
+For \(d>1\), work in a bounded open rectangular box \(B=B'\times I\) contained in \(U\). By the identity theorem, \(F\) is not identically zero on \(B\). Choose \((z'_0,t_0)\in B\) where \(F(z'_0,t_0)\ne0\). Then
+
+\[
+h(z'):=F(z',t_0)
+\]
+
+is a nonzero analytic function on \(B'\). By induction, \(h^{-1}(0)\) is null. For every \(z'\notin h^{-1}(0)\), the function \(t\mapsto F(z',t)\) is nonzero analytic and has a null zero set. Fubini proves the result on \(B\). A countable collection of such boxes covers \(U\).
+
+For vector-valued \(F\), choose a component that is not identically zero. Its zero set contains the simultaneous zero set of all components. ∎
+
+---
+
+## Corollary 3 — Analytic atoms are identity events
+
+**Proved.** Assume that, for every fixed batch, all relevant Jacobian entries are globally real analytic functions of finitely many independent nondegenerate Gaussian variables. Then
+
+\[
+\boxed{
+\Pr(G_e=0\mid D)=
+\begin{cases}
+1,&C_{k,e}(\cdot;D)\equiv0\quad\forall k,\\
+0,&\text{otherwise}.
+\end{cases}
+}
+\tag{2.4}
+\]
+
+Hence
+
+\[
+\boxed{
+\Pr(G_e=0)
+=
+\sum_{\substack{D:\\
+C_{k,e}(\cdot;D)\equiv0\ \forall k}}
+w_D.
+}
+\tag{2.5}
+\]
+
+In particular, the atom probability in this analytic setting is rational.
+
+### Proof
+
+If every coefficient function is identically zero, apply Theorem 1. Otherwise, at least one scalar component of one \(C_{k,e}\) is a nonzero analytic function. Its zero set is null by Lemma 2, so the simultaneous-zero event in (2.1) is null. Sum over the finite data law. ∎
+
+The same conclusion applies to a readout coordinate using (2.2).
+
+**Domain qualification.** Positive-\(\varepsilon\) norms satisfy the global analyticity requirement. Zero-\(\varepsilon\) norms require a separate analysis of their domains and connected components. Analyticity merely “away from a singular set” is not enough to omit that analysis.
+
+For example, scalar \(\operatorname{RMSNorm}_0(X)=\operatorname{sign}(X)\). For independent standard Gaussians \(X,Y\),
+
+\[
+\Pr(\operatorname{sign}X=\operatorname{sign}Y)=\frac12,
+\]
+
+although the Gram matrix of \((\operatorname{sign}X,\operatorname{sign}Y)\) is the identity. Thus positive definiteness alone does not exclude atoms.
+
+---
+
+# 3. The corrected signature characterization
+
+## Definition — Complete signatures
+
+For fixed \(D\), let \(F_i(\omega)\) denote either:
+
+- a final-feature coordinate or vector, for a readout gradient; or
+- a Jacobian row \(J_{i,e}(\omega)\), for a hidden coordinate.
+
+A collection \(\mathrm{sig}_i\in\mathbb Q^q\) is **complete for rational relations** if, for every \(u\in\mathbb Q^N\),
+
+\[
+\boxed{
+\sum_i u_iF_i\equiv0
+\quad\Longleftrightarrow\quad
+\sum_i u_i\mathrm{sig}_i=0.
+}
+\tag{3.1}
+\]
+
+This property is exactly what the label residuals need. It is weaker than real linear independence of a proposed atomic basis.
+
+## Theorem 4 — Exact signature rule
+
+**Proved.** Suppose the analytic hypotheses of Corollary 3 hold, and the signatures satisfy (3.1).
+
+For a readout class \(k\),
+
+\[
+\boxed{
+\Pr(g^R_k=0)>0
+\iff
+\exists D\text{ with }w_D>0:
+\sum_i c_{ik}\mathrm{sig}^{\,x}_i(D)=0.
+}
+\tag{3.2}
+\]
+
+For a hidden coordinate \(e\),
+
+\[
+\boxed{
+\Pr(G_e=0)>0
+\iff
+\exists D\text{ with }w_D>0:
+\forall k,\quad
+\sum_i c_{ik}\mathrm{sig}^{\,J,e}_i(D)=0.
+}
+\tag{3.3}
+\]
+
+The same batch must satisfy every class condition in (3.3).
+
+### Proof
+
+For readout gradients, apply Lemma 2 to \(\sum_i c_{ik}F_i\), then use (3.1).
+
+For hidden gradients, apply Corollary 3, then use (3.1) separately for every \(k\). The data support is finite, so a positive total probability is equivalent to one positive-probability batch satisfying the condition. ∎
+
+Define
+
+\[
+S:=\sum_i\mathrm{sig}_i,\qquad
+S_k:=\sum_{i:y_i=k}\mathrm{sig}_i.
+\]
+
+Then the class condition has the integer-scaled form
+
+\[
+\boxed{S-KS_k=0.}
+\tag{3.4}
+\]
+
+Only \(K-1\) classes need checking, because
+
+\[
+\sum_{k=1}^K(S-KS_k)=0.
+\]
+
+### When A1 is sufficient
+
+**Proved.** Suppose
+
+\[
+F_i=\sum_{\alpha=1}^q
+\mathrm{sig}_{i\alpha}A_\alpha
+\]
+
+and the uncentered Gram matrix
+
+\[
+Q_{\alpha\beta}
+=
+\mathbb E\langle A_\alpha,A_\beta\rangle
+\]
+
+is positive definite. Then the signatures satisfy (3.1).
+
+Indeed, the squared \(L^2\) norm of a combination is
+
+\[
+\mathbb E\left\|
+\sum_i u_iF_i
+\right\|^2
+=
+v^\top Qv,
+\qquad
+v=\sum_i u_i\mathrm{sig}_i,
+\]
+
+which vanishes exactly when \(v=0\). ∎
+
+But A1 is only one route to complete signatures. Section 5 gives a procedure that computes them without A1.
+
+### Label balance is not the general criterion
+
+**Proved.** Even analytic graphs can have an exact tie with \(N=3,K=2\), and unbalanced global class counts.
+
+Take three rows with features
+
+\[
+F_1=A,\qquad F_2=B,\qquad F_3=A+B,
+\]
+
+and labels \(1,1,2\). Then
+
+\[
+-\frac12F_1-\frac12F_2+\frac12F_3=0.
+\]
+
+The same identity holds for their Jacobians. Sum pooling with masks realizes these three rows using the allowed primitives.
+
+Thus the correct condition is classwise **signature** balance. Ordinary label-count balance follows only under an additional condition such as the existence of a linear functional \(\ell\) satisfying
+
+\[
+\ell(\mathrm{sig}_i)=1\qquad\text{for every row}.
+\]
+
+Applying \(\ell\) to (3.4) then gives \(N-Kn_k=0\). ∎
+
+---
+
+# 4. What is true and false about A1
+
+## 4.1 The narrow Gaussian-ridge theorem is true
+
+### Theorem 5 — Independence at nonparallel Gaussian arguments
+
+**Proved.** Let \(Z\sim N(0,I_d)\), and let \(v_1,\ldots,v_s\in\mathbb R^d\) be nonzero and pairwise nonparallel. Let \(\phi:\mathbb R\to\mathbb R\) be real analytic and nonpolynomial, with
+
+\[
+\mathbb E[\phi(v_i^\top Z)^2]<\infty.
+\]
+
+Then
+
+\[
+c_0+\sum_{i=1}^s c_i\phi(v_i^\top Z)=0
+\quad\text{almost surely}
+\]
+
+implies \(c_0=c_1=\cdots=c_s=0\).
+
+Both the uncentered Gram matrix and the centered covariance matrix are positive definite.
+
+### Proof
+
+A continuous function vanishing almost surely under a full-support Gaussian law vanishes everywhere.
+
+Because \(\phi\) is analytic and nonpolynomial, some integer
+
+\[
+n\ge \max(1,s-1)
+\]
+
+has \(\phi^{(n)}(0)\ne0\). Otherwise its Taylor series would be a polynomial, and the identity theorem would make \(\phi\) polynomial on \(\mathbb R\).
+
+For \(i\ne j\), define
+
+\[
+u_{ij}
+=
+v_i-\frac{v_i^\top v_j}{\|v_j\|^2}v_j.
+\]
+
+Then
+
+\[
+u_{ij}^\top v_j=0,
+\]
+
+while
+
+\[
+u_{ij}^\top v_i
+=
+\|v_i\|^2-\frac{(v_i^\top v_j)^2}{\|v_j\|^2}>0.
+\]
+
+Apply
+
+\[
+D_{v_i}^{\,n-s+1}\prod_{j\ne i}D_{u_{ij}}
+\]
+
+to the everywhere identity and evaluate at zero. It kills the constant and every term except \(i\), giving
+
+\[
+0=
+c_i\phi^{(n)}(0)
+\|v_i\|^{2(n-s+1)}
+\prod_{j\ne i}
+\left(
+\|v_i\|^2-\frac{(v_i^\top v_j)^2}{\|v_j\|^2}
+\right).
+\]
+
+All factors after \(c_i\) are nonzero, so \(c_i=0\). Then \(c_0=0\).
+
+The Gram and covariance claims follow by expressing their quadratic forms as squared \(L^2\) norms. ∎
+
+For jointly Gaussian preactivations with covariance \(Q\), the hypotheses are exactly
+
+\[
+Q_{ii}>0,\qquad
+Q_{ii}Q_{jj}-Q_{ij}^2>0
+\quad(i\ne j).
+\tag{4.1}
+\]
+
+“Nonparallel” must therefore refer to the actual Gaussian support, not merely to distinct syntax.
+
+There is no uniform positive lower eigenvalue bound from nonparallelity alone. For example, with \(\phi=\tanh\),
+
+\[
+v_1=e_1,\qquad v_2=e_1+\delta e_2,
+\]
+
+and \(\delta\ne0\), the kernel is positive definite, but
+
+\[
+\lambda_{\min}
+\le
+\frac12\mathbb E[
+(\tanh Z_1-\tanh(Z_1+\delta Z_2))^2]
+\le \frac{\delta^2}{2},
+\]
+
+because \(\tanh\) is \(1\)-Lipschitz.
+
+---
+
+## 4.2 Its proposed inheritance through all primitives is false
+
+### Counterexample 1 — Softmax identifies nonparallel arguments
+
+**Proved.** Let \(X,Y\) be independent standard Gaussians and define
+
+\[
+U=(X,0),\qquad V=(X+Y,Y).
+\]
+
+Their determinant is \(XY\), so they are nonparallel almost surely. Nevertheless,
+
+\[
+\operatorname{softmax}(V)
+=
+\operatorname{softmax}(U+Y\mathbf1)
+=
+\operatorname{softmax}(U)
+\]
+
+identically.
+
+Their first-coordinate atomic features are both \(\sigma(X)\), with Gram matrix
+
+\[
+q
+\begin{pmatrix}1&1\\1&1\end{pmatrix},
+\qquad
+q=\mathbb E[\sigma(X)^2].
+\]
+
+Its eigenvalues are \(0,2q\), and
+
+\[
+\frac14<q<\frac12.
+\]
+
+The lower bound follows from \(\mathbb E\sigma(X)=1/2\) and positive variance; the upper bound follows from \(0<\sigma(X)^2<\sigma(X)\). ∎
+
+For a fixed nonempty softmax support,
+
+\[
+\boxed{
+\operatorname{softmax}(u)=\operatorname{softmax}(v)
+\iff
+u-v=c\mathbf1
+\text{ for some scalar }c.
+}
+\tag{4.2}
+\]
+
+To prove the reverse direction, cancel the common exponential factor. For the forward direction, compare the ratios of any two output coordinates.
+
+### Counterexample 2 — LayerNorm removes shifts
+
+**Proved.** Write \(P=I-\mathbf1\mathbf1^\top/d\). Then
+
+\[
+\operatorname{LN}_\varepsilon(x)
+=
+\frac{Px}{\sqrt{\varepsilon+\|Px\|^2/d}}.
+\]
+
+Therefore
+
+\[
+\operatorname{LN}_\varepsilon(x+c\mathbf1)
+=
+\operatorname{LN}_\varepsilon(x)
+\]
+
+for every \(c\), even when \(\varepsilon>0\), although the two inputs need not be parallel. ∎
+
+### Exact normalization equivalences
+
+**Proved.** For the norms without an additional noninjective affine gain:
+
+\[
+\begin{array}{c|c}
+\text{Map}&\text{Equality condition}\\ \hline
+\operatorname{RMS}_\varepsilon,\ \varepsilon>0
+&\operatorname{RMS}_\varepsilon(x)=\operatorname{RMS}_\varepsilon(y)
+\iff x=y\\
+\operatorname{RMS}_0,\ x,y\ne0
+&\operatorname{RMS}_0(x)=\operatorname{RMS}_0(y)
+\iff y=ax,\ a>0\\
+\operatorname{LN}_\varepsilon,\ \varepsilon>0
+&\operatorname{LN}_\varepsilon(x)=\operatorname{LN}_\varepsilon(y)
+\iff Px=Py\\
+\operatorname{LN}_0,\ Px,Py\ne0
+&\operatorname{LN}_0(x)=\operatorname{LN}_0(y)
+\iff Py=aPx,\ a>0.
+\end{array}
+\tag{4.3}
+\]
+
+For RMSNorm, equality forces the input vectors to have the same direction. Writing \(y=ax\), with \(a>0\), gives
+
+\[
+a^2(\varepsilon+q)=\varepsilon+a^2q,
+\qquad q=\|x\|^2/d.
+\]
+
+Thus \(\varepsilon(a^2-1)=0\). LayerNorm follows by applying the RMS result to \(Px,Py\). ∎
+
+So “norms make scale-only differences identical” is correct for positive rescalings only when \(\varepsilon=0\). It is false for positive \(\varepsilon\).
+
+### Uniform attention can reduce rank
+
+**Proved.** If a feature family has Gram matrix \(Q\succ0\), and deterministic averaging is represented by \(A\), then the resulting Gram matrix is
+
+\[
+AQA^\top.
+\]
+
+It is positive definite exactly when \(A\) has full row rank, because
+
+\[
+c^\top AQA^\top c=(A^\top c)^\top Q(A^\top c).
+\]
+
+Thus uniform attention must be represented as a linear operation on signatures. Its outputs cannot automatically be declared new independent atoms. ∎
+
+---
+
+## 4.3 An exact local replacement for tanh, SiLU and GELU
+
+The following result is stronger than merely excluding parallel arguments.
+
+For exact GELU I use \(\phi(t)=t\Phi(t)\), the original GELU definition. The tanh approximation is a different function. [arxiv.org](https://arxiv.org/abs/1606.08415?utm_source=chatgpt.com)
+
+### Theorem 6 — Complete ridge-feature relations, including parallel inputs
+
+**Proved.** Let \(Z\sim N(0,I_d)\), and let \(v_i\in\mathbb R^d\) be arbitrary.
+
+Group nonzero vectors by **antipodal equality**:
+
+\[
+v_i\in\{u_\alpha,-u_\alpha\},\qquad
+u_\alpha\ne\pm u_\beta\quad(\alpha\ne\beta).
+\]
+
+Parallel vectors of different magnitudes belong to different groups.
+
+For coefficients \(c_i\), define
+
+\[
+s_\alpha
+=
+\sum_{v_i=u_\alpha}c_i+
+\sum_{v_i=-u_\alpha}c_i,
+\]
+
+\[
+d_\alpha
+=
+\sum_{v_i=u_\alpha}c_i-
+\sum_{v_i=-u_\alpha}c_i.
+\]
+
+Then:
+
+\[
+\boxed{
+\sum_i c_i\tanh(v_i^\top Z)=0\ \text{a.s.}
+\iff d_\alpha=0\quad\forall\alpha.
+}
+\tag{4.4}
+\]
+
+For SiLU or exact GELU,
+
+\[
+\boxed{
+\sum_i c_i\phi(v_i^\top Z)=0\ \text{a.s.}
+\iff
+\left[
+s_\alpha=0\quad\forall\alpha
+\quad\text{and}\quad
+\sum_i c_iv_i=0
+\right].
+}
+\tag{4.5}
+\]
+
+Zero-vector arguments contribute zero.
+
+### Proof
+
+Write the Taylor series
+
+\[
+\tanh t=\sum_{n\ge0}(-1)^na_nt^{2n+1}.
+\]
+
+From \((\tanh t)'=1-\tanh^2t\),
+
+\[
+a_0=1,\qquad
+a_n=\frac1{2n+1}\sum_{j+k=n-1}a_ja_k>0.
+\tag{4.6}
+\]
+
+Thus every odd coefficient is nonzero.
+
+Also,
+
+\[
+\operatorname{SiLU}(t)
+=
+\frac t2+\frac t2\tanh(t/2)
+=
+\frac t2+
+\sum_{n\ge1}
+\frac{(-1)^{n-1}a_{n-1}}{2^{2n}}t^{2n},
+\tag{4.7}
+\]
+
+and integration of the Gaussian-density series gives
+
+\[
+\operatorname{GELU}(t)
+=
+\frac t2+
+\frac1{\sqrt{2\pi}}
+\sum_{n\ge1}
+\frac{(-1)^{n-1}}
+{(2n-1)2^{n-1}(n-1)!}
+t^{2n}.
+\tag{4.8}
+\]
+
+Every displayed even coefficient is nonzero.
+
+Choose \(w\in\mathbb R^d\) such that
+
+\[
+\ell_\alpha=w^\top u_\alpha
+\]
+
+are nonzero and have pairwise distinct squares. This is possible by avoiding the finitely many hyperplanes orthogonal to
+
+\[
+u_\alpha,\quad u_\alpha-u_\beta,\quad u_\alpha+u_\beta.
+\]
+
+An explicit finite search is available: among
+
+\[
+w(t)=(1,t,\ldots,t^{d-1}),
+\qquad
+t=0,\ldots,q^2(d-1),
+\]
+
+one works, because the forbidden evaluations are at most \(q^2\) nonzero polynomials of degree at most \(d-1\).
+
+An almost-sure identity is an everywhere identity by continuity and Gaussian full support.
+
+For tanh, oddness reduces the relation to
+
+\[
+\sum_\alpha d_\alpha\tanh(u_\alpha^\top z)=0.
+\]
+
+Restrict to \(z=tw\) and compare degrees \(1,3,\ldots,2q-1\). After dividing by the nonzero Taylor coefficients,
+
+\[
+\sum_\alpha d_\alpha\ell_\alpha(\ell_\alpha^2)^n=0,
+\qquad n=0,\ldots,q-1.
+\]
+
+The determinant is
+
+\[
+\left(\prod_\alpha\ell_\alpha\right)
+\prod_{\alpha<\beta}(\ell_\beta^2-\ell_\alpha^2)\ne0.
+\]
+
+Hence every \(d_\alpha=0\).
+
+For SiLU/GELU, write
+
+\[
+\phi(t)=\frac t2+e(t),
+\]
+
+where \(e\) is even. The relation becomes
+
+\[
+\frac12\left(\sum_i c_iv_i\right)^\top z
++
+\sum_\alpha s_\alpha e(u_\alpha^\top z)=0.
+\]
+
+Its even part, restricted to \(tw\), yields a Vandermonde system from degrees \(2,4,\ldots,2q\), with determinant
+
+\[
+\left(\prod_\alpha\ell_\alpha^2\right)
+\prod_{\alpha<\beta}(\ell_\beta^2-\ell_\alpha^2)\ne0.
+\]
+
+Therefore all \(s_\alpha=0\), and the remaining linear part vanishes exactly when \(\sum_i c_iv_i=0\). The converse follows directly from these decompositions. ∎
+
+The second moments are explicitly bounded by
+
+\[
+\mathbb E[\phi(v^\top Z)^2]\le
+\begin{cases}
+1,&\phi=\tanh,\\
+\|v\|^2,&\phi=\operatorname{SiLU}\text{ or GELU}.
+\end{cases}
+\]
+
+A useful exact identity is therefore
+
+\[
+\phi(t)-\phi(-t)=t
+\qquad
+(\phi=\operatorname{SiLU},\operatorname{GELU}).
+\tag{4.9}
+\]
+
+For example,
+
+\[
+\phi(X)-\phi(-X)
++\phi(Y)-\phi(-Y)
+-\phi(X+Y)+\phi(-X-Y)=0.
+\]
+
+A compiler that merely gives distinct nonlinear nodes distinct atomic names misses this identity.
+
+### Jacobians require their own relations
+
+**Proved.** The derivative identities differ:
+
+\[
+\tanh'(-t)=\tanh'(t),
+\]
+
+\[
+\phi'(t)+\phi'(-t)=1
+\quad
+(\phi=\operatorname{SiLU},\operatorname{GELU}).
+\]
+
+More precisely, with the same grouping,
+
+\[
+\sum_i c_i\tanh'(v_i^\top Z)=0
+\]
+
+iff every nonzero-group sum \(s_\alpha\) vanishes and
+
+\[
+\sum_{v_i=0}c_i=0.
+\]
+
+For SiLU′/GELU′, the corresponding condition is
+
+\[
+d_\alpha=0\quad\forall\alpha,
+\qquad
+\sum_i c_i=0.
+\]
+
+Differentiate (4.6)–(4.8), compare the nonconstant coefficients using the same Vandermonde systems, and then compare the constant coefficient. This proves both statements.
+
+Full Jacobians contain products of these derivatives with other signals. The ridge theorem does not establish independence of those products.
+
+---
+
+# 5. A terminating analytic graph algorithm without A1
+
+This is the strongest general positive result here.
+
+## Theorem 7 — Decidable identities for effective analytic circuits
+
+**Proved.** Suppose:
+
+1. \(U\subseteq\mathbb R^d\) is connected and open.
+2. \(F\subseteq\mathbb R\) is an effective field: field operations and equality are decidable.
+3. Analytic auxiliary functions \(y_1,\ldots,y_s\) satisfy polynomial differential equations
+
+   \[
+   \partial_jy_a(x)=P_{aj}(x,y(x)),
+   \qquad P_{aj}\in F[X,Y].
+   \]
+
+4. A base point \(x_0\in U\), and every \(y_a(x_0)\), are represented exactly in \(F\).
+5. The target is
+
+   \[
+   f(x)=Q(x,y(x)),\qquad Q\in F[X,Y].
+   \]
+
+Then deciding whether \(f\equiv0\) is a terminating exact algorithm.
+
+### Construction
+
+Define polynomial derivations
+
+\[
+\delta_j
+=
+\frac{\partial}{\partial X_j}
++
+\sum_a P_{aj}\frac{\partial}{\partial Y_a}.
+\]
+
+For a word \(w=(j_1,\ldots,j_r)\), let \(\delta_w\) be the corresponding composition, with the empty word giving the identity.
+
+Form ideals
+
+\[
+I_n=
+\left\langle
+\delta_wQ:\ |w|\le n
+\right\rangle.
+\]
+
+At each stage:
+
+1. Evaluate the new derivative generators at \((x_0,y(x_0))\).
+2. If any is nonzero, return **nonidentity**.
+3. Decide \(I_n=I_{n+1}\) by exact polynomial ideal membership.
+4. If equality holds and all generators vanish at the base point, return **identity**.
+
+### Proof of correctness
+
+The chain rule gives
+
+\[
+(\delta_wQ)(x,y(x))=\partial_w f(x).
+\]
+
+Thus a nonzero evaluated derivative proves nonidentity.
+
+Suppose \(I_n=I_{n+1}\). For
+
+\[
+g=\sum_\ell a_\ell g_\ell\in I_n,
+\]
+
+where \(g_\ell\) are derivative generators,
+
+\[
+\delta_jg
+=
+\sum_\ell(\delta_ja_\ell)g_\ell
++
+\sum_\ell a_\ell\delta_jg_\ell
+\in I_n.
+\]
+
+Hence \(I_n\) is stable under every \(\delta_j\), and all later derivatives belong to \(I_n\).
+
+If its generators vanish at the base point, every later derivative vanishes there too. Analyticity makes \(f\) zero near \(x_0\), and the identity theorem makes it zero throughout \(U\).
+
+### Proof of termination
+
+The polynomial ring \(F[X,Y]\) is Noetherian, so the ascending ideal chain stabilizes.
+
+For completeness, the needed algebraic finiteness follows from Dickson’s lemma: every subset of \(\mathbb N^r\) has finitely many minimal elements under coordinatewise order. One proves the sequence form by repeatedly extracting infinite nondecreasing subsequences in each coordinate.
+
+Consequently, the leading-monomial ideal of any polynomial ideal has finitely many minimal generators. Choose a polynomial in the ideal for each such leading monomial. Polynomial division shows these polynomials generate the ideal: a nonzero remainder would have a leading monomial belonging to the same leading-monomial ideal, contradicting its reduced status.
+
+The union of an ascending ideal chain is therefore finitely generated, and all of those generators occur at one finite stage. This proves stabilization. Exact Gröbner-basis ideal membership supplies the effective equality test. ∎
+
+---
+
+## Theorem 8 — Complete finite-derivative signatures
+
+**Proved.** Under the same hypotheses, let
+
+\[
+f_i(x)=Q_i(x,y(x)),\qquad i=1,\ldots,N.
+\]
+
+One can compute a finite matrix \(M\) over \(F\) such that, for every real \(u\in\mathbb R^N\),
+
+\[
+\boxed{
+\sum_i u_if_i\equiv0
+\iff Mu=0.
+}
+\tag{5.1}
+\]
+
+### Proof and algorithm
+
+Introduce indeterminates \(C_1,\ldots,C_N\), set \(\delta_jC_i=0\), and apply the preceding ideal construction to
+
+\[
+Q_C=\sum_i C_iQ_i
+\]
+
+in \(F[X,Y,C]\).
+
+Let the derivative ideal stabilize at order \(h\). Every derivative generator remains linear in \(C\). Define
+
+\[
+M_{w,i}
+=
+(\delta_wQ_i)(x_0,y(x_0)),
+\qquad |w|\le h.
+\]
+
+An identity implies \(Mu=0\) by differentiation.
+
+Conversely, if \(Mu=0\), specialize \(C=u\). Every generating derivative vanishes at the base point. Ideal stability implies that every higher derivative does too, and analyticity proves the identity.
+
+For vector-valued \(f_i\), start with one generator \(\sum_i C_if_{i,a}\) for each output coordinate \(a\), and stack the resulting derivative rows. ∎
+
+Thus the columns of \(M\) are complete graph-derived signatures. Row reduction can compress the matrix to at most \(N\) rows.
+
+### Recovering rational signatures
+
+**Proved.** In a useful primitive fragment, the coefficient field is
+
+\[
+F=E(c),\qquad c=(2\pi)^{-1/2},
+\]
+
+where \(E\) is a finite algebraic number field. Since \(c\) is transcendental over \(E\), rational relations can be represented by a rational matrix.
+
+Take a common nonzero denominator \(D(c)\) for the entries of \(M\). Expand \(D(c)M\) in powers of \(c\), and expand every coefficient in a fixed \(\mathbb Q\)-basis of \(E\). Stack those rational coefficients into \(M_{\mathbb Q}\).
+
+For every \(u\in\mathbb Q^N\),
+
+\[
+\boxed{
+M_{\mathbb Q}u=0
+\iff Mu=0.
+}
+\tag{5.2}
+\]
+
+Indeed, a polynomial in transcendental \(c\) vanishes exactly when all its coefficients vanish, and an algebraic-field element vanishes exactly when all coordinates in its rational basis vanish. ∎
+
+This gives the rational signatures requested in the question, without pretending that the chosen “atoms” have a positive-definite real Gram matrix.
+
+---
+
+## Why the analytic primitives fit
+
+**Proved.** The listed analytic primitives admit polynomial differential closure:
+
+| Auxiliary \(z\) | Differential equation |
+|---|---|
+| \(z=\exp u\) | \(\partial z=z\,\partial u\) |
+| \(z=\tanh u\) | \(\partial z=(1-z^2)\partial u\) |
+| \(z=\sigma(u)\) | \(\partial z=z(1-z)\partial u\) |
+| \(z=u^{-1}\) | \(\partial z=-z^2\partial u\) |
+| \(z=u^{-1/2}\), \(u>0\) | \(\partial z=-\tfrac12z^3\partial u\) |
+| \(z=\exp(-u^2/2)\) | \(\partial z=-uz\,\partial u\) |
+| \(p=\Phi(u)\) | \(\partial p=c z\,\partial u\) |
+
+SiLU is \(u\sigma(u)\); GELU is \(u\Phi(u)\). Linear maps, residual sums, and products preserve the property.
+
+Softmax can be represented directly by
+
+\[
+\partial s_a
+=
+s_a\left(\partial u_a-\sum_b s_b\partial u_b\right).
+\]
+
+Positive-\(\varepsilon\) RMSNorm and LayerNorm use the inverse-square-root row of the table. Automatic differentiation remains inside the same polynomial differential representation.
+
+For a fixed-width network whose zero-input base point has zero preactivations, algebraic hyperparameters, and \(\varepsilon>0\), all required initial values are algebraic except for the explicit Gaussian-density constant \(c\). This includes ordinary bias-free networks with the stated activations and attention blocks.
+
+Arbitrary graph compositions can produce more complicated constants at the base point. Limiting norm factors can also involve quantities such as
+
+\[
+\mathbb E[\operatorname{SiLU}(Z)^2].
+\]
+
+Their exact representation must be supplied or separately proved. Rationality of the data law does not provide an equality algorithm for arbitrary graph constants.
+
+The distinction between function identity tests with effective initial data and zero tests for arbitrary transcendental constants is substantive in symbolic-computation theory. [texmacs.org](https://www.texmacs.org/joris/zerotest/zerotest.html?utm_source=chatgpt.com)
+
+---
+
+## An explicit computable derivative-order bound
+
+**Proved.** The identity procedure has a finite, explicitly computable bound, although the following bound is deliberately conservative.
+
+Let:
+
+- \(r\) be the total number of polynomial variables, including coefficient variables \(C_i\);
+- \(D\) be the maximum degree of the initial generators;
+- \(p\) be the maximum degree of the derivation coefficients;
+- \(a=\max(0,p-1)\).
+
+Define \(L(r,b,a)\) by this finite-tree search:
+
+- A depth-\(\ell\) node is a sequence \(\alpha_0,\ldots,\alpha_{\ell-1}\in\mathbb N^r\).
+- Require \(|\alpha_j|\le b+aj\).
+- Require \(\alpha_i\not\le\alpha_j\) coordinatewise whenever \(i<j\).
+- Enumerate successive levels until a level is empty.
+- \(L(r,b,a)\) is the greatest nonempty depth.
+
+This search terminates. Otherwise the finitely branching tree would have an infinite path, contradicting Dickson’s lemma.
+
+The first stabilization order satisfies
+
+\[
+\boxed{h\le L(r,D+a,a).}
+\tag{5.3}
+\]
+
+To prove the bound, if \(I_n\subsetneq I_{n+1}\), choose a derivative generator outside \(I_n\) and reduce it by a Gröbner basis using a degree-compatible order. Its nonzero remainder has degree at most \(D+(n+1)a\). The leading monomials of successive remainders form exactly a sequence allowed in the defining tree.
+
+Thus derivatives through order
+
+\[
+L(r,D+a,a)+1
+\]
+
+suffice to detect stabilization. For \(d\) Gaussian coordinates, the raw number of derivative words through that order is at most
+
+\[
+\sum_{j=0}^{L(r,D+a,a)+1}d^j
+\]
+
+per initial output generator.
+
+This is a computable bound, not an asserted practical complexity estimate.
+
+---
+
+# 6. ReLU atoms: the exact stratum theorem
+
+## Theorem 9 — Piecewise analytic atom characterization
+
+**Proved.** Fix a finite graph containing \(M\) scalar ReLU gates. Assume every other primitive has a globally analytic extension; positive-\(\varepsilon\) norms satisfy this.
+
+For each pattern \(s\in\{0,1\}^M\):
+
+- replace an active ReLU by its argument;
+- replace an inactive ReLU by zero.
+
+Let \(h_{s,j}\) be its frozen preactivation functions, and let \(C_{s,k}\) be the frozen classwise Jacobian combinations.
+
+Using the inactive convention at zero, define
+
+\[
+D_s=
+\{z:
+h_{s,j}(z)>0\text{ if }s_j=1,\quad
+h_{s,j}(z)\le0\text{ if }s_j=0
+\}.
+\]
+
+Then
+
+\[
+\boxed{
+\Pr(G_e=0\mid D)
+=
+\sum_{\substack{s:\\
+C_{s,k}\equiv0\ \forall k}}
+\Pr(Z\in D_s).
+}
+\tag{6.1}
+\]
+
+### Proof
+
+The branch sets partition the input space.
+
+Outside a finite union of zero sets of nonidentically-zero analytic preactivations, the actual graph agrees locally with its frozen graph. Therefore its Jacobian agrees with the frozen Jacobian there. Identically zero preactivations on a branch remain zero on that neighborhood.
+
+If some \(C_{s,k}\) is nonidentically zero, its simultaneous-zero event is null by Lemma 2. If every \(C_{s,k}\equiv0\), the whole branch contributes.
+
+Apply Theorem 1 and sum over the disjoint branches. The discarded boundaries have probability zero. ∎
+
+## Positive-probability branch criterion
+
+**Proved.** Construct \(U_s\) as follows:
+
+- If an active preactivation is identically zero, set \(U_s=\varnothing\).
+- Require \(h_{s,j}>0\) at active gates.
+- Require \(h_{s,j}<0\) at inactive gates whose preactivation is not identically zero.
+- An inactive identically zero preactivation imposes no constraint.
+
+Then \(U_s\) is open,
+
+\[
+D_s\triangle U_s
+\]
+
+is null, and
+
+\[
+\boxed{
+\Pr(Z\in D_s)>0
+\iff U_s\ne\varnothing.
+}
+\tag{6.2}
+\]
+
+The symmetric difference lies in the finite union of zero sets of nonzero analytic guards. An open set has positive probability under a full-support Gaussian exactly when it is nonempty. ∎
+
+Therefore the corrected ReLU condition is:
+
+\[
+\boxed{
+\exists s:
+U_s\ne\varnothing
+\quad\text{and}\quad
+C_{s,k}\equiv0\ \forall k.
+}
+\tag{6.3}
+\]
+
+**The exclusion “and the active rows are not all zero” is false.** Completely inactive strata are atoms too. That exclusion can define a subtype of nontrivial cancellation, but not the atom event.
+
+### Decidability of the stratum stage
+
+**Proved.** For algebraic/ReLU circuits—linear maps, rational operations on their valid domains, positive square roots, positive-\(\varepsilon\) norms, masks, and uniform-attention averages—the branch feasibility problem is semialgebraic.
+
+Introduce auxiliary variables for square roots with constraints
+
+\[
+u^2=v,\qquad u>0,
+\]
+
+and for reciprocals with \(uv=1\). Every branch condition becomes a finite formula over real algebraic numbers. Real-closed-field quantifier elimination therefore decides its nonemptiness. This uses the standard real-closed-field decision theorem. [Wiley Online Library](https://londmathsoc.onlinelibrary.wiley.com/doi/full/10.1112/blms.12972?utm_source=chatgpt.com)
+
+For general exp/erf guards, Theorem 7 decides branch **identities**, but it does not by itself supply an algorithm for every branch **feasibility** question. General Pfaffian decision results may explicitly require additional sign or feasibility oracles; those assumptions must not be omitted. [arxiv.org](https://arxiv.org/abs/1905.10882?utm_source=chatgpt.com)
+
+---
+
+## An exact two-token, three-row example
+
+### Theorem 10 — Atom probability \(13/32\)
+
+**Proved.** Let
+
+\[
+E_{jt}\overset{\mathrm{iid}}{\sim}N(0,1),
+\qquad
+W_{aj}\overset{\mathrm{iid}}{\sim}N(0,\sigma^2/m),
+\]
+
+\[
+R_{ka}\overset{\mathrm{iid}}{\sim}N(0,\lambda_R^2/m^2),
+\]
+
+all independent, with \(\sigma,\lambda_R>0\). Define
+
+\[
+z_a(t)=\sum_jW_{aj}E_{jt},
+\qquad
+x_a(t)=\operatorname{ReLU}(z_a(t)),
+\qquad
+f(t)=Rx(t).
+\]
+
+Take \(K=2\), two tokens \(A,B\), and three iid training rows uniform on
+
+\[
+\{(A,1),(A,2),(B,1),(B,2)\}.
+\]
+
+Then, for every hidden coordinate \(W_{ab}\) and every finite width,
+
+\[
+\boxed{\Pr(G_{ab}=0)=\frac{13}{32}.}
+\tag{6.4}
+\]
+
+No batch has balanced global label counts.
+
+### Proof
+
+For a realized batch, put
+
+\[
+d_t=n_{t,2}-n_{t,1},
+\qquad
+s=\#\{t:d_t\ne0\}.
+\]
+
+Up to a sign convention,
+
+\[
+G_{ab}
+=
+\frac{R_{1a}-R_{2a}}2
+\sum_{t\in\{A,B\}}
+d_t E_{bt}\mathbf1_{\{z_a(t)>0\}}.
+\tag{6.5}
+\]
+
+The readout factor is nonzero almost surely.
+
+For any fixed active-token set, a nontrivial linear combination of \(E_{bA},E_{bB}\) is zero only on a null set. Intersecting that null set with gate conditions does not change this.
+
+Thus a zero atom occurs exactly when every token with \(d_t\ne0\) is inactive.
+
+Conditionally on the nonzero row \(W_a\), the two preactivations \(z_a(A),z_a(B)\) are independent centered nondegenerate Gaussians. Their signs are independent fair signs. Therefore
+
+\[
+\Pr(G_{ab}=0\mid D)=2^{-s}.
+\tag{6.6}
+\]
+
+All three tokens agree with probability \(1/4\), and then \(s=1\).
+
+Otherwise token multiplicities are \(2+1\), with probability \(3/4\). The repeated token has balanced labels with probability \(1/2\). Therefore
+
+\[
+\Pr(s=1)=\frac14+\frac34\frac12=\frac58,
+\qquad
+\Pr(s=2)=\frac38.
+\]
+
+Hence
+
+\[
+\Pr(G_{ab}=0)
+=
+\frac58\frac12+\frac38\frac14
+=
+\frac{13}{32}.
+\]
+
+Since three is odd, global class counts cannot be balanced. ∎
+
+The exact decomposition is
+
+\[
+\boxed{
+\Pr(\text{all relevant Jacobian rows inactive})=\frac5{16},
+}
+\]
+
+\[
+\boxed{
+\Pr(\text{nontrivial active cancellation})=\frac3{32}.
+}
+\]
+
+For the first probability, all-same-token batches contribute \((1/4)(1/2)\), and mixed-token batches contribute \((3/4)(1/4)\). For the second, the factors are
+
+\[
+\frac34\cdot\frac12\cdot\frac14=\frac3{32}.
+\]
+
+These are initialization-stratum atoms, not pure data-identity events of the definition in the question.
+
+### Coordinate atoms and whole-group atoms differ
+
+**Proved.** For the fixed batch
+
+\[
+(A,1),\quad(A,2),\quad(B,1),
+\]
+
+the two \(A\) rows cancel and
+
+\[
+G_{ab}
+=
+\frac{R_{2a}-R_{1a}}2
+E_{bB}\mathbf1_{\{z_a(B)>0\}}.
+\tag{6.7}
+\]
+
+Thus
+
+\[
+\Pr(G_{ab}=0)=\frac12,
+\]
+
+whereas
+
+\[
+\boxed{
+\Pr(\text{the entire }m\times m\text{ gradient is zero})=2^{-m}.
+}
+\tag{6.8}
+\]
+
+Conditionally on \(E_B\ne0\), the signs of \(z_a(B)\) are independent fair signs across rows \(a\). ∎
+
+The per-coordinate calculation also persists in the usual \(mG_{ab}\) limit. To see this, isolate the \(b\)-th summand of \(z_a(t)\). Its second moment is \(\sigma^2/m\). Conditional on the remaining weights, the remaining preactivations for \(A,B\) are independent Gaussians with variance
+
+\[
+\frac{\sigma^2}{m}\sum_{j\ne b}Z_j^2\longrightarrow\sigma^2.
+\]
+
+They therefore converge jointly to independent Gaussians independent of \(E_{bA},E_{bB}\), giving the same limiting gate calculation.
+
+---
+
+# 7. Exact finite-width ties versus limit-only ties
+
+## 7.1 A compatible attention counterexample
+
+### Theorem 11 — A hidden value-projection limit tie with no finite-width atom
+
+**Proved.** Set the head dimension equal to \(m\). Let
+
+\[
+E_A,E_B\sim N(0,I_m)
+\]
+
+independently, and let \(W_q,W_k,W_v\) be independent matrices with iid \(N(0,1/m)\) entries.
+
+Define
+
+\[
+q_t=W_qE_t,\qquad k_t=W_kE_t,\qquad v_t=W_vE_t.
+\]
+
+Use attention scaled by \(1/m\), and consider the two sequences
+
+\[
+(A,B),\qquad(B,A),
+\]
+
+reading the first position in each. Give them labels \(1,2\).
+
+Let
+
+\[
+\Delta E=E_A-E_B,
+\]
+
+\[
+\ell_A=\frac{q_A^\top(k_A-k_B)}m,
+\qquad
+\ell_B=\frac{q_B^\top(k_A-k_B)}m,
+\]
+
+\[
+\alpha_A=\sigma(\ell_A),\qquad
+\alpha_B=\sigma(\ell_B).
+\]
+
+The two final features are
+
+\[
+x_A=\alpha_Av_A+(1-\alpha_A)v_B,
+\]
+
+\[
+x_B=\alpha_Bv_A+(1-\alpha_B)v_B.
+\]
+
+For the hidden coordinate \((W_v)_{ab}\),
+
+\[
+\boxed{
+G_{ab}
+=
+\frac{R_{2a}-R_{1a}}2
+(\alpha_A-\alpha_B)\Delta E_b.
+}
+\tag{7.1}
+\]
+
+At every finite \(m\),
+
+\[
+\boxed{\Pr(G_{ab}=0)=0.}
+\tag{7.2}
+\]
+
+Nevertheless,
+
+\[
+\boxed{
+\mathbb E[(mG_{ab})^2]
+\le
+\frac{\lambda_R^2(m+2)(m+4)}{4m^3}
+\longrightarrow0.
+}
+\tag{7.3}
+\]
+
+Thus the ordinarily rescaled gradient has a point-mass-at-zero limit.
+
+### Proof of finite-width nonvanishing
+
+The Jacobian difference is
+
+\[
+J_{A,ab}-J_{B,ab}
+=
+e_a(\alpha_A-\alpha_B)\Delta E_b,
+\]
+
+which gives (7.1).
+
+Now
+
+\[
+\ell_A-\ell_B
+=
+\frac{(W_q\Delta E)^\top(W_k\Delta E)}m.
+\]
+
+Conditionally on \(\Delta E\ne0\), its two vector factors are independent nondegenerate Gaussian vectors. Condition further on the first vector: their inner product is a nondegenerate scalar Gaussian. Hence it is nonzero almost surely.
+
+Sigmoid is strictly increasing, so \(\alpha_A\ne\alpha_B\) almost surely. The other factors in (7.1) are also nonzero almost surely. This proves (7.2).
+
+### Proof of the explicit bound
+
+Conditionally on \(\Delta E\),
+
+\[
+\mathbb E[(\ell_A-\ell_B)^2\mid\Delta E]
+=
+\frac{\|\Delta E\|^4}{m^3}.
+\]
+
+Sigmoid is \(1/4\)-Lipschitz, so
+
+\[
+\mathbb E[(\alpha_A-\alpha_B)^2\Delta E_b^2]
+\le
+\frac1{16m^3}
+\mathbb E[\|\Delta E\|^4\Delta E_b^2].
+\]
+
+Since \(\Delta E\sim N(0,2I_m)\), symmetry gives
+
+\[
+\mathbb E[\|\Delta E\|^4\Delta E_b^2]
+=
+\frac1m\mathbb E\|\Delta E\|^6
+=
+8(m+2)(m+4).
+\]
+
+The last equality follows by expanding the cube of the sum of independent squared Gaussians, using their second, fourth and sixth moments \(2,12,120\).
+
+Finally,
+
+\[
+\mathbb E[(mG_{ab})^2]
+=
+\frac{\lambda_R^2}{2}
+\mathbb E[(\alpha_A-\alpha_B)^2\Delta E_b^2],
+\]
+
+which proves (7.3). ∎
+
+In the uniform-attention limit, both rows have the same average input to \(W_v\), so their limiting Jacobian signatures agree. They do not agree at finite width.
+
+Nonzero finite logits alone would not prove this: identical values, additive logit shifts, or exact permutation symmetry can still make attention outputs identical. The construction above proves nonidentity directly.
+
+---
+
+## 7.2 Norms also produce limit-only identities
+
+**Proved.** Let \(X_j\) be iid standard Gaussians and \(\varepsilon>0\). Define
+
+\[
+\mu_m=\frac1m\sum_jX_j,\qquad q_m=\frac1m\sum_jX_j^2.
+\]
+
+For a fixed coordinate,
+
+\[
+A_m=\frac{X_1}{\sqrt{\varepsilon+q_m}},
+\qquad
+B_m=\frac{X_1-\mu_m}
+{\sqrt{\varepsilon+q_m-\mu_m^2}}.
+\]
+
+These are RMSNorm and LayerNorm outputs. They satisfy
+
+\[
+\boxed{
+\mathbb E[(A_m-B_m)^2]
+\le
+\frac{2}{\varepsilon m}
++
+\frac{3/m^2+12/m^3}{2\varepsilon^3}.
+}
+\tag{7.4}
+\]
+
+Yet \(A_m-B_m\) is a nonzero analytic function at every finite width.
+
+### Proof
+
+The derivative of \(u\mapsto u^{-1/2}\) on \([\varepsilon,\infty)\) has magnitude at most \(1/(2\varepsilon^{3/2})\). Therefore
+
+\[
+|A_m-B_m|
+\le
+\frac{|\mu_m|}{\sqrt\varepsilon}
++
+\frac{|X_1|\mu_m^2}{2\varepsilon^{3/2}}.
+\]
+
+Square using \((a+b)^2\le2a^2+2b^2\). Since
+
+\[
+\mathbb E\mu_m^2=\frac1m,
+\qquad
+\mathbb E[X_1^2\mu_m^4]=\frac3{m^2}+\frac{12}{m^3},
+\]
+
+we obtain (7.4). The second moment identity follows by writing \(X_1=\mu_m+(X_1-\mu_m)\), whose two terms are independent Gaussians with variances \(1/m\) and \(1-1/m\).
+
+For finite-width nonidentity, take \(X=(a,0,\ldots,0)\), \(a>0\). Equality would require
+
+\[
+(1-1/m)^2(\varepsilon+a^2/m)
+=
+\varepsilon+a^2(m-1)/m^2.
+\]
+
+The left side minus the right side equals
+
+\[
+-\varepsilon\frac{2m-1}{m^2}
+-a^2\frac{m-1}{m^3}<0.
+\]
+
+Lemma 2 therefore also gives \(\Pr(A_m=B_m)=0\). ∎
+
+---
+
+## 7.3 The limiting Jacobian needs its own derivation
+
+**Proved.** Collapsing the forward graph and then differentiating need not give the correctly rescaled limiting Jacobian.
+
+The elementary example
+
+\[
+f_m(\theta)=\frac{\theta}{m}
+\]
+
+has limiting forward function zero, but
+
+\[
+m\,\partial_\theta f_m=1.
+\]
+
+Therefore a forward uniform-attention rewrite does not by itself prove that query/key tangent contributions vanish at the scale relevant to their hidden group.
+
+An engine must construct the correct normalized tangent program before applying its limiting signature test.
+
+---
+
+## 7.4 A decidable class of uniform-in-width certificates
+
+### Theorem 12 — Rational symbolic-width signatures
+
+**Proved.** Suppose a graph family comes with complete signatures
+
+\[
+\mathrm{sig}^{\mathrm{fin}}_i(t)\in\mathbb Q(t)^q
+\]
+
+such that:
+
+1. their denominators are nonzero at every allowed integer width \(m\);
+2. evaluation at \(t=m\) is complete for the relevant finite-width identities;
+3. the allowed widths form an infinite set of positive integers.
+
+Then whether a batch is an exact tie at **every** allowed width is decidable.
+
+Compute
+
+\[
+V_k(t)=\sum_i c_{ik}\mathrm{sig}^{\mathrm{fin}}_i(t).
+\]
+
+The batch is a uniform finite-width tie iff every component of every \(V_k\) is the zero rational function.
+
+### Proof
+
+Zero rational functions give zero signatures at every width.
+
+Conversely, if one component has nonzero numerator \(p(t)\) of degree \(d\), it has at most \(d\) distinct roots. It cannot vanish on the infinite set of allowed widths. Indeed, testing any \(d+1\) distinct allowed widths finds a nonzero value. ∎
+
+Exceptional finite widths are decidable too. All must be integer roots of one selected nonzero numerator. If
+
+\[
+p(t)=a_dt^d+\cdots+a_0,\qquad a_d\ne0,
+\]
+
+every root satisfies
+
+\[
+|t|\le
+1+\max_{j<d}|a_j/a_d|.
+\]
+
+Enumerate integers in that finite interval and test all components.
+
+This gives a complete finite-versus-limit classifier **when both the uniform finite-width certificate and the limiting certificate have been established**.
+
+The fixed-width algorithm of Section 5 does not automatically produce a certificate uniform over an unbounded number of Gaussian coordinates.
+
+“Identical computations” are sufficient uniform identities, but not necessary. Linearity, (4.9), norm-shift identities, and exact attention symmetries can relate structurally different computations.
+
+---
+
+# 8. Complexity and the scope of decidability
+
+## Theorem 13 — Exact cost of the finite-data stage
+
+**Proved.** Let \(P\) be the number of positive-probability batches. Suppose complete rational signatures in \(\mathbb Q^q\) have already been constructed.
+
+For each batch, compute \(S\) and the label buckets \(S_k\), and check
+
+\[
+S-KS_k=0,\qquad k=1,\ldots,K-1.
+\]
+
+A direct implementation needs at most:
+
+- \(2Nq\) rational additions;
+- \((K-1)q\) multiplications by \(K\);
+- \((K-1)q\) subtractions;
+- \((K-1)q\) zero tests.
+
+Thus the total is bounded by
+
+\[
+\boxed{
+P[\,2N+3(K-1)\,]q
+}
+\tag{8.1}
+\]
+
+elementary exact rational operations, apart from label handling and signature construction.
+
+For \(B\) sequences of length \(T\), vocabulary size \(V\), and \(N\) labels,
+
+\[
+\boxed{P\le V^{BT}K^N.}
+\tag{8.2}
+\]
+
+With one label per sequence, this becomes \(P\le(KV^T)^B\).
+
+These bounds follow by direct enumeration and the accumulation counts above. ∎
+
+A complexity bound solely in \(B,T,V\) cannot cover arbitrary input graphs. Graph size, \(K\), coefficient bit lengths, the number of analytic auxiliaries, and the signature-compilation work must also be parameters. ReLU enumeration additionally introduces up to \(2^M\) branch patterns before feasibility pruning.
+
+---
+
+## A precise obstruction if arbitrary computable constants are allowed
+
+**Proved.** If graph literals may be arbitrary computable reals, no complete atom decision algorithm exists, even for a linear network.
+
+Given a Turing machine \(M\), define
+
+\[
+\alpha_M=
+\begin{cases}
+2^{-t},&M\text{ first halts at step }t,\\
+0,&M\text{ never halts}.
+\end{cases}
+\]
+
+This is uniformly computable: simulate \(n\) steps; if the machine has halted, output its value; otherwise output zero. The error is at most \(2^{-n}\).
+
+Use the linear feature map
+
+\[
+x=\alpha_MWE
+\]
+
+with one training row, \(K=2\), and label \(1\). Then
+
+\[
+G_{ab}
+=
+\frac{\alpha_M}{2}
+E_b(R_{2a}-R_{1a}),
+\]
+
+so
+
+\[
+\Pr(G_{ab}=0)=
+\begin{cases}
+1,&\alpha_M=0,\\
+0,&\alpha_M\ne0.
+\end{cases}
+\]
+
+An atom decider would decide nonhalting. ∎
+
+This obstruction does **not** apply to the effective rational/algebraic analytic fragment proved decidable above. It shows why a finite rational **data law** is insufficient to specify an algorithmic problem unless the graph-constant encoding is also fixed.
+
+---
+
+# 9. Consequences for the actual sign step and curvature
+
+The atom classification answers the stipulated leading model with \(\operatorname{sign}(0)=0\). It does not automatically determine the limit of actual finite-width signs.
+
+## Theorem 14 — A leading tie can conceal a nonzero actual sign
+
+**Proved.** Return to the fixed ReLU batch
+
+\[
+(A,1),(A,2),(B,1).
+\]
+
+On the event
+
+\[
+z_a(A)>0,\qquad z_a(B)<0,
+\]
+
+whose probability is \(1/4\), the leading coordinate gradient is zero.
+
+Let
+
+\[
+\delta_A=f_1(A)-f_2(A).
+\]
+
+The actual cross-entropy residuals of the two \(A\) rows sum to
+
+\[
+2p(A)-(1,1)
+=
+\left(
+\tanh(\delta_A/2),-\tanh(\delta_A/2)
+\right).
+\]
+
+Therefore, on this stratum,
+
+\[
+\boxed{
+g^{\mathrm{actual}}_{ab}
+=
+(R_{1a}-R_{2a})E_{bA}\tanh(\delta_A/2).
+}
+\tag{9.1}
+\]
+
+This is nonzero almost surely.
+
+### Proof
+
+The embedding factor and readout difference are nonzero almost surely. Since \(x_a(A)>0\), conditionally on the features, \(\delta_A\) is a Gaussian with strictly positive variance. Thus \(\delta_A\ne0\) almost surely.
+
+Moreover,
+
+\[
+\mathbb E[\delta_A^2]
+=
+\frac{2\lambda_R^2}{m^2}
+\mathbb E\|x(A)\|^2
+=
+\frac{\lambda_R^2\sigma^2}{m},
+\]
+
+because each ReLU feature has second moment \(\sigma^2/2\). ∎
+
+Thus the omitted correction tends to zero, but the disagreement
+
+\[
+\operatorname{sign}(G_{ab})=0,\qquad
+\operatorname{sign}(g^{\mathrm{actual}}_{ab})\ne0
+\]
+
+occurs with probability \(1/4\) on this batch.
+
+## Exact effect of changing the step on atom coordinates
+
+**Proved.** Let \(v\) be a frozen parameter-space step direction, and let a second convention use \(v+\Delta\). Assume the expectations of the displayed derivatives exist. Then
+
+\[
+a(v+\Delta)-a(v)
+=
+-\mathbb E[\nabla L_{\mathrm{held}}^\top\Delta],
+\tag{9.2}
+\]
+
+and
+
+\[
+\boxed{
+b(v+\Delta)-b(v)
+=
+2\mathbb E[v^\top\nabla^2L_{\mathrm{held}}\Delta]
++
+\mathbb E[\Delta^\top\nabla^2L_{\mathrm{held}}\Delta].
+}
+\tag{9.3}
+\]
+
+These follow by expanding the first and second directional derivatives.
+
+Consequently, the atom mass alone does not determine its curvature effect. The effect also depends on the direction selected on the atom, its correlations with other coordinates, and the held-out Hessian.
+
+**Numerical.** The reported change \(0.0067\) cannot be derived from the abstract settings provided. In particular, replacing the group learning rate by \(t\eta_h\) multiplies \(a\) by \(t\) and \(b\), including any curvature difference, by \(t^2\). A numerical value requires the complete model, learning-rate normalization, training and held-out laws, and tie-resolution convention.
+
+---
+
+# 10. The rule to implement
+
+**Proved.** The following decision interface is sound under the certificates described above.
+
+| Situation | Exact test |
+|---|---|
+| Analytic readout coordinate | A positive-probability batch has \(S-KS_k=0\) in complete feature signatures |
+| Analytic hidden coordinate | One positive-probability batch has \(S-KS_k=0\) for every \(k\), using Jacobian signatures |
+| ReLU coordinate | A positive-probability batch has a nonempty open activation stratum whose classwise Jacobian combinations are identities |
+| Exact tie at every finite width | The finite-width relation has a certificate valid for every width |
+| Limit-only tie | The correctly normalized limiting relation vanishes, while the finite-width relation does not |
+| Actual sign on a leading tie | Requires the next nonzero term, or a proof that the actual gradient is exactly zero |
+
+For the analytic effective fragment, **Theorems 7–8 compute complete signatures directly from the graph**. For the algebraic/ReLU fragment, **Theorem 9 plus real-algebraic feasibility gives a complete decision procedure**. For uniform finite-width identities, **Theorem 12 gives a complete procedure once a symbolic-width relation representation is available**.
+
+The central correction is to make the compiler certify the **space of exact relations**. Assigning independent names to structurally distinct nonlinear outputs does not supply that certificate.

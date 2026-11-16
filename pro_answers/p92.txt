@@ -1,0 +1,2919 @@
+The rank-only claim is false, and damping does not move the sign monotonically. The low-rank asymptotics and the structured-family sign tests can nevertheless be made exact.
+
+I do **not** identify the sharp universal damping cutoff. What I prove is:
+
+\[
+\boxed{
+60<\varepsilon^*_{m,n}
+\le
+\frac{\sqrt{K_0}+\sqrt{K_0+4\sqrt{K_0}}}{2}
+<301
+\qquad (\min(m,n)\ge2),
+}
+\]
+where
+\[
+K_0=\frac{3(4.775)}{3.4445}\sum_{j=0}^{4}(3.4445)^{2j}.
+\]
+
+The lower bound applies even when the quantifier is restricted to positive-definite Gaussian covariances. The upper bound applies more broadly to **every centered law with finite second moment**. The suggested \(1/t_*\) is a **heuristic**, not an established sharp threshold.
+
+Here is the status of the requested targets.
+
+| Target | Result |
+|---|---|
+| Low-rank limit, \(k\ge2\) | **Proved**, for the full operator, with explicit rates \(O(\sqrt\delta)\), \(O(\delta\log(1/\delta))\), and \(O(\delta)\). |
+| Rank-one logarithm | **Proved**, with its normalization constant and a uniform joint \((\delta,\varepsilon)\) expansion. |
+| Rank-only generic sign transition | **Refuted** for every \(k\ge2\): both positive and indefinite full responses occur on nonempty open sets. |
+| Hurwitz–Radon sign | **Proved**, including the exact symmetric-direction share and the quaternion constant. Rank-eight negative examples also exist. |
+| Quaternion crossing near \(\kappa=101\) | An **exact polynomial sign test** is proved below, but I have not certified that numerical location. |
+| \(2\times2\) positivity region | **Proved** reduction to one explicit scalar integral. At zero damping, an explicit polynomial gives an exact algebraic classification. |
+| Undamped crossing near \(846\) | **Proved**: positive at \(845\), indefinite at \(846\). Uniqueness of the crossing is not proved. |
+| Damping near \(0.5\) | The finite-\(\kappa\) crossing is **numerical**, approximately \(19.65\) under the covariance-ratio convention below. |
+| Positivity again at damping \(1\) | **Proved** for the rank-two limiting law. It becomes indefinite again at damping \(50\) and \(60\). |
+
+All mathematical assertions in sections marked **Proved** are proved there or reduced to explicitly stated finite rational computations. Ordinary floating-point observations are separately marked **Numerical**.
+
+---
+
+# 1. Definitions and explicit constants
+
+Identify \(\mathbb R^{m\times n}\) with the Euclidean space \(E=\mathbb R^d\), \(d=mn\), using the Frobenius inner product. Operator norms below use this Euclidean structure.
+
+Write
+
+\[
+a=\frac{6889}{2000},\qquad
+B=\frac{191}{40},\qquad
+c=\frac{4063}{2000},
+\qquad
+p(t)=at-Bt^3+ct^5.
+\]
+
+Let
+
+\[
+q=p^{\circ5},\qquad A=a^5.
+\]
+
+In particular,
+
+\[
+A=484.87628710018292028125
+\]
+
+is an exact terminating decimal.
+
+It is useful to separate the spectral polynomial from the normalization:
+
+\[
+Q(X)=U\operatorname{diag}(q(s_i(X)))V^\top,
+\qquad
+N_\varepsilon(X)=\frac{X}{\|X\|+\varepsilon},
+\]
+so that
+\[
+\Phi_\varepsilon=Q\circ N_\varepsilon.
+\]
+
+Equivalently, if
+
+\[
+q(t)=\sum_{j=0}^{1562}c_jt^{2j+1},
+\]
+then
+\[
+Q(X)=\sum_{j=0}^{1562}c_jX(X^\top X)^j.
+\]
+
+Thus no choice of singular vectors enters the definition or differentiability of \(Q\).
+
+We will use these explicit constants:
+
+\[
+U_2=9\,253\,376,\qquad U_3=53\,710\,260\,736,
+\]
+\[
+L=U_2+3A,\qquad
+M=U_3+9U_2+36A,\qquad
+H=U_2+A.
+\tag{1.1}
+\]
+
+Section 9 derives all of them. The resulting bounds are:
+
+\[
+\|\Phi_0(X)\|\le A,
+\qquad
+\|D\Phi_0(X)\|\le \frac{A}{\|X\|},
+\]
+\[
+\|D^2\Phi_0(X)\|\le \frac{L}{\|X\|^2},
+\qquad
+\|D^3\Phi_0(X)\|\le \frac{M}{\|X\|^3},
+\qquad X\ne0.
+\tag{1.2}
+\]
+
+For \(\varepsilon>0\),
+
+\[
+\|D\Phi_\varepsilon(X)\|\le\frac{A}{\|X\|+\varepsilon},
+\]
+\[
+\|D^2\Phi_\varepsilon(X)\|
+\le\frac{L}{(\|X\|+\varepsilon)^2},
+\qquad
+\|\partial_\varepsilon D\Phi_\varepsilon(X)\|
+\le\frac{H}{(\|X\|+\varepsilon)^2}
+\quad(X\ne0).
+\tag{1.3}
+\]
+
+The first derivative extends continuously to zero, with
+
+\[
+D\Phi_\varepsilon(0)=\frac A\varepsilon I.
+\tag{1.4}
+\]
+
+Throughout, \(\varepsilon=\varepsilon_0\sqrt{\operatorname{tr}\Sigma}\) is held **fixed while differentiating the mean with respect to \(\mu\)**.
+
+---
+
+# 2. Exact general susceptibility identities — **Proved**
+
+## 2.1 Gaussian score identity
+
+For every positive-definite covariance \(\Sigma\),
+
+\[
+\boxed{
+J_{\Sigma,\varepsilon}
+=
+\mathbb E\!\left[
+\Phi_\varepsilon(G)(\Sigma^{-1}G)^\top
+\right].
+}
+\tag{2.1}
+\]
+
+If \(\varepsilon>0\), for every covariance, including singular ones,
+
+\[
+\boxed{
+J_{\Sigma,\varepsilon}=\mathbb E[D\Phi_\varepsilon(G)].
+}
+\tag{2.2}
+\]
+
+At \(\varepsilon=0\), equation (2.2) holds for positive-definite \(\Sigma\) when \(d\ge2\).
+
+### Proof
+
+The boundedness of \(\Phi_\varepsilon\) permits differentiation of its Gaussian convolution:
+
+\[
+\frac{\partial}{\partial\mu_j}
+\int\Phi_\varepsilon(x)\,\varphi_\Sigma(x-\mu)\,dx
+=
+\int\Phi_\varepsilon(x)
+(\Sigma^{-1}(x-\mu))_j
+\varphi_\Sigma(x-\mu)\,dx.
+\]
+
+At \(\mu=0\), this is (2.1).
+
+For positive damping, \(D\Phi_\varepsilon\) is continuous and bounded by \(A/\varepsilon\), so dominated differentiation proves (2.2), even for singular Gaussian laws.
+
+For zero damping and \(d\ge2\), integrate by parts outside a ball of radius \(\eta\). The inner boundary contribution is bounded by a constant times \(\eta^{d-1}\), which tends to zero. The derivative bound \(A/\|x\|\) is locally integrable in dimension at least two. The outer boundary vanishes by Gaussian decay. ∎
+
+**Important distinction.** \(J_{\Sigma,\varepsilon}\) need not be self-adjoint. The condition in the question is about
+
+\[
+S_{\Sigma,\varepsilon}:=\operatorname{sym}J_{\Sigma,\varepsilon}.
+\]
+
+Checking only a transverse compression is not, in general, enough to establish \(S_{\Sigma,\varepsilon}\succ0\).
+
+## 2.2 A positive weighted trace
+
+Whenever the finite mean derivative exists,
+
+\[
+\boxed{
+\operatorname{tr}(J_{\Sigma,\varepsilon}\Sigma)
+=
+\mathbb E\langle \Phi_\varepsilon(G),G\rangle
+\ge
+\frac{17}{25}
+\mathbb E\frac{\|G\|^2}{\|G\|+\varepsilon}
+>0.
+}
+\tag{2.3}
+\]
+
+Consequently, a negative Rayleigh quotient always makes the **full** symmetric susceptibility indefinite.
+
+### Proof
+
+For nonsingular covariance, take the trace of (2.1) after multiplying by \(\Sigma\). For a singular covariance \(FF^\top\), write \(G=FZ\) and integrate by parts in the standard Gaussian coordinates of \(Z\).
+
+If \(s_i\) are the singular values of \(G\), the supplied scalar lower bound gives
+
+\[
+\langle\Phi_\varepsilon(G),G\rangle
+=
+\sum_i s_iq\!\left(\frac{s_i}{\|G\|+\varepsilon}\right)
+\ge
+\frac{17}{25}\frac{\sum_i s_i^2}{\|G\|+\varepsilon}.
+\]
+
+This is strictly positive almost surely for a nonzero Gaussian law. Since \(\Sigma\succeq0\), a negative-semidefinite symmetric operator cannot have positive trace after multiplication by \(\Sigma\). ∎
+
+## 2.3 An exact angular sign formula
+
+Let \(\sigma=\sqrt{\operatorname{tr}\Sigma}\) and \(C=\Sigma/\sigma^2\). At zero damping, if \(\Sigma\succ0\),
+
+\[
+\boxed{
+\sigma J_{\Sigma,0}
+=
+\mathbb E\chi_d\;
+\mathbb E_{w\in S^{d-1}}
+\left[
+\Phi_0(C^{1/2}w)(C^{-1/2}w)^\top
+\right].
+}
+\tag{2.4}
+\]
+
+This is an exact covariance-dependent sign criterion.
+
+### Proof
+
+In (2.1), write \(G=\sigma C^{1/2}Z\), then \(Z=Rw\), with \(R\sim\chi_d\) independent of the uniform direction \(w\). Zero homogeneity removes \(R\) and \(\sigma\) from \(\Phi_0\), while the Gaussian score contributes \(R/\sigma\). ∎
+
+---
+
+# 3. Low-rank limit and rates — **Proved**
+
+Take a **minimal factor**
+
+\[
+F:\mathbb R^k\longrightarrow E
+\]
+
+of full column rank. If the supplied factor has more than \(k\) columns, first replace it by a minimal factor of the same covariance.
+
+Set
+
+\[
+S=\operatorname{range}F,\qquad
+P=P_{S^\perp},\qquad
+s=\sigma_{\min}(F)>0,\qquad
+\ell=d-k.
+\]
+
+Define
+
+\[
+e_{k,r}
+=
+2^{-r/2}\frac{\Gamma((k-r)/2)}{\Gamma(k/2)}
+=\mathbb E[\chi_k^{-r}]
+\quad(k>r),
+\]
+and
+\[
+c_k=\frac{2^{1-k/2}}{\Gamma(k/2)}.
+\]
+
+## 3.1 Limit for \(k\ge2\)
+
+For \(\Sigma_\delta=FF^\top+\delta I\),
+
+\[
+\boxed{
+J_{\Sigma_\delta,0}\longrightarrow
+J_0
+=
+e_{k,1}\,
+\mathbb E_{w\in S^{k-1}}[D\Phi_0(Fw)].
+}
+\tag{3.1}
+\]
+
+Therefore the precise symmetric transverse statement is
+
+\[
+\boxed{
+P\,\operatorname{sym}J_{\Sigma_\delta,0}\,P
+\longrightarrow
+e_{k,1}\,
+P\,\mathbb E_w[\operatorname{sym}D\Phi_0(Fw)]\,P.
+}
+\tag{3.2}
+\]
+
+Thus the proposed formula is correct after making the compression and the symmetric part explicit.
+
+## 3.2 Explicit errors
+
+For \(0<\delta\le s^2\), put
+
+\[
+T_k(\delta)=\frac{Le_{k,1}}{2s^3}\delta.
+\]
+
+If \(\ell=0\),
+
+\[
+\|J_{\Sigma_\delta,0}-J_0\|\le T_k(\delta).
+\]
+
+If \(\ell>0\), the following bounds hold:
+
+\[
+\boxed{
+k=2:\quad
+\|J_{\Sigma_\delta,0}-J_0\|
+\le
+T_2(\delta)
++
+\left(2A+\frac{\ell M}{2}\right)\frac{\sqrt\delta}{s^2}.
+}
+\tag{3.3}
+\]
+
+\[
+\boxed{
+k=3:\quad
+\|J_{\Sigma_\delta,0}-J_0\|
+\le
+T_3(\delta)
++
+\frac{c_3\delta}{s^3}
+\left[
+A+\frac{\ell M}{2}
+\left(\log\frac{s}{\sqrt\delta}+e^{-1/2}\right)
+\right].
+}
+\tag{3.4}
+\]
+
+\[
+\boxed{
+k\ge4:\quad
+\|J_{\Sigma_\delta,0}-J_0\|
+\le
+\frac{\delta}{2s^3}
+\left(Le_{k,1}+\ell M e_{k,3}\right).
+}
+\tag{3.5}
+\]
+
+Taking the symmetric part or compressing cannot increase these errors.
+
+### Proof
+
+Let \(C=FF^\top|_S\), \(X=FZ\), and
+
+\[
+T_\delta=(I_S+\delta C^{-1})^{1/2}.
+\]
+
+Let \(Y\) be an independent standard Gaussian in \(S^\perp\). Then
+
+\[
+G_\delta=T_\delta X+\sqrt\delta Y
+\]
+
+has covariance \(FF^\top+\delta I\), and
+
+\[
+T_\delta\succeq I,\qquad
+\|T_\delta-I\|\le\frac{\delta}{2s^2}.
+\]
+
+Put \(K(x)=D\Phi_0(x)\).
+
+Every point on the segment between \(X\) and \(T_\delta X\) has norm at least \(\|X\|\). Therefore
+
+\[
+\|K(T_\delta X)-K(X)\|
+\le
+\frac{L\|T_\delta-I\|}{\|X\|}.
+\]
+
+Using \(\|X\|\ge s\|Z\|\) gives the term \(T_k(\delta)\).
+
+For \(x\in S\) and \(y\in S^\perp\),
+
+\[
+\|x+ty\|\ge\|x\|.
+\]
+
+The centered second-order Taylor formula for \(K\) therefore gives
+
+\[
+\left\|\mathbb E_Y K(x+\sqrt\delta Y)-K(x)\right\|
+\le
+\frac{M\delta\ell}{2\|x\|^3}.
+\]
+
+The triangle inequality also gives
+
+\[
+\left\|\mathbb E_Y K(x+\sqrt\delta Y)-K(x)\right\|
+\le
+\frac{2A}{\|x\|}.
+\]
+
+Hence the perpendicular error is at most
+
+\[
+\mathbb E\min\left\{
+\frac{2A}{sR},
+\frac{M\delta\ell}{2s^3R^3}
+\right\},
+\qquad R\sim\chi_k.
+\tag{3.6}
+\]
+
+For \(k=2,3\), split at \(\eta=\sqrt\delta/s\). The density of \(R\) is
+
+\[
+c_kr^{k-1}e^{-r^2/2}.
+\]
+
+The inner integral is bounded by
+
+\[
+\frac{2Ac_k}{s(k-1)}\eta^{k-1}.
+\]
+
+For \(k=2\), bound the outer integral by \(\int_\eta^\infty r^{-2}\,dr=1/\eta\). For \(k=3\), use
+
+\[
+\int_\eta^\infty r^{-1}e^{-r^2/2}\,dr
+\le
+\log(1/\eta)+e^{-1/2}.
+\]
+
+For \(k\ge4\), directly use \(\mathbb E R^{-3}=e_{k,3}\). This proves (3.3)–(3.5).
+
+Finally, \(Z=Rw\), with independent radial and angular variables, and
+
+\[
+D\Phi_0(RFw)=R^{-1}D\Phi_0(Fw).
+\]
+
+This proves (3.1). ∎
+
+## 3.3 The limiting operator is the derivative of the singular-law mean
+
+For \(k\ge2\),
+
+\[
+J_0=
+D_\mu\mathbb E[\Phi_0(\mu+FZ)]\big|_{\mu=0}.
+\tag{3.7}
+\]
+
+### Proof
+
+Split according to \(\|FZ\|\le2\|\mu\|\). On this small-ball event, boundedness of \(\Phi_0\) and the \(\chi_k\) density make the contribution to the difference quotient \(O(\|\mu\|^{k-1})\), tending to zero.
+
+On the complement, the segment from \(FZ\) to \(FZ+\mu\) stays at distance at least \(\|FZ\|/2\) from zero. The difference quotient is dominated by \(2A/\|FZ\|\), which is integrable for \(k\ge2\). Dominated convergence proves (3.7). ∎
+
+---
+
+# 4. Rank one and how damping cuts off its logarithm — **Proved**
+
+Let
+
+\[
+F=s\widehat A,\qquad
+s>0,\qquad \|\widehat A\|=1,
+\qquad d\ge2.
+\]
+
+Set
+
+\[
+b=\sqrt{s^2+\delta},\qquad
+\varphi_0=\frac1{\sqrt{2\pi}},\qquad
+\ell=d-1.
+\]
+
+## 4.1 Uniform joint expansion
+
+Whenever
+
+\[
+0<\sqrt\delta+\varepsilon\le b,
+\]
+
+including either \(\delta=0,\varepsilon>0\) or \(\delta>0,\varepsilon=0\),
+
+\[
+\boxed{
+\begin{aligned}
+\bigg\|
+J_{s^2\widehat A\otimes\widehat A+\delta I,\varepsilon}
+-
+\frac{2\varphi_0}{b}
+\log\frac{b}{\sqrt\delta+\varepsilon}
+D\Phi_0(\widehat A)
+\bigg\|
+\le
+\frac{\varphi_0}{b}
+\left[
+\frac{17}{2}A+
+2\max(L\sqrt\ell,H)
+\right].
+\end{aligned}
+}
+\tag{4.1}
+\]
+
+The cutoff scale is therefore
+
+\[
+\boxed{\sqrt\delta+\varepsilon.}
+\]
+
+At zero damping this yields
+
+\[
+\boxed{
+\frac{J_{\Sigma_\delta,0}}{\log(1/\delta)}
+\longrightarrow
+\frac{1}{s\sqrt{2\pi}}D\Phi_0(\widehat A).
+}
+\tag{4.2}
+\]
+
+The coefficient \(1/(s\sqrt{2\pi})\) cannot be omitted.
+
+At zero covariance floor and \(0<\varepsilon\le s\), a slightly sharper bound is
+
+\[
+\boxed{
+\left\|
+J_{s^2\widehat A\otimes\widehat A,\varepsilon}
+-
+\frac{2\varphi_0}{s}
+\log\frac{s}{\varepsilon}D\Phi_0(\widehat A)
+\right\|
+\le
+\frac{\varphi_0}{s}
+\left(\frac92 A+2H\right).
+}
+\tag{4.3}
+\]
+
+### Proof of (4.1)
+
+Write
+
+\[
+G_\delta=b(Z\widehat A+\tau Y),
+\qquad
+\tau=\frac{\sqrt\delta}{b},\qquad
+\rho=\frac{\varepsilon}{b},
+\]
+
+where \(Z\sim N(0,1)\) and \(Y\) is standard Gaussian on \(\widehat A^\perp\). Put \(a_0=\tau+\rho\le1\).
+
+For \(|z|\ge a_0\), orthogonality and the derivative bounds imply
+
+\[
+\left\|
+\mathbb E_YD\Phi_\rho(z\widehat A+\tau Y)
+-
+D\Phi_0(z\widehat A)
+\right\|
+\le
+\frac{L\tau\sqrt\ell+H\rho}{z^2}.
+\]
+
+Integrating against the Gaussian density bounds this error by
+
+\[
+2\varphi_0
+\frac{L\tau\sqrt\ell+H\rho}{\tau+\rho}
+\le
+2\varphi_0\max(L\sqrt\ell,H).
+\tag{4.4}
+\]
+
+For \(|z|\le a_0\),
+
+\[
+\|D\Phi_\rho(z\widehat A+\tau Y)\|
+\le
+\frac{A}{\sqrt{z^2+\tau^2\|Y\|^2}+\rho}.
+\]
+
+Since
+
+\[
+\sqrt{z^2+\tau^2R^2}+\rho
+\ge
+\sqrt{z^2+(\tau R+\rho)^2},
+\]
+
+its integral over \(0\le z\le a_0\) is at most
+
+\[
+A\,\operatorname{arsinh}
+\frac{\tau+\rho}{\tau R+\rho}.
+\]
+
+The ratio is at most \(\max(1,1/R)\). Coupling \(R=\chi_\ell\ge|Z_1|\), and using the bound \(1\) on the density of \(|Z_1|\), gives
+
+\[
+\mathbb E\operatorname{arsinh}(\max(1,1/\chi_\ell))<3.
+\]
+
+Indeed, for \(0<x\le1\),
+
+\[
+\operatorname{arsinh}(1/x)
+\le\log((1+\sqrt2)/x),
+\]
+
+while for \(x\ge1\), \(\operatorname{arsinh}(1)<1\). Integrating these bounds gives \(2+\log(1+\sqrt2)<3\). Thus the inner contribution is at most \(6\varphi_0A\).
+
+Oddness of \(\Phi_0\) makes \(D\Phi_0\) even, so
+
+\[
+D\Phi_0(z\widehat A)=\frac1{|z|}D\Phi_0(\widehat A).
+\]
+
+Finally,
+
+\[
+\left|
+2\int_{a_0}^{\infty}\frac{\varphi(z)}z\,dz
+-
+2\varphi_0\log(1/a_0)
+\right|
+\le\frac52\varphi_0.
+\tag{4.5}
+\]
+
+For \(a_0\le1\), this follows from
+
+\[
+0\le1-e^{-z^2/2}\le z^2/2
+\]
+
+on \([a_0,1]\), and
+
+\[
+\int_1^\infty\frac{\varphi(z)}z\,dz
+\le\int_1^\infty z\varphi(z)\,dz
+=\varphi(1)\le\varphi_0.
+\]
+
+Combining the errors and scaling by \(b^{-1}\) proves (4.1).
+
+For (4.3), split directly at \(|z|=\varepsilon/s\). The inner integral is at most \(2\varphi_0A\), the outer damping comparison is at most \(2\varphi_0H\), and (4.5) contributes \((5/2)\varphi_0A\). ∎
+
+## 4.2 “Diverges” needs a directional qualification
+
+The logarithmic coefficient always vanishes on the radial input:
+
+\[
+D\Phi_0(\widehat A)\widehat A=0.
+\]
+
+In fact,
+
+\[
+J_{\Sigma_\delta,0}\widehat A
+\longrightarrow
+\frac{2\varphi_0}{s}\Phi_0(\widehat A).
+\tag{4.6}
+\]
+
+### Proof
+
+Gaussian integration by parts in the longitudinal coordinate gives
+
+\[
+J_{\Sigma_\delta,0}\widehat A
+=
+\frac1b\mathbb E[Z\Phi_0(G_\delta)].
+\]
+
+Bounded convergence gives (4.6). ∎
+
+## 4.3 Generic full rank-one response is indefinite
+
+Let
+
+\[
+B_{\widehat A}
+=
+DQ(\widehat A)\widehat A,
+\qquad
+c_{\widehat A}
+=
+\|P_{\widehat A^\perp}B_{\widehat A}\|.
+\]
+
+Then
+
+\[
+D\Phi_0(\widehat A)
+=
+DQ(\widehat A)(I-\widehat A\otimes\widehat A),
+\tag{4.7}
+\]
+
+and \(DQ(\widehat A)\) is self-adjoint.
+
+If \(c_{\widehat A}>0\),
+
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}D\Phi_0(\widehat A))
+\le-\frac{c_{\widehat A}^2}{5A},
+\qquad
+\lambda_{\max}(\operatorname{sym}D\Phi_0(\widehat A))
+\ge\frac{c_{\widehat A}^2}{5A}.
+}
+\tag{4.8}
+\]
+
+### Proof
+
+Put \(v=P_{\widehat A^\perp}B_{\widehat A}/c_{\widehat A}\). The symmetric operator in (4.8) has quadratic form zero on \(\widehat A\), and
+
+\[
+\left\langle
+\widehat A,\operatorname{sym}D\Phi_0(\widehat A)v
+\right\rangle
+=
+\frac{c_{\widehat A}}2.
+\]
+
+Test on
+
+\[
+\widehat A\pm \frac{c_{\widehat A}}{2A}v.
+\]
+
+The numerator has the appropriate sign with magnitude at least \(c_{\widehat A}^2/(4A)\), and the squared norm is at most \(5/4\). This proves (4.8). ∎
+
+In singular-vector coordinates,
+
+\[
+B_{\widehat A}
+=
+U\operatorname{diag}(s_iq'(s_i))V^\top.
+\]
+
+Thus \(c_{\widehat A}>0\) precisely when the numbers \(q'(s_i)\) are not all equal over the positive singular values, with the corresponding weighted interpretation.
+
+For \(\min(m,n)\ge2\), the condition \(c_{\widehat A}=0\) is a proper algebraic condition on the unit sphere, hence has spherical measure zero. To verify properness, take singular values \(1/2,\sqrt3/2\). Exact rational evaluation gives
+
+\[
+-5.437566558548<q'(1/2)<-5.437566558547,
+\]
+\[
+-9.958512588480<q'(\sqrt3/2)<-9.958512588479.
+\]
+
+They are unequal. The rational recurrence certifying these inequalities is given in §6.4.
+
+Combining (4.1) and (4.8) gives an explicit sufficiently small covariance floor for full indefiniteness. This phenomenon can come from longitudinal–transverse cross terms even when the transverse compression itself is positive.
+
+## 4.4 Scalar exception
+
+If \(d=1\),
+
+\[
+\Phi_0(x)=q(1)\operatorname{sign}(x),
+\]
+
+and
+
+\[
+J_{s^2+\delta,0}
+=
+\frac{q(1)\sqrt{2/\pi}}{\sqrt{s^2+\delta}}.
+\]
+
+There is no logarithm. The classical derivative vanishes off zero, while its distributional derivative has a Dirac mass. This is why the dimension qualification in §2 matters.
+
+---
+
+# 5. Rank-only generic negativity is false — **Proved**
+
+Assume \(\min(m,n)\ge2\).
+
+For **every** \(2\le k\le d\), there are nonempty open sets of full-column-rank \(F\in\mathbb R^{d\times k}\) with:
+
+\[
+\operatorname{sym}\mathbb E[D\Phi_0(FZ)]\succ0,
+\]
+
+and nonempty open sets with an indefinite full response.
+
+For the transverse compression:
+
+- Positive examples exist for every \(2\le k\le d-1\).
+- Indefinite examples exist for every \(2\le k\le d-2\).
+- At \(k=d-1\), the transverse space is one-dimensional, so a negative example is negative definite, not indefinite.
+
+Therefore no \(k_0,k_1\) can provide the proposed sign classification in an open-dense or almost-everywhere sense.
+
+## 5.1 Positive examples
+
+At a unit rank-one matrix \(C=uv^\top\), \(D\Phi_0(C)\) is self-adjoint, with eigenvalues:
+
+\[
+0\quad\text{on }\operatorname{span}C,
+\]
+\[
+q(1)\quad\text{on the other first-row/first-column directions},
+\]
+\[
+A\quad\text{on the doubly orthogonal block}.
+\]
+
+Hence
+
+\[
+D\Phi_0(C)\succeq\frac{17}{25}(I-C\otimes C).
+\tag{5.1}
+\]
+
+Take
+
+\[
+X=Z_1E_{11}+Z_2E_{12}.
+\]
+
+Its direction is uniform on a circle and its norm is \(\chi_2\). Therefore
+
+\[
+\boxed{
+\mathbb E D\Phi_0(X)
+\succeq
+\frac{17}{50}\sqrt{\frac\pi2}\,I
+\succeq\frac{17}{50}I.
+}
+\tag{5.2}
+\]
+
+For rank \(k>2\), let \(\ell=k-2\), let \(W\) be standard Gaussian on any \(\ell\)-dimensional subspace orthogonal to this plane, and set \(X_\eta=X+\eta W\).
+
+Orthogonality gives
+
+\[
+\|D\Phi_0(X+\eta W)-D\Phi_0(X)\|
+\le
+\min\left\{
+\frac{2A}{\|X\|},
+\frac{L\eta\|W\|}{\|X\|^2}
+\right\}.
+\]
+
+Splitting the \(\chi_2\) integral at \(t=\eta\sqrt\ell\le1\) yields
+
+\[
+\boxed{
+\|\mathbb ED\Phi_0(X_\eta)-\mathbb ED\Phi_0(X)\|
+\le
+\eta\sqrt\ell
+\left[
+2A+L\left(\log\frac1{\eta\sqrt\ell}+1\right)
+\right].
+}
+\tag{5.3}
+\]
+
+An explicit choice is
+
+\[
+C_*=1+\frac{100}{17}(2A+3L),
+\qquad
+\eta=\frac{C_*^{-2}}{\sqrt\ell}.
+\]
+
+Using \(\log C_*\le C_*\), the right side of (5.3) is less than \(17/100\). Thus the full response remains strictly positive.
+
+## 5.2 Negative examples at every rank
+
+Let
+
+\[
+C=\frac{E_{11}+E_{22}}{\sqrt2},
+\qquad
+D=\frac{E_{11}-E_{22}}{\sqrt2}.
+\]
+
+Then
+
+\[
+D\Phi_0(C)D=q'(1/\sqrt2)D,
+\qquad
+q'(1/\sqrt2)<-\frac{47}{25}.
+\tag{5.4}
+\]
+
+Let \(W\) be standard Gaussian on an \(\ell=k-1\)-dimensional subspace of \(C^\perp\), independently of \(Z\sim N(0,1)\). For \(0<\eta\le1\),
+
+\[
+\boxed{
+\left\|
+\mathbb ED\Phi_0(ZC+\eta W)
+-
+\sqrt{\frac2\pi}\log(1/\eta)D\Phi_0(C)
+\right\|
+\le
+\frac1{\sqrt{2\pi}}
+\left[\left(\ell+\frac{13}{2}\right)A+2L\right].
+}
+\tag{5.5}
+\]
+
+Consequently the \(D\)-Rayleigh quotient is negative whenever
+
+\[
+\boxed{
+\log(1/\eta)>
+\frac{(\ell+13/2)A+2L}{2(47/25)}.
+}
+\tag{5.6}
+\]
+
+If \(k\le d-1\), choose \(W\perp D\), making this a transverse negative direction.
+
+### Proof of (5.5)
+
+Condition on \(W=Ru\), with \(u\perp C\), and split the scalar integral at \(|z|=\eta R\).
+
+The inner contribution is at most \(2\varphi_0A\). On the outer region, comparison with \(D\Phi_0(zC)\) costs at most \(2\varphi_0L\). The scalar logarithm approximation costs at most \((5/2)\varphi_0A\), as in (4.5).
+
+Finally,
+
+\[
+\left|
+\log_+\frac1{\eta R}-\log\frac1\eta
+\right|
+\le|\log R|,
+\]
+
+and
+
+\[
+\mathbb E|\log\chi_\ell|
+\le\frac\ell2+1.
+\]
+
+For the latter, \(\log_+r\le r^2/2\), while the negative part is bounded using the \(\chi_\ell\) density:
+
+\[
+\mathbb E[-\log R;R<1]
+\le
+c_\ell\int_0^1(-\log r)r^{\ell-1}\,dr
+=\frac{c_\ell}{\ell^2}\le1.
+\]
+
+Here \(c_1<1,c_2=1\), and \(c_{\ell+2}=c_\ell/\ell\). Combining these bounds proves (5.5). ∎
+
+The positive weighted trace (2.3) makes the full response indefinite. To obtain both signs transversely, also retain
+
+\[
+D_{\rm skew}=\frac{E_{12}-E_{21}}{\sqrt2}
+\]
+
+outside the support. Its leading coefficient is
+
+\[
+\sqrt2\,q(1/\sqrt2)>0.
+\]
+
+## 5.3 Why the examples are open
+
+For fixed \(k\ge2\), the map
+
+\[
+F\longmapsto\mathbb ED\Phi_0(FZ)
+\]
+
+is continuous on the full-column-rank matrices. In a neighborhood where \(\sigma_{\min}(F)\ge s/2\), the integrand is dominated by
+
+\[
+\frac{2A}{s\|Z\|},
+\]
+
+which is integrable. Dominated convergence applies. Strict signs therefore persist on open neighborhoods.
+
+**Probability qualification.** This does not refute a high-probability theorem for a specified random ensemble of \(F\). Such a theorem requires an ensemble, its normalization, an asymptotic regime, and a target probability. None is specified in the question. Under any everywhere-positive density on full-rank \(F\), both signs have positive probability for every \(k\ge2\), although one sign may be rare.
+
+---
+
+# 6. Hurwitz–Radon subspaces — **Proved**
+
+Suppose \(S\subset\mathbb R^{h\times h}\) has a Frobenius-orthonormal basis
+
+\[
+A_i=\frac{O_i}{\sqrt h},
+\qquad i=1,\dots,k,
+\]
+with
+\[
+O_i^\top O_j+O_j^\top O_i=2\delta_{ij}I_h.
+\tag{6.1}
+\]
+
+Initially assume **isotropic covariance within \(S\)**:
+
+\[
+G=\sum_{i=1}^kZ_iA_i.
+\]
+
+This hypothesis is needed for the unweighted share \(r/k\).
+
+Put
+
+\[
+\alpha_h=q'(1/\sqrt h),
+\qquad
+\beta_h=\sqrt h\,q(1/\sqrt h)>0.
+\]
+
+## 6.1 Exact transverse spectrum
+
+Define
+
+\[
+T_iH=O_iH^\top O_i.
+\]
+
+The \(T_i\) are commuting self-adjoint involutions preserving \(S^\perp\). On a nonzero simultaneous eigenspace with exactly \(r\) positive signs, the undamped transverse susceptibility is
+
+\[
+\boxed{
+\lambda_r
+=
+e_{k,1}
+\left[
+\frac rk\alpha_h+
+\left(1-\frac rk\right)\beta_h
+\right],
+\qquad k\ge2.
+}
+\tag{6.2}
+\]
+
+The longitudinal eigenvalue is
+
+\[
+\boxed{
+\lambda_S
+=
+e_{k,1}\frac{k-1}{k}\beta_h>0.
+}
+\tag{6.3}
+\]
+
+Thus, when \(\alpha_h<0\), a negative transverse eigenvalue exists **if and only if** an occurring share satisfies
+
+\[
+\boxed{
+\frac rk>\frac{\beta_h}{\beta_h-\alpha_h}.
+}
+\tag{6.4}
+\]
+
+The sign of \(q'\) alone is insufficient.
+
+### Proof
+
+For \(w\in S^{k-1}\), \(O_w=\sum_iw_iO_i\) is orthogonal. At \(A_w=O_w/\sqrt h\), direct differentiation of the spectral polynomial gives, for \(H\perp S\),
+
+\[
+D\Phi_0(A_w)H
+=
+\alpha_h O_w\operatorname{sym}(O_w^\top H)
++
+\beta_h O_w\operatorname{skew}(O_w^\top H).
+\]
+
+Equivalently,
+
+\[
+D\Phi_0(A_w)H
+=
+\frac{\alpha_h+\beta_h}{2}H
++
+\frac{\alpha_h-\beta_h}{2}O_wH^\top O_w.
+\tag{6.5}
+\]
+
+Each \(T_i\) is an orthogonal involution and hence self-adjoint. For \(i\ne j\), exchanging \(i,j\) changes the signs of both outside factors in \(T_iT_j\), proving commutation. Also,
+
+\[
+T_iO_j=
+\begin{cases}
+O_j,&i=j,\\
+-O_j,&i\ne j,
+\end{cases}
+\]
+
+so \(S\) and \(S^\perp\) are invariant.
+
+Spherical averaging gives
+
+\[
+\mathbb E_w[O_wH^\top O_w]
+=
+\frac1k\sum_iT_iH.
+\]
+
+On the stated joint eigenspace this is \((2r/k-1)H\). Combining with (6.5) and the radial factor \(e_{k,1}\) proves (6.2).
+
+On \(S\),
+
+\[
+\Phi_0(G)=\beta_h\frac G{\|G\|}.
+\]
+
+Averaging its derivative over the sphere gives (6.3). ∎
+
+## 6.2 Complete systems \(k=h\): the exact share
+
+When \(k=h\),
+
+\[
+\boxed{
+\sum_{i=1}^hO_iH^\top O_i=2H-hP_SH.
+}
+\tag{6.6}
+\]
+
+Therefore every transverse direction has the same symmetric share
+
+\[
+\frac{h+2}{2h},
+\]
+
+and the common transverse angular coefficient is
+
+\[
+\boxed{
+c_h=
+\frac{(h+2)\alpha_h+(h-2)\beta_h}{2h}.
+}
+\tag{6.7}
+\]
+
+### Proof of (6.6)
+
+For \(y\in\mathbb R^h\), let
+
+\[
+R(y)=[O_1y\ \cdots\ O_hy].
+\]
+
+Equation (6.1) gives \(R(y)^\top R(y)=\|y\|^2I\). Because this matrix is square,
+
+\[
+R(y)R(y)^\top=\|y\|^2I.
+\]
+
+Comparing coefficients of \(y_by_d\),
+
+\[
+\sum_i
+\big[
+(O_i)_{ab}(O_i)_{cd}
++
+(O_i)_{ad}(O_i)_{cb}
+\big]
+=
+2\delta_{ac}\delta_{bd}.
+\]
+
+Multiply by \(H_{cb}\) and sum over \(b,c\). The two terms become respectively \(\sum_iO_iH^\top O_i\) and \(hP_SH\). ∎
+
+## 6.3 Quaternion and rank-eight constants
+
+For \(h=k=4\),
+
+\[
+\boxed{
+\lambda_\perp
+=
+\frac{\sqrt\pi}{2\sqrt2}\,
+\frac{3q'(1/2)+2q(1/2)}4.
+}
+\tag{6.8}
+\]
+
+The angular coefficient satisfies the rigorous enclosure
+
+\[
+\boxed{
+-3.695455653684<c_4<-3.695455653683.
+}
+\]
+
+**Numerical:** \(\lambda_\perp\approx-2.31578340729207\) when the columns of \(F\) are Frobenius-orthonormal.
+
+For the complete \(h=k=8\) system,
+
+\[
+\boxed{
+-0.160703950896<c_8<-0.160703950895.
+}
+\tag{6.9}
+\]
+
+Thus rank eight also has a negative low-rank limit.
+
+A concrete \(h=8\) system is obtained from left multiplication on the octonions. One may define these as \(\mathbb H\oplus\mathbb H\), with
+
+\[
+(a,b)(c,d)=(ac-\bar d\,b,\ da+b\bar c).
+\]
+
+Expanding the squared norm shows
+
+\[
+\|(a,b)(c,d)\|^2
+=
+(\|a\|^2+\|b\|^2)(\|c\|^2+\|d\|^2);
+\]
+
+the cross terms cancel by cyclicity of the real part of quaternion products. Polarizing in the left factor gives (6.1) for the eight left-multiplication basis matrices.
+
+## 6.4 Exact rational certificates for the constants
+
+No irrational arithmetic is needed to certify \(\alpha_h,\beta_h\).
+
+For a rational \(r\ge0\), define
+
+\[
+u_0=v_0=1,
+\]
+\[
+u_{j+1}
+=
+u_j(a-Br\,u_j^2+cr^2u_j^4),
+\]
+\[
+v_{j+1}
+=
+v_j(a-3Br\,u_j^2+5cr^2u_j^4).
+\tag{6.10}
+\]
+
+Then
+
+\[
+q(\sqrt r)=\sqrt r\,u_5,
+\qquad
+q'(\sqrt r)=v_5.
+\]
+
+For \(r=1/h\), \(\beta_h=u_5\) and \(\alpha_h=v_5\). Direct rational comparisons give:
+
+| \(h\) | Enclosure of \(\beta_h\) | Enclosure of \(\alpha_h\) |
+|---:|---:|---:|
+| 2 | \((1.567105768415,\ 1.567105768416)\) | \((-1.880448006776,\ -1.880448006775)\) |
+| 4 | \((1.530877060908,\ 1.530877060909)\) | \((-5.437566558548,\ -5.437566558547)\) |
+| 8 | \((3.017841086694,\ 3.017841086695)\) | \((-2.067830973450,\ -2.067830973449)\) |
+
+These are integer inequalities after substituting the five rational recurrences. They imply (6.8)–(6.9).
+
+## 6.5 Anisotropic covariance inside an HR subspace
+
+Diagonalize the covariance within \(S\), and write
+
+\[
+G=\sum_i\sigma_iZ_iA_i,\qquad R=\|G\|.
+\]
+
+At zero damping, define
+
+\[
+w_i=
+\frac{\mathbb E[\sigma_i^2Z_i^2/R^3]}
+{\mathbb E[1/R]}.
+\]
+
+Then \(w_i>0\) and \(\sum_iw_i=1\). On a joint sign pattern \(\tau_i\in\{-1,1\}\), the transverse eigenvalue is
+
+\[
+\boxed{
+\mathbb E[1/R]\left[
+\alpha_h\sum_{\tau_i=1}w_i+
+\beta_h\sum_{\tau_i=-1}w_i
+\right].
+}
+\tag{6.11}
+\]
+
+### Proof
+
+Expand \(O_GH^\top O_G\) in the HR basis. Independent sign symmetries kill the \(i\ne j\) terms. The remaining coefficients are exactly \(\mathbb E[\sigma_i^2Z_i^2/R^3]\). ∎
+
+Thus the share condition remains exact, but the shares need not equal \(r/k\).
+
+## 6.6 Damping on isotropic HR subspaces
+
+For \(R\sim\chi_k\), let
+
+\[
+\varepsilon=\varepsilon_0\sqrt k,
+\qquad
+t(R)=\frac{R}{\sqrt h(R+\varepsilon)}.
+\]
+
+Define
+
+\[
+U_\varepsilon
+=
+\mathbb E\frac{q'(t(R))}{R+\varepsilon},
+\qquad
+V_\varepsilon
+=
+\mathbb E\frac{\sqrt h\,q(t(R))}{R}>0.
+\]
+
+The exact transverse eigenvalues are
+
+\[
+\boxed{
+\lambda_r(\varepsilon)
+=
+\frac rkU_\varepsilon+
+\left(1-\frac rk\right)V_\varepsilon.
+}
+\tag{6.12}
+\]
+
+The longitudinal eigenvalue is
+
+\[
+\boxed{
+\lambda_S(\varepsilon)
+=
+\frac{\sqrt h}{k}\mathbb E[Rq(t(R))]>0.
+}
+\tag{6.13}
+\]
+
+### Proof
+
+For \(H\perp S\), the normalization derivative at \(RA_w\) is \(H/(R+\varepsilon)\). The symmetric spectral coefficient is \(q'(t)/(R+\varepsilon)\), and the skew coefficient is
+
+\[
+\frac{q(t)/t}{R+\varepsilon}
+=
+\frac{\sqrt h\,q(t)}R.
+\]
+
+Average as before. Equation (6.13) follows from Gaussian integration by parts within \(S\). ∎
+
+---
+
+# 7. The \(2\times2\) family: exact positivity set — **Proved**
+
+The question does not define \(\kappa\). I use the convention that reproduces the undamped crossing near \(846\):
+
+\[
+\boxed{
+\Sigma_\kappa=\kappa P_S+P_T,\qquad \kappa\ge1,
+}
+\tag{7.1}
+\]
+
+where \(S\) is the traceless-symmetric plane and \(T=S^\perp\). Thus \(\kappa\) is the **covariance eigenvalue ratio**, and
+
+\[
+\varepsilon=\varepsilon_0\sqrt{2\kappa+2}.
+\]
+
+For a signal-to-floor ratio, subtract one from this \(\kappa\).
+
+## 7.1 Two eigenvalues, with one always positive
+
+Write \(G=x+y\), \(x\in S,y\in T\), and set
+
+\[
+u=\|x\|,\qquad v=\|y\|,\qquad r=\sqrt{u^2+v^2},
+\]
+\[
+t_\pm=\frac{v\pm u}{\sqrt2(r+\varepsilon)}.
+\]
+
+Define
+
+\[
+B(u,v)=\frac{q(t_+)-q(t_-)}{\sqrt2},
+\qquad
+C(u,v)=\frac{q(t_+)+q(t_-)}{\sqrt2}.
+\]
+
+Then
+
+\[
+\Phi_\varepsilon(x+y)
+=
+B(u,v)\frac xu+C(u,v)\frac yv.
+\tag{7.2}
+\]
+
+The mean susceptibility has two scalar eigenvalues, each of multiplicity two:
+
+\[
+\boxed{
+j_S=\frac1{2\kappa}\mathbb E[uB(u,v)],
+\qquad
+j_T=\frac12\mathbb E[vC(u,v)],
+}
+\tag{7.3}
+\]
+
+where \(u,v\) are independent Rayleigh variables of scales \(\sqrt\kappa,1\).
+
+Moreover,
+
+\[
+\boxed{j_S(\kappa,\varepsilon_0)>0
+\quad\text{for every }\kappa\ge1,\ \varepsilon_0\ge0.}
+\tag{7.4}
+\]
+
+Consequently the complete exact positivity set is
+
+\[
+\boxed{
+\mathcal P
+=
+\{(\kappa,\varepsilon_0):\kappa\ge1,\ j_T(\kappa,\varepsilon_0)>0\}.
+}
+\tag{7.5}
+\]
+
+### Proof
+
+Left and right planar rotations independently rotate the two coordinates in \(S\) and those in \(T\). After these rotations, \(G\) is diagonal with signed diagonal entries
+
+\[
+\frac{v+u}{\sqrt2},\qquad\frac{v-u}{\sqrt2}.
+\]
+
+Oddness of \(q\) gives (7.2). The independent angular symmetries and the Gaussian score identity give (7.3).
+
+The joint radial density is
+
+\[
+f_\kappa(u,v)
+=
+\frac{uv}{\kappa}
+\exp\left(-\frac{u^2}{2\kappa}-\frac{v^2}{2}\right).
+\]
+
+For \(u\ge v>0\),
+
+\[
+B(u,v)>0,\qquad B(v,u)=C(u,v),
+\]
+
+and
+
+\[
+uB(u,v)+vC(u,v)
+=
+\frac{
+(u+v)q(t_+)+(v-u)q(t_-)
+}{\sqrt2}>0.
+\]
+
+Also \(f_\kappa(u,v)\ge f_\kappa(v,u)\). Pairing the points \((u,v)\) and \((v,u)\), the numerator of \(j_S\) is the integral over \(u\ge v\) of
+
+\[
+f_\kappa(v,u)[uB+vC]
++
+[f_\kappa(u,v)-f_\kappa(v,u)]uB,
+\]
+
+which is strictly positive. ∎
+
+For \(0<\kappa<1\), exchange the subspaces:
+
+\[
+j_S(\kappa,\varepsilon_0)
+=
+\kappa^{-1/2}j_T(\kappa^{-1},\varepsilon_0),
+\]
+\[
+j_T(\kappa,\varepsilon_0)
+=
+\kappa^{-1/2}j_S(\kappa^{-1},\varepsilon_0).
+\]
+
+## 7.2 Explicit scalar integral for all damping values
+
+The scalar test in (7.5) is
+
+\[
+\boxed{
+\begin{aligned}
+j_T
+={}&
+\frac1{2\sqrt2}
+\int_0^\infty R^4e^{-R^2/2}
+\int_0^{\pi/2}
+\sin\theta\cos^2\theta\,
+[q(t_+)+q(t_-)]
+\,d\theta\,dR,
+\\
+t_\pm
+={}&
+\frac{R(\cos\theta\pm\sqrt\kappa\sin\theta)}
+{\sqrt2\left(
+R\sqrt{\kappa\sin^2\theta+\cos^2\theta}
++\varepsilon_0\sqrt{2\kappa+2}
+\right)}.
+\end{aligned}
+}
+\tag{7.6}
+\]
+
+### Proof
+
+Substitute
+
+\[
+u=\sqrt\kappa\,R\sin\theta,\qquad
+v=R\cos\theta
+\]
+
+in (7.3). The standardized four-dimensional Gaussian has radial density \(\frac12R^3e^{-R^2/2}\), and the split-angle density is \(2\sin\theta\cos\theta\). Multiplying by \(vC/2\) gives (7.6). ∎
+
+This is a one-scalar sign test, not an assumption about a single monotone threshold.
+
+## 7.3 At zero damping the classification is algebraic
+
+Write \(q(t)=\sum_{j=0}^{1562}c_jt^{2j+1}\), and define
+
+\[
+H_*(x)
+=
+(1-x)
+\sum_{j=0}^{1562}\frac{c_j}{2^j}
+\sum_{\ell=0}^{j}
+\binom{2j+1}{2\ell}
+(1-x)^{j-\ell}x^\ell
+=
+\sum_{d=0}^{1563}h_dx^d.
+\]
+
+For \(t>1\), define the rational polynomial
+
+\[
+\boxed{
+N(t)=
+2\sum_{d=0}^{1563}
+h_d(t^2-1)^{1563-d}
+\sum_{\ell=0}^{d}
+(-1)^\ell\binom d\ell
+\frac{t^{2d+2}-t^{2d+5-2\ell}}{2\ell-3}.
+}
+\tag{7.7}
+\]
+
+Its degree is at most \(3131\), and
+
+\[
+\boxed{
+J_{\Sigma_\kappa,0}\succ0
+\iff N(\sqrt\kappa)>0,\qquad\kappa>1.
+}
+\tag{7.8}
+\]
+
+At \(\kappa=1\), the response is positive.
+
+### Proof
+
+Set \(u=r\sqrt x,v=r\sqrt{1-x}\) in the Rayleigh integral, and perform the radial Gaussian integral. With \(\beta=1-1/\kappa\),
+
+\[
+j_T(\kappa,0)
+=
+\frac{3\sqrt{2\pi}}{8\kappa}
+\sum_{d=0}^{1563}h_dI_d(\kappa),
+\]
+
+where
+
+\[
+I_d(\kappa)
+=
+\int_0^1x^d(1-\beta x)^{-5/2}\,dx.
+\]
+
+The substitution \(y=\sqrt{1-\beta x}\) gives
+
+\[
+I_d(\kappa)
+=
+2\beta^{-d-1}
+\sum_{\ell=0}^{d}
+(-1)^\ell\binom d\ell
+\frac{1-\kappa^{(3-2\ell)/2}}{2\ell-3}.
+\]
+
+Multiplying by the common positive denominator \((\kappa-1)^{1564}\) gives (7.7). At \(\kappa=1\), row/column sign changes and permutations force \(J\) to be scalar, and (2.3) makes that scalar positive. ∎
+
+Equation (7.8) is an exact finite algebraic classification. Exact polynomial root isolation can determine every sign interval without assuming uniqueness.
+
+## 7.4 Certified crossing between \(845\) and \(846\)
+
+Define
+
+\[
+A_\kappa(t)=(1-t^2)^2+\frac{4t^2}{\kappa},
+\]
+
+\[
+f_\kappa(t)=
+\frac{t(1-t^2)^2(1+t^2)}{A_\kappa(t)^{5/2}}
+\left[
+q\!\left(\frac{1-t^2+2t}{\sqrt2(1+t^2)}\right)
++
+q\!\left(\frac{1-t^2-2t}{\sqrt2(1+t^2)}\right)
+\right].
+\]
+
+The preceding integral, with the half-angle substitution, gives
+
+\[
+j_T(\kappa,0)
+=
+\frac{3\sqrt\pi}{\kappa}\int_0^1f_\kappa(t)\,dt.
+\]
+
+The exact interval certificates described in §10 give
+
+\[
+\int_0^1f_{845}(t)\,dt
+\in
+[2210678483,2232182467]\,10^{-12},
+\]
+
+\[
+\int_0^1f_{846}(t)\,dt
+\in
+[-1644914214,-1623451042]\,10^{-12}.
+\]
+
+Therefore
+
+\[
+\boxed{
+J_{\Sigma_{845},0}\succ0,
+\qquad
+J_{\Sigma_{846},0}\ \text{is indefinite}.
+}
+\tag{7.9}
+\]
+
+Continuity proves at least one singular boundary between them.
+
+**Numerical:** the observed crossing is
+
+\[
+\kappa\approx845.576181656.
+\]
+
+**Numerical:** at \(\varepsilon_0=0.5\), the first observed crossing is approximately \(19.65\) under convention (7.1). I have not proved uniqueness or a complete enumeration of damped boundary curves.
+
+---
+
+# 8. Reentrant damping and a lower bound on the universal cutoff — **Proved**
+
+Take the trace-normalized rank-two limiting covariance
+
+\[
+\Sigma=\frac12P_S
+\]
+
+in the \(2\times2\) traceless-symmetric family. Its trace is one, so \(\varepsilon=\varepsilon_0\).
+
+The common transverse eigenvalue is exactly
+
+\[
+\boxed{
+\Lambda(\varepsilon_0)
+=
+\sqrt2\int_0^\infty
+\frac{r e^{-r^2/2}}{r+\sqrt2\varepsilon_0}
+q'\!\left(
+\frac r{\sqrt2(r+\sqrt2\varepsilon_0)}
+\right)\,dr.
+}
+\tag{8.1}
+\]
+
+Its longitudinal eigenvalue is strictly positive by (6.13).
+
+Exact interval integration over \([0,10]\) gives the following enclosures. The omitted tail has absolute value below \(3\cdot10^{-19}\).
+
+| \(\varepsilon_0\) | Certified enclosure for the truncated integral |
+|---:|---:|
+| \(1/2\) | \([-771008883342,-771006688665]\,10^{-12}\) |
+| \(1\) | \([464933630354,464936044431]\,10^{-12}\) |
+| \(50\) | \([-6875323215,-6871747485]\,10^{-12}\) |
+| \(60\) | \([-13803632301,-13800236742]\,10^{-12}\) |
+
+Consequently,
+
+\[
+\boxed{
+J\text{ is indefinite at }\varepsilon_0=\tfrac12,
+\quad
+J\succ0\text{ at }\varepsilon_0=1,
+\quad
+J\text{ is indefinite at }\varepsilon_0=50,60.
+}
+\tag{8.2}
+\]
+
+This is a rigorous counterexample to monotonic movement of the sign under damping.
+
+## 8.1 The negative examples persist with positive covariance floors
+
+Let
+
+\[
+\sigma_0=\sqrt{\operatorname{tr}(FF^\top)}>0,
+\qquad
+\varepsilon_\delta=\varepsilon_0\sqrt{\sigma_0^2+d\delta},
+\qquad \varepsilon_0>0.
+\]
+
+For every rank \(k\ge1\),
+
+\[
+\boxed{
+\left\|
+J_{FF^\top+\delta I,\varepsilon_\delta}
+-
+J_{FF^\top,\varepsilon_0\sigma_0}
+\right\|
+\le
+\frac{
+L\sqrt{d\delta}
++
+H\varepsilon_0d\delta/(2\sigma_0)
+}{
+\varepsilon_0^2\sigma_0^2
+}.
+}
+\tag{8.3}
+\]
+
+### Proof
+
+Couple \(G_\delta=FZ+\sqrt\delta W\). Then
+
+\[
+\mathbb E\|G_\delta-G_0\|\le\sqrt{d\delta},
+\]
+
+and
+
+\[
+0\le\varepsilon_\delta-\varepsilon_0\sigma_0
+\le\frac{\varepsilon_0d\delta}{2\sigma_0}.
+\]
+
+The derivative bounds imply
+
+\[
+\|D\Phi_\varepsilon(x)-D\Phi_\eta(y)\|
+\le
+\frac L{e^2}\|x-y\|
++
+\frac H{e^2}|\varepsilon-\eta|
+\]
+
+whenever \(\varepsilon,\eta\ge e>0\). Apply this with \(e=\varepsilon_0\sigma_0\), then average. ∎
+
+Thus the certified negative signs at \(50\) and \(60\) hold for sufficiently small, explicitly bounded positive floors. Embedding the \(2\times2\) block gives the same negative Rayleigh direction in every matrix space with \(\min(m,n)\ge2\).
+
+For definiteness, define
+
+\[
+\varepsilon^*_{m,n}
+=
+\inf\left\{
+c\ge0:
+\forall e>c,\ \forall\Sigma\succ0,\ 
+\operatorname{sym}J_{\Sigma,e\sqrt{\operatorname{tr}\Sigma}}\succ0
+\right\}.
+\tag{8.4}
+\]
+
+Continuity in \(e\), together with the strict negative sign at \(60\), proves
+
+\[
+\boxed{\varepsilon^*_{m,n}>60.}
+\]
+
+---
+
+# 9. Universal positivity at \(\varepsilon_0\ge301\) — **Proved**
+
+This section both proves the upper bound and supplies the derivative constants used above.
+
+## 9.1 A scalar derivative lemma
+
+Let
+
+\[
+R_0=\frac{1203}{1000}.
+\]
+
+On \([0,R_0]\),
+
+\[
+0\le p(t)\le R_0,\qquad p(t)\le at,\qquad -2<p'(t)<4.
+\tag{9.1}
+\]
+
+Furthermore, for every \(j\ge1\) and \(|t|\le1\),
+
+\[
+\boxed{
+|(p^{\circ j})'(t)|\le a^j,
+\qquad
+|p^{\circ j}(t)|\le a^j|t|.
+}
+\tag{9.2}
+\]
+
+### Proof of the interval bounds
+
+Positivity of \(p(t)/t\) follows from
+
+\[
+4ac-B^2=\frac{2594691}{500000}>0.
+\]
+
+The inequality \(p(t)\le at\) follows from
+
+\[
+B-cR_0^2=\frac{3669989833}{2000000000}>0.
+\]
+
+Writing \(y=t^2\),
+
+\[
+p'(t)=a-3By+5cy^2.
+\]
+
+Its minimum is above \(-2\), because
+
+\[
+20c(a+2)-9B^2=\frac{1600441}{100000}>0.
+\]
+
+Convexity in \(y\) reduces its maximum to the endpoints; \(a<4\) and
+
+\[
+p'(R_0)
+=
+\frac{1594896063773903}{400000000000000}<4.
+\]
+
+The first positive critical point lies in
+
+\[
+(0.554528,\ 0.554530),
+\]
+
+as verified by direct rational substitution in \(p'\). At the midpoint,
+
+\[
+p(0.554529)<1.202369.
+\]
+
+The derivative bound \(4\) therefore bounds the local maximum by
+
+\[
+1.202369+4\cdot10^{-6}=1.202373<R_0.
+\]
+
+The other critical point is a minimum, and
+
+\[
+p(R_0)=
+\frac{1898042493580005309}{2000000000000000000}
+<1.1<R_0.
+\]
+
+This proves invariance.
+
+To prove (9.2), a factor \(|p'(s)|>a\) can only occur when
+
+\[
+s>\sqrt{\frac{3B}{5c}}>1.1.
+\]
+
+If \(p(t)>1.1\), then \(t\in(0.4,0.8)\). Indeed, \(p\) is increasing up to \(0.4\), with
+
+\[
+p(0.4)=\frac{3415633}{3125000}<1.1,
+\]
+
+while on \([0.8,R_0]\) its maximum occurs at an endpoint, and
+
+\[
+p(0.8)=\frac{1525753}{1562500}<1.1,\qquad p(R_0)<1.1.
+\]
+
+On \([0.4,0.8]\), \(|p'|<2\), by the global lower bound and convexity in \(t^2\).
+
+In the derivative product for \(p^{\circ j}\), every factor exceeding \(a\) in absolute value is therefore preceded by a factor below \(2\), while the large factor is below \(4\). These pairs do not overlap. The first factor is never large when \(|t|\le1\). Every pair is bounded by
+
+\[
+8<a^2.
+\]
+
+All unpaired factors are bounded by \(a\), proving the derivative claim. The value claim follows by iterating \(p(t)\le at\). Oddness handles negative \(t\). ∎
+
+## 9.2 A uniform deviation from the linear map
+
+Define
+
+\[
+K_0=\frac{3B}{a}\sum_{j=0}^{4}a^{2j}.
+\tag{9.3}
+\]
+
+Then
+
+\[
+K_0
+=
+\frac{3174254023769537955206187229017213}
+{35271680000000000000000000000}
+<90000.
+\]
+
+For \(|t|\le1\),
+
+\[
+\boxed{|q'(t)-A|\le AK_0t^2.}
+\tag{9.4}
+\]
+
+Consequently, on \(\|X\|_F\le1\),
+
+\[
+\boxed{
+\|DQ(X)-AI\|\le AK_0\|X\|_F^2.
+}
+\tag{9.5}
+\]
+
+### Proof
+
+On the invariant interval,
+
+\[
+|p'(s)-a|\le3Bs^2,
+\]
+
+because
+
+\[
+6B-5cR_0^2
+=
+\frac{5579989833}{400000000}>0.
+\]
+
+Let \(q_j=p^{\circ j}\). Then
+
+\[
+q_j'-a^j
+=
+a(q_{j-1}'-a^{j-1})
++
+(p'(q_{j-1})-a)q_{j-1}'.
+\]
+
+Using (9.2), dividing by \(a^j\), and iterating proves (9.4).
+
+In singular-vector coordinates, the self-adjoint derivative \(DQ(X)\) has coefficients
+
+\[
+q'(s_i),\qquad
+\frac{q(s_i)-q(s_j)}{s_i-s_j},\qquad
+\frac{q(s_i)+q(s_j)}{s_i+s_j},\qquad
+\frac{q(s_i)}{s_i},
+\]
+
+with continuous values at repeated or zero singular values. These are averages of \(q'\) over intervals contained in
+
+\[
+[-\|X\|_{\rm op},\|X\|_{\rm op}].
+\]
+
+Equation (9.4) therefore proves (9.5). It also proves \(\|DQ(X)\|\le A\) from (9.2). ∎
+
+## 9.3 The universal lower bound
+
+Let \(G\) have **any centered law** with
+
+\[
+0<\sigma^2=\mathbb E\|G\|^2<\infty,
+\qquad
+\varepsilon=\varepsilon_0\sigma>0.
+\]
+
+Then
+
+\[
+\boxed{
+\operatorname{sym}J
+\succeq
+\frac A\sigma
+\left[
+\frac{\varepsilon_0}{(1+\varepsilon_0)^2}
+-
+\frac{K_0}{\varepsilon_0^3}
+\right]I.
+}
+\tag{9.6}
+\]
+
+In particular, positivity holds whenever
+
+\[
+\boxed{
+\varepsilon_0>
+\overline\varepsilon
+:=
+\frac{\sqrt{K_0}+\sqrt{K_0+4\sqrt{K_0}}}{2}.
+}
+\tag{9.7}
+\]
+
+**Numerical:** \(\overline\varepsilon\approx300.9873714356545\).
+
+The rational statement
+
+\[
+\boxed{\varepsilon_0\ge301\quad\Longrightarrow\quad J\succ0}
+\tag{9.8}
+\]
+
+follows without any numerical approximation.
+
+### Proof
+
+For \(r=\|G\|\),
+
+\[
+DN_\varepsilon(G)
+=
+\frac1{r+\varepsilon}
+\left(I-\frac r{r+\varepsilon}u\otimes u\right).
+\]
+
+Its smallest eigenvalue is \(\varepsilon/(r+\varepsilon)^2\), and its norm is \(1/(r+\varepsilon)\). Write \(DQ=AI+E\). Equation (9.5) gives
+
+\[
+\|E\|
+\le AK_0\frac{r^2}{(r+\varepsilon)^2}.
+\]
+
+Hence
+
+\[
+\operatorname{sym}D\Phi_\varepsilon(G)
+\succeq
+A\left[
+\frac{\varepsilon}{(r+\varepsilon)^2}
+-
+K_0\frac{r^2}{(r+\varepsilon)^3}
+\right]I.
+\]
+
+Jensen’s inequality and \(\mathbb Er\le\sigma\) give
+
+\[
+\mathbb E\frac{\varepsilon}{(r+\varepsilon)^2}
+\ge\frac{\varepsilon}{(\sigma+\varepsilon)^2}.
+\]
+
+Also,
+
+\[
+\mathbb E\frac{r^2}{(r+\varepsilon)^3}
+\le\frac{\sigma^2}{\varepsilon^3}.
+\]
+
+Substitution yields (9.6).
+
+Its bracket is positive exactly when
+
+\[
+\varepsilon_0^4>K_0(\varepsilon_0+1)^2,
+\]
+
+which gives (9.7). Finally,
+
+\[
+301^4-90000\cdot302^2=181201>0,
+\]
+
+and \(\varepsilon^2/(\varepsilon+1)\) is increasing for \(\varepsilon>0\). This proves (9.8). ∎
+
+## 9.4 Derivation of \(U_2,U_3,L,M,H\)
+
+On the spectral interval \([-R_0,R_0]\),
+
+\[
+\|DP(X)\|\le4,
+\]
+
+where \(P(X)=aX-BX(X^\top X)+cX(X^\top X)^2\). Counting differentiated matrix words gives
+
+\[
+\|D^2P(X)\|
+\le6BR_0+20cR_0^3<106,
+\]
+\[
+\|D^3P(X)\|
+\le6B+60cR_0^2<206.
+\]
+
+Define \(u_0=v_0=0\), and for \(j=0,\dots,4\),
+
+\[
+u_{j+1}=106\,16^j+4u_j,
+\]
+\[
+v_{j+1}=206\,64^j+318\,4^j u_j+4v_j.
+\]
+
+The chain rule gives
+
+\[
+\|D^2Q\|\le u_5=9\,253\,376,
+\]
+\[
+\|D^3Q\|\le v_5=53\,710\,260\,736.
+\]
+
+For the normalizer, direct differentiation gives
+
+\[
+\|DN_0\|\le r^{-1},
+\qquad
+\|D^2N_0\|\le3r^{-2},
+\qquad
+\|D^3N_0\|\le36r^{-3}.
+\]
+
+For example, write \(N_0(x)=x\,r^{-1}\); the first three scalar derivative bounds for \(r^{-1}\) are \(r^{-2},4r^{-3},24r^{-4}\), giving the third bound above by the product rule.
+
+For the damped second derivative, decompose unit directions as
+
+\[
+h=\alpha u+v,\qquad k=\beta u+w,\qquad v,w\perp u.
+\]
+
+With \(d_0=r+\varepsilon\),
+
+\[
+D^2N_\varepsilon[h,k]
+=
+-\frac1{d_0^2}
+\left[
+\left(\frac{2\varepsilon}{d_0}\alpha\beta+\langle v,w\rangle\right)u
++\beta v+\alpha w
+\right].
+\]
+
+The radial component has magnitude at most \(2\), and the perpendicular component at most \(1\), so its norm is below \(3/d_0^2\).
+
+Also,
+
+\[
+\|\partial_\varepsilon N_\varepsilon\|\le d_0^{-1},
+\qquad
+\|\partial_\varepsilon DN_\varepsilon\|\le d_0^{-2}.
+\]
+
+The chain rule now gives exactly (1.1)–(1.4).
+
+## 9.5 The first zero of \(q'\) does not give the sharp damping threshold
+
+Let
+
+\[
+\rho=
+\sqrt{
+\frac{3B-\sqrt{9B^2-20ac}}{10c}
+}
+\]
+
+be the first positive zero of \(p'\). The first positive zero \(t_*\) of \(q'\) is the fourth inverse-branch preimage of \(\rho\) under \(p\), using the increasing branch on \([0,\rho]\).
+
+Exact rational evaluation of the derivative product gives
+
+\[
+\boxed{
+0.00411135155<t_*<0.00411135156.
+}
+\tag{9.9}
+\]
+
+**Numerical:**
+
+\[
+t_*\approx0.0041113515535454019,
+\qquad
+1/t_*\approx243.2290177515.
+\]
+
+**Heuristic:** identifying a universal Gaussian damping threshold with \(1/t_*\). This ignores the Gaussian radial integral, the different spectral directions, and the normalization’s longitudinal–transverse coupling. The results above do not justify that identification.
+
+---
+
+# 10. Proof of the numerical enclosures used as certificates — **Proved**
+
+The sign certificates in §§7–8 use finite interval computations with exact integer endpoints. This section specifies the complete arithmetic procedure and error theorem.
+
+## 10.1 Interval arithmetic
+
+Represent every interval endpoint as an integer multiple of \(2^{-160}\).
+
+- Addition and subtraction are exact integer operations.
+- Products and quotients are rounded outward using integer floor and ceiling.
+- Square roots use integer square root. For example, an endpoint \(L2^{-160}\) is enclosed by
+  \[
+  \left[
+  \lfloor\sqrt{L2^{160}}\rfloor,
+  \lceil\sqrt{L2^{160}}\rceil
+  \right]2^{-160}.
+  \]
+- Rational coefficients are enclosed by integer division.
+
+## 10.2 Fourth-order interval jets
+
+For \(x\in[a,b]\), initialize the jet
+
+\[
+([a,b],1,0,0,0).
+\]
+
+Its \(n\)-th component encloses \(f^{(n)}(x)/n!\) throughout the interval.
+
+Products use convolution:
+
+\[
+(fg)_n=\sum_{i=0}^nf_ig_{n-i}.
+\]
+
+For \(y=f^p\), \(f>0\),
+
+\[
+y_0=f_0^p,
+\qquad
+y_n=
+\frac1{nf_0}
+\sum_{i=1}^n((p+1)i-n)f_i y_{n-i}.
+\tag{10.1}
+\]
+
+This follows by comparing coefficients in \(fy'=pf'y\).
+
+For \(y=e^f\),
+
+\[
+y_0=e^{f_0},
+\qquad
+y_n=\frac1n\sum_{i=1}^n i f_i y_{n-i}.
+\tag{10.2}
+\]
+
+Evaluate \(q\) by five nested Horner steps. To evaluate \(q'\), accumulate
+
+\[
+D\leftarrow D(a-3Bt^2+5ct^4)
+\]
+
+before each update \(t\leftarrow p(t)\).
+
+For exponential arguments in \([-50,0]\), write
+
+\[
+e^x=(e^{x/128})^{128}.
+\]
+
+With \(z=-x/128\in[0,50/128]\), alternating Taylor sums give
+
+\[
+\sum_{j=0}^{23}\frac{(-z)^j}{j!}
+\le e^{-z}\le
+\sum_{j=0}^{24}\frac{(-z)^j}{j!}.
+\]
+
+Evaluate these rational sums outward and square seven times.
+
+## 10.3 Simpson error, including the constant
+
+For an interval of width \(h\),
+
+\[
+S(f)=\frac h6[f(a)+4f((a+b)/2)+f(b)]
+\]
+
+satisfies
+
+\[
+\boxed{
+\left|\int_a^bf-S(f)\right|
+\le
+\frac{h^5}{2880}\sup|f^{(4)}|
+=
+\frac{h^5}{120}\sup|f_4|.
+}
+\tag{10.3}
+\]
+
+To derive the constant, on \([0,1]\) apply the quadrature-error functional to the integral Taylor remainder after degree three. Its Peano kernel is
+
+\[
+K(t)=
+\begin{cases}
+t^3(3t-2)/72,&0\le t\le1/2,\\
+(1-t)^3(1-3t)/72,&1/2\le t\le1.
+\end{cases}
+\]
+
+It is nonpositive, and direct integration gives
+
+\[
+\int_0^1|K(t)|\,dt=\frac1{2880}.
+\]
+
+Scaling proves (10.3).
+
+For \(f_{845},f_{846}\), begin with \([0,1]\), bisect dyadically, and accept a cell of width \(h\) when
+
+\[
+\frac{h^5}{120}\sup|f_4|\le10^{-4}h.
+\]
+
+Adding the interval Simpson values and their symmetric error intervals gives:
+
+| \(\kappa\) | Leaves | Maximum depth | Enclosure |
+|---:|---:|---:|---:|
+| 845 | 2830 | 13 | \([2210678483,2232182467]10^{-12}\) |
+| 846 | 2831 | 13 | \([-1644914214,-1623451042]10^{-12}\) |
+
+For (8.1), begin with \([0,10]\), and accept when
+
+\[
+\frac{h^5}{120}\sup|f_4|\le10^{-5}\frac h{10}.
+\]
+
+The leaf counts for \(\varepsilon_0=1/2,1,50,60\) are respectively \(5112,3649,178,148\), and the maximum depths are \(16,15,9,9\). The resulting interval sums are those in §8.
+
+Thus the reported signs are finite integer-arithmetic certificates, not conclusions from floating-point quadrature.
+
+## 10.4 Tail bound
+
+By (9.2), \(|q'|\le A<7776\) on \([-1,1]\). Therefore the absolute tail of (8.1) beyond \(10\) is bounded by
+
+\[
+\sqrt2\,7776\int_{10}^\infty e^{-r^2/2}\,dr
+\le
+\frac{\sqrt2\,7776}{10}e^{-50}
+<3\cdot10^{-19}.
+\]
+
+The final comparison can itself be made rational using
+
+\[
+\sqrt2<\frac32,
+\qquad
+e>\sum_{j=0}^{5}\frac1{j!}=\frac{163}{60}.
+\]
+
+---
+
+# 11. Exact finite-\(\kappa\) quaternion test — **Proved**
+
+The low-rank constant (6.8) does not by itself certify a transition near \(101\). There is, however, an exact algebraic test for the finite-\(\kappa\) family.
+
+Let \(\mathbb H\simeq\mathbb R^4\), and use the orthonormal matrix basis
+
+\[
+E_{ab}=\frac12L_{e_a}R_{e_b},
+\qquad 0\le a,b\le3.
+\]
+
+Let
+
+\[
+S=\operatorname{span}\{E_{a0}:0\le a\le3\},
+\qquad T=S^\perp,
+\qquad
+\Sigma_\kappa=\kappa P_S+P_T.
+\]
+
+There are explicitly defined rational polynomials \(Q_S,Q_T\), of degree \(1569\), such that, for \(x=\sqrt\kappa\),
+
+\[
+\boxed{
+J_{\Sigma_\kappa,0}
+=
+\frac{21C_{16}Q_S(x)}{(x+1)^{1570}}P_S
++
+\frac{7C_{16}Q_T(x)}{(x+1)^{1570}}P_T,
+}
+\tag{11.1}
+\]
+where
+\[
+C_{16}=\mathbb E\chi_{16}
+=\frac{6435}{4096}\sqrt{2\pi}.
+\]
+
+Consequently,
+
+\[
+\boxed{
+J_{\Sigma_\kappa,0}\succ0
+\iff
+Q_S(\sqrt\kappa)>0
+\quad\text{and}\quad
+Q_T(\sqrt\kappa)>0.
+}
+\tag{11.2}
+\]
+
+Here is a finite rational construction of these polynomials.
+
+## 11.1 Angular coefficients by Wick’s rule
+
+Put \(N=1562\), \(n=j+1\), and introduce
+
+\[
+G_{u,v}
+=
+u\sum_a z_{a0}E_{a0}
++
+v\sum_{a,b\ne0}z_{ab}E_{ab}.
+\]
+
+Apply the exact Gaussian moment functional
+
+\[
+\mathcal W(z^\nu)=
+\begin{cases}
+\prod_i(\nu_i-1)!!,&\text{all }\nu_i\text{ even},\\
+0,&\text{otherwise}
+\end{cases}
+\]
+
+to
+
+\[
+\operatorname{tr}[(G_{u,v}^\top G_{u,v})^n].
+\]
+
+Define \(w_{j,a}\) by
+
+\[
+\mathcal W\!\left(\operatorname{tr}[(G_{u,v}^\top G_{u,v})^n]\right)
+=
+\sum_{a=0}^{n}w_{j,a}u^{2a}v^{2(n-a)}.
+\]
+
+For \(b=n-a\), set
+
+\[
+A_{j,a}=\frac{w_{j,a}}{2^n(2)_a(6)_b}.
+\tag{11.3}
+\]
+
+The Gaussian moment rule follows by repeated one-dimensional integration by parts. Dividing by the radial moments
+
+\[
+\mathbb E\chi_4^{2a}=2^a(2)_a,
+\qquad
+\mathbb E\chi_{12}^{2b}=2^b(6)_b
+\]
+
+gives the angular coefficients.
+
+Because
+
+\[
+\nabla_G\operatorname{tr}[(G^\top G)^n]
+=
+2n(GG^\top)^jG,
+\]
+
+the angular coefficients of the contractions with \(P_SG\) and \(P_TG\) are respectively
+
+\[
+\frac an A_{j,a},
+\qquad
+\frac bn A_{j,a}.
+\tag{11.4}
+\]
+
+## 11.2 Radial integration
+
+Define
+
+\[
+R_{j,a}(x)=
+\sum_{r=0}^{a+1}\sum_{s=0}^{b+5}
+(-1)^{a+1-r+s}
+\binom{a+1}{r}\binom{b+5}{s}
+\frac{x^{13+2r}-x^{2j+12-2s}}
+{2(r+s-j)+1}.
+\tag{11.5}
+\]
+
+All exponents are nonnegative, and the denominators are nonzero odd integers. When \(a\ge1\), \(R_{j,a}/x^2\) is a polynomial.
+
+Set
+
+\[
+P_S(x)=
+\sum_{j=0}^{N}c_j
+\sum_{a=1}^{j+1}
+\frac a{j+1}A_{j,a}
+\frac{R_{j,a}(x)}{x^2}
+(x^2-1)^{N-j},
+\]
+\[
+P_T(x)=
+\sum_{j=0}^{N}c_j
+\sum_{a=0}^{j}
+\frac{j+1-a}{j+1}A_{j,a}
+R_{j,a}(x)
+(x^2-1)^{N-j}.
+\tag{11.6}
+\]
+
+Then define by exact polynomial division
+
+\[
+Q_S=P_S/(x-1)^{1570},
+\qquad
+Q_T=P_T/(x-1)^{1570}.
+\tag{11.7}
+\]
+
+### Proof of the formula and divisibility
+
+The covariance-preserving bi-orthogonal symmetries act by independent left/right quaternion multiplication on the first index and by conjugation on the imaginary second index. Their commutant is scalar on \(S\) and on \(T\), with no cross maps. For the first index, commuting with all left and right quaternion multiplications forces multiplication by a real scalar; for the imaginary index, commuting with rotations forces a scalar. Thus
+
+\[
+J=\lambda_SP_S+\lambda_TP_T.
+\]
+
+Stein’s identity gives
+
+\[
+\lambda_S=\frac1{4\kappa}\mathbb E\langle P_SG,\Phi_0(G)\rangle,
+\qquad
+\lambda_T=\frac1{12}\mathbb E\langle P_TG,\Phi_0(G)\rangle.
+\]
+
+In standardized Gaussian coordinates,
+
+\[
+R\sim\chi_{16},\qquad
+U=\frac{R_S^2}{R_S^2+R_T^2}\sim\operatorname{Beta}(2,6),
+\]
+
+independently, and the beta density is \(42u(1-u)^5\). Each angular term contributes
+
+\[
+42C_{16}\kappa^a
+\int_0^1
+\frac{u^{a+1}(1-u)^{b+5}}
+{[1+(\kappa-1)u]^{j+1/2}}\,du.
+\]
+
+Substitute \(v=\sqrt{1+(x^2-1)u}\), expand the two integer powers, and integrate the resulting even powers of \(v\). This gives exactly
+
+\[
+\frac{84C_{16}R_{j,a}(x)}{(x^2-1)^{j+8}}.
+\]
+
+Combining with (11.4) proves
+
+\[
+\lambda_S=\frac{21C_{16}P_S(x)}{(x^2-1)^{1570}},
+\qquad
+\lambda_T=\frac{7C_{16}P_T(x)}{(x^2-1)^{1570}}.
+\]
+
+The original expectations are bounded and continuous near \(x=1\). Therefore the polynomial numerators vanish there to order at least \(1570\), proving the exact divisibility in (11.7). Their degrees before division are at most \(3139\), giving degree at most \(1569\) afterward.
+
+The limiting constants from §6 show that the leading coefficients are
+
+\[
+[x^{1569}]Q_S
+=
+\frac{512}{45045}q(1/2)>0,
+\]
+\[
+[x^{1569}]Q_T
+=
+\frac{256}{45045}[3q'(1/2)+2q(1/2)]<0.
+\]
+
+Thus both degrees are exactly \(1569\). ∎
+
+This supplies a complete algebraic decision procedure for the quaternion family. It does **not** establish that the relevant root is near \(101\), or that there is only one transition.
+
+A concrete finite positive-definite counterexample follows without root isolation. With \(\kappa=10^{12}\), the centered perpendicular-noise estimate gives
+
+\[
+\|\sqrt\kappa\,J_{\Sigma_\kappa,0}-J_{P_S,0}\|
+\le
+\frac{6M e_{4,1}}{\kappa}.
+\]
+
+Since \(M<5.4\cdot10^{10}\), the transverse angular error is below \(0.324\), whereas \(c_4<-3.695\). Hence \(J_{\Sigma_{10^{12}},0}\) is rigorously indefinite.
+
+---
+
+# 12. What can be decided from a sampled covariance? — **Proved**
+
+There are two separate issues: the mathematical sign for a specified covariance, and uncertainty about the population covariance.
+
+## 12.1 No finite sample can determine the population sign without error
+
+For dimensions admitting both signs, no classifier based on finitely many Gaussian samples can return the correct population sign almost surely for every positive-definite covariance.
+
+### Proof
+
+Choose a positive covariance and a negative-response covariance, which exist by the preceding results and continuity. Their finite-sample Gaussian distributions both have strictly positive densities everywhere. They are therefore mutually absolutely continuous.
+
+An event having probability one under the first cannot have probability zero under the second. Such an event would be required by an everywhere-correct sign classifier. ∎
+
+Thus a population-level engine needs a confidence set and a strict sign margin.
+
+## 12.2 Explicit robustness certificate with damping
+
+Let \(T\) be an estimated covariance, and assume a valid error bound
+
+\[
+\|\Sigma-T\|_{\rm op}\le\eta,
+\qquad
+t=\operatorname{tr}T>d\eta.
+\]
+
+At fixed \(\varepsilon_0>0\), define
+
+\[
+\boxed{
+R(T,\eta)=
+\frac{
+L\sqrt{d\eta}
++
+H\varepsilon_0d\eta/
+(\sqrt t+\sqrt{t-d\eta})
+}{
+\varepsilon_0^2(t-d\eta)
+}.
+}
+\tag{12.1}
+\]
+
+Then
+
+\[
+\boxed{
+\|J_{\Sigma,\varepsilon_0\sqrt{\operatorname{tr}\Sigma}}
+-
+J_{T,\varepsilon_0\sqrt{\operatorname{tr}T}}\|
+\le R(T,\eta).
+}
+\tag{12.2}
+\]
+
+### Proof
+
+Couple \(X=\Sigma^{1/2}Z\) and \(Y=T^{1/2}Z\). Positive-square-root monotonicity gives
+
+\[
+\|\Sigma^{1/2}-T^{1/2}\|_{\rm op}\le\sqrt\eta,
+\]
+
+hence
+
+\[
+\mathbb E\|X-Y\|\le\sqrt{d\eta}.
+\]
+
+For completeness, the monotonicity follows from the scalar spectral integral
+
+\[
+\sqrt A=\frac1\pi\int_0^\infty t^{-1/2}A(A+tI)^{-1}\,dt
+\]
+
+and inverse order. Apply it to \(\Sigma\preceq T+\eta I\), use the scalar inequality \(\sqrt{\lambda+\eta}\le\sqrt\lambda+\sqrt\eta\), and reverse the roles.
+
+Also,
+
+\[
+|\sqrt{\operatorname{tr}\Sigma}-\sqrt t|
+\le
+\frac{d\eta}{\sqrt t+\sqrt{t-d\eta}}.
+\]
+
+Apply the joint derivative Lipschitz bound used in (8.3), with minimum damping \(\varepsilon_0\sqrt{t-d\eta}\). ∎
+
+If a certified integration procedure produces \(\widehat J_T\) with operator error at most \(\zeta\), then
+
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}\widehat J_T)
+>R(T,\eta)+\zeta
+}
+\]
+
+certifies positivity throughout the covariance confidence set.
+
+Conversely,
+
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}\widehat J_T)
++R(T,\eta)+\zeta<0
+}
+\]
+
+certifies a negative eigenvalue throughout that set.
+
+At zero damping, a useful alternative under \(\Sigma,T\succeq\lambda I\) is
+
+\[
+\boxed{
+\|J_{\Sigma,0}-J_{T,0}\|
+\le
+\frac{A(\sqrt d+d/\sqrt2)}{\lambda^{3/2}}
+\|\Sigma-T\|_{\rm op}.
+}
+\tag{12.3}
+\]
+
+To prove it, differentiate the Gaussian score identity along the covariance segment. Differentiating the inverse contributes at most \(A\sqrt d\,\|H_0\|/\lambda^{3/2}\). Differentiating the Gaussian density contributes at most \(Ad\,\|H_0\|/(\sqrt2\lambda^{3/2})\), by Cauchy–Schwarz and
+
+\[
+\operatorname{Var}(Z^\top BZ)=2\|B\|_F^2.
+\]
+
+Integrating along the segment proves (12.3). Its deterioration near singular covariance is consistent with the low-rank expansions.
+
+---
+
+# 13. Two further general consequences — **Proved**
+
+## 13.1 Vector-shaped parameters need no Gaussian damping threshold
+
+If \(\min(m,n)=1\), then for every positive-definite Gaussian covariance and every \(\varepsilon\ge0\),
+
+\[
+\boxed{J_{\Sigma,\varepsilon}\succ0.}
+\]
+
+Indeed,
+
+\[
+\Phi_\varepsilon(x)
+=
+h_\varepsilon(\|x\|)x,
+\qquad
+h_\varepsilon(r)=\frac{q(r/(r+\varepsilon))}{r}>0.
+\]
+
+Diagonalize the covariance, with eigenvalues \(v_i>0\). Independent coordinate sign symmetries make \(J\) diagonal, and Stein’s identity gives
+
+\[
+J_{ii}
+=
+\frac1{v_i}
+\mathbb E[h_\varepsilon(\|G\|)G_i^2]>0.
+\]
+
+Thus the Gaussian eventual threshold is \(0\) for vector-shaped parameters.
+
+## 13.2 A stronger lower bound when dimensions are unrestricted
+
+If one seeks a single threshold valid across **all matrix dimensions**, its infimum is strictly larger than \(110\).
+
+Let \(k=20\,000\,000\,000\), \(m=n=k+1\), and
+
+\[
+G=
+\frac1{\sqrt{2k}}
+\begin{pmatrix}
+0&Z^\top\\
+Z&0
+\end{pmatrix},
+\qquad Z\sim N(0,I_k).
+\]
+
+Then \(\mathbb E\|G\|^2=1\). Put \(R=\|Z\|/\sqrt k\), and take the unit test direction \(D=E_{11}\). The two nonzero singular values are \(R/\sqrt2\). Directly on their two-dimensional active subspace,
+
+\[
+\langle D,D\Phi_e(G)D\rangle
+=
+g_e(R),
+\]
+
+where
+
+\[
+g_e(r)
+=
+\frac{
+q'(t)+q(t)/t
+}{
+2(r+e)
+},
+\qquad
+t=\frac r{\sqrt2(r+e)}.
+\]
+
+At \(e=110,r=1\), \(t^2=1/24642\), so recurrence (6.10) gives a rational certificate:
+
+\[
+-\frac{39}{1000}<g_{110}(1)<-\frac{38}{1000}.
+\]
+
+The derivative bound gives
+
+\[
+|g_{110}'(r)|\le\frac L{110^2}<1000.
+\]
+
+Furthermore,
+
+\[
+\mathbb E|R-1|
+\le
+\sqrt{\mathbb E(R^2-1)^2}
+=
+\sqrt{\frac2k}
+=
+10^{-5}.
+\]
+
+Hence
+
+\[
+\mathbb E g_{110}(R)
+<
+-0.038+0.01=-0.028<0.
+\]
+
+Positive covariance floors preserve this sign by (8.3). This proves the claimed dimension-uniform lower bound.
+
+This construction is deliberately large; it is a mathematical lower bound, not a claim about the cutoff for \(4\times4\) or \(16\times16\) matrices.
+
+---
+
+## What these results establish for the engine
+
+**Proved:** the engine can use a covariance-dependent, certified sign test with a strict margin. Near low rank, equations (3.3)–(3.5) quantify when the limiting test is sufficient. Rank one requires the full operator and the logarithmic expansion; transverse positivity alone can miss an indefinite cross term. Positive damping makes the low-rank limit finite and supplies the uniform robustness bound (8.3).
+
+**Proved:** the HR and \(2\times2\) families admit much smaller exact tests. The undamped \(2\times2\) and quaternion families even have finite algebraic classifications.
+
+**Proved:** \(\varepsilon_0\ge301\) is a dimension-independent sufficient condition, including non-Gaussian centered noise.
+
+**Not established here:** the sharp Gaussian cutoff, a high-probability rank threshold for a specified random-\(F\) ensemble, uniqueness of the observed \(2\times2\) crossings, or a certified quaternion crossing near \(101\). The formulas above make those precise follow-on problems; none should be entered into the engine as a proved premise.

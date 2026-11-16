@@ -1,0 +1,2106 @@
+# The correct rule
+
+**Proved, under the joint expansion and convergence hypotheses stated below:** on a limit-only tie, the limiting sign is
+\[
+\boxed{S_e=\operatorname{sgn}(O_e+E_e),}
+\]
+where \(O_e\) is **odd** under readout reversal and \(E_e\) is **even**.
+
+There are three qualifications to the proposed targets.
+
+1. **Proved:** these are generally functions of Gaussian variables, often products or quadratic forms. They are not generally Gaussian random variables themselves. A conditional Gaussian description is sometimes available.
+2. **Proved:** the additional logit velocity \(W\) can have both parities. Its even component can change the expected gain. However, a separate symmetry of the hidden fluctuation often makes that change zero.
+3. **Proved:** the curvature correction includes cross terms and, for a nonlinear parameter group, a mixed second-derivative term. Adding a variance term to the exact-tie answer is not a valid general rule.
+
+For a completely specified version of your attention example—second position, scores scaled by \(1/m\), no residual branch, and a sign step on the value matrix—I obtain
+\[
+\boxed{
+\lim_{m\to\infty}\mathbb E a_m=0,\qquad
+\lim_{m\to\infty}\mathbb E b_m
+=
+\frac{\eta^2\lambda_R^2}{\pi^2}
+\arctan\!\left(
+\frac{\lambda_R\sigma_v}{\sigma_q\sigma_k}
+\right).
+}
+\]
+Here the value-matrix step size is \(\eta_h=\eta/m\). The sufficient global Gaussian environment has dimension **two**.
+
+The zero limiting gain hides a positive finite-width gain:
+\[
+\boxed{
+\mathbb E a_m
+=
+\frac{\eta\lambda_R}{2\pi\sqrt m}
+\sqrt{\lambda_R^2\sigma_v^2+\sigma_q^2\sigma_k^2}
++\mathcal R_{a,m},
+}
+\]
+with an explicit \(O(m^{-1})\) bound on \(\mathcal R_{a,m}\) below.
+
+All results below are **proved under their displayed hypotheses**. There are no heuristic or numerical conclusions.
+
+---
+
+# 1. Conventions and elementary estimates
+
+Work conditionally on a positive-probability training-data event \(\mathcal A\). Expectations still include initialization randomness and the independent held-out draw. Its contribution to an unconditional engine rule is multiplied by \(\mathbb P(\mathcal A)\).
+
+I use
+\[
+W:=\dot f-\dot f_{\mathrm{lead}}
+\]
+for the additional **logit velocity** contributed by tied coordinates, including the minus sign and learning-rate multiplier in the update.
+
+The training loss is a sum over its \(N\) rows. Averaging it instead does not change the sign update.
+
+Assume \(K\ge2\). Write
+\[
+P=I_K-\frac1K11^\top,\qquad
+H_0=\frac PK,\qquad
+r_{0i}=\frac1K1-e_{y_i}.
+\]
+Then
+\[
+\|r_{0i}\|_2=\sqrt{1-\frac1K}\le1,
+\qquad
+\|H_0\|_{\mathrm{op}}=\frac1K.
+\]
+
+The step direction is evaluated at initialization and then held fixed:
+\[
+\theta(c)=\theta-c\,\eta_h S.
+\]
+Consequently,
+\[
+\dot f=-\eta_h R\,D_hx[S],
+\qquad
+\ddot f=\eta_h^2R\,D_h^2x[S,S].
+\]
+No derivative of the sign function is involved.
+
+## Lemma 1 — **Proved: global softmax bounds**
+
+For every \(z\in\mathbb R^K\),
+\[
+\|H(z)\|_{\mathrm{op}}\le\frac12,
+\tag{1.1}
+\]
+\[
+\|p(z)-p(0)\|_2\le\frac12\|z\|_2,
+\tag{1.2}
+\]
+\[
+\|H(z)-H_0\|_{\mathrm{op}}\le\frac32\|z\|_2,
+\tag{1.3}
+\]
+and
+\[
+\boxed{
+\|p(z)-p(0)-H_0z\|_2\le\frac12\|z\|_2^2.
+}
+\tag{1.4}
+\]
+
+### Proof
+
+The sum of absolute values in row \(k\) of
+\(H=\operatorname{diag}p-pp^\top\) is
+\[
+2p_k(1-p_k)\le\frac12.
+\]
+Since \(H\) is symmetric, the row-sum bound gives (1.1). Integrating \(Dp=H\) gives (1.2).
+
+Put \(\delta p=p(z)-p(0)\). Then
+\[
+H(z)-H_0
+=
+\operatorname{diag}(\delta p)
+-\delta p\,p(z)^\top
+-p(0)\delta p^\top.
+\]
+Both probability vectors have Euclidean norm at most \(1\), so
+\[
+\|H(z)-H_0\|_{\mathrm{op}}\le3\|\delta p\|_2.
+\]
+This proves (1.3).
+
+For (1.4), consider \(q(t)=p(tz)\). With
+\[
+\mu_t=\sum_kq_k(t)z_k,\qquad
+V_t=\sum_kq_k(t)(z_k-\mu_t)^2,
+\]
+direct differentiation gives
+\[
+q_k''(t)=q_k(t)\bigl((z_k-\mu_t)^2-V_t\bigr).
+\]
+Therefore
+\[
+\|q''(t)\|_2
+\le\|q''(t)\|_1
+\le2V_t
+=2z^\top H(tz)z
+\le\|z\|_2^2.
+\]
+Taylor’s integral remainder now gives
+\[
+\|q(1)-q(0)-q'(0)\|_2
+\le\int_0^1(1-t)\|q''(t)\|_2\,dt
+\le\frac12\|z\|_2^2.
+\]
+∎
+
+---
+
+# 2. The limit-only tie expansion
+
+## Theorem 2 — **Proved: exact finite-width decomposition and limiting sign**
+
+Fix a parameter coordinate \(e\). Let \(\gamma_m>0\) be a deterministic normalization for its ordinary leading gradient scale, and put
+\[
+\varepsilon_m=m^{-1/2},
+\qquad
+D_{i,e}^{(m)}=\gamma_m R_mJ_{i,e}^{(m)},
+\qquad
+F_i^{(m)}=\frac{f_i^{(m)}}{\varepsilon_m}.
+\]
+
+Define
+\[
+O_e^{(m)}
+=
+\frac1{\varepsilon_m}
+\sum_i r_{0i}^\top D_{i,e}^{(m)},
+\tag{2.1}
+\]
+and
+\[
+E_e^{(m)}
+=
+\sum_i(H_0F_i^{(m)})^\top D_{i,e}^{(m)}.
+\tag{2.2}
+\]
+
+Then, exactly,
+\[
+\boxed{
+\frac{\gamma_m g_e^{(m)}}{\varepsilon_m}
+=
+O_e^{(m)}+E_e^{(m)}+\rho_e^{(m)},
+}
+\tag{2.3}
+\]
+with
+\[
+\boxed{
+|\rho_e^{(m)}|
+\le
+\frac{\varepsilon_m}{2}
+\sum_i
+\|F_i^{(m)}\|_2^2\,
+\|D_{i,e}^{(m)}\|_2.
+}
+\tag{2.4}
+\]
+
+Suppose, jointly with every other variable needed for the update,
+\[
+\bigl(O_e^{(m)},F_i^{(m)},D_{i,e}^{(m)}\bigr)
+\Longrightarrow
+(O_e,F_i,A_{i,e}),
+\tag{2.5}
+\]
+and suppose the right-hand side of (2.4) tends to zero in probability. Define
+\[
+E_e=\sum_i(H_0F_i)^\top A_{i,e},
+\qquad
+T_e=O_e+E_e.
+\tag{2.6}
+\]
+
+If
+\[
+\mathbb P(T_e=0)=0,
+\tag{2.7}
+\]
+then
+\[
+\boxed{
+\operatorname{sgn}(g_e^{(m)})
+\Longrightarrow
+\operatorname{sgn}(T_e)
+}
+\tag{2.8}
+\]
+jointly with the variables in (2.5). Under a coupling giving convergence in probability in (2.5), the sign convergence is in probability.
+
+### Proof
+
+Apply (1.4) to each training row:
+\[
+p(f_i^{(m)})-e_{y_i}
+=
+r_{0i}+\varepsilon_mH_0F_i^{(m)}+\mathcal E_i^{(m)},
+\]
+where
+\[
+\|\mathcal E_i^{(m)}\|_2
+\le
+\frac{\varepsilon_m^2}{2}\|F_i^{(m)}\|_2^2.
+\]
+Substitute this into
+\[
+\gamma_mg_e^{(m)}
+=
+\sum_i
+\bigl(p(f_i^{(m)})-e_{y_i}\bigr)^\top
+D_{i,e}^{(m)}
+\]
+and divide by \(\varepsilon_m\). This proves (2.3)–(2.4).
+
+The joint convergence and vanishing remainder give
+\[
+\frac{\gamma_mg_e^{(m)}}{\varepsilon_m}
+\Longrightarrow T_e.
+\]
+Both normalizing factors are positive. The sign function is continuous away from zero, and (2.7) excludes its discontinuity set. This proves (2.8). ∎
+
+### How this matches the proposed feature expansion
+
+**Proved:** a sufficient, more explicit version of (2.5) is
+\[
+D_{i,e}^{(m)}
+=
+A_{i,e}+\varepsilon_m B_{i,e}+o_{\mathbb P}(\varepsilon_m),
+\tag{2.9}
+\]
+with
+\[
+\sum_i r_{0i}^\top A_{i,e}=0.
+\tag{2.10}
+\]
+Then
+\[
+\boxed{
+O_e=\sum_i r_{0i}^\top B_{i,e},
+\qquad
+E_e=\sum_i(H_0F_i)^\top A_{i,e}.
+}
+\tag{2.11}
+\]
+
+The \(B_{i,e}\) are the readout contractions of the first hidden/Jacobian fluctuations. Thus a hidden fluctuation \(Y\), even under readout reversal, normally appears in \(B_{i,e}\) multiplied or contracted with readout Gaussians.
+
+## Lemma 3 — **Proved: explicit sign-stability bound**
+
+Suppose, on a common coupling,
+\[
+\mathbb E\left|
+\frac{\gamma_mg_e^{(m)}}{\varepsilon_m}-T_e
+\right|
+\le\delta_m.
+\]
+For every \(t>0\),
+\[
+\boxed{
+\mathbb P\!\left(
+\operatorname{sgn}g_e^{(m)}\ne\operatorname{sgn}T_e
+\right)
+\le
+\mathbb P(|T_e|\le t)+\frac{\delta_m}{t}.
+}
+\tag{2.12}
+\]
+
+In particular, if
+\[
+\mathbb P(|T_e|\le t)\le A t^\alpha
+\quad(t>0),
+\qquad A>0,\ \alpha>0,
+\]
+then
+\[
+\boxed{
+\mathbb P(\text{sign mismatch})
+\le
+2A^{1/(1+\alpha)}
+\delta_m^{\alpha/(1+\alpha)}.
+}
+\tag{2.13}
+\]
+
+### Proof
+
+If \(|T_e|>t\) and the approximation error is less than \(t\), the sign cannot change. Apply a union bound and Markov’s inequality. For (2.13), choose
+\[
+t=(\delta_m/A)^{1/(1+\alpha)}.
+\]
+∎
+
+An explicit sufficient bound for \(\delta_m\) is available from (2.3). For example, suppose
+\[
+\|F_i^{(m)}\|_{L^4}\le M_{F,i},
+\qquad
+\|D_{i,e}^{(m)}\|_{L^2}\le M_{D,i}.
+\]
+Then
+\[
+\begin{aligned}
+\delta_m\le{}&
+\|O_e^{(m)}-O_e\|_{L^1}\\
+&+\frac1K\sum_i
+\left[
+\|F_i^{(m)}-F_i\|_{L^2}M_{D,i}
++
+\|F_i\|_{L^2}
+\|D_{i,e}^{(m)}-A_{i,e}\|_{L^2}
+\right]\\
+&+\frac{\varepsilon_m}{2}
+\sum_iM_{F,i}^2M_{D,i}.
+\end{aligned}
+\tag{2.14}
+\]
+This follows directly from Cauchy–Schwarz and (2.4).
+
+**Proved limitation:** if \(\mathbb P(T_e=0)>0\), these hypotheses do not determine the sign on that event. For example, the sequences \(+\varepsilon_m^2\), \(-\varepsilon_m^2\), and \((-1)^m\varepsilon_m^2\) all have zero coefficient at order \(\varepsilon_m\), but their signs have different behavior. A further expansion is required.
+
+---
+
+# 3. Parity is exact; unconditional Gaussianity is false
+
+Let \(\iota\) flip every entry of the readout and leave data and hidden parameters fixed.
+
+Because the readout is untied and used only at the output,
+\[
+F_i\circ\iota=-F_i,\qquad
+A_{i,e}\circ\iota=-A_{i,e},\qquad
+B_{i,e}\circ\iota=-B_{i,e}.
+\]
+Consequently,
+\[
+\boxed{
+O_e\circ\iota=-O_e,\qquad
+E_e\circ\iota=E_e.
+}
+\tag{3.1}
+\]
+
+## Counterexample 4 — **Proved: the two terms need not be Gaussian**
+
+Take independent standard normals \(U,F,Y\), with readout reversal
+\[
+\iota(U,F,Y)=(-U,-F,Y).
+\]
+Set
+\[
+E=UF,\qquad O=UY,\qquad T=U(F+Y).
+\]
+These have exactly the required parities.
+
+But
+\[
+\mathbb E E^2=1,\qquad \mathbb E E^4=9,
+\]
+whereas a centered Gaussian of variance \(1\) has fourth moment \(3\). The same holds for \(O\).
+
+Furthermore,
+\[
+\mathbb ET^2=2,\qquad
+\mathbb ET^4
+=
+\mathbb EU^4\,\mathbb E(F+Y)^4
+=3\cdot12=36.
+\]
+A centered Gaussian of variance \(2\) has fourth moment \(12\).
+
+Thus neither the individual parts nor their sum is generally Gaussian. Conditional on \(U=u\), however,
+\[
+E,O\mid U=u
+\]
+are independent \(N(0,u^2)\) variables.
+
+This is the structure that occurs in the attention example below.
+
+## Proposition 5 — **Proved: conditional linear-plus-quadratic representation**
+
+Suppose that, conditional on a hidden environment \(\mathcal H\), the required readout contractions admit
+\[
+A_{i,e}=L_i(\mathcal H)z,\qquad
+F_i=M_i(\mathcal H)z,\qquad
+B_{i,e}=N_i(\mathcal H)z,
+\]
+where \(z\sim N(0,I_d)\) is independent of \(\mathcal H\). Then
+\[
+\boxed{
+T_e=\ell_e(\mathcal H)^\top z
++z^\top Q_e(\mathcal H)z,
+}
+\tag{3.2}
+\]
+where
+\[
+\ell_e=\sum_iN_i^\top r_{0i},
+\qquad
+Q_e=\operatorname{Sym}
+\left(\sum_iL_i^\top H_0M_i\right).
+\tag{3.3}
+\]
+
+### Proof
+
+Substitute the three representations into (2.11). A scalar quadratic form only depends on the symmetric part of its matrix. ∎
+
+**Proved zero-atom criterion:** if, for almost every \(\mathcal H\),
+\[
+(\ell_e(\mathcal H),Q_e(\mathcal H))\ne(0,0),
+\]
+then \(\mathbb P(T_e=0)=0\).
+
+Indeed, a nonzero polynomial has a Lebesgue-null zero set. To prove that fact, induct on dimension: in one dimension there are finitely many roots; in higher dimension, write the polynomial in its last variable and apply the induction hypothesis to a nonzero coefficient, then apply Fubini. A nondegenerate Gaussian has a density.
+
+This criterion proves non-atomicity, but does not provide a universal bounded-density constant. Products of Gaussians can have an unbounded density at zero.
+
+---
+
+# 4. The corrected \(W\), expected gain, and curvature
+
+## Theorem 6 — **Proved: exact parity decomposition**
+
+Write
+\[
+S=\operatorname{sgn}(E+O)
+\]
+on tied coordinates, and define
+\[
+S_{\mathrm{even}}
+=
+\frac{S+S\circ\iota}{2},
+\qquad
+S_{\mathrm{odd}}
+=
+\frac{S-S\circ\iota}{2}.
+\]
+
+If \(\mathbb P(E+O=0)=0\), then, almost surely,
+\[
+\boxed{
+S_{\mathrm{even}}
+=
+\operatorname{sgn}(E)\,
+\mathbf1_{\{|E|>|O|\}},
+}
+\tag{4.1}
+\]
+\[
+\boxed{
+S_{\mathrm{odd}}
+=
+\operatorname{sgn}(O)\,
+\mathbf1_{\{|O|>|E|\}}.
+}
+\tag{4.2}
+\]
+
+### Proof
+
+Readout reversal gives
+\[
+S\circ\iota=\operatorname{sgn}(E-O).
+\]
+If \(|E|>|O|\), both \(E+O\) and \(E-O\) have the sign of \(E\). If \(|O|>|E|\), their signs are opposite, and \(E+O\) has the sign of \(O\).
+
+The boundary \(|E|=|O|\) is contained in
+\(\{E+O=0\}\cup\{E-O=0\}\). Both events have probability zero by readout symmetry. ∎
+
+Thus the two contributions compete **inside the sign**.
+
+## Theorem 7 — **Proved: gain and curvature corrections**
+
+Let \(S_0\) be the leading sign field on non-tied coordinates, set to zero on tied coordinates. It is readout-odd.
+
+For the relevant signed contractions, suppose the finite-width maps converge to a linear map \(\mathcal V\) and a symmetric bilinear map \(\mathcal Q\), with
+\[
+\mathcal V(s)=-\eta_hR\,D_hx[s],
+\qquad
+\mathcal Q(s,t)=\eta_h^2R\,D_h^2x[s,t]
+\]
+understood as their limiting contractions. Require the expectations below to exist.
+
+Define
+\[
+v_0=\mathcal V(S_0),
+\]
+\[
+W_{\mathrm{even}}=\mathcal V(S_{\mathrm{odd}}),
+\qquad
+W_{\mathrm{odd}}=\mathcal V(S_{\mathrm{even}}),
+\]
+and
+\[
+\boxed{
+W=W_{\mathrm{even}}+W_{\mathrm{odd}}.
+}
+\tag{4.3}
+\]
+
+Then
+\[
+\boxed{
+\Delta\mathbb Ea
+=
+-\mathbb E[r_0^\top W_{\mathrm{even}}],
+}
+\tag{4.4}
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+\Delta\mathbb Eb={}&
+2\mathbb E[v_0^\top H_0W_{\mathrm{even}}]\\
+&+\mathbb E[W_{\mathrm{even}}^\top H_0W_{\mathrm{even}}]
++\mathbb E[W_{\mathrm{odd}}^\top H_0W_{\mathrm{odd}}]\\
+&+2\mathbb E\!\left[
+r_0^\top
+\mathcal Q(S_0+S_{\mathrm{odd}},S_{\mathrm{even}})
+\right].
+\end{aligned}
+}
+\tag{4.5}
+\]
+
+The reference in these differences is the leading model that uses \(S_0\).
+
+### Proof
+
+For a fixed direction, both \(\mathcal V\) and \(\mathcal Q\) are readout-odd. Therefore:
+
+- \(v_0\) is even;
+- \(W_{\mathrm{even}}\) is even;
+- \(W_{\mathrm{odd}}\) is odd.
+
+Every integrable readout-odd scalar has expectation zero. This proves (4.4).
+
+Expand
+\[
+(v_0+W_{\mathrm{even}}+W_{\mathrm{odd}})^\top
+H_0
+(v_0+W_{\mathrm{even}}+W_{\mathrm{odd}}).
+\]
+The cross terms containing exactly one \(W_{\mathrm{odd}}\) are odd and integrate to zero.
+
+For acceleration, put
+\[
+U=S_0+S_{\mathrm{odd}},\qquad V=S_{\mathrm{even}}.
+\]
+Here \(U\) is odd and \(V\) is even. Consequently,
+\[
+\mathcal Q(U,U),\qquad \mathcal Q(V,V)
+\]
+are odd, while \(\mathcal Q(U,V)\) is even. Thus
+\[
+\mathbb E[r_0^\top\ddot f]
+=
+2\mathbb E[r_0^\top\mathcal Q(U,V)].
+\]
+The baseline acceleration has zero expectation because
+\(\mathcal Q(S_0,S_0)\) is odd. Subtracting the baseline proves (4.5). ∎
+
+### Consequences
+
+**Proved:** if the whole updated group is tied, \(S_0=v_0=0\), and
+\[
+\Delta\mathbb Eb
+=
+\mathbb E[W_{\mathrm{even}}^\top H_0W_{\mathrm{even}}]
++\mathbb E[W_{\mathrm{odd}}^\top H_0W_{\mathrm{odd}}]
++
+2\mathbb E[
+r_0^\top\mathcal Q(S_{\mathrm{odd}},S_{\mathrm{even}})
+].
+\tag{4.6}
+\]
+
+**Proved:** if the network output is affine in the trained group, then \(\mathcal Q=0\). For a wholly tied group, the increment over the zero-sign leading model is then nonnegative:
+\[
+\Delta\mathbb Eb
+=
+\frac1K\mathbb E\|PW\|_2^2\ge0.
+\tag{4.7}
+\]
+
+This is a statement about the zero-sign leading model. It does not imply that the limit-only-tie answer exceeds the answer obtained by pretending the tie were exact at finite width.
+
+## Proposition 8 — **Proved: an additional symmetry preserves the mean gain**
+
+Suppose there is a second probability-preserving involution \(\jmath\) which:
+
+- sends \(O\) to \(-O\);
+- leaves \(E,r_0,\mathcal V,S_0\) fixed.
+
+Then
+\[
+\boxed{\Delta\mathbb Ea=0.}
+\tag{4.8}
+\]
+
+If \(\jmath\) also leaves \(\mathcal Q\) fixed and the whole group is tied, then
+\[
+\boxed{
+\Delta\mathbb Eb
+=
+\mathbb E[W^\top H_0W].
+}
+\tag{4.9}
+\]
+
+### Proof
+
+By (4.1)–(4.2), \(S_{\mathrm{odd}}\) changes sign under \(\jmath\), while \(S_{\mathrm{even}}\) does not. Hence \(W_{\mathrm{even}}\) is \(\jmath\)-odd and its contribution to (4.4) vanishes.
+
+For a wholly tied group,
+\(\mathcal Q(S_{\mathrm{odd}},S_{\mathrm{even}})\) is also \(\jmath\)-odd, proving (4.9). ∎
+
+A common sufficient implementation is:
+\[
+Y\mid\{\text{all leading coefficient variables}\}
+\sim N(0,\Gamma),
+\]
+with \(O\) linear in \(Y\), and \(E,\mathcal V,\mathcal Q\) independent of \(Y\) under that conditioning. Then \(\jmath\) is \(Y\mapsto-Y\).
+
+**The distinction is important:** “\(W\) is no longer readout-odd” does not imply “the mean gain changes.”
+
+## Lemma 9 — **Proved: explicit passage to expected loss derivatives**
+
+Let \(v_m=\dot f_m\), \(q_m=\ddot f_m\), with proposed limits \(v,q\). Suppose
+\[
+\|f_m\|_{L^2}\le C_f\varepsilon_m,
+\quad
+\|v_m-v\|_{L^2}\le\delta_v,
+\quad
+\|q_m-q\|_{L^1}\le\delta_q,
+\]
+and
+\[
+\|v_m\|_{L^2}\le M_{v2},\quad
+\|v\|_{L^2}\le M_v,\quad
+\|v_m\|_{L^4}\le M_{v4},\quad
+\|q_m\|_{L^2}\le M_q.
+\]
+Then
+\[
+\boxed{
+\left|\mathbb Ea_m+\mathbb E[r_0^\top v]\right|
+\le
+\delta_v+\frac{C_fM_{v2}}2\varepsilon_m,
+}
+\tag{4.10}
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathbb Eb_m-\mathbb E[v^\top H_0v+r_0^\top q]
+\right|
+\le{}&
+\frac{\delta_v}{K}(M_{v2}+M_v)
++\frac{3C_fM_{v4}^2}{2}\varepsilon_m\\
+&+\delta_q+\frac{C_fM_q}{2}\varepsilon_m.
+\end{aligned}
+}
+\tag{4.11}
+\]
+
+### Proof
+
+For gain, split
+\[
+r(f_m)^\top v_m-r_0^\top v
+=
+r_0^\top(v_m-v)
++(r(f_m)-r_0)^\top v_m
+\]
+and use (1.2).
+
+For curvature, split the Hessian term into
+\[
+v_m^\top H_0v_m-v^\top H_0v
+\]
+and
+\[
+v_m^\top(H(f_m)-H_0)v_m.
+\]
+Their expected absolute values are bounded by
+\[
+\frac{\delta_v}{K}(M_{v2}+M_v)
+\]
+and
+\[
+\frac32\|f_m\|_{L^2}\|v_m\|_{L^4}^2,
+\]
+respectively. Apply the same residual decomposition to the acceleration term. ∎
+
+A marginal sign limit alone does not establish these contraction and moment hypotheses for a growing parameter group. They are genuine architecture-specific obligations.
+
+---
+
+# 5. What the Gaussian environment contains
+
+## Theorem 10 — **Proved: joint hidden-fluctuation/readout law**
+
+Let \(\mathcal H_m\) contain all hidden parameters and data. Let
+\[
+v_{1,m},\ldots,v_{q,m}\in\mathbb R^m
+\]
+be \(\mathcal H_m\)-measurable directions, and define
+\[
+L_{ka,m}
+=
+\frac{\lambda_R}{\sqrt m}
+\sum_{\alpha=1}^m Z_{k\alpha}v_{a,m,\alpha},
+\]
+\[
+Q_{ab,m}
+=
+\frac1m\langle v_{a,m},v_{b,m}\rangle.
+\]
+
+Exactly at finite width,
+\[
+\boxed{
+L_m\mid\mathcal H_m
+\sim N(0,\lambda_R^2I_K\otimes Q_m).
+}
+\tag{5.1}
+\]
+
+Suppose \(Y_m\) is \(\mathcal H_m\)-measurable and
+\[
+Y_m\Longrightarrow Y,\qquad Q_m\to Q
+\]
+in probability, with deterministic \(Q\). Then
+\[
+\boxed{
+(Y_m,L_m)\Longrightarrow
+\left(Y,\lambda_R(I_K\otimes Q^{1/2})G\right),
+}
+\tag{5.2}
+\]
+where \(G\) is independent of \(Y\).
+
+In particular, if
+\[
+Y\sim N(\beta,\Gamma),
+\]
+then the joint law is Gaussian with mean \((\beta,0)\) and covariance
+\[
+\boxed{
+\begin{pmatrix}
+\Gamma&0\\
+0&\lambda_R^2I_K\otimes Q
+\end{pmatrix}.
+}
+\tag{5.3}
+\]
+
+### Proof
+
+Conditional on \(\mathcal H_m\), every linear combination of the \(L_{ka,m}\) is a fixed linear combination of independent standard normals. Computing its covariance proves (5.1).
+
+For vectors \(s,t\),
+\[
+\mathbb E e^{is^\top Y_m+it^\top L_m}
+=
+\mathbb E\left[
+e^{is^\top Y_m}
+\exp\!\left(
+-\frac{\lambda_R^2}{2}
+t^\top(I_K\otimes Q_m)t
+\right)
+\right].
+\]
+The exponential factor is bounded by \(1\) and converges in probability, hence in \(L^1\), to its deterministic counterpart with \(Q\). The characteristic function therefore converges to
+\[
+\mathbb E e^{is^\top Y}
+\exp\!\left(
+-\frac{\lambda_R^2}{2}t^\top(I_K\otimes Q)t
+\right),
+\]
+proving (5.2)–(5.3).
+
+Moreover, replacing \(Q_m\) by \(Q\) contributes at most
+\[
+\boxed{
+\frac{\lambda_R^2}{2}\|t\|_2^2
+\mathbb E\|Q_m-Q\|_{\mathrm{op}}
+}
+\tag{5.4}
+\]
+to this characteristic-function comparison, since \(e^{-u}\) is \(1\)-Lipschitz for \(u\ge0\). ∎
+
+For training-logit fluctuations, take \(v_{a,m}=x_a^{(m)}\), so \(L_m=\sqrt m\,f_m\).
+
+To compute the sign, \(W\), and acceleration, the certificate must additionally include the relevant normalized Jacobian directions, Hessian contractions, and local coefficient variables.
+
+**Proved qualification:** if \(Q_m\) converges to a random matrix, the resulting law is generally a conditional Gaussian mixture. Independence from \(Y\) and unconditional Gaussianity no longer follow.
+
+## Corollary 11 — **Proved: Gaussian dimension**
+
+Under (5.3), the number of independent standard normals needed for a linear Gaussian representation is
+\[
+\operatorname{rank}\Gamma+K\operatorname{rank}Q.
+\tag{5.5}
+\]
+
+If only class contrasts are needed, the readout covariance is
+\(\lambda_R^2P\otimes Q\), and the dimension becomes
+\[
+\boxed{
+d_{\mathrm{global}}
+=
+\operatorname{rank}\Gamma
++(K-1)\operatorname{rank}Q.
+}
+\tag{5.6}
+\]
+
+### Proof
+
+A positive-semidefinite covariance matrix \(C\) of rank \(r\) has a factorization \(C=AA^\top\) with \(r\) columns, giving the representation \(AG\), \(G\sim N(0,I_r)\).
+
+Conversely, a linear image of \(d\) independent normals has covariance rank at most \(d\). Apply this to the block diagonal covariance and use
+\[
+\operatorname{rank}(P\otimes Q)
+=(K-1)\operatorname{rank}Q.
+\]
+∎
+
+Local Gaussian coefficient variables must also be included unless they have already been integrated out. Their dimension is the rank of the **full joint primitive covariance**, including cross-covariances.
+
+There is no graph-independent numerical dimension determined just by \(N,K\), depth, and sequence length.
+
+## Proposition 12 — **Proved: which fluctuation covariance is required**
+
+Suppose an exchangeable array \(A_{m,\alpha}\in\mathbb R^q\) generates
+\[
+M_m=\frac1m\sum_{\alpha=1}^m A_{m,\alpha}.
+\]
+Then, exactly,
+\[
+\boxed{
+m\,\operatorname{Cov}(M_{m,a},M_{m,b})
+=
+\operatorname{Cov}(A_{m,1,a},A_{m,1,b})
++
+(m-1)\operatorname{Cov}(A_{m,1,a},A_{m,2,b}).
+}
+\tag{5.7}
+\]
+
+### Proof
+
+Expand the covariance of the double sum. There are \(m\) diagonal terms and \(m(m-1)\) off-diagonal terms. Exchangeability identifies the terms within each class. ∎
+
+Thus the fluctuation covariance
+\[
+\Gamma_{ab}
+=
+\lim_m m\,\operatorname{Cov}(M_{m,a},M_{m,b})
+\tag{5.8}
+\]
+requires the order-\(1/m\) correlations between distinct coordinates. Ordinary limiting single-coordinate TP covariances do not determine it.
+
+### Counterexample
+
+Let \(\xi_j\) be independent standard normals and
+\[
+\overline\xi_m=\frac1m\sum_j\xi_j,\qquad
+X_{m,j}=\xi_j+\overline\xi_m.
+\]
+Both \(\xi_j\) and \(X_{m,j}\) have limiting single-coordinate law \(N(0,1)\). Any fixed set of distinct \(X_{m,j}\) also converges to independent standard normals.
+
+Nevertheless,
+\[
+\sqrt m\,\frac1m\sum_jX_{m,j}
+=
+2\sqrt m\,\overline\xi_m
+\sim N(0,4),
+\]
+whereas the corresponding fluctuation for \(\xi_j\) is \(N(0,1)\).
+
+This proves that substituting the ordinary TP coordinate covariance for \(\Gamma\) is incorrect.
+
+The relevant source distinction is precise: TP3’s Theorem 2.10 supplies an empirical law of large numbers; TP IVb’s Theorem 2.6.10 supplies scalar convergence and a \(\widetilde O(m^{-1/2})\) control under its hypotheses. Neither statement identifies the normalized fluctuation distribution required here. TP IVb also explicitly discusses relaxing its regularity assumptions to sign as a prospective extension in Remark 2.8.4. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+## Proposition 13 — **Proved: a complete second-order rule for smooth functions of iid means**
+
+A useful certifiable special case is
+\[
+M_m=\frac1m\sum_j\phi(\xi_j),
+\qquad
+\mu=\mathbb E\phi(\xi_1),
+\qquad
+\Gamma=\operatorname{Cov}(\phi(\xi_1)),
+\]
+with iid \(\xi_j\) and
+\[
+M_3=\mathbb E\|\phi(\xi_1)-\mu\|_2^3<\infty.
+\]
+
+For \(q_t=t^\top\Gamma t\),
+\[
+\boxed{
+\left|
+\mathbb E e^{it^\top\sqrt m(M_m-\mu)}
+-e^{-q_t/2}
+\right|
+\le
+\frac{\|t\|_2^3M_3}{6\sqrt m}
++\frac{q_t^2}{8m}.
+}
+\tag{5.9}
+\]
+
+If \(T:\mathbb R^q\to\mathbb R^d\) is \(C^2\) and
+\[
+\sup_z\|D^2T(z)\|_{\mathrm{bilinear}}\le L,
+\]
+then
+\[
+\boxed{
+\mathbb E\left\|
+\sqrt m[T(M_m)-T(\mu)]
+-DT(\mu)\sqrt m(M_m-\mu)
+\right\|_2
+\le
+\frac{L\,\operatorname{tr}\Gamma}{2\sqrt m}.
+}
+\tag{5.10}
+\]
+Consequently,
+\[
+\sqrt m[T(M_m)-T(\mu)]
+\Longrightarrow
+N\!\left(0,DT(\mu)\Gamma DT(\mu)^\top\right).
+\tag{5.11}
+\]
+
+### Proof
+
+Let \(V=\phi(\xi_1)-\mu\). Taylor’s remainder for \(e^{ix}\) gives
+\[
+\left|
+\mathbb E e^{it^\top V/\sqrt m}
+-\left(1-\frac{q_t}{2m}\right)
+\right|
+\le\frac{\|t\|_2^3M_3}{6m^{3/2}}.
+\]
+Also,
+\[
+\left|
+e^{-q_t/(2m)}
+-\left(1-\frac{q_t}{2m}\right)
+\right|
+\le\frac{q_t^2}{8m^2}.
+\]
+Both the characteristic function and \(e^{-q_t/(2m)}\) have modulus at most \(1\). The identity for the difference of their \(m\)-th powers therefore proves (5.9).
+
+Taylor’s integral remainder gives
+\[
+\|T(\mu+\delta)-T(\mu)-DT(\mu)\delta\|_2
+\le\frac L2\|\delta\|_2^2.
+\]
+Since
+\[
+\mathbb E\|M_m-\mu\|_2^2=\frac{\operatorname{tr}\Gamma}{m},
+\]
+this proves (5.10). Equation (5.9), characteristic-function convergence, and (5.10) prove (5.11). ∎
+
+For a reused-matrix TP, an architecture-specific fluctuation theorem must supply the joint primitive covariance and justify the Gaussian limit. The ordinary master theorem cannot replace that step.
+
+---
+
+# 6. A genuine nonzero-gain counterexample
+
+## Example 14 — **Proved: mean gain can change under the stated broad hypotheses**
+
+This example uses a \(\sqrt m\)-normalized hidden pooling register. It satisfies the stated Gaussian initialization and output-readout conditions, but is not being claimed as an ordinary unamplified transformer.
+
+Let
+\[
+\theta_j,\xi_j,Z_{1j},Z_{2j}\stackrel{\mathrm{iid}}{\sim}N(0,1),
+\]
+\[
+Y_m=\frac1{\sqrt m}\sum_j\xi_j,\qquad
+D_j=Z_{1j}-Z_{2j},\qquad
+R=\frac{\lambda}{m}Z.
+\]
+Train only the width-indexed vector \(\theta\), with step size \(\eta>0\).
+
+Define three input types through
+\[
+t_A=1-\frac{Y_m}{\sqrt m},\qquad
+t_B=1+\frac{Y_m}{\sqrt m},\qquad
+t_H=Y_m,
+\]
+and
+\[
+x_{i,j}=t_i\theta_j.
+\]
+Use training rows \(A\) with label \(1\) and \(B\) with label \(2\).
+
+Set
+\[
+t_m=\frac{\lambda}{m}\sum_jD_j\theta_j
+=\frac{F_m}{\sqrt m}.
+\]
+Then
+\[
+g_j=\frac{\lambda D_j}{m}C_m,
+\]
+where
+\[
+C_m=t_A(\sigma(t_At_m)-1)+t_B\sigma(t_Bt_m),
+\qquad
+\sigma(t)=\frac1{1+e^{-t}}.
+\]
+
+The zero-logit-residual gradient is exactly
+\[
+G_j=\frac{\lambda D_jY_m}{m\sqrt m}.
+\]
+It is nonzero almost surely at finite width, while its ordinary \(m\)-normalized limit is zero.
+
+Put \(\varepsilon=m^{-1/2}\). Direct expansion gives
+\[
+\frac{C_m}{\varepsilon}
+=
+Y_m+\frac{F_m}{2}+\rho_m,
+\]
+with
+\[
+\boxed{
+|\rho_m|
+\le
+\varepsilon^2
+\left[
+\frac{|F_m|Y_m^2}{2}
++
+\frac{|F_m|^3}{24}
+\left(1+6\varepsilon^2Y_m^2+\varepsilon^4Y_m^4\right)
+\right].
+}
+\tag{6.1}
+\]
+
+To verify (6.1), use
+\[
+\sigma(t)=\frac{1+\tanh(t/2)}2,\qquad
+|\tanh u-u|\le\frac{|u|^3}{3}.
+\]
+The linear terms give
+\[
+\varepsilon Y_m+\frac{\varepsilon F_m}{2}
++\frac{\varepsilon^3F_mY_m^2}{2},
+\]
+and the cubic remainders give the second term in (6.1).
+
+Conditional on \(D\),
+\[
+F_m\sim N\!\left(0,\frac{\lambda^2}{m}\sum_jD_j^2\right).
+\]
+Therefore
+\[
+(Y_m,F_m)\Longrightarrow(Y,F),
+\quad
+Y\sim N(0,1),\quad F\sim N(0,2\lambda^2),\quad Y\perp F.
+\]
+The moments in (6.1) are uniformly bounded. For example, for every integer \(r\ge1\),
+\[
+\mathbb E|F_m|^{2r}
+\le
+\lambda^{2r}2^r\bigl((2r-1)!!\bigr)^2.
+\]
+This follows by conditioning on \(D\) and applying Jensen to the empirical mean of \(D_j^2\).
+
+Thus the limiting sign is
+\[
+S_j=\operatorname{sgn}(D_j)\operatorname{sgn}(X),
+\qquad
+X=Y+F/2.
+\]
+The two gradient terms are \(D_jY\), odd under readout reversal, and \(D_jF/2\), even.
+
+For held-out type \(H\), the limiting velocity is
+\[
+W_H
+=
+-\frac{\eta\lambda}{\sqrt\pi}
+Y\operatorname{sgn}(X)(1,-1).
+\tag{6.2}
+\]
+Indeed,
+\[
+\mathbb E[Z_1\operatorname{sgn}(D)]
+=\frac12\mathbb E|D|
+=\frac1{\sqrt\pi},
+\]
+and the class-2 expectation is its negative. The corresponding empirical means converge in \(L^2\).
+
+Let
+\[
+s^2=\operatorname{Var}X=1+\lambda^2/2.
+\]
+Gaussian regression gives
+\[
+\mathbb E[Y\mid X]=X/s^2,
+\]
+so
+\[
+\mathbb E[Y\operatorname{sgn}(X)]
+=\frac{\sqrt{2/\pi}}s.
+\]
+For held-out label \(1\),
+\[
+\boxed{
+\mathbb Ea_H
+=
+-\frac{\eta\lambda\sqrt2}
+{\pi\sqrt{1+\lambda^2/2}}
+\ne0.
+}
+\tag{6.3}
+\]
+
+The features are linear in \(\theta\), so \(\ddot f=0\), and
+\[
+\boxed{
+\mathbb Eb_H=\frac{\eta^2\lambda^2}{\pi}.
+}
+\tag{6.4}
+\]
+
+These expectation limits are justified by uniform moments. For instance, the held-out contrast velocity has fourth moment at most
+\(36\eta^4\lambda^4\), while its initial contrast has second moment \(2\lambda^2/m\).
+
+To use the same finite law for training and held-out data, assign probabilities
+\[
+\mathbb P(A,1)=\frac14,\qquad
+\mathbb P(B,2)=\frac14,\qquad
+\mathbb P(H,1)=\frac12,
+\]
+and condition the ordered training batch on \((A,1),(B,2)\), an event of probability \(1/16\).
+
+The \(A,B\) held-out mean gains are zero by symmetry. The conditional expected held-out gain is therefore
+\[
+\boxed{
+-\frac{\eta\lambda}
+{\sqrt2\,\pi\sqrt{1+\lambda^2/2}}.
+}
+\tag{6.5}
+\]
+
+This proves that unchanged mean gain needs an additional hypothesis. The \(Y\mapsto-Y\) symmetry from Proposition 8 fails here because the held-out tangent itself contains \(Y\).
+
+---
+
+# 7. Worked causal-attention example
+
+## 7.1 Model specification
+
+Everything in this section is **proved**.
+
+“Position \(1\)” is taken to mean the **second position under zero-based indexing**. At the first position of a causal sequence, AB sees only A and BA sees only B; their value inputs generally do not tie.
+
+Let \(m\ge2\) be even and define
+\[
+e_A=\sqrt2(1,\ldots,1,0,\ldots,0),\qquad
+e_B=\sqrt2(0,\ldots,0,1,\ldots,1),
+\]
+with nonzero blocks of length \(m/2\). Thus
+\[
+\|e_A\|^2=\|e_B\|^2=m,\qquad e_A^\top e_B=0.
+\]
+Put
+\[
+s=\frac{e_A+e_B}{2}=\frac1{\sqrt2}1,
+\qquad
+d=\frac{e_A-e_B}{2}.
+\]
+Hence
+\[
+\|s\|^2=\|d\|^2=m/2,\qquad s^\top d=0.
+\]
+
+Initialize independent matrices
+\[
+(W_Q)_{ij}\sim N(0,\sigma_q^2/m),\quad
+(W_K)_{ij}\sim N(0,\sigma_k^2/m),\quad
+(W_V)_{ij}\sim N(0,\sigma_v^2/m),
+\]
+and
+\[
+R_{kj}=\frac{\lambda}{m}Z_{kj},\qquad k=1,2,
+\]
+where \(\lambda=\lambda_R>0\). Assume all three \(\sigma\)'s and \(\eta\) are positive.
+
+Use attention scores
+\[
+\operatorname{score}(u,v)
+=\frac{(W_Qu)^\top(W_Kv)}m.
+\tag{7.1}
+\]
+This \(1/m\) normalization makes attention uniform in the limit. A single head with the usual \(1/\sqrt m\) score normalization would not have that property in this model.
+
+There is no residual branch. Train only \(W_V\):
+\[
+\dot W_{V,jb}
+=
+-\frac{\eta}{m}\operatorname{sgn}(g_{jb}).
+\tag{7.2}
+\]
+
+The data law is uniform on
+\[
+(\mathrm{AB},1),\qquad(\mathrm{BA},2),
+\]
+with loss at the second position. Condition a two-row training batch on containing one of each, an event of probability \(1/2\). Draw the held-out example independently from the same law.
+
+## 7.2 Exact finite-width equations
+
+Define
+\[
+q_A=W_Qe_A,\quad q_B=W_Qe_B,
+\qquad
+k_A=W_Ke_A,\quad k_B=W_Ke_B,
+\]
+\[
+\ell_A=\frac{q_A^\top(k_A-k_B)}m,\qquad
+\ell_B=\frac{q_B^\top(k_A-k_B)}m,
+\]
+and
+\[
+\alpha=\tanh(\ell_B/2),\qquad
+\beta=\tanh(\ell_A/2).
+\]
+The value inputs are exactly
+\[
+u_1=s+\alpha d\quad\text{for AB},
+\qquad
+u_2=s+\beta d\quad\text{for BA}.
+\tag{7.3}
+\]
+
+Let
+\[
+D_j=Z_{1j}-Z_{2j},
+\]
+\[
+t_s=\frac{\lambda}{m}\sum_jD_j(W_Vs)_j,\qquad
+t_d=\frac{\lambda}{m}\sum_jD_j(W_Vd)_j.
+\]
+The two logit contrasts are
+\[
+t_1=t_s+\alpha t_d,\qquad
+t_2=t_s+\beta t_d.
+\]
+
+Set \(p_i=\sigma(t_i)\) and
+\[
+C_s=p_1+p_2-1,
+\qquad
+C_d=\alpha(p_1-1)+\beta p_2.
+\tag{7.4}
+\]
+Then the gradient of the summed training loss is
+\[
+\boxed{
+g_{jb}
+=
+\frac{\lambda D_j}{m}(C_ss_b+C_dd_b).
+}
+\tag{7.5}
+\]
+For a column in the first or second half,
+\[
+\boxed{
+g_{j,\pm}
+=
+\frac{\lambda D_j}{m\sqrt2}(C_s\pm C_d).
+}
+\tag{7.6}
+\]
+
+### Proof
+
+For binary contrast \(t=f_1-f_2\), the derivatives of cross-entropy are
+\(\sigma(t)-1\) for label 1 and \(\sigma(t)\) for label 2. Also,
+\[
+\frac{\partial t_i}{\partial W_{V,jb}}
+=\frac{\lambda D_j}{m}(u_i)_b.
+\]
+Adding the two loss gradients and collecting the coefficients of \(s_b,d_b\) proves (7.5)–(7.6). ∎
+
+The zero-logit-residual gradient is
+\[
+\boxed{
+g^{(0)}_{jb}
+=
+\frac{\lambda D_j}{2m}(\beta-\alpha)d_b.
+}
+\tag{7.7}
+\]
+Since \(\alpha,\beta\to0\), the leading feature/Jacobian combination cancels. At finite width, \(\beta-\alpha\ne0\) almost surely, so this is a genuine limit-only tie.
+
+## 7.3 The two-dimensional Gaussian environment
+
+Write
+\[
+v=\lambda\sigma_v,\qquad q=\sigma_q\sigma_k,
+\]
+and define
+\[
+F_m=\sqrt m\,t_s,
+\qquad
+Y_m=\frac{\sqrt m}{2}(\ell_A-\ell_B).
+\tag{7.8}
+\]
+
+There is a coupling with independent standard normals \(U,V\) such that
+\[
+F_m=v\sqrt{S_D}\,U,\qquad
+Y_m=q\sqrt{S_K}\,V,
+\tag{7.9}
+\]
+where \(S_D,S_K\) are independent copies of \(\chi_m^2/m\). Moreover, \(U,V\) are independent of the local readout variables \(D_j\).
+
+Consequently,
+\[
+\boxed{
+F=vU,\qquad Y=qV,
+\qquad
+F\perp Y.
+}
+\tag{7.10}
+\]
+
+### Proof
+
+Conditional on \(D\), the entries of \(W_Vs\) are independent
+\(N(0,\sigma_v^2/2)\). Therefore
+\[
+F_m\mid D
+\sim
+N\!\left(0,\frac{\lambda^2\sigma_v^2}{2m}\|D\|^2\right).
+\]
+Take
+\[
+S_D=\frac{\|D\|^2}{2m}.
+\]
+The standardized Gaussian projection is independent of \(D\), proving the first representation.
+
+Similarly, conditional on \(\delta k=k_A-k_B\),
+\[
+Y_m
+=
+\frac{(q_A-q_B)^\top\delta k}{2\sqrt m}
+\sim
+N\!\left(0,\frac{\sigma_q^2}{2m}\|\delta k\|^2\right).
+\]
+Take
+\[
+S_K=\frac{\|\delta k\|^2}{2\sigma_k^2m}.
+\]
+The standardized projection is independent of \(\delta k\). Independence of query/key matrices from value/readout matrices proves the remaining assertions. ∎
+
+The unreduced primitive vector can be taken as
+\[
+(L_A,L_B,\mathfrak F_1,\mathfrak F_2),
+\]
+where
+\[
+L_A=\lim\sqrt m\,\ell_A,\quad
+L_B=\lim\sqrt m\,\ell_B,\quad
+\mathfrak F_k=\lim\sqrt m\,(RW_Vs)_k.
+\]
+Its Gaussian covariance is
+\[
+\boxed{
+\operatorname{diag}
+\left(2q^2,\,2q^2,\,v^2/2,\,v^2/2\right).
+}
+\tag{7.11}
+\]
+
+To verify (7.11), the score summands at a width coordinate are
+\[
+(q_{A,j}\delta k_j,\ q_{B,j}\delta k_j).
+\]
+They have variances \(2q^2\), cross-covariance zero, and are iid over \(j\). The readout summands are
+\(\lambda Z_{k,j}(W_Vs)_j\), with variances \(v^2/2\) and zero cross-covariance. The two blocks are independent. Proposition 13 gives the joint Gaussian limit.
+
+Only the contrasts
+\[
+Y=(L_A-L_B)/2,\qquad
+F=\mathfrak F_1-\mathfrak F_2
+\]
+are needed. Thus:
+
+- **global environment for the loss derivatives:** dimension \(2\);
+- **one gradient coordinate, retaining its local readout factor:** dimension \(3\), namely \((F,Y,D_j)\);
+- **unreduced global Gaussian vector:** dimension \(4\).
+
+## 7.4 Limiting sign
+
+The normalized gradient limit is
+\[
+\boxed{
+m^{3/2}g_{j,\pm}
+\Longrightarrow
+\frac{\lambda}{2\sqrt2}D_j(F\pm Y).
+}
+\tag{7.12}
+\]
+Hence
+\[
+\boxed{
+S_{j,\pm}
+=
+\operatorname{sgn}(D_j)\operatorname{sgn}(F\pm Y).
+}
+\tag{7.13}
+\]
+
+The quantitative proof of (7.12) appears in §8; in particular,
+\[
+2\sqrt m(C_s\pm C_d)\to F\pm Y
+\]
+with an explicit \(L^1\) error.
+
+Under readout reversal,
+\[
+D_j\mapsto-D_j,\qquad F\mapsto-F,\qquad Y\mapsto Y.
+\]
+Thus \(D_jF\) is even and \(D_jY\) is odd.
+
+Neither is Gaussian unconditionally. For instance,
+\[
+\mathbb E(D_jF)^2=2v^2,\qquad
+\mathbb E(D_jF)^4=36v^4,
+\]
+rather than the Gaussian fourth moment \(12v^4\).
+
+The literal feature-coordinate fluctuation also need not be Gaussian:
+\[
+\sqrt m\,(W_Vu_1-W_Vu_2)_j
+\Longrightarrow
+-Y(W_Vd)_j.
+\tag{7.14}
+\]
+The right-hand side is a product of independent Gaussians. The Gaussian primitive is the attention-score fluctuation \(Y\).
+
+## 7.5 Corrected \(W\)
+
+Define
+\[
+A=\frac{\operatorname{sgn}(F+Y)+\operatorname{sgn}(F-Y)}2,
+\]
+\[
+B=\frac{\operatorname{sgn}(F+Y)-\operatorname{sgn}(F-Y)}2.
+\]
+Almost surely,
+\[
+\boxed{
+A=\operatorname{sgn}(F)\mathbf1_{\{|F|>|Y|\}},
+\qquad
+B=\operatorname{sgn}(Y)\mathbf1_{\{|Y|>|F|\}}.
+}
+\tag{7.15}
+\]
+In particular,
+\[
+AB=0,\qquad A^2+B^2=1.
+\tag{7.16}
+\]
+
+For a held-out value input with limit \(s+\gamma d\), \(-1\le\gamma\le1\),
+\[
+\boxed{
+W=\dot f
+=
+-\frac{\eta\lambda}{\sqrt{2\pi}}
+(A+\gamma B)(1,-1).
+}
+\tag{7.17}
+\]
+Also,
+\[
+\boxed{\ddot f=0}
+\tag{7.18}
+\]
+at every finite width.
+
+### Proof
+
+Let
+\[
+U_{m,\pm}=\operatorname{sgn}(C_s\pm C_d),
+\qquad
+A_m=(U_{m,+}+U_{m,-})/2,
+\quad
+B_m=(U_{m,+}-U_{m,-})/2.
+\]
+For an exact held-out input \(s+\gamma_md\), the value-feature velocity is
+\[
+\dot h_j
+=
+-\frac{\eta}{\sqrt2}
+\operatorname{sgn}(D_j)(A_m+\gamma_mB_m).
+\]
+Therefore
+\[
+\dot f_k
+=
+-\frac{\eta\lambda}{\sqrt2}
+\left(\frac1m\sum_jZ_{kj}\operatorname{sgn}(D_j)\right)
+(A_m+\gamma_mB_m).
+\]
+The empirical mean converges in \(L^2\) to \(1/\sqrt\pi\) for class 1 and its negative for class 2. Sign convergence then proves (7.17).
+
+Only \(W_V\) is updated, and the output is linear in \(W_V\). Hence (7.18). ∎
+
+Here \(A\) is readout-odd and \(B\) is readout-even. Thus
+\[
+W_{\mathrm{odd}}
+=
+-\frac{\eta\lambda}{\sqrt{2\pi}}A(1,-1),
+\]
+\[
+W_{\mathrm{even}}
+=
+-\frac{\eta\lambda}{\sqrt{2\pi}}\gamma B(1,-1).
+\tag{7.19}
+\]
+
+For the requested held-out AB/BA examples, \(\gamma=0\). Their \(W\) remains odd. For held-out AA/BB or a first-position A/B evaluation, \(\gamma=\pm1\), and \(W\) has both parities.
+
+## 7.6 Gain and curvature
+
+Because the centered independent pair \((F,Y)\) is invariant under either coordinate sign flip,
+\[
+\mathbb EA=\mathbb EB=0.
+\]
+Thus, for any fixed held-out label and fixed \(\gamma\),
+\[
+\boxed{\mathbb Ea=0.}
+\tag{7.20}
+\]
+
+Let
+\[
+P_F=\mathbb P(|F|>|Y|),\qquad P_Y=1-P_F.
+\]
+Then
+\[
+\boxed{
+P_F=\frac2\pi\arctan(v/q),
+\qquad
+P_Y=\frac2\pi\arctan(q/v).
+}
+\tag{7.21}
+\]
+
+### Proof of (7.21)
+
+Write \(F=vU,Y=qV\) with independent standard normals. The angle of \((U,V)\) is uniform on \([0,2\pi)\). The region
+\[
+v|U|>q|V|
+\]
+has angular measure \(4\arctan(v/q)\). Divide by \(2\pi\). ∎
+
+The contrast velocity is
+\[
+\dot t
+=
+-\eta\lambda\sqrt{\frac2\pi}(A+\gamma B).
+\]
+Binary cross-entropy has contrast Hessian \(1/4\) at zero. Using (7.16) and \(\ddot t=0\),
+\[
+\boxed{
+\mathbb Eb
+=
+\frac{\eta^2\lambda^2}{2\pi}
+\left(P_F+\gamma^2P_Y\right).
+}
+\tag{7.22}
+\]
+
+For the independent held-out AB/BA law, \(\gamma=0\), so
+\[
+\boxed{
+\mathbb Ea=0,\qquad
+\mathbb Eb
+=
+\frac{\eta^2\lambda^2}{\pi^2}
+\arctan\!\left(\frac{\lambda\sigma_v}{\sigma_q\sigma_k}\right).
+}
+\tag{7.23}
+\]
+
+### Comparison with an exact finite-width tie
+
+If attention is forced to be exactly uniform at every width, then \(Y=0\), \(A=\operatorname{sgn}F\), and \(B=0\). Its curvature is
+\[
+b_{\mathrm{exact\ tie}}=\frac{\eta^2\lambda^2}{2\pi}.
+\]
+Therefore, for held-out AB/BA,
+\[
+\boxed{
+b_{\mathrm{limit\ tie}}-b_{\mathrm{exact\ tie}}
+=
+-\frac{\eta^2\lambda^2}{2\pi}P_Y<0.
+}
+\tag{7.24}
+\]
+
+For example, if \(v=q\), the limit-only-tie curvature is exactly half the exact-tie curvature.
+
+Relative to the leading model that sets the tied signs to zero, the increment is instead the positive quantity (7.23). These are different comparisons.
+
+---
+
+# 8. Explicit finite-width bounds for the attention example
+
+The following bounds hold for every even \(m\ge2\). They also justify all expectation limits used above.
+
+Define
+\[
+s_0=\sqrt{v^2+q^2},
+\]
+\[
+\boxed{
+C_0
+=
+v^2+q^2+\left(1+\frac1{\sqrt2}\right)qv
++\sqrt2(v+q),
+}
+\tag{8.1}
+\]
+\[
+\boxed{
+D_0
+=
+2\sqrt{\frac{\sqrt{2/\pi}}{s_0}C_0},
+\qquad
+T_0=\frac2{\sqrt\pi},
+\qquad
+u_0=\sqrt{2-\frac4\pi}.
+}
+\tag{8.2}
+\]
+
+## 8.1 **Proved: coefficient and sign errors**
+
+Put
+\[
+X_{m,\pm}=2\sqrt m(C_s\pm C_d).
+\]
+Then
+\[
+\boxed{
+\mathbb E|X_{m,\pm}-(F\pm Y)|
+\le\frac{C_0}{\sqrt m},
+}
+\tag{8.3}
+\]
+and
+\[
+\boxed{
+\mathbb P\!\left(
+\operatorname{sgn}X_{m,\pm}
+\ne\operatorname{sgn}(F\pm Y)
+\right)
+\le D_0m^{-1/4}.
+}
+\tag{8.4}
+\]
+
+### Proof of the coefficient bound
+
+The elementary inequalities used are
+\[
+|\sigma(t)-1/2|\le|t|/4,
+\qquad
+|\sigma(t)-1/2-t/4|\le t^2/8,
+\tag{8.5}
+\]
+\[
+|\tanh x|\le|x|,
+\qquad
+|\tanh x-x|\le x^2.
+\tag{8.6}
+\]
+They follow from
+\[
+|\sigma'|\le1/4,\quad |\sigma''|\le1/4,\quad
+|\tanh'|\le1,\quad |\tanh''|\le2.
+\]
+
+The Gaussian definitions give
+\[
+\mathbb E\ell_A^2=\mathbb E\ell_B^2=\frac{2q^2}{m},
+\]
+and hence
+\[
+\mathbb E\alpha^2,\mathbb E\beta^2
+\le\frac{q^2}{2m}.
+\tag{8.7}
+\]
+Also,
+\[
+\mathbb Et_s^2=\mathbb Et_d^2=\frac{v^2}{m},
+\qquad
+\mathbb Et_1^2,\mathbb Et_2^2\le\frac{2v^2}{m}.
+\tag{8.8}
+\]
+
+Expanding \(C_s\) gives
+\[
+C_s
+=
+\frac{t_s}{2}
++\frac{(\alpha+\beta)t_d}{4}
++r_1+r_2,
+\qquad |r_i|\le t_i^2/8.
+\]
+Cauchy–Schwarz, (8.7)–(8.8), and independence of attention from value/readout variables give
+\[
+\mathbb E\left|\sqrt mC_s-\frac{F_m}{2}\right|
+\le
+\frac{qv/(2\sqrt2)+v^2/2}{\sqrt m}.
+\tag{8.9}
+\]
+
+Similarly,
+\[
+C_d
+=
+\frac{\beta-\alpha}{2}
++\alpha(p_1-1/2)+\beta(p_2-1/2).
+\]
+The last two terms have total expected absolute value at most \(qv/(2m)\). By (8.6),
+\[
+\mathbb E\left|
+\frac{\beta-\alpha}{2}
+-\frac{\ell_A-\ell_B}{4}
+\right|
+\le\frac{q^2}{2m}.
+\]
+Therefore
+\[
+\mathbb E\left|\sqrt mC_d-\frac{Y_m}{2}\right|
+\le\frac{q^2/2+qv/2}{\sqrt m}.
+\tag{8.10}
+\]
+
+Combining (8.9)–(8.10),
+\[
+\mathbb E|X_{m,\pm}-(F_m\pm Y_m)|
+\le
+\frac{v^2+q^2+(1+1/\sqrt2)qv}{\sqrt m}.
+\tag{8.11}
+\]
+
+For \(S\sim\chi_m^2/m\),
+\[
+\mathbb E(S-1)^2=2/m,\qquad
+|\sqrt S-1|\le|S-1|.
+\]
+Thus the coupling (7.9) gives
+\[
+\mathbb E|F_m-F|\le v\sqrt{2/m},
+\qquad
+\mathbb E|Y_m-Y|\le q\sqrt{2/m}.
+\]
+Adding these bounds to (8.11) proves (8.3).
+
+### Proof of the sign bound
+
+Since \(F\pm Y\sim N(0,s_0^2)\),
+\[
+\mathbb P(|F\pm Y|\le t)
+\le\frac{\sqrt{2/\pi}}{s_0}t.
+\]
+Apply Lemma 3 with \(\delta_m=C_0/\sqrt m\), and choose
+\[
+t=
+\sqrt{\frac{C_0s_0}{\sqrt{2/\pi}}}\,m^{-1/4}.
+\]
+This proves (8.4). ∎
+
+Finite-width zero signs have probability zero. To see this, condition on attention, \(D\), and \(t_d\). The variable \(t_s\) is a nondegenerate Gaussian, and
+\[
+C_s\pm C_d
+=
+(1\pm\alpha)(\sigma(t_1)-1)
++(1\pm\beta)\sigma(t_2)
+\]
+is strictly increasing in \(t_s\), with a negative limit at \(-\infty\) and a positive limit at \(+\infty\). It has exactly one zero.
+
+Consequently,
+\[
+A_mB_m=0,\qquad A_m^2+B_m^2=1
+\quad\text{almost surely}.
+\tag{8.12}
+\]
+
+## 8.2 **Proved: sharp leading finite-width gain**
+
+For the specified independent held-out law,
+\[
+\boxed{
+\mathbb Ea_m
+=
+\frac{\eta\lambda s_0}{2\pi\sqrt m}
++\mathcal R_{a,m},
+}
+\tag{8.13}
+\]
+with
+\[
+\boxed{
+|\mathcal R_{a,m}|
+\le
+\frac{\eta\lambda}{4\sqrt2\,m}
+\left[
+\sqrt2u_0(v+2q)+T_0C_0
+\right].
+}
+\tag{8.14}
+\]
+Also,
+\[
+\boxed{
+0\le\mathbb Ea_m
+\le
+\frac{\eta\lambda(v+2q)}{2\sqrt{2m}}.
+}
+\tag{8.15}
+\]
+
+### Proof
+
+Conditional on initialization, the expected held-out loss equals half the summed training loss. Therefore its gain is exactly
+\[
+a_m
+=
+\frac{\eta}{2m}\sum_{j,b}|g_{jb}|.
+\]
+Set
+\[
+T_m=\frac1m\sum_j|D_j|.
+\]
+Using (7.6),
+\[
+\boxed{
+a_m
+=
+\frac{\eta\lambda}{8\sqrt{2m}}
+T_m\bigl(|X_{m,+}|+|X_{m,-}|\bigr).
+}
+\tag{8.16}
+\]
+In particular, \(a_m\ge0\).
+
+The Gaussian absolute moments give
+\[
+\mathbb ET_m=T_0,\qquad
+\|T_m-T_0\|_{L^2}=\frac{u_0}{\sqrt m},
+\qquad
+\|T_m\|_{L^2}\le\sqrt2.
+\tag{8.17}
+\]
+From (8.5), (8.7), and (8.8),
+\[
+\|C_s\|_{L^2}\le\frac{v}{\sqrt{2m}},
+\qquad
+\|C_d\|_{L^2}
+\le\|\alpha\|_{L^2}+\|\beta\|_{L^2}
+\le\frac{\sqrt2q}{\sqrt m}.
+\]
+Hence
+\[
+\|X_{m,\pm}\|_{L^2}\le\sqrt2(v+2q).
+\tag{8.18}
+\]
+
+For either sign,
+\[
+\begin{aligned}
+&\left|
+\mathbb E[T_m|X_{m,\pm}|]
+-T_0\mathbb E|F\pm Y|
+\right|\\
+&\quad\le
+\|T_m-T_0\|_{L^2}\|X_{m,\pm}\|_{L^2}
++T_0\mathbb E|X_{m,\pm}-(F\pm Y)|\\
+&\quad\le
+\frac{\sqrt2u_0(v+2q)+T_0C_0}{\sqrt m}.
+\end{aligned}
+\]
+Since
+\[
+\mathbb E|F\pm Y|=s_0\sqrt{2/\pi},
+\]
+substitution into (8.16) proves (8.13)–(8.14).
+
+Applying Cauchy–Schwarz directly to (8.16), using (8.17)–(8.18), proves (8.15). ∎
+
+Thus the limiting gain is zero, but its first finite-width term is explicitly positive and of order \(m^{-1/2}\).
+
+## 8.3 **Proved: finite-width curvature bound**
+
+Let
+\[
+b_\infty=\frac{\eta^2\lambda^2}{2\pi}P_F.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+|\mathbb Eb_m-b_\infty|
+\le{}&
+\frac{\eta^2\lambda^2}{8}
+\left[
+2T_0u_0m^{-1/2}
++(u_0^2+q^2)m^{-1}
++2T_0^2D_0m^{-1/4}
+\right]\\
+&+\frac{\eta^2\lambda^2v^2}{4m}.
+\end{aligned}
+}
+\tag{8.19}
+\]
+This is an elementary explicit bound; no optimality claim is made for its rate.
+
+### Proof
+
+For a held-out AB/BA example, let \(\gamma_m=\alpha\) or \(\beta\), respectively. Exactly,
+\[
+\dot t_m
+=
+-\frac{\eta\lambda}{\sqrt2}
+T_m(A_m+\gamma_mB_m).
+\tag{8.20}
+\]
+By (8.12),
+\[
+(A_m+\gamma_mB_m)^2
+=A_m^2+\gamma_m^2B_m^2,
+\qquad
+|A_m+\gamma_mB_m|\le1.
+\tag{8.21}
+\]
+
+Let \(\mathcal E_m\) be the event that either sign in (8.4) differs. Then
+\[
+\mathbb P(\mathcal E_m)\le2D_0m^{-1/4},
+\qquad
+|A_m^2-A^2|\le\mathbf1_{\mathcal E_m}.
+\]
+Also,
+\[
+\mathbb E|T_m^2-T_0^2|
+\le
+2T_0u_0m^{-1/2}+u_0^2m^{-1}.
+\tag{8.22}
+\]
+Independence of \(T_m\) and attention gives
+\[
+\mathbb E[T_m^2\gamma_m^2]\le q^2/m.
+\tag{8.23}
+\]
+
+It remains to control replacement of the finite-width loss Hessian by \(1/4\). Write
+\[
+S_D=\frac{\|D\|^2}{2m}.
+\]
+Conditional on \(D\) and attention,
+\[
+\mathbb E[t_H^2\mid D,\text{attention}]
+=
+\frac{v^2S_D}{m}(1+\gamma_m^2)
+\le\frac{2v^2S_D}{m}.
+\]
+Since
+\[
+T_m^2\le2S_D,\qquad
+\mathbb ES_D^2=1+2/m\le2,
+\]
+we obtain
+\[
+\mathbb E[t_H^2T_m^2]\le8v^2/m.
+\tag{8.24}
+\]
+
+Finally,
+\[
+0\le\frac14-\sigma(t)(1-\sigma(t))
+=\frac14\tanh^2(t/2)\le\frac{t^2}{16}.
+\]
+Equations (8.20), (8.21), and (8.24) bound the Hessian replacement error by
+\[
+\frac{\eta^2\lambda^2v^2}{4m}.
+\]
+Apply (8.22)–(8.23) and the sign-mismatch bound to the remaining quadratic term
+\[
+\frac{\eta^2\lambda^2}{8}
+\mathbb E\!\left[T_m^2
+(A_m^2+\gamma_m^2B_m^2)\right].
+\]
+The result is (8.19). ∎
+
+---
+
+# 9. The engine rule justified by these results
+
+**Proved sufficient rule:** for each limit-only tie event, the engine can derive the loss coefficients once it has the following certificates.
+
+1. **First nonzero gradient coefficient.**  
+   Certify the joint expansion leading to
+   \[
+   T_e
+   =
+   \sum_i r_{0i}^\top B_{i,e}
+   +
+   \sum_i(H_0F_i)^\top A_{i,e}.
+   \]
+
+2. **Joint fluctuation environment.**  
+   Supply the hidden fluctuation covariance and law, the readout Gram matrices, and the local tangent/Hessian coefficient law. For reused-matrix programs, this requires second-order information such as (5.7), together with a fluctuation theorem.
+
+3. **Zero-set certificate.**  
+   Prove \(\mathbb P(T_e=0)=0\), or continue the expansion on its residual zero event.
+
+4. **Signed contraction convergence.**  
+   Prove convergence of the parameter-coordinate averages defining \(\dot f\) and \(\ddot f\), with moment bounds sufficient for Lemma 9.
+
+5. **Parity calculation.**  
+   Use (4.1)–(4.5). Apply the zero-gain simplification only after certifying the additional symmetry in Proposition 8.
+
+The global fluctuation variables are shared by the whole width. When a conditional particle representation is available, the velocity has the form
+\[
+W(\Xi)
+=
+\mathbb E_{\zeta\mid\Xi}
+\bigl[\text{tangent integrand}(\Xi,\zeta)
+\,\operatorname{sgn}T(\Xi,\zeta)\bigr].
+\]
+The curvature contribution is then
+\[
+\mathbb E_\Xi[W(\Xi)^\top H_0W(\Xi)],
+\]
+with the acceleration contribution added separately. The local average is taken before squaring.
+
+For the specified AB/BA value-matrix example, all five certificates were proved explicitly above. For an arbitrary transformer-type graph, the ordinary TP limit and a marginal statement that “the features have a CLT fluctuation” do not supply those certificates by themselves.
