@@ -42,6 +42,7 @@ from .calculus import ManifoldStep, Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
+from .linear_filter import Filter
 from .onset import forward_sweep, onset
 from .param_geometry import ParamGeometry
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -1575,12 +1576,14 @@ class UserModule:
     """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
     example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s), each
     permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None). A tracing
-    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
+    example is no data law: ``inputs_are_data`` as `ShippedModel`'s. ``optimizer``: the descriptor ``rules`` were
+    derived for, which the checks that execute its steps (`minibatch_gradients`) need."""
     build: Callable
     example: Callable
     traced: object
     derivation: Derivation
     rules: Mapping
+    optimizer: object = None
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
@@ -1591,9 +1594,48 @@ class UserModule:
         """As `ShippedModel.assumes`: each stepped parameter's, from ``rules``."""
         return {name: rule.assumes for name, rule in self.rules.items() if rule.lr is not None}
 
-    def minibatch_gradients(self, seed: int, batches: int, eps: float) -> str:
-        """Why none is read (as `ShippedModel.minibatch_gradients`)."""
-        return "a traced module's example inputs carry no targets or data law to draw minibatch gradients from"
+    def minibatch_gradients(self, seed: int, batches: int, eps: float) -> tuple[list[dict], dict] | str:
+        """As `ShippedModel.minibatch_gradients` for the module in float64 in its traced modes (`Traced.hold_modes`),
+        its groups from `Traced.param_groups` named ``<engine parameter>__<k>``; the ``batches`` batches are the user's
+        own ``example`` draws under the seed's RNG, the loss the trace's mean loss over their returned values
+        (`_ModuleRecorder.loss`, its O(1) sensitivity per output, not the shipped model's random-target loss). Or why
+        none is read: no ``optimizer``, inputs whose law is not declared, no traced roles for the loss."""
+        if self.optimizer is None:
+            return "no optimizer declared on the module: its groups' transforms are the optimizer's"
+        if why := next(filter(None, (self.undeclared(t.producer) for t in self.derivation.graph.loss_inputs)), None):
+            return why
+        roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
+        scale = dict(self.traced.bases)
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            torch.manual_seed(seed)
+            model, _ = _initialised(self._build().double().to(self.device), self.example, self.traced,
+                                    self.derivation, self.rules, scale, self.device, self.init_law)
+            self.traced.hold_modes(model.train())
+            groups = self.traced.param_groups(model, self.rules, scale, 1.0, eps, optimizer=self.optimizer,
+                                              base_betas=DEFAULT_BETAS)
+            counts: dict[str, int] = {}
+            for group in groups:
+                name = self.traced.engine_name(group["name"])
+                group["name"] = f"{name}__{counts.get(name, 0)}"
+                counts[name] = counts.get(name, 0) + 1
+            params = [group["params"][0] for group in groups]
+            drawn = []
+            for _ in range(batches):
+                inputs = tuple(x.to(self.device, torch.float64 if x.is_floating_point() else x.dtype)
+                               if isinstance(x, torch.Tensor) else x for x in self.example(model))
+                recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside)
+                recorder.run(*inputs)
+                try:
+                    loss = recorder.loss(roles_at)
+                except (NotImplementedError, ValueError) as error:
+                    return str(error)
+                drawn.append(torch.autograd.grad(loss, params, allow_unused=True))
+        finally:
+            _MULTIPLIERS.clear()
+            _MULTIPLIERS.update(previous_multipliers)
+        return groups, {group["name"]: None if found[0] is None else torch.stack(found)
+                        for group, found in zip(groups, zip(*drawn))}
 
     def _build(self):
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
@@ -1954,6 +1996,90 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 
 
 mean_susceptibility.checks = CHECKS[mean_susceptibility.__name__]
+
+
+def _filtered_dominance(drawn: torch.Tensor, filter_: Filter) -> tuple[torch.Tensor, torch.Tensor]:
+    """Per entry of ``drawn`` (stacked minibatch gradients), the filtered state's mean-to-noise ratio and its standard
+    error: the mean is `Filter.dc_gain` times the gradients' mean, the noise SD sqrt(`Filter.power_sum`(2)) times
+    their SD (white per-step noise), so the ratio is that of the gradients times the filter's amplification
+    gain / sqrt(sum h^2). The gradient ratio |m| / s has the Gaussian delta-method variance 1 / B + (m / s)^2 / (2 (B - 1))
+    for B draws. An entry without noise has no error: an infinite ratio with a non-zero mean, zero without."""
+    batches = len(drawn)
+    mean, sd = drawn.mean(0).abs(), drawn.std(0)
+    varies = sd > 0
+    ratio = torch.where(varies, mean / torch.where(varies, sd, 1.0), torch.where(mean > 0, math.inf, 0.0))
+    se = torch.where(varies, torch.sqrt(1 / batches + ratio.square() / (2 * (batches - 1))), 0.0)
+    amplification = filter_.dc_gain / math.sqrt(filter_.power_sum(2))
+    return amplification * ratio, amplification * se
+
+
+def _dominance_margin(ratio: torch.Tensor, se: torch.Tensor, critical: float) -> float | None:
+    """The smallest entry's lower confidence bound of its ratio (``critical`` standard errors) where every entry's is at
+    least 1 (dominance: confirmed, margin >= 1); the smallest upper bound where some entry's is below 1 (refuted, margin
+    < 1); None where neither holds (undecided)."""
+    if ((ratio - critical * se) >= 1).all():
+        return (ratio - critical * se).min().item()
+    if ((ratio + critical * se) < 1).any():
+        return (ratio + critical * se).min().item()
+    return None
+
+
+def mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
+                   eps: float = DEFAULT_EPS) -> CheckReading:
+    """`sde.FIXED_MEAN_DOMINATED_RESPONSE`'s per-entry dominance at the base shape and batch: per stepped parameter
+    stating it (`model.assumes`), per seed, every entry of every layer and stack member of its ``batches`` minibatch
+    gradients at init (`model.minibatch_gradients`) gives the ratio of the group's filtered momentum state's mean to its
+    noise SD (`_filtered_dominance`, the filter `calculus.Transform.momentum_filter` at the group's betas). The
+    assumption holds on a seed where every entry's ratio exceeds 1 (the mean dominates) beyond the one-sided Bonferroni
+    critical z at `ERROR_RATE` over every entry read: its margin is the smallest entry's lower confidence bound
+    (`_dominance_margin`), at least 1 where confirmed, and below 1 where some entry's upper bound is (an entry with a zero
+    mean refutes). An undecided seed gives no margin: its parameter is ``partial`` (``unmeasured`` if no seed decides).
+    The 1 is the minimal ordering of mean over noise; the stated linearisation's error (sigma_step / A)^2 is not
+    bounded by it. It validates; it sets no coefficient."""
+    premises = set(mean_dominance.checks)
+    stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
+    read: dict[str, list[tuple[torch.Tensor, torch.Tensor]]] = {name: [] for name in stating}
+    unmeasured: dict[str, str] = {}
+    entries = 0
+    for seed in range(first_seed, first_seed + seeds) if stating else ():
+        found = model.minibatch_gradients(seed, batches, eps)
+        if isinstance(found, str):
+            unmeasured |= {name: found for name in stating}
+            break
+        groups, gradients = found
+        for name in stating:
+            ratios, ses = [], []
+            for group in (g for g in groups if g["name"].rsplit("__", 1)[0] == name):
+                drawn = gradients[group["name"]]
+                if drawn is None:
+                    unmeasured.setdefault(name, f"{group['name']}: no gradient reaches it")
+                    continue
+                try:
+                    filter_ = group["transform"].momentum_filter(group["betas"])
+                except NotImplementedError as error:
+                    unmeasured.setdefault(name, f"{group['name']}: {error}")
+                    continue
+                ratio, se = _filtered_dominance(drawn, filter_)
+                ratios.append(ratio.flatten())
+                ses.append(se.flatten())
+            if ratios:
+                read[name].append((torch.cat(ratios), torch.cat(ses)))
+                entries += len(read[name][-1][0])
+    critical = float(stats.norm.isf(ERROR_RATE / max(entries, 1)))
+    margins: dict[str, list[float]] = {}
+    undecided: dict[str, str] = {}
+    for name, found in read.items():
+        decisions = [_dominance_margin(ratio, se, critical) for ratio, se in found]
+        if decided := [d for d in decisions if d is not None]:
+            margins[name] = decided
+        if (open_ := decisions.count(None)):
+            undecided[name] = (f"{open_} of {len(found)} seeds undecided: no entry's ratio is significantly below 1, "
+                               f"one not significantly above it (z {critical:.2f})")
+    return CheckReading(margins, {name: why for name, why in undecided.items() if name not in margins} | unmeasured,
+                        {name: why for name, why in undecided.items() if name in margins})
+
+
+mean_dominance.checks = CHECKS[mean_dominance.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------
