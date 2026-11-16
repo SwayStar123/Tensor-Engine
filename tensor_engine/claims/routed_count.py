@@ -6,8 +6,7 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "RoutedCount"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.IdentDistrib",
-                                 "Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.IdentDistrib",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
