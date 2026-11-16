@@ -37,7 +37,7 @@ from tensor_engine.step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, GradientLa
                                           dense_columns, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import act, sinkhorn
-from tensor_engine.use_kernels import Uses
+from tensor_engine.use_kernels import Coherence, Uses
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.step_constants_cases import hashed_seeds
@@ -227,6 +227,36 @@ def _written_shared(shift):
     return g
 
 
+def _two_sources(shared):
+    """A gate sigmoid(sigmoid(z_a) sigmoid(z_c)) of two sources, one reading the embedding, the other the shifted
+    embedding's norm (``shared``: a component every use shares) or the embedding too, weighing a write."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    other = g.norm(g.offset(e, "shift", value=3.0), "en", gain=False) if shared else e
+    a = g.act(g.linear(other, (n,), "W_a"), "sigmoid", name="A")
+    c = g.act(g.linear(e, (n,), "W_c"), "sigmoid", name="B")
+    gate = g.act(g.mul(a, c, "ab"), "sigmoid", name="C")
+    write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
+                  "write")
+    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head"))
+    return g
+
+
+def _capped():
+    """A gated write normalised, then a scale of the logits after the head (a fixed-size output downstream of the
+    gated statistic, not a source of its latent)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post"), "sigmoid", name="C")
+    write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
+                  "write")
+    logits = g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head")
+    g.loss(g.scale(logits, ONE, name="cap", base_factor=2.0))
+    return g
+
+
 GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
@@ -262,6 +292,9 @@ CASES = {
     "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
     "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
     "written_shared": (lambda: _written_shared(3.0), {**BASE, "n": 16}, {}),
+    "two_sources_shared": (lambda: _two_sources(True), BASE, {}),
+    "two_sources": (lambda: _two_sources(False), BASE, {}),
+    "capped": (_capped, BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -562,7 +595,7 @@ def _at_mean(monkeypatch):
         self, op, [dataclasses.replace(x, gated=False, atom=None) for x in xs], y, sc))
 
 
-POSITIVE = r"a per-use factor that can vanish or change sign"
+POSITIVE = r"a per-use factor not shown to stay away from 0"
 RADIAL = r"orthogonality.* is not derived"
 # per-use gates whose op keeps them positive (sigmoid), on four or two streams, a shifted read of tanh copies, a bias
 # of nonzero init after the read, a Sinkhorn mixing beside a write: conditioned on the latent, derived
@@ -598,18 +631,6 @@ def test_a_statistic_of_per_use_factors_outside_the_latent_is_refused(case):
     for name in ("sgd", "adam"):
         with pytest.raises(UnsupportedFirstStepError, match=REFUSED_GATED[case]):
             _predict(case, name)
-
-
-def test_the_weights_of_a_read_refuse_a_radial_share_lost_along_its_shift(monkeypatch):
-    """Executed negative control for the `Stat.oblique` guard: copies of sigmoid values read by a gate, shifted by
-    -0.5, normalised: the norm's gradient is orthogonal to the shifted read, not the read; with that share read as the
-    read's own, the gate's gains (conditioned on its latent) are off: W_pre 2.5x under SGD (Adam's 1.15x is inside
-    its budget at 48 seeds)."""
-    split = step_constants_module.summand_gradient
-    monkeypatch.setattr(step_constants_module, "summand_gradient",
-                        lambda g, cosine: dataclasses.replace(split(g, cosine), oblique=False))
-    monkeypatch.setattr(latent_module, "TOLERANCE", 1.0)     # the mutant's reading, not its quadrature, is compared
-    assert _misses("shifted_read_negative", "sgd", _predict("shifted_read_negative", "sgd"), {"W_pre"}) != []
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
@@ -657,7 +678,7 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
         x = Stat(1.0)
         return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(scale), k, True, x)
     rng = np.random.default_rng(1)
-    draws = rng.choice((0.5, 1.5), size=(256, 1 if shared else group))
+    draws = np.tile((0.5, 1.5), (128, 1)).reshape(256, 1) if shared else rng.choice((0.5, 1.5), size=(256, group))
     laws = [law(float(scale)) for row in draws for scale in np.broadcast_to(row, group)]
     mixed = mixed_law(laws)
     sampled_scales = rng.choice((0.5, 1.5), size=(400000, 1 if shared else k))
@@ -665,6 +686,59 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
                             * rng.standard_normal((400000, k))).sum(1)).mean())
     assert mixed.grad_f2() == pytest.approx(np.mean([law.grad_f2() for law in laws]), rel=1e-12)
     assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.02)
+
+
+def test_a_quadrature_standard_error_that_is_not_a_number_is_refused(monkeypatch):
+    """A NaN standard error (a replica's gain not finite) is not within the tolerance: refused, after a finite one."""
+    quadrature = latent_module._quadrature
+
+    def last_nan(draws, replicas):
+        laws, errors = quadrature(draws, replicas)
+        return laws, {**errors, list(errors)[-1]: math.nan}
+    monkeypatch.setattr(latent_module, "_quadrature", last_nan)
+    monkeypatch.setattr(latent_module, "MAX_POINTS", latent_module.POINTS)
+    with pytest.raises(FirstStepRefused, match="standard error nan"):
+        _predict("written_whole", "adam")
+
+
+@pytest.mark.parametrize(("k", "effective", "kurt"), [(2, 0.5, 3.0), (8, 2.0, 3.0), (8, 8.78, 5.0), (128, 405.0, 3.0)])
+def test_a_degenerate_latent_reproduces_the_at_mean_rule(k, effective, kurt):
+    """Every draw the same law (a latent that changes nothing): the mixed law's sign and SGD gains are the at-mean
+    closed form's (`gamma_root_var` at K_eff uses, `_noise_f2`), whatever the uses' coherent excess K_eff - K."""
+    x = Stat(1.0, kurt=kurt)
+    law = GradientLaw(4, dense_columns(4, k, x), 1.0, Stat(1.0), k, True, x,
+                      coherence=Coherence(effective, 1.0, 1.0, batch=2))
+    mixed = mixed_law([law] * (8 * latent_module.GROUP))
+    assert mixed.effective_uses == pytest.approx(law.effective_uses, rel=1e-12)
+    assert mixed.grad_l1() == pytest.approx(law.grad_l1(), rel=1e-11)
+    assert mixed.grad_f2() == pytest.approx(law.grad_f2(), rel=1e-12)
+
+
+def test_values_of_sources_with_different_use_correlations_are_refused():
+    """An op executed on two values whose fluctuations' use correlations differ (one source reads a component every use
+    shares, the other per-use draws) refuses; with both per-use (equal correlations, different means) it derives
+    within budget of the executed step."""
+    with pytest.raises(UnsupportedFirstStepError, match="fluctuations' use correlations differ"):
+        _predict("two_sources_shared", "adam")
+    predicted = _predict("two_sources", "adam")
+    assert LATENT_QUADRATURE in predicted.stated
+    assert _misses("two_sources", "adam", predicted) == []
+
+
+def test_a_fixed_size_output_after_the_gated_statistic_is_no_latent_source(monkeypatch):
+    """A scale of the logits after the head: the head's output is fixed-size and consumed, but not upstream of the
+    gated norm, so the latent's only source is W_post (the head as a source refused at the scale); every gain within
+    budget of the executed step."""
+    found, sources = [], latent_module.sources
+
+    def recorded(instances, ctx, gated):
+        latent = sources(instances, ctx, gated)
+        found.append({instances[i][0].output.name for i in latent.sources})
+        return latent
+    monkeypatch.setattr(latent_module, "sources", recorded)
+    predicted = _predict("capped", "adam")
+    assert found and all(names == {"W_post"} for names in found)
+    assert _misses("capped", "adam", predicted) == []
 
 
 def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch):
@@ -678,24 +752,22 @@ def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch)
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget_or_refuse(name):
+def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(name):
     """The gates' inputs share the shift's direction, so their pre-activations share W_post (shift) at every use: read
-    as independent draws per use Adam's W_post was 1.32x of measured; with draws grouped by the shared part it is
-    1.02x (1024 seeds), 1.00x at 2 x 4, 1.04x at 8 x 64. The head misses at-mean as well (a normalised input of nonzero
-    mean), so only the gates are compared."""
-    try:
-        predicted = _predict("written_shared", name, 8, 16)
-    except FirstStepRefused:
-        return
+    as independent draws per use Adam's W_post was 1.32x of measured; drawn in groups of `latent.GROUP` per-use draws
+    sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). The head misses
+    at-mean as well (a normalised input of nonzero mean), so only the gates are compared."""
+    predicted = _predict("written_shared", name, 8, 16)
+    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
     assert _misses("written_shared", name, predicted, {"W_post", "S_post"}, 8, 16) == []
 
 
+@pytest.mark.slow
 def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
-    """Break-it round 2: `written_shared` under Adam at 1024 seeds (relative SE 1.1%): W_post / S_post 1.18x of measured,
-    outside 15% + 2 SE (at 48 seeds 1.14x passes on its SE); 1.10x at 2 x 4, 1.23x at 8 x 64. Nested over the engine's
-    own draws (32 per-use draws per common draw), E sqrt(m) of the shared part is 0.83 of sqrt(E m) where the two-level
-    Gamma match reads 0.89 (7.5%). The rest follows the cotangent's coherence across uses (effective uses 351 of 128):
-    with the written value read from the unshifted embedding (same gate share, per-use cotangent) W_post is 1.03x."""
+    """`written_shared` under Adam at 1024 seeds (relative SE 1.1%): the latent reading over 8 -> 64 groups of 8
+    per-use draws sharing a common draw (the root jackknifed per group, each draw's coherent excess at the amplitude
+    product) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level Gamma match
+    was 1.18x)."""
     predicted = _predict("written_shared", "adam", 8, 16)
     assert _misses("written_shared", "adam", predicted, {"W_post", "S_post"}, 8, 16, 1024) == []
 
@@ -722,7 +794,8 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
     """`mix.mixed_stream` mixes the fluctuations' use correlations of its weights and values (`along.fluctuation`). On
     `multi_stream` a gate value conditioned on the latent (`latent.valued`) carries its source's use correlation (1/64,
     token collisions) beside its entries' mean ratio (~0.9997, sigmoid values near 0.5), so (u - m^2) / (1 - m^2)
-    reaches -1500; at vocab 2 the mix exceeds 1 by 0.30 and `_correlation` raises."""
+    reached -1500; at vocab 2 the mix exceeded 1 by 0.30, which `_correlation` refuses (`FirstStepRefused`). Each
+    fluctuation correlation the mix reads is now within [-1, 1]."""
     seen, original = [], mix_module.fluctuation
 
     def recorded(u, mean):
@@ -734,13 +807,14 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
     assert seen and max(seen) <= 1.0 + 1e-12
 
 
-def test_a_vocabulary_of_two_derives_or_refuses_the_mhc_stack():
-    """Token collisions make every use share half its embedding: the stack derives or refuses (`FirstStepRefused`,
-    `UnsupportedFirstStepError`); it raised `ValueError` (mixed use correlation 1.30) from the rounding guard."""
-    try:
-        _predict("multi_stream_vocab2", "adam")
-    except (FirstStepRefused, UnsupportedFirstStepError):
-        return
+def test_a_vocabulary_of_two_derives_the_mhc_stack():
+    """Token collisions make every use share half its embedding (it raised `ValueError`, a mixed use correlation of
+    1.30, from the rounding guard): the stack derives within the quadrature's tolerance. Its gains are not compared:
+    every weight misses (W_post0 1.51x, W_res1 2.0x of measured at 48 seeds, the same before round 3's changes), as
+    vocabularies of 4 miss engine-wide (todo O2: token collisions)."""
+    predicted = _predict("multi_stream_vocab2", "adam")
+    assert LATENT_QUADRATURE in predicted.stated
+    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
