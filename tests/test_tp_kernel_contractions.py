@@ -109,10 +109,20 @@ def _sequences(alphabet: int, law, T: int) -> list:
 
 
 def _enumerated(model, monkeypatch, data: DataLaw, alphabet: int, T: int) -> tuple[dict, np.ndarray]:
-    """`first_order_gains(curvature=True)` over every probe batch of the declared law, with the replicas' weights: the
-    step batch's B sequences enumerated; the held-out batch B copies of one sequence (a and b average its rows), it
-    enumerated over its tokens with every target equal to y, weight pi_y (a is linear in each held-out row's r0 and b
-    does not read it, so this mixture gives the expectation over its i.i.d. targets)."""
+    """`first_order_gains(curvature=True)` over every probe batch of the declared law (`_configs`), with the replicas'
+    weights."""
+    configs, weights = _configs(data, alphabet, T)
+    _patch(monkeypatch, configs)
+    found = first_order_gains(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=T, data=data,
+                              replicas=len(configs), curvature=True)
+    return found, weights
+
+
+def _configs(data: DataLaw, alphabet: int, T: int) -> tuple[list, np.ndarray]:
+    """Every probe batch pair of the declared law and its weight: the step batch's B sequences enumerated; the held-out
+    batch B copies of one sequence (a and b average its rows), it enumerated over its tokens with every target equal to
+    y, weight pi_y (a is linear in each held-out row's r0 and b does not read it, so this mixture gives the expectation
+    over its i.i.d. targets)."""
     tokens = _sequences(alphabet, data.tokens, T)
     rows = [(p * q, (x, y)) for p, x in tokens for q, y in _sequences(len(data.targets), data.targets, T)]
     held = [(p * data.targets[y], (x, (y,) * T)) for p, x in tokens for y in range(len(data.targets))]
@@ -122,20 +132,22 @@ def _enumerated(model, monkeypatch, data: DataLaw, alphabet: int, T: int) -> tup
         for w, (x, y) in held:
             configs.append([(ids, targets, {}), (torch.tensor([x] * BATCH), torch.tensor([y] * BATCH), {})])
             weights.append(w * math.prod(p for p, _ in step))
+    weights = np.array(weights)
+    assert math.isclose(weights.sum(), 1.0, rel_tol=1e-12)
+    return configs, weights
+
+
+def _patch(monkeypatch, configs: list) -> None:
+    """`tp.kernel`'s probe returning ``configs``' batch pairs in turn (the real one for its check that the law fits)."""
     calls = itertools.count()
     real = kernel.probe
 
     def probe(graph, base, batch, seq_len, data, gen):
-        if gen.initial_seed() >= len(configs):     # first_order_gains' check that the law fits
+        if gen.initial_seed() >= len(configs):     # the check that the law fits
             return real(graph, base, batch, seq_len, data, gen)
         i = next(calls)
         return configs[i // 2][i % 2]
     monkeypatch.setattr(kernel, "probe", probe)
-    found = first_order_gains(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=T, data=data,
-                              replicas=len(configs), curvature=True)
-    weights = np.array(weights)
-    assert math.isclose(weights.sum(), 1.0, rel_tol=1e-12)
-    return found, weights
 
 
 def _expected(found: ExactGain, weights: np.ndarray) -> tuple[float, float, float, float]:

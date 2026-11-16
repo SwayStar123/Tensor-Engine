@@ -257,6 +257,16 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   Gram biases $\mathbb Eb$ by exactly $1+K/N$ (P77b (40)): `tp.kappa`'s particle-bias coefficients are affine in $K$
   (P86). The executed model's own deviation from the limit: $\kappa_m=\kappa_\infty[1+(K-\varphi_1/K)/m+c_2/m^2]$
   (P84, matched-$W_o$ model).
+- *Row kernel* (`row_kernels`, for an estimator that integrates the targets: P115's limit readout). At $r^0$ an untied
+  Gaussian readout's backward is an image of the seeds' class Gram, so $a$ is linear in $r_c^\top r_d$: one backward
+  per position pair with a unit seed gives the class-free $k_{ai}$ (held-out × step rows, with its bound), and
+  $\dot f_a=-\lambda\sum_iq_ik_{ai}r_{y_i}$, $a=\lambda\sum_av_a\sum_iq_ik_{ai}r_{y_a}^\top r_{y_i}$,
+  $r_c=1/K-e_c$ (λ `LimitRule.kernel_scale`). Integrated over i.i.d. targets $\pi$:
+  $A=\lambda(\|\pi\|^2-\frac1K)\sum_av_a\sum_iq_ik_{ai}$,
+  $B=\frac{\lambda^2}K\sum_av_a[(1-\frac1K)\sum_iq_i^2k_{ai}^2+(\|\pi\|^2-\frac1K)\sum_{i\ne j}q_iq_jk_{ai}k_{aj}]$,
+  equal to $\mathbb E a$, $\mathbb E b$ (`tests/test_tp_kernel_rows.py`). Each normaliser's per-row statistic and
+  scale ride along (`Primitive.kernel_statistics`). Refused for a step not linear in the gradient (the hidden law then
+  reads the targets' equality pattern: sample them) and where $a$ or the readout checks refuse.
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s
