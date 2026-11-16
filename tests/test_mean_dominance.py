@@ -5,15 +5,17 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import pytest
 import torch
 from scipy import stats
 
 from tensor_engine import Mono, TrainingScale, derive_for
-from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.calculus import Chain, Elementwise, Orthogonal
 from tensor_engine.model_zoo import models as M
 from tensor_engine.sde import FIXED_MEAN_DOMINATED_RESPONSE
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, _dominance_margin, _filtered_dominance, mean_dominance)
+from tensor_engine.validate import (ERROR_RATE, ShippedModel, _dominance_margin, _filtered_dominance, _non_gaussian,
+                                    mean_dominance)
 from tests.derivation_grid import MLP_BASE
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -61,6 +63,41 @@ def test_a_zero_or_tiny_mean_refutes(mean):
     found = mean_dominance(_model(mean), batches=BATCHES)
     assert set(found.refuted) == set(_model(mean).assumes())
     assert all(margin < 1 for margins in found.margins.values() for margin in margins)
+
+
+def test_gradients_without_spread_are_unmeasured_not_confirmed():
+    """A nonzero mean with no minibatch spread has no readable noise: every parameter is unmeasured with its reason,
+    never confirmed with an infinite margin."""
+    found = mean_dominance(_model(1e-9, noise=0.0))
+    assert not found.margins and not found.confirmed
+    assert set(found.unmeasured) == set(_model(1e-9).assumes())
+    assert all("do not vary" in why for why in found.unmeasured.values())
+
+
+@pytest.mark.parametrize("p", [0.1, 0.03, 0.01, 0.003])
+def test_sparse_batches_do_not_confirm_a_marginal_entry(p):
+    """One entry's filtered ratio is 0.5 (the assumption false) under sparse noise (+-1/sqrt(p) with probability p,
+    unit variance), the other 255 dominated at 20 (breakit2 `dominance_sparse.py`): over 400 trials the decision chain
+    (no spread or a Grubbs rejection: unmeasured; else `_dominance_margin`) confirms at most the error rate."""
+    rng = np.random.default_rng(8)
+    filter_ = Orthogonal(momentum=0.5).momentum_filter((0.5, 0.0))
+    critical, confirms = float(stats.norm.isf(ERROR_RATE / 256)), 0
+    for _ in range(400):
+        drawn = rng.standard_normal((32, 256)) + 20 / filter_.amplification
+        drawn[:, 0] = 0.5 / filter_.amplification + rng.choice([-1, 1], 32) * (rng.random(32) < p) / math.sqrt(p)
+        drawn = torch.from_numpy(drawn)
+        if (drawn.std(0) == 0).any() or _non_gaussian(drawn) is not None:
+            continue
+        margin = _dominance_margin(*_filtered_dominance(drawn, filter_), critical)
+        confirms += margin is not None and margin >= 1
+    assert confirms / 400 <= ERROR_RATE
+
+
+def test_gaussian_batches_are_rarely_refused():
+    """Gaussian batches pass the Grubbs test at about its level: 1 - 1e-3 per group."""
+    rng = np.random.default_rng(9)
+    refused = sum(_non_gaussian(torch.from_numpy(rng.standard_normal((32, 256)))) is not None for _ in range(2000))
+    assert refused <= 10
 
 
 def test_dominance_in_rms_alone_refutes():

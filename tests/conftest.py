@@ -204,6 +204,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lipschitz.py::test_primitive_bounds_hold[gpt]",
     "test_lipschitz.py::test_primitive_bounds_hold[multi_stream]",
     "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
+    "test_mean_susceptibility.py::test_a_planted_cross_law_is_refuted_on_its_per_entry_floor[64]",
     "test_mean_susceptibility.py::test_the_independent_entry_counterexample_reads_negative",
     "test_mean_susceptibility.py::test_the_per_entry_check_refutes_the_cross_law",
     "test_mean_susceptibility.py::test_the_separable_counterexample_reads_negative",
