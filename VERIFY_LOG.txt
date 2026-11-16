@@ -1,0 +1,12 @@
+cl-train-1117 verification (base cl-train-1116 5b8900f8a; squashes #254 #263 #257 #256 #264 #255 #268 #266)
+Head verified (before this log commit): 139ae8cd5be18b3bf3d5c293db4c5aa1ab7d5995
+Generators (5): no diff on the final head.
+Lean: python tools/lean_cache.py build -> Build completed successfully (6221 jobs).  TwoStepCert -> Build completed successfully (3499 jobs).
+Formalization map (--write): claims: 28 credited of the 179 the engine computes from (1106 in all)  [master: 28 of 179]
+Derivation golden: moe, moe_unnormalized: 15 reorder-only lines (#268); all 23 shards: 165 stated-list lines gain '... beyond the sample' remainders (#266), no other change.
+Fast tier (-m "not slow and not lean", -n 4 --dist loadfile):
+lean skips: 0
+21102 passed, 22 skipped, 24 xfailed, 114 warnings in 3457.59s (0:57:37)
+Touched test files, slow + lean included (TE_REQUIRE_LEAN=1, 34 files):
+lean skips: 0
+5899 passed, 9 skipped, 6 xfailed, 6 warnings in 1722.38s (0:28:42)
