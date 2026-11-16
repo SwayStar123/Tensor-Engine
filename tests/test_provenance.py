@@ -361,6 +361,35 @@ def test_mup_head_is_independent_of_its_input_at_init():
     assert c.op == "W_out" and not c.coherent
 
 
+def _biased_zero_map(bias_zero: bool) -> Graph:
+    """A zero-init map (deterministic at init) read by a same-rank bias once, then a gain and a tanh."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=8), g.dim("d", width=1, base_size=8)
+    h = g.bias(g.linear(g.input("tokens", vocab), d, "W_in", zero_init=True), "b", zero_init=bias_zero)
+    g.loss(g.linear(g.act(g.gain(h, "g", (d,)), "tanh", name="t"), vocab, "W_out"))
+    return g
+
+
+def test_a_random_bias_on_a_deterministic_input_is_not_deterministic():
+    """A random parameter makes its op's output random at init though its lineage hook records no source (todo O8 a)."""
+    assert init_provenance(_biased_zero_map(bias_zero=False)).deterministic == {"W_in"}
+
+
+def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
+    assert init_provenance(_biased_zero_map(bias_zero=True)).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_bias_derive_zeroes_is_deterministic():
+    graph = _biased_zero_map(bias_zero=False)
+    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_pretrained_bias_is_not_deterministic():
+    graph = _biased_zero_map(bias_zero=True)
+    graph.freeze("b", pretrained=True)
+    assert init_provenance(graph).deterministic == {"W_in"}
+
+
 def test_weight_reuse_makes_init_contractions_coherent():
     # the engine now reads this analysis (Assumptions.init_coherent's default): no disagreement; forcing the old CLT
     # reading (init_coherent=()) brings back the two the TP limit found

@@ -57,9 +57,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
-  - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
-    never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
-    and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
+  - **O8 Unowned soundness backlog.** `rank='one'` never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact
+    saddle and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
   - **O9 The routed product's correlation.** `ALIGNED_ROUTED_PRODUCT`'s c is marked fitted, pending derivation (no
     rule reads it; no one c fits ρ = c/D). Open: derive ρ (P59, gpt-6-pro); record the training row's two causes
     (findings 2026-11-15: the members' √k term's base-constant crossover, the weights' unattained alignment) as
@@ -101,9 +100,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
   `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
-- **A once-read random bias on an empty input is deterministic (soundness).** `init_provenance` marks an op
-  deterministic when its inputs are and its lineage on empty inputs is empty; a same-rank random bias read once
-  adds no lineage source (`Bias.lineage`: broadcast or reread only), so it is marked deterministic though random.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).

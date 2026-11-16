@@ -3,6 +3,8 @@
   train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
   never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
   The derivation golden is one file per grid graph (`tests/golden/derivation/`), plus the calculus and rank cases.
+- **Random parameters are not deterministic (O8 a, 2026-11-15).** `init_provenance` no longer marks an op reading a
+  random parameter deterministic when its lineage hook adds no source (a once-read random bias on a zero-init map).
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
