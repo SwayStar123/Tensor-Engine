@@ -149,6 +149,21 @@ class Scan(Primitive):
     def run(self, op, xs, w, ctx):
         return getattr(xs[0], "cum" + op.attrs["fn"])(op.attrs["axis"])
 
+    def limit(self, op, model, xs, layer, name):
+        """Fixed sums are linear; each product prefix is its own polynomial, including at zero factors."""
+        if op.attrs["fn"] == "sum":
+            return model.linear_map(op, xs[0], model.fn(op), name)
+        import torch
+
+        x, axis = xs[0], op.attrs["axis"]
+        axes = model.map_axes(op, x, name)
+        prefixes, product = [], None
+        for index in range(x.shape[axis]):
+            factor = model.fixed_map(x, lambda a, index=index: a.narrow(axis, index, 1), axes)
+            product = factor if product is None else model.tape.bilinear(torch.mul, product, factor, axes)
+            prefixes.append(product)
+        return model.tape.concat(prefixes, axis, axes, name)
+
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: scan moments require covariance statistics along its axis")
 

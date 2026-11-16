@@ -1,4 +1,8 @@
 # Done
+- **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
+  train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
+  never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
+  The derivation golden is one file per grid graph (`tests/golden/derivation/`), plus the calculus and rank cases.
 - **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
   layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
   and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with
@@ -58,6 +62,10 @@
 - **Moonshots 4 shipped subset (task 106, 2026-11-11).** #157: balanced exposure remains conditional on the realised
   selector; no shipped balancer establishes it. #158: stream transport is stated along executed streams, with p32's
   failure modes recorded.
+- **Gate 1a.1 by design (task 125, 2026-11-12; unverified until its cloud run).** Uses and vocabulary derived so
+  every reaching crossover lies below width 128, with a data-free certificate (`design.py`); a decay-exclusion test
+  per low-side row, levels α_A / α_B, registered looks at 2^-(k+1) of each share (Lean `spent_level`,
+  `sequential_rejection_level`); the count, its pilots and `seed_options.py` deleted. Open: todo item 27.
 - **Audit fixes 1 (task 127, 2026-11-11).** No `builtins.isinstance` patch (guarded `is_mono` / `is_envelope`, a
   package-wide scan); `TE_REQUIRE_LEAN=1` and a `lean skips: N` line; formalisation credit only where engine code
   computes from a two-sided claim resting on no undischarged `Stated` (`Claim.bounds` / `conditional_on` / `witness`,
@@ -99,6 +107,9 @@
   clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
   bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign
   response from the CDF on concrete laws). No diffusion limit; no discharges attached.
+- **TP limits for indexed score bias, grouped position softmax, masked score maps (G1/G6/G14, 2026-11-10).** `score_bias`, grouped `feature_softmax`, and key-masked bias/offset/scale/reshape/expand have limit rules; masks propagate through `Tape.add`/`scale`; an empty masked softmax group or row, a non-finite offset or a non-positive scale refuses.
+- **TP limit G31 (2026-11-10).** `experiments/tp_reference.py`: one exact solver for every regroup's base sizes (`experiments/regroup_bases.py`); resume repeats only cut-short attempts, keyed on a hash of the imported first-party code; `--skip` and lost workers are recorded; a shrink never decides on a comparison that did not run.
+- **TP limit G28/G30 (2026-11-10).** A fixed `Mono` route top runs at its integer reference count (`executed_k` refuses a non-integer or out-of-range count); preflight checks transforms only for stepped parameters (rule `lr`), after op gaps.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
@@ -189,6 +200,11 @@
 - **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
   generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Merged with task 81's untrained parameters: one mechanism, `solve.unstepped_graph`
   freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
+- **TP limit: RoPE buffers and fixed tables (G5, 2026-11-10).** `LimitModel(buffers=)` takes fixed arrays or declared
+  `BufferFamily` laws (`RotaryFrequencies`; the frontend verifies a module's declared family against each buffer);
+  table scale / offset and buffer rope have limits. `AlibiSlopes` (Press et al. 2108.12409 s3) declares the zoo's ALiBi
+  table (`Graph.offset(buffer=, family=)`; `GraphModel` samples it at finite width), so `completep_transformer` runs.
+- **TP limit gap G2 (2026-11-10).** `Scan.limit`: fixed-axis cumsum (linear map) and cumprod (unrolled bilinear products, zero-safe); `Series.prune` keeps each coordinate's leading window. Tests: values/VJPs vs torch, finite-width training, truncation rate.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`docs/research/tp_reference_report.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
@@ -814,6 +830,11 @@
   (`graph.count_value`) serves executed reshapes and predicted counts.
   `F.normalize(eps)` clamps at eps; its TP limit drops the clamp where the norm's dominant term grows past eps (a row
   whose leading coefficient vanishes could still clamp) and rejects otherwise.
+
+- **TP limit: executed-axis and grouped norms, binding L2 clamps (2026-11-10).** The norm limit reduces over executed axes
+  and channel groups (radial moments per group); a clamped L2 selects its branch per slice from the full squared-norm
+  polynomial (ties clamp, as `F.normalize` executes). Refuses zero divisors, negative eps, groups not dividing the particle width.
+  Checked against finite width under SGD, Adam and Muon, with zero slices and a gain tied across depth blocks.
 
 - **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
   sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention
@@ -1872,3 +1893,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   forward and transposed output-use family; the general-S Gram table remains open.
 - **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
+- **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.

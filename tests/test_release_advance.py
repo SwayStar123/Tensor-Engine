@@ -506,9 +506,11 @@ def _kappa_only(monkeypatch):
     monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key.startswith("kappa-") or due.key == "target" else [])
 
 
-def test_the_kappa_looks_sit_between_seeds_and_the_target():
+def test_gate_2_1s_later_looks_then_the_kappa_looks_sit_between_seeds_and_the_target():
     keys = [due.key for due in advance.BASE]
-    assert keys[keys.index("seeds") + 1 : keys.index("target")] == [f"kappa-{look}" for look in range(1, len(verdicts.LOOKS) + 1)]
+    assert keys[keys.index("seeds") + 1 : keys.index("target")] == (
+        [f"w-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))]
+        + [f"kappa-{look}" for look in range(1, len(verdicts.LOOKS) + 1)])
 
 
 @pytest.mark.parametrize("noise", [0.0, 0.04, 5.0])

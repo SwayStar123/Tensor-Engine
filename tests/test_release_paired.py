@@ -13,6 +13,7 @@ from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_i
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance, vertex_weight)
 from experiments import verdicts
+from experiments.release import coord
 
 DRAWS = 3000
 INF = math.inf
@@ -361,6 +362,32 @@ def test_optimum_drift_reads_the_interpolant_optima_slope_and_decides_clear_case
         assert low < slope < high and (found["fixed"], found["falls"]) == (fixed, falls)
 
 
+def test_the_drift_looks_are_gate_1a1s_schedule_and_spend_each_share_by_halves():
+    """PROTOCOL 2.1's looks: n0 · 2^(k/2) rounded up to the cap (`coord.look_schedule`), look k spending exactly
+    2^-(k+1) of each share (`claims.SPENT_LEVEL`), so all looks spend less than each share; the shares sum to LEVEL."""
+    assert verdicts.DRIFT_LOOKS == tuple(coord.look_schedule(verdicts.DRIFT_LOOKS[0], verdicts.DRIFT_LOOKS[-1]))
+    assert sum(verdicts.DRIFT_LEVELS.values()) == Fraction(1, 20) == Fraction(str(LEVEL))
+    for share, level in verdicts.DRIFT_LEVELS.items():
+        spent = [verdicts.drift_levels(look)[share] for look in range(len(verdicts.DRIFT_LOOKS))]
+        assert spent == [level / 2 ** (look + 1) for look in range(len(spent))] and sum(spent) < level
+
+
+def test_drift_look_reads_only_a_registered_look():
+    """`drift_look` is `optimum_drift` at the look's levels on exactly that look's seeds; any other seed count or look
+    is refused."""
+    rng = np.random.default_rng(3)
+    first = verdicts.DRIFT_LOOKS[0]
+    curves = drifting_seeds(rng, 0.0, first, 0.01)
+    found = verdicts.drift_look(curves, AXIS, TAU, 0)
+    assert found["bounds"] == verdicts.optimum_drift(curves, AXIS, TAU, verdicts.drift_levels(0))["bounds"]
+    assert list(verdicts.drift_seeds(0)) == list(range(2, first + 2))
+    for wrong, look in ((drifting_seeds(rng, 0.0, first - 1, 0.01), 0), (drifting_seeds(rng, 0.0, first + 1, 0.01), 0),
+                        (curves, 1), (curves, -1), (curves, len(verdicts.DRIFT_LOOKS)),
+                        (curves[:-1] + [(GRID, curves[-1][1][:-1])], 0)):
+        with pytest.raises(ValueError, match="reads only its registered looks"):
+            verdicts.drift_look(wrong, AXIS, TAU, look)
+
+
 @pytest.mark.parametrize("grid", [tuple(GRID), (0.0, 0.5, 1.25), (0.1, 0.3, 0.8, 1.0), (0.0, 0.35, 0.5, 1.2, 1.3, 2.0)])
 def test_pieces_are_the_local_cubics(grid):
     """Exactly: piece j is the cubic through the four points j − 1..j + 2 (shifted inside the grid; at 3 points the
@@ -500,11 +527,15 @@ def test_optimum_drift_fails_a_drift_that_jumps_wells(seeds):
 
 
 def test_sign_tails_and_the_shipped_counts():
-    """p38's Lemma 14 tails, and the counts gate 2.1 ships at 16 compared seeds over W = 4 widths of 7 points: the slope
-    test at α_s / (2W) needs 15 positive signs, each gap test at α_s / (2W · 7) all 16."""
+    """p38's Lemma 14 tails, and the counts gate 2.1 ships at its looks over W = 4 widths of 7 points: at look k the
+    slope test at α_s 2^-(k+1) / (2W) and each gap test at that over 7 need these positive signs of n."""
     assert verdicts.sign_tail(16, 15) == Fraction(17, 65536) and verdicts.sign_tail(16, 14) == Fraction(137, 65536)
-    assert verdicts.sign_count(16, verdicts.DRIFT_LEVELS["sign"] / 8) == 15
-    assert verdicts.sign_count(16, verdicts.DRIFT_LEVELS["sign"] / (8 * 7)) == 16
+    shipped = {24: (21, 22), 34: (28, 29), 48: (38, 39), 68: (51, 53), 96: (69, 71)}
+    assert tuple(shipped) == verdicts.DRIFT_LOOKS
+    for look, (n, (slope, gap)) in enumerate(shipped.items()):
+        level = verdicts.drift_levels(look)["sign"] / 8
+        assert verdicts.sign_count(n, level) == slope and verdicts.sign_count(n, level / 7) == gap
+        assert verdicts.sign_tail(n, slope) <= level < verdicts.sign_tail(n, slope - 1)
     assert verdicts.sign_count(4, Fraction(1, 20)) == 5    # 2⁻⁴ > 0.05: no count of 4 seeds cuts
 
 

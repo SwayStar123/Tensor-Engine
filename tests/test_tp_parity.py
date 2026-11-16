@@ -14,7 +14,7 @@ import torch
 
 from tensor_engine.graph import Graph
 from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
-from tensor_engine.tp.series import Families, Scalar, Series, Term, bilinear, par_merge
+from tensor_engine.tp.series import UNDETERMINED, Families, Scalar, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 from tensor_engine.errors import LimitRefusal
@@ -557,45 +557,40 @@ def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_c
     Gaussian entries of covariance u.v / d, so x . y has mean u.v and variance ((u.u)(v.v) + (u.v)^2) / d; unconditionally
     d^-1/2 x . y has mean 0 and variance (d^2 + d) / d^2 + Var(u.v) / d = 2 + 1/d (with independent W2: 1). The limit has
     no law-of-large-numbers term (x . y is odd under E1's flip, which W sums out) and a CLT term of variance 2, whose
-    between-row part the particle contraction (variance 1) lacks: the tape refuses it (`tape.UNREPRESENTED`) and keeps no
-    sampled mean. With an independent W2 the particle contraction is the CLT term, at the derived order of x and y times
+    between-row part the particle contraction (variance 1) lacks: it is the score's floor, so the score is undetermined
+    and refused (`series.UNDETERMINED`), with no sampled mean. With an independent W2 the particle contraction is the CLT term, at the derived order of x and y times
     a zero-mean sum over d (`claim_bridge.sum_power`). The second moment is the claim
     SHARED_MATRIX_READOUT_SECOND_MOMENT (`claims/clt.py`): E F^2 = 1 + (d_out + 1) / d_in shared, 1 independent."""
     from tensor_engine.tp.program import LimitModel
     from tensor_engine.tp.claim_bridge import sum_power
-    from tensor_engine.tp.tape import UNREPRESENTED
     g, der, rules, sgd = _shared_pair(shared)
     clt = der.forward["W"].get("width") + der.forward["W2"].get("width") + sum_power(1, zero_mean=True)
     for seed in range(3):
         model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16, seed=seed)
         score = model.forward(torch.zeros(1, 1, dtype=torch.long),
                               inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[("score", 0)].value
-        refused = [i for i in model.refusals if i == f"score@0: {UNREPRESENTED}"]
-        assert (score.is_zero, bool(refused)) == (shared, shared)
-        if not shared:
-            assert set(score.terms) == {clt}
+        refused = [i for i in model.refusals if i == f"score@0: {UNDETERMINED}"]
+        assert (score.undetermined, bool(refused)) == (shared, shared)
+        assert set(score.terms) == (set() if shared else {clt})
+        if shared:
+            assert score.floor.order == clt
 
 
 @pytest.mark.parametrize("shared", [False, True])
 def test_a_refusal_opens_only_the_rows_reading_it(shared):
-    """The shared-matrix pair's CLT is refused (`tape.UNREPRESENTED`, an exactly zero reading against a true variance
-    of 2): at ``score`` (no row reads it: it has no claim) and, after the step, at the head. `compare` marks open
-    ("refused") the one row reading the latter, the head's change, and states both; every other row is decided, as in
-    the independent-matrix control, which refuses none."""
+    """The shared-matrix pair's CLT is refused (undetermined: its floor, against a true variance of 2) at ``score``, which
+    no row reads (it has no claim): `compare` states it and opens no row. After the step the head's pair CLT is its
+    floor, below the order its change is read at: decided, as every row is, as in the independent-matrix control."""
     from tensor_engine.tp.compare import OPEN_KINDS, compare
-    from tensor_engine.tp.tape import UNREPRESENTED
     g, der, rules, sgd = _shared_pair(shared)
     labels = torch.zeros(1, 1, dtype=torch.long)
     rows = compare(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, labels, labels, 1, base_lr=0.02, virtual=64,
                    sample=16, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
     refused = {(r.quantity, r.name, r.step) for r in rows if r.kind == "refused" and r.quantity != "limit"}
     assert "refused" in OPEN_KINDS
-    if shared:
-        assert refused == {("delta", "head", 1)}
-        assert [r.verdict.split(":")[1] for r in rows if r.name == "refusal"] == [" score@0", " head@0"]
-        assert all(UNREPRESENTED in r.verdict for r in rows if r.name == "refusal")
-    else:
-        assert refused == set()
+    assert refused == set()
+    assert [r.verdict.split(":")[1] for r in rows if r.name == "refusal"] == ([" score@0"] if shared else [])
+    assert all(UNDETERMINED in r.verdict for r in rows if r.name == "refusal")
     assert_decided([r for r in rows if (r.quantity, r.name, r.step) not in refused and r.quantity != "limit"])
 
 
@@ -658,8 +653,8 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
     """Train one SGD step on token 0, read the logits of token 1. Each embedding row is its own source
     (`LimitModel._slices`, whatever their count: the law is invariant under flipping any one row), so token 1's
     features are odd under row 1's flip and every update's features (token 0's) are even under it: each moment between
-    them, through W or summed out before the head, is exactly zero, and the logits keep only their r^-1/2 fresh-readout
-    term (with one source per embedding the head update's moment sampled a mean of order V^-1/2 at r^0)."""
+    them, through W or summed out before the head, has an exactly zero LLN term (with one source per embedding the head
+    update's moment sampled a mean of order V^-1/2 at r^0)."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
     g = Graph()
@@ -673,8 +668,11 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
         model = LimitModel(g, der, rules, SGD, {"vocab": rows, "d": 1, "classes": 2}, base_lr=0.5, virtual=64,
                            seed=seed)
         model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
-        logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)].value
-        assert set(logits.terms) == {Fraction(-1, 2)}
+        logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)]
+        # the head update's moment with token 1's features is summed out (no LLN term); its CLT is not represented and
+        # lands at r^-1/2 too, so that order is the floor: undetermined (master kept r^-1/2 and refused it alike)
+        assert logits.value.undetermined and logits.value.floor.order == Fraction(-1, 2)
+        assert logits.refused == {f"head@0: {UNDETERMINED}"}
         assert f"E__0[{rows - 1}]" in model.layout.sources
 
 
@@ -964,7 +962,7 @@ def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh
 
 
 def _scores_refused(g):
-    """A refused score (the shared-matrix pair's unrepresented CLT, `tape.UNREPRESENTED`) of dense inputs over d."""
+    """A refused score (the shared-matrix pair's unrepresented CLT: undetermined) of dense inputs over d."""
     feats, d = g.dim("feats"), g.dim("d", width=1)
     x = g.input("x", feats, encoding="dense")
     a = g.linear(g.linear(x, d, "E1"), d, "V")
@@ -1011,7 +1009,7 @@ def test_a_matrix_applied_to_a_refused_vector_conditions_its_later_products_on_i
 
 
 def test_an_unrepresented_clt_at_order_zero_is_refused():
-    """`Tape._unrepresented` keeps a CLT order of exactly 0 (a falsy Fraction): r^-1/2 summed over one growing dim."""
+    """An unrepresented CLT's floor (`Tape._add_sum`) keeps a CLT order of exactly 0 (a falsy Fraction): r^-1/2 summed over one growing dim."""
     from tensor_engine.tp.claim_bridge import sum_power
     graph = Graph()
     i, k = graph.dim("i", width=1), graph.dim("k", width=1)
@@ -1070,19 +1068,6 @@ def test_a_momentum_no_transform_takes_is_refused():
     der = derive_for(g, SGD)
     with pytest.raises(ValueError, match="no trained parameter's transform takes it"):
         LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 2, "out": 2}, momentum=0.0)
-
-
-def test_a_gradients_unrepresented_clt_is_judged_against_the_whole_cotangent():
-    """`Tape._settle`: a deferred CLT order inside the accumulated cotangent's window refuses it, one below does not,
-    and against an exactly zero cotangent it always does."""
-    tape = Tape(Layout(Graph(), {}, 1))
-    for grad, order, refused in ((Series.of(torch.ones(2)), Fraction(-2), False),
-                                 (Series.of(torch.ones(2)), Fraction(-1), True),
-                                 (None, Fraction(-5), True)):
-        node = Node(Series(), ("F",), (2,), "x")
-        node.grad, node.missing = grad, [(order, "x: unrepresented")]
-        tape._settle(node)
-        assert bool(node.grad_refused) == refused and node.missing == []
 
 
 def test_a_maps_gradient_reads_the_data_it_was_built_from_and_not_the_forwards_own_refusals():

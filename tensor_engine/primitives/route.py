@@ -35,10 +35,10 @@ from __future__ import annotations
 
 import functools
 import math
+import sys
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..errors import FirstStepRefused
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
@@ -47,6 +47,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GR
                            Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
@@ -257,9 +258,10 @@ UNCORRELATED_OWN_CHANGES = Stated(
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
-    "(gain k, `route.PRODUCT`), an upper bound. Measured on unnormalised weights it adds as sqrt(k) below k ~ D / c "
-    "(D the output size, c the members' cross-correlation constant, not derived) and aligned past it: the coefficients "
-    "that read it are conservative, not maximal, below that crossover",
+    "(gain k, `route.PRODUCT`), an upper bound: the members' terms' cross-correlation rho (count 1 + rho (k - 1)) is "
+    "not derived. The count's law 1 + c k / D (D the output size) has c ~ 1/16 fitted, pending derivation, from the "
+    "count's slope over k = 2..64 at D = 2; no rule reads it, and no one c fits rho over D or k (findings 2026-11-15). "
+    "The coefficients that read the product are conservative, not maximal, where rho k << 1",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(
@@ -434,7 +436,7 @@ class Route(Primitive):
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
-        `Mono` (how k grows; derivation only, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
+        `Mono` (how k grows, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
         Dim need an exact ``base_size``: the exposure is k/N, constant ``top_base/over_base``. ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
@@ -583,6 +585,9 @@ class Route(Primitive):
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
+        if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
+            raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
+                               "growing-member limit rule")
         refuse_untracked(scores, model.refuse, op.output.name)
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
@@ -830,11 +835,27 @@ def members_sum(weights, values):
 
 
 def executed_k(op, ctx) -> int:
-    """The executed number of selected members: the size of the op's ``top`` dim at the current shape."""
+    """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
+    which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
     top_dim = op.attrs.get("top_dim")
-    if top_dim is None:
-        raise FirstStepRefused(f"route {op.output.name}: top is a Mono, not a Dim; it has no executed size")
-    return ctx.size(top_dim)
+    if top_dim is not None:
+        k = ctx.size(top_dim)
+    else:
+        top = op.attrs["top"]
+        try:
+            v = reference_top(op) * top.value(ctx.ratios)
+            # each factor ratio**p errs by about (2 + |p| / 2 + |p ln ratio|) eps (pow's ulp, the ratio's and p's rounding)
+            tolerance = sys.float_info.epsilon * abs(v) * sum(
+                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in top.powers)
+        except KeyError as e:
+            raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
+        if abs(v - round(v)) > tolerance:
+            raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
+        k = round(v)
+    members = ctx.size(op.inputs[0].dims[0])
+    if not 0 < k <= members:
+        raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")
+    return k
 
 
 def executed_scale(op, ctx) -> float:

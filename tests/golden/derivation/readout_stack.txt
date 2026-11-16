@@ -1,0 +1,778 @@
+=== readout_stack / sgd / default
+  param W_in: sigma=1 mu=1 grad=outer^-1 struct=aligned
+  param W_a: sigma=outer^(-1/2) mu=outer^-1 grad=outer^-1 struct=aligned
+  param merge: sigma=outer^-1 mu=outer^-1 grad=inner^-1 struct=aligned
+  param mid.up: sigma=inner^(-1/2) mu=inner^-1 grad=L^-1 inner^-1 outer^(-1/2) struct=aligned
+  param mid.down: sigma=None mu=inner^-1 outer^(-1/2) grad=L^-1 inner^-1 struct=aligned
+  param split: sigma=inner^-1 mu=inner^-1 grad=outer^-1 struct=aligned
+  param W_out: sigma=outer^-1 mu=outer^-1 grad=1 struct=aligned
+  forward x: 1
+  forward W_in: 1
+  forward tanh(W_in): 1
+  forward W_a: 1
+  forward tanh(W_a): 1
+  forward merge: outer^(-1/2)
+  forward mid: outer^(-1/2)
+  forward mid.norm: 1
+  forward mid.up: 1
+  forward gelu(mid.up): 1
+  forward mid.down: outer^(-1/2)
+  forward mid.res: outer^(-1/2)
+  forward split: inner^(-1/2) outer^(-1/2)
+  forward tanh(split): inner^(-1/2) outer^(-1/2)
+  forward W_out: inner^(-1/2) outer^-1
+  delta x: None
+  delta W_in: 1
+  delta tanh(W_in): 1
+  delta W_a: 1
+  delta tanh(W_a): 1
+  delta merge: 1
+  delta mid: 1
+  delta mid.norm: 1
+  delta mid.up: 1
+  delta gelu(mid.up): 1
+  delta mid.down: outer^(-1/2)
+  delta mid.res: 1
+  delta split: 1
+  delta tanh(split): 1
+  delta W_out: 1
+  own x: None
+  own W_in: 1
+  own tanh(W_in): 1
+  own W_a: 1
+  own tanh(W_a): 1
+  own merge: 1
+  own mid: None
+  own mid.norm: None
+  own mid.up: 1
+  own gelu(mid.up): 1
+  own mid.down: outer^(-1/2)
+  own mid.res: None
+  own split: outer^(-1/2)
+  own tanh(split): outer^(-1/2)
+  own W_out: outer^(-1/2)
+  grad W_out: 1
+  grad tanh(split): outer^-1
+  grad split: outer^-1
+  grad mid.res: inner^-1
+  grad mid.down: L^-1 inner^-1
+  grad gelu(mid.up): L^-1 inner^-1 outer^(-1/2)
+  grad mid.up: L^-1 inner^-1 outer^(-1/2)
+  grad mid.norm: L^-1 inner^-1 outer^(-1/2)
+  grad mid: inner^-1
+  grad merge: inner^-1
+  grad tanh(W_a): outer^-1
+  grad W_a: outer^-1
+  grad tanh(W_in): outer^-1
+  grad W_in: outer^-1
+  grad x: 1
+  issues=["merge's init is held at outer^-1, the product of its per-axis rules (merge: every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(inner^(1/2) outer^-1, outer^(-1/2)) (`solve._crossed_fans`), by at most min(inner^(1/2), outer^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived", "split's init is held at inner^-1, the product of its per-axis rules (split: every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(inner^-1 outer^(1/2), inner^(-1/2)) (`solve._crossed_fans`), by at most min(inner^(1/2), outer^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived", "W_in's step, linear in its gradient, is sized at the larger of its training-scale gradient outer^-1 and init-scale one inner^(-1/2) outer^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (inner^(-1/2) outer^(-3/2) / outer^-1)^1 on the rays where that ratio is below 1", "W_a's step, linear in its gradient, is sized at the larger of its training-scale gradient outer^-1 and init-scale one inner^(-1/2) outer^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (inner^(-1/2) outer^(-3/2) / outer^-1)^1 on the rays where that ratio is below 1", "merge's step, linear in its gradient, is sized at the larger of its training-scale gradient inner^-1 and init-scale one inner^-1 outer^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (inner^-1 outer^(-1/2) / inner^-1)^1 on the rays where that ratio is below 1", "mid.up's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 inner^-1 outer^(-1/2) and init-scale one L^-1 inner^-1 outer^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 inner^-1 outer^-1 / L^-1 inner^-1 outer^(-1/2))^1 on the rays where that ratio is below 1", "mid.down's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 inner^-1 and init-scale one L^-1 inner^-1 outer^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 inner^-1 outer^(-1/2) / L^-1 inner^-1)^1 on the rays where that ratio is below 1", "split's step, linear in its gradient, is sized at the larger of its training-scale gradient outer^-1 and init-scale one outer^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (outer^(-3/2) / outer^-1)^1 on the rays where that ratio is below 1", "W_out's step, linear in its gradient, is sized at the larger of its training-scale gradient 1 and init-scale one inner^(-1/2) outer^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (inner^(-1/2) outer^(-1/2) / 1)^1 on the rays where that ratio is below 1"]
+  stated=['uniform ids', 'update-input alignment', 'norm eps dominance', 'bounded radial share', 'norm eps dominance beyond the sample', 'grown-map near identity', 'grown-map attainment', 'unit crossover constant', 'canonical built part', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'per-axis product kept', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', "streams not read at their start's change", 'dense gradient support', 'sgd sized by its largest gradient', 'attainment step undetermined', 'exact zero products', 'grown update operator: decay', 'readout coherence', 'readout coherence, generic constants']
+  crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
+  factors={'mid.res': L^-1}
+  coupled=[]
+  joint_optimality_unchecked=['every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked', 'mu[merge]: depth, inner, outer coupled but pieces not identified; per-axis product kept, joint optimality is not checked', 'mu[mid.down]: depth, inner, outer coupled but pieces not identified; per-axis product kept, joint optimality is not checked', 'mu[split]: depth, inner, outer coupled but pieces not identified; per-axis product kept, joint optimality is not checked']
+--- rules mup None
+param      shape    multiplier  init std      lr              eps  wd                 1-beta1  1-beta2
+---------  -------  ----------  ------------  --------------  ---  -----------------  -------  -------
+W_in       a x in   1           1             outer           -    outer^-1           1        1
+W_a        a x a    1           outer^(-1/2)  1               -    1                  1        1
+merge*     b x a    1           outer^-1      inner outer^-1  -    inner^-1 outer     1        1
+mid.up     f x b    1           inner^(-1/2)  L outer^(1/2)   -    L^-1 outer^(-1/2)  1        1
+mid.down*  b x f    1           0             L outer^(-1/2)  -    L^-1 outer^(1/2)   1        1
+split*     a x b    1           inner^-1      inner^-1 outer  -    inner outer^-1     1        1
+W_out      out x a  1           outer^-1      outer^-1        -    outer              1        1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param      shape    multiplier  init std      lr                           eps  wd                              1-beta1  1-beta2
+---------  -------  ----------  ------------  ---------------------------  ---  ------------------------------  -------  -------
+W_in       a x in   1           1             B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+W_a        a x a    1           outer^(-1/2)  B^2 D^(-3/2)                 -    B^-1 D^(1/2)                    B D^-1   B D^-1
+merge*     b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)  -    B^-1 inner^-1 outer D^(1/2)     B D^-1   B D^-1
+mid.up     f x b    1           inner^(-1/2)  B^2 L outer^(1/2) D^(-3/2)   -    B^-1 L^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
+mid.down*  b x f    1           0             B^2 L outer^(-1/2) D^(-3/2)  -    B^-1 L^-1 outer^(1/2) D^(1/2)   B D^-1   B D^-1
+split*     a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)  -    B^-1 inner outer^-1 D^(1/2)     B D^-1   B D^-1
+W_out      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)              B D^-1   B D^-1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param      shape    multiplier  init std      lr                           eps  wd                              1-beta1  1-beta2
+---------  -------  ----------  ------------  ---------------------------  ---  ------------------------------  -------  -------
+W_in       a x in   1           1             B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+W_a        a x a    1           outer^(-1/2)  B^2 D^(-3/2)                 -    B^-1 D^(1/2)                    B D^-1   B D^-1
+merge*     b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)  -    B^-1 inner^-1 outer D^(1/2)     B D^-1   B D^-1
+mid.up     f x b    1           inner^(-1/2)  B^2 L outer^(1/2) D^(-3/2)   -    B^-1 L^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
+mid.down*  b x f    1           0             B^2 L outer^(-1/2) D^(-3/2)  -    B^-1 L^-1 outer^(1/2) D^(1/2)   B D^-1   B D^-1
+split*     a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)  -    B^-1 inner outer^-1 D^(1/2)     B D^-1   B D^-1
+W_out      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)              B D^-1   B D^-1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param      shape    multiplier  init std      lr                           eps  wd                              1-beta1  1-beta2
+---------  -------  ----------  ------------  ---------------------------  ---  ------------------------------  -------  -------
+W_in       a x in   1           1             B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+W_a        a x a    1           outer^(-1/2)  B^2 D^(-3/2)                 -    B^-1 D^(1/2)                    B D^-1   B D^-1
+merge*     b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)  -    B^-1 inner^-1 outer D^(1/2)     B D^-1   B D^-1
+mid.up     f x b    1           inner^(-1/2)  B^2 L outer^(1/2) D^(-3/2)   -    B^-1 L^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
+mid.down*  b x f    1           0             B^2 L outer^(-1/2) D^(-3/2)  -    B^-1 L^-1 outer^(1/2) D^(1/2)   B D^-1   B D^-1
+split*     a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)  -    B^-1 inner outer^-1 D^(1/2)     B D^-1   B D^-1
+W_out      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)              B D^-1   B D^-1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+--- rules unit None
+param      shape    multiplier    init std  lr                   eps  wd                          1-beta1  1-beta2
+---------  -------  ------------  --------  -------------------  ---  --------------------------  -------  -------
+W_in       a x in   1             1         outer                -    outer^-1                    1        1
+W_a        a x a    outer^(-1/2)  1         outer                -    outer^-1                    1        1
+merge*     b x a    outer^-1      1         inner outer          -    inner^-1 outer^-1           1        1
+mid.up     f x b    inner^(-1/2)  1         L inner outer^(1/2)  -    L^-1 inner^-1 outer^(-1/2)  1        1
+mid.down*  b x f    1             0         L outer^(-1/2)       -    L^-1 outer^(1/2)            1        1
+split*     a x b    inner^-1      1         inner outer          -    inner^-1 outer^-1           1        1
+W_out      out x a  outer^-1      1         outer                -    outer^-1                    1        1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param      shape    multiplier    init std  lr                                eps  wd                                       1-beta1  1-beta2
+---------  -------  ------------  --------  --------------------------------  ---  ---------------------------------------  -------  -------
+W_in       a x in   1             1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+W_a        a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+merge*     b x a    outer^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+mid.up     f x b    inner^(-1/2)  1         B^2 L inner outer^(1/2) D^(-3/2)  -    B^-1 L^-1 inner^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
+mid.down*  b x f    1             0         B^2 L outer^(-1/2) D^(-3/2)       -    B^-1 L^-1 outer^(1/2) D^(1/2)            B D^-1   B D^-1
+split*     a x b    inner^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+W_out      out x a  outer^-1      1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param      shape    multiplier    init std  lr                                eps  wd                                       1-beta1  1-beta2
+---------  -------  ------------  --------  --------------------------------  ---  ---------------------------------------  -------  -------
+W_in       a x in   1             1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+W_a        a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+merge*     b x a    outer^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+mid.up     f x b    inner^(-1/2)  1         B^2 L inner outer^(1/2) D^(-3/2)  -    B^-1 L^-1 inner^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
+mid.down*  b x f    1             0         B^2 L outer^(-1/2) D^(-3/2)       -    B^-1 L^-1 outer^(1/2) D^(1/2)            B D^-1   B D^-1
+split*     a x b    inner^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+W_out      out x a  outer^-1      1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param      shape    multiplier    init std  lr                                eps  wd                                       1-beta1  1-beta2
+---------  -------  ------------  --------  --------------------------------  ---  ---------------------------------------  -------  -------
+W_in       a x in   1             1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+W_a        a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+merge*     b x a    outer^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+mid.up     f x b    inner^(-1/2)  1         B^2 L inner outer^(1/2) D^(-3/2)  -    B^-1 L^-1 inner^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
+mid.down*  b x f    1             0         B^2 L outer^(-1/2) D^(-3/2)       -    B^-1 L^-1 outer^(1/2) D^(1/2)            B D^-1   B D^-1
+split*     a x b    inner^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
+W_out      out x a  outer^-1      1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+* per-axis product kept, joint optimality is not checked (Rule.product_kept)
+=== readout_stack / adam / default
+  param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
+  param W_a: sigma=outer^(-1/2) mu=outer^-1 grad=outer^-1 struct=sign
+  param merge: sigma=min(inner^(1/2) outer^-1, outer^(-1/2)) mu=outer^-1 grad=inner^-1 struct=sign
+  param mid.up: sigma=inner^(-1/2) mu=inner^-1 grad=L^-1 inner^-1 struct=sign
+  param mid.down: sigma=None mu=inner^-1 grad=L^-1 inner^-1 struct=sign
+  param split: sigma=min(inner^-1 outer^(1/2), inner^(-1/2)) mu=inner^-1 grad=outer^-1 struct=sign
+  param W_out: sigma=outer^-1 mu=outer^-1 grad=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward tanh(W_in): 1
+  forward W_a: 1
+  forward tanh(W_a): 1
+  forward merge: min(1, inner^(1/2) outer^(-1/2))
+  forward mid: min(1, inner^(1/2) outer^(-1/2))
+  forward mid.norm: 1
+  forward mid.up: 1
+  forward gelu(mid.up): 1
+  forward mid.down: 1
+  forward mid.res: min(1, inner^(1/2) outer^(-1/2))
+  forward split: min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward tanh(split): min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward W_out: min(inner^(-1/2), inner^(1/2) outer^-1)
+  delta x: None
+  delta W_in: 1
+  delta tanh(W_in): 1
+  delta W_a: 1
+  delta tanh(W_a): 1
+  delta merge: 1
+  delta mid: 1
+  delta mid.norm: 1
+  delta mid.up: 1
+  delta gelu(mid.up): 1
+  delta mid.down: 1
+  delta mid.res: 1
+  delta split: 1
+  delta tanh(split): 1
+  delta W_out: 1
+  own x: None
+  own W_in: 1
+  own tanh(W_in): 1
+  own W_a: 1
+  own tanh(W_a): 1
+  own merge: 1
+  own mid: None
+  own mid.norm: None
+  own mid.up: 1
+  own gelu(mid.up): 1
+  own mid.down: 1
+  own mid.res: None
+  own split: min(1, inner^(1/2) outer^(-1/2))
+  own tanh(split): min(1, inner^(1/2) outer^(-1/2))
+  own W_out: min(1, inner^(1/2) outer^(-1/2))
+  grad W_out: 1
+  grad tanh(split): outer^-1
+  grad split: outer^-1
+  grad mid.res: inner^-1
+  grad mid.down: L^-1 inner^-1
+  grad gelu(mid.up): L^-1 inner^-1
+  grad mid.up: L^-1 inner^-1
+  grad mid.norm: L^-1 inner^-1
+  grad mid: inner^-1
+  grad merge: inner^-1
+  grad tanh(W_a): outer^-1
+  grad W_a: outer^-1
+  grad tanh(W_in): outer^-1
+  grad W_in: outer^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'tested-use noncancellation', 'declared P_eff', 'norm eps dominance', 'bounded radial share', 'norm eps dominance beyond the sample', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'grown update operator: sign', 'grown update operator: decay', 'readout coherence', 'readout coherence, generic constants']
+  crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
+  factors={'mid.res': L^-1}
+  coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
+  joint_optimality_unchecked=[]
+--- rules mup None
+param     shape    multiplier  init std                                 lr        eps            wd     1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  --------  -------------  -----  -------  -------
+W_in      a x in   1           1                                        1         outer^-1       1      1        1
+W_a       a x a    1           outer^(-1/2)                             outer^-1  outer^-1       outer  1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  outer^-1  inner^-1       outer  1        1
+mid.up    f x b    1           inner^(-1/2)                             inner^-1  L^-1 inner^-1  inner  1        1
+mid.down  b x f    1           0                                        inner^-1  L^-1 inner^-1  inner  1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  inner^-1  outer^-1       inner  1        1
+W_out     out x a  1           outer^-1                                 outer^-1  1              outer  1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
+W_in      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       B^(1/2) D^(-1/2)        B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) outer^-1       B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) inner^-1       B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
+mid.up    f x b    1           inner^(-1/2)                             B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+mid.down  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+W_out     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
+W_in      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       B^(1/2) D^(-1/2)        B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) outer^-1       B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) inner^-1       B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
+mid.up    f x b    1           inner^(-1/2)                             B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+mid.down  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+W_out     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier  init std                                 lr               eps                     wd     1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ---------------  ----------------------  -----  -------  -------
+W_in      a x in   1           1                                        B D^-1           outer^-1 D^(-1/2)       1      B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             B outer^-1 D^-1  outer^-1 D^(-1/2)       outer  B D^-1   B D^-1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B outer^-1 D^-1  inner^-1 D^(-1/2)       outer  B D^-1   B D^-1
+mid.up    f x b    1           inner^(-1/2)                             B inner^-1 D^-1  L^-1 inner^-1 D^(-1/2)  inner  B D^-1   B D^-1
+mid.down  b x f    1           0                                        B inner^-1 D^-1  L^-1 inner^-1 D^(-1/2)  inner  B D^-1   B D^-1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B inner^-1 D^-1  outer^-1 D^(-1/2)       inner  B D^-1   B D^-1
+W_out     out x a  1           outer^-1                                 B outer^-1 D^-1  D^(-1/2)                outer  B D^-1   B D^-1
+--- rules unit None
+param     shape    multiplier                               init std  lr                               eps                                                wd                             1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  -------------------------------  -------------------------------------------------  -----------------------------  -------  -------
+W_in      a x in   1                                        1         1                                outer^-1                                           1                              1        1
+W_a       a x a    outer^(-1/2)                             1         outer^(-1/2)                     outer^(-3/2)                                       outer^(1/2)                    1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), inner^(-1/2) outer^-1)  min(inner^(1/2), outer^(1/2))  1        1
+mid.up    f x b    inner^(-1/2)                             1         inner^(-1/2)                     L^-1 inner^(-3/2)                                  inner^(1/2)                    1        1
+mid.down  b x f    1                                        0         inner^-1                         L^-1 inner^-1                                      inner                          1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), inner^(-1/2) outer^-1)  min(inner^(1/2), outer^(1/2))  1        1
+W_out     out x a  outer^-1                                 1         1                                outer^-1                                           1                              1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                 eps                                                                  wd                                                               1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ---------------------------------------------------------------  -------  -------
+W_in      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         B^(1/2) outer^(-1/2) D^(-1/2)                                      B^(-1/2) outer^(-3/2)                                                B^(1/2) outer^(1/2) D^(-1/2)                                     B D^-1   B D^-1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
+mid.up    f x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      B^(-1/2) L^-1 inner^(-3/2)                                           B^(1/2) inner^(1/2) D^(-1/2)                                     B D^-1   B D^-1
+mid.down  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)                                           B D^-1   B D^-1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
+W_out     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                 eps                                                                  wd                                                               1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ---------------------------------------------------------------  -------  -------
+W_in      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         B^(1/2) outer^(-1/2) D^(-1/2)                                      B^(-1/2) outer^(-3/2)                                                B^(1/2) outer^(1/2) D^(-1/2)                                     B D^-1   B D^-1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
+mid.up    f x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      B^(-1/2) L^-1 inner^(-3/2)                                           B^(1/2) inner^(1/2) D^(-1/2)                                     B D^-1   B D^-1
+mid.down  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)                                           B D^-1   B D^-1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
+W_out     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                             eps                                                                  wd                             1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ---------------------------------------------  -------------------------------------------------------------------  -----------------------------  -------  -------
+W_in      a x in   1                                        1         B D^-1                                         outer^-1 D^(-1/2)                                                    1                              B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         B outer^(-1/2) D^-1                            outer^(-3/2) D^(-1/2)                                                outer^(1/2)                    B D^-1   B D^-1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  min(inner^(1/2), outer^(1/2))  B D^-1   B D^-1
+mid.up    f x b    inner^(-1/2)                             1         B inner^(-1/2) D^-1                            L^-1 inner^(-3/2) D^(-1/2)                                           inner^(1/2)                    B D^-1   B D^-1
+mid.down  b x f    1                                        0         B inner^-1 D^-1                                L^-1 inner^-1 D^(-1/2)                                               inner                          B D^-1   B D^-1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  min(inner^(1/2), outer^(1/2))  B D^-1   B D^-1
+W_out     out x a  outer^-1                                 1         B D^-1                                         outer^-1 D^(-1/2)                                                    1                              B D^-1   B D^-1
+=== readout_stack / muon / default
+  param W_in: sigma=1 mu=1 grad=outer^-1 struct=flat
+  param W_a: sigma=outer^(-1/2) mu=outer^(-1/2) grad=outer^-1 struct=flat
+  param merge: sigma=min(inner^(1/2) outer^-1, outer^(-1/2)) mu=min(inner^(1/2) outer^-1, outer^(-1/2)) grad=inner^-1 struct=flat
+  param mid.up: sigma=inner^(-1/2) mu=inner^(-1/2) grad=L^-1 inner^-1 struct=flat
+  param mid.down: sigma=None mu=inner^(-1/2) grad=L^-1 inner^-1 struct=flat
+  param split: sigma=min(inner^-1 outer^(1/2), inner^(-1/2)) mu=min(inner^-1 outer^(1/2), inner^(-1/2)) grad=outer^-1 struct=flat
+  param W_out: sigma=outer^-1 mu=outer^-1 grad=1 struct=flat
+  forward x: 1
+  forward W_in: 1
+  forward tanh(W_in): 1
+  forward W_a: 1
+  forward tanh(W_a): 1
+  forward merge: min(1, inner^(1/2) outer^(-1/2))
+  forward mid: min(1, inner^(1/2) outer^(-1/2))
+  forward mid.norm: 1
+  forward mid.up: 1
+  forward gelu(mid.up): 1
+  forward mid.down: 1
+  forward mid.res: min(1, inner^(1/2) outer^(-1/2))
+  forward split: min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward tanh(split): min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward W_out: min(inner^(-1/2), inner^(1/2) outer^-1)
+  delta x: None
+  delta W_in: 1
+  delta tanh(W_in): 1
+  delta W_a: 1
+  delta tanh(W_a): 1
+  delta merge: 1
+  delta mid: 1
+  delta mid.norm: 1
+  delta mid.up: 1
+  delta gelu(mid.up): 1
+  delta mid.down: 1
+  delta mid.res: 1
+  delta split: 1
+  delta tanh(split): 1
+  delta W_out: 1
+  own x: None
+  own W_in: 1
+  own tanh(W_in): 1
+  own W_a: 1
+  own tanh(W_a): 1
+  own merge: 1
+  own mid: None
+  own mid.norm: None
+  own mid.up: 1
+  own gelu(mid.up): 1
+  own mid.down: 1
+  own mid.res: None
+  own split: min(1, inner^(1/2) outer^(-1/2))
+  own tanh(split): min(1, inner^(1/2) outer^(-1/2))
+  own W_out: min(1, inner^(1/2) outer^(-1/2))
+  grad W_out: 1
+  grad tanh(split): outer^-1
+  grad split: outer^-1
+  grad mid.res: inner^-1
+  grad mid.down: L^-1 inner^-1
+  grad gelu(mid.up): L^-1 inner^-1
+  grad mid.up: L^-1 inner^-1
+  grad mid.norm: L^-1 inner^-1
+  grad mid: inner^-1
+  grad merge: inner^-1
+  grad tanh(W_a): outer^-1
+  grad W_a: outer^-1
+  grad tanh(W_in): outer^-1
+  grad W_in: outer^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'norm eps dominance beyond the sample', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'full_rank_gradient', 'grown update operator: decay', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'dictionary frame gap', 'readout coherence', 'readout coherence, generic constants']
+  crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
+  factors={'mid.res': L^-1}
+  coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
+  joint_optimality_unchecked=[]
+--- rules mup None
+param     shape    multiplier  init std                                 lr                        eps                       wd                        1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ------------------------  ------------------------  ------------------------  -------  -------
+W_in      a x in   1           1                                        outer^(1/2)               outer^(-1/2)              outer^(-1/2)              1        1
+W_a       a x a    1           outer^(-1/2)                             1                         1                         1                         1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  inner^(1/2) outer^(-1/2)  inner^(-1/2) outer^(1/2)  inner^(-1/2) outer^(1/2)  1        1
+mid.up    f x b    1           inner^(-1/2)                             1                         L^-1                      1                         1        1
+mid.down  b x f    1           0                                        1                         L^-1                      1                         1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  inner^(-1/2) outer^(1/2)  inner^(1/2) outer^(-1/2)  inner^(1/2) outer^(-1/2)  1        1
+W_out     out x a  1           outer^-1                                 outer^(-1/2)              outer^(1/2)               outer^(1/2)               1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1           1                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_a       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.up    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.down  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_out     out x a  1           outer^-1                                 undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                                         eps                                wd                                         1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  -----------------------------------------  ---------------------------------  -----------------------------------------  -------  -------
+W_in      a x in   1           1                                        B^(1/2) outer^(1/2) D^(-1/2)               B^(-1/2) outer^(-1/2)              B^(1/2) outer^(-1/2) D^(-1/2)              1        1
+W_a       a x a    1           outer^(-1/2)                             B^(1/2) D^(-1/2)                           B^(-1/2)                           B^(1/2) D^(-1/2)                           1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B^(1/2) inner^(1/2) outer^(-1/2) D^(-1/2)  B^(-1/2) inner^(-1/2) outer^(1/2)  B^(1/2) inner^(-1/2) outer^(1/2) D^(-1/2)  1        1
+mid.up    f x b    1           inner^(-1/2)                             B^(1/2) D^(-1/2)                           B^(-1/2) L^-1                      B^(1/2) D^(-1/2)                           1        1
+mid.down  b x f    1           0                                        B^(1/2) D^(-1/2)                           B^(-1/2) L^-1                      B^(1/2) D^(-1/2)                           1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^(-1/2) outer^(1/2) D^(-1/2)  B^(-1/2) inner^(1/2) outer^(-1/2)  B^(1/2) inner^(1/2) outer^(-1/2) D^(-1/2)  1        1
+W_out     out x a  1           outer^-1                                 B^(1/2) outer^(-1/2) D^(-1/2)              B^(-1/2) outer^(1/2)               B^(1/2) outer^(1/2) D^(-1/2)               1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1           1                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_a       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.up    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.down  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_out     out x a  1           outer^-1                                 undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+--- rules unit None
+param     shape    multiplier                               init std  lr                             eps                              wd                               1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  -----------------------------  -------------------------------  -------------------------------  -------  -------
+W_in      a x in   1                                        1         outer^(1/2)                    outer^(-1/2)                     outer^(-1/2)                     1        1
+W_a       a x a    outer^(-1/2)                             1         outer^(1/2)                    outer^(-1/2)                     outer^(-1/2)                     1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(inner^(1/2), outer^(1/2))  min(inner^(-1/2), outer^(-1/2))  min(inner^(-1/2), outer^(-1/2))  1        1
+mid.up    f x b    inner^(-1/2)                             1         inner^(1/2)                    L^-1 inner^(-1/2)                inner^(-1/2)                     1        1
+mid.down  b x f    1                                        0         1                              L^-1                             1                                1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(1/2), outer^(1/2))  min(inner^(-1/2), outer^(-1/2))  min(inner^(-1/2), outer^(-1/2))  1        1
+W_out     out x a  outer^-1                                 1         outer^(1/2)                    outer^(-1/2)                     outer^(-1/2)                     1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1                                        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_a       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.up    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.down  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_out     out x a  outer^-1                                 1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                               eps                                                wd                                                                 1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ---------------------------------------------------------------  -------------------------------------------------  -----------------------------------------------------------------  -------  -------
+W_in      a x in   1                                        1         B^(1/2) outer^(1/2) D^(-1/2)                                     B^(-1/2) outer^(-1/2)                              B^(1/2) outer^(-1/2) D^(-1/2)                                      1        1
+W_a       a x a    outer^(-1/2)                             1         B^(1/2) outer^(1/2) D^(-1/2)                                     B^(-1/2) outer^(-1/2)                              B^(1/2) outer^(-1/2) D^(-1/2)                                      1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  min(B^(-1/2) inner^(-1/2), B^(-1/2) outer^(-1/2))  min(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  1        1
+mid.up    f x b    inner^(-1/2)                             1         B^(1/2) inner^(1/2) D^(-1/2)                                     B^(-1/2) L^-1 inner^(-1/2)                         B^(1/2) inner^(-1/2) D^(-1/2)                                      1        1
+mid.down  b x f    1                                        0         B^(1/2) D^(-1/2)                                                 B^(-1/2) L^-1                                      B^(1/2) D^(-1/2)                                                   1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  min(B^(-1/2) inner^(-1/2), B^(-1/2) outer^(-1/2))  min(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  1        1
+W_out     out x a  outer^-1                                 1         B^(1/2) outer^(1/2) D^(-1/2)                                     B^(-1/2) outer^(-1/2)                              B^(1/2) outer^(-1/2) D^(-1/2)                                      1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1                                        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_a       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.up    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+mid.down  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+W_out     out x a  outer^-1                                 1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+=== readout_stack / hyperp / default
+  param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
+  param W_a: sigma=outer^(-1/2) mu=outer^(-1/2) grad=outer^-1 struct=flat
+  param merge: sigma=min(inner^(1/2) outer^-1, outer^(-1/2)) mu=min(inner^(1/2) outer^-1, outer^(-1/2)) grad=inner^-1 struct=flat
+  param mid.up: sigma=inner^(-1/2) mu=inner^(-1/2) grad=L^-1 inner^-1 struct=flat
+  param mid.down: sigma=None mu=inner^(-1/2) grad=L^-1 inner^-1 struct=flat
+  param split: sigma=min(inner^-1 outer^(1/2), inner^(-1/2)) mu=min(inner^-1 outer^(1/2), inner^(-1/2)) grad=outer^-1 struct=flat
+  param W_out: sigma=outer^-1 mu=outer^-1 grad=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward tanh(W_in): 1
+  forward W_a: 1
+  forward tanh(W_a): 1
+  forward merge: min(1, inner^(1/2) outer^(-1/2))
+  forward mid: min(1, inner^(1/2) outer^(-1/2))
+  forward mid.norm: 1
+  forward mid.up: 1
+  forward gelu(mid.up): 1
+  forward mid.down: 1
+  forward mid.res: min(1, inner^(1/2) outer^(-1/2))
+  forward split: min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward tanh(split): min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward W_out: min(inner^(-1/2), inner^(1/2) outer^-1)
+  delta x: None
+  delta W_in: 1
+  delta tanh(W_in): 1
+  delta W_a: 1
+  delta tanh(W_a): 1
+  delta merge: 1
+  delta mid: 1
+  delta mid.norm: 1
+  delta mid.up: 1
+  delta gelu(mid.up): 1
+  delta mid.down: 1
+  delta mid.res: 1
+  delta split: 1
+  delta tanh(split): 1
+  delta W_out: 1
+  own x: None
+  own W_in: 1
+  own tanh(W_in): 1
+  own W_a: 1
+  own tanh(W_a): 1
+  own merge: 1
+  own mid: None
+  own mid.norm: None
+  own mid.up: 1
+  own gelu(mid.up): 1
+  own mid.down: 1
+  own mid.res: None
+  own split: min(1, inner^(1/2) outer^(-1/2))
+  own tanh(split): min(1, inner^(1/2) outer^(-1/2))
+  own W_out: min(1, inner^(1/2) outer^(-1/2))
+  grad W_out: 1
+  grad tanh(split): outer^-1
+  grad split: outer^-1
+  grad mid.res: inner^-1
+  grad mid.down: L^-1 inner^-1
+  grad gelu(mid.up): L^-1 inner^-1
+  grad mid.up: L^-1 inner^-1
+  grad mid.norm: L^-1 inner^-1
+  grad mid: inner^-1
+  grad merge: inner^-1
+  grad tanh(W_a): outer^-1
+  grad W_a: outer^-1
+  grad tanh(W_in): outer^-1
+  grad W_in: outer^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'norm eps dominance beyond the sample', 'tested-use noncancellation', 'declared P_eff', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'eps-damped onset', 'attainment step undetermined', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'exact zero products', 'grown update operator: retraction', 'orthogonal input-covariance capture', 'grown update operator: decay', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'readout coherence, generic constants']
+  crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
+  factors={'mid.res': L^-1}
+  coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
+  joint_optimality_unchecked=[]
+--- rules mup None
+param     shape    multiplier  init std                                 lr  eps                       wd  1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  --  ------------------------  --  -------  -------
+W_in      a x in   1           1                                        1   outer^-1                  1   1        1
+W_a       a x a    1           outer^(-1/2)                             1   1                         -   1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  1   inner^(-1/2) outer^(1/2)  -   1        1
+mid.up    f x b    1           inner^(-1/2)                             1   L^-1                      -   1        1
+mid.down  b x f    1           0                                        1   L^-1                      1   1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  1   inner^(1/2) outer^(-1/2)  -   1        1
+W_out     out x a  1           outer^-1                                 1   1                         -   1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1           1                                        B^(1/2) D^(-1/2)                                                                                      B^(-1/2) outer^-1                                                                                     B^(1/2) D^(-1/2)                                                                                      B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.up    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.down  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+W_out     out x a  1           outer^-1                                 undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                eps                                wd                1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ----------------  ---------------------------------  ----------------  -------  -------
+W_in      a x in   1           1                                        B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             B^(1/2) D^(-1/2)  B^(-1/2)                           -                 1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B^(1/2) D^(-1/2)  B^(-1/2) inner^(-1/2) outer^(1/2)  -                 1        1
+mid.up    f x b    1           inner^(-1/2)                             B^(1/2) D^(-1/2)  B^(-1/2) L^-1                      -                 1        1
+mid.down  b x f    1           0                                        B^(1/2) D^(-1/2)  B^(-1/2) L^-1                      B^(1/2) D^(-1/2)  1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) D^(-1/2)  B^(-1/2) inner^(1/2) outer^(-1/2)  -                 1        1
+W_out     out x a  1           outer^-1                                 B^(1/2) D^(-1/2)  B^(-1/2)                           -                 1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1           1                                        B D^-1                                                                                                outer^-1 D^(-1/2)                                                                                     1                                                                                                     B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.up    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.down  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+W_out     out x a  1           outer^-1                                 undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+--- rules unit None
+param     shape    multiplier                               init std  lr  eps                              wd  1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  --  -------------------------------  --  -------  -------
+W_in      a x in   1                                        1         1   outer^-1                         1   1        1
+W_a       a x a    outer^(-1/2)                             1         1   outer^(-1/2)                     -   1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         1   min(inner^(-1/2), outer^(-1/2))  -   1        1
+mid.up    f x b    inner^(-1/2)                             1         1   L^-1 inner^(-1/2)                -   1        1
+mid.down  b x f    1                                        0         1   L^-1                             1   1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         1   min(inner^(-1/2), outer^(-1/2))  -   1        1
+W_out     out x a  outer^-1                                 1         1   outer^-1                         -   1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1                                        1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) outer^-1                                                                                     B^(1/2) D^(-1/2)                                                                                      B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.up    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.down  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+W_out     out x a  outer^-1                                 1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                eps                                                wd                1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ----------------  -------------------------------------------------  ----------------  -------  -------
+W_in      a x in   1                                        1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                                  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         B^(1/2) D^(-1/2)  B^(-1/2) outer^(-1/2)                              -                 1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         B^(1/2) D^(-1/2)  min(B^(-1/2) inner^(-1/2), B^(-1/2) outer^(-1/2))  -                 1        1
+mid.up    f x b    inner^(-1/2)                             1         B^(1/2) D^(-1/2)  B^(-1/2) L^-1 inner^(-1/2)                         -                 1        1
+mid.down  b x f    1                                        0         B^(1/2) D^(-1/2)  B^(-1/2) L^-1                                      B^(1/2) D^(-1/2)  1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         B^(1/2) D^(-1/2)  min(B^(-1/2) inner^(-1/2), B^(-1/2) outer^(-1/2))  -                 1        1
+W_out     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                                  -                 1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+W_in      a x in   1                                        1         B D^-1                                                                                                outer^-1 D^(-1/2)                                                                                     1                                                                                                     B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.up    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+mid.down  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+W_out     out x a  outer^-1                                 1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
+=== readout_stack / ngpt / default
+  param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
+  param W_a: sigma=outer^(-1/2) mu=outer^-1 grad=outer^-1 struct=sign
+  param merge: sigma=min(inner^(1/2) outer^-1, outer^(-1/2)) mu=outer^-1 grad=inner^-1 struct=sign
+  param mid.up: sigma=inner^(-1/2) mu=inner^-1 grad=L^-1 inner^-1 struct=sign
+  param mid.down: sigma=None mu=inner^-1 grad=L^-1 inner^-1 struct=sign
+  param split: sigma=min(inner^-1 outer^(1/2), inner^(-1/2)) mu=inner^-1 grad=outer^-1 struct=sign
+  param W_out: sigma=outer^-1 mu=outer^-1 grad=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward tanh(W_in): 1
+  forward W_a: 1
+  forward tanh(W_a): 1
+  forward merge: min(1, inner^(1/2) outer^(-1/2))
+  forward mid: min(1, inner^(1/2) outer^(-1/2))
+  forward mid.norm: 1
+  forward mid.up: 1
+  forward gelu(mid.up): 1
+  forward mid.down: 1
+  forward mid.res: min(1, inner^(1/2) outer^(-1/2))
+  forward split: min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward tanh(split): min(inner^(-1/2) outer^(1/2), inner^(1/2) outer^(-1/2))
+  forward W_out: min(inner^(-1/2), inner^(1/2) outer^-1)
+  delta x: None
+  delta W_in: 1
+  delta tanh(W_in): 1
+  delta W_a: 1
+  delta tanh(W_a): 1
+  delta merge: 1
+  delta mid: 1
+  delta mid.norm: 1
+  delta mid.up: 1
+  delta gelu(mid.up): 1
+  delta mid.down: 1
+  delta mid.res: 1
+  delta split: 1
+  delta tanh(split): 1
+  delta W_out: 1
+  own x: None
+  own W_in: 1
+  own tanh(W_in): 1
+  own W_a: 1
+  own tanh(W_a): 1
+  own merge: 1
+  own mid: None
+  own mid.norm: None
+  own mid.up: 1
+  own gelu(mid.up): 1
+  own mid.down: 1
+  own mid.res: None
+  own split: min(1, inner^(1/2) outer^(-1/2))
+  own tanh(split): min(1, inner^(1/2) outer^(-1/2))
+  own W_out: min(1, inner^(1/2) outer^(-1/2))
+  grad W_out: 1
+  grad tanh(split): outer^-1
+  grad split: outer^-1
+  grad mid.res: inner^-1
+  grad mid.down: L^-1 inner^-1
+  grad gelu(mid.up): L^-1 inner^-1
+  grad mid.up: L^-1 inner^-1
+  grad mid.norm: L^-1 inner^-1
+  grad mid: inner^-1
+  grad merge: inner^-1
+  grad tanh(W_a): outer^-1
+  grad W_a: outer^-1
+  grad tanh(W_in): outer^-1
+  grad W_in: outer^-1
+  grad x: 1
+  issues=[]
+  stated=['uniform ids', 'tested-use noncancellation', 'declared P_eff', 'norm eps dominance', 'bounded radial share', 'norm eps dominance beyond the sample', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'grown update operator: sign', 'grown update operator: retraction', 'grown update operator: decay', 'readout coherence, generic constants']
+  crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
+  factors={'mid.res': L^-1}
+  coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
+  joint_optimality_unchecked=[]
+--- rules mup None
+param     shape    multiplier  init std                                 lr        eps            wd     1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  --------  -------------  -----  -------  -------
+W_in      a x in   1           1                                        1         outer^-1       -      1        1
+W_a       a x a    1           outer^(-1/2)                             outer^-1  outer^-1       -      1        1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  outer^-1  inner^-1       -      1        1
+mid.up    f x b    1           inner^(-1/2)                             inner^-1  L^-1 inner^-1  -      1        1
+mid.down  b x f    1           0                                        inner^-1  L^-1 inner^-1  inner  1        1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  inner^-1  outer^-1       -      1        1
+W_out     out x a  1           outer^-1                                 outer^-1  1              -      1        1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
+W_in      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       -                       B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) outer^-1       -                       B D^-1   B D^-1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) inner^-1       -                       B D^-1   B D^-1
+mid.up    f x b    1           inner^(-1/2)                             B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  -                       B D^-1   B D^-1
+mid.down  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       -                       B D^-1   B D^-1
+W_out     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                -                       B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
+W_in      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       -                       B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) outer^-1       -                       B D^-1   B D^-1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B^(1/2) outer^-1 D^(-1/2)  B^(-1/2) inner^-1       -                       B D^-1   B D^-1
+mid.up    f x b    1           inner^(-1/2)                             B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  -                       B D^-1   B D^-1
+mid.down  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       -                       B D^-1   B D^-1
+W_out     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                -                       B D^-1   B D^-1
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier  init std                                 lr               eps                     wd     1-beta1  1-beta2
+--------  -------  ----------  ---------------------------------------  ---------------  ----------------------  -----  -------  -------
+W_in      a x in   1           1                                        B D^-1           outer^-1 D^(-1/2)       -      B D^-1   B D^-1
+W_a       a x a    1           outer^(-1/2)                             B outer^-1 D^-1  outer^-1 D^(-1/2)       -      B D^-1   B D^-1
+merge     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B outer^-1 D^-1  inner^-1 D^(-1/2)       -      B D^-1   B D^-1
+mid.up    f x b    1           inner^(-1/2)                             B inner^-1 D^-1  L^-1 inner^-1 D^(-1/2)  -      B D^-1   B D^-1
+mid.down  b x f    1           0                                        B inner^-1 D^-1  L^-1 inner^-1 D^(-1/2)  inner  B D^-1   B D^-1
+split     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B inner^-1 D^-1  outer^-1 D^(-1/2)       -      B D^-1   B D^-1
+W_out     out x a  1           outer^-1                                 B outer^-1 D^-1  D^(-1/2)                -      B D^-1   B D^-1
+--- rules unit None
+param     shape    multiplier                               init std  lr                               eps                                                wd     1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  -------------------------------  -------------------------------------------------  -----  -------  -------
+W_in      a x in   1                                        1         1                                outer^-1                                           -      1        1
+W_a       a x a    outer^(-1/2)                             1         outer^(-1/2)                     outer^(-3/2)                                       -      1        1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), inner^(-1/2) outer^-1)  -      1        1
+mid.up    f x b    inner^(-1/2)                             1         inner^(-1/2)                     L^-1 inner^(-3/2)                                  -      1        1
+mid.down  b x f    1                                        0         inner^-1                         L^-1 inner^-1                                      inner  1        1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), inner^(-1/2) outer^-1)  -      1        1
+W_out     out x a  outer^-1                                 1         1                                outer^-1                                           -      1        1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                 eps                                                                  wd                      1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ----------------------  -------  -------
+W_in      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         B^(1/2) outer^(-1/2) D^(-1/2)                                      B^(-1/2) outer^(-3/2)                                                -                       B D^-1   B D^-1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  -                       B D^-1   B D^-1
+mid.up    f x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      B^(-1/2) L^-1 inner^(-3/2)                                           -                       B D^-1   B D^-1
+mid.down  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  -                       B D^-1   B D^-1
+W_out     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                                                 eps                                                                  wd                      1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ----------------------  -------  -------
+W_in      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         B^(1/2) outer^(-1/2) D^(-1/2)                                      B^(-1/2) outer^(-3/2)                                                -                       B D^-1   B D^-1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  -                       B D^-1   B D^-1
+mid.up    f x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      B^(-1/2) L^-1 inner^(-3/2)                                           -                       B D^-1   B D^-1
+mid.down  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  -                       B D^-1   B D^-1
+W_out     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
+param     shape    multiplier                               init std  lr                                             eps                                                                  wd     1-beta1  1-beta2
+--------  -------  ---------------------------------------  --------  ---------------------------------------------  -------------------------------------------------------------------  -----  -------  -------
+W_in      a x in   1                                        1         B D^-1                                         outer^-1 D^(-1/2)                                                    -      B D^-1   B D^-1
+W_a       a x a    outer^(-1/2)                             1         B outer^(-1/2) D^-1                            outer^(-3/2) D^(-1/2)                                                -      B D^-1   B D^-1
+merge     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  -      B D^-1   B D^-1
+mid.up    f x b    inner^(-1/2)                             1         B inner^(-1/2) D^-1                            L^-1 inner^(-3/2) D^(-1/2)                                           -      B D^-1   B D^-1
+mid.down  b x f    1                                        0         B inner^-1 D^-1                                L^-1 inner^-1 D^(-1/2)                                               inner  B D^-1   B D^-1
+split     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  -      B D^-1   B D^-1
+W_out     out x a  outer^-1                                 1         B D^-1                                         outer^-1 D^(-1/2)                                                    -      B D^-1   B D^-1

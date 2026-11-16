@@ -161,7 +161,7 @@ def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
     assert {s.name for s in (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)} <= set(
         fm.conditions(CONTRACT_INIT_FORWARD))
     assert fm.claim_category(CONTRACT_INIT_FORWARD, "Attention",
-                             claim_readers.readers()[CONTRACT_INIT_FORWARD.name]) == fm.CONDITIONAL
+                             claim_readers.readers()[CONTRACT_INIT_FORWARD.name], total=frozenset()) == fm.CONDITIONAL
 
 
 def test_contraction_forward_premises_reach_only_the_reading_that_uses_them():

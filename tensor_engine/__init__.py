@@ -16,6 +16,7 @@ _EXPORTS = {
                     "Structure"),
     "graph": ("Graph",),
     "init_law": ("InitLaw",),
+    "buffers": ("AlibiSlopes", "BufferFamily", "RotaryFrequencies"),
     "calculus": ("ADAM", "ADAM_MINI", "LION", "MUON", "SGD", "SHAMPOO", "SHAMPOO2", "SOAP", "Assignment", "Chain",
                  "Elementwise", "Grafted", "Identity", "Kronecker", "Manifold", "ManifoldPer", "ManifoldStep",
                  "MemoryClass", "MemoryClocks", "Momentum", "Optimizer", "Orthogonal", "Rotated", "SecondMoment",

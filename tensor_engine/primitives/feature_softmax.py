@@ -205,6 +205,8 @@ class FeatureSoftmax(Primitive):
         same = mean_sum_p2(n, round(x, 3))
         return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
 
+    limit_masked = True
+
     def first_step(self, op, xs, y, sc):
         if not isinstance(op.attrs.get("over"), Dim):       # over a position axis's groups (`first_step_excluded`)
             return super().first_step(op, xs, y, sc)
@@ -226,9 +228,15 @@ class FeatureSoftmax(Primitive):
                         uses=mapped_uses(z, correlation_map(n, rms)))
 
     def limit(self, op, model, xs, layer, name):
-        if "groups" in op.attrs:
-            raise LimitRefusal(f"{name}: grouped softmax TP requires position covariance statistics")
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
+        x, fn = xs[0], model.fn(op)
+        if x.mask is not None:
+            visible = ~x.mask.expand(x.shape)
+            counts = _in_groups(op, visible) if "groups" in op.attrs else visible.sum(-1, keepdim=True)
+            if bool((counts == 0).any()):
+                raise LimitRefusal(f"{name}: an empty masked softmax group produces NaNs in execution")
+            plain = fn
+            fn = lambda value: plain(value.masked_fill(x.mask, float("-inf")))
+        return model.smooth(fn, op, x, model.act_axes(op.output), name)
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

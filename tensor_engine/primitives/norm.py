@@ -8,12 +8,12 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, FIXED_NORM_GROUP_ENTRIES,
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
                            LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
                            NORMALISER_TAIL, SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import FirstStepRefused
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
@@ -650,59 +650,72 @@ class Norm(Primitive):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output)
-        if why := _not_feature_statistics(op):
-            raise LimitRefusal(why)
-        over, clamp = op.attrs["over"].extents, op.attrs.get("clamp", False)
-        grows = [d for d in over if model.layout.grows(d)]
+        reduction = op.attrs["over"]
+        over, clamp = reduction.extents, op.attrs.get("clamp", False)
+        grows = [d for d in over if isinstance(d, Dim) and model.layout.grows(d)]
         coef, power = model.layout.sum_factor(grows)
         lead = xs[0].value.lead
-        dims = tuple(range(len(axes) - len(over), len(axes)))
-        eps = _clamp_threshold(op, model, xs[0], dims, coef, power, name) if clamp else _eps(op, model.ctx)
+        grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
+        if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
+            raise ValueError(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
+                             f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
+        eps = _eps(op, model.ctx)
 
         def normalise(a):
-            return _normalise(op, a, None, model.ctx, eps)
+            return _normalise(op, a, None, model.ctx)
         held = model.eps_moments.get(op.output.name)
         held = held if lead is not None and op.attrs.get("norm_kind", "rms") != "l2" else None
+        dims = reduction.executed(len(axes))
         init = model.init_input(name, xs[0].value)
         if model.at_init:
-            found = _degenerate(op, xs[0].value, dims, coef, power, _eps(op, model.ctx), held)
-            if found is not None and found[1] and _order(op, xs[0].value, power) > 0:
+            found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, held)
+            if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0:
                 model.refuse(f"{name}: {found[0]}")
             elif found is not None:
                 model.degenerate_at_init(name, found[0], found[2])
         else:
-            model.record_reach(name, _reach(op, xs[0].value, init, dims, coef, power, _eps(op, model.ctx)))
+            model.record_reach(name, _reach(op, xs[0].value, init, xs[0].shape, coef, power, eps))
         rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
         tail = rows and not power and held is None and lead is not None and lead >= 0   # law-sampled rows, eps negligible
-        if held is not None:
+        if clamp:
+            out = _clamped_l2(op, model, xs[0], axes, dims, name, coef, power)
+        elif held is not None:
             out = _held_eps(op, model, xs[0], axes, dims, name, held)
         elif op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
-                               shift=Fraction(-power, 2))
-        else:       # its exact input gradient (`Tape.smooth`'s radial)
-            out = model.smooth(normalise, op, xs[0], axes, name, radial=(lambda a: radial_share(op, a, eps), dims))
+                               shift=Fraction(-power, 2), all_orders=True)
+        else:
+            out = model.smooth(normalise, op, xs[0], axes, name,
+                               radial=(_share(op, eps), dims, reduction.split(len(axes))), all_orders=True)
         if tail:
             _tail_guard(op, model, name, out)
         if op.param is not None:
             from .. import torch_ops
-            out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
+            def gain(a, w):
+                channel = op.attrs.get("channel_axis")
+                return torch_ops.gain(a, w if channel is None else torch_ops.channel_gain(w, channel, a.dim()))
+            out = model.tape.bilinear(gain, out, model.param(op, layer), axes, name=name)
         return out
 
 
 STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum of squares"}
 
 
-def _centred(op, a, dims):
-    """What the statistic squares: ``a`` centred over ``dims`` for LayerNorm, else ``a``."""
-    return a - a.mean(dims, keepdim=True) if op.attrs.get("norm_kind", "rms") == "layer" else a
+def _centred(op, a):
+    """What the statistic squares: ``a`` centred per statistic for LayerNorm, else ``a``."""
+    if op.attrs.get("norm_kind", "rms") != "layer":
+        return a
+    return a - _per_statistic(op, a, lambda t, ds: t.mean(ds, keepdim=True))
 
 
-def _statistic(op, a, dims, coef, centred=None):
-    """Per row, the statistic the normaliser divides by of coefficients ``a`` (an l2 norm's true sum: times ``coef``;
-    a clamp's: the squared norm it compares with eps squared); ``centred``: `_centred`'s of ``a`` where given."""
-    centred = _centred(op, a, dims) if centred is None else centred
-    return centred.pow(2).sum(dims) * (coef if op.attrs.get("norm_kind", "rms") == "l2"
-                                       else 1 / math.prod(a.shape[d] for d in dims))
+def _statistic(op, a, coef, centred=None):
+    """Per statistic (broadcast over its entries), what the normaliser divides by of coefficients ``a`` (an l2 norm's
+    true sum: times ``coef``; a clamp's: the squared norm it compares with eps squared); ``centred``: `_centred`'s of
+    ``a`` where given."""
+    centred = _centred(op, a) if centred is None else centred
+    l2 = op.attrs.get("norm_kind", "rms") == "l2"
+    return coef * _per_statistic(op, centred.pow(2), lambda t, ds: t.sum(ds, keepdim=True)) if l2 else \
+        _per_statistic(op, centred.pow(2), lambda t, ds: t.mean(ds, keepdim=True))
 
 
 def _order(op, x, power):
@@ -725,79 +738,65 @@ CANCELLED = MOVED_TOL ** 2    # a statistic within per-entry rounding (`MOVED_TO
 SINGULAR = "along a step its singularity in c sits at the eps scale, below what the logits resolve"
 
 
-def _degenerate(op, x, dims, coef, power, eps, held) -> tuple[str, bool, object] | None:
-    """(why, whether eps-dominated, which rows: None for all) the statistic the normaliser divides by is zero or
-    eps-dominated at init on some row (R1 / R2, `cross_arch_conversion.md` §2), or None: its input exactly zero; its
-    statistic a cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all equal);
+def _degenerate(op, x, shape, coef, power, eps, held) -> tuple[str, bool, object] | None:
+    """(why, whether eps-dominated, which entries: None for all) the statistic the normaliser divides by is zero or
+    eps-dominated at init on some statistic (R1 / R2, `cross_arch_conversion.md` §2), or None: its input exactly zero;
+    its statistic a cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all equal);
     or, eps not held at the statistic's scale (`_held_eps`), the true statistic of order below r^0, or at the base
-    shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`). Both kinds of row are marked.
-    Eps-dominated of order above r^0 the limit drops eps that the base shape's value is set by: refused outright
-    (`Norm.limit`); the rest only where a step moves them."""
-    what = "norm" if op.attrs.get("clamp") else STATISTICS[op.attrs.get("norm_kind", "rms")]
+    shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`; a clamp's clamped rows). Both
+    kinds are marked. Eps-dominated of order above r^0 the limit drops eps that the base shape's value is set by: refused
+    outright (`Norm.limit`); the rest only where a step moves them. A clamp is linear (x / eps) below its threshold, so
+    its zero rows are clamped, not singular. An undetermined input is refused already (`Tape.record`)."""
+    import torch
+    clamp = op.attrs.get("clamp")
+    what = "norm" if clamp else STATISTICS[op.attrs.get("norm_kind", "rms")]
+    dominated = f"its {what} is eps-dominated at init"
+    if x.undetermined:
+        return None
     if x.lead is None:
-        return f"its {what} is zero at init (its input is exactly zero): {SINGULAR}", False, None
-    a = x.terms[x.lead].coef.double()
-    statistic = _statistic(op, a, dims, coef)
-    cancelled = statistic <= CANCELLED * a.pow(2).mean(dims)
-    order, dominated = _order(op, x, power), (statistic <= _against(op, eps)) & ~cancelled
-    dominates = held is None and (order < 0 or bool(dominated.any()))
+        return (f"{dominated} (its input is exactly zero): eps sets its output", True, None) if clamp else \
+            (f"its {what} is zero at init (its input is exactly zero): {SINGULAR}", False, None)
+    a = x.terms[x.lead].coef.double().expand(shape)
+    statistic = _statistic(op, a, coef)
+    cancelled = torch.zeros_like(statistic, dtype=torch.bool) if clamp else \
+        statistic <= CANCELLED * _per_statistic(op, a.pow(2), lambda t, ds: t.mean(ds, keepdim=True))
+    order, at_eps = _order(op, x, power), (statistic <= _against(op, eps)) & ~cancelled
+    dominates = held is None and (order < 0 or bool(at_eps.any()))
     found = [f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
              f"{SINGULAR}"] if cancelled.any() else []
     if dominates:
         then = (" at the base shape, which the limit (where the statistic outgrows eps) does not describe" if order > 0
                 else ", so the loss along a step is eps-dominated")
-        found.append(f"its {what} is eps-dominated at init (order r^{order}, smallest value at the base shape "
-                     f"{statistic.min().item():.3g} against eps {eps:g}): eps sets its output{then}")
+        found.append(f"{dominated} (order r^{order}, smallest value at the base shape {statistic.min().item():.3g} "
+                     f"against eps {eps:g}): eps sets its output{then}")
     if not found:
         return None
-    return "; ".join(found), dominates, None if dominates and order < 0 else cancelled | dominated & dominates
+    return "; ".join(found), dominates, None if dominates and order < 0 else cancelled | at_eps & dominates
 
 
-def _reach(op, x, init, dims, coef, power, eps):
-    """The step's distance ratio rho toward the normaliser's nearest singularity in c, per row: along
-    x0 + c u a row's s(c) + eps (s `_statistic` at x0's leading order) has complex zeros at |c| = R =
+def _reach(op, x, init, shape, coef, power, eps):
+    """The step's distance ratio rho toward the normaliser's nearest singularity in c, per entry (one per statistic): along
+    x0 + c u a statistic's s(c) + eps (s `_statistic` at x0's leading order) has complex zeros at |c| = R =
     sqrt((s(x0) + eps) / s(u)), so rho = |c| / R = sqrt(s(x - x0) / (s(x0) + eps)); the normalisation is analytic in c
-    on the stencil iff rho < 1 at its largest c (`cross_arch_conversion.md` §2). A clamp x / max(|x|, eps):
-    |x - x0| / (|x0| - eps), smooth while |x| > eps. An entry of the change the statistic squares (LayerNorm's
-    centred) within `MOVED_TOL` of its row's largest |x0| is rounding, zeroed. Zero for no change; infinite for a
-    change where s(x0) + eps is zero or one outgrowing x0's order."""
+    on the stencil iff rho < 1 at its largest c (`cross_arch_conversion.md` §2). A clamp x / max(|x|, eps), linear below
+    its threshold and smooth above: |x - x0| / ||x0| - eps|, the distance to the kink. An entry of the change the
+    statistic squares (LayerNorm's centred) within `MOVED_TOL` of its statistic's largest |x0| is rounding, zeroed. Zero
+    for no change; infinite for a change where the distance is zero, one outgrowing x0's order, or an undetermined
+    input (its value is refused already)."""
     import torch
+    if x.undetermined or init.undetermined:
+        return math.inf
     e = init.lead
     if e is None or x.lead is not None and x.lead > e:
         return 0.0 if x.lead is None else math.inf
-    a0 = init.terms[e].coef.double()
-    change = _centred(op, (x.coef(e).double() if x.coef(e) is not None else torch.zeros_like(a0)) - a0, dims)
-    change = torch.where(change.abs() > MOVED_TOL * a0.abs().amax(dims, keepdim=True), change, 0.0)
-    s0, ds = _statistic(op, a0, dims, coef), _statistic(op, change, dims, coef, centred=change)
+    a0 = init.terms[e].coef.double().expand(shape)
+    change = _centred(op, (x.coef(e).double() if x.coef(e) is not None else torch.zeros_like(a0)) - a0)
+    largest = _per_statistic(op, a0.abs(), lambda t, ds: t.amax(ds, keepdim=True))
+    change = torch.where(change.abs() > MOVED_TOL * largest, change, 0.0)
+    s0, ds = _statistic(op, a0, coef), _statistic(op, change, coef, centred=change)
     floor = _floor(op, init, power, eps)
-    room = (s0.sqrt() - math.sqrt(floor)).clamp(min=0) if op.attrs.get("clamp") else (s0 + floor).sqrt()
+    room = (s0.sqrt() - math.sqrt(floor)).abs() if op.attrs.get("clamp") else (s0 + floor).sqrt()
     return torch.where(ds > 0, ds.sqrt() / room, torch.zeros_like(ds))
-
-
-def _clamp_threshold(op, model, x, dims, coef, power, name) -> float:
-    """The clamp of x / max(||x||, eps) on the particles' coefficients, or a refusal where the expansion is not exact.
-    The map is Lipschitz, x / ||x|| (smooth) above the clamp and x / eps (linear) below, not smooth on ||x|| = eps; the
-    true norm is r^(lead + power/2) sqrt(coef) ||c|| (c: a row's coefficients). A particle whose leading norm exceeds
-    eps (growing: is nonzero) keeps x within a neighbourhood above the clamp as r grows (its lower orders vanish like
-    r^(e - lead)), so its expansion is x / ||x||'s to every order: any strict margin suffices. A particle at or below it
-    (a zero row) is refused; the law's mass the particles do not sample is stated (`CLAMPED_NORM_LAW`, the derivation's
-    `NORM_EPS_DOMINANCE_BEYOND_SAMPLE` in the limit). Vanishing (or exactly zero), the clamp binds on every particle
-    and eps sets the output's scale: off the derivation's regime (`NORM_EPS_DOMINANCE`), refused."""
-    order, eps = x.value.lead, _eps(op, model.ctx)
-    if order is None or order + Fraction(power, 2) < 0:
-        raise LimitRefusal(f"{name}: a clamped l2 norm whose input vanishes with width (or is exactly zero): the "
-                           "clamp binds on every particle, the limit x / eps is off the eps-dominated regime")
-    growing = order + Fraction(power, 2) > 0
-    threshold = 0.0 if growing else eps
-    lowest = x.value.terms[order].coef.double().pow(2).sum(dims).sqrt().min().item() * math.sqrt(coef)
-    if not lowest > threshold:
-        raise LimitRefusal(f"{name}: a clamped l2 norm with a particle's leading norm {lowest:.3g} at or below "
-                           f"its clamp {threshold:.3g} at this order: the clamp may bind there (a sampled "
-                           "particle's; the guard depends on the sample where eps nears its smallest norm)")
-    if growing:
-        return 0.0
-    model.rests_on(op.output.name, CLAMPED_NORM_LAW)
-    return eps / math.sqrt(coef)
 
 
 def _tail_guard(op, model, name, out) -> None:
@@ -806,9 +805,10 @@ def _tail_guard(op, model, name, out) -> None:
     particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
     the tail cut at ||x|| ~ sqrt(eps), and not sampled). The order is derived along the producers (`Orders`), at most
     d; at most 4 or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its
-    forward value stands), else the density near 0 is stated (`NORMALISER_TAIL`)."""
-    entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
-    order = Orders(model.ctx).of(op.inputs[0], entries)
+    forward value stands), else the density near 0 is stated (`NORMALISER_TAIL`). The orders are over feature entries
+    (`Primitive.vanishing_order`): a statistic over batch or position entries has none derived."""
+    centred = op.attrs.get("norm_kind", "rms") == "layer"
+    order = None if couples_slots(op) else Orders(model.ctx).of(op.inputs[0], reduction_count(op, model.ctx) - centred)
     if order is None or order <= 4:
         why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
         model.tape.refuse_gradient(out, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
@@ -837,6 +837,66 @@ class Orders:
         return math.inf if ENCODINGS[t.encoding].from_ids else n
 
 
+def _clamped_l2(op, model, x, axes, dims, name, coef, power):
+    from ..tp.select import TIED, refuse_untracked
+    from ..tp.series import UNDETERMINED, Families, Scalar, Series, l2_clamp_branches, par_even
+    from ..tp.tape import Node
+    import torch
+    from ..torch_ops import per_group
+
+    def square_sum(a):
+        return _per_statistic(op, a, lambda t, ds: t.sum(ds, keepdim=True))
+
+    eps = _eps(op, model.ctx)
+    decision = []       # the refusals every read of the branch decision carries
+
+    def refuse(message):
+        decision.append(message)
+        model.refuse(message)
+    refuse_untracked(x, refuse, name)
+    below, branches, ties, unknown = l2_clamp_branches(x.value, square_sum, eps, Scalar(coef, power),
+                                                       x.zeros(model.dtype))
+    if ties:
+        refuse(f"{name}: {TIED if eps > 0 else 'a zero input at a nonpositive epsilon (the divisor is zero)'}"
+               f" at {ties} positions")
+    if unknown:
+        refuse(f"{name}: the clamp's branch: {UNDETERMINED} at {unknown} positions")
+    tape, out = model.tape, None
+    # A threshold decision depends on the joint input law, even when the selected branch is linear.
+    parity, dependencies = par_even(x.value.parity), Families()     # (its unknown part's included)
+    for term in x.value.terms.values():
+        dependencies |= term.dependencies
+
+    def masked(mask):
+        if bool(mask.all()) and not decision:
+            return x
+        gate = Node(Series.of(mask.to(model.dtype), parity=parity, dependencies=dependencies), axes, x.shape)
+        gate.set_noise(x.noise)     # decided from x's coefficients: as exact as they are
+        gate.refused = frozenset(decision)
+        return tape.bilinear(torch.mul, x, gate, axes)
+
+    if bool(below.any()):
+        out = tape.scale(masked(below), Scalar(1 / eps if eps > 0 else 0.0), name)
+    for mask in branches:
+        branch = masked(mask)
+
+        def normalise(a, mask=mask):
+            squared = coef * square_sum(a.square())
+            safe = torch.where(mask & (squared != 0), squared, torch.ones_like(squared))
+            return a * torch.rsqrt(safe) * mask
+
+        radial = None
+        if power == 0:
+            split = op.attrs["over"].split(len(axes))
+            radial = (lambda a: per_group(a, dims, split, lambda g, ds: torch.zeros_like(g.sum(ds, keepdim=True))),
+                      dims, split)
+        value = tape.smooth(normalise, [branch], [0], axes, shift=Fraction(-power, 2), odd=True,
+                            name=name, radial=radial, all_orders=True)
+        out = value if out is None else tape.add(out, value, name)
+    gain = op.attrs.get("constant_gain", 1.0)
+    return out if gain == 1 else tape.scale(out, Scalar(gain), name)
+
+
 def _held_eps(op, model, x, axes, dims, name, held):
     """The norm with its eps held at its moment's derived scale r^held (`LimitModel.eps_moments`: the derivation's
     regime, eps a fixed fraction of the moment at every width). The input is read at its own lead (eps negligible past
@@ -849,25 +909,32 @@ def _held_eps(op, model, x, axes, dims, name, held):
     scaled = model.tape.smooth(lambda a: a, [x], [1], axes, shift=shift, odd=True, name=f"{name} held eps")
     return model.tape.smooth(lambda a: _normalise(op, a, None, model.ctx, eps), [scaled],
                              [0 if 2 * lead >= held else None], axes, odd=True, name=name,
-                             radial=(lambda a: radial_share(op, a, eps), dims))
+                             radial=(_share(op, eps), dims, op.attrs["over"].split(len(axes))), all_orders=True)
+
+
+def _share(op, eps: float):
+    """`radial_share` as a map of x; None at eps = 0, where it is identically zero."""
+    return None if eps == 0 else lambda a: radial_share(op, a, eps)
 
 
 def radial_share(op, x, eps):
-    """share = eps / (ms + eps) (a clamp: 1 where it binds, else 0), kept over the normalised dims: x . J^T g =
-    share f(x) . g (J x = share f(x))."""
-    dims = tuple(range(x.dim() - len(op.attrs["over"].extents), x.dim()))
+    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
+    from ..torch_ops import per_group
+    reduction = op.attrs["over"]
+    dims = reduction.executed(x.dim())
     kind = op.attrs.get("norm_kind", "rms")
-    if kind == "layer":
-        x = x - x.mean(dims, keepdim=True)
-    ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
-    if op.attrs.get("clamp"):
-        return (ms.sqrt() <= eps).to(x.dtype)
-    return eps / (ms + eps)
+
+    def share(a, axes):
+        if kind == "layer":
+            a = a - a.mean(axes, keepdim=True)
+        ms = a.pow(2).sum(axes, keepdim=True) if kind == "l2" else a.pow(2).mean(axes, keepdim=True)
+        return eps / (ms + eps)
+    return per_group(x, dims, reduction.split(x.dim()), share)
 
 
 def _not_feature_statistics(op) -> str | None:
-    """Why the statistic is not one over the trailing feature dims (which init prediction, first-step coefficients and
-    the TP limit read), or None."""
+    """Why the statistic is not one over the trailing feature dims (which prediction and first-step rules read), or
+    None."""
     over = op.attrs["over"]
     if over.axes is not None or over.groups != 1:
         where = "" if over.axes is None else "executed axes "

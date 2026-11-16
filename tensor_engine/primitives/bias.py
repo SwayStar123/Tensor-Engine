@@ -274,6 +274,8 @@ class Bias(Primitive):
                         structured=True, along=_random_bias_along(op, xs[0], std, ctx),
                         **raised(xs[0], std * std))     # by the init's mean square
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
         if op.attrs.get("param_slice") is not None:

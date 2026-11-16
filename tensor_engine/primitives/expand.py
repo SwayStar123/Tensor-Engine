@@ -200,6 +200,8 @@ class Expand(Gather, Primitive):
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
                         row_atom=xs[0].row_atom)
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
         # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size
@@ -212,8 +214,15 @@ class Expand(Gather, Primitive):
         copies = tuple(d for d, src in pairs if src is None or (grows(d) and not grows(dims_in[src])))
         repeats = tuple((frozenset({dims_in[src].name}), frozenset({d.name})) for d, src in pairs
                         if src is not None and grows(d) and grows(dims_in[src]) and d.name != dims_in[src].name)
-        axes = model.map_axes(op, xs[0], name)
-        return model.fixed_map(xs[0], model.fn(op), axes, name, sums=copies, segments=repeats)
+        fn = model.fn(op)
+        if op.inputs[0].physical_layout is None and xs[0].pairwise:
+            axes, expected = ("B", "P", "K", *op.output.dims), ("B", "P", "K", *dims_in)
+        else:
+            axes, expected = model.map_axes(op, xs[0], name), None
+        out = model.fixed_map(xs[0], fn, axes, name, sums=copies, expected_axes=expected, segments=repeats)
+        if xs[0].mask is not None:
+            out.mask = fn(xs[0].mask)
+        return out
 
 
 def _projected(op, g, x, entries, repeats, size: int, coordinates: int, copies: float):

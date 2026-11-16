@@ -161,7 +161,7 @@ def test_the_gdn_gate_is_hidden_class_and_agrees_with_the_limit():
 
 
 def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
-    """q and k clamped at Theta(1) (`F.normalize`, `norm._clamp_threshold`): the limit runs and every row is the
+    """q and k clamped at Theta(1) (`F.normalize`, `norm._clamped_l2`): the limit runs and every row is the
     added-eps mixer's, the two maps one above the clamp."""
     rows = limit(derive_for(mixer(False, clamp=True), ADAM), ADAM)
     assert {r.kind for r in rows} == {"agree", "convention"}           # run, not refused (`norm._tail_guard`: dk > 4)

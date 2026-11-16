@@ -11,8 +11,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (CARRIES, KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums,
+                   every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
@@ -121,7 +121,10 @@ class Scale(Primitive):
                         "a fixed table's entries scale it" if "table_value" in op.attrs else None)
 
     def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
+        # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
+        kinds = {POSITION} if self.position_map(op).rows == 1 else set()
+        kinds |= {KEYS} if self.scalar_function(op) == () else set()
+        return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -189,14 +192,30 @@ class Scale(Primitive):
         return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
                         structured=True, along=along)
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
-        if "table_value" in op.attrs:
-            raise LimitRefusal(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return model.tape.scale(xs[0], model.factor(op), name)
+        import torch
+        x = xs[0]
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            table = _table(op, x.zeros(model.dtype), model.context(op))
+            model.check_table(op, table, x.axes, x.shape)
+            fn = (lambda value: value / table) if op.attrs.get("table_divide") else (lambda value: value * table)
+            if x.mask is not None and not bool((torch.isfinite(table) & (table > 0)).all()):
+                raise LimitRefusal(f"{name}: masked scores require a finite positive table")
+            mask = x.mask
+            if x.pairwise:
+                x = model.fixed_map(x, fn, x.axes, name + ".table")
+            else:
+                x = model.linear_map(op, x, fn, name + ".table")
+            if mask is not None:
+                x.mask = mask.expand(x.shape)
+        return model.tape.scale(x, model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        if "table_value" in op.attrs:
-            raise LimitRefusal(f"scale {op.output.name}: fixed table statistics are not implemented")
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            raise LimitRefusal(f"scale {op.output.name}: a scalar fluctuation RMS does not specify its "
+                               "joint law with the fixed table")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
 

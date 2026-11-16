@@ -243,6 +243,7 @@ def _engine_key(cfg):
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
         cfg.mixers,
         None if "depth" in cfg.trace_axes else cfg.depth,
+        cfg.reference.get("trace_seqs", TRACE_BATCH),
     )
 
 
@@ -263,15 +264,15 @@ def engine(cfg):
     return traced, derivation, rules
 
 
-TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
+TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose reference names its run's (`design.DESIGN`)
 
 
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them. The
     builder takes the traced axes as keywords; an untraced depth is the config's."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixers, depth = key
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixers, depth, sequences = key
     held = {} if depth is None else {"depth": depth}
-    example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
+    example = lambda model: (torch.randint(0, vocab, (sequences, seq)),)
     if arch == "llama":
         builder = lambda **sizes: Llama(**held, **sizes, vocab=vocab, seq=seq, head_dim=head_dim, qk_norm=qk_norm,
                                         mixers=mixers)

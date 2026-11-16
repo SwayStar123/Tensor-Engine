@@ -7,7 +7,6 @@ import numpy as np
 
 from .. import lineage, rulelang
 from ..capture import Law
-from ..errors import LimitRefusal
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
@@ -52,6 +51,8 @@ class Rope(Primitive):
         position-dependent angles, at frequencies base^(-2i/d), fixed ``frequencies``, or those of the module's
         ``buffer`` (loaded at each scale). Orthogonal at every position whatever the frequencies, so scales, changes
         and gradients pass through unchanged."""
+        if buffer is not None and frequencies is not None:
+            raise ValueError("rotary frequencies must come from either a buffer or recorded values")
         graph._suffix(x, (over,))
         attrs = {"over": over}
         if x.physical_layout is not None:
@@ -102,7 +103,7 @@ class Rope(Primitive):
             options[key] = values[0]
         if frequencies is not None:
             options.update(builder.frequency_options(node, frequencies, sizes))
-        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], **options), list(x.axes))
+        return Value(builder.rope_tensor(x, node.args[0], node.name, options), list(x.axes))
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
@@ -212,10 +213,16 @@ class Rope(Primitive):
         return StepRule(backward)
 
     def limit(self, op, model, xs, layer, name):
-        if "buffer" in op.attrs:
-            raise LimitRefusal(f"rope {op.output.name}: its frequencies are the module buffer "
-                               f"{op.attrs['buffer']!r} loaded at each scale; the limit has no module to load "
-                               "it at its virtual size")
+        frequencies = _frequencies(op, model.context(op))
+        if frequencies is not None:
+            width = model.ctx.size(op.attrs["over"])
+            if frequencies.shape != (width // 2,):
+                raise ValueError(f"rope {op.output.name}: expected {width // 2} frequencies, got {frequencies.shape}")
+            model.check_table(op, frequencies, (op.attrs["over"],), (width // 2,))
+        else:
+            from ..buffers import RotaryFrequencies
+            model.issue(f"rope {op.output.name}: assumed joint buffer law: "
+                        f"{RotaryFrequencies(op.attrs.get('base', ROPE_BASE)).law}")
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

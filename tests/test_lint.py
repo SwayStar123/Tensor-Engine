@@ -646,10 +646,15 @@ def test_positions_exceed_every_block():
 
 
 def test_unexecutable_graph_is_reported():
-    """A hand-built graph naming a fixed table it does not hold, or whose default executed sizes break a reshape:
+    """A graph naming a fixed table it does not hold, or whose default executed sizes break a reshape:
     liveness is reported as not run, with where it stopped, not skipped."""
-    (table,) = [f for f in lint(completep_transformer()) if f.kind == "unchecked"]
+    g = Graph()
+    h = g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed")
+    g.loss(g.linear(g.offset(h, "shifted", table="named"), g.dim("out"), "readout"))
+    (table,) = [f for f in lint(g) if f.kind == "unchecked"]
     assert "a fixed table (a buffer) is not executed" in table.reason
+    alibi = {"d_model": 16, "heads": 2, "head_dim": 8}     # its ALiBi table is sampled from the declared family
+    assert not [f for f in lint(completep_transformer(), sizes=alibi) if f.kind == "unchecked"]
     (sizes,) = [f for f in lint(gpt()) if f.kind == "unchecked"]
     assert "after 'attn0'" in sizes.reason and sizes.fix.startswith("pass sizes=")
     assert not [f for f in lint(gpt(), sizes={"ctx": 9, "d_model": 16}) if f.kind == "unchecked"]

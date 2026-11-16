@@ -828,8 +828,12 @@ GAUSSIAN_GATE_SEEDS = Stated(
     "Gate 1a.1's per-seed coordinates (RMS^power off the law, mapped by the pilot's fixed M) are i.i.d. Gaussian and "
     "independent of the pilot, so n times the Hotelling form of zbar off the true mean's line (`claims.PROJECTED_FORM`; "
     "zbar itself for an exact law) has the central T^2(p, n - 1) law and the lack-of-fit level is at most its share; "
-    "RMS^power is positive, so the law is an approximation the level rests on.",
-    consequence=("two_cone_level", "certified_rejection_level", "exact_law_level"))
+    "RMS^power is positive, so the law is an approximation the level rests on. Likewise each gated row's y = RMS^q "
+    "(q its law power, 1 on a row no crossover reaches) is jointly Gaussian across widths, so each decay "
+    "bound's contrast (`claims.DECAY_CONTRAST_NULL`, both sides) has its Student-t level on H_slow's boundary; a "
+    "skewed y whose spread shrinks with width (few uses per step) inflates that level (simulated: up to 4x at 30 % "
+    "CV, n = 6-24): both bounds' levels are calibrated at the design's measured per-seed law before any gate seed.",
+    consequence=("two_cone_level", "certified_rejection_level", "exact_law_level", "decay_contrast_null"))
 
 GAUSSIAN_DRIFT_SEEDS = Stated(
     "Gaussian drift seeds",
@@ -1467,13 +1471,6 @@ NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
     "norm eps dominance beyond the sample",
     "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
     "least epsilon: an input's change does not cancel its init part below it.")
-# The TP limit's reading of a clamped L2 norm (`norm._clamp_threshold`): its particles are checked, this is the rest
-CLAMPED_NORM_LAW = Stated(
-    "clamped norm law",
-    "in the width limit a clamped L2 norm's input law puts no mass at or below the clamp beyond its particles (each "
-    "particle's leading norm is checked above eps, a guard that depends on the sample where eps nears their smallest "
-    "norm): under a bounded density over d entries the unsampled mass moves an order-k term's mean by O(eps^(d - k)) "
-    "and its mean square by O(eps^(d - 2k)), small for eps far below the input's scale, not for eps of order one.")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",

@@ -18,8 +18,8 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Matrix")
 
 TWO_CONE_LEVEL = Claim(
     name="two_cone_level",
-    used_by=("gate 1a.1's mixed-row rejection, `lack_of_fit` in experiments/release/coord.py (both signs certified by "
-             "the count's recorded functionals or `certified_distance` above `certified_threshold`)"),
+    used_by=("gate 1a.1's mixed-row rejections, `lack_of_fit` and `decay_exclusion` in experiments/release/coord.py "
+             "(both signs certified by `certified_distance` above `certified_threshold`)"),
     statement=("A certified two-cone rejection has level at most eta. z: the seeds' mean coordinates, S their sample "
                "covariance (symmetric) with inverse Sinv (symmetric, positive semidefinite), K a cone holding the "
                "true mean mu (the PATH_MIX family). The gate rejects only when, for each sign sigma, some w polar to K "
@@ -43,9 +43,9 @@ TWO_CONE_LEVEL = Claim(
 
 POLAR_SHIFT = Claim(
     name="polar_shift",
-    used_by="`polar` and `polar_support` in experiments/release/coord.py (the certificate's polar direction)",
+    used_by="`polar_direction` in experiments/release/coord.py (the certificate's polar direction)",
     statement=("Lowering the last coordinate makes a direction polar to the cone of the law's atoms: if every "
-               "generator g has c.g <= s g_last (s: `polar_support`'s bound on c.f / f_W over the atoms), "
+               "generator g has c.g <= s g_last (s: the bound on c.f / f_W over the atoms from `family_slopes`), "
                "then (c - s e_last).k <= 0 for every k in the cone they span."),
     terms=(),
     lean_identity="""
@@ -103,6 +103,32 @@ DRIFT_LEVEL = Claim(
 """,
 )
 
+SEQUENTIAL_DRIFT_LEVEL = Claim(
+    name="sequential_drift_level",
+    used_by=("gate 2.1's registered looks: `drift_look` and `drift_levels` in experiments/verdicts.py (look k runs "
+             "`optimum_drift` with each `DRIFT_LEVELS` share times 2^-(k+1); an arm passes at its first passing look)"),
+    statement=("`drift_level` at every look: at looks k < looks, if each look's bound satisfies `drift_level`'s "
+               "hypotheses with the shares slope, gap, sign, joint scaled by 2^-(k+1) (same a, m*; the look's own t, s, "
+               "reach, bound, J), the probability that some look's bound is below theta is at most slope + gap + sign + "
+               "joint (= LEVEL); the looks' events need no independence (union bound, `spent_level`)."),
+    terms=(),
+    constants=DRIFT_LEVEL.constants,
+    lean_identity=PROBABILITY + """
+  (W looks : ℕ) (a mstar : Fin W → ℝ) (t s reach : ℕ → Ω → Fin W → ℝ) (bound : ℕ → Ω → ℝ) (J : ℕ → Set Ω),
+  0 < (Finset.univ.filter fun k => a k ≠ 0).card →
+  (∀ k < looks, ∀ ω i, min (a i * t k ω i) (a i * s k ω i) ≤ a i * reach k ω i) →
+  (∀ k < looks, ∀ ω, (∀ i, a i * mstar i ≤ a i * reach k ω i) → ω ∉ J k → ∑ i, a i * mstar i ≤ bound k ω) →
+  (∀ k < looks, ∀ i, a i ≠ 0 → volume {ω | a i * t k ω i < a i * mstar i}
+    ≤ ENNReal.ofReal (({k_slope} / 2 ^ (k + 1) + {k_gap} / 2 ^ (k + 1)) /
+      (Finset.univ.filter fun k => a k ≠ 0).card)) →
+  (∀ k < looks, ∀ i, a i ≠ 0 → volume {ω | a i * s k ω i < a i * mstar i}
+    ≤ ENNReal.ofReal ({k_sign} / 2 ^ (k + 1) / (Finset.univ.filter fun k => a k ≠ 0).card)) →
+  (∀ k < looks, volume (J k) ≤ ENNReal.ofReal ({k_joint} / 2 ^ (k + 1))) →
+  volume {ω | ∃ k < looks, bound k ω < ∑ i, a i * mstar i} ≤
+    ENNReal.ofReal ({k_slope} + {k_gap} + {k_sign} + {k_joint})
+""",
+)
+
 SIGN_TAIL_DOMINATION = Claim(
     name="sign_tail_domination",
     used_by=("`sign_reach`, `sign_count` and `sign_tail` in experiments/verdicts.py (a sign cut's level under any "
@@ -140,11 +166,12 @@ PROJECTED_FORM = Claim(
 CERTIFIED_REJECTION_LEVEL = Claim(
     name="certified_rejection_level",
     used_by=("gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, "
-             "c = `polar`(M w) (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n "
-             "`certified_distance` (`directional`) above `certified_threshold`"),
-    statement=("The rejection's form as coded has level at most eta, given the shift bounds the atoms (`polar_support`) "
-               "and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= 2, W widths), M (W x d) with its "
-               "amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's "
+             "c = `polar_direction`(M w), x_s = sign c.y_s, "
+             "n `certified_distance` (`directional`) above `certified_threshold`"),
+    statement=("The rejection's form as coded has level at most eta, given the shift bounds the atoms "
+               "(`family_slopes`) and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= "
+               "2, W widths), M (W x d) with its amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their "
+               "mean and sample covariance (Sinv: S's "
                "inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding "
                "the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound "
                "(c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 "
@@ -205,11 +232,109 @@ SIGN_REACH_LEVEL = Claim(
 """,
 )
 
-CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,
-          CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL)
+SPENT_LEVEL = Claim(
+    name="spent_level",
+    used_by=("gate 1a.1's registered looks, `look_level` in experiments/looks.py: look k spends "
+             "share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose "
+             "rejection is needed to pass); gate 2.1's registered looks, `drift_levels` in experiments/verdicts.py "
+             "(each `drift_level` share)"),
+    statement=("Spending share / 2^(k+1) at look k bounds a wrong decision over any number of looks by the share: "
+               "events E_k (look k's wrong rejection), each of probability at most alpha / 2^(k+1) (alpha >= 0), have "
+               "union at most alpha. The gate's two shares fail and pass sum to its registered 0.05."),
+    terms=(),
+    constants=(("fail", F(1, 40)), ("pass", F(1, 40))),
+    lean_identity=PROBABILITY + """
+  (looks : ℕ) (α : ℝ) (E : ℕ → Set Ω), 0 ≤ α →
+  (∀ k < looks, volume (E k) ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
+  volume (⋃ k < looks, E k) ≤ ENNReal.ofReal α ∧ ({k_fail} : ℝ) + {k_pass} = 1 / 20
+""",
+)
+
+SEQUENTIAL_REJECTION_LEVEL = Claim(
+    name="sequential_rejection_level",
+    used_by=("gate 1a.1's decay-exclusion test over its registered looks: `looks.look_level` spends each look's level and "
+             "`decay_exclusion` / `lack_of_fit` in experiments/release/coord.py reject \"E y lies in the decayed "
+             "family d (.) K\", the cone hull(G') of the decayed atoms G', so `certified_rejection_level` applies "
+             "with G'"),
+    statement=("The coded rejection, run at looks k < looks on the first n_k seeds of one seed stream (n_k >= 2, "
+               "thresholds thr_k >= q_k), has probability at most alpha of rejecting at some look when at each look "
+               "p37 (28)'s statistic exceeds q_k with probability at most alpha / 2^(k+1) (the hypothesis of "
+               "`certified_rejection_level` at eta = alpha / 2^(k+1)); the looks' events need no independence "
+               "(union bound, `spent_level`)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (W d : ℕ) (looks : ℕ) (n : ℕ → ℕ) (thr q : ℕ → ℝ) (α v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W)
+  (amp : Fin d) (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → ℕ → Fin W → ℝ)
+  (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
+  0 ≤ α → 0 < v → (∀ i, M i amp = if i = last then 1 / v else 0) → θ ∈ PointedCone.hull ℝ G →
+  (∀ k < looks, 2 ≤ n k ∧ q k ≤ thr k) →
+  let Z : ∀ k, Ω → Fin (n k) → Fin d → ℝ := fun k ω (s : Fin (n k)) => Mᵀ *ᵥ y ω s
+  let zbar : ℕ → Ω → Fin d → ℝ := fun k ω j => (∑ s, Z k ω s j) / (n k : ℝ)
+  let S : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ :=
+    fun k ω i j => (∑ s, (Z k ω s i - zbar k ω i) * (Z k ω s j - zbar k ω j)) / ((n k : ℝ) - 1)
+  (∀ k < looks, ∀ ω, (Sinv k ω).IsSymm) → (∀ k < looks, ∀ ω (u : Fin d → ℝ), 0 ≤ u ⬝ᵥ (Sinv k ω *ᵥ u)) →
+  (∀ k < looks, ∀ ω, S k ω * Sinv k ω = 1) →
+  (∀ k < looks, volume {ω | q k < (n k : ℝ) * ⨅ t : ℝ, (zbar k ω - t • (Mᵀ *ᵥ θ)) ⬝ᵥ
+      (Sinv k ω *ᵥ (zbar k ω - t • (Mᵀ *ᵥ θ)))} ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
+  volume {ω | ∃ k < looks, ∀ σ : ℝ, (σ = 1 ∨ σ = -1) → ∃ (w : Fin d → ℝ) (sh : ℝ),
+      (∀ g ∈ G, (M *ᵥ w) ⬝ᵥ g ≤ sh * g last) ∧
+      0 < ∑ s : Fin (n k), σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s) ∧
+      thr k < (n k : ℝ) * ((∑ s : Fin (n k), σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s)) ^ 2 *
+        ((n k : ℝ) - 1) / ((n k : ℝ) ^ 2 * (∑ s : Fin (n k), (σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s)) ^ 2 -
+          (∑ s : Fin (n k), σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s)) ^ 2 / (n k : ℝ))))}
+    ≤ ENNReal.ofReal α
+""",
+)
+
+SEQUENTIAL_EXACT_LEVEL = Claim(
+    name="sequential_exact_level",
+    used_by=("gate 1a.1's exact-law rejection over its registered looks, `looks.look_level` and `lack_of_fit` in "
+             "experiments/release/coord.py"),
+    statement=("`exact_law_level` at every look: rejecting at some look k < looks (n_k zbar_k' S_k^-1 zbar_k above "
+               "thr_k >= q_k) has probability at most alpha when each look's Hotelling tail above q_k is at most "
+               "alpha / 2^(k+1) (`spent_level`)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (d looks : ℕ) (n thr q : ℕ → ℝ) (α : ℝ) (z : ℕ → Ω → Fin d → ℝ) (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
+  0 ≤ α → (∀ k < looks, q k ≤ thr k) →
+  (∀ k < looks, volume {ω | q k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
+  volume {ω | ∃ k < looks, thr k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.ofReal α
+""",
+)
+
+DECAY_CONTRAST_NULL = Claim(
+    name="decay_contrast_null",
+    used_by=("gate 1a.1's decay bounds, `decay_contrast`, `contrast_constant` and `family_end_ratio` in "
+             "experiments/release/coord.py, "
+             "both sides (their nulls H_slow; each one-sided t's level over the looks is `spent_level` given the "
+             "Student-t law under `assumptions.GAUSSIAN_GATE_SEEDS`, a hypothesis)"),
+    statement=("Each decay bound's null holds every law on its side of its start ratio moved at least as far as the "
+               "registered rate. f_1, f_W: a law's means at the first and last width (f_1 >= 0); rho: the end ratio "
+               "the side's null starts from; kappa: the registered move's factor at the last width, r^(q s); tau: "
+               "the truth's; c: the shipped constant. A law not above rho (f_W <= rho f_1) moved down at least as far "
+               "(0 <= tau <= kappa) has tau f_W - c f_1 <= 0 whenever c >= rho kappa (the constant moved outward); "
+               "the mirror (f_W >= rho f_1, tau >= kappa, c <= rho kappa) has c f_1 - tau f_W <= 0. Open side: rho "
+               "is the derived power law's r^(q e), so the null holds every law its crossovers move toward their "
+               "side (a lowered row's or one none reach: the first conjunct; a raising mix: the mirror), no constant "
+               "of the law entering. Closed side: rho is an outward bound on the row's family K's extreme end ratio "
+               "toward its crossovers (`family_end_ratio`; r^(q e) where none reach), so the null holds every law of "
+               "K moved the other way (where the open side's move lowers y, q s < 0: the mirror at rho = K's least; "
+               "where it raises y: the first conjunct at K's greatest): there K's box enters."),
+    terms=(),
+    lean_identity="""
+∀ (fW f1 ρ κ τ c : ℝ), 0 ≤ f1 → 0 ≤ ρ → 0 ≤ κ →
+  (0 ≤ τ → τ ≤ κ → fW ≤ ρ * f1 → ρ * κ ≤ c → τ * fW - c * f1 ≤ 0) ∧
+  (κ ≤ τ → ρ * f1 ≤ fW → c ≤ ρ * κ → c * f1 - τ * fW ≤ 0)
+""",
+)
+
+CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SEQUENTIAL_DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,
+          CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL, SPENT_LEVEL,
+          SEQUENTIAL_REJECTION_LEVEL, SEQUENTIAL_EXACT_LEVEL, DECAY_CONTRAST_NULL)
 
 EXTRA_THEOREMS: tuple[str, ...] = ("GateLevel.two_cone_level_witness", "GateLevel.drift_level_witness",
-                                   "GateLevel.sign_tail_domination_witness")
+                                   "GateLevel.sign_tail_domination_witness",
+                                   "GateLevel.spent_level_witness")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

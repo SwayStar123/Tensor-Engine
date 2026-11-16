@@ -225,6 +225,8 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
     param = graph._param("w", (copy_dim, attrs["kernel"])) if parameter else None
     if kind == "position_reduce":
         op = graph.position_reduce(tensors[0], "y", operation="sum").producer
+    elif kind == "spatial_transform":
+        op = graph.spatial_transform(tensors[0], "y", ("interpolate", (1, 1))).producer
     else:
         op = graph._op(kind, tensors, copy_dim, "y", param=param, **attrs).producer
     weight = Mono.of(width=Fraction(-1, 2))

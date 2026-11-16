@@ -15,7 +15,7 @@ import torch
 
 from ..errors import LimitRefusal
 from ..param_geometry import param_geometry
-from ..parameterization import parameterize
+from ..parameterization import parameterize, rule_for
 from ..primitives import PRIMITIVES, Primitive
 from ..solve import derive_for
 from ..torch_ops import ENCODINGS
@@ -75,13 +75,18 @@ def has_limit_rule(kind: str) -> bool:
     return type(PRIMITIVES[kind]).limit is not Primitive.limit
 
 
-def declared_gaps(graph, optimizer) -> list[OutOfReach]:
-    """Every op without a limit rule and every trained parameter whose transform the limit does not run."""
-    gaps = [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
+def op_gaps(graph) -> list[OutOfReach]:
+    """Every op without a limit rule."""
+    return [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
             for op in graph.ops if not has_limit_rule(op.kind)]
+
+
+def transform_gaps(graph, optimizer, rules) -> list[OutOfReach]:
+    """Every stepped parameter (its rule has a learning rate) whose transform the limit does not run."""
+    gaps = []
     geometry = param_geometry(graph)
     for name, p in graph.params.items():
-        if p.trainable:
+        if rule_for(rules, name, p.trainable).lr is not None:
             try:
                 transform_of(optimizer, p, geometry[name])
             except LimitRefusal as e:
@@ -131,27 +136,32 @@ def _refusal(e: Exception) -> OutOfReach:
 
 def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | None = None, rules=None,
                     steps: int = 3, robust: int = 2, virtual: int = 128, sample: int = 512,
-                    **compare_kwargs) -> Reference:
+                    buffers: dict | None = None, **compare_kwargs) -> Reference:
     """``derivation`` against the limit at ``base`` (``base_depth`` blocks per stream), at base learning rate ``lr``
     under the optimizer it was derived for. ``rules`` replace its parameterisation (a planted fault). Refusals while
-    running: a `LimitRefusal`, or an unsettled derivation (no rules), are out of reach; any other error is a bug and propagates. Growing logits are a real row."""
+    running: a `LimitRefusal`, or an unsettled derivation (no rules), are out of reach; any other error is a bug and
+    propagates. Growing logits are a real row. ``buffers`` supplies fixed arrays or declared joint width families
+    (`LimitModel`) by graph buffer name."""
     if derivation.row_steps is None:
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
     check_robust(robust, {"virtual": virtual, "sample": sample})     # a caller's error, not a limit refusal
     optimizer, graph = derivation.row_steps[0], derivation.graph
     check_regroups(graph, base)
-    if rules is None and not derivation.settled:    # `parameterize` refuses it: no rules to run
-        return Reference(out_of_reach=[OutOfReach("run", "run refusal", "unsettled", "; ".join(derivation.unsettled))])
-    gaps = declared_gaps(graph, optimizer) + rank_gaps(derivation, compare_kwargs.get("ratios"))
+    gaps = op_gaps(graph) + rank_gaps(derivation, compare_kwargs.get("ratios"))
+    if rules is None and not derivation.settled:    # `parameterize` refuses it: no rules to run (the op gaps stand)
+        unsettled = OutOfReach("run", "run refusal", "unsettled", "; ".join(derivation.unsettled))
+        return Reference(out_of_reach=gaps or [unsettled])
+    rules = parameterize(derivation, optimizer) if rules is None else rules
+    if not gaps or graph.params.keys() <= rules.keys():    # planted rules missing a parameter: the op gaps stand
+        gaps += transform_gaps(graph, optimizer, rules)
     if gaps:
         return Reference(out_of_reach=gaps)
     try:
         tokens, targets, inputs = limit_data(graph, base)
-        rules = parameterize(derivation, optimizer) if rules is None else rules
         rows = compare(graph, derivation, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
-                       **compare_kwargs)
+                       buffers=buffers, **compare_kwargs)
     except LimitRefusal as e:
         return Reference(out_of_reach=[_refusal(e)])
     except LogitsGrow as e:

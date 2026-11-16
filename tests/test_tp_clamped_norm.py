@@ -1,19 +1,18 @@
-"""The TP limit of a clamped L2 norm (`F.normalize`) over a fixed head dim, heads growing (`norm._clamp_threshold`):
-exact where every particle's leading norm is above the clamp, refused where it may bind; and of any normaliser over a
-fixed statistic (`norm._tail_guard`): refused over at most 4 entries, where its gradient's mean square or that mean
-square's particle estimate reads a divergent moment of the input's law near 0."""
+"""The TP limit of a clamped L2 norm (`F.normalize`) over a fixed head dim, heads growing (`norm._clamped_l2`): x / eps
+on the rows the clamp binds, x / ||x|| on the rest, each exact; and of any normaliser over a fixed statistic
+(`norm._tail_guard`): refused over at most 4 entries, where its gradient's mean square or that mean square's particle
+estimate reads a divergent moment of the input's law near 0."""
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.assumptions import CLAMPED_NORM_LAW, NORMALISER_TAIL
-from tensor_engine.errors import LimitRefusal
+from tensor_engine.assumptions import NORMALISER_TAIL
 from tensor_engine.tp.program import LimitModel
 
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
 
 BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
-STATED = (CLAMPED_NORM_LAW, NORMALISER_TAIL)
+STATED = (NORMALISER_TAIL,)
 
 
 def heads_graph(clamp: bool = True, zero_init: bool = False, gain: bool = False) -> Graph:
@@ -63,22 +62,32 @@ def test_the_clamp_and_an_added_eps_have_one_limit():
                     torch.testing.assert_close(term.coef, theirs[key].terms[e].coef, rtol=1e-9, atol=1e-12)
 
 
-def test_an_exactly_zero_input_refuses():
-    """A zero-initialised projection: the clamp binds on every particle (x / eps)."""
-    tokens, _, inputs = data(positions=4, dense=8)
-    with pytest.raises(LimitRefusal, match="input vanishes with width \\(or is exactly zero\\): the clamp binds"):
-        limit_model(heads_graph(zero_init=True)).forward(tokens, inputs=inputs)
+def test_an_exactly_zero_input_is_clamped_and_a_step_moving_it_refuses():
+    """A zero-initialised projection: the clamp binds on every particle, x / eps = 0 exactly (no refusal at init); its
+    norm is eps-dominated at init (R2), so the step that moves it is refused."""
+    tokens, targets, inputs = data(positions=4, dense=8)
+    model = limit_model(heads_graph(zero_init=True))
+    q = model.forward(tokens, inputs=inputs)[("q", 0)]
+    assert q.value.is_zero and not q.value.undetermined and model.refusals == []
+    model = limit_model(heads_graph(zero_init=True))
+    trace = model.train(tokens, targets, 1, inputs=inputs)
+    moved = [m for m in trace.refusals if m.startswith("q@0: its norm is eps-dominated at init")]
+    assert moved and moved[0].endswith("and the step moves it")
+    assert ("value", 0, ("q", 0)) not in trace.refused and set(moved) <= trace.refused[("value", 1, ("q", 0))]
 
 
-def test_a_particle_at_zero_norm_refuses():
-    """A zero input position zeroes every head's row there: those particles' leading norm is 0 <= eps."""
+def test_a_row_at_zero_norm_is_clamped_exactly():
+    """A zero input position zeroes every head's row there (and a 1e-30 one leaves it below eps): those rows read
+    x / eps, the executed `F.normalize`'s value, unrefused."""
     tokens, _, inputs = data(positions=4, dense=8)
-    inputs["x"][:, 0] = 0
-    with pytest.raises(LimitRefusal, match="a particle's leading norm 0 at or below its clamp 1e-12"):
-        limit_model(heads_graph()).forward(tokens, inputs=inputs)
-    inputs["x"][:, 0] = 1e-30          # nonzero, but its norm still below eps
-    with pytest.raises(LimitRefusal, match="at or below its clamp 1e-12"):
-        limit_model(heads_graph()).forward(tokens, inputs=inputs)
+    for scale in (0.0, 1e-30):
+        inputs["x"][:, 0] = scale
+        model = limit_model(heads_graph())
+        values = model.forward(tokens, inputs=inputs)
+        x, q = values[("W_q", 0)].value, values[("q", 0)].value
+        assert model.refusals == [] and q.lead == x.lead == 0
+        rows = x.terms[0].coef[:, 0]
+        torch.testing.assert_close(q.terms[0].coef[:, 0], rows / 1e-12, rtol=1e-12, atol=0.0)
 
 
 @pytest.mark.parametrize("clamp", [True, False])
@@ -104,9 +113,9 @@ def test_the_refused_gradient_through_a_normaliser_leaves_its_gain():
     assert model.params["q__0"].refused == frozenset()
 
 
-def test_a_growing_clamped_norm_with_a_zero_row_refuses():
+def test_a_growing_clamped_norm_with_a_zero_row_is_clamped():
     """Review counterexample: over a growing dim the clamp is read as 0, but a zero input position makes a row whose
-    leading norm is 0: x / max(||x||, eps) is 0 there, the limit is NaN (unrefused, unstated)."""
+    norm is 0 at every order: the clamp binds there and its output is 0 (`F.normalize`'s), not NaN, unrefused."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "nrm", gain=False, kind="l2",
@@ -114,5 +123,7 @@ def test_a_growing_clamped_norm_with_a_zero_row_refuses():
     g.loss(g.linear(h, g.dim("out"), "W_out"))
     tokens, _, inputs = data(positions=4, dense=8)
     inputs["x"][:, 0] = 0
-    with pytest.raises(LimitRefusal, match="leading norm 0 at or below its clamp 0 at this order"):
-        limit_model(g, {"in": 16, "hidden": 16, "out": 8}).forward(tokens, inputs=inputs)
+    model = limit_model(g, {"in": 16, "hidden": 16, "out": 8})
+    out = model.forward(tokens, inputs=inputs)[("nrm", 0)].value
+    assert model.refusals == []
+    assert all(bool(t.coef.isfinite().all()) and not bool(t.coef[:, 0].any()) for t in out.terms.values())
