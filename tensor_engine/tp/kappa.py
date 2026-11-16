@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import gc
 import math
+from itertools import product
 from dataclasses import dataclass, replace
 
 import torch
@@ -471,7 +472,7 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     |R_V - R_2V| (`KAPPA_PARTICLE_BIAS` for R) with its paired se, its O(1/R) delta-method bias, and the h^2 term
     the extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
     (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). A side whose own kappa is `Unbounded` still
-    pairs if its kappa is bounded away from 0 by its Monte Carlo, second-order and step terms alone (only the particle
+    pairs if its kappa, at V and at 2V, is bounded away from 0 by its Monte Carlo, second-order and step terms alone (only the particle
     bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole from a vanishing
     kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not positive, a side is not so
     bounded, or the bound reaches the ratio."""
@@ -491,12 +492,13 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         return (m[v + 3] / m[v + 2] / (m[v + 11] / m[v + 10]) - m[v + 1] / m[v] / (m[v + 9] / m[v + 8])) / 3
     z, reach = _quantile(len(y)), max(source.reach, target.reach)
     try:
-        for side, at_side in (("source", 0), ("target", 8)):     # each kappa_h away from 0: R's delta method, no pole
-            kappa, psi, second = _delta(lambda m: _richardson(m[at_side + 4:at_side + 8]), y)
-            step_error, psi_step, _ = _delta(lambda m: _step(m[at_side + 4:at_side + 8]), y)
+        for (side, at_side), v in product((("source", 0), ("target", 8)), (0, 4)):    # R_V, R_2V: no pole
+            columns = slice(at_side + v, at_side + v + 4)
+            kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
+            step_error, psi_step, _ = _delta(lambda m: _step(m[columns]), y)
             if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
-                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} is not bounded away from 0 by its Monte "
-                                    "Carlo and step terms alone")
+                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at {'2V' if v else 'V'} is not bounded "
+                                    "away from 0 by its Monte Carlo and step terms alone")
         value, psi, second = _delta(lambda m: at(m, 4), y)
         bias, psi_bias, _ = _delta(lambda m: at(m, 0) - at(m, 4), y)
         step_error, psi_step, _ = _delta(lambda m: step(m, 4), y)

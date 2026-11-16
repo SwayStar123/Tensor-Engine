@@ -574,7 +574,8 @@ KAPPA_STEP_EXPANSION = Stated(
     "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
     "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
     "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
-    "kappa_h (`tp.kappa.ratio`), rho the larger of the two. Not derived.",
+    "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
+    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
 )
 
 KAPPA_PARTICLE_BIAS = Stated(

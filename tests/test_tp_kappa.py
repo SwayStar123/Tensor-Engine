@@ -125,6 +125,7 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
         return torch.cat((at_2v * torch.tensor([1, 2, 1, 2], dtype=torch.float64), at_2v), 1)
     source, target = _estimate(side(1.0)), _estimate(side(2.0))
     paired = kappa.ratio(kappa.Unbounded("own bound", source), kappa.Unbounded("own bound", target))
+    assert paired.value == pytest.approx(0.5, abs=0.02), paired
     assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.1, paired
     unshared = replace(source, replicas=source.replicas * torch.tensor([1, 2, 1, 2, 1, 1, 1, 1], dtype=torch.float64))
     assert "within its error bound" in kappa.ratio(unshared, target).reason
