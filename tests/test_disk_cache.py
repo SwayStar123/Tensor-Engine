@@ -186,7 +186,8 @@ def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, sources, monkey
     real = os.replace
 
     def corrupting(source, destination):
-        Path(source).write_bytes(Path(source).read_bytes()[:-1] + b"\0")
+        data = Path(source).read_bytes()
+        Path(source).write_bytes(data[:-1] + bytes([data[-1] ^ 0xFF]))      # always a changed byte (the body is random)
         real(source, destination)
 
     monkeypatch.setattr(disk_cache.os, "replace", corrupting)
