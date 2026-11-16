@@ -82,9 +82,9 @@ theorem resGen_zero_innovation (E : Fin n → Fin (k + 1) → ℝ) {G : Fin n �
     row, the input is Σ_{j∈T} α_j x_j over earlier same-class inputs, and the residuals are ν-null with the rows
     restrictedly absolutely continuous on A, then the new resampled G-var equals Σ_{j∈T} α_j G_j on A almost
     surely. -/
-theorem zero_innovation_exact_on_event {Ω α ι κ : Type*} [MeasurableSpace Ω] [MeasurableSpace α] [Fintype ι]
-    [Fintype κ] {P : Measure Ω} {ν : Measure α} {A : Set Ω} {u : ι → Ω → α} (hac : RestrictedAC P ν A u)
-    {ρ : κ → α → ℝ} (hρm : ∀ l, Measurable (ρ l)) (hρ : ∀ l, ρ l =ᵐ[ν] 0) (E : Ω → Fin n → Fin (k + 1) → ℝ)
+theorem zero_innovation_exact_on_event {Ω γ ι κ : Type*} [MeasurableSpace Ω] [MeasurableSpace γ] [Fintype ι]
+    [Fintype κ] {P : Measure Ω} {ν : Measure γ} {A : Set Ω} {u : ι → Ω → γ} (hac : RestrictedAC P ν A u)
+    {ρ : κ → γ → ℝ} (hρm : ∀ l, Measurable (ρ l)) (hρ : ∀ l, ρ l =ᵐ[ν] 0) (E : Ω → Fin n → Fin (k + 1) → ℝ)
     {T : Finset ℕ} (hT : ∀ j ∈ T, j < k ∧ cls mat tr j = cls mat tr k) {α : ℕ → ℝ}
     (hrel : ∀ ω, (∀ i l, ρ l (u i ω) = 0) →
       GenX.xin X (GenX.resGen mat tr X k fun i => Fin.init (E ω i)) k

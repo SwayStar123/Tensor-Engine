@@ -143,18 +143,20 @@ lemma measurable_condWeight {S : Set (Fin n → Fin k → ℝ)} (hS : Measurable
 
 omit hX
 
-/-- The new row of `resGen` is the prefix row with the new coordinate appended. -/
-lemma resGen_succ_snocCol (p : (Fin n → Fin k → ℝ) × (Fin n → ℝ)) (i : Fin n) :
-    GenX.resGen mat tr X (k + 1) (snocCol p) i
-      = Fin.snoc (α := fun _ => ℝ) (GenX.resGen mat tr X k p.1 i)
-          (GenX.colOf (GenX.resGen mat tr X (k + 1) (snocCol p)) k i) := by
-  have h : GenX.resGen mat tr X (k + 1) (snocCol p) = fun i => Fin.snoc (α := fun _ => ℝ)
-      (GenX.resGen mat tr X k p.1 i) (GenX.newCoord mat tr X (GenX.resGen mat tr X k p.1)
-        (GenX.colOf fun i => Fin.snoc (α := fun _ => ℝ) (GenX.ansS mat tr X k p.1 i)
-          (GenX.ansStepS mat tr X (GenX.resGen mat tr X k p.1) p.2 i)) i) := by
-    rw [GenX.resGen, GenX.ansS_snocCol, GenX.Fprog_snoc]
-    rfl
-  rw [h, GenX.colOf_snoc_last]
+/-- The first k G-vars of `resGen` at stage k + 1 are `resGen` at stage k of the first k columns. -/
+lemma resGen_init (E : Fin n → Fin (k + 1) → ℝ) (i : Fin n) :
+    Fin.init (GenX.resGen mat tr X (k + 1) E i) = GenX.resGen mat tr X k (initCol E) i := by
+  simp [GenX.resGen, GenX.Fprog, GenX.ansS, Fin.init_snoc]
+  rfl
+
+/-- A row of `resGen` at stage k + 1 is the prefix row with the new coordinate appended. -/
+lemma resGen_succ_row (E : Fin n → Fin (k + 1) → ℝ) (i : Fin n) :
+    GenX.resGen mat tr X (k + 1) E i
+      = Fin.snoc (α := fun _ => ℝ) (GenX.resGen mat tr X k (initCol E) i)
+          (GenX.colOf (GenX.resGen mat tr X (k + 1) E) k i) := by
+  rw [← resGen_init]
+  simp only [GenX.colOf, Nat.lt_succ_self k, ↓reduceDIte]
+  exact (Fin.snoc_init_self _).symm
 
 variable (mat tr X) in
 /-- The basis event with a nonzero innovation scale and leverages < 1, at the prefix f. -/
@@ -233,7 +235,7 @@ theorem resGen_restricted_ac_succ {ν : Measure (Fin k → ℝ)} {S : Set (Fin n
     exact hp1
   refine ⟨hpS, ?_⟩
   change Fin.snoc (α := fun _ => ℝ) (GenX.resGen mat tr X k p.1 i) _ ∈ B
-  rw [← resGen_snocCol_good hSX hSU hpS (hgood _ hpS) i, ← resGen_succ_snocCol]
+  rw [← resGen_snocCol_good hSX hSU hpS (hgood _ hpS) i, ← initCol_snocCol p.1 p.2, ← resGen_succ_row]
   exact hp2
 
 /-- **Restricted absolute continuity w.r.t. the limit law** (P76 (5.2) at m + 1 on the positive-innovation branch):

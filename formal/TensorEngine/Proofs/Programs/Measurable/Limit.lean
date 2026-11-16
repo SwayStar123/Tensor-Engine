@@ -24,6 +24,11 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 /-- The row-wise input map x̃^a_j = σ_a φ_a(g_j^(<a)). -/
 def rowX : GenX.InMap := fun a G j => σ a * φ a (G j)
 
+variable {σ φ} in
+lemma xin_rowX {n k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ) : GenX.xin (rowX σ φ) G a = fun i => inp σ φ k a (G i) := by
+  unfold GenX.xin inp rowX
+  split_ifs <;> rfl
+
 section Pop
 
 variable {k : ℕ} (ν : Measure (Fin k → ℝ))
