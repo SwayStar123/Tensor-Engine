@@ -532,6 +532,8 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+    coherent: frozenset[str] = frozenset()              # sums read coherent at init (`GraphModel.init_coherent`)
+    bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1141,6 +1143,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
+    from .provenance import coherent_copies_stated, copy_sums
     from .torch_model import param_groups
     from .torch_optim import DEFAULT_EPS
 
@@ -1149,7 +1152,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise DerivationError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
-    sc = StepContext(ctx, batch, seq_len, data.tokens)
+    sc = StepContext(ctx, batch, seq_len, data.tokens, coherent=model.init_coherent,
+                     bounded={c.site: coherent_copies_stated(c) for c in copy_sums(graph)
+                              if c.bound and c.site in model.init_coherent})
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():

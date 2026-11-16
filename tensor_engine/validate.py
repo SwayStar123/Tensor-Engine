@@ -927,7 +927,7 @@ def _checks(d, rules, axis, ratios, data, gradient_scale, executed: Executed, *,
     if gradient_scale != d.assumptions.gradient_scale:
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
-            grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
+            grads = evaluate_resolved(d.graph, d.scales, other, d.evaluated_factors)
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)

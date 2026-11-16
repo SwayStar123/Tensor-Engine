@@ -786,7 +786,7 @@ class Primitive:
         blocks write (`primitives.hyper_residual`); with ``repeated``, also the input dims it repeats into larger ones
         (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
-        `provenance.copy_common` derives whether the common part exists)."""
+        `provenance.copy_sums` derives whether the common part exists)."""
         return ()
 
     def keeps_history(self, op: Op) -> bool:

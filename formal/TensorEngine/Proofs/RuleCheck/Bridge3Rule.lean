@@ -103,8 +103,8 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
   | expand {op : OpInfo} {a : Assumptions} {xin : Exp} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
       {qg qgx n : ℝ → ℝ} (hk : op.kind = "expand") (hin : op.inputSizes = [xin])
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub xin)) (h0 : Nonneg qg) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * ((if copyCommonAt a op.outputName = true ∧ a.gradientScale = "training"
-        then n N ^ 2 else n N) * qg N)) :
+      (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * ((if initCoherent op a = true ∨
+        (copyCommonAt a op.outputName = true ∧ a.gradientScale = "training") then n N ^ 2 else n N) * qg N)) :
       BwdHyp A r op xs p f a qg [qgx]
   | gain {op : OpInfo} {a : Assumptions} {xs : List Exp} {σ : Exp} {μ gr f : Option Exp} {qg qgx qw : ℝ → ℝ}
       (hk : op.kind = "gain") (hw : Upper A r qw σ) (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ)

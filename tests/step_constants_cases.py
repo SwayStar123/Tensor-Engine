@@ -21,11 +21,12 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
-from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
-                           Mono, derive_for, parameterize)
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD,
+                           Assumptions, Graph, Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import untrained
+from tensor_engine.provenance import copy_sums
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.softmax import ScoreClasses, ScoreRows, build_score_rows
@@ -2372,6 +2373,68 @@ def _expand_graph():
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,)), vocab, "out"))
     return g
+
+
+def _gated_expand_graph():
+    """`_expand_graph` with the copies apart by data (a dense input added, then a gelu) before the per-copy weight."""
+    g = Graph()
+    vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    ex = g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,))
+    noisy = g.add(ex, g.input("noise", (n, c), encoding="dense"), "noisy")
+    g.loss(g.linear(g.act(noisy, "gelu", "act"), vocab, "out"))
+    return g
+
+
+def _averaged_expand_graph():
+    """The copies averaged over n: nothing separates them (`provenance.copy_sums`: identical)."""
+    from tensor_engine.exponents import ONE
+    g = Graph()
+    vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
+    one = g.dim("one", base_size=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    ex = g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,))
+    ex.layout = ("batch", ONE, n, c)
+    g.loss(g.linear(g.feature_reduce(ex, n, (one, c), "mean", "mean", (2,), True), vocab, "out"))
+    return g
+
+
+EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64, "one": 1}
+
+
+def test_a_copy_sums_first_step_reads_the_derivations_init_reading():
+    """The expand's backward in the first step reads the derivation's init reading of its sum
+    (`Assumptions.init_coherent`): given coherent, the gradient of every parameter upstream of the copies has K times
+    the mean square (K = the copies, claim BROADCAST_BACKWARD_SUM: K^2 s^2 against K s^2), so SGD's gain (its
+    gradient's energy) is K times the independent reading's; downstream ones keep theirs. Identical copies' first step
+    is refused (the mean over them reads correlated operands, `provenance.correlated_operands`), not read as
+    independent."""
+    copies = EXPAND_BASE["n"]
+    gains = []
+    for given in (False, True):
+        g = _expand_graph()
+        a = Assumptions(init_coherent=((g.tensors["ex"], ("n",)),) if given else None)
+        d = derive_for(g, SGD, a, init_independent_of=("depth",))
+        model = GraphModel(g, d, parameterize(d, SGD), Shape(EXPAND_BASE, _ratios_of({"width": 1.0}), {}))
+        gains.append({key: p.gain for key, p in step_constants(model, SGD, batch=8, seq_len=4,
+                                                                  betas=DEFAULT_BETAS).params.items()})
+    independent, coherent = gains
+    assert {key: coherent[key] / independent[key] for key in independent} == pytest.approx(
+        {("out", 0): 1.0, ("W_a", 0): copies, ("embed", 0): copies})
+    with pytest.raises(DerivationError, match="reads the entries of ex along n as uncorrelated"):
+        predict(_averaged_expand_graph(), SGD, EXPAND_BASE, {"width": 1.0}, 8, 4)
+
+
+@pytest.mark.parametrize("build", [_expand_graph, _gated_expand_graph], ids=["weight", "data_then_weight"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_copies_a_random_weight_separates_keep_their_independent_first_step(build, optimizer):
+    """Copies a per-copy random weight separates, with or without data apart before it, are mean-zero at init
+    (`provenance.copy_sums`): their sum's first step stays K s^2 (sqrt K), within 10% of the measured step plus the
+    sampling margin (read coherent, W_a's and embed's gains would be 2x / 4x off)."""
+    assert not any(c.identical or c.bound for c in copy_sums(build()))
+    sc = predict(build(), optimizer, EXPAND_BASE, {"width": 1.0}, 8, 4)
+    ms = measure(build(), optimizer, EXPAND_BASE, {"width": 1.0}, 8, 4, seeds=40)
+    assert_gains_within(sc, ms, lambda key: key[0] in ("W_a", "embed"), lambda key: 0.1)
 
 
 def _lerp_graph():

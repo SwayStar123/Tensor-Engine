@@ -39,7 +39,7 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, holds_keys, weight_std
-from .provenance import correlated_operands, init_provenance
+from .provenance import broadcast_parameter_means, coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
@@ -167,6 +167,13 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
+        # the sums read coherent at init (`Assumptions.init_coherent`; without a derivation the graph's default), and
+        # the broadcast parameter uses whose copies' Theta(1) mean is read at init (`Assumptions.broadcast_means`)
+        means = dict(broadcast_parameter_means(graph) if derivation is None else
+                     derivation.assumptions.broadcast_means or ())
+        self.init_coherent = frozenset(t.name for t, _ in (
+            coherent_at_init(graph) if derivation is None else derivation.assumptions.init_coherent or ())) | {
+            name for name, m in means.items() if m.exponent == Mono() and not m.training_only}
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
