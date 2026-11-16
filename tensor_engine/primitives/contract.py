@@ -79,6 +79,9 @@ class Contract(Primitive):
     output_factor = True
     bilinear_score = True
 
+    def position_count(self, op, counts):
+        return counts[0]      # at the queries (a pairwise input's count is its queries')
+
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
         over = len(op.inputs[0].dims) - free

@@ -54,6 +54,10 @@ class PositionReduce(Primitive):
     def position_map(self, op):
         return PositionMap(changes=True)
 
+    def position_count(self, op, counts):
+        # a fixed size keeps the count's scale; a growing size gives None (pairwise keys or positions: not derived)
+        return None if op.attrs["size"].powers else counts[0]
+
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
 

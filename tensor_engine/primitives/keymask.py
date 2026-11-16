@@ -37,8 +37,8 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
-                   visible_counts, same_axes)
+from .base import (MASKED, Dependence, KeyRestriction, PairCounts, PositionMap, Primitive, Sums, contracted_pairs,
+                   own_first, visible_counts, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -67,6 +67,9 @@ class Keymask(Primitive):
     carries_copies = True                   # one mask per position pair for every slice of the dims
     affine = True
     first_step_excluded = None
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # masks keys of each query
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'

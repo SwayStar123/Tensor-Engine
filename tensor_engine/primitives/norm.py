@@ -137,7 +137,7 @@ class Norm(Primitive):
 
     def position_map(self, op):
         # BatchNorm / GroupNorm statistics sum over positions
-        return PositionMap() if couples_slots(op) else POSITION_WISE
+        return PositionMap(keeps=True) if couples_slots(op) else POSITION_WISE
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""

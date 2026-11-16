@@ -52,7 +52,8 @@ class Scale(Primitive):
     sums = Sums.NONE  # a multiplier
 
     def position_map(self, op):
-        return PositionMap(rows=1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+        rows = 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
+        return PositionMap(rows=rows, keeps=True)
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
