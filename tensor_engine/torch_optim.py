@@ -25,6 +25,7 @@ nonzero value raises.
 """
 from __future__ import annotations
 
+import functools
 import math
 
 import torch
@@ -35,6 +36,21 @@ from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .sde import filter_mismatch
 from .tangent import steepest
+
+
+@functools.cache
+def _filter_refusal(transform, read_on: tuple[str, ...], base_betas: tuple[float, ...]) -> str | None:
+    """`sde.filter_mismatch`, once per transform and read (a step re-checks its group's)."""
+    return filter_mismatch(read_on, transform, base_betas)
+
+
+def _check_filter(group: dict) -> None:
+    """Refuse a group whose transform executes another momentum filter than its rule's dominance read
+    (``dominance_read``, `torch_bridge.param_groups`)."""
+    if "dominance_read" in group:
+        read = group["dominance_read"]
+        if why := _filter_refusal(group["transform"], tuple(read["read_on"]), tuple(read["base_betas"])):
+            raise ValueError(f"param group {group.get('name', '')!r}: {why}")
 
 
 DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
@@ -85,7 +101,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
     rendered coefficient; default None keeps each transform's setting. A group whose rule read its filtered state's
     dominance on a momentum filter (``dominance_read``, `torch_bridge.param_groups`) is refused where the transform it
-    runs, momentum included, executes another (`sde.filter_mismatch`).
+    runs, momentum included, executes another (`sde.filter_mismatch`): at construction, after a load and at every step
+    (a transform edited in place).
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -123,10 +140,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         group = self.param_groups[-1]
         self._validate_constraint(group)
         group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
-        if "dominance_read" in group:      # the filter the rule's dominance read was made on (`torch_bridge`)
-            records, base_betas = group["dominance_read"]
-            if why := filter_mismatch(records, group["transform"], base_betas):
-                raise ValueError(f"param group {group.get('name', '')!r}: {why}")
+        _check_filter(group)
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
@@ -189,7 +203,8 @@ class EngineOptimizer(torch.optim.Optimizer):
         return state
 
     def load_state_dict(self, state_dict: dict) -> None:
-        """torch's, refusing saved groups that put weight decay on a sphere; this optimizer's transforms are kept."""
+        """torch's, refusing saved groups that put weight decay on a sphere; this optimizer's transforms are kept and
+        checked against the saved groups' dominance reads."""
         for group in state_dict["param_groups"]:
             self._validate_decay(group)
         transforms = [group.get("transform") for group in self.param_groups]
@@ -197,6 +212,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         for group, transform in zip(self.param_groups, transforms):
             if transform is not None:
                 group["transform"] = transform
+            _check_filter(group)
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:
@@ -232,6 +248,7 @@ class EngineOptimizer(torch.optim.Optimizer):
     @torch.no_grad()
     def step(self):
         for group in self.param_groups:
+            _check_filter(group)
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")
