@@ -124,6 +124,7 @@ class Layout:
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self.views: dict[str, tuple[str, frozenset[str]]] = {}      # view key (`regrouped`) -> (its source, dims)
         self._view_bits = 0
+        self._viewed = 0        # the bits of every view key and of its source: the keys `_fold` can change
         self._folds: dict[Parity, Parity] = {}      # `_folded`, by parity (bounded: `FOLDS`)
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
         for d in graph.dims.values():
@@ -270,6 +271,7 @@ class Layout:
         if key not in self.views:
             self.views[key] = source, dims
             self._view_bits |= source_mask((key, key + OWN))
+            self._viewed |= source_mask((key, key + OWN, source, source + OWN))
             self._along_masks = {}
         return key
 
@@ -287,13 +289,11 @@ class Layout:
         return folded
 
     def _fold(self, parity: Parity) -> Parity:
-        out, groups = Parity(), {}
-        for key, value in parity.items():
+        """`_folded`'s fold; a key of a source without views is its own fold, so only `_viewed` keys are walked."""
+        out, groups = parity.without(self._viewed), {}
+        for key, value in Parity(parity.odd & self._viewed, parity.mixed & self._viewed).items():
             base = key.removesuffix(OWN)
-            if base in self.derived or self.dims(base) is None:
-                out = par_mul(out, {key: value})
-            else:
-                groups.setdefault((self.root(base), key[len(base):]), []).append((base, value))
+            groups.setdefault((self.root(base), key[len(base):]), []).append((base, value))
         for (source, suffix), members in groups.items():
             flip = Parity()
             for _, value in members:
