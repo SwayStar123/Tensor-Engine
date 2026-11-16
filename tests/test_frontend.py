@@ -2132,7 +2132,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
-        with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
+        with pytest.raises(FrontendError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
     else:
         assert not traced.graph.fixed_inits
@@ -3064,7 +3064,7 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
                    axes={"spatial": (2, 4)})
     assert traced.graph.position_extents == {("x", 2): (5, None), ("x", 3): (5, Mono())}
     assert _context(1, traced.graph.position_extents, {"spatial": 1}).position_count(("input", "x", 2)) == 5
-    with pytest.raises(ValueError, match="'x' axis 2: its traced extents are not a power law"):
+    with pytest.raises(UnsupportedMeasurementError, match="'x' axis 2: its traced extents are not a power law"):
         _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
 
 
@@ -3833,11 +3833,14 @@ class FloorHidden(nn.Module):
 
 
 SCENARIOS = {
-    "wrong_size": (lambda: MaybeUnused(1024), re.escape("fc.weight: (1024, 16) is not its shape at scale {'width': 128}")),
+    "wrong_size": (lambda: MaybeUnused(1024), re.escape("fc.weight: (1024, 16) is not its shape at scale {'width': 128}"),
+                   ValueError),
     "missing_parameter": (lambda: MaybeUnused(128, head_bias=False),
-                          re.escape("the model has no parameter for engine parameters ['head.bias']")),
-    "unread_trainable": (lambda: MaybeUnused(128, extra=True), "extra: the traced forward never reads it"),
-    "unread_frozen_nonzero": (lambda: FrozenUnread(128, 0.5), "extra: the traced forward never reads it"),
+                          re.escape("the model has no parameter for engine parameters ['head.bias']"), ValueError),
+    "unread_trainable": (lambda: MaybeUnused(128, extra=True), "extra: the traced forward never reads it",
+                         FrontendError),
+    "unread_frozen_nonzero": (lambda: FrozenUnread(128, 0.5), "extra: the traced forward never reads it",
+                              FrontendError),
 }
 
 
@@ -3846,8 +3849,8 @@ SCENARIOS = {
 def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
     t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
     rules = parameterize(derive(t.graph), ADAM, UnitInit())
-    build, message = SCENARIOS[scenario]
-    with pytest.raises(ValueError, match=message):
+    build, message, error = SCENARIOS[scenario]
+    with pytest.raises(error, match=message):
         SETUPS[setup](t, build(), rules, {"width": 128})
 
 
@@ -8849,7 +8852,7 @@ def test_graph_position_reduce_rejects_feature_dimension_even_when_it_grows(axis
     graph = Graph()
     width = graph.dim("width", width=1)
     x = graph.input("x", width, encoding="dense")
-    with pytest.raises(ValueError, match="mean.*feature-axis reduction"):
+    with pytest.raises(DerivationError, match="mean.*feature-axis reduction"):
         graph.position_reduce(x, "mean", axes=(axis,), keepdim=True)
 
 
@@ -8864,7 +8867,7 @@ def test_graph_pool_rejects_actual_growing_spatial_dimension(kind):
     spatial.producer.attrs.update(physical_shape=("batch", 1, width, 1), source_batch_axis=0)
     config = {"kind": kind, "output_size": 1} if kind.startswith("adaptive") else {
         "kind": kind, "kernel_size": 1}
-    with pytest.raises(ValueError, match="pool.*fixed pooled count.*width"):
+    with pytest.raises(DerivationError, match="pool.*fixed pooled count.*width"):
         graph.spatial_pool(spatial, "pool", config)
 
 
@@ -8953,7 +8956,7 @@ def test_graph_position_reduce_fixed_feature_rejects_before_downstream_execution
     if physical:
         x = graph.reshape(x, x.dims, "physical")
         x.producer.attrs["physical_shape"] = ("batch", 3, feature)
-    with pytest.raises(ValueError, match="mean.*feature-axis reduction.*output dimensions"):
+    with pytest.raises(DerivationError, match="mean.*feature-axis reduction.*output dimensions"):
         reduced = graph.position_reduce(x, "mean", axes=(axis,), keepdim=keepdim)
         graph.linear(reduced, graph.dim("out"), "downstream")
 

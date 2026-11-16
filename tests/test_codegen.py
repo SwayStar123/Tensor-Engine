@@ -16,6 +16,7 @@ from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises
 from tensor_engine.codegen import generate
+from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 from tensor_engine.solve import PRODUCT_KEPT_KINDS
@@ -347,7 +348,7 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    with pytest.raises(ValueError, match="plain per-group"):
+    with pytest.raises(UnsupportedMeasurementError, match="plain per-group"):
         generate(traced, MLP(128), rules, {"width": 128}, 3e-3,
                  premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
 
@@ -394,7 +395,7 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
     d = derive(traced.graph)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = FrozenHidden(64)
-    with pytest.raises(ValueError, match="pretrained checkpoint parameters require a unit multiplier"):
+    with pytest.raises(FrontendError, match="pretrained checkpoint parameters require a unit multiplier"):
         if generated:
             generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
                      premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
@@ -525,7 +526,7 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
         assert all(not torch.nn.utils.parametrize.is_parametrized(m)
                    for m in model.modules() if m is not model.gain)
     else:
-        with pytest.raises(ValueError, match="unit multiplier"):
+        with pytest.raises(FrontendError, match="unit multiplier"):
             traced.apply_multipliers(model, rules, {"width": 64})
         assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
 
@@ -567,7 +568,6 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
                                          (float("nan"), "non-finite initial values"),
                                          (float("inf"), "non-finite initial values")])
 def test_invalid_mapped_initialization_is_rejected(init, message):
-    from tensor_engine.errors import FrontendError
 
     def build(width):
         model = MappedGain(width, 1.0 if init == "random" else init)

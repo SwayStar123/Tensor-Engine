@@ -456,7 +456,7 @@ def test_an_erasing_scan_with_a_growing_memory_is_refused(seq, key):
     memory = effective_memory(seq, key, False, True)
     assert not memory.le(ONE)
     for decay, declared in ((False, None), (False, memory), (True, seq)):
-        with pytest.raises(ValueError, match="change rules fail conformance at a growing memory"):
+        with pytest.raises(DerivationError, match="change rules fail conformance at a growing memory"):
             _bare_scan(seq, key, decay=decay, memory=declared)
     assert _bare_scan(seq, Mono()).producer.attrs["memory"] == ONE
     assert _bare_scan(Mono(), key).producer.attrs["memory"] == ONE
@@ -466,7 +466,7 @@ def test_an_erasing_scan_with_a_growing_memory_is_refused(seq, key):
 
 def test_a_declared_envelope_memory_is_refused():
     seq, key = Mono.of(seq=1), n(1)
-    with pytest.raises(ValueError, match="an envelope.* one monomial memory"):
+    with pytest.raises(DerivationError, match="an envelope.* one monomial memory"):
         _bare_scan(seq, key, erase=False, decay=True, memory=mono_min([seq, key]))
 
 
@@ -1499,7 +1499,7 @@ def test_an_unknown_count_atom_is_refused():
 def test_a_head_after_a_growing_position_reduction_is_refused():
     """A head after a growing position reduction, whose uses would not sum over positions, is refused at build."""
     g, x = _use_graph((("d", {"width": 1}),))
-    with pytest.raises(ValueError, match="follows growing position reduction"):
+    with pytest.raises(DerivationError, match="follows growing position reduction"):
         g.linear(g.position_reduce(x, "pooled", axes=(1,)), g.dim("out"), "W_head")
 
 

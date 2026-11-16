@@ -728,7 +728,8 @@ def test_a_score_bias_keeps_masked_logits():
 
 def test_a_score_bias_over_growing_positions_is_refused():
     g, masked, _, _, heads = _window_graph()
-    with pytest.raises(ValueError, match="a fixed index table over growing positions .* needs its row-exposure law"):
+    with pytest.raises(DerivationError,
+                       match="a fixed index table over growing positions .* needs its row-exposure law"):
         g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
 
 
@@ -948,21 +949,21 @@ def test_a_finite_recorded_scaling_keeps_zero_weights():
 def test_a_score_bias_refuses_scores_in_a_physical_layout():
     g, masked, _, _, heads = _window_graph(Mono())
     masked.layout = ("batch", Mono(), heads)                 # a recorded executor order other than the pairwise one
-    with pytest.raises(ValueError, match="scores in the physical layout"):
+    with pytest.raises(DerivationError, match="scores in the physical layout"):
         g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
 
 
-@pytest.mark.parametrize("rows,index,message", [
-    ("fixed", [], "an empty index table"),
-    ("growing", [[0]], "its rows .* must be a fixed count, not scale"),
-    ("fixed", [[0, 1], [0]], "index must be a rectangular"),
-    ("fixed", [[0, 2]], "index must be a rectangular"),            # row 2 of 2 rows
-    ("fixed", [[0, -2]], "index must be a rectangular"),
+@pytest.mark.parametrize("rows,index,message,error", [
+    ("fixed", [], "an empty index table", ValueError),
+    ("growing", [[0]], "its rows .* must be a fixed count, not scale", DerivationError),
+    ("fixed", [[0, 1], [0]], "index must be a rectangular", ValueError),
+    ("fixed", [[0, 2]], "index must be a rectangular", ValueError),            # row 2 of 2 rows
+    ("fixed", [[0, -2]], "index must be a rectangular", ValueError),
 ])
-def test_score_bias_builder_refuses_malformed_tables(rows, index, message):
+def test_score_bias_builder_refuses_malformed_tables(rows, index, message, error):
     g, masked, _, _, heads = _window_graph(Mono())
     table = g.dim("rows", base_size=2) if rows == "fixed" else g.dim("rows", width=1)
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(error, match=message):
         g.score_bias(masked, "sb", table, index, (heads,))
 
 

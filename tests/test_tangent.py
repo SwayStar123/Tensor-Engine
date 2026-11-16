@@ -13,6 +13,7 @@ from scipy.optimize import linprog, minimize
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
 from tensor_engine.max_norm import plan, within_uses
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -265,7 +266,7 @@ def test_an_unmet_gap_raises_and_records_the_gap_reached():
 def test_a_rank_deficient_stiefel_point_raises():
     w, g = _point("stiefel", (6, 3), 0)
     w[:, 2] = w[:, 1]
-    with pytest.raises(ValueError, match="well conditioned .* rank deficient"):
+    with pytest.raises(UnsupportedMeasurementError, match="well conditioned .* rank deficient"):
         steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, {})
 
 
@@ -281,7 +282,7 @@ def test_a_stiefel_point_whose_rounding_bound_reaches_one_raises_not_steps_zero(
     step would be silently zero. `normal` raises with the reason; at 1e13 (bound 0.035) the step is the unit step."""
     w = _conditioned(2.9e14)
     g = torch.randn(8, 8, generator=torch.Generator().manual_seed(1), **DOUBLE)
-    with pytest.raises(ValueError, match=r"rounding bound .* = 1\.0\d* >= 1"):
+    with pytest.raises(UnsupportedMeasurementError, match=r"rounding bound .* = 1\.0\d* >= 1"):
         steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, {})
     state = {}
     w = _conditioned(1e13)
@@ -296,7 +297,7 @@ def test_a_float32_point_raises_at_its_work_dtype_s_rounding_bound():
     w = _conditioned(1e6)
     g = torch.randn(8, 8, generator=torch.Generator().manual_seed(1), **DOUBLE)
     assert normal(w, "stiefel", "matrix", "in").rounding < 1e-8
-    with pytest.raises(ValueError, match=r">= 1 in torch\.float32"):
+    with pytest.raises(UnsupportedMeasurementError, match=r">= 1 in torch\.float32"):
         steepest(g.float(), w.float(), BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, {})
 
 
@@ -346,15 +347,16 @@ def test_executed_steps_are_unit_tangent_steps_and_stay_on_the_manifold(constrai
             torch.testing.assert_close(norms, radius, rtol=tol, atol=0)
 
 
-@pytest.mark.parametrize("group, match", [
-    (dict(direction="adam"), "LMO of no `UnitBall`"),
-    (dict(sphere=False, constraint=None), "needs a manifold"),
-    (dict(sphere=False, constraint="spectral_ball"), "spectral_ball needs sphere=False and step='raw'"),
-    (dict(step="raw", tangent_gap=1e-2, eps=DEFAULT_EPS), r"\['tangent_gap'\] apply to step='tangent' only"),
+@pytest.mark.parametrize("group, match, error", [
+    (dict(direction="adam"), "LMO of no `UnitBall`", UnsupportedMeasurementError),
+    (dict(sphere=False, constraint=None), "needs a manifold", ValueError),
+    (dict(sphere=False, constraint="spectral_ball"), "spectral_ball needs sphere=False and step='raw'", ValueError),
+    (dict(step="raw", tangent_gap=1e-2, eps=DEFAULT_EPS), r"\['tangent_gap'\] apply to step='tangent' only",
+     ValueError),
 ])
-def test_invalid_tangent_groups_raise(group, match):
+def test_invalid_tangent_groups_raise(group, match, error):
     p = torch.nn.Parameter(torch.randn(4, 3, **DOUBLE))
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(error, match=match):
         EngineOptimizer([{**_group(p, "muon", "stiefel"), **group}])
 
 
@@ -617,7 +619,7 @@ def test_a_tangent_step_refuses_what_no_one_ball_holds():
     half = Dual().resolved(param_geometry(_packed([(Fraction(0), Fraction(1, 2))]))["bias"])
     with pytest.raises(DerivationError, match=r"reads only part \(Fraction\(0, 1\), Fraction\(1, 2\)\)"):
         half.unit_ball()
-    with pytest.raises(ValueError, match="not 3 groups"):
+    with pytest.raises(UnsupportedMeasurementError, match="not 3 groups"):
         within_uses(thirds.uses, torch.ones(1, 6))
 
 

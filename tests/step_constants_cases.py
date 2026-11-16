@@ -1836,10 +1836,10 @@ def test_drawn_steps_refuse_what_they_cannot_read():
         drawn_step(GradientLaw(side, dense_columns(side, 1, x), 1.0, Stat(0.1), 1.0, True, x), None, DEFAULT_BETAS)
     law = _law(8, rows=16, cols=24)
     infinite = SimpleNamespace(name="inf", execute=lambda g, state, t, betas, eps: g / 0.0)
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(DerivationError, match="non-finite"):
         drawn_step(law, infinite, DEFAULT_BETAS)
     zero = SimpleNamespace(name="zero", execute=lambda g, state, t, betas, eps: 0.0 * g)
-    with pytest.raises(ValueError, match="zero first step"):
+    with pytest.raises(DerivationError, match="zero first step"):
         drawn_action(law, zero, DEFAULT_BETAS)
     lookup = GradientLaw(4, (Column(3, 1.0, 1.0), Column(5, 0.0, 0.0, 0.0)), 1.0, Stat(0.1), 3.0, True, None)
     columns = SimpleNamespace(name="columns", execute=lambda g, state, t, betas, eps: g / g.abs().sum(0, keepdim=True))
