@@ -16,21 +16,28 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
 
-BASE = {"in": 8, "hidden": 8, "out": 4, "rank": 2, "cat": 16}
+BASE = {"in": 8, "hidden": 8, "out": 4, "rank": 2, "cat": 16, "cat2": 16}
 RATIOS = (2, 4, 8, 16, 32)
 BATCH, SEQ, STEPS, SEEDS = 8, 4, 3, 3
 EXCESS = 0.3        # a width-growing damping above the run's null (unstated, undamped parameters: |slope| <~ 0.15)
 
 
-def bottleneck() -> Graph:
+def bottleneck(between: str | None = None) -> Graph:
     """x -> W_in -> h (n) -> W_r (n -> fixed rank) -> W_e (rank -> n) = u, read beside h by one W_mix on
-    concat([h, u]). u is n^-1/2 per coordinate at both scales; W_r's gradient is n^-1/2 at init, 1 in training; W_in's
-    and W_mix's agree at both (the null)."""
+    concat([h, u]), directly or through one op keeping each coordinate (``between``: an activation, ``reshape`` into
+    another dim of the same size, ``norm``). u is n^-1/2 per coordinate at both scales; W_r's gradient is n^-1/2 at
+    init, 1 in training; W_in's and W_mix's agree at both (the null)."""
     g = Graph()
     d_in, n, r, out = g.dim("in"), g.dim("hidden", width=1), g.dim("rank"), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "relu", "h")
     u = g.linear(g.linear(h, r, "W_r"), n, "W_e")
     y = g.concat([h, u], (g.dim("cat", width=1),), "cat")
+    if between == "reshape":
+        y = g.reshape(y, (g.dim("cat2", width=1),), "between")
+    elif between == "norm":
+        y = g.norm(y, "between")
+    elif between is not None:
+        y = g.act(y, between, "between")
     g.loss(g.linear(g.act(g.linear(y, n, "W_mix"), "relu", "y"), out, "W_out"))
     return g
 
@@ -80,14 +87,16 @@ def slopes(d, optimizer, reads: dict[str, tuple | None]) -> dict[str, np.ndarray
     return {name: np.array([np.polyfit(x, logs[name][:, k], 1)[0] for k in range(STEPS)]) for name in reads}
 
 
-def test_a_concat_readers_small_column_block_is_eps_damped():
+@pytest.mark.parametrize("between", [None, "relu", "tanh", "reshape", "norm"])
+def test_a_concat_readers_small_column_block_is_eps_damped(between):
     """Counterexample. W_mix reads concat([h, u]) with h Theta(1) and u n^-1/2 per coordinate (at init and in
     training: a fixed-rank bottleneck's reconstruction). Adam's eps is per entry, and W_mix's gradient reading is the
     whole matrix's (the concat's larger part, h): its u columns' gradient is n^-1/2 below every reading `eps_readings`
     takes (row slices are read, column blocks are not), so their executed step is damped by n^1/2 at every step while
     nothing is stated. (The u block carries a vanishing share of W_mix's input energy, which `attained step magnitude`
-    exempts from its attainment claim; the step itself is still damped.)"""
-    d = derive_for(at_measurement(bottleneck(), BASE, {}, batch=BATCH, seq=SEQ), ADAM)
+    exempts from its attainment claim; the step itself is still damped.) So too through one op between the concat and
+    W_mix that keeps each coordinate in its part's block."""
+    d = derive_for(at_measurement(bottleneck(between), BASE, {}, batch=BATCH, seq=SEQ), ADAM)
     s = slopes(d, ADAM, {"W_mix[0.5:1]": (0.5, 1.0), "W_mix[0:0.5]": (0.0, 0.5), "W_in": None})
     excess = s["W_mix[0.5:1]"] - np.maximum(s["W_mix[0:0.5]"], s["W_in"])
     assert excess.min() > EXCESS, s         # the damping is real and grows with width at every step

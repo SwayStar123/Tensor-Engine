@@ -2905,21 +2905,54 @@ def eps_params(d: Derivation, optimizer) -> list[str]:
 EPS_RELATIVE_PREMISES = (DAMPING_ABOVE_ROUNDOFF.name, EXACT_CANCELLATION.name)
 
 
-def _column_blocks_unread(d: Derivation, name: str) -> bool:
-    """Whether ``name`` reads a feature concat (`INPUT_PROPORTIONAL_UPDATE`) along one of its fan-in dims whose parts'
-    scales differ on some ray: its gradient's column blocks then differ, and none is read."""
+def _column_blocks_unread(d: Derivation, other: Derivation, name: str) -> bool:
+    """Whether ``name`` reads, along one of its fan-in dims, the joined axis of a feature concat
+    (`INPUT_PROPORTIONAL_UPDATE`) whose parts' scales differ on some ray at either gradient scale (``other``: the other
+    one): its gradient's column blocks then differ, and none is read."""
     fan_in = {dim.name for dim in d.graph.params[name].in_dims}
-    for op in d.graph.ops:
-        if op.param is None or op.param.name != name:
+    return any(dim.name in fan_in and _joins_unequal_parts(d, other, t, axis)
+               for op in d.graph.ops if op.param is not None and op.param.name == name
+               for t in op.inputs for axis, dim in enumerate(t.dims))
+
+
+def _joins_unequal_parts(d: Derivation, other: Derivation, t, axis: int) -> bool:
+    """Whether ``t``'s ``axis`` is a feature concat's joined axis with parts of differing scales
+    (`_column_blocks_unread`), followed back through each op that links it to one input's axis alone
+    (`Primitive.axis_links`: an elementwise map, a norm, a regroup), which keeps every coordinate in its part's block."""
+    while (op := t.producer) is not None:
+        if _unequal_concat(d, other, op):
+            joined = {dim.name for dim in op.output.dims} - set.intersection(
+                *({dim.name for dim in part.dims} for part in op.inputs))
+            return t.dims[axis].name in joined
+        try:
+            links = primitives.of(op).axis_links(op)
+        except NotImplementedError:     # links not read: the blocks are unread wherever such a concat is upstream
+            return _unequal_concat_upstream(d, other, op)
+        linked = [slot[1:] for group in links if ("out", axis) in group for slot in group if slot[0] == "in"]
+        if len(linked) != 1:
+            return False
+        (index, axis), = linked
+        t = op.inputs[index]
+    return False
+
+
+def _unequal_concat(d: Derivation, other: Derivation, op) -> bool:
+    """Whether ``op`` is a feature concat (`INPUT_PROPORTIONAL_UPDATE`) whose parts' scales differ at either gradient
+    scale."""
+    return (INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)
+            and any(len({at.forward[part.name] for part in op.inputs}) > 1 for at in (d, other)))
+
+
+def _unequal_concat_upstream(d: Derivation, other: Derivation, op) -> bool:
+    seen, todo = set(), [op]
+    while todo:
+        op = todo.pop()
+        if op.output.name in seen:
             continue
-        for t in op.inputs:
-            concat = t.producer
-            if concat is None or INPUT_PROPORTIONAL_UPDATE not in primitives.of(concat).stated(concat, d.assumptions):
-                continue
-            joined = {dim.name for dim in concat.output.dims} - set.intersection(
-                *({dim.name for dim in part.dims} for part in concat.inputs))
-            if joined & fan_in and len({d.forward[part.name] for part in concat.inputs}) > 1:
-                return True
+        seen.add(op.output.name)
+        if _unequal_concat(d, other, op):
+            return True
+        todo += [t.producer for t in op.inputs if t.producer is not None]
     return False
 
 
@@ -2954,7 +2987,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
             readings += [g for at in sliced for g in at.get(name, ()) if g is not None] + stepped.get(name, [])
         readings += [step[name] for step in (*run.grad, *run.unaligned_grad) if step[name] is not None]
         size = r.eps_gradient or r.grad
-        if any(g is None for g in readings) or (per_entry and _column_blocks_unread(d, name)):
+        if any(g is None for g in readings) or (per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
         elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
             sizes[name] = size if all(size.le(g) for g in readings) else None
