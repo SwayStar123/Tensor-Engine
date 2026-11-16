@@ -363,7 +363,9 @@ before they are relied on.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm. L2 over a batch or position axis reads that axis's count at the run's shape.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
-  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
+  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. Since
+  2026-11-15 ε sits at the run's smallest gradient (`solve.size_eps`), so this holds only for steps growing with the
+  gradient (SGD-like) and where `eps-damped onset` is stated. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
@@ -611,6 +613,8 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)
+- Open: the init-scale gradient reading is not the unaligned recurrence's fixed point (KDA's f_up n^-5/4 vs n^-3/2;
+  [log](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)).
 - [ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)
 - [A gate's channel law moves the delta rule's init energy, also for a per-head decay](findings_log.md#2026-11-15--a-gates-channel-law-moves-the-delta-rules-init-energy-also-for-a-per-head-decay)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)

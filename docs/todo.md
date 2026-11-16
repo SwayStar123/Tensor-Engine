@@ -12,8 +12,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
   Task 133 opens:
-  - Each transform declares whether its ε reads the whole matrix; Kronecker blocked or powers > ½ returns None today
-    and is read per slice, an over-statement.
+  - The init-scale gradient reading is not the unaligned recurrence's fixed point (KDA's f_up n^-5/4 vs n^-3/2):
+    which state it describes is open (findings 2026-11-15).
+  - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
+    gradients instead (derive, don't state).
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
     in the ε-dominated regime the step ∝ G is neither orthogonalised nor sign-like.
   - `DeltaRule.predict` derives a gate's channel law along Gaussian maps from a dense input (`channel_law`); a norm on

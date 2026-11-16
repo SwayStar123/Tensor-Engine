@@ -18,15 +18,21 @@ coefficient is wrong; stated in `effective memory`. Both misses remain open.
 
 ## 2026-11-15 — ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit
 
-Each damped step's ε is now sized at the smallest gradient of its run: both gradient scales (the init scale is the
-fixed point where trained alignment never builds), its row slices' where ε is per row block, and each step of the
-undamped onset recurrence, aligned and not (`solve.size_eps`). With every ε at or below each reading, the damped
-recurrence is the undamped one, so no step is damped. ε is a function of the gradient's entry scale for every damped
-transform, so Adam, Muon, Shampoo, SOAP and Adafactor move together. KDA's f_down / f_up ε fall n^-1/2 below the
-trained gradient and every limit row agrees over three steps; ε re-sized at the trained gradient brings the decay
-path's rows back, each short by that gap (`tests/test_delta_mixers_gate.py`). The qk-norm gains' first step is full
-too, as the limit has it. A falling step (degree < 0, Shampoo2) keeps ε at its sizing gradient, which caps it
-(`FALLING_STEP`), and states `eps-damped onset` where a reading falls below.
+Every step with an ε (normalised sphere steps included) has it sized at the smallest gradient of its run: both
+gradient scales, where ε is per entry its row slices' at both scales and at each step of the split graph's recurrence,
+and each step of the undamped onset recurrence, aligned and not (`solve.size_eps`). The init scale is a state at no
+one time, not the unaligned recurrence's fixed point (KDA's f_up: n^-5/4 there, n^-3/2 at step 1 and at the unaligned
+fixed point; open); an extra reading only lowers ε. With every ε at or below each reading, the damped recurrence is the
+undamped one, so no step is damped. ε is a function of the gradient's entry scale for every damped transform, so Adam,
+Muon, Shampoo, SOAP and Adafactor move together. KDA's f_down / f_up ε fall n^-1/2 below the trained gradient and
+every limit row agrees over three steps; ε re-sized at the trained gradient brings the decay path's rows back, each
+short by that gap (`tests/test_delta_mixers_gate.py`). The tied qk-norm gains' first step is full, as the limit has it
+(`test_tp_limit.py`; the untied gains are not compared there). `eps-damped onset` stays where ε may still damp: a
+reading refused, unsettled or exactly zero; a falling step (degree < 0, Shampoo2), which keeps ε at its sizing
+gradient where it caps it (`FALLING_STEP`); a weight reading a feature concat whose parts' scales differ (its column
+blocks are not read, `tests/test_eps_sizes_breakit.py`); or a step lowered by one still damped. Where ε sits below the
+trained gradient, premises reading ε against it (roundoff, cancellation) and the batch law's ε factor are stated.
+MSSP's router ε (faithfulness at the trained gradient) is a recorded disagreement.
 
 ## 2026-11-15 — A gate's channel law moves the delta rule's init energy, also for a per-head decay
 

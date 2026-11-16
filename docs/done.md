@@ -1,9 +1,10 @@
 # Done
-- **ε at the run's smallest gradient (2026-11-15).** Each damped step's ε is sized at the smallest gradient of its run
-  (both gradient scales, its row slices', each step of the onset recurrence: `solve.size_eps`), so it damps no step;
-  every damped optimizer at once (ε is a function of the gradient's entry scale). KDA's decay path agrees with the TP
-  limit at every step (`test_delta_mixers_gate.py`); `eps-damped onset` is stated only where a reading is refused or
-  zero, or a falling step keeps ε at its sizing gradient.
+- **ε at the run's smallest gradient (2026-11-15).** Every step with an ε has it sized at the smallest gradient of its
+  run (both gradient scales, its row slices' and their steps, each step of the onset recurrence: `solve.size_eps`), so
+  it damps no step; every damped optimizer at once. KDA's decay path agrees with the TP limit at every step
+  (`test_delta_mixers_gate.py`). `eps-damped onset` is stated where a reading is refused, unsettled or zero, a falling
+  step keeps ε at its sizing gradient, a concat's column blocks are unread, or a step still damped lowers another.
+  A derivation's ε sizes are its optimizer's (`parameterize` refuses another).
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
