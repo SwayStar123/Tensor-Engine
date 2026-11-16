@@ -970,13 +970,18 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
 
 
 def _muon_head(out_base: int | None):
-    """A ReLU MLP whose head maps the width to a fixed ``out`` dim of base size ``out_base``."""
+    """A ReLU MLP whose head maps the width to a fixed ``out`` dim of base size ``out_base``, its rules at the weak force
+    with Muon's filtered state noise dominated (base ratio half the inverse of its filter's factor)."""
     g = Graph()
     d_in, n = g.dim("in", base_size=8), g.dim("hidden", width=1, base_size=16)
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
     h = g.act(g.linear(h, n, "W_h"), "relu")
     g.loss(g.linear(h, g.dim("out", base_size=out_base), "W_out"))
-    return parameterize(derive_for(g, MUON), MUON, training=WEAK)
+    derivation = derive_for(g, MUON)
+    w = derivation.params["W_h"]
+    low, high = _filter_constant(MUON.rule_data_for(w.param, w.geometry), None)
+    assert low == high      # Muon's filter reads its own momentum, no base beta
+    return parameterize(derivation, MUON, training=replace(WEAK, mean_noise_ratio=1 / (2 * high)))
 
 
 @pytest.mark.parametrize("out_base, vector", [(1, True), (2, False), (None, False)])

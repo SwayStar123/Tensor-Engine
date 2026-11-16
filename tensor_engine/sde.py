@@ -692,7 +692,7 @@ def _filter_constant(data: TransformRuleData, betas: tuple[float, float] | None)
     name = data.transform.name
     try:
         filt = data.momentum_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return f"transform {name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"

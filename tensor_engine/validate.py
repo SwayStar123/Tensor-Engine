@@ -2344,7 +2344,7 @@ def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor,
     held_second = group["transform"].keeps_second_moment
     try:
         sigma, c = _state_noise(group, (0.0, 1.0, *rest) if held_second else group["betas"])
-    except NotImplementedError as error:
+    except UnsupportedMeasurementError as error:
         return str(error)
     scale = sigma / c
     if not held_second:
@@ -2675,7 +2675,7 @@ def mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
                     continue
                 try:
                     filter_ = group["transform"].momentum_filter(group["betas"])
-                except NotImplementedError as error:
+                except UnsupportedMeasurementError as error:
                     unmeasured.setdefault(name, f"{group['name']}: {error}")
                     continue
                 ratio, se = _filtered_dominance(drawn, filter_)
