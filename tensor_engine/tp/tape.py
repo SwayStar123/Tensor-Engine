@@ -25,10 +25,11 @@ from fractions import Fraction
 
 import torch
 
-from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Slices, SliceView, Term,
+from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
                      WINDOW, bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth)
 from .nulltest import Resolution
+from .slices import Slices, SliceView
 from .updates import REACH, UNREACHED, crossover
 from .claim_bridge import sum_power
 from ..errors import LimitRefusal
@@ -827,11 +828,7 @@ class Tape:
 
             def sliced(co, cg, square):
                 """That VJP (of cg^2 at co^2 with ``square``) at a slice view, a view of one VJP (`_split`), or None."""
-                key = id(co.slices), id(cg), square
-                if key not in split:
-                    w, full = (cg * cg, co.slices.value * co.slices.value) if square else (cg, co.slices.value)
-                    split[key] = self._split(lambda x: through(x)(w)[0], co.slices, inp.axes, full)
-                return None if split[key] is None else SliceView(split[key], co.ids)
+                return self._split_view(split, lambda u, w: through(u)(w)[0], co, cg, square, inp.axes)
             for eo, to in other.terms.items():
                 for co, po, do in to.parts():
                     once = square = None
@@ -858,7 +855,7 @@ class Tape:
     def _sliced(self, fn, a: Node, b: Node, axes: tuple):
         """`series.bilinear`'s ``sliced``: zero for the slices of an operand's init the other is zero on along their
         dims (`_unread`), else a view of one product at all slices where certified (`_split`)."""
-        unread, split, blank = {}, {}, []     # id()-keyed: per bilinear, while its operands are held
+        unread, split, blank = {}, ({}, {}), []     # id()-keyed (``split`` per side): per bilinear, while its operands are held
         for k, (x, y) in enumerate(((a, b), (b, a))):
             for s in {c.slices for t in x.value.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)}:
                 unread[k, id(s)] = self._unread(fn if k == 0 else (lambda u, v: fn(v, u)), s, y)
@@ -871,15 +868,20 @@ class Tape:
                     if not blank:
                         blank.append(torch.zeros_like(fn(a.zeros(self.dtype), b.zeros(self.dtype))))
                     return blank[0]
-                key = k, id(c.slices), id(other), square
-                if key not in split:
-                    w, full = (other * other, c.slices.value * c.slices.value) if square else (other, c.slices.value)
-                    split[key] = self._split((lambda u: fn(u, w)) if k == 0 else (lambda u: fn(w, u)), c.slices, axes,
-                                             full)
-                if split[key] is not None:
-                    return SliceView(split[key], c.ids)
+                view = self._split_view(split[k], fn if k == 0 else (lambda u, w: fn(w, u)), c, other, square, axes)
+                if view is not None:
+                    return view
             return None
         return sliced
+
+    def _split_view(self, cache: dict, linear, c: SliceView, other: torch.Tensor, square: bool, axes: tuple):
+        """``linear(c, other)`` (both squared with ``square``) at the slices ``c`` views, as a view of one `_split` of
+        it at their whole init, cached per slices and ``other``; None if not certified."""
+        key = id(c.slices), id(other), square
+        if key not in cache:
+            w, full = (other * other, c.slices.value * c.slices.value) if square else (other, c.slices.value)
+            cache[key] = self._split(lambda u: linear(u, w), c.slices, axes, full)
+        return None if cache[key] is None else SliceView(cache[key], c.ids)
 
     def _unread(self, fn, slices: Slices, y: Node) -> frozenset:
         """The slices ``y`` (holding their dims) is zero at in every part, certified by fn of a random probe on them and

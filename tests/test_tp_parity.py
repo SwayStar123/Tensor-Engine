@@ -1141,7 +1141,7 @@ def test_many_slices_of_a_dense_inputs_weight_are_sources_and_merge_conservative
 
 def _views(rows: int, cols: int, dims: tuple = (), seed: int = 0):
     """The slice parts of a random (rows, cols) init sliced along its rows, and the same parts as masked copies."""
-    from tensor_engine.tp.series import Slices
+    from tensor_engine.tp.slices import Slices
     value = torch.randn(rows, cols, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
     index = torch.arange(rows).reshape(rows, 1)
     parities = [par_mul(source("W"), source(f"W[{i}]")) for i in range(rows)]
@@ -1157,10 +1157,11 @@ def _same_term(a: Term, b: Term) -> None:
 
 
 def test_slice_parts_share_the_init_and_merge_as_their_masked_copies():
-    """A sliced init's parts are views of one weight (`series.SliceView`: no array of their own), equal to its masked
+    """A sliced init's parts are views of one weight (`slices.SliceView`: no array of their own), equal to its masked
     copies; a term of them and a weak dense part, past `MAX_PARTS`, merges exactly as the copies do (the same parts,
     parities and coefficients), and the unmerged slices stay views."""
-    from tensor_engine.tp.series import MAX_PARTS, SliceView
+    from tensor_engine.tp.series import MAX_PARTS
+    from tensor_engine.tp.slices import SliceView
     value, views, copies = _views(9, 5)
     assert all(isinstance(c, SliceView) and c.slices.value is value for c, _ in views)
     assert all(torch.equal(v + 0, c) for (v, _), (c, _) in zip(views, copies))
@@ -1192,7 +1193,7 @@ def test_views_of_one_slices_under_one_key_merge_as_their_masked_copies():
     only = [Term.of([(c, key, Families()) for c, _ in items], bound=20) for items in (views, copies)]
     _same_term(*only)
     assert torch.equal(only[1].coef, value)
-    from tensor_engine.tp.series import SliceView
+    from tensor_engine.tp.slices import SliceView
     union = SliceView(views[0][0].slices, tuple(range(9)))
     assert union.dense() is value
 
@@ -1202,7 +1203,7 @@ def test_views_of_one_slices_under_one_key_merge_as_their_masked_copies():
 def test_per_slice_with_a_broadcast_index_equals_the_index_at_full_size(reduce, shape):
     """`Slices.per_slice` reduces along the index's broadcast dims first; equal to scattering the index expanded to the
     value's shape (the integer sum and the max are exact)."""
-    from tensor_engine.tp.series import Slices
+    from tensor_engine.tp.slices import Slices
     x = torch.randint(-9, 9, (4, 3, 5), generator=torch.Generator().manual_seed(1))
     coords = torch.arange(int(torch.Size(shape).numel())).reshape(shape) % 6
     slices = Slices(x, coords, 6, ())
@@ -1257,8 +1258,8 @@ def test_a_fold_equals_the_walk_of_every_key():
 
 
 def _sliced_leaf(layout: Layout, value: torch.Tensor, vocab, d) -> Node:
-    """A (vocab, d) init whose rows are slices (`series.SliceView`), each a parity source of ``layout``."""
-    from tensor_engine.tp.series import Slices
+    """A (vocab, d) init whose rows are slices (`slices.SliceView`), each a parity source of ``layout``."""
+    from tensor_engine.tp.slices import Slices
     rows = value.shape[0]
     for key in ["W"] + [f"W[{i}]" for i in range(rows)]:
         layout.add_source(key, (vocab, d))
@@ -1366,11 +1367,57 @@ def test_a_product_keeping_the_slices_dims_is_one_product_split_per_slice(shift,
             _same_term(a.terms[e], b.terms[e])
 
 
+def _tied_transformer_trace():
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.model_zoo.models import deep_transformer
+    from tensor_engine.tp.program import LimitModel
+    g = deep_transformer(tied=True)
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    gen = torch.Generator().manual_seed(0)
+    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
+    der = derive_for(g, SGD, init_independent_of=("depth",))
+    return LimitModel(g, der, parameterize(der, SGD), SGD, base, {"stream": 1}, {"depth": 2.0}, base_lr=0.5, virtual=32,
+                      sample=32).train(tokens, targets, 1)
+
+
+def _same_series(a: Series, b: Series) -> None:
+    assert a.terms.keys() == b.terms.keys() and a.floor == b.floor and a.undetermined == b.undetermined
+    for e in a.terms:
+        _same_term(a.terms[e], b.terms[e])
+
+
+@pytest.mark.parametrize("trace", [_tied_transformer_trace, _moe_trace], ids=["tied transformer", "moe"])
+def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, monkeypatch):
+    """A tied transformer and a MoE trained in the limit: with `Tape._split` and `Tape._sliced` disabled (every product
+    evaluated per slice) every value, gradient, update, fluctuation, issue and refusal equals the shared-weight run's
+    exactly, which certified some product."""
+    certified, split = [], Tape._split
+
+    def spy(*args):
+        out = split(*args)
+        certified.append(out is not None)
+        return out
+    with monkeypatch.context() as patch:
+        patch.setattr(Tape, "_split", spy)
+        shared = trace()
+    assert any(certified)
+    monkeypatch.setattr(Tape, "_split", lambda *args: None)
+    monkeypatch.setattr(Tape, "_sliced", lambda *args: None)
+    per_slice = trace()
+    for steps in ("values", "grads"):
+        for x, y in zip(getattr(shared, steps), getattr(per_slice, steps)):
+            assert x.keys() == y.keys()
+            for key in x:
+                _same_series(x[key], y[key])
+    assert shared.updates == per_slice.updates and shared.fluctuations == per_slice.fluctuations
+    assert (shared.issues, shared.refusals, shared.refused) == (per_slice.issues, per_slice.refusals, per_slice.refused)
+
+
 def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
     """A pointwise map that is zero at zero, of views of the same slices, is a view of the map of the whole value
     (computed once per map); one that is not (x + 1), or of different slices, runs on the masked copies. An integer
     sum reads per-slice totals; equal scalars of different types (2, 2.0, True) key apart. Each equals the op on the masked copies."""
-    from tensor_engine.tp.series import SliceView
+    from tensor_engine.tp.slices import SliceView
     _, views, copies = _views(5, 3)
     (v, _), (u, _), (c, _), (cu, _) = views[2], views[3], copies[2], copies[3]
     for op in (lambda t: t * 2.0, lambda t: t.abs().sqrt(), lambda t: t > 0, lambda t: t.clamp_min(0)):
@@ -1393,10 +1440,10 @@ def test_parities_of_many_slices_hash_apart():
 
 
 _VOCABULARY_SCRIPT = """
-import resource, sys, torch
+import os, sys, torch
 from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import SliceView
+from tensor_engine.tp.slices import SliceView
 torch.set_num_threads(1)        # small ops: thread wake-ups dominate
 rows = int(sys.argv[1])
 g = Graph()
@@ -1413,17 +1460,21 @@ views = [c for c, _ in parts if isinstance(c, SliceView)]
 assert len(views) >= rows and all(c.data_ptr() == 0 for c in views + init)
 assert trace.values[1][("h", 0)].lead == 0 and ("update", 1, "E__0") not in trace.refused
 masks = {id(p): sys.getsizeof(p.odd) + sys.getsizeof(p.mixed) for _, p in parts}
-print(sum(masks.values()), resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+hwm = [int(line.split()[1]) * 1024 for line in open("/proc/self/status") if line.startswith("VmHWM:")] if os.path.exists("/proc/self/status") else [0]
+print(sum(masks.values()), hwm[0])
 """
 
 
 @pytest.mark.slow
 def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
-    part a view of one weight (`series.SliceView`, no storage of its own), the step's products split per row from one
+    part a view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one
     product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak
     RSS over the 64-row run grows linearly in the rows: per row at most twice what it is at 8192 and 16384 rows (RSS
-    slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio."""
+    slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio.
+    The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the pytest worker that forked it); without
+    /proc only the memory assertion is skipped."""
+    import os
     import subprocess
     import sys
 
@@ -1431,6 +1482,9 @@ def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
         out = subprocess.run([sys.executable, "-c", _VOCABULARY_SCRIPT, str(rows)], capture_output=True, text=True)
         assert out.returncode == 0, out.stderr[-2000:]
         return [int(x) for x in out.stdout.split()[-2:]]
+    if not os.path.exists("/proc/self/status"):
+        run(64)
+        pytest.skip("the peak RSS assertion reads VmHWM from /proc: this platform has none")
     base = run(64)[1]
 
     def per_row(rows):

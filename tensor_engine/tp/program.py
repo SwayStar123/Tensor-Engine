@@ -67,8 +67,9 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Slices, Term, merged,
+from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged,
                      par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
+from .slices import Slices
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
