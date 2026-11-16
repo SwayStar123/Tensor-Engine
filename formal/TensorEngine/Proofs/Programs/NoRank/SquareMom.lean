@@ -1,7 +1,7 @@
 /- NETSOR⊤+ bounded moments from the VarDim moment bound. The square program is the one-class spec `sqSpec`
    (`VardimReal/Square.lean`); jointly pseudo-Lipschitz nonlinearities and moments make it a feedback PL program
    (`feedbackPL_sq`); width-uniform bounds on its executed moments bound E (1/n) Σ_i ‖row_i‖^q at every width
-   (`integral_rowMom_le`), hence `MomBdd` by Markov (`netsor_moment_mom_bdd_jointPL`), the hypothesis of the
+   (`integral_rowMom_le`), hence `MomBdd` by Markov (`netsor_moment_mom_bdd_jointPL`, with P71 Prop 9's `uniform_moments_feedback`), the hypothesis of the
    master theorem `master_of_momBdd`. -/
 import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.Gauss
@@ -9,25 +9,11 @@ import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.VardimReal.Square
-import TensorEngine.Proofs.VardimReal.UniformNet
+import TensorEngine.Proofs.VardimPL.Moments
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
 noncomputable section
-
-namespace TensorEngine.VardimReal
-
-variable {C : Type} (S : Spec C)
-
-/-- Stand-in for the feedback pseudo-Lipschitz program hypothesis of the VarDim moment bound. -/
-private structure FeedbackPLProgram (T : ℕ) (L : ℝ) (p : ℕ) : Prop where
-  L_nonneg : 0 ≤ L
-  input_pl : ∀ k < T, Limits.PseudoLipschitz (fun v : Fin (k + k) → ℝ =>
-    S.σ k * S.φ k (fun b => v (Fin.castAdd k b)) (fun c => v (Fin.natAdd k c))) L p
-  moment_pl : ∀ b < T, Limits.PseudoLipschitz (fun v : Fin (b + b) → ℝ =>
-    S.ψ b (fun a => v (Fin.castAdd b a)) (fun c => v (Fin.natAdd b c))) L p
-
-end TensorEngine.VardimReal
 
 namespace TensorEngine.Programs.NoRank
 
@@ -121,18 +107,12 @@ theorem integral_rowMom_le (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {K : 
   simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
   exact add_le_add le_rfl (sum_le_sum fun k _ => (hk k).2)
 
-/-- **NETSOR⊤+ bounded moments, no rank hypothesis** (jointly pseudo-Lipschitz nonlinearities and moments), given
-    the VarDim moment bound `hU` for feedback PL programs. -/
-theorem netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ)
-    (hU : ∀ {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram (sqSpec mat tr σ φ ψ) K L p →
-      ∃ Mb : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), VardimReal.Balanced N 1 ν → ∀ k < K, ∀ q : ℕ,
-        Integrable (fun W => VardimReal.empMoment (sqSpec mat tr σ φ ψ) N W k q)
-            (VardimReal.law (sqSpec mat tr σ φ ψ) N) ∧
-          ∫ W, VardimReal.empMoment (sqSpec mat tr σ φ ψ) N W k q ∂VardimReal.law (sqSpec mat tr σ φ ψ) N ≤
-            Mb k q) :
+/-- **NETSOR⊤+ bounded moments, no rank hypothesis** (jointly pseudo-Lipschitz nonlinearities and moments; P71
+    Prop 9 on the one-class spec). -/
+theorem netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) :
     MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := fun q => by
   obtain ⟨L, p, hP⟩ := feedbackPL_sq mat tr σ φ ψ hφ hψ K
-  obtain ⟨B, hB⟩ := integral_rowMom_le mat tr σ φ ψ hφ hψ (hU hP) q
+  obtain ⟨B, hB⟩ := integral_rowMom_le mat tr σ φ ψ hφ hψ (VardimReal.uniform_moments_feedback (R := 1) _ hP) q
   exact tight_of_integral_le (fun n Ws => by positivity) ((eventually_ge_atTop 1).mono hB)
 
 #print axioms feedbackPL_sq

@@ -76,7 +76,7 @@ theorem execute_eq (n : ℕ) (W : WIdx (sqSpec mat tr σ φ ψ) (wd n) → ℝ) 
         exact dite_eq_left i.isLt
       · rw [ite_eq_right (show ¬(sqSpec mat tr σ φ ψ).tr k = true from htr), ite_eq_right htr]
         exact dite_eq_left i.isLt
-    · simp only [execute, Fin.snoc_castSucc, gvarsT, ih]
+    · simp only [VardimReal.execute, Fin.snoc_castSucc, GenX.gvarsT, ih]
 
 /-- The empirical q-th absolute moment of G-var k. -/
 def colMom (n K : ℕ) (Ws : Idx M n → ℝ) (k : Fin K) (q : ℕ) : ℝ :=

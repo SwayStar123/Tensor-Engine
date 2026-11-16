@@ -1,4 +1,9 @@
 # Done
+- **TP4 Thm 7.4 without rank stability (task 136, G7 + G8, 2026-11-16).** For jointly pseudo-Lipschitz NETSOR⊤+
+  programs: bounded moments of every order (P71 Prop 9, moment feedback in the VarDim clipping proof), so every degree
+  in probability (`netsor_moment_master_jointPL`), and O(n⁻²) bad events, a.s. under every coupling, for G-var,
+  H-var and scalar tests (P68; `netsor_moment_master_complete`). Open: random initial scalars, initial vectors with
+  moments, A3(1).
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
