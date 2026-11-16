@@ -414,8 +414,9 @@ class Context:
             base, scale = self.position_extents[expr[1:]]
             if scale is None:
                 if any(ratio != 1 for ratio in self.ratios.values()):
-                    raise ValueError(f"input {expr[1]!r} axis {expr[2]}: its traced extents are not a power law of "
-                                     "the scaling axes, so its count is known at the base shape only")
+                    raise UnsupportedMeasurementError(f"input {expr[1]!r} axis {expr[2]}: its traced extents are not a "
+                                                      "power law of the scaling axes, so its count is known at the "
+                                                      "base shape only")
                 return base
             missing = sorted(set(scale.axes) - set(self.ratios))
             if missing:

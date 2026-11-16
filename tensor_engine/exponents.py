@@ -15,7 +15,7 @@ from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
-from .errors import ScaleTooComplex
+from .errors import DerivationError, ScaleTooComplex
 
 Number = Union[int, Fraction, str]
 
@@ -490,7 +490,7 @@ def leading(sizes: list[Mono], what: str) -> Mono:
     different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
     largest = mono_max(sizes)
     if largest not in sizes:        # an envelope: refused already where the sizes carry a swept axis (`normal`)
-        raise ValueError(f"{what}: no part dominates the size ({', '.join(map(str, sizes))})")
+        raise DerivationError(f"{what}: no part dominates the size ({', '.join(map(str, sizes))})")
     return largest
 
 

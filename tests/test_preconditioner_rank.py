@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, format_table, parameterize
+from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import (FULL_RANK_GRADIENT, RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP,
                                     Chain, counted_rank, read_rank)
@@ -146,7 +147,7 @@ def test_fixed_uses_below_the_fans_read_rank_one(name):
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_auto_refuses_undeclared_counts(name):
-    with pytest.raises(ValueError, match="rank 'auto': unknown base"):
+    with pytest.raises(DerivationError, match="rank 'auto': unknown base"):
         derive_for(M.transformer(), _ranked(PRESETS[name], "auto"))
 
 

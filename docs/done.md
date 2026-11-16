@@ -24,6 +24,11 @@
   read LLN; `Assumptions.init_coherent` per output), its size coherent part × √(CLT part): a feature_reduce, contract
   or mix over a copy axis and a CLT axis reads C√B, executed. A contract through a weight applied along a copy axis no
   longer under-states (0 → ½). Rule model and protocol carry `coherentSize`; Lean: `contract_coherent_forward_reads`.
+- **Typed refusals (O15, 2026-11-16).** Every refusal raise is typed (`errors.REFUSALS`): `DerivationError`,
+  `LimitRefusal`, `FrontendError`, `UnsupportedMeasurementError`. 115 `NotImplementedError` sites (65 derivation, 11
+  executor, 3 bug guards, 36 abstract stubs kept) and 807 `ValueError` / `KeyError` sites (560 input, 180 bug, 67
+  refusals converted) classified per site. `tests/test_typed_refusals.py` runs the zoo and 40 fuzz graphs through
+  `derive_for` + `parameterize` and fails on any untyped error, plus one test per reachable converted site.
 - **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
   train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
   never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).

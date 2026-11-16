@@ -22,6 +22,7 @@ from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dep
                    Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
                    passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
                    suffix_axes)
+from ..errors import DerivationError, LimitRefusal
 
 
 def _per_statistic(op, t, reduce):
@@ -447,7 +448,7 @@ class Norm(Primitive):
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
         if kind != "l2" and (why := _not_feature_statistics(op)):
-            raise NotImplementedError(why)
+            raise DerivationError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
@@ -474,9 +475,9 @@ class Norm(Primitive):
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
+            raise DerivationError(f"first-step coefficients of {op.output.name}: an L2 norm")
         if why := _not_feature_statistics(op):
-            raise NotImplementedError(why)
+            raise DerivationError(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
@@ -524,8 +525,8 @@ class Norm(Primitive):
         lead = xs[0].value.lead
         grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
         if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
-            raise ValueError(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
-                             f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
+            raise LimitRefusal(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
+                               f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx)

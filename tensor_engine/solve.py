@@ -5012,7 +5012,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 return None, str(error)
             try:
                 rendered = _atlas_rules(family, atlas, variables, candidates)
-            except ValueError as error:
+            except DerivationError as error:
                 return None, f"sampled after unrepresentable regional map: {error}"
             if desiderata and _off_atlas(comp, rendered, values, diagonals):
                 return None, "sampled: the desiderata leave the certified (stability-only) atlas"
@@ -5159,7 +5159,7 @@ def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: li
         try:
             atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * 2)
             rules = _atlas_rules(family, atlas, variables, candidates)
-        except (WorkBudgetExceeded, ValueError) as error:    # AtlasUncertified and unrenderable maps are ValueErrors
+        except (WorkBudgetExceeded, AtlasUncertified, DerivationError) as error:     # an unrenderable map: DerivationError
             return replace(check, unchecked=f"the {label} atlas: {error}", **maps)
         maps[label] = {str(v): rule for v, rule in rules.items()}
         # the held atlas only where floating moved a rule: a gap is reported only where holding reproduces the rules
@@ -5206,8 +5206,8 @@ def _cone_family(variables: list[Var], order: list[Var], rows, branches, comp: l
 
 
 def _atlas_rules(family: ParametricFamily, atlas, variables: list[Var], candidates) -> dict:
-    """Each candidate's lexicographic maximum over ``family``'s cone, rendered from its certified ``atlas`` (ValueError
-    for a map no envelope renders)."""
+    """Each candidate's lexicographic maximum over ``family``'s cone, rendered from its certified ``atlas``
+    (`DerivationError` for a map no envelope renders)."""
     with _memoised_feasibility():       # the variables' envelopes ask the same region questions
         return {v: atlas_envelope(family, atlas, variables.index(v)) for v in candidates}
 
@@ -6449,7 +6449,7 @@ def _flat_rank_reading(graph: Graph, op: Op, rank) -> tuple[Stated, ...]:
     if isinstance(rank, ExactRank) and rank.read:
         try:
             reading = read_rank(param_geometry(graph)[op.param.name], None)
-        except ValueError:          # no reading here (unknown base sizes, a tie): the rank is only declared
+        except DerivationError:     # no reading here (unknown base sizes, a tie): the rank is only declared
             reading = None
         if reading is not None and reading.rank == rank:
             return reading.stated

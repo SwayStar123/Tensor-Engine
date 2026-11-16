@@ -9,7 +9,7 @@ from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, step_damping)
 from tensor_engine.solve import UNSETTLED_SHARES, evaluate_resolved
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
 from tensor_engine.onset import orders, untrained
@@ -131,7 +131,7 @@ def test_executed_transform_has_its_declared_below_damping_degree(optimizer):
 def test_unexecuted_transform_is_rejected():
     transform = Grafted(Elementwise(), Kronecker(block=(ONE, ONE)))
     assert not transform.executable
-    with pytest.raises(NotImplementedError, match="no torch execution for transform"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution for transform"):
         transform.execute(torch.ones(4, 5), {}, 1, (0.9, 0.99), 1e-3)
 
 

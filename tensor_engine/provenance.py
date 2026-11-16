@@ -51,7 +51,7 @@ from itertools import product
 from . import lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
-from .errors import ScaleTooComplex
+from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, is_mono, mono_max
 from .bitmask import Registry
 from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale
@@ -800,7 +800,7 @@ class Correlated:
         return f"{self}: its {what} has no rule for correlated operands"
 
     def reject(self, what: str):
-        raise NotImplementedError(self.refusal(what))
+        raise DerivationError(self.refusal(what))
 
 
 def _dim_names(dims) -> str:

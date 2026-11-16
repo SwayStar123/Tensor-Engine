@@ -23,7 +23,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_f
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
@@ -456,7 +456,7 @@ def test_an_erasing_scan_with_a_growing_memory_is_refused(seq, key):
     memory = effective_memory(seq, key, False, True)
     assert not memory.le(ONE)
     for decay, declared in ((False, None), (False, memory), (True, seq)):
-        with pytest.raises(ValueError, match="change rules fail conformance at a growing memory"):
+        with pytest.raises(DerivationError, match="change rules fail conformance at a growing memory"):
             _bare_scan(seq, key, decay=decay, memory=declared)
     assert _bare_scan(seq, Mono()).producer.attrs["memory"] == ONE
     assert _bare_scan(Mono(), key).producer.attrs["memory"] == ONE
@@ -466,7 +466,7 @@ def test_an_erasing_scan_with_a_growing_memory_is_refused(seq, key):
 
 def test_a_declared_envelope_memory_is_refused():
     seq, key = Mono.of(seq=1), n(1)
-    with pytest.raises(ValueError, match="an envelope.* one monomial memory"):
+    with pytest.raises(DerivationError, match="an envelope.* one monomial memory"):
         _bare_scan(seq, key, erase=False, decay=True, memory=mono_min([seq, key]))
 
 
@@ -1500,7 +1500,7 @@ def test_an_unknown_count_atom_is_refused():
 def test_a_head_after_a_growing_position_reduction_is_refused():
     """A head after a growing position reduction, whose uses would not sum over positions, is refused at build."""
     g, x = _use_graph((("d", {"width": 1}),))
-    with pytest.raises(ValueError, match="follows growing position reduction"):
+    with pytest.raises(DerivationError, match="follows growing position reduction"):
         g.linear(g.position_reduce(x, "pooled", axes=(1,)), g.dim("out"), "W_head")
 
 
@@ -2126,12 +2126,12 @@ def test_init_moments_refuse_a_law_outside_their_premise():
                          ({"beta": (1.0, 0.0), "decay": (0.9, 1.0)}, "rho 0"),
                          ({"beta": (1.0, 1.0), "decay": (1.2, 1.0)}, "growing geometrically")):
         xs = [gates.get(slot, unit_key if slot == "k" else (1.0, 0.0)) for slot in op.attrs["slots"]]
-        with pytest.raises(NotImplementedError, match=match):
+        with pytest.raises(DerivationError, match=match):
             of(op).predict(op, xs, ctx)
     erasing, _ = _delta_op(True, 4, 4096)       # psi = 1 - 2 beta k^2 + beta^2 dk k^4 = 1 - 2 + 4 > 1 at beta = 4
     law = {"k": unit_key, "beta": (4.0, 1.0), "decay": (1.0, 1.0)}
     xs = [law.get(slot, (1.0, 0.0)) for slot in erasing.attrs["slots"]]
-    with pytest.raises(NotImplementedError, match="growing geometrically"):
+    with pytest.raises(DerivationError, match="growing geometrically"):
         of(erasing).predict(erasing, xs, ctx)
     law = {"k": (0.5, 0.3), "beta": (1.0, 0.2), "decay": (0.9, 0.0)}    # the decay's rho 0 is read nowhere
     xs = [law.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]

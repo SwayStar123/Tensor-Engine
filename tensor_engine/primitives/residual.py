@@ -11,7 +11,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
-from ..errors import UnsupportedMeasurementError
+from ..errors import DerivationError, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
@@ -410,7 +410,7 @@ class Residual(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, mix_uses, scaled, sum_kurtosis
         if _normalized(op):
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
+            raise DerivationError(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
         energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
         uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None

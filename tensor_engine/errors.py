@@ -1,4 +1,5 @@
 """Errors shared across the engine, in a module of their own so low-level modules can raise them."""
+from typing import NoReturn
 
 
 class DerivationError(RuntimeError):
@@ -26,4 +27,17 @@ class FrontendError(RuntimeError):
 
 
 class UnsupportedMeasurementError(RuntimeError):
-    """An executor cannot observe a quantity required by the traced graph."""
+    """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
+
+
+def reraise_prefixed(error: Exception, prefix: str) -> NoReturn:
+    """Raise ``error`` under ``prefix``: a plain `ValueError` or `DerivationError` is rebuilt, a subclass (callers catch
+    some by name) or any other error propagates unchanged."""
+    if type(error) in (ValueError, DerivationError):
+        raise type(error)(f"{prefix}{error}") from error
+    raise error
+
+
+# What the library raises where the theory or engine does not reach, one per layer: a refusal carries its reason; any
+# other error escaping a public call is a bug.
+REFUSALS = (DerivationError, LimitRefusal, FrontendError, UnsupportedMeasurementError)
