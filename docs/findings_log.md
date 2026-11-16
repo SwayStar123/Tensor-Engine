@@ -57,6 +57,19 @@ chain: every repo KDA / GDN graph, so their constants are unchanged), and with e
 strength; `isotropic gate source` where one is; `erasure channel coupling` (the head's cross-channel term read at the
 law's mean) for an erasing per-channel decay.
 
+## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
+
+The TP limit's series dropped orders below their window (and unrepresented CLTs, Taylor orders beyond the expansion)
+without a trace, so a later cancellation of the kept orders read as an exact zero against an executed nonzero. A series
+now carries a floor (`series.Floor`: the highest order that lost a contribution, with its parity), propagated by each
+op's exponent and parity rule; a series with no term above its floor is undetermined and refused. Master read mHC's `S_res@1`
+gradient at r^-3/2 with an incomplete coefficient (finite width: r^-1.43 from r = 8 to 128); it is now refused, as are
+the copy-exchangeability zeros the floor cannot prove (todo P0.5). `tests/test_tp_review_regressions.py`.
+Merged with the TP-gaps stack: the per-coordinate prune records its cut as a floor on the cut coordinates
+(`Floor.support`; a deeper coordinate stays decided alone), and unrepresented CLTs are floors where nonzero, replacing
+`Series.reaches` (2026-11-10 below): the SGD LoRA stack's trained tokens / stream gradients are decided again (their
+r^-3/2 coordinate lies above the r^-2 floor). A clamp branch or pool winner decided only at or below a floor is refused.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

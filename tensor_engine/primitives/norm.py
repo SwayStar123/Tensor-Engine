@@ -535,8 +535,8 @@ class Norm(Primitive):
                                shift=Fraction(-power, 2), all_orders=True)
         else:
             out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=(lambda a: radial_share(op, a, _eps(op, model.ctx)), dims,
-                                       reduction.split(len(axes))), all_orders=True)
+                               radial=(_share(op, _eps(op, model.ctx)), dims, reduction.split(len(axes))),
+                               all_orders=True)
         if op.param is not None:
             from .. import torch_ops
             def gain(a, w):
@@ -548,7 +548,7 @@ class Norm(Primitive):
 
 def _clamped_l2(op, model, x, axes, dims, name, coef, power):
     from ..tp.select import TIED, refuse_untracked
-    from ..tp.series import Families, Scalar, Series, l2_clamp_branches, par_even, par_merge
+    from ..tp.series import UNDETERMINED, Families, Scalar, Series, l2_clamp_branches, par_even
     from ..tp.tape import Node
     import torch
     from ..torch_ops import per_group
@@ -563,17 +563,18 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
         decision.append(message)
         model.refuse(message)
     refuse_untracked(x, refuse, name)
-    below, branches, ties = l2_clamp_branches(x.value, square_sum, eps, Scalar(coef, power), x.zeros(model.dtype))
+    below, branches, ties, unknown = l2_clamp_branches(x.value, square_sum, eps, Scalar(coef, power),
+                                                       x.zeros(model.dtype))
     if ties:
         refuse(f"{name}: {TIED if eps > 0 else 'a zero input at a nonpositive epsilon (the divisor is zero)'}"
                f" at {ties} positions")
+    if unknown:
+        refuse(f"{name}: the clamp's branch: {UNDETERMINED} at {unknown} positions")
     tape, out = model.tape, None
     # A threshold decision depends on the joint input law, even when the selected branch is linear.
-    parity, dependencies = None, Families()
+    parity, dependencies = par_even(x.value.parity), Families()     # (its unknown part's included)
     for term in x.value.terms.values():
-        parity = term.parity if parity is None else par_merge(parity, term.parity)
         dependencies |= term.dependencies
-    parity = par_even(parity or {})
 
     def masked(mask):
         if bool(mask.all()) and not decision:
@@ -617,8 +618,12 @@ def _held_eps(op, model, x, axes, dims, name, held):
     scaled = model.tape.smooth(lambda a: a, [x], [1], axes, shift=shift, odd=True, name=f"{name} held eps")
     return model.tape.smooth(lambda a: _normalise(op, a, None, model.ctx, eps), [scaled],
                              [0 if 2 * lead >= held else None], axes, odd=True, name=name,
-                             radial=(lambda a: radial_share(op, a, eps), dims, op.attrs["over"].split(len(axes))),
-                             all_orders=True)
+                             radial=(_share(op, eps), dims, op.attrs["over"].split(len(axes))), all_orders=True)
+
+
+def _share(op, eps: float):
+    """`radial_share` as a map of x; None at eps = 0, where it is identically zero."""
+    return None if eps == 0 else lambda a: radial_share(op, a, eps)
 
 
 def radial_share(op, x, eps):
