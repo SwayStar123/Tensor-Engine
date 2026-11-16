@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
+from tensor_engine.exponents import mono_min
 from tensor_engine.onset import orders
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
@@ -63,8 +64,10 @@ def test_stored_exponents_follow_the_gauge(graph):
         rules = parameterize(d, ADAM, gauge)
         stored = tensors[gauge.name]
         for name, r in d.params.items():
-            # Adam's eps tracks the stored gradient it is added to (`calculus`): an independent derivation of it
-            assert rules[name].eps == stored[Kind.GRADIENT, name, TRAINED].rms
+            # Adam's eps tracks the stored gradient it is added to (`calculus`) at the smallest reading of its run
+            # (`solve.size_eps`): an independent derivation of it, off the stored gradient rows of every regime
+            grads = [t.rms for (kind, row, _), t in stored.items() if kind is Kind.GRADIENT and row == name]
+            assert rules[name].eps == mono_min(grads), name
             assert isinstance(stored[Kind.WEIGHT, name, INIT].rms, Undetermined) is (r.sigma is None)
     mup, unit = tensors["mup"], tensors["unit"]
     for key, t in mup.items():
