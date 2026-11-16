@@ -42,8 +42,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O1 Under-statement fuzzer** (`experiments/fuzz/understate.py`, built). Open: route findings 2026-11-16 (1)–(5)
     to fixers; `contract_of_copies` is never reached (0 of 2300 seeds) and `first_matching_axis` not in 300; the
     shrink predicate is the screen (17 of 30 reproducers do not re-confirm); hunts under SGD / Muon, along depth and
-    with the arch generator not yet run; one of 13 confirmed groups was a finite-size crossover (no null on random
-    graphs); `depth_stack/depth/muon` sits above the band at 16x and 32x (a conformance case, unexplained).
+    with the arch generator beyond six seeds not yet run; one of 13 confirmed groups was a finite-size crossover (no null on random
+    graphs), and roundoff of an exact zero (a centred norm's mean, ops seed 58) is judged as a slope: needs a
+    roundoff floor; `depth_stack/depth/muon` sits above the band at 16x and 32x (a conformance case, unexplained).
     Engine defects it hit: `validate._checks` crashes on a dead parameter (`no parameter scales`); a `contract` at fixed
     positions feeding a `residual` crashes the executor (size 2 vs 8); a live broadcast bias refuses
     (`broadcast gradient mean was not resolved`, ops seed 55).

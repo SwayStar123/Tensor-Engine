@@ -519,9 +519,8 @@ COPY_AXIS = ("a weight applied along a copy axis: the copies are counted as inde
              "copy_axis_gradient control")
 EXPAND_BACKWARD = ("expand's backward sums copies with identical cotangents and reads the sum as a CLT sum "
                    "(primitives/expand.py BROADCAST_BACKWARD_SUM / provenance.copy_common)")
-UNCLASSIFIED = ("UNCLASSIFIED (flagged to the lead, matches none of the triaged mechanisms): a feature_reduce mean "
-                "over a layer-normalised axis (ln4 with gain, mean5) feeding W_out10: forward exponent 0.3 above "
-                "the derived -1/2")
+ROUNDOFF = ("a false positive: the mean of a centred layer norm over its own axis is zero in exact arithmetic at "
+            "init; the measured values are float32 roundoff (~1e-8), so the engine over-states it (docs/todo.md O1)")
 
 
 def known(seed: int, reason: str, *groups) -> dict:
@@ -538,7 +537,7 @@ KNOWN_OPS = {
     **known(28, COPY_AXIS, ("param", "linear", 1)),
     **known(32, COPY_AXIS, ("delta", "expand", 1), ("delta", "norm", 1), ("param", "linear", 1)),
     **known(35, EXPAND_BACKWARD, ("grad", "linear", 1), ("param", "linear", 1)),
-    **known(58, UNCLASSIFIED, ("forward", "feature_reduce", 1), ("forward", "linear", 1), ("param", "linear", 1)),
+    **known(58, ROUNDOFF, ("forward", "feature_reduce", 1), ("forward", "linear", 1), ("param", "linear", 1)),
 }
 KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing
 
