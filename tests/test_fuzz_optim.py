@@ -224,10 +224,11 @@ def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
 
 
 def test_an_undetermined_rule_is_recorded_with_its_reason():
-    """Muon at a fixed force (off the iso-horizon family) is refused."""
+    """Muon at a fixed force (off the iso-horizon family) is refused: its filter's factor puts A/sigma on both sides
+    of 1 over the range."""
     muon = optimum.compare(MUON, Quadratic(scaling="fixed"), "fixed_tokens", K0, PLUMBING_BAND)
     assert muon.verdict == "undetermined"
-    assert "fixed-beta stationary response and integrated covariance are underived" in muon.large.reason
+    assert "filtered first moment: A and noise cross inside the stated axis ranges" in muon.large.reason
 
 
 @pytest.mark.slow

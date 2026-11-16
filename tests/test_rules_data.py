@@ -13,7 +13,7 @@ from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
                                        GradientScale, NORM_EPS_DOMINANCE, Verdict)
-from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.calculus import Chain, Elementwise, Orthogonal
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
@@ -276,18 +276,15 @@ def _base_point(mean=Mono.of(tokens="-1/2"), **kwargs):
     (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
     (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", innovations=None),
      "biased_drift", "finite skew-induced stationary drift"),
-    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations=None), "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")), _base_point(), "response_source", "derived"),
-    # a fixed force: the mean dominates, read at the filtered mean, and no joint drift and diffusion scaling
+    # fixed Adam's filter reads the betas, which `parameterize` does not take: its filtered state's dominance is open
+    (Chain(Elementwise(memory_class="fixed")), _base_point(), "response_source", "moment dominance"),
+    (Chain(Elementwise(memory_class="fixed")), _base_point(), "offset_certificate_status", "unchecked"),
+    # a fixed force: the mean dominates (a nonnegative filter's factor is at least 1), read at the filtered mean, and
+    # no joint drift and diffusion scaling
     (Chain(Elementwise(memory_class="fixed")), _base_point(Mono()), "response_source", "transform"),
-    (Chain(Elementwise(memory_class="fixed")), _base_point(), "offset_certificate_status", "passed"),
-    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations=None), "offset_certificate_status",
-     "unchecked"),
-    (LION, _base_point(innovations=None), "response_source", "underived"),
-    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations="sign_symmetric"), "response_source",
-     "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations="sign_symmetric"),
-     "offset_certificate_status", "passed"),
+    # Muon's fixed filter reads no betas: here noise dominated, it derives only under the declared Gaussian law
+    (MUON, _base_point(), "response_source", "transform_declared"),
+    (MUON, _base_point(innovations=None), "response_source", "underived"),
 ])
 def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, field, expected):
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -303,6 +300,9 @@ def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, 
 
 
 def test_innovation_laws_reach_the_exported_assumptions():
+    """Fixed Adam's filter reads the betas, which `parameterize` does not take: its filtered state's dominance is open
+    (`sde._filter_constant`) under every law, and the export carries the refusal and its assumptions (the laws'
+    statements at given betas: `test_batch_duration`)."""
     optimizer = Chain(Elementwise(memory_class="fixed"))
     ranges = (("batch", 8, 8), ("tokens", 1024, 1024))
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -310,20 +310,12 @@ def test_innovation_laws_reach_the_exported_assumptions():
     for law in (None, "sign_symmetric", "gaussian"):
         training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=1, innovations=law)
         rules = parameterize(derivation, optimizer, training=training)
+        assert "none given" in rules["W_h1"].lr.reason
         data = export_rules(derivation, rules, optimizer=optimizer, training=training,
                             base_sizes={"width": 32, "batch": 8, "tokens": 1024})
         loaded = load_rules(json.loads(json.dumps(data)))
         assert loaded.rules["W_h1"].assumes == rules["W_h1"].assumes
         exported[law] = data["parameters"]["W_h1"]
-    names = {law: {item["name"] for item in entry["rests_on"]} for law, entry in exported.items()}
-    stated_law = {"centred fixed-memory response law", "centred response with nonzero susceptibility"}
-    assert stated_law | {"fixed-memory offset condition"} <= names[None]
-    offset_law = {"independent sign-symmetric innovations", "Gaussian response not derived"}
-    assert not names[None] & offset_law
-    assert stated_law | offset_law <= names["sign_symmetric"]
-    assert not names["sign_symmetric"] & {"fixed-memory offset condition", "iid Gaussian innovations, frozen parameter"}
-    assert {"iid Gaussian innovations, frozen parameter", "independent sign-symmetric innovations"} <= names["gaussian"]
-    assert not names["gaussian"] & (stated_law | {"fixed-memory offset condition", "Gaussian response not derived"})
     assert exported["gaussian"]["entries"] == exported["sign_symmetric"]["entries"] == exported[None]["entries"]
 
 
@@ -346,9 +338,11 @@ def test_the_quintics_premise_needs_the_declared_gaussian_law_in_the_export():
 
 
 def test_a_readout_certificate_needs_the_declared_gaussian_law_in_the_export():
-    """Fixed Lion derives only under the declared Gaussian law; with none, its rule stays unclaimed."""
-    names = {law: {item["name"] for item in _exported_rests_on(LION, law)} for law in (None, "gaussian")}
-    certificate = {"sign monotone", "sign susceptibility closed form", "nondegenerate Gaussian innovations"}
+    """Exact-polar Muon (its fixed filter reads no betas) derives only under the declared Gaussian law; with none, its
+    rule stays unclaimed."""
+    polar = Chain(Orthogonal(orthogonaliser="exact_polar"))
+    names = {law: {item["name"] for item in _exported_rests_on(polar, law)} for law in (None, "gaussian")}
+    certificate = {"norm-gradient susceptibility", "nondegenerate Gaussian innovations"}
     assert certificate <= names["gaussian"]
     assert not certificate & names[None]
 

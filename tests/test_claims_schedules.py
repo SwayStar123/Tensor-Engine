@@ -130,7 +130,8 @@ DISPLACEMENT = Mono.of(batch="1/4", tokens="-1/2")    # nonzero, so the claim's 
 def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch, name, claim, coordinate, source):
     scale = TrainingScale(Mono.of(tokens=-1), Mono.of(tokens="-1/2"), displacement=DISPLACEMENT,
                           axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)),
-                          mean_noise_ratio=None if source == "underived" else 1,
+                          # low enough that the filtered state stays noise dominated under every mutated coordinate
+                          mean_noise_ratio=None if source == "underived" else F(1, 64),
                           stationary_mean_response=(Mono.of(batch="1/2", tokens="-1/2")
                                                     if source == "stated" else None),
                           integrated_covariance=Mono() if source == "stated" else None)
@@ -138,7 +139,8 @@ def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch
     patch_claim(monkeypatch, sde, name, mutated)
     claims = {claim_name: getattr(sde, claim_name)
               for claim_name, _, _ in FIXED_CLAIM_COORDINATES}
-    _assert_fixed_outputs(schedule(_fixed_data(), scale, zero_init=True), _expected_fixed(claims, source))
+    _assert_fixed_outputs(schedule(_fixed_data(), scale, betas=(0.9, 0.99), zero_init=True),
+                          _expected_fixed(claims, source))
 
 
 @pytest.mark.parametrize("p_b", [0, 1])
