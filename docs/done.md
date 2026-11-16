@@ -5,6 +5,9 @@
   The derivation golden is one file per grid graph (`tests/golden/derivation/`), plus the calculus and rank cases.
 - **Random parameters are not deterministic (O8 a, 2026-11-15).** `init_provenance` no longer marks an op reading a
   random parameter deterministic when its lineage hook adds no source (a once-read random bias on a zero-init map).
+- **Declared rank one checked (O8 b, 2026-11-15).** A declared rank='one' whose declared counts read a gradient rank
+  above one at the base is refused (`calculus.check_rank_one`): a declared rank-one Muon / SOAP router over 16
+  positions no longer reads aligned (rank='auto' still reads it as one: todo).
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

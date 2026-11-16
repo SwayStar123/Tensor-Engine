@@ -173,7 +173,7 @@ def _one_use_at(d, name: str, axis: str) -> tuple[bool | None, str]:
 def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
     """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
     they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
-    one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one")
+    one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
     fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
     readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
                 for opt in (one_optimizer, optimizer)]
