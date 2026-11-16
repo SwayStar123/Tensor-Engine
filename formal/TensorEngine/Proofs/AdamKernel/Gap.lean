@@ -42,7 +42,8 @@ lemma signgap_sq_le {ε : ℝ} (hε : 0 < ε) (y : ℝ) :
     (y / (|y| + ε) - Real.sign y) ^ 2 ≤ ε ^ 2 / (|y| + ε) ^ 2 := by
   by_cases hy : y = 0
   · subst y
-    simp only [abs_zero, zero_div, Real.sign_zero, sub_zero, zero_pow, zero_add]
+    have h0 : (0 / (|(0 : ℝ)| + ε) - Real.sign 0) ^ 2 = 0 := by simp
+    rw [h0]
     positivity
   · apply le_of_eq
     rw [← sq_abs (y / (|y| + ε) - Real.sign y), signgap_abs_eq hε hy, div_pow]
