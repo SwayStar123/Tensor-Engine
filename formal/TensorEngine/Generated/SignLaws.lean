@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/SignLaws.lean. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
+import Mathlib.Basic.Real.Sign
 open MeasureTheory
 open ProbabilityTheory
 
