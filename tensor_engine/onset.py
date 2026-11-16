@@ -595,8 +595,8 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     only on `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one, `REFUSED_RECURRENCE`, where the
     recurrence refuses a state (`Stated.refused_by`: with the refusal's message, as is `TRAINED_ALIGNMENT` where the
     init-coherence recurrence it is compared with refuses one). A gradient resting on it alone is read by no rule but
-    a coupled L2 decay: the lr reads the peak (`peak_gradients`, both brackets), eps its smallest reading
-    (`solve.eps_readings`)."""
+    a coupled L2 decay (the lr reads the peak, `peak_gradients`, both brackets; eps its smallest reading,
+    `solve.eps_readings`); its other readers state it themselves (`gradient_rests`)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError as error:
@@ -607,8 +607,32 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     # a gradient-coupled L2 decay is sized against the gradient (`parameterization`): it reads the gradient's order
     coupled = {p for p in rests.get("grad", ()) if p in derivation.params
                and optimizer.gradient_coupled_l2_for(derivation.params[p].param, derivation.params[p].geometry)}
-    return (frozenset(rests.get("update", frozenset()) | changed | coupled),
-            next((s for s in out.stated if s.name == TRAINED_ALIGNMENT.name), TRAINED_ALIGNMENT))
+    return frozenset(rests.get("update", frozenset()) | changed | coupled), _alignment(out)
+
+
+def _alignment(out: Orders) -> Stated:
+    """The `TRAINED_ALIGNMENT` ``out`` states (with the refusal of its unaligned recurrence, if any)."""
+    return next((s for s in out.stated if s.name == TRAINED_ALIGNMENT.name), TRAINED_ALIGNMENT)
+
+
+class GradientRests(NamedTuple):
+    params: frozenset[str]
+    tensors: frozenset[str]
+    stated: Stated
+
+
+def gradient_rests(derivation, optimizer) -> GradientRests:
+    """The parameters and tensors whose gradient order at onset's fixed point holds only on `TRAINED_ALIGNMENT`
+    (`Orders.trained_alignment`), and what they state; every trained parameter and every tensor, `REFUSED_RECURRENCE`,
+    where the recurrence refuses. Each reader of those orders states it: the derivation (`solve.derive_uncertified`),
+    `compounding.exponents`, the range rows (`precision.range`), a coupled L2 decay's rule (`alignment_params`)."""
+    try:
+        out = orders(derivation, optimizer)
+    except DerivationError as error:
+        return GradientRests(frozenset(derivation.stepped), frozenset(derivation.graph.tensors),
+                             REFUSED_RECURRENCE.refused_by(error))
+    rests = out.trained_alignment
+    return GradientRests(frozenset(rests.get("grad", ())), frozenset(rests.get("tensor_grad", ())), _alignment(out))
 
 
 def common_parts(derivation) -> tuple[CommonPart, ...]:

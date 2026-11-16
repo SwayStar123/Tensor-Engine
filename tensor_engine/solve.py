@@ -3204,7 +3204,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     if training and grows and not d.unsettled:
         _peak_holds_damped(d, optimizer)
-    from .onset import alignment_params, onset
+    from .onset import alignment_params, gradient_rests, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
@@ -3246,6 +3246,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
+    # the derivation's gradient orders (`ParamResult.grad`, `Derivation.grad`) are read beside its rules
+    gradients = gradient_rests(d, optimizer)
+    read_gradients = (gradients.stated,) if gradients.params or gradients.tensors else ()
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates, param_input_laws, require_input_laws
     laws = param_input_laws(d, updates)
@@ -3255,7 +3258,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
+    d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d

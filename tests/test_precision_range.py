@@ -574,6 +574,26 @@ def test_a_temporal_second_moment_has_no_square_law_window(memory_class):
         assert all(c.size is None and c.why == row.law.reason for c in found)
 
 
+def test_rows_state_what_their_gradient_order_rests_on():
+    """The transformer under Adam: W_q / W_k's trained gradient order rests on the training-built alignment alone
+    (`onset.gradient_rests`), so their trained gradient and v rows state it, as do the backward rows of the tensors
+    whose gradient does; W_v0's do not (negative control). Every row of a stepped parameter carries its premises
+    (`Derivation.param_stated`)."""
+    from tensor_engine.onset import gradient_rests
+    from tests.derivation_grid import GRAPHS as GRID
+
+    d = derive_for(GRID["transformer"](), ADAM)
+    rests = gradient_rests(d, ADAM)
+    assert rests.params == {"W_q0", "W_k0", "W_q1", "W_k1"} and rests.tensors
+    for t in stored_tensors(d, ADAM)[0]:
+        if t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT, Kind.UPDATE):
+            assert set(d.param_stated[t.param]) <= set(t.assumes), t.key
+        if t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT) and t.regime is TRAINED or t.kind is Kind.BACKWARD:
+            aligned = (t.param if t.kind is not Kind.BACKWARD else None) in rests.params or (
+                t.kind is Kind.BACKWARD and t.name in rests.tensors)
+            assert (rests.stated in t.assumes) == aligned, t.key
+
+
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
     """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
     (onset's step 1); both regimes are reported, the init one being the larger."""
