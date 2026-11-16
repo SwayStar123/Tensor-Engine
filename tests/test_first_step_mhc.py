@@ -608,6 +608,7 @@ def test_the_weights_of_a_read_refuse_a_radial_share_lost_along_its_shift(monkey
     split = step_constants_module.summand_gradient
     monkeypatch.setattr(step_constants_module, "summand_gradient",
                         lambda g, cosine: dataclasses.replace(split(g, cosine), oblique=False))
+    monkeypatch.setattr(latent_module, "TOLERANCE", 1.0)     # the mutant's reading, not its quadrature, is compared
     assert _misses("shifted_read_negative", "sgd", _predict("shifted_read_negative", "sgd"), {"W_pre"}) != []
 
 

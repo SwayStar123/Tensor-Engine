@@ -300,6 +300,8 @@ def _quadrature(draws, replicas) -> tuple[dict, dict]:
     def gain(key, mixed):
         return entries[key].response(mixed, draws[0].sc)[0].gain
     pooled = {key: gain(key, mixed) for key, mixed in laws.items()}
+    if not all(math.isfinite(g) for g in pooled.values()):
+        raise FirstStepRefused(f"a gain over the latent's draws is not finite: {pooled}")
     total = sum(abs(g) for g in pooled.values())
     errors = {}
     for key in laws:
@@ -344,12 +346,13 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
                                          for law, r in zip(laws, rows)])[:, None]
         e1 = float(energy.mean())
         rms = math.sqrt(e1 / x.rms ** 2) if x.rms else 0.0
-        delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms,
-                        kurt=3.0 * float(fourth.mean()) / e1 ** 2 / x.kurt if e1 else 3.0, along=_common(deltas))
-        if e1:
+        if e1:          # in units of the mean energy (a vanishing one would underflow its square)
+            energy, fourth = energy / e1, fourth / e1 / e1
             groups = energy.reshape(-1, GROUP, energy.shape[1]), fourth.reshape(-1, GROUP, energy.shape[1])
-            root = float(np.mean([_jackknife(e, f, first) for e, f in zip(*groups)])) / math.sqrt(e1)
-            coherent = float(np.mean([_amplitude_square(e) for e in groups[0]])) / e1
+            root = float(np.mean([_jackknife(e, f, first) for e, f in zip(*groups)]))
+            coherent = float(np.mean([_amplitude_square(e) for e in groups[0]]))
+        delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms,
+                        kurt=3.0 * float(fourth.mean()) / x.kurt if e1 else 3.0, along=_common(deltas))
         roots = [math.sqrt(e1) * (root or 0.0) / rms if rms else 0.0] * len(first.columns)
     else:
         rms = math.sqrt(signal_ms)
@@ -386,7 +389,8 @@ def _group_root(energy: np.ndarray, fourth: np.ndarray, law: GradientLaw) -> flo
     k, effective = law.uses, law.effective_uses
     m = energy.mean(0)
     variance = np.maximum(k * m + (effective - k) * _amplitude_square(energy), 0.0)
-    nu = np.where(m > 0, fourth.mean(0) / np.where(m > 0, m, 1.0) ** 2 - 1.0, 0.0)
+    live = m > 1e-100           # energies in units of their mean: a row below this has no energy to read
+    nu = np.clip(np.where(live, fourth.mean(0) / np.where(live, m, 1.0) ** 2 - 1.0, 0.0), 0.0, 1e12)
     # `gamma_root_var` over the rows, over sqrt(k): sqrt(nu / k) Gamma(s + 1/2) / Gamma(s), s = k / nu; 1 - 1/(8 s)
     # to O(s^-2) where s is too large for the log-gamma difference
     shape = k / np.maximum(nu, 1e-300)
@@ -408,7 +412,8 @@ def _rows(law: GradientLaw) -> np.ndarray:
     along = law.delta.along
     if along is None or along.cov is None or len(along.cov) != law.rows:
         return np.ones(1)
-    return np.diag(along.second(law.rows))
+    spread = np.clip(np.diag(along.second(law.rows)), 0.0, None)     # a cancelling sum's rounding below 0
+    return spread if spread.mean() > 0 else np.ones(1)     # a vanishing signal: no spread to read
 
 
 def _same(a, b) -> bool:

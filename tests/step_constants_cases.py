@@ -2685,7 +2685,8 @@ def test_input_reports_identify_supplied_correlations():
 
 def test_mixed_use_correlations_absorb_rounding_only():
     """`mix_uses` clips the rounding of its convex combination, which grows with the parts (a wide add or residual:
-    500 unit-correlation terms); a correlation outside [-1, 1] or a NaN fails loudly."""
+    500 unit-correlation terms); a correlation outside [-1, 1] or a NaN is refused."""
+    from tensor_engine.errors import FirstStepRefused
     from tensor_engine.step_constants import StepContext, Stat, mix_uses
     from tensor_engine.use_kernels import Uses
     sc = StepContext(None, batch=1, seq_len=2)
@@ -2698,5 +2699,5 @@ def test_mixed_use_correlations_absorb_rounding_only():
     bad = Stat(1.0, uses=Uses(np.array([[1.0, 1.5], [1.5, 1.0]]), 0.0), positions=2)
     nan = Stat(1.0, uses=Uses(np.array([[1.0, np.nan], [np.nan, 1.0]]), 0.0), positions=2)
     for wrong in (bad, nan):
-        with pytest.raises(ValueError, match="exceeds 1"):
+        with pytest.raises(FirstStepRefused, match="exceeds 1"):
             mix_uses(sc, [(unit, 1.0), (wrong, 1.0)])
