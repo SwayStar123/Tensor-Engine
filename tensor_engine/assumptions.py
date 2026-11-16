@@ -608,8 +608,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "rho = fan_out / fan_in with every forward use first, and reuse on inputs built from W0^T (a training step, a tied "
     "use) can cancel it. A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
     "(claims.PROPAGATION_SPLIT).",
-    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich"),
+    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -1590,9 +1589,10 @@ BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable. At "
     "init, in the width limit of a finite Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz "
     "nonlinearities, fixed length and fan ratios) whose output feeds a fixed set of matrices w each used forward "
-    "before transposed, the share is at most 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; a consumer's backward built "
-    "from its own forward output (a loss on W y) can make it Theta(1), not ~1/n (P39; Lean: the algebraic core)",
-    special_cases=("radial_share_bound",))
+    "before transposed, P39 (unverified; Lean proves only the algebraic core `radial_share_bound`, given "
+    "orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; "
+    "a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n "
+    "(measured: tests/test_transpose_bounds.py, width 512)")
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
     "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "

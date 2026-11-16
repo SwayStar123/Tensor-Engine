@@ -28,9 +28,10 @@ and every norm backward's attainment is conditional on its stated share ([log](f
 Over growing heads the exponents read head averages, which converge; maxima over heads grow polylogarithmically
 (`head-averaged scores`, [log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
 
-A transposed use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's forward uses come first (its Z-dot term
-can exceed the CLT term for ρ > 1) and can cancel it out of order; a norm's output gradient at init can have a Θ(1)
-radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
+Per P39 (unverified; Lean: the algebraic core), a transposed use of W0 is within [1, 1 + ρ] of its CLT size in the
+width limit when its matrix's forward uses come first; measured, its Z-dot term exceeds the CLT term for ρ > 1 and out
+of order cancels it; a norm's output gradient at init can have a Θ(1) radial share (measured), up to 1 − Π(1 + ρ_w)⁻¹
+(P39, unformalised; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
 The norm backward is conditional on its stated share at init everywhere (basis: `{kind}_norm_backward`, not the 1/n
 init constant): init parities are no exact flip symmetry through contractions, and three per-graph certificates built on them were broken ([log](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)).
 
