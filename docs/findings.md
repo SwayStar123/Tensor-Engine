@@ -16,7 +16,8 @@ A norm's first-step backward averages 1/(m + eps) over chi² where its rows are 
 more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
 reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses (attention weights are
 such factors where their noise or the values' Gram stays random); per-use gate factors that cannot cancel are read
-conditioned on the gates' latent (shared and per-use parts), RQMC with its standard error ([attend](findings_log.md#2026-11-15--attend-gates-where-its-weights-noise-or-the-values-gram-stays-random); [latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent); [mHC](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law); [rule](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
+conditioned on the gates' latent (shared and per-use parts), RQMC with its standard error; a normalised read of several
+streams loses a direction no share carries, so a directed read after it refuses (mHC stacks) ([streams](findings_log.md#2026-11-16--a-normalised-read-of-several-streams-loses-a-direction-no-share-carries); [attend](findings_log.md#2026-11-15--attend-gates-where-its-weights-noise-or-the-values-gram-stays-random); [latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent); [mHC](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law); [rule](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
@@ -601,6 +602,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A normalised read of several streams loses a direction no share carries](findings_log.md#2026-11-16--a-normalised-read-of-several-streams-loses-a-direction-no-share-carries)
 - [mHC's gated norms derive conditioned on the gates' latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent)
 - [mHC's gated norms need a joint law, not the gate law](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law)
 - [attend gates where its weights' noise or the values' Gram stays random](findings_log.md#2026-11-15--attend-gates-where-its-weights-noise-or-the-values-gram-stays-random)

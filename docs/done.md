@@ -1,5 +1,7 @@
 # Done
-- **mHC gated norms derived (todo O2(a), 2026-11-15).** Conditioned on the gates' latent (`latent`, RQMC with its standard error): `multi_stream` and `hyper` derive and match execution; findings 2026-11-15.
+- **Gated norms derived (todo O2(a), 2026-11-15).** Conditioned on the gates' latent (`latent`, RQMC with its standard
+  error): gated writes and reads derive and match execution; mHC stacks refuse (a normalised read of several streams,
+  findings 2026-11-16).
 - **attend gates its weights where p^T G p stays random (O2(b), 2026-11-15)**: shared score noise along a growing value
   axis or a fixed-size random Gram (`Stat.random_gram`); vanishing-logit mix weights no longer gate.
   `tests/test_attend_gate.py`.

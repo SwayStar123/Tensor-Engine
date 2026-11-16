@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — a normalised read of several streams loses a direction no share carries
+
+Break-it on O2(a). A read y = Σ_o w_o x_o, normalised, hands each stream w_o g with g ⊥ y: dx loses W ŷ ∝ (W Wᵀ x),
+x's own direction only over one stream. A read of dx along V loses (2a − a²) cos²(ŷ, V) of its mean square, all of it
+as V nears ŷ; its energy moves O(1/rest), a directed read does not. dx was read as independent (radial 1) and a 1e-9
+guard refused exact scaled copies only: streams X_j = C_j b + s e gave W_post 4.1×, 41×, 408× of executed at s = 0.1,
+0.01, 0.001 (O(1/s)). No share of the stream sum bounds it, so over several streams dx's share is not derived and every
+directed read after it refuses (the guard is gone). `multi_stream` (2 and 3 blocks) and `hyper` now refuse: their
+within-budget match at 48 seeds bounds nothing. The latent still derives the gated writes, the shifted tanh read, the
+biased read and the Sinkhorn stack read whole. A one-iteration Sinkhorn annihilates a cotangent constant along a
+column's rows exactly at eps = 0 and up to an O(eps) gradient at eps (~2 eps² of its terms' energy), which crossed γ_n
+near eps 6e-8: refused at 1e-6 by a straddle, derived at 1e-3 (W_res0 2.38×, S_res0 2.65×). Executed ops are now also
+run at eps = 0: an entry annihilated there but kept beyond rounding at its eps carries a gradient of eps alone,
+refused; the rounding test reads only entries zero without eps (`multi_stream` at 20 iterations, eps 1e-3, refused so).
+
 ## 2026-11-15 — mHC's gated norms derive conditioned on the gates' latent
 
 Todo O2(a), the route of the entry below. A norm whose statistic carries per-use factors is read conditioned on their
@@ -19,7 +34,12 @@ action ratios) are averaged per draw, weighted by gradient energy; reading them 
 function-space rms by 1.2% (`multi_stream`) and 0.03% (`written_shared`). A cotangent the executed Jacobian annihilates
 (Sinkhorn on copies) and a normalised read's weight gradient on copies cancel to within Higham's rounding bound of their
 terms: exactly 0, so `hyper`'s W_res0 / W_pre0 have no step (was a 64 eps floor against the largest gradient).
-- `multi_stream` (blocks=2) and `hyper` derive under Adam and SGD, every gain within budget at 48 seeds.
+A normalised read of copies of unequal scales (X_j = C_j b; a one-iteration Sinkhorn of copies) is orthogonal per
+stream, beyond one radial share: refused (its gates' executed gain is exactly 0; predicted 4.10 before). One-iteration
+Sinkhorn mHC is refused elsewhere: its column normalisation annihilates the copies' cotangent only up to eps, a residue
+that straddles the rounding bound, so W_res0 vanishes at some draws only. (Both superseded 2026-11-16, above.)
+- `multi_stream` (blocks=2) and `hyper` derive under Adam and SGD, every gain within budget at 48 seeds (refused since
+  2026-11-16: the omission behind it is unbounded).
 - Sharpened sigmoid gates (pre-activation x4): within budget, against 0.60 (SGD) / 0.79 (Adam) at mean.
 - First pass gave W_res1 0.66: a cotangent's diagonal spread was counted again at each executed op. Carried once, 1.08.
 - Gates reading norm(embedding + 3) share the weight draw on the shift's direction at every use (use correlation

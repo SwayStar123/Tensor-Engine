@@ -20,7 +20,7 @@ from typing import Callable, Sequence
 import numpy as np
 from scipy.special import gammaln
 
-from .along import INDEPENDENT, Along, cancelled, fluctuation, of_second
+from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
@@ -32,8 +32,8 @@ LATENT_QUADRATURE = Stated(
     "latent first-step quadrature",
     "per-use factors are read conditioned on their Gaussian sources (`latent`): randomized QMC over groups of per-use "
     "draws sharing a common draw, its error an estimate, not a bound: one standard error of the gains over 8 "
-    "scramblings fresh after a pilot set the points (itself ~27% uncertain; refused above `TOLERANCE`; a 95% interval "
-    "is 2.36 of it), the replicas' scatter only, not the bias of the mixed law's readings; factors whose entries are "
+    "scramblings fresh after a pilot set the points (itself ~27% uncertain; refused above `TOLERANCE`, a policy of 3% "
+    "whose 95% interval, 2.36 of it, is under half the 15% sign-gain budget), the replicas' scatter only, not the bias of the mixed law's readings; factors whose entries are "
     "one-signed and nonvanishing with at most exponential decay toward 0 (`Primitive.noncancelling`) keep the "
     "conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
     "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
@@ -44,10 +44,14 @@ LATENT_QUADRATURE = Stated(
     "mixing not carried), none of these errors bounded")
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
-TOLERANCE = 0.03            # the largest relative standard error (one SE) of a gain over the latent
+# the largest relative standard error (one SE) of a gain over the latent: a policy, not derived. Its 95% interval
+# (t_7 = 2.36 SEs over 8 scramblings: 7.1%) uses under half of the 15% first-step model error sign gains are judged by
+# (under a third of SGD's 25%)
+TOLERANCE = 0.03
 PILOT = 0.7                 # the pilot's target, of TOLERANCE: 8 scramblings estimate an SE to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
 ROUNDING = 1e-9             # a composed use correlation's rounding (as `use_kernels._variance` reads a structural 0)
+RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correlation that still reads it
 
 
 @dataclass(frozen=True)
@@ -116,7 +120,9 @@ class Latent:
 
     def executed(self, op, xs: Sequence[Stat], factor: float, sc: StepContext) -> tuple[StepRule, Stat]:
         """The op run on its inputs' values (``factor``: its executed output scale), its output a value and its
-        backward the cotangent's covariance through the Jacobian, J^T S J, Gaussian given the latent."""
+        backward the cotangent's covariance through the Jacobian, J^T S J, Gaussian given the latent. An op with a
+        regulariser eps (`ctx.numeric`) also runs at eps = 0: an entry that Jacobian annihilates is zero with eps only
+        within rounding (`_vanishing`)."""
         import torch
 
         from .primitives import of
@@ -131,14 +137,21 @@ class Latent:
         shapes = [tuple(ctx.size(d) for d in t.dims) for t in op.inputs]
         values = [torch.tensor(x.value, dtype=torch.float64).reshape(1, 1, *s) for x, s in zip(xs, shapes)]
 
-        def run(inputs):
-            return factor * of(op).run(op, inputs, w, ctx).reshape(len(inputs[0]), -1)
+        def run(inputs, at=ctx):
+            return factor * of(op).run(op, inputs, w, at).reshape(len(inputs[0]), -1)
         value = run(values)[0].numpy()
-        jacobians = []
-        for k in range(len(xs)):            # one batch row per output entry, a unit cotangent on each
-            batched = [v.expand(len(value), *v.shape[1:]).clone().requires_grad_(i == k) for i, v in enumerate(values)]
-            (grad,) = torch.autograd.grad(run(batched), batched[k], torch.eye(len(value), dtype=torch.float64))
-            jacobians.append(grad.reshape(len(value), -1).numpy())
+
+        def jacobians(at):
+            found = []
+            for k in range(len(xs)):        # one batch row per output entry, a unit cotangent on each
+                batched = [v.expand(len(value), *v.shape[1:]).clone().requires_grad_(i == k)
+                           for i, v in enumerate(values)]
+                (grad,) = torch.autograd.grad(run(batched, at), batched[k], torch.eye(len(value), dtype=torch.float64))
+                found.append(grad.reshape(len(value), -1).numpy())
+            return found
+        regularised = "eps" in op.attrs and ctx.numeric(op, "eps") != 0
+        free = replace(ctx, constant=lambda o, attribute: 0.0 if attribute == "eps" else ctx.numeric(o, attribute))
+        pairs = list(zip(jacobians(ctx), jacobians(free) if regularised else [None] * len(xs)))
         rule = of(op).first_step(op, xs, None, sc) if op.param is not None else None     # its parameter's law
 
         def backward(g: Stat) -> tuple[Stat, ...]:
@@ -149,15 +162,17 @@ class Latent:
             if g.profile is not None:
                 scale = np.sqrt(g.profile)
                 cotangent = scale[:, None] * cotangent * scale[None, :]
-            return tuple(_through(g, cotangent, j) for j in jacobians)
+            return tuple(_through(g, cotangent, j, _vanishing(op, cotangent, j, j0)) for j, j0 in pairs)
         return (StepRule(backward, gradient=None if rule is None else rule.gradient, structured=True),
                 valued(value, _fluctuating(op, xs), sc, op.output.dims))
 
 
 def _fluctuating(op, xs: Sequence[Stat]) -> Stat:
     """The values ``xs`` as `valued` reads its ``like``: their fluctuations' use correlation (`along.fluctuation` of
-    their raw one, whose `ROUNDING` it divides by 1 - m^2), refused where two inputs' differ beyond both roundings; read
-    from the input of the least rounding, ones where that is 1 or more (values without a fluctuation to weigh)."""
+    their raw one, whose `ROUNDING` it divides by 1 - m^2), refused where two inputs' differ beyond both roundings. An
+    input whose correlation that leaves unresolved (a rounding of `RESOLVED` or more, 1 - m^2 <= 1e-6) is read as
+    constant: its raw correlation m^2 + (1 - m^2) u is within 2 (1 - m^2) of 1 whatever u. Read from the resolved input
+    of the least rounding; ones where none is resolved."""
     from .primitives.base import UnsupportedFirstStepError
 
     def own(x):
@@ -166,10 +181,13 @@ def _fluctuating(op, xs: Sequence[Stat]) -> Stat:
                                                    across=fluctuation(x.uses.across_matrix, m))
         return replace(x, rho=float(fluctuation(x.rho, m)), uses=uses,
                        rho_across=None if x.rho_across is None else float(fluctuation(x.rho_across, m)))
+
     def rounding(x):
         share = 1.0 - x.along.mean ** 2
         return ROUNDING / share if share > 0 else math.inf
-    read = sorted(((rounding(x), own(x)) for x in xs), key=lambda r: r[0])
+    read = sorted(((rounding(x), own(x)) for x in xs if rounding(x) < RESOLVED), key=lambda r: r[0])
+    if not read:
+        return own(replace(xs[0], along=Along(1.0)))
     least, best = read[0]
     for tol, x in read[1:]:
         atol = least + tol
@@ -178,7 +196,7 @@ def _fluctuating(op, xs: Sequence[Stat]) -> Stat:
                            None if best.uses is None else (best.uses.within, best.uses.across), atol)):
             raise UnsupportedFirstStepError(op.kind, op, "values whose fluctuations' use correlations differ: their "
                                             "output's is not derived")
-    return best if least < 1.0 else own(replace(xs[0], along=Along(1.0)))
+    return best
 
 
 def _close(a, b, atol: float) -> bool:
@@ -191,14 +209,30 @@ def _close(a, b, atol: float) -> bool:
                for u, v in (zip(a, b) if isinstance(a, tuple) else [(a, b)]))
 
 
-def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray) -> Stat:
-    """``g`` (second moments ``cotangent`` over its entries, unit mean square) through a fixed Jacobian: J^T S J. Each
-    entry's variance v_b is a scale on it, which E|.| and the kurtosis carry in place of the cotangent's own entries'
-    spread u_a (as `Stat.abs` and `Stat.kurt` read a covariance's diagonal): E|.| by E sqrt(v) / E sqrt(u), the kurtosis
-    by (E v^2 / (E v)^2) / E u^2. An entry within the rounding of its terms |J|^T |S| |J| is exactly 0 (`cancelled`: a
-    cotangent the Jacobian annihilates, Sinkhorn's on copies)."""
-    terms = np.abs(jacobian).T @ np.abs(cotangent) @ np.abs(jacobian)
-    cov = cancelled(jacobian.T @ cotangent @ jacobian, terms, 2 * len(cotangent))
+def _vanishing(op, cotangent: np.ndarray, jacobian: np.ndarray, unregularised: np.ndarray | None) -> np.ndarray:
+    """The input entries a cotangent's covariance S reaches only to rounding through ``jacobian`` (`along.rounded` of
+    J^T S J against |J|^T |S| |J|: Sinkhorn's on copies), exactly 0. With an eps-free Jacobian J0 (the op's regulariser
+    at 0): only entries J0 annihilates are read so; one it annihilates that J reaches beyond rounding carries a gradient
+    of eps alone (Sinkhorn's last column normalisation, O(eps)), whose law is not derived: refused."""
+    from .primitives.base import UnsupportedFirstStepError
+
+    def zero(j):
+        return rounded(j.T @ cotangent @ j, np.abs(j).T @ np.abs(cotangent) @ np.abs(j), 2 * len(cotangent))
+    if unregularised is None:
+        return zero(jacobian)
+    free, real = zero(unregularised), zero(jacobian)
+    if np.any(free & ~real):
+        raise UnsupportedFirstStepError(op.kind, op, "a gradient carried by its eps alone (annihilated at eps = 0, "
+                                        "beyond rounding at its eps): its law is not derived")
+    return free
+
+
+def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndarray) -> Stat:
+    """``g`` (second moments ``cotangent`` over its entries, unit mean square) through a fixed Jacobian: J^T S J, its
+    ``zero`` entries (`_vanishing`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
+    carry in place of the cotangent's own entries' spread u_a (as `Stat.abs` and `Stat.kurt` read a covariance's
+    diagonal): E|.| by E sqrt(v) / E sqrt(u), the kurtosis by (E v^2 / (E v)^2) / E u^2."""
+    cov = jacobian.T @ cotangent @ jacobian * np.outer(~zero, ~zero)
     u, v = np.clip(np.diag(cotangent), 0.0, None), np.clip(np.diag(cov), 0.0, None)
     ms = float(v.mean())
     common = dict(profile=None, score_rows=None, key_uses=None)
