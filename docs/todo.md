@@ -12,8 +12,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
   Task 133 opens:
-  - The init-scale gradient reading is not the unaligned recurrence's fixed point (KDA's f_up n^-5/4 vs n^-3/2):
-    which state it describes is open (findings 2026-11-15).
+  - KDA's f_up (and the hourglass's): a standalone init-scale derivation reads n^-5/4, the init reading at the
+    trained derivation's scales (what ε sizing reads) n^-3/2, step 1's and the unaligned fixed point's: which is right
+    is open (findings 2026-11-15).
   - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
     gradients instead (derive, don't state).
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;

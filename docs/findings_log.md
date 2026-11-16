@@ -46,8 +46,8 @@ coefficient is wrong; stated in `effective memory`. Both misses remain open.
 Every step with an ε (normalised sphere steps included) has it sized at the smallest gradient of its run: both
 gradient scales, where ε is per entry its row slices' at both scales and at each step of the split graph's recurrence,
 and each step of the undamped onset recurrence, aligned and not (`solve.size_eps`). The init scale is a state at no
-one time, not the unaligned recurrence's fixed point (KDA's f_up: n^-5/4 there, n^-3/2 at step 1 and at the unaligned
-fixed point; open); an extra reading only lowers ε. With every ε at or below each reading, the damped recurrence is the
+one time (KDA's f_up: n^-3/2 read at the trained derivation's scales, as at step 1 and the unaligned fixed point; a
+standalone init-scale derivation reads n^-5/4, the hourglass alike; open); an extra reading only lowers ε. With every ε at or below each reading, the damped recurrence is the
 undamped one, so no step is damped. ε is a function of the gradient's entry scale for every damped transform, so Adam,
 Muon, Shampoo, SOAP and Adafactor move together. KDA's f_down / f_up ε fall n^-1/2 below the trained gradient and
 every limit row agrees over three steps; ε re-sized at the trained gradient brings the decay path's rows back, each
@@ -57,7 +57,11 @@ reading refused, unsettled or exactly zero; a falling step (degree < 0, Shampoo2
 gradient where it caps it (`FALLING_STEP`); a weight reading a feature concat whose parts' scales differ (its column
 blocks are not read, `tests/test_eps_sizes_breakit.py`); or a step lowered by one still damped. Where ε sits below the
 trained gradient, premises reading ε against it (roundoff, cancellation) and the batch law's ε factor are stated.
-MSSP's router ε (faithfulness at the trained gradient) is a recorded disagreement.
+MSSP's router ε (faithfulness at the trained gradient) and Complete(d)P's width-free QK-norm ε (their init gradient
+sums over heads as a CLT sum, n^-1/2 below) are recorded disagreements. `parameterize` sizes the ε of a derivation made
+without an optimizer for its own. The damping-regime predictions P2.1 / P2.4 are not re-measured at registered sizes
+under this sizing. With ε at their r^-1/2 init gradient the tied qk-norm gains' steps are undamped, and the TP limit
+needs orders kept 3/2 below each lead to decide step 4 (`LimitModel(window=...)`).
 
 ## 2026-11-15 — A gate's channel law moves the delta rule's init energy, also for a per-head decay
 
