@@ -21,10 +21,10 @@ lemma ustat_sum_offDiag {V : ℕ} (a : Fin V → Fin V → ℝ) :
           apply Finset.sum_congr rfl
           intro q hq
           by_cases h : p = q
-          · simp only [h, if_true, sub_self]
-          · simp only [h, if_false, sub_zero]
+          · simp only [h, ite_true, sub_self]
+          · simp only [h, ite_false, sub_zero]
         _ = _ := by simp only [Finset.sum_sub_distrib, Finset.sum_ite_eq,
-          Finset.mem_univ, if_true]
+          Finset.mem_univ, ite_true]
     _ = _ := Finset.sum_sub_distrib (fun p => ∑ q, a p q) (fun p => a p p)
 
 lemma ustat_sum_offDiag_left {V : ℕ} (f : Fin V → ℝ) :
@@ -60,8 +60,8 @@ lemma ustat_pair_sum_center {V D : ℕ} (x : Fin V → Fin D → ℝ) (μ : Fin 
           + (if p = q then 0 else (x p - μ) ⬝ᵥ (x q - μ)) := by
     intro p q
     by_cases h : p = q
-    · simp only [h, if_true, add_zero]
-    · simp only [h, if_false]
+    · simp only [h, ite_true, add_zero]
+    · simp only [h, ite_false]
       exact ustat_dotProduct_center (x p) (x q) μ
   simp_rw [hexpand, Finset.sum_add_distrib]
   rw [ustat_sum_offDiag_left, ustat_sum_offDiag_left, ustat_sum_offDiag_right]
@@ -111,6 +111,7 @@ lemma ustat_centered_memLp {D : ℕ} (X : Ω → Fin D → ℝ) (μ : Fin D → 
     MemLp (fun ω => X ω i - μ i) 2 :=
   (hX i).sub (memLp_const (μ i))
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_mean_identDistrib {D : ℕ} (X Y : Ω → Fin D → ℝ)
     (hXY : IdentDistrib X Y) (i : Fin D) :
     ∫ ω, X ω i = ∫ ω, Y ω i :=
@@ -123,6 +124,7 @@ lemma ustat_integral_centered {D : ℕ} (X Y : Ω → Fin D → ℝ)
   rw [ustat_mean_identDistrib X Y hXY i]
   simp
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_covariance_identDistrib {D : ℕ} (X Y : Ω → Fin D → ℝ)
     (μ : Fin D → ℝ) (hXY : IdentDistrib X Y) (i j : Fin D) :
     ∫ ω, (X ω i - μ i) * (X ω j - μ j)
@@ -130,6 +132,7 @@ lemma ustat_covariance_identDistrib {D : ℕ} (X Y : Ω → Fin D → ℝ)
   exact (hXY.comp (((measurable_pi_apply i).sub measurable_const).mul
     ((measurable_pi_apply j).sub measurable_const))).integral_eq
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_covariance_symm {D : ℕ} (X : Ω → Fin D → ℝ) (μ : Fin D → ℝ)
     (i j : Fin D) :
     ∫ ω, (X ω i - μ i) * (X ω j - μ j)
@@ -153,6 +156,7 @@ lemma ustat_integral_centered_product_of_ne {V D : ℕ}
     hqj.aestronglyMeasurable]
   rw [ustat_integral_centered (F p) (F p0) (hF p) (hid p p0) i, zero_mul]
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_linear_product {D : ℕ} (X Y : Ω → Fin D → ℝ)
     (hX : ∀ i, MemLp (fun ω => X ω i) 2)
     (hY : ∀ i, MemLp (fun ω => Y ω i) 2) (μ : Fin D → ℝ) :
@@ -192,7 +196,7 @@ lemma ustat_integral_centered_linear_product {V D : ℕ}
     (ustat_centered_memLp (F p) μ (hF p)) (ustat_centered_memLp (F q) μ (hF q)) μ]
   by_cases hpq : p = q
   · subst q
-    simp only [if_pos rfl, dotProduct, Matrix.mulVec, Finset.mul_sum]
+    simp only [dotProduct, Matrix.mulVec, Finset.mul_sum]
     apply Finset.sum_congr rfl
     intro i hi
     apply Finset.sum_congr rfl
@@ -204,8 +208,9 @@ lemma ustat_integral_centered_linear_product {V D : ℕ}
   · have hzero : ∀ i j : Fin D,
         ∫ ω, (F p ω i - μ i) * (F q ω j - μ j) = 0 := fun i j =>
       ustat_integral_centered_product_of_ne F hF hind hid p0 p q hpq i j
-    simp only [if_neg hpq, Pi.sub_apply, hzero, zero_mul, Finset.sum_const_zero]
+    simp only [ite_eq_right hpq, Pi.sub_apply, hzero, zero_mul, Finset.sum_const_zero]
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_indep_dotProduct_sq {D : ℕ} (X Y : Ω → Fin D → ℝ)
     (hX : ∀ i, MemLp (fun ω => X ω i) 2)
     (hY : ∀ i, MemLp (fun ω => Y ω i) 2) (hind : IndepFun X Y) :
@@ -257,6 +262,7 @@ lemma ustat_integral_centered_kernel_sq {V D : ℕ} (F : Fin V → Ω → Fin D 
     ustat_covariance_identDistrib (F q) (F p0) μ (hid q p0) i j]
   rfl
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_indep_mul_memLp (X Y : Ω → ℝ) (hX : MemLp X 2) (hY : MemLp Y 2)
     (hind : IndepFun X Y) : MemLp (fun ω => X ω * Y ω) 2 := by
   apply (memLp_two_iff_integrable_sq
@@ -267,6 +273,7 @@ lemma ustat_indep_mul_memLp (X Y : Ω → ℝ) (hX : MemLp X 2) (hY : MemLp Y 2)
   change Integrable (fun ω => (X ω * Y ω) ^ 2)
   simpa only [mul_pow] using hs
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_coordinate_pair_memLp {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
     (p q : Fin V) (hpq : p ≠ q) (i j : Fin D) :
@@ -274,16 +281,19 @@ lemma ustat_coordinate_pair_memLp {V D : ℕ} (e : Fin V → Ω → Fin D → �
   ustat_indep_mul_memLp _ _ (he p i) (he q j)
     ((hind.indepFun hpq).comp (measurable_pi_apply i) (measurable_pi_apply j))
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_linear_memLp {D : ℕ} (X : Ω → Fin D → ℝ)
     (hX : ∀ i, MemLp (fun ω => X ω i) 2) (μ : Fin D → ℝ) :
     MemLp (fun ω => X ω ⬝ᵥ μ) 2 :=
-  memLp_finsetSum _ (fun i hi => (hX i).mul_const (μ i))
+  memLp_finsetSum _ (fun i _ => (hX i).mul_const (μ i))
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_kernel_memLp {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
     (p q : Fin V) (hpq : p ≠ q) : MemLp (fun ω => e p ω ⬝ᵥ e q ω) 2 :=
-  memLp_finsetSum _ (fun i hi => ustat_coordinate_pair_memLp e he hind p q hpq i i)
+  memLp_finsetSum _ (fun i _ => ustat_coordinate_pair_memLp e he hind p q hpq i i)
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_sum_mul {ι κ : Type*} [Fintype ι] [Fintype κ]
     (X : ι → Ω → ℝ) (Y : κ → Ω → ℝ)
     (hXY : ∀ i j, Integrable (fun ω => X i ω * Y j ω)) :
@@ -294,6 +304,7 @@ lemma ustat_integral_sum_mul {ι κ : Type*} [Fintype ι] [Fintype κ]
   intro i hi
   exact integral_finsetSum _ (fun j hj => hXY i j)
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_singleton_mul {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
     (hmean : ∀ p i, ∫ ω, e p ω i = 0) (t : Fin V) (A : Finset (Fin V))
@@ -319,6 +330,7 @@ lemma ustat_integral_singleton_mul {V D : ℕ} (e : Fin V → Ω → Fin D → �
   rw [hsplit.integral_fun_mul_eq_mul_integral (he t i).aestronglyMeasurable hg',
     hmean t i, zero_mul]
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_triple_of_unique {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
     (hmean : ∀ p i, ∫ ω, e p ω i = 0) (t a b : Fin V)
@@ -335,6 +347,7 @@ lemma ustat_integral_triple_of_unique {V D : ℕ} (e : Fin V → Ω → Fin D �
   exact ustat_integral_singleton_mul e he hind hmean t A (by simp [A, hta, htb]) i
     (fun x => x a' j * x b' k) (ha'.mul hb')
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_quad_of_unique {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
     (hmean : ∀ p i, ∫ ω, e p ω i = 0) (t a b c : Fin V)
@@ -354,6 +367,7 @@ lemma ustat_integral_quad_of_unique {V D : ℕ} (e : Fin V → Ω → Fin D → 
   exact ustat_integral_singleton_mul e he hind hmean t A (by simp [A, hta, htb, htc]) i
     (fun x => x a' j * x b' k * x c' l) ((ha'.mul hb').mul hc')
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_linear_kernel {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
     (hmean : ∀ p i, ∫ ω, e p ω i = 0) (μ : Fin D → ℝ)
@@ -392,6 +406,7 @@ lemma ustat_integral_linear_kernel {V D : ℕ} (e : Fin V → Ω → Fin D → �
       ring
     _ = 0 := by rw [hzero, zero_mul]
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_kernel_unmatched {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
     (hmean : ∀ p i, ∫ ω, e p ω i = 0) (p q r s : Fin V)
@@ -434,6 +449,7 @@ lemma ustat_integral_kernel_unmatched {V D : ℕ} (e : Fin V → Ω → Fin D �
         _ = 0 := ustat_integral_quad_of_unique e he hind hmean p q r s
           hpq hpr hps i i j j
 
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
 lemma ustat_integral_sq_add (X Y : Ω → ℝ) (hX : MemLp X 2) (hY : MemLp Y 2)
     (a b : ℝ) :
     ∫ ω, (a * X ω + b * Y ω) ^ 2
@@ -470,9 +486,9 @@ lemma ustat_matching_sum {V : ℕ} (T : ℝ) :
         = if a.1 = a.2 then 0 else 2 * T := by
     intro a
     by_cases ha : a.1 = a.2
-    · simp only [if_pos ha, Finset.sum_const_zero]
-    · simp only [if_neg ha, Finset.sum_add_distrib, Finset.sum_ite_eq',
-        Finset.mem_univ, if_true]
+    · simp only [ite_eq_left ha, Finset.sum_const_zero]
+    · simp only [ite_eq_right ha, Finset.sum_add_distrib, Finset.sum_ite_eq',
+        Finset.mem_univ, ite_true]
       ring
   simp_rw [hinner]
   rw [Fintype.sum_prod_type, ustat_sum_offDiag_left]
@@ -506,9 +522,9 @@ theorem ustat_variance :
   have hK : ∀ a, MemLp (K a) 2 := by
     intro a
     by_cases ha : a.1 = a.2
-    · simpa only [K, if_pos ha] using
+    · simpa only [K, ite_eq_left ha] using
         (memLp_const (0 : ℝ) : MemLp (fun _ : Ω => (0 : ℝ)) 2)
-    · simpa only [K, if_neg ha] using ustat_kernel_memLp e he hinde a.1 a.2 ha
+    · simpa only [K, ite_eq_right ha] using ustat_kernel_memLp e he hinde a.1 a.2 ha
   have hX : MemLp X 2 := memLp_finsetSum _ (fun p hp => hH p)
   have hY : MemLp Y 2 := memLp_finsetSum _ (fun a ha => hK a)
   have hHH : ∀ p q, ∫ ω, H p ω * H q ω
@@ -519,13 +535,13 @@ theorem ustat_variance :
     simp only [pow_two]
     rw [ustat_integral_sum_mul H H (fun p q => (hH p).integrable_mul (hH q))]
     simp_rw [hHH]
-    simp only [Finset.sum_ite_eq, Finset.mem_univ, if_true, Finset.sum_const,
+    simp only [Finset.sum_ite_eq, Finset.mem_univ, ite_true, Finset.sum_const,
       Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   have hHK : ∀ p a, ∫ ω, H p ω * K a ω = 0 := by
     intro p a
     by_cases ha : a.1 = a.2
-    · simp only [K, if_pos ha, mul_zero, integral_zero]
-    · simp only [H, K, if_neg ha]
+    · simp only [K, ite_eq_left ha, mul_zero, integral_zero]
+    · simp only [H, K, ite_eq_right ha]
       exact ustat_integral_linear_kernel e he hinde hmean μ p a.1 a.2 ha
   have hXY : ∫ ω, X ω * Y ω = 0 := by
     change (∫ ω, (∑ p, H p ω) * (∑ a, K a ω)) = 0
@@ -539,26 +555,26 @@ theorem ustat_variance :
           + (if b = (a.2, a.1) then (S * S).trace else 0) := by
     intro a b
     by_cases ha : a.1 = a.2
-    · simp only [K, if_pos ha, zero_mul, integral_zero]
-    · simp only [K, if_neg ha]
+    · simp only [K, ite_eq_left ha, zero_mul, integral_zero]
+    · simp only [K, ite_eq_right ha]
       by_cases hba : b = a
       · subst b
         have hswap : a ≠ (a.2, a.1) := fun h => ha (congrArg Prod.fst h)
-        simp only [if_neg ha, if_neg hswap, if_true, add_zero]
+        simp only [ite_eq_right ha, ite_eq_right hswap, ite_true, add_zero]
         simpa only [pow_two] using hsq a.1 a.2 ha
       · by_cases hbs : b = (a.2, a.1)
         · subst b
           have hswap : (a.2, a.1) ≠ a := fun h => ha (congrArg Prod.fst h).symm
           have harev : a.2 ≠ a.1 := fun h => ha h.symm
-          simp only [if_neg harev, if_neg hswap, if_true, zero_add]
+          simp only [ite_eq_right harev, ite_eq_right hswap, ite_true, zero_add]
           have hcomm : ∀ ω, e a.2 ω ⬝ᵥ e a.1 ω = e a.1 ω ⬝ᵥ e a.2 ω :=
             fun ω => dotProduct_comm _ _
           simp_rw [hcomm]
           simpa only [pow_two] using hsq a.1 a.2 ha
-        · rw [if_neg hba, if_neg hbs, add_zero]
+        · rw [ite_eq_right hba, ite_eq_right hbs, add_zero]
           by_cases hb : b.1 = b.2
-          · simp only [K, if_pos hb, mul_zero, integral_zero]
-          · simp only [K, if_neg ha, if_neg hb]
+          · simp only [ite_eq_left hb, mul_zero, integral_zero]
+          · simp only [ite_eq_right hb]
             apply ustat_integral_kernel_unmatched e he hinde hmean a.1 a.2 b.1 b.2 ha hb
             · intro h
               exact hba (Prod.ext h.1.symm h.2.symm)

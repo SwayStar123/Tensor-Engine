@@ -19,8 +19,8 @@ private lemma ustat_offDiagonal_sum {V : ℕ} (g : Fin V → Fin V → ℝ) :
       apply Finset.sum_congr rfl
       intro q hq
       by_cases hpq : p = q
-      · simp only [if_pos hpq, sub_self]
-      · simp only [if_neg hpq, sub_zero]
+      · simp only [ite_eq_left hpq, sub_self]
+      · simp only [ite_eq_right hpq, sub_zero]
     _ = _ := by
       simp only [Finset.sum_sub_distrib, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
 
@@ -76,15 +76,15 @@ theorem ustat_unbiased :
     have hint (p q : Fin V) :
         Integrable (fun ω => if p = q then (0 : ℝ) else F p ω ⬝ᵥ F q ω) := by
       by_cases hpq : p = q
-      · simp only [if_pos hpq]
+      · simp only [ite_eq_left hpq]
         exact integrable_const (0 : ℝ)
-      · simpa only [if_neg hpq] using ustat_integrable_dot F hL2 p q
+      · simpa only [ite_eq_right hpq] using ustat_integrable_dot F hL2 p q
     have hpair (p q : Fin V) :
         (∫ ω, if p = q then (0 : ℝ) else F p ω ⬝ᵥ F q ω)
           = if p = q then 0 else ∑ i, (∫ ω, F p0 ω i) ^ 2 := by
       by_cases hpq : p = q
-      · simp only [if_pos hpq, integral_zero]
-      · simpa only [if_neg hpq] using ustat_integral_dot F hL2 hind hid p0 p q hpq
+      · simp only [ite_eq_left hpq, integral_zero]
+      · simpa only [ite_eq_right hpq] using ustat_integral_dot F hL2 hind hid p0 p q hpq
     calc
       _ = ((V : ℝ) * (V - 1))⁻¹ * ∑ p, ∑ q,
           (∫ ω, if p = q then (0 : ℝ) else F p ω ⬝ᵥ F q ω) := by

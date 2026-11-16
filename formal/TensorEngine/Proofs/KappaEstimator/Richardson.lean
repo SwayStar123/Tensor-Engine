@@ -116,7 +116,9 @@ theorem richardson_step_bound :
         dsimp [g]
         rw [pow_succ]
         ring
-  have hf0 : f 0 = -x 0 / 4 := by norm_num [f] <;> ring
+  have hf0 : f 0 = -x 0 / 4 := by
+    norm_num [f]
+    ring
   have hg0 : g 0 = 0 := by norm_num [g]
   have hhead : T = -x 0 / 4 + ∑' j, f (j + 1) := by
     rw [hT, hf.tsum_eq_zero_add, hf0]
@@ -166,14 +168,17 @@ theorem particle_bias_weights :
     have hhalf : V / 2 ≠ 0 := by positivity
     dsimp only [κN]
     constructor
-    · field_simp [hV0, hdouble, hhalf] <;> ring
-    · field_simp [hV0, hdouble, hhalf] <;> ring
+    · field_simp [hV0, hdouble, hhalf]
+      ring
+    · field_simp [hV0, hdouble, hhalf]
+      ring
   constructor
   · intro j V hV
     have hVj : V ^ j ≠ 0 := pow_ne_zero j (ne_of_gt hV)
     have htwo : (2 : ℝ) ^ j ≠ 0 := pow_ne_zero j (by norm_num)
     rw [mul_pow, div_pow]
-    field_simp [hVj, htwo] <;> ring
+    field_simp [hVj, htwo]
+    ring
   norm_num
 
 end KappaEstimator

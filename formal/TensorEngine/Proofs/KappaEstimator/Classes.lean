@@ -25,9 +25,9 @@ lemma class_residual_dot {K : ℕ} (hK : 0 < K) (c d : Fin K) :
     one_mul, mul_one, huu]
   by_cases hcd : c = d
   · subst d
-    simp only [Pi.sub_apply, Pi.single_apply, eq_self_iff_true, ite_true]
+    simp only [Pi.sub_apply, Pi.single_apply, ite_true]
     ring
-  · simp only [Pi.sub_apply, Pi.single_apply, if_neg hcd, if_neg (Ne.symm hcd)]
+  · simp only [Pi.sub_apply, Pi.single_apply, ite_eq_right hcd, ite_eq_right (Ne.symm hcd)]
     ring
 
 lemma class_label_moments {K : ℕ} {π : Fin K → ℝ} (hπ : ∑ c, π c = 1) (t : ℝ) :
@@ -100,7 +100,7 @@ theorem limit_readout_class_identities :
       rw [hr]
       by_cases hij : i = j
       · subst j
-        simp only [eq_self_iff_true, ite_true]
+        simp only [ite_true]
       · have hne : cls i ≠ cls j := fun h => hij (hcls h)
         simp only [hne, hij, ite_false]
     refine ⟨?_, ?_, ?_⟩
@@ -136,7 +136,7 @@ theorem iid_label_integration :
     let u : Fin K → ℝ := fun _ => (K : ℝ)⁻¹
     let r0 : Fin K → Fin K → ℝ := fun y => u - Pi.single y 1
     let H0 : Matrix (Fin K) (Fin K) ℝ := Matrix.diagonal u - Matrix.vecMulVec u u
-    let P : (n : ℕ) → (Fin n → Fin K) → ℝ := fun n y => ∏ i, π (y i)
+    let P : (n : ℕ) → (Fin n → Fin K) → ℝ := fun _ y => ∏ i, π (y i)
     (∑ c, ∑ d, π c * π d * (r0 c ⬝ᵥ r0 d) = ∑ c, π c ^ 2 - (K : ℝ)⁻¹ ∧
       ∑ c, π c * (r0 c ⬝ᵥ r0 c) = 1 - (K : ℝ)⁻¹) ∧
     ∀ (lam : ℝ) (k : Matrix (Fin NH) (Fin NT) ℝ) (q : Fin NT → ℝ) (v : Fin NH → ℝ),
@@ -153,7 +153,7 @@ theorem iid_label_integration :
   obtain ⟨_, _, _, _, hab⟩ := limit_readout_class_identities hK
   obtain ⟨hmean, hdiag⟩ := class_label_moments hπ (K : ℝ)⁻¹
   refine ⟨?_, ?_⟩
-  · simpa only [hr, eq_self_iff_true, ite_true] using And.intro hmean hdiag
+  · simpa only [hr, ite_true] using And.intro hmean hdiag
   · intro lam k q v fdot
     have ha : ∀ (yH : Fin NH → Fin K) (yT : Fin NT → Fin K),
         -(∑ a, v a * (r0 (yH a) ⬝ᵥ fdot yT a))
@@ -189,10 +189,10 @@ theorem iid_label_integration :
       intro i j
       by_cases hij : i = j
       · subst j
-        simp only [eq_self_iff_true, ite_true]
+        simp only [ite_true]
         exact (KappaKernel.iidE_coord hπ i (fun _ => 1 - (K : ℝ)⁻¹)).trans hdiag
       · rw [iidE_two_coords hπ hij
-          (fun c d => (if c = d then 1 else 0) - (K : ℝ)⁻¹), if_neg hij]
+          (fun c d => (if c = d then 1 else 0) - (K : ℝ)⁻¹), ite_eq_right hij]
         exact hmean
     constructor
     · calc
