@@ -2481,7 +2481,7 @@ class Kronecker(Transform):
         vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
         (`step_constants.spectral_response`). Taken at eps = 0, an upper bound: the damping added to L and R only lowers
         the gain and size. `eps`'s exponents keep eps / s_j^2 = O(1) (sized at the run's smallest gradient,
-        `solve.eps_sizes`); a step still eps-damped by a deficit (`EPS_DAMPED_ONSET`) is loose by deficit^(2 (e_left +
+        `solve.size_eps`); a step still eps-damped by a deficit (`EPS_DAMPED_ONSET`) is loose by deficit^(2 (e_left +
         e_right)) ((eps / s_j^2)^(e_left + e_right)). Unexecuted blocks have no such first step."""
         if self.block is not None:
             raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")

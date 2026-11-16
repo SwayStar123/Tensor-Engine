@@ -63,7 +63,7 @@ by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width dem
 fixed-rank gate Adam's ε leaves lazy in the limit (open). Fixed-rank keys' erasure horizon is r/h, not dk/h, but
 that explains neither miss (the control does not erase; KDA's dk is fixed). Trained delta-rule memory is read aligned only as a stated
 upper bound over a growing memory (P53). A tied head's n^-1 in
-fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.eps_sizes`). Trained
+fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Trained
 delta-rule memory is read aligned only as a stated upper bound over a growing memory (P53). A tied head's n^-1 in
 the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A

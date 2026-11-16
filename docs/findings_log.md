@@ -20,7 +20,7 @@ coefficient is wrong; stated in `effective memory`. Both misses remain open.
 
 Each damped step's ε is now sized at the smallest gradient of its run: both gradient scales (the init scale is the
 fixed point where trained alignment never builds), its row slices' where ε is per row block, and each step of the
-undamped onset recurrence, aligned and not (`solve.eps_sizes`). With every ε at or below each reading, the damped
+undamped onset recurrence, aligned and not (`solve.size_eps`). With every ε at or below each reading, the damped
 recurrence is the undamped one, so no step is damped. ε is a function of the gradient's entry scale for every damped
 transform, so Adam, Muon, Shampoo, SOAP and Adafactor move together. KDA's f_down / f_up ε fall n^-1/2 below the
 trained gradient and every limit row agrees over three steps; ε re-sized at the trained gradient brings the decay

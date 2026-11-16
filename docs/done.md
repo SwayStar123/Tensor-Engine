@@ -1,6 +1,6 @@
 # Done
 - **ε at the run's smallest gradient (2026-11-15).** Each damped step's ε is sized at the smallest gradient of its run
-  (both gradient scales, its row slices', each step of the onset recurrence: `solve.eps_sizes`), so it damps no step;
+  (both gradient scales, its row slices', each step of the onset recurrence: `solve.size_eps`), so it damps no step;
   every damped optimizer at once (ε is a function of the gradient's entry scale). KDA's decay path agrees with the TP
   limit at every step (`test_delta_mixers_gate.py`); `eps-damped onset` is stated only where a reading is refused or
   zero, or a falling step keeps ε at its sizing gradient.

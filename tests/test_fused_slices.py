@@ -674,7 +674,7 @@ def stated_sets(d) -> dict[str, bool]:
 @pytest.mark.parametrize("slicing", ["chunk", "unbind"])
 def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
     """Adam's eps is per entry: a fused q / k / v step's eps sits at its smallest slice reading at either gradient scale
-    (`solve.eps_sizes`), as each separate projection's sits at its own smallest reading: neither model states an
+    (`solve.size_eps`), as each separate projection's sits at its own smallest reading: neither model states an
     eps-damped onset (the stated sets agree, embedding, head and norms included)."""
     separate = derived(lambda w: Attention(w, "separate", separate_bias=slicing == "unbind"))[1]
     fused = derived(lambda w: Attention(w, slicing))[1]
@@ -725,6 +725,29 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, p
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
     assert d.params["W_ab"].eps_gradient.le(low) is per_slice
     assert EPS_DAMPED_ONSET not in d.param_stated.get("W_ab", ())
+
+
+def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
+    """The whole parameter's recurrence reads the max over its slices: a per-entry eps also reads each slice's
+    gradient at every step of the split graph's recurrence (`parts.slice_steps`). It sits at or below each, and a slice
+    step planted below every other reading lowers it there (read, not merely bounded)."""
+    d = derive_for(bottlenecked_halves(), ADAM)
+    steps = parts.slice_steps(d, ADAM)["W_ab"]
+    assert steps and all(d.params["W_ab"].eps_gradient.le(g) for g in steps)
+    low = d.params["W_ab"].eps_gradient - Mono.of(width=1)
+    real = parts.slice_steps
+    monkeypatch.setattr(parts, "slice_steps", lambda *args: {n: [*g, low] for n, g in real(*args).items()})
+    planted = derive_for(bottlenecked_halves(), ADAM)
+    assert planted.params["W_ab"].eps_gradient == low and EPS_DAMPED_ONSET not in planted.param_stated["W_ab"]
+
+
+def test_a_refused_slice_steps_reading_states_the_fused_step(monkeypatch):
+    def refused(*args):
+        raise DerivationError("planted refusal")
+
+    monkeypatch.setattr(parts, "slice_steps", refused)
+    d = derive_for(bottlenecked_halves(), ADAM)
+    assert EPS_DAMPED_ONSET in d.param_stated["W_ab"]
 
 
 class DetachedValue(Attention):

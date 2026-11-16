@@ -71,16 +71,16 @@ def stated(d) -> set[str]:
 
 
 def smallest_readings(d, opt) -> dict:
-    """Each damped parameter's smallest gradient of its run, read apart from `solve.eps_readings`: both gradient scales
-    (the other one evaluated at ``d``'s rules) and each step of the undamped onset recurrence, aligned and not (no
-    fused slices here)."""
+    """Each parameter with an eps: its smallest gradient of its run, read apart from `solve.eps_readings`: both gradient
+    scales (the other one evaluated at ``d``'s rules) and each step of the undamped onset recurrence, aligned and not
+    (no fused slices here). The recurrence is `onset.orders`' memoised on ``d``, the one the engine read."""
     scale = GradientScale.INIT if d.assumptions.gradient_scale is GradientScale.TRAINING else GradientScale.TRAINING
     other = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
     run = orders(d, opt, damping=False)
     return {n: mono_min([r.grad, other.params[n].grad,
                          *(step[n] for step in (*run.grad, *run.unaligned_grad) if step[n] is not None)])
             for n, r in d.params.items()
-            if r.mu is not None and opt.below_damping_degree(r.param, r.geometry) is not None}
+            if r.mu is not None and opt.eps(r, ONE) is not None}
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
@@ -88,7 +88,7 @@ def test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules(opt):
     """f_down's input change is built through f_down^T (share 1: the cut removes nothing a weight reads along width),
     so f_down's rule is the readout W_out's (muP's n^-1 init) and f_up's the input layer W_in's. Both steps' init
     gradients are below their trained ones by n^-1/2: under SGD an issue (`peak_sized_step`); under Adam their eps sits
-    at those smaller readings (`solve.eps_sizes`), so their eps alone differs from the matched layers' and nothing is
+    at those smaller readings (`solve.size_eps`), so their eps alone differs from the matched layers' and nothing is
     stated."""
     d = derived(True, opt)
     assert d.unresolved == []
@@ -127,7 +127,7 @@ def owner(graph: Graph, name: str) -> str:
 
 @pytest.mark.parametrize("channel", [True, False], ids=["kda", "gdn"])
 def test_every_row_of_the_limit_agrees_under_the_engines_rules(channel):
-    """Adam's eps sized at each parameter's smallest reading (`solve.eps_sizes`) damps no step: every real row of the
+    """Adam's eps sized at each parameter's smallest reading (`solve.size_eps`) damps no step: every real row of the
     limit agrees over three steps, KDA's fixed-rank decay path included."""
     assert real(engine_rows(channel, ADAM)) == []
 
@@ -135,7 +135,7 @@ def test_every_row_of_the_limit_agrees_under_the_engines_rules(channel):
 @cache
 def training_sized_rows(channel: bool) -> list:
     """The limit's real rows with each Adam eps re-sized at its training-scale gradient (the sizing before
-    `solve.eps_sizes`), the rest of the engine's rules kept."""
+    `solve.size_eps`), the rest of the engine's rules kept."""
     d = derived(channel, ADAM)
     rules = parameterize(d, ADAM)
     resized = {n: replace(rule, eps=ADAM.eps(replace(d.params[n], eps_gradient=None), rule.multiplier))

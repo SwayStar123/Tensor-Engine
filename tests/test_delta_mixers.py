@@ -135,9 +135,14 @@ def test_gdn_decay_gate_takes_the_rule_of_a_hidden_linear_growing_in_both_dims(g
 
 
 def test_kda_decay_bottleneck_takes_the_rules_of_the_readout_and_the_input_embedding(kda):
-    rules = kda[3]
-    assert coefficients(rules["block.mixer.f_down.weight"]) == coefficients(rules["out.weight"])
-    assert coefficients(rules["block.mixer.f_up.weight"]) == coefficients(rules["tok.weight"])
+    """Every coefficient but eps: the bottleneck's eps sits at its smaller init-scale reading (`solve.size_eps`)."""
+    derivation, rules = kda[2], kda[3]
+    bare = {name: replace(rule, eps=None) for name, rule in rules.items()}
+    assert coefficients(bare["block.mixer.f_down.weight"]) == coefficients(bare["out.weight"])
+    assert coefficients(bare["block.mixer.f_up.weight"]) == coefficients(bare["tok.weight"])
+    for name in ("block.mixer.f_down.weight", "block.mixer.f_up.weight"):
+        r = derivation.params[name]
+        assert rules[name].eps == rules[name].multiplier + r.eps_gradient and r.eps_gradient.strictly_below(r.grad)
 
 
 # Seeds powering every check at the release level (`gate` lists none underpowered); widths 16, 32, 64.

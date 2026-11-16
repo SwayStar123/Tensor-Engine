@@ -621,10 +621,11 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: 
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
     damped = optimizer.below_damping_degree(param, geometry)
-    # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity
-    if eps_at is not None and damped is not None and not eps_at.le(g):
-        return mu + (g - g.max(eps_at)) * damped
     sized_by = training.max(at_init) if optimizer.sized_by_peak(param, geometry) else training     # `step_gradient`
+    # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity,
+    # continuous with the undamped step there
+    if eps_at is not None and damped is not None and not eps_at.le(g):
+        return mu + (g.max(eps_at) - sized_by) * degree + (g - g.max(eps_at)) * damped
     return mu + (g - sized_by) * degree
 
 
@@ -641,7 +642,8 @@ def _eps_at(derivation, optimizer, p: str, geometry, training: Mono, damping: bo
 
 def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether each eps ``damping`` reads sits at or below every gradient it meets in the undamped recurrence ``free``
-    (aligned and unaligned): then step by step the damped recurrence reads ``free``'s states, so it is ``free``."""
+    (aligned and unaligned): then step by step the damped recurrence reads ``free``'s states, so it is ``free``. Its
+    ``steady["grad"]`` is `_start`'s training reading, the one `_recurrence` sizes its eps by."""
     if free.unaligned_grad is None:
         return False
     geometry = param_geometry(derivation.graph)
@@ -750,18 +752,31 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`); memoised on the derivation (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
             derivation.evaluated_factors, optimizer, reading)
-    key = (*map(id, read), damping)
-    if key not in derivation.orders_memo:
-        try:
-            free = orders(derivation, optimizer, False, reading) if damping else None
-        except DerivationError:
-            free = None
-        if free is not None and _damps_nothing(derivation, optimizer, free):
-            derivation.orders_memo[key] = read, free
-            return free
-        with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
-            derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
-    return derivation.orders_memo[key][1]
+    key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping)), derivation.orders_memo
+    if key not in memo:
+        free = None
+        if damping:     # the undamped recurrence, as memoised if read already (not memoised here)
+            free_key = (*map(id, read), False, _eps_key(derivation, optimizer, False))
+            try:
+                free = memo[free_key][1] if free_key in memo else _scoped(derivation, optimizer, False, reading)
+            except DerivationError:
+                free = None
+        damped = free is None or not _damps_nothing(derivation, optimizer, free)
+        memo[key] = read, (_scoped(derivation, optimizer, damping, reading) if damped else free)
+    return memo[key][1]
+
+
+def _eps_key(derivation, optimizer, damping: bool) -> tuple:
+    """The eps sizes the recurrence reads (`_eps_at`), which `solve.size_eps` mutates: part of `orders`' memo key."""
+    return tuple((p, r.eps_gradient or r.grad) for p, r in derivation.params.items()
+                 if r.mu is not None and r.grad is not None
+                 and optimizer.below_damping_degree(r.param, r.geometry) is not None
+                 and (damping or optimizer.noise_powers(r.param, r.geometry)[0] < 0))
+
+
+def _scoped(derivation, optimizer, damping: bool, reading) -> Orders:
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+        return _orders(derivation, optimizer, damping, reading)
 
 
 def _orders(derivation, optimizer, damping: bool, reading) -> Orders:

@@ -12,7 +12,7 @@ from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCEL
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
-from tensor_engine.onset import orders, untrained
+from tensor_engine.onset import _step_order, orders, untrained
 from tensor_engine.provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
@@ -43,7 +43,7 @@ def test_retained_attention_gradient_damps_the_first_step_only():
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step(optimizer):
-    """A damped step's eps sits at its run's smallest gradient (`solve.eps_sizes`), here the retained one: no step is
+    """A damped step's eps sits at its run's smallest gradient (`solve.size_eps`), here the retained one: no step is
     damped."""
     r = _report(attention_graph(scale_heads=False), optimizer)
     assert r.damped == {}
@@ -105,8 +105,26 @@ def test_below_damping_homogeneity_composes(optimizer, degree):
     manifold = optimizer.manifold_for(w_q, param_geometry(graph)["W_q"])
     has_damping_rule = transform.eps(Mono.of(gradient=1), ONE, ONE) is not None
     assert derived == (degree if has_damping_rule and (manifold is None or manifold.step == "raw") else None)
-    # an eps sits at its run's smallest gradient (`solve.eps_sizes`): only an undamped step growing with it falls short
+    # an eps sits at its run's smallest gradient (`solve.size_eps`): only an undamped step growing with it falls short
     assert ("W_q" in _report(graph, optimizer).damped) is (derived is None and bool(degree))
+
+
+def test_a_growing_damped_step_is_continuous_at_its_eps():
+    """A step growing with the gradient (Kronecker powers 1/8: degree 1/2) whose eps sits below its sizing gradient
+    (`onset._step_order`): at the eps its damped and undamped orders meet; below it the step falls at the below-damping
+    degree from there, not from the sizing gradient."""
+    optimizer = Chain(Kronecker(0.125, 0.125))
+    graph = attention_graph(scale_heads=False)
+    p, geometry = graph.params["W_q"], param_geometry(graph)["W_q"]
+    degree, damped = optimizer.noise_powers(p, geometry)[0], optimizer.below_damping_degree(p, geometry)
+    assert 0 < degree != damped
+    mu, training, eps_at = Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=Fraction(-3, 2))
+
+    def step(g, at):
+        return _step_order(optimizer, p, geometry, mu, g, training, training, at)
+    assert step(eps_at, eps_at) == step(eps_at, None)
+    g = Mono.of(width=-2)
+    assert step(g, eps_at) == step(eps_at, None) + (g - eps_at) * damped
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, LION, ADAFACTOR, ADAM_MINI, MUON, SHAMPOO, SOAP, Chain(UnitRMS()),
@@ -226,7 +244,7 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
 @pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
 def test_qk_norm_gains_take_the_full_first_step(tied):
     """Their init gradient sums independent heads (measured r^-0.49 untied; tied, a Stein term through ln_f gives r^0
-    that the INIT reading misses: todo item 5, findings 2026-10-25): eps sized at it (`solve.eps_sizes`) damps
+    that the INIT reading misses: todo item 5, findings 2026-10-25): eps sized at it (`solve.size_eps`) damps
     neither."""
     r = _report(deep_transformer(tied=tied), ADAM)
     assert r.damped == {}

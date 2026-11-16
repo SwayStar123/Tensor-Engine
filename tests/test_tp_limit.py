@@ -4,6 +4,7 @@ import copy
 import functools
 import inspect
 import math
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -345,32 +346,31 @@ def _moments(d):
 
 @pytest.mark.slow
 def test_unit_scores_retained_gradient_changes_adam_damping_regime():
-    """A lower-order gradient is eps-dominated asymptotically, independently of epsilon's coefficient."""
+    """The retained init gradients are below the trained ones: eps sized at them (`solve.size_eps`) damps no step and
+    each lowered parameter's first update agrees with the limit, whatever eps's coefficient. Negative control: eps
+    re-sized at the trained gradient eps-dominates that step, short by the gap, independently of the coefficient."""
     g = unit(lambda: attention_graph(scale_heads=False), "scores")()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
+    trained = {n: replace(rule, eps=ADAM.eps(replace(d.params[n], eps_gradient=None), rule.multiplier))
+               for n, rule in rules.items() if rule.eps is not None}
+    lowered = [n for n, r in d.params.items() if r.eps_gradient is not None and r.eps_gradient != r.grad]
+    assert lowered
     gen = torch.Generator().manual_seed(0)
     tokens = torch.randint(0, 16, (2, 4), generator=gen)
     targets = torch.randint(0, 16, (2, 4), generator=gen)
 
-    def rows(eps):
-        result = compare(g, d, rules, ADAM, TF_BASE, tokens, targets, 2, base_lr=0.02, base_eps=eps,
+    def rows(eps, with_rules):
+        result = compare(g, d, with_rules, ADAM, TF_BASE, tokens, targets, 2, base_lr=0.02, base_eps=eps,
                          virtual=16, sample=64)
         return {(r.quantity, r.name, r.step): r for r in result}
 
-    below, above = rows(1e-12), rows(1.0)
-    expected = {
-        ("update", "W_k", 1): (Fraction(-3, 2), Fraction(-2)),
-        ("update", "W_q", 1): (Fraction(-3, 2), Fraction(-2)),
-        ("update", "embed", 1): (Fraction(-1, 2), Fraction(-1)),
-        ("update", "ln_attn", 1): (Fraction(-1, 2), Fraction(-1)),
-    }
-    for key, (engine, damped) in expected.items():
-        assert (below[key].engine, below[key].tp) == (engine, damped), key
-        assert (above[key].engine, above[key].tp) == (engine, damped), key
-        next_key = (*key[:2], 2)
-        assert (above[next_key].engine, above[next_key].tp, above[next_key].verdict) == (
-            engine, engine, "agree"), next_key
+    for eps in (1e-12, 1.0):
+        own, sized_at_training = rows(eps, rules), rows(eps, rules | trained)
+        for name in lowered:
+            key, gap = ("update", name, 1), width_exp(d.params[name].grad - d.params[name].eps_gradient)
+            assert own[key].engine == own[key].tp, key
+            assert sized_at_training[key].tp == sized_at_training[key].engine - gap, key
 
 
 def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
@@ -687,7 +687,7 @@ def test_tied_head_logits_are_order_one_at_init(monkeypatch):
     the entries' |T| / z spans 0.51-1.79 over seeds 0-7 (all rows agree at each); the mean over the 8 entries of a
     gain's stronger layer is 1.13-1.44 (seed 0: 1.32 k_norm, 1.30 q_norm), so detection needs no lucky entry: asserted
     as that mean >= 1. `compare` checks the steady update order only: the engine's first step (`damping`, eps sized
-    at the gains' smallest reading, `solve.eps_sizes`) is full in both, as the limit has it, asserted here
+    at the gains' smallest reading, `solve.size_eps`) is full in both, as the limit has it, asserted here
     (test_damping's `test_qk_norm_gains_take_the_full_first_step`). The Stein term's tests are the order-0 ones: the
     loss seed expands over the logits' series (`LimitModel.backward`), and an untied vocabulary row's logit E_v . h (v
     not the token, E_v its own source, `LimitModel._slices`) is an r^-1/2 fluctuation, so the gains' gradient also has
@@ -825,7 +825,6 @@ def test_newton_schulz_core_runs_both_branches_of_a_flat_spectrum():
 def test_standard_parameterization_blows_up():
     """SP with Adam (fan-in init, width-independent lr): after one step the hidden features change like r^1
     and the logits grow, which the limit detects (TP4's instability of SP at a fixed lr)."""
-    from dataclasses import replace
     from tensor_engine import Mono
     g = mlp(depth=2)
     d = derive_for(g, ADAM)
