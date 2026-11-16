@@ -19,7 +19,8 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..exponents import Mono
+from ..errors import LimitRefusal
+from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
@@ -92,7 +93,7 @@ class FeatureSoftmax(Primitive):
         if layout is None or not -len(layout) <= axis < len(layout):
             raise ValueError(f"group_softmax {name}: axis {axis} outside {x.name}'s verified physical layout")
         extent = layout[axis]
-        if not isinstance(extent, Mono) or extent.powers:
+        if not is_mono(extent) or extent.powers:
             raise ValueError(f"group_softmax {name}: {x.name}'s axis {axis} ({extent}) is not a position axis of "
                              "fixed extent")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=(), axis=axis % len(layout),
@@ -201,10 +202,18 @@ class FeatureSoftmax(Primitive):
         same = mean_sum_p2(n, round(x, 3))
         return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
-        if "groups" in op.attrs:
-            raise NotImplementedError(f"{name}: grouped softmax TP requires position covariance statistics")
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
+        x, fn = xs[0], model.fn(op)
+        if x.mask is not None:
+            visible = ~x.mask.expand(x.shape)
+            counts = _in_groups(op, visible) if "groups" in op.attrs else visible.sum(-1, keepdim=True)
+            if bool((counts == 0).any()):
+                raise LimitRefusal(f"{name}: an empty masked softmax group produces NaNs in execution")
+            plain = fn
+            fn = lambda value: plain(value.masked_fill(x.mask, float("-inf")))
+        return model.smooth(fn, op, x, model.act_axes(op.output), name)
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

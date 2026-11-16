@@ -35,8 +35,7 @@ From that the module derives what the engine otherwise configures:
   parameter updates (e.g. a zero-init readout leaves the hidden layers' first update exactly zero).
 * `built_parts` / `derive_propagation`: for every contraction (a linear use with fan_in > fan_out), the SIZE of the part
   of its input's change that was built through its own weight's transpose (the Z-dot term of a product W x), which
-  gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). It
-  replaces the `delta_propagation` choice.
+  gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_SPLIT).
 
 The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks these predictions.
 """
@@ -53,9 +52,9 @@ from . import lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, mono_max
+from .exponents import ONE, Mono, is_mono, mono_max
 from .bitmask import Registry
-from .graph import Graph, Param, Tensor, along_scale
+from .graph import DENSE, Graph, Param, Tensor, along_scale
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -174,18 +173,20 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
     random matrix (`Primitive.law`), or a sum over a growing dim read independent (a `Contraction` of the output: its
-    CLT fluctuation, whose parity is the deterministic limit's); a sum over data entries only has mean zero as stated
-    (`INDEPENDENT_DATA`: no shared mean), not exactly."""
+    CLT fluctuation, whose parity is the deterministic limit's). The data's flips are not read (`mean_sources`)."""
     records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
     return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
 def mean_sources(t: Tensor, out) -> list[str]:
-    """The random sources ``t`` reads if no flip of them makes its entries odd (they may share a nonzero mean), else
-    none. A graph input's entries are uncorrelated as stated (`INDEPENDENT_DATA`)."""
-    random = sorted(out.lineage[t.name].keys() - out.inputs)
-    return random if random and not zero_mean(t.name, out) else []
+    """The sources (random ones and graph inputs) ``t``'s entries may share a nonzero mean through: none if `zero_mean`,
+    its graph inputs too unless a flip of the data makes it odd (`INDEPENDENT_DATA`, `InitProvenance.data_parity`)."""
+    if zero_mean(t.name, out):
+        return []
+    read = out.lineage[t.name].keys()
+    odd = odd_product(without_sources(out.data_parity[t.name], out.pretrained), {})
+    return sorted(read if not odd else read - out.inputs)
 
 
 def summed_terms(t: Tensor, parity: Mapping, axes, out) -> tuple[list[str], bool]:
@@ -266,6 +267,7 @@ class Contraction:
 @dataclass
 class InitProvenance:
     parity: dict[str, Parity] = field(default_factory=dict)          # tensor -> parity at init
+    data_parity: dict[str, Parity] = field(default_factory=dict)     # tensor -> parity with the data's flips too
     transposes: dict[str, set] = field(default_factory=dict)         # tensor -> W^T products it depends on
     lineage: dict[str, dict] = field(default_factory=dict)           # tensor -> the source entries it reads (`lineage`)
     contractions: list[Contraction] = field(default_factory=list)
@@ -385,7 +387,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
     local = {name: local_sources(graph, block) for name, block in streams.items()}
-    written: dict[str, tuple[dict, dict]] = {}
+    written: dict[str, tuple[dict, dict, dict]] = {}
     for sweeps in range(SWEEP_BUDGET + 1):  # monotone over pieces the graph's own fractions form: finite, but a roll
         out = _sweep(graph, written, zero, zeros)   # of the stream moves one feature per sweep
         settled = {name: _layers(block, out, local[name]) for name, block in streams.items()}
@@ -393,8 +395,8 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
             changed = {} if settled == written else {
                 name: [_changed(before, after) for before, after in zip(written[name], settled[name])]
                 for name in streams}
-            out.moving = sorted(k for parity, _ in changed.values() for k in parity)
-            out.unsettled = {name: sorted(lin) for name, (_, lin) in changed.items() if lin}
+            out.moving = sorted({k for parity, _, data in changed.values() for k in parity | data})
+            out.unsettled = {name: sorted(lin) for name, (_, lin, _) in changed.items() if lin}
             out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
@@ -450,34 +452,38 @@ def _local_free(entries: dict, local: set[str]) -> dict:
     return {k: v for k, v in entries.items() if k.removesuffix(OWN) not in local}
 
 
-def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict]:
-    """The parity and lineage the block's stream carries from its other layers: its output's, without the block's own
-    parameters."""
+def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict, dict]:
+    """The parity, lineage and data parity the block's stream carries from its other layers: its output's, without the
+    block's own parameters."""
     name = block.output.name
-    return _local_free(out.parity[name], local), _local_free(out.lineage[name], local)
+    return tuple(_local_free(d[name], local) for d in (out.parity, out.lineage, out.data_parity))
 
 
-def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset, zeros: frozenset) -> InitProvenance:
-    """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
+def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: frozenset,
+           zeros: frozenset) -> InitProvenance:
+    """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name). The data parity
+    runs the same `init_parity` rules on a shadow sweep sharing the rest of the state (its verdicts are dropped)."""
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)))
     deterministic = set(zeros)
-    par, trans, lin = out.parity, out.transposes, out.lineage
-    sweep = Sweep(out)
+    par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
+    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]))
     for t in graph.tensors.values():
         if t.producer is None:
             par[t.name], trans[t.name], lin[t.name] = Parity(), set(), lineage.source(t.name, t.dims)
+            data[t.name] = source(t.name) if _symmetric(t) else Parity()
             if grows(t.dims) and not is_lookup_input(t):    # i.i.d. data coordinates (INDEPENDENT_DATA): an LLN norm
                 out.law[t.name] = "steady"
     for op in graph.ops:
-        xs = [par[t.name] for t in op.inputs]
-        sweep.hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
-        layers_parity, layers_lineage = written.get(op.output.name, (None, {}))
-        parity = Parity.of(of(op).init_parity(op, xs, sweep))
-        par[op.output.name] = parity if layers_parity is None else par_merge(parity, layers_parity)
+        hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
+        sweep.hist, shadow.hist = hist, set(hist)
+        layers_parity, layers_lineage, layers_data = written.get(op.output.name, (None, {}, None))
+        for s, parities, layers in ((sweep, par, layers_parity), (shadow, data, layers_data)):
+            parity = Parity.of(of(op).init_parity(op, [parities[t.name] for t in op.inputs], s))
+            parities[op.output.name] = parity if layers is None else par_merge(parity, layers)
         trans[op.output.name] = sweep.hist
         law = of(op).law(op, [out.law.get(t.name) for t in op.inputs], sweep)
         if law is not None and layers_parity is None:          # a stream also holds its other layers' writes
@@ -489,6 +495,11 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
             deterministic.add(op.output.name)
     out.deterministic = frozenset(deterministic)
     return out
+
+
+def _symmetric(t: Tensor) -> bool:
+    """Whether graph input ``t``'s law is declared sign-symmetric (`INDEPENDENT_DATA`): dense data features."""
+    return t.encoding == DENSE and t.origin == "data"
 
 
 def reread_params(graph: Graph) -> frozenset:
@@ -559,8 +570,9 @@ def init_coherence(graph: Graph, init: dict | None = None) -> list[Contraction]:
 INDEPENDENT_DATA = Stated(
     "independent data coordinates",
     "operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates "
-    "(e.g. the halves of a rotation), are taken as independent, and entries of a graph input a sum reads as "
-    "uncorrelated (no shared mean) as such: a property of the data law, not derived")
+    "(e.g. the halves of a rotation), are taken as independent; a dense data input's coordinates are independent and "
+    "sign-symmetric (its law unchanged by a flip), so an odd map of it, summed, keeps mean zero (ids, fixed maps and "
+    "non-odd maps of data may share a mean and are read coherent): a property of the data law, not derived")
 
 PRETRAINED_SOURCES = Stated(
     "pretrained weights as sources",
@@ -622,7 +634,8 @@ COHERENT_AVERAGE = Stated(
     " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
     " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
-    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
+    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
+    consequence=("weighted_sum_coherent",))
 
 
 GIVEN_INPUT = Stated(
@@ -1452,7 +1465,7 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     shares = []
     for use in uses:
         x0, x1, x2 = a.share(use), b.share(use), c.share(use)
-        if not all(isinstance(x, Mono) for x in (x0, x1, x2)):
+        if not all(is_mono(x) for x in (x0, x1, x2)):
             shares.append((use, x2))
             continue
         d1, d2 = x1 - x0, x2 - x1

@@ -484,6 +484,7 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     heads onto that space only, and a residual source (unembed) is unchanged by the merge's gradient map. A graph with
     one space per name is returned as is."""
     from tensor_engine.primitives.depth_read import attnres_graph
+    from tensor_engine.errors import LimitRefusal
     from tensor_engine.tp.spaces import SPACE, split
 
     graph = attnres_graph(layers=1)
@@ -526,7 +527,7 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     g = Graph()             # a dim already named as a split one would be reused: refused
     b, taken = g.dim("b", width=1), g.dim(f"b{SPACE}2", width=1)
     g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"))
-    with pytest.raises(ValueError, match="separates a dim's name"):
+    with pytest.raises(LimitRefusal, match="separates a dim's name"):
         split(g, {"in": 4, "b": 8, f"b{SPACE}2": 8})
 
 

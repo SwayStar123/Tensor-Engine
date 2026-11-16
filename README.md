@@ -213,12 +213,15 @@ groups as standalone Python importing only torch, with each coefficient's premis
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
-The Tensor Programs infinite-width limit is a second, independent reference: `limit_reference` trains the
+The Tensor Programs infinite-width limit is a second reference: `limit_reference` trains the
 derivation's graph in the limit under its own rules and gives each row's kind per step (`kinds`: agree, real, noise,
 unresolved, onset, convention, or one of the open kinds nondegeneracy, bound, crossover and refused), the `real`
 disagreements, the `open` rows (neither confirmed nor refuted), and in `out_of_reach` every op and trained parameter
 the limit has no rule for, or whose rules read an update rank its fixed batch does not realise (full-rank Muon:
-`derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised:
+`derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised (a `LimitRefusal`; other errors propagate, and `real` raises on a
+refused reference).
+The limit shares code with the engine (`provenance`, `onset`, `roles`, claims, `parameterization.rule_for`), so there
+its comparison is a consistency check of two engine paths, not an independent derivation.
 
 ```python
 from tensor_engine import limit_reference
@@ -483,7 +486,8 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
-Status (`docs/formalization_map.md`): 218 of 1101 claims are read by the engine's rules (single source). Every claim's
+Status (`docs/formalization_map.md`): the engine's rules compute from 179 of 1106 claims (single source); 28 of those
+are credited (declared bounds, or a statement Lean finds total, covering the reading; no undischarged premise). Every claim's
 proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
 `python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 
@@ -555,7 +559,7 @@ tests, tools and experiments; an engine edit selects nearly every file (imports 
 modules together, and conftest reaches the corpus builder).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
-tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; the module cache on a
+tests run when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts instead. A clean project build takes hours; the module cache on a
 private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares
 builds module by module, and Lake itself checks each entry's input hash, so a stale entry costs a rebuild, never a
 wrong result, as long as an artifact holds what its entry says (the upload checks that, below; the cached proofs

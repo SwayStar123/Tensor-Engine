@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from . import linear as _linear
 from ..assumptions import Stated
-from .core import F, PROBABILITY, Claim  # noqa: F401
+from .core import Bounds, Claim, F, History, PROBABILITY  # noqa: F401
 
 AREA = "TrainedRules"
 LEAN_IMPORTS: tuple[str, ...] = (
@@ -86,6 +86,7 @@ _OPT_NOTES = (
 
 TRAINED_OPNORM_GAIN = Claim(
     name="trained_opnorm_gain",
+    bounds=Bounds.UPPER,
     used_by=("rules.propagation_gain ('spectral', the default): the gain of a random init matrix on an input change "
              "that may depend on the matrix in any way (backpropagation through it included); "
              "`LinLayer.TClaims` / `nodeHyp_linear_trained`"),
@@ -107,6 +108,7 @@ TRAINED_OPNORM_GAIN = Claim(
 
 TRAINED_GAUSSIAN_EVENT = Claim(
     name="trained_gaussian_event",
+    bounds=Bounds.UPPER,
     used_by="the operator-norm event of the Gaussian init matrices in `rule_model_mlp2_trained_gaussian`",
     statement=("Let Z be an m x n matrix (at each width N) of independent N(0, 1) entries and W0 = sd Z. On the event "
                "Ev = {|Z v|^2 <= 64 (m + n) |v|^2 for every v}, W0 has `OpBound` with constant 64 sd^2 (deterministic "
@@ -133,6 +135,7 @@ CANONICAL_BUILT_PART = Stated(
 
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",
+    bounds=Bounds.UPPER,
     used_by=("rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the "
              "part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, "
              "`Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta)"),
@@ -328,6 +331,7 @@ TRAINED_CONDITIONING = Claim(
 
 TRAINED_IN_PROBABILITY = Claim(
     name="trained_in_probability",
+    bounds=Bounds.UPPER,
     used_by=("turning any `Upper` component of `rule_model_mlp2_trained` (the expected mean square of a truncated "
              "tensor or change) into an in-probability bound on the network's own tensor"),
     statement=("Let X' be random tensors (one per width N) with integrable mean squares and E[ms X'] <= C0 N^(2 val e) "
@@ -346,6 +350,7 @@ TRAINED_IN_PROBABILITY = Claim(
 
 RULE_MODEL_MLP2_TRAINED = Claim(
     name="rule_model_mlp2_trained",
+    bounds=Bounds.UPPER,
     used_by=("solve.evaluate on the derived 2-hidden-layer ReLU MLP + Adam (the dump's mlp2_relu): soundness "
              "for a network trained by backpropagation, with no "
              "gradient independence"),
@@ -382,6 +387,8 @@ RULE_MODEL_MLP2_TRAINED = Claim(
 
 RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
     name="rule_model_mlp2_trained_gaussian",
+    conditional_on=("base-point rows independent of the layer input (fails for grown biases)",),
+    bounds=Bounds.UPPER,
     used_by=("solve.evaluate on the derived MLP + Adam, Gaussian init: the bounds hold for the network's own changes "
              "on an event of probability 1 - O((9 e^-8)^width)"),
     statement=("Gaussian instance of `rule_model_mlp2_trained`. The init matrices are W0_l = sd_l Z_l with independent "
@@ -435,6 +442,7 @@ _OPT_COMMON = (
 
 RULE_MODEL_MLP2_ADAM_TRAINED = Claim(
     name="rule_model_mlp2_adam_trained",
+    bounds=Bounds.UPPER,
     used_by=("solve.evaluate on the derived MLP + Adam: no gradient independence and no assumed actions "
              "(UpdateActions' `actions_of_adam` discharges them)"),
     statement=(_OPT_COMMON +
@@ -456,6 +464,7 @@ RULE_MODEL_MLP2_ADAM_TRAINED = Claim(
 
 RULE_MODEL_MLP2_MUON_TRAINED = Claim(
     name="rule_model_mlp2_muon_trained",
+    bounds=Bounds.UPPER,
     used_by=("solve.evaluate on the derived MLP + Muon (`MlpMuon.ops`): no gradient independence and no assumed "
              "actions (UpdateActions' `actions_of_muon`)"),
     statement=(_OPT_COMMON +
@@ -526,6 +535,8 @@ _NATURAL = (
 
 RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN = Claim(
     name="rule_model_mlp2_adam_trained_gaussian",
+    bounds=Bounds.UPPER,
+    witness=History.GRADIENT,
     used_by=("the end-to-end statement for the derived MLP + Adam with Gaussian init: no gradient independence, no "
              "assumed actions, the bounds on an event of probability 1 - O((9 e^-8)^width)"),
     statement=(_NATURAL + "Adam form: `Mlp2Adam` (as in `rule_model_mlp2_adam_trained`: each step is -eta_t adamDir "
@@ -538,6 +549,8 @@ RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN = Claim(
 
 RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN = Claim(
     name="rule_model_mlp2_muon_trained_gaussian",
+    bounds=Bounds.UPPER,
+    witness=History.GRADIENT,
     used_by=("the end-to-end statement for the derived MLP + Muon with Gaussian init: no gradient independence, no "
              "assumed actions"),
     statement=(_NATURAL + "Muon form: `Mlp2Muon` (as in `rule_model_mlp2_muon_trained`: each step is -eta_t "
@@ -549,6 +562,8 @@ RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN = Claim(
 
 TRAINED_NONVACUOUS = Claim(
     name="trained_nonvacuous",
+    bounds=Bounds.UPPER,
+    witness=History.ZERO,
     used_by=("the satisfiability of the trained theorems' hypotheses on a GROWING ray (an integer-valued size cannot "
              "equal c N^v on every real N >= 1, so hypotheses stated that way would be vacuous; sizes here are Theta "
              "bounds)"),
@@ -588,6 +603,7 @@ TRAINED_NONVACUOUS = Claim(
 
 TRAINED_OUTPUT_IN_PROBABILITY = Claim(
     name="trained_output_in_probability",
+    bounds=Bounds.UPPER,
     used_by=("reading the trained theorems' bounds on the output (logit) change as an in-probability bound for the "
              "untruncated network M, per channel of its output-change decomposition (M.dz3 c: shared / local / "
              "prop / prop_grown)"),
@@ -670,6 +686,8 @@ def _hist_identity(binders: str, net: str, opt: str, ops: str) -> str:
 
 TRAINED_NONVACUOUS_HISTORY = Claim(
     name="trained_nonvacuous_history",
+    bounds=Bounds.UPPER,
+    witness=History.GRADIENT,
     used_by=("the satisfiability of `rule_model_mlp2_adam_trained_gaussian`'s hypotheses with a NONZERO training "
              "history whose steps depend on the init weights"),
     statement=(_HIST_COMMON.format(
@@ -685,6 +703,8 @@ TRAINED_NONVACUOUS_HISTORY = Claim(
 
 TRAINED_NONVACUOUS_HISTORY_MUON = Claim(
     name="trained_nonvacuous_history_muon",
+    bounds=Bounds.UPPER,
+    witness=History.GRADIENT,
     used_by=("the satisfiability of `rule_model_mlp2_muon_trained_gaussian`'s hypotheses with a NONZERO training "
              "history whose steps depend on the init weights"),
     statement=(_HIST_COMMON.format(

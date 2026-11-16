@@ -54,7 +54,7 @@ from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
-from tests.lean_runner import LEAN_SKIP_REASON
+from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tools import test_select
 
 ROOT = Path(__file__).parent.parent
@@ -91,7 +91,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_positivity.py::test_every_returned_term_is_attributed",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[as built]]",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[normalize=False]]",
-    "test_claims_positivity.py::test_forward_attainment_classifies_supported_graphs_during_derivation",
     "test_claims_prenorm_depth.py::test_executed_stream_follows_the_depth_exponent",
     "test_claims_programs.py::test_degenerate_general_programs_numeric",
     "test_claims_programs.py::test_master_theorem_reuse_numeric",
@@ -234,11 +233,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_dryrun.py::test_hard_kill_resume_equals_the_uninterrupted_run",
     "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
     "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
-    "test_release_seeds.py::test_a_mean_between_k_and_the_shifted_polar_rays_is_never_exempt",
-    "test_release_seeds.py::test_seed_options_names_a_binding_slope_and_scales_its_noise",
-    "test_release_seeds.py::test_the_bound_covers_the_true_count_and_the_plug_in_does_not",
-    "test_release_seeds.py::test_the_count_bound_covers_an_exact_law_truth[off its law]",
-    "test_release_seeds.py::test_the_plug_in_count_powers_the_shipped_certified_gate",
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
     "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
@@ -246,7 +240,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",
-    "test_release_stage1.py::test_coord_mixed_low_side_detects_the_decay_at_its_derived_count",
+    "test_release_stage1.py::test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie",
     "test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width",
     "test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge",
     "test_release_stage1.py::test_coord_compares_every_arm_with_its_own_derived_exponents",
@@ -742,13 +736,22 @@ def classes_of(items):
 @pytest.hookimpl(tryfirst=True)     # a worker publishes before xdist reports its collection
 def pytest_collection_finish(session):
     """An xdist worker publishes the time classes of its collection; aborts the run (never skips) when a selected
-    ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    ``corpus`` test lacks a package of `requirements-corpus.txt`, or ``TE_REQUIRE_LEAN=1`` and a selected ``lean`` test
+    has no `lake`."""
     config = session.config
     if hasattr(config, "workerinput"):
         published(config, config.workerinput["workerid"], "classes").write_text(json.dumps(classes_of(session.items)))
     if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
         raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
                                 "pip install -r tests/requirements-corpus.txt")
+    if lean_required() and LAKE is None and any(item.get_closest_marker("lean") for item in session.items):
+        raise pytest.UsageError("TE_REQUIRE_LEAN=1 but `lake` is not on PATH and Lean tests are selected")
+
+
+def pytest_terminal_summary(terminalreporter):
+    lean_skip = f"Skipped: {LEAN_SKIP_REASON}"
+    skipped = sum(report.longrepr[2] == lean_skip for report in terminalreporter.stats.get("skipped", ()))
+    terminalreporter.write_line(f"lean skips: {skipped}")
 
 
 def pytest_collection_modifyitems(config, items):

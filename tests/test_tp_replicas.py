@@ -7,6 +7,7 @@ from tensor_engine.tp.program import LimitModel
 
 from tensor_engine.model_zoo.models import mlp
 from .tp_models import lora_block
+from tensor_engine.errors import LimitRefusal
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 LORA_BASE = {"in": 8, "hidden": 16, "rank": 8, "out": 8}
@@ -18,7 +19,7 @@ def test_hyperp_limit_names_the_unsupported_sphere_parameter():
     preset = PRESETS["hyperp"]
     derivation = derive_for(graph, preset.optimizer)
     rules = parameterize(derivation, preset.optimizer, preset.gauge)
-    with pytest.raises(NotImplementedError, match=r"limit of hyperp: parameter 'W_h1'.*matrix sphere.*normalized"):
+    with pytest.raises(LimitRefusal, match=r"limit of hyperp: parameter 'W_h1'.*matrix sphere.*normalized"):
         LimitModel(graph, derivation, rules, preset.optimizer, MLP_BASE)
 
 
@@ -30,5 +31,5 @@ def test_lora_limit_rejects_every_sphere_mode(per, step):
     graph = lora_block()
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)
-    with pytest.raises(NotImplementedError, match=rf"parameter 'A'.*{mode}"):
+    with pytest.raises(LimitRefusal, match=rf"parameter 'A'.*{mode}"):
         LimitModel(graph, derivation, rules, optimizer, LORA_BASE)

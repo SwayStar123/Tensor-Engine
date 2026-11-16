@@ -712,7 +712,17 @@ theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := b
   unfold act_softplus_forward_identity
   have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
   refine ⟨fun z => ⟨Ops.softplus_pos z, (exec_softplus_bounds z).1, (exec_softplus_bounds z).2, exec_softplus_le z⟩,
-    fun n x => ⟨?_, ?_⟩, ?_⟩
+    fun n x => ⟨?_, ?_⟩, ?_, ?_⟩
+  rotate_left 3
+  · intro n M x hn hM
+    set s := Real.sqrt (2 * M + 1)
+    have hlow : ∀ z : ℝ, z ^ 2 ≤ 2 * M + 1 → Real.log (1 + Real.exp (-s)) ≤ Ops.softplus z := fun z hz =>
+      (softplus_mono (neg_le_neg (Real.abs_le_sqrt hz))).trans (exec_softplus_bounds z).1
+    refine ⟨half_le_meanSquare_of_meanSquare_le x Ops.softplus M _ hn (sq_nonneg _) hM fun z hz =>
+      pow_le_pow_left₀ (softplus_pos (-s)).le (hlow z hz) 2, ?_⟩
+    refine half_le_meanSquare_of_meanSquare_le x Ops.sqrtSoftplus M _ hn (softplus_pos (-s)).le hM fun z hz => ?_
+    rw [Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos z).le]
+    exact hlow z hz
   · refine (meanSquare_le_mul_add _ x (a := 2) (b := 2 * Real.log 2 ^ 2) (by positivity) fun i => ?_).trans_eq
       (by ring)
     have h0 := (Ops.softplus_pos (x i)).le

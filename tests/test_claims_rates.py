@@ -403,18 +403,24 @@ def test_used_once_evaluator_hand_values_and_degenerate_input():
 
 def test_min_width_names_the_functions_that_read_its_claims():
     """For every rate claim, the `min_width` functions its `used_by` names (the backticked list after `min_width (`)
-    are exactly those the claim readers registry records as reading it, and each exists. The pair rate and the three
-    claims `residual_init_window` is built from are read by no `min_width` function and say they are the window's."""
+    are exactly those the claim readers registry records as naming it (reading, mentioning, or a reading only the
+    relaxed search follows: `_certificates` stores the claim in a `_Certificate`), and each exists. The
+    pair rate and the three claims `residual_init_window` is built from are named by no `min_width` function and say
+    they are the window's. The certificates' rates are computed from (evaluated); the window claims are only named:
+    `min_width` writes their formulas out itself (shrink only)."""
     import re
 
     from tensor_engine import min_width
-    from tensor_engine.claim_readers import readers
+    from tensor_engine.claim_readers import mentions, readers, unresolved
     from tensor_engine.claims import rates_general
     window_parts = (RESIDUAL_INIT_RATE, EMBED_LAW, RMS_WINDOW)
-    read = set()
+    read, only_named = set(), set()
     for claim in rates.CLAIMS + rates_general.CLAIMS:
-        recorded = {label.removeprefix("min_width.") for label in readers().get(claim.name, ())
+        computed = {label.removeprefix("min_width.") for label in readers().get(claim.name, ())
                     if label.startswith("min_width.")}
+        recorded = computed | {label.removeprefix("min_width.") for label in (*mentions().get(claim.name, ()),
+                                                                              *unresolved().get(claim.name, ()))
+                               if label.startswith("min_width.")}
         listed = re.match(r"min_width \(((?:`[\w.]+`(?:, )?)+):", claim.used_by)
         named = set(re.findall(r"[\w.]+", listed.group(1))) if listed else set()
         assert named == recorded, (claim.name, named, recorded)
@@ -426,9 +432,13 @@ def test_min_width_names_the_functions_that_read_its_claims():
             assert not recorded and claim.used_by.startswith(f"{rates.RESIDUAL_INIT_WINDOW.name} ("), claim.name
         if claim is MLP_PAIR_RATE:
             assert not recorded and not claim.used_by.startswith("min_width"), claim.name
-        if recorded:
+        if computed:
             read.add(claim.name)
-    assert {MLP_INIT_RATE.name, FIRST_LAYER_RATE.name, rates.RESIDUAL_INIT_WINDOW.name} <= read
+        elif recorded:
+            only_named.add(claim.name)
+    assert {MLP_INIT_RATE.name, FIRST_LAYER_RATE.name} <= read
+    assert only_named == {rates.RESIDUAL_INIT_WINDOW.name, rates_general.MSE_WINDOW.name,
+                          rates.MSE_WINDOW_INTERVAL.name, rates.GAUSS_ITER_WSUM.name}
 
 
 def test_first_layer_claim_hand_values_and_numeric():

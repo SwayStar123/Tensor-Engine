@@ -27,6 +27,7 @@ import numpy
 from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
 from ..calculus import RANK_ONE_GRADIENT, counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
+from ..errors import LimitRefusal
 from ..exponents import mono_max
 from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
                      zero_init_params)
@@ -35,7 +36,7 @@ from ..solve import DerivationError
 from . import BASE_EPS
 from .nulltest import PARTICLE_UNCALIBRATED, particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
-from .series import Series
+from .series import UNDETERMINED, Series
 
 
 ZERO_TOL = 1e-9
@@ -201,6 +202,9 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                       kind="agree" if verdict == "agree" else "real")
             if row.kind == "real" and aligned:
                 _add_note(row, _alignment_note(ahead))
+            if any(s.undetermined for s in series):
+                row.verdict, row.kind = f"{OPEN}{row.verdict}", "refused"
+                _add_note(row, f"reads: {name}@{axis} (deviation {step}): {UNDETERMINED}")
             rows.append(row)
     return rows
 
@@ -406,6 +410,7 @@ def _transient(ahead) -> str:
     return "; ".join(s.name for s in ahead.stated if s.name != TRAINED_ALIGNMENT.name)
 
 
+OPEN = "open (limit refused): "        # a refused row's verdict prefix (`_refused`)
 OPEN_KINDS = ("nondegeneracy", "bound", "crossover", "refused")     # rows neither agreement nor a disagreement (module docstring)
 
 
@@ -595,8 +600,8 @@ def read_key(quantity: str, name: str, step: int) -> tuple:
 
 def row_refusals(trace: Trace, noise: dict, steps: int) -> dict:
     """{`read_key`: the refusals the row reads (`Trace.refused`)}: a forward (or deviation) row its values
-    at that step, a change those before and after it, a gradient or update row its own, a noise row ``noise``'s (by
-    (tensor, layer)), the saturation row its saturating input's; over the layers."""
+    at that step, a change those before and after it and its own, a gradient or update row its own, a noise row
+    ``noise``'s (by (tensor, layer)), the saturation row its saturating input's; over the layers."""
     out: dict = {}
 
     def add(key, why):
@@ -606,7 +611,7 @@ def row_refusals(trace: Trace, noise: dict, steps: int) -> dict:
             for quantity, step in (("forward", t), ("delta", t), ("delta", t + 1)):
                 add((quantity, key[0], step), why)
         else:
-            add((what, key[0] if what == "grad" else key.rsplit("__", 1)[0], t), why)
+            add((what, key.rsplit("__", 1)[0] if what == "update" else key[0], t), why)
     for (name, _), why in noise.items():
         add(("noise", name, steps), why)
     if trace.saturation_refused:
@@ -631,8 +636,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     check_robust(robust)
     mismatched = rank_regime_mismatches(derivation, ratios)
     if mismatched:
-        raise NotImplementedError("rank regime mismatch: " + "; ".join(f"{name}: {why}"
-                                                                      for name, why in mismatched.items()))
+        raise LimitRefusal("rank regime mismatch: " + "; ".join(f"{name}: {why}"
+                           for name, why in mismatched.items()))
     limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
     data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}
     model, trace, rows, reads = limit_rows(*limit, **data, **limit_kwargs)
@@ -723,9 +728,10 @@ def _refused(rows: list[Row], reads: dict, refusals: list[str]) -> list[Row]:
     for r in rows:
         why = reads.get(read_key(r.quantity, r.name, r.step))
         if why:
-            r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
+            r.verdict = r.verdict if r.verdict.startswith(OPEN) else f"{OPEN}{r.verdict}"
+            r.kind = "refused"
             _add_note(r, "reads: " + "; ".join(sorted(why)))
-    return rows + [Row("limit", "refusal", 0, None, None, 0.0, f"open (limit refused): {why}", kind="refused")
+    return rows + [Row("limit", "refusal", 0, None, None, 0.0, f"{OPEN}{why}", kind="refused")
                    for why in refusals]
 
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from . import rule_memo, solve
 from .claims.core import captured_regimes, claim_reads, claims_used
 from .desiderata import Desideratum
-from .exponents import ONE, Affine, Mono, NotUniform
+from .exponents import ONE, Affine, Mono, NotUniform, is_mono
 from .rulelang.semantics import unrecorded
 
 
@@ -112,7 +112,7 @@ def splits(build: solve.Build) -> tuple[Desideratum, ...]:
 def _moves(expr: Affine, axes) -> list:
     """``expr``'s exponents along the formal ``axes`` it reads (None for a constant that is no monomial)."""
     read = [axis for axis in axes if axis in expr.const.axes]
-    return [expr.const.get(axis) if isinstance(expr.const, Mono) else None for axis in read]
+    return [expr.const.get(axis) if is_mono(expr.const) else None for axis in read]
 
 
 def owners(touched: dict) -> dict:
