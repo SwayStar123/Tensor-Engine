@@ -55,12 +55,12 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine computes from, credited): 0%** (1441 of 343100 lines); **claims: 28 credited of the 179 the engine computes from** (1101 in all).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 7%** (25416 of 343100 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 8%; 8% including TP. Generated Lean is not counted in those hand-written shares: 40411 lines, of which 20235 are verified by a certificate bridge.
-- **one-sided (demoted from the engine bridges): 4%** (15020 of 343100 lines; 37 claims).
-- **conditional (demoted from the engine bridges): 3%** (9320 of 343100 lines; 64 claims).
-- **undeclared (demoted from the engine bridges): 5%** (15603 of 343100 lines; 157 claims).
+- **single-source (claims the engine computes from, credited): 0%** (1441 of 343102 lines); **claims: 28 credited of the 179 the engine computes from** (1101 in all).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 7%** (25418 of 343102 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 8%; 8% including TP. Generated Lean is not counted in those hand-written shares: 40412 lines, of which 20235 are verified by a certificate bridge.
+- **one-sided (demoted from the engine bridges): 4%** (15020 of 343102 lines; 37 claims).
+- **conditional (demoted from the engine bridges): 3%** (9320 of 343102 lines; 64 claims).
+- **undeclared (demoted from the engine bridges): 5%** (15603 of 343102 lines; 157 claims).
 
 ### Volume by bridge
 
@@ -68,7 +68,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 1441 | 0.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 25416 | 7.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 25418 | 7.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 164 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | one-sided | 15020 | 4.4% | would verify the engine, but concludes only an upper or lower bound |
@@ -92,7 +92,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Programs | 50473 | 0% | 0% | 0% | 0% | cited | 0 / 37 | - | 838 (0) |
 | LrTransfer | 31655 | 0% | 0% | 0% | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | 0% | 0% | 0% | extra | 0 / 44 | - | 623 (0) |
-| - | 25118 | 26% | 0% | 0% | 32% | research | - | - | 619 (0) |
+| - | 25120 | 26% | 0% | 0% | 32% | research | - | - | 620 (0) |
 | RuleCheck | 16719 | 69% | 18% | 2% | 0% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11835 | 0% | 0% | 0% | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8576 | 0% | 0% | 0% | 0% | extra | 0 / 35 | - | 458 (0) |
@@ -305,7 +305,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum; consequence proved: `UpdateActions.muon_operator_norm` (serves demoted), `MuonBatch.muon_rank_cap` (undeclared), `Updates.newton_schulz_spectral` (serves demoted), `Updates.newton_schulz_band` (conditional). At `calculus.FLAT_SPECTRUM`
 - own-frame gap — conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights; consequence proved: `Capture.capture_frame` (named). At `capture.OWN_FRAME_GAP`
 - own-row readout — approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity; consequence proved: `Linear.linear_init_coherent` (conditional). At `own_rows.OWN_ROW`
-- position-reduction initialization independence and trained-change coherence — conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.mean_reading`: derived for sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count; consequence proved: `Sums.equicorrelated_sum` (undeclared), `AbsInt.obl_position_reduce_orthogonal` (undeclared). At `primitives.position_reduce.INDEPENDENT_POSITIONS`, `primitives.position_reduce.PositionReduce.assumes`
+- position-reduction initialization independence and trained-change coherence — conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count; consequence proved: `Sums.equicorrelated_sum` (undeclared), `AbsInt.obl_position_reduce_orthogonal` (undeclared). At `primitives.position_reduce.INDEPENDENT_POSITIONS`, `primitives.position_reduce.PositionReduce.assumes`
 - positive input floor at … — structural, derived from the graph (`primitives.base.entry_floor`): a floored activation's input is a.s. at least a positive constant m, m not derived (its claims are proved on [m, inf)); consequence proved: `Elementwise.act_sqrt_forward` (conditional), `Elementwise.act_sqrt_lipschitz` (conditional), `Elementwise.act_sqrt_backward` (conditional). At `assumptions.positive_input_floor`
 - random forward independence — conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products; consequence proved: `Linear.linear_init_forward` (conditional). At `assumptions.RANDOM_FORWARD_INDEPENDENCE`, `primitives.linear.RANDOM_FORWARD_INDEPENDENCE`
 - rare threshold straddles — conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` bounds ms(Delta) by 2 c^2 ms(d) plus 2 tau^2 times the straddling fraction, and the Lean delta link reads it with that fraction O(E ms(d)) in expectation; for an unbounded (Gaussian) input entries straddle with positive probability at every N, so it fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor; consequence proved: `Routing.act_softplus_lipschitz` (undeclared). At `assumptions.SOFTPLUS_RARE_STRADDLE`
