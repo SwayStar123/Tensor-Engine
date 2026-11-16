@@ -929,7 +929,6 @@ def test_the_crossed_init_conforms(optimizer):
         _gate(hourglass(), optimizer, axis, {"a": 32, "b": 32, "in": 8, "out": 8})
 
 
-
 def _crossing_pair(x: str, y: str, z: str):
     """Two envelopes over the axes ``x``, ``y``, ``z`` whose sum takes a normal-form search."""
     def m(**powers):

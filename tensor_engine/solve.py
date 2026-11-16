@@ -372,7 +372,7 @@ class Derivation(DesiderataReport):
     held_check: HeldCheck | None = None   # those inits floated over the whole cone (`_float_held`)
     held_maximal: tuple[str, ...] = ()    # the held inits it proves maximal on every joint ray (`_held_outcome`)
     joint_optimality_unchecked: list[Verdict] = field(default_factory=list)  # rules left at the product, inits held
-    # use -> why the evaluation of its built share outgrew the scale cap (`provenance.derive_propagation`)
+    # use -> why the evaluation of its built share is past a tractability bound (`provenance.derive_propagation`)
     capped_shares: dict[str, str] = field(default_factory=dict)
     # use -> the note of its built share above its per-axis product, read by a held init (`under_read`):
     # pinned at the bound (`Checked.BOUNDED`) or kept (`Checked.KEPT`)
@@ -5577,11 +5577,11 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     A use's share and its scales are mutually dependent, so the map can be decreasing and a plain iteration oscillate:
     it then halves the step (exact for exponents' slope -1 pieces), extrapolates its limit, and tries a flat piece's
     value itself. Shares that do not settle are read at the last iterate at or above the shares it implied
-    (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation outgrows the
-    scale cap is pinned at the whole change built for good (`Derivation.capped_shares`, stated:
-    `provenance.capped_share`), the others iterated: a pin taken at a transient iterate is kept, so with pins the
-    result can depend on the path. So is a share a held init under-reads where a failed requirement rests on it
-    (`under_read`).
+    (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation is past a
+    tractability bound (the scale cap, a search budget) is pinned at the whole change built for good
+    (`Derivation.capped_shares`, stated: `provenance.capped_share`), the others iterated: a pin taken at a transient
+    iterate is kept, so with pins the result can depend on the path. So is a share a held init under-reads where a
+    failed requirement rests on it (`under_read`).
     ``start``: the shares to begin from, with no ascent first. ``final``: the step whose result is returned
     (`derive`'s with its coupled rules), iterated from the cheaper ``step``'s fixed point, else from the same starts.
     ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares oscillate as
@@ -5628,7 +5628,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         last = None         # the shares the previous iterate implied
         bound = None        # (the last iterate at or above the shares it implied, not the default's; its derivation)
         evaluations = {}
-        pinned = {}     # use -> why: read as the whole change built for good once its evaluation outgrew the scale cap
+        pinned = {}     # use -> why: read as the whole change built for good once its evaluation is past a bound
         joint = {}      # use -> its `under_read` pin: read as the whole change built for good
 
         def evaluate(current):

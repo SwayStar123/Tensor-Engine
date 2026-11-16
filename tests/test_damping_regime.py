@@ -9,7 +9,7 @@ import torch
 from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
-from tensor_engine.exponents import ONE, Mono
+from tensor_engine.exponents import Mono
 
 
 RS = np.array([1.0, 2.0, 4.0])
@@ -145,7 +145,7 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
 @pytest.mark.slow
 def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch, tmp_path):
     """The registered P3.2 case derives through the executed eps-final Sinkhorn (each eps scaled as the inverse
-    composed depth), its capped built shares pinned; the damping report and the registered check follow, P3.2 its
+    composed depth), no built share pinned; the damping report and the registered check follow, P3.2 its
     expected failure."""
     monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
     derived = []
@@ -166,9 +166,8 @@ def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth
     # its issues: the grown maps whose update's operator norm outgrows its tested gain (`solve._grown_operator_issues`)
     refuted = {name for name, reading in derivation.grown_operators.items() if reading is None}
     assert sorted(str(i).split(": its ", 1)[0] for i in derivation.unresolved) == sorted(refuted), derivation.unresolved
-    # the uses whose built-share evaluation outgrew the scale cap, pinned at the operator-norm bound
-    shares = derivation.assumptions.propagation
-    assert derivation.capped_shares and all(shares.share(use) == ONE for use in derivation.capped_shares)
+    # nothing pinned: the over-cap built sweeps fit with coarsened ratios (`provenance._coarsened`, `RATIO_READ`)
+    assert derivation.capped_shares == {} and derivation.under_read == {}
     sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
     assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
     inverse_depth = Mono.of(depth=Fraction(-1))

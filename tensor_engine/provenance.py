@@ -1271,16 +1271,18 @@ def _size(channels: dict) -> Mono | None:
     return mono_max(v for v in channels.values() if v is not None)
 
 
-# the normal-form search steps (`exponents.search_budget`) one built sweep may take, past which its use is read at the
-# bound (`capped_share`): a tractability bound, as the scale cap is, not derived. A cached search charges its steps, so
-# the outcome is the computation's alone. (Measured, 2026-11-15: sweeps that fit the cap took at most 0.37M steps on
-# DeepSeek-V4, 0.47M on V4.1; one of V4.1's over-cap expert sweeps ran for hours, the others 0.3-2.7M before the cap.)
+# the normal-form search steps (`exponents.search_budget`) one built sweep may take, past which it is refused as one
+# past the scale cap is: a tractability bound, not derived, that like `exponents.MAX_MONOMIALS` decides which uses are
+# derived and which read coarser or capped (so DeepSeek-V4.1's rules depend on it; sizes: findings 2026-11-16). A
+# replayed or cached search charges its steps, so the outcome is the computation's alone.
 BUILT_SEARCH_STEPS = 1_000_000
 
 
-# id(graph) -> use -> (the largest ratio budget to try, the refusal above it; 0: none fits), kept through a
-# `built_ceilings` block: an evaluation refused at a finer budget is not run there again (each refusal costs up to
-# `BUILT_SEARCH_STEPS` steps), so its later reads can depend on the path, as a pin does
+# (graph, the assumptions a built sweep reads but the shares) -> use -> (the largest ratio budget to try, the refusal
+# above it; 0: none fits), kept through a `built_ceilings` block: a built evaluation refused at a finer budget is not
+# run there again (each refusal costs up to `BUILT_SEARCH_STEPS` steps) while the shares and the scales solved at them
+# iterate (`_derive`'s cheap, final and held steps too): deliberately not keyed by those, so its later reads depend on
+# the path, as a capped pin's do
 _CEILINGS: ContextVar[dict | None] = ContextVar("built_ceilings", default=None)
 
 
@@ -1323,7 +1325,9 @@ def built_parts(d) -> list[BuiltPart]:
     settled = ctx.settled
     # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
     swept = {}
-    ceilings = _CEILINGS.get().setdefault(id(graph), {}) if _CEILINGS.get() is not None else {}
+    kept = _CEILINGS.get()
+    # (the starts read at their change: only the solve's rows and statements read them, no sweep)
+    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -1359,7 +1363,7 @@ def built_parts(d) -> list[BuiltPart]:
 
             def built_sweep(key, scaled):
                 if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
-                    raise swept[key]
+                    raise swept[key].with_traceback(None)
                 if key in swept and not regimes_active():   # (a replay would skip the regimes read in `regimes_read`)
                     swept[key][3].replay()
                 else:
@@ -1370,17 +1374,16 @@ def built_parts(d) -> list[BuiltPart]:
                     except ScaleTooComplex as error:
                         swept[key] = error
                         raise
-                    except SearchExhausted:
-                        swept[key] = SearchExhausted(f"its built sweep's normal-form searches took more than "
-                                                     f"{BUILT_SEARCH_STEPS} steps")
-                        raise swept[key] from None
+                    except SearchExhausted as error:
+                        swept[key] = error
+                        raise
                     swept[key] = built_ctx.settled, built_change, tuple(raised), logs
                 return swept[key][:3], scaled[1]
 
             unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
             start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
             if start < 1:
-                raise refused
+                raise refused.with_traceback(None)
             try:
                 ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
                     scaled_updates, built_sweep, unscaled, start, refused)
@@ -1403,12 +1406,13 @@ def built_parts(d) -> list[BuiltPart]:
 
 
 def _coarsened(read, run, whole, start: int = exponents.MAX_MONOMIALS, refused: Exception | None = None):
-    """(``run(*read(budget))``, the first refusal or None, the budget) at the largest monomial budget, ``start`` (the
-    scale cap) halved down to 1, at which ``run`` does not outgrow the cap: ``read(budget)`` returns (a key, a value),
-    each value at least the exact one (`_relative`; not ordered by the budget: its fold is greedy), so an upper bound
-    where ``run`` is monotone. A key that outgrew the cap or its step budget (`BUILT_SEARCH_STEPS`) is not run again,
-    nor, after a refusal (or ``refused``: an earlier evaluation's, above ``start``), the key ``whole`` (nothing read
-    below the whole: no bound). The first refusal is raised where no budget is left."""
+    """(``run(*read(budget))``, the first refusal or None, the budget) at the largest monomial budget from ``start``
+    (the scale cap, or below it after an earlier refusal) halved down to 1 at which ``run`` is not refused:
+    ``read(budget)`` returns (a key, a value), each value at least the exact one (`_relative`; not ordered by the
+    budget: its fold is greedy), so an upper bound where ``run`` is monotone. A key that outgrew the cap or its step
+    budget (`BUILT_SEARCH_STEPS`) is not run again, nor, after a refusal (or ``refused``: an earlier evaluation's,
+    above ``start``), the key ``whole`` (nothing read below the whole: no bound). The first refusal is raised where no
+    budget is left."""
     budget, failed, error = start, set(), refused
     while budget >= 1:
         key, value = read(budget)

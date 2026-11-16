@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-import threading
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce, wraps
@@ -109,34 +108,50 @@ def free_budget():
         _FREE_BUDGET.reset(token)
 
 
-# the steps (`_choose` branches) every normal-form search has taken in this thread, counted alike whether a result is
-# computed or read from a cache (`_metered`), so a budget over them is a function of the computation alone
-_STEPS = threading.local()
-_STEP_LIMIT: ContextVar[int | None] = ContextVar("step_limit", default=None)
+@dataclass
+class _Steps:
+    """The steps (`_choose` branches) the normal-form searches have taken in this context, counted alike whether a
+    result is computed or replayed from a cache (`_metered`, `rule_memo.Logs`), and the count past which a
+    `search_budget` refuses them (with its message)."""
+    taken: int = 0
+    limit: int | None = None
+    why: str = ""
+
+
+_STEPS: ContextVar[_Steps | None] = ContextVar("steps", default=None)
+
+
+def _counter() -> _Steps:
+    counter = _STEPS.get()
+    if counter is None:
+        counter = _Steps()
+        _STEPS.set(counter)
+    return counter
 
 
 def _steps() -> int:
-    return getattr(_STEPS, "n", 0)
+    return _counter().taken
 
 
 def _spend(steps: int) -> None:
-    _STEPS.n = _steps() + steps
-    limit = _STEP_LIMIT.get()
-    if limit is not None and _STEPS.n > limit:
-        raise SearchExhausted("the normal-form searches outgrew their step budget")
+    counter = _counter()
+    counter.taken += steps
+    if counter.limit is not None and counter.taken > counter.limit:
+        raise SearchExhausted(counter.why)
 
 
 @contextmanager
 def search_budget(steps: int):
     """The normal-form searches inside take at most ``steps`` steps between them (and an enclosing budget's rest), else
-    `SearchExhausted`: deterministic, cache hits charging what their computation took."""
-    limit = _steps() + steps
-    outer = _STEP_LIMIT.get()
-    token = _STEP_LIMIT.set(limit if outer is None else min(limit, outer))
+    `SearchExhausted` naming the budget that binds: a function of the computation alone (`_Steps`)."""
+    counter = _counter()
+    outer = counter.limit, counter.why
+    if outer[0] is None or counter.taken + steps < outer[0]:
+        counter.limit, counter.why = counter.taken + steps, f"the normal-form searches took more than {steps} steps"
     try:
         yield
     finally:
-        _STEP_LIMIT.reset(token)
+        counter.limit, counter.why = outer
 
 
 def _metered(maxsize: int):

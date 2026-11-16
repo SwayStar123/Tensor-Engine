@@ -50,14 +50,14 @@ from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
-from tensor_engine.provenance import capped_share, contractions
+from tensor_engine.provenance import contractions
 from tensor_engine.solve import upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
+from tests.propagation_prereg_shared import DEEPSEEK_ISSUES, DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, Issue
 from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
 
 
@@ -213,14 +213,11 @@ MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param 
 ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
                "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
 # DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
-# experts' input shares are above their per-axis products where n and granularity grow together, where their held inits
-# read them at that product. On V4 the fixed point violates desiderata there, so they are pinned at the whole change
-# built (`solve.under_read`, stated). On V4.1 nothing is pinned: these and other uses' built sweeps fit the cap only
-# with their ratios read within 1 monomial (`provenance._coarsened`, `RATIO_READ`; the frozen prereg row holds the
-# rules). The others keep their derived shares (the indexers' None).
-PINNED_SHARES = {("deepseek_v4", "adam")}
-# the uses pinned at the bound on the full replicas under Adam, in `under_read` order (none capped)
-UNDER_READ_USES = {"deepseek_v4": [f"blocks.0.moe{i}.body.{use}" for i in (1, 2) for use in ("w_gate", "w_up")]}
+# experts' and the routers' (on V4.1 also enc_collapse's and both KV projections') built sweeps outgrow the scale cap at
+# the full ratio budget and fit it with every ratio read within 1 monomial (`provenance._coarsened`, `RATIO_READ`):
+# nothing is pinned, and the frozen prereg rows hold the rules. The others keep their derived shares (the indexers'
+# None).
+COARSENED_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -290,18 +287,20 @@ def define_tests(namespace):
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
         assert unresolved[:len(known)] == [_issue(*row) for row in known]
-        row_coupled = unresolved[len(known):]
-        if (model, optimizer) in PINNED_SHARES:
-            capped = list(d.capped_shares)
-            under = [use for use, note in d.under_read.items() if note.kind is Checked.BOUNDED]
+        # DeepSeek under Adam: its experts' grown maps uncertified (unresolved), its routers' crossed inits held
+        # (`NotMaximal`), on the replica's own uses
+        expected = [Issue(pattern, use) for pattern, use in DEEPSEEK_ISSUES.get(model, ())
+                    if optimizer == "adam" and use in d.graph.params]
+        grown = [issue for issue in expected if issue.pattern is GROWN_MAP_ISSUE]
+        assert unresolved[len(known):len(known) + len(grown)] == grown
+        if expected:
+            assert d.issues == expected
+        row_coupled = unresolved[len(known) + len(grown):]
+        if (model, optimizer) in COARSENED_SHARES:
+            assert d.capped_shares == {} and d.under_read == {}
             shares = d.assumptions.propagation
-            assert capped + under and all(shares.share(use) == ONE for use in capped + under)
-            assert all(capped_share(d.graph, use, why) in d.joint_optimality_unchecked
-                       for use, why in d.capped_shares.items())
-            if registry(replica_tier)[model] is REPLICAS[model]:    # a reduced replica of fewer blocks pins fewer uses
-                assert (capped, under) == ([], UNDER_READ_USES[model])
-            # beside the pinned ones, exact shares kept: None for the uses whose input reaches parameters only through a
-            # stop-gradient (the indexers)
+            # exact shares kept: None for the uses whose input reaches parameters only through a stop-gradient (the
+            # indexers)
             carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
             detached = {use.output.name for use in contractions(d.graph)
                         if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}

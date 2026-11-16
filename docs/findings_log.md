@@ -7,17 +7,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 With ratios read within a budget (`provenance._relative`), DeepSeek-V4.1's over-cap expert built sweeps ran (master
 refused them at the ratio): one normal-form search ran for hours, the others 0.3-2.7M steps before the cap, repeated at
-every iterate. Each built sweep now has a step budget (`BUILT_SEARCH_STEPS`, cache-transparent: `exponents._metered`),
-past which its use is read at the bound, and a refused ratio budget is not retried in the derivation
-(`built_ceilings`). V4.1 / Adam: hours to 467 s (master 383 s), its rules master's; V4 830 s to 355 s, unchanged.
+every iterate. Each built sweep now has a step budget (`BUILT_SEARCH_STEPS`; cached searches and `rule_memo` replays
+charge theirs), past which its use is refused as past the cap, and a refused ratio budget is not retried in the
+derivation (`built_ceilings`). On both replicas the routers' and expert inputs' sweeps are now read with ratios within 1
+monomial, nothing pinned, rules master's. V4.1 / Adam: hours to 463 s (master 383 s); V4 830 s to about 340 s.
 
 ## 2026-11-15 — Held inits under-read joint built shares
 
 A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis product;
 fine-grained experts' shares (min(1, (n/g)^1/4)) are above it where n and g grow together. The returned rules are
 evaluated at the share itself on every ray: where a failed requirement rests on the use's change by the engine's
-dependency closure (`solve.rests_on`; DeepSeek's experts), `solve.under_read` pins the share at the bound; where none
-does (`moe_block`), it is kept, noted `Checked.KEPT`.
+dependency closure (`solve.rests_on`; the regression test's expert stack), `solve.under_read` pins the share at the
+bound; where none does (`moe_block`), it is kept, noted `Checked.KEPT`.
 
 ## 2026-11-15 — A sum over a non-odd map of dense data is coherent
 

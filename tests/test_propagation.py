@@ -1056,7 +1056,33 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
     by `share_owners`), never silently."""
     monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", 0)
     d = derive_for(M.hourglass(), ADAM)
-    why = "its built sweep's normal-form searches took more than 0 steps"
+    why = "the normal-form searches took more than 0 steps"
     assert d.capped_shares == dict.fromkeys(("merge", "split", "W_out"), why)
     assert d.assumptions.propagation == Propagation()
     assert all(provenance.capped_share(d.graph, use, why) in d.joint_optimality_unchecked for use in d.capped_shares)
+
+
+def test_a_search_budget_refuses_a_built_sweep_alike_cold_and_memo_warm(monkeypatch):
+    """A built sweep's step budget charges the searches a `rule_memo` replay skips (`Logs.steps`): `hourglass`'s whole
+    evaluation takes the same steps cold and memo-warm, and at every budget up to it the uses a cold evaluation caps are
+    those one caps after an unbudgeted evaluation primed the memo."""
+    from tensor_engine import rule_memo
+    d = derive_for(M.hourglass(), ADAM)
+
+    def capped(budget):
+        monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", budget)
+        start = exponents._steps()
+        return {p.use for p in built_parts(d) if p.capped is not None}, exponents._steps() - start
+    with rule_memo.scope(fresh=True):
+        _, whole = capped(10 ** 9)
+        _, again = capped(10 ** 9)
+    assert again == whole > 0
+    found = set()
+    for budget in range(0, whole + 1, 10):
+        with rule_memo.scope(fresh=True):
+            cold, _ = capped(budget)
+        with rule_memo.scope(fresh=True):
+            capped(10 ** 9)
+            assert capped(budget)[0] == cold, budget
+        found.add(frozenset(cold))
+    assert len(found) > 1       # the budgets span capped and derived readings
