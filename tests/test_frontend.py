@@ -18,10 +18,11 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
+from tensor_engine.exponents import mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
-from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, ExactRank, bounded_data,
-                                       bounded_input_range, positive_input_floor, subgaussian_input)
+from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, Assumptions, ExactRank,
+                                       bounded_data, bounded_input_range, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -5728,6 +5729,14 @@ def _bucket_example(m):
     return torch.randn(m.batch, 4, 3), torch.randint(0, 9, (m.batch, 4))
 
 
+def _score_bias_rule(graph):
+    """rel.weight's Adam rule; its eps sits at the smaller of the table's two gradient readings (`solve.size_eps`)."""
+    d, at_init = derive(graph), derive(graph, Assumptions(gradient_scale="init"))
+    rule = parameterize(d, ADAM)["rel.weight"]
+    assert rule.eps == mono_min((d.params["rel.weight"].grad, at_init.params["rel.weight"].grad))
+    return rule
+
+
 def _bucket_bias(mode):
     return trace(lambda width: BucketBias(width, mode), _bucket_example, (8, 16), {"x": "BTF", "tokens": "BT"})
 
@@ -5743,8 +5752,8 @@ def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode)
     assert op.attrs["index_table"] == tuple(tuple(-1 if masked and key > query else row for key, row in enumerate(rows))
                                             for query, rows in enumerate(buckets))
     assert softmax.inputs[0] is op.output and softmax.attrs["mask"] == ("causal" if masked else "none")
-    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
-    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+    rule = _score_bias_rule(traced.graph)
+    assert (rule.init_std, rule.lr) == (Mono(), Mono())
 
 
 def _bucket_trace(mode="sdpa", **options):
@@ -5780,8 +5789,8 @@ def test_score_bias_over_other_bucket_counts(buckets, unread):
     positions = torch.arange(4)
     assert [d.base_size for d in op.param.shape] == [buckets, 2]
     assert op.attrs["index_table"] == tuple(map(tuple, bucketing(positions[None, :] - positions[:, None]).tolist()))
-    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
-    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+    rule = _score_bias_rule(traced.graph)
+    assert (rule.init_std, rule.lr) == (Mono(), Mono())
     assert _unread_rows(traced) == unread
 
 
@@ -5797,8 +5806,8 @@ def test_t5_relative_position_buckets_are_a_score_bias(bidirectional, buckets, u
     positions = torch.arange(4)
     assert op.attrs["index_table"] == tuple(map(tuple, bucketing(positions[None, :] - positions[:, None]).tolist()))
     assert _unread_rows(traced) == unread
-    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
-    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+    rule = _score_bias_rule(traced.graph)
+    assert (rule.init_std, rule.lr) == (Mono(), Mono())
 
 
 def test_a_score_bias_table_shared_by_two_attention_layers_is_one_parameter():
