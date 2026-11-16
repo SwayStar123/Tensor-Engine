@@ -1801,18 +1801,11 @@ def copy_common(graph: Graph) -> list[str]:
     return [c.site for c in copy_sums(graph) if c.common]
 
 
-def identical_copies(graph: Graph) -> list[str]:
-    """The sums over copies whose gradients are identical (`copy_sums`)."""
-    return [c.site for c in copy_sums(graph) if c.identical]
-
-
 def coherent_at_init(graph: Graph) -> tuple:
     """`Assumptions.init_coherent`'s default, (tensor, dim names) pairs: the growing contractions coherent at init
-    (weight reuse, `init_coherence`) and the backward sums over copies (`Primitive.copy_axes`) identical or bounded so
-    (`CopySum.bound`)."""
-    from .primitives import of
-    sums = [c for c in copy_sums(graph) if (c.identical or c.bound) and
-            of(graph.tensors[c.site].producer).copy_axes(graph.tensors[c.site].producer, repeated=True)]
+    (weight reuse, `init_coherence`) and the sums over an expand's copies identical or bounded so (`CopySum.bound`; a
+    broadcast parameter's are read through its mean, `broadcast_parameter_means`)."""
+    sums = [c for c in copy_sums(graph) if (c.identical or c.bound) and graph.tensors[c.site].producer.param is None]
     return (tuple((graph.tensors[c.op], tuple(d.name for d in c.coherent)) for c in init_coherence(graph) if c.coherent)
             + tuple((graph.tensors[c.site], c.over) for c in sums))
 
