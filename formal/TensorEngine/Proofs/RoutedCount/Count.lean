@@ -73,6 +73,7 @@ private lemma pair_energy_identity {k D : ℕ} (a : Fin k → Fin D → ℝ) :
     simp only [hexpand, Finset.sum_sub_distrib, Finset.sum_add_distrib,
       Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
       ← Finset.mul_sum, sum_dotProduct, dotProduct_sum]
+    rw [Finset.sum_comm (f := fun e f => a e ⬝ᵥ a f)]
     ring
   have hpair := symmetric_pair_sum (fun e f => (a e - a f) ⬝ᵥ (a e - a f)) hsymm hdiag
   linarith
@@ -121,7 +122,8 @@ private lemma cross_sum_identity {k D : ℕ} (a : Fin k → Fin D → ℝ) :
         rw [Finset.sum_add_distrib, Finset.sum_ite_eq_of_mem _ _ _ (Finset.mem_univ e)]
   have htotal : (∑ e, a e) ⬝ᵥ (∑ e, a e) =
       (∑ e, a e ⬝ᵥ a e) + ∑ e, ∑ f, if e = f then 0 else a e ⬝ᵥ a f := by
-    simp only [sum_dotProduct, dotProduct_sum, hsplit, Finset.sum_add_distrib]
+    rw [sum_dotProduct]
+    simp only [dotProduct_sum, hsplit, Finset.sum_add_distrib]
   linarith
 
 private lemma integrable_dot_of_memLp {Ω : Type*} [MeasureSpace Ω] {D : ℕ}

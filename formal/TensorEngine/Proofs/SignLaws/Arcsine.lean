@@ -125,6 +125,7 @@ lemma arcsine_radial_integral :
     _ = ∫ r in Set.Ioi (0 : ℝ), r * Real.exp (-(1 / 2 : ℝ) * r ^ 2) := by
       refine setIntegral_congr_fun measurableSet_Ioi ?_
       intro r _
+      change r * Real.exp (-r ^ 2 / 2) = r * Real.exp (-(1 / 2 : ℝ) * r ^ 2)
       rw [show -r ^ 2 / 2 = -(1 / 2 : ℝ) * r ^ 2 by ring]
     _ = 1 := h
 
@@ -165,7 +166,7 @@ lemma arcsine_gaussian_density (p : ℝ × ℝ) :
 lemma arcsine_gaussian_plane_integral (f : ℝ × ℝ → ℝ) :
     (∫ p, f p ∂((gaussianReal 0 1).prod (gaussianReal 0 1))) =
       (2 * Real.pi)⁻¹ * ∫ p, Real.exp (-(p.1 ^ 2 + p.2 ^ 2) / 2) * f p := by
-  rw [gaussianReal_of_var_ne_zero 0 (one_ne_zero : (1 : ℝ≥0) ≠ 0),
+  rw [gaussianReal_of_var_ne_zero 0 (one_ne_zero : (1 : NNReal) ≠ 0),
     prod_withDensity (measurable_gaussianPDF 0 1) (measurable_gaussianPDF 0 1),
     ← Measure.volume_eq_prod]
   rw [integral_withDensity_eq_integral_toReal_smul
@@ -189,7 +190,10 @@ lemma arcsine_orthant_polar_integral (ρ : ℝ) (hρ : |ρ| ≤ 1) :
   change p.1 * (Real.exp (-((p.1 * Real.cos p.2) ^ 2 +
     (p.1 * Real.sin p.2) ^ 2) / 2) *
       (arcsine_orthant ρ).indicator (fun _ => (1 : ℝ))
-        (p.1 * Real.cos p.2, p.1 * Real.sin p.2)) = _
+        (p.1 * Real.cos p.2, p.1 * Real.sin p.2)) =
+    (p.1 * Real.exp (-p.1 ^ 2 / 2)) *
+      (Set.Ioo (Real.arccos ρ - Real.pi / 2) (Real.pi / 2)).indicator
+        (fun _ => (1 : ℝ)) p.2
   rw [arcsine_radius_sq]
   have hWedge := arcsine_orthant_polar_iff ρ p.1 p.2 hρ hp.1 hp.2
   by_cases hθ : p.2 ∈ Set.Ioo (Real.arccos ρ - Real.pi / 2) (Real.pi / 2)
@@ -232,7 +236,11 @@ lemma arcsine_orthant_probability (ρ : ℝ) (hρ : |ρ| ≤ 1) :
         (p.1 * Real.exp (-p.1 ^ 2 / 2)) *
           (Set.Ioo (Real.arccos ρ - Real.pi / 2) (Real.pi / 2)).indicator
             (fun _ => (1 : ℝ)) p.2) = _
-      rw [Measure.volume_eq_prod, setIntegral_prod_mul, arcsine_radial_integral,
+      rw [Measure.volume_eq_prod,
+        setIntegral_prod_mul (fun r : ℝ => r * Real.exp (-r ^ 2 / 2))
+          ((Set.Ioo (Real.arccos ρ - Real.pi / 2) (Real.pi / 2)).indicator
+            (fun _ => (1 : ℝ))) (Set.Ioi 0) (Set.Ioo (-Real.pi) Real.pi),
+        arcsine_radial_integral,
         arcsine_angular_integral, one_mul]
     _ = _ := by
       rw [mul_comm, ← div_eq_mul_inv]
@@ -272,10 +280,16 @@ lemma arcsine_sign_quadrants {α : Type*} [MeasurableSpace α] (μ : Measure α)
       all_goals by_cases hfp : 0 < f x
       all_goals by_cases hgn : g x < 0
       all_goals by_cases hgp : 0 < g x
-      all_goals simp [A, B, C, D, Set.indicator_apply, Real.sign, hfn, hfp, hgn, hgp]
+      all_goals simp [A, B, C, D, Real.sign, hfn, hfp, hgn, hgp]
       all_goals linarith
     _ = _ := by
-      rw [integral_sub ((iA.add iB).sub iC) iD, integral_sub (iA.add iB) iC,
+      rw [integral_sub
+          (f := fun x => A.indicator (fun _ => (1 : ℝ)) x +
+            B.indicator (fun _ => (1 : ℝ)) x - C.indicator (fun _ => (1 : ℝ)) x)
+          ((iA.add iB).sub iC) iD,
+        integral_sub
+          (f := fun x => A.indicator (fun _ => (1 : ℝ)) x +
+            B.indicator (fun _ => (1 : ℝ)) x) (iA.add iB) iC,
         integral_add iA iB, integral_indicator_one hA, integral_indicator_one hB,
         integral_indicator_one hC, integral_indicator_one hD]
 
@@ -335,8 +349,13 @@ lemma arcsine_sign_probability (ρ : ℝ) (hρ : |ρ| ≤ 1) :
     measurable_fst ((measurable_fst.const_mul ρ).add
       (measurable_snd.const_mul (Real.sqrt (1 - ρ ^ 2))))
   rcases arcsine_quadrant_symmetries ρ with ⟨hBoth, hSecond, hFirst⟩
-  rw [hQuadrants, hBoth, hSecond, hFirst,
-    arcsine_orthant_probability ρ hρ,
+  rw [hQuadrants, hBoth, hSecond, hFirst]
+  change
+    (((gaussianReal 0 1).prod (gaussianReal 0 1)) (arcsine_orthant ρ)).toReal +
+      (((gaussianReal 0 1).prod (gaussianReal 0 1)) (arcsine_orthant ρ)).toReal -
+      (((gaussianReal 0 1).prod (gaussianReal 0 1)) (arcsine_orthant (-ρ))).toReal -
+      (((gaussianReal 0 1).prod (gaussianReal 0 1)) (arcsine_orthant (-ρ))).toReal = _
+  rw [arcsine_orthant_probability ρ hρ,
     arcsine_orthant_probability (-ρ) (by simpa only [abs_neg] using hρ), Real.arcsin_neg]
   field_simp [Real.pi_ne_zero]
   all_goals ring
