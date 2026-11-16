@@ -600,6 +600,7 @@ class PostSecondMoment(Wrapper):
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
     keeps_second_moment = True
+    moment_of_squares = False       # its V holds the inner step's squares Q(G)^2, not the gradient's
     second_moment_sized = True
     covariant = _inner("covariant")     # its eps is a damping of its records (`damping`)
     second_moment_bias_corrected = False    # uncorrected, as published

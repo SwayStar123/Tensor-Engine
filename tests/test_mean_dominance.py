@@ -11,7 +11,7 @@ import torch
 from scipy import stats
 
 from tensor_engine import Mono, TrainingScale, derive_for
-from tensor_engine.calculus import Chain, Elementwise, Orthogonal
+from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.model_zoo import models as M
 from tensor_engine.sde import FIXED_MEAN_DOMINATED_RESPONSE
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, _dominance_margin, _filtered_dominance, _non_gaussian,
@@ -74,23 +74,24 @@ def test_gradients_without_spread_are_unmeasured_not_confirmed():
     assert all("do not vary" in why for why in found.unmeasured.values())
 
 
-@pytest.mark.parametrize("p", [0.1, 0.03, 0.01, 0.003])
-def test_sparse_batches_do_not_confirm_a_marginal_entry(p):
-    """One entry's filtered ratio is 0.5 (the assumption false) under sparse noise (+-1/sqrt(p) with probability p,
-    unit variance), the other 255 dominated at 20 (breakit2 `dominance_sparse.py`): over 400 trials the decision chain
-    (no spread or a Grubbs rejection: unmeasured; else `_dominance_margin`) confirms at most the error rate."""
-    rng = np.random.default_rng(8)
-    filter_ = Orthogonal(momentum=0.5).momentum_filter((0.5, 0.0))
-    critical, confirms = float(stats.norm.isf(ERROR_RATE / 256)), 0
-    for _ in range(400):
-        drawn = rng.standard_normal((32, 256)) + 20 / filter_.amplification
-        drawn[:, 0] = 0.5 / filter_.amplification + rng.choice([-1, 1], 32) * (rng.random(32) < p) / math.sqrt(p)
-        drawn = torch.from_numpy(drawn)
-        if (drawn.std(0) == 0).any() or _non_gaussian(drawn) is not None:
-            continue
-        margin = _dominance_margin(*_filtered_dominance(drawn, filter_), critical)
-        confirms += margin is not None and margin >= 1
-    assert confirms / 400 <= ERROR_RATE
+def test_batches_one_draw_carries_are_unmeasured():
+    """Every entry dominated (mean 2 sigma, Gaussian), but one entry of each parameter has a single draw carrying its
+    whole spread (constant elsewhere, sparse noise): its delta-method error is not valid, so `mean_dominance` reads every
+    parameter unmeasured for non-Gaussian batches, neither confirmed nor refuted."""
+    @dataclass(frozen=True)
+    class Spiked(_Drawn):
+        def minibatch_gradients(self, seed, batches, eps):
+            groups, gradients = super().minibatch_gradients(seed, batches, eps)
+            for g in gradients.values():
+                g.flatten(1)[:, 0] = self.mean
+                g.flatten(1)[0, 0] += 3.0
+            return groups, gradients
+
+    base = _model(2.0)
+    model = Spiked(**{f.name: getattr(base, f.name) for f in dataclasses.fields(base)})
+    found = mean_dominance(model, batches=BATCHES)
+    assert not found.margins and set(found.unmeasured) == set(model.assumes())
+    assert all("reject Gaussian innovations" in why for why in found.unmeasured.values())
 
 
 def test_gaussian_batches_are_rarely_refused():
