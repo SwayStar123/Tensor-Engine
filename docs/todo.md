@@ -43,6 +43,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
     coordinates of unequal profile.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
+  - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.04 CV floor (pinned by
+    verdict only); over-gates: a sigmoid → RMS-norm branch, Θ(1) deterministic logits (ALiBi, positional: RMS stands
+    for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
+    zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
+    at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
   then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs

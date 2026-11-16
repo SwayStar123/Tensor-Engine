@@ -308,7 +308,8 @@ def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
     fixed-size draw (``shared_draw``): then gated unless the logits' init scale (`GraphModel.forward_scale`; none read:
     gated) vanishes; otherwise gated unless it vanishes along each growing value axis. The logits' RMS stands for their
     noise: Theta(1) deterministic logits (ALiBi, positional) gate too, conservatively. A growing key count never
-    reaches here: correlated p and v over growing keys are refused earlier."""
+    reaches here: correlated p and v over growing keys are refused earlier. The logits are read through the weights'
+    chain (`weights_logits`) without mix's direct-input test: dropout on attention weights is refused earlier."""
     from ..step_constants import vanishes
     probs, values = op.inputs
     grows = [axis for axis, power in total_size(values.dims[len(probs.dims):]).powers if power > 0]

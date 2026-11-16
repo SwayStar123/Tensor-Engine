@@ -447,7 +447,8 @@ class GraphModel(torch.nn.Module):
 
     def forward_scale(self, name: str) -> Mono | None:
         """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation, or where the rules
-        fail a forward requirement: no scale is then read)."""
+        fail a forward requirement: no scale is then read). A zero-init parameter is read at its grown part, an upper
+        bound: safe where a larger scale gates (logits); `init_growth` where it would drop a flag (sum parts)."""
         return None if self._init_forward is None else self._init_forward[name]
 
     def init_growth(self, name: str) -> Mono | None:

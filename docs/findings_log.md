@@ -5,35 +5,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-15 — attend gates where its weights' noise or the values' Gram stays random
 
-O2(b). One weight row multiplies every value coordinate of its head, so the output's row mean square per head is
-p^T G p ms(v), a per-use factor. It concentrates when heads grow on fixed value dims (independent factors averaged) or
-when the scores vanish (μP's 1/d: uniform weights), and keeps a Θ(1) spread when Θ(1) scores (1/√d at standard q / k
-init) meet a growing head_dim. Executed CV over 200 inits, width 8 → 64: heads 0.233 → 0.080, head_dim (μP) 0.242 →
-0.084, 1/√d control 0.330 → 0.268. The engine reads it from the logits' init scale under the model's rules.
-
-A growing key count (seq ∝ head_dim) at Θ(1) scores would concentrate p^T G p only asymptotically (relative variance
-~ e^(4σ²)/keys, σ² = 1: ~54/keys); executed CV over 100 inits at keys 8, 32, 128: 0.586, 0.457, 0.495, no decay yet. The
-shipped first step also refuses growing correlated p, v first (self-attention's both read the tokens), so the guard
-has no key branch. Copied q / k over growing heads gate (`Expand`, tested). A model
-whose rules fail a forward requirement reads no logit scale and gates.
-
-Break-it counterexample: an ALBERT-style embedding (vocab → m = 4 → LayerNorm without gain → up to d_model) under μP
-passed the guard, yet G is the fixed-size random Gram of the embedding rows (v_i·v_j/d → u_i·u_j), which no width
-averages: CV at width ratio 1, 4, 16, 64 was 0.75, 0.57, 0.60, 0.62 (head_dim growing) and 0.75, 0.41, 0.29, 0.27
-(heads growing), while a norm on the output was accepted. Fix: a nonzero random draw onto fixed-size outputs (`linear`)
-sets `Stat.random_gram`, and attend gates on random-Gram values whatever its logits. Embeddings of growing width stay
-ungated. Weights drop the flag (attend's probs, mix's weights: their noise is `gated`'s), as do sum parts whose init
-scale vanishes against another nonzero part's (zero-init parts and scales reading a grown part do not count); every
-other op passes it on. Attend also gates where its logits carry the flag at a non-vanishing scale (heads share it).
-Mix's weights no longer gate when they are a softmax of vanishing logits: a μP soft MoE (router d → 4 experts, logits
-n^-1/2) before attention is ungated, CV 0.597, 0.313, 0.182 at width ratio 1, 4, 16 (it refused at the post-MoE norm
-before). mHC's norms refuse on `gated` as before, with no random Gram.
-
-Second break-it (CV at width 1, 4, 16; all now gated): dropping the flag at a sigmoid or a softmax of a vanishing draw
-was unsound, a centring norm removes f(0) and restores the fixed-size Gram (0.768, 0.617, 0.607; feature softmax 0.706,
-0.560, 0.573); a zero-init partner's grown scale made a live summand's share look vanishing (0.755, 0.615, 0.606);
-dropout between the router softmax and the mix kept the narrowed gate open (mix output 1.543, 0.870, 0.596); q / k
-read from a fixed-size embedding with heads growing leave a floor near 0.04 (0.092 at 64, 0.063 at 256).
+O2(b). Claim: the attention output's row mean square per head, p^T G p ms(v), is a per-use factor that concentrates
+only when the weights' noise and the values' Gram G both average out. Mechanism: heads growing on fixed value dims
+average independent factors and μP's vanishing scores give uniform weights; Θ(1) scores (1/√d at standard q / k init)
+shared along a growing head_dim keep a Θ(1) spread, and so does a G or q / k Gram read from a fixed-size draw
+(`Stat.random_gram`, set by a linear onto fixed-size outputs, kept by every op but weights and vanishing sum parts).
+Executed CV, 200 inits, width 8 → 64: heads 0.233 → 0.080, head_dim (μP) 0.242 → 0.084, 1/√d control 0.330 → 0.268;
+at width 1, 4, 16 (64): ALBERT bottleneck (vocab → 4 → norm → d_model) 0.75, 0.57, 0.60 (0.62); a sigmoid or softmax
+of a vanishing draw before a centring norm 0.768, 0.617, 0.607 and 0.706, 0.560, 0.573; a draw summed with a zero-init
+part 0.755, 0.615, 0.606; μP soft MoE before attention 0.597, 0.313, 0.182 (ungated); q / k from a fixed-size
+embedding, heads growing, a floor near 0.04 (0.092 at 64, 0.063 at 256). Rule: attend gates on a random-Gram value, on
+random-Gram logits at a non-vanishing scale, and on logits not vanishing along a growing value axis; mix weights that
+are a softmax of vanishing logits no longer gate; a growing key count at Θ(1) scores is refused earlier.
 
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 

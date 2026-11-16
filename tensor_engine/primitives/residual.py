@@ -410,8 +410,8 @@ class Residual(Primitive):
         energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
         uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None
         branch = scaled(xs[1], a)
-        scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))
-                  if any(x.random_gram for x in xs) else None)
+        scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
+                  if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
         # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
         return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], branch), uses=uses,
                         **sum_flags([xs[0], branch], scales, sc.ctx))
