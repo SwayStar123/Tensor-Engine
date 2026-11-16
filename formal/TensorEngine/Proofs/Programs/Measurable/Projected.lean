@@ -59,9 +59,9 @@ theorem map_stdGaussian_projStd (hs : Pᵀ = P) (hP : P * P = P) :
       multivariateGaussian 0 (projCorr P) := by
   rw [map_stdGaussian_toEuclideanCLM, projStd_mul_transpose hs hP]
 
-/-- P76 Cor. 4.2: R_ii = 1 when every leverage is < 1. -/
-theorem projCorr_diag (hlev : ∀ i, P i i < 1) (i : ι) : projCorr P i i = 1 := by
-  have h : 0 < 1 - P i i := sub_pos.mpr (hlev i)
+/-- P76 Cor. 4.2: R_ii = 1 when the leverage P_ii is < 1. -/
+theorem projCorr_diag {i : ι} (hlev : P i i < 1) : projCorr P i i = 1 := by
+  have h : 0 < 1 - P i i := sub_pos.mpr hlev
   have hs := Real.mul_self_sqrt h.le
   simp only [projCorr, projScale, mul_diagonal, diagonal_mul, Matrix.sub_apply, one_apply_eq]
   field_simp

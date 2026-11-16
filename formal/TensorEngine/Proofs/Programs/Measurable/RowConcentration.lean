@@ -42,7 +42,7 @@ theorem projected_innovation_concentration {P : Matrix (Fin n) (Fin n) ℝ} (hs 
     (stdGaussian (EuclideanSpace ℝ (Fin n))).real {e | η ≤ |(n : ℝ)⁻¹ *
       ∑ i, (f i (toEuclideanCLM (𝕜 := ℝ) (projStd P) e i) - ∫ x, f i x ∂gaussianReal 0 1)|} ≤
       concG M η / n ^ 2 := by
-  have hdiag : ∀ i, projCorr P i i = 1 := projCorr_diag fun i => (hlev i).trans_lt (by norm_num)
+  have hdiag : ∀ i, projCorr P i i = 1 := fun i => projCorr_diag ((hlev i).trans_lt (by norm_num))
   have hconc := projected_gaussian_measurable_concentration (projCorr_posSemidef hs hP) hdiag
     (projCorr_le_two hs hP hlev) hf h12 hη hM
   have hset : MeasurableSet {T : EuclideanSpace ℝ (Fin n) |
