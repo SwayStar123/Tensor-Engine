@@ -9,7 +9,7 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "VardimPL"
 LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.FeedbackWitness", "TensorEngine.Proofs.VardimPL.MasterWitness",
-                "TensorEngine.Proofs.VardimPL.FrozenGap")
+                "TensorEngine.Proofs.VardimPL.Transfer")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
 _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "
          "tests; no engine rule consumes it.")
