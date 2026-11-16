@@ -7,6 +7,7 @@ step, each against a mutant: the concentration step (m at its mean), the project
 its mean."""
 import math
 from dataclasses import replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
@@ -18,7 +19,7 @@ from scipy import special
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
@@ -429,17 +430,28 @@ def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, 
 
 
 def test_sums_and_scalings_carry_the_flags():
-    """`sum_flags`: gated where a nonzero part is; each kind of atom where a part has one (any part at it), its floor
-    the parts' floors (a part without one: its other atom's, else its mean square; zero parts ignored). `scaled`
-    scales both floors by the factor squared. `varies` reads a mean ratio within rounding of 1 as fixed."""
+    """`sum_flags`: gated where a nonzero part is, a random Gram where a nonzero part's is whose init scale does not
+    vanish against another nonzero part's; each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without
+    one: its other atom's, else its mean square; zero parts ignored). `scaled` scales both floors by the factor squared.
+    `varies` reads a mean ratio within rounding of 1 as fixed."""
     from tensor_engine.along import Along
     atom, plain, gated = Stat(1.0, atom=PointMass(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
     row = Stat(3.0, atom=PointMass(0.5, 0.5), row_atom=PointMass(0.1, 0.2))
-    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": PointMass(0.5, 4.25), "row_atom": None}
-    assert step_constants.sum_flags([atom, row]) == {"gated": False, "atom": PointMass(0.75, 0.75),
+    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "random_gram": False,
+                                                       "atom": PointMass(0.5, 4.25), "row_atom": None}
+    assert step_constants.sum_flags([atom, row]) == {"gated": False, "random_gram": False, "atom": PointMass(0.75, 0.75),
                                                      "row_atom": PointMass(pytest.approx(0.1), pytest.approx(0.45))}
-    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=PointMass(1.0))]) == {"gated": True, "atom": None,
-                                                                                    "row_atom": None}
+    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=PointMass(1.0))]) == {
+        "gated": True, "random_gram": False, "atom": None, "row_atom": None}
+    drawn, ctx = Stat(1.0, random_gram=True), SimpleNamespace(ratios={"width": 1.0})
+    shrinking, kept = Mono.of(width=Fraction(-1, 2)), Mono.of(depth=-1)
+    assert step_constants.sum_flags([plain, drawn])["random_gram"]
+    assert not step_constants.sum_flags([plain, drawn], [ONE, shrinking], ctx)["random_gram"]
+    assert step_constants.sum_flags([plain, drawn], [ONE, kept], ctx)["random_gram"]     # constant along width
+    assert step_constants.sum_flags([plain, drawn], [None, shrinking], ctx)["random_gram"]   # no scale to outweigh it
+    # a zero part's (grown) scale outweighs nothing
+    assert step_constants.sum_flags([Stat(0.0), drawn], [ONE, shrinking], ctx)["random_gram"]
+    assert not step_constants.sum_flags([plain, Stat(0.0, random_gram=True)])["random_gram"]
     assert (step_constants.scaled(row, 3.0).atom, step_constants.scaled(row, 3.0).row_atom) == (
         PointMass(0.5, 4.5), PointMass(0.1, pytest.approx(1.8)))
     assert not step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-16)))

@@ -387,6 +387,8 @@ class Context:
     buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
     init_law: InitLaw = InitLaw.GAUSSIAN          # how random parameters are drawn (`init_law`)
     factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
+    forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
+    init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

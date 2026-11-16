@@ -1,0 +1,222 @@
+"""attend's softmax weights gate the next norm's statistic (`Stat.gated`) exactly where the output's per-head factor
+p^T G p keeps a Theta(1) spread over inits: order-1 weight fluctuations shared along a growing value axis (read from
+the logits' init scale under the model's rules, `GraphModel.forward_scale`), or a values' Gram G that is a fixed-size
+random draw (`Stat.random_gram`: an ALBERT-style fixed-size embedding, even with mu-P's vanishing logits). Checked
+against the executed attention output's row mean square over inits: under mu-P it concentrates with heads growing (an
+independent factor per head), with head_dim growing (1/d scores vanish) and after a soft MoE whose fixed-size router
+draw reaches the stream only as vanishing-logit weights; 1/sqrt(head_dim) scores at standard q / k init with head_dim
+growing (the negative control) and the fixed-size bottleneck keep a Theta(1) relative spread."""
+from dataclasses import replace
+from fractions import Fraction
+from functools import lru_cache
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import _ratios_of
+from tests.step_constants_cases import hashed_seeds
+
+SEED_BLOCK = 17                     # `hashed_seeds` block of this file
+HALF = Mono.of(width=Fraction(-1, 2))
+BASE = {"vocab": 512, "d_model": 8, "heads": 2, "head_dim": 4, "kv": 1, "m": 4, "experts": 4, "ff": 8}
+SEQ, SEEDS, WIDTHS = 8, 200, (8.0, 64.0)
+# block regime -> (the dim growing with width, a fixed score scale (None: derived), standard q / k init, keys grow with
+# width, a fixed-size embedding of m entries normalised and mapped up to d_model, a soft MoE over fixed experts before
+# attention, dropout on the MoE weights)
+BLOCKS = {"heads": ("heads", None, False, False, False, False, False),
+          "head_dim": ("head_dim", None, False, False, False, False, False),
+          "control": ("head_dim", HALF, True, False, False, False, False),
+          "bottleneck_heads": ("heads", None, False, False, True, False, False),
+          "bottleneck_head_dim": ("head_dim", None, False, False, True, False, False),
+          "moe": ("head_dim", None, False, False, False, True, False),
+          "moe_dropout": ("head_dim", None, False, False, False, True, True),
+          "keys": ("head_dim", HALF, True, True, False, False, False)}  # order-1 scores, keys growing: refused earlier
+# values read a norm of a vanishing fixed-size draw (d -> m -> d at n^-1/2) through: case -> (map, norm kind)
+BRANCHES = {"sigmoid_layer": ("sigmoid", "layer"), "softmax_layer": ("softmax", "layer"),
+            "zero_sum": ("zero_sum", "rms"), "drawn_sum": ("drawn_sum", "rms")}
+# case -> (the tensor whose executed row mean square is read, the tensor whose `Stat.gated` is the verdict)
+READS = {"moe_gate": ("moe", "moe")}
+# whether the executed statistic concentrates (pinned from `test_the_executed_statistic_concentrates_as_pinned`)
+CONCENTRATES = {"heads": True, "head_dim": True, "control": False, "bottleneck_heads": False,
+                "bottleneck_head_dim": False, "moe": True, "moe_gate": True, "sigmoid_layer": False,
+                "softmax_layer": False, "zero_sum": False, "drawn_sum": True}
+
+
+def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, bottleneck: bool, moe: bool,
+          dropped: bool, copied_qk: bool = False) -> Graph:
+    g = Graph(seq=Mono.of(width=1) if keys_grow else Mono())
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = ((g.dim("heads", width=1), g.dim("head_dim")) if grow == "heads"
+                       else (g.dim("heads"), g.dim("head_dim", width=1)))
+    tokens = g.input("tokens", vocab)
+    h = (g.linear(g.norm(g.linear(tokens, g.dim("m"), "embed"), "ln_e", gain=False), d, "up") if bottleneck
+         else g.linear(tokens, d, "embed"))
+    if moe:             # a fixed-size router's softmax weighing fixed experts: its draw reaches the stream as weights only
+        experts, x = g.dim("experts"), g.norm(h, "ln_m")
+        weights = g.feature_softmax(g.linear(x, experts, "router"), experts, "gates")
+        if dropped:     # per-use noise between the softmax and the mix: the weights are not uniform in the limit
+            weights = g.dropout(weights, 0.5, "gates_drop")
+        values = g.linear(g.act(g.linear(x, g.dim("ff", width=1), "up"), "relu", "hidden"), (experts, d), "experts")
+        h = g.add(h, g.mix(weights, values, experts, "moe"), "res_m")
+    a = g.norm(h, "ln")
+    v = g.linear(a, (heads, head_dim), "W_v")
+    if copied_qk:       # one shared q / k head copied onto every head: the weights are shared, not independent per head
+        kv = g.dim("kv")
+        q, k = (g.expand(g.linear(a, (kv, head_dim), f"W_{c}"), (heads, head_dim), f"{c}_rep", new=()) for c in "qk")
+    else:
+        q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
+    return attention(g, q, k, v, h, scale, final_norm)
+
+
+def attention(g: Graph, q, k, v, h, scale: Mono | None, final_norm: bool) -> Graph:
+    vocab, d, head_dim = (g.dims[name] for name in ("vocab", "d_model", "head_dim"))
+    fixed = {"scale": scale} if scale is not None else {"scale": None, "free_axes": ("width",)}
+    scores = g.contract(q, k, over=head_dim, name="scores", **fixed)
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    h = g.add(h, g.linear(o, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f") if final_norm else h, vocab, "unembed"))
+    return g
+
+
+def branch(kind: str, norm: str, final_norm: bool) -> Graph:
+    """mu-P attention whose q / k read the embedding and whose values read a norm of ``kind`` of a vanishing draw."""
+    g = Graph()
+    vocab, d, m = g.dim("vocab"), g.dim("d_model", width=1), g.dim("m")
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    hn = g.norm(h, "ln_b", gain=False)
+    small = g.scale(g.linear(g.norm(g.linear(hn, m, "down"), "ln_m", gain=False), d, "up"), HALF, "small")
+    s = {"sigmoid": lambda: g.act(small, "sigmoid", "s"), "softmax": lambda: g.feature_softmax(small, d, "s"),
+         "zero_sum": lambda: g.add(g.linear(hn, d, "z", zero_init=True), small, "s"),
+         "drawn_sum": lambda: g.add(g.linear(hn, d, "z"), small, "s")}[kind]()
+    a, x = g.norm(s, "ln", kind=norm), g.norm(h, "ln_qk")
+    q, k = (g.linear(x, (heads, head_dim), f"W_{c}") for c in "qk")
+    return attention(g, q, k, g.linear(a, (heads, head_dim), "W_v"), h, None, final_norm)
+
+
+def qk_bottleneck(final_norm: bool) -> Graph:
+    """Heads growing at order-1 scores, q / k reading a normalised fixed-size embedding: the heads share its Gram."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    tokens = g.input("tokens", vocab)
+    h = g.linear(tokens, d, "embed")
+    x = g.norm(g.linear(g.norm(g.linear(tokens, g.dim("m"), "e_m"), "ln_e", gain=False), d, "up"), "ln_qk")
+    q, k = (g.linear(x, (heads, head_dim), f"W_{c}") for c in "qk")
+    return attention(g, q, k, g.linear(g.norm(h, "ln"), (heads, head_dim), "W_v"), h, None, final_norm)
+
+
+GRAPHS = ({case: (lambda final_norm, a=args: block(a[0], a[1], final_norm, *a[3:])) for case, args in BLOCKS.items()}
+          | {case: (lambda final_norm, a=args: branch(*a, final_norm)) for case, args in BRANCHES.items()}
+          | {"qk_bottleneck": qk_bottleneck})
+GRAPHS["moe_gate"] = GRAPHS["moe"]          # the same graph, read at the mix output
+CASES = tuple(CONCENTRATES)
+
+
+@lru_cache(maxsize=None)
+def derived(case: str, final_norm: bool):
+    graph = GRAPHS[case](final_norm)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    if case in BLOCKS and BLOCKS[case][2]:     # q, k at 1/sqrt(fan_in): the derived smaller init makes scores vanish
+        rules = {n: replace(r, init_std=HALF) if n in ("W_q", "W_k") else r for n, r in rules.items()}
+    return graph, d, rules
+
+
+def model(case: str, width: float, final_norm: bool = False) -> GraphModel:
+    graph, d, rules = derived(case, final_norm)
+    return GraphModel(graph, d, rules, Shape(BASE, _ratios_of({"width": width}), {})).double()
+
+
+def verdict(case: str) -> bool:
+    found = step_constants(model(case, 1.0), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
+    return found.forward[READS.get(case, ("merge", "attn"))[1]][0].gated
+
+
+def sequence(case: str, width: float) -> int:
+    return round(SEQ * width) if case == "keys" else SEQ
+
+
+def executed_cv(case: str, width: float) -> np.ndarray:
+    """Per query position, the coefficient of variation over inits of the read tensor's row mean square."""
+    tokens = torch.arange(sequence(case, width)).reshape(1, -1)
+    read = READS.get(case, ("merge", "attn"))[0]
+    ms = []
+    for seed in hashed_seeds(SEEDS, SEED_BLOCK):
+        torch.manual_seed(seed)
+        with torch.no_grad():
+            _, recorded = model(case, width)(tokens, record=True)
+        ms.append(recorded[read][0][0].pow(2).mean(-1).numpy())
+    ms = np.array(ms)
+    return ms.std(0) / ms.mean(0)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_weights_gate_exactly_where_the_executed_statistic_does_not_concentrate(case):
+    assert verdict(case) is not CONCENTRATES[case]
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_norm_after_gated_weights_refuses_and_after_ungated_ones_does_not(case):
+    run = lambda: step_constants(model(case, 1.0, final_norm=True), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
+    if verdict(case):
+        with pytest.raises(UnsupportedFirstStepError, match="Stat.gated"):
+            run()
+    else:
+        run()
+
+
+def test_a_growing_key_count_at_order_one_scores_is_refused_before_the_gate():
+    with pytest.raises(FirstStepRefused, match="growing along width"):
+        step_constants(model("keys", 1.0), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
+
+
+def test_heads_sharing_one_copied_query_and_key_gate_though_heads_grow():
+    graph = block("heads", None, True, False, False, False, False, copied_qk=True)
+    d = derive_for(graph, ADAM)
+    m = GraphModel(graph, d, parameterize(d, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {})).double()
+    with pytest.raises(UnsupportedFirstStepError, match="Stat.gated"):
+        step_constants(m, ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
+
+
+def test_a_fixed_size_draw_reaches_the_values_gram_only_where_it_survives():
+    """Weights (the MoE router's softmax) and a summand whose init share vanishes (mu-P's d -> m -> d branch) carry no
+    random Gram on; a bottleneck mapped up does."""
+    found = {regime: step_constants(model(regime, 1.0), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ).forward
+             for regime in ("moe", "bottleneck_head_dim")}
+    assert found["moe"]["router"][0].random_gram and not found["moe"]["res_m"][0].random_gram
+    assert found["bottleneck_head_dim"]["W_v"][0].random_gram
+    g = Graph()
+    vocab, d, m = g.dim("vocab"), g.dim("d_model", width=1), g.dim("m")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.add(h, g.linear(g.linear(g.norm(h, "ln_b"), m, "down"), d, "up"), "res_b")
+    g.loss(g.linear(h, vocab, "unembed"))
+    derivation = derive_for(g, ADAM)
+    m = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {})).double()
+    assert m.forward_scale("up").get("width") < 0
+    stats = step_constants(m, ADAM, betas=DEFAULT_BETAS, seq_len=SEQ).forward
+    assert stats["up"][0].random_gram and not stats["res_b"][0].random_gram
+
+
+def test_dropped_softmax_weights_and_heads_sharing_a_drawn_query_key_gram_gate():
+    """Dropout between a vanishing router's softmax and the mix adds per-use noise; heads at order-1 scores whose q / k
+    read one fixed-size draw share its Gram (executed CV 0.092 at width 64, 0.063 at 256: a floor near 0.04)."""
+    with pytest.raises(UnsupportedFirstStepError, match="ln: .*Stat.gated"):     # the norm reading the mix
+        verdict("moe_dropout")
+    assert verdict("qk_bottleneck")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", CASES)
+def test_the_executed_statistic_concentrates_as_pinned(case):
+    # positions >= 1 (the first query sees one key: its weight is 1). Concentration shrinks the CV like 1/sqrt(8) = 0.35
+    # from width 8 to 64; a CV over 200 seeds has a relative standard error of about 1/20 (measured: `findings_log.md`)
+    small, large = (executed_cv(case, w)[1:].mean() for w in WIDTHS)
+    assert large / small < 0.45 if CONCENTRATES[case] else large / small > 0.6, (small, large)

@@ -292,10 +292,34 @@ class Attend(Primitive):
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
                 positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale), profile=g.profile))
-        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
+        noisy = xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms, xs[0].random_gram)
+        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
+                        gated=True if noisy else None,
+                        random_gram=xs[1].random_gram)     # the weights' noise is the gate's, not a Gram's
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
+
+
+def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
+    """Whether the output's per-head factor p^T G p keeps weight noise shared along a growing value axis (a random
+    Gram G, `Stat.random_gram`, gates in the caller whatever p). Zero logits at init (the executed ``score_rms``) are
+    read first and stay ungated. Heads are independent (a copied q / k / v gates upstream) unless the logits read a
+    fixed-size draw (``shared_draw``): then gated unless the logits' init scale (`GraphModel.forward_scale`; none read:
+    gated) vanishes; otherwise gated unless it vanishes along each growing value axis. The logits' RMS stands for their
+    noise: Theta(1) deterministic logits (ALiBi, positional) gate too, conservatively. A growing key count never
+    reaches here: correlated p and v over growing keys are refused earlier. The logits are read through the weights'
+    chain (`weights_logits`) without mix's direct-input test: dropout on attention weights is refused earlier."""
+    from ..step_constants import vanishes
+    probs, values = op.inputs
+    grows = [axis for axis, power in total_size(values.dims[len(probs.dims):]).powers if power > 0]
+    if not (grows or shared_draw) or not np.any(np.asarray(score_rms) > 0):
+        return False
+    logits = weights_logits(probs)
+    scale = None if logits is None or ctx.forward_scale is None else ctx.forward_scale(logits.name)
+    if scale is None:
+        return True
+    return not vanishes(ctx, scale) if shared_draw else any(scale.get(axis) >= 0 for axis in grows)
 
 
 def _factors(step):

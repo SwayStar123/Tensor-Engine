@@ -1,5 +1,8 @@
 # Done
 - **mHC gated norms derived (todo O2(a), 2026-11-15).** Conditioned on the gates' latent (`latent`, RQMC with its standard error): `multi_stream` and `hyper` derive and match execution; findings 2026-11-15.
+- **attend gates its weights where p^T G p stays random (O2(b), 2026-11-15)**: shared score noise along a growing value
+  axis or a fixed-size random Gram (`Stat.random_gram`); vanishing-logit mix weights no longer gate.
+  `tests/test_attend_gate.py`.
 - **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
   layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
   and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with
