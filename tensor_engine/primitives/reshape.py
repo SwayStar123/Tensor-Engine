@@ -344,7 +344,7 @@ class Reshape(Gather, Primitive):
         moved = {}
         try:
             links = self.axis_links(op)
-        except NotImplementedError:
+        except DerivationError:
             return None                     # an executed layout the links cannot read (`axis_links`'s reason)
         for group in links:
             outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
