@@ -25,6 +25,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - κ comes from the TP limit (`tp.kappa`, held-out, bounded). Open: the bound is dominated by the particle bias
     (V ≥ 64 and ≥ 32 replicas needed; the proxy's vocab and sequence need a large box), so arm (d)'s export is not
     regenerated; paired replicas across the two models would shrink a ratio's scatter.
+  - Exact a_h and Gauss–Newton b_h at init (`tp.kernel`, no particles; PR #250) cover growing contraction axes only.
+    Both demos put heads on the growing axis at d_head = 8: QK-norm, the scores, ℓ2 over d_k and shortconv refuse every
+    group (per-head integral of dimension d_head(2P+2) = 528 at P = 32, no bounded cubature). Next: sample the head
+    particle only, exact elsewhere (the control variate), then wire into `tp.kappa`. Also open: a fold whose slices
+    differ in law (real RoPE frequencies) is refused though a periodic mixture is exact.
   - GDN / KDA: every group whose gradient crosses a delta mixer's output norm is refused (order-1 tail, ε-dominated);
     the mixer's own projections read it per particle only (refused conservatively). Closing it needs the ε-scale tail
     in closed form over the stated law.
