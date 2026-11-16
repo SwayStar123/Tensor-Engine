@@ -113,7 +113,7 @@ DELTA_RULE_CONTRACTION = Claim(
                "the state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key "
                "channels of entry scale N^k: beta + 2 k + size; the rule requires it <= 0 (O(1)) for an erasing "
                "delta rule: necessary by the identity, sufficient under the premise 0 <= e beta, e beta ||k||^2 <= 2, "
-               "derived from the graph for a gainless unit-L2 key and beta in [0, 2] (`delta_rule.contracting`), "
+               "derived from the graph for a gainless unit-L2 key and no beta (`delta_rule.contracting`), "
                "else stated (`erasure within its contraction`)."),
     terms=((("beta", F(1)), ("k", F(2)), ("size", F(1))),),
     lean_identity="""

@@ -43,8 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, entry_range,
-                   gradient_formed, rescaled)
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
+                   rescaled)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -133,7 +133,8 @@ CONTRACTION_PREMISE = Stated(
     "erasure within its contraction",
     "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
     "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: the graph derives it only for a key "
-    "L2-normalised without a gain over its feature axis and a write strength in [0, 2] (`contracting`)",
+    "L2-normalised without a gain over its feature axis and no write strength (`contracting`); a bounded activation's "
+    "range does not decide beta, since unit scaling multiplies its output by a constant set at execution",
     consequence=("delta_rule_contraction",))
 
 
@@ -280,28 +281,36 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
+def _kept(op) -> tuple[int, ...]:
+    """``op``'s value-preserving inputs, none at a stream start: its value at a block is the input plus the earlier
+    blocks' writes (`GraphModel` feeds the block outputs back)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role == "start" else primitive.value_preserving_inputs(op)
+
+
 def _upstream(tensor: Tensor, fact):
-    """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
+    """Follow value-preserving primitive rules (`_kept`) to the first producer whose ``fact(primitive, op)`` is not
+    None."""
     from . import of
     producer = tensor.producer
     if producer is None:
         return None
-    primitive = of(producer)
-    found = fact(primitive, producer)
+    found = fact(of(producer), producer)
     if found is not None:
         return found
-    return next((found for index in primitive.value_preserving_inputs(producer)
-                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+    return next((found for index in _kept(producer) if (found := _upstream(producer.inputs[index], fact)) is not None),
+                None)
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
-    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
-    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
-    gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
-    on the path has no exact map (not guessed)."""
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules (`_kept`), the root
+    coordinate each of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and
+    whether the loss gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut);
+    None where a rule on the path has no exact map (not guessed)."""
     from . import of
     path = []
-    while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
+    while tensor.producer is not None and (kept := _kept(tensor.producer)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
     held, passes = coordinates.source(tensor.name, tensor.dims), True
@@ -333,14 +342,9 @@ def _unit_key(k: Tensor) -> bool:
 
 def contracting(op) -> bool:
     """Whether the graph derives an erasing delta rule's contraction premise at every step
-    (claims.DELTA_RULE_CONTRACTION): a unit key (`_unit_key`), a write strength (if any) in [0, 2] (`entry_range`)."""
+    (claims.DELTA_RULE_CONTRACTION): beta = 1 (no write strength) and ||k||^2 <= 1 (`_unit_key`)."""
     slots = op.attrs["slots"]
-    if not _unit_key(op.inputs[slots.index("k")]):
-        return False
-    if "beta" not in slots:
-        return True
-    found = entry_range(op.inputs[slots.index("beta")])
-    return found is not None and 0 <= found[0] and found[1] <= 2
+    return "beta" not in slots and _unit_key(op.inputs[slots.index("k")])
 
 
 def _state(op, step):
@@ -388,8 +392,8 @@ class DeltaRule(Primitive):
     def decided(self, op, assumptions=None):
         if not (op.attrs["erase"] and contracting(op)):
             return ()
-        return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED, f"{op.output.name}: a gainless L2-normalised key "
-                        "and a write strength in [0, 2] at every step"),)
+        return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED, f"{op.output.name}: no write strength (beta = 1) "
+                        "and a gainless L2-normalised key, beta ||k||^2 <= 1 at every step"),)
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings

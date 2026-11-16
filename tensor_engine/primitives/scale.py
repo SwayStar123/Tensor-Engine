@@ -6,7 +6,7 @@ import math
 from .. import rulelang
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..errors import LimitRefusal
-from ..exponents import ONE, Mono
+from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
@@ -77,14 +77,6 @@ class Scale(Primitive):
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
     entry_tail = loaded_table_tail
-
-    def entry_range(self, op, ranges):
-        # a constant multiplier c at every size (fixed factor ONE, no table or buffer) maps [lo, hi] to c [lo, hi]
-        c = op.attrs.get("base_factor", 1.0)
-        if ranges[0] is None or op.factor != ONE or not set(op.attrs) <= {"factor", "free_axes", "base_factor"} \
-                or not math.isfinite(c):
-            return None
-        return tuple(sorted((c * ranges[0][0], c * ranges[0][1])))
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
     # linear: the change is scaled alike

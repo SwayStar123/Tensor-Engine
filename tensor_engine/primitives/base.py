@@ -762,12 +762,6 @@ class Primitive:
         least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default)."""
         return None
 
-    def entry_range(self, op: Op, ranges: list[tuple[float, float] | None]) -> tuple[float, float] | None:
-        """A closed interval (lo, hi) of constants holding every output entry at every size and step given its inputs'
-        (`entry_range`; None: none derived). Default: an input whose values it returns unchanged keeps its interval."""
-        kept = self.value_preserving_inputs(op)
-        return None if not kept or op.has_factor else ranges[kept[0]]
-
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
         (a layout step the frontend measures through that node); default: none."""
@@ -1658,16 +1652,6 @@ def entry_floor(t) -> str | None:
     out = _scoped("entry floors")
     for op in _upstream(t, out):
         out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
-    return None if t.producer is None else out[t.producer]
-
-
-def entry_range(t) -> tuple[float, float] | None:
-    """The interval of ``t``'s entries at every size and step, from the graph's structure (`Primitive.entry_range`),
-    evaluated once per op, inputs first; a graph input has none."""
-    from . import of
-    out = _scoped("entry ranges")
-    for op in _upstream(t, out):
-        out[op] = of(op).entry_range(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
     return None if t.producer is None else out[t.producer]
 
 

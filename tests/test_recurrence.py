@@ -2323,65 +2323,96 @@ def test_biased_independent_values_do_not_satisfy_the_exported_state_cap(T):
         assert out.square().mean().item() > 2 / 3
 
 
-def _premise_graph(key: str = "l2", beta=lambda g, b: b, key_map=lambda g, k: k):
-    """An erasing scan whose write strength is ``beta`` of a sigmoid (None: no write strength) and whose key is
-    ``key_map`` of a ``key`` norm (or a raw linear map) over dk."""
+def _premise_graph(key: str = "l2", beta=None, key_map=lambda g, k: k, stream: str | None = None):
+    """An erasing scan whose write strength is ``beta`` of a sigmoid (None: none) and whose key is ``key_map`` of a
+    ``key`` norm (or a raw linear map) over dk; ``stream``: the key or beta is a stream start ("stream key", "stream
+    beta": the scan's read written back into it, as `GraphModel` feeds a block's output to the next block), or the key
+    a depth stack's entry ("stacked key")."""
     g = Graph(seq=Mono())
     heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
     k = g.linear(h, (heads, dk), "W_k")
     if key != "raw":
         k = g.norm(k, "k", gain=key == "l2 gain", over=(dk,), kind="rms" if key == "rms" else "l2")
+    k = key_map(g, k)
     gate = None if beta is None else beta(g, g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta"))
+    if stream == "stream key":
+        k = g.stream(k, "ks", Mono.of(depth=1))
+    elif stream == "stream beta":
+        gate = g.stream(gate, "bs", Mono.of(depth=1))
+    elif stream == "stacked key":
+        k = g.depth_stack(k, "kst", Mono.of(depth=1))
     q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
-    o = g.delta_rule(q, key_map(g, k), g.linear(h, (heads, dv), "W_v"), None, gate, "o")
-    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
-    return o.producer
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, gate, "o")
+    read = g.reshape(o, (g.dim("hv", width=1),), "merge")
+    if stream in ("stream key", "stream beta"):
+        written = k if stream == "stream key" else gate
+        read = g.residual(written, g.linear(read, written.dims, "W_w"), "r", scale=ONE)
+        read = g.reshape(read, (g.dim("hw", width=1),), "flat") if stream == "stream key" else read
+    g.loss(g.linear(read, g.dim("out"), "W_out"))
+    return g, o.producer
 
 
 def _times(c: float, name: str):
     return lambda g, x: g.scale(x, ONE, name, base_factor=c)
 
 
+SIGMOID = lambda g, b: b      # noqa: E731
 PREMISE_CASES = {
-    "sigmoid": ({}, True), "no write strength": (dict(beta=None), True),
-    "2 sigmoid": (dict(beta=_times(2.0, "b2")), True),
-    "detached": (dict(beta=lambda g, b: g.stop_gradient(b, "cut"), key_map=lambda g, k: g.stop_gradient(k, "kc")),
-                 True),
-    "aliased": (dict(beta=lambda g, b: g.reshape(b, b.dims, "alias")), True),
-    "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False), "negated": (dict(beta=_times(-1.0, "b2")), False),
-    "free scale": (dict(beta=lambda g, b: g.scale(b, None, "b2")), False),
-    "width scale": (dict(beta=lambda g, b: g.scale(b, Mono.from_dict({"width": -1}), "b2")), False),
+    "no write strength": ({}, True),
+    "detached key": (dict(key_map=lambda g, k: g.stop_gradient(k, "kc")), True),
+    "aliased key": (dict(key_map=lambda g, k: g.reshape(k, k.dims, "alias")), True),
+    "sigmoid": (dict(beta=SIGMOID), False), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
+    "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False),
     "softplus": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "softplus", "sp")), False),
-    "relu": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "relu", "r")), False),
-    "tanh": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "tanh", "t")), False),
     "sigmoid + sigmoid": (dict(beta=lambda g, b: g.add(b, b, "bb")), False),
-    "sigmoid * sigmoid": (dict(beta=lambda g, b: g.mul(b, b, "bb")), False),
     "raw": (dict(beta=lambda g, b: b.producer.inputs[0]), False),
     "gained key": (dict(key="l2 gain"), False), "rms key": (dict(key="rms"), False),
     "raw key": (dict(key="raw"), False), "doubled key": (dict(key_map=_times(2.0, "k2")), False),
     "key + key": (dict(key_map=lambda g, k: g.add(k, k, "kk")), False),
+    "stream key": (dict(stream="stream key"), False), "stacked key": (dict(stream="stacked key"), False),
+    "stream beta": (dict(beta=SIGMOID, stream="stream beta"), False),
 }
 
 
 @pytest.mark.parametrize("case", PREMISE_CASES)
 def test_the_erasure_contraction_premise_is_derived_or_stated(case):
-    """claims.DELTA_RULE_CONTRACTION needs 0 <= beta and beta ||k||^2 <= 2 at every step: derived (`Decided`) for a
-    gainless unit-L2 key and a write strength in [0, 2] through exact value-preserving maps and constant multipliers,
-    else stated; never refused."""
+    """claims.DELTA_RULE_CONTRACTION needs 0 <= beta and beta ||k||^2 <= 2 at every step: derived (`Decided`) only for
+    beta = 1 and a gainless unit-L2 key through exact value-preserving maps that are not stream starts (a stream's
+    value is its input plus the blocks' writes); a write strength is never derived (unit scaling multiplies a bounded
+    activation by a constant set at execution); else stated, never refused."""
     kwargs, derived = PREMISE_CASES[case]
-    op = _premise_graph(**kwargs)
+    _, op = _premise_graph(**kwargs)
     primitive = of(op)
     assert contracting(op) is derived
     assert (CONTRACTION_PREMISE in primitive.stated(op)) is not derived
     assert [d.name for d in primitive.decided(op)] == ([CONTRACTION_PREMISE.name] if derived else [])
 
 
+def test_unit_scaling_takes_a_sigmoid_write_strength_past_two():
+    """Why a sigmoid's range does not decide beta: under unit scaling (`GraphModel(unit=True)`) its output is divided by
+    its predicted init RMS, so 1.2 sigmoid executes past 2 on saturated inputs (the engine states the premise)."""
+    from tensor_engine import UnitInit
+    g, op = _premise_graph(beta=_times(1.2, "b2"))
+    assert CONTRACTION_PREMISE in of(op).stated(op)
+    d = derive_for(g, ADAM)
+    sizes = {**{n: 4 for n in g.dims}, "hv": 16}
+    model = GraphModel(g, d, parameterize(d, ADAM, UnitInit()), Shape(sizes, {"width": 1.0}, {}), unit=True, seq_len=16)
+    model.tape = []
+    torch.manual_seed(0)
+    with torch.no_grad():
+        for w in model.parameters():
+            w.mul_(5.0)
+        model(None, inputs={"x": torch.randn(4, 16, 4)})
+    beta = next(ins[op.attrs["slots"].index("beta")] for o, _, ins, _ in model.tape if o is op)
+    assert beta.max().item() > 2
+
+
 @pytest.mark.parametrize("c, grows", [(2.5, True), (2.0, False)])
 def test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_ops(c, grows):
-    """Negative control just outside the derived premise: c sigmoid(z) at a saturating z with a unit key, through the
-    shipped act, l2 norm and scan: the state along k is multiplied by 1 - c beta each step, so it grows geometrically
-    for c = 2.5 (and the engine states the premise) and stays bounded at the derived edge c = 2."""
+    """Negative control for the stated premise: c sigmoid(z) at a saturating z with a unit key, through the shipped
+    act, l2 norm and scan: the state along k is multiplied by 1 - c beta each step, so it grows geometrically for
+    c = 2.5 and stays bounded at the premise's edge c = 2; the engine states the premise for both."""
     from tensor_engine import torch_ops
     T, dk = 40, 4
     raw = torch.randn(1, 1, 1, dk, dtype=DT).expand(1, T, 1, dk)
@@ -2390,4 +2421,5 @@ def test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_op
     v = torch.ones(1, T, 1, 1, dtype=DT)
     read = delta_rule(k, k, v, beta=beta)[0, :, 0, 0].abs()
     assert bool(read[-1] > 1e6) is grows and bool(read.max() <= c + 1e-9) is not grows
-    assert (CONTRACTION_PREMISE in of(op := _premise_graph(beta=_times(c, "b2"))).stated(op)) is grows
+    _, op = _premise_graph(beta=_times(c, "b2"))
+    assert CONTRACTION_PREMISE in of(op).stated(op)
