@@ -2074,6 +2074,9 @@ AUTOGRAD_AGREEMENT = 1e-4   # the operator's least Ritz value against its finite
 SPIKE_QUANTILE = 2.0234     # `_fitted`: the Tracy-Widom (beta = 1) 99% quantile of a white Wishart's top eigenvalue
 RAY_FLOOR = 1e-4            # `Law.ray`: the floor's rms share of the spikes' below which the ray limit stands alone
 RESIDUAL_FLOOR = 1e-6       # `_fitted`: each entry's residual variance at least this share of their mean
+PROOF_BOUND = ("tr Sigma <= n tr(Sigma-hat) / chi^2_n(level) at Gaussian batches, the one-direction law's bound; its "
+               "extremality over weighted sums of chi^2_n is unproved, checked numerically for two weights at n in "
+               "3..63")
 FITTED_LAW = ("the fitted law F F^T + diag(r): the batches' spikes, the rest independent across entries at its "
               "per-entry residual variances (estimates with batches - 1 degrees of freedom)")
 RADIAL_NODES = 16           # `Law.draws`: Gauss-Laguerre nodes of the ray estimator's radius
@@ -2274,15 +2277,15 @@ def _variance_band(dof: int, entries: int, error_rate: float = ERROR_RATE) -> tu
     return stats.chi2.ppf(tail, dof) / dof, stats.chi2.isf(tail, dof) / dof
 
 
-def _rejected(law: Kronecker, factor: torch.Tensor, dof: int) -> str | None:
+def _rejected(law: Kronecker, factor: torch.Tensor, dof: int, error_rate: float = ERROR_RATE) -> str | None:
     """Why the batches (sample covariance factor ``factor``, ``dof`` degrees of freedom) reject ``law``: some entry's
-    sample variance over the law's (diag of U (sd^2) V^T squared, row-major) outside `_variance_band`; None: they do
-    not."""
+    sample variance over the law's (diag of U (sd^2) V^T squared, row-major) outside `_variance_band` at
+    ``error_rate``; None: they do not."""
     rows = law.rows if law.rows is not None else torch.eye(len(law.sd), dtype=law.sd.dtype)
     cols = law.cols if law.cols is not None else torch.eye(law.sd.shape[1], dtype=law.sd.dtype)
     implied = rows.square() @ law.sd.square() @ cols.square().T
     ratio = factor.square().sum(1) / implied.flatten()
-    low, high = _variance_band(dof, len(ratio))
+    low, high = _variance_band(dof, len(ratio), error_rate)
     if not ((ratio >= low) & (ratio <= high)).all():
         worst = int((ratio.log().abs()).argmax())
         return (f"the batches reject its law: entry {divmod(worst, law.sd.shape[1])} has sample variance "
@@ -2473,9 +2476,9 @@ def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor,
     sigma G (`_state_noise`), or why it is not the step's readout of the filtered momentum. A linear filter's state is
     c mu + sigma G, so its susceptibility is c / sigma times J at eps / sigma (P82, refereed, Thm 13): this map's J has
     that sign. It is read from a fresh state at gradient (sigma / c) G, c the fresh state's tap. With a running second
-    moment: its statistics held at their running means over ``law`` (`HELD_SECOND_MOMENT`): for an entrywise
-    transform one step at beta2 = 0 on sqrt(diag Sigma) (`Law.diagonal`; its statistics are entrywise in g^2), else
-    the running mean over `Law.columns`; the momentum read by betas (0, 1); checked to carry nothing from one step's
+    moment: its statistics held at their running means over ``law`` (`HELD_SECOND_MOMENT`): where they are sums of
+    single entries' squares (`Transform.moment_of_squares`) one step at beta2 = 0 on sqrt(diag Sigma) (`Law.diagonal`),
+    else the running mean over `Law.columns`; the momentum read by betas (0, 1); checked to carry nothing from one step's
     gradient to the next."""
     if group["constraint"] is not None or group["step"] == ManifoldStep.TANGENT.value:
         return f"its {group['constraint'] or 'tangent'} step's executed map is not read"
@@ -2490,7 +2493,7 @@ def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor,
     if not held_second:
         return lambda g: optimizer._direction(group, {"t": 1, "radius": radius}, scale * g, weight)
     held = {"t": 0, "radius": radius}
-    if group["transform"].entrywise:      # its statistics are entrywise in g^2: diag Sigma is all they hold
+    if group["transform"].moment_of_squares:      # sums of single entries' squares: diag Sigma is all they hold
         held["t"] = 1
         optimizer._direction(group | {"betas": (0.0, 0.0, *rest)}, held, law.diagonal.sqrt().view(weight.shape),
                              weight)
@@ -2641,6 +2644,15 @@ def _relative_damping(group: dict, law: Law) -> float | None:
     return group["eps"] / (_state_noise(group, group["betas"])[0] * law.rms)
 
 
+def _unit_margin(readings: list[Susceptibility], level: float) -> tuple[float, Susceptibility]:
+    """A unit's probe decision at its ``level``: its least z / z_crit, z_crit the one-sided Bonferroni critical z over
+    its probes (at least 1: every probe significantly positive; at most -1: one significantly negative), and the
+    probe it rests on."""
+    critical = float(stats.norm.isf(level / len(readings)))
+    least = min(readings, key=lambda r: r.z)
+    return least.z / critical, least
+
+
 def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
                         draws: int = 1000, pilot: int = 128, principal: int = 2, random: int = 2, least: int = 2,
                         iterations: int = 256, eps: float = DEFAULT_EPS,
@@ -2659,8 +2671,11 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     - Proof: where the executed step is its transform's declared singular-value map (`_operator`) and a lower
       confidence bound on eps_0 is at least the map's `universal_damping`, sym J is PSD for any centred law (P92
       (9.8), refereed): confirmed without sampling (``proved``; margin that bound / the floor). The bound reads tr
-      Sigma's upper bound n tr(Sigma-hat) / chi^2_n(unit level), n = batches - 1: the one-direction law's, the
-      heaviest lower tail of a weighted chi-square at small quantiles (Szekely-Bakirov 2003). The only law-free rule.
+      Sigma's upper bound n tr(Sigma-hat) / chi^2_n(unit level), n = batches - 1: the one-direction law's. That this
+      is the heaviest lower tail of n tr(Sigma-hat) / tr Sigma, a sum of chi^2_n with weights the eigenvalue shares,
+      is unproved (Szekely-Bakirov 2003 cover weighted chi^2_1 forms, not this repeated-weight family): checked
+      numerically for two weights at n in 3..63 (`PROOF_BOUND`). It assumes Gaussian batches: a member whose batches
+      fail `_non_gaussian` is sampled instead. The only law-free rule.
     - Per-entry check (`per_entry`, ``entries`` draws): for such a step on a parameter whose law the caller declares
       independent-entry or K-FAC (``kronecker``: its rotated law per parameter, rescaled to the batches' trace so it
       is read at the executed damping; `PerEntry.scale`), the decision, in place of the probes (margin
@@ -2737,18 +2752,19 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                     if relative is not None:
                         reported["damping"][name].append(relative)
                     operator, rules = _operator(group, step)
-                    spent += 1
-                    if rules is not None and rules.universal_damping is not None and relative is not None:
+                    if rules is not None and rules.universal_damping is not None and relative is not None \
+                            and _non_gaussian(member) is None:
                         lower = relative * math.sqrt(stats.chi2.ppf(level, batches - 1) / (batches - 1))
                         if lower >= rules.universal_damping:
                             unit_margins.append(lower / rules.universal_damping)
                             proved[name] += 1
+                            spent += 1
                             continue
                     if rules is not None and rules.operator_bound is not None:
                         declared = kronecker.get(name)
                         if declared is not None:
                             declared = declared._replace(sd=declared.sd * (law.rms / declared.rms))
-                            if (why := _rejected(declared, factor, batches - 1)) is not None:
+                            if (why := _rejected(declared, factor, batches - 1, level)) is not None:
                                 unmeasured.setdefault(name, f"{group['name']}: declared Kronecker law refused: {why}")
                                 continue
                         entrywise = declared or _kronecker(factor, batches - 1, member.shape[1:])
@@ -2758,6 +2774,7 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                             if declared is not None:
                                 found_entry = found_entry._replace(scale=law.rms / kronecker[name].rms)
                                 unit_margins.append(found_entry.margin)
+                                spent += 1
                             else:
                                 low, high = _variance_band(batches - 1, factor.shape[0])
                                 found_entry = found_entry._replace(margin=math.nan)
@@ -2786,11 +2803,11 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                     assumed.setdefault(name, f"{group['name']}: {FITTED_LAW}")
                     reported["spectra"][name].append(Spectrum(group["name"], how, lowest, halves, witness))
                     partial[name] += [f"{group['name']}: {why}" for why in unchecked]
-                    readings = susceptibility(step, law, probes, draws=draws, generator=generator)
-                    critical = float(stats.norm.isf(level / len(readings)))
-                    least_read = min(readings, key=lambda r: r.z)
-                    unit_margins.append(least_read.z / critical)
-                    candidates.append((least_read.z / critical, least_read))
+                    margin, least_read = _unit_margin(susceptibility(step, law, probes, draws=draws,
+                                                                     generator=generator), level)
+                    unit_margins.append(margin)
+                    candidates.append((margin, least_read))
+                    spent += 1
             if candidates:
                 smallest[name].append(min(candidates, key=lambda c: c[0])[1])
             if unit_margins:
@@ -2806,7 +2823,8 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
         smallest={name: found for name, found in smallest.items() if found}, dropped=dropped,
         approximated=approximated, assumed=assumed,
         proved={name: f"{count} unit(s) with eps_0's lower confidence bound at least its singular-value map's "
-                      "universal damping: sym J is PSD for any centred law (P92 (9.8), refereed), not sampled"
+                      "universal damping: sym J is PSD for any centred law (P92 (9.8), refereed), not sampled; the "
+                      f"bound: {PROOF_BOUND}"
                 for name, count in proved.items() if count},
         family=spent * (level or 0.0),
         **{kind: {name: values for name, values in found.items() if values} for kind, found in reported.items()})

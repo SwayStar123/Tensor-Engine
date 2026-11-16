@@ -18,6 +18,7 @@ from typing import NamedTuple
 import numpy as np
 import pytest
 import torch
+from scipy import integrate, stats
 from torch import nn
 
 from tensor_engine import TrainingScale, derive_for, parameterize
@@ -28,8 +29,9 @@ from tensor_engine.frontend import trace
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (ERROR_RATE, RITZ_TOL, Kronecker, Law, ShippedModel, UserModule, _fitted,
-                                    _kronecker, _operator, _paired, _ritz, _searched, _space, _state_noise, _symmetric,
-                                    _variance_band, executed_step, mean_susceptibility, per_entry, susceptibility)
+                                    _kronecker, _operator, _paired, _rejected, _ritz, _searched, _space, _state_noise,
+                                    _symmetric, _unit_margin, _variance_band, executed_step, mean_susceptibility,
+                                    per_entry, susceptibility)
 from tests.derivation_grid import GRAPHS, MLP_BASE, OPTIMIZERS
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -564,6 +566,7 @@ def test_a_declared_law_is_decided_per_entry_and_estimated_factors_only_reported
     assert math.isclose(rescaled.least, entry.least, rel_tol=1e-12) and math.isclose(rescaled.margin, entry.margin,
                                                                                    rel_tol=1e-12)
     estimated = mean_susceptibility(_shipped("muon"), seeds=1)
+    assert estimated.entrywise
     assert all(e.estimated and math.isnan(e.margin) for found in estimated.entrywise.values() for e in found)
     assert all("not a certificate" in estimated.approximated[name] for name in estimated.entrywise)
     assert set(estimated.spectra) == set(estimated.margins) and estimated.confirmed
@@ -605,3 +608,45 @@ def test_a_declaration_or_an_estimate_the_batches_reject_is_not_used():
     _, gradients = model.minibatch_gradients(0, 32, 1e-12)
     g = gradients["W_h1__0"].flatten(1)
     assert _kronecker((g - g.mean(0)).T / math.sqrt(31), 31, (24, 24)) is None
+
+
+def test_the_family_wise_rate_holds_under_the_null():
+    """A null step, S(G) = <G, u>^2 u (J = 2 E<G, u> u u^T = 0, the quotients symmetric with nonzero spread), on nine
+    units of five probes each, decided as `mean_susceptibility` does (`_unit_margin` at each unit's ERROR_RATE / 9):
+    over 300 replicates the share with any unit decided (margin outside +-1) is within ERROR_RATE plus two binomial
+    standard errors."""
+    u = torch.randn(3, 4, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    u = u / u.norm()
+    step = lambda g: (g * u).sum() ** 2 * u
+    law, units, decided = Law(torch.eye(12, dtype=torch.float64)), 9, 0
+    for replicate in range(300):
+        generator = torch.Generator().manual_seed(1000 + replicate)
+        margins = [_unit_margin(susceptibility(step, law, {f"p{i}": torch.randn(3, 4, generator=generator,
+                                                                                dtype=torch.float64)
+                                                           for i in range(5)}, draws=200, generator=generator),
+                                ERROR_RATE / units)[0] for _ in range(units)]
+        decided += any(not -1 < margin < 1 for margin in margins)
+    assert decided / 300 <= ERROR_RATE + 2 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / 300)
+
+
+def test_a_correct_declaration_is_refused_at_most_at_its_units_share():
+    """A declaration equal to the batches' law is refused by `_rejected` at the unit's level, not at ERROR_RATE: over
+    400 draws of 32 batches of an isotropic 4 x 4 law, at ERROR_RATE / 9, within that rate plus two standard errors."""
+    level, refused = ERROR_RATE / 9, 0
+    law = Kronecker(torch.ones(4, 4, dtype=torch.float64))
+    for replicate in range(400):
+        g = torch.randn(32, 16, generator=torch.Generator().manual_seed(replicate), dtype=torch.float64)
+        refused += _rejected(law, (g - g.mean(0)).T / math.sqrt(31), 31, level) is not None
+    assert refused / 400 <= level + 2 * math.sqrt(level * (1 - level) / 400)
+
+
+def test_the_proof_bound_holds_for_two_weights():
+    """`PROOF_BOUND`: the lower tail of w chi^2_n + (1 - w) chi^2_n at the one-direction quantile chi^2_n(a) is at most
+    a, for w in (0, 1/2], n in 3..63 (a sample here), a in {1e-2, 1e-4}: the unproved extension, checked."""
+    for n in (3, 7, 15, 31, 63):
+        for a in (1e-2, 1e-4):
+            c = stats.chi2.ppf(a, n)
+            for w in np.linspace(0.05, 0.5, 10):
+                tail = integrate.quad(lambda x: stats.chi2.cdf((c - w * x) / (1 - w), n) * stats.chi2.pdf(x, n), 0,
+                                      c / w, limit=200)[0]
+                assert tail <= a
