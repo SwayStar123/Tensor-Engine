@@ -387,14 +387,15 @@ def _given_rest(gradient, g: int) -> tuple:
     held, step = q.map(lambda x: x * gradient.held[:, None]), q.map(lambda x: x * gradient.step[:, None])
     c = (held.T @ pi @ step).map(np.diagonal)
     v = (step.T @ pi @ step).map(np.diagonal)
-    return c, _flushed(v, np.diagonal(np.abs(step.v).T @ np.abs(pi.v) @ np.abs(step.v)), 2), base * b, particles + 1
+    return c, _flushed(v, np.diagonal(np.abs(step.v).T @ np.abs(pi.v) @ np.abs(step.v))), base * b, particles + 1
 
 
-def _flushed(x, scale: np.ndarray, degree: int):
-    """``x`` with the entries within float64 rounding of a cancellation of terms of total size ``scale`` (``degree``:
-    x's degree in them) set to exactly 0: the rows cancel there or not, which `tp.atoms` decides."""
+def _flushed(x, scale: np.ndarray):
+    """``x`` with the entries within float64 rounding (`ROUNDING`, relative) of a cancellation of terms of total size
+    ``scale`` set to exactly 0: the rows cancel there or not, which `tp.atoms` decides. A quadratic form's cancelled
+    value keeps its terms' rounding to first order (cross terms with the rounded zero), so the same relative cut."""
     from .law import Num
-    return Num(np.where(np.abs(x.v) <= ROUNDING ** degree * scale, 0.0, x.v), x.e)
+    return Num(np.where(np.abs(x.v) <= ROUNDING * scale, 0.0, x.v), x.e)
 
 
 def _closed(gradient, g: int, damp: float) -> tuple:
@@ -407,7 +408,7 @@ def _sums(gradient) -> tuple:
     """Every factor deterministic: X and Y per entry (the held-out and step rows' sums), the particles' sizes'
     product and count."""
     q, base, particles = _deterministic(gradient)
-    y = _flushed(q.map(lambda a: a[gradient.step].sum(0)), np.abs(q.v[gradient.step]).sum(0), 1)
+    y = _flushed(q.map(lambda a: a[gradient.step].sum(0)), np.abs(q.v[gradient.step]).sum(0))
     return q.map(lambda a: a[gradient.held].sum(0)), y, base, particles
 
 

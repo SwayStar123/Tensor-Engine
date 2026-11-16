@@ -23,7 +23,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.atoms import Atlas, Numbering, Role, combine
 from tensor_engine.tp.kappa import first_steps
-from tensor_engine.tp.kernel import ExactGain, first_order_gains
+from tensor_engine.tp.kernel import ExactGain, _gradient, _replica, first_order_gains
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import _ratios_of
 
@@ -335,3 +335,20 @@ def test_a_kink_stratum_spanning_two_classes_is_refused():
     kinds = Atlas(limit, DataLaw(tokens=(0.5, 0.5), targets=(0.5, 0.5)), 1, 2, 2, frozenset()).kinds(
         Role.of(limit, "W_out"))
     assert kinds.readout and kinds.spread
+
+
+@pytest.mark.parametrize("classes", [6, 7, 10])
+def test_a_balanced_batch_reads_as_an_exact_zero_at_many_classes(classes):
+    """One token, K rows labelled 0..K-1: 1/K's rounding leaves the readout's V at 1e-17 of its terms; flushed to an
+    exact 0 on every class (the atoms the numbering predicts, so the correction applies), none on an unbalanced
+    batch."""
+    model = _sign_model(_mlp(), {**KNOWN, "out": classes})
+    limit = LimitModel(model.graph, model.derivation, model.rules, ADAM, dict(model.shape.base), virtual=1, sample=1,
+                       base_eps=1e-8)
+    data = DataLaw(tokens=(1.0,), targets=tuple(w / sum(range(1, classes + 1)) for w in range(1, classes + 1)))
+    for labels, zero in ((range(classes), True), ([0] * classes, False)):
+        batch = (torch.zeros(classes, 1, dtype=torch.long), torch.tensor(list(labels)).reshape(-1, 1), {})
+        replica = _replica(limit, [batch, batch], data)
+        gradient = _gradient(replica.recursion, replica.backward(replica.residual[replica.step:]), "W_out", classes)
+        hyper = limit.hyper["W_out"]
+        assert hyper.transform.limit_rule().kernel_zeros(gradient, hyper).all() == zero
