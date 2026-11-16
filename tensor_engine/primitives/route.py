@@ -293,8 +293,9 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "(gain k, `route.PRODUCT`), an upper bound: its count 1 + rho (k - 1) lies in [0, k] (k iff the members' products "
     "are equal), after one step from init with selection held, eta -> 0 (eta sqrt(D) small under muP), Gaussian "
     "init, i.i.d. tokens and labels. Gain k is attained in exponent with a trained stream feeding scores and values "
-    "as the members grow, and under per-group muP rates as D, F -> inf with F / D fixed (rho -> K / (K + J) T_V > 0, "
-    "constant in width; proved at one position with a frozen stream). sqrt(k), count bounded: with a frozen stream "
+    "as the members grow (proved at one position, numerical at more; rho_inf still drifting at k = 128), and under "
+    "per-group muP rates as D, F -> inf with F / D fixed (rho -> K / (K + J) T_V > 0, constant in width; proved at "
+    "one position with a frozen stream; its growth in k is numerical and T_V falls with k at fixed V). sqrt(k), count bounded: with a frozen stream "
     "as the members grow (count -> 1 + C), and with equal steps at fixed F as D -> inf (rho = c(F) / D). Neither: "
     "under normalised scores (rho < 0 is possible), and c_1 has either sign. No rule reads rho; the coefficients that "
     "read the product are conservative, not maximal, where the gain is not attained",

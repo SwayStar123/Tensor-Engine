@@ -2635,7 +2635,7 @@ def _product_excess(monkeypatch) -> set:
 
 def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     """Why the routed product (MUL_DELTA's da db, `route.PRODUCT`) is not read as sqrt(k) (claims.ROUTE_FORWARD): on
-    unnormalised weights at d_model 2 its members' terms correlate (not derived: `route.ALIGNED_ROUTED_PRODUCT`), so
+    unnormalised weights at d_model 2 its members' terms correlate (`route.ALIGNED_ROUTED_PRODUCT`), so
     the effective member count rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly
     signed terms reads 0)
     against the uncorrelated 0. The shipped rule reads the product above the uncorrelated one (evaluated on the

@@ -1,5 +1,5 @@
-"""The routed product's correlation rho (P78): `route.ALIGNED_ROUTED_PRODUCT` states it derived, between 0 and the
-aligned gain k. Verified on the shipped `torch_ops.route`: rho_0 = E sum_{e != f} <X_e, X_f> / ((k - 1) E sum_e |X_e|^2)
+"""The routed product's correlation rho (P78): `route.ALIGNED_ROUTED_PRODUCT` states it derived; its count 1 + rho (k - 1)
+lies in [0, k]. Verified on the shipped `torch_ops.route`: rho_0 = E sum_{e != f} <X_e, X_f> / ((k - 1) E sum_e |X_e|^2)
 for X_e = ds_e dv_e, the first-order change of one sign step (a jvp, eta -> 0) of a block with scores sqrt(softplus(R x)),
 values B (silu(G x) U x), selection held, loss = cross-entropy of the stream plus the routed sum through W."""
 import math
@@ -124,22 +124,24 @@ def test_rho_tends_to_r_star_and_the_count_grows_with_k():
     """P78 section 7 (D = P = F = 1, V = 2, kappa = 1, a trained stream): rho_0(k) falls to r* > 0, the quadrature of (56),
     so the count 1 + rho_0 (k - 1) grows without bound: the aligned gain k is attained in exponent. The approach is
     k^-1/2 with a k^-1 correction (the pure k^-1/2 fit misses r* by more than 3 standard errors): the intercept of
-    c0 + c1 k^-1/2 + c2 k^-1 fitted across the k values is within two standard errors of r*."""
+    c0 + c1 k^-1/2 + c2 k^-1 (the expansion's next term) fitted over k = 32 ... 2048 is positive beyond 3 and within two
+    standard errors of r*."""
     r_star = _r_star()
     assert 0.02 < r_star < 0.023, r_star                  # pins the quadrature to the report's Monte Carlo 0.0221 +- 0.0002
     ks = (32, 128, 512, 2048)
     rho = {k: _rho(_s7_cfg(k), 3000) for k in ks}
     c0, c0_error, c1 = _intercept(ks, rho)
-    assert c1 > 0 and abs(c0 - r_star) <= 2 * c0_error, (c0, c0_error, c1, r_star)
+    assert c0 > 3 * c0_error and c1 > 0, (c0, c0_error, c1)           # r* > 0: the count grows as k
+    assert abs(c0 - r_star) <= 2 * c0_error, (c0, c0_error, r_star)
     counts = [1 + rho[k][0] * (k - 1) for k in ks]
     assert all(a < b for a, b in zip(counts, counts[1:])), counts
     assert counts[-1] > 0.5 * r_star * (ks[-1] - 1), counts
 
 
 @pytest.mark.slow
-def test_rho_is_positive_with_a_trained_stream_and_zero_with_it_frozen():
+def test_rho_is_positive_with_a_trained_stream_and_not_distinguishable_from_zero_frozen():
     """P78 section 6 / 8 (D = 2, P = V = 4, F = 2, kappa = 1/2, k = 64): rho_0 > 0 when the stream is trained (it feeds
-    scores and values), ~ 0 when it is frozen. The standard error is calibrated on the exact null of P78 (19) (P = 1,
+    scores and values), indistinguishable from 0 when it is frozen (count -> 1 + C, |C| small). The standard error is calibrated on the exact null of P78 (19) (P = 1,
     V = 2, a frozen stream: rho_0 = 0 at every size): its replicates' z-scores stay within 3.5, so the frozen
     reading is judged on the same scale."""
     k = 64
@@ -156,16 +158,18 @@ def _gauss(f):
     return integrate.quad(lambda q: f(q) * stats.norm.pdf(q), -40, 40, limit=400)[0]
 
 
-def _mup_plateau(V, k, N, samples=2_000_000, batch=200_000):
-    """P117 Theorem 4A, mu-P at F / D = 1 (b = 1): rho -> K / (K + J) T_V, with K, J by quadrature and T_V (eq. 22)
-    by Monte Carlo over the top-k scores, the value signs and the softmax residual."""
+def _plateau(V, k, N, gamma, b, samples=2_000_000, batch=200_000):
+    """P117 Theorem 4A (eq. 22, 25-30, 41-42), P = 1, frozen stream, F / D = gamma: rho -> K / (K + J) T_V, with the B
+    group's step b = 1 under mu-P and gamma under equal steps. K, J by quadrature, T_V by Monte Carlo over the top-k
+    scores, the value signs and the softmax residual."""
     silu = lambda q: q * expit(q)
     dsilu = lambda q: expit(q) * (1 + q * (1 - expit(q)))
     q_a = _gauss(lambda q: silu(q) ** 2)
     l1 = HALF_NORMAL * _gauss(lambda q: abs(dsilu(q))) + 1 / math.sqrt(2 * math.pi)
     l2 = _gauss(lambda q: dsilu(q) ** 2) + q_a + 2 * HALF_NORMAL * _gauss(lambda q: abs(dsilu(q) * silu(q)))
     a = 1 / math.pi
-    big_k = a ** 2 + 2 * a * HALF_NORMAL ** 3 * l1 + HALF_NORMAL ** 4 * l1 ** 2
+    big_k = ((b * a) ** 2 + 2 * b * a * math.sqrt(gamma) * HALF_NORMAL ** 3 * l1
+             + gamma * HALF_NORMAL ** 4 * l1 ** 2)
     big_j = HALF_NORMAL ** 2 * l2
     gen = torch.Generator().manual_seed(0)
     numerators, denominators = [], []
@@ -181,8 +185,12 @@ def _mup_plateau(V, k, N, samples=2_000_000, batch=200_000):
     num, den = torch.cat(numerators), torch.cat(denominators)
     ratio = num.sum() / den.sum()
     error = (num - ratio * den).std() * math.sqrt(len(num)) / den.sum()
-    t_v, t_error = (ratio / (k - 1)).item(), (error / (k - 1)).item()
-    return big_k / (big_k + big_j) * t_v, big_k / (big_k + big_j) * t_error
+    share = big_k / (big_k + big_j)
+    return share * (ratio / (k - 1)).item(), share * (error / (k - 1)).item()
+
+
+def _mup_lam(D, F_):
+    return dict(R=1 / D, G=1 / D, U=1 / D, B=1 / F_, W=1 / D)
 
 
 @pytest.mark.slow
@@ -190,11 +198,11 @@ def test_mup_joint_width_rho_is_a_constant_in_width():
     """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2, F = D, per-group mu-P step multipliers: B at 1/F, G, U, router
     and readout at 1/D): rho_0 tends to K / (K + J) T_V (about 0.0345), a nonzero constant in D, not c / D. Every width
     is within 3 standard errors of it, the widths agree with one another (chi-square over D = 16 ... 256), and the
-    pooled value is positive beyond 5 standard errors."""
-    predicted, predicted_error = _mup_plateau(8, 2, 4)
+    pooled value is positive beyond 5 standard errors. At F = D mu-P and equal steps coincide, so a second check at
+    F = D / 4 (D = 32), where they differ (0.0214 against 0.0092), runs both rules against their own predictions."""
+    predicted, predicted_error = _plateau(8, 2, 4, 1.0, 1.0)
     widths = {16: 8000, 32: 8000, 64: 8000, 128: 4000, 256: 2000}
-    measured = {D: _rho(_wide_cfg(D, 8, 1, 2, 0.5, D, frozen_E=True,
-                                  lam=dict(R=1 / D, G=1 / D, U=1 / D, B=1 / D, W=1 / D)), seeds, start=seeds)
+    measured = {D: _rho(_wide_cfg(D, 8, 1, 2, 0.5, D, frozen_E=True, lam=_mup_lam(D, D)), seeds, start=seeds)
                 for D, seeds in widths.items()}
     values = np.array([m for m, _ in measured.values()])
     errors = np.array([e for _, e in measured.values()])
@@ -204,3 +212,10 @@ def test_mup_joint_width_rho_is_a_constant_in_width():
     pooled_error = (1 / errors ** 2).sum() ** -0.5
     assert pooled / pooled_error > 5, (pooled, pooled_error)
     assert (((values - pooled) / errors) ** 2).sum() < 13.3, (measured, pooled)       # chi-square(4), p = 0.01
+    D, F_, gamma = 32, 8, 0.25
+    mup = _rho(_wide_cfg(D, 8, 1, 2, 0.5, F_, frozen_E=True, lam=_mup_lam(D, F_)), 40000, start=50000)
+    equal = _rho(_wide_cfg(D, 8, 1, 2, 0.5, F_, frozen_E=True), 40000, start=50000)
+    for (value, error), (target, target_error) in ((mup, _plateau(8, 2, 4, gamma, 1.0)),
+                                                   (equal, _plateau(8, 2, 4, gamma, gamma))):
+        assert abs(value - target) < 3 * math.hypot(error, target_error), (value, error, target, target_error)
+    assert mup[0] - equal[0] > 3 * math.hypot(mup[1], equal[1]), (mup, equal)

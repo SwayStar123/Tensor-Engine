@@ -60,7 +60,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived (P78 round 2, findings 2026-11-16; no rule reads it). Open: P > 1
-    joint-width limit, μP at finite η; record the training row's two causes
+    joint width, μP at finite η, ρ∞'s value, c₁'s sign map; record the training row's two causes
     (findings 2026-11-15: the members' √k term's base-constant crossover, the weights' unattained alignment) as
     undetermined, so the gate stops flagging it.
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as

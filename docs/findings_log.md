@@ -3,15 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-16 — The routed product's ρ is derived: c is Hessian-driven and ∝ F, the 1/16 is retracted
+## 2026-11-16 — The routed product's ρ is derived; the fitted 1/16 is retracted
 
-P78's referee (scripts on `cl-referee-p78`): at fixed width ρ → ρ∞ > 0 with a trained stream (r* = 0.0215 at
-D = P = F = 1, V = 2, k → ∞, so the count grows as k). The fitted c ≈ 1/16 was a D = 2, finite-η slope in the
-stream-dominated regime. No coefficient moves. Regression: `tests/test_routed_product_rho.py`.
-
-Round 2 (`cl-referee-routed-r2`) corrects the first text: c can be negative (c₁ < 0 at A = V = P = 2, already at
-k = 2), and under μP rates ρ = Θ(1) (K/(K+J)·T_V, V = 8, F = D: 0.0345 predicted, 0.032–0.036 measured at
-D = 16…256); ρ = c/D holds only for equal steps at fixed F. A frozen stream gives count → 1 + C, not 1.
+P78 and its round-2 referee (`cl-referee-p78`, `cl-referee-routed-r2`): at fixed width ρ → ρ∞ > 0 with a trained
+stream (r* = 0.0215 at D = P = F = 1, V = 2, so the count grows as k); with a frozen stream the count → 1 + C. The
+fitted c ≈ 1/16 was a D = 2, finite-η slope. Round-2 corrections: c can be negative (c₁ < 0 at A = V = P = 2, k = 2),
+and under μP rates ρ = Θ(1) (K/(K+J)·T_V = 0.0345 at V = 8, F = D; 0.032–0.036 measured at D = 16…256), while
+ρ = c(F)/D holds only for equal steps. No coefficient moves. Regression: `tests/test_routed_product_rho.py`.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

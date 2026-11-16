@@ -344,7 +344,7 @@ before they are relied on.
 - Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
   unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
   correlate across members by ρ, derived (P78, round 2): gain k attained in exponent with a trained stream as members
-  grow and under μP rates as D, F → ∞ at fixed F/D (ρ → K/(K+J)·T_V > 0, proved at one position, frozen stream);
+  grow and under μP rates as D, F → ∞ at fixed F/D (ρ → K/(K+J)·T_V > 0, proved at one position with a frozen stream; growth in k numerical);
   √k with a frozen stream as members grow (count → 1 + C) and with equal steps at fixed F (ρ = c(F)/D); neither
   under normalised scores (ρ < 0 possible); c₁ has either sign. The fitted 1/16 is retracted; aligned ρ = 1 stays the
   upper bound (2026-11-12, 2026-11-15, 2026-11-16).
