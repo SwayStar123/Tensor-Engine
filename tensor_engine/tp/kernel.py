@@ -308,12 +308,13 @@ def _curvature(probe: _Probe, fdot: Num) -> Num:
 @dataclass
 class _Verdict:
     """A group's sign-atom verdict over the data law: why a or b is refused (None: not), ``correct``: b takes the
-    readout correction per atom replica (`_correction`), ``pooled``: zeros cannot move it at leading order, and what
-    the verdict rests on."""
+    readout correction per atom replica (`_correction`), ``pooled``: zeros cannot move it at leading order, ``sign``: in
+    the sign regime (else nothing to check), and what the verdict rests on."""
     a: str | None = None
     b: str | None = None
     correct: bool = False
     pooled: bool = False
+    sign: bool = False
     stated: tuple = ()
 
 
@@ -345,7 +346,7 @@ class _Atoms:
         hyper = self.limit.hyper[h]
         order = sum((gradient.exp(i) for i in range(len(gradient.factors))), Fraction(0))
         regime = gradient.factors and hyper.transform.limit_rule().kernel_atoms(order, hyper, probe.fluctuation)
-        self.verdicts[h] = _Verdict() if not regime else self._judge(h, regime, probe)
+        self.verdicts[h] = _Verdict() if not regime else replace(self._judge(h, regime, probe), sign=True)
         return self.verdicts[h]
 
     def _judge(self, h: str, regime: str, probe: _Probe) -> _Verdict:
@@ -383,7 +384,7 @@ class _Atoms:
     def check(self, h: str, gradient: Gradient, probe: _Probe, verdict: _Verdict) -> Num | None:
         """A replica's readout correction to b (None: none), refused where the law's exact zeros and the value
         numbering's atoms on its step batch disagree."""
-        if verdict.pooled:
+        if verdict.pooled or not verdict.sign:
             return None
         hyper = self.limit.hyper[h]
         zeros = hyper.transform.limit_rule().kernel_zeros(gradient, hyper)
