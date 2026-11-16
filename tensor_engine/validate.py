@@ -1972,13 +1972,13 @@ def _support(found: GradientPass, low: GradientPass, name: str, lookups, cotange
     return {label: (nonzero[label], reached[label]) for label in nonzero}
 
 
-def _zero_inputs(found: GradientPass, reading: Mapping) -> str | None:
-    """Why the dense graph inputs the ops of ``reading`` (op -> those inputs' indices) read in ``found`` are not shown
-    free of exact zeros; None: they are."""
+def _zero_inputs(executed: Mapping, reading: Mapping) -> str | None:
+    """Why the dense graph inputs the ops of ``reading`` (op -> those inputs' indices) read in their ``executed``
+    executions are not shown free of exact zeros; None: they are."""
     for op, indices in reading.items():
-        if isinstance(uses := found.uses[op], str):
-            return f"its dense inputs are not read: {uses}"
-        if zero := [op.inputs[i].name for use in uses for i in indices if (use.inputs[i] == 0).any()]:
+        if isinstance(runs := executed[op], str):
+            return f"its dense inputs are not read: {runs}"
+        if zero := [op.inputs[i].name for xs, _, _ in runs for i in indices if (xs[i] == 0).any()]:
             return f"dense input {zero[0]} holds exact zeros"
     return None
 
@@ -2052,12 +2052,11 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     zero_inputs = None                                          # why some seed's inputs were not free of zeros
     cotangents = torch.Generator().manual_seed(first_seed)
     for seed in range(first_seed, first_seed + seeds) if params else ():
-        found = model.gradients([*(op for ops in lookups.values() for op in ops), *reading], params, seed,
-                                torch.float64)
-        zeros = _zero_inputs(found, reading)
+        zeros = _zero_inputs(model.executions(list(reading), seed), reading) if reading else None
         zero_inputs = zeros or zero_inputs
         if zeros is not None and not model.inputs_are_data:
             continue
+        found = model.gradients([op for ops in lookups.values() for op in ops], params, seed, torch.float64)
         low = model.gradients([], params, seed, torch.float32)
         for name in params:
             if name in unmeasured:
@@ -2188,7 +2187,8 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     pooled over batches and positions, against as many uniform ids (`collision_p_value`); margin p / level,
     `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
     sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data. Power grows
-    with the ids pooled: a 64x skew of one id in 64 still confirmed 3 of 20 times at batch 1, 4 positions, 3 seeds."""
+    with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids (batch 1, 4
+    positions, 3 seeds)."""
     from .torch_ops import ENCODINGS
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
