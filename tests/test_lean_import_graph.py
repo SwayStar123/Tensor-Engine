@@ -10,10 +10,10 @@ from tools.lean_import_graph import import_graph, rebuild_lines, reverse_depende
 
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes in source lines (the module and its transitive importers: what Lake re-elaborates; splitting a file
-# adds modules, not lines), measured on master 2026-11-11 and rounded up to the next thousand: 29215 (Rules.Model),
-# 31743 (Rules.Forward; 32044 with the identical-copies branches of RuleCheck.Param, #208), 32514 (Rules.Delta), 2399
-# (Rules.Backward), 43787 (Ops.Norm; 44222 with the centred norm's proofs, #207); a generated claim file's at most
-# 22164 (Generated.Norm).
+# adds modules, not lines), rounded up to the next thousand. Measured 2026-11-16 on master / with #208: 29415 / 29464
+# (Rules.Model), 31995 / 32044 (Rules.Forward; #208's identical-copies branches of RuleCheck.Param), 32716 / 32765
+# (Rules.Delta), 2481 / 2487 (Rules.Backward), 44312 / 44313 (Ops.Norm); a generated claim file's at most 22562 /
+# 22563 (Generated.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 45000}
 GENERATED_BUDGET = 23000

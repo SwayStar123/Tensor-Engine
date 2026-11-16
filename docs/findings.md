@@ -20,8 +20,8 @@ exceeds the CLT term for ρ > 1 and out of order cancels it; a norm's output gra
 share (measured), up to 1 − Π(1 + ρ_w)⁻¹ (P39, unformalised; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
 At finite width, with probability ≥ 1 − δ, the ordered band holds per transposed vector, simultaneously, on GenX
 programs (Lean, P51 1A), only while every forward use of W0 precedes its transposed ones (never across steps; not with
-a tied embedding or checkpointing) and only at d_w ≥ 64 (1 + ρ)(cap ln 9 + ln(4|Wc|/δ)) / ε² (over 1.4·10¹⁰ (1 + ρ)
-at 10⁶ uses, ε = 0.1);
+a tied embedding or checkpointing) and only at d_w ≥ 64 ln 9 (1 + ρ) cap / ε² or more (1.4·10¹⁰ (1 + ρ) at 10⁶
+uses, ε = 0.1);
 it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)).
 Every stored parameter gradient sums those vectors, so RBI stays stated everywhere until the sum lemma ([log](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)).
 

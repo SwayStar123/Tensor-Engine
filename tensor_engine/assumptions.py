@@ -618,7 +618,8 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "(batch, positions, a shared or depth-tied weight's uses), their Z-dot parts are read as neither cancelling the "
     "summed CLT parts nor adding coherently past a constant, at init and at training gradient scale: "
     "`random backward independence` for the sum, which claims.TRANSPOSE_EVENT_PROGRAM does not give (it bounds each "
-    "vector, with probability >= 1 - delta and only at d_w >= 64 ln 9 (1 + rho) cap / eps^2 or more; task 129, P51 Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
+    "vector, with probability >= 1 - delta and only at d_w >= 64 ln 9 (1 + rho) cap / eps^2 or more; task 129, P51 "
+    "Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
 )
 
 TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
@@ -639,11 +640,13 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each "
     "transposed vector, with probability >= 1 - delta, within [1 - eps, 1 + rho + eps] of the CLT size (rho = "
     "fan_out / fan_in of the certified block, d_w its input width) only under claims.TRANSPOSE_EVENT_PROGRAM's "
-    "ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition "
-    "d_w >= 64 (1 + rho) (cap ln 9 + ln(4 |Wc| / delta)) / eps^2 (|Wc| certified matrices; cap: W0's matrix-vector uses per direction, batch x seq "
-    "at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the engine's pass as such a program is not formalised. A fan ratio growing with width "
-    "has only the operator-norm upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or "
-    "exceed 1 + rho (P51 6.1; measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). At training gradient scale: `trained random backward independence`.",
+    "ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition d_w >= 64 (1 + rho) "
+    "(cap ln 9 + ln(4 |Wc| / delta)) / eps^2 (|Wc| certified matrices; cap: W0's matrix-vector uses per direction, "
+    "batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the "
+    "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
+    "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1; "
+    "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). At training gradient scale: "
+    "`trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,

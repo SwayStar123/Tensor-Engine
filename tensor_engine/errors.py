@@ -25,6 +25,8 @@ class BoundedCopySum(DerivationError):
     def __init__(self, message: str, params: frozenset[str]):
         super().__init__(message)
         self.params = params
+
+
 class SearchExhausted(Exception):
     """A normal-form search past its step budget (`exponents.search_budget`). Not a `DerivationError`: no derivation
     step reads it as a refusal of its own; only the reader that set the budget catches it."""
