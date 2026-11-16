@@ -356,6 +356,19 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-memory mean-dominated response": ("conditional transfer regime — the delta method at a dominant filtered "
                                              "mean, an exponent reading over the stated dominance range; not proved; "
                                              "per-entry dominance checked by `validate.mean_dominance`"),
+    "linear response on the frozen isotropic quadratic": ("conditional transfer regime — the √(B/D) rule's lag and "
+                                                          "startup part read in linear response on a frozen isotropic "
+                                                          "quadratic with iid noise; the recursion is exact, the model "
+                                                          "is assumed (P94 referee)"),
+    "linear-response duration": ("computed condition, not proved — the shortest run at which the declared filter's "
+                                 "exact linear-response slope is within the stated tolerance of 1/2 "
+                                 "(`linear_lag.duration_steps`)"),
+    "filtered-SNR response window": ("computed condition, not proved — the run's exact filtered SNR against the "
+                                     "readout's numerical mean-response window; the window's map to a slope tolerance "
+                                     "is not derived (P99)"),
+    "newton-schulz quintic mean-response window": ("numerical, not proved — Monte Carlo 10% windows of the quintic's "
+                                                   "mean response on an isotropic 8x8 law, and the measured slope "
+                                                   "excess beyond them (P94 referee)"),
     "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for some noise laws (P82 Thm "
                                               "9, exact integers); proved on paper (P82, refereed) for one-sided "
                                               "Kronecker noise and near isotropy, isotropic tr J > 0 in Lean; "

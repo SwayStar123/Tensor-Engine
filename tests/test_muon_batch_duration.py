@@ -12,6 +12,8 @@ import pytest
 from experiments.fuzz import calibration, optimum
 from experiments.fuzz.quadratic import path_exponent, ratios, render
 from tensor_engine import SGD
+from tensor_engine.linear_lag import response_conditions
+from tensor_engine.newton_schulz import QUINTIC_RESPONSE_WINDOW
 from experiments.muon_batch_duration import ARMS, CONTROLS, SETUPS, THRESHOLD, breaks, family_z, null_z
 
 MOMENTA = (0.5, pytest.param(0.95, marks=pytest.mark.slow))      # 0.95: K0 = 2048 base steps
@@ -36,6 +38,17 @@ def test_runs_render_the_schedule(momentum):
     assert max(len({c.batch for c in family if c.tokens == d}) for d in {c.tokens for c in family}) > 1  # B at fixed D
     fixed = setup.fixed.training(family, base)
     assert render(setup.chain, setup.fixed, base, base, fixed).undetermined is not None
+
+
+def test_momentum_095_arm_is_inside_the_linear_response_conditions():
+    """The 0.95 arm claims invariance only where the rule's linear-response reading holds: its shortest run exceeds the
+    lag / startup K*, and the exact filtered SNR's run mean stays inside the quintic's rank-one window (outside it
+    Muon's slope is measured +0.07 off, `QUINTIC_RESPONSE_WINDOW`)."""
+    setup = SETUPS[0.95]
+    conditions = response_conditions(setup.chain.transform.momentum_filter(None), setup.training,
+                                     QUINTIC_RESPONSE_WINDOW)
+    assert [c.stated.name for c in conditions] == ["linear-response duration", "filtered-SNR response window"]
+    assert all(c.holds for c in conditions)
 
 
 def _calibrated(setup, seed_set):

@@ -37,6 +37,7 @@ import numpy as np
 from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .grades import Expression, Formed, Polynomial
+from .linear_lag import ResponseWindow
 from .working_precision import working_dtype
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
@@ -177,9 +178,20 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "1/1000 (condition number 1000), has an eigenvalue in [-0.17172, -0.031784] (P82 Thm 9, exact-integer "
         "certificate); generic rank-2 laws (P82 referee N1); 4x4, the quaternion subspace + delta I at condition "
         "number ~101 (N3); damping moves the 2x2 sign change from condition number ~846 to ~20-25 at eps / "
-        "sqrt(tr Sigma) ~ 0.5 (N2).",
+        "sqrt(tr Sigma) ~ 0.5 (N2). Every proof reads iid gradients with a deterministic mean; in training the "
+        "filtered mean H x_{t-j} carries the iterate's own noise, correlated with the noise in the same filter window "
+        "(P94 referee G3), which none covers.",
         special_cases=("post_filter_muon_susceptibility_trace",), check="mean_susceptibility"),
     unit_dimension=QUINTIC_VECTOR_MONOTONICITY)
+QUINTIC_RESPONSE_WINDOW = ResponseWindow(
+    0.465, 0.206, "about +0.07 (Nesterov 0.95: +0.071, +0.067, +0.079 at A / sigma 0.1; +0.043 at 0.025)", Stated(
+        "newton-schulz quintic mean-response window",
+        "The executed quintic's mean response on an 8x8 isotropic Gaussian law (eps ~ 0) loses 10% of its linear "
+        "efficiency at filtered SNR rho s = 0.465 for a generic signal direction and 0.206 for a rank-one one "
+        "(numerical, P94 referee G1; the proved window (5.3) is 38x smaller). Measured beyond it (P94 referee, 3 "
+        "seeds): Muon's fixed_tokens lr slope exceeds its linear-response surrogate's (same filter and noise) by "
+        "+0.07 at Nesterov 0.95, A / sigma 0.1 for 512 to 8192 base steps (not decaying with K), by <= 0.03 at 0.5; "
+        "the excess is not a function of rho s alone, and its theory is open (pro prompts P99-P102)."))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
     "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, "

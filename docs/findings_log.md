@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Δ_NL: a nonlinear excess in Muon's √(B/D) slope at β = 0.95
+
+Measured anomaly (P94 referee, `cl-referee-p94:referee/p94/`, 8x8 frozen isotropic quadratic, 3 seeds). The
+fixed_tokens lr slope (B = 1, 2, 4) is slope_lin(K) + Δ_NL. slope_lin is the exact linear lag / startup term of the
+filter's recursion (`linear_lag.slope_lin`, reproducing the referee's `linear_exact.py` to 6 decimals). Δ_NL = Muon
+minus its linear-response surrogate on the same noise:
+
+| β, A/σ | K0 | exact linear | linear surrogate | Muon | Δ_NL |
+|---|---|---|---|---|---|
+| 0.95, 0.1 | 128 | 0.699 | 0.728 ± 0.003 | 0.741 ± 0.005 | +0.013 |
+| 0.95, 0.1 | 512 | 0.517 | 0.515 ± 0.005 | 0.586 ± 0.001 | +0.071 |
+| 0.95, 0.1 | 2048 | 0.490 | 0.506 ± 0.001 | 0.574 ± 0.003 | +0.067 |
+| 0.95, 0.1 | 8192 | 0.494 | 0.506 ± 0.005 | 0.585 ± 0.022 | +0.079 |
+| 0.95, 0.025 | 2048 | 0.509 | 0.537 ± 0.009 | 0.580 ± 0.010 | +0.043 |
+
+- Δ_NL does not decay with K. At β = 0.5, A/σ 0.1, it is +0.014, +0.028 and +0.006 (Muon 0.553, 0.530, 0.510).
+- The answer's mean response F(ρμ̄) explains 52% of the excess at K0 = 512 and 90% at 2048. At A/σ 0.025, +0.043 is
+  unexplained (mean plus noise response gives +0.016).
+- The excess is not a function of the run-mean ρs alone: 0.21 gives +0.014 at β = 0.5, 0.23 gives +0.043 at β = 0.95.
+- The K0 = 128 reading (0.73) is linear lag, not nonlinearity.
+- Engine: `linear_lag.response_conditions` states the lag condition (K* from the declared filter: within 0.02 at
+  K*(1 − β) = 6.15 for A/σ 0.1, 12.8 at 0.025; within 0.01 at 7.35 and 23.6). It also states the SNR path against the
+  quintic's window (`newton_schulz.QUINTIC_RESPONSE_WINDOW`: 0.465 generic, 0.206 rank one).
+- The iid-gradient premise of the response theorems is false in training (P94 G3): at A/σ 0.1 the self-induced part
+  of ρs is 0.16 against a mean path of 0.30 (K0 = 512, B = 1).
+- Executed 0.95 arm (A/σ 0.025, base B = 4, K = 2048): the run-mean ρs is 0.186 (peak 0.276) at the base and 0.093 at
+  the other points, at the executed lr. That is inside the rank-one window and below Δ_NL's measured onset.
+- Theory: pro prompts P99 (Δ_NL from the mean and covariance response), P100 (lag expansion), P101 (self-induced SNR)
+  and P102 (spectral cubic).
+
 ## 2026-11-16 — Refereed P82: Muon's susceptibility is proved for vectors and one-sided Kronecker noise, not for K-FAC
 
 The P82 referee (branch `cl-referee-p82`) finds every proved item of pro answer P82 correct. Proved: J ≻ 0 for
@@ -49,22 +79,17 @@ under the rule the final log loss is invariant over D/B ×16 with B and D moved 
 on three seed sets; max |z| 2.6 against a calibrated null), while lr ∝ B/D (+0.22), constant lr (+0.07) and the
 off-family fixed curvature (−0.40) fail on every set. The fuzzer's optimal-lr slope (`optimum.compare`) is consistent on
 both paths (0.514 against ½, −0.560 against −½). The MUON preset (momentum 0.95) is consistent on fixed_batch (−0.546) but
-not on fixed_tokens at K0 = 128 (0.733 ± 0.017 against ½; explained below). Kronecker positivity is unproved (pro prompt
+not on fixed_tokens at K0 = 128 (0.733 ± 0.017 against ½: the filter's linear lag, below). Kronecker positivity is unproved (pro prompt
 P59).
 
-Finite K (fix round). The stationary-response (fast-state) limit's leading correction is first order in the filter's
-memory over the run, O(1/((1 − μ)K)) (on paper, constant not derived): from a cold state a 0-homogeneous readout loses
-Σ_k [1 − ρ_k/ρ_∞] steps of drift, ρ_k = |Σ_{j<k} h_j| / (Σ_{j<k} h_j²)^½ over the executed filter h (16.3 steps =
-0.82/(1 − μ) for Muon's Nesterov filter at μ = 0.95, 0.48 at 0.5), and the filter lags the moving parameter by the same
-order. On fixed_tokens (K = K0, K0/2, K0/4) that puts the slope's excess at ≈ 2.2 c/((1 − μ) K0). Break-it grid (μ =
-0.95, 3 seeds, `cl-breakit-249:breakit/m95_grid.jsonl`): at A/σ = 0.025 the excess is 0.23, −0.03, 0.01 at K0 = 128,
-512, 2048 (order 1: χ² 3.3 on 2 dof; order ½: 5.6); at A/σ = 0.1 it is 0.23, 0.08, 0.07, fit by order 1 plus a
-K-independent 0.055 (χ² 1.0) or by order ½ alone (4.4). The offset matches the filtered A/σ reaching ≈ 1.15 at that
-path's B = 4 end (filter gain |Σh|/(Σh²)^½ = 5.74): mean dominance, not finite K. So the data are consistent with the
-derived order (the earlier "≈ K^-½" read the ratio-0.1 arms with that offset), not a confirmation of it (three K0).
-Executed μ = 0.95 arm (`SETUPS[0.95]`, K0 = 2048, A/σ 0.025 per sample, filtered ≤ 0.29 at every point, D/B ×4 with D
-at fixed B and B at fixed D): the rule's final log loss is invariant (slope −0.018, max |z| 1.1; null max |z| 2.1),
-lr ∝ B/D (+0.36, z 13.7), constant lr (+0.16, z 5.3) and the fixed curvature (z −24) break.
+Finite K (fix round; corrected 2026-11-16). The excess at K0 = 128 is the filter's exact linear lag / startup term
+(0.699 from the linear recursion). The K-independent part, about +0.07 at A/σ 0.1, is a nonlinear excess Δ_NL. It is
+neither an O(1/((1 − μ)K)) correction nor K^-½ finite K, and it is not mean dominance
+([Δ_NL](#2026-11-16--δ_nl-a-nonlinear-excess-in-muons-bd-slope-at-β--095)).
+Executed μ = 0.95 arm (`SETUPS[0.95]`, K0 = 2048, A/σ 0.025 per sample, D/B ×4 with D at fixed B and B at fixed D):
+- The rule's final log loss is invariant: slope −0.018, max |z| 1.1 (null max |z| 2.1). This is a fixed-lr
+  trajectory statistic, not the optimal-lr slope.
+- The controls break: lr ∝ B/D (+0.36, z 13.7), constant lr (+0.16, z 5.3), fixed curvature (z −24).
 
 Break-it pass (executed): Muon's √(B/D) transfers under Kronecker noise (condition 1e3) and C⊗C (ρ = 0.95) once K0 ≥
 256 (|z| ≤ 0.7); at K0 = 64 the anisotropic arms drift (−0.27, z −7.7), a longer finite-K transient than isotropic.
