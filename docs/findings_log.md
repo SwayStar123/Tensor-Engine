@@ -58,11 +58,13 @@ large). Measured: the shipped `EngineOptimizer` minus a paired linear surrogate,
     0.192. New 0.5 family: base B = 16, K = 64, D/B ×16 with D at fixed B and B at fixed D, filtered A/σ 0.2; every
     condition holds, at κ's extreme too.
   - The statistic could not resolve the exponent: near the optimum the final loss is flat in the lr, so lr ∝ (B/D)^p
-    passed for p in [0.4, 0.6] (0.5) and [0.3, 0.7] (0.95). Both arms now run two octaves below the optimum (2^-5,
-    2^-9), and mutants lr ∝ rule × (B/D)^±0.1 are negative controls that must break.
-  - 0.5, 3 seed sets (max |z| mean / spread): rule 1.4, 1.4, 3.8 (slopes −0.004, −0.002, −0.007; null max 2.95,
-    2.02, 2.62); +0.1 mutant 7.5, 8.5, 5.4; −0.1 mutant 9.6, 9.6, 12.7; lr ∝ B/D, constant lr and fixed curvature
-    ≥ 18. 0.95, seed set 0: rule 2.0 (slope −0.014, null max 2.68); +0.1 mutant 5.8; −0.1 mutant 9.0; controls ≥ 28.
+    passed for p in [0.4, 0.6] (0.5) and [0.3, 0.7] (0.95). Both arms now run 2 octaves under the exact linear
+    surrogate's optimum at their base point (derived: 2^-4.04 and 2^-8.75), with 64 seeds and 16 null pairs; mutants
+    lr ∝ rule × (B/D)^±0.1 are negative controls that must break.
+  - Max |z| (mean / spread) on seed sets 0, 1, 2. 0.5: rule 2.7, 2.1, 3.0 (slopes −0.008, −0.004, −0.006; null max
+    3.04, 2.08, 3.00); +0.1 mutant 8.9, 9.8, 8.3; −0.1 mutant 11.8, 10.0, 11.7; controls ≥ 16. 0.95: rule 2.5, 2.1,
+    2.8 (slopes −0.011, −0.012, −0.012; null max 2.56, 2.19, 2.01); +0.1 mutant 9.6, 10.2, 9.6; −0.1 mutant 12.7,
+    13.8, 12.4; controls ≥ 37.
   - The resolution is ±0.1 on the exponent. The 0.95 arm's expectation ½ + Δ₁ has Δ₁ = +0.007 at its own purity,
     below it.
 - Corrections to stated facts: the 8x8 rank-one cubic coefficient is −0.0423 (−0.0391 was an amplitude fit);
