@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-from .. import lineage, measurable, provenance, rulelang, rules
+from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
@@ -78,19 +78,6 @@ class Contract(Primitive):
     contracts_pairs = True
     output_factor = True
     bilinear_score = True
-
-    def lineage(self, op, ins, sweep):
-        # scores of fixed count summing over growing dims: each source the operands read at distinct entries along them
-        # (`lineage.repeated_along`) is read only through those sums (`lineage.diluted`)
-        read = super().lineage(op, ins, sweep)
-        grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
-        if not grown or provenance.grows(op.output.dims):
-            return read
-        axes = tuple(op.inputs[0].dims.index(d) for d in grown)
-        both = lineage.merged(ins)
-        repeated = {name for d, axis in zip(grown, axes)
-                    for name in lineage.repeated_along(both, axis, d.base_size, axes)}
-        return lineage.diluted(read, read.keys() - repeated, sum(d.size.get("width") for d in grown))
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free

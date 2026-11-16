@@ -1,4 +1,7 @@
 # Done
+- **Dilution from the sum, not the primitive (O16 fix, 2026-11-16).** Every op summing over growing dims into no growing
+  dim dilutes its reads (`provenance.summed_reads`), not through a fixed-size norm; `DILUTED_READS` only where the
+  engine's own `init_coherent` reading rests on it.
 - **Diluted reads stated; coherent size reads no layout (O16 fix, 2026-11-15).** A dim read CLT only through a
   diluted read states its non-saturating premise (`DILUTED_READS`); `rules.coherent_size` reads only the validated
   names (`solve._check_coherent_tensors` checks them against `rules.summed_dims`), no attribute the protocol omits.

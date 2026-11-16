@@ -1816,8 +1816,9 @@ def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does
 
 def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
     """first . k reads CLT only through the dilution of k (`Contraction.diluted`), whose non-saturating premise is
-    stated for it alone (`DILUTED_READS`); not where the engine reads it coherent (a supplied `init_coherent`) or where
-    nothing is read through a dilution (no second attention)."""
+    stated for it alone (`DILUTED_READS`); not where a supplied `init_coherent` sets its reading (naming it coherent, or
+    reading it CLT beside another contraction read coherent) or where nothing is read through a dilution (no second
+    attention)."""
     from tensor_engine.assumptions import Assumptions
 
     def labels(graph, assumptions=None):
@@ -1828,8 +1829,30 @@ def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
     (dim,) = verdict.diluted
     assert labels(graph) == [f"matmul_2 along {dim.name}"]
     assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul_2"], (dim.name,)),))) == []
+    assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul"], (dim.name,)),))) == []
     plain = _attention_rereading_its_key(False).graph
     assert all(not r.diluted for r in provenance.init_coherence(plain)) and labels(plain) == []
+
+
+def test_a_mix_read_clt_only_through_a_diluted_read_states_it():
+    """s[h] = sum_d q[d, h] (K e)[d] (a mix into no growing dim) reads K and Q diluted, so the mix of w[d, h] =
+    x[d] s[h] with k = K x over d is a CLT sum, s[h] (x . K x), odd under Q only through the dilution (`DILUTED_READS`
+    stated for it): the derived growth of rms(out) / rms(w) is the executed one (width 64 -> 1024)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("h")
+    x, e = g.input("x", d, encoding="dense"), g.act(g.input("z", d, encoding="dense"), "relu", name="e")
+    k = g.linear(x, d, "K")
+    s = g.mix(g.linear(e, (d, h), "Q"), g.linear(e, d, "K_e", shared="K"), d, "s")
+    w = g.mul(g.expand(x, (d, h), "x2", new=(1,)), g.expand(s, (d, h), "s2", new=(0,)), "w")
+    g.loss(g.linear(g.mix(w, k, d, "out"), g.dim("logits"), "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "out"]
+    assert verdict.coherent == () and [dim.name for dim in verdict.diluted] == ["d"]
+    derivation = derive_for(g, ADAM)
+    assert [s.statement.split(":")[0] for s in derivation.stated if s.name == DILUTED_READS.name] == ["out along d"]
+    exponent = (derivation.forward["out"] - derivation.forward["w"]).get("width")
+    growth = _growth(g, derivation, "out", "w", {"h": 2, "logits": 4}, draws=8, ratios=(4, 64))
+    assert abs(growth / 16 ** float(exponent) - 1) < 0.15
 
 
 def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():

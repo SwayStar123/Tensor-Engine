@@ -207,15 +207,14 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
                                                                              tuple[Dim, ...]]:
     """Per summed dim of a sum of the ``operands``' products (``axes``: each dim's axis in the one layout of their
     ``lineages``), whether it is read coherent: CLT only where the product (``parities``: the operands' `summed_parity`,
-    the second's sources `apart` from the first renamed, in its lineage too where they read disjoint entries,
-    `apart_read`) stays odd under a source no two terms differing along the dim read one entry of (flipping one term's
-    entries is then a symmetry fixing the other). Dropped along a dim: the sources the operands together read one entry
-    of at two such terms (`lineage.repeated_along`; not through reads diluted over at least all the terms,
-    `lineage.diluted`: a term's own entry then moves the other operand's term by O(terms^-1/2), so the mean they add is
-    at most the CLT size), those no lineage reads (a Gaussian product reads its input only through its Gram), and every
-    key of an operand whose lineage reads such a shared source its own parity omits (its oddness may rest on a joint
-    flip with it, as `Bias.init_parity` records a draw read once). Returns the coherent dims, the shared sources per
-    dim, the unread ones, and the dims read CLT only through such a dilution (`DILUTED_READS`)."""
+    the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two terms differing
+    along the dim read one entry of. Dropped along a dim: the sources read one entry of at two such terms
+    (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they add
+    at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
+    Gaussian product reads its input only through its Gram); every key of an operand whose lineage reads such a shared
+    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns the
+    coherent dims, the shared sources per dim, the unread ones, and the dims read CLT only through a dilution
+    (`DILUTED_READS`)."""
     read = lineage.merged(lineages)
 
     def name(key):          # an `apart` key the lineage does not rename reads the source's entries
@@ -228,20 +227,30 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
         silent.append({k for k in read_t if k.removeprefix(APART) not in keys} - out.inputs)
     free = tuple(axes.values())
 
-    def verdict(terms):
-        coherent, shared = [], {}
-        for d, axis in axes.items():
-            shared[d] = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
-            dropped = shared[d] | unread
-            kept = [par_generic(p) if quiet & shared[d] else {k: v for k, v in p.items() if name(k) not in dropped}
-                    for p, quiet in zip(parities, silent)]
-            if not odd_product(*kept):
-                coherent.append(d)
-        return tuple(coherent), shared
-    terms = lineage.undiluted(read, sum(d.size.get("width") for d in axes))
-    coherent, shared = verdict(terms)
-    diluted = () if terms == read else tuple(d for d in verdict(read)[0] if d not in coherent)
-    return coherent, shared, unread, diluted
+    def shared_along(terms, factors, d, axis):
+        """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
+        shared = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
+        dropped = shared | unread
+        kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
+                for p, quiet in zip(factors, silent)]
+        return shared, not odd_product(*kept)
+    extent = sum(d.size.get("width") for d in axes)
+    terms = lineage.undiluted(read, extent)
+
+    def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
+        kept = lineage.undiluted(read_t, extent)
+        partly = {n for n, pieces in kept.items() if pieces != read_t[n]}
+        held = {k: v for k, v in p.items() if name(k) in kept or name(k) not in read_t}
+        return {**held, **{k: 0 for n in partly for k in (n, n + OWN)}}
+    factors = parities if terms == read else [factored(p, read_t) for p, read_t in zip(parities, lineages)]
+    coherent, shared, diluted = [], {}, []
+    for d, axis in axes.items():
+        shared[d], along = shared_along(terms, factors, d, axis)
+        if along:
+            coherent.append(d)
+        elif terms != read and shared_along(read, parities, d, axis)[1]:
+            diluted.append(d)
+    return tuple(coherent), shared, unread, tuple(diluted)
 
 
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
@@ -530,13 +539,37 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
         law = of(op).law(op, [out.law.get(t.name) for t in op.inputs], sweep)
         if law is not None and layers_parity is None:          # a stream also holds its other layers' writes
             out.law[op.output.name] = law
-        lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
-                                              layers_lineage])
+        lin[op.output.name] = lineage.merged([of(op).lineage(op, summed_reads(op, [lin[t.name] for t in op.inputs]),
+                                                             sweep), layers_lineage])
         if (not layers_lineage and all(t.name in deterministic for t in op.inputs)
                 and not of(op).lineage(op, [{} for _ in op.inputs], sweep)):
             deterministic.add(op.output.name)
     out.deterministic = frozenset(deterministic)
     return out
+
+
+def summed_reads(op, ins: list[dict]) -> list[dict]:
+    """``ins`` (``op``'s inputs' lineages) as its output reads them where it sums over growing dims into no growing dim:
+    the sources an input holding every such summed axis reads at distinct entries along them (`lineage.repeated_along`,
+    its inputs of one layout together) are read only through that fixed number of sums (`lineage.diluted`)."""
+    from . import rules
+    from .primitives import of
+    from .primitives.base import Sums
+    if of(op).sums is Sums.NONE:            # no sum (its axis links may not even be derivable: a reshape's layout)
+        return ins
+    links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
+    if not links or grows(op.output.dims):
+        return ins
+    extent = sum(rules.slot_dim(op, ends[0]).size.get("width") for ends in links)
+    held = {i: tuple(next((end[2] for end in ends if end[:2] == ("in", i)), None) for ends in links)
+            for i in range(len(ins))}
+    summing = {i: (op.inputs[i].dims, axes) for i, axes in held.items() if None not in axes}
+    repeated = set()
+    for dims, axes in set(summing.values()):
+        read = lineage.merged(ins[i] for i, layout in summing.items() if layout == (dims, axes))
+        repeated.update(name for axis in axes
+                        for name in lineage.repeated_along(read, axis, dims[axis].base_size, axes))
+    return [lineage.diluted(l, l.keys() - repeated, extent) if i in summing else l for i, l in enumerate(ins)]
 
 
 def _symmetric(t: Tensor) -> bool:
