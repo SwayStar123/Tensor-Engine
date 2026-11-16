@@ -1,0 +1,6 @@
+64x64 isotropic N=1000: j_00*rms=+5.861 min j*rms=+4.752 median=+5.683; corner radius*rms P116=19.44 EB=27.440; bulk radius*rms P116=19.44 EB=27.522; P116: inconclusive; EB: inconclusive
+64x64 cross N=1000: j_00*rms=-1.232 min j*rms=-1.232 median=+7.791; corner radius*rms P116=30.37 EB=41.439; bulk radius*rms P116=26.29 EB=37.077; P116: inconclusive; EB: inconclusive
+64x64 isotropic N=10000: j_00*rms=+5.638 min j*rms=+5.389 median=+5.695; corner radius*rms P116=4.54 EB=3.035; bulk radius*rms P116=4.54 EB=3.038; P116: certified positive; EB: certified positive
+64x64 cross N=10000: j_00*rms=-1.175 min j*rms=-1.175 median=+7.796; corner radius*rms P116=7.09 EB=4.273; bulk radius*rms P116=6.14 EB=4.141; P116: inconclusive; EB: inconclusive
+64x64 isotropic N=100000: j_00*rms=+5.692 min j*rms=+5.575 median=+5.694; corner radius*rms P116=1.27 EB=0.398; bulk radius*rms P116=1.27 EB=0.397; P116: certified positive; EB: certified positive
+64x64 cross N=100000: j_00*rms=-1.163 min j*rms=-1.163 median=+7.801; corner radius*rms P116=1.99 EB=0.472; bulk radius*rms P116=1.72 EB=0.542; P116: inconclusive; EB: refuted

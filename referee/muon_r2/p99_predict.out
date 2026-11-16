@@ -1,0 +1,36 @@
+kappa(e) = 0.00735 (harness offset), j = 0.268313, S = 6.713, d nu = 0.6864
+beta=0.95 K0=512: A_1=21.06; surrogate z at optimum 3.00
+    literal (marginal S)      : z0=6.13  Delta1(A_1) mean +0.0270 noise -0.0010  fitted over B=1,2,4: +0.0528 (mean only +0.0548)
+    long-run S_LR, A_3 bound  : z0=2.81  Delta1(A_1) mean +0.0392 noise +0.0130  fitted over B=1,2,4: +0.1000 (mean only +0.0774)
+    long-run S_LR, A_1 bound  : z0=2.91  Delta1(A_1) mean +0.0402 noise +0.0110  fitted over B=1,2,4: +0.0983 (mean only +0.0791)
+beta=0.95 K0=2048: A_1=21.06; surrogate z at optimum 4.40
+    literal (marginal S)      : z0=7.52  Delta1(A_1) mean +0.0213 noise -0.0004  fitted over B=1,2,4: +0.0429 (mean only +0.0437)
+    long-run S_LR, A_3 bound  : z0=4.25  Delta1(A_1) mean +0.0387 noise -0.0008  fitted over B=1,2,4: +0.0751 (mean only +0.0765)
+    long-run S_LR, A_1 bound  : z0=4.35  Delta1(A_1) mean +0.0381 noise -0.0010  fitted over B=1,2,4: +0.0736 (mean only +0.0754)
+beta=0.95 K0=8192: A_1=21.06; surrogate z at optimum 5.79
+    literal (marginal S)      : z0=8.91  Delta1(A_1) mean +0.0176 noise -0.0001  fitted over B=1,2,4: +0.0362 (mean only +0.0365)
+    long-run S_LR, A_3 bound  : z0=5.67  Delta1(A_1) mean +0.0295 noise -0.0013  fitted over B=1,2,4: +0.0571 (mean only +0.0595)
+    long-run S_LR, A_1 bound  : z0=5.76  Delta1(A_1) mean +0.0290 noise -0.0012  fitted over B=1,2,4: +0.0562 (mean only +0.0585)
+beta=0.5 K0=512: A_1=1.10; surrogate z at optimum 2.92
+    literal (marginal S)      : z0=3.09  Delta1(A_1) mean +0.0022 noise +0.0004  fitted over B=1,2,4: +0.0055 (mean only +0.0046)
+    long-run S_LR, A_3 bound  : z0=2.67  Delta1(A_1) mean +0.0019 noise +0.0008  fitted over B=1,2,4: +0.0060 (mean only +0.0042)
+    long-run S_LR, A_1 bound  : z0=2.67  Delta1(A_1) mean +0.0020 noise +0.0008  fitted over B=1,2,4: +0.0060 (mean only +0.0042)
+beta=0.5 K0=2048: A_1=1.10; surrogate z at optimum 4.37
+    literal (marginal S)      : z0=4.53  Delta1(A_1) mean +0.0019 noise -0.0001  fitted over B=1,2,4: +0.0040 (mean only +0.0041)
+    long-run S_LR, A_3 bound  : z0=4.12  Delta1(A_1) mean +0.0021 noise -0.0000  fitted over B=1,2,4: +0.0044 (mean only +0.0044)
+    long-run S_LR, A_1 bound  : z0=4.12  Delta1(A_1) mean +0.0021 noise -0.0000  fitted over B=1,2,4: +0.0044 (mean only +0.0044)
+beta=0.5 K0=8192: A_1=1.10; surrogate z at optimum 5.78
+    literal (marginal S)      : z0=5.94  Delta1(A_1) mean +0.0015 noise -0.0001  fitted over B=1,2,4: +0.0030 (mean only +0.0031)
+    long-run S_LR, A_3 bound  : z0=5.54  Delta1(A_1) mean +0.0016 noise -0.0001  fitted over B=1,2,4: +0.0033 (mean only +0.0034)
+    long-run S_LR, A_1 bound  : z0=5.54  Delta1(A_1) mean +0.0016 noise -0.0001  fitted over B=1,2,4: +0.0033 (mean only +0.0034)
+  (27) by quadrature +0.00251897  vs (29) +0.00251897; |(29) - kappa/z0| = 0.0000 <= (31) 0.0476 (z0 = 3.321 >= 1)
+  (27) by quadrature +0.00662652  vs (29) +0.00662652; |(29) - kappa/z0| = 0.0002 <= (31) 0.0380 (z0 = 6.204 >= 1)
+  (27) by quadrature +0.00108000  vs (29) +0.00108000; |(29) - kappa/z0| = 0.0077 <= (31) 0.4179 (z0 = 1.503 >= 1)
+  (40) r=0.2: C''(0)/2 numerically -0.11680 vs -0.11682
+  (40) r=0.5: C''(0)/2 numerically -0.26902 vs -0.26907
+  (40) r=0.9: C''(0)/2 numerically -0.49050 vs -0.49057
+beta=0.95 K0=512: z0=2.81; predicted Delta fixed_tokens +0.1000, fixed_batch -0.0273
+beta=0.95 K0=2048: z0=4.25; predicted Delta fixed_tokens +0.0751, fixed_batch -0.0201
+beta=0.95 K0=8192: z0=5.67; predicted Delta fixed_tokens +0.0571, fixed_batch -0.0150
+beta=0.95 K0=32768: z0=7.07; predicted Delta fixed_tokens +0.0457, fixed_batch -0.0119
+beta=0.5 K0=2048: z0=4.12; predicted Delta fixed_tokens +0.0044, fixed_batch -0.0011

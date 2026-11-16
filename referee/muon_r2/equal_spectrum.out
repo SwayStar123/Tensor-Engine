@@ -1,0 +1,2 @@
+kappa=1000 traceless symmetric (bad): cov eigenvalues [0.000501 0.000501 0.500501 0.500501]; sym J*rms eigenvalues [-0.145 -0.141  1.37   1.372] +- [0.001 0.001 0.    0.   ]
+kappa=1000 row one (good): cov eigenvalues [0.000501 0.000501 0.500501 0.500501]; sym J*rms eigenvalues [ 0.617  0.618 16.617 16.661] +- [0.    0.    0.004 0.005]

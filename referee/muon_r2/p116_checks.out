@@ -1,0 +1,24 @@
+(a) sign averages: cubic 0.0000014545 vs x^2 A 0.0000014545; quintic 0.0000030493 vs formula 0.0000030493; quintic >= 3/4 x^2 A^2: True
+(a) sign averages: cubic 0.4800280376 vs x^2 A 0.4800280376; quintic 1.1647844049 vs formula 1.1647844049; quintic >= 3/4 x^2 A^2: True
+(a) sign averages: cubic 31.6259359829 vs x^2 A 31.6259359829; quintic 364.5792057787 vs formula 364.5792057787; quintic >= 3/4 x^2 A^2: True
+(b) separable 1001x1001 kappa=0.0376, cubic (3/2, -1/2): j_00 = +0.2730 +- 0.0000; P116 bound 0.1866; holds: True
+(b) separable 1001x1001 kappa=0.0376, one quintic step: j_00 = +0.5791 +- 0.0001; P116 bound 0.0360; holds: True
+(b) fivefold quintic on the same law: j_00 = -0.112 +- 0.019 (P91 referee; not rerun)
+(c) spike (2, 2) tau^2/delta=10: min j = +1.7438e-01 +- 2.9e-02 at (np.int64(0), np.int64(0)); j_11 = +1.7438e-01; bound (12) 7.609e-03; holds: True
+(c) spike (2, 2) tau^2/delta=1000: min j = +1.3390e-02 +- 7.0e-03 at (np.int64(0), np.int64(0)); j_11 = +1.3390e-02; bound (12) 8.766e-06; holds: True
+(c) spike (2, 2) tau^2/delta=1e+06: min j = +1.8094e-04 +- 6.2e-04 at (np.int64(0), np.int64(0)); j_11 = +1.8094e-04; bound (12) 2.776e-10; holds: True
+(c) spike (4, 4) tau^2/delta=10: min j = +1.6175e-01 +- 6.0e-03 at (np.int64(0), np.int64(0)); j_11 = +1.6175e-01; bound (12) 4.393e-03; holds: True
+(c) spike (4, 4) tau^2/delta=1000: min j = +1.6764e-02 +- 2.1e-03 at (np.int64(0), np.int64(0)); j_11 = +1.6764e-02; bound (12) 5.061e-06; holds: True
+(c) spike (4, 4) tau^2/delta=1e+06: min j = +6.5681e-04 +- 3.2e-04 at (np.int64(0), np.int64(0)); j_11 = +6.5681e-04; bound (12) 1.603e-10; holds: True
+(c) spike (8, 8) tau^2/delta=10: min j = +1.7235e-01 +- 4.4e-03 at (np.int64(0), np.int64(0)); j_11 = +1.7235e-01; bound (12) 2.294e-03; holds: True
+(c) spike (8, 8) tau^2/delta=1000: min j = +1.7460e-02 +- 1.5e-03 at (np.int64(0), np.int64(0)); j_11 = +1.7460e-02; bound (12) 2.643e-06; holds: True
+(c) spike (8, 8) tau^2/delta=1e+06: min j = +6.8729e-04 +- 1.7e-04 at (np.int64(0), np.int64(0)); j_11 = +6.8729e-04; bound (12) 8.370e-11; holds: True
+(c) Sigma_bad: cov eigenvalues [1.001000e-03 1.001000e-03 1.001000e-03 1.001001e+00]; sym J eigenvalues [1.0841 1.0906 1.2171 3.6801] +- [0.0042 0.0039 0.0023 0.0016]
+(c) Sigma_good: cov eigenvalues [1.001000e-03 1.001000e-03 1.001000e-03 1.001001e+00]; sym J eigenvalues [ 0.555   2.1696  2.1779 22.0081] +- [0.0003 0.003  0.0019 0.0069]
+(d) q(1/2)=0.765439 q'(1/2)=-5.437567 q''(1/2)=221.276; J_S = 0.7195, J_Sperp = -2.3158; j_perp'(0) = -38.770 (< -38 claimed)
+(e) beta=0.95: r1 0.797611 vs direct 0.797611; geometric lags: True; A_q direct [np.float64(32.90445), np.float64(8.11555), np.float64(3.85402)] closed [np.float64(32.90445), np.float64(8.11555), np.float64(3.85402)]; rho^2 32.90445
+(e) beta=0.5: r1 0.178571 vs direct 0.178571; geometric lags: True; A_q direct [np.float64(1.71429), np.float64(1.01302), np.float64(1.00037)] closed [np.float64(1.71429), np.float64(1.01302), np.float64(1.00037)]; rho^2 1.71429
+(f) rank-one a=0.5: E|Phi(G+au)|^2 - E|Phi(G)|^2 = -0.00001 +- 0.00052 (S = 6.7102); |E Phi|^2 = 0.01762
+(f) rank-one a=1.0: E|Phi(G+au)|^2 - E|Phi(G)|^2 = +0.00100 +- 0.00069 (S = 6.7102); |E Phi|^2 = 0.06625
+(f) rank-one a=2.0: E|Phi(G+au)|^2 - E|Phi(G)|^2 = +0.01451 +- 0.00094 (S = 6.7102); |E Phi|^2 = 0.21530
+8x8 isotropic unit noise: j = 0.26831, S = E|Phi|^2 = 6.71019, d nu = d j^2 / S = 0.68664

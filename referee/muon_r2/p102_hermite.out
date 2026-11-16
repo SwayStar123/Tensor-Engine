@@ -1,0 +1,5 @@
+j = 0.268313 +- 0.000015 (spectral mu_64 T0 / 64 = 0.268334)
+rank1        tau=1.00000: Hermite k = -0.04225 +- 0.00006; affine (2) = -0.04233
+rank2 equal  tau=0.50000: Hermite k = -0.01934 +- 0.00049; affine (2) = -0.01892
+flat         tau=0.12500: Hermite k = -0.00107 +- 0.00056; affine (2) = -0.00137
+harness e    tau=0.25279: Hermite k = -0.00841 +- 0.00052; affine (2) = -0.00735
