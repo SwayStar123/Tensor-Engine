@@ -777,19 +777,31 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
 def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
     """The q-norm gain's stated broadcast mean is tested where the tape sums the gain's gradient over the heads: a
     tensor-kind node ``q_norm__layer`` (`LimitModel._param_key`; ``.map`` appended through a parameter map). That floor
-    makes its TP-smaller update open; the norm's output tensor of the same name, another gain's sum or another step
-    leaves it real."""
-    d = derive_for(GRAPHS["transformer"][0](), ADAM)
+    makes its update, TP-smaller at the mean-zero reading's order (SGD: linear in the gradient), open; the norm's output
+    tensor of the same name, another gain's sum or another step leaves it real. Under Adam the mean-zero gradient is
+    above its eps (sized at the smallest reading, `solve.size_eps`): the update keeps its order, so that floor
+    explains no smaller update and the row stays real."""
+    def read(optimizer):
+        d = derive_for(GRAPHS["transformer"][0](), optimizer)
+        (part,) = [p for p in common_parts(d) if p.stated == f"{BROADCAST_MEAN_PREFIX}q_norm"]
+        steady, zero_mean = (scalar_exp(o.at("update", "q_norm", 2))
+                             for o in (orders(d, optimizer), orders(d, optimizer, reading=part.without)))
 
-    def judged(floors):
-        row = Row("update", "q_norm", 2, Fraction(0), Fraction(-1, 2), 1.0, "TP smaller", kind="real")
-        return _nondegeneracy([row], d, ADAM, True, floors, {})[0]
-    hit = judged({("tensor", "q_norm__0", 1): 0.81})
+        def judged(floors, tp):
+            row = Row("update", "q_norm", 2, steady, tp, 1.0, "TP smaller", kind="real")
+            return _nondegeneracy([row], d, optimizer, True, floors, {})[0]
+        return steady, zero_mean, judged
+    engine, tp, judged = read(SGD)
+    assert tp < engine
+    hit = judged({("tensor", "q_norm__0", 1): 0.81}, tp)
     assert hit.kind == "nondegeneracy" and f"rests on '{BROADCAST_MEAN_PREFIX}" in hit.note
-    assert judged({("tensor", "q_norm__0.map", 1): 0.81}).kind == "nondegeneracy"     # read through a parameter map
-    assert judged({("tensor", "q_norm@0", 1): 0.81}).kind == "real"
-    assert judged({("tensor", "k_norm__0", 1): 0.81}).kind == "real"
-    assert judged({("tensor", "q_norm__0", 2): 0.81}).kind == "real"
+    assert judged({("tensor", "q_norm__0.map", 1): 0.81}, tp).kind == "nondegeneracy"     # through a parameter map
+    assert judged({("tensor", "q_norm@0", 1): 0.81}, tp).kind == "real"
+    assert judged({("tensor", "k_norm__0", 1): 0.81}, tp).kind == "real"
+    assert judged({("tensor", "q_norm__0", 2): 0.81}, tp).kind == "real"
+    adam, adam_zero_mean, judged = read(ADAM)
+    assert adam_zero_mean == adam == engine
+    assert judged({("tensor", "q_norm__0", 1): 0.81}, tp).kind == "real"
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
