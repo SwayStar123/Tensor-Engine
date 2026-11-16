@@ -218,7 +218,7 @@ lemma vn_act_sub_le {n : ℕ} (W W' : Seed mat tr n) (k : ℕ) (x : Fin n → �
 
 lemma xin_self (X : GenX.InMap) {n k : ℕ} (G : Fin n → Fin k → ℝ) : GenX.xin X G k = X k G := by
   unfold GenX.xin
-  rw [dif_pos le_rfl]
+  rw [dite_eq_left le_rfl]
   rfl
 
 /-- G-var k is the executed op on input k. -/

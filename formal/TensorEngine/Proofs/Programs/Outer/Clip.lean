@@ -82,7 +82,9 @@ lemma clipK_lip (hQ : PLn Q L p) (hK : 0 ≤ K) (x y : (Fin m → ℝ) × (Fin r
 /-- The clipped kernel is bounded. -/
 lemma clipK_abs_le (hQ : PLn Q L p) (hK : 0 ≤ K) (x : (Fin m → ℝ) × (Fin r → Fin m → ℝ)) :
     |Q (clipJ K x)| ≤ (|Q 0| + |L|) * (1 + K) ^ (p + 1) :=
-  (hQ.growth _).trans (by gcongr; exact norm_clipJ_le hK x)
+  (hQ.growth _).trans (by
+    gcongr
+    exact norm_clipJ_le hK x)
 
 /-- **Clipping defect** (P71 (4.2)): |ψ(x) − ψ^K(x)| ≤ |L| (1 + 2‖x‖)^(p+1+s) / K^s for K ≥ 1. -/
 lemma clipK_defect (hQ : PLn Q L p) (hK : 1 ≤ K) (s : ℕ) (x : (Fin m → ℝ) × (Fin r → Fin m → ℝ)) :
@@ -108,7 +110,9 @@ lemma clipK_defect (hQ : PLn Q L p) (hK : 1 ≤ K) (s : ℕ) (x : (Fin m → ℝ
         rw [mul_one]
         exact mul_le_mul_of_nonneg_left hb (abs_nonneg L)
     _ ≤ |L| * (1 + 2 * ‖x‖) ^ (p + 1) * ((1 + 2 * ‖x‖) ^ s / K ^ s) := by gcongr
-    _ = _ := by rw [pow_add]; ring
+    _ = _ := by
+        rw [pow_add]
+        ring
 
 end Kernel
 

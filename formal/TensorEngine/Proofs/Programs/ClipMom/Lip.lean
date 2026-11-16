@@ -112,7 +112,9 @@ lemma vn_col_sub_le (hY : BLip Y T ℓ β) {n : ℕ} {K : ℝ} (hK : 0 ≤ K) {W
     calc 1 / Real.sqrt n * Real.sqrt (∑ x, (W x - W' x) ^ 2) * vn x'
         ≤ 1 / Real.sqrt n * Real.sqrt (∑ x, (W x - W' x) ^ 2) * (β * Real.sqrt n) := by gcongr
       _ = 1 / Real.sqrt n * (β * Real.sqrt n) * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by ring
-      _ ≤ β * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by gcongr; exact inv_sqrt_mul_le n hY.β_nonneg
+      _ ≤ β * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
+          gcongr
+          exact inv_sqrt_mul_le n hY.β_nonneg
   show vn (col mat tr Y n W j - col mat tr Y n W' j) ≤ _
   rw [col_eq, col_eq]
   refine (vn_sub_le _ (act mat tr (mats mat tr W) j x') _).trans ?_
@@ -155,7 +157,7 @@ lemma abs_eventMean_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {K : 
     have hW' := (mem_operatorEvent_iff (S0 mat tr) (ProgramsModes.wd n) hK).1 hW
     refine (abs_le_vn _ j).trans ((vn_col_le hY W hk).trans ?_)
     rw [mul_assoc]
-    exact mul_le_mul_of_nonneg_right hW' (by have := hY.β_nonneg; positivity)
+    exact mul_le_mul_of_nonneg_right hW' (mul_nonneg hY.β_nonneg (Real.sqrt_nonneg _))
   have hint : ∀ j, IntegrableOn (fun W => col mat tr Y n W k j) E μ := fun j =>
     integrableOn_of_bounded (S0 mat tr) (measurable_col hY.meas k j) K fun W hW => hbd W hW j
   have hsum : ∀ W ∈ E, ‖∑ j, col mat tr Y n W k j‖ ≤ n * (K * β) := fun W hW => by
@@ -164,7 +166,7 @@ lemma abs_eventMean_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {K : 
     have hW' := (mem_operatorEvent_iff (S0 mat tr) (ProgramsModes.wd n) hK).1 hW
     calc Real.sqrt n * vn (col mat tr Y n W k) ≤ Real.sqrt n * (K * (β * Real.sqrt n)) :=
           mul_le_mul_of_nonneg_left ((vn_col_le hY W hk).trans
-            (mul_le_mul_of_nonneg_right hW' (by have := hY.β_nonneg; positivity))) (Real.sqrt_nonneg _)
+            (mul_le_mul_of_nonneg_right hW' (mul_nonneg hY.β_nonneg (Real.sqrt_nonneg _)))) (Real.sqrt_nonneg _)
       _ = (Real.sqrt n * Real.sqrt n) * (K * β) := by ring
       _ = n * (K * β) := by rw [Real.mul_self_sqrt hn0.le]
   have hI := norm_setIntegral_le_of_norm_le_const (μ := μ) (s := E) (measure_lt_top _ _) hsum
