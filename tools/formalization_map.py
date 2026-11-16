@@ -605,6 +605,10 @@ ASSUMPTION_DISPOSITIONS = {
     "unsplit router update": ("open, decided failed, never stated (`Derivation.decided`) — a router update without "
                               "a coherent / own split over a selection that is not fixed is neither derived nor "
                               "bounded (measured above it, todo P0.10.2): its coefficients are refused"),
+    "rescaled routed update": ("open, decided failed, never stated (`Derivation.decided`) — a routed member's sign or "
+                               "aligned step rescaled by a size of the whole step over a selection that is not fixed "
+                               "is shown bounded by neither the split nor the aligned sum: its coefficients are "
+                               "refused"),
     "fixed-count router update": ("conditional modelling approximation — an unsplit router update over a fixed k "
                                   "of fixed N reads the weights' change at the members' term, the coherent bound "
                                   "over k; attained only without cancellation"),
