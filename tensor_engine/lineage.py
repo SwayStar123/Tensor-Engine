@@ -49,8 +49,8 @@ class Piece:
                                 # tensor axes it names none of are copies (one entry read at all their coordinates)
     repeats: frozenset = frozenset()    # an own piece's tensor axes each entry of its frame axis is read at several
                                         # consecutive coordinates of (a repeat)
-    diluted: Fraction = Fraction(0)     # a spread piece's entries read only through a fixed number of sums, each over
-                                        # distinct source entries of width^diluted terms (`diluted`)
+    diluted: Fraction = Fraction(0)     # its entries read only through a fixed number of sums, each over distinct
+                                        # source entries of width^diluted terms (`diluted`)
 
 
 def whole(dims) -> tuple:
@@ -101,11 +101,12 @@ def norms(lineage: dict) -> dict:
 
 
 def diluted(lineage: dict, sources, extent: Fraction) -> dict:
-    """``lineage`` (a sum's output, every piece spread) with ``sources`` read only through sums over ``extent`` (a width
-    exponent) terms each reading distinct entries of them, a fixed number of such sums: one entry moves each sum, and
-    any function of them, by O(width^(-extent/2)) relative (non-cancelling sums of non-saturating sizes)."""
+    """``lineage`` with ``sources`` read only through a fixed number of sums over ``extent`` (a width exponent) terms,
+    each reading distinct entries of them: one entry moves each sum, and any function of them, by
+    O(width^(-extent/2)) relative (non-cancelling sums of non-saturating sizes). Not their reads through a fixed-size
+    input's norm (`normed`): one entry of it moves every term."""
     def dilute(p):
-        return replace(p, diluted=max(p.diluted, extent))
+        return p if p.coupled == Coupling.NORMED else replace(p, diluted=max(p.diluted, extent))
     return {name: frozenset(map(dilute, pieces)) if name in sources else pieces for name, pieces in lineage.items()}
 
 

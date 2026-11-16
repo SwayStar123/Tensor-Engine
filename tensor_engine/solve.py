@@ -4275,9 +4275,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer does not sum over
-    (`rules.summed_dims`, which only this check reads: `rules.coherent_size` trusts the names) or more often than it
-    does, or only part of the growing summed dims of a contraction whose rules read its verdict as one (not
-    `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores)."""
+    (`rules.summed_dims`; `rules.coherent_size` trusts the names) or more often than it does, or only part of the
+    growing summed dims of a contraction whose rules read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear
+    map, a delta rule's scores)."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
     for output, dims in assumptions.init_coherent or ():
@@ -6437,12 +6437,13 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
 
 
 def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
-    """`DILUTED_READS` for the contractions the engine reads CLT along a dim only a diluted read leaves CLT."""
-    labels = []
-    for c in init_coherence(graph):
-        named = rules.coherent_dims(graph.tensors[c.op].producer, assumptions)
-        if dims := [d.name for d in c.diluted if d.name not in named]:
-            labels.append(f"{c.op} along {', '.join(dims)}")
+    """`DILUTED_READS` for the contractions the engine reads CLT along a dim only a diluted read leaves CLT, where that
+    reading is the engine's (a supplied ``init_coherent`` other than its derivation is the user's)."""
+    contractions = init_coherence(graph)
+    derived = {(graph.tensors[c.op].source, tuple(d.name for d in c.coherent)) for c in contractions if c.coherent}
+    if derived != {(output.source, tuple(dims)) for output, dims in assumptions.init_coherent}:
+        return ()
+    labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in contractions if c.diluted]
     return (stated_for(DILUTED_READS, labels),) if labels else ()
 
 

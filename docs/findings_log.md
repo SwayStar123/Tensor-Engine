@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Any sum into no growing dim dilutes its reads, not only a contract
+
+The same score summed as `(q * k).sum(-1)` read k undiluted (derived 1 vs executed 0.49): dilution lived in
+`Contract.lineage`. `provenance.summed_reads` now marks it for every op from its summed links (`rules.summed_links`)
+and output dims, before the op's lineage rule: a feature reduction and a mix as a contract (each entry in O(1) terms
+of a linear or bilinear sum, mean or sum alike); a linear map's input is read only through its norm, its weight's use
+is a new source. Reads through a fixed-size input's norm are not diluted (one entry moves every term). The premise
+missed a common factor: `z · (z sum(z))` = sum(z)|z|² is odd under z's source only through the diluted sum(z), so it
+read CLT (n vs the true n^3/2, `test_claims_attention`). `product_coherence` now reads the oddness with the diluted
+factors held fixed: even in a source an operand reads only diluted, mixed in one it also reads otherwise. Derivation
+golden unchanged.
+
 ## 2026-11-15 — A read through a fixed number of width sums does not make a product coherent
 
 `first = softmax(q·k) source` reads k only through scores summed over the width, yet `product_coherence` counted that
