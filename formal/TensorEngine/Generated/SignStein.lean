@@ -64,7 +64,7 @@ def sign_sum_coherent_identity : Prop :=
     1 - δ ≤ volume.real {ω | a ^ 2 / 8 * (n + n ^ 2 * ρ ^ 2) ≤ (∑ j, Z j ω) ^ 2}
 
 /-- (a) Every-draw noncancellation is false: two independent Rademacher terms (independent Rademacher inputs, c = 0, symmetric remainders) sum to zero with probability exactly 1/2, so no positive threshold is exceeded with probability above 1/2. (b) The kappa^-1/2 order is necessary: x = +-sqrt K with probability 1/(2K) each and 0 otherwise (E x^2 = 1, E x^4 = K), c = 1, any remainder in (-sqrt 3, sqrt 3) (variance 1 when uniform): mu = K^-1/2 for K >= 3, so mu / rho = sqrt(2/K), rho = |c| / sqrt(c^2 + v) here. (c) Scalar marginals do not give noncancellation under dependence: iid Rademacher X_j, n = 2m, balanced signs eps_j, one shared remainder R (R_j = eps_j X_j R; every scalar law meets the scalar hypotheses): y = n 1{|R| < c} for |R| != c, and for R uniform on [-sqrt 3, sqrt 3], Pr(|R| < c) = c / sqrt 3 (0 < c <= sqrt 3), so at c = n^-1/2 (covariance count n + 1) Pr(y != 0) = (3n)^-1/2 -> 0.
-    Used by: not yet consumed by the engine; assumptions.TESTED_USE_NONCANCELLATION and assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (what they no longer claim: every draw, scalar marginals alone, unbounded kurtosis). -/
+    Used by: not yet consumed by the engine; would be read by assumptions.TESTED_USE_NONCANCELLATION and assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (what they no longer claim: every draw, scalar marginals alone, unbounded kurtosis). -/
 def sign_noncancellation_counterexamples_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (Z₁ Z₂ : Ω → ℝ), IndepFun Z₁ Z₂ → Measurable Z₁ → Measurable Z₂ →
@@ -87,7 +87,7 @@ def sign_noncancellation_counterexamples_identity : Prop :=
     (1 / (2 * Real.sqrt 3)) * volume.real (Set.Icc (-Real.sqrt 3) (Real.sqrt 3) ∩ {r | |r| < c}) = c / Real.sqrt 3
 
 /-- ReLU positions (Z, -Z, W, -W), Z, W independent N(0, 1), tested input Z_+ (P41 open answer). (a) Upper family G_t = (1 + t) Z_+ + (a - t)(-Z)_+ - k|W|, a = pi - 1, k = pi/2: Cov(Z_+, G_t) = t/2, E G_t = 0 and Var G_t = Q_0 + (1 - a) t + t^2 (Q_0 = 3 pi^2/4 - 2 pi + 1), so the covariance fraction vanishes like t while the response tends to L_0 / sqrt(pi) (raw) with L_0 = 2 / sqrt(1 + pi^2/4) - 1 > 0. (b) Lower family k = sqrt 3: the raw response factor 2 / sqrt(1 + k^2) - 1 is 0 while the covariance factor pi - 2k is not. Lean covers only this arithmetic on the given constants sigma^2, m (themselves the ReLU moments, not derived in Lean); the responses (24)-(25), the centred root k_* and the exact-GELU limits are checked by quadrature through the shipped probe (tests/test_sign_response.py).
-    Used by: not yet consumed by the engine; assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (no covariance comparison for ReLU or exact-GELU coordinates) and `positions_stein`. -/
+    Used by: not yet consumed by the engine; would be read by assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE (no covariance comparison for ReLU or exact-GELU coordinates) and `positions_stein`. -/
 def activated_covariance_counterexamples_identity : Prop :=
   (∀ t : ℝ,
     let σ2 := (Real.pi - 1) / (2 * Real.pi)

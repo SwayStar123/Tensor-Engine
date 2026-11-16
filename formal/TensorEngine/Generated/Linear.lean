@@ -136,7 +136,7 @@ def linear_lookup_rows_scaling : Prop :=
     ρ ≤ C * N ^ max ((1 : ℝ) * s) ((-1 : ℝ) * u)
 
 /-- The backward map of the linear op as executed (`Ops.linearT`: y_j = (sum_i g_i W_ij) * k, which is what torch autograd of `torch_ops.linear` w.r.t. x computes, checked by tests/test_lean_differential_linear.py) is the exact adjoint of the forward map (`Ops.linear`, same fused factor k): sum_i g_i (linear k W x)_i = sum_j (linearT k W g)_j x_j for every W, x, g; equivalently, the directional derivative of <g, linear k W x> along a direction v is <linearT k W g, v> (HasDerivAt at t = 0 of t -> <g, linear k W (x + t v)>). Deterministic, no approximation. It has no exponent reading: the two claims below read the size of linearT's output.
-    Used by: not yet consumed by the engine; rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear). -/
+    Used by: not yet consumed by the engine; would be read by rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear). -/
 def linear_backward_adjoint_identity : Prop :=
   ∀ (m n : ℕ) (k : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ) (x v : Fin n → ℝ),
     ∑ i, g i * Ops.linear k W x i = ∑ j, Ops.linearT k W g j * x j ∧

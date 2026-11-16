@@ -787,17 +787,19 @@ UNCONSUMED = "not yet consumed by the engine"      # the `used_by` marker of a c
 def _engine_references() -> dict[str, frozenset[str]]:
     """Claim name -> the engine code referring to it: the functions that read, store or name its constant
     (`claim_readers`), and the modules whose string literals name it (a `Stated`'s ``consequence``, ``special_cases``
-    or ``references``, or its prose)."""
+    or ``references``, or its prose), by its claim name or by its Python constant (``claims.ATTEND_COHERENT_BOUND``)."""
     found: dict[str, set[str]] = {}
     for listing in (claim_readers.readers(), claim_readers.mentions(), claim_readers.unresolved()):
         for name, labels in listing.items():
             found.setdefault(name, set()).update(labels)
+    spelled = {name: name for name in CLAIMS} | {attr: claim.name for attr, claim in vars(claims).items()
+                                                  if isinstance(claim, claims.Claim)}
     for path in claim_readers.engine_sources():
         module = path.relative_to(claim_readers.PACKAGE).with_suffix("").as_posix().replace("/", ".")
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                for name in CLAIMS.keys() & set(re.findall(r"\w+", node.value)):
-                    found.setdefault(name, set()).add(module)
+                for word in spelled.keys() & set(re.findall(r"\w+", node.value)):
+                    found.setdefault(spelled[word], set()).add(module)
     return {name: frozenset(labels) for name, labels in found.items()}
 
 
@@ -818,6 +820,9 @@ def test_a_claim_marked_unconsumed_is_used_by_no_engine_code():
                     used_by=f"{UNCONSUMED}; tr J > 0 for Muon's susceptibility")
     assert _stale_unconsumed([stale]) == {stale.name: ["newton_schulz"]}
     assert UNCONSUMED in CLAIMS["post_filter_muon_descent_mean"].used_by   # the marker is live
+    # cited only through its Python constant (`claims.ATTEND_COHERENT_BOUND` in `provenance.COHERENT_AVERAGE`'s prose)
+    constant = replace(CLAIMS["attend_coherent_bound"], used_by=f"{UNCONSUMED}; attend's coherent sum")
+    assert "provenance" in _stale_unconsumed([constant])[constant.name]
 
 
 def _cited_claims() -> set[str]:

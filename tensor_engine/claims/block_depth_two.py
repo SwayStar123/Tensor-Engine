@@ -148,7 +148,7 @@ BLOCK_DEPTH_TWO_HALF_SECOND_SGD = Claim(
 
 BLOCK_DEPTH_TWO_ONE_SECOND_SGD = Claim(
     name="block_depth_two_one_second_sgd",
-    used_by=("not yet consumed by the engine; Derivation.lazy() of the two-matrix identity residual graph (SGD): "
+    used_by=("not yet consumed by the engine; would be read by Derivation.lazy() of the two-matrix identity residual graph (SGD): "
              "no lazy group at alpha=1 (relative two-step gap, one explicit point)"),
     statement=("After two actual SGD steps at alpha=1, a concrete Gaussian model has a nonvanishing "
                "full-output gap from the composed blockwise linearization bounded above and below relative to its "
@@ -169,7 +169,7 @@ Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 2)
 
 BLOCK_DEPTH_TWO_LEARNED_MEAN = Claim(
     name="block_depth_two_learned_mean",
-    used_by=("not yet consumed by the engine; Derivation.lazy() of the two-matrix identity residual graph (SGD): "
+    used_by=("not yet consumed by the engine; would be read by Derivation.lazy() of the two-matrix identity residual graph (SGD): "
              "the learned pairing behind the alpha=1 non-laziness"),
     statement=("After one actual SGD step at alpha=1, the mean pairing using recomputed trained prefixes and "
                "adjoints is at most -1/128, eventually uniformly over all layers, on width n=L^4. "
@@ -189,7 +189,7 @@ BLOCK_DEPTH_TWO_LEARNED_MEAN = Claim(
 
 BLOCK_DEPTH_TWO_SEPARATION = Claim(
     name="block_depth_two_separation",
-    used_by=("not yet consumed by the engine; Derivation.lazy() of the two-matrix identity residual graph (SGD): "
+    used_by=("not yet consumed by the engine; would be read by Derivation.lazy() of the two-matrix identity residual graph (SGD): "
              "lazy at alpha=1/2, not lazy at alpha=1 (relative two-step gap, one explicit point)"),
     statement=("On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, "
                "c0 eta0 = 1), two executed SGD steps with recomputed gradients, both gaps relative to the true "

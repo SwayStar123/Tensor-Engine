@@ -26,7 +26,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 MLP_INIT_FORWARD = Claim(
     name="mlp_init_forward",
-    used_by=("not yet consumed by the engine; rules.forward composed (linear -> relu -> linear at init; no rule of its own: the engine's "
+    used_by=("not yet consumed by the engine; would be read by rules.forward composed (linear -> relu -> linear at init; no rule of its own: the engine's "
              "derived forward exponents of mlp graphs equal this composed reading, tests/test_claims_composition.py)"),
     statement=("Two layers at init as executed: h = `Ops.linear` k1 W1 x, a = `Ops.relu` h, y = `Ops.linear` k2 W2 a "
                "(torch_ops.linear / act / linear), x fixed. Hypotheses: (W1) each row's entries W1_j. independent "
@@ -79,7 +79,7 @@ MLP_INIT_FORWARD = Claim(
 MLP_INIT_BACKWARD = Claim(
     name="mlp_init_backward",
     conditional_on=(GRADIENT_INDEPENDENCE,),
-    used_by=("not yet consumed by the engine; rules.backward composed (linearT -> reluVjp -> linearT at init, gradient_scale='init'; no rule of its "
+    used_by=("not yet consumed by the engine; would be read by rules.backward composed (linearT -> reluVjp -> linearT at init, gradient_scale='init'; no rule of its "
              "own: the engine's derived init gradient exponents of mlp graphs equal this reading)"),
     statement=("The input gradient of the two-layer net at init as executed: u = `Ops.linearT` k2 W2 dy (backward of "
                "the readout), v_j = `Ops.reluVjp` u_j h_j (= u_j if h_j > 0 else 0, torch's threshold_backward) "
@@ -180,7 +180,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
 
 RESIDUAL_STREAM_FILTRATION = Claim(
     name="residual_stream_filtration",
-    used_by=("not yet consumed by the engine; rules.forward (residual: the realistic version of residual_forward, where each branch reads the "
+    used_by=("not yet consumed by the engine; would be read by rules.forward (residual: the realistic version of residual_forward, where each branch reads the "
              "stream through a pre-norm; no rule of its own)"),
     statement=("A pre-norm residual stream as executed: x_0 = x0 fixed and x_{l+1,i} = `Ops.residualAdd` x_{l,i} "
                "f_{l,i} a with the branch f_l = `Ops.linear` k W_l (`Ops.rmsnormGain` eps gamma x_l): a SINGLE linear "
@@ -298,7 +298,7 @@ DEEP_MLP_INIT = Claim(
 
 RESIDUAL_MLP_STREAM = Claim(
     name="residual_mlp_stream",
-    used_by=("not yet consumed by the engine; rules.forward (residual: the realistic version of residual_forward / residual_depth_bound with an "
+    used_by=("not yet consumed by the engine; would be read by rules.forward (residual: the realistic version of residual_forward / residual_depth_bound with an "
              "MLP branch that reads the stream through a pre-norm; no rule of its own)"),
     statement=("A pre-norm residual stream whose branch is a two-layer MLP, at init, as executed: x_0 = x0 fixed, "
                "x_{l+1,i} = `Ops.residualAdd` x_{l,i} f_{l,i} a with f_l = `Ops.linear` k2 V_l (act(`Ops.linear` k1 "
@@ -408,7 +408,7 @@ RESIDUAL_MLP_STREAM = Claim(
 
 RESIDUAL_ATTENTION_STREAM = Claim(
     name="residual_attention_stream",
-    used_by=("not yet consumed by the engine; rules.forward (residual: the realistic version of residual_forward / residual_depth_bound with a "
+    used_by=("not yet consumed by the engine; would be read by rules.forward (residual: the realistic version of residual_forward / residual_depth_bound with a "
              "causal attention branch that reads the stream through a pre-norm; no rule of its own)"),
     statement=("A pre-norm residual stream of T tokens whose branch is one causal attention head, at init, as "
                "executed: x_0 = x0 fixed, z_s = `Ops.rmsnormGain` eps gamma x_{l,s} (per token), scores "

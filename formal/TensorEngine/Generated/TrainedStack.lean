@@ -485,7 +485,7 @@ def mlp_sublayer_bounds_identity : Prop :=
     Rules.TrainedDeep.SubBound (T := T) (Rules.TrainedDeep.mlpSub c φ θ θ') K.F K.U0 0 (K.Λ c)
 
 /-- alpha = 1, trained by AdamW, Gaussian init, the executed trained network. `PNTf` is the exact fixed-head pre-norm attention/MLP stack. `PTAdamW` assumes the engine's α=1 fixed-head scales, positive norm and Adam epsilons, bounded AdamW schedules, and Gaussian initialization on `PTEvent`. The init stream and its displacement after fixed training time are bounded uniformly in width, depth, sequence length, the draw on `PTEvent`, and bounded inputs; the stated Gaussian tail bounds the event's complement. The constants are not numerically useful. Growing heads, alpha = 1/2, other optimizers, RoPE, the readout, the loss, and training time growing with width or depth are not covered.
-    Used by: not yet consumed by the engine; solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu MLP) at alpha = 1 under Adam with the engine's weight decay: the engine's exponents (score factor n^-1, residual L^-1, block init n^-1/2, lr n^-1 and decay n, gains' lr and decay 1) keep the trained network's residual stream within O(1) of its init stream, uniformly in width, depth and sequence length (the stability half of the maximal-update rule; a lower bound is not claimed). -/
+    Used by: not yet consumed by the engine; would be read by solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu MLP) at alpha = 1 under Adam with the engine's weight decay: the engine's exponents (score factor n^-1, residual L^-1, block init n^-1/2, lr n^-1 and decay n, gains' lr and decay 1) keep the trained network's residual stream within O(1) of its init stream, uniformly in width, depth and sequence length (the stability half of the maximal-update rule; a lower bound is not claimed). -/
 def prenorm_transformer_trained_alpha_one_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
     ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -590,7 +590,7 @@ def prenorm_transformer_alpha_half_sym_prefix_identity : Prop :=
           (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c)) ω
 
 /-- For a fixed-head `PNTf` satisfying `PTAdamW` and `PTHop`, bounded own-channel sums and a prefix bound on the executed propagated channel imply a depth-uniform stream-displacement bound at α=½. Both bounds remain hypotheses for gradient histories.
-    Used by: not yet consumed by the engine; solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must deliver for the executed network (measured as `K_P` and `c2` in experiments/attention_coherence.py). -/
+    Used by: not yet consumed by the engine; would be read by solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must deliver for the executed network (measured as `K_P` and `c2` in experiments/attention_coherence.py). -/
 def prenorm_transformer_alpha_half_trained_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
     ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

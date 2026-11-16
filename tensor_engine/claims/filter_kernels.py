@@ -11,7 +11,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SDE_BETA_CLOCK_KERNEL = Claim(
     name="sde_beta_clock_kernel",
-    used_by=("not yet consumed by the engine; sde.BETA_CLOCK_KEPT, clock level, for (8r + 4)(1 - beta) <= 1: the gap transfer "
+    used_by=("not yet consumed by the engine; would be read by sde.BETA_CLOCK_KEPT, clock level, for (8r + 4)(1 - beta) <= 1: the gap transfer "
              "1 - beta' = r (1 - beta) that torch_bridge.param_groups executes against beta' = beta^r"),
     statement=("Lean: geometric EMA kernels g (1 - g)^j of gaps g, g' differ in l1 by at most 2 |g - g'| / min(g, g'). "
                "For q = 1 - beta, r > 0, (8r + 4) q <= 1: |(1 - q)^r - (1 - r q)| <= (4r^2 + 2r) q^2, so the two "
@@ -33,7 +33,7 @@ SDE_BETA_CLOCK_KERNEL = Claim(
 
 SDE_FROZEN_FILTER_MOMENTS = Claim(
     name="sde_frozen_filter_moments",
-    used_by=("not yet consumed by the engine; sde.FILTERED_RMS, frozen linear first moment: RMS^2 = mean^2 + noise x squared-weight sum, and the "
+    used_by=("not yet consumed by the engine; would be read by sde.FILTERED_RMS, frozen linear first moment: RMS^2 = mean^2 + noise x squared-weight sum, and the "
              "heavy-ball partial-sum factor"),
     statement=("Lean: for pairwise independent, mean-zero, unit-variance L2 noise at a frozen parameter (gradients "
                "f + s xi_k), E (sum a_k (f + s xi_k))^2 = (f sum a)^2 + s^2 sum a_k^2 exactly. Shipped EMA rows "

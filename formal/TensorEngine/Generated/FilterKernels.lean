@@ -8,7 +8,7 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- Lean: geometric EMA kernels g (1 - g)^j of gaps g, g' differ in l1 by at most 2 |g - g'| / min(g, g'). For q = 1 - beta, r > 0, (8r + 4) q <= 1: |(1 - q)^r - (1 - r q)| <= (4r^2 + 2r) q^2, so the two transfers' kernels differ by at most (16r + 8) q (O(h^a) at q = c h^a; witness r = 2, q = 1/100 is nonzero). Linear EMA kernels only; no weak error for nonlinear solutions.
-    Used by: not yet consumed by the engine; sde.BETA_CLOCK_KEPT, clock level, for (8r + 4)(1 - beta) <= 1: the gap transfer 1 - beta' = r (1 - beta) that torch_bridge.param_groups executes against beta' = beta^r. -/
+    Used by: not yet consumed by the engine; would be read by sde.BETA_CLOCK_KEPT, clock level, for (8r + 4)(1 - beta) <= 1: the gap transfer 1 - beta' = r (1 - beta) that torch_bridge.param_groups executes against beta' = beta^r. -/
 def sde_beta_clock_kernel_identity : Prop :=
   (∀ (g g' : ℝ) (n : ℕ), 0 < g → 0 < g' → g ≤ 1 → g' ≤ 1 →
     ∑ j ∈ Finset.range n, |g * (1 - g) ^ j - g' * (1 - g') ^ j| ≤ 2 * |g - g'| / min g g') ∧
@@ -21,7 +21,7 @@ def sde_beta_clock_kernel_identity : Prop :=
     0 < ∑ j ∈ Finset.range 1, |(r * q) * (1 - r * q) ^ j - (1 - (1 - q) ^ r) * (1 - (1 - (1 - q) ^ r)) ^ j|
 
 /-- Lean: for pairwise independent, mean-zero, unit-variance L2 noise at a frozen parameter (gradients f + s xi_k), E (sum a_k (f + s xi_k))^2 = (f sum a)^2 + s^2 sum a_k^2 exactly. Shipped EMA rows Ops.emaWeights (sum 1): f^2 + s^2 W, W in [max(1/t, (1 - b)/2), 2 max(1/t, 1 - b)]; heavy-ball rows: P^2 (f^2 + s^2 W), P = (1 - b^t)/(1 - b). Witness: two independent Rademacher signs with W > 0. Linear first moment only (not sde_rms_substitution-type nonlinear readouts).
-    Used by: not yet consumed by the engine; sde.FILTERED_RMS, frozen linear first moment: RMS^2 = mean^2 + noise x squared-weight sum, and the heavy-ball partial-sum factor. -/
+    Used by: not yet consumed by the engine; would be read by sde.FILTERED_RMS, frozen linear first moment: RMS^2 = mean^2 + noise x squared-weight sum, and the heavy-ball partial-sum factor. -/
 def sde_frozen_filter_moments_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ),
