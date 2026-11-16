@@ -30,14 +30,22 @@ reader, as now. `torch_ops.select`'s step-held top-k reads, here, as indices tha
 
 **Mechanics.** The closure and its autograd backward run on float64 tensors at a generic point under a
 `TorchDispatchMode` that interprets every ATen call in an abstract domain, with a `TorchFunctionMode` guard. No tracing
-and no per-primitive code: the knowledge is one table of ATen op classes shared by every primitive.
+and no per-primitive code: the knowledge is one table of ATen op classes shared by every primitive. Under a dispatch
+mode ATen takes its subclass-safe composite branches (`isTensorSubclassLike`), so the code interpreted can differ from
+the code normally run: cumprod's backward divides by the input where the normal one branches on its zeros. A fact is
+about the derivative both compute; a branch the interpreter cannot follow leaves entries open.
 
 **Domain.** An abstract tensor is the concrete value plus a `varies` mask; an entry not marked is *fixed*: the executed
 float at every point of the region (the leaves' fixed entries held, the rest free). Leaves: an input's structural
 constants (`Step.constants`: exact zeros, masked `-inf`) are fixed and its other entries vary; the parameter varies; a
 VJP cotangent varies on the demanded output entries and is fixed at 0 elsewhere. Value numbers: two inputs that are one
 executed tensor (`Step.same`) share one, an exact copy (a view, a sum over one entry) keeps its operand's, so x − x is
-fixed at 0 and x / x at 1 (a single routed member's normalised weight).
+fixed at 0 and x / x at 1 (a single routed member's normalised weight). Numbers come from the autograd layer: a result
+with no autograd path back to an operand that requires grad (`detach`, `.data`, a view under `no_grad`) gets its own,
+and a custom `autograd.Function`'s output is opaque (its backward need not be its derivative). Index ties: entries a
+gather by a varying index reads stay tied to that index entry, with the members that make them exactly 0; views,
+products, a quotient's numerator and sums along tied-constant dims keep the tie, and a scatter by the same index
+(the gather's backward) sends nothing to such a member. A routed value is read only where its weight can be nonzero.
 
 **Transfer**, in order (an unlisted op is opaque):
 
@@ -55,7 +63,7 @@ fixed at 0 and x / x at 1 (a single routed member's normalised weight).
 | pointwise (`Tag.pointwise`) | an operand entry it reads varies |
 | `_softmax` | the row varies, except at fixed `-inf` (exact 0) and on a row with one entry not a fixed `-inf` (the constant one-hot) |
 | `_softmax_backward_data` | p is not fixed at 0, the row of p is not a fixed one-hot, and a term g_j p_j of the row varies |
-| `cumprod` | an earlier entry varies and none is fixed at 0 |
+| `cumprod` | an earlier entry varies and none is fixed at 0 (its backward: the same derivative in table ops, `structural.DERIVATIVES`, since ATen's branches on values) |
 | reductions, selections (`amax`, `topk`) | an entry of the reduced row varies |
 | opaque | always |
 
@@ -73,10 +81,11 @@ derivative there is 0: a pass where each Python-level result's fixed entries pas
 leaf entries' gradients. A fixed leaf entry's gradient (a structural zero of an input is still read) comes from a plain
 pass.
 
-**Three values.** A queried entry is *zero* (fixed at 0: proved, given the table), *nonzero* (fixed and nonzero, or
-varying with |value| > 1e-8 × the largest magnitude the computation reached, at one of up to 16 generic points: a
-witness that it is not identically zero) or *open*. Open is never read as either: a reader needing an
-over-approximation of support reads it as nonzero, one needing exactness refuses.
+**Four values.** A queried entry is *zero* (fixed at 0: proved, given the table), *cancelled* (fixed at 0 only because
+a result a cancellation fixed passes no gradient: the derivative's zero, whose executed value may be a rounding residue
+that a scale-invariant step makes full-size, `EXACT_CANCELLATION`; an exact x − x stays *zero*), *nonzero* (fixed and
+nonzero, or varying with |value| > 1e-8 × the largest magnitude the computation reached, at one of up to 16 generic
+points: a witness that it is not identically zero) or *open*. Liveness reads *cancelled* and *open* as live.
 
 ## Which facts it derives
 
@@ -105,10 +114,7 @@ over-approximation of support reads it as nonzero, one needing exactness refuses
 ## What it cannot derive
 
 - **Cancellations** by algebra (an invariance): open, never zero.
-- **Correlations through a varying selection**: a routed value and its weight are gathered by one top-k index; the
-  per-entry domain loses that they pair, so a zero-score member's value reads live. Route keeps its `demand` as a
-  refinement intersected with the derived one, as does `cumprod`, whose backward is a composite the table leaves open
-  past an exact zero.
+- **Correlations through a varying selection** beyond index ties (two gathers by one index multiplied): open.
 - **Laws and scales**: moments, tails, regimes, exponents, Θ(1) magnitudes, alignment. *Nondegenerate reads* stays
   stated: the interpreter can give its structural half only.
 - **Facts at other shapes.** Patterns set by index arithmetic (masks, windows, kernels, pads, rope pairs, groups,
@@ -120,9 +126,9 @@ over-approximation of support reads it as nonzero, one needing exactness refuses
 
 - A *zero* is a proof given the table. Each class names the algebraic property it uses; a test perturbs the varying
   entries of random operands and requires every entry a rule calls fixed to keep its value, per listed op.
-- A *nonzero* shows the function is not identically zero on the region. Approximations: the margin (a cancellation's
-  float64 residue is ≤ n·2⁻⁵² times the magnitudes it cancels, far below 10⁻⁸ of the largest one at probe sizes) and the
-  finite seeds (they only leave entries open).
+- A *nonzero* shows the function is not identically zero on the region. Approximations: the margin (calibrated: a
+  cancellation's float64 residue stays below 10⁻¹⁵ of the largest magnitude at probe sizes, `tests/test_structural.py`)
+  and the finite seeds (they only leave entries open).
 - Agreement gate: a hand rule is deleted only after the derived fact equals or refines it on every executed instance of
   the grid, the corpus and the liveness, lint and Lipschitz tests (a derived *zero* the hand rule calls live is a
   refinement; a witnessed *nonzero* the hand rule calls zero is a hand-rule bug).
