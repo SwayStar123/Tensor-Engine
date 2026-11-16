@@ -51,7 +51,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master.
-  - **O5 Deferred root causes.** An embedding, constant bias table or traced constant gain on a gate's chain leaves its law pooled (R1 above).
+  - **O5 Deferred root causes.** An embedding, constant bias table or traced constant gain on a gate's chain leaves its
+    law pooled (R1 above). The scan's inputs' per-position dependence and fixed-rank keys' anisotropy are stated
+    (`independent scan inputs`), not computed (+0.8% to +9% measured). Item 3 Phase 2: the built fraction and a derived
+    attainment step (P59, sent); `attainment step undetermined` stays on 125 lists. `eps_mismatch` compares optimizers
+    by identity, so a deep-copied derivation re-reads its sizes and can refuse its own optimizer.
   - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
     most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1

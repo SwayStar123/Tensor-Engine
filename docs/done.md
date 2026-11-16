@@ -1,4 +1,9 @@
 # Done
+- **Delta-rule gate channel laws (2026-11-16).** `DeltaRule.predict` averages per-channel energies over each gate's
+  law (chi^2 factors through Gaussian maps, a sphere projection through a norm over a growing statistic;
+  `channel_law`); executed KDA bottleneck +0.2% vs pooled +3.3%. Pooled is stated where no law derives (a stream,
+  embedding, constant bias); `independent scan inputs` newly states what predict assumed silently. Fixed-rank keys'
+  erasure horizon is r/h (measured) but explains neither delta-rule shortfall.
 - **SGD's lr at the onset recurrence's peak (2026-11-16).** `onset.peak_gradients` replaces the init-scale reading
   (`grad_init`, a state at no one time); a short first step is an onset (`PEAK_STEP_ONSET`, decided), not a
   `NotMaximal` gap (89 golden gaps to 5); a rule states attainment only where it reads an order resting on the
