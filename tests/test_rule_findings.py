@@ -20,7 +20,7 @@ from tensor_engine.onset import orders
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.graph import Dim, Tensor, total_size
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -802,17 +802,20 @@ def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
 
 
 def test_engine_eps_is_one_use_gradient_times_batch_noise():
-    """eps = one use's gradient (rules.param_activation, the use-mean step's) x B^-1/2: the positions axis adds no sum
-    factor (the readout's eps has none; the hidden weights' sqrt(positions) is the readout's sign-diluted trained
-    size)."""
+    """eps = one use's gradient (rules.param_activation, the use-mean step's) at its smaller gradient scale (eps damps
+    no step) x B^-1/2: the positions axis adds no sum factor (the readout's eps has none; the hidden weights' trained
+    sqrt(positions), the readout's sign-diluted trained size, is above their init reading, the readout's init)."""
     _, derivation, rules = _derived(_positions_graph, ADAM, training=WEAK)
+    init = _derived(_positions_graph, ADAM, training=WEAK, assumptions=Assumptions(gradient_scale=GradientScale.INIT))[1]
     readout = derivation.params["W_out"]
-    assert readout.grad == Mono()
+    assert readout.grad == init.params["W_out"].grad == Mono()
     assert rules["W_out"].eps == Mono.of(batch="-1/2")
     assert readout.mu.value({"width": 64, "positions": 4}) == 2 * readout.mu.value({"width": 64, "positions": 1})
     for name in ("W_in", "W_h1"):
         assert derivation.params[name].grad == readout.mu, name
-        assert rules[name].eps == readout.mu + Mono.of(batch="-1/2"), name
+        assert init.params[name].grad == readout.sigma, name
+        assert rules[name].eps == mono_min([readout.mu, readout.sigma]) + Mono.of(batch="-1/2"), name
+        assert rules[name].eps.get("positions") == 0, name
 
 
 def test_parameterize_composes_sign_coherence_and_sde_factors():
