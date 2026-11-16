@@ -1772,8 +1772,11 @@ def _total(parts: list[Stat]) -> Stat:
     average out)."""
     if not parts:
         return Stat(0.0)
+
+    def alone(p):           # a share kept whole has no lost direction to be oblique (as the merge reads it)
+        return p if p.radial != 1.0 else replace(p, oblique=False)
     if len(parts) == 1:
-        return parts[0]
+        return alone(parts[0])
     energy = [p.rms ** 2 for p in parts]
     total = sum(energy)
     active = [(p, e) for p, e in zip(parts, energy) if e > 0]
@@ -1785,7 +1788,7 @@ def _total(parts: list[Stat]) -> Stat:
     if total == 0:
         return Stat(0.0, positions=positions)
     if len(active) == 1:
-        return active[0][0]
+        return alone(active[0][0])
     if any(p.coupled is not None for p, _ in active):
         raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths: "
                                "their joint law with that input is not derived")
