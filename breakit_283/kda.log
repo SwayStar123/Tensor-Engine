@@ -1,0 +1,6 @@
+kda rank2 scale4 r8 T16                  measured 0.106 band 0.83%  derived -0.06%  pooled +3.64%  stated=['erasure channel coupling', 'isotropic gate source', 'norm statistic limit']
+kda rank8 scale2 r4 T32                  measured 0.10263 band 0.76%  derived -0.15%  pooled +1.01%  stated=['erasure channel coupling', 'isotropic gate source', 'norm statistic limit']
+bottleneck rank4 scale8 r16 T16 noerase  measured 0.10702 band 0.98%  derived +0.03%  pooled +4.32%  stated=['isotropic gate source']
+bottleneck rank2 scale4 r8 T64           measured 0.088053 band 1.10%  derived +0.20%  pooled +5.22%  stated=['erasure channel coupling', 'isotropic gate source']
+mixer(True) [eps_onset_check KDA] r8 T16 measured 0.075958 band 2.44%  derived -2.74%  pooled -2.71%  stated=['erasure channel coupling', 'independent scan inputs', 'isotropic gate source', 'norm statistic limit']
+mixer(True) x*4 r8 T16                   measured 0.075958 band 2.44%  derived -2.74%  pooled -2.71%  stated=['erasure channel coupling', 'independent scan inputs', 'isotropic gate source', 'norm statistic limit']
