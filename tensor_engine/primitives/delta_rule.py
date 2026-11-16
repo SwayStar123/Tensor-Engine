@@ -693,7 +693,10 @@ class DeltaRule(Primitive):
         if why is not None:
             e_x = g.exp + read.v.exp + int(grows)
         else:
-            x, e_x = model.gram(g, read.v, (dv,))
+            try:
+                x, e_x = model.gram(g, read.v, (dv,))
+            except KernelRefused as e:      # g_v does not read the Grams
+                return [g_v if slot == "v" else e for slot in slots]
             if x.v.any() or x.e.any():
                 return [g_v if slot == "v" else KernelRefused(
                     f"delta_rule {name}: E[g_o v] over d_v is nonzero at init: its gradient into {slot} through the "

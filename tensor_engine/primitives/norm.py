@@ -655,13 +655,20 @@ class Norm(Primitive):
 
     def kernel_backward(self, op, model, xs, g, layer):
         """(g - [LayerNorm] E[g] - y K E[g y]) / s, y the normalised input, s its scale, K 1 for a mean (n for a sum);
-        the gain's gradient g y; a placeholder g (`tp.law.Recursion.underived`) one at g / s's order."""
-        x = xs[0]
-        centred, inverse, exp = _kernel_scaled(op, model, x, f"{op.output.name}@{layer}", backward=True)
-        y = centred.times(inverse, exp)
+        the gain's gradient g y (the forward's y where the input's gradient is refused); a placeholder g
+        (`tp.law.Recursion.underived`) one at g / s's order."""
+        x, name = xs[0], f"{op.output.name}@{layer}"
+        try:
+            scaled, singular = _kernel_scaled(op, model, x, name, backward=True), None
+        except KernelRefused as e:
+            scaled, singular = _kernel_scaled(op, model, x, name, backward=False), e
+        y = x.zero() if scaled is None else scaled[0].times(*scaled[1:])
         if op.param is not None:
             model.record(op, layer, [(g * y.scale(op.attrs.get("constant_gain", 1.0)), tuple(op.param.shape))])
             g = g * model.vector(op, layer, g.axes)
+        if singular is not None:
+            return [singular]
+        centred, inverse, exp = scaled
         g = g.scale(op.attrs.get("constant_gain", 1.0))
         if g.exp is None:
             return [g]
