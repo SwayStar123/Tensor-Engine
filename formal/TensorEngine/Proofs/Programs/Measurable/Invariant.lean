@@ -25,12 +25,17 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 def devEvent (k n : ℕ) (f : (Fin k → ℝ) → ℝ) (ε : ℝ) : Set (Fin n → Fin k → ℝ) :=
   {E | ε ≤ |(n : ℝ)⁻¹ * ∑ i, f (GenX.resGen mat tr (rowX σ φ) k E i) - ∫ u, f u ∂(limLaw mat tr σ φ k)|}
 
-/-- **The induction invariant** at prefix length k (P76 (5.1)–(5.3)). -/
-structure PrefixInvariant (k : ℕ) : Prop where
-  event : ∃ (Ω : ∀ n, Set (Fin n → Fin k → ℝ)) (A : ℝ≥0∞), A ≠ ∞ ∧ (∀ n, MeasurableSet (Ω n)) ∧
+/-- (5.1)–(5.2) at prefix length k: prefix events Ω_n with P(Ω_nᶜ) ≤ 𝖠/n² on which the rows are restrictedly
+    absolutely continuous w.r.t. μ_k. -/
+def PrefixEvent (k : ℕ) : Prop :=
+  ∃ (Ω : ∀ n, Set (Fin n → Fin k → ℝ)) (A : ℝ≥0∞), A ≠ ∞ ∧ (∀ n, MeasurableSet (Ω n)) ∧
     (∀ n, 1 ≤ n → Limits.weightLaw n k (Ω n)ᶜ ≤ A / (n : ℝ≥0∞) ^ 2) ∧
     ∀ n, RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ k) (Ω n)
       fun i E => GenX.resGen mat tr (rowX σ φ) k E i
+
+/-- **The induction invariant** at prefix length k (P76 (5.1)–(5.3)). -/
+structure PrefixInvariant (k : ℕ) : Prop where
+  event : PrefixEvent mat tr σ φ k
   rate : ∀ f : (Fin k → ℝ) → ℝ, Measurable f → PolyBounded f → ∀ ε > 0,
     Rate.InvSqRate fun n => Limits.weightLaw n k (devEvent mat tr σ φ k n f ε)
 
