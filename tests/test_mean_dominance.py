@@ -63,6 +63,15 @@ def test_a_zero_or_tiny_mean_refutes(mean):
     assert all(margin < 1 for margins in found.margins.values() for margin in margins)
 
 
+def test_gradients_without_spread_are_unmeasured_not_confirmed():
+    """A nonzero mean with no minibatch spread has no readable noise: every parameter is unmeasured with its reason,
+    never confirmed with an infinite margin."""
+    found = mean_dominance(_model(1e-9, noise=0.0))
+    assert not found.margins and not found.confirmed
+    assert set(found.unmeasured) == set(_model(1e-9).assumes())
+    assert all("do not vary" in why for why in found.unmeasured.values())
+
+
 def test_dominance_in_rms_alone_refutes():
     """The first entry of each parameter has no mean while the rest have mean 2 sigma: the confirming model above with
     one entry removed from its mean, whose RMS ratio is barely changed, is refuted."""

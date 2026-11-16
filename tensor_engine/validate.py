@@ -1850,6 +1850,11 @@ class Law(NamedTuple):
         """Orthonormal columns spanning F's."""
         return torch.linalg.qr(self.spikes).Q if self.spikes.shape[1] else self.spikes
 
+    @property
+    def diagonal(self) -> torch.Tensor:
+        """diag Sigma = sum_k F_k^2 + floor (1 - sum_k Q_k^2), Q the spikes' orthonormal basis."""
+        return self.spikes.square().sum(1) + self.floor * (1 - self.basis.square().sum(1))
+
     def columns(self):
         """Columns C_i with sum_i C_i C_i^T = Sigma (F's, then sqrt(floor) P's), lazily, and their count."""
         entries, basis = len(self.spikes), self.basis
@@ -1938,13 +1943,14 @@ class Kronecker(NamedTuple):
 
 class PerEntry(NamedTuple):
     """`per_entry`'s reading of one matrix: the least diagonal j_ij times the law's rms and its entry, the margin
-    min_ij j_ij / r_ij (at least 1: every entry certified positive; at most -1: one refuted), its draws and whether
-    its factors were estimated."""
+    min_ij j_ij / r_ij (at least 1: every entry certified positive; at most -1: one refuted), its draws, whether its
+    factors were estimated and the factor ``scale`` its declared law was rescaled by to the batches' trace."""
     least: float
     entry: tuple[int, int]
     margin: float
     draws: int
     estimated: bool
+    scale: float = 1.0
 
 
 def per_entry(step: Callable, bound: float, law: Kronecker, *, draws: int, generator: torch.Generator,
@@ -2153,8 +2159,10 @@ def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor,
     sigma G (`_state_noise`), or why it is not the step's readout of the filtered momentum. A linear filter's state is
     c mu + sigma G, so its susceptibility is c / sigma times J at eps / sigma (P82, refereed, Thm 13): this map's J has
     that sign. It is read from a fresh state at gradient (sigma / c) G, c the fresh state's tap. With a running second
-    moment: its statistics held at their running means over ``law`` (`Law.columns`, `HELD_SECOND_MOMENT`), the
-    momentum read by betas (0, 1); checked to carry nothing from one step's gradient to the next."""
+    moment: its statistics held at their running means over ``law`` (`HELD_SECOND_MOMENT`): for an entrywise
+    transform one step at beta2 = 0 on sqrt(diag Sigma) (`Law.diagonal`; its statistics are entrywise in g^2), else
+    the running mean over `Law.columns`; the momentum read by betas (0, 1); checked to carry nothing from one step's
+    gradient to the next."""
     if group["constraint"] is not None or group["step"] == ManifoldStep.TANGENT.value:
         return f"its {group['constraint'] or 'tangent'} step's executed map is not read"
     radius = optimizer._norms(weight, group["per"], group["side"]) if group["sphere"] else None
@@ -2168,11 +2176,16 @@ def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor,
     if not held_second:
         return lambda g: optimizer._direction(group, {"t": 1, "radius": radius}, scale * g, weight)
     held = {"t": 0, "radius": radius}
-    columns, count = law.columns()
-    for i, column in enumerate(columns, 1):      # sum_i C_i C_i^T: the law's moments
-        held["t"] = i
-        optimizer._direction(group | {"betas": (0.0, 1 - 1 / i, *rest)}, held,
-                             math.sqrt(count) * column.view(weight.shape), weight)
+    if group["transform"].entrywise:      # its statistics are entrywise in g^2: diag Sigma is all they hold
+        held["t"] = 1
+        optimizer._direction(group | {"betas": (0.0, 0.0, *rest)}, held, law.diagonal.sqrt().view(weight.shape),
+                             weight)
+    else:
+        columns, count = law.columns()
+        for i, column in enumerate(columns, 1):      # sum_i C_i C_i^T: the law's moments
+            held["t"] = i
+            optimizer._direction(group | {"betas": (0.0, 1 - 1 / i, *rest)}, held,
+                                 math.sqrt(count) * column.view(weight.shape), weight)
     reading = group | {"betas": (0.0, 1.0, *rest)}
 
     def read(g, state):
@@ -2281,8 +2294,9 @@ class SusceptibilityReading(CheckReading):
     parameters confirmed by proof without sampling (``proved``: why), and per seed and matrix read its fitted law's
     participation ratio tr(Sigma)^2 / tr(Sigma^2) (``participation``, a risk flag only: generic rank-2 laws are
     indefinite, the 513 x 513 counterexample's ratio is ~10^3), its executed relative damping eps_0 (``damping``),
-    its numerical least eigenpair (``spectra``, `Spectrum`) and its per-entry reading (``entrywise``, `PerEntry`: the
-    decision on a declared law, a report on estimated factors)."""
+    its numerical least eigenpair (``spectra``, `Spectrum`), its per-entry reading (``entrywise``, `PerEntry`: the
+    decision on a declared law, a report on estimated factors) and the family-wise error rate its decisions spend
+    (``family``)."""
     smallest: Mapping[str, tuple[Susceptibility, ...]] = field(default_factory=dict)
     dropped: Mapping[str, str] = field(default_factory=dict)
     approximated: Mapping[str, str] = field(default_factory=dict)
@@ -2291,6 +2305,7 @@ class SusceptibilityReading(CheckReading):
     damping: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     spectra: Mapping[str, tuple[Spectrum, ...]] = field(default_factory=dict)
     entrywise: Mapping[str, tuple[PerEntry, ...]] = field(default_factory=dict)
+    family: float = 0.0
 
     def __post_init__(self):
         super().__post_init__()
@@ -2323,12 +2338,18 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     spikes over an isotropic floor; zero mean: the weak force). That is the estimand because the premise names the
     full-rank law of the filtered noise, of which the batches resolve only the spikes; it assumes the complement
     isotropic at the floor.
-    - Proof: where the executed step is its transform's declared singular-value map (`_operator`) and eps_0 is at
-      least the map's `universal_damping`, sym J is PSD for any centred law (P92 (9.8), refereed): confirmed without
-      sampling (``proved``; margin eps_0 / that floor). The only law-free rule.
+    - Error rate: one family-wise correction over everything the reading decides. Each unit (parameter, seed, layer
+      or stack member) gets `ERROR_RATE` / U, U the units read; within a unit its probes share it by Bonferroni, a
+      per-entry check spends it on the union over its entries, the proof on its one bound (``family``: the total).
+    - Proof: where the executed step is its transform's declared singular-value map (`_operator`) and a lower
+      confidence bound on eps_0 is at least the map's `universal_damping`, sym J is PSD for any centred law (P92
+      (9.8), refereed): confirmed without sampling (``proved``; margin that bound / the floor). The bound reads tr
+      Sigma's upper bound n tr(Sigma-hat) / chi^2_n(unit level), n = batches - 1: the one-direction law's, the
+      heaviest lower tail of a weighted chi-square at small quantiles (Szekely-Bakirov 2003). The only law-free rule.
     - Per-entry check (`per_entry`, ``entries`` draws): for such a step on a parameter whose law the caller declares
-      independent-entry or K-FAC (``kronecker``: its rotated law per parameter), the decision, in place of the
-      probes (margin `PerEntry.margin`); on factors estimated from the batches where they do not reject K-FAC
+      independent-entry or K-FAC (``kronecker``: its rotated law per parameter, rescaled to the batches' trace so it
+      is read at the executed damping; `PerEntry.scale`), the decision, in place of the probes (margin
+      `PerEntry.margin`); on factors estimated from the batches where they do not reject K-FAC
       (`_kronecker`), reported only (``entrywise``), since the certificate does not carry their error.
     - Probes (`_searched`): the force, ``principal`` principal directions of the innovations, ``random`` Gaussian
       ones and the ``least`` Ritz vectors of block Lanczos (`_ritz`, full reorthogonalisation, at most ``iterations``
@@ -2339,11 +2360,11 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
       with a non-positive least value, the parameter is ``partial`` (it may refute, never confirm). An operator off
       the executed step's finite difference is ``unmeasured``.
     - Decision: every probe read by `susceptibility` (finite differences through the executed step) on fresh draws:
-      kept, since the Lanczos value is the pilot draws' selection and its halves are not independent of it. A seed's
-      smallest z = q / SE is decisive beyond the one-sided Bonferroni critical z at `ERROR_RATE` over every probe read:
-      its margin z / z_crit is at least 1 where every probe is significantly positive, at most -1 where one is
-      significantly negative (refuted). An undecided seed gives no margin: ``partial`` (``unmeasured`` if none
-      decides). Probes too short to have a direction are dropped.
+      kept, since the Lanczos value is the pilot draws' selection and its halves are not independent of it. A
+      unit's margin is its smallest z / z_crit, z = q / SE, z_crit its probes' one-sided Bonferroni critical z at its
+      level; a seed's is its units' least: at least 1 where every unit is (confirmed), at most -1 where one is
+      (refuted). An undecided seed gives no margin: ``partial`` (``unmeasured`` if none decides). Probes too short to
+      have a direction are dropped.
     - Reported, not gated: the fitted law's participation ratio and the executed eps_0 (J's sign is not monotone in
       eps_0, with negative windows up to 66.7 on one rank-2 law: P92, refereed), read at the executed eps only.
     Cost per matrix: N SVDs (or autograd's N jvp and vjp per Lanczos step) and N (k + t) operator applications, plus
@@ -2358,9 +2379,9 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     partial: dict[str, list[str]] = {name: [] for name in stating}
     dropped: dict[str, str] = {}
     approximated: dict[str, str] = {}
-    proved: dict[str, list[float]] = {name: [] for name in stating}
-    margins_entry: dict[str, list[float]] = {name: [] for name in stating}
-    probes_read = 0
+    proved: dict[str, int] = {name: 0 for name in stating}
+    margins: dict[str, list[float]] = {}
+    level, spent = None, 0
     for seed in range(first_seed, first_seed + seeds) if stating else ():
         found = model.minibatch_gradients(seed, batches, eps)
         if isinstance(found, str):
@@ -2369,8 +2390,12 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
         groups, gradients = found
         optimizer = EngineOptimizer(groups)
         generator = torch.Generator().manual_seed(seed)
+        if level is None:       # the units: every parameter's layers and stack members on every seed
+            units = seeds * sum(optimizer._members(g, g["params"][0])[0] for g in optimizer.param_groups
+                                if g["name"].rsplit("__", 1)[0] in stating)
+            level = ERROR_RATE / max(units, 1)
         for name in stating:
-            readings, floors, certified = [], [], []
+            unit_margins, candidates = [], []
             for group in (g for g in optimizer.param_groups if g["name"].rsplit("__", 1)[0] == name):
                 p, drawn = group["params"][0], gradients[group["name"]]
                 if drawn is None:
@@ -2395,19 +2420,26 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                     if relative is not None:
                         reported["damping"][name].append(relative)
                     operator, rules = _operator(group, step)
-                    if rules is not None and rules.universal_damping is not None and relative is not None \
-                            and relative >= rules.universal_damping:
-                        floors.append(relative / rules.universal_damping)
-                        continue
+                    spent += 1
+                    if rules is not None and rules.universal_damping is not None and relative is not None:
+                        lower = relative * math.sqrt(stats.chi2.ppf(level, batches - 1) / (batches - 1))
+                        if lower >= rules.universal_damping:
+                            unit_margins.append(lower / rules.universal_damping)
+                            proved[name] += 1
+                            continue
                     if rules is not None and rules.operator_bound is not None:
                         declared = kronecker.get(name)
+                        if declared is not None:
+                            declared = declared._replace(sd=declared.sd * (law.rms / declared.rms))
                         entrywise = declared or _kronecker(factor, batches - 1, member.shape[1:])
                         if entrywise is not None:
                             found_entry = per_entry(step, rules.operator_bound, entrywise, draws=entries,
-                                                    generator=generator)
+                                                    generator=generator, error_rate=level)
+                            if declared is not None:
+                                found_entry = found_entry._replace(scale=law.rms / kronecker[name].rms)
+                                unit_margins.append(found_entry.margin)
                             reported["entrywise"][name].append(found_entry)
                             if declared is not None:
-                                certified.append(found_entry.margin)
                                 continue
                     project, dim = _space(weight, group)
                     probes = {k: project(h.flatten()[None])[0].view(h.shape)
@@ -2426,36 +2458,29 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                            f"{law.spikes.shape[1]} spikes + floor {law.floor:.2e}")
                     reported["spectra"][name].append(Spectrum(group["name"], how, lowest, halves, witness))
                     partial[name] += [f"{group['name']}: {why}" for why in unchecked]
-                    readings += susceptibility(step, law, probes, draws=draws, generator=generator)
-            if readings:
-                smallest[name].append(min(readings, key=lambda r: r.z))
-                probes_read += len(readings)
-            elif certified:
-                if not -1 < min(certified) < 1:
-                    margins_entry[name].append(min(certified))
+                    readings = susceptibility(step, law, probes, draws=draws, generator=generator)
+                    critical = float(stats.norm.isf(level / len(readings)))
+                    least_read = min(readings, key=lambda r: r.z)
+                    unit_margins.append(least_read.z / critical)
+                    candidates.append((least_read.z / critical, least_read))
+            if candidates:
+                smallest[name].append(min(candidates, key=lambda c: c[0])[1])
+            if unit_margins:
+                if not -1 < (least_margin := min(unit_margins)) < 1:
+                    margins.setdefault(name, []).append(least_margin)
                 else:
-                    partial[name].append(f"per-entry check inconclusive on its declared law: least j / radius "
-                                         f"{min(certified):.2f} within +-1 ({entries} draws)")
-            elif floors:
-                proved[name].append(min(floors))
-    critical = float(stats.norm.isf(ERROR_RATE / max(probes_read, 1)))
-    margins = {name: list(floors) + margins_entry[name] for name, floors in proved.items()
-               if floors or margins_entry[name]}
-    for name, found in smallest.items():
-        if decided := [s.z / critical for s in found if not abs(s.z) < critical]:
-            margins[name] = margins.get(name, []) + decided
-        if open_ := [s.z for s in found if abs(s.z) < critical]:
-            partial[name].append(f"{len(open_)} of {len(found)} seeds undecided: smallest z {min(open_):.2f} within "
-                                 f"+-{critical:.2f} (no probe significantly negative, one not significantly positive)")
+                    partial[name].append(f"seed {seed} undecided: least unit margin {least_margin:.2f} within +-1 (no "
+                                         "unit significantly negative, one not significantly positive)")
     why = {name: "; ".join(dict.fromkeys(risks)) for name, risks in partial.items() if risks}
     return SusceptibilityReading(
         margins, {name: w for name, w in why.items() if name not in margins} | unmeasured,
         {name: w for name, w in why.items() if name in margins},
         smallest={name: found for name, found in smallest.items() if found}, dropped=dropped,
         approximated=approximated,
-        proved={name: f"eps_0 at least its singular-value map's universal damping on {len(floors)} seed(s): sym J is "
-                      "PSD for any centred law (P92 (9.8), refereed), not sampled"
-                for name, floors in proved.items() if floors},
+        proved={name: f"{count} unit(s) with eps_0's lower confidence bound at least its singular-value map's "
+                      "universal damping: sym J is PSD for any centred law (P92 (9.8), refereed), not sampled"
+                for name, count in proved.items() if count},
+        family=spent * (level or 0.0),
         **{kind: {name: values for name, values in found.items() if values} for kind, found in reported.items()})
 
 
@@ -2467,12 +2492,11 @@ def _filtered_dominance(drawn: torch.Tensor, filter_: Filter) -> tuple[torch.Ten
     error: the mean is `Filter.dc_gain` times the gradients' mean, the noise SD sqrt(`Filter.power_sum`(2)) times
     their SD (white per-step noise), so the ratio is that of the gradients times the filter's amplification
     gain / sqrt(sum h^2). The gradient ratio |m| / s has the Gaussian delta-method variance 1 / B + (m / s)^2 / (2 (B - 1))
-    for B draws. An entry without noise has no error: an infinite ratio with a non-zero mean, zero without."""
+    for B draws. Every entry must vary across the draws (`mean_dominance` reads one that does not as unmeasured)."""
     batches = len(drawn)
     mean, sd = drawn.mean(0).abs(), drawn.std(0)
-    varies = sd > 0
-    ratio = torch.where(varies, mean / torch.where(varies, sd, 1.0), torch.where(mean > 0, math.inf, 0.0))
-    se = torch.where(varies, torch.sqrt(1 / batches + ratio.square() / (2 * (batches - 1))), 0.0)
+    ratio = mean / sd
+    se = torch.sqrt(1 / batches + ratio.square() / (2 * (batches - 1)))
     return filter_.amplification * ratio, filter_.amplification * se
 
 
@@ -2521,6 +2545,10 @@ def mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
                     filter_ = group["transform"].momentum_filter(group["betas"])
                 except NotImplementedError as error:
                     unmeasured.setdefault(name, f"{group['name']}: {error}")
+                    continue
+                if not (steady := int((drawn.std(0) == 0).sum())) == 0:
+                    unmeasured.setdefault(name, f"{group['name']}: its minibatch gradients do not vary ({steady} "
+                                                "entries without spread: their noise is not read)")
                     continue
                 ratio, se = _filtered_dominance(drawn, filter_)
                 ratios.append(ratio.flatten())

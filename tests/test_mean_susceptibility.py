@@ -27,9 +27,9 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (RITZ_TOL, Kronecker, Law, ShippedModel, UserModule, _fitted, _operator, _paired,
-                                    _ritz, _searched, _space, _symmetric, executed_step, mean_susceptibility,
-                                    per_entry, susceptibility)
+from tensor_engine.validate import (ERROR_RATE, RITZ_TOL, Kronecker, Law, ShippedModel, UserModule, _fitted,
+                                    _operator, _paired, _ritz, _searched, _space, _state_noise, _symmetric,
+                                    executed_step, mean_susceptibility, per_entry, susceptibility)
 from tests.derivation_grid import GRAPHS, MLP_BASE, OPTIMIZERS
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -185,6 +185,28 @@ def test_the_adam_edge_holds_the_laws_second_moment():
     assert torch.allclose(executed_step(optimizer, group, weight, law)(g), expected, rtol=1e-10, atol=0)
 
 
+def test_the_held_second_moment_from_diag_sigma_is_the_column_construction():
+    """The Adam edge's held state built in one step from sqrt(diag Sigma) gives the same executed step as the running
+    mean over the law's entries + k columns it replaces (one `_direction` per column)."""
+    model = _shipped("hyperp")
+    groups, _ = model.minibatch_gradients(0, 4, 1e-8)
+    optimizer = EngineOptimizer(groups)
+    group = next(g for g in optimizer.param_groups if g["name"] == "W_out__0")
+    weight, rest = group["params"][0].detach(), group["betas"][2:]
+    law = Law(torch.randn(weight.numel(), 6, generator=torch.Generator().manual_seed(1), dtype=weight.dtype), 0.3)
+    held = {"t": 0, "radius": optimizer._norms(weight, group["per"], group["side"])}
+    columns, count = law.columns()
+    for i, column in enumerate(columns, 1):
+        held["t"] = i
+        optimizer._direction(group | {"betas": (0.0, 1 - 1 / i, *rest)}, held,
+                             math.sqrt(count) * column.view(weight.shape), weight)
+    sigma = _state_noise(group, (0.0, 1.0, *rest))[0]
+    g = torch.randn(weight.shape, generator=torch.Generator().manual_seed(2), dtype=weight.dtype)
+    held["t"] += 1
+    columned = optimizer._direction(group | {"betas": (0.0, 1.0, *rest)}, held, sigma * g, weight)
+    assert torch.allclose(executed_step(optimizer, group, weight, law)(g), columned, rtol=1e-10, atol=0)
+
+
 def test_the_fitted_law_recovers_a_planted_spiked_law():
     """32 batches of Sigma = F F^T + lambda I on 16 x 16 (F three spikes far above the noise edge, lambda = 0.01): on
     six draws the fit finds k = 3, their directions (the spiked model's overlap 1 - gamma lambda / l at the least,
@@ -231,13 +253,16 @@ def test_the_universal_damping_is_the_singular_value_maps():
 
 
 def test_a_damping_above_the_universal_floor_is_confirmed_by_proof_without_sampling():
-    """At eps = 1e4 every Muon matrix's executed eps_0 is above 301: confirmed by P92 (9.8) with margin eps_0 / 301,
-    no probe read and no spectrum sampled."""
+    """At eps = 1e4 every Muon matrix's executed eps_0 is far above 301: confirmed by P92 (9.8) on a lower confidence
+    bound of eps_0 (margin that bound / 301, below the point estimate's), no probe read and no spectrum sampled. At an
+    eps putting W_h1's point estimate at 330, its lower bound falls below 301: it is sampled, not proved."""
     found = mean_susceptibility(_shipped("muon"), seeds=1, eps=1e4)
     assert found.confirmed and set(found.proved) == set(found.margins) == {"W_in", "W_h1", "W_out"}
-    assert not found.smallest and not found.spectra
-    assert all(margin == min(eps0) / 301 for margin, eps0 in
+    assert not found.smallest and not found.spectra and "lower confidence bound" in found.proved["W_h1"]
+    assert all(1 <= margin < min(eps0) / 301 for margin, eps0 in
                ((found.margins[name][0], found.damping[name]) for name in found.margins))
+    near = mean_susceptibility(_shipped("muon"), seeds=1, eps=1e4 * 330 / found.damping["W_h1"][0])
+    assert 320 < near.damping["W_h1"][0] < 340 and "W_h1" not in near.proved and "W_h1" in near.spectra
 
 
 @pytest.mark.parametrize("hidden, settings", [(8, {}), (24, {}), (128, {"seeds": 1, "draws": 300, "iterations": 64})])
@@ -528,11 +553,27 @@ def test_the_separable_profile_reads_positive_at_64():
 def test_a_declared_law_is_decided_per_entry_and_estimated_factors_only_reported():
     """A declared independent-entry law on the 8 x 8 W_h1 is decided by the per-entry check (no Lanczos spectrum read
     there); on the shipped MLP, factors estimated from the batches (where they do not reject K-FAC) give a per-entry
-    reading marked estimated, while the probes still decide."""
-    declared = mean_susceptibility(_drawn(8, torch.eye(64, dtype=torch.float64)), seeds=1,
-                                   kronecker={"W_h1": Kronecker(torch.ones(8, 8, dtype=torch.float64))})
+    reading marked estimated, while the probes still decide. A declaration 100 times too large is rescaled to the
+    batches' trace: the same reading, at the executed damping, its scale reported."""
+    declared, scaled = (mean_susceptibility(_drawn(8, torch.eye(64, dtype=torch.float64)), seeds=1,
+                                            kronecker={"W_h1": Kronecker(scale * torch.ones(8, 8, dtype=torch.float64))})
+                        for scale in (1.0, 100.0))
     assert declared.margins["W_h1"][0] >= 1 and "W_h1" not in declared.spectra
     assert [entry.estimated for entry in declared.entrywise["W_h1"]] == [False]
+    (entry,), (rescaled,) = declared.entrywise["W_h1"], scaled.entrywise["W_h1"]
+    assert rescaled.entry == entry.entry and math.isclose(rescaled.scale * 100, entry.scale)
+    assert math.isclose(rescaled.least, entry.least, rel_tol=1e-12) and math.isclose(rescaled.margin, entry.margin,
+                                                                                   rel_tol=1e-12)
     estimated = mean_susceptibility(_shipped("muon"), seeds=1)
     assert estimated.entrywise and all(e.estimated for found in estimated.entrywise.values() for e in found)
     assert set(estimated.spectra) == set(estimated.margins) and estimated.confirmed
+
+
+def test_one_family_wise_error_rate_covers_both_paths():
+    """With W_h1 decided per entry on a declared law and the other matrices by their probes, the reading's decisions
+    together spend at most `ERROR_RATE` (each unit an equal share), exactly it when every unit is read; the probe
+    path's critical z is its unit's Bonferroni over its probes, so a unit's margin of 1 is its share's bound."""
+    model = _drawn(8, torch.eye(64, dtype=torch.float64))
+    found = mean_susceptibility(model, seeds=2, kronecker={"W_h1": Kronecker(torch.ones(8, 8, dtype=torch.float64))})
+    assert found.entrywise["W_h1"] and found.smallest["W_in"] and math.isclose(found.family, ERROR_RATE)
+    assert mean_susceptibility(model, seeds=1, eps=1e4).family <= ERROR_RATE
