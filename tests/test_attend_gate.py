@@ -1,11 +1,12 @@
 """attend's softmax weights gate the next norm's statistic (`Stat.gated`) exactly where the output's per-head factor
 p^T G p keeps a Theta(1) spread over inits: order-1 weight fluctuations shared along a growing value axis (read from
 the logits' init scale under the model's rules, `GraphModel.forward_scale`), or a values' Gram G that is a fixed-size
-random draw (`Stat.random_gram`: an ALBERT-style fixed-size embedding, even with mu-P's vanishing logits). Checked
+random draw (`Stat.random_gram`: an ALBERT-style fixed-size embedding, even with mu-P's vanishing logits; a drawn bias
+over head_dim shared by growing heads, on v or, more weakly, through the scores on q). Checked
 against the executed attention output's row mean square over inits: under mu-P it concentrates with heads growing (an
 independent factor per head), with head_dim growing (1/d scores vanish) and after a soft MoE whose fixed-size router
 draw reaches the stream only as vanishing-logit weights; 1/sqrt(head_dim) scores at standard q / k init with head_dim
-growing (the negative control) and the fixed-size bottleneck keep a Theta(1) relative spread."""
+growing (the negative control), the fixed-size bottleneck and the shared biases keep a Theta(1) relative spread."""
 from dataclasses import replace
 from fractions import Fraction
 from functools import lru_cache
@@ -48,7 +49,9 @@ READS = {"moe_gate": ("moe", "moe")}
 # whether the executed statistic concentrates (pinned from `test_the_executed_statistic_concentrates_as_pinned`)
 CONCENTRATES = {"heads": True, "head_dim": True, "control": False, "bottleneck_heads": False,
                 "bottleneck_head_dim": False, "moe": True, "moe_gate": True, "sigmoid_layer": False,
-                "softmax_layer": False, "zero_sum": False, "drawn_sum": True}
+                "softmax_layer": False, "zero_sum": False, "drawn_sum": True, "v_bias": False, "q_bias": False}
+# widths the executed CV is compared at, where not `WIDTHS`: a q bias's floor (~0.10) shows past width 64
+WIDTHS_OF = {"q_bias": (64.0, 512.0)}
 
 
 def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, bottleneck: bool, moe: bool,
@@ -115,9 +118,22 @@ def qk_bottleneck(final_norm: bool) -> Graph:
     return attention(g, q, k, g.linear(g.norm(h, "ln"), (heads, head_dim), "W_v"), h, None, final_norm)
 
 
+def biased(target: str, final_norm: bool) -> Graph:
+    """mu-P attention, heads growing, ``target`` (q or v) plus one drawn bias over head_dim shared by every head."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    q, v = (g.bias(t, f"b_{c}", dims=(head_dim,), zero_init=False) if c == target else t for c, t in (("q", q), ("v", v)))
+    return attention(g, q, k, v, h, None, final_norm)
+
+
 GRAPHS = ({case: (lambda final_norm, a=args: block(a[0], a[1], final_norm, *a[3:])) for case, args in BLOCKS.items()}
           | {case: (lambda final_norm, a=args: branch(*a, final_norm)) for case, args in BRANCHES.items()}
-          | {"qk_bottleneck": qk_bottleneck})
+          | {"qk_bottleneck": qk_bottleneck, "v_bias": lambda final_norm: biased("v", final_norm),
+             "q_bias": lambda final_norm: biased("q", final_norm)})
 GRAPHS["moe_gate"] = GRAPHS["moe"]          # the same graph, read at the mix output
 CASES = tuple(CONCENTRATES)
 
@@ -209,7 +225,8 @@ def test_a_fixed_size_draw_reaches_the_values_gram_only_where_it_survives():
 
 def test_dropped_softmax_weights_and_heads_sharing_a_drawn_query_key_gram_gate():
     """Dropout between a vanishing router's softmax and the mix adds per-use noise; heads at order-1 scores whose q / k
-    read one fixed-size draw share its Gram (executed CV 0.092 at width 64, 0.063 at 256: a floor near 0.04)."""
+    read one fixed-size draw share its Gram (executed CV 0.092 at width 64, 0.063 at 256: sqrt(c^2 + a^2 / w) fits a floor
+    c near 0.05)."""
     with pytest.raises(UnsupportedFirstStepError, match=GATED):     # the norm reading the mix
         verdict("moe_dropout")
     assert verdict("qk_bottleneck")
@@ -220,5 +237,5 @@ def test_dropped_softmax_weights_and_heads_sharing_a_drawn_query_key_gram_gate()
 def test_the_executed_statistic_concentrates_as_pinned(case):
     # positions >= 1 (the first query sees one key: its weight is 1). Concentration shrinks the CV like 1/sqrt(8) = 0.35
     # from width 8 to 64; a CV over 200 seeds has a relative standard error of about 1/20 (measured: `findings_log.md`)
-    small, large = (executed_cv(case, w)[1:].mean() for w in WIDTHS)
+    small, large = (executed_cv(case, w)[1:].mean() for w in WIDTHS_OF.get(case, WIDTHS))
     assert large / small < 0.45 if CONCENTRATES[case] else large / small > 0.6, (small, large)
