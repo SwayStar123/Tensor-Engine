@@ -1913,6 +1913,94 @@ def _fitted(factor: torch.Tensor, dof: int) -> Law:
     return Law(spikes, floor, ray)
 
 
+STEIN_CUTOFF = 6.0          # `per_entry`: its scores truncated at |Z| <= this many standard deviations
+
+
+class Kronecker(NamedTuple):
+    """An independent-entry law in rotated bases, G = U (sd o Z) V^T with Z standard: K-FAC Sigma = A (x) C has U, V
+    A's and C's eigenbases and sd^2 = a c^T (identities: independent entries). ``estimated``: fitted to the batches
+    (`_kronecker`); the certificate does not carry the factors' estimation error."""
+    sd: torch.Tensor
+    rows: torch.Tensor | None = None
+    cols: torch.Tensor | None = None
+    estimated: bool = False
+
+    @property
+    def rms(self) -> float:
+        return self.sd.square().sum().sqrt().item()
+
+    def rotate(self, x: torch.Tensor, back: bool = False) -> torch.Tensor:
+        """U x V^T (``back``: U^T x V)."""
+        rows, cols = (self.rows if self.rows is not None else torch.eye(len(self.sd), dtype=x.dtype),
+                      self.cols if self.cols is not None else torch.eye(self.sd.shape[1], dtype=x.dtype))
+        return rows.T @ x @ cols if back else rows @ x @ cols.T
+
+
+class PerEntry(NamedTuple):
+    """`per_entry`'s reading of one matrix: the least diagonal j_ij times the law's rms and its entry, the margin
+    min_ij j_ij / r_ij (at least 1: every entry certified positive; at most -1: one refuted), its draws and whether
+    its factors were estimated."""
+    least: float
+    entry: tuple[int, int]
+    margin: float
+    draws: int
+    estimated: bool
+
+
+def per_entry(step: Callable, bound: float, law: Kronecker, *, draws: int, generator: torch.Generator,
+              error_rate: float = ERROR_RATE) -> PerEntry:
+    """P116 (28)'s per-entry check (referee round 2: `kfac_cert.py`) of a bi-orthogonally equivariant step S
+    (`Transform.singular_value_rules`) under an independent-entry law in rotated bases: sign flips of the rotated rows
+    and columns keep the law and commute with S, so J is diagonal there (P116 (8)) and its least eigenvalue is the
+    least j_ij = E[Z_ij S'_ij] / sd_ij (Stein; S' = U^T S(G) V), all mn of them from one evaluation of S per draw.
+    Scores truncated at |Z| <= `STEIN_CUTOFF` = T: bias at most M sqrt(2 / pi) e^(-T^2 / 2) / sd_ij for |S'_ij| <= M
+    = ``bound`` (the map's operator bound); radius r_ij the empirical Bernstein bound (Maurer-Pontil) on the scores'
+    sample variance V_ij and range b_ij = 2 M T / sd_ij, sqrt(2 V_ij l / N) + 7 b_ij l / (3 (N - 1)) + bias, l =
+    log(2 mn / ``error_rate``): every entry within its radius at once with probability 1 - ``error_rate``. A check,
+    never an assumption: K-FAC laws can be negative. Cost: ``draws`` evaluations of S, no Lanczos."""
+    shape = law.sd.shape
+    total, squares, done = torch.zeros(shape, dtype=law.sd.dtype), torch.zeros(shape, dtype=law.sd.dtype), 0
+    batched = torch.func.vmap(step)
+    while done < draws:
+        z = torch.randn(min(max(1, CHUNK // law.sd.numel()), draws - done), *shape, generator=generator,
+                        dtype=law.sd.dtype)
+        scores = z * (z.abs() <= STEIN_CUTOFF) * law.rotate(batched(law.rotate(law.sd * z)), back=True) / law.sd
+        total, squares, done = total + scores.sum(0), squares + scores.square().sum(0), done + len(z)
+    mean = total / draws
+    variance = (squares / draws - mean.square()).clamp_min(0) * draws / (draws - 1)
+    level = math.log(2 * law.sd.numel() / error_rate)
+    bias = bound * math.sqrt(2 / math.pi) * math.exp(-STEIN_CUTOFF ** 2 / 2) / law.sd
+    radius = (2 * variance * level / draws).sqrt() + 7 * 2 * bound * STEIN_CUTOFF / law.sd * level / (3 * (draws - 1)) \
+        + bias
+    least = int(mean.argmin())
+    return PerEntry(mean.flatten()[least].item() * law.rms, divmod(least, shape[1]), (mean / radius).min().item(),
+                    draws, law.estimated)
+
+
+def _kronecker(factor: torch.Tensor, dof: int, shape) -> Kronecker | None:
+    """The batches' law as K-FAC, where they do not reject it: the nearest Kronecker product s A (x) C (unit A, C;
+    Van Loan-Pitsianis, by alternating A ~ sum_b G_b C G_b^T, C ~ sum_b G_b^T A G_b over the factor's columns G_b)
+    of the sample covariance, kept where its residual |Sigma-hat - s A (x) C|_F^2 is within the sample covariance's
+    own error under that K-FAC law, E |Sigma-hat - Sigma|_F^2 = ((tr Sigma)^2 + tr Sigma^2) / dof (Gaussian), with a
+    three-standard-deviation allowance (1 + 3 sqrt(2 / dof), a heuristic chi-square spread). Weak where the batches
+    are few against the entries: the reading on it says its factors are estimated."""
+    columns = factor.T.reshape(-1, *shape)
+    a, c = torch.eye(shape[0], dtype=factor.dtype), torch.eye(shape[1], dtype=factor.dtype)
+    for _ in range(50):
+        c = (columns.transpose(-2, -1) @ a @ columns).sum(0)
+        c = c / c.norm()
+        a = (columns @ c @ columns.transpose(-2, -1)).sum(0)
+        scale, a = a.norm().item(), a / a.norm()
+    residual = (factor.T @ factor).square().sum().item() - scale ** 2
+    trace, square = scale * a.trace().item() * c.trace().item(), scale ** 2
+    if residual > (trace ** 2 + square) / dof * (1 + 3 * math.sqrt(2 / dof)):
+        return None
+    (row_values, rows), (col_values, cols) = torch.linalg.eigh(a), torch.linalg.eigh(c)
+    variance = (scale * row_values[:, None] * col_values[None]).clamp_min(DEGENERATE * scale * row_values.max()
+                                                                         * col_values.max())
+    return Kronecker(variance.sqrt(), rows, cols, estimated=True)
+
+
 def _paired(fn: Callable, points: torch.Tensor, directions: torch.Tensor) -> torch.Tensor:
     """fn(R, h) for every direction h (stacked first) and point R, vmapped in batches of at most `CHUNK` entries:
     (directions, points, *fn's shape)."""
@@ -2192,8 +2280,9 @@ class SusceptibilityReading(CheckReading):
     dropped as degenerate (``dropped``: why), the approximations its executed steps rest on (``approximated``), the
     parameters confirmed by proof without sampling (``proved``: why), and per seed and matrix read its fitted law's
     participation ratio tr(Sigma)^2 / tr(Sigma^2) (``participation``, a risk flag only: generic rank-2 laws are
-    indefinite, the 513 x 513 counterexample's ratio is ~10^3), its executed relative damping eps_0 (``damping``) and
-    its numerical least eigenpair (``spectra``, `Spectrum`)."""
+    indefinite, the 513 x 513 counterexample's ratio is ~10^3), its executed relative damping eps_0 (``damping``),
+    its numerical least eigenpair (``spectra``, `Spectrum`) and its per-entry reading (``entrywise``, `PerEntry`: the
+    decision on a declared law, a report on estimated factors)."""
     smallest: Mapping[str, tuple[Susceptibility, ...]] = field(default_factory=dict)
     dropped: Mapping[str, str] = field(default_factory=dict)
     approximated: Mapping[str, str] = field(default_factory=dict)
@@ -2201,10 +2290,11 @@ class SusceptibilityReading(CheckReading):
     participation: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     damping: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     spectra: Mapping[str, tuple[Spectrum, ...]] = field(default_factory=dict)
+    entrywise: Mapping[str, tuple[PerEntry, ...]] = field(default_factory=dict)
 
     def __post_init__(self):
         super().__post_init__()
-        for name in ("smallest", "participation", "damping", "spectra"):
+        for name in ("smallest", "participation", "damping", "spectra", "entrywise"):
             object.__setattr__(self, name, MappingProxyType({k: tuple(v) for k, v in getattr(self, name).items()}))
         for name in ("dropped", "approximated", "proved"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
@@ -2223,7 +2313,9 @@ def _relative_damping(group: dict, law: Law) -> float | None:
 
 def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
                         draws: int = 1000, pilot: int = 128, principal: int = 2, random: int = 2, least: int = 2,
-                        iterations: int = 256, eps: float = DEFAULT_EPS) -> SusceptibilityReading:
+                        iterations: int = 256, eps: float = DEFAULT_EPS,
+                        kronecker: Mapping[str, Kronecker] = MappingProxyType({}), entries: int = 10000
+                        ) -> SusceptibilityReading:
     """The premises of a positive definite mean susceptibility J = E DS(G) (`Monotonicity.premise`) checked at the base
     shape: per stepped parameter assuming one (`model.assumes`), per seed, on every layer and stack member, its
     executed step S at its stationary filtered state and executed eps (`executed_step`, base eps ``eps``) in its whole
@@ -2234,6 +2326,10 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     - Proof: where the executed step is its transform's declared singular-value map (`_operator`) and eps_0 is at
       least the map's `universal_damping`, sym J is PSD for any centred law (P92 (9.8), refereed): confirmed without
       sampling (``proved``; margin eps_0 / that floor). The only law-free rule.
+    - Per-entry check (`per_entry`, ``entries`` draws): for such a step on a parameter whose law the caller declares
+      independent-entry or K-FAC (``kronecker``: its rotated law per parameter), the decision, in place of the
+      probes (margin `PerEntry.margin`); on factors estimated from the batches where they do not reject K-FAC
+      (`_kronecker`), reported only (``entrywise``), since the certificate does not carry their error.
     - Probes (`_searched`): the force, ``principal`` principal directions of the innovations, ``random`` Gaussian
       ones and the ``least`` Ritz vectors of block Lanczos (`_ritz`, full reorthogonalisation, at most ``iterations``
       steps t) on the pilot average of sym DS over ``pilot`` draws N of the law (P93's one-SVD operator for a
@@ -2257,12 +2353,13 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
     smallest: dict[str, list[Susceptibility]] = {name: [] for name in stating}
     reported: dict[str, dict[str, list]] = {kind: {name: [] for name in stating}
-                                            for kind in ("participation", "damping", "spectra")}
+                                            for kind in ("participation", "damping", "spectra", "entrywise")}
     unmeasured: dict[str, str] = {}
     partial: dict[str, list[str]] = {name: [] for name in stating}
     dropped: dict[str, str] = {}
     approximated: dict[str, str] = {}
     proved: dict[str, list[float]] = {name: [] for name in stating}
+    margins_entry: dict[str, list[float]] = {name: [] for name in stating}
     probes_read = 0
     for seed in range(first_seed, first_seed + seeds) if stating else ():
         found = model.minibatch_gradients(seed, batches, eps)
@@ -2273,7 +2370,7 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
         optimizer = EngineOptimizer(groups)
         generator = torch.Generator().manual_seed(seed)
         for name in stating:
-            readings, floors = [], []
+            readings, floors, certified = [], [], []
             for group in (g for g in optimizer.param_groups if g["name"].rsplit("__", 1)[0] == name):
                 p, drawn = group["params"][0], gradients[group["name"]]
                 if drawn is None:
@@ -2302,6 +2399,16 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                             and relative >= rules.universal_damping:
                         floors.append(relative / rules.universal_damping)
                         continue
+                    if rules is not None and rules.operator_bound is not None:
+                        declared = kronecker.get(name)
+                        entrywise = declared or _kronecker(factor, batches - 1, member.shape[1:])
+                        if entrywise is not None:
+                            found_entry = per_entry(step, rules.operator_bound, entrywise, draws=entries,
+                                                    generator=generator)
+                            reported["entrywise"][name].append(found_entry)
+                            if declared is not None:
+                                certified.append(found_entry.margin)
+                                continue
                     project, dim = _space(weight, group)
                     probes = {k: project(h.flatten()[None])[0].view(h.shape)
                               for k, h in _probes(member, principal, random, generator).items()}
@@ -2323,10 +2430,17 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
             if readings:
                 smallest[name].append(min(readings, key=lambda r: r.z))
                 probes_read += len(readings)
+            elif certified:
+                if not -1 < min(certified) < 1:
+                    margins_entry[name].append(min(certified))
+                else:
+                    partial[name].append(f"per-entry check inconclusive on its declared law: least j / radius "
+                                         f"{min(certified):.2f} within +-1 ({entries} draws)")
             elif floors:
                 proved[name].append(min(floors))
     critical = float(stats.norm.isf(ERROR_RATE / max(probes_read, 1)))
-    margins = {name: list(floors) for name, floors in proved.items() if floors}
+    margins = {name: list(floors) + margins_entry[name] for name, floors in proved.items()
+               if floors or margins_entry[name]}
     for name, found in smallest.items():
         if decided := [s.z / critical for s in found if not abs(s.z) < critical]:
             margins[name] = margins.get(name, []) + decided

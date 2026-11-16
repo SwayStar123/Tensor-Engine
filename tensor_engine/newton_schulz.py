@@ -181,8 +181,12 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "exact-integer certificate); separable V at 1001x1001, condition number 37.6 per side, has j_00 = -0.112 +- "
         "0.019 (numerical, P91-P93 referee). Concentrated cross-star arms put two normalised singular values where "
         "h(u) = sqrt(u) q(sqrt(u)) decreases: h' < 0 on 11 intervals of (0, 1], h'(1/2) < 0 (claim "
-        "quintic_h_deriv_rational). Also false at 2x2 for P_S / 2 + I / 1000, P_S the projector on the traceless "
-        "symmetric plane (P82 Thm 9, exact integers; vec(I) vec(I)^T / 2 + I / 1000 is positive, round-2 referee). Effective rank is no proxy: Gaussian factors of rank 2 are indefinite in 34/34 draws, rank 3 "
+        "quintic_h_deriv_rational). Also false at 2x2: Sigma = P_S / 2 + delta I, P_S the projector onto the "
+        "traceless symmetric matrices, spectrum {1/2 + delta, 1/2 + delta, delta, delta} at condition number 1000, has "
+        "sym J sqrt(tr Sigma) eigenvalues -0.145 twice (signature (2, 2)), while the row-one plane at the same "
+        "spectrum reads +0.617 (P82 Thm 9's law, exact integers; stated there as vec(I) vec(I)^T / 2 + delta I, "
+        "which reads positive, +1.08: round-2 Muon referee). Effective rank is no proxy: Gaussian factors of rank 2 "
+        "are indefinite in 34/34 draws, rank 3 "
         "in 13/34, rank >= 4 positive in 154/154, but the quaternion (rank 4) and octonion (rank 8) laws are negative "
         "(numerical, referee). Damping: the 2x2 rank-2 limit is negative at eps / sqrt(tr Sigma) in (0, 0.011), "
         "(0.21, 0.71), (2.36, 10.7) and (48.3, 66.7), so a reading holds only at its executed eps. Checked per layer at "
@@ -300,6 +304,7 @@ class OrthogonaliserRules:
     unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
     # eps_0 = eps / sqrt(E |G|_F^2) at or above which sym E D O(G) is PSD for any centred law of G (None: none proved)
     universal_damping: float | None = None
+    operator_bound: float | None = None     # sup ||O(G)||_op over every G (None: none declared)
 
 
 class Orthogonaliser(Choice):
@@ -324,12 +329,14 @@ RULES = {
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
-        flat_spectrum=True, universal_damping=QUINTIC_UNIVERSAL_DAMPING),
+        flat_spectrum=True, universal_damping=QUINTIC_UNIVERSAL_DAMPING,
+        operator_bound=float(NEWTON_SCHULZ_BAND.value("hi"))),     # every output singular value in the band
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
-        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True),
+        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True,
+        operator_bound=1.0),
 }
 
 
