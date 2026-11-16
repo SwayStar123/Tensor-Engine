@@ -18,33 +18,64 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. For a lookup (`selects`) the
+/-- The broadcast sum's pick (`rulelang.broadcast_pick`): the independent term when the use's mean vanishes, else the larger of
+    it and the coherent term shifted by the mean. -/
+theorem upper_pick (hr : ∀ a, 0 ≤ r a) {u0 u1 qm : ℝ → ℝ} {t0 t1 : Exp} {mean : Option Exp}
+    (h0 : Upper A r u0 t0) (h1 : Upper A r u1 t1) (hm : OptScale A r qm mean) (n0 : Nonneg u0) (nm : Nonneg qm)
+    (n1 : Nonneg u1) :
+    Upper A r (fun N => u0 N * qm N + u1 N) (match mean with | none => t1 | some mm => (t0.add mm).max t1) := by
+  cases mean with
+  | none => exact upper_of_single h1 1 (fun N hN => by simp [(hm : ∀ N : ℝ, 1 ≤ N → qm N = 0) N hN]) n1
+  | some mm => exact upper_max2 hr (upper_mul h0 hm n0 nm) h1 (fun N _ => le_refl _)
+
+/-- A matrix weight's gradient: dW_ij = k sum_c g_ci x_cj over the use's prefix c (the output axes no parameter axis
+    indexes, n = N^(output size - fan-out - group) of them; claims.BROADCAST_BACKWARD_SUM, the coherent term carrying
+    the use's mean, `broadcastMeanOf`), so its mean square is ≤ K qg qx kk (n² qm + n). For a lookup (`selects`) the
     rule adds the row's share of the uses (`readShare`, `linear.read_share`), assumed here in `hid`;
     `param_activation_lookup_sound` derives that case of `hid` from the executed weight VJP up to the id law. -/
-theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
-    (a : Assumptions) (x k g : Exp)
+theorem param_activation_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
+    (hk : op.kind = "linear" ∨ op.kind = "grouped") (a : Assumptions) (x k g : Exp)
     (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects) (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
-    (q qg qx kk qs : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
-    (hs : ∀ sh, op.readShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qx N * kk N * if op.selects then qs N else 1)) :
+    (gr : Exp) (hgr : op.group = some gr) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
+    (q qg qx kk qs n qm : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
+    (hs : ∀ sh, op.readShare = some sh → Upper A r qs sh)
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r ((op.outputSize.sub (fans op).2).sub gr)) (hqm : OptScale A r qm mean)
+    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs ∧ Nonneg qm) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N →
+      q N ≤ K * (qg N * qx N * kk N * (if op.selects then qs N else 1) * (n N ^ 2 * qm N + n N))) :
     Upper A r q (g.add m) := by
+  have nn : Nonneg n := count_nonneg hn
+  have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
+  have nb : Nonneg (fun N => n N ^ 2 * qm N + n N) :=
+    fun N hN => add_nonneg (mul_nonneg (nn2 N hN) (h0.2.2.2.2 N hN)) (nn N hN)
   have hu := upper_mul (upper_mul hg hx h0.1 h0.2.1) hkk (nonneg_mul h0.1 h0.2.1) h0.2.2.1
-  have hn := nonneg_mul (nonneg_mul h0.1 h0.2.1) h0.2.2.1
+  have hn0 := nonneg_mul (nonneg_mul h0.1 h0.2.1) h0.2.2.1
+  have hp := upper_pick (t0 := (one.add ((op.outputSize.sub (fans op).2).sub gr)).add one)
+    (t1 := (one.add (smul 2⁻¹ ((op.outputSize.sub (fans op).2).sub gr))).add one) hr
+    (upper_of_val_eq (upper_count hn) (by simp)) (upper_of_val_eq (upper_count_half hn) (by simp)) hqm nn2
+    h0.2.2.2.2 nn
   cases hsel : op.selects
   · simp only [hsel, Bool.false_eq_true, if_false, mul_one] at hid
-    rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, need, holds, Env.flag, Env.var] at h
-    all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    all_goals exact upper_of_val_eq (upper_of_single hu K hid hn) (by simp; ring)
+    rcases hk with hk | hk <;>
+      simp [paramActivation, hk, hm, hgr, nth, hsel, need, holds, Env.flag, Env.var, Claim.exponent,
+        Claim.termValue, BROADCAST_BACKWARD_SUM, Gen.paramActivationRules, maxList, oneTerm] at h
+    all_goals cases mean <;> simp at h <;> obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
+      exact upper_of_val_eq (upper_of_single (upper_mul hu hp hn0 nb) K hid (nonneg_mul hn0 nb)) (by simp; ring)
   · simp only [hsel, if_true] at hid
     cases hrs : op.readShare with
     | none =>      -- no row share: the rule errors
-      rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, hrs, need, holds, Env.flag, Env.var, oneTerm] at h
-      all_goals cases h
+      rcases hk with hk | hk <;>
+        simp [paramActivation, hk, hm, hgr, nth, hsel, hrs, need, holds, Env.flag, Env.var, Claim.exponent,
+          Claim.termValue, BROADCAST_BACKWARD_SUM, Gen.paramActivationRules, maxList, oneTerm] at h
+      all_goals cases mean <;> simp at h <;> cases h
     | some sh =>
-      rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, hrs, need, holds, Env.flag, Env.var] at h
-      all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-      all_goals exact upper_of_val_eq (upper_of_single (upper_mul hu (hs sh hrs) hn h0.2.2.2) K hid
-        (nonneg_mul hn h0.2.2.2)) (by simp; ring)
+      have hus := upper_mul hu (hs sh hrs) hn0 h0.2.2.2.1
+      have hn1 := nonneg_mul hn0 h0.2.2.2.1
+      rcases hk with hk | hk <;>
+        simp [paramActivation, hk, hm, hgr, nth, hsel, hrs, need, holds, Env.flag, Env.var, Claim.exponent,
+          Claim.termValue, BROADCAST_BACKWARD_SUM, Gen.paramActivationRules, maxList, oneTerm] at h
+      all_goals cases mean <;> simp at h <;> obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
+        exact upper_of_val_eq (upper_of_single (upper_mul hus hp hn1 nb) K hid (nonneg_mul hn1 nb)) (by simp; ring)
 
 /-- A lookup's `param_activation` with `hid` derived (claims.LINEAR_LOOKUP_ROWS): at each size N, `q` is the mean
     square of table row `t N`'s gradient under the executed weight VJP of the mean loss over the `nU N` uses of one
@@ -52,10 +83,15 @@ theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨
     use's output gradient within `qg` (`hdy`), the factor within `kk` (`hfk`), the one-hot input's nonzero entry 1
     within `qx` (`hx1`: the engine reads graph inputs at O(1) entries; a one-hot read at its RMS V^(-1/2) would
     violate it), and the id law (`hshare`: the row's share c_t / U within `qs`, UNIFORM_IDS for a token id;
-    `param_activation_lookup_injective_sound` derives it for a position index). -/
-theorem param_activation_lookup_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
+    `param_activation_lookup_injective_sound` derives it for a position index). The executed lookup has no prefix: the
+    rule's prefix factor n² qm + n is at least one (`hn1`). -/
+theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
+    (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
     (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
+    (gr : Exp) (hgr : op.group = some gr) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
+    (n qm : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r ((op.outputSize.sub (fans op).2).sub gr))
+    (hqm : OptScale A r qm mean) (hqm0 : Nonneg qm) (hn1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ n N)
     (q qg qx kk qs : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
     (hs : ∀ sh, op.readShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs)
     (nm nV nU : ℝ → ℕ) (fk : ℝ → ℝ) (ids : ∀ N, Fin (nU N) → Fin (nV N)) (dy : ∀ N, Fin (nU N) → Fin (nm N) → ℝ)
@@ -67,24 +103,39 @@ theorem param_activation_lookup_sound (op : OpInfo) (hk : op.kind = "linear" ∨
     (hshare : ∀ N : ℝ, 1 ≤ N →
       (((Finset.univ.filter (fun u => ids N u = t N)).card : ℝ) / (nU N : ℝ)) ^ 2 ≤ K * qs N) :
     Upper A r q (g.add m) := by
-  refine param_activation_linear_sound op hk a x k g xr s m s' h q qg qx kk qs hg hx hkk hs h0 K fun N hN => ?_
-  rw [hsel, if_pos rfl, hq N hN]
-  obtain ⟨-, hms, -⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) (qg N) (ids N) (dy N)
-    (fun t' => (Finset.univ.filter (fun u => ids N u = t')).card) fun _ => rfl
+  refine param_activation_linear_sound hr op hk a x k g xr s m s' h gr hgr mean hm q qg qx kk qs n qm hg hx hkk hs
+    hn hqm ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2, hqm0⟩ K fun N hN => ?_
+  rw [hsel, if_pos rfl]
   have hρ := hshare N hN
   have hKs : 0 ≤ K * qs N := le_trans (sq_nonneg _) hρ
-  have hfg : fk N ^ 2 * qg N ≤ kk N * qg N := mul_le_mul_of_nonneg_right (hfk N hN) (h0.1 N hN)
-  calc _ ≤ _ := hms (hdy N hN) (t N)
-    _ ≤ K * qs N * (kk N * qg N) := mul_le_mul hρ hfg (mul_nonneg (sq_nonneg _) (h0.1 N hN)) hKs
-    _ ≤ K * qs N * (kk N * qg N) * qx N :=
-        le_mul_of_one_le_right (mul_nonneg hKs (mul_nonneg (h0.2.2.1 N hN) (h0.1 N hN))) (hx1 N hN)
-    _ = K * (qg N * qx N * kk N * qs N) := by ring
+  have base : q N ≤ K * (qg N * qx N * kk N * qs N) := by
+    rw [hq N hN]
+    obtain ⟨-, hms, -⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) (qg N) (ids N) (dy N)
+      (fun t' => (Finset.univ.filter (fun u => ids N u = t')).card) fun _ => rfl
+    have hfg : fk N ^ 2 * qg N ≤ kk N * qg N := mul_le_mul_of_nonneg_right (hfk N hN) (h0.1 N hN)
+    calc _ ≤ _ := hms (hdy N hN) (t N)
+      _ ≤ K * qs N * (kk N * qg N) := mul_le_mul hρ hfg (mul_nonneg (sq_nonneg _) (h0.1 N hN)) hKs
+      _ ≤ K * qs N * (kk N * qg N) * qx N :=
+          le_mul_of_one_le_right (mul_nonneg hKs (mul_nonneg (h0.2.2.1 N hN) (h0.1 N hN))) (hx1 N hN)
+      _ = K * (qg N * qx N * kk N * qs N) := by ring
+  -- the executed lookup has no prefix: the rule's prefix factor n² qm + n is at least one
+  have hf : 1 ≤ n N ^ 2 * qm N + n N := le_add_of_nonneg_of_le (mul_nonneg (sq_nonneg _) (hqm0 N hN)) (hn1 N hN)
+  have hb0 : 0 ≤ K * (qg N * qx N * kk N * qs N) := by
+    rw [show K * (qg N * qx N * kk N * qs N) = K * qs N * (qg N * qx N * kk N) by ring]
+    exact mul_nonneg hKs (mul_nonneg (mul_nonneg (h0.1 N hN) (h0.2.1 N hN)) (h0.2.2.1 N hN))
+  calc q N ≤ _ := base
+    _ ≤ K * (qg N * qx N * kk N * qs N) * (n N ^ 2 * qm N + n N) := le_mul_of_one_le_right hb0 hf
+    _ = _ := by ring
 
 /-- `param_activation_lookup_sound` for injective ids (a position index within an example): `hshare` is derived
     from claims.LINEAR_LOOKUP_ROWS (c_t / U ≤ 1 / U) with qs = 1 / U², K = 1. -/
-theorem param_activation_lookup_injective_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
+theorem param_activation_lookup_injective_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
+    (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
-    (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s')) (nm nV nU : ℝ → ℕ)
+    (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
+    (gr : Exp) (hgr : op.group = some gr) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
+    (n qm : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r ((op.outputSize.sub (fans op).2).sub gr))
+    (hqm : OptScale A r qm mean) (hqm0 : Nonneg qm) (hn1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ n N) (nm nV nU : ℝ → ℕ)
     (q qg qx kk : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
     (hs : ∀ sh, op.readShare = some sh → Upper A r (fun N => (1 / (nU N : ℝ)) ^ 2) sh)
     (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk)
@@ -95,7 +146,8 @@ theorem param_activation_lookup_injective_sound (op : OpInfo) (hk : op.kind = "l
     (hdy : ∀ N : ℝ, 1 ≤ N → ∀ u, (∑ i, dy N u i ^ 2) / (nm N : ℝ) ≤ qg N)
     (hfk : ∀ N : ℝ, 1 ≤ N → fk N ^ 2 ≤ kk N) (hx1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ qx N) :
     Upper A r q (g.add m) := by
-  refine param_activation_lookup_sound op hk hsel a x k g xr s m s' h q qg qx kk _ hg hx hkk hs
+  refine param_activation_lookup_sound hr op hk hsel a x k g xr s m s' h gr hgr mean hm n qm hn hqm hqm0 hn1 q qg qx kk _
+    hg hx hkk hs
     ⟨h0.1, h0.2.1, h0.2.2, fun N _ => sq_nonneg _⟩ nm nV nU fk ids dy t hq hdy hfk hx1 1 fun N _ => ?_
   obtain ⟨-, -, -, -, hi⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) 0 (ids N) (dy N)
     (fun t' => (Finset.univ.filter (fun u => ids N u = t')).card) fun _ => rfl
@@ -110,16 +162,6 @@ theorem param_activation_shortconv_sound (op : OpInfo) (hk : op.kind = "shortcon
   simp [paramActivation, hk, nth, need] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact upper_of_val_eq (upper_of_single (upper_mul hg hx h0.1 h0.2) K hid (nonneg_mul h0.1 h0.2)) (by simp)
-
-/-- The broadcast sum's pick (`rulelang.broadcast_pick`): the independent term when the use's mean vanishes, else the larger of
-    it and the coherent term shifted by the mean. -/
-theorem upper_pick (hr : ∀ a, 0 ≤ r a) {u0 u1 qm : ℝ → ℝ} {t0 t1 : Exp} {mean : Option Exp}
-    (h0 : Upper A r u0 t0) (h1 : Upper A r u1 t1) (hm : OptScale A r qm mean) (n0 : Nonneg u0) (nm : Nonneg qm)
-    (n1 : Nonneg u1) :
-    Upper A r (fun N => u0 N * qm N + u1 N) (match mean with | none => t1 | some mm => (t0.add mm).max t1) := by
-  cases mean with
-  | none => exact upper_of_single h1 1 (fun N hN => by simp [(hm : ∀ N : ℝ, 1 ≤ N → qm N = 0) N hN]) n1
-  | some mm => exact upper_max2 hr (upper_mul h0 hm n0 nm) h1 (fun N _ => le_refl _)
 
 /-- A bias broadcast over n = N^copies copies: its gradient sums the copies (claims.BROADCAST_BACKWARD_SUM), with the
     coherent term carrying the use's mean (`broadcastMeanOf`). -/
