@@ -28,7 +28,7 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, Violation, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
-from tensor_engine.errors import CertificateValidationError, LimitRefusal
+from tensor_engine.errors import CertificateValidationError, DerivationError, LimitRefusal
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, has_limit_rule, limit_data
 from tests.cached import copied
 from tests.tp_checks import assert_decided
@@ -555,11 +555,12 @@ def test_a_gradient_alone_on_the_alignment_is_stated_only_where_a_rule_reads_it(
 def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment(monkeypatch, refusal):
     """Where only the init-scale recurrence (``aligned`` false) refuses a state, no fixed-point order is shown free of
     the training-built alignment: every nonzero one rests on it (stated with the refusal's message), and the orders
-    themselves are the aligned recurrence's."""
+    themselves are the aligned recurrence's (Adam). SGD's steps are sized at the peak over both brackets
+    (`onset.peak_gradients`): without the lower one no peak is derived, so the derivation is unsettled with that
+    refusal and its orders are refused, not read off the aligned bracket alone."""
     import tensor_engine.onset as onset_module
 
-    d = derive_for(mlp(), SGD)
-    clean = orders(d, SGD)
+    clean = orders(derive_for(mlp(), ADAM), ADAM)
     recurrence = onset_module._recurrence
 
     def refusing(derivation, optimizer, damping, reading, peak, aligned):
@@ -567,7 +568,11 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
             raise refusal("refused")
         return recurrence(derivation, optimizer, damping, reading, peak, aligned)
     monkeypatch.setattr(onset_module, "_recurrence", refusing)
-    ahead = orders(derive_for(mlp(), SGD), SGD)
+    d = derive_for(mlp(), SGD)
+    assert not d.settled and any("the onset recurrence the steps are sized by was refused" in u for u in d.unsettled)
+    with pytest.raises(DerivationError, match="peak_gradients: a recurrence is refused"):
+        orders(d, SGD)
+    ahead = orders(derive_for(mlp(), ADAM), ADAM)
     assert ahead.update == clean.update and TRAINED_ALIGNMENT.refused_by(refusal("refused")) in ahead.stated
     assert all(ahead.rests_on_alignment("update", p) for p in clean.update[-1])
     zero = [n for n, v in ahead.delta[-1].items() if v is None]       # an exactly-zero order rests on nothing
