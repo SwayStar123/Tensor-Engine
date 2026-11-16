@@ -104,6 +104,7 @@ from . import sign_stein
 from . import step_share
 from . import attention_scale
 from . import kappa_kernel
+from . import kappa_estimator
 from . import adam_kernel
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
@@ -207,6 +208,7 @@ from .sign_stein import *  # noqa: F401,F403
 from .step_share import *  # noqa: F401,F403
 from .attention_scale import *  # noqa: F401,F403
 from .kappa_kernel import *  # noqa: F401,F403
+from .kappa_estimator import *  # noqa: F401,F403
 from .adam_kernel import *  # noqa: F401,F403
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
@@ -226,6 +228,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, grown_map, gate_level, attention_scale, kappa_kernel,
+                             kappa_estimator,
+
                              adam_kernel)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)

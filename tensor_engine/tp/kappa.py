@@ -93,11 +93,19 @@ class FirstStep:
     reach: float
 
 
-def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
-    """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law below every id-encoded input's size,
-    standard normal dense inputs (`reference.limit_data`'s), targets from the targets' law over the smallest loss
-    input's classes."""
+def alphabets(graph, base: dict) -> tuple[int, int]:
+    """The probe's token alphabet (every id-encoded input's smallest size; 1 without one) and target classes (the
+    smallest loss input's)."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
+    return (min((base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
+            min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims))
+
+
+def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
+    """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law over `alphabets`' tokens, standard
+    normal dense inputs (`reference.limit_data`'s), targets from the targets' law over its classes."""
+    inputs = [t for t in graph.tensors.values() if t.producer is None]
+    size, classes = alphabets(graph, base)
 
     def draw(law, size: int, what: str) -> torch.Tensor:
         if law is None:
@@ -106,11 +114,10 @@ def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch
             raise ValueError(f"DataLaw.{what} has {len(law)} entries for {size} classes")
         return torch.multinomial(torch.tensor(law, dtype=torch.float64), batch * seq_len, True,
                                  generator=gen).reshape(batch, seq_len)
-    tokens = draw(data.tokens, min((base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids),
-                                   default=1), "tokens")
+    tokens = draw(data.tokens, size, "tokens")
     dense = {t.name: torch.randn(batch, seq_len, *(base[d.name] for d in t.dims), generator=gen, dtype=torch.float64)
              for t in inputs if ENCODINGS[t.encoding].build is None}
-    targets = draw(data.targets, min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims), "targets")
+    targets = draw(data.targets, classes, "targets")
     return tokens, targets, dense
 
 
@@ -442,13 +449,16 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
 @dataclass(frozen=True)
 class Executed:
     """The executed first step's quadratic model at one finite width: ``kappa`` (`_richardson`'s) with standard error
-    ``se``, ``a`` = E[a] and ``b`` = E[b] (Richardson-extrapolated) with ``a_se``, ``b_se``."""
+    ``se``, ``a`` = E[a] and ``b`` = E[b] (Richardson-extrapolated) with ``a_se``, ``b_se``; ``gn`` = E of b's
+    Gauss-Newton part fdot^T (d^2 loss / d logits^2) fdot (b - gn its network-curvature part) with ``gn_se``."""
     kappa: float
     se: float
     a: float
     a_se: float
     b: float
     b_se: float
+    gn: float
+    gn_se: float
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
@@ -456,11 +466,12 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
-    first seed and shared) and h / 2, kappa Richardson-extrapolated as there (`_richardson`); refused (ValueError)
+    first seed and shared) and h / 2, kappa Richardson-extrapolated as there (`_richardson`), b's Gauss-Newton part
+    from the held-out logits' slope on the same stencil, Richardson-extrapolated alike; refused (ValueError)
     without a quadratic optimum or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
-    stencils, h = [], None
+    stencils, gns, h = [], [], None
     for seed in seeds:
         torch.manual_seed(seed)
         net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
@@ -479,23 +490,37 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
                 p.copy_(before[k] + c * step[k])
             return net(held_out[0], inputs=held_out[2] or None)[0]
 
-        def loss(c: float) -> float:
-            return mean_loss(model.graph, at(c), held_out[1], batch).item()
+        def loss(logits: list[torch.Tensor]) -> torch.Tensor:
+            return mean_loss(model.graph, logits, held_out[1], batch)
+        logits = at(0.0)
         if h is None:
-            if _uniform_targets(data) and _class_constant(at(0.0)):
+            if _uniform_targets(data) and _class_constant(logits):
                 raise ValueError(_NO_GRADIENT)
-            f0 = _flat(at(0.0))
+            f0 = _flat(logits)
             h = MOVE / _rms(_flat(at(1.0)) - f0)
             h *= MOVE / _rms(_flat(at(h)) - f0)
-        zero, rows = loss(0.0), []
+        zero, rows, slopes = loss(logits).item(), [], []
         for c in (h, h / 2):
-            plus, minus = loss(c), loss(-c)
+            up, down = at(c), at(-c)
+            plus, minus = loss(up).item(), loss(down).item()
             rows.append(((minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2))
+            slopes.append((_flat(up) - _flat(down)) / (2 * c))
         stencils.append(rows)
+        gns.append(_gauss_newton(loss, logits, (4 * slopes[1] - slopes[0]) / 3))
     (a0, b0), (a1, b1) = stencils = torch.tensor(stencils, dtype=torch.float64).permute(1, 2, 0)
     try:
         kappa, psi, *_ = _richardson(stencils)
     except _Refused as e:
         raise ValueError(str(e)) from None
-    a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
-    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b))
+    a, b, gn = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3, torch.tensor(gns, dtype=torch.float64)
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b), gn.mean().item(), _se(gn))
+
+
+def _gauss_newton(loss, logits: list[torch.Tensor], fdot: torch.Tensor) -> float:
+    """fdot^T (d^2 loss / d logits^2) fdot at ``logits`` (fdot flat, `_flat`'s order)."""
+    sizes = [y.numel() for y in logits]
+
+    def flat_loss(flat: torch.Tensor) -> torch.Tensor:
+        return loss([x.reshape(y.shape) for x, y in zip(flat.split(sizes), logits)])
+    _, hv = torch.autograd.functional.hvp(flat_loss, _flat(logits), fdot)
+    return (hv @ fdot).item()

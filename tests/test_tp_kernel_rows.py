@@ -1,7 +1,7 @@
 """`tp.kernel.row_kernels`: the class-free row kernel k behind the exact a and b. With the targets integrated (P115's
 label-integrated contractions, `docs/research/cross_arch_conversion.md` §2), k gives `first_order_gains`' E[a] and E[b]
-over the declared finite `DataLaw`, enumerated exactly (`test_tp_kernel_contractions`); k is the chain's closed-form
-kernel entry by entry; a normaliser's statistic is its input's closed-form mean square; refusals."""
+over the declared finite `DataLaw`, enumerated exactly by the engine (`kernel._law_batches`); k is the chain's
+closed-form kernel entry by entry; a normaliser's statistic is its input's closed-form mean square; refusals."""
 import math
 from functools import lru_cache
 
@@ -20,38 +20,33 @@ from tensor_engine.tp.law import Num
 
 from .test_tp_kappa import _model, _zero_branch, mlp
 from .test_tp_kernel import linear_mlp, normed
-from .test_tp_kernel_contractions import (BATCH, POSITIONS_BASE, ROUNDING, _chain_kernels, _close, _configs,
-                                          _constants, _patch, chain, positions)
+from .test_tp_kernel_contractions import (BATCH, POSITIONS_BASE, ROUNDING, _chain_kernels, _close, _constants, chain,
+                                          positions)
 
 BASE = {"in": 2, "hidden": 16, "out": 2}
 DATA = DataLaw(tokens=(0.75, 0.25), targets=(0.7, 0.3))
-CASES = {"mlp": (mlp, BASE, DATA, 2, 1), "normed": (normed, BASE, DATA, 2, 1),
-         "positions": (positions, POSITIONS_BASE | {"out": 2}, DataLaw(targets=DATA.targets), 1, 2)}
+CASES = {"mlp": (mlp, BASE, DATA, 1), "normed": (normed, BASE, DATA, 1),
+         "positions": (positions, POSITIONS_BASE | {"out": 2}, DataLaw(targets=DATA.targets), 2)}
 
 
 @lru_cache(maxsize=None)
 def _case(name: str) -> tuple:
-    """(first_order_gains, row_kernels, the weights) over every probe batch of the case's law (`_configs`)."""
-    build, base, data, alphabet, T = CASES[name]
+    """(first_order_gains, row_kernels, the targets' law) over the case's law, enumerated by the engine."""
+    build, base, data, T = CASES[name]
     model = _model(build(), SGD, base)
-    configs, weights = _configs(data, alphabet, T)
-    out = []
-    for fn, kw in ((first_order_gains, {"curvature": True}), (row_kernels, {})):
-        with pytest.MonkeyPatch.context() as monkeypatch:
-            _patch(monkeypatch, configs)
-            out.append(fn(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=T, data=data, replicas=len(configs),
-                          **kw))
-    return *out, weights, data.targets
+    gains = first_order_gains(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=T, data=data, curvature=True)
+    return gains, row_kernels(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=T, data=data), data.targets
 
 
-def _integrated(rows: RowKernels, pi, weights, transpose: bool = False, cross: bool = True) -> tuple[Num, Num]:
-    """The weighted mean over replicas of A = lam (|pi|^2 - 1/K) sum_a v_a sum_i q_i k_ai and
+def _integrated(rows: RowKernels, pi, transpose: bool = False, cross: bool = True) -> tuple[Num, Num]:
+    """The weighted mean over draws (`RowReplica.weight`) of A = lam (|pi|^2 - 1/K) sum_a v_a sum_i q_i k_ai and
     B = (lam^2 / K) sum_a v_a [(1 - 1/K) sum_i q_i^2 k_ai^2 + (|pi|^2 - 1/K) sum_{i != j} q_i q_j k_ai k_aj], each with
     its bound from k's (``transpose``: k^T; ``cross`` False: the i != j term dropped)."""
     K = len(pi)
     c = float(np.dot(pi, pi)) - 1 / K
     a, b = Num.of(0.0), Num.of(0.0)
-    for w, r in zip(weights, rows.replicas):
+    for r in rows.replicas:
+        w = r.weight
         k = Num(r.k, r.k_error).T if transpose else Num(r.k, r.k_error)
         mean = (k * r.q).map(lambda m: m.sum(1))
         square = (k * k * r.q ** 2).map(lambda m: m.sum(1))
@@ -61,16 +56,10 @@ def _integrated(rows: RowKernels, pi, weights, transpose: bool = False, cross: b
     return a, b
 
 
-def _expected(found: ExactGain, weights) -> tuple[float, float, float, float]:
-    """E[a], E[b] and their bounds (sum_r w_r err_r)."""
-    a, b = (float(weights @ np.array(x)) for x in (found.per_replica, found.b_per_replica))
-    return a, b, len(weights) * weights.max() * found.error, len(weights) * weights.max() * found.b_error
-
-
-def _hits(found: ExactGain, rows: RowKernels, pi, weights, **kw) -> tuple[bool, bool]:
-    a, b, a_error, b_error = _expected(found, weights)
-    ia, ib = _integrated(rows, pi, weights, **kw)
-    return _close(float(ia.v), a, a_error + float(ia.e)), _close(float(ib.v), b, b_error + float(ib.e))
+def _hits(found: ExactGain, rows: RowKernels, pi, **kw) -> tuple[bool, bool]:
+    ia, ib = _integrated(rows, pi, **kw)
+    return (_close(float(ia.v), found.a, found.error + float(ia.e)),
+            _close(float(ib.v), found.b, found.b_error + float(ib.e)))
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -78,31 +67,31 @@ def test_the_label_integrated_contractions_are_the_exact_a_and_b(name):
     """Every group (the readout's own and the hidden ones, through tanh, an RMSNorm with its gain, a gate and a residual
     add; positions coupled at T = 2): A and B from k equal E[a] and E[b] over the enumerated law within the reported
     bounds; the same groups are determined."""
-    gains, rows, weights, pi = _case(name)
+    gains, rows, pi = _case(name)
     assert {h for h, g in gains.items() if isinstance(g, ExactGain)} == {h for h, r in rows.items()
                                                                           if isinstance(r, RowKernels)}
     assert len(rows) >= 2 and all(isinstance(r, RowKernels) for r in rows.values()), rows
     for h, found in gains.items():
-        assert _hits(found, rows[h], pi, weights) == (True, True), h
+        assert _hits(found, rows[h], pi) == (True, True), h
 
 
 @pytest.mark.parametrize("name", ["mlp", "normed"])
 def test_a_transposed_kernel_or_a_dropped_cross_term_misses(name):
     """Negative controls on every group: k^T (held-out and step rows swapped: the held-out batch repeats one sequence,
     the step batch does not) and B without its i != j term both miss E[b]."""
-    gains, rows, weights, pi = _case(name)
+    gains, rows, pi = _case(name)
     for h, found in gains.items():
-        assert not _hits(found, rows[h], pi, weights, transpose=True)[1], h
-        assert not _hits(found, rows[h], pi, weights, cross=False)[1], h
+        assert not _hits(found, rows[h], pi, transpose=True)[1], h
+        assert not _hits(found, rows[h], pi, cross=False)[1], h
 
 
 def test_the_row_kernel_is_the_chains_closed_form_entry_by_entry():
-    """At T = 2 (one draw), lam k between held-out row (e, j) and step row (s, t) is the chain's kernel of their tokens
-    (`_chain_kernels`, from the model's rules) for the readout and the hidden group; the closed form on the tokens with
-    each row's position read at the other's misses."""
+    """At T = 2 (one sampled draw, ``law_cap`` 0), lam k between held-out row (e, j) and step row (s, t) is the chain's
+    kernel of their tokens (`_chain_kernels`, from the model's rules) for the readout and the hidden group; the closed
+    form on the tokens with each row's position read at the other's misses."""
     model = _model(chain(), SGD, {"in": 3, "hidden": 16, "out": 2})
     data = DataLaw(targets=DATA.targets)
-    rows = row_kernels(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=2, data=data, replicas=1)
+    rows = row_kernels(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=2, data=data, replicas=1, law_cap=0)
     gen = torch.Generator().manual_seed(0)
     step, held = (kappa.probe(model.graph, model.shape.base, BATCH, 2, data, gen)[0] for _ in range(2))
     for h, kern in _chain_kernels(model).items():
