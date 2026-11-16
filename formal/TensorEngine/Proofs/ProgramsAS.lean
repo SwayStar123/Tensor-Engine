@@ -17,7 +17,6 @@
    `DegMomentFree`), `Initial` (Gaussian initial vectors and BP-like programs with input G-vars, via
    `Programs/Initial/`), `ScalarDefs` / `Scalar` (width-dependent scalars, rank-free route). -/
 import TensorEngine.Proofs.Programs.Degenerate.BPLikeWitness
-import TensorEngine.Proofs.Programs.NoRank.SquareMom
 import TensorEngine.Proofs.ProgramsAS.Block
 import TensorEngine.Proofs.ProgramsAS.CompleteMom
 import TensorEngine.Proofs.ProgramsAS.Initial

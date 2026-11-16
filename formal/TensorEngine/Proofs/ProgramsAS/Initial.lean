@@ -3,7 +3,6 @@
    program, so `master_complete_of_momBdd` holds for it, and its bad events are the program's (`cvI_ivLaw`,
    `IV.avg_enc`, `IV.mom_enc`); composed with the BP-like Gaussian limit, TP2's master theorem with input G-vars
    (`netsor_bplike_inputs`). -/
-import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.Programs.Initial.BPLike
 import TensorEngine.Proofs.Programs.Initial.Law
 import TensorEngine.Proofs.Programs.NoRank.SquareMom
