@@ -74,11 +74,13 @@ def stream_graph() -> Graph:
     return g
 
 
-def biased_bottleneck() -> Graph:
-    """KDA's fixed-rank bottleneck f_up(f_down(c)) with a zero-init bias on the code (the identity at init)."""
+def biased_bottleneck(zero_init: bool = False) -> Graph:
+    """KDA's fixed-rank bottleneck f_up(f_down(c)) with a bias on the code: random (a persistent per-channel mean,
+    no law derived) or zero (the identity at init)."""
     g = Graph()
-    g, read = _gates(g, lambda g, dims: g.linear(
-        g.bias(g.linear(g.input("c", g.dim("c"), encoding="dense"), g.dim("rank"), "f_down"), "b_code"), dims, "f_up"))
+    g, read = _gates(g, lambda g, dims: g.linear(g.bias(g.linear(g.input("c", g.dim("c"), encoding="dense"),
+                                                                  g.dim("rank"), "f_down"), "b_code",
+                                                         zero_init=zero_init), dims, "f_up"))
     g.loss(read)
     return g
 
@@ -98,9 +100,11 @@ def test_a_gate_reading_a_residual_stream_states_its_pooled_energy():
 
 
 def test_the_pooled_reading_misses_just_outside_the_guard():
-    """Negative control: a zero-init bias on KDA's bottleneck code leaves no law derived (`Bias` has no `channel_law`),
-    so `pooled gate energy` is stated, and the executed scan, whose gate law is the bottleneck's, sits ~3% (4-5 bands)
-    from the pooled reading: the statement is load-bearing."""
+    """Negative control: a random bias on KDA's bottleneck code gives each channel a persistent mean, no law is
+    derived, so `pooled gate energy` is stated, and the executed scan sits outside the pooled reading's band: the
+    statement is load-bearing. A zero-init bias is the identity at init and passes the bottleneck's law."""
+    derived, _, mean, band = _scan(biased_bottleneck(zero_init=True), BASE, {"c": 4.0}, 64)
+    assert abs(mean - derived) < band, ("zero-init bias", mean, derived, band)
     g = biased_bottleneck()
     assert POOLED_GATE_ENERGY in _stated(g)
     derived, pooled, mean, band = _scan(g, BASE, {"c": 4.0}, 64)
