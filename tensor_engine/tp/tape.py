@@ -585,10 +585,9 @@ class Tape:
             entry = self.entries.pop()
             g = entry.out.cotangent()
             self.pending.clear()
-            pulls = [None] * len(entry.inputs)
-            if g is not None and g.top is not None:
-                pulls = self._pull(entry, g)
-            if g is not None and g.top is not None or entry.out.grad_refused:
+            pulled = g is not None and g.top is not None
+            pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
+            if pulled or entry.out.grad_refused:
                 self._pass_on(entry, pulls, touched)
             # every consumer is pulled, so its cotangent is whole: settled after its inputs read its refusals
             if (reached := touched.pop(id(entry.out), None)) is not None:

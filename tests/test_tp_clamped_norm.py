@@ -2,12 +2,18 @@
 on the rows the clamp binds, x / ||x|| on the rest, each exact; and of any normaliser over a fixed statistic
 (`norm._tail_guard`): refused over at most 4 entries, where its gradient's mean square or that mean square's particle
 estimate reads a divergent moment of the input's law near 0."""
+from fractions import Fraction
+from types import SimpleNamespace
+
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import NORMALISER_TAIL
+from tensor_engine.graph import Dim, Reduction
+from tensor_engine.primitives.norm import _outgrows
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.series import Series, Term
 
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
 
@@ -127,3 +133,15 @@ def test_a_growing_clamped_norm_with_a_zero_row_is_clamped():
     out = model.forward(tokens, inputs=inputs)[("nrm", 0)].value
     assert model.refusals == []
     assert all(bool(t.coef.isfinite().all()) and not bool(t.coef[:, 0].any()) for t in out.terms.values())
+
+
+def test_a_clamps_eps_dominated_rows_outgrow_eps_only_where_nonzero_at_a_growing_order():
+    """An l2 clamp over a growing dim (power 1), all three rows eps-dominated at the base shape: a row nonzero at order
+    0 (statistic r^1) outgrows eps; a zero row, or one nonzero only at order -1 (statistic r^-1), stays clamped."""
+    op = SimpleNamespace(attrs={"norm_kind": "l2", "clamp": True, "over": Reduction((Dim("d", Mono.of()),))})
+    lead = torch.tensor([[0.0, 0.0], [0.0, 0.0], [1e-3, 0.0]], dtype=torch.float64)
+    below = torch.tensor([[0.0, 0.0], [1e-3, 0.0], [0.0, 0.0]], dtype=torch.float64)
+    x = Series({Fraction(0): Term(lead, {}), Fraction(-1): Term(below, {})})
+    rows = torch.ones(3, 2, dtype=torch.bool)
+    assert _outgrows(op, x, (3, 2), 1.0, 1, rows)
+    assert not _outgrows(op, x, (3, 2), 1.0, 1, rows & torch.tensor([[True], [True], [False]]))

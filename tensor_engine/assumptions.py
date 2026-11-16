@@ -588,6 +588,7 @@ KAPPA_STEP_EXPANSION = Stated(
     "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Not derived.",
 )
 
+
 def buffer_law(law: str) -> Stated:
     """The joint law a fixed buffer's declared width family is read under (`tp.program`'s particles sample it)."""
     return Stated("joint buffer law", f"assumed joint buffer law: {law}")

@@ -670,7 +670,7 @@ class Norm(Primitive):
         if model.at_init:
             found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, held)
             if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0 \
-                    and _outgrows(op, xs[0].value, xs[0].shape, coef, found[2]):
+                    and _outgrows(op, xs[0].value, xs[0].shape, coef, power, found[2]):
                 model.refuse(f"{name}: {found[0]}")
             elif found is not None:
                 model.degenerate_at_init(name, found[0], found[2])
@@ -775,16 +775,17 @@ def _degenerate(op, x, shape, coef, power, eps, held) -> tuple[str, bool, object
     return "; ".join(found), dominates, None if dominates and order < 0 else cancelled | at_eps & dominates
 
 
-def _outgrows(op, x, shape, coef, rows) -> bool:
-    """Whether a growing statistic's eps-dominated ``rows`` (None: all) outgrow eps in the limit; a clamp's rows zero at
-    every order stay clamped (x / eps = 0, `_clamped_l2`) at every width."""
+def _outgrows(op, x, shape, coef, power, rows) -> bool:
+    """Whether a growing statistic's eps-dominated ``rows`` outgrow eps in the limit: a row nonzero at some decided order
+    e of x whose statistic grows (2 e + l2's power > 0); a clamp's other rows stay clamped (x / eps, `_clamped_l2`)."""
     if not op.attrs.get("clamp"):
         return True
     import torch
     live = torch.zeros((), dtype=torch.bool)
-    for term in x.terms.values():
-        live = live | (_statistic(op, term.coef.double().expand(shape), coef) > 0)
-    return bool((live if rows is None else live & rows).any())
+    for e, term in x.terms.items():
+        if 2 * e + power > 0 and (x.floor is None or e > x.floor.order):
+            live = live | (_statistic(op, term.coef.double().expand(shape), coef) > 0)
+    return bool((live & rows).any())
 
 
 def _reach(op, x, init, shape, coef, power, eps):
@@ -931,8 +932,7 @@ def _share(op, eps: float):
 
 
 def radial_share(op, x, eps):
-    """share = eps / (ms + eps) (a clamp: 1 where it binds, else 0), kept over the normalised dims: x . J^T g =
-    share f(x) . g (J x = share f(x))."""
+    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
     from ..torch_ops import per_group
     reduction = op.attrs["over"]
     dims = reduction.executed(x.dim())
@@ -942,7 +942,7 @@ def radial_share(op, x, eps):
         if kind == "layer":
             a = a - a.mean(axes, keepdim=True)
         ms = a.pow(2).sum(axes, keepdim=True) if kind == "l2" else a.pow(2).mean(axes, keepdim=True)
-        return (ms.sqrt() <= eps).to(a.dtype) if op.attrs.get("clamp") else eps / (ms + eps)
+        return eps / (ms + eps)
     return per_group(x, dims, reduction.split(x.dim()), share)
 
 

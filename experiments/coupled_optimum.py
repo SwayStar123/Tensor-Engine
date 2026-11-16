@@ -497,7 +497,7 @@ def loss_law(cube, grid, widths, slope):
 
 def law_count(law, reps, seed=0, test="fixed", design=RELEASE):
     """The compared-seed count n in [2, COUNT_CAP] at which `gate_rates`' pass rate of ``test`` on ``law`` under
-    ``design`` with one look at n (spending half of each share: `verdicts.drift_levels`) reaches verdicts.POWER (a
+    ``design`` with one look at n (at the level ``design.decide`` gives one look) reaches verdicts.POWER (a
     `coupling_stats.estimate` over ``reps`` draws); None above the cap. A design comparison: the registered gate's looks
     are `verdicts.DRIFT_LOOKS`."""
     return cs.estimate(lambda n: gate_rates(law, reps, seed, test, looks=(n,), design=design)["pass"], verdicts.POWER,
