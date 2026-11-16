@@ -29,7 +29,7 @@ from ..primitives.linear import executes_plain_linear
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
 from .kappa import REPLICAS, _NO_GRADIENT, _class_constant, _uniform_targets, probe, unrun
-from .atoms import Atlas, Role, Undecided
+from .atoms import Atlas, Role, Undecided, fluctuating
 from .law import Law, Num, Recursion
 from .limits import _bilinear
 from .program import LimitModel
@@ -118,7 +118,16 @@ def _replica(limit: LimitModel, batches, data: DataLaw) -> _Probe:
     p = torch.softmax(torch.from_numpy(f0), -1).numpy()
     residual = (p - np.eye(p.shape[-1])[targets.numpy()]) / (step * tokens.shape[1])
     return _Probe(recursion, key, law.axes, p, residual, step, tokens[:step].numpy(), targets[:step].numpy(),
-                  recursion.dropped.get(key) if law.exp is None else law.exp)
+                  _fluctuation(limit, recursion, key, law))
+
+
+def _fluctuation(limit: LimitModel, recursion: Recursion, key: tuple, law) -> Fraction | None:
+    """The logits' order: their law's, or the readout fluctuation's the law dropped below r^0 (`Recursion.dropped`, a
+    plain readout's); None where they are exactly zero (a zero-init readout); r^0 where neither says (not known: as
+    large as it may be)."""
+    if law.exp is not None:
+        return law.exp
+    return recursion.dropped.get(key, Fraction(0) if fluctuating(limit) else None)
 
 
 def _gradient(recursion: Recursion, records: dict, name: str, step: int) -> Gradient:
@@ -360,10 +369,10 @@ class _Atoms:
         if not np.all(probe.p == 1 / probe.p.shape[-1]):
             why = "a sign step at a non-uniform r^0 prediction: its atoms are not decided"
             return _Verdict(why, why)
-        role = Role.of(self.limit.graph, self.limit.layout, h)
-        if not role.readout and role.pooled:
-            return _Verdict(pooled=True, stated=(*stated, MAXIMAL_UPDATE_STEP))
         try:
+            role = Role.of(self.limit, h)
+            if not role.readout and role.pooled:
+                return _Verdict(pooled=True, stated=(*stated, MAXIMAL_UPDATE_STEP))
             kinds = self._atlas(probe).kinds(role)
         except Undecided as e:
             why = f"a sign step whose exact-zero atoms are not decided: {e}"
@@ -397,7 +406,8 @@ class _Atoms:
         if zeros is None:
             raise KernelRefused("a sign step whose gradient's law does not show its exact zeros")
         found = set(np.flatnonzero(zeros).tolist())
-        atoms, classes = self._atlas(probe).batch_atoms(probe.tokens, probe.targets) if verdict.correct else (set(), 0)
+        atoms, classes = self._atlas(probe).batch_atoms(probe.tokens, probe.targets, Role.of(self.limit, h)) \
+            if verdict.correct else (set(), 0)
         if found != atoms or atoms and classes != 1:
             raise KernelRefused(f"the leading gradient is zero on entries {sorted(found)}, the value numbering's atoms "
                                 f"on the step batch are {sorted(atoms)} over {classes} classes: a cancellation it does "

@@ -110,22 +110,25 @@ def test_equal_value_numbers_are_equal_rows_of_the_executed_model(normed, layers
     net = GraphModel(graph, derive_for(graph, ADAM), parameterize(derive_for(graph, ADAM), ADAM),
                      Shape(base, _ratios_of({"width": 4.0}), {})).double()
     logits = net(torch.tensor(atlas.sequences))[0][0].detach().numpy().reshape(-1, 2)
-    cls = atlas.cls.reshape(-1)
+    view = atlas.view(Role.of(_limit(graph, base), "unembed"))
+    cls = view.cls.reshape(-1)
     assert len(set(cls)) < len(cls)        # ties exist
     for i, j in itertools.combinations(range(len(cls)), 2):
         gap = np.abs(logits[i] - logits[j]).max()
         assert gap <= 1e-12 if cls[i] == cls[j] else gap > 1e-6, (i, j, cls[i], cls[j], gap)
-    assert (atlas.limit_only is None) == normed or layers > 1
+    assert (view.limit_only is None) == normed or layers > 1
 
 
 # ----- the batch search against brute force ----------------------------------------------------------------------------
 
-def _brute(atlas: Atlas, readout: bool) -> tuple[bool, bool]:
+def _brute(atlas: Atlas, role: Role) -> tuple[bool, bool]:
     """(some batch makes an atom, one over two or more classes) by every multiset of sequences and every labelling:
-    sum_i (1/K - [y_i = k]) sig_i == 0 exactly for some k (readout) or every k (hidden)."""
-    k_, found, spread = atlas.classes, False, False
+    sum_i (1/K - [y_i = k]) sig_i == 0 exactly for some k (readout) or every k (hidden), sig_i the group's Jacobian
+    rows (`Atlas.view`)."""
+    k_, found, spread, readout = atlas.classes, False, False, role.readout
+    v = atlas.view(role)
     for batch in itertools.combinations_with_replacement(range(len(atlas.sequences)), atlas.batch):
-        rows = [atlas.rows[s][p] for s in batch for p in range(atlas.rows.shape[1]) if atlas.rows[s][p]]
+        rows = [v.sigs[c] for s in batch for c in v.cls[s] if c >= 0]
         for labels in itertools.product(range(k_), repeat=len(rows)):
             zero = [not combine(*((Fraction(1, k_) - (y == k), s) for s, y in zip(rows, labels))) for k in range(k_)]
             if rows and (any(zero) if readout else all(zero)):
@@ -144,10 +147,10 @@ def test_the_batch_search_matches_brute_force(fn, vocab, classes, batch, seq_len
     base = {"in": vocab, "hidden": WIDTH, "out": classes}
     limit = _limit(graph, base)
     atlas = Atlas(limit, DataLaw(targets=(1 / classes,) * classes), batch, seq_len, classes, frozenset())
-    readout = atlas.kinds(Role.of(limit.graph, limit.layout, "W_out"))
-    hidden = atlas.kinds(Role(readout=False, pooled=False, one_hot=False))
-    assert (readout.readout, readout.spread) == _brute(atlas, True)
-    assert hidden.whole == _brute(atlas, False)[0]
+    out, inner = Role.of(limit, "W_out"), Role.of(limit, "W_in")
+    readout, hidden = atlas.kinds(out), atlas.kinds(inner)
+    assert (readout.readout, readout.spread) == _brute(atlas, out)
+    assert hidden.whole == _brute(atlas, inner)[0]
 
 
 # ----- the kernel's and the particle estimator's verdicts --------------------------------------------------------------
@@ -266,9 +269,69 @@ def test_a_relu_readout_stratum_is_refused_not_passed():
     graph, base = _mlp("relu", bias=True), {"in": 2, "hidden": WIDTH, "out": 2}
     limit = _limit(graph, base)
     atlas = Atlas(limit, DataLaw(tokens=(0.5, 0.5), targets=(0.6, 0.4)), 3, 1, 2, frozenset())
-    assert atlas.kinds(Role.of(limit.graph, limit.layout, "W_out")).readout and not atlas._search()
+    role = Role.of(limit, "W_out")
+    assert atlas.kinds(role).readout and not atlas._search(atlas.view(role))
     d = derive_for(graph, ADAM)
     for labels, refused in (([0, 1, 0], True), ([0, 0, 1], False)):
         sign = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0, base_eps=None)
         issues = sign.train(torch.tensor([[0, 0, 1]]), torch.tensor([labels]), 1).issues
-        assert any(i.startswith("W_out__0") and "kink stratum" in i for i in issues) == refused, issues
+        assert any(i.startswith("W_out__0") and "a stratum's rows cancel" in i for i in issues) == refused, issues
+
+
+def _sign_issues(graph: Graph, base: dict, tokens, labels) -> list[str]:
+    """`LimitModel` issues of one pure sign step (no eps) on the batch ``tokens`` with targets ``labels``."""
+    d = derive_for(graph, ADAM)
+    sign = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0, base_eps=None)
+    return sign.train(torch.tensor(tokens), torch.tensor(labels), 1).issues
+
+
+def test_a_map_after_the_readout_refuses_the_sign_atoms():
+    """Logits = a zero-init bias on the readout's output (the known example otherwise): the readout's fluctuation and
+    role are not read through it, so every sign step refuses (its atoms undecided) instead of deriving the leading
+    model's b."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.bias(g.linear(g.linear(g.input("x", d_in), n, "W_in"), d_out, "W_out"), "c"))
+    model = _sign_model(g, KNOWN)
+    probe = dict(betas=DEFAULT_BETAS, batch=2, seq_len=1, data=DataLaw(tokens=(1.0,), targets=(0.7, 0.3)))
+    (found,) = first_steps(model, ADAM, **probe, replicas=2, seed=1, groups={"W_out"}).values()
+    assert isinstance(found, Undetermined) and "not a plain linear readout" in found.reason, found
+    exact = first_order_gains(model, ADAM, **probe, replicas=2, groups={"W_out"})["W_out"]
+    assert isinstance(exact, Undetermined) and "not a plain linear readout" in exact.reason, exact
+
+
+def test_a_hidden_tie_is_read_off_its_jacobian_rows():
+    """x = tanh(W_in e) + P pos: two positions of one token give distinct readout inputs, yet W_in's Jacobian rows
+    (the part reading W_in) are equal, so labels (0, 1) cancel its leading gradient (a whole-group tie): refused, and
+    found over the data law; W_out (distinct rows) is not tied there. Labels (0, 0): no refusal."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.add(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0"),
+              g.linear(g.input("pos", g.dim("ctx"), encoding="position_index"), n, "P"), "sum")
+    g.loss(g.linear(x, d_out, "W_out"))
+    base = {"in": 1, "ctx": 2, "hidden": WIDTH, "out": 2}
+    tied = _sign_issues(g, base, [[0, 0]], [[0, 1]])
+    assert any(i.startswith("W_in__0") and "its rows cancel" in i for i in tied), tied
+    assert not any(i.startswith("W_out__0") for i in tied), tied
+    assert not any(i.startswith("W_in__0") for i in _sign_issues(g, base, [[0, 0]], [[0, 0]]))
+    limit = _limit(g, base)
+    atlas = Atlas(limit, DataLaw(tokens=(1.0,), targets=(0.5, 0.5)), 1, 2, 2, frozenset())
+    assert atlas.kinds(Role.of(limit, "W_in")).whole and not atlas.kinds(Role.of(limit, "W_out")).readout
+
+
+def test_a_kink_stratum_spanning_two_classes_is_refused():
+    """relu(W e) + b (b drawn at init): rows of tokens A and B are distinct classes, but on a unit inactive for both
+    only b remains, which labels (0, 1) cancel: refused on that batch and possible over the data law (kinked atoms
+    beside a shared part); labels (0, 0) cancel on no stratum."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.bias(g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0"), "b", zero_init=False)
+    g.loss(g.linear(h, d_out, "W_out"))
+    base = {"in": 2, "hidden": WIDTH, "out": 2}
+    split = _sign_issues(g, base, [[0, 1]], [[0, 1]])
+    assert any(i.startswith("W_out__0") and "a stratum's rows cancel" in i for i in split), split
+    assert not any(i.startswith("W_out__0") for i in _sign_issues(g, base, [[0, 1]], [[0, 0]]))
+    limit = _limit(g, base)
+    kinds = Atlas(limit, DataLaw(tokens=(0.5, 0.5), targets=(0.5, 0.5)), 1, 2, 2, frozenset()).kinds(
+        Role.of(limit, "W_out"))
+    assert kinds.readout and kinds.spread

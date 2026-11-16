@@ -963,10 +963,11 @@ class LimitModel:
             lead, lower = [c for e, c in side if e == order], [c for e, c in side if e < order]
             if lead and lower and (~rows(lead) & rows(lower)).any():
                 why.append("a gradient factor's coordinate is exactly zero at the leading order, not at a lower one")
-        role = atoms.Role.of(self.graph, self.layout, name)
-        if atoms.fluctuating(self) and not (role.pooled and not role.readout) and self.residual is not None:
+        if atoms.fluctuating(self) and self.residual is not None:
             try:
-                cancel = atoms.batch_cancels(self, self.tokens.numpy(), self.residual.numpy(), self.uniform(), role)
+                role = atoms.Role.of(self, name)
+                cancel = None if role.pooled and not role.readout else atoms.batch_cancels(
+                    self, self.tokens.numpy(), self.residual.numpy(), self.uniform(), role)
             except atoms.Undecided as e:
                 cancel = f"its exact cancellations are not decided: {e}"
             if cancel:

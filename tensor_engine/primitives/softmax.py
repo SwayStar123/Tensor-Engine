@@ -216,8 +216,9 @@ class Softmax(Primitive):
             g = math.gcd(*row.values())
             reduced = tuple(sorted((sig, n // g) for sig, n in row.items()))
             for u in keys:
+                parts = [a for sig in row for a, _ in sig]
                 out[i, t, u] = numbering.constant(Fraction(1, len(keys))) if uniform else combine(
-                    (Fraction(1, g), numbering.unit(("softmax", reduced, s[i, t, u]))))
+                    (Fraction(1, g), numbering.unit(("softmax", reduced, s[i, t, u]), parts=parts)))
         return out
 
     def kernel(self, op, model, xs, layer, name):
