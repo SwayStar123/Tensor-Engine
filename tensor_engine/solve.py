@@ -2888,9 +2888,11 @@ WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.EQUAL)
 
 
 def eps_params(d: Derivation, optimizer) -> list[str]:
-    """The trained parameters whose step has an eps (damping its size or, normalised, only its direction)."""
+    """The trained parameters whose step has an eps (damping its size or, normalised, only its direction): a damping
+    degree (`Transform.below_damping_degree`), read off the transform, not off an eps value (which reads the fans a
+    lookup-only step may refuse ray by ray, `ParamGeometry.read_fan_in`)."""
     return [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
-            and optimizer.eps(r, ONE) is not None]
+            and optimizer.below_damping_degree(r.param, r.geometry) is not None]
 
 
 # premises reading eps against the gradient it damps (float roundoff, exact cancellation): an eps sized below the trained
