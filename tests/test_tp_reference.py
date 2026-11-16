@@ -30,6 +30,7 @@ from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _firs
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.errors import CertificateValidationError, LimitRefusal
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, has_limit_rule, limit_data
+from tests.cached import copied
 from tests.tp_checks import assert_decided
 from tests.tp_models import diluted_tied_head, mlp_zero_readout
 
@@ -837,26 +838,55 @@ def test_a_planted_lr_fault_at_the_mean_zero_order_stays_real_where_the_limit_re
         assert rows[step].kind == "real", rows[step]
 
 
-def _parallel_block_rows(rules=None):
+def _parallel_block(eps_at_training: bool):
+    """parallel_block's Adam derivation; ``eps_at_training``: each eps forced to its training-scale gradient, not the
+    smallest reading of its run (`solve.size_eps`), so a step whose gradient falls below that is damped."""
+    d = derive_for(parallel_block(), ADAM)
+    if eps_at_training:
+        d = copy.copy(d)
+        d.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
+        d.orders_memo = {}
+    return d
+
+
+def _parallel_block_rows(d, rules=None):
     from experiments.tp_reference import generic_bases
-    graph = parallel_block()
-    base, _ = generic_bases(graph)
-    d = derive_for(graph, ADAM)
-    return d, reference_rows(d, base, rules=rules, steps=3, robust=0, virtual=32, sample=128)
+    base, _ = generic_bases(d.graph)
+    return reference_rows(d, base, rules=rules, steps=3, robust=0, virtual=32, sample=128)
+
+
+@copied
+def _clean_parallel_block_rows(eps_at_training: bool):
+    return _parallel_block_rows(_parallel_block(eps_at_training))
 
 
 @pytest.mark.slow
 def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shares():
-    """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent, so
-    the part of the embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k)
-    falls with it. `onset.orders` re-derives the built shares under the reading; with the derivation's steady shares
-    those rows stayed real (docs/research/tp_reference_report.md, pass 2)."""
-    _, rows = _parallel_block_rows()
+    """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent.
+    With each eps at its run's smallest reading, Adam's steps are scale-invariant at every gradient the reading gives:
+    it lowers W_k's and k's gradient alone, exactly the rows it gives nondegeneracy, and no row is real. With eps
+    forced to the training gradient (negative control) the incoherent gradient's step is damped: the part of the
+    embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k) falls with it;
+    `onset.orders` re-derives the built shares under the reading (with the derivation's steady shares those rows
+    stayed real, docs/research/tp_reference_report.md, pass 2), and onset's over-read step 1 (F8) and the state it
+    builds stay real: no derived bound covers a transient row."""
+    d, rows = _parallel_block(False), _clean_parallel_block_rows(False)
+    (part,) = [p for p in common_parts(d) if p.stated == f"{COPY_COMMON_PREFIX}k_rep"]
+    own, zero_mean = orders(d, ADAM), orders(d, ADAM, reading=part.without)
+
+    def lowered(r):
+        quantity, shift = STEP_QUANTITIES[r.quantity]
+        k = r.step - shift
+        return k >= 1 and scalar_exp(zero_mean.at(quantity, r.name, k)) != scalar_exp(own.at(quantity, r.name, k))
+    found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
+    assert set(found) == {(r.quantity, r.name, r.step) for r in rows if r.quantity in STEP_QUANTITIES and lowered(r)}
+    assert found and all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in r.note for r in found.values())
+    assert not [r for r in rows if r.kind == "real"]
+    rows = _clean_parallel_block_rows(True)
     downstream = {("grad", "W_q", 2), ("update", "W_q", 3), ("delta", "k_rope", 3), ("delta", "probs", 3)}
     found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
     assert downstream <= set(found)
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in found[key].note for key in downstream)
-    # onset's over-read step 1 (F8) and the state it builds stay real: no derived bound covers a transient row
     assert {(r.quantity, r.step) for r in rows if r.kind == "real"} == {("delta", 1), ("grad", 1), ("update", 2)}
 
 
@@ -864,13 +894,13 @@ def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shar
 def test_planted_lr_faults_stay_real_downstream_of_a_stated_mean_and_off_it():
     """lr lowered by r^-1/2 on W_q (downstream of k_rep's stated mean) and on W_up (downstream of no stated part): each
     one's update rows are real at every step, though the limit tested the k_rep sums there (the mean-zero reading does
-    not give the planted order); W_q's step-3 update is nondegeneracy without the fault."""
-    d, clean = _parallel_block_rows()
+    not give the planted order). With eps forced to the training gradient, where W_q's step-3 update is nondegeneracy
+    without the fault (`test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shares`)."""
+    d, clean = _parallel_block(True), _clean_parallel_block_rows(True)
     rules = parameterize(d, ADAM)
     planted = {**rules, **{name: replace(rules[name], lr=rules[name].lr + Mono.of(width=Fraction(-1, 2)))
                            for name in ("W_q", "W_up")}}
-    _, rows = _parallel_block_rows(planted)
-    kinds = {(r.quantity, r.name, r.step): r.kind for r in rows}
+    kinds = {(r.quantity, r.name, r.step): r.kind for r in _parallel_block_rows(d, planted)}
     assert {(r.quantity, r.name, r.step): r.kind for r in clean}[("update", "W_q", 3)] == "nondegeneracy"
     assert [kinds[("update", name, step)] for name in ("W_q", "W_up") for step in (1, 2, 3)] == ["real"] * 6
 
