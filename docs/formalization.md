@@ -1868,6 +1868,19 @@ checks each against the shipped path:
 - [ ] `readout_fourth_moment` (P114 (5.1)): not formalised (needs the χ²_K fourth moment and the rotation of a Gaussian
   readout onto the tape's singular directions).
 
+## The kappa estimator's exact steps (`claims/kappa_estimator.py`, `Proofs/KappaEstimator/`; P115, P112, P87)
+Cited by `tp.kernel` / `tp.kappa`, read by none (research area):
+- [x] `limit_readout_class_identities`: r_c^T r_d = [c = d] - 1/K, H0 r_d = r_d / K, C_D = I - 1 1^T / K, and
+  `tp.kernel.row_kernels`' a and b as the row kernel contracted with label equalities (P115 (1)-(2)).
+- [x] `iid_label_integration`: E over i.i.d. labels of those a and b (|pi|^2 - 1/K off the diagonal, 1 - 1/K on it).
+- [x] `class_perm_cancellation`: permutation-fixed vectors are class-constant and orthogonal to every residual; uniform
+  targets average r0 to 0 (`tp.kappa._NO_GRADIENT`; P87 Theorem 2).
+- [x] `ustat_unbiased`: the distinct-particle U-statistic's streaming form and unbiasedness (P115 (25)-(26)); not yet
+  consumed.
+- [x] `ustat_variance`: its degree-2 Hoeffding variance (P115 (27)); not yet consumed.
+- [x] `richardson_step_bound`, `particle_bias_weights`: `tp.kappa._step_bound`'s 3 T / (3 - 4 q) and
+  `_particle_bias`'s weights (lambda_j = (2^j - 6 + 2^(3-j)) / 3, lambda_1 = lambda_2 = 0).
+
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors
