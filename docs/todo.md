@@ -42,13 +42,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
     measured. `tp.kappa` gets it right (eps .3, width 256: a 0.573 vs 0.566 ± 0.047 Adam, 0.0238 vs 0.0223 ± 0.0018
     SGD), so κ ratios no longer read it; the step constants still over-state.
-  - Refused: per-use factors their op does not keep positive (`latent`: tanh, relu, linear gates; `parallel_block`'s
+  - Refused: per-use factors that can cancel (`latent`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
     kv copies, then its contract on value-conditioned keys), a mix's weights under an oblique radial share; at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys
     or values correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several
     signal parts' joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
     coordinates of unequal profile.
   - mHC's latent quadrature converges at about the Monte Carlo rate (52 coordinates; 1024 draws per 3% SE): variance
-    reduction, and a positivity-free bound on the conditioned statistic (an ungated summand), are open.
+    reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), and the two-level Gamma
+    match of a shared source part (gates on norm(embedding + 3): Adam W_post 1.14x) are open.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
   then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4

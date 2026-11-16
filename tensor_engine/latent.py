@@ -27,11 +27,12 @@ from .step_constants import GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Sta
 
 LATENT_QUADRATURE = Stated(
     "latent first-step quadrature",
-    "a normalisation's statistic of per-use factors is read conditioned on their Gaussian sources (`latent`), the "
-    "expectation by randomized quasi-Monte Carlo, its error one standard error across `REPLICAS` scramblings "
-    "(refused above `TOLERANCE`), not a bound; noncancelling factors are read as keeping the conditioned statistic's "
-    "inverse moments finite; a source's across-sequence use correlation is its shared part, the within-sequence excess "
-    "independent; the K uses' energies Gamma-matched (one-hot columns at the draws' mean), errors not bounded")
+    "per-use factors are read conditioned on their Gaussian sources (`latent`): randomized QMC, its error one standard "
+    "error of the scramblings' gains, taken as the pooled gain's (refused above `TOLERANCE`; a 95% interval is 2.36 "
+    "of it), not a bound; noncancelling factors keep the conditioned statistic's inverse moments finite (not proved); "
+    "a source's shared part is its input's across-sequence use correlation; the K uses' energies Gamma-matched at two "
+    "levels (measured 0.2% independent, 3.4% fully shared two-point scales), one-hot columns at the draws' mean (exact "
+    "for single-use columns), neither bounded")
 REPLICAS, POINTS, MAX_POINTS = 8, 32, 256     # scramblings, and the draw pairs of each, doubled up to the most
 TOLERANCE = 0.03            # the largest relative standard error (one SE) of a gain over the latent
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total

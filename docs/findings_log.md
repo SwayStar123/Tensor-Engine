@@ -8,19 +8,24 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Todo O2(a), the route of the entry below. A norm whose statistic carries per-use factors is read conditioned on their
 fixed-size Gaussian sources (`latent`): each composition sets the gate pre-activations to one scrambled-Sobol draw,
 executes the ops on values (sigmoid, Sinkhorn, zero-init bias: `run` and its Jacobian) and composes the rest by the
-rules; gradient laws are mixed over the draws (K uses read independent draws). Error: the standard error across 8
-scramblings, points doubled 32 to 256, refused above 3%.
+rules; gradient laws are mixed over the draws. Error: one standard error across 8 scramblings, points doubled 32 to
+256, refused above 3%.
 - `multi_stream` (blocks=2) and `hyper` derive under Adam and SGD, every gain within budget at 48 seeds (worst Adam
   ratio S_res1 1.19, SGD W_head_pre 0.73 at relative SE 0.17); largest quadrature SE 2.2% (Adam), 2.8% (SGD).
 - Sharpened sigmoid gates (pre-activation x4): W_post 0.96 (SGD) / 1.00 (Adam) of measured, against 0.60 / 0.79 at mean.
 - First pass gave W_res1 0.66: a cotangent's diagonal spread was counted again at each executed op. Carried once, 1.08.
 - Found on the way: a mix's weights read a radial share lost along a shifted read as their own (`Stat.oblique`):
   W_pre 2.6x (SGD) / 1.5x (Adam) on sigmoid copies shifted by -0.5. Now refused.
-- Still refused: factors their op does not keep positive (tanh, relu, linear or shifted gates, kv copies), a
+- Still refused: factors that can cancel (`Primitive.noncancelling`: tanh, relu, linear or shifted gates, kv copies), a
   conservative guard on the conditioned statistic's inverse moments. `parallel_block` refuses there; with the guard off
   its contract refuses (attention on value-conditioned copied keys is not composed).
 - ln_f's gain is the same with or without the latent (0.88 Adam, 0.73 SGD): its miss is not a gate effect.
 - RQMC converges at about the Monte Carlo rate over 52 coordinates (multi_stream SGD W_res1: per-draw CV 1.27).
+- Review break-it: gates reading norm(embedding + 3) share the weight draw on the shift's direction at every use (use
+  correlation 0.90); read as independent draws, Adam's W_post was 1.32x of measured (1.36x at 192 seeds). A source is
+  now a shared part (the input's across-sequence use correlation) plus a per-use part, draws come in pairs sharing it,
+  and each row's per-use energy is Gamma-matched at two levels (the shared part's variance from the pairs): 1.14x at
+  48 seeds, inside budget but over by the two-level Gamma match (a fully shared two-point scale: 3.4%, unit test).
 
 ## 2026-11-15 — mHC's gated norms need a joint law, not the gate law
 

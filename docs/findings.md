@@ -15,7 +15,7 @@ level; shape-reading estimators and a 3-seed blinded pilot fail the double-well 
 A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
 more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
 reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses; per-use gate
-factors kept positive are read conditioned on the gates' latent, RQMC with its standard error ([latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent); [mHC](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law); [log](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
+factors that cannot cancel are read conditioned on the gates' latent (shared and per-use parts), RQMC with its standard error ([latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent); [mHC](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law); [log](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).

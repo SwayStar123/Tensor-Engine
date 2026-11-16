@@ -72,7 +72,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, inherited_atoms, product_stat, scaled, varies
+    from ..step_constants import Stat, _correlation, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
@@ -92,7 +92,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     single = over == 1 and targets == 1
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-               uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
+               uses=Uses(*(_correlation(correlation(a, b), len(parts)) for a, b in zip(vw, vx))),
                along=replace(along, mean=math.copysign(along.mean, scale)),
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))

@@ -601,12 +601,12 @@ def test_a_statistic_of_per_use_factors_outside_the_latent_is_refused(case):
 def test_the_weights_of_a_read_refuse_a_radial_share_lost_along_its_shift(monkeypatch):
     """Executed negative control for the `Stat.oblique` guard: copies of sigmoid values read by a gate, shifted by
     -0.5, normalised: the norm's gradient is orthogonal to the shifted read, not the read; with that share read as the
-    read's own, the gate's gains (conditioned on its latent) are off (W_pre 2.6x SGD, 1.5x Adam)."""
+    read's own, the gate's gains (conditioned on its latent) are off: W_pre 2.5x under SGD (Adam's 1.15x is inside
+    its budget at 48 seeds)."""
     split = step_constants_module.summand_gradient
     monkeypatch.setattr(step_constants_module, "summand_gradient",
                         lambda g, cosine: dataclasses.replace(split(g, cosine), oblique=False))
-    for name in ("sgd", "adam"):
-        assert _misses("shifted_read_negative", name, _predict("shifted_read_negative", name), {"W_pre"}) != []
+    assert _misses("shifted_read_negative", "sgd", _predict("shifted_read_negative", "sgd"), {"W_pre"}) != []
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
