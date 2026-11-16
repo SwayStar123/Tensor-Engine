@@ -22,7 +22,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, holds_keys,
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
                    pairwise_contractions, rescaled, same_axes, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
@@ -56,6 +56,8 @@ class Attend(Primitive):
     builders = ("attend",)
 
     def key_axis(self, op, held):
+        if held[1]:
+            raise ValueError(f"attend of {op.inputs[1].name}: the values have a key axis; they are read at the keys")
         return False            # sums the weights' key axis away
 
     def own_stated(self, op, assumptions=None):
@@ -121,8 +123,6 @@ class Attend(Primitive):
         trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        if holds_keys(v):
-            raise ValueError(f"attend: values {v.name} have a key axis; they are read at the key positions")
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))

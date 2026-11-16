@@ -11,7 +11,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
-                   same_axes)
+                   same_axes, keyless)
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
@@ -45,6 +45,10 @@ class PositionReduce(Primitive):
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
+
+    def key_axis(self, op, held):
+        # reduced axes leave the executed rank unless kept (extent 1) or tabled (`output_layout`)
+        return held[0] and (op.attrs["keepdim"] or op.attrs["operation"] == "table")
 
     def axis_links(self, op):
         return same_axes(op, [0])

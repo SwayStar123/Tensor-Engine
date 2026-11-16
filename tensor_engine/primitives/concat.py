@@ -16,7 +16,7 @@ from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, 
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes,
-                   rescaled, union_restrictions, visible_keys, same_axes)
+                   rescaled, union_restrictions, visible_keys, same_axes, keyless)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -68,6 +68,11 @@ class Concat(Gather, Primitive):
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
         "position axis with several parts carrying signal: needs the joint cross-part-use law and the changed position count"
     )
+
+    def key_axis(self, op, held):
+        if len(set(held)) > 1:
+            raise ValueError(f"concat of {[x.name for x in op.inputs]}: only some parts have a key axis")
+        return held[0]
 
     def axis_links(self, op):
         if op.attrs["along"] == "positions":

@@ -242,6 +242,7 @@ class Tensor:
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
+    keyed: bool = False             # executed with a key axis after its query positions (`Primitive.key_axis`)
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -510,19 +511,23 @@ class Graph:
         from .primitives import of
         from .primitives.base import read_by
 
-        reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
-        if reductions:
-            if not any(op.param is param for op in self.ops):
+        op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
+        try:
+            keyed = of(op).key_axis(op, [x.keyed for x in inputs])
+            reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
+            if reductions:
+                raise DerivationError(
+                    f"{name}: parameter {param.name} follows growing position reduction {', '.join(reductions)}; "
+                    "downstream parameter-gradient position counts are not represented"
+                )
+        except (ValueError, DerivationError):
+            if param is not None and not any(o.param is param for o in self.ops):
                 del self.params[param.name]
-            reduced = ", ".join(reductions)
-            raise DerivationError(
-                f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
-                "downstream parameter-gradient position counts are not represented"
-            )
+            raise
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
+        op.output.keyed = keyed
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
         read_by(op)

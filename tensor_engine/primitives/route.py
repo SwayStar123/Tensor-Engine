@@ -58,7 +58,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, PARAM, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
-                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled, keyless)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -362,6 +362,9 @@ class Route(Primitive):
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "routes each position's token")
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)

@@ -15,7 +15,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
 from ..rulelang import semantics
 from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes,
-                   rescaled, stream_depth_sums, same_axes)
+                   rescaled, stream_depth_sums, same_axes, keyless)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -104,6 +104,9 @@ class HyperResidual(Primitive):
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "updates a residual stream")
 
     def axis_links(self, op):
         # stream (n, *d), mixing (n, n), write (n,), branch (*d)

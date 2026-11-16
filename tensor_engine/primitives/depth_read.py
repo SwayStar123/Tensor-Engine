@@ -45,7 +45,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absen
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes)
+                   product_sum, weight_gradient, same_axes, keyless)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -130,6 +130,9 @@ class DepthRead(Primitive):
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "reads a stream's layers stacked after the positions")
 
     def axis_links(self, op):
         links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims

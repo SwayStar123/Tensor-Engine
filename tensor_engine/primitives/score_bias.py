@@ -13,7 +13,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
-                   param_axes, same_axes, suffix_axes)
+                   param_axes, same_axes, suffix_axes, require_keys)
 from .bias import Bias
 
 
@@ -29,6 +29,10 @@ class ScoreBias(Bias):
     claims = ()                             # its rule set's are Bias's
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
+
+    def key_axis(self, op, held):
+        require_keys(op.inputs[0], "score_bias")      # a table row per (query, key) offset
+        return True
 
     def axis_links(self, op):
         dims = param_axes(op, "out_dims")[1:]           # stored (rows, *dims), dims a suffix of x's
