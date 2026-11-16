@@ -16,11 +16,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Measurable.Limit",
-                                 "TensorEngine.Proofs.Programs.Transpose.Defs",
-                                 "TensorEngine.Proofs.Programs.General.Defs",
-                                 "TensorEngine.Proofs.GaussPi",
-                                 "TensorEngine.Proofs.Limits.Defs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Measurable.Limit",)
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

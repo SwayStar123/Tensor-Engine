@@ -3,7 +3,6 @@
    Y_β(a) = (1 − β/2) a (2aβ)^{β/(2−β)} satisfies a t^β ≤ t²/4 + Y_β(a) (`mul_rpow_le_youngY`, weighted AM–GM with
    weights β/2, 1 − β/2), so |x|^j e^{a|x|^β} ≤ e^{Y_β(a)}|x|^j e^{x²/4} and M_j(a, β) = E|N|^j e^{a|N|^β} is finite
    (`integrable_subquad`). -/
-import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import Mathlib.Probability.Distributions.Gaussian.Real
 

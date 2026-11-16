@@ -7,7 +7,6 @@
    through the standard Gaussian marginals of T (telescoping products, `abs_prod_sub_prod_le`). -/
 import TensorEngine.Proofs.Programs.Measurable.FlowSign
 import Mathlib.Analysis.Calculus.BumpFunction.Convolution
-import Mathlib.Analysis.Calculus.BumpFunction.FiniteDimension
 import Mathlib.MeasureTheory.Function.ContinuousMapDense
 
 open MeasureTheory ProbabilityTheory Real Filter Matrix
