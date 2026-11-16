@@ -17,9 +17,9 @@ from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from . import sweep
 from .arms import TUNED_ROLES
-from .coord import ARCHS, ARMS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, on_gpu
+from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
 from .data import Order
-from .train import digest, next_logged
+from .train import NO_EDITS, digest, next_logged
 
 
 def _log(row):
@@ -294,67 +294,28 @@ def _target_gates(runs):
     )
 
 
-def _seed_curves(runs, arch, arm, compared):
-    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
-    block around its best point (`sweep.finite_block`); the compared seeds' losses there, a diverged run's inf passed
-    through as missing). ValueError (naming the curve) when a width with every compared loss finite has no interior
-    minimum of its seed-mean interpolant (`verdicts.point_optimum`), a known failure that beats missing runs elsewhere;
-    else Pending (the first width's) while runs are missing."""
-    curves, pending = [], []
-    for width in sweep.PROTOCOL["widths"]:
-        name = f"{arch} {arm} W d{width}"
-        rows = [row for row in runs if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == arm
-                and row.get("width") == width]
-        losses = {}
-        for row in rows:
-            if (row["log2_lr"], row["seed"]) in losses:
-                raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
-            losses[row["log2_lr"], row["seed"]] = analyze.measured_loss(row)
-        first = sorted(x for x, seed in losses if seed == 1)
-        registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
-        if not set(registered) <= set(first):
-            pending.append(analyze.Pending(f"{name}: seed 1's grid is incomplete"))
-            continue
-        if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
-            pending.append(analyze.Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run"))
-            continue
-        block = sweep.finite_block(first, [losses[x, 1] for x in first])
-        if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
-            pending.append(analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing))
-            continue
-        table = [[losses[x, seed] for x in block] for seed in compared]
-        try:
-            verdicts.point_optimum(block, table)
-        except ValueError as error:
-            raise ValueError(f"{name}: {error}") from error
-        curves.append((block, table))
-    if pending:
-        raise pending[0]
-    return curves
-
-
 def _arm21(runs, arch, arm):
-    """One arm's gate-2.1 decision as (status, note, `verdicts.optimum_drift`'s record or None): the compared seeds
-    (`sweep.w_compared_seeds`) on each W width's seed-1 block (`_seed_curves`; a compared seed's divergence there is a
-    missing loss, a complete width whose seed-mean interpolant has no interior minimum fails); the Engine's drift slope
-    shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: per-width t and sign argmin reaches and the joint t over
-    widths, a test reading a missing loss by certified signs, exact, PROTOCOL 2.1)."""
-    tau = analyze.drift_tolerance(arch)
-    try:
-        curves = _seed_curves(runs, arch, arm, sweep.w_compared_seeds())
-        found = verdicts.optimum_drift(curves, [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
-    except analyze.Pending as error:
-        return "MISSING", str(error), None
-    except ValueError as error:
-        return "FAIL", f"{arch} {arm}: {error}", None
-    low, high = found["bounds"]
-    slope = "undetermined" if found["slope"] is None else f"{found['slope']:+.3g}"
-    note = f"{arch} {arm}: slope {slope} in [{low:+.3g}, {high:+.3g}]"
-    note += f", τ {tau:.3g}" if arm == "engine" else ""
+    """One arm's gate-2.1 decision as (status, note, its `analyze.drift_walk`): the walk over the registered looks
+    (`verdicts.DRIFT_LOOKS`; per look the compared seeds on each W width's seed-1 block, a compared seed's divergence
+    there a missing loss, a complete width whose seed-mean interpolant has no interior minimum failing); the Engine's
+    drift slope shown within ±τ, SP's below 0 (per-width t and sign argmin reaches and the joint t over widths, a test
+    reading a missing loss by certified signs, exact, PROTOCOL 2.1)."""
+    walk = analyze.drift_walk(runs, arch, arm)
+    looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
+    if walk.status == "MISSING":
+        return "MISSING", f"{walk.reason} ({looks})", walk
+    if walk.found is None:
+        return "FAIL", f"{walk.reason} ({looks})", walk
+    low, high = walk.found["bounds"]
+    slope = "undetermined" if walk.found["slope"] is None else f"{walk.found['slope']:+.3g}"
+    note = f"{arch} {arm}: {looks}, slope {slope} in [{low:+.3g}, {high:+.3g}]"
+    note += f", τ {analyze.drift_tolerance(arch):.3g}" if arm == "engine" else ""
+    curves = analyze.w_curves(runs, arch, arm, verdicts.drift_seeds(walk.look))
     diverged = not all(math.isfinite(loss) for _, table in curves for row in table for loss in row)
     note += " (a compared run diverged: the tests reading its loss use certified signs)" if diverged else ""
+    note += f"; {walk.reason}" if walk.reason else ""
     note += f"; level resting on {GAUSSIAN_DRIFT_SEEDS.name} (`assumptions.GAUSSIAN_DRIFT_SEEDS`)"
-    return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note, found
+    return walk.status, note, walk
 
 
 def _gate21(runs):
@@ -507,8 +468,9 @@ def _stage2(runs, root):
         (
             "2.1 engine optimum fixed",
             "Engine's optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
-            f"2..{sweep.w_compared_seeds()[-1]} on seed 1's grid, bounds on the slope of their expected-loss "
-            "interpolants' argmins (argmin reaches and the joint t, exact; PROTOCOL 2.1)" + gate21_detail,
+            f"2..n + 1 on seed 1's grid at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of "
+            "each share), bounds on the slope of their expected-loss interpolants' argmins (argmin reaches and the joint "
+            "t, exact; PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
@@ -539,15 +501,13 @@ STAGE_VARIANTS = {"2": "small", "3": "medium"}
 
 def _coord_passed(result):
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
-    and gated tensor, and an empty list of the fits whose decay its count found undetectable (each undetermined:
-    PROTOCOL change log 2026-11-11): an incomplete file is a failed run (coord does not rerun over an existing
-    output), not a missing one."""
+    and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
+    one."""
     rows = result.get("criteria", [])
     gated = result.get("gated", {})
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []
-            and result.get("decay_unpowered") == []
             and result.get("conformance_underpowered") == []
             and all(gated.get(arm) for arm in ARMS) and covered >= required
             and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
@@ -555,20 +515,21 @@ def _coord_passed(result):
 
 
 def _coord_result(directory, arch):
-    """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: a pilot
-    that supports no seed count (the chain stops before the gate), a gate result not run at its count file's seeds and
-    widths (a stale gate output that coord skipped over) or not at ``arch``'s registered widths (`coord.WIDTHS`), or
-    one that is not the registered gate on a GPU (PROTOCOL 1a.1 never uses a CPU number)."""
-    path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
-    count = json.loads(count_path.read_text()) if count_path.exists() else None
-    if count is not None and count["seeds"] is None:
-        return {"passed": False, "reason": f"{arch}: the pilot supports no seed count: {'; '.join(count['reasons'])}"}
+    """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: one not
+    run from a committed checkout without uncommitted edits (`train.git_edits` of an empty diff), at ``arch``'s
+    registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), or not the registered gate on a GPU (PROTOCOL 1a.1
+    never uses a CPU number)."""
+    path = directory / f"{arch}.json"
     if not path.exists():
         return None
     result = json.loads(path.read_text())
-    if count is None or (result.get("seeds"), result.get("widths")) != (list(range(1, count["seeds"] + 1)),
-                                                                         count["widths"]):
-        return {"passed": False, "reason": f"{arch}: not run at its count file's seeds and widths"}
+    if result.get("commit") is None or result.get("edits") != NO_EDITS:
+        return {"passed": False, "reason": f"{arch}: run from commit {result.get('commit')} with uncommitted edits "
+                                           f"{result.get('edits')}, not a committed checkout"}
+    schedule = look_schedule(*LOOKS[arch])
+    if result.get("schedule") != schedule:
+        return {"passed": False, "reason": f"{arch}: run at looks {result.get('schedule')}, not its registered "
+                                           f"{schedule}"}
     if result["widths"] != list(WIDTHS[arch]):
         return {"passed": False, "reason": f"{arch}: run at widths {result['widths']}, not its registered "
                                            f"{list(WIDTHS[arch])}"}
@@ -614,23 +575,17 @@ def gate_rows(stage, root, runs, output):
         return [
             (
                 "1a.1 coordinates",
-                "on a GPU at the registered widths and each model's power-rule seed count: measured slopes within "
-                "±0.15 of the engine's derived exponents, one-sided where crossovers along width lower (≤ e + 0.15) "
-                "or raise (≥ e − 0.15) them, with the law they declare fitting the seeds and its leading term "
-                "significantly positive; engine module_conformance within 0.4 on both models; undetermined: "
+                "on a GPU at the registered widths and each model's registered sequential looks: measured slopes "
+                "within ±0.15 of the engine's derived exponents, one-sided where crossovers along width lower "
+                "(≤ e + 0.15) or raise (≥ e − 0.15) them, with the law they declare fitting the seeds, its leading term "
+                "significantly positive and its n^-0.3 decay excluded; engine module_conformance within 0.4 on both "
+                "models; undetermined: "
                 + "; ".join(
                     f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']} ({item['undetermined']})"
                     for row in coords
                     if row is not None
                     for item in row.get("criteria", [])
                     if item.get("undetermined")
-                )
-                + "; decay undetectable (undetermined, fails): "
-                + "; ".join(
-                    f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']} {item['law']} ({item['reason']})"
-                    for row in coords
-                    if row is not None
-                    for item in row.get("decay_unpowered") or []
                 )
                 + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row),
                 coord_status,

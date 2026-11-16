@@ -3,8 +3,19 @@ import TensorEngine.Generated.GateLevel
 open MeasureTheory ProbabilityTheory Matrix
 namespace TensorEngine.GateLevel
 
-theorem drift_level : TensorEngine.drift_level_identity := by
-  intro Ω _ _ W a mstar t s reach bound J hW hreach hjoint ht hs hJ
+/-- `drift_level` at any nonnegative shares (the slope and gap, sign and joint levels). -/
+theorem drift_level_shares {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (W : ℕ) (a mstar : Fin W → ℝ) (t s reach : Ω → Fin W → ℝ) (bound : Ω → ℝ) (J : Set Ω)
+    (sl gp sg jt : ℝ) (hsl : 0 ≤ sl) (hgp : 0 ≤ gp) (hsg : 0 ≤ sg) (hjt : 0 ≤ jt)
+    (hW : 0 < (Finset.univ.filter fun k => a k ≠ 0).card)
+    (hreach : ∀ ω k, min (a k * t ω k) (a k * s ω k) ≤ a k * reach ω k)
+    (hjoint : ∀ ω, (∀ k, a k * mstar k ≤ a k * reach ω k) → ω ∉ J → ∑ k, a k * mstar k ≤ bound ω)
+    (ht : ∀ k, a k ≠ 0 → volume {ω | a k * t ω k < a k * mstar k}
+      ≤ ENNReal.ofReal ((sl + gp) / (Finset.univ.filter fun k => a k ≠ 0).card))
+    (hs : ∀ k, a k ≠ 0 → volume {ω | a k * s ω k < a k * mstar k}
+      ≤ ENNReal.ofReal (sg / (Finset.univ.filter fun k => a k ≠ 0).card))
+    (hJ : volume J ≤ ENNReal.ofReal jt) :
+    volume {ω | bound ω < ∑ k, a k * mstar k} ≤ ENNReal.ofReal (sl + gp + sg + jt) := by
   set F : Finset (Fin W) := Finset.univ.filter fun k => a k ≠ 0 with hF
   have hsub : {ω | bound ω < ∑ k, a k * mstar k} ⊆
       (⋃ k ∈ F, ({ω | a k * t ω k < a k * mstar k} ∪ {ω | a k * s ω k < a k * mstar k})) ∪ J := by
@@ -20,17 +31,22 @@ theorem drift_level : TensorEngine.drift_level_identity := by
   calc volume {ω | bound ω < ∑ k, a k * mstar k}
       ≤ volume (⋃ k ∈ F, ({ω | a k * t ω k < a k * mstar k} ∪ {ω | a k * s ω k < a k * mstar k})) + volume J :=
         (measure_mono hsub).trans (measure_union_le _ _)
-    _ ≤ ∑ k ∈ F, (ENNReal.ofReal ((3 / 500 + 3 / 125 : ℝ) / F.card) + ENNReal.ofReal ((1 / 200 : ℝ) / F.card))
-        + ENNReal.ofReal (3 / 200) := by
+    _ ≤ ∑ k ∈ F, (ENNReal.ofReal ((sl + gp) / F.card) + ENNReal.ofReal (sg / F.card))
+        + ENNReal.ofReal jt := by
         refine add_le_add ((measure_biUnion_finset_le _ _).trans (Finset.sum_le_sum fun k hk => ?_)) hJ
         exact (measure_union_le _ _).trans
           (add_le_add (ht k (by simpa [hF] using hk)) (hs k (by simpa [hF] using hk)))
-    _ = ENNReal.ofReal (3 / 500 + 3 / 125 + 1 / 200 + 3 / 200) := by
+    _ = ENNReal.ofReal (sl + gp + sg + jt) := by
         rw [Finset.sum_const, nsmul_eq_mul, ← ENNReal.ofReal_add (by positivity) (by positivity),
           ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (by positivity),
-          ← ENNReal.ofReal_add (by positivity) (by norm_num)]
+          ← ENNReal.ofReal_add (by positivity) (by positivity)]
         congr 1
         field_simp
+
+theorem drift_level : TensorEngine.drift_level_identity := by
+  intro Ω _ _ W a mstar t s reach bound J hW hreach hjoint ht hs hJ
+  exact drift_level_shares W a mstar t s reach bound J (3 / 500) (3 / 125) (1 / 200) (3 / 200) (by norm_num)
+    (by norm_num) (by norm_num) (by norm_num) hW hreach hjoint ht hs hJ
 
 /-- The uniform probability measure on `Fin 400`. -/
 noncomputable local instance : MeasureSpace (Fin 400) := ⟨(400 : ENNReal)⁻¹ • Measure.count⟩
