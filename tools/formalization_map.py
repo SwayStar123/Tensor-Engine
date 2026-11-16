@@ -631,7 +631,8 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian score moment regime": "conditional regime — lambda <= s_0 and head_dim > 32 s_0 eventually; "
                                     "not checked from exponents or base constants, and not proved by the "
                                     "bounded-score Lean theorem",
-    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
+    "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
+    "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
@@ -801,7 +802,7 @@ ASSUMPTION_DISPOSITIONS = {
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
-    "uniform ids": "conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
+    "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
 }
 

@@ -843,6 +843,18 @@ class Traced:
             group["name"] = original_parameter_name(group["name"])
         return groups
 
+    def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
+        derived factors), at the base init std the trace recorded; one base block, the scale's depth sets the layers."""
+        from . import roles
+        from .torch_model import GraphModel, Shape
+        base = {name: size for name, size in self.base_sizes.items() if name in self.graph.dims}
+        blocks = {stream: 1 for stream in roles.blocks(self.graph)}
+        base_std = {name: value for name, (kind, value) in self.base_init.items() if kind == "normal"}
+        return GraphModel(self.graph, derivation, rules, Shape(base, self.ratios(scale), blocks), base_std,
+                          init_law=init_law).double()
+
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:

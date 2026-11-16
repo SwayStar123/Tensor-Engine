@@ -168,7 +168,8 @@ class Rung(Choice):
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
-          "bounded_radial_share": ("bounded radial share",)}
+          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
+          "spread_attention": ("spread attention",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -1292,11 +1293,21 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
+    "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
+    "is at most the derivation's predicted score mean square in expectation over the init draw (a one-sided bound "
+    "over seeds at the check's level): the scale of the score range 2M that bounds every weight in "
+    "[e^-2M / keys, e^2M / keys] (claims.SOFTMAX_UNIFORM_INIT).",
+    consequence=("softmax_derivative", "softmax_uniform_init", "sink_softmax_normalisation"),
+    special_cases=("softmax_uniform_init",),
+    check="spread_attention")
+# Its remainder, stated beside it by the same ops (`Primitive.stated`; not in `assumes`)
+SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
+    "spread attention beyond the sample",
     "K_eff = 1 / sum_k p_k^2 is Theta(keys) supports only the aggregate reading (weights ~1/keys on average). The "
     "per-entry readings, weights -keys and the softmax derivative v - keys (the softmax and sink_softmax rules), need "
     "every weight in [a/keys, b/keys] with a, b > 0 fixed, i.e. a score range bounded independently of the scaling "
-    "axes; the derivative's lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v| with "
-    "eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings "
+    "axes, at every size and row the init check does not sample; the derivative's lower bound also needs the output "
+    "gradient noncancelling, |v - mean(v) 1| >= eps |v| with eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings "
     "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
     "Training over a growing key count need not preserve it. In P49/P42's setting (one head, iid N(0,1) "
     "initialization, averaged-loss score-rate exponent beta > 0), for ordinary attention on frozen tokens under "
@@ -1305,9 +1316,7 @@ SPREAD_ATTENTION = Stated(
     "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
     "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
     "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
-    consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
-                 "sink_softmax_normalisation"),
-    special_cases=("softmax_uniform_init",))
+    consequence=("softmax_derivative_noncancellation",))
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
@@ -1569,7 +1578,8 @@ UNIFORM_IDS = Stated(
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained")
+    "bounds the safe size from above only for a K that is attained",
+    check="uniform_ids")
 
 
 INDEPENDENT_TOKENS = Stated(
