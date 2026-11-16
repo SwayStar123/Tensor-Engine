@@ -111,7 +111,7 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray, averages,
                          gradient_premises, backward_regimes, broadcast_parameter_means, built_ceilings, capped_share,
-                         coherent_at_init, coherent_averages, coherent_copies_stated, contractions, copy_common, copy_sums,
+                         coherent_at_init, coherent_averages, contractions, copy_common, copy_sums,
                          correlated_operands, damp_propagation,
                          derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          score_readers, share_owners, stated_for, grows)
@@ -6551,25 +6551,26 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
 COPY_COMMON_PREFIX = "common part of copy sum at "
 
 
-def _copy_stated(site: str) -> Stated:
-    """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
-    return Stated(f"{COPY_COMMON_PREFIX}{site}",
-                  "the copies' gradients' mean (exactly zero at init: each is odd in independent per-copy factors) is "
-                  "taken nonzero once a trainable weight on or after their consumers has moved "
-                  "(`provenance.copy_common`), so the sum is read as coherent at the training gradient scale; "
-                  f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}")
+def copy_stated(site: str, bound: str | None = None) -> Stated:
+    """The common part of the copies' gradients a sum over copies read coherent rests on: built by training
+    (`provenance.copy_common`), or, ``bound``, read at init too where neither identical nor mean-zero copies are
+    derived (`provenance.CopySum.bound`)."""
+    read = ("exactly zero at init: each is odd in independent per-copy factors) is taken nonzero once a trainable "
+            "weight on or after their consumers has moved (`provenance.copy_common`), so the sum is read as coherent at "
+            "the training gradient scale" if bound is None else f"{bound}) is read nonzero at either gradient scale")
+    return Stated(f"{COPY_COMMON_PREFIX}{site}", f"the copies' gradients' mean ({read}; necessary, not sufficient: "
+                  f"the mean's size is not derived{UPPER_BOUND_MEAN}")
 
 
 def _copies_stated(graph: Graph, a: Assumptions) -> tuple:
-    """`_copy_stated` for each sum over copies the derivation reads as coherent in training, and
-    `provenance.coherent_copies_stated` for each it reads coherent at init as an upper bound (never silently)."""
+    """`copy_stated` for each sum over copies the derivation reads coherent in training, or at init as a bound."""
     coherent = {t.name for t, _ in a.init_coherent or ()}
-    return tuple(_copy_stated(site) for site in a.copy_common or ()) + tuple(
-        coherent_copies_stated(c) for c in copy_sums(graph) if c.bound and c.site in coherent)
+    return tuple(copy_stated(site) for site in a.copy_common or ()) + tuple(
+        copy_stated(c.site, c.bound) for c in copy_sums(graph) if c.bound and c.site in coherent)
 
 
 def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`_copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
+    """`copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
     its gradient's order changes when that sum alone is read as independent (CLT). One evaluation per such sum; none
     off an unsettled derivation, and every trained parameter where that reading does not settle (`Unsettled`) or
     outgrows the scale cap (its message an issue of ``d``)."""
@@ -6584,11 +6585,11 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
             unread, without = not evaluated.settled, evaluated.params
         except ScaleTooComplex as error:
             unread, without = True, d.params
-            d.issues.append(f"{_copy_stated(site).name}: the reading without it was refused ({error}): stated for "
+            d.issues.append(f"{copy_stated(site).name}: the reading without it was refused ({error}): stated for "
                             "every trained parameter")
         for name in sorted(n for n, r in d.params.items()
                            if n in without and (unread or without[n].grad != r.grad)):
-            result[name] = result.get(name, ()) + (_copy_stated(site),)
+            result[name] = result.get(name, ()) + (copy_stated(site),)
     return result
 
 
