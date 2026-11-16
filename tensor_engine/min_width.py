@@ -20,6 +20,7 @@ from .claims import (FIRST_LAYER_RATE, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_
                      USED_ONCE_INIT_RATE)
 from .claims.coefficient_certificates import claim_enclosure, theta, upper_sqrt
 from .constants import act_moment, act_rms
+from .errors import DerivationError
 from .exponents import ONE
 from .netsor import Combine, Identity, MatMul, Nonlin, Outside, Step, instructions, program
 from .graph import DENSE
@@ -432,7 +433,7 @@ def _analyse(model, steps: list[Step], tensor, stated, predict) -> _Chain | Unde
     homogeneous = phi is not None and phi.homogeneity is not None and not silent[-1]
     try:
         gain, fourth = _homogeneous_moments(phi) if homogeneous else (None, None)
-    except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+    except (DerivationError, ValueError, OverflowError, FloatingPointError, MemoryError) as error:
         return Undetermined(f"the homogeneous moments cannot be evaluated: {error}")
     lipschitz, phi0 = (phi.lipschitz, _spread(phi.phi0)) if phi else (Fraction(0), (Fraction(0), Fraction(0)))
     return _Chain(tensor.name, _names(dims), kernels, _spread(sigma), lipschitz, phi0, gain, fourth,
@@ -493,7 +494,7 @@ def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> li
         try:
             kernel = _limit_kernel(phi, first * math.sqrt(1.0 if v is None else v), sigmas, zero)
             rms = None if all(zero) else predict(() if v is None else ((x.name, v),))
-        except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+        except (DerivationError, ValueError, OverflowError, FloatingPointError, MemoryError) as error:
             return Undetermined(f"the engine's prediction cannot be evaluated at this scale: {error}")
         for (name, _), (low, _), off in zip(names, kernel, zero):
             if not off and low <= 0:
@@ -695,7 +696,7 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
             out = USED_ONCE_INIT_RATE.evaluate(
                 sigma=[s0] + [_spread(abs(sigma))] * (count - 1), lipschitz=[0] + [lip] * (count - 1), weights=weights,
                 moments=lambda k, q: _gaussian_moments(None if k == 0 else phi, q), readouts=[{count - 1: Fraction(1)}])
-        except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+        except (DerivationError, ValueError, OverflowError, FloatingPointError, MemoryError) as error:
             return Undetermined(f"the engine's prediction or the limit constants cannot be evaluated at this scale: "
                                 f"{error}")
         classes.append(_Class(Fraction(values.count(v), len(values)), out.read[0][1], out.mean_square[0],

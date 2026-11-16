@@ -81,7 +81,7 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
     for e, term in value.items():
         candidates.add_term(e, gathered(term.coef), {})
     if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):
-        raise ValueError("max pooling over a non-finite entry has no limit selection")
+        raise LimitRefusal("max pooling over a non-finite entry has no limit selection")
     chosen, ties = topk_mask(candidates, 1, -1, indices.shape, valid)
     position = chosen.to(torch.int64).argmax(-1, keepdim=True)
     orders = sorted(candidates.terms, reverse=True)
@@ -150,7 +150,7 @@ class SpatialPool(Reshape):
         input_shape = reduction_shape(x, name, input_shape)
         reduced = fixed_reduction_dims(x, (2, 3), name, input_shape)
         if any(dim in x.dims for dim in reduced):
-            raise ValueError(f"{name}: spatial_pool feature-axis reduction is not represented in output dimensions")
+            raise DerivationError(f"{name}: spatial_pool feature-axis reduction is not represented in output dimensions")
         if (len(input_shape) != 4 or input_shape[0] != "batch"
                 or factors(input_shape[1]) != x.dims):
             raise ValueError(f"{name}: spatial_pool unverified reduction layout for {x.name}; "

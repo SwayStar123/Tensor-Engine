@@ -180,7 +180,7 @@ class Mix(Primitive):
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the values' dims {values.dims}")
         targets = weights.dims[len(over):]
         if targets and keys is not None:
-            raise ValueError(f"mix {name}: target dims and pair values together are not supported")
+            raise DerivationError(f"mix {name}: target dims and pair values together are not supported")
         copies = {"copy_axis": over[0]} if len(over) == 1 else {}
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),

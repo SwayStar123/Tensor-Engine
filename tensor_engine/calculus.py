@@ -2559,10 +2559,10 @@ class Rotated(Transform):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
         object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank, self.block))
         if self.rank != "auto" and self._flat and (self.decay is not None or self.spread != 0):
-            raise ValueError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank 'one'")
+            raise DerivationError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank 'one'")
         if not (self.left and self.right) and self.rank not in ("one", "auto"):
-            raise ValueError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank 'one', or "
-                             "'auto' read off the graph)")
+            raise DerivationError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank 'one', or "
+                                  "'auto' read off the graph)")
 
     @property
     def spectral(self):

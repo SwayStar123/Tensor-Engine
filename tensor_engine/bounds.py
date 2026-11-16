@@ -20,7 +20,7 @@ from fractions import Fraction
 
 from . import primitives, roles
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
-from .errors import UnsupportedMeasurementError
+from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .rules import Channel, update_gains
 from .sde import Undetermined
@@ -53,10 +53,10 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
     """One bound from two on the same side, their reasons joined; opposite sides, or two different assumptions or
     floors, raise."""
     if a.side != b.side:
-        raise ValueError(f"{key}: bounded on both sides ({a.why}; {b.why})")
+        raise DerivationError(f"{key}: bounded on both sides ({a.why}; {b.why})")
     for field in ("stated", "floor"):
         if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
-            raise ValueError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
+            raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
     return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
                  a.floor if a.floor is not None else b.floor)
 

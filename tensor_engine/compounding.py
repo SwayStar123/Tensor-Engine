@@ -58,7 +58,7 @@ def rise_band(decay, gain, u: Fraction, execution: Execution) -> tuple[Fraction,
     """(lo, hi]: a frozen normal state x rises iff y / x exceeds a threshold in (lo, hi] set by x's position in its
     binade (hi at a power of two). Two-step: gain y > spacing(x) / 2; otherwise gain y - (1 - decay) x > it."""
     if not freezes(decay, u):
-        raise ValueError(f"1 - decay = {1 - Fraction(decay)} exceeds u/2 = {u / 2}: the state is not frozen")
+        raise DerivationError(f"1 - decay = {1 - Fraction(decay)} exceeds u/2 = {u / 2}: the state is not frozen")
     leak = 0 if Execution(execution) is Execution.TWO_STEP else 1 - Fraction(decay)
     return (leak + u / 2) / Fraction(gain), (leak + u) / Fraction(gain)
 
@@ -101,7 +101,7 @@ def ratchet_drift(x: float, variance: float, gain: float, grid: Format) -> float
 def ratchet_path(variances: Sequence[float], decay: float, gain: float, grid: Format) -> list[float]:
     """A frozen two-step state's path from zero under per-step gradient variances (MEAN_FIELD_RATCHET)."""
     if not freezes(decay, grid.unit_roundoff):
-        raise ValueError(f"1 - decay = {1 - decay} exceeds u/2 = {float(grid.unit_roundoff) / 2}: the state is not frozen")
+        raise DerivationError(f"1 - decay = {1 - decay} exceeds u/2 = {float(grid.unit_roundoff) / 2}: the state is not frozen")
     x, path = 0.0, []
     for variance in variances:
         x += ratchet_drift(x, variance, gain, grid)

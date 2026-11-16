@@ -52,7 +52,7 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         if not (torch.isfinite(mapped).all() and torch.isfinite(slopes).all()
                 and torch.allclose(mapped, representative.expand_as(mapped))
                 and torch.allclose(slopes, derivative.expand_as(slopes))):
-            raise ValueError("parameter map must have uniform finite values and derivatives at initialization")
+            raise DerivationError("parameter map must have uniform finite values and derivatives at initialization")
         return float(representative.detach()), float(derivative.detach())
 
 import math

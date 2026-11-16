@@ -853,7 +853,7 @@ def _executed_first(transform, g: np.ndarray, betas) -> np.ndarray:
     bad = ~np.isfinite(u)
     dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
     if np.any(bad & ~dead):
-        raise ValueError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and columns")
+        raise DerivationError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and columns")
     return np.where(bad, 0.0, u)
 
 
@@ -910,7 +910,7 @@ def drawn_action(law: GradientLaw, transform, betas) -> float:
     u = _executed_first(transform, g, betas)
     total = float(np.sum(u ** 2)) * float(np.mean(x ** 2))
     if total <= 0:
-        raise ValueError(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
+        raise DerivationError(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
     return float(np.mean(np.sum((u @ x) ** 2, axis=0))) / total
 
 

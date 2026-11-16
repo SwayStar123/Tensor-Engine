@@ -145,7 +145,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         if not group["sphere"]:
             raise ValueError(f"param group {name!r}: a tangent step needs a manifold (sphere=True)")
         if group["transform"].unit_ball() is None:
-            raise ValueError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
+            raise UnsupportedMeasurementError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
 
     @staticmethod
     def _validate_constraint(group):

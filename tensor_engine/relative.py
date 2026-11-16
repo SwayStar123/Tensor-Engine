@@ -21,7 +21,7 @@ from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wra
 from .exponents import ONE
 from .grades import Formed, Grade, Norm, State
 from .working_precision import working_dtype
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 
 RELATIVE_WEIGHT_SCALE = Stated(
     "relative step weight scale",
@@ -140,7 +140,7 @@ class Relative(Wrapper):
         rms = scaled_l2(weight.to(working_dtype(Formed.FLOAT32, weight.dtype)), mean=True)[1].reshape(())
         if "weight_rms" not in state:
             if rms == 0:
-                raise ValueError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")
+                raise UnsupportedMeasurementError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")
             state["weight_rms"] = rms
         scale = torch.clamp(rms, self.floor * state["weight_rms"], self.ceiling * state["weight_rms"])
         u = self._inner_step(g, state, t, betas, eps, weight)

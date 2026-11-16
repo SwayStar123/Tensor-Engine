@@ -138,7 +138,7 @@ class Concat(Gather, Primitive):
                        and all(i == axis or x.dims[i] == dims[i] for i in range(len(dims)))
                        and x.dims[axis] != dims[axis] for x in xs)]
         if len(axes) != 1:
-            raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
+            raise DerivationError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
         # the joined extent is the parts' sum, whose leading order the axis must carry
         axis, parts = dims[axes[0]], [x.dims[axes[0]].size for x in xs]
         if axis.size != (lead := leading(parts, f"concat {name}")):

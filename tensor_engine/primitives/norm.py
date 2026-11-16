@@ -23,7 +23,7 @@ from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dep
                    Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
                    passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
                    suffix_axes)
-from ..errors import DerivationError
+from ..errors import DerivationError, LimitRefusal
 
 
 def _per_statistic(op, t, reduce):
@@ -509,8 +509,8 @@ class Norm(Primitive):
         lead = xs[0].value.lead
         grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
         if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
-            raise ValueError(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
-                             f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
+            raise LimitRefusal(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
+                               f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx)

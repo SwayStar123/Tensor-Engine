@@ -77,13 +77,13 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]
         if invalid:
             index, beta = invalid[0]
-            raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+            raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
-            raise ValueError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta clocks "
-                             f"on the run's step clock {H}, got {beta_factors}")
+            raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta clocks "
+                                  f"on the run's step clock {H}, got {beta_factors}")
         if on_run_clock and min(betas) < 0.5:      # `adam_horizon_bound` needs c_i h <= 1/2 at this size
-            raise ValueError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
-                             f">= 1/2, got {betas}")
+            raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
+                                  f">= 1/2, got {betas}")
         group["betas"] = betas
         if rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)

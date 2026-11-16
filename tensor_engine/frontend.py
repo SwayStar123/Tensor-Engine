@@ -801,8 +801,8 @@ class Traced:
             param = self.graph.params.get(self.engine_name(name))
             if param is None:
                 if p.requires_grad or self.base_init.get(self.engine_name(name)) != ("const", 0.0):
-                    raise ValueError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
-                                     "so the engine has no rule for it; make the forward read it, or trace it as a frozen zero")
+                    raise FrontendError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
+                                        "so the engine has no rule for it; make the forward read it, or trace it as a frozen zero")
                 continue
             sizes = self._built_sizes(param, storage[param.name], ratios, tuple(p.shape))
             if sizes is None:
@@ -923,12 +923,12 @@ class Traced:
         engine_name = self.engine_name(name)
         graph_param = self.graph.params.get(engine_name)
         if graph_param is not None and graph_param.pretrained:
-            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+            raise FrontendError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
         if engine_name in self.graph.fixed_inits:
-            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+            raise FrontendError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         if graph_param is not None and graph_param.ball is not None:
-            raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
-                             f"{value}: torch would renormalise the scaled temporary, not the stored table")
+            raise FrontendError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
+                                f"{value}: torch would renormalise the scaled temporary, not the stored table")
 
     def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                               ratios: Mapping[str, float]) -> dict[str, float]:
@@ -2033,7 +2033,7 @@ def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, 
         raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
     try:
         return member(names[rest], dict(o for o in options if o[0] in parameters))
-    except ValueError as e:
+    except (ValueError, DerivationError) as e:
         raise FrontendError(f"{node.name}: {e}") from None
 
 
@@ -3396,7 +3396,7 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: reads token ids rolled differently")
             value = self.visit_materialized(n1)
             return self.rolled_lookup(n1, value, *rolled) if rolled else value
-        except (ValueError, DerivationError) as exc:
+        except (ValueError, DerivationError) as exc:    # a builder's input check on a traced model is its refusal
             raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def rotary_position(self, add: str) -> bool:
@@ -3444,7 +3444,7 @@ class _Builder:
             try:
                 ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], runtime_size=None)
                 sample = torch.as_tensor(family.sample(producer, ctx), dtype=torch.float64)
-            except (KeyError, ValueError) as error:
+            except (KeyError, ValueError, FrontendError) as error:
                 raise FrontendError(f"buffer {target!r}: its declared family cannot sample this op ({error!r})") \
                     from error
             buffer = model.get_buffer(target).detach()
@@ -5357,7 +5357,7 @@ class _Builder:
         x = self.traced_layout(n, x, n.args[0], what)
         try:
             output = self.g.scan(x.tensor, n.name, fn, dim)
-        except ValueError as exc:
+        except (ValueError, DerivationError) as exc:
             raise FrontendError(str(exc)) from exc
         return replace(x, tensor=output)
 
@@ -5842,7 +5842,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: softmax over a feature axis that is not executed last is not supported")
         try:
             return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
-        except (ValueError, DerivationError) as error:
+        except DerivationError as error:
             raise FrontendError(f"{n.name} (over axis {dim % len(x.axes)}): {error}") from None
 
     def count(self, n, x: Value, k: int) -> Count:
@@ -6699,7 +6699,7 @@ class _Builder:
             try:
                 output = self.g.position_reduce(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape,
                                               operation=operation)
-            except ValueError as exc:
+            except (ValueError, DerivationError) as exc:
                 raise FrontendError(str(exc)) from exc
         else:
             reduced = tuple(x.axes[d].dim for d in dims)
@@ -7402,7 +7402,7 @@ class _Builder:
         try:
             output = self.g.position_reduce(x.tensor, n.name, (k,), input_shape=x.tensor.layout, operation="table",
                                             table=table.tolist())
-        except ValueError as exc:
+        except (ValueError, DerivationError) as exc:
             raise FrontendError(str(exc)) from exc
         axes = list(x.axes)
         axes[k] = Axis("pos")

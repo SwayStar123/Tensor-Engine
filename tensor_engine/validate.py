@@ -936,7 +936,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 continue
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
         if any(y == 0 for v in seeds for y in v):
-            raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
+            raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1))
         if not math.isfinite(f.slope):
             raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
@@ -1076,7 +1076,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
             out = node.args[0]
             items = list(out) if isinstance(out, (tuple, list)) else [out]
             if not items or not all(isinstance(n, torch.fx.Node) and n.name in self.values for n in items):
-                raise ValueError("the user's module must return a tensor or a sequence of tensors")
+                raise UnsupportedMeasurementError("the user's module must return a tensor or a sequence of tensors")
             self.returned = [n.name for n in items]
             return value
         if isinstance(value, torch.Tensor) and value.is_floating_point():

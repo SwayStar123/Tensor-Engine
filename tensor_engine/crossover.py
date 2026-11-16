@@ -13,6 +13,7 @@ from fractions import Fraction
 from functools import cache
 
 from .assumptions import Stated
+from .errors import DerivationError
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
@@ -368,7 +369,7 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
         return None
     a, b = Fraction(draws.size.get(c.axis)), Fraction(c.dropped) - Fraction(draws.size.get(c.axis))
     if draws.base < 1 or covered.base > draws.base or a + b >= 0:
-        raise ValueError(f"{c}: a coverage needs P >= 1 and q <= 1 at the base and P q shrinking along its axis")
+        raise DerivationError(f"{c}: a coverage needs P >= 1 and q <= 1 at the base and P q shrinking along its axis")
     A, B, P0, Q0 = I.of(a), I.of(b), I.of(draws.base), I.of(Fraction(covered.base) / Fraction(draws.base))
     bound = Decimal(tolerance)
 
