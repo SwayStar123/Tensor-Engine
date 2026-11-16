@@ -66,13 +66,29 @@ def test_the_bottleneck_law_reads_both_maps_fan_ins():
     assert law.params == {"f_down", "f_up"} and law.act is g.tensors["decay"].producer
 
 
-@pytest.mark.parametrize("fan_ins", [(4,), (4, 8), (1, 64, 1024)])
+@pytest.mark.parametrize("fan_ins", [(4,), (4, 8), (1, 64, 1024), (2, 3, 4, 5, 8)])
 def test_the_law_is_a_product_of_independent_chi_squares(fan_ins):
-    """E[S] = 1 and E[S^2] = prod_j (1 + 2 / n_j): the Gauss rule is exact on polynomials of degree 2 per factor."""
+    """E[S] = 1 and E[S^2] = prod_j (1 + 2 / n_j), to the log grid's resolution (the Gauss rule in log S is exact on
+    its discretised law's polynomials, not on S's)."""
     ratio, weight = ChannelLaw(fan_ins=tuple((n,) for n in fan_ins)).scales(lambda dims: dims[0])
     assert float(weight.sum()) == pytest.approx(1, rel=1e-12)
-    assert float(weight @ ratio) == pytest.approx(1, rel=1e-12)
-    assert float(weight @ ratio ** 2) == pytest.approx(math.prod(1 + 2 / n for n in fan_ins), rel=1e-12)
+    assert float(weight @ ratio) == pytest.approx(1, rel=1e-8)
+    assert float(weight @ ratio ** 2) == pytest.approx(math.prod(1 + 2 / n for n in fan_ins), rel=1e-8)
+
+
+@pytest.mark.parametrize("fan_ins", [(8, 4), (2, 3, 4, 5, 8), (1, 1, 2, 2, 3, 4)])
+def test_the_gate_moment_over_many_fan_ins_meets_monte_carlo(fan_ins):
+    """The act's mean square averaged over the law's atoms (`DeltaRule.predict`'s per-channel g) against a sampled
+    product of chi-squares and Gaussians, within 4 standard errors."""
+    import numpy as np
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.constants import act_rms
+    ratio, weight = ChannelLaw(fan_ins=tuple((n,) for n in fan_ins)).scales(lambda dims: dims[0])
+    quadrature = sum(w * act_rms("bounded_decay", SCALE * math.sqrt(r)) ** 2 for r, w in zip(ratio, weight))
+    rng = np.random.default_rng(0)
+    draws = math.prod(rng.chisquare(n, 1_000_000) / n for n in fan_ins)
+    sample = ACTIVATIONS["bounded_decay"].numpy(SCALE * np.sqrt(draws) * rng.standard_normal(len(draws))) ** 2
+    assert abs(quadrature - sample.mean()) < 4 * sample.std() / math.sqrt(len(sample))
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 8])
