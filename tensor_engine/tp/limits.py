@@ -69,6 +69,11 @@ class LimitRule:
         `Hyper`; exponent None: exactly zero. Linear in the held-out rows' gradient (`kernel.Gradient.at`)."""
         raise KernelRefused(f"{type(self).__name__}: no exact first-order gain")
 
+    def kernel_scale(self, gradient, h) -> tuple | None:
+        """(coefficient, exponent) of the step's scalar factor where a is it times the held-out and step gradients'
+        inner product (`_bilinear`: the step is linear in the gradient), else None."""
+        return None
+
     def kernel_jump(self, gradient, h) -> str | None:
         """Why the first step's b is not read off the gradient's leading law (the update jumps where the leading
         gradient entry is zero with positive probability, its lower orders deciding it there), else None."""
@@ -115,10 +120,12 @@ class Linear(LimitRule):
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
         return u.scale(-h.lr.coef * h.mult.coef ** 2, h.lr.exp + 2 * h.mult.exp)
 
+    def kernel_scale(self, gradient, h):
+        """lr mult^2 h_0 (the momentum filter's first tap)."""
+        return h.lr.coef * h.mult.coef ** 2 * h.transform.momentum_filter(h.betas)(0), h.lr.exp + 2 * h.mult.exp
+
     def kernel_gain(self, gradient, h):
-        """lr mult^2 h_0 (the momentum filter's first tap) times the held-out and step gradients' inner product."""
-        lr = h.lr.coef * h.mult.coef ** 2 * h.transform.momentum_filter(h.betas)(0)
-        return _bilinear(gradient, lr, h.lr.exp + 2 * h.mult.exp)
+        return _bilinear(gradient, *self.kernel_scale(gradient, h))
 
 
 class Orthogonal(LimitRule):
@@ -271,10 +278,10 @@ class AdamEntrywise(LimitRule):
         k = len(gradient.factors)
         if not k:
             return None, None
-        order, eps, damp = _regime(gradient, h)
-        scale, exp = h.lr.coef * h.mult.coef, h.lr.exp + h.mult.exp
-        if eps is not None and eps.exp > order:
-            return _bilinear(gradient, scale / eps.coef, exp - eps.exp)
+        linear = self.kernel_scale(gradient, h)
+        if linear is not None:
+            return _bilinear(gradient, *linear)
+        order, _, damp = _regime(gradient, h)
         kinds = [gradient.kind(i) for i in range(k)]
         if kinds.count("gaussian") == 1 and kinds.count("constant") == k - 1:
             value, particles = _closed(gradient, kinds.index("gaussian"), damp)
@@ -286,7 +293,14 @@ class AdamEntrywise(LimitRule):
             raise KernelRefused(f"Adam's first step on gradient factors {kinds} (None: neither Gaussian nor "
                                 "deterministic): E[X psi(Y)] is over a non-Gaussian law of dimension "
                                 f"{gradient.dimension}")
-        return value * scale, exp + order + particles
+        return value * (h.lr.coef * h.mult.coef), h.lr.exp + h.mult.exp + order + particles
+
+    def kernel_scale(self, gradient, h):
+        """eps above the gradient's order: an SGD step of lr / eps."""
+        order, eps, _ = _regime(gradient, h)
+        if eps is None or eps.exp <= order:
+            return None
+        return h.lr.coef * h.mult.coef / eps.coef, h.lr.exp + h.mult.exp - eps.exp
 
     def kernel_jump(self, gradient, h):
         """The sign step (eps below the gradient's order) on entries whose leading gradient Y is zero with positive
@@ -392,7 +406,8 @@ def _explicit(gradient, damp: float) -> tuple:
 def _sign(gradient, damp: float) -> tuple:
     """Two Gaussian factors p, q on independent particles: given q, (X, Y) is Gaussian with C = q^T A q,
     V = q^T B q (A, B from p's covariance), so the sign part is sqrt(2 / pi) E[C V^(-1/2)] (`expectation.sign_gain`;
-    its inputs' errors an estimate, not a bound: relative scalings at their largest relative entry error, by its
+    B's and Pi_q's errors bound its eigenvalues' band, which decides the rank and enters its error; beyond that its
+    inputs' errors are an estimate, not a bound: relative scalings at their largest relative entry error, by its
     homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2)
     E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|), is a model term added to the error."""
     from . import expectation
@@ -400,9 +415,10 @@ def _sign(gradient, damp: float) -> tuple:
     (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
     h, s = np.diag(gradient.held.astype(float)), np.diag(gradient.step.astype(float))
     a_half = h @ pi_p.v @ s
-    a, b = (a_half + a_half.T) / 2, s @ pi_p.v @ s
+    a, b = (a_half + a_half.T) / 2, Num.of(s) @ pi_p @ Num.of(s)
+    b_err = b.e + 2 * len(s) * np.finfo(float).eps * np.abs(s) @ np.abs(pi_p.v) @ np.abs(s)    # its products' rounding
     try:
-        value, error = expectation.sign_gain(a, b, pi_q.v, TOL)
+        value, error = expectation.sign_gain(a, b.v, pi_q.v, b_err, pi_q.e, TOL)
     except KernelRefused as e:
         raise KernelRefused(f"Adam's sign step on two Gaussian gradient factors: {e}") from None
     value *= math.sqrt(2 / math.pi)
@@ -410,7 +426,7 @@ def _sign(gradient, damp: float) -> tuple:
         degree * _relative(x) for degree, x in ((1.0, pi_p), (0.5, pi_p), (0.5, pi_q)))
     if damp:
         second = np.trace(h @ pi_p.v @ h @ pi_q.v)
-        inverse, inverse_error = expectation.inverse_sqrt_mean(b, pi_q.v, TOL)
+        inverse, inverse_error = expectation.inverse_sqrt_mean(b.v, pi_q.v, b_err, pi_q.e, TOL)
         error += math.sqrt(max(second, 0.0) * 4 * damp * (inverse + inverse_error) / math.sqrt(2 * math.pi))
     return Num.of(value * base_p * base_q, error * base_p * base_q), 2
 

@@ -13,7 +13,7 @@ integral's own, and its inputs' propagated to first order (Price's theorem; `KER
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from fractions import Fraction
 from typing import Callable
@@ -269,12 +269,15 @@ class Term:
 class Law:
     """A tensor at init: its tape ``axes``, ``grow`` the growing axis its coordinates are i.i.d. along (None: a
     deterministic tensor), ``sizes`` of its other axes (its rows, in order), its leading exponent ``exp`` in r (None:
-    exactly zero) and the terms of that order's coefficient."""
+    exactly zero) and the terms of that order's coefficient; ``below`` bounds the order of the parts it does not carry
+    that need not be proportional to it (dropped beside a higher order by a sum or a stack, or read as zero by a
+    kernel: a softmax of sub-r^0 scores), carried through every map (None: none)."""
     axes: tuple
     sizes: tuple
     grow: Dim | None
     exp: Fraction | None
     terms: tuple = ()
+    below: Fraction | None = None
 
     @property
     def rows(self) -> int:
@@ -305,24 +308,24 @@ class Law:
         if self.exp is None or c == 0:
             return self.zero()
         return Law(self.axes, self.sizes, self.grow, self.exp + exp,
-                   tuple(Term(t.coef * c, t.factors) for t in self.terms))
+                   tuple(Term(t.coef * c, t.factors) for t in self.terms), _shift(self.below, exp))
 
     def times(self, c: Num, exp: Fraction) -> Law:
         """Times a deterministic per-row coefficient ``c`` at ``exp`` (exactly zero terms dropped)."""
         terms = tuple(u for u in (Term(t.coef * c, t.factors) for t in self.terms) if u.coef.v.any() or u.coef.e.any())
         if self.exp is None or not terms:
             return self.zero()
-        return Law(self.axes, self.sizes, self.grow, self.exp + exp, terms)
+        return Law(self.axes, self.sizes, self.grow, self.exp + exp, terms, _shift(self.below, exp))
 
     def __add__(self, o: Law) -> Law:
         if self.axes != o.axes:
             raise KernelRefused(f"a sum of tensors on axes {self.axes} and {o.axes}")
         grow = self.grow if self.grow is not None else o.grow
         if o.exp is None or self.exp is not None and self.exp > o.exp:
-            return Law(self.axes, self.sizes, grow, self.exp, self.terms)
+            return Law(self.axes, self.sizes, grow, self.exp, self.terms, _top(self.below, o.exp, o.below))
         if self.exp is None or o.exp > self.exp:
-            return Law(o.axes, o.sizes, grow, o.exp, o.terms)
-        return Law(self.axes, self.sizes, grow, self.exp, self.terms + o.terms)
+            return Law(o.axes, o.sizes, grow, o.exp, o.terms, _top(o.below, self.exp, self.below))
+        return Law(self.axes, self.sizes, grow, self.exp, self.terms + o.terms, _top(self.below, o.below))
 
     def __mul__(self, o: Law) -> Law:
         if self.axes != o.axes:
@@ -331,7 +334,8 @@ class Law:
         if self.exp is None or o.exp is None:
             return Law(self.axes, self.sizes, grow, None)
         return Law(self.axes, self.sizes, grow, self.exp + o.exp,
-                   tuple(Term(a.coef * b.coef, a.factors + b.factors) for a in self.terms for b in o.terms))
+                   tuple(Term(a.coef * b.coef, a.factors + b.factors) for a in self.terms for b in o.terms),
+                   _product_below(self, o))
 
     def apply(self, fn: Fn, where: str) -> Law:
         """fn of a Gaussian at r^0 (an exactly zero input: fn(0)); refused for anything else."""
@@ -345,7 +349,8 @@ class Law:
         if self.exp != 0:
             raise KernelRefused(f"{where}: its input is of order r^{self.exp}, not r^0: its expansion in r is not "
                                 "derived here")
-        return Law(self.axes, self.sizes, self.grow, Fraction(0), (Term(Num.of(np.ones(self.rows)), ((fn, g),)),))
+        return Law(self.axes, self.sizes, self.grow, Fraction(0), (Term(Num.of(np.ones(self.rows)), ((fn, g),)),),
+                   self.below)
 
     @cached_property
     def gaussian(self) -> Gauss | None:
@@ -368,11 +373,12 @@ class Law:
         for t in self.terms:
             part = t.factors[0][1].scale(t.coef)
             g = part if g is None else g + part
-        return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)), ((IDENTITY, g),)),))
+        return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)), ((IDENTITY, g),)),),
+                   self.below)
 
     def renamed(self, old, new) -> Law:
         """The axis ``old`` called ``new`` (same rows)."""
-        return Law(tuple(new if a == old else a for a in self.axes), self.sizes, self.grow, self.exp, self.terms)
+        return replace(self, axes=tuple(new if a == old else a for a in self.axes))
 
     def ones(self) -> Law:
         """The constant 1 on this law's rows and particle."""
@@ -389,7 +395,8 @@ class Law:
         family = Family(self.grow, why)
         columns = family.extend(Num.of(np.eye(self.rows)), Num.of(np.zeros((self.rows, 0))))
         return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)),
-                                                                     ((IDENTITY, Gauss.leaf(family, columns)),)),))
+                                                                     ((IDENTITY, Gauss.leaf(family, columns)),)),),
+                   self.below)
 
     @property
     def constant_terms(self) -> bool:
@@ -397,7 +404,7 @@ class Law:
 
     def gather(self, index: np.ndarray, axes: tuple, sizes: tuple, grow) -> Law:
         """Row ``index[i]`` at row i of a tensor on ``axes``."""
-        return Law(tuple(axes), tuple(sizes), grow, self.exp, tuple(t.gather(index) for t in self.terms))
+        return Law(tuple(axes), tuple(sizes), grow, self.exp, tuple(t.gather(index) for t in self.terms), self.below)
 
     @staticmethod
     def stack(laws: list[Law]) -> Law:
@@ -417,7 +424,22 @@ class Law:
                 full = np.concatenate([np.full(x.rows, -1) if v != u else index for v in range(len(laws))])
                 terms.append(Term(Num(coef.reshape(-1), error.reshape(-1)),
                                   tuple((f, _rows_at(g, full)) for f, g in t.factors)))
-        return Law(("use", *first.axes), (len(laws), *first.sizes), first.grow, top, tuple(terms))
+        return Law(("use", *first.axes), (len(laws), *first.sizes), first.grow, top, tuple(terms),
+                   _top(*(x.below for x in live), *(x.exp for x in live if x.exp != top)))
+
+
+def _top(*orders) -> Fraction | None:
+    """The highest of ``orders`` (None: none given)."""
+    return max((o for o in orders if o is not None), default=None)
+
+
+def _shift(order: Fraction | None, by: Fraction | None) -> Fraction | None:
+    return None if order is None or by is None else order + by
+
+
+def _product_below(a: Law, b: Law) -> Fraction | None:
+    """`Law.below` of a b (both nonzero)."""
+    return _top(_shift(a.below, b.exp), _shift(b.below, a.exp), _shift(a.below, b.below))
 
 
 def _rows_at(g: Gauss, index: np.ndarray) -> Gauss:
@@ -683,7 +705,8 @@ class Recursion:
         columns = family.extend(*(Num(np.kron(m.v, eye), np.kron(m.e, eye)) * variance for m in (block, cross)))
         family.sources.append((x, e))
         return Law(tuple(axes), sizes, dim, exp + e / 2, (Term(Num.of(np.ones(len(columns))),
-                                                           ((IDENTITY, Gauss.leaf(family, columns)),)),))
+                                                           ((IDENTITY, Gauss.leaf(family, columns)),)),),
+                   _shift(x.below, exp + e / 2 - x.exp))
 
     def underived(self, axes: tuple, exp: Fraction, why: str) -> Law:
         """A placeholder on ``axes`` at order (at most) r^``exp`` whose law is not derived (``why``): it keeps its order
@@ -751,7 +774,7 @@ class Recursion:
             return law if law.axes == axes else self.zero(axes)
         if law.grow is not None and law.grow not in axes:
             mean = self.expect(law, law.ones(), diagonal=True) * self.limit.layout.base[law.grow.name]
-            law = Law(law.row_axes, law.sizes, None, law.exp + 1, (Term(mean),))
+            law = Law(law.row_axes, law.sizes, None, law.exp + 1, (Term(mean),), _shift(law.below, Fraction(1)))
         out = None
         summed = [a for a in law.row_axes if a not in axes]
         kept = [a for a in law.row_axes if a in axes]
@@ -767,7 +790,7 @@ class Recursion:
 
     def lln(self, law: Law, axes: tuple) -> Law | None:
         """``law`` summed onto ``axes`` (`reduce`: its particle's sum n E at r^(exp + 1)); None where that mean is exactly
-        zero over every row, so its CLT fluctuation, at r^(exp + 1/2), leads; refused within its error bound of zero."""
+        zero over every row (what then leads: `fluctuation`); refused within its error bound of zero."""
         out = self.reduce(law, axes)
         if law.grow is None or law.grow in axes or out.exp is None:
             return out
@@ -778,6 +801,13 @@ class Recursion:
             raise KernelRefused(f"a sum over {law.grow.name} whose mean is within its error bound of zero: whether it "
                                 "or its CLT fluctuation leads is undetermined")
         return None
+
+    @staticmethod
+    def fluctuation(a: Law, b: Law) -> Fraction:
+        """The order of sum over their particle of a b (both nonzero) where its mean is zero (`lln` None): its CLT
+        fluctuation's, r^(e_a + e_b + 1/2), or above it the LLN term of the parts they do not carry (`Law.below`),
+        whose correlation is not derived."""
+        return _top(a.exp + b.exp + Fraction(1, 2), _shift(_product_below(a, b), Fraction(1)))
 
     def split(self, law: Law, axes: tuple, copies: int) -> Law:
         """``law`` with its growing axis split into a growing one and a fixed one of ``copies`` entries (a reshape
@@ -799,7 +829,7 @@ class Recursion:
         k = grid[rows.index(new)]
         terms = tuple(Term(t.coef.map(lambda c: c[old]), tuple((f, self._coarse(g, old, k, regroup)) for f, g in
                                                                t.factors)) for t in law.terms)
-        return Law(tuple(axes), sizes, grow, law.exp, terms)
+        return Law(tuple(axes), sizes, grow, law.exp, terms, law.below)
 
     def _sized(self, fine: Dim, coarse: Dim, copies: int, kind: str) -> None:
         """Refused unless the fine axis's base size is the coarse one's times ``copies`` (the reshape does not run)."""
@@ -868,7 +898,8 @@ class Recursion:
     def _read_fine(self, law: Law, regroup: Regroup, merged: bool) -> Law:
         """``law``'s arguments each read at a fine coordinate (`_fine`)."""
         return Law(law.axes, law.sizes, regroup.fine, law.exp, tuple(
-            Term(t.coef, tuple((f, self._fine(g, regroup, merged)) for f, g in t.factors)) for t in law.terms))
+            Term(t.coef, tuple((f, self._fine(g, regroup, merged)) for f, g in t.factors)) for t in law.terms),
+            law.below)
 
     def repeated(self, law: Law, coarse: Dim, copies: int) -> Law:
         """``law`` (rows already on the fine axis) with each coordinate of ``coarse`` repeated ``copies`` times along
@@ -950,8 +981,19 @@ class Recursion:
         for k in range(copies):
             terms = tuple(Term(t.coef, tuple((f, self._coarse(g, rows, np.full(law.rows, k), regroup))
                                              for f, g in t.factors)) for t in law.terms)
-            part = Law(tuple(axes), law.sizes, grow, law.exp, terms)
+            part = Law(tuple(axes), law.sizes, grow, law.exp, terms, law.below)
             out = part if out is None else out + part
+        return out
+
+    @staticmethod
+    def slots(*grads: Callable[[], Law | None]) -> list:
+        """Each input slot's gradient from its own thunk, a refusal kept to its slot."""
+        out = []
+        for grad in grads:
+            try:
+                out.append(grad())
+            except KernelRefused as e:
+                out.append(e)
         return out
 
     def record(self, op, layer: int, factors: list[tuple[Law, tuple]] | KernelRefused) -> None:
@@ -1017,9 +1059,11 @@ class Recursion:
 
     def backward(self, seeds: dict) -> dict[str, list]:
         """Every op's `kernel_backward` in reverse from the gradients' laws ``seeds`` ((tensor, layer) -> `Law`), a
-        refusal propagating to everything its gradient reaches; parameters' gradient factors land in ``records``
-        (returned). Each backward is its own: the families and merges it adds are dropped after it, so a later one
-        starts from the forward's (two backwards' images are never read jointly)."""
+        refusal propagating to everything upstream of its input slot; parameters' gradient factors land in ``records``
+        (returned). A parameter is refused only where its own factors were not formed: its use's gradient or inputs
+        refused, or its op refusing before recording them (one refusing after refuses its input only). Each backward
+        is its own: the families and merges it adds are dropped after it, so a later one starts from the forward's
+        (two backwards' images are never read jointly)."""
         self.records = {}
         families, merges = dict(self.families), len(self._merges)
         grads: dict[tuple, Law | KernelRefused] = dict(seeds)
@@ -1030,12 +1074,13 @@ class Recursion:
             keys = [self.limit._key(x, layer, block) for x in op.inputs]
             xs = [self.values[k] for k in keys]
             refused = g if isinstance(g, KernelRefused) else next((x for x in xs if isinstance(x, KernelRefused)), None)
+            uses = len(self.records.get(op.param.name, ())) if op.param is not None else 0
             try:
                 back = [refused] * len(xs) if refused else of(op).kernel_backward(op, self, xs, g, layer)
             except KernelRefused as e:
-                back = [e] * len(xs)
-            if op.param is not None and isinstance(back[0], KernelRefused):
-                self.record(op, layer, back[0])
+                back, refused = [e] * len(xs), e
+            if op.param is not None and refused and len(self.records.get(op.param.name, ())) == uses:
+                self.record(op, layer, refused)
             for k, gx in zip(keys, back):
                 have = grads.get(k)
                 if gx is None or isinstance(have, KernelRefused):

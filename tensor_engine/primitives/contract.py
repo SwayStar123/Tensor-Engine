@@ -315,10 +315,10 @@ class Contract(Primitive):
         return model.tape.scale(node, f, name)
 
     def kernel(self, op, model, xs, layer, name):
-        """f sum_over a(t) b(u) per (query t, key u): over a growing axis its LLN part n E[a b'] f (`Recursion.lln`), its
-        CLT fluctuation (order f + exp + 1/2) dropped below r^0 where the LLN part is zero, refused at or above it
-        (random or growing scores); over fixed axes of a particle (heads at a fixed head dim) refused. Assumes the
-        operands' sub-leading parts (`Law.__add__` drops them) do not correlate across them above the CLT order."""
+        """f sum_over a(t) b(u) per (query t, key u): over a growing axis its LLN part n E[a b'] f (`Recursion.lln`);
+        where that is zero, what leads instead (`Recursion.fluctuation`: its CLT fluctuation, or the LLN term of a part
+        the operands do not carry) dropped below r^0, refused at or above it (random or growing scores); over fixed axes
+        of a particle (heads at a fixed head dim) refused."""
         a, b = xs
         pairs, axes = _kernel_axes(op, model, name)
         if a.exp is None or b.exp is None:
@@ -336,9 +336,13 @@ class Contract(Primitive):
         s = model.lln(x, axes)
         if s is not None:
             return s.scale(f.coef, f.exp)
-        order = x.exp + Fraction(1, 2) + f.exp
+        order = model.fluctuation(a, b) + f.exp
         if order < 0:
             return model.zero(axes)
+        if order > x.exp + Fraction(1, 2) + f.exp:
+            raise KernelRefused(f"{name}: its LLN part is zero, and its operands' parts below their leading order, at "
+                                f"r^{x.below} in their product, are not carried: their LLN term, of order r^{order}, is "
+                                "not derived")
         raise KernelRefused(f"{name}: its LLN part is zero and its CLT fluctuation is of order r^{order}: "
                             + (f"random scores at r^0, each row's softmax an integral over a jointly Gaussian score "
                                f"vector of dimension the keys it sees (up to {model.positions}): no bounded quadrature"
@@ -350,9 +354,10 @@ class Contract(Primitive):
         pairs, _ = _kernel_axes(op, model, f"{op.output.name}@{layer}")
         f = model.factor(op)
         gp = model.onto(g, pairs)
-        ga = model.reduce(gp * model.paired(b, pairs, "K"), a.axes)
-        gb = model.reduce(gp * model.paired(a, pairs, "P"), ("B", "K", *a.axes[2:])).renamed("K", "P")
-        return [x.merged().scale(f.coef, f.exp) for x in (ga, gb)]
+        return model.slots(
+            lambda: model.reduce(gp * model.paired(b, pairs, "K"), a.axes).merged().scale(f.coef, f.exp),
+            lambda: model.reduce(gp * model.paired(a, pairs, "P"), ("B", "K", *a.axes[2:])).renamed("K", "P")
+            .merged().scale(f.coef, f.exp))
 
 
 def _kernel_axes(op, model, name: str) -> tuple[tuple, tuple]:

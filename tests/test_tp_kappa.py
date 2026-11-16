@@ -538,33 +538,67 @@ def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
 
 
 def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(monkeypatch):
-    """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed): the
-    seeds run at V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of the 2V replicas (not the ratio of
-    the extrapolated means), the error carries |ratio bias|, and the step-expansion and particle-bias assumptions
-    are stated."""
+    """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed, b with
+    a 1/V and a 1/V^2 term): the seeds run at V / 2, V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of
+    the 2V replicas (not the ratio of the extrapolated means), the particle bias is `_particle_bias` of the three
+    widths' kappas and, kappa being quadratic in 1/V, exactly kappa_2V - kappa_inf; the error carries |ratio bias| and
+    |bias|, and the step-expansion and particle-bias assumptions are stated."""
     seen = []
 
     def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
         seen.append((virtual, seed))
-        u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
-        a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
+        u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed), dtype=torch.float64).tolist()
+        a, b, h = 1 + 0.3 * u, 2 + 0.5 * w + 2 / virtual - 8 / virtual ** 2, 0.3
 
         def loss(c):
             return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
         return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0)
     monkeypatch.setattr(kappa, "_run", run)
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
-    assert seen == [(v, s) for v in (8, 16) for s in range(3, 9)]
-    stencils = []
-    for i, h in enumerate((0.3, 0.15)):
-        runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
-        a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
-        b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
-        stencils.append(math.fsum(b) / math.fsum(a))
-    assert math.isclose(found.kappa, (4 * stencils[1] - stencils[0]) / 3)
+    assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
+    kappas = []
+    for v in (4, 8, 16):
+        stencils = []
+        for i, h in enumerate((0.3, 0.15)):
+            runs = [run(None, None, None, None, None, v, s, None, None, None) for s in range(3, 9)]
+            a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
+            b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
+            stencils.append(math.fsum(b) / math.fsum(a))
+        kappas.append((4 * stencils[1] - stencils[0]) / 3)
+    assert math.isclose(found.kappa, kappas[2])
+    assert math.isclose(found.bias, (6 * kappas[1] - kappas[0] - 5 * kappas[2]) / 3)
+    a_sum = math.fsum(1 + 0.3 * torch.rand(2, generator=torch.Generator().manual_seed(s), dtype=torch.float64)[0]
+                      for s in range(3, 9))
+    per_b = (4 / (a_sum - 6 * 3 * 0.15 ** 2) - 1 / (a_sum - 6 * 3 * 0.3 ** 2)) / 3     # kappa's slope in sum(b)
+    assert math.isclose(found.bias, 6 * (2 / 16 - 8 / 16 ** 2) * per_b, rel_tol=1e-9)
     assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
     assert found.ratio_bias != 0 and found.error >= abs(found.ratio_bias) + abs(found.bias)
     assert {KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS} <= set(found.stated)
+
+
+def test_the_three_width_particle_bias_catches_what_the_two_width_difference_under_reports():
+    """kappa_N = 1 + c1 / N + c2 / N^2 + c3 / N^3 read at V / 2, V, 2V (V = 64): `_particle_bias` is the 2V value's
+    bias kappa_2V - 1 up to its stated remainder -c3 / V^3 (here 0 at c3 = 0: exact). The control: with c1 c2 < 0 the
+    two-width |kappa_V - kappa_2V| falls short of the bias, and the three-width estimate does not."""
+    V = 64
+    for c1, c2, c3 in ((40.0, -900.0, 0.0), (40.0, -900.0, 5e3), (3.0, 20.0, -50.0)):
+        k = [1 + c1 / n + c2 / n ** 2 + c3 / n ** 3 for n in (V / 2, V, 2 * V)]
+        assert math.isclose(kappa._particle_bias(k), k[2] - 1 - c3 / V ** 3, rel_tol=1e-9), (c1, c2, c3)
+    k = [1 + 40.0 / n - 900.0 / n ** 2 for n in (V / 2, V, 2 * V)]
+    assert abs(k[1] - k[2]) < 0.9 * abs(k[2] - 1) <= abs(kappa._particle_bias(k)), k
+
+
+@pytest.mark.parametrize("classes, refused", [(32, True), (8, False)])
+def test_a_readout_with_classes_not_far_below_its_particles_is_refused(classes, refused):
+    """The tanh MLP at base hidden 1, so the readout sums N = V / 2 = 32 particles at the smallest width (default V):
+    K = 32 classes make the readout Gram's exact Wishart term (1 + K / N on E b, P77b (40)) no expansion in 1/N, so the
+    hidden group W_h (its b passes through the Gram) refuses for it before running; the control, K = 8 (K / N = 1/4),
+    runs."""
+    base = {**MLP_BASE, "hidden": 1, "out": classes}
+    found = first_steps(_model(mlp(), SGD, base), SGD, **{**PROBE, "data": DataLaw.zipf(classes)}, replicas=2,
+                        groups={"W_h"})["W_h"]
+    reason = found.reason if isinstance(found, Undetermined) else ""
+    assert ("too few particles for the readout Gram: K / N = 1 >= 1 at virtual 32" in reason) == refused, found
 
 
 

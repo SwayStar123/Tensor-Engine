@@ -36,6 +36,9 @@ WIDTH = 256         # the smaller executed width; 4 WIDTH the larger
 SEEDS, BLOCK = 64, 4
 BLOCKS = SEEDS // BLOCK
 Z = float(stats.t.ppf(1 - kappa.TAIL, BLOCKS - 1))
+# the exact a's error, the allowance of every band, at most this share of |a|: its integrals' are at `law.TOL`, Adam's
+# sign gain adds eps's part, relative O(sqrt(eps / |g|)) (`limits._sign`): <= 1e-3 at DEFAULT_EPS (1e-12) for |g| >= 1e-6
+ERROR_SHARE = 1e-3
 
 # name -> (build, optimizer, base shape, the groups the kernel derives (None: all))
 CASES = {**{name: (build, optimizer, MLP_BASE, None) for name, (build, optimizer) in KERNEL_CASES.items()},
@@ -60,6 +63,7 @@ def _case(name: str) -> tuple:
     for h, found in exact.items():
         if not isinstance(found, ExactGain):
             continue
+        assert math.isfinite(found.error) and found.error <= ERROR_SHARE * abs(found.a), (h, found.a, found.error)
         blocks = np.array(found.per_replica).reshape(BLOCKS, BLOCK).mean(axis=1)
         out[h] = (found, _executed_blocks(build, optimizer, h, WIDTH, base) - blocks,
                   _executed_blocks(build, optimizer, h, 4 * WIDTH, base) - blocks)

@@ -211,8 +211,8 @@ class Softmax(Primitive):
 
 
 def _kernel_weights(op, model, s, name: str):
-    """The weights at init as a deterministic `tp.law.Law`, their error from the scores' (|dA| <= 2 A max |ds| per row);
-    refused for random or growing scores."""
+    """The weights at init as a deterministic `tp.law.Law`, their error from the scores' (|dA| <= 2 A max |ds| per row),
+    sub-r^0 scores read as zero (`Law.below`); refused for random or growing scores."""
     import torch
 
     from ..errors import KernelRefused
@@ -227,7 +227,8 @@ def _kernel_weights(op, model, s, name: str):
     scores = s.values() if s.exp == 0 else Num.of(np.zeros(s.sizes))
     a = softmax(torch.from_numpy(scores.v), _mask(op)).numpy()
     error = 2 * a * scores.e.max(axis=2, keepdims=True)
-    return Law(s.axes, s.sizes, None, Fraction(0), (Term(Num(a.reshape(-1), error.reshape(-1))),))
+    return Law(s.axes, s.sizes, None, Fraction(0), (Term(Num(a.reshape(-1), error.reshape(-1))),),
+               s.below if s.exp == 0 else s.exp)
 
 
 def _mask(op) -> str:

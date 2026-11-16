@@ -1056,9 +1056,15 @@ class Primitive:
         """The output's `tp.law.Law` at init from the inputs' (`model`: the `tp.law.Recursion`, over any rows)."""
         raise KernelRefused(f"op {self.kind} {op.output.name}: no kernel map")
 
+    def kernel_statistics(self, op: Op, model, xs: list, layer: int, name: str):
+        """The per-row statistic its `kernel` divides its input by (a `tp.kernel.RowStatistic`), None where it divides
+        by none; ``xs`` the forward's input laws, a refused one a `KernelRefused`."""
+        return None
+
     def kernel_backward(self, op: Op, model, xs: list, g, layer: int) -> list:
-        """Each input's gradient `Law` (None: none flows) from the output's ``g``; a parameter's gradient factors are
-        recorded with `Recursion.record`."""
+        """Each input's gradient `Law` (None: none flows; a `KernelRefused`: refused into that slot alone, see
+        `Recursion.slots`) from the output's ``g``; a parameter's gradient factors are recorded first, with
+        `Recursion.record` (a refusal raised before them refuses the parameter, one raised after only the inputs)."""
         raise KernelRefused(f"op {self.kind} {op.output.name}: no kernel map backward")
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------

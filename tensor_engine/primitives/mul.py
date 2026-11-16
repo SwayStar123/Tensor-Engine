@@ -189,8 +189,9 @@ class Mul(Primitive):
         return model.onto(xs[0], axes) * model.onto(xs[1], axes)
 
     def kernel_backward(self, op, model, xs, g, layer):
-        a, b = (model.onto(x, g.axes) for x in xs)
-        return [model.reduce(g * b, xs[0].axes), model.reduce(g * a, xs[1].axes)]
+        a, b = xs
+        return model.slots(lambda: model.reduce(g * model.onto(b, g.axes), a.axes),
+                           lambda: model.reduce(g * model.onto(a, g.axes), b.axes))
 
 
 def _powers(t, seen=None) -> Counter:

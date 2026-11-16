@@ -158,4 +158,4 @@ class Add(Primitive):
         return model.onto(xs[0], axes) + model.onto(xs[1], axes)
 
     def kernel_backward(self, op, model, xs, g, layer):
-        return [model.reduce(g, x.axes) for x in xs]
+        return model.slots(*(lambda x=x: model.reduce(g, x.axes) for x in xs))

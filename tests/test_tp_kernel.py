@@ -167,12 +167,13 @@ def _zero_into_norm() -> Graph:
 
 
 def test_a_norm_of_an_exactly_zero_input_refuses_the_steps_moving_it():
-    """R1: the steps reaching the norm's input are refused for its zero statistic; the readout reading its zero output
-    does not move the logits."""
+    """R1: the steps reaching the norm's input are refused for its zero statistic; its gain, whose gradient g y is
+    formed apart from the input's, and the readout reading its zero output do not move the logits."""
     found = _refusals(_zero_into_norm(), SGD)
     for h in ("W_in", "Z"):
         assert "ln@0: its mean square is zero at init (its input is exactly zero)" in found[h], found[h]
-    assert "does not move the logits at leading order" in found["W_out"]
+    for h in ("ln", "W_out"):
+        assert "does not move the logits at leading order" in found[h], found[h]
 
 
 def test_a_split_carries_independent_copies_of_the_law():
@@ -263,3 +264,28 @@ def test_what_the_limit_has_no_rule_for_is_undetermined_with_its_reason(graph, o
         assert why.startswith("the limit has no rule for this model: ") and reason in why, (h, why)
     control = first_order_gains(_model(_mlp_growing(1), SGD, MLP_BASE), SGD, **PROBE, replicas=1)
     assert all(isinstance(v, ExactGain) for v in control.values()), control
+
+
+def _fixed_into_hidden(upstream: str) -> Graph:
+    """A fixed tensor read by W_in, made from the input by ``upstream``: "add" (x + x) or "bias" (x + b, b on the input
+    axis)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in)
+    x = g.add(x, x, name="xx") if upstream == "add" else g.bias(x, "b")
+    g.loss(g.linear(g.act(g.linear(x, n, "W_in"), "tanh", name="h"), d_out, "W_out"))
+    return g
+
+
+def test_a_refused_input_gradient_refuses_only_what_is_upstream_of_it():
+    """W_in's gradient into its fixed input is refused (its Z-dot is not derived): W_in's own gradient 2x (x) g is
+    exact and matches the particle estimate; a bias upstream of that input, which reads the refused gradient, is
+    refused with its reason."""
+    model = _model(_fixed_into_hidden("add"), SGD, MLP_BASE)
+    found = first_order_gains(model, SGD, **PROBE, replicas=REPLICAS)
+    assert all(isinstance(v, ExactGain) for v in found.values()), found
+    at_v, at_2v = _particles(model, SGD, "W_in")
+    assert _paired_miss(found["W_in"], at_v, at_2v) <= 0, (found["W_in"].a, at_2v.mean().item())
+    upstream = first_order_gains(_model(_fixed_into_hidden("bias"), SGD, MLP_BASE), SGD, **PROBE, replicas=1)
+    assert "W_in@0: a gradient into a fixed tensor through a Gaussian matrix" in upstream["b"].reason, upstream["b"]
+    assert all(isinstance(upstream[h], ExactGain) for h in ("W_in", "W_out")), upstream
