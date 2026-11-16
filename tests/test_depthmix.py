@@ -289,6 +289,34 @@ def test_the_first_entrys_gradient_is_set_by_the_early_reads():
     assert d.grad["embed"] == d.grad["sum_mlp1"] + L("1/2")
 
 
+def _query_reads() -> Graph:
+    """A narrow depth stack: each block a norm of its read and a linear map, pushed; a final read into the head."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=L(1))
+    stack = g.depth_push(stack, g.linear(g.norm(g.depth_read(stack, "read"), "ln"), d, "W"), "push")
+    g.loss(g.linear(g.depth_read(stack, "read_out"), vocab, "unembed"))
+    return g
+
+
+# Finite-size allowance (`validate.off`) of the queries' gradients: d_model 8, 8-64 blocks, past the crossover at
+# sources ~ features
+QUERY_SIZES = 0.2
+
+
+@pytest.mark.parametrize("axis", ["depth", "width"])
+def test_a_querys_gradient_pairs_each_key_with_its_own_feature(axis):
+    """A key is its source normalised, so g . v_s's own feature pairs with u_s's (g_i v_si^2 / rms): aligned over the n
+    sources at init, it outgrows the independent sum (features x n)^1/2 / n once the sources outnumber the features.
+    Along depth the queries' gradients follow it (master read it independent: L^-1/2 short); along width the independent
+    sum stays the larger (the negative control)."""
+    from tensor_engine.validate import conformance
+    checks = {(c.quantity, c.name): c for c in conformance(
+        _query_reads(), ADAM, axis, ratios=(1, 2, 4, 8), base={"vocab": 16, "d_model": 8}, base_depth={"stack": 8},
+        seeds=16, gradient_scale="init")}
+    assert off([checks[("param", name)] for name in ("read", "read_out")], QUERY_SIZES) == []
+
+
 # ----- the executor against closed forms ------------------------------------------------------------------------------
 
 def test_torch_functions_match_the_closed_forms():
