@@ -9,6 +9,7 @@ import pytest
 from scipy import special, stats
 
 from experiments import sequential, verdicts
+from experiments.demos import plan
 
 REGISTERED = sequential.Looks((8, 16, 24, 40), tuple(Fraction(k, 20) for k in (1, 4, 10, 20)))
 
@@ -136,3 +137,7 @@ def test_sign_counts_are_the_least_counts_the_enumerated_walk_allows(level):
             assert _enumerated(looks, lower)[k] > level * share
     for n in (8, 16, 40):
         assert sequential.Looks((n,), (Fraction(1),)).count(level, n) == verdicts.sign_count(n, level)
+
+
+def test_a_zero_level_never_cuts_at_any_look():
+    assert sequential.t_levels(0.0, plan.SCHEDULE) == (0.0,) * len(plan.LOOKS)

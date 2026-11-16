@@ -122,6 +122,8 @@ def t_levels(level, looks):
     (midpoint error O(h²), so ≈ 3× the error), capped by its marginal level (Bonferroni). The level rests on that charge:
     an approximation of the numerical error, not a certified bound."""
     seeds, spent = looks
+    if level == 0:
+        return (0.0,) * len(seeds)
     levels, total, states = [], 0.0, []
     for k, (n, share) in enumerate(zip(seeds, spent)):
         target = level * float(share)

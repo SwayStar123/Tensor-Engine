@@ -3,7 +3,7 @@
  "seed": 7,
  "inputs": {
   "experiments/verdicts.py": "b0b295870373c65c95c9b24d4626c5423c06ecdb09d4533e1f7920824c849549",
-  "experiments/sequential.py": "2819b427fbeed4887ae1525ef5e20a57e29b44750e0164795a6df89376f70d44",
+  "experiments/sequential.py": "7590b6a73ed1651e3dea6034e4b42c25a0b6cc9c1ed2c716b723917418e012b0",
   "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
   "experiments/coupled_optimum.py": "0b3d32835697d421162e32018fec566ed9586ae20e916ab3087fdc110c819fb5",
   "experiments/demos/plan.py": "2ecdde74930e78fc13f5780c53f832b26c815192bea24dab69ac3dff67038a7a",
