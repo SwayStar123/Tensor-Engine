@@ -1122,7 +1122,7 @@ def criteria(arm, derivation, widths, rms, steps):
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
+              for check in compare(derivation, "width", ratios, data, step=steps,
                                    first_step=ADAM if steps == 1 else None)     # AdamW, as `measure` runs
               } if comparable else {}
     rows = []
