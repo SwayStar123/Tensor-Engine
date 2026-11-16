@@ -45,7 +45,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
   - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
     verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the
-    executed step, W_k matching (predates O2(b): `experiments/breakit_280_259/attend_bias_step.py`); over-gates: a sigmoid → RMS-norm branch, Θ(1) deterministic logits (ALiBi, positional: RMS stands
+    executed step, W_k matching (predates O2(b); probe on branch `cl-breakit-280-259`); over-gates: a sigmoid → RMS-norm branch, Θ(1) deterministic logits (ALiBi, positional: RMS stands
     for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
     zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
     at Θ(1) scores is refused earlier, with no gate branch.
