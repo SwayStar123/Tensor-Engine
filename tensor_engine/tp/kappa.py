@@ -11,7 +11,7 @@ conditioned sample path (separate runs per c draw a changed input's fresh part |
 Central differences at h (`MOVE`) and h/2 give per replica a, b and per stencil kappa_h = mean b / mean a (refused
 unless both means are positive); kappa = (4 kappa_(h/2) - kappa_h) / 3, its delta-method influence combined alike. A
 stencil reaching a rule's nearest singularity in c (`LimitModel.smooth_reach`, the distance ratio rho = |c| / R at 1:
-a normaliser row's complex zero; a kink or top-k crossed on entries the limit does not average,
+a normaliser row's complex zero; a kink crossed on entries the limit does not average,
 `LimitModel.crossing_reach`) or moving the statistic of one degenerate at init (`LimitModel.degenerate_at_init`)
 beyond float64 rounding (`tp.MOVED_TOL`) refuses.
 
@@ -409,8 +409,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
     first seed and shared, `_pilot`) and h / 2, kappa Richardson-extrapolated as there (`_estimate`); refused
-    (LimitRefusal) without a quadratic optimum or a step moving the logits, ValueError under uniform targets with
-    class-constant init logits (`_NO_GRADIENT`)."""
+    (ValueError: the finite network, not the limit) without a quadratic optimum, a step moving the logits, or under
+    uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
     runs, h = [], None
@@ -437,7 +437,13 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         if h is None:
             if _uniform_targets(data) and _class_constant(at(0.0)):
                 raise ValueError(_NO_GRADIENT)
-            h = _pilot(at, _flat(at(0.0)))
+            try:
+                h = _pilot(at, _flat(at(0.0)))
+            except LimitRefusal as e:
+                raise ValueError(str(e)) from None
         runs.append(_Replica(loss(0.0), (), h, [[loss(c), loss(-c)] for c in (h, h / 2)], 0.0))
-    kappa, psi, a, *_ = _estimate(runs)
+    try:
+        kappa, psi, a, *_ = _estimate(runs)
+    except LimitRefusal as e:
+        raise ValueError(str(e)) from None
     return Executed(kappa, _se(psi), a.mean().item(), _se(a))

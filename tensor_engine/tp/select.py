@@ -14,8 +14,8 @@ that matters, each exactly. What it cannot determine is refused (`Trace.refusals
   entries tie, and the callers refuse (`TIED`); such ties are structural, so no measure-zero argument under the init
   law is made.
 One reading remains:
-* the selection is held fixed within a forward pass and has no gradient (the executor detaches it), so a step's change
-  of the selection is whatever re-ranking the next forward pass finds.
+* the selection is held fixed within a forward pass and has no gradient (the executor detaches it). A selector a step
+  moves reads the stepped weight's untracked noise, so its re-ranking is refused (`refuse_untracked`).
 """
 from __future__ import annotations
 

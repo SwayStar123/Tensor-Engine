@@ -16,12 +16,12 @@ BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
 STATED = (CLAMPED_NORM_LAW, NORMALISER_TAIL)
 
 
-def heads_graph(clamp: bool = True, zero_init: bool = False) -> Graph:
+def heads_graph(clamp: bool = True, zero_init: bool = False, gain: bool = False) -> Graph:
     """An L2-normalised projection per head (fixed head dim, growing heads), merged and read out."""
     g = Graph()
     heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (heads, dk), "W_q", zero_init=zero_init)
-    q = g.norm(h, "q", gain=False, over=(dk,), kind="l2", clamp=clamp)
+    q = g.norm(h, "q", gain=gain, over=(dk,), kind="l2", clamp=clamp)
     g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"))
     return g
 
@@ -92,6 +92,16 @@ def test_a_normaliser_over_at_most_four_entries_refuses(dk, clamp):
     model.forward(tokens, inputs=inputs)
     (refused,) = model.values[("q", 0)].grad_refused
     assert refused.startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
+
+
+def test_the_refused_gradient_through_a_normaliser_leaves_its_gain():
+    """Over 4 entries with a gain: W_q's update reads the tail refusal (its gradient crosses the normalisation); the
+    gain's, g times the normalised x, does not."""
+    tokens, targets, inputs = data(positions=4, dense=8)
+    model = limit_model(heads_graph(gain=True), {**BASE, "dk": 4, "hv": 16})
+    model.train(tokens, targets, 1, inputs=inputs)
+    assert [why.split(":")[0] for why in model.params["W_q__0"].refused] == ["q@0"]
+    assert model.params["q__0"].refused == frozenset()
 
 
 def test_a_growing_clamped_norm_with_a_zero_row_refuses():

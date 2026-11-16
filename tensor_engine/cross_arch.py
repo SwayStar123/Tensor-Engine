@@ -38,8 +38,8 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 class SourceMatch:
     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
     ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` the interval
-    the two kappas' error bounds allow (None where undetermined): of the width limit's kappas, with no finite-width
-    term (`FirstStep.error`)."""
+    the two kappas' error bounds allow (None where undetermined), for the width limit only (`FirstStep.error` has no
+    finite-width term)."""
     name: str
     first_step: FirstStep | Undetermined
     exposure: Exposure
