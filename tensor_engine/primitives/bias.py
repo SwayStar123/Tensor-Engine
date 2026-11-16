@@ -5,6 +5,7 @@ from fractions import Fraction
 
 from .. import lineage, provenance, rulelang
 from ..capture import shifted
+from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
@@ -179,7 +180,7 @@ class Bias(Primitive):
         gathered = next((k for k, t in enumerate(to) if t is not None), len(to))
         along = tuple(to[gathered:])
         if None in along:
-            raise ValueError(f"bias {op.output.name!r}: stored axes {stored} added along output axes {to}: the "
+            raise DerivationError(f"bias {op.output.name!r}: stored axes {stored} added along output axes {to}: the "
                              "unlinked ones must lead (gathered rows)")
         bias = lineage.source(op.param.name, op.output.dims, along=along,
                               block=op.attrs.get("param_slice") or lineage.WHOLE, gathered=stored[:gathered])

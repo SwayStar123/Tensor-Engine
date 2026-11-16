@@ -444,7 +444,7 @@ inputs +0.12 ± 0.03 (held-out +0.13 ± 0.03). These establish no agreement; the
 
 P39 (reconciled): under per-matrix ordering (every forward use of W0 before every transposed one) a transposed use has
 E Z² = ρQ + ρ²P, 0 ≤ P ≤ Q, so its mean square is within [1, 1 + ρ] of the CLT size (ρ = fan_out / fan_in); in any
-order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp per P39 (unverified). `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
+order within [(1 − √ρ)₊², (1 + √ρ)²] (P39, unverified; its sharpness claim untested). `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
 nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
 and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
 c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-width mean 1 + ρ − 1/n = 2.998 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
@@ -455,7 +455,7 @@ discharged.
 ## 2026-11-10 — A norm's output gradient at init can have a Theta(1) radial share, not 1 over n
 
 P39: y feeding a fixed set of matrices each used forward before transposed has radial share s ≤ 1 − Π_w (1 + ρ_w)⁻¹,
-sharp (one square consumer 1/2, two 3/4; a cubic loss on A y, whose backward h² is built from the output but has
+attained in the measured examples (one square consumer 1/2, two 3/4; a cubic loss on A y, whose backward h² is built from the output but has
 E[ξ h²] = 0, keeps it ~1/n); the sum bound R/(1 + R) needs every consumer's forward directions independent of every
 consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave u = W^T δ as
 its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495 / 0.746

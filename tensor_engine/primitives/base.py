@@ -1889,13 +1889,13 @@ def linked_slots(op: Op, groups) -> dict:
 
 def attr_axes(prim: "Primitive", op: Op, i: int | None, key: str) -> tuple[int, ...]:
     """The axis linked to each entry of attribute ``key``'s dims, in order (`Primitive.axis_links`): input ``i``'s, or
-    the output's (None)."""
+    the output's (None); empty where no entry is linked (a grouped softmax normalises over a position axis)."""
     linked = linked_slots(op, prim.axis_links(op))
     side = ("out",) if i is None else ("in", i)
     entries = sorted(slot for slot in linked if slot[:2] == ("attr", key))
     axes = [[s[-1] for s in linked[entry] if s[:-1] == side] for entry in entries]
     if not all(axes):
-        raise ValueError(f"{op.output.name}: {' '.join(map(str, side))} has no axis linked to every entry of {key!r}")
+        raise DerivationError(f"{op.output.name}: {' '.join(map(str, side))} has no axis linked to every entry of {key!r}")
     return tuple(a[0] for a in axes)
 
 
