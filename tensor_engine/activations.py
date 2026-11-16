@@ -56,6 +56,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   phi is kinked or not known analytic (checked on the strip by `tests/test_tp_expectation.py`). Analytic and not
   constant, phi and phi' then vanish only on a null set (no ``zero_set``): what Adam's sign step's b reads
   (`tp.limits.AdamEntrywise.kernel_jump`; a kinked phi, vanishing on an interval, has no strip and no kernel law).
+* ``plateau``: phi' (of the real function: float64's saturated tails do not count) is 0 on an interval of positive
+  length, so a gradient through phi is exactly 0 with positive probability under a nondegenerate Gaussian input
+  (`tp.program.LimitModel.zero_gradient`; checked against the executed derivative by `tests/test_tp_expectation.py`).
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 
@@ -281,6 +284,7 @@ class Activation:
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     zero_set: tuple[float, float] | None = None   # an interval (lo, hi) of positive length where phi is exactly 0
     strip: tuple | None = None               # (a, (c0, c1), (d0, d1)): analytic strip and linear bounds of phi, phi'
+    plateau: bool = False                    # phi' = 0 on an interval of positive length (positive Gaussian measure)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
@@ -291,8 +295,11 @@ class Activation:
         if sum(bounds) != 1 or not paired or self.subgaussian_claims is not None and self.on_range is None:
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range with where it reaches a magnitude, or that it is floored")
-        if self.strip is not None and self.zero_set is not None:
-            raise ValueError("an analytic strip excludes a zero set: a non-constant analytic phi vanishes on a null set")
+        if self.strip is not None and (self.zero_set is not None or self.plateau):
+            raise ValueError("an analytic strip excludes a zero set and a plateau: a non-constant analytic phi and phi' "
+                             "vanish on a null set")
+        if self.zero_set is not None and not self.plateau:
+            raise ValueError("an activation exactly 0 on an interval has a plateau there")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)
@@ -383,24 +390,25 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True,
-                       lipschitz=1.0, magnitude=(0.0, 1.0, None), zero_set=(-math.inf, 0.0)),
+                       lipschitz=1.0, magnitude=(0.0, 1.0, None), zero_set=(-math.inf, 0.0), plateau=True),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",), monotone=True,
                         one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True,
                         derivative_at_zero=0.0,
                         breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0),
-                        zero_set=(-math.inf, 0.0)),
+                        zero_set=(-math.inf, 0.0), plateau=True),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
                               derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True,
-                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0), zero_set=(-math.inf, -3.0)),
+                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0), zero_set=(-math.inf, -3.0),
+                              plateau=True),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
                             gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None),
-                            zero_set=(-math.inf, -3.0)),
+                            zero_set=(-math.inf, -3.0), plateau=True),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True,

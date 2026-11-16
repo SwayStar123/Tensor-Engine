@@ -4,8 +4,9 @@ import math
 import mpmath as mp
 import numpy as np
 import pytest
+import torch
 
-from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.errors import KernelRefused
 from tensor_engine.tp.expectation import (damped_derivative_mean, inverse_sqrt_mean, isserlis, sign_gain,
                                           trapezoid)
@@ -37,6 +38,17 @@ def test_strip_bounds_hold(name):
     slack = 1 + 1e-12  # rounding of the complex evaluation
     assert np.all(np.abs(phi(z)) <= (c0 + c1 * np.abs(z)) * slack)
     assert np.all(np.abs(dphi(z)) <= (d0 + d1 * np.abs(z)) * slack)
+
+
+@pytest.mark.parametrize("name", list(ACTIVATIONS))
+def test_plateau_is_declared_iff_the_executed_derivative_vanishes_on_an_interval(name):
+    """`Activation.plateau` against torch's derivative on [-7, 7] (step 1e-3): a run of 100 exact zeros (length 0.1)
+    iff declared. The interval covers every declared plateau and stops short of float64's saturated tails (gelu_tanh's
+    below -7.15), flat in rounding only."""
+    x = torch.linspace(-7, 7, 14001, dtype=torch.float64, requires_grad=True)
+    (dy,) = torch.autograd.grad(resolve(ACTIVATIONS[name].torch)(x).sum(), x)
+    run = torch.nn.functional.max_pool1d((dy == 0).double()[None, None], 100, 1).max().item() == 1.0
+    assert run == ACTIVATIONS[name].plateau
 
 
 def test_isserlis():

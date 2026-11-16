@@ -846,15 +846,28 @@ def _tail_guard(op, model, name) -> None:
     particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
     the tail cut at ||x|| ~ sqrt(eps), and not sampled). The order is derived along the producers (`Orders`), at most
     d; at most 4 or underived, the gradient through the normaliser is refused (`LimitModel.refuse_backward`; its
-    forward value stands), else the density near 0 is stated (`NORMALISER_TAIL`)."""
+    forward value stands), else the density near 0 is stated (`NORMALISER_TAIL`). A step not scale-invariant in the
+    gradient (`Transform.homogeneity`) on a step row equal to a held-out one (`LimitModel.coincident_rows`) moves
+    that row by J(x)^T g itself, ~ ||x||^-1: b reads E ||x||^-4 and its variance E ||x||^-8, so those groups are
+    refused up to order 8."""
+    x = op.inputs[0].name
     entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
     order = Orders(model.ctx).of(op.inputs[0], entries)
     if order is None or order <= 4:
         why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
-        model.refuse_backward(op.output.name, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
+        model.refuse_backward(op.output.name, f"{name}: its input {x}: {why}: the gradient through it "
                               "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated below order 5 and "
                               "not sampled by the particles")
         return
+    hyper = {p: model.hyper[p].transform for p in model.behind(op.output.name)}
+    linear = frozenset(p for p, t in hyper.items()
+                       if t is not None and (t.homogeneity is None or t.homogeneity.gradient != 0))
+    if order <= 8 and linear and model.coincident_rows(x):
+        model.refuse_backward(op.output.name, f"{name}: its input {x}: it vanishes with order {order}: a step not "
+                              f"scale-invariant in the gradient ({', '.join(sorted(linear))}) on a step row equal to a "
+                              "held-out one (shared tokens, positive probability under the data law) moves that row "
+                              "by ~ ||x||^-1: b reads E ||x||^-4 and its variance E ||x||^-8, eps-dominated below "
+                              "order 9 and not sampled by the particles", linear)
     model.rests_on(op.output.name, NORMALISER_TAIL)
 
 

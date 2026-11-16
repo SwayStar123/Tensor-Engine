@@ -24,6 +24,7 @@ from tensor_engine.tp.select import topk_mask, topk_reach
 from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of
 
+from .tp_checks import data
 from .tp_models import mlp_zero_readout
 
 BATCH, SEQ = 8, 4
@@ -564,3 +565,38 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
     assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
     assert found.ratio_bias != 0 and found.error >= abs(found.ratio_bias) + abs(found.bias)
     assert {KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS} <= set(found.stated)
+
+
+
+def _sign_mlp(fn: str, eps: float | None) -> LimitModel:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), fn, name="h0"), d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    return LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, virtual=8, sample=32,
+                      seed=0, base_eps=eps)
+
+
+@pytest.mark.parametrize("fn, eps, refused", [("relu", None, True), ("relu", 1e-8, False), ("tanh", None, False)])
+def test_an_undamped_sign_step_behind_a_plateau_is_refused(fn, eps, refused):
+    """Adam undamped in the limit (no eps) is sign descent: behind relu (`Activation.plateau`) W_in's leading gradient
+    entries are exactly 0 with positive probability, their finite-width sign set by dropped orders (E b moves at O(1)):
+    refused for W_in only. Controls: eps at the gradient's order (continuous at 0), and tanh (no plateau)."""
+    tokens, targets, _ = data(positions=4, vocab=8)
+    issues = _sign_mlp(fn, eps).train(tokens, targets, 1).issues
+    assert issues == (["W_in__0: an undamped sign step on a gradient whose leading-order entries are exactly zero "
+                       "with positive probability (h0@0: relu' is 0 on an interval its Gaussian input reaches): their "
+                       "sign is read from orders the limit drops"] if refused else [])
+
+
+@pytest.mark.parametrize("eps, lower, refused", [(None, 1.0, True), (None, 0.0, False), (1e-8, 1.0, False)])
+def test_an_undamped_sign_step_on_a_zero_leading_entry_with_a_lower_order_is_refused(eps, lower, refused):
+    """`LimitModel._sign_check` on a gradient whose second coordinate is 0 at r^0 and ``lower`` at r^-1/2: refused
+    under sign descent where the lower order is nonzero; controls: a zero lower order, and a damped step."""
+    model = _sign_mlp("tanh", eps)
+    model._sign_check("W_out__0", [[(Fraction(0), torch.tensor([[1.0], [0.0]])),
+                                    (Fraction(-1, 2), torch.tensor([[0.0], [lower]]))]])
+    assert model.issues == (["W_out__0: an undamped sign step on a gradient whose leading-order entries are exactly "
+                             "zero with positive probability (a gradient factor's coordinate is exactly zero at the "
+                             "leading order, not at a lower one): their sign is read from orders the limit drops"]
+                            if refused else [])

@@ -448,8 +448,12 @@ class Act(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r; a kinked one records how far the step takes its input toward a kink
-        (`LimitModel.crossing_reach`)."""
-        x, kinks = xs[0], ACTIVATIONS[op.attrs["fn"]].breakpoints
+        (`LimitModel.crossing_reach`); one with a plateau, that gradients through it vanish with positive probability
+        (`LimitModel.zero_gradient`)."""
+        fn = op.attrs["fn"]
+        x, kinks = xs[0], ACTIVATIONS[fn].breakpoints
+        if ACTIVATIONS[fn].plateau:
+            model.zero_gradient(op.output.name, f"{name}: {fn}' is 0 on an interval its Gaussian input reaches")
         if kinks:
             init = model.init_input(name, x.value)
             if not model.at_init:
