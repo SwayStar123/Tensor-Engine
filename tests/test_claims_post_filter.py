@@ -103,3 +103,18 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
     distances = np.abs(np.subtract.outer(indices, indices))
     stationary = rho(distances)
     np.testing.assert_allclose(filter_gram(filt, start, stop), stationary, rtol=2e-12, atol=1e-15)
+
+
+@pytest.mark.parametrize("beta", [0.5, 0.95])
+def test_the_nesterov_filter_of_the_engine_has_the_claimed_closed_forms(beta):
+    """`Momentum.NESTEROV.filter` is w_0 = 1 + beta, w_j = beta^(j+1): its dc gain, power sum, first moment and
+    amplification squared are `nesterov_filter_constants`' stationary values (rho^2 = 12/7 at 1/2, 156000/4741 at 19/20)."""
+    from tensor_engine.calculus import Momentum
+    filter_ = Momentum.NESTEROV.filter(beta)
+    taps = np.array([filter_(k) for k in range(4000)])
+    assert taps[0] == pytest.approx(1 + beta) and taps[1:5] == pytest.approx(beta ** np.arange(2, 6))
+    assert filter_.dc_gain == pytest.approx(1 / (1 - beta), rel=1e-12)
+    assert filter_.power_sum(2) == pytest.approx((1 + 2 * beta - 2 * beta ** 3) / (1 - beta ** 2), rel=1e-12)
+    assert (np.arange(4000) * taps).sum() == pytest.approx(beta ** 2 / (1 - beta) ** 2, rel=1e-9)
+    rho2 = filter_.dc_gain ** 2 / filter_.power_sum(2)
+    assert rho2 == pytest.approx({0.5: 12 / 7, 0.95: 156000 / 4741}[beta], rel=1e-12)

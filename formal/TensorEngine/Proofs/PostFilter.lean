@@ -4,6 +4,11 @@ import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.MuonBatch.RankCap
 import TensorEngine.Proofs.Capture
 import TensorEngine.Proofs.PostFilter.CoordShift
+import TensorEngine.Proofs.PostFilter.DiagBlock
+import TensorEngine.Proofs.PostFilter.GaussFilter
+import TensorEngine.Proofs.PostFilter.Nesterov
+import TensorEngine.Proofs.PostFilter.Quintic
+import TensorEngine.Proofs.Updates
 import Mathlib.MeasureTheory.Integral.Pi
 
 namespace TensorEngine
@@ -321,5 +326,158 @@ theorem post_filter_muon_susceptibility_trace_identity_holds : post_filter_muon_
     exact div_le_div_of_nonneg_right hle hvpos.le
   · rw [htrace]
     exact div_pos (lt_of_lt_of_le (by positivity) hle) hvpos
+
+/-! ### A linear filter: the susceptibility scales by c / √v at the damping eps / √v -/
+
+theorem linear_filter_susceptibility_identity_holds : linear_filter_susceptibility_identity := by
+  intro m n T steps eps V w heps hV hm hn hv c v ν μ R i j
+  set s := Real.sqrt v with hs
+  have hs0 : 0 < s := Real.sqrt_pos.2 hv
+  have hs2 : s ^ 2 = v := Real.sq_sqrt hv.le
+  have heps' : 0 < eps / s := div_pos heps hs0
+  let E : Fin m → Fin n → ℝ := Pi.single i (Pi.single j 1)
+  let R1 : ℝ → ℝ := fun τ => ∫ g, orthogonalise steps (eps / s) (g + τ • E) i j ∂μ
+  have hF : Continuous fun z : Fin m → Fin n → Fin T → ℝ => fun a b => ∑ t, w t * z a b t := by fun_prop
+  have hlaw : ν.map (fun z a b => ∑ t, w t * z a b t) = μ.map (fun g a b => s * g a b) := by
+    rw [PostFilter.matrix_filter_law, PostFilter.matrix_scale_law, hs2]
+  have hR : ∀ τ, R i j τ = R1 ((c / s) * τ) := by
+    intro τ
+    let H : (Fin m → Fin n → ℝ) → ℝ := fun g => orthogonalise steps eps (g + (c * τ) • E) i j
+    have hH : Continuous H := (continuous_orthogonalise_entry steps heps i j).comp (continuous_id.add continuous_const)
+    have h1 : R i j τ = ∫ z, H (fun a b => ∑ t, w t * z a b t) ∂ν := by
+      refine integral_congr_ae (Filter.Eventually.of_forall fun z => ?_)
+      show orthogonalise steps eps _ i j = orthogonalise steps eps _ i j
+      congr 2
+      funext a b
+      simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, mul_add, Finset.sum_add_distrib, c, E]
+      rw [← Finset.sum_mul]
+      ring
+    have h2 : ∫ z, H (fun a b => ∑ t, w t * z a b t) ∂ν = ∫ g, H g ∂(μ.map (fun g a b => s * g a b)) := by
+      rw [← hlaw, integral_map hF.measurable.aemeasurable hH.aestronglyMeasurable]
+    have hscale : Continuous fun g : Fin m → Fin n → ℝ => fun a b => s * g a b := by fun_prop
+    rw [h1, h2, integral_map hscale.measurable.aemeasurable hH.aestronglyMeasurable]
+    refine integral_congr_ae (Filter.Eventually.of_forall fun g => ?_)
+    have key := post_filter_muon_scale_identity_holds m n steps s (eps / s) (g + ((c / s) * τ) • E) hs0
+    rw [mul_div_cancel₀ _ hs0.ne'] at key
+    have hg : s • (g + ((c / s) * τ) • E) = (fun a b => s * g a b) + (c * τ) • E := by
+      funext a b
+      simp only [Pi.smul_apply, Pi.add_apply, smul_eq_mul, mul_add]
+      field_simp
+    rw [hg] at key
+    show orthogonalise steps eps _ i j = orthogonalise steps (eps / s) _ i j
+    rw [← key]
+  obtain ⟨hent, _⟩ := post_filter_muon_susceptibility_trace_identity_holds m n steps (eps / s) V heps' hV hm hn
+  have hlin : HasDerivAt (fun τ : ℝ => (c / s) * τ) (c / s) 0 := by
+    simpa using (hasDerivAt_id (0 : ℝ)).const_mul (c / s)
+  have hcomp : HasDerivAt R1 ((∫ g, g i j * orthogonalise steps (eps / s) g i j ∂μ) / V) ((c / s) * 0) := by
+    rw [mul_zero]
+    exact hent i j
+  have := hcomp.comp 0 hlin
+  have hfun : R i j = R1 ∘ fun τ : ℝ => (c / s) * τ := funext hR
+  rw [hfun]
+  convert this using 1
+  rw [mul_comm]
+
+/-! ### The quintic's slope and the Frobenius normalisation's diagonal block -/
+
+theorem quintic_deriv_rational_identity_holds : quintic_deriv_rational_identity := by
+  unfold quintic_deriv_rational_identity
+  intro p x Dq
+  exact ⟨fun h hh => PostFilter.hasDerivAt_quintic_five h hh, PostFilter.quintic_slope_neg 2 (Or.inl rfl),
+    PostFilter.quintic_slope_neg 4 (Or.inr (Or.inl rfl)), PostFilter.quintic_slope_neg 25600 (Or.inr (Or.inr rfl))⟩
+
+theorem quintic_ge_linear_identity_holds : quintic_ge_linear_identity := by
+  intro k t h0 h1
+  obtain ⟨hlo, _⟩ := newton_schulz_band_identity_holds.2 k t h0 (by linarith)
+  refine le_trans (le_min ?_ ?_) hlo
+  · have hg : (1 : ℝ) ≤ (321 / 100) ^ k := one_le_pow₀ (by norm_num)
+    nlinarith
+  · nlinarith
+
+theorem diag_block_psd_identity_holds : diag_block_psd_identity := by
+  intro n d u α hd hu hα M μ ν
+  have hpsd : M.PosSemidef ↔ α * (1 + Real.sqrt (μ * ν)) ≤ 2 := by
+    rw [show M = PostFilter.diagBlock d u α from rfl, PostFilter.diagBlock_psd_iff]
+    exact PostFilter.form_nonneg_iff hd hu hα
+  refine ⟨hpsd, fun hα1 => ?_⟩
+  subst hα1
+  have par_psd : (∃ c : ℝ, ∀ i, d i * u i = c * u i) → M.PosSemidef := by
+    rintro ⟨c, hc⟩
+    rw [hpsd]
+    have h1 : μ * ν = 1 := PostFilter.mu_nu_of_parallel hd hu hc
+    rw [h1, Real.sqrt_one]
+    norm_num
+  have psd_par : M.PosSemidef → ∃ c : ℝ, ∀ i, d i * u i = c * u i := by
+    intro h
+    have h0 : dotProduct u (Matrix.mulVec M u) = 0 := by
+      rw [show M = PostFilter.diagBlock d u 1 from rfl, PostFilter.diagBlock_quad]
+      exact PostFilter.form_self d u hu
+    have hz := (h.dotProduct_mulVec_zero_iff (x := u)).1 (by simpa using h0)
+    refine ⟨μ, fun i => ?_⟩
+    have := congrFun hz i
+    rw [show M = PostFilter.diagBlock d u 1 from rfl, PostFilter.diagBlock_mulVec_self d u hu i] at this
+    have h2 : (d i * u i - PostFilter.mu d u * u i) / 2 = 0 := this
+    show d i * u i = PostFilter.mu d u * u i
+    linarith
+  constructor
+  · rintro ⟨hn, _⟩ hc
+    exact hn (par_psd hc)
+  · intro hn
+    refine ⟨fun h => hn (psd_par h), ?_⟩
+    have hi : ∃ i, u i ^ 2 < 1 := by
+      by_contra H
+      push Not at H
+      have hsub : ∀ i j : Fin n, i = j := by
+        intro i j
+        by_contra hij
+        have h2 : u i ^ 2 + u j ^ 2 ≤ ∑ k, u k ^ 2 := by
+          rw [← Finset.sum_pair (f := fun k => u k ^ 2) hij]
+          exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun k _ _ => sq_nonneg _
+        linarith [H i, H j]
+      obtain ⟨i0, _⟩ := PostFilter.exists_ne_zero hu
+      exact hn ⟨d i0, fun i => by rw [hsub i i0]⟩
+    obtain ⟨i, hi⟩ := hi
+    refine ⟨Pi.single i 1, ?_⟩
+    rw [show M = PostFilter.diagBlock d u 1 from rfl, PostFilter.diagBlock_quad]
+    have hform : PostFilter.diagForm d u 1 (Pi.single i 1) = d i * (1 - u i ^ 2) := by
+      simp [PostFilter.diagForm, Pi.single_apply]
+      ring
+    rw [hform]
+    exact mul_pos (hd i) (by linarith)
+
+/-! ### The Nesterov taps, their affine-drift response and the quintic's sup bound -/
+
+theorem nesterov_filter_constants_identity_holds : nesterov_filter_constants_identity := by
+  unfold nesterov_filter_constants_identity
+  constructor
+  · intro β h0 h1 w
+    exact ⟨fun T => ⟨PostFilter.nesterov_sum_c β h1.ne T, PostFilter.nesterov_sum_v β (by nlinarith) T,
+      PostFilter.nesterov_sum_l β h1.ne T⟩, PostFilter.hasSum_nesterov_c h0 h1, PostFilter.hasSum_nesterov_v h0 h1,
+      PostFilter.hasSum_nesterov_l h0 h1⟩
+  · intro ρ2
+    refine ⟨?_, ?_, ?_⟩ <;> simp only [ρ2] <;> norm_num
+
+theorem affine_drift_filter_identity_holds : affine_drift_filter_identity := by
+  unfold affine_drift_filter_identity
+  constructor
+  · intro T w μ d
+    have e : ∀ j : ℕ, w j * (μ - j * d) = w j * μ - ((j : ℝ) * w j) * d := fun j => by ring
+    simp only [e, Finset.sum_sub_distrib, ← Finset.sum_mul]
+  · intro β μ d h0 h1 w
+    have hβ : β ≠ 1 := h1.ne
+    have e : ∀ j : ℕ, w j * (μ - j * d) = w j * μ - ((j : ℝ) * w j) * d := fun j => by ring
+    have h1' : (1 : ℝ) - β ≠ 0 := sub_ne_zero.2 hβ.symm
+    refine ⟨fun T => ?_, ?_, ?_⟩
+    · simp only [e, Finset.sum_sub_distrib, ← Finset.sum_mul]
+      rw [show ∑ j ∈ Finset.range (T + 1), w j = _ from PostFilter.nesterov_sum_c β hβ T,
+        show ∑ j ∈ Finset.range (T + 1), (j : ℝ) * w j = _ from PostFilter.nesterov_sum_l β hβ T]
+    · simp only [e]
+      exact ((PostFilter.hasSum_nesterov_c h0 h1).mul_right μ).sub ((PostFilter.hasSum_nesterov_l h0 h1).mul_right d)
+    · field_simp
+
+theorem quintic_iterate_bound_identity_holds : quintic_iterate_bound_identity := by
+  refine ⟨fun t h0 h1 => ⟨PostFilter.quintic_nonneg h0, PostFilter.quintic_le_five_fourths h0 h1⟩, fun t h0 h1 => ?_⟩
+  obtain ⟨a, b, c⟩ := PostFilter.quintic_iterate_bound h0 (by linarith) 5
+  exact ⟨a, le_min b c⟩
 
 end TensorEngine

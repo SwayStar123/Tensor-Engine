@@ -2,6 +2,9 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/PostFilter.lean. -/
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Analysis.Calculus.Deriv.Basic
+import Mathlib.Topology.Algebra.InfiniteSum.Real
+import Mathlib.LinearAlgebra.Matrix.PosDef
 import TensorEngine.Ops.Updates
 import TensorEngine.OpsReal.Gelu
 
@@ -105,5 +108,80 @@ def post_filter_muon_susceptibility_trace_identity : Prop :=
     ∑ i, ∑ j, deriv (R i j) 0 =
       MeasureTheory.integral μ (fun g => ∑ i, ∑ j, g i j * Ops.orthogonalise steps eps g i j) / v ∧
     17 / 25 * MeasureTheory.integral μ D / v ≤ ∑ i, ∑ j, deriv (R i j) 0 ∧ 0 < ∑ i, ∑ j, deriv (R i j) 0
+
+/-- For the executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 and its five-step map q = p^5, at t = 1/sqrt(h) (h > 0) q is differentiable with derivative the product over k < 5 of 3.4445 + 3 (-4.7750) x_k + 5 (2.0315) x_k^2, where x_0 = 1/h and x_(k+1) = x_k (3.4445 - 4.7750 x_k + 2.0315 x_k^2)^2 (x_k = p^k(t)^2): an explicit rational function of h. It is negative at h = 2, 4 and 25600 (t = 1/sqrt 2, 1/2, 1/160 = `QUINTIC_DECREASING_AT`), by exact rational arithmetic.
+    Used by: newton_schulz.QUINTIC_MONOTONICITY (the exact rational behind `newton_schulz.QUINTIC_DECREASING_AT`: its text's p' < 0 and the counterexample mechanism); no rule computes from it. -/
+def quintic_deriv_rational_identity : Prop :=
+  let p : ℝ → ℝ := fun t => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5
+  let x : ℝ → ℕ → ℝ := fun h k =>
+    (fun s : ℝ => s * (3.4445 + -4.7750 * s + 2.0315 * s ^ 2) ^ 2)^[k] (1 / h)
+  let Dq : ℝ → ℝ := fun h => ∏ k ∈ Finset.range 5, (3.4445 + 3 * -4.7750 * x h k + 5 * 2.0315 * x h k ^ 2)
+  (∀ h : ℝ, 0 < h → HasDerivAt (p^[5]) (Dq h) (1 / Real.sqrt h)) ∧ Dq 2 < 0 ∧ Dq 4 < 0 ∧ Dq 25600 < 0
+
+/-- For any step count k and t in [0, 1], the k-step quintic satisfies p^k(t) >= (17/25) t: the lower constant of `newton_schulz_band` (2) times t.
+    Used by: newton_schulz.QUINTIC_MONOTONICITY (the positive part of the quintic's response: its singular-value map stays above (17/25) t on [0, 1], so a positive readout despite the sign changes of its slope); no rule computes from it. -/
+def quintic_ge_linear_identity : Prop :=
+  ∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ 1 → ((17 : ℝ) / 25) * t ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t
+
+/-- For D = diag(d) with every d_i > 0, a unit vector u (sum u_i^2 = 1) and alpha >= 0, the matrix M = D - (alpha/2)(D u u^T + u u^T D) is positive semidefinite iff alpha (1 + sqrt(mu nu)) <= 2, mu = sum u_i^2 d_i, nu = sum u_i^2 / d_i. At alpha = 1, M is indefinite (not positive semidefinite, with a positive direction) iff D u is not parallel to u; D u parallel to u makes M positive semidefinite.
+    Used by: newton_schulz.QUINTIC_MONOTONICITY (its "no band" sentence: the Frobenius normalisation's diagonal block D - (alpha/2)(D u u^T + u u^T D) at alpha = 1); no rule computes from it. -/
+def diag_block_psd_identity : Prop :=
+  ∀ (n : ℕ) (d u : Fin n → ℝ) (α : ℝ), (∀ i, 0 < d i) → ∑ i, u i ^ 2 = 1 → 0 ≤ α →
+    let M : Matrix (Fin n) (Fin n) ℝ :=
+      Matrix.diagonal d - (α / 2) • (Matrix.vecMulVec (fun i => d i * u i) u + Matrix.vecMulVec u (fun i => d i * u i))
+    let μ := ∑ i, u i ^ 2 * d i
+    let ν := ∑ i, u i ^ 2 / d i
+    (M.PosSemidef ↔ α * (1 + Real.sqrt (μ * ν)) ≤ 2) ∧
+    (α = 1 → ((¬ M.PosSemidef ∧ ∃ x : Fin n → ℝ, 0 < dotProduct x (Matrix.mulVec M x)) ↔ ¬ ∃ c : ℝ, ∀ i, d i * u i = c * u i))
+
+/-- For T taps w and gradients g_t = z_t + tau E_ij with z_t iid and every entry N(0, V) (independent over entries and taps), the filtered momentum sum_t w_t g_t = sum_t w_t z_t + c tau E_ij has entries N(0, v V), c = sum w_t, v = sum w_t^2 > 0. For eps > 0 and any step count, the entry response tau -> E orthogonalise(sum_t w_t g_t, eps)_ij is differentiable at 0 with derivative (c / sqrt v) E[G_ij orthogonalise(G, eps / sqrt v)_ij] / V, G with iid N(0, V) entries: (c / sqrt v) times the unfiltered diagonal susceptibility at damping eps / sqrt v (`post_filter_muon_susceptibility_trace`), by the 0-homogeneity with eps co-scaled (`post_filter_muon_scale`). Only the diagonal entry responses of iid-entry noise are proved, as in `post_filter_muon_susceptibility_trace`.
+    Used by: validate.executed_step (the fresh-state reading: a linear filter's readout at a positive multiple of the law, relative to the damping eps) and validate.mean_susceptibility (the filtered momentum's susceptibility from the gradients'); no rule computes from it. -/
+def linear_filter_susceptibility_identity : Prop :=
+  ∀ (m n T steps : ℕ) (eps : ℝ) (V : NNReal) (w : Fin T → ℝ), 0 < eps → V ≠ 0 → 0 < m → 0 < n → 0 < ∑ t, w t ^ 2 →
+    let c := ∑ t, w t
+    let v := ∑ t, w t ^ 2
+    let ν : MeasureTheory.Measure (Fin m → Fin n → Fin T → ℝ) :=
+      MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ =>
+        ProbabilityTheory.gaussianReal 0 V
+    let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
+      MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 V
+    let R : Fin m → Fin n → ℝ → ℝ := fun i j τ => MeasureTheory.integral ν fun z =>
+      Ops.orthogonalise steps eps (fun a b => ∑ t, w t * (z a b t +
+        τ * (Pi.single i (Pi.single j (1 : ℝ)) : Fin m → Fin n → ℝ) a b)) i j
+    ∀ i j, HasDerivAt (R i j)
+      (c / Real.sqrt v * ((MeasureTheory.integral μ fun g => g i j * Ops.orthogonalise steps (eps / Real.sqrt v) g i j) / V)) 0
+
+/-- For 0 <= beta < 1 and the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1), a window of T + 1 taps has c_T = sum w = (1 - beta^(T+2)) / (1 - beta), v_T = sum w^2 = (1 + 2 beta - 2 beta^3) / (1 - beta^2) - beta^(2T+4) / (1 - beta^2) and l_T = sum j w_j = beta^2 / (1 - beta)^2 - beta^(T+2) ((T+1) / (1 - beta) + beta / (1 - beta)^2); the full sums are c = 1 / (1 - beta), v = (1 + 2 beta - 2 beta^3) / (1 - beta^2), l_1 = beta^2 / (1 - beta)^2. The stationary amplification squared c^2 / v is 12/7 at beta = 1/2, 156000/4741 at 19/20, and their ratio is 91000/4741 (c / sqrt v = 5.736 at 19/20, `post_filter_muon_scale` itself uses none of these constants).
+    Used by: calculus.Momentum.filter (its Nesterov taps `Filter.geometric(1 + mu, mu, mu)`: w_0 = 1 + beta, w_j = beta^(j+1)) read by linear_filter.Filter.dc_gain and linear_filter.Filter.power_sum, whose ratio c / sqrt(v) is the amplification of `linear_filter_susceptibility`; tests/test_claims_post_filter.py checks the code's taps against these closed forms. -/
+def nesterov_filter_constants_identity : Prop :=
+  (∀ β : ℝ, 0 ≤ β → β < 1 →
+    let w : ℕ → ℝ := fun j => if j = 0 then 1 + β else β ^ (j + 1)
+    (∀ T : ℕ, ∑ j ∈ Finset.range (T + 1), w j = (1 - β ^ (T + 2)) / (1 - β) ∧
+      ∑ j ∈ Finset.range (T + 1), w j ^ 2 = (1 + 2 * β - 2 * β ^ 3) / (1 - β ^ 2) - β ^ (2 * T + 4) / (1 - β ^ 2) ∧
+      ∑ j ∈ Finset.range (T + 1), (j : ℝ) * w j
+        = β ^ 2 / (1 - β) ^ 2 - β ^ (T + 2) * ((T + 1) / (1 - β) + β / (1 - β) ^ 2)) ∧
+    HasSum w (1 / (1 - β)) ∧ HasSum (fun j : ℕ => w j ^ 2) ((1 + 2 * β - 2 * β ^ 3) / (1 - β ^ 2)) ∧
+    HasSum (fun j : ℕ => (j : ℝ) * w j) (β ^ 2 / (1 - β) ^ 2)) ∧
+  let ρ2 : ℝ → ℝ := fun β => (1 / (1 - β)) ^ 2 / ((1 + 2 * β - 2 * β ^ 3) / (1 - β ^ 2))
+  ρ2 (1 / 2) = 12 / 7 ∧ ρ2 (19 / 20) = 156000 / 4741 ∧ ρ2 (19 / 20) / ρ2 (1 / 2) = 91000 / 4741
+
+/-- For any taps w and gradient means mu - j d (j steps back), sum_(j<=T) w_j (mu - j d) = (sum w_j) mu - (sum j w_j) d. For the Nesterov taps this is c_T mu - l_T d (closed forms of `nesterov_filter_constants`), and in the limit (1 / (1 - beta)) mu - (beta^2 / (1 - beta)^2) d, a lag tau = l_1 / c = beta^2 / (1 - beta).
+    Used by: validate.mean_susceptibility (the filtered momentum's mean under gradients whose mean drifts linearly: its lag tau = l_1 / c is the correction a stated drift assumption would add); no rule computes from it. -/
+def affine_drift_filter_identity : Prop :=
+  (∀ (T : ℕ) (w : ℕ → ℝ) (μ d : ℝ), ∑ j ∈ Finset.range (T + 1), w j * (μ - j * d)
+      = (∑ j ∈ Finset.range (T + 1), w j) * μ - (∑ j ∈ Finset.range (T + 1), (j : ℝ) * w j) * d) ∧
+  ∀ β μ d : ℝ, 0 ≤ β → β < 1 →
+    let w : ℕ → ℝ := fun j => if j = 0 then 1 + β else β ^ (j + 1)
+    (∀ T : ℕ, ∑ j ∈ Finset.range (T + 1), w j * (μ - j * d)
+      = (1 - β ^ (T + 2)) / (1 - β) * μ
+        - (β ^ 2 / (1 - β) ^ 2 - β ^ (T + 2) * ((T + 1) / (1 - β) + β / (1 - β) ^ 2)) * d) ∧
+    HasSum (fun j : ℕ => w j * (μ - j * d)) (1 / (1 - β) * μ - β ^ 2 / (1 - β) ^ 2 * d) ∧
+    β ^ 2 / (1 - β) ^ 2 / (1 / (1 - β)) = β ^ 2 / (1 - β)
+
+/-- The executed quintic p maps [0, 5/4] into [0, 5/4], and for t in [0, 1] the five-step map q = p^5 satisfies 0 <= q(t) <= min(5/4, 3.4445^5 t) (exact rationals; a = 3.4445 is p'(0)).
+    Used by: newton_schulz.QUINTIC_MONOTONICITY (the sup bound M = min(5/4, a^5 t) on the quintic's singular-value map next to `newton_schulz_band`); no rule computes from it. -/
+def quintic_iterate_bound_identity : Prop :=
+  (∀ t : ℝ, 0 ≤ t → t ≤ 5 / 4 → 0 ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5) t ∧ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5) t ≤ 5 / 4) ∧
+  ∀ t : ℝ, 0 ≤ t → t ≤ 1 → 0 ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] t ∧ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] t ≤ min (5 / 4) (3.4445 ^ 5 * t)
 
 end TensorEngine
