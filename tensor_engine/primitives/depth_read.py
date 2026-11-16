@@ -34,8 +34,8 @@ import functools
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
-                           TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING,
+                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -185,11 +185,11 @@ class DepthRead(Primitive):
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
-        return super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,) + update
+        return super().own_stated(op, assumptions) + update
 
     def eps_moment(self, op, ins):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)

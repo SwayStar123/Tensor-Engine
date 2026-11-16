@@ -543,7 +543,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `contract` -/
 @[simp] def contract : RuleSet where
-  forward := (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.CONTRACT_INIT_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false))
+  forward := (.ite (.flag .sameInputs) (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false) (.ite (.flag .initCoherent) (.sum (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .coherentSize) (.cons "factor" (.var .factor) .nil)))) false) (.sumGains (.sub (.var .overSize) (.var .coherentSize)) (.lit "independent"))) (.claim Claims.CONTRACT_INIT_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false)))
   delta := (.sum (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.term (.sumGains (.var .overSize) (.var .activationAlignment)) 0 (some 1))) (.var .factor))
   backward := .inputs [(.claim Claims.CONTRACT_BACKWARD_KEYS (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" softmaxVisible (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil))))) false), (.claim Claims.CONTRACT_BACKWARD_QUERIES (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" (.need (.attr .queries) "attrs[queries]") (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.var .valueIndependence))))) .nil))))) false)]
   paramActivation := none
@@ -592,7 +592,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `feature_reduce` -/
 @[simp] def feature_reduce : RuleSet where
-  forward := (.ite (.flag .initCoherent) (.sum (.sum (.input 0) (.sumGains (.var .overSize) (.lit "aligned"))) (.var .factor)) (.sum (.sum (.input 0) (.sumGains (.var .overSize) (.lit "independent"))) (.var .factor)))
+  forward := (.ite (.flag .initCoherent) (.sum (.sum (.input 0) (.sum (.sumGains (.var .coherentSize) (.lit "aligned")) (.sumGains (.sub (.var .overSize) (.var .coherentSize)) (.lit "independent")))) (.var .factor)) (.sum (.sum (.input 0) (.sumGains (.var .overSize) (.lit "independent"))) (.var .factor)))
   delta := (.ite (.absent (.change 0)) .none (.sum (.sum (.change 0) (.sumGains (.var .overSize) (.lit "aligned"))) (.var .factor)))
   backward := .inputs [(.sum (.var .grad) (.var .factor))]
   paramActivation := none
@@ -648,7 +648,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `mix` -/
 @[simp] def mix : RuleSet where
-  forward := (.ite (.flag .initCoherent) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .overSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .overSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false))
+  forward := (.ite (.flag .initCoherent) (.sum (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .coherentSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.sumGains (.sub (.var .overSize) (.var .coherentSize)) (.lit "independent"))) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .overSize) (.cons "weight" (.input 0) (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false))
   delta := (.letE "gain" mixGain (.ite (.fixedSums 0 "copy_axis") (.ite (.strIn (.var .channel) ["deviation"]) (.ite (.deviatingAlong "copy_axis") (.cat mixValuesChange (.sum (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 0) (.cons "deviation" (.change 1) .nil)) true) (.ref "gain"))) mixChange) (.ite (.onCopies 1 "copy_axis") (.cat mixValuesChange (.sum (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 0) (.cons "deviation" (.deviation 1 "copy_axis" .none) .nil)) true) (.ref "gain"))) mixChange)) mixChange))
   backward := .inputs [(.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" mixSummed (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount mixSummed (.var .gradientCoherence)))) (.cons "noise" (.input 1) (.cons "factor" (.var .factor) .nil))))) false), (.sum (.claim Claims.WEIGHTED_SUM_VJP (.cons "grad" (.var .grad) (.cons "weight" (.input 0) (.cons "factor" (.var .factor) .nil))) false) (.term (.sumGains (.var .targetsSize) (.var .gradientCoherence)) 0 (some 1)))]
   paramActivation := none

@@ -128,11 +128,12 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     g = _identical_copies(separated=separated)
     for scale in ("init", "training"):
         d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
-        assert ("x_c" in {t.name for t in d.assumptions.init_coherent}) is (separated is None)
+        assert ("x_c" in {t.name for t, _ in d.assumptions.init_coherent}) is (separated is None)
         assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is (separated is not None)
     at = Assumptions(gradient_scale="init")
     engine = derive_for(g, SGD, at)
-    other = derive_for(g, SGD, replace(at, init_coherent=() if separated is None else (g.tensors["x_c"],)))
+    other = derive_for(g, SGD, replace(at, init_coherent=() if separated is None else (
+        (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
     expected, competing = (float(x.grad["E"].get("width")) for x in (engine, other))
     assert abs(expected - competing) == 0.5
     assert ("coherent copies at x_c" in {s.name for s in other.stated}) is (separated is not None)
@@ -168,7 +169,7 @@ def test_any_readout_reads_separated_copies_as_mean_zero_executed(weight, residu
     ratio's slope in K (Gaussian target, four seeds, K = 8 to 128) is 1/2 (measured 0.50, 0.49, 0.51)."""
     g = _readout_by(weight, residual)
     d = derive_for(g, SGD, Assumptions(gradient_scale="init"))
-    assert "x_c" not in {t.name for t in d.assumptions.init_coherent}
+    assert "x_c" not in {t.name for t, _ in d.assumptions.init_coherent}
     assert UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]
     rules = parameterize(d, SGD)
     ratios = []
@@ -199,7 +200,7 @@ def test_a_readout_mixed_with_a_separating_weights_other_use_is_read_coherent():
                       shared="W_cE" if e == "F" else None) for e in "EF"]
     g.loss(g.act(g.add(*reads, "y"), "tanh"))
     d = derive_for(g, SGD)
-    assert "E_c" in {t.name for t in d.assumptions.init_coherent}
+    assert "E_c" in {t.name for t, _ in d.assumptions.init_coherent}
     assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at E_c"]
     with pytest.raises(DerivationError, match="E_c: its copies' gradients are neither identical nor of mean zero"):
         derive_for(g, SGD, Assumptions(init_coherent=()))
@@ -311,7 +312,7 @@ def test_copies_partly_separated_read_coherent_as_a_bound():
     g.loss(g.act(x, "tanh"))
     g.loss(g.linear(x, g.dim("h", width=1), "W_c"))
     d = derive_for(g, SGD)
-    assert "x_c" in {t.name for t in d.assumptions.init_coherent}
+    assert "x_c" in {t.name for t, _ in d.assumptions.init_coherent}
     assert UNCORRELATED_COPY_GRADIENTS not in d.param_stated["E"]
     assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at x_c"]
 
@@ -408,7 +409,7 @@ def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
     for scale in ("init", "training"):
         at = Assumptions(gradient_scale=scale)
         d = derive_for(graph, SGD, at)
-        assert use in d.assumptions.init_coherent and UNCORRELATED_COPY_GRADIENTS not in d.param_stated["w"]
+        assert use in {t for t, _ in d.assumptions.init_coherent} and UNCORRELATED_COPY_GRADIENTS not in d.param_stated["w"]
         assert EXACT_COPIES in d.stated     # copies computed from copies stay exact (`provenance.read_apart`)
         clt = derive_for(graph, SGD, replace(at, init_coherent=(), broadcast_means=((use.name, BroadcastMean(None)),)))
         assert UNCORRELATED_COPY_GRADIENTS in clt.param_stated["w"]

@@ -2,11 +2,11 @@
 unordered bounds and the radial share of a norm's output gradient (`Core.lean`), and the ordered sandwich for the
 limit row map of the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading (`Limit.lean`,
 `Width.lean`), which reaches no engine graph. The sandwich and the radial bounds are special cases of
-`RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`; the unordered bounds are the triangle inequality,
-evidence for neither. No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an
-abstract inequality not tied to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on GenX programs
-(`Program.lean`, using the core's band arithmetic, not its split), research toward task 129's sum lemma (P51 Theorem
-1B)."""
+`RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share beyond the sample`; the unordered bounds are the
+triangle inequality, evidence for neither. No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's
+deterministic step, an abstract inequality not tied to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem
+1A on GenX programs (`Program.lean`, using the core's band arithmetic, not its split), research toward task 129's sum
+lemma (P51 Theorem 1B)."""
 from __future__ import annotations
 
 import math
@@ -252,7 +252,8 @@ TRANSPOSE_UNORDERED = Claim(
 
 RADIAL_SHARE_BOUND = Claim(
     name="radial_share_bound",
-    used_by="the norm's `bounded radial share` (special case: at init under per-matrix ordering); read by no rule",
+    used_by=("the norm's `bounded radial share beyond the sample` (special case: at init under per-matrix ordering); "
+             "read by no rule"),
     statement=("The radial share of a norm's output gradient (P39, Q3), share_y(z) = ⟨z, y⟩² / (‖z‖² ‖y‖²) "
                "(`TransposeBounds.share`, x/0 = 0), y the norm's output, z = Σ_j (H_j + D_j) the gradient at y "
                "summed over its consuming matrices j in the order of their first transposed use, H_j the Gaussian "

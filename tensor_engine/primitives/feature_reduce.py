@@ -10,7 +10,7 @@ from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
-from ..rulelang import Flag, Var, linear_reduction
+from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
@@ -56,12 +56,12 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
-    # `init_parity` reads a sum coherent (an upper bound) where its entries may share a source or a mean
-    rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
+    # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
+    rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
-        return super().stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+        return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
 
     def axis_links(self, op):
         x = op.inputs[0]
@@ -203,18 +203,25 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
+        # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
+        # it (`provenance.correlated`): read one source entry at several coordinates, or may share a mean; independent
+        # odd entries are a CLT sum
         x = op.inputs[0]
-        if provenance.grows(op.attrs["over"]):
-            # a shared source or a possible mean leaves the pair covariance unknown: the coherent reading, an upper
-            # bound even for sharing along only some axes (`INIT_MEAN_READING`); independent odd entries are a CLT sum
-            repeated, coherent = provenance.summed_terms(x, provenance.summed_parity(xs[0], sweep.out),
-                                                         grown_attr_axes(self, op, 0, "over"), sweep.out)
+        axes = grown_attr_axes(self, op, 0, "over")
+        if axes:
+            grown = tuple(x.dims[k] for k in axes)
+            repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
+            parity = provenance.summed_parity(xs[0], sweep.out)
+            along = [provenance.correlated(x, parity, shared, sweep.out) for shared in repeated]
+            coherent = tuple(d for d, on in zip(grown, along) if on)
             even = provenance.mean_sources(x, sweep.out)
+            read = sorted(set().union(*(shared for shared, on in zip(repeated, along) if on)))
+            names = "" if coherent == grown else " along " + ", ".join(dict.fromkeys(d.name for d in coherent))
             odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
-            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if coherent and repeated else
+            reason = (f"its entries read {', '.join(read)} at several coordinates{names}" if read else
                       f"no flip of {', '.join(even)} makes its entries odd" if coherent else
                       f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason, lineage=True, operands=(0,)))
         return xs[0]
 
@@ -257,7 +264,8 @@ class FeatureReduce(Primitive):
 
         def total(c):
             return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        node = model.tape.reduce(xs[0], total, model.map_axes(op, xs[0], name), grows, name)
+        node = model.tape.reduce(xs[0], op.attrs["reduce_axes"], model.map_axes(op, xs[0], name), name,
+                                 op.attrs["keepdim"])
         s = multiplier(op, model)
         unit = Series.of(torch.ones((), dtype=model.tape.dtype))
         model.record_fluctuation(name, lambda a, _: total(a), xs[0].value, unit, grows, s)

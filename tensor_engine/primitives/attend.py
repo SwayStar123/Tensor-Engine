@@ -55,7 +55,7 @@ class Attend(Primitive):
 
     builders = ("attend",)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)
         # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
         # the scores needs it

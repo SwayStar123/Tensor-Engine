@@ -20,6 +20,7 @@ import torch
 import torch.nn.functional as F
 
 from .activations import function, resolve, torch_functions
+from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
@@ -447,6 +448,14 @@ class Encoding:
     identical_across: Callable[[int, int], float] = lambda size, seq_len: 0.0
     # the indices a sequence of seq_len uses holds, when the encoding fixes them (None: the data does): its least size
     indices: Callable[[int], int | None] = lambda seq_len: None
+    # the ids an executed value holds, flattened (``build``'s inverse; None: it reads none)
+    ids: Callable[[torch.Tensor], torch.Tensor] | None = None
+
+
+def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:
+    if not (((x == 0) | (x == 1)).all() and (x.sum(-1) == 1).all()):
+        raise UnsupportedMeasurementError("the executed one-hot input is not one-hot")
+    return x.argmax(-1).flatten()
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
@@ -458,7 +467,7 @@ ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     ONE_HOT: Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                       lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho),
-                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
+                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size, ids=_one_hot_ids),
     # different positions never share an index
     POSITION_INDEX: Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0),
                              identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),

@@ -400,6 +400,8 @@ class Or(Cond):
 
 
 TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are read at their trained scale
+INIT_COHERENT = Flag("init_coherent")           # the op's sum is read coherent at init along some summed dim
+COHERENT_SIZE = Var("coherent_size")            # the size of those dims (`Assumptions.init_coherent`)
 COHERENT_AVERAGE = Flag("coherent_average")     # the op's average adds aligned at init (`rules.average_coherence`)
 INIT_COHERENT = Flag("init_coherent")     # the op's sum is coherent at init (`Assumptions.init_coherent`)
 
@@ -529,11 +531,17 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
-def linear_reduction(name: str, size, coherent: Cond | None = None) -> RuleSet:
+def coherent_split(size: Expr) -> Expr:
+    """The gain of a sum over ``size`` coordinates read coherent at init along some of its dims (`INIT_COHERENT`): an
+    aligned sum over those (`COHERENT_SIZE`) of the CLT sums over the rest (claims.EQUICORRELATED_SUM, both)."""
+    return Sum(SumGains(COHERENT_SIZE, "aligned"), SumGains(Sub(size, COHERENT_SIZE), "independent"))
+
+
+def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
     """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
-    init (aligned where ``coherent`` holds), aligned in a change."""
+    init (``coherent``: aligned along the dims `INIT_COHERENT` reads), aligned in a change."""
     init = Sum(X, SumGains(size, "independent"), K)
-    return RuleSet(name, forward=init if coherent is None else If(coherent, Sum(X, SumGains(size, "aligned"), K), init),
+    return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
 
 

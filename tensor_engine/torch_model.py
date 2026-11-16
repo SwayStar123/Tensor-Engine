@@ -154,7 +154,7 @@ class GraphModel(torch.nn.Module):
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
         # the sums read coherent at init (`Assumptions.init_coherent`; without a derivation the graph's default)
         self.init_coherent = frozenset(coherent_at_init(graph) if derivation is None else (
-            t.name for t in derivation.assumptions.init_coherent or ()))
+            t.name for t, _ in derivation.assumptions.init_coherent or ()))
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -522,17 +522,17 @@ class GraphModel(torch.nn.Module):
             w = w.detach()
         return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
 
+    def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
+        """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
+        w = None if op.param is None else self.used_parameter(op, layer)
+        out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+        return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
+
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
-        w = None
-        if op.param is not None:
-            if applies_ball(op):
-                renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
-            w = self.used_parameter(op, layer)
-        ctx = replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer))
-        out = of(op).run(op, xs, w, ctx)
-        if (op, layer) in self.op_scale:
-            out = out * self.op_scale[(op, layer)]
+        if op.param is not None and applies_ball(op):
+            renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
+        out = self.execute(op, xs, layer)
         if (op.output.name, layer) in self.probes:
             out = out + self.probes[op.output.name, layer]
         values[op.output] = out

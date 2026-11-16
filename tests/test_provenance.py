@@ -26,6 +26,7 @@ from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_d
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
+from tests.coherence import coherent
 from tests.test_transpose_bounds import CHEBYSHEV, TAIL
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
@@ -79,7 +80,7 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     centred = graph.bias(scores, "centred", dims=(features,), param_name="shared")
     direct = graph.bias(scores, "direct", dims=(features,), param_name="shared")
     graph.loss(graph.softmax(centred, "probabilities"))
-    graph.loss(direct)
+    graph.loss(graph.act(direct, "gelu", "activated"))   # direct alone is a shift over keys: the cross-entropy ignores it
 
     means = dict(broadcast_parameter_means(graph))
     assert means[centred.name] == BroadcastMean(None)
@@ -203,7 +204,8 @@ def _shift_graph(shared: bool):
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
     graph.loss(graph.softmax(shifted, "probabilities"))
     if shared:
-        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"))
+        other = graph.bias(scores, "other_shift", dims=(features,), param_name="shift")
+        graph.loss(graph.act(other, "gelu", "activated"))   # as above: a bare shift over keys is ignored
     return graph, shifted
 
 
@@ -277,7 +279,7 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
     monkeypatch.setattr(solve, "_check_assumed_names", lambda *_: None)    # (they refuse names no op has)
     for named in name_fields():
         if named.kind == "random":
-            value = (unused,)
+            value = ((unused, ("hidden",)),)
         else:
             name = "W_unused" if named.kind == "param" else unused.name
             pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares", "across_overlaps"}
@@ -359,14 +361,43 @@ def test_mup_head_is_independent_of_its_input_at_init():
     assert c.op == "W_out" and not c.coherent
 
 
+def _biased_zero_map(bias_zero: bool) -> Graph:
+    """A zero-init map (deterministic at init) read by a same-rank bias once, then a gain and a tanh."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=8), g.dim("d", width=1, base_size=8)
+    h = g.bias(g.linear(g.input("tokens", vocab), d, "W_in", zero_init=True), "b", zero_init=bias_zero)
+    g.loss(g.linear(g.act(g.gain(h, "g", (d,)), "tanh", name="t"), vocab, "W_out"))
+    return g
+
+
+def test_a_random_bias_on_a_deterministic_input_is_not_deterministic():
+    """A random parameter makes its op's output random at init though its lineage hook records no source (todo O8 a)."""
+    assert init_provenance(_biased_zero_map(bias_zero=False)).deterministic == {"W_in"}
+
+
+def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
+    assert init_provenance(_biased_zero_map(bias_zero=True)).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_bias_derive_zeroes_is_deterministic():
+    graph = _biased_zero_map(bias_zero=False)
+    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_pretrained_bias_is_not_deterministic():
+    graph = _biased_zero_map(bias_zero=True)
+    graph.freeze("b", pretrained=True)
+    assert init_provenance(graph).deterministic == {"W_in"}
+
+
 def test_weight_reuse_makes_init_contractions_coherent():
     # the engine now reads this analysis (Assumptions.init_coherent's default): no disagreement; forcing the old CLT
     # reading (init_coherent=()) brings back the two the TP limit found
     assert coherence_disagreements(deep_transformer(tied=True)) == []
     tied = coherence_disagreements(deep_transformer(tied=True), init_coherent=())
-    assert [(c.op, c.coherent, c.engine) for c in tied] == [("unembed", True, False)]
+    assert [(c.op, c.coherent == c.over, c.engine) for c in tied] == [("unembed", True, ())]
     qk = coherence_disagreements(attention_graph(shared_qk=True, scale_heads=False), init_coherent=())
-    assert [(c.op, c.coherent) for c in qk] == [("scores", True)]
+    assert [(c.op, c.coherent == c.over) for c in qk] == [("scores", True)]
 
 
 def test_transpose_after_matrix_is_a_z_dot_site():
@@ -1196,7 +1227,7 @@ def test_odd_activations_keep_parity_sin_included():
         assert d.forward["s"] == Mono.of(width=-1) and d.delta["s"] == Mono.of(width="-3/2")
         assert d.delta["n"] == Mono.of(width="-1/2") and d.forward["head"] == Mono()
     (c,) = init_coherence(tied("silu"))                    # not odd: h * silu(h) has a nonzero mean
-    assert c.coherent
+    assert c.coherent == c.over
     d = derive_for(tied("silu"), ADAM)
     assert d.params["E"].sigma == Mono.of(width=-1) and d.forward["head"] == Mono()
     w = torch.randn(1_000_000, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
@@ -1210,10 +1241,10 @@ def test_coherence_diagnostic_accepts_resolved_and_explicit_tensors():
     graph = deep_transformer(tied=True)
     resolved = derive_for(graph, ADAM).assumptions.init_coherent
     assert coherence_disagreements(graph, resolved) == []
-    assert coherence_disagreements(graph, (graph.tensors["unembed"],)) == []
+    assert coherence_disagreements(graph, coherent(graph, "unembed")) == []
     assert coherence_disagreements(deepcopy(graph), resolved) == []
     foreign = deep_transformer(tied=True).tensors["unembed"]
-    assert [(c.op, c.engine) for c in coherence_disagreements(graph, (foreign,))] == [("unembed", False)]
+    assert [(c.op, c.engine) for c in coherence_disagreements(graph, ((foreign, ("d_model",)),))] == [("unembed", ())]
 
 
 def _readout_logits():
@@ -1243,7 +1274,7 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
     from tensor_engine.provenance import zero_mean
     graph, name = build()
     prov = init_provenance(graph)
-    assert [c.coherent for c in prov.contractions if c.op == name] == [False]
+    assert [c.coherent for c in prov.contractions if c.op == name] == [()]
     assert zero_mean(name, prov) is expected
 
 
@@ -1278,8 +1309,7 @@ def test_a_drawn_gain_sum_keeps_its_unproved_mean_reading_upper_only(case):
     d, sets = witnesses(lambda: derive_for(_gain_sum(case), SGD))
     exponent = d.forward["s"].get("width") - d.params["a"].sigma.get("width")
     mean_rows = [row for found in sets for row in found.rows if row.op == "s" and row.init and row.cited
-                 and any(key.source == "equicorrelated_sum" and key.index == 0 for key in row.cited)
-                 and not any(key.source == "equicorrelated_sum" and key.index == 1 for key in row.cited)]
+                 and any(key.source == "equicorrelated_sum" and key.index == 0 for key in row.cited)]
     assert mean_rows and all(row_status(row)[0] == "upper_only" for row in mean_rows)
     assert INIT_MEAN_READING in d.stated
     m1, m2, m3, m4 = (2 * math.pi) ** -0.5, 0.5, 2 * (2 * math.pi) ** -0.5, 1.5
@@ -1408,7 +1438,7 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
 
     Conditional on W,b, S is Gaussian with variance Q=sum_i(W_i+b)^2; E[Q^2]=6n^2+6n.
     Different summands have zero covariance (independent centred V entries), even though they share b: odd under V's
-    own values, read at distinct coordinates along the sum (`provenance.summed_terms`), the engine reads the executed
+    own values, read at distinct coordinates along the sum (`provenance.correlated`), the engine reads the executed
     CLT size, not the coherent one n^1/2 above it.
     Chebyshev bands use these exact finite-width moments and independent draw/column pairs.
     """
@@ -1545,7 +1575,7 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_s
 
 @pytest.mark.parametrize("bias_rank", [1, 2, 3])
 @pytest.mark.parametrize("uniform", [False, True])
-def test_joint_reduction_reads_partial_source_sharing_as_a_stated_upper_bound(bias_rank, uniform):
+def test_joint_reduction_reads_partial_source_sharing_per_axis(bias_rank, uniform):
     g = Graph()
     one, k, n = g.dim("one", base_size=1), g.dim("k", width=1), g.dim("n", width=1)
     dims = (k, n, g.dim("c", base_size=2))
@@ -1554,8 +1584,8 @@ def test_joint_reduction_reads_partial_source_sharing_as_a_stated_upper_bound(bi
     if uniform:
         y = g.bias(y, "shared", dims=dims[-1:], zero_init=False)
     g.loss(g.feature_reduce(y, (k, n), dims[-1:], "joint", "sum", (2, 3), False))
-    if bias_rank < 3 or uniform:
-        assert _stated_coherent_over_clt(g, "joint") == 1      # upper bound over both summed axes
+    if bias_rank < 3 or uniform:                                # coherent along the axes b repeats along
+        assert _stated_coherent_over_clt(g, "joint") == (Fraction(1, 2) if bias_rank == 2 and not uniform else 1)
     else:
         (reading,) = [c for c in init_provenance(g).contractions if c.op == "joint"]
         assert not reading.coherent
@@ -1564,7 +1594,7 @@ def test_joint_reduction_reads_partial_source_sharing_as_a_stated_upper_bound(bi
 @pytest.mark.parametrize("axes", [(2, 3), (3, 2)])
 def test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution(axes):
     """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. The inner sum reads CLT; the outer sum reads its shared
-    entries coherent (stated), n^(3/2) overall. A joint sum reads the conservative coherent n^2 bound, upper-only.
+    entries coherent (stated), n^(3/2) overall, and so does a joint sum, per axis (coherent along k, CLT along n).
     Each executed sum is Gaussian, so its sample mean square / second moment is chi2_draws / draws."""
     from copy import deepcopy
     from types import SimpleNamespace
@@ -1587,10 +1617,10 @@ def test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution(axe
     joint_y = joint_graph.tensors[y.name]
     joint = joint_graph.feature_reduce(joint_y, joint_y.dims, (), "joint", "sum", axes, False)
     joint_graph.loss(joint)
-    assert _stated_coherent_over_clt(joint_graph, "joint") == 1
+    assert _stated_coherent_over_clt(joint_graph, "joint") == Fraction(1, 2)
     joint_d = derive_for(joint_graph, SGD)
-    assert joint_d.forward["joint"].get("width") - joint_d.params["W"].sigma.get("width") == 2
-    key = ("feature_reduce", "forward", "equicorrelated_sum", 0, "factor+gain+x0")
+    assert joint_d.forward["joint"].get("width") - joint_d.params["W"].sigma.get("width") == Fraction(3, 2)
+    key = ("feature_reduce", "forward", "equicorrelated_sum", 0, "factor+gain+gain+x0")
     assert attainment.attains_table()[key][0] == "upper_only"
 
     draws, generator = 4096, torch.Generator().manual_seed(19)
@@ -1759,7 +1789,8 @@ def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_
     q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
     g.loss(g.contract(q, k, over=(n,), name="scores"))
     (record,) = [c for c in init_provenance(g).contractions if c.op == "scores"]
-    assert record.coherent and record.reason == "odd only under sources the operands copy along n", record
+    assert record.coherent and record.reason == "odd only under sources terms differing along n share (W_k, W_q)", \
+        record
     d = derive_for(g, SGD)
     engine = float(d.forward["scores"].get("width"))
     clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["scores"].get("width"))
@@ -1778,7 +1809,7 @@ def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_
 def test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent(transposed, biased, zero):
     """s_i = sum_j a_ij b_ij, a = W_a + alpha and b = W_b + beta (drawn), each transposed or not. With both biases
     repeated along the contracted j (TT), s_i holds n alpha_i beta_i: E[s^2] = sigma^4 (n^2 + 3 n), read coherent
-    (`provenance.summed_terms`); executed, the slope is not above the derived exponent and rejects the CLT reading
+    (`provenance.correlated`); executed, the slope is not above the derived exponent and rejects the CLT reading
     (finite n sits (1 + 3/n)^1/2 below it). Otherwise a's or b's terms along j are uncorrelated with mean zero:
     E[s^2] = 4 n sigma^4 (n sigma^4 unbiased), a CLT sum, executed at the derived exponent."""
     g = Graph()
@@ -1792,13 +1823,13 @@ def test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coheren
     g.loss(g.contract(*sides, over=(n,), name="s"))
     coherent = all(transposed) and all(biased) and not zero
     (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
-    assert record.coherent == coherent, record
+    assert bool(record.coherent) == coherent, record
     d = derive_for(g, SGD)
     engine = float(d.forward["s"].get("width"))
     clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width"))
     measured = _executed_rms_slope(g, d, "s")
     if coherent:
-        assert record.reason == "terms read alpha, beta at several coordinates", record
+        assert record.reason == "odd only under sources terms differing along n share (alpha, beta)", record
         assert measured.value - measured.band <= engine, (measured, engine)
         assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
     else:
@@ -1859,7 +1890,7 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
     assert piece.frame == lineage.Frame((heads,) if per_head else (), lineage.WHOLE, (rows,))
     assert lineage.repeated_along(read.lineage[biased.name], 0, heads.extent) == ([] if per_head else ["table"])
     (record,) = [c for c in read.contractions if c.op == "total"]
-    assert record.coherent is (not per_head)
+    assert bool(record.coherent) is (not per_head)
 
     generator = torch.Generator().manual_seed(47)
     table = torch.randn((2, 8) if per_head else (2,), generator=generator, dtype=torch.float64)
@@ -2086,7 +2117,7 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
     assert how == ("lower" if self_contract else "upper_only")
     assert reason == ("contract_self_diagonal" if self_contract else
                       "contract_self_diagonal needs self-contraction, not derived from the graph for this op")
-    found = attainment.Symbolic().run(scores.producer, "forward", None, Assumptions(init_coherent=(scores,)),
+    found = attainment.Symbolic().run(scores.producer, "forward", None, Assumptions(init_coherent=((scores, ("n", "n")),)),
                                       None, (True, True))
     values = {"x0": ONE, "x1": ONE, "factor": ONE}
     assert attainment.forward_attained(scores.producer, Affine(n.size * 2), values, found,

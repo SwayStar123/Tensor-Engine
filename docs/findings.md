@@ -27,8 +27,8 @@ No lr exponent along a growing key count holds for every token Gram and loss (`K
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
 Formalisation credit counts only claims shown to cover the engine's reads: declared exact, or found total by Lean
-from the statement. 28 of 179 read claims (17 before totality was derived); most undeclared read claims do assume
-something of their inputs ([log](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
+from the statement (counts: `formalization_map.md`); deriving totality raised the credited count, and most
+undeclared read claims do assume something of their inputs ([log](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
@@ -199,9 +199,9 @@ sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 Under Muon or HyperP, a router at the per-axis product rule would have a vanishing trained score scale where its
 expert count and input width grow together, although either coordinate axis alone is nondegenerate. The joint-ray rule
 (crossed fans solved on the ray: n^-1/2 on experts = width) avoids it and is returned where its evaluation settles
-(the MoE block), not in the frontier replicas (their residual streams do not settle at it). At the joint-ray init a
-finite-width shipped-path measurement leaves both Adam and Muon consistent with their shuffled-alignment nulls (the
-init reading of the score-gradient sum), resolved from the aligned training reading
+(the MoE block), not in the frontier replicas or the HF MoE demos with growing experts (their residual streams do not
+settle at it). At the joint-ray init a finite-width shipped-path measurement leaves both Adam and Muon consistent with
+their shuffled-alignment nulls (the init reading of the score-gradient sum), resolved from the aligned training reading
 ([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
@@ -353,8 +353,11 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
   unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
-  add as sqrt(k) until k ~ 16 D (a fitted c ≈ 1/16, not derived) and coherently past it, so the aligned reading
-  over-states them at k << D (conservative, not maximal) (2026-11-12).
+  correlate across members by ρ, not derived and no c / D with one c (the fitted c ≈ 1/16 is marked as such, pending
+  derivation); the aligned reading is the upper bound ρ = 1 (2026-11-12, 2026-11-15).
+- The training-reading routed change along g (−0.46, recorded −0.32) is the members' √k term below a base-constant
+  crossover with the weights' term, which itself is below its aligned reading (alignment unattained on random labels);
+  no exponent bug, neither cause recorded (2026-11-15).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
   every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
@@ -618,6 +621,13 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
+- [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
+- [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)
+- [A product's per-dim CLT needs a source no two terms differing along the dim share](findings_log.md#2026-11-15--a-products-per-dim-clt-needs-a-source-no-two-terms-differing-along-the-dim-share)
+- [Rope reads each entry and its pair, not its whole input](findings_log.md#2026-11-15--rope-reads-each-entry-and-its-pair-not-its-whole-input)
+- [A sum's init coherence is per summed dim: C√B sums derive, a copied weight's contract no longer under-states](findings_log.md#2026-11-15--a-sums-init-coherence-is-per-summed-dim-cb-sums-derive-a-copied-weights-contract-no-longer-under-states)
+- [The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-a-base-constant-mix-and-unattained-alignment)
 - [A per-copy weight the loss reads through does not separate copies; a readout does](findings_log.md#2026-11-15--a-per-copy-weight-the-loss-reads-through-does-not-separate-copies-a-readout-does)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)

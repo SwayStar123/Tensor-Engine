@@ -8,8 +8,8 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
-                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
+                           Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import UnsupportedMeasurementError
@@ -234,9 +234,10 @@ class Residual(Primitive):
         start = graph.stream_of(op.output).name       # the blocks the branches are summed over
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
-    def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        return ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op)
-                else ())
+    def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+        if not _normalized(op):
+            return ()
+        return NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):

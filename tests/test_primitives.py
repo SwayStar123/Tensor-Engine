@@ -1251,7 +1251,26 @@ def test_conformance_measures_a_graph_without_token_inputs():
 @pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
 def test_declared_zero_facts_match_the_executed_function(fn):
     a = activations.ACTIVATIONS[fn]
-    assert activations.at_zero(fn) == (a.zero_at_zero, a.flat_at_zero)
+    assert activations.at_zero(fn) == (a.zero_at_zero, a.derivative_at_zero == 0)
+
+
+@pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
+def test_declared_flat_pieces_match_the_executed_function(fn):
+    """Each piece between breakpoints is declared `flat` iff the executed derivative is 0 at every sample inside it."""
+    import torch
+    a = activations.ACTIVATIONS[fn]
+    ends = (-math.inf, *a.breakpoints, math.inf)
+    assert set(a.flat) <= set(zip(ends, ends[1:]))
+    for low, high in zip(ends, ends[1:]):
+        lo = low if math.isfinite(low) else high - 8.0 if math.isfinite(high) else -4.0
+        hi = high if math.isfinite(high) else lo + 8.0
+        x = torch.linspace(lo, hi, 66, dtype=torch.float64)[1:-1].requires_grad_()
+        (dy,) = torch.autograd.grad(activations.resolve(a.torch)(x).sum(), x)
+        assert bool((dy == 0).all()) == ((low, high) in a.flat), (low, high)
+        if (low, high) in a.flat:           # phi is that constant on the closed piece (`Activation.flat_value`)
+            closed = torch.tensor([e for e in (low, high) if math.isfinite(e)], dtype=torch.float64)
+            values = {float(v) for v in activations.resolve(a.torch)(torch.cat([x.detach(), closed]))}
+            assert len(values) == 1 and a.flat_value(lo) in values
 
 
 def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
