@@ -168,7 +168,8 @@ class Rung(Choice):
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"norm_eps_dominance": ("norm eps dominance",),
-          "mean_susceptibility": ("positive Newton-Schulz susceptibility", "positive normalised-step susceptibility")}
+          "mean_susceptibility": ("positive Newton-Schulz susceptibility", "positive normalised-step susceptibility"),
+          "mean_dominance": ("fixed-memory mean-dominated response",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 

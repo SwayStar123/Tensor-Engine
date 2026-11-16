@@ -2,16 +2,19 @@
 shape: it confirms Muon's on a small MLP, reports what it cannot execute, refutes a law whose J is indefinite only along
 its least direction, does not refute the isotropic law, and its estimator (`susceptibility`) fires on the findings' 2x2
 counterexample law and matches the exact isotropic j within its standard error."""
+import dataclasses
 import math
 from dataclasses import dataclass
 
 import pytest
 import torch
+from torch import nn
 
-from tensor_engine import TrainingScale, derive_for
+from tensor_engine import TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import Orthogonal
+from tensor_engine.frontend import trace
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (FULL_SUSCEPTIBILITY, SUBSPACE, ShippedModel, _basis, _tangent, executed_step,
+from tensor_engine.validate import (FULL_SUSCEPTIBILITY, SUBSPACE, ShippedModel, UserModule, _basis, _tangent, executed_step,
                                     mean_susceptibility, susceptibility)
 from tests.derivation_grid import GRAPHS, MLP_BASE, OPTIMIZERS
 
@@ -64,6 +67,45 @@ def test_muon_premise_holds_on_a_small_mlp():
     assert found.confirmed
     assert all(len(margins) == 3 for margins in found.margins.values())
     assert all(s.q > 0 and s.z > 3 for smallest in found.smallest.values() for s in smallest)
+
+
+class _MLP(nn.Module):
+    """`derivation_grid`'s two-hidden-layer ReLU MLP without biases, as a user's module."""
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.mid = nn.Linear(width, width, bias=False)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.mid(torch.relu(self.up(x)))))
+
+
+def _user(optimizer: str) -> UserModule:
+    """The module traced with the frontend, its example the user's own sampler of inputs."""
+    def example(model):
+        return (torch.randn(8, 16),)
+    traced = trace(_MLP, example, (16, 32), {"x": "BF"}, scale_bases={"batch": 8.0, "tokens": 8.0})
+    d = derive_for(traced.graph, OPTIMIZERS[optimizer])
+    rules = parameterize(d, OPTIMIZERS[optimizer], training=TrainingScale.weak_force())
+    return UserModule(_MLP, example, traced, d, rules, OPTIMIZERS[optimizer], inputs_are_data=True)
+
+
+def test_a_traced_module_reads_the_premise_from_its_own_batches():
+    """The user-module path draws minibatch gradients from the module's own example sampler, in the groups of its
+    optimizer, and reads Muon's premise decided and confirmed on every matrix, as the shipped MLP's reading does."""
+    user, shipped = mean_susceptibility(_user("muon")), mean_susceptibility(_shipped("muon"))
+    assert set(user.margins) == {"up.weight", "mid.weight", "down.weight"} and not user.unmeasured
+    assert user.confirmed and shipped.confirmed
+    assert {len(m) for m in user.margins.values()} == {len(m) for m in shipped.margins.values()} == {3}
+    assert all(s.q > 0 and s.z > 3 for smallest in user.smallest.values() for s in smallest)
+
+
+def test_a_traced_module_without_an_optimizer_or_declared_data_is_unmeasured_with_its_reason():
+    module = _user("muon")
+    assert "no optimizer" in mean_susceptibility(dataclasses.replace(module, optimizer=None)).unmeasured["up.weight"]
+    undeclared = mean_susceptibility(dataclasses.replace(module, inputs_are_data=False))
+    assert "not declared" in undeclared.unmeasured["up.weight"] and not undeclared.margins
 
 
 def test_unexecuted_steps_are_unmeasured_with_their_reason():

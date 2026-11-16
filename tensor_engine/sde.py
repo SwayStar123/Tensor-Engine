@@ -156,6 +156,7 @@ FIXED_MEAN_DOMINATED_RESPONSE = Stated(
     "ratio stated does not give: an entry whose own mean is below its noise responds linearly instead and, at this lr, "
     "stops moving along the family (executed: an 8x8 row at A/sigma 0.6 to 0.16 progressed 3x less over D/B x16, "
     "findings 2026-11-15).",
+    check="mean_dominance",
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",
