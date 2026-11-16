@@ -2,10 +2,9 @@
 
     python tools/golden_diff.py [--base REV] [--head REV] [--fail-on-values]
 
-Compares the shards at --base (default origin/master) with --head (default the working tree), row by row, and reports
-per shard: (a) rows whose rule values changed, old -> new; (b) rows whose stated-assumption set changed; (c) annotation-only
-changes (star markers, table footnotes, a reordered stated list) by kind; (d) rows added or removed.
-A row is a `key: value` line of a case, or a parameter row of a rule table.
+Per shard, between --base (default origin/master) and --head (default the working tree): (a) rows whose values changed,
+old -> new; (b) rows whose stated set changed (a reorder is not); (c) annotation-only changes by kind (star markers,
+footnotes, reordered stated lists); (d) rows added or removed. A row is a `key: value` line or a rule-table row.
 """
 from __future__ import annotations
 
@@ -64,8 +63,10 @@ def _table_rows(header: str, dashes: str, body: list[str]) -> list[tuple[str, Ro
     for dash in dashes.split("  "):
         spans.append((start, start + len(dash)))
         start += len(dash) + 2
-    cells = lambda line: [line[a:b].strip() if i < len(spans) - 1 else line[a:].strip()  # noqa: E731
-                          for i, (a, b) in enumerate(spans)]
+
+    def cells(line):
+        return [line[a:b].strip() if i < len(spans) - 1 else line[a:].strip() for i, (a, b) in enumerate(spans)]
+
     columns = cells(header)
     out = []
     for line in body:
@@ -129,7 +130,8 @@ def _classify(key: tuple, a: Row, b: Row, out: ShardDiff) -> None:
             out.annotations["footnote"] += 1
         return
     if a.fields != b.fields:
-        changed = tuple((c, x, y) for (c, x), (_, y) in zip(a.fields, b.fields) if x != y)
+        changed = tuple((c, x, y) for (c, x), (_, y) in zip(a.fields, b.fields) if x != y) or (
+            ("columns", str([c for c, _ in a.fields]), str([c for c, _ in b.fields])),)
         out.values.append((key, changed))
     if (a.stated is None) != (b.stated is None):
         out.values.append((key, (("stated", str(a.stated), str(b.stated)),)))
@@ -143,10 +145,6 @@ def _classify(key: tuple, a: Row, b: Row, out: ShardDiff) -> None:
         out.annotations["star marker"] += 1
 
 
-def _is_stated_line(key: tuple) -> bool:
-    return key[2] == "stated"
-
-
 def _stated_row(row: Row) -> Row:
     """A `stated=[...]` line: the list is the row's stated set, not its value."""
     text = row.fields[0][1]
@@ -158,11 +156,15 @@ def diff_shard(old_text: str, new_text: str) -> ShardDiff:
     old, new = parse_shard(old_text), parse_shard(new_text)
     for key in sorted(old.keys() | new.keys()):
         before, after = old.get(key, []), new.get(key, [])
-        if _is_stated_line(key):
+        if key[2] == "stated":
             before, after = [_stated_row(r) for r in before], [_stated_row(r) for r in after]
         pairs, gone, new_rows = _pair(before, after)
         for a, b in pairs:
             _classify(key, a, b, out)
+        if key[2] == "footnote":
+            if gone or new_rows:
+                out.annotations["footnote"] += len(gone) + len(new_rows)
+            continue
         out.removed += [key] * len(gone)
         out.added += [key] * len(new_rows)
     return out
@@ -205,7 +207,8 @@ def format_report(diffs: dict[str, ShardDiff], limit: int = 12) -> str:
             out.append(f"  (a) {len(d.values)} value changes")
             for key, changes in d.values[:limit]:
                 out += [f"      {_where(key)}{f' [{c}]' if c else ''}: {_clip(x)} -> {_clip(y)}" for c, x, y in changes]
-            out += [f"      ... {len(d.values) - limit} more"] * (len(d.values) > limit)
+            if len(d.values) > limit:
+                out.append(f"      ... {len(d.values) - limit} more")
         if d.stated:
             groups = Counter((tuple(a), tuple(r)) for _, a, r in d.stated)
             out.append(f"  (b) {len(d.stated)} stated-set changes")
@@ -215,8 +218,8 @@ def format_report(diffs: dict[str, ShardDiff], limit: int = 12) -> str:
             out.append("  (c) annotation-only: " + ", ".join(f"{k} x{n}" for k, n in sorted(d.annotations.items())))
         for label, keys in (("added", d.added), ("removed", d.removed)):
             if keys:
-                out.append(f"  (d) {len(keys)} {label}: " + "; ".join(sorted({_where(k) for k in keys})[:3])
-                           + (" ..." if len({_where(k) for k in keys}) > 3 else ""))
+                places = sorted({_where(k) for k in keys})
+                out.append(f"  (d) {len(keys)} {label}: " + "; ".join(places[:3]) + (" ..." * (len(places) > 3)))
     totals = ShardDiff()
     for d in diffs.values():
         totals.merge(d)

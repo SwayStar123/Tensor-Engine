@@ -528,7 +528,7 @@ python -m experiments.coord_check --axis depth
 
 ### Running the tests
 
-`tools/bootstrap.sh [--lean]` sets up a fresh Linux VM (requirements, pytest, pinned corpus, optional elan + Mathlib cache), self-checks and prints `BOOTSTRAP OK`. `python tools/golden_diff.py [--base REV]` classifies a derivation-golden change (values / stated sets / annotations).
+`tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`; `tools/golden_diff.py` classifies a derivation-golden change.
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change

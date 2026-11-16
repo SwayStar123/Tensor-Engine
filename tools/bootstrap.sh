@@ -1,7 +1,7 @@
 #!/bin/sh
-# One-command setup of a fresh Linux cloud VM, idempotent: Python requirements, pytest + xdist, the pinned corpus
-# packages (tests/requirements-corpus.txt); with --lean also elan, the toolchain of formal/lean-toolchain and the
-# Mathlib cache. Ends with a self-check and prints BOOTSTRAP OK; any failure exits non-zero.
+# One-command setup of a fresh Linux cloud VM, idempotent: the package with its dev extra (pytest, xdist), the pinned
+# corpus packages (tests/requirements-corpus.txt), full git history (a test reads it); with --lean also elan, the
+# toolchain of formal/lean-toolchain and Mathlib's prebuilt modules (`lake exe cache get`, as tools/lean_cache.py). Ends with a self-check and prints BOOTSTRAP OK; any failure exits non-zero.
 #   tools/bootstrap.sh [--lean]
 set -eu
 cd "$(dirname "$0")/.."
@@ -14,11 +14,15 @@ for arg in "$@"; do
     esac
 done
 
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch -q --unshallow; fi
 python -m pip install -q -e ".[dev]" -r tests/requirements-corpus.txt
 
 if [ "$lean" = 1 ]; then
     export PATH="$HOME/.elan/bin:$PATH"
-    command -v elan >/dev/null 2>&1 || curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+    if ! command -v elan >/dev/null 2>&1; then
+        curl -sSfL -o "${TMPDIR:-/tmp}/elan-init.sh" https://elan.lean-lang.org/elan-init.sh
+        sh "${TMPDIR:-/tmp}/elan-init.sh" -y --default-toolchain none
+    fi
     elan toolchain install "$(cat formal/lean-toolchain)"
     (cd formal && lake exe cache get)
 fi
@@ -27,12 +31,15 @@ python - <<'PY'
 import re
 from importlib.metadata import version
 
+checked = 0
 for line in open("tests/requirements-corpus.txt"):
     if match := re.match(r"^(\S+)==(\S+)$", line.strip()):
         name, pinned = match.groups()
         found = version(name)
         assert found == pinned, f"{name} {found} is not the pinned {pinned}"
         print(f"{name} {found}")
+        checked += 1
+assert checked, "no pinned package found in tests/requirements-corpus.txt"
 PY
 
 collected=$(python -m pytest --collect-only -q -m 'not slow and not lean' 2>&1) || {

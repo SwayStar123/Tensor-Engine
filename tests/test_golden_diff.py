@@ -57,8 +57,19 @@ def test_star_marker_and_footnote_are_annotations():
     starred = BASE.replace("W_in  ", "W_in* ") + "* kept\n"
     d = diff(starred)
     assert counts(d) == (0, 0, 2, 0, 0)
-    assert d.annotations == {"star marker": 1, "footnote": 0 + 1}
+    assert d.annotations == {"star marker": 1, "footnote": 1}
     assert counts(diff(starred.replace("* kept", "* built"), starred)) == (0, 0, 1, 0, 0)
+
+
+def test_footnote_appearing_or_vanishing_is_an_annotation():
+    assert counts(diff(BASE + "* kept\n")) == (0, 0, 1, 0, 0)
+    assert counts(diff(BASE, BASE + "* kept\n")) == (0, 0, 1, 0, 0)
+
+
+def test_changed_table_columns_are_a_reported_value_change():
+    d = diff(BASE.replace("wd", "wx"))
+    assert counts(d) == (2, 0, 0, 0, 0)
+    assert d.values[0][1][0][0] == "columns"
 
 
 def test_added_and_removed_rows():
