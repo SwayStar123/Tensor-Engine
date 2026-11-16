@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -98,8 +99,8 @@ class Recorder:
             self.note("opaque", UNTRACED[event])
 
     def popen(self, executable, argv, env) -> None:
-        """A python child is expected to report (``TE_TRACE_EXPECT``, left in this process' environment when it passes
-        its own: an unexpected child inheriting it reports too); any other program is opaque."""
+        """A python child is expected to leave a marker under its pid (`started_child` records it); any other program is
+        opaque."""
         argv = [argv] if isinstance(argv, (str, bytes, os.PathLike)) else list(argv)
         program = os.fsdecode(executable or argv[0])
         name = os.path.basename(program)
@@ -110,14 +111,28 @@ class Recorder:
                 any(NO_SITE.fullmatch(os.fsdecode(a)) for a in argv[1:]):
             self.note("opaque", "a python child without the trace")     # no environment for it, or no site (-S)
         else:
-            expect = secrets.token_hex(8)
-            (os.environ if env is None else env)["TE_TRACE_EXPECT"] = expect
-            self.note("spawn", expect)
+            self.local.expect = True
+
+    def started_child(self, execute):
+        """``Popen._execute_child`` that records the pid of each python child `popen` expects to report."""
+        def run(popen, *args, **kwargs):
+            self.local.expect = False
+            execute(popen, *args, **kwargs)     # raises the Popen event, which sets the flag
+            if self.local.expect:
+                self.note("spawn", str(popen.pid))
+        return run
 
     def probe(self, path) -> None:
-        if not getattr(self.local, "busy", False) and (rel := self.relative(path)) is not None and \
-                not self.runner_only(sys._getframe(2)):     # probed <- self.probe <- the caller
-            self.note("probe", rel)
+        if getattr(self.local, "busy", False):
+            return
+        self.local.busy = True
+        try:
+            if (rel := self.relative(path)) is not None and not self.runner_only(sys._getframe(2)):
+                self.note("probe", rel)      # probed <- self.probe <- the caller
+        except Exception as error:     # never fail the probed call; its record may be lost
+            self.note("opaque", f"the trace failed on a probe: {type(error).__name__}")
+        finally:
+            self.local.busy = False
 
     def runner_only(self, frame) -> bool:
         """Whether only the test runner reads: pytest or plugin discovery on the stack, no repository code and no
@@ -169,8 +184,7 @@ class Recorder:
         return self.out / f"{self.name}.{suffix}"
 
     def begin(self) -> None:
-        """The start marker, holding the expectation this process meets (if its parent set one)."""
-        self.file("start").write_text(os.environ.pop("TE_TRACE_EXPECT", ""))
+        self.file("start").touch()
 
     def forked(self) -> None:
         """In a forked child: record afresh, and write the report from multiprocessing's exit (its `os._exit` skips
@@ -214,4 +228,5 @@ def start() -> None:
     for name in ("stat", "lstat", "access"):
         setattr(os, name, _wrap(getattr(os, name), recorder))
     os.register_at_fork(after_in_child=recorder.forked)
+    subprocess.Popen._execute_child = recorder.started_child(subprocess.Popen._execute_child)
     atexit.register(recorder.write)

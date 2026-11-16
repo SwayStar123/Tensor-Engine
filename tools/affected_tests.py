@@ -6,9 +6,9 @@ keyed by the commit, with the environment it ran in; ``--upload`` shares it thro
 The default command prints the pytest command lines for the diff from ``--base`` (default: the merge base with
 origin/master) to the working tree, against the map nearest the base (the diff from the map's commit then counts too):
 
-- a modified Python file selects the files that ran a code object whose own source changed (`scopes`); any other
-  modified or deleted file, those that ran its code or opened it; an added or deleted path, those that opened or probed
-  it, listed a directory above it or looked up a module it names;
+- a changed file selects the files that opened or probed it; a modified Python file also those that ran a code object
+  whose own source changed (`scopes`), a deleted one those that ran any of its code; an added or deleted path also those
+  that listed a directory above it or looked up a module it names;
 - a file whose processes did something the trace cannot see is selected by every change;
 - a changed test file runs in full, slow tests included, and a test file the map does not describe in the fast tier;
   a change under ``formal/`` adds the Lean tests and a build note;
@@ -19,7 +19,8 @@ origin/master) to the working tree, against the map nearest the base (the diff f
 Files run one process each in the build and are selected whole, so state one test leaves for the next of its file
 (caches, fixtures, random state) is covered; a run that shares processes across files (``--dist loadfile``) is covered
 as long as no test's outcome depends on another file having run first. A file's records are the paths its run took:
-control flow that varies between runs (thread timing, deadlines, hash order) can take one the build did not see.
+control flow that varies between runs (thread timing, deadlines, hash order), code that runs only under xdist (its
+hooks) and a test reading line numbers of code it neither runs nor reads can take one the build did not see.
 """
 import argparse
 import ast
@@ -27,6 +28,7 @@ import concurrent.futures
 import contextlib
 import copy
 import gzip
+import hashlib
 import importlib.metadata
 import importlib.util
 import json
@@ -46,7 +48,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.lean_cache import FAILURES, Store  # noqa: E402
 
-VERSION = 3
+VERSION = 4
 PREFIX = "affected-map/"
 LOCAL = ROOT / "results" / "affected_map"
 FAST = "not slow and not lean"
@@ -104,7 +106,7 @@ def assemble(out: Path, status: int | None, pid: int) -> dict[str, set[str]]:
         opaque.add(f"{len(lost)} processes ended without their report")
     if not any(out.glob(f"{pid}-*.json")):
         opaque.add("the pytest process left no report")
-    if records.pop("spawn", set()) - {p.read_text() for p in out.glob("*.start")}:
+    if records.pop("spawn", set()) - {p.stem.partition("-")[0] for p in out.glob("*.start")}:
         opaque.add("a python child expected to report never started")
     if status not in (0, 5):        # 5: every test deselected; a failed test stops short of what its pass runs
         opaque.add(f"pytest exit status {status}")
@@ -148,23 +150,36 @@ def findable(name: str) -> bool:
         return False
 
 
-def environment(modules: set[str]) -> dict:
+def ignored_state(paths: set[str]) -> dict[str, str | None]:
+    """Each git-ignored path of ``paths`` (no diff shows them): its digest, its listing for a directory, None if absent."""
+    out = subprocess.run(["git", "check-ignore", "--no-index", "-z", "--stdin"], cwd=ROOT, input="\0".join(paths),
+                         capture_output=True, text=True).stdout
+    state = {}
+    for path in out.split("\0")[:-1]:
+        full = ROOT / path
+        state[path] = (hashlib.sha256(full.read_bytes()).hexdigest() if full.is_file()
+                       else "\0".join(sorted(os.listdir(full))) if full.is_dir() else None)
+    return state
+
+
+def environment(modules: set[str], paths: set[str]) -> dict:
     """What the records rest on beyond the repository: `machine`, the pytest plugins, the versions of the distributions
-    providing the top-level packages of ``modules`` and those of them no installed module provides (an installed one
-    would take paths the build did not)."""
+    providing the top-level packages of ``modules``, those of them no installed module provides (an installed one
+    would take paths the build did not) and the git-ignored ``paths`` the records read."""
     owners = importlib.metadata.packages_distributions()
     tops = {name.partition(".")[0] for name in modules}
     distributions = {d for name in tops for d in owners.get(name, ())}
     return {**machine(), "plugins": plugins(), "distributions": {d: installed(d) for d in sorted(distributions)},
-            "absent": sorted(name for name in tops if not findable(name))}
+            "absent": sorted(name for name in tops if not findable(name)), "ignored": ignored_state(paths)}
 
 
 def drift(recorded: dict) -> list[str]:
     """How this environment differs from the ``recorded`` one."""
-    now = {**machine(), "plugins": plugins()}
+    now, ignored = {**machine(), "plugins": plugins()}, ignored_state(set(recorded["ignored"]))
     return ([f"{k} {recorded[k]} -> {v}" for k, v in now.items() if recorded[k] != v]
             + [f"{d} {v} -> {installed(d)}" for d, v in recorded["distributions"].items() if installed(d) != v]
-            + [f"{name} now installed" for name in recorded["absent"] if findable(name)])
+            + [f"{name} now installed" for name in recorded["absent"] if findable(name)]
+            + [f"{path} differs" for path, state in recorded["ignored"].items() if ignored.get(path, "") != state])
 
 
 def build(jobs: int, work: Path) -> dict:
@@ -183,14 +198,15 @@ def build(jobs: int, work: Path) -> dict:
     start = time.monotonic()
     with tracing(work), concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         results = dict(zip(files, pool.map(one, files)))
-    strings, tests, modules = {}, {}, set()
+    strings, tests, modules, paths = {}, {}, set(), set()
     for file, (status, seconds, pid) in results.items():
         records = assemble(work / "trace" / file.replace("/", "__"), status, pid)
         modules |= records.get("import", set())
+        paths |= set().union(*(records.get(kind, set()) for kind in ("open", "probe", "list")))
         tests[file] = {"seconds": round(seconds, 1),
                        "records": {k: sorted(strings.setdefault(e, len(strings)) for e in v) for k, v in records.items()}}
     return {"version": VERSION, "commit": commit, "seconds": round(time.monotonic() - start),
-            "environment": environment(modules), "strings": list(strings), "tests": tests}
+            "environment": environment(modules, paths), "strings": list(strings), "tests": tests}
 
 
 # storing
