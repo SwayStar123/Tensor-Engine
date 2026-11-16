@@ -168,18 +168,6 @@ def _carried(x) -> set[str]:
     return {a for g in _groups(x) for m in g for a, _ in m._powers} if isinstance(x, (Mono, Envelope)) else set()
 
 
-def same_on_axes(x: "Scale", y: "Scale") -> bool:
-    """Whether ``x`` and ``y`` carry the same axes with the same exponent along each alone (an axis valued 0 differs
-    from an absent one)."""
-    same = _on_axes(x) == _on_axes(y)
-    return _read(same, x, y) if _SWEPT.get() else same
-
-
-@_exact
-def _on_axes(x: "Scale") -> dict[str, Fraction]:
-    return {a: x.get(a) for a in x.axes}
-
-
 def _cached_hash(cls):
     """Compute the hash once per instance (frozen values never change); the cache stays out of copies and pickles."""
     compute = cls.__hash__

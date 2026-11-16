@@ -24,8 +24,9 @@ arrangement on the simplex of rays (each a sign pattern, open or a face; enumera
 scale iff it is finite and continuous: continuous iff on every face C' of a cell C (signs of C' each C's or 0) the two
 candidates agree, and then it is Ovchinnikov's max over cells C of the min of the candidates at least f_C on C,
 checked equal to f_C on every cell. Otherwise it is a derived result, `Diverges` (+oo on a cell) or `Jumps` (a face
-where the candidates differ), when the equation's only parameters are the rays; with other variables as parameters
-it is refused (`Unsolved`): their values are not every point of the cell, so the equation alone does not decide it."""
+where the candidates differ), when the equation's only parameters are the rays. With other variables as parameters
+their values are not every point of the cell, so only one case is decided: the map rises with them, so +oo with
+them at 0 is +oo at every value (`Diverges`); the rest is refused (`Unsolved`)."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -135,6 +136,11 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     values = [_least_candidate(cells, sign, candidates, groups) for sign in cells.signs]
     parameters = sorted(w for w in variables - {v} if w in axes)
     if parameters and (None in values or cells.jump(values)):
+        # the map rises with the parameters, so a variable with no pre-fixed point at their least value 0 has none
+        least = mono_max(mono_min(m - Mono.from_dict({w: m.get(w) for w in parameters}) for m in g)
+                         for g in _groups(scale))
+        if None in values:
+            _by_cells(v, least, frozenset({v}), eliminated + [f"0 for {', '.join(parameters)}"])
         with message():
             raise Unsolved(f"{v}'s least solution, with {', '.join(parameters)} as parameters, is +oo or jumps on a "
                            f"cell of their values and the rays: the equation alone does not decide it")

@@ -101,6 +101,15 @@ def test_a_variable_with_no_pre_fixed_point_on_a_cell_diverges(system):
     assert _grows_unboundedly(system_spec(system), found.value.ray)
 
 
+def test_a_variable_diverging_with_its_parameter_at_zero_diverges_at_every_value():
+    """x = max(1, x + n, y), y = max(1, x): x's equation, y a parameter, has no pre-fixed point where n > 1 even at
+    y = 0, and the map rises with y: derived divergence; y's own jump-or-not is never reached."""
+    with pytest.raises(Diverges, match=r"after substituting 0 for y") as found:
+        least_fixed_point({"x": mono_max([ONE, x + n(width=1), y]), "y": mono_max([ONE, x])})
+    assert _grows_unboundedly(system_spec({"x": mono_max([ONE, x + n(width=1), y]), "y": mono_max([ONE, x])}),
+                              found.value.ray)
+
+
 def test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps():
     """max(0, min(x + w - L, 2w)): the cap 2w where w > L, 0 where w <= L, so 2w at a ray with w > L and 0 on the face
     w = L, where 2w > 0: derived, not refused; each value is the exact Kleene limit on its witness ray."""
