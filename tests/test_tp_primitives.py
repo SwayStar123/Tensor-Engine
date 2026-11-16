@@ -319,7 +319,7 @@ def test_score_bias_refuses_scores_that_are_not_pairwise():
     model = LimitModel(g, d, parameterize(d, SGD), SGD, {"heads": 3, "rows": 5, "channel": 2}, virtual=2, sample=8)
     values = torch.randn(2, 3, dtype=torch.float64)
     node = Node(Series.of(values), ("B", heads), values.shape, "x")
-    with pytest.raises(ValueError, match="pairwise"):
+    with pytest.raises(LimitRefusal, match="pairwise"):
         of(op).limit(op, model, [node], 0, "biased")
 
 
@@ -3364,7 +3364,7 @@ def test_spatial_max_pool_untracked_noise_is_refused():
 
 def test_spatial_max_pool_nan_entry_is_not_decided():
     leading = torch.tensor([1., float("nan"), 0., 0.], dtype=torch.float64).reshape(1, 1, 2, 2)
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(LimitRefusal, match="non-finite"):
         _max_pool_limit({Fraction(0): leading})
 
 
