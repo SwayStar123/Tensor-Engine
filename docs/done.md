@@ -1,4 +1,8 @@
 # Done
+- **G5a in Lean (task 136, 2026-11-16).** P76 Thms A/B: `netsor_measurable_master_rate` (Borel polynomially bounded,
+  any transposes) and `netsor_controlled_master_rate` (controlled, one orientation), C/n² and a.s. under any coupling;
+  the limit `limLaw` is the PL limit for PL φ (`netsor_measurable_pl_limit`); witnesses with a live Stein term and
+  q_* > 0. Open: `limLaw` = TP3's Z / N(μ, Σ) for Borel φ.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
