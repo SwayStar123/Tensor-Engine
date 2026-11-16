@@ -278,8 +278,8 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     (`copies.computed`) indexes both factors and stays exact up to the right's input (`copies.exact_axes`), the right
     factor starts equal along it (zero init or constant: distinct slices split the copies at first order) and contracts
     it, and no other trainable parameter carries it. A zero-initialised pair has no derivation (`onset.DegenerateInit`):
-    no rounding seeds a product with an exact zero. A pair `pair_path` refuses (`DerivationError`) is kept: its escape
-    time is undetermined, not absent."""
+    no rounding seeds a product with an exact zero. A pair `pair_path` refuses (`DerivationError`) is kept unread (no
+    exact-axis reach either): its escape time is undetermined, not absent."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
     if not copied:

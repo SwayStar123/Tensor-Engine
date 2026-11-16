@@ -5110,7 +5110,7 @@ def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: li
         try:
             atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * 2)
             rules = _atlas_rules(family, atlas, variables, candidates)
-        except (WorkBudgetExceeded, ValueError, DerivationError) as error:   # an uncertified atlas, an unrenderable map
+        except (WorkBudgetExceeded, AtlasUncertified, DerivationError) as error:     # an unrenderable map: DerivationError
             return replace(check, unchecked=f"the {label} atlas: {error}", **maps)
         maps[label] = {str(v): rule for v, rule in rules.items()}
         # the held atlas only where floating moved a rule: a gap is reported only where holding reproduces the rules

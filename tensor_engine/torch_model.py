@@ -80,9 +80,12 @@ class Shape:
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
         start = graph.tensors[stream].producer
         depth = of(start).stream_depth(start)
+        return max(1, round(self.base_blocks(stream) * depth.value(self.ratios)))
+
+    def base_blocks(self, stream: str) -> int:
         if stream not in self.base_depth:
             raise MissingBaseDepth(stream)
-        return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
+        return self.base_depth[stream]
 
 
 class _Params(torch.nn.ParameterDict):
@@ -242,7 +245,7 @@ class GraphModel(torch.nn.Module):
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
-        return self.blocks[stream].residuals * self.shape.base_depth[stream]
+        return self.blocks[stream].residuals * self.shape.base_blocks(stream)
 
     # ----- init-time scale theory ---------------------------------------------------------------
     @cached_property
