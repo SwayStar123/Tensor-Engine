@@ -345,7 +345,7 @@ class DeltaRule(Primitive):
 
     sums = Sums.DECLARED
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         decay = "decay" in op.attrs["slots"]
         channels = decay and semantics.condition(CHANNEL_DECAY, op)
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
@@ -534,8 +534,9 @@ class DeltaRule(Primitive):
             reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
-                                                             q is k, of_output=False))
+        over = q.dims[-1:]
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, over, over * coherent,
+                                                             over * coherent, reason, q is k, of_output=False))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
 
     def change_coherence(self, op, trained, assumptions, zero):

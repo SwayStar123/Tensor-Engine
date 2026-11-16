@@ -19,7 +19,6 @@ from enum import IntEnum
 from fractions import Fraction
 from itertools import combinations
 
-from .exponents import ONE
 
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
 
@@ -53,6 +52,8 @@ class Piece:
                                 # tensor axes it names none of are copies (one entry read at all their coordinates)
     repeats: frozenset = frozenset()    # an own piece's tensor axes each entry of its frame axis is read at several
                                         # consecutive coordinates of (a repeat)
+    diluted: Fraction = Fraction(0)     # its entries read only through a fixed number of sums, each over distinct
+                                        # source entries of width^diluted terms (`diluted`)
 
 
 def whole(dims) -> tuple:
@@ -102,6 +103,21 @@ def unnormed(lineage: dict) -> dict:
 def norms(lineage: dict) -> dict:
     """Only ``lineage``'s reads through a fixed-size input's norm (`normed`)."""
     return _kept(lineage, lambda p: p.coupled == Coupling.NORMED)
+
+
+def diluted(lineage: dict, sources, extent: Fraction) -> dict:
+    """``lineage`` with ``sources`` read only through a fixed number of sums over ``extent`` (a width exponent) terms,
+    each reading distinct entries of them: one entry moves each sum, and any function of them, by
+    O(width^(-extent/2)) relative (non-cancelling sums of non-saturating sizes). Not their reads through a fixed-size
+    input's norm (`normed`): one entry of it moves every term."""
+    def dilute(p):
+        return p if p.coupled == Coupling.NORMED else replace(p, diluted=max(p.diluted, extent))
+    return {name: frozenset(map(dilute, pieces)) if name in sources else pieces for name, pieces in lineage.items()}
+
+
+def undiluted(lineage: dict, extent: Fraction) -> dict:
+    """``lineage`` without its pieces diluted over at least ``extent`` (`diluted`)."""
+    return _kept(lineage, lambda p: p.diluted < extent)
 
 
 def _kept(lineage: dict, keep) -> dict:
@@ -196,6 +212,23 @@ def placed(lineage: dict, axis: int, at: tuple) -> dict:
     return {name: frozenset(map(move, pieces)) for name, pieces in lineage.items()}
 
 
+def paired(lineage: dict, axis: int) -> dict:
+    """Each coordinate i of feature ``axis`` (of even extent d) also reading what i +- d/2 reads (a rotate-half pair):
+    an own piece's halves placed onto each other, a spread piece's region widened along ``axis`` to its pair's."""
+    half = Fraction(1, 2)
+    halves = ((Fraction(0), half), (half, Fraction(1)))
+
+    def pair(p):
+        swapped = [q for h, other in zip(halves, reversed(halves))
+                   for q in placed(sliced({"": {p}}, {axis: h}), axis, other).get("", ())]
+        if p.own:
+            return {p, *swapped}
+        spans = [q.region[axis] for q in (p, *swapped)]
+        hull = (min(lo for lo, _ in spans), max(hi for _, hi in spans))
+        return {replace(p, region=p.region[:axis] + (hull,) + p.region[axis + 1:])}
+    return {name: frozenset(q for p in pieces for q in pair(p)) for name, pieces in lineage.items()}
+
+
 def overlaps(a: tuple, b: tuple) -> bool:
     """Whether intervals ``a`` and ``b`` share a point."""
     return max(a[0], b[0]) < min(a[1], b[1])
@@ -235,35 +268,35 @@ def meet(p: Piece, q: Piece) -> bool:
     return all(_axis_meets(p, q, axis, lo, hi) for axis, (lo, hi) in enumerate(common))
 
 
-def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
+def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int, ...] = ()) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
-    entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`), a centred one
-    or an own one copied or repeated along the axis spanning more than one of them, or two pieces whose regions meet
-    off the axis reading overlapping entries (an own piece alone reads distinct entries along an axis it reads its
-    frame along and does not repeat)."""
+    entries; None: unknown), whatever they are along the axes ``free`` (a sum's other summed axes), correlating them:
+    a spread piece (but one read through a norm, `normed`), a centred one or an own one copied or repeated along the
+    axis spanning more than one of them, or two pieces whose regions meet off the axis and ``free`` reading
+    overlapping entries (an own piece alone reads distinct entries along an axis it reads its frame along and does
+    not repeat, and so do two of one frame and use that read it by one map; two spread pieces of one region and
+    coupling read as one does)."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1
 
+    def one_read(p, q):
+        if not p.own and not q.own:
+            return p.region == q.region and p.coupled == q.coupled
+        f = _frame_axis(p, axis)
+        return (p.own and q.own and (p.frame, p.via) == (q.frame, q.via) and f is not None
+                and f == _frame_axis(q, axis) and axis not in p.repeats | q.repeats and _line(p, axis) == _line(q, axis))
+
     def overlap(p, q):
-        off_axis = all(overlaps(a, b) for k, (a, b) in enumerate(zip(p.region, q.region)) if k != axis)
-        return off_axis and read_overlap(p, q)
+        off_axis = all(overlaps(a, b) for k, (a, b) in enumerate(zip(p.region, q.region))
+                       if k != axis and k not in free)
+        return off_axis and not one_read(p, q) and read_overlap(p, q)
 
     def shared(p):
         copy = p.own and (_frame_axis(p, axis) is None or axis in p.repeats)
         return (not p.own and p.coupled != Coupling.NORMED or p.coupled == Coupling.CENTRED or copy) and spans(p)
     return sorted(name for name, pieces in lineage.items()
                   if any(map(shared, pieces)) or any(overlap(p, q) for p, q in combinations(pieces, 2)))
-
-
-def copied_along(lineage: dict, axis: int) -> frozenset:
-    """The sources a tensor reads only as copies along feature ``axis``: every piece own, one entry at all its
-    coordinates along it, or a repeat of a fixed-size frame axis (a fixed number of entries each read at a growing
-    number of coordinates along a growing ``axis``)."""
-    def copies(p):
-        f = _frame_axis(p, axis)
-        return p.own and (f is None or axis in p.repeats and p.frame.dims[f].size == ONE)
-    return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:

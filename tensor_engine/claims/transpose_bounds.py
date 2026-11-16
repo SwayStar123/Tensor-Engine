@@ -2,8 +2,8 @@
 the unordered bounds and the radial share of a norm's output gradient. They are the algebraic steps once the limit row
 map supplies the decomposition and its orthogonality (P39's reconciliation proves that from the rectangular master
 theorem; not formalised here). The sandwich and the radial bounds are special cases of `RANDOM_BACKWARD_INDEPENDENCE`
-and the norm's `bounded radial share`; the unordered bounds are the triangle inequality, evidence for neither. No rule
-reads them."""
+and the norm's `bounded radial share beyond the sample`; the unordered bounds are the triangle inequality, evidence for
+neither. No rule reads them."""
 from __future__ import annotations
 
 import math
@@ -75,7 +75,8 @@ TRANSPOSE_UNORDERED = Claim(
 
 RADIAL_SHARE_BOUND = Claim(
     name="radial_share_bound",
-    used_by="the norm's `bounded radial share` (special case: at init under per-matrix ordering); read by no rule",
+    used_by=("the norm's `bounded radial share beyond the sample` (special case: at init under per-matrix ordering); "
+             "read by no rule"),
     statement=("The radial share of a norm's output gradient (P39, Q3), share_y(z) = ⟨z, y⟩² / (‖z‖² ‖y‖²) "
                "(`TransposeBounds.share`, x/0 = 0), y the norm's output, z = Σ_j (H_j + D_j) the gradient at y "
                "summed over its consuming matrices j in the order of their first transposed use, H_j the Gaussian "

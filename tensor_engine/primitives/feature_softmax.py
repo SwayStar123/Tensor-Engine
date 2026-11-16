@@ -62,9 +62,9 @@ class FeatureSoftmax(Primitive):
     def position_map(self, op):
         return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains
-        return coupled_examples(op) if "groups" in op.attrs else super().stated(op, assumptions)
+        return coupled_examples(op) if "groups" in op.attrs else super().own_stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None

@@ -94,7 +94,7 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     preset, graph = PRESETS[name], lambda: _counted(512)
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, full = _derived(graph(), _ranked(preset, "full"))
-    _, one = _derived(graph(), _ranked(preset, "one"))
+    _, one = _derived(_counted(None), _ranked(preset, "one"))      # declared, the counts refuse "one"
     # the unembedding and the embedding (a step reads 512 of its 1024 rows): the width side (32) below R and the
     # fixed vocab side: their rank grows with the width up to 16x
     assert _same_where_expressible(graph(), rules, full, _ranked(preset, "auto").transform) == {"unembed", "embed"}
@@ -118,7 +118,7 @@ def test_uses_below_the_fans_read_the_use_count(name, rho):
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, explicit = _derived(graph(), _ranked(preset, rho))
     _, full = _derived(_counted(None, rho), _ranked(preset, "full"))     # declared, "full" is read like "auto"
-    _, one = _derived(graph(), _ranked(preset, "one"))
+    _, one = _derived(_counted(None, rho), _ranked(preset, "one"))      # declared, the counts refuse "one"
     exact = _same_where_expressible(graph(), rules, explicit, _ranked(preset, "auto").transform)
     assert ("W_q0" in exact) == (rho == Mono.of(width=2))
     assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & {s for w in HIDDEN for s in d.param_stated[w]}
@@ -136,9 +136,11 @@ def test_uses_below_the_fans_read_the_use_count(name, rho):
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_fixed_uses_below_the_fans_read_rank_one(name):
+    """4 fixed uses read "one" (R = 4 at the base, held: the open todo on a fixed R > 1), equal to a stated rank one,
+    given on undeclared counts (declared, they refuse it: `check_rank_one`)."""
     preset = PRESETS[name]
     _, rules = _derived(_counted(4), _ranked(preset, "auto"))
-    _, one = _derived(_counted(4), _ranked(preset, "one"))
+    _, one = _derived(_counted(None), _ranked(preset, "one"))
     assert format_table(rules) == format_table(one)
 
 

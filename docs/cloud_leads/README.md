@@ -213,7 +213,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tensor_engine.claims.solver_certificates --write`
   - `python -m tensor_engine.claims.coefficient_certificates --write`
   - `python -m tests.gen_rulecheck_claims`
-  - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
+  - `python tools/behaviour_dump.py derivation --update [--only SHARD ...]`, only when every diff line is explained.
 - **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
   build only through `python tools/lean_cache.py build [targets]` (Mathlib cache, the shared module cache on R2, `lake
   build`, upload; a fresh VM restores the full build in ~4 min). Then:
@@ -222,9 +222,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - run `python tools/lean_imports.py --write` after moving declarations.
   - `TwoStepCert` (formal/lakefile.toml) is a non-default library: the two-step certificate's checker and data and the
     claim proved from it (≈ 1.1 CPU-h); `lake build TwoStepCert` builds it, the train via that claim's lean test.
-  - give a new claims area its one-line reason in `tools/formalization_map.py`, then regenerate `docs/formalization_map.md`
-    (`python -m tools.formalization_map --write`, after a full build and `lake build TwoStepCert`).
-    `test_formalization_map` fails otherwise.
+  - give a new claims area with no engine bridge its one-line reason in `tools/formalization_map.py`
+    (`RESEARCH_AREA_REASONS`), or the train's map step fails. Never edit or regenerate
+    `docs/formalization_map.md`: only an integration train does.
   Verification runs set `TE_REQUIRE_LEAN=1` (a missing `lake` aborts instead of skipping) and paste the `lean skips:` line.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.

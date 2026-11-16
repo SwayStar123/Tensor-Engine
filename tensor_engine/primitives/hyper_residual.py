@@ -192,7 +192,7 @@ class HyperResidual(Primitive):
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
                          mixing_bound=bound.stated)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
     def sum_rule(self, op, d):

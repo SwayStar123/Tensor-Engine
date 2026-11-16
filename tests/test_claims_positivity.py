@@ -53,6 +53,7 @@ from tensor_engine.primitives.route import moe_block
 from tests.test_transpose_bounds import TAIL
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
+from tensor_engine.primitives.linear import summed_side
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -266,7 +267,9 @@ def rule_keys(ops) -> dict:
                 resolved[id(graph)] = graph, [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
         assumptions = list(resolved[id(graph)][1])
         if op.kind in ("linear", "mix"):
-            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+            over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
+            every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
+            assumptions.append(resolve_assumptions(graph, every))
         calls = set()                                   # variants that collapse to one call run once
         for a in assumptions:
             for params in _param_variants(op):
@@ -357,6 +360,22 @@ def _grouped_softmax() -> Graph:
 
 
 GRAPHS.append(_grouped_softmax)
+
+
+def _coherent_sums() -> Graph:
+    """Sums read coherent at init (`rulelang.coherent_split`): a feature sum of entries sharing a drawn scalar gain, and
+    a contraction of two maps' outputs copied along the contracted dim."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    h = g.act(g.linear(x, n, "W"), "relu", name="h")
+    g.loss(g.feature_reduce(g.gain(h, "a", ()), (n,), (), "s", "sum", (2,), False))
+    q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
+    g.loss(g.contract(q, k, over=(n,), name="scores"))
+    return g
+
+
+GRAPHS.append(_coherent_sums)
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its

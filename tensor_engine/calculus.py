@@ -95,6 +95,11 @@ class Optimizer:
         """Change only the branch selected for this parameter; other branches need not support the control."""
         raise NotImplementedError
 
+    def first_step_probe(self) -> Optimizer:
+        """This optimizer read at one measured first step (`bounds.rank_one_lifts`): a declared rank one is checked at
+        the base counts only (`check_rank_one`), not along the axes its counts grow on."""
+        raise NotImplementedError
+
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
         raise NotImplementedError
@@ -1869,6 +1874,20 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
     return transform.cap is None or read_rank(geometry, transform).chosen.size.le(_cap_size(transform.cap))
 
 
+def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bool = False) -> None:
+    """A declared rank one (`RANK_ONE_GRADIENT`) checked against the declared counts (`counts_declared`): refused where
+    r (`read_rank`, whichever term it is: uses, a fan, distinct inputs) is above one at the base or grows along an
+    axis. ``first_step``: a first-step probe at the measured counts (`Optimizer.first_step_probe`) checks the base
+    only. Under-declared counts leave it stated; a pretrained weight is checked against this graph's counts."""
+    if RANK_ONE_GRADIENT not in transform.assumes or not counts_declared(geometry):
+        return
+    reading = read_rank(geometry, transform)
+    if reading.base > 1 or not (first_step or reading.chosen.size.le(ONE)):
+        raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank "
+                         f"{reading.base} at the base ({reading.chosen.what}, exponents {reading.chosen.size}); give "
+                         "rank='auto' (read off the graph) or the rank")
+
+
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
     """Where rules resting on ``assumes`` rest on `FULL_RANK_GRADIENT`, that premise checked (`full_rank_reading`)."""
     return full_rank_reading(geometry) if FULL_RANK_GRADIENT in assumes else None
@@ -2829,7 +2848,8 @@ class Grafted(Transform):
     def output(self):
         """||Q1(G)||_F Q2(G) / ||Q2(G)||_F: Q1's grade."""
         direction = self.direction.output
-        return Norm(self.norm.output, "||Q1||_F") * direction / Norm(direction, "||Q2||_F")
+        size = Norm(self.norm.output, "||Q1||_F", whole=True)
+        return size * direction / Norm(direction, "||Q2||_F", whole=True)
 
     @property
     def linear(self):
@@ -3033,6 +3053,7 @@ class Chain(Optimizer):
     """An engine optimizer descriptor from a transform: lr = (stored update size) - entry(stored grad),
     eps from the transform, update structure per parameter. Vectors (biases, gains) run the transform's
     vector rule (`Transform.vectors`)."""
+    first_step = False      # `first_step_probe`
 
     def __init__(self, transform: Transform, name: str | None = None, *,
                  memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False,
@@ -3057,11 +3078,21 @@ class Chain(Optimizer):
             raise ValueError(f"parameter {param.name}: {error}") from error
 
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
-        """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
+        """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`), a rank one checked
+        against them where it runs (`check_rank_one`; a fresh frozen weight never steps)."""
         transform = self.transform if param.is_matrix else self.vectors
-        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry, transform):  # "auto": no assumes
+        if transform.unresolved_rank:           # "auto": no assumes
+            return transform
+        if param.trainable or param.pretrained:
+            check_rank_one(transform, geometry, self.first_step)
+        if not declared_rank(transform.assumes, geometry, transform):
             return transform
         return with_settings(transform, rank="auto")
+
+    def first_step_probe(self) -> Chain:
+        out = copy.copy(self)
+        out.first_step = True
+        return out
 
     def with_settings(self, moving: bool = False, **settings) -> Chain:
         out = copy.copy(self)
@@ -3316,7 +3347,7 @@ class Manifold(Constraint):
         """Raw: the inner's; normalized: lr ||W|| u / ||u|| (the radius's grade); tangent: a unit-ball LMO (grade 0)."""
         if self.step == "raw":
             return inner
-        unit = inner / Norm(inner, "||u||")
+        unit = inner / Norm(inner, "||u||", whole=self.per is ManifoldPer.MATRIX)    # a row's own, per row
         return State("||W||", Grade(weight=1)) * unit if self.step == "normalized" else unit
 
     def damping(self, inner):
@@ -3398,6 +3429,11 @@ class Assignment(Optimizer):
         out = copy.copy(self)
         out.rules = [(applies, optimizer.with_settings(moving, **settings), manifold)
                      for applies, optimizer, manifold in self.rules]
+        return out
+
+    def first_step_probe(self) -> Assignment:
+        out = copy.copy(self)
+        out.rules = [(applies, optimizer.first_step_probe(), manifold) for applies, optimizer, manifold in self.rules]
         return out
 
     def with_settings_for(self, param, geometry, moving: bool = False, **settings) -> Assignment:

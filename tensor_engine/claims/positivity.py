@@ -892,6 +892,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('contract', 'forward', 'contract_init_forward', 0, 'factor+x0+x1'): 'exact',
     # Self-contraction has rho = s^2; source overlap (including spread lineage) does not prove a comparable rho.
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): 'lower: contract_self_diagonal',
+    # coherent along some dims of distinct operands (`coherent_split`): the diagonal's rho is not theirs
+    ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+gain+x0+x1'):
+        'upper_only: source overlap (including spread lineage) does not prove a self-contraction\'s rho',
+    ('contract', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0+x1'):
+        'upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero',
+    ('contract', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0+x1'):
+        'upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero',
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+factor+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain+x1'):
@@ -1244,6 +1251,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: a coordinate mean of nonvanishing relative RMS is proved neither by a shared source nor by '
         'missing odd parity',
     ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+gain+x0'):     # coherent along some dims
+        'upper_only: a coordinate mean of nonvanishing relative RMS is proved neither by a shared source nor by '
+        'missing odd parity',
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+gain+x0'): 'exact',
     ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
         'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',

@@ -219,7 +219,7 @@ class Linear(Primitive):
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
@@ -356,14 +356,17 @@ class Linear(Primitive):
         # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
         # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
         # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
-        # (`provenance.summed_terms`) and read as distinct ones (uncorrelated, though dependent) where they do not
-        p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
+        # (`provenance.correlated`) and read as distinct ones (uncorrelated, though dependent) where they do not
+        p, other, t = op.param, (op.param.name, not op.attrs.get("transpose")), op.inputs[0]
         links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
         carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
-        x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
+        x = provenance.without_sources(sweep.out.parity[t.name], sweep.out.pretrained)
         summed = provenance.summed_parity(x, sweep.out)
-        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
-                      or not provenance.summed_terms(op.inputs[0], summed, (carried[k],), sweep.out)[1])
+
+        def correlated(axis):
+            (shared,) = provenance.repeated_axes(sweep.out.lineage[t.name], t, (axis,))
+            return provenance.correlated(t, summed, shared, sweep.out)
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried or not correlated(carried[k]))
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
@@ -382,7 +385,7 @@ class Linear(Primitive):
         p, out = op.param, sweep.out
         if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
             return None
-        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)     # coherent along some dim
         steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
         return "gaussian" if _selects(op) or steady else None
 
@@ -428,9 +431,13 @@ class Linear(Primitive):
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
-            reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
+            # its weight's entries are independent: terms correlate only through a shared mean, along every summed dim
+            grown = tuple(d for d in summed_side(op) if provenance.grows((d,)))
+            shares = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
+            reason = f"input shares source {p.name}" if shares else f"input independent of {p.name}"
+            coherent = grown if shares else ()
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
+                                                                 reason))
             return {}                                          # an LLN limit is deterministic
         y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
         if not after:
