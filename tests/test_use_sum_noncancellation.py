@@ -1,7 +1,8 @@
-"""`validate.use_sum_noncancellation` checks `assumptions.USE_SUM_NONCANCELLATION` on declared data: its sign-flip
-null fires at the level on independent symmetric contributions and not beyond, a coherent shared part confirms and
-uses cancelling (alternating or odd zero-mean contributions) refute, on the shipped model and on a user's module;
-undeclared data is unmeasured and the remainder is stated beside it."""
+"""`validate.use_sum_noncancellation` checks `assumptions.USE_SUM_NONCANCELLATION` on declared data and loss: its
+sign-flip null fires at the level on independent symmetric contributions and not beyond, a shared part confirms and
+cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
+shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
+surrogate loss are unmeasured, and the remainder is stated beside it."""
 import math
 
 import numpy as np
@@ -15,8 +16,8 @@ from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_cotangents, coherence_p_value,
-                                    use_sum_noncancellation)
+from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_axes, _unit_cotangents,
+                                    coherence_p_value, use_sum_noncancellation)
 
 TRIALS = 1000
 EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
@@ -73,63 +74,100 @@ def _shipped(act: str, declared=True) -> ShippedModel:
                         data=DataLaw(targets=(1.0,) + (0.0,) * (MLP["out"] - 1)))
 
 
-def test_a_shared_target_sums_coherently_through_relu_and_cancels_through_tanh():
+def test_a_shared_target_aligns_through_relu_and_is_not_shown_through_tanh():
     """The shared output gradient m reaches W_out as m E[h] and W_in as E[(W_out' m * act'(z)) x]: nonzero through
     ReLU (positive mean, odd-correlated gate), zero through tanh (odd output, even derivative) on symmetric inputs."""
     relu = use_sum_noncancellation(_shipped("relu"))
     assert relu.confirmed and set(relu.margins) == {"W_in", "W_out"}
     tanh = use_sum_noncancellation(_shipped("tanh"))
-    assert set(tanh.refuted) == {"W_in", "W_out"} and not tanh.unmeasured
+    assert not tanh.refuted and not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
+    assert all(p.startswith("alignment not shown on 12 examples of 3 seeds") for p in tanh.partial.values())
 
 
-def test_undeclared_data_is_unmeasured():
+def test_undeclared_data_is_unmeasured_and_seeds_are_required():
     found = use_sum_noncancellation(_shipped("relu", declared=False))
     assert not found.margins and dict(found.unmeasured) == {
         name: "inputs and targets are not declared data" for name in ("W_in", "W_out")}
+    with pytest.raises(ValueError):
+        use_sum_noncancellation(_shipped("relu"), seeds=0)
 
 
 class Net(nn.Module):
-    def __init__(self, width, seq):
+    """A tanh MLP returning its per-position loss, the sum of its outputs (``logits``: the outputs themselves)."""
+    def __init__(self, width, seq, logits=False):
         super().__init__()
-        self.seq = seq
+        self.seq, self.logits = seq, logits
         self.up = nn.Linear(16, width, bias=False)
         self.down = nn.Linear(width, 8, bias=False)
 
     def forward(self, x):
-        return self.down(torch.tanh(self.up(x)))
+        y = self.down(torch.tanh(self.up(x)))
+        return y if self.logits else y.sum(-1)
 
 
-def _module(positions: str) -> UserModule:
-    """``positions``: "repeated" (one input at every position: coherent) or "alternating" (it times (-1)^t: the
-    mean loss's constant output gradient makes each position's contribution cancel its neighbour's)."""
+def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bool = False) -> UserModule:
+    """``positions``: "repeated" (one input at every position: aligned), "alternating" (it times (-1)^t: the loss's
+    constant output gradient makes each position's contribution cancel its neighbour's) or "independent". ``fixed``:
+    the same examples at every seed (a fixed tracing tensor)."""
     def build(width, seq):
-        return Net(width, seq)
+        return Net(width, seq, logits)
 
     def example(model):
-        x = torch.randn(8, 1, 16).expand(8, model.seq, 16)
-        signs = torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
-        return ((x * signs if positions == "alternating" else x).contiguous(),)
-    traced = trace(build, example, None, {"x": "BTF"}, axes={"width": (16, 32), "seq": (8, 16)})
+        generator = torch.Generator().manual_seed(0) if fixed else None
+        x = torch.randn(8, 1 if positions != "independent" else model.seq, 16, generator=generator)
+        x = x.expand(8, model.seq, 16)
+        if positions == "alternating":
+            x = x * torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
+        return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
+    traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)})
     d = derive_for(traced.graph, ADAM)
     return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
 
 
-@pytest.mark.parametrize("positions, holds", [("repeated", True), ("alternating", False)])
-def test_a_module_confirms_repeated_positions_and_refutes_alternating_ones(positions, holds):
-    found = use_sum_noncancellation(_module(positions))
-    assert set(found.margins) == {"up.weight", "down.weight"} and not found.unmeasured
-    assert found.confirmed if holds else set(found.refuted) == {"up.weight", "down.weight"}
+PARAMS = {"up.weight", "down.weight"}
+
+
+@pytest.mark.parametrize("layout", ["BTF", "TBF"])
+def test_a_module_confirms_repeated_positions_in_its_layout(layout):
+    """Units are positions, the example axis read from the recorded layout (TBF: axis 1), not batch entries."""
+    model = _module("repeated", layout)
+    found = use_sum_noncancellation(model)
+    assert found.confirmed and set(found.margins) == PARAMS
+    ops = [op for op in model.derivation.graph.ops if op.param is not None]
+    use = model.gradients(ops, [], 0).uses[ops[0]][0]
+    assert _unit_axes(ops[0], use.grad)[0] == layout.index("B")
+
+
+def test_alternating_positions_are_not_shown_aligned():
+    found = use_sum_noncancellation(_module("alternating"))
+    assert not found.refuted and not found.unmeasured and set(found.partial) == PARAMS
+
+
+def test_a_module_returning_its_outputs_reads_a_surrogate_loss():
+    found = use_sum_noncancellation(_module("repeated", logits=True))
+    assert not found.margins and all("surrogate" in why for why in found.unmeasured.values())
+
+
+def test_seeds_repeating_the_examples_pool_them_once():
+    """A fixed example at every seed: seeds 1 and 2 add no independent examples, so three seeds read as one."""
+    once, thrice = (use_sum_noncancellation(_module("independent", fixed=True), seeds=n) for n in (1, 3))
+    assert set(thrice.partial) == PARAMS and dict(once.partial) == dict(thrice.partial)
+    assert all(p.startswith("alignment not shown on 8 examples of 1 seeds") for p in thrice.partial.values())
+    fresh = use_sum_noncancellation(_module("independent"), seeds=3)
+    assert set(fresh.partial) == PARAMS
+    assert all(p.startswith("alignment not shown on 24 examples of 3 seeds") for p in fresh.partial.values())
 
 
 def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradient():
-    model = _module("repeated")
+    model = _module("independent", "TBF")
     ops = [op for op in model.derivation.graph.ops if op.param is not None]
-    found = model.gradients(ops, ["up.weight", "down.weight"], 0)
+    found = model.gradients(ops, sorted(PARAMS), 0)
     for op in ops:
         (use,) = found.uses[op]
-        units = _unit_cotangents(op, use)
-        assert [len(u) for u in units] == [model.traced.bases["seq"]] * use.grad.shape[0]
+        axes = _unit_axes(op, use.grad)
+        units = [list(_unit_cotangents(use.grad, axes, b)) for b in range(use.grad.shape[axes[0]])]
+        assert [len(u) for u in units] == [model.traced.bases["seq"]] * 8
         torch.testing.assert_close(sum(c for u in units for c in u), use.grad)
-        (total,) = [sum(g for u in units for c in u for g in found.contribution(op.param.name, use, c))]
+        total = sum(g for u in units for c in u for g in found.contribution(op.param.name, use, c))
         ((_, leaf),) = found.stored[op.param.name]
         torch.testing.assert_close(total, leaf.grad)

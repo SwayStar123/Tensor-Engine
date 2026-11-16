@@ -1128,18 +1128,19 @@ TESTED_USE_NONCANCELLATION = Stated(
 # Stated per parameter by `solve._use_sum_stated`, its remainder beside it.
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
-    "at init at the base build, on the declared data, a parameter's gradient contributions from its uses within each "
-    "example (positions, broadcast copies, uses) do not cancel: their sum exceeds what independent sign-symmetric "
-    "contributions give.",
+    "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
+    "within each example (positions, broadcast copies and ops, pooled) are positively aligned beyond independent "
+    "sign-symmetric contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 exceeds its sign-flip null. Short-range "
+    "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
     check="use_sum_noncancellation")
 USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
     "use-sum noncancellation beyond the sample",
     "A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, "
-    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's along the scaling axes and in "
-    "training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' sum grows as the "
-    "count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of 2/T of one's). It "
-    "keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law "
-    "assumption: a degenerate data law cancels it, so the derived step is a bound.")
+    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's, at the base build, along the "
+    "scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' "
+    "sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of "
+    "2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. "
+    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound.")
 
 
 BALANCED_EXPOSURE = Stated(
