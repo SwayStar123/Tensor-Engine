@@ -16,9 +16,9 @@ a normaliser row's complex zero; a kink or top-k crossed on entries the limit do
 beyond float64 rounding (`program.MOVED_TOL`) refuses.
 
 `FirstStep.error` bounds kappa: t-quantile standard errors; the 2V value's particle bias read off V / 2, V and 2V
-(`_particle_bias`, under `KAPPA_PARTICLE_BIAS`; refused at K / N >= 1 on V / 2) with its standard error paired over
-the same replicas; the ratios' O(1/R) bias (`_stencil`, combined as kappa); and the h^2 term the extrapolation removed
-(`FirstStep.step_error`) with its paired standard error, widened by its remainder (`_step_bound`, under
+(`_particle_bias`, under `KAPPA_PARTICLE_BIAS`) with its standard error paired over
+the same replicas; the ratios' O(1/R) bias (`_stencil`, combined as kappa); and the extrapolation's remainder, bounded
+from the h^2 term it removed (`FirstStep.step_error`) with its paired standard error (`_step_bound`, under
 `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at ratio rho^2 per order, rho the
 stencil's largest, no singularity nearer than the recorded ones). A bound reaching kappa refuses.
 """
@@ -44,7 +44,7 @@ from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_in
 from .atoms import law_atoms
 from .reference import _where, has_limit_rule
 from .series import Saturated
-from .tape import Layout, Node
+from .tape import Node
 from .updates import take_unreached
 
 REPLICAS = 8        # replicas per virtual width
@@ -342,33 +342,16 @@ def _estimate(runs: list[_Replica]) -> tuple:
 
 
 def _step_bound(term: float, reach: float) -> float:
-    """``term`` (a bound on the h^2 term T the extrapolation removed) plus the remainder beyond it. With kappa_h =
-    kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring), q = rho^2 / (1 - rho^2):
-    T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
-    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3; so T and it total at most 3 |T| / (3 - 4 q). Refused at
-    rho^2 >= 3/7, where T no longer bounds K."""
-    q = reach ** 2 / (1 - reach ** 2)
-    if 4 * q >= 3:
+    """A bound on the extrapolated kappa's step remainder from ``term`` (a bound on the h^2 term T the extrapolation
+    removed). With kappa_h = kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring),
+    q = rho^2 / (1 - rho^2): T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
+    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3 <= 4 q |T| / (3 - 4 q): the whole step
+    error, T not being in the reported kappa. Refused at rho^2 >= 3/7, where T no longer bounds K."""
+    if reach ** 2 >= 3 / 7:
         raise _Refused(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
                        "h^2 term no longer bounds the step's remainder")
-    return 3 * term / (3 - 4 * q)
-
-
-def _particle_ratio(graph, base: dict, virtual: int) -> float:
-    """x = K / N (`KAPPA_PARTICLE_BIAS`): a loss input's classes over the particles at ``virtual`` of the growing dims
-    its readout sums (the first op upstream of it whose inputs carry a growing dim its output lacks), over which the
-    readout Gram m R R^T is a particle average; the largest over loss inputs, 0 without such a sum. `_group` refuses
-    at x >= 1 on V / 2: there the readout's Wishart term alone (the K-linear part of kappa's K-affine 1/N coefficients,
-    P86; exactly 1 + K / N on E b, P77b (40)) moves E b by x >= 1, so the series in 1/N is no expansion."""
-    ratios = [0.0]
-    for logits in graph.loss_inputs:
-        t = logits
-        while t.producer is not None and not (
-                summed := {d for x in t.producer.inputs for d in x.dims if Layout.grows(d)} - set(t.dims)):
-            t = t.producer.inputs[0]
-        if t.producer is not None:
-            ratios.append(base[logits.dims[-1].name] / math.prod(round(base[d.name] * virtual) for d in summed))
-    return max(ratios)
+    q = reach ** 2 / (1 - reach ** 2)
+    return 4 * q * term / (3 - 4 * q)
 
 
 def _particle_bias(kappas: list):
@@ -380,11 +363,6 @@ def _particle_bias(kappas: list):
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
-    x = _particle_ratio(model.graph, model.shape.base, virtual // 2)
-    if x >= 1:
-        raise _Refused(f"too few particles for the readout Gram: K / N = {x:.3g} >= 1 at virtual {virtual // 2} (the "
-                       "readout's Wishart term alone moves E b by K / N there: no expansion in 1 / N, "
-                       "KAPPA_PARTICLE_BIAS)")
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     estimates, step, atoms = [], None, {}
     for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired

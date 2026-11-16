@@ -383,7 +383,7 @@ def test_a_balanced_batch_reads_as_an_exact_zero_at_many_classes(classes):
     data = DataLaw(tokens=(1.0,), targets=tuple(w / sum(range(1, classes + 1)) for w in range(1, classes + 1)))
     for labels, zero in ((range(classes), True), ([0] * classes, False)):
         batch = (torch.zeros(classes, 1, dtype=torch.long), torch.tensor(list(labels)).reshape(-1, 1), {})
-        replica = _replica(limit, [batch, batch], data)
+        replica = _replica(limit, [batch, batch], np.full(classes, 1 / classes), data)
         gradient = _gradient(replica.recursion, replica.backward(replica.residual[replica.step:]), "W_out", classes)
         hyper = limit.hyper["W_out"]
         assert hyper.transform.limit_rule().kernel_zeros(gradient, hyper).all() == zero

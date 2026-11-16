@@ -118,7 +118,7 @@ def test_a_is_minus_the_residual_weighted_tangent(name):
     gen = torch.Generator().manual_seed(0)
     batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
                for _ in range(2)]
-    probe = _replica(limit, batches, PROBE["data"])
+    probe = _replica(limit, batches, np.full(PROBE["batch"], 1 / PROBE["batch"]), PROBE["data"])
     residual = probe.residual[probe.step:]
     for h, fdot in _tangents(probe, {h: limit.hyper[h] for h, v in exact.items() if isinstance(v, ExactGain)}).items():
         a, error = exact[h].a, exact[h].error + float((np.abs(residual) * fdot.e).sum())

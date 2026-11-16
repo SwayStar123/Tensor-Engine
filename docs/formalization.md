@@ -1855,16 +1855,19 @@ checks each against the shipped path:
   eps above the gradient); Adam's ψ(G) gains are not batch means of one-draw tangents.
 - [x] `gram_gjg_moment`: for G = (1/m) Σ v vᵀ, v ~ N(0, I_K) (Isserlis proved, `StepConstants.isserlis_four`):
   E G J G = (1 + 1/m) J + tr(J) I / m, and E r'ᵀ G H0 G r = (1 + K/m) r'ᵀ H0 r for r ⊥ 1 (exact at the uniform logits
-  only): `KAPPA_PARTICLE_BIAS`'s O(1/V) is in K/V.
+  only): the K-linear part of `KAPPA_PARTICLE_BIAS`'s 1/V coefficient (the series is in 1/V, coefficients affine in
+  K; no K/V cutoff).
 - [x] `softmax_hessian_lipschitz`: ‖H‖ ≤ ½, softmax ½-Lipschitz (mean value theorem), ‖H(f) − H(g)‖ ≤ 3‖p − q‖ ≤
   (3/2)‖f − g‖, ‖H0‖ = 1/K for K ≥ 2: the error of b's H0 forms.
 - [x] `psd_null_iff`, `balanced_signature_gradient_zero`: rᵀV = 0 a.s. iff E V Vᵀ r = 0; a signature-balanced batch's
   readout gradient is zero, and with a positive definite moment on the active signatures only then (P80 (3.7),
   probability-one side; the analytic no-atom dichotomy (3.5) is not formalised).
-- [x] `parity_t_even_w_odd` (P114 §7.1): T = -R L ψ((R L)ᵀ r0) is R-even, W = R (dᵀ Q_i d)_i R-odd for any odd ψ, so a
-  flip-invariant law of (R, jets) gives E[r0ᵀ W] = 0 (`BP_LIKE_READOUT`'s vanishing at r^0); also E[R A Rᵀ H R h] = 0.
-- [x] `transfer_explicit` (P114 (6.1)-(6.3)): the quotient bound, and the width-n transfer of A and B with explicit
-  constants (E|f|² <= K/n and E[r0ᵀ W⁰] = 0 as hypotheses). `FirstStep.error` has no such term.
+- [x] `parity_t_even_w_odd` (P114 §7.1): W = R (dᵀ Q_i d)_i is R-odd for any step d odd in R (the batch gradient
+  η ψ(Σ_b (R L_b)ᵀ r_b), odd ψ, is one; T = -R L' d is R-even), so a flip-invariant law of (R, jets, step residuals,
+  held-out residual r') gives E[r'ᵀ W] = 0 (`BP_LIKE_READOUT`); also E[R A Rᵀ H R h] = 0.
+- [x] `transfer_explicit` (P114 (6.1)-(6.3)), cited by `EXACT_B_NO_RATE`: the quotient bound (the engine checks only its
+  hypothesis), and the width-n transfer of A and B with explicit constants (E|f|² <= K/n, and E[r0ᵀ W⁰] = 0 which
+  `parity_t_even_w_odd` discharges, as hypotheses). `FirstStep.error` has no such term.
 - [ ] `readout_fourth_moment` (P114 (5.1)): not formalised (needs the χ²_K fourth moment and the rotation of a Gaussian
   readout onto the tape's singular directions).
 

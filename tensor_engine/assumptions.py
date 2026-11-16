@@ -582,11 +582,11 @@ KAPPA_STEP_EXPANSION = Stated(
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's times 1 + c1 / V + c2 / V^2 + ..., each c_j "
-    "affine in K, the readout's classes (P86: its K-linear part is the readout Gram's Wishart term, exactly 1 + K / N "
-    "on E b, P77b (40)), so K / V sets the bias's size; the three-width estimate off V / 2, V and 2V cancels c1 and "
-    "c2, and its remainder, kappa c3 / V^3, is taken below its reported error. Refused at K / N >= 1 on V / 2. The "
-    "remainder's size is not derived.",
+    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's times 1 + c1 / V + c2 / V^2 + c3 / V^3 + ..., "
+    "a series in 1 / V whose c_j are affine in K, the readout's classes, with no K^2 terms (P86 section 3.3); no K / V "
+    "cutoff is necessary or sufficient for it. The three-width estimate off V / 2, V and 2V cancels c1 and c2; its "
+    "remainder, kappa |c3| / V^3, is assumed below the reported error. Not derived: a large K shows as a wide error, "
+    "refused once the error reaches kappa.",
 )
 
 KERNEL_FIRST_ORDER_ERROR = Stated(
@@ -604,12 +604,13 @@ BP_LIKE_READOUT = Stated(
     "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (fdot the kernel tangent of "
     "the actual step, H the cross-entropy Hessian at the r^0 logits): the network-curvature part <grad_f L, "
     "d^2 f / dc^2> is dropped at r^0. It vanishes in the limit for a BP-like readout R: untied, centred, "
-    "sign-symmetric, Gaussian and never read forward (the tangent T is even in R, the second jet W odd, so "
-    "E[r0^T W] = 0; P79 Thm 1, P114 section 7.1, given `TANGENT_UNIFORM_INTEGRABILITY`). Checked from structure: the "
-    "loss input is a plain linear readout's output (nothing curved after it), its weight not read upstream of its "
-    "input (tied: refused) and an i.i.d. centred Gaussian draw or zero (else refused). At finite width the dropped part "
-    "is O(1/n), not o(1/n): the same order as the Gauss-Newton part's own deviation (P83's residual MLP: n E[r^T W] = "
-    "-2e-3 against n (E b_n - b) = 2e-3).",
+    "sign-symmetric, Gaussian, independent of the hidden jets and never read forward (the tangent T is even in R, "
+    "the second jet W odd, so E[r0^T W] = 0 when (R, jets, residuals) and (-R, jets, residuals) share a law, "
+    "`claims.PARITY_T_EVEN_W_ODD`; P79 Thm 1, P114 section 7.1, given `TANGENT_UNIFORM_INTEGRABILITY`). Checked "
+    "from structure: the loss input is a plain linear readout's output (nothing curved after it), its weight not read "
+    "upstream of its input (tied: refused) and an i.i.d. centred Gaussian draw or zero (else refused). At finite width "
+    "the dropped part is O(1/n), not o(1/n): the same order as the Gauss-Newton part's own deviation (P83's residual "
+    "MLP: n E[r^T W] = -2e-3 against n (E b_n - b) = 2e-3).",
 )
 
 TANGENT_UNIFORM_INTEGRABILITY = Stated(
@@ -632,6 +633,14 @@ SIGN_ANTI_CONCENTRATION = Stated(
     "finite-width step's sign leaves sign(G0) on a vanishing set (P79 (1.18)). Not checked.",
 )
 
+REPLICA_NORMAL_APPROXIMATION = Stated(
+    "replica normal approximation",
+    "`tp.kernel`'s sampled data expectation (a declared law too large to enumerate): the replica mean of a and b is "
+    "taken as normal, t se (Student-t at `tp.kappa.TAIL`) bounding its sampling error. Not derived, and invalid for "
+    "skewed replicas: a Bernoulli(0.03) law at R = 32 misses its nominal 0.27% interval 38% of the time (P115 "
+    "section 10.2); a certified (empirical Bernstein) bound is vacuous at these R. Absent where the law is enumerated.",
+)
+
 EXACT_B_NO_RATE = Stated(
     "exact b: derived under stated assumptions; no rate",
     "`tp.kernel`'s exact b is the limit of E b_n under `BP_LIKE_READOUT`, `TANGENT_UNIFORM_INTEGRABILITY` and, for "
@@ -640,10 +649,10 @@ EXACT_B_NO_RATE = Stated(
     "Gaussian embeddings, one SGD step from init at the muP lr: |kappa_n - kappa| = O(n^-1/2) (P83's premises, P114's "
     "M4 and transfer theorem); O(1/n) there, coefficient about 12 b for tanh and 8 b for SiLU, is numerical. "
     "Attention, GDN, the embedding or first matrix under SGD: numerical only (n = 64 to 512), with 1/n coefficients "
-    "of ~100 b for attention W_o from per-head kernel fluctuation (P114 R1, conjectured), so for W_o and head-internal "
-    "groups this b is the limit, not a width-n value. Sign and damped Adam: conditional only, the damping error a "
-    "term separate from the width's. Tied embeddings: none. No 1/n coefficient is universal or carries across "
-    "architectures.",
+    "of ~100 b for attention W_o (measured, n = 128 to 512; mechanism conjectured: per-head kernel fluctuation, "
+    "P114 R1), so for W_o and head-internal groups this b is the limit, not a width-n value. Sign and damped Adam: "
+    "conditional only, the damping error a term separate from the width's. Tied embeddings: none. No 1/n coefficient "
+    "is universal or carries across architectures.",
 )
 
 EXACT_TIES = Stated(

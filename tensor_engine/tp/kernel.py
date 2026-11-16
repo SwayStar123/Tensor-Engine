@@ -24,10 +24,12 @@ from scipy import stats
 from .. import torch_ops
 from ..assumptions import (ATOMIC_INDEPENDENCE, ATOM_READING_BOUND, BP_LIKE_READOUT, EXACT_B_NO_RATE, EXACT_TIES,
                            FINITE_DATA_LAW, KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, MAXIMAL_UPDATE_STEP,
-                           SIGN_ANTI_CONCENTRATION, TANGENT_UNIFORM_INTEGRABILITY, DataLaw, Stated)
+                           REPLICA_NORMAL_APPROXIMATION, SIGN_ANTI_CONCENTRATION, TANGENT_UNIFORM_INTEGRABILITY,
+                           DataLaw, Stated)
 from ..errors import KernelRefused, LimitUnsupported
 from ..parameterization import Status
 from ..primitives import of
+from ..primitives.base import coupled_examples
 from ..primitives.linear import executes_plain_linear
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
@@ -41,14 +43,23 @@ LAW_CAP = 1024      # the most probe-batch pairs `_law_batches` enumerates
 
 
 @dataclass(frozen=True)
+class Kappa:
+    """b / a and ``error``, a bound on its distance from the true ratio: (dB + |b / a| dA) / (a - dA) with
+    dA = a's error + t se, dB = b's error + t b_se (the quotient of `claims.kappa_kernel.TRANSFER_EXPLICIT`)."""
+    value: float
+    error: float
+
+
+@dataclass(frozen=True)
 class ExactGain:
     """A group's exact a: the ``weights``-weighted sum of ``per_replica`` over the probe-batch draws (`_law_batches`:
     the declared law's batches enumerated with their probabilities, else sampled replicas at 1/R each), each exact for
     its batches; ``error`` a bound on ``a``'s numerical error (first order: `KERNEL_FIRST_ORDER_ERROR`; for Adam's sign
     gain on two Gaussian factors an estimate that also carries its eps term's bound, `limits._sign`); ``se`` the
     replica standard error of the data expectation where it is sampled (sampling over the data law, not over
-    particles: 0 where enumerated, inf from one draw); ``stated`` what it rests on. ``b`` likewise with
-    ``b_per_replica``, ``b_error`` and ``b_se``, or why it is undetermined (None: not asked)."""
+    particles: 0 where enumerated, inf from one draw; its t se rests on `REPLICA_NORMAL_APPROXIMATION`, stated where
+    se > 0); ``stated`` what it rests on. ``b`` likewise with ``b_per_replica``, ``b_error`` and ``b_se``, or why it
+    is undetermined (None: not asked)."""
     a: float
     per_replica: tuple[float, ...]
     weights: tuple[float, ...]
@@ -61,16 +72,18 @@ class ExactGain:
     b_se: float = 0.0
 
     @property
-    def kappa(self) -> float | Undetermined | None:
-        """E[b] / E[a] where both are determined and E[a] is positive beyond its error bound plus t se (t the Student-t
-        quantile at `kappa.TAIL` over the draws; None: b not asked)."""
+    def kappa(self) -> Kappa | Undetermined | None:
+        """E[b] / E[a] with its `Kappa` error where both are determined and E[a] is positive beyond dA, its error bound
+        plus t se (t the Student-t quantile at `kappa.TAIL` over the draws; None: b not asked)."""
         if not isinstance(self.b, float):
             return self.b
-        band = self.error + _t(len(self.per_replica), self.se)
+        draws = len(self.per_replica)
+        band = self.error + _t(draws, self.se)
         if self.a <= band:
             return Undetermined(f"E[a] {self.a:.6g} is not positive beyond its error bound {self.error:.3g} plus t "
                                 f"times its data-sampling se {self.se:.3g}: no quadratic optimum along the step")
-        return self.b / self.a
+        value = self.b / self.a
+        return Kappa(value, (self.b_error + _t(draws, self.b_se) + abs(value) * band) / (self.a - band))
 
 
 def _t(draws: int, se: float) -> float:
@@ -91,15 +104,17 @@ def _mean(values, weights: np.ndarray, enumerated: bool) -> tuple[float, float]:
 @dataclass
 class _Probe:
     """One replica's forward on the step and held-out batches (``step`` step batch elements first), the loss input's
-    ``key`` and ``axes``, its r^0 softmax ``p`` and residual seed (p - y) w (w the batch mean's weight) per (batch
-    element, position, class); the step batch's ``tokens`` and ``targets``, and the logits' order ``fluctuation``: their
-    law's, or that of the readout's fluctuation the law dropped below r^0 (None: exactly zero)."""
+    ``key`` and ``axes``, its r^0 softmax ``p`` and residual seed (p - y) w per (batch element, position, class), w each
+    row's weight: the step batch's mean, ``held`` (each held-out element's weight) over positions; the step batch's
+    ``tokens`` and ``targets``, and the logits' order ``fluctuation``: their law's, or that of the readout's
+    fluctuation the law dropped below r^0 (None: exactly zero)."""
     recursion: Recursion
     key: tuple
     axes: tuple
     p: np.ndarray
     residual: np.ndarray
     step: int
+    held: np.ndarray
     tokens: np.ndarray
     targets: np.ndarray
     fluctuation: Fraction | None
@@ -111,10 +126,10 @@ class _Probe:
         return self.recursion.backward({self.key: Law.constant(seed, self.axes)})
 
 
-def _replica(limit: LimitModel, batches, data: DataLaw) -> _Probe:
-    """The recursion's forward on the step and held-out batches run as one (`kappa.probe`'s, step rows first) and the
-    loss seeds at the r^0 logits; refused for logits that are random, growing or not read per position, or
-    class-constant under uniform targets (`kappa._NO_GRADIENT`)."""
+def _replica(limit: LimitModel, batches, held: np.ndarray, data: DataLaw) -> _Probe:
+    """The recursion's forward on the step and held-out batches run as one (`kappa.probe`'s, step rows first; ``held``
+    the held-out elements' weights) and the loss seeds at the r^0 logits; refused for logits that are random, growing
+    or not read per position, or class-constant under uniform targets (`kappa._NO_GRADIENT`)."""
     (tokens, targets, inputs), step = [torch.cat(pair) for pair in zip(batches[0][:2], batches[1][:2])] + [
         {name: torch.cat((x, batches[1][2][name])) for name, x in batches[0][2].items()}], batches[0][0].shape[0]
     recursion = Recursion(limit, *tokens.shape)
@@ -144,8 +159,9 @@ def _replica(limit: LimitModel, batches, data: DataLaw) -> _Probe:
     if _uniform_targets(data) and _class_constant([torch.from_numpy(f0[step:])]):
         raise KernelRefused(_NO_GRADIENT)
     p = torch.softmax(torch.from_numpy(f0), -1).numpy()
-    residual = (p - np.eye(p.shape[-1])[targets.numpy()]) / (step * tokens.shape[1])
-    return _Probe(recursion, key, law.axes, p, residual, step, tokens[:step].numpy(), targets[:step].numpy(),
+    weight = np.concatenate((np.full(step, 1 / step), held))[:, None, None] / tokens.shape[1]
+    residual = (p - np.eye(p.shape[-1])[targets.numpy()]) * weight
+    return _Probe(recursion, key, law.axes, p, residual, step, held, tokens[:step].numpy(), targets[:step].numpy(),
                   _fluctuation(limit, recursion, key, law))
 
 
@@ -343,11 +359,11 @@ def _tangents(probe: _Probe, hyper: dict, step: np.ndarray | None = None, classe
 
 
 def _curvature(probe: _Probe, fdot: Num) -> Num:
-    """b = sum over held-out rows of w fdot^T H fdot, H = diag(p) - p p^T (w the held-out mean's weight)."""
+    """b = sum over held-out rows of w fdot^T H fdot, H = diag(p) - p p^T (w the row's weight, `_Probe`)."""
     p = probe.p[probe.step:]
-    weight = 1 / (p.shape[0] * p.shape[1])
+    weight = probe.held[:, None] / p.shape[1]
     mean = (fdot * p).map(lambda x: x.sum(-1))
-    return ((fdot * fdot * p).map(lambda x: x.sum(-1)) + -(mean * mean)).map(np.sum) * weight
+    return ((fdot * fdot * p).map(lambda x: x.sum(-1)) + -(mean * mean)).map(lambda x: np.sum(x * weight))
 
 
 # ----- sign atoms (`tp.atoms`) -----------------------------------------------------------------------------------------
@@ -502,8 +518,8 @@ def _sup_b(probe: _Probe, h: str, hyper) -> Num:
         raise bound
     p = probe.p[probe.step:]
     top = np.linalg.eigvalsh(np.einsum("...k,kl->...kl", p, np.eye(p.shape[-1])) - p[..., :, None] * p[..., None, :])
-    weight = 1 / (p.shape[0] * p.shape[1])
-    return ((bound * bound).map(lambda x: x.sum(-1)) * Num.of(top[..., -1])).map(np.sum) * weight
+    weight = probe.held[:, None] / p.shape[1]
+    return ((bound * bound).map(lambda x: x.sum(-1)) * Num.of(top[..., -1] * weight)).map(np.sum)
 
 
 def _vanishes(law) -> bool:
@@ -530,11 +546,12 @@ def _correction(probe: _Probe, h: str, hyper, atoms: set) -> Num:
         tau[k] = fdot.map(lambda x: x[..., k])
     total = None
     cross = 2 / math.pi * math.asin(-1 / (classes - 1))
+    weight = probe.held[:, None] / p.shape[1]
     for k, l in itertools.product(atoms, atoms):
-        h_kl = p[..., k] * (k == l) - p[..., k] * p[..., l]
+        h_kl = (p[..., k] * (k == l) - p[..., k] * p[..., l]) * weight
         term = (tau[k] * tau[l] * Num.of(h_kl)).map(np.sum) * (1.0 if k == l else cross)
         total = term if total is None else total + term
-    return total * (1 / (p.shape[0] * p.shape[1]))
+    return total
 
 
 # ----- the row kernel --------------------------------------------------------------------------------------------------
@@ -597,7 +614,7 @@ def _kernels(probe: _Probe, scales: dict) -> dict[str, Num | KernelRefused]:
                     value, exp = _bilinear(gradient.at(probe.step + e, s), 1.0, scales[h][1])
                     if exp is not None and exp > 0:
                         raise KernelRefused(f"its coefficient grows like r^{exp}")
-                    if exp == 0:
+                    if exp == 0:     # below r^0 k stays 0: the step does not move these logits at r^0
                         values[h][e, j, s, t], errors[h][e, j, s, t] = float(value.v), float(value.e)
             except KernelRefused as why:
                 out[h] = KernelRefused(f"its row kernel: {why}")
@@ -639,7 +656,8 @@ def row_kernels(model, optimizer, *, betas: tuple[float, float], batch: int, seq
       (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K; for the readout's own step k_ai is its features'
       <h_a, h_i> / n coefficient);
     - ``lam`` the step's scalar factor (`LimitRule.kernel_scale`); ``q``, ``v`` the step and held-out rows' weights
-      (the loss mean's);
+      (the step loss mean's; each held-out sequence's weight, its probability where enumerated, else 1/B, over
+      positions);
     - ``train_rows``, ``held_rows``: each row's (sequence, position) in its probe batch, the order of k's columns and
       rows (the targets are i.i.d. per row, `DataLaw`);
     - ``normalisers``: each normaliser's (`Primitive.kernel_statistics`, "output@layer") `RowStatistic`: its statistic
@@ -656,20 +674,21 @@ def row_kernels(model, optimizer, *, betas: tuple[float, float], batch: int, seq
         return {h: Undetermined(premise) for h in groups}
     found: dict[str, list] = {h: [] for h in groups}
     refused: dict[str, str] = {}
-    draws, _ = _batches(model, batch, seq_len, data, seed, replicas, law_cap)
+    draws, _ = _batches(model, batch, seq_len, data, seed, replicas, law_cap, targets=False)
     for p, replica, gains in _draws(limit, groups, batch, data, draws, refused):
         scales = {h: limit.hyper[h].transform.limit_rule().kernel_scale(gradient, limit.hyper[h])
                   for h, (gradient, _) in gains.items()}
         refused.update({h: _NONLINEAR for h, scale in scales.items() if scale is None})
         normalisers = _normalisers(replica.recursion)
         positions = replica.p.shape[1]
-        weight = np.full(batch * positions, 1 / (batch * positions))
+        q = np.full(batch * positions, 1 / (batch * positions))
+        v = np.repeat(replica.held, positions) / positions
         for h, k in _kernels(replica, {h: s for h, s in scales.items() if s is not None}).items():
             if isinstance(k, KernelRefused):
                 refused[h] = str(k)
                 continue
-            found[h].append(RowReplica(p, k.v, k.e, float(scales[h][0]), weight, weight, _rows(batch, positions),
-                                       _rows(batch, positions), normalisers))
+            found[h].append(RowReplica(p, k.v, k.e, float(scales[h][0]), q, v, _rows(batch, positions),
+                                       _rows(len(replica.held), positions), normalisers))
     return {h: Undetermined(refused[h]) if h in refused else
             RowKernels(tuple(found[h]), (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, BP_LIKE_READOUT))
             for h in groups}
@@ -684,6 +703,10 @@ def _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
+    coupled = [op.output.name for op in model.graph.ops if coupled_examples(op)]
+    if coupled:
+        return groups, (f"{', '.join(coupled)} couple the batch's examples (`Reduction.couples_examples`): the kernel "
+                        "reads each batch element's rows alone")
     why = unrun(model)
     if why:
         return groups, f"the limit does not run this model: {why}"
@@ -695,52 +718,55 @@ def _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups
         return groups, f"the limit has no rule for this model: {e}"
 
 
-def _law_batches(graph, base, batch: int, seq_len: int, data: DataLaw, cap: int) -> list | None:
-    """Every (probability, step batch, held-out batch) of the declared law (`kappa.probe`'s), or None where it is not
-    enumerable (a dense input's continuous law) or has more than ``cap`` pairs. A cell is one sequence's tokens and
-    targets; the step batch is a multiset of B cells with its multinomial probability (the step's mean gradient is
-    symmetric in its batch elements); the held-out batch B copies of one cell (a and b average the held-out elements,
-    which never mix, so their mean's expectation is one element's)."""
+def _law_batches(graph, base, batch: int, seq_len: int, data: DataLaw, cap: int, targets: bool) -> list | None:
+    """Every (probability, step batch, held-out batch, held-out weights) of the declared law (`kappa.probe`'s), or None
+    where it is not enumerable (a dense input's continuous law) or has more than ``cap`` (step batch, held-out cell)
+    pairs. A cell is one sequence's tokens and, with ``targets``, its targets (else every target is the most probable
+    class: for what does not read them); the step batch is a multiset of B cells with its multinomial probability (the
+    step's mean gradient is symmetric in its batch elements); the held-out batch every cell once, weighted by its
+    probability (a and b sum over the held-out elements, which never mix)."""
     if any(t.producer is None and torch_ops.ENCODINGS[t.encoding].build is None for t in graph.tensors.values()):
         return None
     size, classes = alphabets(graph, base)
-    laws = [law or (1 / n,) * n for law, n in ((data.tokens, size), (data.targets, classes))]
-    cells = [(math.prod(laws[0][i] for i in x) * math.prod(laws[1][j] for j in y), x, y)
-             for x in itertools.product(range(size), repeat=seq_len)
-             for y in itertools.product(range(classes), repeat=seq_len)]
+    tokens, labels = (law or (1 / n,) * n for law, n in ((data.tokens, size), (data.targets, classes)))
+    ys = list(itertools.product(range(classes), repeat=seq_len)) if targets else [(int(np.argmax(labels)),) * seq_len]
+    cells = [(math.prod(tokens[i] for i in x) * (math.prod(labels[j] for j in y) if targets else 1.0), x, y)
+             for x in itertools.product(range(size), repeat=seq_len) for y in ys]
     cells = [c for c in cells if c[0] > 0]
     if math.comb(len(cells) + batch - 1, batch) * len(cells) > cap:
         return None
+    held = (torch.tensor([x for _, x, _ in cells]), torch.tensor([y for _, _, y in cells]), {})
+    weights = np.array([q for q, _, _ in cells])
     out = []
     for step in itertools.combinations_with_replacement(range(len(cells)), batch):
         counts = np.bincount(step, minlength=len(cells))
         p = math.factorial(batch) / math.prod(map(math.factorial, counts)) * math.prod(cells[i][0] for i in step)
-        drawn = (torch.tensor([cells[i][1] for i in step]), torch.tensor([cells[i][2] for i in step]), {})
-        out += [(p * q, drawn, (torch.tensor([x] * batch), torch.tensor([y] * batch), {})) for q, x, y in cells]
+        out.append((p, (torch.tensor([cells[i][1] for i in step]), torch.tensor([cells[i][2] for i in step]), {}),
+                    held, weights))
     return out
 
 
-def _batches(model, batch, seq_len, data, seed, replicas, cap) -> tuple[list, bool]:
-    """The (probability, step batch, held-out batch) draws and whether they enumerate the declared law: its batches
-    (`_law_batches`, up to ``cap``), else ``replicas`` sampled ones (seeds ``seed`` onwards, `kappa.first_steps`' probe
-    batches) at 1/R each."""
-    law = _law_batches(model.graph, model.shape.base, batch, seq_len, data, cap)
+def _batches(model, batch, seq_len, data, seed, replicas, cap, targets: bool = True) -> tuple[list, bool]:
+    """The (probability, step batch, held-out batch, held-out weights) draws and whether they enumerate the declared
+    law: its batches (`_law_batches`, up to ``cap``), else ``replicas`` sampled ones (seeds ``seed`` onwards,
+    `kappa.first_steps`' probe batches) at 1/R each, their held-out elements at 1/B."""
+    law = _law_batches(model.graph, model.shape.base, batch, seq_len, data, cap, targets)
     if law is not None:
         return law, True
     sampled = []
     for r in range(seed, seed + replicas):
         gen = torch.Generator().manual_seed(r)
-        sampled.append((1 / replicas, *(probe(model.graph, model.shape.base, batch, seq_len, data, gen)
-                                        for _ in range(2))))
+        step, held = (probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2))
+        sampled.append((1 / replicas, step, held, np.full(batch, 1 / batch)))
     return sampled, False
 
 
 def _draws(limit, groups, batch, data, draws: list, refused: dict):
     """Each draw's (`_batches`') probability, `_Probe` and every live group's (`Gradient`, a); a group's first refusal
     lands in ``refused`` (every group's where the draw's is, ending them)."""
-    for weight, *batches in draws:
+    for weight, step, held, held_weights in draws:
         try:
-            replica = _replica(limit, batches, data)
+            replica = _replica(limit, (step, held), held_weights, data)
         except KernelRefused as e:
             refused.update({h: str(e) for h in groups if h not in refused})
             return
@@ -815,15 +841,17 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
         values = [float(v.v) for v in gains[h]]
         mean, se = _mean(values, w, law)
         gain = ExactGain(mean, tuple(values), tuple(w), float(w @ [float(v.e) for v in gains[h]]) + signs.error_a(h),
-                         se, (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, *signs.verdicts.get(h, _Verdict()).stated))
+                         se, (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, *((REPLICA_NORMAL_APPROXIMATION,) if se else ()),
+                              *signs.verdicts.get(h, _Verdict()).stated))
         if curvature and h in flat:
             gain = replace(gain, b=Undetermined(flat[h]))
         elif curvature:
             b = [float(v.v) for v in curvatures[h]]
             mean, se = _mean(b, w, law)
+            normal = (REPLICA_NORMAL_APPROXIMATION,) if se and REPLICA_NORMAL_APPROXIMATION not in gain.stated else ()
             gain = replace(gain, b=mean, b_per_replica=tuple(b), b_se=se,
                            b_error=float(w @ [float(v.e) for v in curvatures[h]]) + signs.error_b(h),
-                           stated=(*gain.stated, EXACT_B_NO_RATE, BP_LIKE_READOUT, TANGENT_UNIFORM_INTEGRABILITY,
-                                   *((SIGN_ANTI_CONCENTRATION,) if h in sign else ())))
+                           stated=(*gain.stated, *normal, EXACT_B_NO_RATE, BP_LIKE_READOUT,
+                                   TANGENT_UNIFORM_INTEGRABILITY, *((SIGN_ANTI_CONCENTRATION,) if h in sign else ())))
         found[h] = gain
     return found

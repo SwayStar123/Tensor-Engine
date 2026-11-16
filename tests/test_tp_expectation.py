@@ -8,8 +8,8 @@ import torch
 
 from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.errors import KernelRefused
-from tensor_engine.tp.expectation import (damped_derivative_mean, inverse_sqrt_mean, isserlis, sign_gain,
-                                          trapezoid)
+from tensor_engine.tp.expectation import (_resolved, _rotation, damped_derivative_mean, inverse_sqrt_mean, isserlis,
+                                          sign_gain, trapezoid)
 
 mp.mp.dps = 25
 
@@ -217,3 +217,34 @@ def test_a_resolved_rank_two_bound_covers_every_b_within_its_error():
         _check(*f(*args, np.eye(3), np.full((3, 3), 1e-6), 0.0), exact, largest=3e-2)
         value, error = f(*args, np.eye(3), 0.0, 0.0)
         assert abs(value - float(exact)) > error
+
+
+def test_sign_gain_error_covers_the_eigenbasis_rotation():
+    """A couples B = diag(1, 2, 3)'s first two eigenvectors: B's diagonal value is 0, but B with off-diagonal entries
+    +-1e-3 (inside its entry error 1e-3) gives -+1.02e-4 by rotating the eigenbasis. The bound covers both; the control,
+    the error without its rotation term, does not."""
+    a, b = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]), np.diag([1.0, 2.0, 3.0])
+    off = 1e-3 * (1 - np.eye(3))
+    value, error = sign_gain(a, b, np.eye(3), 1e-3, 0.0)
+    moved = [sign_gain(a, b + sign * off, np.eye(3), 0.0, 0.0)[0] for sign in (1, -1)]
+    assert value == 0.0 and min(abs(m) for m in moved) > 1e-4, moved
+    assert max(abs(m - value) for m in moved) <= error
+    lam, band, r = _resolved(b, np.eye(3), 1e-3, 0.0, "control")
+    rotation = _rotation(r.T @ a @ r, lam, band, r, b, 1e-3, 0.0, 1e-12)
+    assert max(abs(m - value) for m in moved) > error - 2 / math.sqrt(math.pi) * rotation
+
+
+def test_sign_gain_error_covers_a_rotation_within_the_band():
+    """A couples B = diag(1, 1, 0, 0)'s two null directions: value 0. B with [[1, 1], [1, 1]] 1e-6 on them (PSD, inside
+    its entry error 1e-6) rotates that pair to 45 degrees and splits it, moving the value by ~1e-3: the zero-order bound
+    within the band covers it; the control, the error without its rotation term, does not."""
+    a = np.zeros((4, 4))
+    a[2, 3] = a[3, 2] = 1.0
+    b = np.diag([1.0, 1.0, 0.0, 0.0])
+    value, error = sign_gain(a, b, np.eye(4), 1e-6, 0.0)
+    moved = b.copy()
+    moved[2:, 2:] = 1e-6
+    shift = abs(sign_gain(a, moved, np.eye(4), 0.0, 0.0)[0] - value)
+    assert value == 0.0 and shift > 1e-4 and shift <= error, (shift, error)
+    lam, band, r = _resolved(b, np.eye(4), 1e-6, 0.0, "control")
+    assert shift > error - 2 / math.sqrt(math.pi) * _rotation(r.T @ a @ r, lam, band, r, b, 1e-6, 0.0, 1e-12)

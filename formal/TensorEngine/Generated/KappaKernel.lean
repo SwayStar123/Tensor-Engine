@@ -53,7 +53,7 @@ def kernel_batch_contractions_identity : Prop :=
             + ((B : ℝ) - 1) / B * ∑ ω, μ ω * ((T : ℝ)⁻¹ * ∑ t, tt ω t ⬝ᵥ tt ω t)))
 
 /-- G = (1/m) sum_a v_a v_a^T for m >= 1 independent columns v_a, each of K independent N(0, 1) coordinates (the Gram's fourth moment by Isserlis, proved here, not assumed): E G = I; E G_ij G_kl = d_ij d_kl + (1/m)(d_ik d_jl + d_il d_jk); for every symmetric J, E[G J G] = (1 + 1/m) J + (tr J / m) I; and at the uniform logits (r0 = u - e_y, H0 = diag u - u u^T, K >= 1) E r0^T G r0 = 1 - 1/K, E r0^T G H0 G r0 = ((K - 1)/K^2)(1 + K/m), and for all r orthogonal to 1 and any r', E r'^T G H0 G r = (1 + K/m) r'^T H0 r. The factor 1 + K/m is exact only at the uniform logits (H = H0) with identity-covariance Gaussian particles.
-    Used by: assumptions.KAPPA_PARTICLE_BIAS (a readout second moment formed as a V-particle Gram average carries exactly the relative factor 1 + K/V in E b, so its O(1/V) bias has expansion parameter K/V; P77b (37), (38), (39), (40); its polarised form covers E b's cross terms at B >= 2). -/
+    Used by: assumptions.KAPPA_PARTICLE_BIAS (a readout second moment formed as a V-particle Gram average carries exactly the relative factor 1 + K/V in E b: the K-linear part of its 1/V coefficient; P77b (37), (38), (39), (40); its polarised form covers E b's cross terms at B >= 2). -/
 def gram_gjg_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (K m : ℕ) (v : Fin m → Fin K → Ω → ℝ),
     0 < m → (∀ a, iIndepFun (v a)) → (∀ a i, HasLaw (v a i) (gaussianReal 0 1)) →
@@ -119,30 +119,35 @@ def balanced_signature_gradient_zero_identity : Prop :=
       ∀ s, ((Finset.univ.filter (fun i => sig i = s ∧ y i = k)).card : ℝ) * K
         = (Finset.univ.filter (fun i => sig i = s)).card))
 
-/-- A hidden group theta with hidden features h(theta) in R^n, first jet L = Dh (n x P), second jet Q_i = D^2 h_i (P x P), logits f = R h with readout R (K x n), frozen residual r0. The step direction is d = eta psi(g), g = (R L)^T r0 the frozen-residual gradient, psi odd (SGD: identity; sign; any odd elementwise map); along theta - c d, T = f'(0) = -R L d and W = f''(0) = R (d^T Q_i d)_i. (1) For every R, L, Q: T(-R) = T(R) and W(-R) = -W(R) (T is R-even, W R-odd: the prompt's 'T flips with R' is reversed). (2) If (R, L, Q) and (-R, L, Q) have the same law (a sign-symmetric readout independent of the hidden jets) and psi is measurable: E[r0^T W] = 0. (3) For SGD's kernel R A R^T (even) and f = R h (odd), (R, A, h) ~ (-R, A, h) gives E[R A R^T H f] = 0 for any fixed H (P114 (7.2)). Parity alone gives no integer-power width expansion (P114 §7.1).
-    Used by: assumptions.BP_LIKE_READOUT (the network-curvature part E[r0^T W] of b vanishes at r^0: T is even and W odd in the readout R, so a sign-symmetric readout independent of the hidden jets averages W to zero; P114 §7.1, (7.1)-(7.2)). -/
+/-- Readout R (K x n), hidden second jets Q_i (P x P), any other randomness xi (hidden first jets, step residuals, inputs). (1) For any step direction d(R, xi) odd in R, the second jet W = R (d^T Q_i d)_i is odd in R; if (R, xi, Q, r') and (-R, xi, Q, r') have the same law (r' any contraction vector, e.g. a random held-out residual) and (R, xi) -> d is measurable, E[r'^T W] = 0. The Bochner integral is 0 for a non-integrable integrand, so the identity needs no integrability; it is the expectation wherever that exists. (2) The step P114's W^0 takes is such a d: the batch gradient d = eta psi(sum_b (R L_b)^T r_b) of the frozen step residuals r_b with odd psi (SGD: identity; sign) is odd in R, the tangent T = -R L' d of any held-out first jet L' is even (P114 §7.1: the prompt's 'T flips with R' is reversed), and d is measurable for measurable psi. (3) For SGD's kernel R A R^T (even) and f = R h (odd), (R, A, h) ~ (-R, A, h) gives E[R A R^T H f] = 0 for any fixed H (P114 (7.2)). Parity alone gives no integer-power width expansion (P114 §7.1).
+    Used by: assumptions.BP_LIKE_READOUT (the network-curvature part E[r'^T W] of b vanishes at r^0: W is odd in the readout R, so a law of (R, hidden jets, residuals) invariant under R -> -R averages it to zero; P114 §7.1, (7.1)-(7.2)). -/
 def parity_t_even_w_odd_identity : Prop :=
-  (∀ {K n P : ℕ} (ψ : (Fin P → ℝ) → Fin P → ℝ) (η : ℝ) (r0 : Fin K → ℝ),
-    (∀ g, ψ (-g) = -ψ g) →
-    let d : Matrix (Fin K) (Fin n) ℝ → Matrix (Fin n) (Fin P) ℝ → Fin P → ℝ :=
-      fun R L => η • ψ (Matrix.mulVec (R * L).transpose r0)
-    let T : Matrix (Fin K) (Fin n) ℝ → Matrix (Fin n) (Fin P) ℝ → Fin K → ℝ :=
-      fun R L => -Matrix.mulVec (R * L) (d R L)
-    let W : Matrix (Fin K) (Fin n) ℝ → Matrix (Fin n) (Fin P) ℝ → (Fin n → Matrix (Fin P) (Fin P) ℝ) → Fin K → ℝ :=
-      fun R L Q => Matrix.mulVec R (fun i => d R L ⬝ᵥ Matrix.mulVec (Q i) (d R L))
-    (∀ R L Q, T (-R) L = T R L ∧ W (-R) L Q = -W R L Q) ∧
+  (∀ {K n P : ℕ} {Ξ : Type*} [MeasurableSpace Ξ] (d : Matrix (Fin K) (Fin n) ℝ → Ξ → Fin P → ℝ),
+    (∀ R ξ, d (-R) ξ = -d R ξ) →
+    let W : Matrix (Fin K) (Fin n) ℝ → Ξ → (Fin n → Matrix (Fin P) (Fin P) ℝ) → Fin K → ℝ :=
+      fun R ξ Q => Matrix.mulVec R (fun i => d R ξ ⬝ᵥ Matrix.mulVec (Q i) (d R ξ))
+    (∀ R ξ Q, W (-R) ξ Q = -W R ξ Q) ∧
     (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-        (R : Ω → Matrix (Fin K) (Fin n) ℝ) (L : Ω → Matrix (Fin n) (Fin P) ℝ)
-        (Q : Ω → Fin n → Matrix (Fin P) (Fin P) ℝ),
-      Measurable ψ → IdentDistrib (fun ω => (R ω, L ω, Q ω)) (fun ω => (-R ω, L ω, Q ω)) →
-      ∫ ω, r0 ⬝ᵥ W (R ω) (L ω) (Q ω) = 0)) ∧
+        (R : Ω → Matrix (Fin K) (Fin n) ℝ) (ξ : Ω → Ξ) (Q : Ω → Fin n → Matrix (Fin P) (Fin P) ℝ)
+        (r' : Ω → Fin K → ℝ),
+      Measurable (fun x : Matrix (Fin K) (Fin n) ℝ × Ξ => d x.1 x.2) →
+      IdentDistrib (fun ω => (R ω, ξ ω, Q ω, r' ω)) (fun ω => (-R ω, ξ ω, Q ω, r' ω)) →
+      ∫ ω, r' ω ⬝ᵥ W (R ω) (ξ ω) (Q ω) = 0)) ∧
+  (∀ {K n P B : ℕ} (ψ : (Fin P → ℝ) → Fin P → ℝ) (η : ℝ),
+    (∀ g, ψ (-g) = -ψ g) →
+    let d : Matrix (Fin K) (Fin n) ℝ → (Fin B → Matrix (Fin n) (Fin P) ℝ) × (Fin B → Fin K → ℝ) → Fin P → ℝ :=
+      fun R ξ => η • ψ (∑ b, Matrix.mulVec (R * ξ.1 b).transpose (ξ.2 b))
+    (∀ R ξ, d (-R) ξ = -d R ξ) ∧
+    (∀ R ξ (L' : Matrix (Fin n) (Fin P) ℝ), -Matrix.mulVec (-R * L') (d (-R) ξ) = -Matrix.mulVec (R * L') (d R ξ)) ∧
+    (Measurable ψ → Measurable (fun x : Matrix (Fin K) (Fin n) ℝ ×
+        ((Fin B → Matrix (Fin n) (Fin P) ℝ) × (Fin B → Fin K → ℝ)) => d x.1 x.2))) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {K n : ℕ} (R : Ω → Matrix (Fin K) (Fin n) ℝ)
       (A : Ω → Matrix (Fin n) (Fin n) ℝ) (h : Ω → Fin n → ℝ) (H : Matrix (Fin K) (Fin K) ℝ),
     IdentDistrib (fun ω => (R ω, A ω, h ω)) (fun ω => (-R ω, A ω, h ω)) →
     ∀ k, ∫ ω, Matrix.mulVec (R ω * A ω * (R ω).transpose * H) (Matrix.mulVec (R ω) (h ω)) k = 0)
 
-/-- (1) Quotient (P114 (6.3)): A_inf >= a_* > delta_A >= |A_n - A_inf| and |B_n - B_inf| <= delta_B give |B_n / A_n - B_inf / A_inf| <= (delta_B + |kappa_inf| delta_A) / (a_* - delta_A). (2) Transfer (P114 (6.1)-(6.2)), K >= 2: realised logits f with E|f|^2 <= K/n (a unit-gain final norm before a BP readout gives it; taken as a hypothesis here), realised residual r_n = p(f) - e_y, uniform-logit residual r0 = u - e_y, a coupling with E|T_n - T_inf|^2 <= e^2, E|T_n|^4 <= U^4, E|W_n|^2 <= M^2, E|W_n - W_n^0| <= d_n and E[r0^T W_n^0] = 0 (`parity_t_even_w_odd`), the integrands integrable: |E r_n^T T_n - E r0^T T_inf| <= sqrt 2 e + U sqrt K / (2 sqrt n) and |E T_n^T H(f) T_n + E r_n^T W_n - E T_inf^T H0 T_inf| <= U e + e^2 / 2 + (sqrt K / sqrt n)(3 U^2 / 2 + M / 2) + sqrt 2 d_n (A, B with the sign convention A = -E r^T T dropped: |A_n - A_inf| is the same). The constants are loose (P114's referee: by about sqrt n).
-    Used by: tp.kappa.FirstStep (its error bound has no width term: this is the width-n transfer it omits, with explicit constants; and the quotient step `tp.kernel.ExactGain.kappa` takes, refusing E[a] within its error; P114 (6.1)-(6.3)). -/
+/-- (1) Quotient (P114 (6.3)): A_inf >= a_* > delta_A >= |A_n - A_inf| and |B_n - B_inf| <= delta_B give |B_n / A_n - B_inf / A_inf| <= (delta_B + |kappa_inf| delta_A) / (a_* - delta_A); the roles are symmetric (a_* bounds whichever pair is the reference). (2) Transfer (P114 (6.1)-(6.2)), K >= 2 (||H0|| <= 1/2 and |r0|^2 <= 2 use it): realised logits f with E|f|^2 <= K/n (a unit-gain final norm before a BP readout gives it; taken as a hypothesis here), realised residual r_n = p(f) - e_y, uniform-logit residual r0 = u - e_y, a coupling with E|T_n - T_inf|^2 <= e^2, E|T_n|^4 <= U^4, E|W_n|^2 <= M^2, E|W_n - W_n^0| <= d_n and E[r0^T W_n^0] = 0 (a hypothesis, discharged by `parity_t_even_w_odd` (1) for W^0 = R (d^T Q_i d)_i with d odd in R, e.g. its (2) batch-gradient step, under a flip-invariant law of (R, jets, residuals)), the integrands integrable: |E r_n^T T_n - E r0^T T_inf| <= sqrt 2 e + U sqrt K / (2 sqrt n) and |E T_n^T H(f) T_n + E r_n^T W_n - E T_inf^T H0 T_inf| <= U e + e^2 / 2 + (sqrt K / sqrt n)(3 U^2 / 2 + M / 2) + sqrt 2 d_n (A, B with the sign convention A = -E r^T T dropped: |A_n - A_inf| is the same). The constants are loose (P114's referee: by about sqrt n).
+    Used by: assumptions.EXACT_B_NO_RATE (P114's transfer theorem behind its proved O(n^-1/2) rate, with explicit constants; `tp.kappa.FirstStep`'s error carries no such width term. For (6.3) the engine checks only the hypothesis: `tp.kernel.ExactGain.kappa` refuses at a <= error + t se, and reports no quotient bound; P114 (6.1)-(6.3)). -/
 def transfer_explicit_identity : Prop :=
   (∀ {Ai Bi An Bn δA δB aS : ℝ}, aS ≤ Ai → |An - Ai| ≤ δA → |Bn - Bi| ≤ δB → δA < aS →
     |Bn / An - Bi / Ai| ≤ (δB + |Bi / Ai| * δA) / (aS - δA)) ∧
