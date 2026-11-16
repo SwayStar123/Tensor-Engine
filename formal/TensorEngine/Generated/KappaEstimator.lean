@@ -8,7 +8,7 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- K >= 1 classes, u = 1/K, r_c = u - e_c, H0 = diag u - u u^T: r_c^T r_d = [c = d] - 1/K, H0 r_d = r_d / K, r_c^T H0 r_d = ([c = d] - 1/K) / K. D distinct labels have residual Gram C_D = I - 1 1^T / K, with C_D 1 = (1 - D/K) 1 and C_D x = x for x orthogonal to 1. For held-out rows a (weights v), step rows i (weights q), a row kernel k_ai, a scalar lam and labels y: with fdot_a = -lam sum_i q_i k_ai r_(y_i), a = -sum_a v_a r_(y_a)^T fdot_a = lam sum_(a, i) v_a q_i k_ai ([y_a = y_i] - 1/K) and b = sum_a v_a fdot_a^T H0 fdot_a = (lam^2 / K) sum_(a, i, j) v_a q_i q_j k_ai k_aj ([y_i = y_j] - 1/K). Exact.
-    Used by: tp.kernel.row_kernels (its class-free reading: at the r^0 logits r_c^T r_d = [c = d] - 1/K and r_c^T H0 r_d = ([c = d] - 1/K) / K, so a and b are the row kernel k contracted with label equalities and no K-sized tape is formed; P115 (1)-(2)). -/
+    Used by: not yet consumed by the engine: `tp.kernel.row_kernels` returns only the row kernel k; the label-equality contraction giving a and b (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K, no K-sized tape) is computed only in `tests/test_tp_kernel_rows.py::_integrated`; P115 (1)-(2). -/
 def limit_readout_class_identities_identity : Prop :=
   ∀ {K : ℕ}, 0 < K →
     let u : Fin K → ℝ := fun _ => (K : ℝ)⁻¹
@@ -32,7 +32,7 @@ def limit_readout_class_identities_identity : Prop :=
               ((if yT i = yT j then 1 else 0) - (K : ℝ)⁻¹)
 
 /-- Labels i.i.d. with law pi on K >= 1 classes (finite expectation over the product law): E[r_(y_i)^T r_(y_j)] = |pi|^2 - 1/K for independent i, j and 1 - 1/K for i = j. So, for `limit_readout_class_identities`' a and b, E a = lam (|pi|^2 - 1/K) sum_(a, i) v_a q_i k_ai over independent held-out and step labels, and E b = (lam^2 / K) sum_(a, i, j) v_a q_i q_j k_ai k_aj c_ij with c_ii = 1 - 1/K and c_ij = |pi|^2 - 1/K (i != j). Exact.
-    Used by: tp.kernel.row_kernels (its targets are i.i.d. per row: the expectation over labels of the a and b its row kernel gives, held-out and step labels independent; P115 step 2's A and B). -/
+    Used by: not yet consumed by the engine: the expectation over i.i.d. labels of a and b (held-out and step labels independent; P115 step 2's A and B) is computed only in `tests/test_tp_kernel_rows.py::_integrated`. -/
 def iid_label_integration_identity : Prop :=
   ∀ {K NH NT : ℕ} (π : Fin K → ℝ), 0 < K → (∀ c, 0 ≤ π c) → ∑ c, π c = 1 →
     let u : Fin K → ℝ := fun _ => (K : ℝ)⁻¹
@@ -51,7 +51,7 @@ def iid_label_integration_identity : Prop :=
             (if i = j then 1 - (K : ℝ)⁻¹ else ∑ c, π c ^ 2 - (K : ℝ)⁻¹)
 
 /-- (1) A vector of R^K fixed by every class permutation is class-constant. (2) Every residual with entries summing to 0 (r0 = u - e_y, p - e_y) is orthogonal to a class-constant vector. (3) Class-constant logits have softmax u = 1/K. (4) Uniform targets average r0 to 0: (1/K) sum_y (u - e_y) = 0. (5) If the law of an integrable random vector T in R^K is invariant under every class permutation, r^T E T = 0 for every r with entries summing to 0. Exact.
-    Used by: tp.kappa._class_constant and tp.kappa._NO_GRADIENT (class-constant init logits under a uniform target law: the prediction is u and the population residual E_y r0(y) is 0, so the held-out E[a] vanishes in the limit; P87 Theorem 2, the class-permutation form). -/
+    Used by: tp.kappa._NO_GRADIENT reads parts (3)-(4) only (class-constant init logits give prediction u under uniform targets, so the population residual E_y r0(y) is 0; P87 Theorem 2). Part (1)/(5), the class-permutation form, has no engine reader, and E[a] = 0 is not assembled: it needs the held-out label independent of fdot. -/
 def class_perm_cancellation_identity : Prop :=
   (∀ {K : ℕ} (v : Fin K → ℝ), (∀ σ : Equiv.Perm (Fin K), v ∘ σ = v) → ∀ i j, v i = v j) ∧
   (∀ {K : ℕ} (v r : Fin K → ℝ), (∀ i j, v i = v j) → ∑ i, r i = 0 → r ⬝ᵥ v = 0) ∧
