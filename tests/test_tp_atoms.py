@@ -251,3 +251,19 @@ def test_the_derived_b_is_the_executed_b_at_width_1024(batch, classes):
     atom = {(2, 2): 2 * 0.7 * 0.3, (3, 2): 0.0, (3, 3): 6 * 0.5 * 0.3 * 0.2}[(batch, classes)]
     if atom:
         assert abs(run.b - (1 - atom) * b) > band
+
+
+def test_a_relu_readout_stratum_is_refused_not_passed():
+    """ReLU readout features, K = 2, three rows of two tokens (P80's `relu` case): no batch balances every class, yet a
+    unit inactive on the odd token leaves the readout's entry to the other token's two rows, which cancel when their
+    labels differ (a kink stratum, a partial atom: ΔB 0.0067, P88). Refused over the data law and on such a drawn batch
+    (`LimitModel._sign_check`); a batch whose same-token rows share their label is not (no stratum cancels)."""
+    graph, base = _mlp("relu", bias=True), {"in": 2, "hidden": WIDTH, "out": 2}
+    limit = _limit(graph, base)
+    atlas = Atlas(limit, DataLaw(tokens=(0.5, 0.5), targets=(0.6, 0.4)), 3, 1, 2, frozenset())
+    assert atlas.kinds(Role.of(limit.graph, limit.layout, "W_out")).readout and not atlas._search()
+    d = derive_for(graph, ADAM)
+    for labels, refused in (([0, 1, 0], True), ([0, 0, 1], False)):
+        sign = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0, base_eps=None)
+        issues = sign.train(torch.tensor([[0, 0, 1]]), torch.tensor([labels]), 1).issues
+        assert any(i.startswith("W_out__0") and "kink stratum" in i for i in issues) == refused, issues
