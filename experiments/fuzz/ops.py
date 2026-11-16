@@ -14,7 +14,7 @@ from fractions import Fraction
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 
-from .graphs import ACTIVATIONS, Recipe, _D, _tied, _V, _Writer, consumes, replay
+from .graphs import ACTIVATIONS, DimRef, Recipe, Value, Writer, consumes, replay, tied
 from .shrink import kept, signatures
 
 MAX_EXPONENT = 2        # the most width growth a tensor or a weight may carry, so execution stays cheap
@@ -26,19 +26,19 @@ KINDS = ("rms", "layer", "l2")
 @dataclass(frozen=True)
 class _T:
     """A live tensor: its value, dims, and whether its physical layout is (batch, positions, *dims)."""
-    v: _V
+    v: Value
     dims: tuple
     laid: bool = False
 
 
 class _Soup:
     def __init__(self, rng: random.Random, widths: tuple[int, ...]):
-        self.rng, self.w = rng, _Writer(rng)
+        self.rng, self.w = rng, Writer(rng)
         self.exps: dict[str, Fraction] = {}
         self.grow, self.fixed, self.exact = [], [], []
         self.merged: dict[str, tuple] = {}      # product dim -> the pair it merges
         self.pool: list[_T] = []
-        self.one: _D | None = None
+        self.one: DimRef | None = None
         self.tie = self.reduced = False     # a depth-tied stream; a position reduction (it changes the count)
         self.dim("d", rng.choice(widths), 1, self.grow)
         for stem, extra in (("g", 0.6), ("r", 0.25)):
@@ -52,7 +52,7 @@ class _Soup:
     def p(self, probability: float) -> bool:
         return self.rng.random() < probability
 
-    def dim(self, stem: str, base: int | None, exponent, into: list, exact: bool = False, of: tuple = ()) -> _D:
+    def dim(self, stem: str, base: int | None, exponent, into: list, exact: bool = False, of: tuple = ()) -> DimRef:
         d = self.w.dim(stem, base, exact=exact, of=of, **({"width": exponent} if exponent else {}))
         self.exps[d.name] = Fraction(exponent)
         into.append(d)
@@ -65,7 +65,7 @@ class _Soup:
         return all(self.growth(d) <= MAX_EXPONENT and len(d) <= MAX_RANK for d in dims)
 
     # ----- the pool
-    def add(self, v: _V, dims: tuple, laid: bool = False) -> _T:
+    def add(self, v: Value, dims: tuple, laid: bool = False) -> _T:
         t = _T(v, dims, laid)
         self.pool.append(t)
         return t
@@ -80,7 +80,7 @@ class _Soup:
     def suffix(self, x: _T, minimum: int = 1) -> tuple:
         return x.dims[len(x.dims) - self.rng.randint(minimum, len(x.dims)):]
 
-    def some_dim(self, x: _T) -> _D:
+    def some_dim(self, x: _T) -> DimRef:
         r = self.rng.random()
         if r < 0.15:
             return self.rng.choice(x.dims)
@@ -112,32 +112,35 @@ class _Soup:
             return self.rng.choice(same)
         return self.linear(x, x.dims, x.dims)
 
-    def merge(self, a: _D, b: _D) -> _D:
+    def merge(self, a: DimRef, b: DimRef) -> DimRef:
         for m, pair in self.merged.items():
             if pair == (a, b):
-                return _D(m)
+                return DimRef(m)
         exponent = self.exps[a.name] + self.exps[b.name]
         m = self.dim("m", None, exponent, self.grow if exponent else self.fixed, of=("prod", a, b))
         self.merged[m.name] = (a, b)
         return m
 
-    def ones(self) -> list[_D]:
+    def ones(self) -> list[DimRef]:
         return [d for d in self.fixed if self.w.bases[d.name] == 1]
 
     # ----- builders: each picks its operand from the pool and appends the op
     def b_linear(self) -> _T | None:
         return self.linear(self.pick())
 
-    def b_bias(self) -> _T:
-        x = self.pick()
-        dims = self.suffix(x)
+    def b_bias(self, x: _T | None = None) -> _T:
+        if x is None:
+            wide = self.pick(lambda t: len(t.dims) >= 2) if self.p(0.5) else None
+            x = wide or self.pick()
+        broadcast = len(x.dims) >= 2 and self.p(0.5)        # along leading axes of its input
+        dims = x.dims[self.rng.randint(1, len(x.dims) - 1):] if broadcast else self.suffix(x)
         kw = {"dims": dims} if dims != x.dims else {}
-        return self.add(self.w("bias", x.v, self.w.name("b"), zero_init=self.p(0.5), **kw), x.dims, x.laid)
+        return self.summed(self.add(self.w("bias", x.v, self.w.name("b"), zero_init=self.p(0.3), **kw), x.dims, x.laid))
 
-    def b_act(self) -> _T:
-        x = self.pick()
+    def b_act(self, x: _T | None = None) -> _T:
+        x = x or self.pick()
         fn = "relu" if self.p(0.25) else self.rng.choice(ACTIVATIONS)
-        return self.add(self.w.act(x.v, fn), x.dims, x.laid)
+        return self.summed(self.add(self.w.act(x.v, fn), x.dims, x.laid))
 
     def b_mul(self) -> _T | None:
         x = self.pick()
@@ -153,13 +156,20 @@ class _Soup:
         other = self.partner(x)
         return None if other is None else self.add(self.w("add", x.v, other.v, self.w.name("add")), x.dims)
 
-    def b_norm(self) -> _T:
-        x = self.pick()
-        over = self.suffix(x)
+    def b_norm(self, x: _T | None = None, over: tuple = ()) -> _T:
+        x = x or self.pick()
+        over = over or self.suffix(x)
         kw = {"over": over, "kind": self.rng.choice(KINDS), "gain": self.p(0.6)}
         if kw["gain"] and self.p(0.5):
             kw["gain_dims"] = over[len(over) - self.rng.randint(1, len(over)):]
-        return self.add(self.w("norm", x.v, self.w.name("ln"), **kw), x.dims, x.laid)
+        return self.summed(self.add(self.w("norm", x.v, self.w.name("ln"), **kw), x.dims, x.laid))
+
+    def summed(self, y: _T) -> _T:
+        """``y``, sometimes also reduced at once over one of its axes (a growing one likelier), where laid out."""
+        if y.laid and self.p(0.3):
+            growing = [i for i, d in enumerate(y.dims) if self.exps[d.name]]
+            self.reduce(y, self.rng.choice(growing) if growing and self.p(0.7) else self.rng.randrange(len(y.dims)))
+        return y
 
     def b_gain(self) -> _T:
         x = self.pick()
@@ -214,6 +224,12 @@ class _Soup:
             return None
         y = self.add(self.w("expand", x.v, dims, self.w.name("copies"), new=(at,)), dims)
         if self.exps[copies.name] and self.p(0.6):      # a map of each copy, then a reduction over the copies
+            own = dims[at + 1:]         # each copy's own dims; its fixed trailing ones a head
+            head = own[len(own) - next((k for k, d in enumerate(reversed(own)) if self.exps[d.name]), len(own)):]
+            if head and self.p(0.5):    # a per-head norm of the copies
+                y = self.b_norm(y, head)
+            elif self.p(0.4):           # another elementwise op of them
+                y = getattr(self, "b_" + self.rng.choice(("act", "bias", "norm")))(y)
             mapped = self.linear(y, None, dims[at + 1:] or None, laid=True)
             if mapped is not None and mapped.dims[at:at + 1] == (copies,) and self.p(0.6):
                 self.reduce(mapped, at)
@@ -329,7 +345,7 @@ class _Soup:
 
 
 # builder -> weight; the stream is left out of a block's body
-STREAMLESS = {"linear": 6, "bias": 2, "act": 3, "mul": 2, "add": 2, "norm": 2, "reshape": 9, "expand": 6, "contract": 3,
+STREAMLESS = {"linear": 6, "bias": 4, "act": 3, "mul": 2, "add": 2, "norm": 2, "reshape": 9, "expand": 6, "contract": 3,
               "feature_reduce": 4, "position_reduce": 2, "mix": 3, "concat": 3, "gain": 1, "scale": 1,
               "feature_softmax": 4, "softmax": 3, "stop_gradient": 1}
 SOUP = {**STREAMLESS, "stream": 3}
@@ -339,7 +355,8 @@ def random_ops_recipe(rng: random.Random, *, steps: tuple[int, int] = (2, 8), wi
                       dense: float = 0.6, extra_loss: float = 0.7) -> Recipe:
     """A random small op soup: embeddings of one or two data inputs (dense or one-hot), ``steps`` random builders
     (`SOUP`) on the live tensors, then a loss through a final map to fixed classes on the last unread tensor or, with
-    probability ``extra_loss``, on a random subset of the unread ones (up to `MAX_LOSSES`)."""
+    probability ``extra_loss``, on a random subset of the unread ones (up to `MAX_LOSSES`); after a position reduction
+    a single loss (losses of different position counts are not measured)."""
     s = _Soup(rng, widths)
     for k in range(rng.randint(1, 2)):
         if rng.random() < dense:
@@ -359,13 +376,13 @@ def random_ops_recipe(rng: random.Random, *, steps: tuple[int, int] = (2, 8), wi
         s.step(SOUP)
     read = set().union(*(consumes(step) for step in s.w.steps))
     heads = [t for t in s.pool if t.v.index not in read]     # a loss on each unread tensor keeps the soup live
-    if s.reduced or len(heads) > 1 and rng.random() > extra_loss:
+    if s.reduced or (len(heads) > 1 and rng.random() > extra_loss):
         heads = heads[-1:]
     for t in rng.sample(heads, min(len(heads), MAX_LOSSES)):
         classes = s.dim("classes", 8, 0, s.fixed)
         s.w("loss", s.w("linear", t.v, classes, s.w.name("W_out")))
     recipe = live(Recipe(tuple(s.w.dims), tuple(s.w.steps), depth=tuple(s.w.depth)))
-    return _tied(recipe) if s.tie else recipe
+    return tied(recipe) if s.tie else recipe
 
 
 def live(recipe: Recipe) -> Recipe:

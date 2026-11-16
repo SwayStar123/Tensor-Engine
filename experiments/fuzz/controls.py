@@ -4,7 +4,8 @@ Each `Control` names the commits fixing it and a `plant` re-introducing it on th
 the one function, restored on exit, as `mutants.planted`); ``plant`` None: the bug is live on master, which is then
 the control. ``witness`` is a minimal recipe showing it, for checking the plant only: the fuzzer must find the bug from
 random generation, never from it. ``shows`` is the (quantity, name) whose executed slope along ``axis`` exceeds the
-derivation's on the witness (`understate.screen` fires ``under``); ``needs`` is what random generation must reach.
+derivation's on the witness (`understate.screen` fires ``under``); ``pattern`` is the structure random generation
+must reach, a predicate on the built graph.
 A planted hunt's detections are the confirmed flags its plant adds (`detected`): a witness may fire on master too.
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ from tensor_engine import lineage, provenance
 from tensor_engine.primitives import bias, norm
 from tensor_engine.primitives.base import Primitive
 
-from .graphs import Recipe, _Writer
+from .graphs import Recipe, Writer
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,7 @@ class Control:
     optimizer: str
     axis: str
     shows: tuple[str, str]
-    needs: str
+    pattern: Callable    # the bug's structure, on a built graph
 
 
 @contextmanager
@@ -44,7 +45,7 @@ def _replaced(owner, attr: str, value):
 
 
 def _recipe(write) -> Recipe:
-    w = _Writer(random.Random(0))
+    w = Writer(random.Random(0))
     write(w)
     return Recipe(tuple(w.dims), tuple(w.steps), batch=4, seq_len=2)
 
@@ -154,51 +155,117 @@ def _relu_data_mean(w):
     w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "mean", (2,), False), w.dim("o", 4), "head"))
 
 
-_COPY_READ = "then a reduction over the copy axis (feature_reduce, mix, contract)"
+# ----- structural patterns: what random generation must reach for each bug (op kinds, edges, dim growth, never names)
+
+def grows(dim) -> bool:
+    return bool(dim.size.powers)
+
+
+def downstream(graph, t) -> list:
+    """The ops reading ``t`` or a tensor computed from it, in graph order."""
+    reached, out = {id(t)}, []
+    for op in graph.ops:
+        if any(id(x) in reached for x in op.inputs):
+            reached.add(id(op.output))
+            out.append(op)
+    return out
+
+
+def summed_axes(op, i: int) -> set[int]:
+    """The axes of input ``i`` that a feature reduction, mix or contraction sums over."""
+    rank = len(op.inputs[i].dims)
+    if op.kind == "feature_reduce":
+        return {axis % (rank + 2) - 2 for axis in op.attrs["reduce_axes"]} if i == 0 else set()
+    if op.kind == "mix":
+        return set(range(len(op.attrs["over"])))
+    if op.kind == "contract":
+        return set(range(rank - len(op.attrs["over"]), rank))
+    return set()
+
+
+def sums_over(graph, t, dim) -> bool:
+    """Whether a reduction, mix or contraction downstream of ``t`` (or of ``t`` itself) sums over an axis holding
+    ``dim``."""
+    ops = [op for op in graph.ops if t in op.inputs] + downstream(graph, t)
+    return any(x.dims[axis] is dim for op in ops for i, x in enumerate(op.inputs) for axis in summed_axes(op, i))
+
+
+def new_copy_axes(graph):
+    """(expand output, growing dim of a new axis of it) of every expand."""
+    return [(op.output, d) for op in graph.ops if op.kind == "expand"
+            for src, d in zip(op.attrs["sources"], op.output.dims) if src is None and grows(d)]
+
+
+def weight_along_copies(graph) -> bool:
+    """A linear applied along a growing copy axis (its input holds it, its weight does not), its output summed over
+    it downstream."""
+    return any(op.kind == "linear" and c in op.inputs[0].dims and c not in op.param.in_dims and c in op.output.dims
+               and sums_over(graph, op.output, c)
+               for t, c in new_copy_axes(graph) for op in downstream(graph, t))
+
+
+def bias_broadcast_summed(graph) -> bool:
+    """A random bias broadcast along a growing axis of its input, the output summed over that axis downstream."""
+    return any(op.kind == "bias" and not op.param.zero_init and grows(d) and d not in op.param.out_dims
+               and sums_over(graph, op.output, d) for op in graph.ops for d in op.inputs[0].dims)
+
+
+def fixed_norm_of_copies(graph) -> bool:
+    """A norm over fixed-size dims of a tensor holding a growing copy axis, summed over the copies downstream."""
+    return any(op.kind == "norm" and c in op.inputs[0].dims and not any(map(grows, op.attrs["over"].extents))
+               and sums_over(graph, op.output, c)
+               for t, c in new_copy_axes(graph) for op in downstream(graph, t))
+
+
+def contract_of_copies(graph) -> bool:
+    """A contraction over a growing dim both operands hold as copies (each an expand adding it, or computed from
+    one)."""
+    def from_copies(x, t) -> bool:
+        return x is t or x.producer in downstream(graph, t)
+    copies = new_copy_axes(graph)
+    return any(all(any(d is c and from_copies(x, t) for t, d in copies) for x in op.inputs)
+               for op in graph.ops if op.kind == "contract" for c in op.attrs["over"])
+
+
+def repeated_dim_summed(graph) -> bool:
+    """A sum over the second occurrence of a growing dim a tensor holds twice."""
+    return any(grows(x.dims[axis]) and x.dims[axis] in x.dims[:axis]
+               for op in graph.ops for i, x in enumerate(op.inputs) for axis in summed_axes(op, i))
+
+
+def data_map_summed(graph) -> bool:
+    """An activation of dense data with a growing feature axis, summed over that axis downstream."""
+    return any(op.kind == "act" and d in op.inputs[0].dims and sums_over(graph, op.output, d)
+               for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"
+               for d in t.dims if grows(d) for op in downstream(graph, t))
+
+
 CONTROLS = (
     Control("copy_axis_clt", ("eed5e3a (#230)",), _no_copy_axes, _recipe(_copy_axis), "adam", "width",
-            ("forward", "summed"),
-            "a growing copy axis (expand new=(0,), a stream copy) of a correlated input, a linear applied along it "
-            f"(over= the other axes), {_COPY_READ}"),
+            ("forward", "summed"), weight_along_copies),
     Control("broadcast_bias", ("e6fe6f7 (#239)",), _no_broadcast_bias_copies, _recipe(_broadcast_bias), "adam",
-            "width", ("forward", "summed"),
-            f"a random bias (zero_init=False) on fewer axes than its input (dims= its trailing ones), {_COPY_READ}"),
+            "width", ("forward", "summed"), bias_broadcast_summed),
     Control("fixed_norm_of_copies", ("e6fe6f7 (#239)",), _fixed_norm_hides_copies, _recipe(_rotated_normed_copies),
-            "adam", "width", ("forward", "summed"),
-            "copies along a growing axis spread over a fixed head (rope, a fixed linear), an rms norm over that head, "
-            f"{_COPY_READ}"),
+            "adam", "width", ("forward", "summed"), fixed_norm_of_copies),
     Control("contract_of_copies", ("e6fe6f7 (#239)",), _no_contract_copies, _recipe(_contracted_copies), "adam",
-            "width", ("forward", "summed"),
-            "two operands copied (expand) along a growing axis, contracted over it"),
+            "width", ("forward", "summed"), contract_of_copies),
     # found building these: dW = sum_c g_c u_c^T = C g u^T, rows' gradient and u both copies along c
     Control("copy_axis_gradient", (), None, _recipe(_copy_axis), "adam", "width", ("param", "W"),
-            "as copy_axis_clt, read at the gradient of the weight applied along the copy axis"),
+            weight_along_copies),
     Control("first_matching_axis", ("465006fc2", "fdad9b5d2 (unmerged: origin/cl-114a-p39)"), None,
-            _recipe(_second_axis_copies), "adam", "width", ("forward", "s"),
-            "a tensor holding one growing dim on two axes (expand new=(1,), linear to (n, n), a transposing reshape) "
-            "whose sources repeat along the second only, summed over that axis by feature_reduce, mix (over=(n, n)), "
-            "contract or feature_softmax"),
+            _recipe(_second_axis_copies), "adam", "width", ("forward", "s"), repeated_dim_summed),
+    # the position-axis mean of relu(data) is live on master too, but no measurable graph reaches it (a growing
+    # position_reduce refuses any trainable parameter near it)
     Control("data_mean_clt", ("47efec7 (#242)",), _no_data_means, _recipe(_relu_data_mean), "adam", "width",
-            ("forward", "summed"),
-            "a dense data input with a growing feature axis, a non-odd map of it (relu, x * x, relu after a bias) and "
-            "a feature_reduce over that axis; the position-axis mean of relu(data) is live on master but no "
-            "measurable graph reaches it (a growing position_reduce refuses any trainable parameter near it)"),
+            ("forward", "summed"), data_map_summed),
 )
 
 
 # ----- detection in a planted hunt --------------------------------------------------------------------------------
 
-def confirmed(records, confirmations) -> set[tuple]:
-    """{(seed, quantity, op kind, step, optimizer, axis)} of a hunt's confirmed flags (`understate`'s seed and
-    confirmation records)."""
-    kinds = {r["seed"]: r["op_kinds"] for r in records}
-    return {(c["seed"], x["screened"]["quantity"], kinds[c["seed"]].get(x["screened"]["name"]),
-             x["screened"]["step"], c["optimizer"], c["axis"]) for c in confirmations for x in c["confirmations"]
-            if x["confirmed"]}
-
-
 def detected(planted: tuple, unplanted: tuple) -> set[tuple]:
-    """A planted hunt's detections: its confirmed groups (`confirmed` of (records, confirmations)) on seeds the
-    unplanted hunt also screened, where that hunt did not confirm them."""
+    """A planted hunt's detections: its confirmed groups (`understate.confirmed` of (records, confirmations)) on seeds
+    the unplanted hunt also screened, where that hunt did not confirm them."""
+    from . import understate  # imported on use: understate imports this module
     screened = {r["seed"] for r in unplanted[0]}
-    return {g for g in confirmed(*planted) - confirmed(*unplanted) if g[0] in screened}
+    return {g for g in understate.confirmed(*planted) - understate.confirmed(*unplanted) if g[0] in screened}
