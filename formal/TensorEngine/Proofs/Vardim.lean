@@ -74,6 +74,11 @@ theorem cdc_master_real_ratios_identity_holds : cdc_master_real_ratios_identity 
   fun S => VardimReal.netsor_master_vardim_real_deg1_test S
 
 theorem cdc_plus_master_real_ratios_identity_holds : cdc_plus_master_real_ratios_identity :=
-  fun S => VardimReal.netsor_plus_master_vardim_real_pl S
+  ⟨fun S _ _ _ P ρ hρ c ψ _ _ hψ n hn => VardimReal.netsor_plus_master_vardim_real_feedback_pl S P ρ hρ c ψ hψ n hn,
+    fun _ _ _ J => J.toPL⟩
+
+theorem cdc_plus_real_ratio_witness_identity_holds : cdc_plus_real_ratio_witness_identity :=
+  ⟨⟨_, (VardimReal.feedbackSpec_feedback 3).toPL⟩, VardimReal.feedbackSpec_reads_moment,
+    fun ρ hρ n hn => VardimReal.moment_feedback_real_ratio_instance ρ hρ n hn, VardimReal.moment_feedback_ratio_sensitive⟩
 
 end TensorEngine

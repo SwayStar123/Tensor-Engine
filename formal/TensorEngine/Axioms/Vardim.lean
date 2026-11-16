@@ -28,6 +28,7 @@ namespace TensorEngine
 #print axioms cdc_silu_universality_witness_identity_holds
 #print axioms cdc_master_real_ratios_identity_holds
 #print axioms cdc_plus_master_real_ratios_identity_holds
+#print axioms cdc_plus_real_ratio_witness_identity_holds
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
 #print axioms Blocks.block_univ_expansion
@@ -100,6 +101,8 @@ namespace TensorEngine
 #print axioms VardimReal.netsor_master_vardim_real_cross
 #print axioms VardimReal.pseudoLipschitz_mul_coord
 #print axioms VardimReal.moment_feedback_real_ratio_instance
+#print axioms VardimReal.MomentFeedback.toPL
+#print axioms VardimReal.InputFeedback.momentFeedback
 #print axioms VardimReal.InputFeedback.mono
 #print axioms VardimReal.MomentFeedback.mono
 #print axioms VardimReal.InputFeedback.const_mul

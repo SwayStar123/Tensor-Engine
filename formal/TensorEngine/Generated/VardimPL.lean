@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/VardimPL.lean. -/
 import TensorEngine.Proofs.VardimPL.FeedbackWitness
 import TensorEngine.Proofs.VardimPL.MasterWitness
+import TensorEngine.Proofs.VardimPL.FrozenGap
 open MeasureTheory
 open ProbabilityTheory
 open Filter
@@ -189,5 +190,16 @@ def lipschitz_program_estimates_identity : Prop :=
     ∀ W : VardimReal.WIdx S N → ℝ,
       ‖VardimReal.outVec S N W k‖ ≤
         Real.sqrt (R * ν) * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + VardimReal.opNormMax S N W) ^ (k + 1)
+
+/-- P71 Proposition 12 on the shipped evaluator: for a program whose inputs and moment maps are jointly pseudo-Lipschitz of any degree in (moments, history row) (VardimReal.FeedbackPLProgram) and widths n_c(m)/m -> rho_c > 0, the executed program and the program frozen at the limit scalars alpha (VardimReal.Spec.freeze, Spec.alpha), run on the same weights, agree asymptotically: for every instruction k and natural q >= 1 the empirical gap moment (1/n) sum_i |h_i^k - hbar_i^k|^q (VardimReal.gapMoment) tends to zero, and every scalar mu_b tends to alpha_b, in probability. No rank hypothesis. Proof, in instruction order: P71 Lemma 11 (VardimReal.rowGap_sq_le, Cauchy-Schwarz in place of Hoelder) bounds a jointly pseudo-Lipschitz map's squared empirical gap by the growth budgets of both executions (bounded in probability by uniform_moments_feedback; the frozen program is again a feedback program, FeedbackPLProgram.freeze) times the scalar and vector gaps it reads; a matrix moves the L^2 gap by its operator norm (operator event); higher orders by Cauchy-Schwarz against tight moments; a scalar's gap is a Lemma 11 gap plus the frozen fluctuation, which vanishes by netsor_master_vardim_real_pl.
+    Used by: Ingredient of cdc_plus_master_real_ratios (P71 Theorem 1 with moment feedback at real ratios); no engine rule consumes it.. -/
+def executed_frozen_gap_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram S T L p → ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → C → ℕ,
+    (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+      (∀ k < T, ∀ q : ℕ, 1 ≤ q → Programs.CvP (fun m => VardimReal.law S (n m))
+        (fun m W => VardimReal.gapMoment S (n m) W (S.alpha ρ) k q) 0) ∧
+      ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
+        (S.alpha ρ b)
 
 end TensorEngine

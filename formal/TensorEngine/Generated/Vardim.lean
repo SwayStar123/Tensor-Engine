@@ -6,7 +6,7 @@ import TensorEngine.Proofs.Blocks.CDCWitness
 import TensorEngine.Proofs.Blocks.CDCRecursionWitness
 import TensorEngine.Proofs.Blocks.CDCNonlinearWitness
 import TensorEngine.Proofs.Blocks.CDCBackpropStacked
-import TensorEngine.Proofs.VardimReal.Plus
+import TensorEngine.Proofs.VardimPL.PlusWitness
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
 open MeasureTheory
@@ -238,17 +238,48 @@ def cdc_master_real_ratios_identity : Prop :=
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
 
-/-- For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b averages psi_b(moments < b, history < b) over its class; input k reads moments < k), pseudo-Lipschitz moment feedback (VardimReal.FeedbackProgram, no rank hypothesis: each input sigma_k*phi_k is VardimReal.InputFeedback, l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1) and in the moments with weight L (1 + |mu|_1 + |mu'|_1 + |v|_1); each moment map psi_b is VardimReal.MomentFeedback, jointly pseudo-Lipschitz of degree 1 in (moments, history)), a test psi pseudo-Lipschitz of degree 1 (e.g. the energy x^2) and widths n_c(m)/m -> rho_c > 0: the class average of psi converges in probability to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every moment b < T converges in probability to alpha_b. Proved members: (1 + mu_a) u_j (inputFeedback_one_add_mul), RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (inputFeedback_scale, inputFeedback_centre_scale; g = 1 / sqrt(max x 0 + eps), eps > 0, by invSqrt_abs_le, invSqrt_lipschitz), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2 (momentFeedback_coord_sq, momentFeedback_centred_sq, momentFeedback_sum_sq), assembled with InputFeedback.const_mul and the .mono lemmas. Witness: VardimReal.moment_feedback_real_ratio_instance (VardimReal.feedbackSpec at (rho_false, rho_true) = (sqrt 2, 1): moment 1 is the class mean square of Z_0 with limit alpha_1 = tanh^2 1, input 2 is moment 1 alone, fed through a fresh transposed matrix; the class energy of Z_2 converges in probability to (rho_true / rho_false) alpha_1^2 = tanh^4 1 / sqrt 2 > 0). NOT covered: inputs pseudo-Lipschitz in the history (e.g. u^2) with feedback (the moment-free case is netsor_master_vardim_real_pl; feedback needs a uniform-moment bound for the finite executions), normalisation without eps. The feedback of cdc_moment_feedback_witness ((1 + mu) u, mu a mean square) is in the class; that commensurate witness is stated on Blocks programs and not re-derived here.
-    Used by: No rule consumes this claim; it extends cdc_master_real_ratios to scalar moment feedback.. -/
+/-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. NOT covered: normalisation without eps (only locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised), initial arrays, almost-sure convergence.
+    Used by: No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to scalar moment feedback (normalisation statistics read back by the nonlinearities).. -/
 def cdc_plus_master_real_ratios_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) (ρ : C → ℝ), (∀ c, 0 < ρ c) →
-    ∀ {T : ℕ} {L Lψ : ℝ} (J : VardimReal.FeedbackProgram S T L),
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ 1 →
+  (∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram S T L p → ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ}, Limits.PseudoLipschitz ψ Lψ pψ →
     ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ)
         ((S.freeze (S.alpha ρ)).realLimit ρ c ψ) ∧
-      ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m))
-        (fun m W => VardimReal.moments S (n m) (VardimReal.execute S (n m) W T) b) (S.alpha ρ b)
+      (∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
+        (S.alpha ρ b)) ∧
+      ∀ r : ℕ, 1 ≤ r →
+        ((∀ᶠ m in atTop, Integrable (fun W => |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
+            (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
+          Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
+            (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)) ∧
+        ∀ b < T, (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r)
+            (VardimReal.law S (n m))) ∧
+          Tendsto (fun m => ∫ W, |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r ∂VardimReal.law S (n m))
+            atTop (𝓝 0)) ∧
+  (∀ {C : Type} (S : VardimReal.Spec C) {T : ℕ} {L : ℝ}, VardimReal.FeedbackProgram S T L →
+    VardimReal.FeedbackPLProgram S T (2 * L * T * (1 + 2 * T)) 1)
+
+/-- cdc_plus_master_real_ratios applies with genuine moment feedback at two different real ratios. VardimReal.feedbackSpec (two classes, two matrices A, B: A tanh 1 twice, moment 1 = class-true mean square of u_0, input 2 = moment 1 alone, fed through a fresh transposed B) is jointly pseudo-Lipschitz of degree 1 and its input 2 changes with the moment it reads. At every positive ratio vector (rho_false, rho_true) moment 1 converges in probability to tanh^2 1, the class-false energy of Z_2 to (rho_true / rho_false) tanh^4 1, and its fourth moment (a degree-3 test) to 3 (rho_true / rho_false)^2 tanh^8 1 in every L^r. At (sqrt 2, 1) (VardimReal.tanhRatio) and (1, 1) the energy limits tanh^4 1 / sqrt 2 and tanh^4 1 are positive and differ.
+    Used by: Nondegenerate witness for cdc_plus_master_real_ratios; no rule consumes it.. -/
+def cdc_plus_real_ratio_witness_identity : Prop :=
+  (∃ L : ℝ, VardimReal.FeedbackPLProgram VardimReal.feedbackSpec 3 L 1) ∧
+  VardimReal.feedbackSpec.φ 2 (fun _ => 0) 0 ≠ VardimReal.feedbackSpec.φ 2 (fun _ => 1) 0 ∧
+  (∀ (ρ : Bool → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → Bool → ℕ,
+    (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+    Programs.CvP (fun m => VardimReal.law VardimReal.feedbackSpec (n m))
+      (fun m W => VardimReal.outMoment VardimReal.feedbackSpec (n m) W 1) (Real.tanh 1 ^ 2) ∧
+    Programs.CvP (fun m => VardimReal.law VardimReal.feedbackSpec (n m))
+      (fun m W => VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
+        (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false fun u => u 2 ^ 2)
+      (ρ true / ρ false * Real.tanh 1 ^ 4) ∧
+    ∀ r : ℕ, 1 ≤ r → Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
+      (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false (fun u => u 2 ^ 4) -
+        3 * (ρ true / ρ false) ^ 2 * Real.tanh 1 ^ 8| ^ r ∂VardimReal.law VardimReal.feedbackSpec (n m))
+      atTop (𝓝 0)) ∧
+  0 < VardimReal.tanhRatio true / VardimReal.tanhRatio false * Real.tanh 1 ^ 4 ∧
+  VardimReal.tanhRatio true / VardimReal.tanhRatio false * Real.tanh 1 ^ 4 ≠ (1 : ℝ) / 1 * Real.tanh 1 ^ 4
 
 end TensorEngine

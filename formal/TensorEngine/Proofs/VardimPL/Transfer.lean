@@ -103,6 +103,55 @@ theorem FeedbackPLProgram.freeze (P : FeedbackPLProgram S T L p) (α : ℕ → �
   rw [abs_of_nonneg P.L_nonneg]
   exact le_mul_of_one_le_right P.L_nonneg h1
 
+/-- A `MomentFeedback` map is jointly pseudo-Lipschitz of degree 1, constant `2 L k (1 + 2k)`. -/
+theorem MomentFeedback.toPL {k : ℕ} {g : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} (h : MomentFeedback g L)
+    (hL : 0 ≤ L) : Limits.PseudoLipschitz (fun v : Fin (k + k) → ℝ =>
+      g (fun b => v (Fin.castAdd k b)) (fun c => v (Fin.natAdd k c))) (2 * L * k * (1 + 2 * k)) 1 := fun v v' => by
+  have hs : ∀ (e : Fin k → Fin (k + k)) (w : Fin (k + k) → ℝ), ∑ j, |w (e j)| ≤ k * ‖w‖ := fun e w => by
+    simpa using Limits.sum_abs_comp_le e w 0
+  have h1 := hs (Fin.castAdd k) v
+  have h2 := hs (Fin.castAdd k) v'
+  have h3 := hs (Fin.natAdd k) v
+  have h4 := hs (Fin.natAdd k) v'
+  have h5 := Limits.sum_abs_comp_le (Fin.castAdd k) v v'
+  have h6 := Limits.sum_abs_comp_le (Fin.natAdd k) v v'
+  have hk : (0 : ℝ) ≤ k := Nat.cast_nonneg k
+  have hw : 1 + ∑ t, |v (Fin.castAdd k t)| + ∑ t, |v' (Fin.castAdd k t)| + ∑ j, |v (Fin.natAdd k j)| +
+      ∑ j, |v' (Fin.natAdd k j)| ≤ (1 + 2 * k) * (1 + ‖v‖ + ‖v'‖) := by
+    nlinarith [norm_nonneg v, norm_nonneg v', mul_nonneg hk (norm_nonneg v), mul_nonneg hk (norm_nonneg v')]
+  have hd : 0 ≤ ∑ t, |v (Fin.castAdd k t) - v' (Fin.castAdd k t)| + ∑ j, |v (Fin.natAdd k j) - v' (Fin.natAdd k j)| :=
+    by positivity
+  calc _ ≤ _ := h _ _ _ _
+    _ ≤ L * ((1 + 2 * k) * (1 + ‖v‖ + ‖v'‖)) * (2 * k * ‖v - v'‖) := by
+      gcongr
+      linarith
+    _ = _ := by ring
+
+/-- An `InputFeedback` map is a `MomentFeedback` map with the same constant. -/
+theorem InputFeedback.momentFeedback {k : ℕ} {f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} (h : InputFeedback f L)
+    (hL : 0 ≤ L) : MomentFeedback f L := fun μ μ' u v => by
+  have h1 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b)
+  have h2 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ' b)
+  have h3 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j)
+  have h4 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
+  have hd := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
+  have hm := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b - μ' b)
+  refine (h μ μ' u v).trans ?_
+  nlinarith [mul_nonneg hL (mul_nonneg (add_nonneg h3 h4) hd), mul_nonneg hL (mul_nonneg h3 hm),
+    mul_nonneg hL (mul_nonneg (add_nonneg (add_nonneg h1 h2) h4) hd)]
+
+omit [DecidableEq C] in
+/-- The ℓ¹ feedback class is jointly pseudo-Lipschitz of degree 1, constant `2 L T (1 + 2T)`. -/
+theorem FeedbackProgram.toPL (J : FeedbackProgram S T L) : FeedbackPLProgram S T (2 * L * T * (1 + 2 * T)) 1 := by
+  have hL := J.L_nonneg
+  have hmono : ∀ k < T, |2 * L * k * (1 + 2 * k)| ≤ 2 * L * T * (1 + 2 * T) := fun k hk => by
+    have hk : (k : ℝ) ≤ T := by exact_mod_cast hk.le
+    rw [abs_of_nonneg (by positivity)]
+    gcongr
+  exact ⟨by positivity, fun k hk => Limits.PseudoLipschitz.mono
+      (((J.input k hk).momentFeedback hL).toPL hL) (hmono k hk) le_rfl,
+    fun b hb => Limits.PseudoLipschitz.mono ((J.moment b hb).toPL hL) (hmono b hb) le_rfl⟩
+
 /-- P71 Lemma 11 on one class, with Cauchy–Schwarz in place of Hölder: the squared empirical `q`-th moment of a jointly
     pseudo-Lipschitz map's gap is at most `L^{2q}` times the empirical `2pq`-th moment of the growth weight times
     the empirical `2q`-th moment of the joint gap. -/
@@ -273,6 +322,7 @@ theorem rowGap_sq_le {j : ℕ} {f : (Fin j → ℝ) → (Fin j → ℝ) → ℝ}
 #print axioms pseudoLipschitz_freeze
 #print axioms FeedbackPLProgram.freeze_pl
 #print axioms FeedbackPLProgram.freeze
+#print axioms FeedbackProgram.toPL
 #print axioms avg_transfer_sq_le
 #print axioms history_gap_moment
 #print axioms rowGap_sq_le

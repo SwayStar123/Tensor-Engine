@@ -1,5 +1,6 @@
 /- Width-uniform all-order moments of pseudo-Lipschitz programs on the shipped evaluator, moment feedback included
-   (p7c round C, P71 Prop 9), and the real-ratio master theorem for moment-free ones (p7c round D). -/
+   (p7c round C, P71 Prop 9), the real-ratio master theorem for moment-free ones (p7c round D), and the executed–frozen
+   gap of feedback programs (P71 Prop 12). -/
 import TensorEngine.Generated.VardimPL
 
 namespace TensorEngine
@@ -55,5 +56,8 @@ theorem pl_master_witnesses_identity_holds : pl_master_witnesses_identity :=
     fun c j l n hn => VardimReal.swiglu_real_pl_instance c j l n hn,
     fun c j l n hn => VardimReal.geglu_real_pl_instance c j l n hn, VardimReal.swiglu_real_pl_limit,
     VardimReal.geglu_real_pl_limit⟩
+
+theorem executed_frozen_gap_identity_holds : executed_frozen_gap_identity :=
+  fun _ _ _ _ P ρ hρ _ hn => VardimReal.executed_frozen_gap_tendsto P ρ hρ hn
 
 end TensorEngine
