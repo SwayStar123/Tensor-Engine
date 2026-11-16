@@ -22,7 +22,7 @@ import torch
 from scipy import stats
 
 from .. import torch_ops
-from ..assumptions import (BP_LIKE_READOUT, EXACT_B_NO_RATE, KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR,
+from ..assumptions import (IN_BATCH_SCORES, BP_LIKE_READOUT, EXACT_B_NO_RATE, KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR,
                            REPLICA_NORMAL_APPROXIMATION, SIGN_ANTI_CONCENTRATION, TANGENT_UNIFORM_INTEGRABILITY,
                            DataLaw, Stated)
 from ..errors import KernelRefused, LimitUnsupported
@@ -37,7 +37,7 @@ from .law import Law, Num, Recursion
 from .limits import _bilinear
 from .program import LimitModel
 
-LAW_CAP = 1024      # the most probe-batch pairs `_law_batches` enumerates
+LAW_CAP = 1024      # the most draws `_law_batches` enumerates (each a step multiset with every held-out cell)
 
 
 @dataclass(frozen=True)
@@ -492,6 +492,8 @@ def _setup(model, optimizer, betas, batch, seq_len, data, replicas, seed, groups
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
     coupled = [op.output.name for op in model.graph.ops if coupled_examples(op)]
+    if IN_BATCH_SCORES in model.graph.stated:       # the frontend's in-batch scores fold the batch into positions
+        coupled.append("in-batch scores (`IN_BATCH_SCORES`)")
     if coupled:
         return groups, (f"{', '.join(coupled)} couple the batch's examples (`Reduction.couples_examples`): the kernel "
                         "reads each batch element's rows alone")

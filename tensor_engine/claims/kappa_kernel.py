@@ -238,7 +238,7 @@ TRANSFER_EXPLICIT = Claim(
     name="transfer_explicit",
     used_by=("assumptions.EXACT_B_NO_RATE (P114's transfer theorem behind its proved O(n^-1/2) rate, with explicit "
              "constants; `tp.kappa.FirstStep`'s error carries no such width term. For (6.3) the engine checks only the "
-             "hypothesis: `tp.kernel.ExactGain.kappa` refuses at a <= error + t se, and reports no quotient bound; "
+             "hypothesis: `tp.kernel.ExactGain.kappa` refuses at a <= error + t se and otherwise reports this quotient bound as `Kappa.error`; "
              "P114 (6.1)-(6.3))"),
     statement=("(1) Quotient (P114 (6.3)): A_inf >= a_* > delta_A >= |A_n - A_inf| and |B_n - B_inf| <= delta_B give "
                "|B_n / A_n - B_inf / A_inf| <= (delta_B + |kappa_inf| delta_A) / (a_* - delta_A); the roles are "
