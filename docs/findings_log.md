@@ -15,7 +15,9 @@ grows, P59 Q1), so the stable peak keeps it; no rule changes. "attainment step u
 rule. Executed (`experiments/sgd_onset_check.py`, transformer, plain SGD, widths 1-8x, 3 seeds, 4 steps): no
 parameter over-steps; W_q / W_k's step 1 is at its exact onset (-1.51 to -1.65 against -1.5; the steady -1.0 rejected)
 and steps 2-4 stay at the unaligned bracket (-1.53 to -1.69) at lr 0.05: the alignment is not built within 4 steps
-there, so the attainment step stays undetermined. Pre-existing, outside the change: ln_f's step is n^-1/2 below its
+there, so the attainment step stays undetermined. Under Adam (lr 0.003) W_q / W_k move at mu from step 1 (-1.001 to
+-1.046 against -1.0, steps 1-4), as dropping the statement on their gradient-only rests claims. Pre-existing, outside
+the change: ln_f's step is n^-1/2 below its
 derived order at every step (-0.50 to -0.53 against 0; the null parameters sit at -0.0 to -0.3).
 
 ## 2026-11-16 — Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins
