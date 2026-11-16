@@ -197,7 +197,8 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "filtered mean H x_{t-j} carries the iterate's own noise, correlated with the noise in the same filter window "
         "(P94 referee G3), which none covers.",
         special_cases=("post_filter_muon_susceptibility_trace", "quintic_ge_linear", "quintic_iterate_bound",
-                       "linear_filter_susceptibility", "quintic_h_deriv_rational", "ns_universal_damping_301"),
+                       "linear_filter_susceptibility", "quintic_h_deriv_rational", "ns_universal_damping_301",
+                       "cubic_step_sign_average"),
         check="mean_susceptibility"),
     unit_dimension=QUINTIC_VECTOR_MONOTONICITY)
 POLAR_MONOTONICITY = Monotonicity(True, Stated(

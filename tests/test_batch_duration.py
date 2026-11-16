@@ -39,7 +39,7 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
-from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tests import references as ref
 
 
@@ -975,7 +975,10 @@ def _muon_head(out_base: int | None):
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
     h = g.act(g.linear(h, n, "W_h"), "relu")
     g.loss(g.linear(h, g.dim("out", base_size=out_base), "W_out"))
-    return parameterize(derive_for(g, MUON), MUON, training=WEAK)
+    d = derive_for(g, MUON)
+    factor = max(_filter_constant(MUON.rule_data_for(r.param, r.geometry), DEFAULT_BETAS)[1] for r in d.params.values())
+    noise = replace(WEAK, mean_noise_ratio=1 / (2 * factor))     # every filtered state noise dominated
+    return parameterize(d, MUON, training=noise, base_betas=DEFAULT_BETAS)
 
 
 @pytest.mark.parametrize("out_base, vector", [(1, True), (2, False), (None, False)])
