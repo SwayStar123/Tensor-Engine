@@ -1,11 +1,13 @@
-/- P76 Theorem A (gap G5a): the NETSOR⊤ master theorem for Borel polynomially bounded nonlinearities and tests, any
-   reuse of each matrix in either orientation, at rate n⁻².
+/- P76 Theorems A and B (gap G5a): the master theorem at rate n⁻² for Borel polynomially bounded nonlinearities and
+   tests with any reuse of each matrix in either orientation (NETSOR⊤, `netsor_measurable_master_rate`), and for Borel
+   controlled nonlinearities and tests with one orientation per matrix (NETSOR, `netsor_controlled_master_rate`).
 
    The executed program is the row-wise GenX program (`gvarsT_eq_rowX`), whose law at every width is that of the
-   resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length
-   (`prefixInvariant_all`) gives the rate there (`netsor_measurable_master_rate`). -/
+   resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length for the test
+   class (`prefixInvariant_all` with `polyClass` or `ctrlClass`) gives the rate there (`rate_of_prefixInvariant`). -/
 import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
+import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 
@@ -54,5 +56,14 @@ theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : �
     Rate.InvSqRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} :=
   rate_of_prefixInvariant hφm (prefixInvariant_all hφm (polyClass hφm hφ) K) hψm hψ hε
+
+/-- **P76 Theorem B**: for Borel controlled nonlinearities, each matrix used in one orientation, and a Borel controlled
+    test ψ of the G-vars, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻²). -/
+theorem netsor_controlled_master_rate (h1 : OneOrientation mat tr) (hφm : ∀ a, Measurable (φ a))
+    (hφ : ∀ a, Controlled (φ a)) {K : ℕ} {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Controlled ψ) {ε : ℝ}
+    (hε : 0 < ε) :
+    Rate.InvSqRate fun n => matsLaw M n
+      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} :=
+  rate_of_prefixInvariant hφm (prefixInvariant_all hφm (ctrlClass h1 hφm hφ) K) hψm hψ hε
 
 end TensorEngine.Programs.Measurable

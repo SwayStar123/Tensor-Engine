@@ -88,6 +88,13 @@ lemma abs_comp_snoc_le {f : (Fin (k + 1) → ℝ) → ℝ} {A : ℝ} {p : ℕ} (
   (hp _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith [norm_snoc_le u y]) p) hA)
 
 omit hφm in
+/-- ‖x‖ ≤ Σ_i |x_i| on Euclidean space. -/
+lemma norm_le_sum_abs {ι : Type*} [Fintype ι] (x : EuclideanSpace ℝ ι) : ‖x‖ ≤ ∑ i, |x i| := by
+  rw [EuclideanSpace.norm_eq]
+  refine Real.sqrt_le_iff.2 ⟨Finset.sum_nonneg fun i _ => abs_nonneg _, ?_⟩
+  simpa [Real.norm_eq_abs, sq_abs] using Finset.sum_sq_le_sq_sum_of_nonneg (s := univ) fun i _ => abs_nonneg (x i)
+
+omit hφm in
 /-- ‖v(u)‖ ≤ V(1 + ‖u‖)^d with d ≥ 1. -/
 lemma exists_regVec_bound (hφ : ∀ a, PolyBounded (φ a)) :
     ∃ V, 0 ≤ V ∧ ∃ d, 1 ≤ d ∧ ∀ u, ‖regVec mat tr σ φ ν u‖ ≤ V * (1 + ‖u‖) ^ d := by
@@ -101,10 +108,8 @@ lemma exists_regVec_bound (hφ : ∀ a, PolyBounded (φ a)) :
     exact ⟨B, q, fun u => by simpa using hq u⟩
   obtain ⟨V, hV, d, hd⟩ := hv.exists_nonneg
   refine ⟨V, hV, d + 1, Nat.le_add_left 1 d, fun u => le_trans ?_ (bound_mono_pow hV hd (Nat.le_succ d) u)⟩
-  rw [EuclideanSpace.norm_eq, abs_of_nonneg (Finset.sum_nonneg fun i _ => abs_nonneg _)]
-  refine Real.sqrt_le_iff.2 ⟨Finset.sum_nonneg fun i _ => abs_nonneg _, ?_⟩
-  simpa [Real.norm_eq_abs, sq_abs] using
-    Finset.sum_sq_le_sq_sum_of_nonneg (s := univ) fun i _ => abs_nonneg ((regVec mat tr σ φ ν u) i)
+  rw [abs_of_nonneg (Finset.sum_nonneg fun i _ => abs_nonneg _)]
+  exact norm_le_sum_abs _
 
 omit hφm in
 lemma polyBounded_smoothStar (hφ : ∀ a, PolyBounded (φ a)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : PolyBounded f) :

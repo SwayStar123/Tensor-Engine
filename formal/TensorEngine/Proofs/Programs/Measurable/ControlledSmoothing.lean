@@ -1,7 +1,7 @@
 /- Controlled Gaussian smoothing (P76 §6.3, (6.9)–(6.16); gap G5a, Theorem B).
 
-   For |f(u, y)| ≤ A e^{B_f(‖u‖ + |y|)^β} (0 < β < 2), ‖v(u)‖ ≤ ‖u‖, ‖a‖ ≤ B and s ∈ [0, S]:
-   |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} with D = B_f c_β (1 + B)^β, E = B_f c_β S^β, c_β = 2^{max(β−1, 0)}
+   For |f(u, y)| ≤ A e^{B_f(‖u‖ + |y|)^β} (0 < β < 2), ‖v(u)‖ ≤ V‖u‖, ‖a‖ ≤ B and s ∈ [0, S]:
+   |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} with D = B_f c_β (1 + BV)^β, E = B_f c_β S^β, c_β = 2^{max(β−1, 0)}
    (`abs_ctrl_integrand_le`). Hence the twelfth-moment envelope H_f (6.11)–(6.12) (`ctrl_moment_le`), the bound (6.16)
    (`abs_smoothK_ctrl_le`) and, for s, s' ∈ [s₀, S], the Lipschitz envelope (6.13)–(6.14) (`abs_smoothK_ctrl_sub_le`,
    from `abs_gauss_affine_sub_le`). -/
@@ -32,27 +32,28 @@ lemma add_rpow_le_cBeta {x y β : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (hβ : 0 �
     exact_mod_cast NNReal.rpow_add_le_mul_rpow_add_rpow x y h1
 
 variable {U H : Type*} [NormedAddCommGroup U] [NormedAddCommGroup H] [InnerProductSpace ℝ H]
-  {f : U → ℝ → ℝ} {v : U → H} {A Bf β B S : ℝ}
+  {f : U → ℝ → ℝ} {v : U → H} {A Bf β B S V : ℝ}
 
 /-- |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} (the pointwise form of (6.10)). -/
 lemma abs_ctrl_integrand_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
-    (hβ : 0 ≤ β) (hv : ∀ u, ‖v u‖ ≤ ‖u‖) {a : H} (ha : ‖a‖ ≤ B) {s : ℝ} (hs0 : 0 ≤ s) (hsS : s ≤ S)
+    (hβ : 0 ≤ β) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) {a : H} (ha : ‖a‖ ≤ B) {s : ℝ} (hs0 : 0 ≤ s) (hsS : s ≤ S)
     (u : U) (x : ℝ) :
     |f u (⟪a, v u⟫ + s * x)| ≤
-      A * exp (Bf * cBeta β * (1 + B) ^ β * ‖u‖ ^ β) * exp (Bf * cBeta β * S ^ β * |x| ^ β) := by
+      A * exp (Bf * cBeta β * (1 + B * V) ^ β * ‖u‖ ^ β) * exp (Bf * cBeta β * S ^ β * |x| ^ β) := by
   have hA : 0 ≤ A := nonneg_of_mul_nonneg_left ((abs_nonneg _).trans (hf u 0)) (exp_pos _)
   have hB : 0 ≤ B := (norm_nonneg _).trans ha
   have hS : 0 ≤ S := hs0.trans hsS
-  have hy : ‖u‖ + |⟪a, v u⟫ + s * x| ≤ (1 + B) * ‖u‖ + S * |x| := by
-    have h1 : |⟪a, v u⟫| ≤ B * ‖u‖ :=
-      (abs_real_inner_le_norm _ _).trans (mul_le_mul ha (hv u) (norm_nonneg _) hB)
+  have hy : ‖u‖ + |⟪a, v u⟫ + s * x| ≤ (1 + B * V) * ‖u‖ + S * |x| := by
+    have h1 : |⟪a, v u⟫| ≤ B * V * ‖u‖ := by
+      rw [mul_assoc]
+      exact (abs_real_inner_le_norm _ _).trans (mul_le_mul ha (hv u) (norm_nonneg _) hB)
     have h2 : |s * x| ≤ S * |x| := by
       rw [abs_mul, abs_of_nonneg hs0]
       exact mul_le_mul_of_nonneg_right hsS (abs_nonneg x)
     linarith [abs_add_le ⟪a, v u⟫ (s * x)]
   have hpow : (‖u‖ + |⟪a, v u⟫ + s * x|) ^ β ≤
-      cBeta β * ((1 + B) ^ β * ‖u‖ ^ β + S ^ β * |x| ^ β) := by
-    rw [← mul_rpow (by linarith) (norm_nonneg u), ← mul_rpow hS (abs_nonneg x)]
+      cBeta β * ((1 + B * V) ^ β * ‖u‖ ^ β + S ^ β * |x| ^ β) := by
+    rw [← mul_rpow (by positivity) (norm_nonneg u), ← mul_rpow hS (abs_nonneg x)]
     exact (rpow_le_rpow (by positivity) hy hβ).trans (add_rpow_le_cBeta (by positivity) (by positivity) hβ)
   refine (hf u _).trans ?_
   rw [mul_assoc, ← exp_add]
@@ -63,15 +64,15 @@ variable {a : H} {s : ℝ}
 
 /-- P76 (6.11)–(6.12): E|f(u, ⟪a, v(u)⟫ + sN)|¹² ≤ H_f(u) = A¹² e^{12D‖u‖^β} M₀(12E, β). -/
 theorem ctrl_moment_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
-    (hβ0 : 0 < β) (hβ2 : β < 2) (hv : ∀ u, ‖v u‖ ≤ ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
+    (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
     ∫ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ∂gaussianReal 0 1 ≤
-      A ^ 12 * exp (12 * (Bf * cBeta β * (1 + B) ^ β) * ‖u‖ ^ β) *
+      A ^ 12 * exp (12 * (Bf * cBeta β * (1 + B * V) ^ β) * ‖u‖ ^ β) *
         subquadM 0 (12 * (Bf * cBeta β * S ^ β)) β := by
   have hE : 0 ≤ 12 * (Bf * cBeta β * S ^ β) :=
     mul_nonneg (by norm_num) (mul_nonneg (mul_nonneg hBf (cBeta_nonneg β)) (rpow_nonneg (hs0.trans hsS) _))
-  have hpt : ∀ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ≤ A ^ 12 * exp (12 * (Bf * cBeta β * (1 + B) ^ β) * ‖u‖ ^ β) *
+  have hpt : ∀ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ≤ A ^ 12 * exp (12 * (Bf * cBeta β * (1 + B * V) ^ β) * ‖u‖ ^ β) *
       (|x| ^ 0 * exp (12 * (Bf * cBeta β * S ^ β) * |x| ^ β)) := fun x => by
-    refine (pow_le_pow_left₀ (abs_nonneg _) (abs_ctrl_integrand_le hf hBf hβ0.le hv ha hs0 hsS u x) 12).trans_eq ?_
+    refine (pow_le_pow_left₀ (abs_nonneg _) (abs_ctrl_integrand_le hf hBf hβ0.le hV hv ha hs0 hsS u x) 12).trans_eq ?_
     rw [mul_pow, mul_pow, ← exp_nat_mul, ← exp_nat_mul, pow_zero, one_mul]
     push_cast
     ring_nf
@@ -81,29 +82,29 @@ theorem ctrl_moment_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) 
 
 /-- P76 (6.16): |K_f(a, s; u)| ≤ A e^{D‖u‖^β} M₀(E, β). -/
 theorem abs_smoothK_ctrl_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
-    (hβ0 : 0 < β) (hβ2 : β < 2) (hv : ∀ u, ‖v u‖ ≤ ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
-    |smoothK f v a s u| ≤ A * exp (Bf * cBeta β * (1 + B) ^ β * ‖u‖ ^ β) * subquadM 0 (Bf * cBeta β * S ^ β) β := by
+    (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
+    |smoothK f v a s u| ≤ A * exp (Bf * cBeta β * (1 + B * V) ^ β * ‖u‖ ^ β) * subquadM 0 (Bf * cBeta β * S ^ β) β := by
   have hE : 0 ≤ Bf * cBeta β * S ^ β :=
     mul_nonneg (mul_nonneg hBf (cBeta_nonneg β)) (rpow_nonneg (hs0.trans hsS) _)
   refine abs_integral_le_integral_abs.trans ((integral_mono_of_nonneg
     (Eventually.of_forall fun _ => abs_nonneg _) ((integrable_subquad 0 hE hβ0 hβ2).const_mul
-      (A * exp (Bf * cBeta β * (1 + B) ^ β * ‖u‖ ^ β)))
-    (Eventually.of_forall fun x => (abs_ctrl_integrand_le hf hBf hβ0.le hv ha hs0 hsS u x).trans_eq
+      (A * exp (Bf * cBeta β * (1 + B * V) ^ β * ‖u‖ ^ β)))
+    (Eventually.of_forall fun x => (abs_ctrl_integrand_le hf hBf hβ0.le hV hv ha hs0 hsS u x).trans_eq
       (by simp))).trans_eq ?_)
   rw [integral_const_mul, subquadM]
 
 /-- P76 (6.13)–(6.14): |K_f(a, s; u) − K_f(a', s'; u)| ≤ L_f(u)(‖a − a'‖ + |s − s'|) with
-    L_f(u) = A e^{D‖u‖^β}(‖u‖M₁(E, β) + M₀(E, β) + M₂(E, β))/s₀. -/
+    L_f(u) = A e^{D‖u‖^β}(V‖u‖M₁(E, β) + M₀(E, β) + M₂(E, β))/s₀. -/
 theorem abs_smoothK_ctrl_sub_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β))
-    (hfm : ∀ u, Measurable (f u)) (hBf : 0 ≤ Bf) (hβ0 : 0 < β) (hβ2 : β < 2) (hv : ∀ u, ‖v u‖ ≤ ‖u‖) {a' : H}
+    (hfm : ∀ u, Measurable (f u)) (hBf : 0 ≤ Bf) (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) {a' : H}
     (ha : ‖a‖ ≤ B) (ha' : ‖a'‖ ≤ B) {s' s₀ : ℝ} (hs₀ : 0 < s₀) (hs : s₀ ≤ s) (hsS : s ≤ S) (hs' : s₀ ≤ s')
     (hs'S : s' ≤ S) (u : U) :
     |smoothK f v a s u - smoothK f v a' s' u| ≤
-      A * exp (Bf * cBeta β * (1 + B) ^ β * ‖u‖ ^ β) * (‖u‖ * subquadM 1 (Bf * cBeta β * S ^ β) β +
+      A * exp (Bf * cBeta β * (1 + B * V) ^ β * ‖u‖ ^ β) * (V * ‖u‖ * subquadM 1 (Bf * cBeta β * S ^ β) β +
         subquadM 0 (Bf * cBeta β * S ^ β) β + subquadM 2 (Bf * cBeta β * S ^ β) β) / s₀ *
         (‖a - a'‖ + |s - s'|) := by
   set E := Bf * cBeta β * S ^ β
-  set C := A * exp (Bf * cBeta β * (1 + B) ^ β * ‖u‖ ^ β)
+  set C := A * exp (Bf * cBeta β * (1 + B * V) ^ β * ‖u‖ ^ β)
   have hE : 0 ≤ E := mul_nonneg (mul_nonneg hBf (cBeta_nonneg β)) (rpow_nonneg (hs₀.le.trans (hs.trans hsS)) _)
   have hA : 0 ≤ A := nonneg_of_mul_nonneg_left ((abs_nonneg _).trans (hf u 0)) (exp_pos _)
   have hC : 0 ≤ C := mul_nonneg hA (exp_pos _).le
@@ -117,7 +118,7 @@ theorem abs_smoothK_ctrl_sub_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u�
     Integrable.mono' ((hI 0).const_mul C) ((hfm u).comp (by fun_prop)).aestronglyMeasurable
       (Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs, pow_zero, one_mul]
-        exact abs_ctrl_integrand_le hf hBf hβ0.le hv hb hσ0 hσS u x)
+        exact abs_ctrl_integrand_le hf hBf hβ0.le hV hv hb hσ0 hσS u x)
   set dm := ⟪a - a', v u⟫
   set ds := s - s'
   set M := C / s₀ * (|dm| * subquadM 1 E β + |ds| * (subquadM 2 E β + subquadM 0 E β))
@@ -153,7 +154,7 @@ theorem abs_smoothK_ctrl_sub_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u�
           gcongr
           exact (abs_sub _ _).trans (by rw [abs_pow, abs_one])
         calc _ ≤ C * exp (E * |x| ^ β) * ((|x| * |dm| + (|x| ^ 2 + 1) * |ds|) / s₀) :=
-              mul_le_mul (abs_ctrl_integrand_le hf hBf hβ0.le hv (hball t ht) hσ.le hstS u x) hsc
+              mul_le_mul (abs_ctrl_integrand_le hf hBf hβ0.le hV hv (hball t ht) hσ.le hstS u x) hsc
                 (abs_nonneg _) (by positivity)
           _ = _ := by ring
       have h20 : Integrable (fun x : ℝ => |x| ^ 2 * exp (E * |x| ^ β) + |x| ^ 0 * exp (E * |x| ^ β))
@@ -168,13 +169,14 @@ theorem abs_smoothK_ctrl_sub_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u�
       rfl
   rw [e1, e2] at key
   refine key.trans ?_
-  have hdm : |dm| ≤ ‖a - a'‖ * ‖u‖ :=
+  have hdm : |dm| ≤ ‖a - a'‖ * (V * ‖u‖) :=
     (abs_real_inner_le_norm _ _).trans (mul_le_mul_of_nonneg_left (hv u) (norm_nonneg _))
   have hsum : |dm| * subquadM 1 E β + |ds| * (subquadM 2 E β + subquadM 0 E β) ≤
-      (‖u‖ * subquadM 1 E β + subquadM 0 E β + subquadM 2 E β) * (‖a - a'‖ + |ds|) := by
+      (V * ‖u‖ * subquadM 1 E β + subquadM 0 E β + subquadM 2 E β) * (‖a - a'‖ + |ds|) := by
     nlinarith [mul_le_mul_of_nonneg_right hdm (hMj 1), mul_nonneg (hMj 0) (norm_nonneg (a - a')),
-      mul_nonneg (hMj 2) (norm_nonneg (a - a')), mul_nonneg (mul_nonneg (norm_nonneg u) (hMj 1)) (abs_nonneg ds)]
-  calc M ≤ C / s₀ * ((‖u‖ * subquadM 1 E β + subquadM 0 E β + subquadM 2 E β) * (‖a - a'‖ + |ds|)) :=
+      mul_nonneg (hMj 2) (norm_nonneg (a - a')),
+      mul_nonneg (mul_nonneg (mul_nonneg hV (norm_nonneg u)) (hMj 1)) (abs_nonneg ds)]
+  calc M ≤ C / s₀ * ((V * ‖u‖ * subquadM 1 E β + subquadM 0 E β + subquadM 2 E β) * (‖a - a'‖ + |ds|)) :=
         mul_le_mul_of_nonneg_left hsum (div_nonneg hC hs₀.le)
     _ = _ := by ring
 
