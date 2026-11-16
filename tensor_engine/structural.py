@@ -696,12 +696,17 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
     with guard, ip:
         out = run(leaves[:n_inputs], leaves[n_inputs] if has_param else None)
         guard.custom(out)
+        if out.is_complex():
+            raise Refused("a complex output: its cotangent is not a real generic point")
         live = demanded.expand(out.shape)
         g, g_varies = generic(out.shape, torch.where(live, float("nan"), 0.0), seed + 101)
         ip.set(g, g_varies)
         # a VJP is linear in its cotangent: none varying, every gradient is 0
-        grads = (torch.autograd.grad(out, leaves, g, allow_unused=True) if out.requires_grad and live.any()
-                 else [None] * len(leaves))
+        try:
+            grads = (torch.autograd.grad(out, leaves, g, allow_unused=True) if out.requires_grad and live.any()
+                     else [None] * len(leaves))
+        except RuntimeError as error:       # autograd itself takes no gradient here (a reentrant checkpoint)
+            raise Refused(f"autograd refuses the gradient: {error}") from None
     found = []
     for grad, leaf in zip(grads, leaves):
         none = torch.zeros(leaf.shape, dtype=torch.bool)

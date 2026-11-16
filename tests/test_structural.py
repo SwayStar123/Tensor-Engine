@@ -401,3 +401,11 @@ def test_a_routed_score_whose_value_row_is_zero_gets_no_gradient():
     ins = _zeros_hold(lambda xs, w: torch_ops.route(xs[0], xs[1], k=2, normalize=False),
                       [((3, 4), None), ((3, 4, 2), values)], torch.ones(3, 2, dtype=torch.bool))
     assert ins[0].zero[:, 2].all() and ins[0].nonzero[:, [0, 1, 3]].all()
+
+
+@pytest.mark.parametrize("fn", [lambda x: torch.complex(x, x),
+                                lambda x: torch.utils.checkpoint.checkpoint(torch.sin, x, use_reentrant=True)],
+                         ids=["complex output", "reentrant checkpoint"])
+def test_a_gradient_autograd_does_not_take_is_refused(fn):
+    with pytest.raises(structural.Refused):
+        structural.gradients(lambda xs, w: fn(xs[0]), [((3,), None)], None, torch.ones(3, dtype=torch.bool))
