@@ -74,7 +74,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     stalled or stopped).
   - **O13 Derive primitive facts from executable definitions** (`docs/research/structural_facts.md`). Done: phase 2
     (`structural`: index-level gradient zero support; 35 of 37 `demand` rules deleted;
-    `validate.dense_gradient_support`). Open: route's and cumprod's `demand` refinements (a value and its weight
+    `validate.dense_gradient_support`: checked on 170 of 175 golden models, 1545 of 1765 pairs; hdit does not execute,
+    a buffer table). Open: route's and cumprod's `demand` refinements (a value and its weight
     gathered by one selection; a composite backward); phase 3, an op-local probe for the symbolic readers
     (`backward_zero`, `gradient_support`, `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
