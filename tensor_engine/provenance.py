@@ -1752,19 +1752,11 @@ class CopySum:
 
 
 def copy_sums(graph: Graph) -> list[CopySum]:
-    """The sums over copies a gradient reads: an ``expand``'s backward over `Primitive.copy_axes`, a broadcast
-    parameter's over its output's axes no parameter axis indexes (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2),
-    along each summed axis that grows (each if none does).
-
-    Copies nothing separates (`separated`) have identical gradients: coherent at either scale. Copies a random weight
-    separates on every path, data apart before it or not (independent per-copy weights: queries per head, a block of
-    an output projection per head), have gradients odd in those weights at init, so their mean is zero up to the
-    smooth dependence of the downstream gradient on the copy's own value (a Stein term, smaller by r^-1/2 over r
-    copies: measured in experiments/copy_gradient.py; the Tensor Programs limit's step-0 gradient is r^-1/2 against
-    r^0 after one step): a CLT sum at init. A path separated by data alone (inputs, the loss's targets) gives no such
-    zero (d f(x d) is even in d), nor does one left unseparated: then the sum is read coherent, an upper bound
-    (``bound``, stated). ``common``: a sum of mean-zero copies training gives a common part (`_trained_after`,
-    `solve._copy_stated`)."""
+    """The sums over copies a gradient reads (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2): an ``expand``'s over
+    `Primitive.copy_axes`, a broadcast parameter's over the axes no parameter axis indexes, along those that grow.
+    Copies nothing separates (`separated`) have identical gradients (coherent); copies a random weight separates on
+    every path are odd in it at init, mean zero up to an r^-1/2 Stein term (CLT; experiments/copy_gradient.py);
+    otherwise (data alone, or a path left unseparated) the coherent reading is an upper bound (``bound``)."""
     from .primitives import of
     from .primitives.base import linked_slots
 
@@ -1811,21 +1803,18 @@ def coherent_at_init(graph: Graph) -> tuple:
             + tuple((graph.tensors[c.site], c.over) for c in sums))
 
 
-BOUND_ERRS = ("an over-estimated gradient makes a gradient-scaled lr (SGD's) smaller and an eps tracking it (Adam's) "
-              "larger, so the update falls below maximal, and a decay matched to the predicted update dominates it")
-
-
-def coherent_copies_stated(c: CopySum) -> Stated:
-    """The coherent reading of a sum over copies derived only as bounded (`CopySum.bound`): an upper bound."""
-    return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
-                  f"gradient scale, an upper bound ({c.bound}): where it is smaller, {BOUND_ERRS}")
+def copies_read_coherent(graph: Graph, assumptions=None) -> frozenset[str]:
+    """The sums over copies (`copy_sums`) ``assumptions`` read coherent at init (None: the graph's defaults): an
+    expand's in ``init_coherent``, a broadcast use whose ``broadcast_means`` entry is read at init."""
+    coherent = {t.name for t, _ in (coherent_at_init(graph) if assumptions is None else assumptions.init_coherent or ())}
+    means = dict(broadcast_parameter_means(graph) if assumptions is None else assumptions.broadcast_means or ())
+    return frozenset(c.site for c in copy_sums(graph) if c.site in coherent or (
+        (m := means.get(c.site)) is not None and m.exponent is not None and not m.training_only))
 
 
 def _trained_after(graph: Graph, site) -> bool:
-    """Whether a trainable weight not upstream of ``site`` is an ancestor-or-self of an op after it: its update, built
-    from the copies' values, gives their gradients a common part (Delta W_out^T g ~ z |g|^2: the Stein term
-    E[W_c^T u] = E[u'] v no longer suppressed, the same sign in every copy; its size relative to the copies' gradient
-    is a constant of the update, its exponent that of the gradient). All frozen: nothing of the kind is built."""
+    """Whether a trainable weight not upstream of ``site`` feeds an op after it: its update, built from the copies'
+    values, gives their gradients a common part (the Stein term E[W_c^T u] no longer suppressed)."""
     producers = {op.output: op for op in graph.ops}
 
     def upstream(op) -> set:
@@ -1862,18 +1851,16 @@ def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     return frozenset((read.keys() & random) - lineage.copied_along(read, axis))
 
 
-TARGETS = "loss targets"      # the data source a loss reads along its class axis (`separated`)
+TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)
 
 
 def separated(graph: Graph, t: Tensor, axis: int) -> set[frozenset[str]]:
-    """Per live path from the copies along ``t``'s feature ``axis`` to the loss, the random sources that separate them on
-    it (empty: none). An op separates them by its parameter drawn per entry along them (`copies.shared`) and, unless
-    it is affine (its input Jacobian reads its parameter only), by an operand read apart along its linked axis
-    (`read_apart`), the copies' own values included; none through an input it sends no gradient to
-    (`Primitive.backward_zero`). A path ends at a random weight separating them; data separating them (graph inputs,
-    the loss's targets along its class axis: `TARGETS`) is carried on, as is nothing where the copies are read alike,
-    to the loss or an op reading them along no output axis (summed, normalised over); a stream's last update carries
-    them into its next block."""
+    """Per live path from the copies along ``t``'s ``axis`` to the loss, the random sources separating them (empty:
+    none): an op's parameter drawn per entry along them, and, unless the op is affine, an operand read apart along its
+    linked axis (`read_apart`, the copies' own values included). A path ends at a separating random weight, at the
+    loss (separated by its targets along any axis, `TARGETS`) or at an op reading the copies along no output axis;
+    data separating them is carried on. Inputs given no gradient (`Primitive.backward_zero`) are not followed; a
+    stream's last update carries the copies into its next block."""
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of

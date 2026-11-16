@@ -223,7 +223,7 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, scaled, sum_kurtosis
+        from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
@@ -231,19 +231,9 @@ class Bias(Primitive):
         uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
         stored, std = _init_std(op, ctx)
 
-        coherent = op.output.name in sc.coherent
-
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
-            # copies whose mean is read at init (identical: the same signal; or an upper bound, stated) sum coherently
-            # within a use, K^2 ms; else as further uses
-            if not coherent:
-                return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
-                                   stored, coherence=sc.coherence(op, ones, g))
-            if op.output.name in sc.bounded:
-                sc.state(sc.bounded[op.output.name])
-            k, summed = sc.uses(op, xs[0]), scaled(g, uses / sc.uses(op, xs[0]))
-            return GradientLaw(rows, (Column(1, k, k ** 0.5),), ctx.multiplier(op), summed, k, False, ones, stored,
-                               coherence=sc.coherence(op, ones, summed))
+            return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
+                               stored, coherence=sc.coherence(op, ones, g))
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all

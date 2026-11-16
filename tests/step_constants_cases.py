@@ -23,9 +23,10 @@ import torch.nn.functional as F
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD,
                            Assumptions, Graph, Mono, derive_for, parameterize)
-from tensor_engine.assumptions import DataLaw
+from tensor_engine.assumptions import BroadcastMean, DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import untrained
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.provenance import copy_sums
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import Visibility
@@ -2435,6 +2436,35 @@ def test_copies_a_random_weight_separates_keep_their_independent_first_step(buil
     sc = predict(build(), optimizer, EXPAND_BASE, {"width": 1.0}, 8, 4)
     ms = measure(build(), optimizer, EXPAND_BASE, {"width": 1.0}, 8, 4, seeds=40)
     assert_gains_within(sc, ms, lambda key: key[0] in ("W_a", "embed"), lambda key: 0.1)
+
+
+def _broadcast_use_graph(kind):
+    """A gain or bias over c broadcast over a growing n, its copies then contracted by a per-copy weight W2."""
+    g = Graph()
+    vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n", width=1), g.dim("c", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    x = g.linear(h, (n, c), "W_a")
+    y = g.gain(x, "use", dims=(c,)) if kind == "gain" else g.bias(x, "use", dims=(c,))
+    g.loss(g.linear(g.linear(y, (g.dim("o", width=1),), "W2", over=(n, c)), vocab, "out"))
+    return g
+
+
+@pytest.mark.parametrize("kind", ["gain", "bias"])
+@pytest.mark.parametrize("mean", [None, Mono(), Mono.of(width=-1)], ids=["derived", "given_1", "given_n^-1"])
+def test_a_broadcast_use_whose_copies_are_read_coherent_has_no_first_step(kind, mean):
+    """A broadcast parameter's gradient law counts its copies as independent uses: where the derivation reads their
+    mean at init (`provenance.copies_read_coherent`: here a given mean of any order), its first step is refused, not
+    under-stated; the derived reading (mean zero at init: W2 separates the copies) has one."""
+    g = _broadcast_use_graph(kind)
+    a = Assumptions(broadcast_means=(("use", BroadcastMean(mean, "given")),) if mean is not None else None)
+    d = derive_for(g, SGD, a, init_independent_of=("depth",))
+    model = GraphModel(g, d, parameterize(d, SGD), Shape({"vocab": 64, "d": 64, "n": 4, "c": 16, "o": 64},
+                                                         _ratios_of({"width": 1.0}), {}))
+    if mean is None:
+        assert ("use", 0) in step_constants(model, SGD, batch=8, seq_len=4, betas=DEFAULT_BETAS).params
+        return
+    with pytest.raises(UnsupportedFirstStepError, match="broadcast copies are read coherent at init"):
+        step_constants(model, SGD, batch=8, seq_len=4, betas=DEFAULT_BETAS)
 
 
 def _lerp_graph():

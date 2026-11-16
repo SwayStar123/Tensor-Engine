@@ -363,9 +363,9 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``bound`` marks a
-    graph-derived mean read at its largest order (an upper bound); a user-supplied one is exact and applies at every
-    gradient scale.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) drops it. ``bound`` marks a
+    graph-derived mean whose size is not derived, read at its largest order (an upper bound, training-built or read at
+    init too); a derived exact one (identical copies) and a user-supplied one have neither flag.
     """
     exponent: Mono | None
     statistic: str | None = None
@@ -1796,12 +1796,9 @@ class Assumptions:
         propagated changes add coherently (L), not as a random sum (sqrt L); a tied weight's gradient contributions do
         only where every update of its block is listed (`solve._tied_gradient_gains`). None (default):
         derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
-    copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
-        summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
-        updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
-        coherently (copies), the rest as a CLT sum (copies / 2). At init copies a random weight separates are mean zero
-        (``gradient_scale`` init; identical or bounded ones are read coherent there through ``init_coherent``). None
-        (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
+    copy_common: output names of the sums over copies (an ``expand``'s backward) whose copies' gradients training gives
+        a common part, read coherent at the training scale (at init: ``init_coherent``). None (default): derived
+        (`provenance.copy_common`); a tuple overrides it.
     grown_starts: output names of the residual streams whose start changes per step by more than its init scale (a
         readout's output): their zero-init writes are bounded over depth against max(init, the start's change)
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
@@ -1826,16 +1823,13 @@ class Assumptions:
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
-    init_coherent: per growing contraction coherent at init along some summed dim (a linear use summing over a growing
-        side, a ``contract``, a feature reduction, a mix), its output tensor and the names of those dims: terms
-        differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be nonzero
-        because an operand carries the other's random source (weight reuse: a tied head reading its own embedding,
-        shared query / key projections), which makes every dim coherent. Its terms sum like a law of large numbers
-        over those dims and like the CLT over the rest. Also each backward sum over copies (an ``expand``'s) read
-        coherent at init: identical copies, or an upper bound (`provenance.CopySum`), with its copy dims. None
-        (default): derived from the graph's structure by `derive` (`provenance.coherent_at_init`); a tuple overrides
-        it, naming dims the op sums over (`rules.summed_dims`, or its copy dims) and, for a linear use or a delta rule
-        (one verdict), every growing one.
+    init_coherent: the sums read coherent at init, each as its output tensor and the summed dims coherent along: a
+        growing contraction whose terms correlate along them (one source entry read along it, a copy) or whose
+        operands share a random source (weight reuse: tied head, shared query / key projections: every dim), summed
+        as an LLN over those dims and a CLT over the rest; an expand's sum over copies identical or bounded
+        (`provenance.CopySum`), with its copy dims. None (default): derived (`provenance.coherent_at_init`); a tuple
+        overrides it, naming dims the op sums over (`rules.summed_dims`, or its copy dims) and, for a linear use or a
+        delta rule (one verdict), every growing one.
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
