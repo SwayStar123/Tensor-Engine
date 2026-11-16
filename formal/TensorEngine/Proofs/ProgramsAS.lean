@@ -17,7 +17,10 @@
    `DegMomentFree`), `Initial` (Gaussian initial vectors and BP-like programs with input G-vars, via
    `Programs/Initial/`), `ScalarDefs` / `Scalar` (width-dependent scalars, rank-free route). -/
 import TensorEngine.Proofs.Programs.Degenerate.BPLikeWitness
+import TensorEngine.Proofs.Programs.NoRank.SquareMom
 import TensorEngine.Proofs.ProgramsAS.Block
+import TensorEngine.Proofs.ProgramsAS.Complete
+import TensorEngine.Proofs.ProgramsAS.CompleteMom
 import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.ProgramsAS.Scalar
 import TensorEngine.Proofs.ProgramsAS.StableCor
@@ -49,6 +52,17 @@ theorem netsor_moment_master_rate_identity_holds : netsor_moment_master_rate_ide
 
 theorem netsor_moment_master_stable_as_identity_holds : netsor_moment_master_stable_as_identity :=
   ProgramsAS.netsor_moment_master_stable_as
+
+theorem netsor_moment_master_complete_identity_holds : netsor_moment_master_complete_identity :=
+  fun mat tr σ φ ψ hφ hψ K =>
+    have hB := Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
+    ⟨ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hB,
+      fun {_Ω} _ P W hW hlaw => ProgramsAS.master_as_of_momBdd mat tr σ φ ψ hφ hψ K hB P W hW hlaw⟩
+
+theorem netsor_moment_norm_complete_identity_holds : netsor_moment_norm_complete_identity :=
+  fun mat tr σ φ ψ hφ hψ K _ hq =>
+    ProgramsAS.normRpow_complete mat tr σ φ ψ hφ hψ K
+      (Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K) hq
 
 theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_identity :=
   fun mat tr σ φ ψ hφ hψ K =>

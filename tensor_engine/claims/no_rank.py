@@ -3,7 +3,7 @@
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
 `Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
-`ZdotSplit`, `Zdot`, `ZdotMaster`). Task 40.
+`ZdotSplit`, `Zdot`, `ZdotMaster`, `SquareMom`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`, almost
 sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every moment
@@ -11,9 +11,10 @@ converges, with no rank hypothesis. Its in-probability form for G-var averages, 
 and inputs) is reduced here exactly to bounded empirical moments of every order of the executed G-vars (`MomBdd`,
 necessary and sufficient), which is proved for every program whose rank-unstable uses are not read by a later use of the
 opposite orientation (`RankStableOpp`): all programs using each matrix in one orientation, all rank-stable programs, and
-the mixed cases. The open gap is reduced to `ZdotMom` (sufficient, not shown necessary: the Ż terms of the exact
-Gram-Schmidt split have bounded moments) implying `MomBdd`: open for a zero-limit-pivot use with a nonzero empirical
-pivot, or a later use of its class, that a later opposite use reads (`docs/todo.md` item 4). No rule computes from these
+the mixed cases. For jointly pseudo-Lipschitz programs `MomBdd` holds with no such restriction
+(`netsor_moment_master_jointPL`), so the master theorem holds at every degree for every one of them; `ZdotMom`
+(sufficient, not shown necessary) remains for the earlier route. Not covered: Gaussian initial vectors with moments,
+random initial scalars, parameter-only moments (A3(1)), non-pseudo-Lipschitz classes. No rule computes from these
 claims.
 """
 from __future__ import annotations
@@ -83,6 +84,38 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
       (fun ξ => Fin.append (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
         (Programs.NoRank.inRow σ φ (fun b : Fin K => Programs.GenX.momStar mat tr σ φ ψ K b)
           (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ))))
+""",
+)
+
+NETSOR_MOMENT_MASTER_JOINTPL = Claim(
+    name="netsor_moment_master_jointPL",
+    used_by=("the NETSOR⊤+ master theorem at every degree for EVERY jointly pseudo-Lipschitz program, with no rank, "
+             "pivot or orientation hypothesis: closes the `MomBdd` gap of `netsor_moment_master_moments` and "
+             "`netsor_moment_master_rank_opp`"),
+    statement=(_PROGRAM + " Hypotheses: φ, ψ jointly pseudo-Lipschitz; NO rank, pivot, orientation or nondegeneracy "
+               "hypothesis; deterministic (no) initial data. (1) The executed G-vars have bounded empirical moments of "
+               "every order (MomBdd). Hence (2) ∀ p, ConvDeg p: every pseudo-Lipschitz average of degree p converges in "
+               "probability to its limit under the limit row map, and (3) every moment m_b, b <= K, converges in "
+               "probability to m*_b. This is TP4 Thm 7.4 / TP3 `thm:PLNetsorT+MasterTheoremNoRS` in probability at "
+               "every degree, for G-var tests and moments. Proof: P71 Prop 9 (uniform moments under jointly "
+               "pseudo-Lipschitz moment feedback, with clipping of the row and scalar reads; "
+               "`VardimReal.uniform_moments_feedback`) on the one-class spec (`VardimReal.sqSpec`, execution equality "
+               "`VardimReal.execute_eq`, `toIdx_measurePreserving`) bounds E (1/n) Σ_i |g_i|^q uniformly in n, Markov "
+               "gives MomBdd (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
+               "`Programs.NoRank.master_of_momBdd` gives (2) and (3). Not covered: Gaussian initial vectors with "
+               "moments, random initial scalars, A3(1) parameter-only moments, non-pseudo-Lipschitz classes. "
+               "Gaussian weights, square matrices, in probability, no rate."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
+  Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ →
+  Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) ∧
+  (∀ p : ℕ, Programs.StableDeg.ConvDeg p
+      (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
+      (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
+  (∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
+      (Programs.GenX.momStar mat tr σ φ ψ K b))
 """,
 )
 
@@ -340,8 +373,8 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP,
-                             NETSOR_MOMENT_MASTER_ZDOT,
+CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_JOINTPL,
+                             NETSOR_MOMENT_MASTER_RANK_OPP, NETSOR_MOMENT_MASTER_ZDOT,
                              NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_STABLE_ALL_DEGREES,
                              NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES)
 

@@ -305,10 +305,8 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
                "the zero-pivot events is not needed for the a.s. limit there, but some rank condition is needed in "
                "general, TP2 [F:395-402]). "
                "Without any rank hypothesis `netsor_moment_master_stable_as` gives O(n⁻²) and a.s. for the "
-               "`StableLipAt` class (degree-1 tests). Open: a.s. under `RankStableG` alone for jointly "
-               "pseudo-Lipschitz programs outside that class, and tests of degree > 1; the first missing lemma is "
-               "rated higher-moment closeness of the executed and frozen G-vars: for every r, "
-               "(1/n) Σ_i |P_i − F_i|^(2r) → 0 with bad events in I. " + _RATE_PROOF),
+               "`StableLipAt` class (degree-1 tests). Without a rank hypothesis at every test degree and for "
+               "every jointly pseudo-Lipschitz program (no `StableLipAt` class) see `netsor_moment_master_complete`. " + _RATE_PROOF),
     terms=(),
     lean_identity=f"""
 {_HEAD}
@@ -376,6 +374,85 @@ NETSOR_MOMENT_MASTER_STABLE_AS = Claim(
         (nhds ({_GEN['lim']}))) ∧
     ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => {_GEN['mom']('(W n ω)')}) Filter.atTop
       (nhds ({_STAB_MS} b)))
+""",
+)
+
+_COMPLETE_MS = "fun c : Fin K => Programs.GenX.momStar mat tr σ φ ψ K c"
+_COMPLETE_G = "Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K"
+_COMPLETE_Z = ("Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ")
+_COMPLETE_H = ("Limits.PseudoLipschitz (fun v : Fin (K + K) → ℝ => h (fun b => v (Fin.castAdd K b)) "
+               "(fun c => v (Fin.natAdd K c))) L p")
+
+
+def _complete_hvar(ws: str) -> str:
+    """The H-var test average: h(moments, row) averaged over the rows of the executed G-vars."""
+    return (f"(∑ i, h (fun c : Fin K => Programs.GenX.momF ψ ({_COMPLETE_G} {ws}) c) ({_COMPLETE_G} {ws} i)) / n")
+
+
+_COMPLETE_HLIM = f"∫ ξ, h ({_COMPLETE_MS})\n        ({_COMPLETE_Z})\n        ∂(Programs.stdPi K)"
+
+NETSOR_MOMENT_MASTER_COMPLETE = Claim(
+    name="netsor_moment_master_complete",
+    used_by=("the NETSOR⊤+ master theorem for EVERY jointly pseudo-Lipschitz program with no rank, pivot or "
+             "orientation hypothesis, with O(n⁻²) bad events and almost surely under every coupling, at every test "
+             "degree, for G-var tests, H-var (moment and row) tests and moments: the a.s. form of "
+             "`netsor_moment_master_jointPL`, strengthening `netsor_moment_master_stable_as` from the "
+             "`StableLipAt` class and degree 1 to all jointly pseudo-Lipschitz programs and all degrees"),
+    statement=("The program, test functions and limits of `netsor_moment_master_jointPL`; φ, ψ jointly "
+               "pseudo-Lipschitz; NO rank, pivot or nondegeneracy hypothesis; deterministic (no) initial data. "
+               "(a) For every pseudo-Lipschitz f of any degree p, every h with (v ↦ h(v_<K, v_>=K)) pseudo-Lipschitz "
+               "on Fin (K + K) → ℝ (a jointly pseudo-Lipschitz test of (moments, row), the H-var tests) and "
+               "every moment m_b (b <= K), and every ε > 0, the bad event |average − limit| >= ε has probability "
+               "<= C/n² (n >= 1, C < ∞ depending on the program, test and ε), the limit of the averages being E f(Z), "
+               "E h(m*, Z) and m*_b (`Programs.GenX.momStar`). (b) The three families converge a.s. "
+               + _COUPLING_NOTE + "Proof (P68, execution stability): bounded moments "
+               "(`netsor_moment_master_jointPL`) and the in-probability master theorem make a typical set "
+               "(every matrix operator norm <= 8, (1/n) Σ_i |g_i|^(8D) <= n, moments within 1 of m*) of "
+               "probability -> 1; on it the executed statistic moves by at most C n^(-1/4) on the Euclidean "
+               "n^δ-neighbourhood of the executed rows (`ExecStable`, with Gaussian distance moments by the Poincaré "
+               "inequality in `DistMoment` / `Concentrate`, `ExecL2`), and the in-probability statement upgrades to "
+               "bad events O(n⁻²) (`ProgramsAS.master_complete_of_momBdd`), hence a.s. under every coupling "
+               "(`ProgramsAS.master_as_of_momBdd`). Not covered: random initial scalars θ → θ̊ a.s. (complete "
+               "convergence can fail there, P70 §4; a.s. on the given space is open), Gaussian initial vectors "
+               "with moments, A3(1) parameter-only moments, non-pseudo-Lipschitz classes. Gaussian weights, square "
+               "n x n matrices; the constant C is not explicit."),
+    terms=(),
+    lean_identity=f"""
+{_HEAD}
+  ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+      {_inv_sq("M", f"ε ≤ |{_GEN['avg']('Ws')}{chr(10)}      - {_GEN['lim']}|")}) ∧
+   (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), {_COMPLETE_H} → ∀ (ε : ℝ), 0 < ε →
+      {_inv_sq("M", f"ε ≤ |{_complete_hvar('Ws')}{chr(10)}      - ({_COMPLETE_HLIM})|")}) ∧
+   (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      {_inv_sq("M", f"ε ≤ |{_GEN['mom']('Ws')}{chr(10)}      - {_STAB_MS} b|")})) ∧
+  ({_coupling("M")}
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_GEN['avg']('(W n ω)')}) Filter.atTop
+        (nhds ({_GEN['lim']}))) ∧
+    (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), {_COMPLETE_H} →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_complete_hvar('(W n ω)')}) Filter.atTop
+        (nhds ({_COMPLETE_HLIM}))) ∧
+    ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => {_GEN['mom']('(W n ω)')}) Filter.atTop
+      (nhds ({_STAB_MS} b)))
+""",
+)
+
+NETSOR_MOMENT_NORM_COMPLETE = Claim(
+    name="netsor_moment_norm_complete",
+    used_by=("complete convergence of the real-power empirical moments (1/n) Σ_i |g_i|^q of the executed G-vars, "
+             "q > 0 not necessarily an integer: the rate strengthening of the bounded-moment statement of "
+             "`netsor_moment_master_jointPL`"),
+    statement=("The program and limits of `netsor_moment_master_jointPL` (sup norm on Fin K → ℝ); φ, ψ jointly "
+               "pseudo-Lipschitz; no rank hypothesis. For every real q > 0 and ε > 0, P(|(1/n) Σ_i |g_i|^q − "
+               "E |Z|^q| >= ε) <= C/n² (n >= 1, C < ∞ depending on the program, q and ε). Proof (P68 (39)): "
+               "`ProgramsAS.normRpow_complete`, which approximates |u|^q by pseudo-Lipschitz averages of "
+               "`netsor_moment_master_complete` (a) and truncates by the bounded moments of "
+               "`netsor_moment_master_jointPL`."),
+    terms=(),
+    lean_identity=f"""
+{_HEAD}
+  ∀ q : ℝ, 0 < q → ∀ (ε : ℝ), 0 < ε →
+    {_inv_sq("M", f"ε ≤ |(∑ i, ‖{_COMPLETE_G} Ws i‖ ^ q) / n{chr(10)}      - ∫ ξ, ‖{_COMPLETE_Z}‖ ^ q ∂(Programs.stdPi K)|")}
 """,
 )
 
@@ -916,7 +993,8 @@ NETSOR_INITIAL_SCALARS = Claim(
 
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_BPLIKE_MASTER_AS,
                              NETSOR_BPLIKE_WITNESS, NETSOR_MOMENT_MASTER_RATE,
-                             NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_ASRANKSTAB_BRIDGE,
+                             NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_MOMENT_MASTER_COMPLETE,
+                             NETSOR_MOMENT_NORM_COMPLETE, NETSOR_RANK_STABILITY_RATE, NETSOR_ASRANKSTAB_BRIDGE,
                              NETSOR_ASRANKSTAB_WITNESS,
                              NETSOR_MLP_SGD_STEP_RATE,
                              NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
