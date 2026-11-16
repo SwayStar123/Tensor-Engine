@@ -29,6 +29,10 @@ lemma xin_rowX {n k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ) : GenX.xin (r
   unfold GenX.xin inp rowX
   split_ifs <;> rfl
 
+variable {σ φ} in
+lemma meas_rowX (hφ : ∀ a, Measurable (φ a)) : GenX.Meas (rowX σ φ) := fun _ a =>
+  measurable_pi_iff.2 fun j => measurable_const.mul ((hφ a).comp (measurable_pi_apply j))
+
 section Pop
 
 variable {k : ℕ} (ν : Measure (Fin k → ℝ))
