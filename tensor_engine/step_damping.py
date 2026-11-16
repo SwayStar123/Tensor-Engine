@@ -10,7 +10,7 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
-from .provenance import scoped, zero_set
+from .provenance import backward_regimes_at, scoped, zero_set
 from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact
@@ -195,6 +195,8 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
     trained = [p for p, r in training.params.items() if r.mu is not None]      # not frozen or untrained
+    regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT, trained)
+    d = replace(d, stated=regimes.added_to(d.stated), param_stated=regimes.merged(d.param_stated))
     E = {p: training.params[p].grad for p in trained}
     G0 = {p: at_init.params[p].grad for p in trained}
     # the gradient each lr is sized by (`Optimizer.step_gradient`): the run's peak only for a step growing with it

@@ -123,31 +123,36 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
       nlinarith [le_max_left K 0, le_max_right K 0]
 
 /-- `backward` of `expand` (K = N^copies copies): claims.BROADCAST_BACKWARD_SUM, the gradient sums over the copies,
-    E[(Σ dy)²] = K² m² + K s². With a common part at the training gradient scale (`copyCommonAt`; underived: always)
-    the copies' gradients are aligned: ≤ K' n² qg; otherwise (at init, or no common part: uncorrelated copies):
-    ≤ K' n qg (`hid`, the picked case). -/
+    E[(Σ dy)²] = K² m² + K s². Where the copies are identical (`initCoherent`) or have a common part at the training
+    gradient scale (`copyCommonAt`; underived: always) the copies' gradients are aligned: ≤ K' n² qg; otherwise (at
+    init, or no common part: uncorrelated copies): ≤ K' n qg (`hid`, the picked case). -/
 theorem backward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (a : Assumptions) (x xin : Exp)
     (hin : op.inputSizes = [xin]) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (s : Effects)
     (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
     (qgx qg n : ℝ → ℝ) (hg : Upper A r qg g) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub xin))
     (h0 : Nonneg qg) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * ((if copyCommonAt a op.outputName = true ∧ a.gradientScale = "training"
-      then n N ^ 2 else n N) * qg N)) :
+    (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * ((if initCoherent op a = true ∨
+      (copyCommonAt a op.outputName = true ∧ a.gradientScale = "training") then n N ^ 2 else n N) * qg N)) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have nn : Nonneg n := count_nonneg hn
+  by_cases hi : initCoherent op a = true
+  · simp [backward, hk, hi, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count hn) hg (fun N _ => sq_nonneg _) h0) K
+      (fun N hN => by simpa [hi] using hid N hN) (nonneg_mul (fun N _ => sq_nonneg _) h0)) (by simp)⟩
   by_cases htr : copyCommonAt a op.outputName = true ∧ a.gradientScale = "training"
-  · simp [backward, hk, htr.1, htr.2, hin, nth, need, Claim.exponent, Claim.termValue,
+  · simp [backward, hk, hi, htr.1, htr.2, hin, nth, need, Claim.exponent, Claim.termValue,
       BROADCAST_BACKWARD_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count hn) hg (fun N _ => sq_nonneg _) h0) K
-      (fun N hN => by simpa [htr] using hid N hN) (nonneg_mul (fun N _ => sq_nonneg _) h0)) (by simp)⟩
-  · simp [backward, hk, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
+      (fun N hN => by simpa [hi, htr] using hid N hN) (nonneg_mul (fun N _ => sq_nonneg _) h0)) (by simp)⟩
+  · simp [backward, hk, hi, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
     rw [show (if copyCommonAt a op.outputName = true then (pure (decide (a.gradientScale = "training")) : RuleM Bool)
       else pure false) = pure false by cases hc : copyCommonAt a op.outputName <;> simp_all] at h
     simp at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hn) hg nn h0) K
-      (fun N hN => by simpa [htr] using hid N hN) (nonneg_mul nn h0)) (by simp)⟩
+      (fun N hN => by simpa [hi, htr] using hid N hN) (nonneg_mul nn h0)) (by simp)⟩
 
 /-- `backward` of a gain: claims.GAIN_BACKWARD, ms(dy w) ≤ hi ms(dy) for w² ≤ hi. -/
 theorem backward_gain_sound (op : OpInfo) (hk : op.kind = "gain") (xs : List Exp) (g σ : Exp) (μ gr : Option Exp)

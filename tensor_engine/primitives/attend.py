@@ -280,7 +280,7 @@ class Attend(Primitive):
             rows = Uses(gu.within, gu.across_matrix * value_across)
             # the map V's input per query is its probs row: the keys (per head)
             dprobs = replace(
-                mixed_gaussian(g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
+                mixed_gaussian(sc, probs, g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
             raw = attend_value_covariance(law, gu.within)
             scale = float(np.diag(raw).mean())
@@ -289,8 +289,8 @@ class Attend(Primitive):
             between = attend_between_sequence_covariance(law, gu.across_matrix)
             values = Uses(raw / scale, between / scale)
             return (dprobs, replace(
-                mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
-                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale)))
+                mixed_gaussian(sc, v, g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean,
+                uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale)))
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
 
     def limit(self, op, model, xs, layer, name):

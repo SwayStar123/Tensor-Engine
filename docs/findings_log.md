@@ -118,6 +118,17 @@ k = 32 is 0.12 / 0.10 / 0.28 (held-out; D = 32 vs 8 differ by 7σ): no one c fit
 change carries it (embedding and norm frozen: ρ ≈ 0). c ≈ 1/16 (the law 1 + c k / D fitted to the count's slope
 over k = 2..64 at D = 2; the direct ρ above gives c = 0.10–0.24 under that law) is marked fitted, pending derivation
 in `ALIGNED_ROUTED_PRODUCT`; no rule reads it. Posed to gpt-6-pro (P59).
+## 2026-11-15 — A per-copy weight the loss reads through does not separate copies; a readout does
+
+#208 review. Copies nothing separates (expand -> tanh -> loss) have identical gradients: E's gradient grows n^1
+executed (1.00), read CLT before. A per-copy weight alone does not separate them: expand -> W_c -> tanh -> loss grows
+0.94, not 1/2 (W^T f(W x) is even in W; its Stein term over W_c's growing output is common). A readout (a contraction
+into fixed outputs, any weight: the separator's own, a tied head; then a tanh or a norm) gives mean-zero copies:
+-0.51, -0.47 against -1/2, a norm 0.03 against 0; the sum's ratio to a copy K^0.50, K^0.49, K^0.51 (separator readout,
+tied head, tied through a residual). Without one an expand sum is read coherent (a stated upper bound: a mix over
+copies by sigmoid weights 1.07), a broadcast parameter's mean read (stated).
+Data alone gives no zero mean: expand -> tanh(x_c d) -> loss grows 1.01 (zero target), not the CLT 1/2 read before
+(d f(x d) is even in d); with a readout -0.01 against the engine's 0. Data-separated copies now need a readout too.
 
 ## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
 
@@ -291,11 +302,18 @@ Each read a sum over an axis its terms copy as CLT; each now derives its execute
 fixed-head norm over-states a sum over heads (1 vs 0.5); a const-init bias on a dense input under-states (−½ vs 0); a
 once-read random bias on an empty input is marked deterministic (todo). Derivation golden unchanged.
 
+## 2026-11-12 — Stored gradient sums keep RBI everywhere: Theorem 1A discharges nothing
+PR #208 review (r2): a parameter shared by two uses sums their transposed vectors in its stored gradient, and
+Wᵀ(softmax(a) − softmax(−a)) cancels to Θ(n⁻²) against a CLT Θ(n⁻¹). Every stored gradient also sums batch and
+positions, so W^T g of any transposed use reaches a sum: Theorem 1A's per-vector band discharges RBI at no use. The
+per-use guard (`chronology`, the `transpose program bridge` premise) was removed from the engine and kept on
+`cl-208-chronology` for task 129's sum lemma.
 ## 2026-11-12 — One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases
 
 y[h,m] = Σ_i W[m,i] x[h,i] with one W along h: Cov(y[h1,m], y[h2,m]) = σ² E⟨x_h1, x_h2⟩, so a sum over h is coherent
 where x correlates along h. Master framed W over (h, m) and read it CLT (+½ instead of +1, executed: copies, a relu's
-shared mean, a mix). `Linear.lineage` now makes h a copy axis of W where `provenance.correlated_along(x, h)`.
+shared mean, a mix). `Linear.lineage` now makes h a copy axis of W where x's terms along h may correlate
+(`provenance.summed_terms`).
 Break-it, executed, still open (`tests/test_lineage.py` holds the fixed cases):
 - under-stated on master and branch: `contract` over an axis both operands copy along (−1 vs −½: Contract reads parity
   only); an rms norm over a fixed head of copies (`coupled("scaled")` hides the repetition); a random bias broadcast
@@ -396,6 +414,16 @@ into a feature or group softmax; lerp of equal operands; attend over key-constan
 float32 rounding while recorded derived, one with a wrong scores factor (n^-1). Both are now stated wherever they
 apply, every member named open where none is shown; failures stay FAILED.
 
+## 2026-11-12 — A feature sum over a shared source reads coherent and states it; lineage follows the executed axes
+
+A sum whose entries read one source at several coordinates has unknown pair covariance: a broadcast drawn b over n
+gives n + n² (coherent, attained), a shared b times an independent zero-mean V gives 2n (CLT). The coherent reading
+is a Cauchy-Schwarz upper bound in both, so it is kept and stated (`feature-reduction init mean`, upper_only), sharing
+along only some of several reduced axes included. Refusing every shared source (a P39 review round) dropped 52
+suite tests, most through false sharing: lineage now carries a broadcast (`expand`, a bias) along its own axes, a
+table read at fixed rows as a gathered frame (`Frame.gathered`), a position selection unchanged, and an order or physical shape as the
+feature bijection its executed links give.
+
 ## 2026-11-11 — A lookup's overlap is max(vocab^-1/2, d^-1/2): a fixed vocabulary keeps the values' scale
 
 Break-it pass on #205. The lookup branch read P^½ = d^-½, ignoring the ids: one-hot ids share an id with chance
@@ -413,6 +441,104 @@ Review of #205. P is the Gram over the coordinates the q, k, v maps contract (he
 position swapped meet the values nowhere). Paired slope differences to the own-values control are uncalibrated:
 shared finite-window bias cancellation is underived. Token ids measured -0.02 ± 0.02; normed 2-feature dense
 inputs +0.12 ± 0.03 (held-out +0.13 ± 0.03). These establish no agreement; the operating-point null remains open.
+
+## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
+
+Task 123's break-it passes. Three readings rested on no Stated (RBI stated upstream had hidden them): a sum over
+copies read as a CLT sum at init (identical copies, x -> expand -> tanh -> quadratic loss: K^2 s^2, not K s^2; derived
+coherent since, 2026-11-15), a
+fixed-fan-out readout's W^T g (no Stated at all; a repeated gather cancels it, ratio ~ 1/n), and step constants
+reading a formed gradient as a Gaussian law. Now stated at every use: `uncorrelated copy gradients`, RBI at any
+fan-out, `gaussian backward law`.
+
+## 2026-11-11 — Theorem 1A bounds per-vector norms, not sums
+
+Task 123. Lean `event_program`: iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT` uses,
+inputs any measurable function of earlier outputs (norms, moments, the loss gradient), each certified source used
+forward first: every transposed vector has (1-eps) rho Q <= R <= (1+rho+eps) rho Q with probability >= 1-delta once
+u >= cap, |Wc| 4 9^cap e^-u <= delta and u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes: the band bounds each vector's norm only. Sums of
+transposed vectors (copies by expand or mix, conv folds, two uses of one source meeting at a fan-in, a repeated gather)
+add their Z-dot parts (along W's input) coherently or cancel them (ratios ~ copies, ~ 1/n); a scalar gain's gradient
+<h, W^T g> reads the Z-dot direction (n, not n^1/2). Every stored parameter gradient also sums over batch/positions, so
+all keep the statement until the sum bound (P51 4.5 / 1B) is in Lean (PR #208 correction, 2026-11-12).
+
+## 2026-11-11 — The norm backward is conditional at init: parity certificates are unsound through contractions
+
+P39 gated `rms_norm_backward_lower_init` / `l2_norm_backward_lower_init` per norm by a flip certificate (u x odd under a
+zero-mean draw's slice reaching the reduced dim coordinate-wise). Three re-reviews broke it: a gain's forward parity
+dropped its draw (x = relu(W h) g, share → 1/π); a bias read once flips with W only globally, not per slice (share
+b²/(b² + ms(W h))); and a contraction over a growing dim keeps no parity, though it carries dependence along an
+untouched dim (x = (|a|²/n) w read by n⁻² w: u ∥ x, the l2 VJP keeps (ε/(S + ε))² = Θ(n⁻²) of the certified bound).
+Init parities are a limit bookkeeping, not an exact symmetry, so every norm backward term now reads `conditional` on
+the stated `bounded radial share` (basis: the exact-in-exponent `{kind}_norm_backward`, never the 1/n init constant;
+the witness violates the share) and the certificate, its hooks and `zero-mean init draws` are gone. A drawn gain's sign
+parity (`param_parity`, added for the certificate) is reverted too: a broadcast draw also needs its sharing tracked, and
+the sweep lost it through a norm over a fixed group and through linear maps (review r4/r5: four false CLT verdicts). A
+drawn parameter again adds no parity, so a sum over a per-coordinate drawn gain reads coherent (an overestimate). Kept:
+a drawn bias's entries in the lineage, spread where broadcast: sum_i (W x)_i + n b was read CLT before P39 too. Open:
+the coefficient certificates and first-step constant still read the uncorrelated kept fraction 1 − r(2 − r)/n.
+
+## 2026-11-11 — A lookup's overlap is max(vocab^-1/2, d^-1/2): a fixed vocabulary keeps the values' scale
+
+Break-it pass on #205. The lookup branch read P^½ = d^-½, ignoring the ids: one-hot ids share an id with chance
+π ≥ 1/vocab, so P ≥ max(π, 1/d) (p36 3(b)). Raw torch at vocab 8: rms(attn)/rms(v) 0.50, 0.48, 0.48 at d = 32, 128,
+512 against the old read 0.18, 0.09, 0.04. Now P^½ = max(vocab^-½, d^-½) (`LookupLaw.collision`, None where unordered):
+`attention_block`'s fixed vocabulary reads Θ(1). The same collision floors m at π, even with shrinking scores.
+Also refused now: ids with an unconsumed slot axis (repeated rows, P = Θ(1)) and norms over batch or positions.
+The 4096-id measurements (V ≫ d) are uncalibrated; on the joint ray they sit near the d^-½ pre-asymptote,
+so those tests grow the vocab.
+
+## 2026-11-11 — The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved
+
+Review of #205. P is the Gram over the coordinates the q, k, v maps contract (heads kept apart: d^-1/2, not
+(heads·d)^-1/2), the norm over exactly those; q, k, v must read H at the same positions (keys with batch and
+position swapped meet the values nowhere). Paired slope differences to the own-values control are uncalibrated:
+shared finite-window bias cancellation is underived. Token ids measured -0.02 ± 0.02; normed 2-feature dense
+inputs +0.12 ± 0.03 (held-out +0.13 ± 0.03). These establish no agreement; the operating-point null remains open.
+
+## 2026-11-10 — The Lean ordered sandwich reaches no engine graph
+
+Task 121. `transpose_sandwich_limit` proves P39's ordered sandwich on VardimReal's limit row map, at finite width too,
+for a moment-free pseudo-Lipschitz program whose classes all grow. Every graph fails it at the loss: a fixed-size loss
+input is a moment read whose gradient feeds back (ratio 0), a growing one has no gradient the IR gives. So random
+backward independence stays stated on all 195 models (1867 uses), as do the trained reading (P48 §6.4, 2/5) and the
+radial share (P51 Theorem 1B unformalised). P51's tied embedding/unembedding (T, Tᵀ, T, Tᵀ: ratios 5/2, 14/5 above the
+ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`). The
+route to the engine is a separate GenX route (task 123): P51 (gpt-6-pro, refereed, unverified until formalised) Theorem 1A, whose §1.1 allows
+moment reads and claims finite-width coverage of the loss end and norms.
+
+## 2026-11-10 — A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it
+
+P39 (reconciled): under per-matrix ordering (every forward use of W0 before every transposed one) a transposed use has
+E Z² = ρQ + ρ²P, 0 ≤ P ≤ Q, so its mean square is within [1, 1 + ρ] of the CLT size (ρ = fan_out / fan_in); in any
+order within [(1 − √ρ)₊², (1 + √ρ)²] (P39, unverified; its sharpness claim untested). `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
+nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
+and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
+c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-width mean 1 + ρ − 1/n = 2.998 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
+(`tests/test_transpose_bounds.py`). The statement is corrected; Lean proves the ordered algebraic core
+(`transpose_sandwich`; `transpose_unordered` is the triangle inequality), not the limit row map's form, so nothing is
+discharged.
+
+## 2026-11-10 — A norm's output gradient at init can have a Theta(1) radial share, not 1 over n
+
+P39: y feeding a fixed set of matrices each used forward before transposed has radial share s ≤ 1 − Π_w (1 + ρ_w)⁻¹,
+attained in the measured examples (one square consumer 1/2, two 3/4; a cubic loss on A y, whose backward h² is built from the output but has
+E[ξ h²] = 0, keeps it ~1/n); the sum bound R/(1 + R) needs every consumer's forward directions independent of every
+consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave u = W^T δ as
+its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495 / 0.746
+against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n. The
+exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
+`radial_share_bound` proves the Hilbert-space core. (The per-norm attainment gate added here was withdrawn on
+2026-11-11: the norm backward is conditional on its stated share at init.)
+
+## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
+
+Several limit claims (`netsor_transpose_master_theorem`, `netsor_general_master_theorem`, the block, pre-norm and
+residual limits) said the limit is not jointly Gaussian when a Ż coefficient is nonzero. P39's upper-equality witness
+has Z₁ = ρ + √ρ ξ₁ with a nonzero correction and jointly Gaussian rows. Now "in general not jointly Gaussian". The
+engine does not assert P39's other refuted reading (an unregularised RMS frozen at a zero limiting denominator): its
+norm limits exclude ε = 0 with ms* = 0.
+
 
 ## 2026-11-10 — Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy
 

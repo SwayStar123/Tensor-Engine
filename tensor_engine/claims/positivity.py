@@ -249,22 +249,33 @@ L2_NORM_OUTPUT_LOWER = Claim(
 
 RMS_NORM_BACKWARD_LOWER_INIT = Claim(
     name="rms_norm_backward_lower_init",
-    used_by="ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained)",
-    statement=("At init the RMSNorm backward (`Ops.rmsnormVjp`, the executed vector-Jacobian product) does not lose "
-               "its radial part: for a fixed input x (n > 0, eps >= 0, ms + eps > 0) and a random gradient u at the "
-               "normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated "
+    used_by=("the RMS norm's executed backward constant (its kept fraction 1 - r (2 - r) / n); not the basis of "
+             "ATTAINS, whose norm backward rows are conditional on the stated share; the norm-backward coefficient "
+             "certificate's lower end under gradient_independence"),
+    statement=("For a gradient uncorrelated across coordinates the RMSNorm backward (`Ops.rmsnormVjp`, the executed "
+               "vector-Jacobian product) removes only a 1/n share of its energy with the radial component: for a fixed "
+               "input x (n > 0, eps >= 0, "
+               "ms + eps > 0) and a random gradient u at the normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated "
                "(E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and "
-               "independent of x) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), "
+               "independent of x and delta) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), "
                "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
-               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So the rule's reading "
-               "mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
-               "(n >= 2), when ms + eps <= C ms (eps <= ms: the stated `norm eps dominance`, C = 2). Over a random "
-               "input (u independent of it) Jensen gives E[1 / (ms + eps)] >= 1 / (E ms + eps), i.e. "
+               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these hypotheses, the "
+               "rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant "
+               "1 - 1/n >= 1/2 (n >= 2), when ms + eps <= C ms (eps <= ms: the stated `norm eps dominance`, C = 2). "
+               "Over a random input (u independent of it) Jensen gives E[1 / (ms + eps)] >= 1 / (E ms + eps), i.e. "
                "1 <= (E ms + eps) E[1 / (ms + eps)] (eps > 0): a moment of exponent 0 (E ms <= C) attains the "
-               "reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. In TRAINING the radial share "
-               "is not controlled (a gradient aligned with x cancels): there the term is an upper bound only (the "
-               "assumption stated in `rms_norm_backward`)."),
+               "reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. At init u need not be "
+               "uncorrelated (delta built from W applied to the normalised output, e.g. a loss on it): the share can "
+               "be Theta(1), the constant then `radial_share_bound`'s. The engine has no per-graph test of "
+               "uncorrelatedness. The ATTAINS rows rest on the stated `bounded radial share` and `norm eps "
+               "dominance` (read by `rms_norm_backward`, constant 1 - c), not on this claim. The norm-backward "
+               "coefficient certificate's lower end does cite this claim, under `gradient_independence` "
+               "(an independent, coordinate-uncorrelated gradient), with Theta(1) input second-moment bounds. "
+               "In TRAINING the radial "
+               "share is not controlled (a gradient aligned with x cancels): there the term is an upper bound only "
+               "(the assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
+    evaluator=lambda _, n, r: 1 - r * (2 - r) / n,      # the kept fraction E[ms(dx)] (ms + eps) / s^2
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
   0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
@@ -290,14 +301,19 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
 
 LAYER_NORM_BACKWARD_LOWER_INIT = Claim(
     name="layer_norm_backward_lower_init",
-    used_by="ATTAINS (norm backward, centred kind, at init: the term g + gain - x of `layer_norm_backward` is attained)",
+    used_by=("the centred norm's executed backward constant (`Norm.first_step`, its kept fraction "
+             "1 - (1 + r (2 - r)) / n); not the basis of ATTAINS, whose norm backward rows are conditional on the share"),
     statement=("The centred analogue of `rms_norm_backward_lower_init` (`Ops.layernormVjp`, z = centre x, "
                "R^2 = ms(z) + eps > 0, r = ms(z)/R^2, n > 0): for u with pairwise uncorrelated L^2 coordinates of "
                "second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring "
                "removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. "
-               "Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient constant "
-               "over the entries is annihilated, one along the output shrunk by eps / (ms(z) + eps) (zero only at "
-               "eps = 0): in training the term is attained only under `bounded centred share`."),
+               "Under these hypotheses exponent g + gain - x is attained with constant 1 - 2/n >= 1/3 (n >= 3). At init u "
+               "need not be uncorrelated (see `rms_norm_backward_lower_init`): its share in span{1, z} can be Theta(1). "
+               "The engine has no per-graph test of uncorrelatedness, so at init too the term is attained only "
+               "conditionally on the stated `bounded centred share` (read by `layer_norm_backward`, constant 1 - c). "
+               "A gradient constant over the entries is annihilated, one along the output shrunk by eps / R^2 "
+               "(zero only at eps = 0); without the share premise the term is only an upper bound, at init and in "
+               "training."),
     terms=LAYER_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
@@ -321,12 +337,13 @@ LAYER_NORM_BACKWARD_LOWER_INIT = Claim(
 
 L2_NORM_BACKWARD_LOWER_INIT = Claim(
     name="l2_norm_backward_lower_init",
-    used_by="ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained)",
+    used_by="the l2 analogue of `rms_norm_backward_lower_init`; not the basis of ATTAINS (rows conditional on the share)",
     statement=("The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, "
                "S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed "
                "x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence "
-               ">= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained at init with constant "
-               "1 - 1/n; an upper bound only in training (radial gradients)."),
+               ">= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained with constant 1 - 1/n under "
+               "these hypotheses; at init u need not be uncorrelated (see `rms_norm_backward_lower_init`); an upper "
+               "bound only in training (radial gradients)."),
     terms=L2_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
@@ -632,12 +649,14 @@ def _renormalised_inputs(op, init) -> bool:
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
 def _backward_entries(op, init) -> bool:
-    """The norm backward's init lower constant is positive: 1 - 2/n (centred) or 1 - 1/n."""
+    """The norm passes some direction: span{1, y} (centred, n >= 3) or span{y} (n >= 2) is not everything."""
     from ..primitives.norm import backward_entries  # Import cycle: primitives -> rules -> claims -> positivity.
     return backward_entries(op, init.graph)
 
 
 STRUCTURAL = {
+    ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
+        "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
@@ -871,11 +890,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.
     ('contract', 'forward', 'contract_init_forward', 0, 'factor+x0+x1'): 'exact',
-    # a self-contraction, or operands coherent at init (init_coherent: e.g. shared query / key projections): the claim's
-    # own second part, (factor d rho)^2 <= E[S^2] for any a, b with E[a_qc b_kc] = rho, attains the coherent term when
-    # rho is of the operands' scale (self: rho = s^2, also `contract_self_lower`; shared projections: the init
-    # coherence derived from the graph's provenance)
+    # Self-contraction has rho = s^2; source overlap (including spread lineage) does not prove a comparable rho.
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): 'lower: contract_self_diagonal',
+    # coherent along some dims of distinct operands (`coherent_split`): the diagonal's rho is not theirs
+    ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+gain+x0+x1'):
+        'upper_only: source overlap (including spread lineage) does not prove a self-contraction\'s rho',
+    ('contract', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0+x1'):
+        'upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero',
+    ('contract', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0+x1'):
+        'upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero',
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+factor+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain+x1'):
@@ -1177,12 +1200,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'rms_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    # the init lower bounds need a pairwise uncorrelated cotangent, which the graph does not establish (a loss on the
-    # output's magnitude shrinks to the eps scale, a centred norm's output averaged vanishes): attained only under the
-    # stated share
-    **{('norm', 'backward', f'{kind}_norm_backward', 0, role):
-       f'conditional: {kind}_norm_backward_lower_init given bounded {share} share'
-       for kind, share in (('l2', 'radial'), ('rms', 'radial'), ('layer', 'centred'))
+    # the init lower bounds need a pairwise uncorrelated cotangent, which the graph does not establish: attained only
+    # under the stated share, read by the exact-in-exponent claim itself
+    **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
+       for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
+                            ('layer', 'bounded centred share'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
         ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
@@ -1223,9 +1245,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'can cancel',
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
-    # attained (both terms of the sum model have size sqrt(n))
-    ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
+    # attained via term 1 when both terms have size sqrt(n). Missing odd parity does not prove a coherent mean;
+    # init_parity reads shared sources coherent too (stated), including sharing along only some reduced axes
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'):
+        'upper_only: a coordinate mean of nonvanishing relative RMS is proved neither by a shared source nor by '
+        'missing odd parity',
     ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+gain+x0'):     # coherent along some dims
+        'upper_only: a coordinate mean of nonvanishing relative RMS is proved neither by a shared source nor by '
+        'missing odd parity',
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+gain+x0'): 'exact',
     ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
         'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
@@ -1275,8 +1304,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'cancel'),
     ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
-        ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
-         ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
+        ("upper_only: through the stream's RMS norm (radial cancellation in training; at init the factor of"
+         ' rms_norm_backward_lower_init, or radial_share_bound\'s where u is built from the output)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
     # the max of the gain gradient's coherent and noise terms: each needed
     **{('residual', 'param_activation', 'gain_param_gradient', 0, role):

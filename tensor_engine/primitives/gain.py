@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from .. import rulelang
-from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS
+from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
                    per_entry_support, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
-                   mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, weight_gradient, same_axes)
+                   mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
+                   weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -68,7 +69,7 @@ class Gain(Primitive):
         law = op.param.init_law
         if op.param.pretrained is not None or law == "rescaled":
             return None
-        if law == "normal":
+        if sign_symmetric_draw(op):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
 
@@ -82,7 +83,8 @@ class Gain(Primitive):
         delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
                      init=(0,), grown=(2,), decorrelates=False),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_),
+                                        (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims()
 
     def rescaling(self, op):

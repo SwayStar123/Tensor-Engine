@@ -184,8 +184,9 @@ class Reshape(Gather, Primitive):
             if len(op.attrs["order"]) != len(layout):
                 return None
             return tuple(layout[index] for index in op.attrs["order"])
-        if op.attrs.get("slice"):
+        if not _keeps_positions(op):        # a position selection, or a slice not recorded as a feature selection
             return None
+        # `run`'s feature reshape, a selected feature range included: the trailing len(dims) axes regrouped
         if len(layout) < len(x.dims):
             return None
         if x.dims and layout[-len(x.dims):] != x.dims:
@@ -301,14 +302,10 @@ class Reshape(Gather, Primitive):
         x, y = op.inputs[0], op.output
         if op.attrs.get("slice") or not _keeps_positions(op):
             return None
+        if "order" in op.attrs:
+            order = self._feature_order(op)
+            return tuple(held[p] for p in order) if order is not None else None
         try:
-            if "order" in op.attrs:
-                moved = {}
-                for group in self.axis_links(op):
-                    outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
-                    if len(outs) == 1 and len(ins) == 1:
-                        moved[outs[0]] = ins[0]
-                return tuple(held[moved[q]] for q in range(len(y.dims))) if len(moved) == len(y.dims) else None
             if "physical_shape" in op.attrs:
                 _features(x, x.physical_layout)
                 _features(y, op.attrs["physical_shape"])
@@ -343,13 +340,38 @@ class Reshape(Gather, Primitive):
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
 
+    def _feature_order(self, op) -> tuple[int, ...] | None:
+        """A complete feature permutation declared by the executed axis links, or no exact map."""
+        moved = {}
+        try:
+            links = self.axis_links(op)
+        except DerivationError:
+            return None                     # an executed layout the links cannot read (`axis_links`'s reason)
+        for group in links:
+            outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
+            if len(outs) == 1 and len(ins) == 1:
+                moved[outs[0]] = ins[0]
+        rank = len(op.inputs[0].dims)
+        if (len(op.output.dims) != rank or set(moved) != set(range(rank))
+                or set(moved.values()) != set(range(rank))):
+            return None
+        return tuple(moved[q] for q in range(rank))
+
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
+        if {"order", "physical_shape"} & set(op.attrs):
+            # A physical regroup needs a recorded layout; a permutation carries each executed axis whole.
+            if "physical_shape" in op.attrs and x.physical_layout is None:
+                return lineage.spread(ins[0], y.dims)
+            order = self._feature_order(op)
+            if order is not None:
+                return lineage.copied(ins[0], order)
+            return lineage.spread(ins[0], y.dims)
         if self.keeps_entries(op):
             if y.dims == x.dims:
-                return ins[0]
-            # the same features regrouped row-major (an axis permutation or a fold of positions is spread)
-            regroup = "order" not in op.attrs and y.size == x.size and _base_count(y.dims) == _base_count(x.dims)
+                return ins[0]       # features kept (a position selection: positions are not tracked)
+            # the same features regrouped row-major
+            regroup = y.size == x.size and _base_count(y.dims) == _base_count(x.dims)
             return lineage.regrouped(ins[0], x.dims, y.dims) if regroup else lineage.spread(ins[0], y.dims)
         kept = _kept(op)
         cut = ins[0] if kept is None else lineage.sliced(ins[0], kept)

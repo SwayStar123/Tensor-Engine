@@ -882,6 +882,20 @@ def test_clip_plan_is_read_from_the_graph():
     assert [(name, share, per) for name, _, share, per in clip_plan(g, op).entries] == [("W_q", 1.0, True)]
 
 
+def test_a_score_whose_dims_repeat_is_not_clipped_per_coordinate():
+    """A score over (heads, heads): `_broadcast` maps a score dim to the parameter's axis by name, which a repeated
+    dim leaves undetermined, so each side takes the smallest eta over the heads instead."""
+    from tensor_engine.score_clip import clip_plan
+    g = Graph()
+    heads, hd = g.dim("heads", base_size=2), g.dim("head_dim")
+    x = g.input("x", g.dim("source"), encoding="dense")
+    q, k = (g.linear(x, (heads, heads, hd), f"W_{m}") for m in "qk")
+    g.loss(g.contract(q, k, over=hd, name="score", scale=ONE))
+    (op,) = [op for op in g.ops if op.kind == "contract"]
+    assert [(name, share, per) for name, _, share, per in clip_plan(g, op).entries] == [("W_q", 0.5, False),
+                                                                                        ("W_k", 0.5, False)]
+
+
 def _concatenated_score(*, one_sided=False, counts=(2, 2), retained=False, positions=False,
                         incompatible=False, unscalable=False, shared_parts=False):
     """A small contraction exposing concat structure without relying on a traced model."""

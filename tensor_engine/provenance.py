@@ -44,17 +44,18 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import NESTED_SHARE, BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
+from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
-from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale
+from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -189,32 +190,35 @@ def mean_sources(t: Tensor, out) -> list[str]:
     return sorted(read if not odd else read - out.inputs)
 
 
-def correlated_along(t: Tensor, axis: int, out) -> bool:
-    """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
-    one source entry at several coordinates along it, or may share a nonzero mean (`mean_sources`)."""
-    return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
+def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
+    """Whether ``t``'s terms differing along a summed axis it reads the sources ``shared`` at several coordinates along
+    (`repeated_axes`) may correlate (E[t_i t_j] != 0), so a sum over it is coherent: they share a source or may share a
+    mean (`mean_sources`), unless ``parity`` (``t``'s, as `summed_parity` reads it) is odd under the own values of a
+    source ``t`` reads at distinct coordinates along it, which flips t_i and not t_j."""
+    read = out.lineage[t.name]
+    own = {k.removesuffix(OWN) for k in Parity.of(parity).odd_keys() if k.endswith(OWN)}
+    return bool(shared or mean_sources(t, out)) and not any(k in read and k not in shared for k in own)
 
 
-def repeated_dims(read: dict, t: Tensor, dims) -> dict[Dim, list[str]]:
-    """Per dim of ``dims`` (a sum's summed dims of ``t``), the sources ``read`` (``t``'s lineage, or one laid out as
-    ``t``) reads one entry of at two coordinates differing along it, whatever their other summed coordinates
+def repeated_axes(read: dict, t: Tensor, axes) -> tuple[list[str], ...]:
+    """Per summed feature axis of ``t`` (``axes``, `attr_axes`), the sources ``read`` (``t``'s lineage, or one laid out
+    as ``t``) reads one entry of at two coordinates differing along it, whatever their other summed coordinates
     (`lineage.repeated_along`)."""
-    axes = tuple(t.dims.index(d) for d in dims)
-    return {d: lineage.repeated_along(read, axis, d.base_size, axes) for d, axis in zip(dims, axes)}
+    return tuple(lineage.repeated_along(read, axis, t.dims[axis].extent, tuple(axes)) for axis in axes)
 
 
-def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tuple[Dim, ...], dict, frozenset,
-                                                                             tuple[Dim, ...]]:
-    """Per summed dim of a sum of the ``operands``' products (``axes``: each dim's axis in the one layout of their
-    ``lineages``), whether it is read coherent: CLT only where the product (``parities``: the operands' `summed_parity`,
-    the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two terms differing
-    along the dim read one entry of. Dropped along a dim: the sources read one entry of at two such terms
-    (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they add
-    at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
+def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bool, ...], tuple[frozenset, ...],
+                                                                       frozenset, tuple[bool, ...]]:
+    """Per summed axis of a sum of the ``operands``' products (``axes``: (dim, axis) pairs in the one layout of their
+    ``lineages``, `attr_axes`), whether it is read coherent: CLT only where the product (``parities``: the operands'
+    `summed_parity`, the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two
+    terms differing along the axis read one entry of. Dropped along an axis: the sources read one entry of at two such
+    terms (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they
+    add at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
     Gaussian product reads its input only through its Gram); every key of an operand whose lineage reads such a shared
-    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns the
-    coherent dims, the shared sources per dim, the unread ones, and the dims read CLT only through a dilution
-    (`DILUTED_READS`)."""
+    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns per axis
+    whether it is coherent, the sources shared along it and whether it is read CLT only through a dilution
+    (`DILUTED_READS`), and the unread sources."""
     read = lineage.merged(lineages)
 
     def name(key):          # an `apart` key the lineage does not rename reads the source's entries
@@ -225,16 +229,16 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
     for t, read_t in zip(operands, lineages):
         keys = {key.removesuffix(OWN) for key in out.parity[t.name]}
         silent.append({k for k in read_t if k.removeprefix(APART) not in keys} - out.inputs)
-    free = tuple(axes.values())
+    free = tuple(axis for _, axis in axes)
 
     def shared_along(terms, factors, d, axis):
         """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
-        shared = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
+        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free))
         dropped = shared | unread
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
         return shared, not odd_product(*kept)
-    extent = sum(d.size.get("width") for d in axes)
+    extent = sum(d.size.get("width") for d, _ in axes)
     terms = lineage.undiluted(read, extent)
 
     def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
@@ -243,14 +247,10 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
         held = {k: v for k, v in p.items() if name(k) in kept or name(k) not in read_t}
         return {**held, **{k: 0 for n in partly for k in (n, n + OWN)}}
     factors = parities if terms == read else [factored(p, read_t) for p, read_t in zip(parities, lineages)]
-    coherent, shared, diluted = [], {}, []
-    for d, axis in axes.items():
-        shared[d], along = shared_along(terms, factors, d, axis)
-        if along:
-            coherent.append(d)
-        elif terms != read and shared_along(read, parities, d, axis)[1]:
-            diluted.append(d)
-    return tuple(coherent), shared, unread, tuple(diluted)
+    shared, coherent = zip(*(shared_along(terms, factors, d, axis) for d, axis in axes))
+    diluted = tuple(not along and terms != read and shared_along(read, parities, d, axis)[1]
+                    for along, (d, axis) in zip(coherent, axes))
+    return coherent, shared, unread, diluted
 
 
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
@@ -283,6 +283,18 @@ def kind_of(p: Param) -> str:
 
 # ----- init parities and coherence --------------------------------------------------------------
 
+def dims_without(dims, removed) -> tuple:
+    """``dims`` less ``removed``, as multisets (a dim held by several summed axes counts once per axis)."""
+    left = Counter(removed)
+    kept = []
+    for d in dims:
+        if left[d]:
+            left[d] -= 1
+        else:
+            kept.append(d)
+    return tuple(kept)
+
+
 @dataclass
 class Contraction:
     """A sum over growing dims at init (a linear use summing over its growing side, a contract, a feature reduction, a
@@ -291,7 +303,7 @@ class Contraction:
     sharing a nonzero mean make every dim coherent: Var(sum) <= s^2 prod_coherent n^2 prod_CLT n."""
     op: str                  # output tensor name
     kind: str                # the op kind ("linear", "contract")
-    over: tuple[Dim, ...]    # the growing dims it sums over
+    over: tuple[Dim, ...]    # the growing dims it sums over, one per summed axis
     coherent: tuple[Dim, ...]   # those read coherent (the others CLT): a nonempty one makes E[...] possibly nonzero
     engine: tuple[Dim, ...]  # those the engine's forward rule reads coherent: the derived ones by default
                              # (Assumptions.init_coherent), or every one of contract(a, a)
@@ -304,14 +316,14 @@ class Contraction:
 
     @property
     def clt(self) -> tuple[Dim, ...]:
-        """The summed dims read CLT."""
-        return tuple(d for d in self.over if d not in self.coherent)
+        """The summed dims read CLT (``over`` less ``coherent``, a dim counted once per axis)."""
+        return dims_without(self.over, self.coherent)
 
     def __str__(self) -> str:
         def verdict(coherent):
-            return ("coherent (LLN)" if not set(self.over) - set(coherent) else "independent (CLT)" if not coherent
+            return ("coherent (LLN)" if not dims_without(self.over, coherent) else "independent (CLT)" if not coherent
                     else "coherent along " + ", ".join(d.name for d in coherent) + ", else CLT")
-        flag = "" if set(self.coherent) == set(self.engine) else "   <-- engine assumes " + verdict(self.engine)
+        flag = "" if Counter(self.coherent) == Counter(self.engine) else "   <-- engine assumes " + verdict(self.engine)
         return f"{self.op:14s} {self.kind:8s} {verdict(self.coherent):18s} {self.reason}{flag}"
 
 
@@ -481,7 +493,6 @@ def _refuse_undetermined(out: InitProvenance) -> None:
     """Raise where the sweep budget left a verdict undetermined: a parity still changing (every verdict reads parities;
     argued to settle within two sweeps, not proved), or a contraction read through `apart`'s lineage while a source
     does not settle (it can reach any tensor, by graph edges or W^T feeds; more entries can turn either verdict)."""
-    from .errors import DerivationError
     if out.moving:
         raise DerivationError(f"init parities of {', '.join(out.moving)} do not settle within {SWEEP_BUDGET} sweeps: "
                               "the derivation's coherence verdicts are undetermined")
@@ -570,7 +581,7 @@ def summed_reads(op, ins: list[dict]) -> list[dict]:
     for dims, axes in set(summing.values()):
         read = lineage.merged(ins[i] for i, layout in summing.items() if layout == (dims, axes))
         repeated.update(name for axis in axes
-                        for name in lineage.repeated_along(read, axis, dims[axis].base_size, axes))
+                        for name in lineage.repeated_along(read, axis, dims[axis].extent, axes))
     return [lineage.diluted(l, l.keys() - repeated, extent) if i in summing else l for i, l in enumerate(ins)]
 
 
@@ -606,6 +617,14 @@ def source(name: str) -> Parity:
 def without_own(p: Mapping) -> Parity:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
     return Parity.of(p).without(_SOURCES.marked)
+
+
+def own_mixed(p: Mapping) -> Parity:
+    """The parity with its odd own-values keys mixed: a part added alike at several coordinates (a broadcast draw) is
+    flipped by no one coordinate's own values."""
+    p = Parity.of(p)
+    own = p.odd & _SOURCES.marked
+    return Parity(p.odd & ~own, p.mixed | own)
 
 
 def without_fixed(parity: Mapping, out: InitProvenance) -> Parity:
@@ -912,11 +931,12 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
-        for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
+        for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
             t = op.inputs[i]
-            repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size))
+            dim = t.dims[axis]
+            repeated = sorted(set(lineage.repeated_along(lineages[t.name], axis, dim.extent))
                               | prov.undetermined)
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
@@ -926,9 +946,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(random)} makes them odd: they may share a nonzero mean", random)
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
-        for i, dim in dependence.uncorrelated:
+        for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
-            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size)
+            dim = t.dims[axis]
+            repeated = lineage.repeated_along(lineages[t.name], axis, dim.extent)
             if repeated:
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:
@@ -991,10 +1012,11 @@ def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tup
     assumptions = Assumptions(init_coherent=init_coherent)
     out = []
     for c in init_coherence(graph):
-        named = coherent_dims(graph.tensors[c.op].producer, assumptions)
-        engine = c.engine if init_coherent is None else c.over if c.self_contraction else tuple(
-            d for d in c.over if d.name in named)
-        if set(c.coherent) != set(engine):
+        dims = {d.name: d for d in c.over}
+        named = [dims[name] for name in coherent_dims(graph.tensors[c.op].producer, assumptions) if name in dims]
+        engine = (c.engine if init_coherent is None else c.over if c.self_contraction
+                  else dims_without(c.over, dims_without(c.over, named)))
+        if Counter(c.coherent) != Counter(engine):
             out.append(replace(c, engine=engine))
     return out
 
@@ -1129,15 +1151,21 @@ _PROBE = Mono.of(width=1)
 
 
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
-    """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on) for each input the
-    gradient reaches; per trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests
-    on; per op, the inputs whose forward scale its backward and its own gradient reading read; the tensors the loss's
-    gradient reaches; per tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen
-    parameters cut it; a repeated block is upstream of its own stream. A parameter's own gradient reading must read only
-    regimes its op's `Primitive.stated` gives the parameter (raises otherwise)."""
-    from . import primitives, rules
+    """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
+    scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
+    vectors) for each input the gradient reaches; per trained parameter op, the regimes its own gradient reading
+    (`rules.param_activation`) rests on; per op, the inputs whose forward scale its backward and its own gradient
+    reading read; the tensors the loss's gradient reaches; per tensor, the trained parameters upstream of it along the
+    flow). stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream."""
+    from . import rules
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
+    training = assumptions.gradient_scale == GradientScale.TRAINING
+
+    def readings(regimes):
+        read = [(r.trained or r) if training else r for r in regimes]
+        return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
+
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
@@ -1145,18 +1173,12 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index == i)))
+        flows[op] = [(t.name, readings(r for index, r in regimes if index == i))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
-            with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
-                activation = rules.param_activation(op, unit, assumptions)
-            own[op] = tuple(dict.fromkeys(r for _, r in regimes))
-            stated = primitives.of(op).stated(op, assumptions)
-            unstated = [r.name for _, r in regimes if r not in stated]
-            if unstated:
-                raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
-                                   f"which its {op.kind}'s stated lacks")
+            activation, regimes = own_reading(op, assumptions)
+            own[op] = readings(regimes)
         backward, param = set(), set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]
@@ -1189,6 +1211,46 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             break
         entering = reached
     return flows, own, reads, live, upstream
+
+
+def own_reading(op, assumptions) -> tuple:
+    """A trained parameter's own gradient reading (`rules.param_activation`) at unit scales, and the regimes it rests
+    on: its rule's `rulelang.Under`s it reads at ``op`` (a sum over copies: where it grows and is read independent;
+    the regimes read do not depend on the scales)."""
+    from . import rules
+    from .claims.core import claims_used, regimes_read
+    with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
+        activation = rules.param_activation(op, [ONE] * len(op.inputs), assumptions)
+    return activation, tuple(dict.fromkeys(r for _, r in regimes))
+
+
+@dataclass(frozen=True)
+class ReadRegimes:
+    """The backward regimes a reader's gradients rest on, by the parameter each is stated on (`backward_regimes_at`)."""
+    by_param: dict[str, tuple[Stated, ...]]
+
+    @property
+    def flat(self) -> tuple[Stated, ...]:
+        return tuple(dict.fromkeys(r for regimes in self.by_param.values() for r in regimes))
+
+    def added_to(self, stated: tuple[Stated, ...]) -> tuple[Stated, ...]:
+        return tuple(dict.fromkeys(stated + self.flat))
+
+    def merged(self, param_stated: Mapping[str, tuple[Stated, ...]]) -> dict[str, tuple[Stated, ...]]:
+        return {**param_stated, **{name: tuple(dict.fromkeys(param_stated.get(name, ()) + regimes))
+                                   for name, regimes in self.by_param.items()}}
+
+
+def backward_regimes_at(graph: Graph, assumptions, scales: dict, gradient_scale: GradientScale,
+                        parameters: Iterable[str], owner: Mapping[str, str] | None = None) -> ReadRegimes:
+    """The backward regimes at ``gradient_scale`` of the ``parameters`` a reader evaluates, each under its ``owner``
+    (default itself; a slice's: its parameter)."""
+    regimes = backward_regimes(graph, replace(assumptions, gradient_scale=gradient_scale), scales)
+    by_param: dict[str, tuple[Stated, ...]] = {}
+    for name in (name for name in parameters if name in regimes):
+        key = name if owner is None else owner[name]
+        by_param[key] = tuple(dict.fromkeys(by_param.get(key, ()) + regimes[name]))
+    return ReadRegimes(by_param)
 
 
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
@@ -1739,60 +1801,288 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     return None if out == c else out
 
 
-# ----- sums over copies: is there a common part? (`Assumptions.copy_common`) ---------------------------------------------
+# ----- sums over copies: identical, mean-zero or with a training-built common part ----------------------------------
+
+@dataclass(frozen=True)
+class CopySum:
+    """A sum over copies in a trained gradient (`copy_sums`)."""
+    site: str                   # the summing op's output (an expand, a broadcast parameter use)
+    count: Mono                 # the summed count
+    over: tuple[Dim, ...]       # the summed axes' dims (`Assumptions.init_coherent` names them)
+    identical: bool             # nothing on the copies' paths separates them: their gradients are identical
+    common: bool = False        # training builds a common part (`Assumptions.copy_common`)
+    mean: bool = False          # a broadcast use's copies, apart in the forward, of no derived zero mean at init
+    bound: str | None = None    # why it is read coherent as an upper bound: neither identical nor mean-zero derived
+
+
+def copy_sums(graph: Graph) -> list[CopySum]:
+    """The sums over copies a trained parameter's gradient reads (`onset.gradient_tracked`): an ``expand``'s backward
+    over `Primitive.copy_axes`, a trained broadcast parameter's over its output's axes no parameter axis indexes
+    (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2), along each summed axis that grows (each if none does).
+
+    Copies nothing separates (`separated`, `read_apart`) have identical gradients: coherent at either scale. Copies
+    random weights or data separate have gradients J_c^T l'(y) of mean zero where every loss input y they reach is read
+    out (`read_out`): by Stein's lemma in the readouts' random weights their mean sums over their fixed outputs
+    (data alone gives none: d f(x d) is even in d; cases executed in test_copy_sum). Over a growing count a sum that is
+    neither is read coherent, an upper bound (``bound``, stated: `coherent_at_init`); a broadcast use's copies apart
+    in the forward have their ``mean`` read instead (`broadcast_parameter_means`). ``common``: training
+    builds a common part (`_trained_after`, `solve._copy_stated`)."""
+    from .onset import gradient_tracked
+    from .primitives import of
+    from .primitives.base import linked_slots
+
+    def compute() -> list[CopySum]:
+        tracked, out = gradient_tracked(graph), []
+        inputs = {t.name for t in graph.tensors.values() if t.producer is None}
+        for op in (op for op in graph.ops if tracked[op.output.name]):
+            axes = of(op).copy_axes(op, repeated=True)
+            apart = frozenset()         # what reads the copies apart in the forward (`read_apart`)
+            if axes:
+                count = op.output.size - op.inputs[0].size
+            else:
+                if op.param is None or not op.param.trainable or not op.has_copies:
+                    continue
+                linked = linked_slots(op, of(op).axis_links(op))
+                axes = tuple(k for k in range(len(op.output.dims))
+                             if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+                count = total_size(tuple(op.output.dims[k] for k in axes))
+                if not axes or count != _summed_count(op):
+                    continue            # its gradient sums over a count no output axis carries (keys, sources)
+                apart = frozenset().union(*(read_apart(graph, op.output, k) for k in axes))
+            over = tuple(op.output.dims[k] for k in axes)
+            growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
+            paths = [separated(graph, op.output, k) for k in growing]
+            verdicts = set().union(*(v for v, _ in paths))
+            if not verdicts:
+                continue                # no live path: an identically zero sum
+            if verdicts == {False} and not apart:
+                out.append(CopySum(op.output.name, count, over, True))
+                continue
+            common = op.param is None and _trained_after(graph, op)
+            separators = apart.union(*(s for _, s in paths)) - inputs
+            reach = _reach(graph, op.output)
+            unread = [y for y in reach & {t.name for t in graph.loss_inputs}
+                      if not read_out(graph, graph.tensors[y], reach, separators)]
+            if apart:                   # its mean is read, an upper bound (`broadcast_parameter_means`)
+                out.append(CopySum(op.output.name, count, over, False, mean=bool(count.powers and unread)))
+                continue
+            bound = None
+            if count.powers and (False in verdicts or unread):
+                bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean zero "
+                         "(every path separated and every loss input they reach read out by a contraction into fixed "
+                         f"outputs; not {', '.join(sorted(unread)) or 'a path reading no random source'}): their common "
+                         "part's size is not derived")
+            out.append(CopySum(op.output.name, count, over, False, common, bound=bound))
+        return out
+    return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
+
 
 def copy_common(graph: Graph) -> list[str]:
-    """The output names of the sums over repeated copies in a backward pass (`Primitive.copy_axes`, e.g. ``expand``) whose
-    copies' gradients have a COMMON part, which adds coherently (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2).
+    """The sums over copies training builds a common part of (`CopySum.common`)."""
+    return [c.site for c in copy_sums(graph) if c.common]
 
-    A copy's gradient is its consumers' backward: the downstream gradient times operands that differ per copy (independent
-    random weights: queries per head, a block of an output projection per head). At init each copy's gradient is odd in those
-    independent factors, so the copies' mean is exactly zero up to the smooth dependence of the downstream gradient on the
-    copy's own forward value (a Stein term, smaller by r^-1/2 for a sum over r copies): the sum is a CLT one (measured: the
-    mean fraction of the shared K / V gradient over r copies is r^-1/2 at init, experiments/copy_gradient.py; the Tensor
-    Programs limit's step-0 gradient is r^-1/2 against r^0 after one step). Training builds a common part: a trainable
-    weight W on the copies' paths (an ancestor-or-self of a downstream op) that is not upstream of the shared value is
-    updated by a gradient built from the copies' values, so the downstream gradient u acquires a part that is a function of
-    the copies' own forward values (Delta W_out^T g ~ z |g|^2), and the Stein term E[W_c^T u] = E[u'] v is no longer
-    suppressed: the same sign in every copy. With no trainable weight on or after the copies' consumers (all frozen) nothing
-    of the kind is built and the sum stays a CLT one. Structure only: the part's SIZE relative to the copies' gradient is a
-    constant of the update (0.7 for V after two Adam steps at lr 0.1, growing for K, against r^-1/2 at init), its exponent is
-    that of the gradient."""
-    from .primitives import of
-    producers = {op.output: op for op in graph.ops}
 
-    def upstream(op) -> set:
-        seen, todo = set(), [op]
-        while todo:
-            o = todo.pop()
-            if id(o) in seen:
-                continue
-            seen.add(id(o))
-            todo.extend(producers[t] for t in o.inputs if t in producers)
-        return seen
+def identical_copies(graph: Graph) -> list[str]:
+    """The sums over copies whose gradients are identical (`copy_sums`)."""
+    return [c.site for c in copy_sums(graph) if c.identical]
 
-    out = []
-    for op in graph.ops:
-        if not of(op).copy_axes(op, repeated=True):
-            continue
-        shared = upstream(op)
-        reach, down = {op.output}, []
-        for o in graph.ops[graph.ops.index(op) + 1:]:
-            if any(t in reach for t in o.inputs):
-                reach.add(o.output)
-                down.append(o)
-        trainable = [v for v in graph.ops if v.param is not None and v.param.trainable and id(v) not in shared]
-        feeds = [upstream(d) for d in down]
-        if any(id(v) in ups for v in trainable for ups in feeds):
-            out.append(op.output.name)
+
+def coherent_at_init(graph: Graph, every: bool = False) -> dict[str, tuple[str, ...]]:
+    """The sums read coherent at init by default and the names of the dims they are coherent along
+    (`Assumptions.init_coherent` None; a given tuple replaces it, but must keep the bounded ones,
+    `solve._check_copy_sums`): the growing contractions coherent at init (`init_coherence`), the sums over identical
+    copies and those bounded so (`CopySum.bound`). ``every``: each such sum along every dim it sums over, coherent or
+    not (the members `rules_data` ablates)."""
+    out = {c.op: tuple(d.name for d in (c.over if every else c.coherent)) for c in init_coherence(graph)
+           if every or c.coherent}
+    for c in copy_sums(graph):
+        if every or c.identical or c.bound:
+            out[c.site] = out.get(c.site, ()) + tuple(d.name for d in c.over)
     return out
 
 
+def reads_copies_coherent(c: CopySum, assumptions) -> bool:
+    """Whether ``assumptions`` read the sum over copies ``c`` coherent: its `Assumptions.init_coherent` entry names
+    every summed dim of it."""
+    dims = next((dims for t, dims in assumptions.init_coherent or () if t.name == c.site), ())
+    return not Counter(d.name for d in c.over) - Counter(dims)
+
+
+def coherent_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
+    """The sums over copies not derived identical that ``assumptions`` read coherent (`Assumptions.init_coherent`):
+    an upper bound on each, so the gradients reading them are not attained (`solve.unattained_gradients`)."""
+    return [c for c in copy_sums(graph) if not c.identical and reads_copies_coherent(c, assumptions)]
+
+
+def copy_sum_readers(graph: Graph, site: str) -> set[str]:
+    """The trained parameters whose gradient reads the sum over copies at ``site``: a broadcast use's own, or those an
+    expand's input gradient reaches along the inputs a gradient flows to (`primitives.base.backward_cuts`)."""
+    from .primitives.base import backward_cuts
+    op = graph.tensors[site].producer
+    if op.param is not None:
+        return {op.param.name} if op.param.trainable else set()
+    found, seen, todo = set(), set(), list(op.inputs)
+    while todo:
+        t = todo.pop()
+        if t.name in seen or t.producer is None:
+            continue
+        seen.add(t.name)
+        cut, param_zero = backward_cuts(t.producer)
+        if t.producer.param is not None and t.producer.param.trainable and not param_zero:
+            found.add(t.producer.param.name)
+        todo += [x for x, stopped in zip(t.producer.inputs, cut) if not stopped]
+    return found
+
+
+BOUND_ERRS = ("an over-estimated gradient makes a gradient-scaled lr (SGD's) smaller and an eps tracking it (Adam's) "
+              "larger, so the update falls below maximal, and a decay matched to the predicted update dominates it")
+
+
+def coherent_copies_stated(c: CopySum) -> Stated:
+    """A coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical: an upper bound on
+    it, derived so (``bound``) or given."""
+    why = c.bound or ("given; derived apart in the forward, its mean read at init" if c.mean else
+                      "given; derived a sum of mean-zero copies at init (a readout reads them)")
+    return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
+                  f"gradient scale, an upper bound ({why}): where it is smaller, {BOUND_ERRS}")
+
+
+def _reach(graph: Graph, t: Tensor) -> set[str]:
+    """The tensors a forward path from ``t`` reaches that a gradient flows back along, itself included (a stream's last
+    update reaching its next block's start; not through a cut input, a stop_gradient's: `Primitive.backward_zero`)."""
+    from .primitives.base import backward_cuts
+    from .roles import blocks
+    streams = {b.output.name: b.stream.name for b in blocks(graph).values()}
+    cut = cached(("backward cuts",), graph, lambda: {op: backward_cuts(op)[0] for op in graph.ops})
+    reach = {t.name}
+    while True:
+        before = len(reach)
+        reach |= {streams[name] for name in reach if name in streams}
+        reach |= {op.output.name for op in graph.ops
+                  if any(x.name in reach and not cut[op][i] for i, x in enumerate(op.inputs))}
+        if len(reach) == before:
+            return reach
+
+
+def _ancestors(graph: Graph, names) -> set[str]:
+    """The tensors ``names`` are computed from, themselves included."""
+    seen, todo = set(), list(names)
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            producer = graph.tensors[name].producer
+            todo += [t.name for t in producer.inputs] if producer is not None else []
+    return seen
+
+
+def _trained_after(graph: Graph, site) -> bool:
+    """Whether a trainable weight not upstream of ``site`` is an ancestor-or-self of an op after it: its update, built
+    from the copies' values, gives their gradients a common part (`CopySum.common`)."""
+    upstream = _ancestors(graph, (t.name for t in site.inputs))
+    feeds = _ancestors(graph, _reach(graph, site.output) - {site.output.name})
+    return any(op.param is not None and op.param.trainable and op.output.name in feeds - upstream and op is not site
+               for op in graph.ops)
+
+
+def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> bool:
+    """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
+    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix summing over a
+    growing input dim (any weight, its input coherent with it or not, a separator too: their Stein term through it
+    carries the weight's variance), or of an op (a position-wise map, a norm over the
+    fixed outputs) whose inputs the copies reach are all such and whose other inputs read no separator."""
+    producer, out = t.producer, init_provenance(graph)
+    if producer is None or any(d.size.powers for d in t.dims):
+        return False                    # a growing dim (features, or batch / sequence) is no fixed output
+    if producer.param is not None and producer.param.is_matrix:
+        return any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims)
+    ins = [x for x in producer.inputs if x.name in reach]
+    return bool(ins) and all(read_out(graph, x, reach, separators) for x in ins) and not any(
+        separators & {k.removesuffix(OWN) for k in (*out.parity[x.name], *out.lineage[x.name])}
+        for x in producer.inputs if x.name not in reach)
+
+
+def _summed_count(op) -> Mono:
+    """The count a parameter's own gradient reading sums its copies over: its rule's `rulelang.Under` ``over`` (ONE if
+    none)."""
+    from .primitives import of
+    from .rulelang import Under, semantics, walk
+    counts = [semantics.quantity(n.over, op) for n in walk(of(op).rule_set.param_activation)
+              if isinstance(n, Under) and n.over is not None]
+    return mono_max(counts) if counts else ONE
+
+
+def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
+    """The random sources ``t``'s entries along feature ``axis`` read apart: graph inputs and parameters drawn per entry
+    (`primitives.differs_at_init`) not read only as copies along it (`lineage.copied_along`). A zero or constant init
+    is no source: copies it reads alike stay alike; nor is any along an axis of exact copies (`copies.exact_axes`: at
+    init; at every step too, the dynamics keeping copies of symmetric parameters symmetric, computed ones exactly so
+    only under `assumptions.EXACT_COPIES`, which `copies.exact_copies` states)."""
+    from .copies import exact_axes
+    from .primitives import differs_at_init
+    if axis in exact_axes(graph).get(t.name, ()):       # a graph input's slices: never exact copies
+        return frozenset()
+    random = {x.name for x in graph.tensors.values() if x.producer is None} | {
+        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)}
+    read = init_provenance(graph).lineage[t.name]
+    return frozenset((read.keys() & random) - lineage.copied_along(read, axis))
+
+
+def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[bool], set[str]]:
+    """Per live path from the copies along ``t``'s feature ``axis`` to the loss, whether an op on it reads a random
+    source along them, and those sources: a parameter drawn per entry (`copies.shared`)
+    or an operand with sources apart along its linked axis (`read_apart`: a graph input's data, a per-copy
+    projection's output). A path ends unseparated where the copies reach the loss or an op reads them along no
+    output axis (alike: summed, normalised over), and separated at a random source; a stream's last update carries
+    them into its next block."""
+    from .copies import shared
+    from .onset import loss_upstream
+    from .primitives import of
+    from .primitives.base import backward_cuts, linked_slots
+    from .roles import blocks
+    live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
+    streams = {b.output.name: b.stream for b in blocks(graph).values()}
+
+    def sources(op, slot, x, k) -> frozenset[str]:
+        if slot[0] == "param":
+            return frozenset() if shared(op) else frozenset((op.param.name,))
+        y = op.inputs[slot[1]] if slot[0] == "in" else None
+        return frozenset() if y is None or (y is x and slot[2] == k) else read_apart(graph, y, slot[2])
+
+    verdicts, separators, seen, todo = set(), set(), set(), [(t, axis)]
+    while todo:
+        x, k = todo.pop()
+        if (x.name, k) in seen:
+            continue
+        seen.add((x.name, k))
+        if x.name in loss:
+            verdicts.add(False)
+        if x.name in streams:
+            todo.append((streams[x.name], k))
+        for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
+            cut, _ = backward_cuts(op)
+            linked = linked_slots(op, of(op).axis_links(op))
+            for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
+                group = linked.get(("in", i, k), [("in", i, k)])
+                if read := frozenset().union(*(sources(op, slot, x, k) for slot in group)):
+                    verdicts.add(True)
+                    separators |= read
+                    continue
+                outs = [slot[1] for slot in group if slot[0] == "out"]
+                todo += [(op.output, m) for m in outs]
+                if not outs:
+                    verdicts.add(False)
+    return verdicts, separators
+
+
 def broadcast_parameter_means(graph: Graph):
-    """Return each broadcast-parameter use's structural zero or stated Theta(1) loss/data mean."""
+    """Return each broadcast-parameter use's structural zero, derived whole-gradient mean (identical copies,
+    `identical_copies`) or stated Theta(1) loss/data mean: training-built, or at init too where its copies, apart in
+    the forward, reach the loss through no readout (`CopySum.mean`)."""
     from .onset import invariances            # cycle: onset imports solve, which imports provenance
 
-    null = invariances(graph).null_uses
+    null, identical = invariances(graph).null_uses, set(identical_copies(graph))
+    unread = {c.site for c in copy_sums(graph) if c.mean}
     out = []
     for op in graph.ops:
         p = op.param
@@ -1800,12 +2090,18 @@ def broadcast_parameter_means(graph: Graph):
             continue
         if op.output.name in null:
             mean = BroadcastMean(None)
+        elif op.output.name in identical:
+            mean = BroadcastMean(Mono())
         elif not op.has_copies:
             mean = BroadcastMean(Mono(), training_only=True)
         else:
             axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
-            statistic = (f"training-time mean loss-gradient contribution over {', '.join(axes) or 'broadcast copies'} "
-                         f"at {op.output.name}")
-            mean = BroadcastMean(Mono(), statistic, training_only=True)
+            over = f"over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
+            if op.output.name in unread:
+                statistic = (f"mean loss-gradient contribution {over}, at init too (copies apart in the forward that "
+                             "reach the loss through no readout: their mean is not derived zero)")
+            else:
+                statistic = f"training-time mean loss-gradient contribution {over}"
+            mean = BroadcastMean(Mono(), statistic, training_only=op.output.name not in unread, bound=True)
         out.append((op.output.name, mean))
     return out

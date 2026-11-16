@@ -632,16 +632,17 @@ def test_calls_inside_an_attribution_are_neither_replayed_nor_recorded(hook):
 
 
 def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses(monkeypatch):
-    """`solve.unattained_gradients` is keyed on the graph, the assumptions by representation (`rule_memo.token`:
-    an equal copy hits, equal envelopes printed differently miss) and the zero-init set."""
+    """`solve.unattained_paths` (read by `unattained_gradients`) is keyed on the graph, the assumptions by
+    representation (`rule_memo.token`: an equal copy hits, equal envelopes printed differently miss), the zero-init set
+    and the enclosing `provenance.memoized` zero set (the copy sums' verdicts read it)."""
     graph, _ = tied_depth_stack_case()
     other_graph, _ = tied_depth_stack_case()
     assumptions = derive_for(graph, ADAM).assumptions
     twin = replace(assumptions)
     printed = [replace(assumptions, propagation=Propagation(default=envelope)) for envelope in EQUAL_ENVELOPES]
     computed = []
-    real = solve._unattained_gradients_of
-    monkeypatch.setattr(solve, "_unattained_gradients_of", lambda *args: computed.append(1) or real(*args))
+    real = solve._unattained_paths_of
+    monkeypatch.setattr(solve, "_unattained_paths_of", lambda *args: computed.append(1) or real(*args))
 
     def unattained(graph=graph, a=assumptions, zero=frozenset({"embed"})):
         return solve.unattained_gradients(graph, a, set(zero))
@@ -660,7 +661,11 @@ def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses
         unattained(a=printed[1])
         unattained(graph=other_graph)
         assert len(computed) == 6                                      # each changed key component missed
-        assert unattained(zero={"W_up"}) == real(graph, assumptions, {"W_up"}) and len(computed) == 6
+        assert unattained(zero={"W_up"}) == tuple(map(set, real(graph, assumptions, {"W_up"})[:2]))
+        assert len(computed) == 6
+        with provenance.memoized({"W_up": "zero"}):
+            unattained()
+        assert len(computed) == 7                                      # another enclosing zero set missed
 
 
 def _product(other_input: bool) -> Graph:

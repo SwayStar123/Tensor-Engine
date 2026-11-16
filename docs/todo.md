@@ -302,6 +302,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
+  Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
+  symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
+  Random backward independence (tasks 121, 123): readers state each gradient scale they read; first-step random
+  maps also state `backward CLT constant` (exact init mean square, `Linear.first_step`). Lean
+  `event_program` (P51 1A) bounds each ordered transposed vector (not across steps, tied embeddings or
+  checkpointing), with probability ≥ 1 − δ, only at d_w ≳ 140 (1 + ρ) cap / ε², but every stored parameter gradient sums them (`summed
+  backward noncancellation`), so nothing is discharged until the sum lemma (task 129, P51 4.5 / 1B, under global
+  consumer ordering). The per-use guard that would read it is on `cl-208-chronology` (source identity, order, caps,
+  whole views, per-vector reads); the bridge "the pass in a topological order is a GenX program" is not in Lean.
+  Stated, not derived: `uncorrelated copy gradients` (copy sums read out after a random source separates their
+  copies, `provenance.copy_sums`; sink and depth-read sums over counts no axis carries),
+  `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
+  `Derivation.unattained_grads` is one set for all axes: a gradient attained along width but not depth loses its
+  two-sided width gate in `bounds`; make it per axis.
+  Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count
+  step-constant Stateds.
+  The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry
+  through contractions; findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
   Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
   alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
   (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
@@ -315,11 +333,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   means that cancel (`zero_mean`'s parity heuristic). A contraction odd only under sources its operands' lineages
   do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):
   CLT by its Gaussian rows, which the lineage does not certify.
-  - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
-    source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
-    read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
-    Cov(y_c, y_c') = Var b): it needs that convention replaced first, or the guard `provenance.product_coherence`
-    now applies (an operand reading a shared source its parity omits is not read odd along that axis).
   - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
     fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
     σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: shifted overlapping slices (0 → ½, executed

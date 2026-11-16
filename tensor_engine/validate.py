@@ -46,7 +46,7 @@ from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .lipschitz import layout_of
-from .onset import forward_sweep, onset
+from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -54,7 +54,7 @@ from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
-from .provenance import scoped, zero_set
+from .provenance import backward_regimes_at, scoped, zero_set
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
@@ -922,11 +922,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
+    gradient_regimes = ()
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
+            gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -986,7 +988,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated))
+        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
+                            stated=tuple(dict.fromkeys(stated))))
     return checks
 
 
@@ -1422,14 +1426,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
     Stream starts stand for a typical layer in onset, but are recorded literally: a frozen stream input
     can therefore be expected to change yet have zero measured delta, making conformance fail loudly.
     """
-    def tracked(op, flags):
-        cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
-        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
-                or (op.param is not None and op.param.trainable and param_zero is False))
-
-    tracks = forward_sweep(
-        graph, tracked, lambda name: False,
-        lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
+    tracks = gradient_tracked(graph)
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}

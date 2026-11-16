@@ -18,6 +18,15 @@ class ScaleTooComplex(DerivationError):
     """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no piecewise power law of tractable size."""
 
 
+class BoundedCopySum(DerivationError):
+    """Assumptions reading as a CLT sum a sum over copies derived only as bounded coherent (`provenance.CopySum.bound`):
+    refused; ``params``: the parameters whose gradient reads it."""
+
+    def __init__(self, message: str, params: frozenset[str]):
+        super().__init__(message)
+        self.params = params
+
+
 class SearchExhausted(Exception):
     """A normal-form search past its step budget (`exponents.search_budget`). Not a `DerivationError`: no derivation
     step reads it as a refusal of its own; only the reader that set the budget catches it."""
