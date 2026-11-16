@@ -185,8 +185,8 @@ class _Line:
     of a rule degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is
     refused, with each degeneracy's consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
 
-    def __init__(self, limit: LimitModel, before: dict, joint, held: int, law: torch.Tensor):
-        self.limit, self.joint, self.held, self.law = limit, joint, held, law
+    def __init__(self, limit: LimitModel, before: dict, joint, held: int, law: torch.Tensor, averaged: bool):
+        self.limit, self.joint, self.held, self.law, self.averaged = limit, joint, held, law, averaged
         limit.tape.clear()
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = {key: (value, limit.params[key].value - value) for key, value in before.items()}
@@ -212,12 +212,14 @@ class _Line:
 
 @dataclass
 class _Replica:
-    """One run: the loss at init, the step h, the losses at +-h and +-h/2, and the stencil's largest rho."""
+    """One run: the loss at init, the step h, the losses at +-h and +-h/2, the stencil's largest rho, and whether the
+    step is sign-like on gradient entries that are particle averages (a parameter of no growing dim)."""
     loss: float
     stated: tuple[Stated, ...]
     step: float
     losses: list
     reach: float
+    averaged: bool
 
 
 def _behind(limit: LimitModel, name: str) -> set[str]:
@@ -260,7 +262,9 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     before = {key: p.value for key, p in limit.params.items()
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
-    line = _Line(limit, before, (tokens, targets, inputs), held, law)
+    averaged = not (limit.hyper[group].transform.linear
+                    or any(limit.layout.grows(d) for d in limit.graph.params[group].shape))
+    line = _Line(limit, before, (tokens, targets, inputs), held, law, averaged)
     return line, _flat(init), loss.item()
 
 
@@ -303,7 +307,7 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replic
     issues += [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
-    return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses, reach)
+    return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses, reach, line.averaged)
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
@@ -462,6 +466,10 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         reach = max(reach, *(r.reach for r in runs))
         stated += [s for run in runs for s in run.stated]
     x, c = torch.cat(blocks, 1), torch.stack(controls)
+    if runs[0].averaged:
+        raise _Refused("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
+                       "particle averages, whose sign carries a V^-1/2 term (no margin certified), not the power "
+                       "series in 1/V the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
     y = _adjusted(x, c)
     _quadratic(y)
     z = _quantile(replicas)

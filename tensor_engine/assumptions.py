@@ -582,8 +582,9 @@ KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
     "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
     "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
-    "from V/2, V, 2V. Where a readout Gram is a particle average the series is in K / N (classes per readout particle, "
-    "E[G J G] = (1 + 1/N) J + tr(J) I / N), so K / N < 1/2 at V/2 is required. Not derived.")
+    "from V/2, V, 2V. With a sampled readout the coefficients are affine in its classes K (a readout Gram read as a "
+    "particle average: E[G J G] = (1 + 1/N) J + tr(J) I / N, N its particles), so K / N < 1/2 at V/2 is required; a "
+    "sign-like step on particle averages, whose bias is not such a series, is refused. Not derived.")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",

@@ -23,16 +23,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
   - κ comes from the TP limit (`tp.kappa`, held-out, bounded); ratios are paired across the models (shared streams,
-    controls, exact held-out target). Open: per side the particle bias still dominates (V-Richardson needs a third V
-    for an honest remainder; P77's particle-half cross-fitting not built), so arm (d)'s export is not regenerated
-    (the proxy's vocab also needs O2's shared slices). Not built: Rao–Blackwellising elementwise maps given the
-    coupled variables (the particles' Grams feed the conditioning: needs the kernel recursion, `cl-kappa-exact-a`,
-    unmerged, whose exact a / b̊ are then control variates).
+    controls, exact held-out target, three-width particle bound). Open, proposed for `cl-kappa-exact-a`'s lead (it owns
+    the kernel statistics): integrate the readout analytically (P86 (10)–(11); conditioned on the logits, G = (zzᵀ +
+    W)/V with W Wishart exact) — a sampled readout's 1/V coefficients are affine in K, so arm (d) at K = 50304 is
+    unusable until then (the K/N < ½ refusal stands in); the hidden normalisers from the kernel recursion with
+    distinct-index U-statistics (unbiased at every V, P86); exact a / b̊ as control variates; the Gram-floor
+    refusal for the particle regressions (P77b: ‖Ĝ−G‖ ≤ λ/2). Rao–Blackwellising other elementwise maps needs the same
+    exact statistics.
   - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
     per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
     1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
-    κ there. Closing the rest needs row 0's quadrature at the √ε scale (P77; isotropic q, k only) or stratifying s
-    near 0 for the silu / conv path.
+    κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
+    W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
+    `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.

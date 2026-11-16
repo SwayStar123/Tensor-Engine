@@ -368,8 +368,10 @@ def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
 
 
 def _not_crossing(found) -> bool:
-    """Determined, or refused only by the estimate (too few replicas here), not for a crossed backward."""
-    return isinstance(found, FirstStep) or found.reason.startswith(("kappa ", "no quadratic optimum"))
+    """Determined, or refused only by the estimate (too few replicas here, or a sign-like step on particle averages),
+    not for a crossed backward."""
+    return isinstance(found, FirstStep) or found.reason.startswith(("kappa ", "no quadratic optimum",
+                                                                     "a step not linear in the gradient"))
 
 
 def _delta_readout(eps: float = 1e-12) -> Graph:
@@ -684,6 +686,31 @@ def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounde
     assert abs(bias - (3 / 16 + 5 / 256 + 100 / 16 ** 3)) > bound - abs(bias)
 
 
+def test_a_sign_like_step_on_particle_averaged_gradient_entries_is_refused(monkeypatch):
+    """A gain over a fixed dim read through a growing hidden layer: each of its gradient entries is a particle average,
+    whose sign has a V^-1/2 bias. Flagged under Adam, not under SGD (linear) nor for W_in (a growing dim); a group so
+    flagged is refused at its bound."""
+    g = Graph()
+    d_in = g.dim("in")
+    h = g.act(g.linear(g.gain(g.input("x", d_in), "A", (d_in,)), g.dim("hidden", width=1), "W_in"), "tanh")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(g, MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
+
+    def averaged(optimizer, group):
+        model = _model(g, optimizer, MLP_BASE)
+        rules = {n: r if n == group else replace(r, lr=None) for n, r in model.rules.items()}
+        return kappa._stepped(model, group, rules, optimizer, DEFAULT_BETAS, 4, 0, PROBE["data"], *batches)[0].averaged
+    assert averaged(ADAM, "A") and not averaged(SGD, "A") and not averaged(ADAM, "W_in")
+
+    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
+        losses = [[-0.1 + 0.02, 0.1 + 0.02], [-0.05 + 0.005, 0.05 + 0.005]]
+        return kappa._Replica(0.0, (), 0.1, losses, 0.0, True)
+    monkeypatch.setattr(kappa, "_run", run)
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, virtual=4, groups={"A"})["A"]
+    assert "particle averages" in found.reason, found
+
+
 def test_a_readout_with_as_many_classes_as_particles_is_refused():
     """K / N at V/2: 8 classes over 16 x 2 particles of the readout's fan-in pass (1/4); 64 classes do not."""
     def model(classes: int):
@@ -745,7 +772,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
 
         def loss(c):
             return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
-        return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0)
+        return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0, False)
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
