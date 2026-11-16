@@ -199,7 +199,8 @@ class _Interpreter(TorchDispatchMode):
         seeded = torch.Tag.nondeterministic_seeded in func.tags or func.overloadpacket in UNINITIALISED
         cancels = (func in (aten.sub.Tensor, aten.div.Tensor) and kwargs.get("alpha", 1) == 1
                    and _same(self, *before[:2]))        # x - x = 0 and x / x = 1 for finite nonzero x
-        if seeded or cancels or not varying:
+        bits = func is aten.view.dtype and args[0].is_floating_point()     # a bitcast reads even fixed zeros' signs
+        if seeded or cancels or not (varying or bits):
             masks = _every(out, seeded)
         else:
             masks = _rule(self, func, before, kwargs, out)
@@ -434,6 +435,11 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
         packet = aten.topk              # (values, indices) along a dim: a selection
     if packet in (aten.max_pool2d_with_indices, aten.max_pool2d_with_indices_backward):
         return _max_pool(ip, func, args, out)
+    if func is aten.view.dtype and args[0].is_floating_point():
+        # read as bits, a fixed zero varies: its sign follows the operands that made it (x * 0 is -0.0 or 0.0)
+        source = args[0]
+        ip.set(source, ip.mask(source) | (source == 0), **{m: ip.marked(m, source) for m in MARKS})
+        return ip.mask(out)
     if packet in TRANSPORT:
         if any(isinstance(a, torch.Tensor) and not a.is_floating_point() and ip.mask(a).any()
                for a in tree_flatten((args, kwargs))[0]):

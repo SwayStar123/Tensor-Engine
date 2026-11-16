@@ -419,3 +419,9 @@ def test_a_storage_read_through_a_smaller_dtype_keeps_its_varying_entries(dtype,
         return xs[0][index] * 2
     with pytest.raises(structural.ValueDependent):
         structural.gradients(run, [((4,), None)], None, torch.ones(4, dtype=torch.bool))
+
+
+def test_a_fixed_zero_read_as_bits_varies():
+    # x * 0 is -0.0 where x < 0: its bits follow x's sign, so a read of them is no constant
+    _zeros_hold(lambda xs, w: (xs[0] * 0).view(torch.int64).double() * xs[0], [((3,), None)],
+                torch.ones(3, dtype=torch.bool), points=24)
