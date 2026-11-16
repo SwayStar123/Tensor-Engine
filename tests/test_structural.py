@@ -356,3 +356,20 @@ def test_a_written_index_drops_its_ties():
     zeros = [_with_zeros((3, 4), (slice(None), 3)), _with_zeros((3, 4), (slice(None), 0))]
     _zeros_hold(_shifted_index, [((3, 4), None), ((3, 4), zeros[0]), ((3, 4), zeros[1])],
                 torch.ones(3, 4, dtype=torch.bool))
+
+
+def _hooked_after_use(xs, w):
+    copy = xs[0].clone()
+    difference = xs[0] - copy               # read as a cancellation before the hook exists
+    copy.grad_fn.register_hook(lambda inputs, outputs: (inputs[0] * 0,))
+    return difference * xs[1]
+
+
+def test_a_hook_added_after_the_fact_is_refused():
+    with pytest.raises(structural.Refused, match="not the derivative"):
+        structural.gradients(_hooked_after_use, [((3,), None), ((3,), None)], None, torch.ones(3, dtype=torch.bool))
+
+
+@pytest.mark.parametrize("select", [lambda x: x.max(0).values, lambda x: x.sort().values, lambda x: x.topk(1).values])
+def test_a_selection_of_a_scalar_runs(select):
+    _zeros_hold(lambda xs, w: select(xs[0] * xs[1]), [((), None), ((), None)], torch.ones((), dtype=torch.bool))

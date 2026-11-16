@@ -605,7 +605,7 @@ def _overwritten(ip: _Interpreter, args, out) -> torch.Tensor:
     written = torch.zeros(target.shape, dtype=torch.float64)
     ones = torch.ones(index.shape, dtype=torch.float64)
     sources = _nonzero(ip, src).to(torch.float64) if isinstance(src, torch.Tensor) else None
-    for v in range(target.shape[dim]):
+    for v in range(target.shape[dim] if target.dim() else 1):        # a 0-d target: one entry
         moved = torch.where(ip.mask(index), v, index)
         written = written.scatter_add(dim, moved, ones)
         if sources is not None:
@@ -649,7 +649,8 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
     whose gradient is read (the cotangent varies there and is fixed at 0 elsewhere); ``same(i, j)``: inputs i and j are
     one executed tensor (equal leaves, one value number). A varying leaf entry's gradient is read from a pass where
     fixed results pass none back (`_Guard`); a fixed entry's, and every one where two leaves are equal (a result
-    constant on that thinner region may still move with one leaf alone), from a plain one."""
+    constant on that thinner region may still move with one leaf alone), from a plain one. A zero the first pass
+    claims that the plain one (autograd as executed) witnesses nonzero refuses the definition."""
     specs = [*inputs, *([param] if param is not None else [])]
     numbers = [next(j for j in range(i + 1) if j == i or same(j, i)) for i in range(len(inputs))]
     varies = [generic(shape, fixed, 0)[1] for shape, fixed in specs]
@@ -657,8 +658,12 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
     related = len(set(numbers)) < len(numbers)
     for seed in range(SEEDS):
         point = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, not related)
-        if not related and not all(v.all() for v in varies):
+        claimed = any((v & (a.zero | a.cancelled)).any() for v, a in zip(varies, point))
+        if not related and (claimed or not all(v.all() for v in varies)):
             plain = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, False)
+            if any((v & (a.zero | a.cancelled) & b.nonzero).any() for v, a, b in zip(varies, point, plain)):
+                raise Refused("autograd's executed backward is not the derivative of the forward's values (a "
+                              "gradient hook added after the fact?)")
             point = [Verdict(*(torch.where(v, x, y) for x, y in zip(_fields(a), _fields(b))))
                      for v, a, b in zip(varies, point, plain)]
         found = point if found is None else [Verdict(*(x | y for x, y in zip(_fields(a), _fields(b))))
