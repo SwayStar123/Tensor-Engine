@@ -49,7 +49,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     coordinates of unequal profile.
   - mHC's latent quadrature converges at about the Monte Carlo rate (52 coordinates; 1024 draws per 3% SE): variance
     reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), the Gamma match given
-    a common draw, the within-sequence excess read per use, and an executed control for `Stat.oblique` are open.
+    a common draw, the within-sequence excess read per use, the energy-coherence covariance of the per-draw
+    function-space readings, and an executed control for `Stat.oblique` are open.
   - Engine-wide, not mHC's: ln_f misses 0.41–0.55 (Adam) / 0.20 (SGD) at 8x16 and 2x32 in every mHC model and in a
     plain embed→norm→MLP→norm→head (0.44): the stream sum's row law (`NORM_STATISTIC_AT_MEAN`); vocab 4 misses
     engine-wide (token collisions), vocab 2's mHC stack too (W_res1 2.0x).

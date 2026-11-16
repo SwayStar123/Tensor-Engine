@@ -23,7 +23,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
-from ..along import Along, fluctuation, of_second
+from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -124,9 +124,13 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         trace = np.einsum("otpt,po->", w2, x2)
         shared = np.einsum("asbu,ba,su->", w2, x2, cg)
         crossed = np.einsum("ts,ospu->otpu", cg, projected) + np.einsum("us,otps->otpu", cg, projected)
-        dw2 = main - a * crossed / trace + a * a * projected * shared / trace ** 2
+        removed, kept = a * crossed / trace, a * a * projected * shared / trace ** 2
+        # exactly 0 where the terms cancel to their rounding (a normalised read of copies; `cancelled`, its longest sum)
+        size = over * targets
+        dw2 = cancelled((main - removed + kept).reshape(size, size),
+                        (np.abs(main) + np.abs(removed) + np.abs(kept)).reshape(size, size), size * size + 3)
         energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
-        ms_w, dw_along = of_second(dw2.reshape(over * targets, over * targets), 0.0)
+        ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
         return tuple(replace(scaled(d, abs(scale)), along=a, radial=1.0) for d, a in ((dw, dw_along), (dx, dx_along)))
     return out, backward

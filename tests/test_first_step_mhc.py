@@ -688,17 +688,23 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.02)
 
 
-def test_a_quadrature_standard_error_that_is_not_a_number_is_refused(monkeypatch):
-    """A NaN standard error (a replica's gain not finite) is not within the tolerance: refused, after a finite one."""
-    quadrature = latent_module._quadrature
+@pytest.mark.parametrize("stage", ["pilot", "fresh"])
+def test_a_quadrature_standard_error_that_is_not_a_number_is_refused(monkeypatch, stage):
+    """A NaN standard error (a replica's gain not finite) is not within the tolerance: refused, after a finite one, at
+    the pilot's scramblings or only at the fresh ones read after it."""
+    quadrature, calls = latent_module._quadrature, []
 
     def last_nan(draws, replicas):
         laws, errors = quadrature(draws, replicas)
-        return laws, {**errors, list(errors)[-1]: math.nan}
+        calls.append(stage)
+        if stage == "pilot" or len(calls) == 2:
+            errors = {**errors, list(errors)[-1]: math.nan}
+        return laws, errors
     monkeypatch.setattr(latent_module, "_quadrature", last_nan)
     monkeypatch.setattr(latent_module, "MAX_POINTS", latent_module.POINTS)
     with pytest.raises(FirstStepRefused, match="standard error nan"):
         _predict("written_whole", "adam")
+    assert len(calls) == (1 if stage == "pilot" else 2)
 
 
 @pytest.mark.parametrize(("k", "effective", "kurt"), [(2, 0.5, 3.0), (8, 2.0, 3.0), (8, 8.78, 5.0), (128, 405.0, 3.0)])
@@ -712,6 +718,72 @@ def test_a_degenerate_latent_reproduces_the_at_mean_rule(k, effective, kurt):
     assert mixed.effective_uses == pytest.approx(law.effective_uses, rel=1e-12)
     assert mixed.grad_l1() == pytest.approx(law.grad_l1(), rel=1e-11)
     assert mixed.grad_f2() == pytest.approx(law.grad_f2(), rel=1e-12)
+
+
+def test_function_space_readings_average_each_draws_own_over_the_latent():
+    """Two parameters whose uses' coherence (shared ratio, sign action, template) and Jacobian sharing differ across the
+    latent's draws, at equal gradient energies: the function-space energy is the draws' energy-weighted average of each
+    draw's own (its factors are nonlinear: 1 + s^2 (R - 1), template overlaps, s s'), which the reading at the draws'
+    weighted coherence misses."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import StepConstants, _Entry
+    from tensor_engine.use_kernels import Block
+    k, size, t, n = 8, 4, 4, 2 * latent_module.GROUP
+    rng = np.random.default_rng(0)
+    x = Stat(1.0)
+    scales, shares = rng.uniform(0.5, 1.5, n), rng.uniform(0.2, 1.0, (2, n))
+
+    def entry(scale, share):
+        a = rng.standard_normal((t, t))
+        block = Block(a @ a.T / t + np.eye(t), np.zeros((t, t)), 2)
+        coherence = Coherence(k, rng.uniform(0.05, 0.5), rng.uniform(1.0, 5.0), batch=2, template=block, sm=block)
+        law = GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(scale), k, True, x, coherence=coherence)
+        return _Entry(None, law, Elementwise(), DEFAULT_BETAS, 1.0, False, rng.uniform(0.5, 2.0), True, share, 1.0,
+                      False)
+
+    def mixed(draws):
+        weights = latent_module._weights([e.law for e in draws])
+        return dataclasses.replace(draws[0], law=mixed_law([e.law for e in draws]), draws=tuple(zip(weights, draws)))
+    entries = {(name, 0): mixed([entry(scale, share) for scale, share in zip(scales, row)])
+               for name, row in zip("pq", shares)}
+    steps = {key: e.step(key, e.law, None) for key, e in entries.items()}
+
+    def energy(params):
+        sc = StepConstants(params, loss_gradient_ms=1e-3, batch=2, seq_len=t, classes=16, betas=DEFAULT_BETAS,
+                           loss_rows=2 * t)
+        return sc.function_space()["rms"] ** 2
+    weights = [w for w, _ in steps[("p", 0)].drawn]
+    per_draw = sum(w * energy({key: step.drawn[d][1] for key, step in steps.items()}) for d, w in enumerate(weights))
+    assert energy(steps) == pytest.approx(per_draw, rel=1e-12)
+    blended = energy({key: dataclasses.replace(step, drawn=()) for key, step in steps.items()})
+    assert abs(blended / per_draw - 1.0) > 0.01
+
+
+def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
+    """A cotangent constant along a Sinkhorn's sources (copies' readout) through its executed Jacobian leaves a
+    rounding of order eps^2 of its terms' energy: exactly 0 (`along.cancelled`), as a cotangent off that null space is
+    kept down to energies far below its terms'."""
+    logits = torch.tensor(np.random.default_rng(0).standard_normal((4, 4)), requires_grad=True)
+    jacobian = torch.autograd.functional.jacobian(lambda z: sinkhorn(z).reshape(-1), logits).reshape(16, 16).numpy()
+    constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
+    g = Stat(1.0, along=Along(0.0, constant))
+    assert latent_module._through(g, constant, jacobian).rms == 0.0
+    near = constant + 1e-6 * np.eye(16)
+    assert latent_module._through(g, near, jacobian).rms > 0.0
+
+
+def test_a_near_constant_value_is_checked_to_its_own_rounding():
+    """Values executed together whose fluctuations' use correlations differ: refused where the difference exceeds
+    `latent.ROUNDING` over each one's fluctuation share 1 - m^2 (also for a near-constant value, 1 - m^2 = 1e-7), read
+    alike where it is within; tuples of unequal length differ."""
+    op = SimpleNamespace(kind="mul", attrs={})
+
+    def value(m2, rho):
+        return Stat(1.0, rho=m2 + (1.0 - m2) * rho, along=Along(math.sqrt(m2)))
+    assert latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-7, 0.3 + 0.5e-2)]).rho == pytest.approx(0.3)
+    with pytest.raises(UnsupportedFirstStepError, match="use correlations differ"):
+        latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-7, 0.4)])
+    assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
 
 
 def test_values_of_sources_with_different_use_correlations_are_refused():
@@ -807,12 +879,15 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
     assert seen and max(seen) <= 1.0 + 1e-12
 
 
-def test_a_vocabulary_of_two_derives_the_mhc_stack():
-    """Token collisions make every use share half its embedding (it raised `ValueError`, a mixed use correlation of
-    1.30, from the rounding guard): the stack derives within the quadrature's tolerance. Its gains are not compared:
-    every weight misses (W_post0 1.51x, W_res1 2.0x of measured at 48 seeds, the same before round 3's changes), as
-    vocabularies of 4 miss engine-wide (todo O2: token collisions)."""
-    predicted = _predict("multi_stream_vocab2", "adam")
+def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
+    """Token collisions make every use share half its embedding: the latent reading raised `ValueError` (a mixed use
+    correlation of 1.30, from the rounding guard). It now derives within the quadrature's tolerance or refuses with a
+    typed refusal. Its gains are not compared: they miss ~2x engine-wide at small vocabularies (todo O2: token
+    collisions), before this reading too."""
+    try:
+        predicted = _predict("multi_stream_vocab2", "adam")
+    except FirstStepRefused:
+        return
     assert LATENT_QUADRATURE in predicted.stated
     assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
 

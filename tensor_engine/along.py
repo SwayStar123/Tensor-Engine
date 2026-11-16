@@ -75,6 +75,15 @@ def of_second(second: np.ndarray, mean: float) -> tuple[float, Along]:
     return ms, Along(m, None if len(second) == 1 else second / ms - m * m)     # one entry: nothing to correlate
 
 
+def cancelled(second: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
+    """A second-moment matrix with the coordinates whose mean square is within Higham's rounding bound gamma_n = n eps /
+    (1 - n eps) of ``terms`` (its diagonal's absolute terms, ``n`` the products each sums) set to exactly 0: a cancelled
+    sum's rounding, not a value (its inputs taken exact)."""
+    gamma = n * np.finfo(float).eps / (1.0 - n * np.finfo(float).eps)
+    kept = np.diag(second) > gamma * np.diag(terms)
+    return second * np.outer(kept, kept)
+
+
 def fluctuation(u: np.ndarray, mean: float) -> np.ndarray:
     """The fluctuations' correlation at two uses from the entries' ``u`` and their mean ratio (a deterministic tensor's
     has no fluctuation to correlate: ones)."""

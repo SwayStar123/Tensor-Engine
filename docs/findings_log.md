@@ -12,8 +12,13 @@ composes the rest by the rules. A source is a part every use shares (its input's
 a per-use part; draws come in groups of 8 per-use draws sharing one common draw, 8 to 64 groups per scrambling. Per
 group a row's S = K m + (K_eff - K) a^2 (a^2 the unbiased amplitude product of distinct draws, each draw's K_eff
 weighted by its energy), E sqrt(S) Gamma-matched as the at-mean rule matches K_eff uses and jackknifed; identical
-draws reproduce the at-mean rule exactly. Error: a standard-error estimate over 8 scramblings drawn fresh after the
-doubling stopped (pilot target 0.7 of 3%), refused above 3% or NaN; not a bound.
+draws reproduce the at-mean rule exactly. Error: a standard-error estimate of the gains over 8 scramblings drawn fresh
+after a pilot set the points (pilot target 0.7 of 3%), refused above 3% or NaN; not a bound, itself ~27% uncertain, and
+blind to the mixed law's bias. Function-space factors of the uses' coherence (1 + s^2 (R - 1), template overlaps,
+action ratios) are averaged per draw, weighted by gradient energy; reading them at the blended coherence moved the
+function-space rms by 1.2% (`multi_stream`) and 0.03% (`written_shared`). A cotangent the executed Jacobian annihilates
+(Sinkhorn on copies) and a normalised read's weight gradient on copies cancel to within Higham's rounding bound of their
+terms: exactly 0, so `hyper`'s W_res0 / W_pre0 have no step (was a 64 eps floor against the largest gradient).
 - `multi_stream` (blocks=2) and `hyper` derive under Adam and SGD, every gain within budget at 48 seeds.
 - Sharpened sigmoid gates (pre-activation x4): within budget, against 0.60 (SGD) / 0.79 (Adam) at mean.
 - First pass gave W_res1 0.66: a cotangent's diagonal spread was counted again at each executed op. Carried once, 1.08.
@@ -21,12 +26,13 @@ doubling stopped (pilot target 0.7 of 3%), refused above 3% or NaN; not a bound.
   0.90): read as independent draws, Adam's W_post was 1.32x of measured; two-level Gamma match 1.18x at 1024 seeds;
   the grouped reading above 1.004x (S_post 1.005x; relative SE 1.1%).
 - The `Stat.oblique` guard has no executed negative control: with it off, W_pre on sigmoid copies shifted by -0.5 is
-  0.97x (SGD, 192 seeds, SE 35%) and 1.06x (Adam, 384 seeds, SE 6.5%) of measured; the 2.5x reported earlier was 48
-  heavy-tailed seeds (0.29 ± 0.08). The refusal stays (its share is not derived), conservative.
+  1.06x of measured under Adam (384 seeds, SE 6.5%); SGD's 0.97x (192 seeds, SE 35%) discriminates nothing. The 2.5x
+  reported earlier was 48 heavy-tailed seeds (0.29 ± 0.08). The refusal stays (its share is not derived), conservative.
 - Still refused: factors that can cancel (`Primitive.noncancelling`: tanh, relu, linear or shifted gates, kv copies), a
   conservative guard on the conditioned statistic's inverse moments; executed values whose fluctuations' use
   correlations differ. `parallel_block` refuses at the guard; with it off its contract refuses.
-- Vocab 2: `multi_stream` derives but every weight misses (W_res1 2.0x), before and after these changes.
+- Vocab 2: `multi_stream` no longer crashes (it raised `ValueError`); every weight misses (W_res1 2.0x), before and
+  after these changes, as small vocabularies miss engine-wide (todo O2).
 - ln_f's gain is the same with or without the latent (0.88 Adam, 0.73 SGD): its miss is not a gate effect.
 - RQMC converges at about the Monte Carlo rate over 52 coordinates (multi_stream SGD W_res1: per-draw CV 1.27).
 

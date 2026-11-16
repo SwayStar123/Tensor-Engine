@@ -1178,6 +1178,25 @@ class ParamStep:
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
     logit_moment: float = 1.0           # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
     anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): logit_moment reads a ratio
+    # over a per-use latent (`latent`): the step at each draw (its law, coherence, Jacobian readings and action ratio the
+    # draw's, its response the mixed law's) and the draw's weight; the function-space readings average over them
+    drawn: tuple[tuple[float, "ParamStep"], ...] = field(default=(), compare=False, repr=False)
+
+    def over_draws(self, f: Callable[["ParamStep"], float]) -> float:
+        """``f`` of the step, averaged over its latent's draws (`drawn`)."""
+        return sum(w * f(d) for w, d in self.drawn) if self.drawn else f(self)
+
+    def paired(self, other: "ParamStep", f: Callable[["ParamStep", "ParamStep"], float]) -> float:
+        """``f`` of two steps, averaged over their latent's common draws weighted by sqrt(w w')."""
+        if bool(self.drawn) != bool(other.drawn) or len(self.drawn) != len(other.drawn):
+            raise FirstStepRefused(f"{self.name} and {other.name}: steps over different latent draws")
+        if not self.drawn:
+            return f(self, other)
+        pairs = [(math.sqrt(w * v), a, b) for (w, a), (v, b) in zip(self.drawn, other.drawn)]
+        total = sum(c for c, _, _ in pairs)
+        if not total:
+            raise FirstStepRefused(f"{self.name} and {other.name}: no latent draw where both have a gradient")
+        return sum(c * f(a, b) for c, a, b in pairs) / total
 
     @property
     def coupling(self) -> float:
@@ -1360,10 +1379,11 @@ class StepConstants:
         aligned = {id(p): p.gain / math.sqrt(grad_sq) for p in mixed}
         # two parameters' coherent changes overlap through their templates (`ParamStep.cross_factor`) and through the part of
         # their paths to the logits they share, at least as anisotropic as the less anisotropic of the two
-        coherent = sum(aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k) * min(p.logit_moment, q.logit_moment)
-                       for p in mixed for q in mixed)
-        own = [max(k * p.incoherent(v) * (p.coupling if p.spectral else 1.0)
-                   - (aligned[id(p)] ** 2 * p.shared_factor * (v + 1) / p.law.rows if id(p) in aligned else 0.0), 0.0)
+        coherent = sum(aligned[id(p)] * aligned[id(q)] * p.paired(q, lambda a, b: a.cross_factor(b, k) * min(
+            a.logit_moment, b.logit_moment)) for p in mixed for q in mixed)
+        own = [max(k * p.over_draws(lambda s: s.incoherent(v) * (s.coupling if s.spectral else 1.0))
+                   - (aligned[id(p)] ** 2 * p.over_draws(lambda s: s.shared_factor) * (v + 1) / p.law.rows
+                      if id(p) in aligned else 0.0), 0.0)
                for p in params]
         total = coherent + sum(own)
         rms_sq = total / (k * v)
@@ -1466,6 +1486,7 @@ class _Entry:
     share: float
     logit_moment: float
     anisotropic: bool
+    draws: tuple[tuple[float, "_Entry"], ...] = ()      # over a per-use latent: each draw's entry and weight (`latent`)
 
     def response(self, law: GradientLaw, sc: StepContext) -> tuple[StepResponse, float]:
         """The transform's first step on ``law`` and its action ratio (a step read on a draw states it in ``sc``)."""
@@ -1474,9 +1495,14 @@ class _Entry:
 
     def step(self, key: tuple[str, int], law: GradientLaw, sc: StepContext) -> ParamStep:
         response, ratio = self.response(law, sc)
-        return ParamStep(key[0], key[1], law, response, self.lr, self.sphere, self.transform.name, self.jacobian, ratio,
+        step = ParamStep(key[0], key[1], law, response, self.lr, self.sphere, self.transform.name, self.jacobian, ratio,
                          self.mixed, self.share, law.coherence, self.transform.spectral, self.logit_moment,
                          self.anisotropic)
+        return replace(step, drawn=tuple(
+            (w, replace(step, law=e.law, coherence=e.law.coherence, jacobian_ms=e.jacobian, mixed=e.mixed, share=e.share,
+                        logit_moment=e.logit_moment, anisotropic=e.anisotropic,
+                        action_ratio=self.transform.action_ratio(replace(e.law, context=sc), self.betas)))
+            for w, e in self.draws))
 
 
 @dataclass(frozen=True)
