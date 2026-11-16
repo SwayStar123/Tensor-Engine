@@ -258,9 +258,10 @@ UNCORRELATED_OWN_CHANGES = Stated(
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
-    "(gain k, `route.PRODUCT`), an upper bound. Measured on unnormalised weights it adds as sqrt(k) below k ~ D / c "
-    "(D the output size, c the members' cross-correlation constant, not derived) and aligned past it: the coefficients "
-    "that read it are conservative, not maximal, below that crossover",
+    "(gain k, `route.PRODUCT`), an upper bound: the members' terms' cross-correlation rho (count 1 + rho (k - 1)) is "
+    "not derived. The count's law 1 + c k / D (D the output size) has c ~ 1/16 fitted, pending derivation, from the "
+    "count's slope over k = 2..64 at D = 2; no rule reads it, and no one c fits rho over D or k (findings 2026-11-15). "
+    "The coefficients that read the product are conservative, not maximal, where rho k << 1",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(

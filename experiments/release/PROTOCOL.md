@@ -1409,3 +1409,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   - Run on this branch: the Lean builds of `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`. Not yet run: the
     selector pilots and the calibrations. Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's
     measured per-seed distribution (few uses inflate the level under `assumptions.GAUSSIAN_GATE_SEEDS`).
+- 2026-11-15, before any release stage ran (lack-of-fit certificate, a ~13 s search per rejecting draw): a certificate's
+  shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
+  so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
+  certificate missing its threshold is undetermined where the slope search it uses ran out.

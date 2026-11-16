@@ -1,10 +1,13 @@
 # Done
-- **Typed refusals (O15, 2026-11-15).** 115 raw `NotImplementedError` raise sites classified: 65 derivation refusals
-  (`DerivationError`), 11 executor refusals (`UnsupportedMeasurementError`), 3 bug guards (`AssertionError`), 36 abstract
-  stubs kept. `errors.REFUSALS` is the typed set; `tests/test_typed_refusals.py` runs the zoo and 40 fuzz graphs through
-  `derive_for` + `parameterize` and fails on any untyped error. Not covered: the executor and TP-limit stages (too slow
-  for the fast tier), traced modules, plain `ValueError` / `KeyError` raise sites; the P0.10 `derive_for` KeyError no
-  longer reproduces.
+- **Typed refusals (O15, 2026-11-16).** Every refusal raise is typed (`errors.REFUSALS`): `DerivationError`,
+  `LimitRefusal`, `FrontendError`, `UnsupportedMeasurementError`. 115 `NotImplementedError` sites (65 derivation, 11
+  executor, 3 bug guards, 36 abstract stubs kept) and 807 `ValueError` / `KeyError` sites (560 input, 180 bug, 67
+  refusals converted) classified per site. `tests/test_typed_refusals.py` runs the zoo and 40 fuzz graphs through
+  `derive_for` + `parameterize` and fails on any untyped error, plus one test per reachable converted site.
+- **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
+  train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
+  never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
+  The derivation golden is one file per grid graph (`tests/golden/derivation/`), plus the calculus and rank cases.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

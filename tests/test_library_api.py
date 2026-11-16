@@ -71,9 +71,8 @@ def test_readme_library_python_blocks_run():
         namespace["derive_for"](namespace["graph"], namespace["ADAM"]), namespace["ADAM"]))
 
 
-def test_readme_quotes_the_formalization_maps_claim_share():
-    text = (ROOT / "docs" / "formalization_map.md").read_text(encoding="utf-8")
-    credited, read, total = re.search(
-        r"\*\*claims: (\d+) credited of the (\d+) the engine computes from\*\* \((\d+) in all\)", text).groups()
-    assert (f"the engine's rules compute from {read} of {total} claims (single source); {credited} of those are "
-            "credited") in " ".join(README.split())
+def test_no_doc_copies_the_formalization_maps_claim_counts():
+    """The map is the only home of its figures (an integration train regenerates it); a copy would go stale."""
+    count = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
+    for doc in ("README.md", "docs/findings.md", "docs/formalization.md", "docs/todo.md"):
+        assert not count.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
