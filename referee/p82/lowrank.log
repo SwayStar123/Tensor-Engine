@@ -1,0 +1,19 @@
+(a) random rank-k laws
+  (8, 8) rank 2 eps0=0: least eig*rms -1.738 (halves -1.980, -1.687)
+  (8, 8) rank 2 eps0=1e-07: least eig*rms -4.089 (halves -4.308, -3.921)
+  (8, 8) rank 8 eps0=0: least eig*rms +1.311 (halves +1.285, +1.270)
+  (8, 8) rank 8 eps0=1e-07: least eig*rms +1.297 (halves +1.276, +1.270)
+  (8, 8) rank 31 eps0=0: least eig*rms +1.523 (halves +1.455, +1.444)
+  (8, 8) rank 31 eps0=1e-07: least eig*rms +1.520 (halves +1.410, +1.461)
+  (16, 16) rank 2 eps0=0: least eig*rms -5.417 (halves -6.012, -4.971)
+  (16, 16) rank 2 eps0=1e-07: least eig*rms -10.344 (halves -9.384, -11.420)
+  (16, 16) rank 8 eps0=0: least eig*rms +2.062 (halves +2.078, +1.992)
+  (16, 16) rank 8 eps0=1e-07: least eig*rms +1.945 (halves +1.896, +1.936)
+  (16, 16) rank 31 eps0=0: least eig*rms +2.529 (halves +2.476, +2.468)
+  (16, 16) rank 31 eps0=1e-07: least eig*rms +2.599 (halves +2.538, +2.520)
+(b) structured near-degenerate laws
+  16x16 identity line + 0.01 I: least eig*rms +2.641 (halves +2.545, +2.489); q'(1/4) = -4.335
+  16x16 identity line + 0.0001 I: least eig*rms +2.354 (halves +2.181, +2.324); q'(1/4) = -4.335
+  4x4 quaternion subspace + 0.1 I (kappa 11): least eig*rms +0.998 (halves +0.999, +0.941); q'(1/2) = -5.438
+  4x4 quaternion subspace + 0.01 I (kappa 101): least eig*rms -0.607 (halves -0.610, -0.630); q'(1/2) = -5.438
+  4x4 quaternion subspace + 0.001 I (kappa 1001): least eig*rms -3.440 (halves -3.459, -3.443); q'(1/2) = -5.438

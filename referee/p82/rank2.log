@@ -1,0 +1,11 @@
+rank-2 random F at (2, 2), eps=0: least eig*rms per trial [-1.997 -0.894  0.692  0.08 ]
+rank-2 random F at (4, 4), eps=0: least eig*rms per trial [-1.399 -0.672 -0.258 -7.228]
+rank-2 random F at (8, 8), eps=0: least eig*rms per trial [-4.288 -2.758 -2.642 -2.642]
+rank-2 random F at (16, 16), eps=0: least eig*rms per trial [ -4.353 -13.546  -4.119  -3.703]
+rank-1 direction A random at (2, 2): least eig of sym D Phi(A_hat) on A-perp [-1.85 -7.2  -0.06 -3.95 -0.48  0.04]
+rank-1 direction A random at (4, 4): least eig of sym D Phi(A_hat) on A-perp [-13.34  -1.65  -1.86 -13.87  -6.49  -3.9 ]
+rank-1 direction A random at (8, 8): least eig of sym D Phi(A_hat) on A-perp [ -13.1  -109.17   -3.89  -35.92  -26.97   -3.95]
+rank-1 direction A random at (16, 16): least eig of sym D Phi(A_hat) on A-perp [-145.06  -20.63  -29.18  -97.49  -31.6   -59.26]
+2x2 rank-2 + 0.01 I: <v, J v>*rms = +0.584 (limit +0.633); least eig +0.583
+2x2 rank-2 + 0.001 I: <v, J v>*rms = +0.581 (limit +0.630); least eig +0.580
+2x2 rank-2 + 0.0001 I: <v, J v>*rms = +0.693 (limit +0.630); least eig +0.654

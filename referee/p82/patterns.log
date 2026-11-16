@@ -1,0 +1,4 @@
+2x2: 4 patterns; least z = +2.7 (j*rms +0.538 +- 0.197) pattern [[0, 1], [1, 0]] random eps0=0.001
+2x3: 11 patterns; least z = +1.5 (j*rms +0.364 +- 0.236) pattern [[0, 0, 1], [0, 1, 0]] random eps0=0.0
+3x3: 24 patterns; least z = +2.5 (j*rms +0.710 +- 0.285) pattern [[0, 0, 0], [0, 0, 1], [0, 1, 0]] random eps0=0.0
+significantly negative (z < -5): 0
