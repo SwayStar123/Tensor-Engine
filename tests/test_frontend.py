@@ -22,7 +22,8 @@ from tensor_engine.exponents import mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
 from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, Assumptions, ExactRank,
-                                       bounded_data, bounded_input_range, positive_input_floor, subgaussian_input)
+                                       GradientScale, bounded_data, bounded_input_range, positive_input_floor,
+                                       subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -5161,16 +5162,24 @@ class Gated(nn.Module):
 def test_a_size_one_feature_axis_broadcasts_as_copies(spelling):
     """A per-token gate (a size-1 feature axis) times the hidden state is the product with its copies over the
     features (numpy broadcasting: `expand`, whose backward sums over the copies), however it is spelled; the gate's
-    map is then a readout of fan-in n (its coefficients the head's)."""
+    map is then a readout of fan-in n (its trained gradient and coefficients the head's). Its eps, sized at its
+    smaller gradient scale, is the head's times their init gradients' ratio: at init the gate's gradient comes
+    through the head's small init."""
     traced = trace(lambda w: Gated(w, spelling), lambda m: (torch.randn(2, 5, 16),), (32, 64), {"x": "BTF"})
     (expand,) = [op for op in traced.graph.ops if op.kind == "expand"]
     assert expand.inputs[0].dims == traced.graph.params["gate.weight"].out_dims
     assert expand.output.dims == traced.graph.params["fc.weight"].out_dims
     for optimizer in (ADAM, MUON):
-        rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
-        gate, head = (tuple(getattr(rules[p], f) for f in ("multiplier", "init_std", "lr", "eps", "weight_decay"))
+        d = derive_for(traced.graph, optimizer)
+        init = derive_for(traced.graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
+        rules = parameterize(d, optimizer)
+        gate, head = (tuple(getattr(rules[p], f) for f in ("multiplier", "init_std", "lr", "weight_decay"))
                       for p in ("gate.weight", "head.weight"))
         assert gate == head
+        assert d.params["gate.weight"].grad == d.params["head.weight"].grad
+        ratio = init.params["gate.weight"].grad - init.params["head.weight"].grad
+        assert ratio.value({"width": 64}) < 1
+        assert rules["gate.weight"].eps == rules["head.weight"].eps + ratio
 
 
 def test_linear_entry_tails():
