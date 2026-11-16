@@ -98,12 +98,13 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
 
+    from ..latent import ROUNDING
     # the values perfectly correlated along the summed axis at unequal mean squares (x_o = c_o v: per-stream scaled
-    # copies), to a composed correlation's rounding (1e-9, as `use_kernels._variance`)
+    # copies), to a composed correlation's rounding
     scale_of = np.sqrt(np.clip(np.diag(x2), 0.0, None))
     unit = x2 / np.where(np.outer(scale_of, scale_of) > 0, np.outer(scale_of, scale_of), 1.0)
-    scaled_copies = (over > 1 and bool(np.all(1.0 - np.abs(unit) <= 1e-9))
-                     and not np.allclose(scale_of, scale_of[0], rtol=1e-9, atol=0.0))
+    scaled_copies = (over > 1 and bool(np.all(1.0 - np.abs(unit) <= ROUNDING))
+                     and not np.allclose(scale_of, scale_of[0], rtol=ROUNDING, atol=0.0))
 
     def backward(g):
         if g.along is None:
