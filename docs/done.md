@@ -1,4 +1,7 @@
 # Done
+- **O6 batch 2 (2026-11-16).** 47 → 51 of 181: reshape split by the op's index map into bijections
+  (`reshape_forward`, exact), injective selections (`reshape_backward_scatter`) and repeat-capable selections
+  (`select_*`, under stated premises); k-ary `concat_forward` (Θ of the largest share); total `step_first_order_gain`.
 - **O6 batch 1: engine-read claims credited (2026-11-15).** 28 → 47 of 179: bounds declared where the Lean conclusion
   pins every reader's reading and each hypothesis is a construction fact; `linear_lookup`, `unit_rms_rescale`,
   `keymask_visible_counts` made total; `max_norm_step` gains its zero-padding converse; `rank_one_frobenius` →
