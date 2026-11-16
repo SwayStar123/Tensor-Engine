@@ -1,0 +1,5 @@
+1000x1000: Sample (SVD + tables) 8.09 s, one H_0 application 0.288 s
+(65) N=1000, t=200: 1.848e+15 flops; measured-time estimate 7.47e+04 s
+(44) e/M0=0.1: 109 steps (claim 109)
+(44) e/M0=0.01: 357 steps (claim 357)
+(44) e/M0=0.001: 1176 steps (claim 1176)

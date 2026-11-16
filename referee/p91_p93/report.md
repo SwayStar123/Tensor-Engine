@@ -8,7 +8,7 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 - **P91 settles target 1 in the negative, and it is right.** Independent-entry positivity is false: the 513×513 array (32)
   has j₁₁ = −0.00231 ± 0.00012 (Monte Carlo of the executed map, 19σ), against a prediction of −0.00236. The
   exact-integer certificate runs verbatim in 13 s. Separable (two-sided Kronecker) positivity is also false: the limit
-  j_∞ = −0.0855 checks, and the referee found SEPARABLE_TBD. The mechanism is new: concentrated "cross-star" arms put
+  j_∞ = −0.0855 checks, and the referee found a separable counterexample at engine size: a 1001×1001 array V = a cᵀ with condition number 37.6 on each side has j₀₀ = −0.112 ± 0.019 (two runs, N = 800, 5.9σ), against a d → ∞ limit of −0.152. The mechanism is new: concentrated "cross-star" arms put
   both normalised singular values where h(u) = √u q(√u) decreases. h′ < 0 on 11 intervals of t ∈ (0, 1], the first
   being [0.00621, 0.00801].
 - **P92 is correct where it claims proof. It refutes the k₀/k₁ question only in the open-set sense.** Referee numerics
@@ -33,7 +33,7 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 | (15)–(17): the 2×2 reduction Q(H_d/r)₀₀ = Ψ(X) | proved | CORRECT | Matches the executed iteration to 10⁻¹⁰ at x ∈ {−0.03, 0, 0.02}. |
 | (18): q + tq′ < −1/20 on [0.00688, 0.00726], with its interval table | proved | CORRECT | The maximum on a 4·10⁵ grid is −0.160. The exact endpoint images lie inside the table. |
 | (19)–(23): j_∞ < −1/64 at κ = 1/20000 | proved | CORRECT | Quadrature gives j_∞ = −0.08549. 5003·48 < 2²⁵. |
-| (24)–(31): finite-d error < 1/1024 at d = 10⁶⁴, so −250 < j₀₀ < −1/100 | proved | CORRECT | Steps re-derived: Δ_d is independent of X; E‖B‖_op is bounded via tr(ZZᵀ)². The bound L·√(2/πκ)·10d^{−1/4} ≈ 3.9·10⁻⁵ is within the claimed 2·10⁻⁴. A direct simulation is infeasible at d = 10⁶⁴; see SEPARABLE_TBD for a finite-size version. |
+| (24)–(31): finite-d error < 1/1024 at d = 10⁶⁴, so −250 < j₀₀ < −1/100 | proved | CORRECT | Steps re-derived: Δ_d is independent of X; E‖B‖_op is bounded via tr(ZZᵀ)². The bound L·√(2/πκ)·10d^{−1/4} ≈ 3.9·10⁻⁵ is within the claimed 2·10⁻⁴. A direct simulation is infeasible at d = 10⁶⁴; the referee's d = 1000 version (below) is negative at 5.9σ. |
 | (34): missing-corner derivative (A q(A/R) − B q(B/R))/(A² − B²) | proved | CORRECT | Finite differences of the executed map agree to 10⁻⁸ for arm lengths 3, 6 and 20. |
 | (35)–(41): T ~ Beta(256,256), R² ~ χ²₁₀₂₄; certificate −0.075529 < E F(T) < −0.075528 | proved (exact integers) | CORRECT | The verbatim script's asserts hold, giving floor(10¹²·E F) = −75528783639 (`cert_p91.log`, 13 s). Quadrature gives −0.0755287836. E 1/R = 0.031273 ∈ [1/32, 1/√1022]. |
 | (32)–(33), (42): 513×513 array, −0.003 < j₁₁ < −0.002 | proved | CORRECT | Monte Carlo of the executed map gives −0.002314 ± 0.000121 (N = 1000, `p91_c.log`). Cδ√262145/1022 = 8.9·10⁻⁵ < 1/5000. |
@@ -50,7 +50,7 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 **Referee additions.**
 - h′(u) < 0, that is q(t) + tq′(t) < 0, on 11 disjoint t-intervals in (0, 1]. They start at 0.00621, 0.0157, 0.0368 and 0.0739, and include t = 1/√2.
 - The separable limit j_∞(κ), with arms of total 1, is negative on three windows of κ ∈ [10⁻³, 10³] (241-point grid): 1/κ ∈ [500, 714], [119, 179] and [22.4, 28.2]. The last is the most negative at κ ≥ 0.01: −0.152 at 1/κ = 26.6. It is also negative at P91's 1/κ = 20000.
-- SEPARABLE_TBD
+- **A finite-size separable counterexample** (`check_p91_separable.py`, `p91_sep*.log`). P91's family (12) with κ = 0.0376 and d = 1000: a_0 = κ, a_i = 1/d; c_0 = 1, c_j = 1/(κd). Row and column condition numbers are 37.6. Pathwise Monte Carlo of the executed map gives j₀₀ = −0.154 ± 0.036 (N = 200) and −0.097 ± 0.022 (N = 600, independent seed); combined −0.112 ± 0.019, √S·j₀₀ ≈ −0.6. Equivalently, Σ = A ⊗ C with diagonal A, C of condition number 37.6 each: the K-FAC form, at moderate conditioning.
 
 ## P92 — near-low-rank laws and damping
 
@@ -71,7 +71,7 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 | (7.6): scalar integral; (7.9) ∫f₈₄₅ ∈ [0.0022107, 0.0022322], ∫f₈₄₆ ∈ [−0.0016449, −0.0016235] | proved | CORRECT | The adaptive 1-D quadrature gives +0.0022214305 and −0.0016341827. The crossing is at κ* = 845.5762. A 2-D grid needs 800 θ-panels to agree. |
 | (7.7)–(7.8): degree-3131 polynomial N(√κ) classification | proved | UNVERIFIED | Not implemented. Its root 845.576 is consistent with the quadrature. |
 | ε₀ = 0.5 crossing ≈ 19.65 | numerical | CORRECT | 19.653. |
-| (8.1)–(8.2): Λ(ε₀) negative at 1/2, 50, 60 and positive at 1, with stated enclosures | proved | LAMBDA_TBD | |
+| (8.1)–(8.2): Λ(ε₀) negative at 1/2, 50, 60 and positive at 1, with stated enclosures | proved | CORRECT | Quadrature: Λ(½) = −0.7710077875, Λ(1) = +0.4649348345, Λ(50) = −0.0068735732, Λ(60) = −0.0138019480, each inside its enclosure. On (0, 1000] Λ changes sign 7 times: at 0.011, 0.209, 0.711, 2.357, 10.72, 48.29 and 66.71. It is negative first and positive beyond 66.71, so for this law the sign settles only at ε₀ ≈ 66.7. |
 | ε*_{m,n} > 60 (8.4); > 110 with dimensions unrestricted (§13.2) | proved | CORRECT | g₁₁₀(1) = −0.038440 exactly, inside (−0.039, −0.038). Λ(60) < 0 as above. |
 | (9.1)–(9.8): \|q′ − A\| ≤ AK₀t², universal ε₀ ≥ 301, any centred law | proved | CORRECT | K₀ exact. max (A − q′)/(At²) = 89994.4 = K₀ is attained as t → 0, so the constant is sharp. 301⁴ − 90000·302² = 181201. |
 | (9.9): 0.00411135155 < t* < …156 | proved | CORRECT | Exact sign change of q′ across the endpoints. |
@@ -99,7 +99,11 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 | Thm 15, (56): positive row family | proved | CORRECT | 0.682 against the bound 0.665 (rms units, k = 31). |
 | §9.3: rank-31 indefinite at any ε > 0 | proved | CORRECT, but effective rank 2 | The 29 extra directions have amplitude 10⁻¹⁰. It is not evidence about rank-31 laws with a spread spectrum. |
 | Thm 17 (61) | proved | CORRECT | Positive only for ε₀ ≳ H₂/a⁵ ≈ 10⁴, weaker than P92's 301. |
-| "computable with O(k) SVDs …; N = 1000, t = 200 at 1000×1000 costs 1.848·10¹⁵ flops" | proved arithmetic | WRONG as a certificate budget; GAP for the ask | Run end to end at 64×64 with N = 1000 (`p93_cert64.log`): every case is INCONCLUSIVE. δ·rms = 262, 240, 415 and 294; the margins are +3.98, +0.68, −9.64 and −4.83. N needed for ρ ≤ margin/2: 6.0·10⁷ (Gaussian k = 31, v_det), 8.0·10⁷ (pilot), 4.6·10⁶ (oracle variance); 1.7·10⁹ for the row family. Lanczos steps (44): 625–1630, not 200, each costing N applications. The negative witness never fires on the counterexamples (+490, +348). 256×256: CERT256_TBD. Cost at 1000×1000: COST_TBD. |
+| "computable with O(k) SVDs …; N = 1000, t = 200 at 1000×1000 costs 1.848·10¹⁵ flops" | proved arithmetic | WRONG as a certificate budget; GAP for the ask | Run end to end at 64×64 with N = 1000 (`p93_cert64.log`): every case is INCONCLUSIVE. δ·rms = 262, 240, 415 and 294; the margins are +3.98, +0.68, −9.64 and −4.83. N needed for ρ ≤ margin/2: 6.0·10⁷ (Gaussian k = 31, v_det), 8.0·10⁷ (pilot), 4.6·10⁶ (oracle variance); 1.7·10⁹ for the row family. Lanczos steps (44): 625–1630, not 200, each costing N applications. The negative witness never fires on the counterexamples (+490, +348). At 256×256 (`p93_cert256_*.log`) all cases are again INCONCLUSIVE:
+  - Gaussian k = 31, N = 150: estimate +6.73, δ·rms = 857, N needed 2.1·10⁷ (v_det) or 2.0·10⁶ (oracle), 695 Lanczos steps.
+  - rank-2, N = 100: estimate −9.638, δ·rms = 1890; the witness does not fire.
+  - quaternion, N = 100: estimate −5.04, δ·rms = 1340; the witness does not fire.
+  At 1000×1000 (`p93_cost.log`, 4 cores, contended): one SVD with its tables takes 8.1 s and one application 0.29 s (≈ 28 GFLOP/s). The answer's own N = 1000, t = 200 is 7.5·10⁴ s, about 21 h. A budget that would certify (N ~ 10⁷, t ~ 700) is ~10⁹ s. |
 
 **Failing step and correction.**
 - **The step that fails:** "N = 1000, t = 200" and "it retains the averaging, so it is not vacuous". It stays vacuous because the range and variance enter at the worst-case scale L·c_{k,1}/σ ≈ 10³/rms. The averaging keeps the *mean* positive; the Bernstein radius ρ still sees the per-sample spread, which q′(0) = 485 on near-null singular modes drives.
@@ -109,7 +113,7 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 
 1. **The Kronecker premise is false, not merely unproved.** Both independent-entry and two-sided Kronecker laws can have j < 0.
    - Rigorous instances: P91's 513×513 array and its separable array.
-   - By bi-orthogonal equivariance, Σ = A ⊗ C reduces to V = a cᵀ, so the K-FAC form E[δδᵀ] ⊗ E[xxᵀ] is covered by the separable counterexample. SEPARABLE_TBD (finite size).
+   - By bi-orthogonal equivariance, Σ = A ⊗ C reduces to V = a cᵀ, so the K-FAC form E[δδᵀ] ⊗ E[xxᵀ] is covered by the separable counterexample, and at moderate conditioning: 37.6 per side at 1001×1001 gives j₀₀ = −0.112 ± 0.019.
    - Remove "Kronecker ⇒ J ≻ 0" from `QUINTIC_MONOTONICITY`.
    - Derivable rules: vectors, any Σ and any ε (P92 §13.1, P82 (2.1)); one-sided Kronecker, any ε (P91 (54)); iid (55); ε₀ ≥ 301 for any law (P92 (9.8)), irrelevant at ε₀ ~ 10⁻⁷.
    - Everything else is a stated premise that must be checked per layer.
@@ -125,8 +129,8 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
    - **Spectrum.** Lanczos (~60–120 steps, full reorthogonalisation) on the averaged operator for λ_min and its vector.
    - **Error.** Split halves or batch means, and label the result **numerical**.
    - **No P93 certificate.** It cannot conclude at any affordable N (table above).
-   - **Cost per check.** N SVDs plus N·(k + t) applications of 8n³ flops. At 1000×1000: COST_TBD per sample and per application. With N ≈ 64–128 and t ≈ 60, that is about COSTCHECK_TBD.
-   - **Damping.** Flag ε₀ ∈ [0.1, 2] and ε₀ ∈ [~10, 301]. On the rank-2 limit the sign changes at LAMBDA_CHANGES_TBD, so damping is not monotone anywhere below 301.
+   - **Cost per check.** N SVDs plus N·(k + t) applications of 8n³ flops. At 1000×1000: 8.1 s per sample and 0.29 s per application on 4 CPU cores. With N = 64 and t = 60, that is 64·8.1 + 64·91·0.29 ≈ 2.2·10³ s on CPU (37 min); a GPU makes it minutes. The Lanczos phase dominates, at N applications per step. Run it once per layer shape and damping, not per step.
+   - **Damping.** The rank-2 limit has negative windows at ε₀ ∈ (0, 0.011), (0.21, 0.71), (2.36, 10.7) and (48.3, 66.7). Read J at the executed ε and never extrapolate in ε₀ below 301. The engine's ε₀ ~ 10⁻⁷ sits in the first window, which is effectively ε = 0.
 4. **The negative-direction test is the useful output.** In all three counterexamples the non-certified λ_min was robustly negative across halves: −9.64, −4.83, and the 513×513 array. Report the witness direction.
 
 ## Lean candidates tied to the engine
@@ -139,4 +143,68 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 
 ## Follow-up prompts for gpt-6-pro (new chats, in dependency order, no overlap)
 
-FOLLOWUPS_TBD
+Common block for every prompt below (paste it at the top):
+
+> **Setting.** p(t) = 3.4445t − 4.7750t³ + 2.0315t⁵ (exact decimals), q = p∘p∘p∘p∘p. For G ∈ ℝ^{m×n} with thin SVD
+> U diag(s) Vᵀ and ε ≥ 0, Φ(G) = U diag(q(s_i/(‖G‖_F+ε))) Vᵀ. For G ~ N(0, Σ), J_Σ = d/dμ E Φ(μ+G)|₀; "positive" means
+> sym J ≻ 0. Facts: q > 0 on (0,1], q(t) ≥ (17/25)t on [0,1], q′(0) = a⁵ ≈ 484.9 = max|q′| on [−1,1]; q′ first
+> vanishes at t* ≈ 0.0041114; h(u) = √u·q(√u) has h′ < 0 on 11 t-intervals of (0,1] (the first [0.00621, 0.00801];
+> also at t = 1/√2: h′(1/2) ≈ −0.15667). J = E DΦ(G) for ε > 0 or rank Σ ≥ 2. Give complete proofs; label every
+> claim proved / heuristic / numerical with explicit constants; if a target is false, give a counterexample with
+> rigorous enclosures and the strongest true replacement. Results will be formalised in Lean 4 + Mathlib.
+
+**Q1 — two-sided Kronecker with bounded condition numbers.**
+- Known (proved): for independent entries G_ij ~ N(0, V_ij), the diagonal susceptibility j_ij can be negative, even for
+  separable V = a cᵀ. The separable counterexample has row and column variance ratios ~10⁶⁴·κ: a corner of variance κ,
+  two arms of total variance 1 each, and a bulk of total 1/κ that dilutes the Frobenius norm, so that both arm singular
+  values land where h′ < 0. Positivity is proved for one-sided V_ij = a_i (bound (17/25)/(η + √(1+2a_i/S)), η = ε/√S)
+  and for iid entries. Referee numerics: the same family at d = 1000 with κ = 0.0376 (condition number 37.6 per side) is negative: j₀₀ = −0.112 ± 0.019, so any such K is below 37.6.
+- Ask:
+  1. Is there K > 1 such that V = a cᵀ with max a/min a ≤ K and max c/min c ≤ K gives j_ij > 0 for all m, n and ε ≥ 0?
+     Find the largest such K, or an explicit K with a proof, plus a lower bound on √S·j_ij.
+  2. Otherwise, give the sharp condition in terms of the two spectra (for example a "no dilution" condition bounding
+     the share of S outside the top block), and the counterexample showing it is sharp.
+  3. Give the same for Σ = A ⊗ C with A, C positive definite (this reduces to separable V by bi-orthogonal equivariance).
+
+**Q2 — the rank threshold for Gaussian factors.**
+- Law: Σ = FFᵀ, where F ∈ ℝ^{mn×k} has iid N(0,1) entries. Hence, for every unit w, Fw is an m×n matrix with iid N(0,1)
+  entries, and J₀ = E[χ_k⁻¹]·E_{w∈S^{k−1}}[DΦ₀(Fw)]. (Proved: J₀ is the δ → 0 limit of J at FFᵀ + δI, and both signs
+  occur on open sets of F for every k ≥ 2.)
+- Numerics, 5–8 draws per cell, at 4×4, 8×8, 6×10, 16×16 and 4×32: k = 2 is indefinite in 34/34 draws (λ_min·rms −0.05
+  to −11.6); k = 3 in 13/34; k = 4, 6, 8, 16 and 31 are positive in 154/154 (λ_min·rms ≥ +0.17, growing with k to
+  ≈ 1.5–2.4 at k = 31).
+- Ask:
+  1. Prove that for k = 2, P(sym J₀ indefinite) → 1 as min(m,n) → ∞ with m/n fixed, or for all m, n ≥ 2 with an
+     explicit probability bound.
+  2. Prove that for k ≥ 4 (or the smallest k you can reach), P(sym J₀ ≻ 0) → 1, with an explicit margin.
+  3. Explain k = 3, and give the limiting λ_min/‖F‖_F as min(m,n) → ∞ for each fixed k (a free-probability /
+     Marchenko–Pastur computation over the ray family is a natural route).
+  4. Say which deterministic property of F (beyond rank) the proof uses, so that it can be checked on a sampled F.
+
+**Q3 — a one-sided certificate that is feasible at d = 10⁶.**
+- Known (proved): with H(w) = e_{k,1}·sym DΦ₀(Fw) (bounded by B = 1024·e_{k,1}/σ_min(F)), matrix Bernstein plus a
+  Schur complement and randomized Lanczos gives a valid lower bound on λ_min(E H). Implemented at m = n = 64, k = 31,
+  with F Gaussian, the true λ_min·rms is +3.98. The certified error at N = 1000 is ρ·rms ≈ 260, so N ≈ 6·10⁷ is
+  needed, and 625 Lanczos steps of N operator applications each. Even the true E‖H − cI‖² needs N ≈ 5·10⁶. The spread
+  comes from single-sample eigenvalues up to a⁵·e_{k,1}/‖Fw‖ ≈ 500/rms on singular modes near 0, which are
+  *positive*. The negative single-sample eigenvalues come from q′ < 0.
+- Ask:
+  1. Build a certificate for λ_min(E H) > 0 that uses only *lower* operator bounds. For example, the spectral
+     truncation H ⪰ min(H, cI) drops the large positive tail; then concentrate with intrinsic-dimension or empirical
+     Bernstein.
+  2. Give explicit bias, variance and sample counts N(margin, m, n, k, η) and the Lanczos/Krylov cost, with the
+     failure probability.
+  3. Target: N ≲ 10³ and ≲ 10⁵ applications of the one-SVD operator at m = n = 1000, k = 31, for a margin of
+     ≈ 1/rms. If that is impossible, prove a lower bound on N for any estimator based on i.i.d. ray samples.
+
+**Q4 — the sign of the damped rank-two limit.**
+- Law: Σ = ½P_S in ℝ^{2×2}, S = traceless symmetric matrices, ε = ε₀. The transverse eigenvalue is
+  Λ(ε₀) = √2 ∫₀^∞ r e^{−r²/2}/(r + √2ε₀) · q′(r/(√2(r + √2ε₀))) dr; the longitudinal one is positive.
+- Numerics: Λ changes sign at ε₀ ≈ 0.011, 0.209, 0.711, 2.357, 10.72, 48.29 and 66.71 (negative first, positive
+  beyond 66.71 up to 1000). Proved: Λ(60) < 0; universal positivity holds for ε₀ ≥ 301 for any law.
+- Ask:
+  1. Prove the sign changes are tied to the sign windows of q′ under the map ε₀ ↦ t ≈ 1/(√2(1 + √2ε₀·c)); give the
+     exact count and certified locations.
+  2. Find the sharp ε* for 2×2 Gaussian laws: is it attained by this law at ≈ 66.71?
+  3. Give the dimension-uniform ε* (known: 110 < ε* ≤ 301), or improve both bounds.
+

@@ -1,0 +1,18 @@
+rank-2 (Thm 14) at 256x256 (d=65536), N=100: sigma_min(F)=1, rms=1.41
+  estimate lambda_min(sym J)*rms = -9.638;  lambda_min(A_hat)*rms = +1.200
+  B_ray*rms = 1.81e+03 (observed max ||Y|| * rms = 859)
+               v_det=B^2: v*rms^2=3.29e+06; delta=rho at N: 1.61e+03 (rms units); N for rho <= margin/2: inf
+            v_pilot (37): v*rms^2=4.88e+06; delta=rho at N: 1.89e+03 (rms units); N for rho <= margin/2: inf
+    E||Y-cI||^2 (oracle): v*rms^2=1.89e+05; delta=rho at N: 621 (rms units); N for rho <= margin/2: inf
+  certificate at this N: A_delta > 0? False  -> INCONCLUSIVE
+  negative witness <h,M h>+delta = +1.88e+03 (fires iff < 0)
+  (354 s)
+quaternion k=4 at 256x256 (d=65536), N=100: sigma_min(F)=1, rms=2
+  estimate lambda_min(sym J)*rms = -5.036;  lambda_min(A_hat)*rms = +1.353
+  B_ray*rms = 1.28e+03 (observed max ||Y|| * rms = 608)
+               v_det=B^2: v*rms^2=1.65e+06; delta=rho at N: 1.14e+03 (rms units); N for rho <= margin/2: inf
+            v_pilot (37): v*rms^2=2.44e+06; delta=rho at N: 1.34e+03 (rms units); N for rho <= margin/2: inf
+    E||Y-cI||^2 (oracle): v*rms^2=9.44e+04; delta=rho at N: 439 (rms units); N for rho <= margin/2: inf
+  certificate at this N: A_delta > 0? False  -> INCONCLUSIVE
+  negative witness <h,M h>+delta = +1.33e+03 (fires iff < 0)
+  (346 s)

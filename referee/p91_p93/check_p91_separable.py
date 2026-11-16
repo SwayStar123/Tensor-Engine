@@ -9,7 +9,7 @@ from ns import phi
 from check_p91 import corner_fd
 
 kap = 0.0376
-rng = np.random.default_rng(912)
+rng = np.random.default_rng(int(sys.argv[3]) if len(sys.argv) > 3 else 912)
 for d in map(int, sys.argv[1].split(",")):
     N = int(sys.argv[2])
     a = np.r_[kap, np.full(d, 1 / d)]
