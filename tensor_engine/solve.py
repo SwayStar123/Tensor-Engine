@@ -6277,7 +6277,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "these writes, which differ across blocks only through a per-layer fixed buffer "
                              "(`GraphModel.fixed_buffer`) the graph does not hold, so the buffers' part is read as a "
                              "CLT sum (sqrt L; what is identical in every block whatever they hold adds coherently); "
-                             "if their values coincide it adds coherently (L) and this reading under-estimates it"))
+                             "if their values coincide it adds coherently (L) and this reading under-estimates it",
+                             consequence=("residual_forward", "residual_depth_bound")))
     unproved = [f"{name} ({why})" for name, why in roles.unproved_writes(graph).items()
                 if name not in (a.depth_tied or ())]
     if unproved:
