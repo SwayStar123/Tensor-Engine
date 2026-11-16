@@ -6,26 +6,29 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-15 — mHC's gated norms derive conditioned on the gates' latent
 
 Todo O2(a), the route of the entry below. A norm whose statistic carries per-use factors is read conditioned on their
-fixed-size Gaussian sources (`latent`): each composition sets the gate pre-activations to one scrambled-Sobol draw,
-executes the ops on values (sigmoid, Sinkhorn, zero-init bias: `run` and its Jacobian) and composes the rest by the
-rules; gradient laws are mixed over the draws. Error: one standard error across 8 scramblings, points doubled 32 to
-256, refused above 3%.
-- `multi_stream` (blocks=2) and `hyper` derive under Adam and SGD, every gain within budget at 48 seeds (worst Adam
-  ratio S_res1 1.19, SGD W_head_pre 0.73 at relative SE 0.17); largest quadrature SE 2.2% (Adam), 2.8% (SGD).
-- Sharpened sigmoid gates (pre-activation x4): W_post 0.96 (SGD) / 1.00 (Adam) of measured, against 0.60 / 0.79 at mean.
+fixed-size Gaussian sources upstream of it (`latent`): each composition sets the gate pre-activations to one
+scrambled-Sobol draw, executes the ops on values (sigmoid, Sinkhorn, zero-init bias: `run` and its Jacobian) and
+composes the rest by the rules. A source is a part every use shares (its input's across-sequence use correlation) plus
+a per-use part; draws come in groups of 8 per-use draws sharing one common draw, 8 to 64 groups per scrambling. Per
+group a row's S = K m + (K_eff - K) a^2 (a^2 the unbiased amplitude product of distinct draws, each draw's K_eff
+weighted by its energy), E sqrt(S) Gamma-matched as the at-mean rule matches K_eff uses and jackknifed; identical
+draws reproduce the at-mean rule exactly. Error: a standard-error estimate over 8 scramblings drawn fresh after the
+doubling stopped (pilot target 0.7 of 3%), refused above 3% or NaN; not a bound.
+- `multi_stream` (blocks=2) and `hyper` derive under Adam and SGD, every gain within budget at 48 seeds.
+- Sharpened sigmoid gates (pre-activation x4): within budget, against 0.60 (SGD) / 0.79 (Adam) at mean.
 - First pass gave W_res1 0.66: a cotangent's diagonal spread was counted again at each executed op. Carried once, 1.08.
-- Found on the way: a mix's weights read a radial share lost along a shifted read as their own (`Stat.oblique`):
-  W_pre 2.5x (SGD) on sigmoid copies shifted by -0.5 (Adam 1.15x once the shared part is read). Now refused.
+- Gates reading norm(embedding + 3) share the weight draw on the shift's direction at every use (use correlation
+  0.90): read as independent draws, Adam's W_post was 1.32x of measured; two-level Gamma match 1.18x at 1024 seeds;
+  the grouped reading above 1.004x (S_post 1.005x; relative SE 1.1%).
+- The `Stat.oblique` guard has no executed negative control: with it off, W_pre on sigmoid copies shifted by -0.5 is
+  0.97x (SGD, 192 seeds, SE 35%) and 1.06x (Adam, 384 seeds, SE 6.5%) of measured; the 2.5x reported earlier was 48
+  heavy-tailed seeds (0.29 ± 0.08). The refusal stays (its share is not derived), conservative.
 - Still refused: factors that can cancel (`Primitive.noncancelling`: tanh, relu, linear or shifted gates, kv copies), a
-  conservative guard on the conditioned statistic's inverse moments. `parallel_block` refuses there; with the guard off
-  its contract refuses (attention on value-conditioned copied keys is not composed).
+  conservative guard on the conditioned statistic's inverse moments; executed values whose fluctuations' use
+  correlations differ. `parallel_block` refuses at the guard; with it off its contract refuses.
+- Vocab 2: `multi_stream` derives but every weight misses (W_res1 2.0x), before and after these changes.
 - ln_f's gain is the same with or without the latent (0.88 Adam, 0.73 SGD): its miss is not a gate effect.
 - RQMC converges at about the Monte Carlo rate over 52 coordinates (multi_stream SGD W_res1: per-draw CV 1.27).
-- Review break-it: gates reading norm(embedding + 3) share the weight draw on the shift's direction at every use (use
-  correlation 0.90); read as independent draws, Adam's W_post was 1.32x of measured (1.36x at 192 seeds). A source is
-  now a shared part (the input's across-sequence use correlation) plus a per-use part, draws come in pairs sharing it,
-  and each row's per-use energy is Gamma-matched at two levels (the shared part's variance from the pairs): 1.14x at
-  48 seeds, inside budget but over by the two-level Gamma match (a fully shared two-point scale: 3.4%, unit test).
 
 ## 2026-11-15 — mHC's gated norms need a joint law, not the gate law
 
