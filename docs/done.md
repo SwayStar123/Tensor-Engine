@@ -4,8 +4,8 @@
   rounding of exact zeros removed, minimised reproducers and a CLI (`python -m experiments.fuzz.understate`). Seven
   historical under-statements are controls with positional patterns (`controls.py`); standing gates keyed by tensor
   name. Plants detected on the ops seeds whose derivation they change (`python -m experiments.fuzz.controls`):
-  copy_axis_clt 7 / 10 (seeds 0-299), broadcast_bias 4 / 7, fixed_norm_of_copies 1 / 1, data_mean_clt 5 / 5 (0-2299);
-  contract_of_copies changes none. The calibration split is a stable hash, stratified by axes (gate band 0.23).
+  copy_axis_clt 7 / 10 in seeds 0-299; in 0-2299 broadcast_bias 4 / 7, fixed_norm_of_copies 1 / 1, data_mean_clt
+  5 / 5, and contract_of_copies changes none. The calibration split is a stable hash, stratified by axes (gate band 0.23).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
