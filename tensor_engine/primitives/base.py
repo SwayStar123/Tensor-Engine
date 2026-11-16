@@ -564,9 +564,10 @@ class Primitive:
         return ()
 
     def channel_law(self, op: Op, inner):
-        """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None: not derived. Default: a
-        value-preserving input 0's."""
-        return inner() if self.value_preserving_inputs(op) == (0,) else None
+        """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
+        passing ``inner()`` claims the output is that input's entries at every instance of the op (a stream start is
+        its input only at its first layer)."""
+        return None
 
     def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
         """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at

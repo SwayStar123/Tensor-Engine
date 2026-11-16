@@ -83,19 +83,18 @@ def biased_bottleneck() -> Graph:
     return g
 
 
-def test_a_gate_reading_a_residual_stream_reads_the_streams_block_writes():
-    """FAILS at 32b472805. `Stream` is value-preserving, so `Primitive.channel_law`'s default passes the stream's input
-    law: the decay at layer 1 is read as a map of the isotropic dense x (fan-in `wide`, a concentrating chi^2), though
-    the executed stream there is x + W_u r with a rank-2 write, whose channels spread as chi^2_2 / 2. The law is
-    derived and nothing is stated (the removed per-channel decay statement no longer covers it); the executed energy
-    is ~3% (13 bands) below the derived one. Layer 0 (the stream is x) is the control and holds."""
+def test_a_gate_reading_a_residual_stream_states_its_pooled_energy():
+    """A stream start is its input only at its first layer: at layer 1 the executed stream is x + W_u r, a rank-2 write
+    whose channels spread as chi^2_2 / 2, so no rule passes the dense x's law through it (`Primitive.channel_law`'s
+    default) and `pooled gate energy` is stated. Load-bearing: the executed energy at layer 1 is ~3% (10 bands) below
+    the pooled reading; layer 0 (the stream is x) holds it."""
     g = stream_graph()
-    assert POOLED_GATE_ENERGY not in _stated(g) and None not in gate_laws(g.tensors["o"].producer).values()
+    assert POOLED_GATE_ENERGY in _stated(g) and gate_laws(g.tensors["o"].producer)["decay"] is None
     scales = {"x": 1.0, "r": 4.0}
-    derived, _, mean, band = _scan(g, BASE, scales, 64, depth={"stream": 2}, layer=0)
-    assert abs(mean - derived) < band, ("layer 0 control", mean, derived, band)
-    derived, _, mean, band = _scan(g, BASE, scales, 64, depth={"stream": 2}, layer=1)
-    assert abs(mean - derived) < band, (mean, derived, band)
+    _, pooled, mean, band = _scan(g, BASE, scales, 64, depth={"stream": 2}, layer=0)
+    assert abs(mean - pooled) < band, ("layer 0 control", mean, pooled, band)
+    _, pooled, mean, band = _scan(g, BASE, scales, 64, depth={"stream": 2}, layer=1)
+    assert abs(mean - pooled) > band, (mean, pooled, band)
 
 
 def test_the_pooled_reading_misses_just_outside_the_guard():
