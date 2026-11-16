@@ -134,40 +134,45 @@ MLP_INIT_BACKWARD = Claim(
 
 RESIDUAL_DEPTH_BOUND = Claim(
     name="residual_depth_bound",
-    bounds=Bounds.LOWER,
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (residual: the constraint require_le(gap, ONE) with gap read from this claim, i.e. the "
              "branches summed over depth stay within the stream's scale)"),
     statement=("CompleteP's depth-scaled residual stack at init as executed (`Ops.residualStack` with factor "
-               "c L^-alpha, L >= 1 blocks), branches b_l independent, mean zero, second moment s^2, start x0 fixed: "
-               "E[out^2] = x0^2 + L^(1 - 2 alpha) c^2 s^2 exactly (`residual_forward` with a = c L^-alpha). Hence "
-               "for alpha >= 1/2 it is <= x0^2 + c^2 s^2 for every L (bounded uniformly in depth), and for "
-               "alpha < 1/2 and c s != 0 the second moment of the stack itself diverges: for every M there is L0 "
+               "c L^-alpha, L >= 1 blocks), branches b_l pairwise uncorrelated, mean zero, slo^2 <= E[b_l^2] <= "
+               "shi^2, start x0 fixed: x0^2 + L^(1 - 2 alpha) c^2 slo^2 <= E[out^2] <= x0^2 + L^(1 - 2 alpha) c^2 "
+               "shi^2 (`residual_forward` with a = c L^-alpha). Hence "
+               "for alpha >= 1/2 it is <= x0^2 + c^2 shi^2 for every L (bounded uniformly in depth), and for "
+               "alpha < 1/2 and c slo != 0 the second moment of the stack itself diverges: for every M there is L0 "
                "such that E[out^2] > M for every L >= L0 and every probability space and branches meeting the "
                "hypotheses. "
                "The reading is the gap of the rule's constraint: (branches' share of the second moment)^(1/2) has "
-               "exponent factor + depth/2 + branch - stream, and the stream is not dominated by the branches iff "
-               "this is <= 0 (with factor = -alpha depth, stream = branch = 0: alpha >= 1/2). Same independence "
-               "hypothesis as `residual_forward` (exact for independent branches; the realistic branch that reads "
-               "the stream is `residual_stream_filtration`)."),
+               "exponent factor + depth/2 + branch - stream, two-sided with slo, shi = Theta(N^branch) (every "
+               "block's write at the template's one scale), and the stream is not dominated by the branches iff "
+               "this is <= 0 (with factor = -alpha depth, stream = branch = 0: alpha >= 1/2). The uncorrelated "
+               "mean-zero branches are `roles.mean_zero_writes` (each write odd in its block's own symmetric draw), "
+               "else stated (`writes mean zero over depth`); a write's part identical in every block is read "
+               "coherently beside it (`solve._write_means`)."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
 (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (L : ℕ) (c α x0 s : ℝ) (b : Fin L → Ω → ℝ),
+    (L : ℕ) (c α x0 slo shi : ℝ) (b : Fin L → Ω → ℝ),
     (∀ l, MemLp (b l) 2) →
-    iIndepFun b →
+    (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
     (∀ l, ∫ ω, b l ω = 0) →
-    (∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) →
+    (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ shi ^ 2) →
     1 ≤ L →
-    ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
-        = x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) ∧
+    x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * slo ^ 2)
+        ≤ ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ∧
+      ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
+        ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * shi ^ 2) ∧
       (1 / 2 ≤ α →
-        ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * s ^ 2)) ∧
-  ∀ (c α x0 s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ,
+        ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
+  ∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
     ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (b : Fin L → Ω → ℝ),
       (∀ l, MemLp (b l) 2) →
-      iIndepFun b →
+      (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
       (∀ l, ∫ ω, b l ω = 0) →
-      (∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) →
+      (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2) →
       L0 ≤ L →
       M < ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
 """,

@@ -6286,7 +6286,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "over depth (L, an upper bound); any other "
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
-                             "across blocks would add coherently"))
+                             "across blocks would add coherently",
+                             consequence=("residual_forward", "residual_depth_bound")))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
