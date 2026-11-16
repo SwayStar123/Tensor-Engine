@@ -319,7 +319,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     guard takes any omitted source for a joint flip). xfail regressions in `tests/test_lineage.py`.
   - A read through a fixed number of width sums (`lineage.diluted`) is still a same-coordinate meeting for
     `correlated_operands`: `first · k` of a query read from an attention over k refuses its first-step constant
-    (correlation O(n^-1/2)); the dilution itself rests on non-saturating functions of the sums.
+    (correlation O(n^-1/2)). The dilution's non-saturating premise is stated (`DILUTED_READS`), not derived: the
+    primitives' `lipschitz` bounds are absolute, the premise needs relative ones.
   - A partly coherent contract (`coherent_size < over`) has no AbsInt obligation: `Pre.contractCoherent` requires
     `coherentSizeOf = over`, so its forward is checked by the rule model only.
   - O16 rope break-it (pre-existing): a sum over the rotary axis itself reads coherent (+1 vs +0.49: each entry is

@@ -1,4 +1,7 @@
 # Done
+- **Diluted reads stated; coherent size reads no layout (O16 fix, 2026-11-15).** A dim read CLT only through a
+  diluted read states its non-saturating premise (`DILUTED_READS`); `rules.coherent_size` reads only the validated
+  names (`solve._check_coherent_tensors` checks them against `rules.summed_dims`), no attribute the protocol omits.
 - **Per-dim product test (O16 review, 2026-11-15).** A contract's or mix's dim reads CLT only under a source no two
   terms differing along it share (`provenance.product_coherence`): repeats of a growing frame, read-once biases'
   joint flips and mixes of shared sources no longer under-state; supplied `init_coherent` dims are checked.

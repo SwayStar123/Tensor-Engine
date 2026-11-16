@@ -108,10 +108,10 @@ from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
-from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
-                         broadcast_parameter_means, coherent_averages, copy_common, correlated_operands,
-                         damp_propagation, derive_propagation, extrapolate_propagation, grows, init_coherence,
-                         nonlinear_gradients, score_readers, stated_for, along_axis)
+from .provenance import (COHERENT_AVERAGE, DILUTED_READS, across_overlaps, averages, gradient_premises,
+                         backward_regimes, broadcast_parameter_means, coherent_averages, copy_common,
+                         correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation, grows,
+                         init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -4275,8 +4275,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer does not sum over
-    (or more often than it does, `rules.coherent_size`), or only part of the growing summed dims of a contraction
-    whose rules read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores)."""
+    (`rules.summed_dims`, which only this check reads: `rules.coherent_size` trusts the names) or more often than it
+    does, or only part of the growing summed dims of a contraction whose rules read its verdict as one (not
+    `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores)."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
     for output, dims in assumptions.init_coherent or ():
@@ -4286,11 +4287,15 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         if output.producer is None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
-        rules.coherent_size(op, assumptions)
+        summed_dims = rules.summed_dims(op)
+        summed = Counter(d.name for d in summed_dims)
+        if Counter(dims) - summed:
+            raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum over, or "
+                                  f"more often than it does ({sorted(summed.elements())})")
         rule_set = primitives.of(op).rule_set
         uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
                                               for n in rulelang.walk(rule_set.forward))
-        growing = sorted(d.name for d in rules.summed_dims(op) if grows((d,)))
+        growing = sorted(d.name for d in summed_dims if grows((d,)))
         if uniform and Counter(growing) - Counter(dims):
             raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "
                                   f"growing summed dim ({growing}) alike, not along {list(dims)} alone")
@@ -6431,6 +6436,16 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
             "stream's grown-map response is not certified" for op, reading in grown if reading is None]
 
 
+def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
+    """`DILUTED_READS` for the contractions the engine reads CLT along a dim only a diluted read leaves CLT."""
+    labels = []
+    for c in init_coherence(graph):
+        named = rules.coherent_dims(graph.tensors[c.op].producer, assumptions)
+        if dims := [d.name for d in c.diluted if d.name not in named]:
+            labels.append(f"{c.op} along {', '.join(dims)}")
+    return (stated_for(DILUTED_READS, labels),) if labels else ()
+
+
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
@@ -6440,6 +6455,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1],
               *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
+              *_diluted_reads(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):

@@ -8,7 +8,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `first = softmax(q·k) source` reads k only through scores summed over the width, yet `product_coherence` counted that
 spread read as k shared along the width and read `first · k` coherent (0 vs executed −0.53; master's −½ was right).
 One entry of k moves such a sum, and any non-saturating function of a fixed number of them, by O(n^-1/2) relative, so
-its terms' mean adds at most N·m^-1/2 ≤ √N (m ≥ N summed terms): the CLT size. `Contract.lineage` marks the sources
+its terms' mean adds at most N·m^-1/2 ≤ √N (m ≥ N summed terms): the CLT size. The non-saturating premise is
+stated where a dilution leaves a dim CLT (`DILUTED_READS`, `Contraction.diluted`). `Contract.lineage` marks the sources
 a fixed-count contract reads at distinct entries along its growing dims (`lineage.diluted`, the summed width
 exponent); `product_coherence` leaves those pieces out of its shared test when they cover all its summed terms. Not
 a re-concentration: a sum over a growing count of statistics is not diluted (spread pieces are repeated along it).

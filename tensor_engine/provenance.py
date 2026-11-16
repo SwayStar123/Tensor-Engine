@@ -203,7 +203,8 @@ def repeated_dims(read: dict, t: Tensor, dims) -> dict[Dim, list[str]]:
     return {d: lineage.repeated_along(read, axis, d.base_size, axes) for d, axis in zip(dims, axes)}
 
 
-def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tuple[Dim, ...], dict, frozenset]:
+def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tuple[Dim, ...], dict, frozenset,
+                                                                             tuple[Dim, ...]]:
     """Per summed dim of a sum of the ``operands``' products (``axes``: each dim's axis in the one layout of their
     ``lineages``), whether it is read coherent: CLT only where the product (``parities``: the operands' `summed_parity`,
     the second's sources `apart` from the first renamed, in its lineage too where they read disjoint entries,
@@ -214,7 +215,7 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
     at most the CLT size), those no lineage reads (a Gaussian product reads its input only through its Gram), and every
     key of an operand whose lineage reads such a shared source its own parity omits (its oddness may rest on a joint
     flip with it, as `Bias.init_parity` records a draw read once). Returns the coherent dims, the shared sources per
-    dim, and the unread ones."""
+    dim, the unread ones, and the dims read CLT only through such a dilution (`DILUTED_READS`)."""
     read = lineage.merged(lineages)
 
     def name(key):          # an `apart` key the lineage does not rename reads the source's entries
@@ -226,16 +227,21 @@ def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tu
         keys = {key.removesuffix(OWN) for key in out.parity[t.name]}
         silent.append({k for k in read_t if k.removeprefix(APART) not in keys} - out.inputs)
     free = tuple(axes.values())
+
+    def verdict(terms):
+        coherent, shared = [], {}
+        for d, axis in axes.items():
+            shared[d] = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
+            dropped = shared[d] | unread
+            kept = [par_generic(p) if quiet & shared[d] else {k: v for k, v in p.items() if name(k) not in dropped}
+                    for p, quiet in zip(parities, silent)]
+            if not odd_product(*kept):
+                coherent.append(d)
+        return tuple(coherent), shared
     terms = lineage.undiluted(read, sum(d.size.get("width") for d in axes))
-    coherent, shared = [], {}
-    for d, axis in axes.items():
-        shared[d] = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
-        dropped = shared[d] | unread
-        kept = [par_generic(p) if quiet & shared[d] else {k: v for k, v in p.items() if name(k) not in dropped}
-                for p, quiet in zip(parities, silent)]
-        if not odd_product(*kept):
-            coherent.append(d)
-    return tuple(coherent), shared, unread
+    coherent, shared = verdict(terms)
+    diluted = () if terms == read else tuple(d for d in verdict(read)[0] if d not in coherent)
+    return coherent, shared, unread, diluted
 
 
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
@@ -285,6 +291,7 @@ class Contraction:
     lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
+    diluted: tuple[Dim, ...] = ()    # dims read CLT only through a diluted read (`product_coherence`, `DILUTED_READS`)
 
     @property
     def clt(self) -> tuple[Dim, ...]:
@@ -678,6 +685,13 @@ COHERENT_AVERAGE = Stated(
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
     consequence=("weighted_sum_coherent",))
 
+
+DILUTED_READS = Stated(
+    "diluted reads do not saturate",
+    "contractions read CLT along dims whose terms meet only through a source one operand reads through a fixed number "
+    "of sums over n growing terms (`lineage.diluted`): one source entry moves those sums by O(n^-1/2) relative, and "
+    "every function of them on the way to the product likewise only where those functions neither saturate nor cancel "
+    "(a relative derivative O(1)); not derived from the graph")
 
 GIVEN_INPUT = Stated(
     "operands read given their shared input",

@@ -16,7 +16,7 @@ from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, v
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
-from tensor_engine.provenance import (GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
+from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
                                       UNCORRELATED_COORDINATES, correlated_operands, noncancelling)
 from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
@@ -1761,10 +1761,8 @@ def test_a_mix_of_a_map_with_its_product_by_a_copy_along_b_is_coherent_along_b()
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 
-def test_a_query_read_through_attention_scores_over_the_key_is_a_clt_sum_with_it():
-    """first = softmax(q . k) source reads k only through scores summed over the width (`lineage.diluted`): one entry
-    of k moves it by O(n^-1/2), so first . k stays a CLT sum (odd under k), as executed: the derived growth of
-    rms(first . k) / rms(first) is the executed one (width 32 -> 512: its O(1) coherent part crosses over below)."""
+def _attention_rereading_its_key(reread: bool):
+    """first = softmax(q . k) source; with ``reread``, first . k scores a second attention over the same source."""
     class Attention(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -1774,17 +1772,42 @@ def test_a_query_read_through_attention_scores_over_the_key_is_a_clt_sum_with_it
         def forward(self, x, source):
             key = self.k(source).transpose(-2, -1)
             first = torch.softmax(self.q(x) @ key, dim=-1) @ source
-            return self.head(torch.softmax(first @ key, dim=-1) @ source)
+            return self.head(torch.softmax(first @ key, dim=-1) @ source if reread else first)
 
-    traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
-                                             torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+    return trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
+                                           torch.randn(2, 3, model.q.in_features)),
+                 (8, 16), {"x": "BTF", "source": "BTF"})
+
+
+def test_a_query_read_through_attention_scores_over_the_key_is_a_clt_sum_with_it():
+    """first = softmax(q . k) source reads k only through scores summed over the width (`lineage.diluted`): one entry
+    of k moves it by O(n^-1/2), so first . k stays a CLT sum (odd under k), as executed: the derived growth of
+    rms(first . k) / rms(first) is the executed one (width 32 -> 512: its O(1) coherent part crosses over below)."""
+    traced = _attention_rereading_its_key(True)
     (verdict,) = [r for r in provenance.init_coherence(traced.graph) if r.op == "matmul_2"]
     assert verdict.coherent == ()
     derivation = derive_for(traced.graph, ADAM)
     exponent = (derivation.forward["matmul_2"] - derivation.forward["matmul_1"]).get("width")
     growth = _growth(traced.graph, derivation, "matmul_2", "matmul_1", traced.base_sizes, draws=8, ratios=(4, 64))
     assert abs(growth / 16 ** float(exponent) - 1) < 0.15
+
+
+def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
+    """first . k reads CLT only through the dilution of k (`Contraction.diluted`), whose non-saturating premise is
+    stated for it alone (`DILUTED_READS`); not where the engine reads it coherent (a supplied `init_coherent`) or where
+    nothing is read through a dilution (no second attention)."""
+    from tensor_engine.assumptions import Assumptions
+
+    def labels(graph, assumptions=None):
+        stated = derive_for(graph, ADAM, assumptions=assumptions or Assumptions()).stated
+        return [s.statement.split(":")[0] for s in stated if s.name == DILUTED_READS.name]
+    graph = _attention_rereading_its_key(True).graph
+    (verdict,) = [r for r in provenance.init_coherence(graph) if r.op == "matmul_2"]
+    (dim,) = verdict.diluted
+    assert labels(graph) == [f"matmul_2 along {dim.name}"]
+    assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul_2"], (dim.name,)),))) == []
+    plain = _attention_rereading_its_key(False).graph
+    assert all(not r.diluted for r in provenance.init_coherence(plain)) and labels(plain) == []
 
 
 def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():

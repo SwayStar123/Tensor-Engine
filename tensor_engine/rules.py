@@ -169,14 +169,16 @@ def summed_dims(op: Op) -> tuple:
 
 
 def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
-    """The size of the summed dims this contraction is read coherent along at init (`coherent_dims`): its terms add as
-    an LLN sum over them and a CLT sum over the rest."""
-    names, summed = Counter(coherent_dims(op, assumptions)), summed_dims(op)
-    if names - Counter(d.name for d in summed):
-        raise DerivationError(f"init_coherent {op.output.name}: {sorted(names.elements())} name dims it does not sum "
-                              f"over, or more often than it does ({sorted(d.name for d in summed)})")
-    dims = {d.name: d for d in summed}
-    return total_size(tuple(dims[name] for name in names.elements()))
+    """The size of the summed dims this contraction is read coherent along at init (`coherent_dims`, which
+    `solve._check_coherent_tensors` checks against `summed_dims`): its terms add as an LLN sum over them and a CLT sum
+    over the rest. Reads only the names and the dims of the op's inputs and parameter, no layout attribute."""
+    sides = op.param.out_dims + op.param.in_dims if op.param else ()
+    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides)}
+    names = coherent_dims(op, assumptions)
+    unknown = sorted(set(names) - dims.keys())
+    if unknown:
+        raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands")
+    return total_size(tuple(dims[name] for name in names))
 
 
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:

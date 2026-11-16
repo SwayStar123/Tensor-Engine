@@ -234,8 +234,8 @@ class Contract(Primitive):
         apart = provenance.apart(a, b, xs[1], sweep.out)
         pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
         laid = [sweep.out.lineage[a.name], provenance.apart_read(a, b, sweep.out)]
-        coherent, shared, unread = provenance.product_coherence((a, b), laid, (pa, pb),
-                                                                {d: a.dims.index(d) for d in grown}, sweep.out)
+        coherent, shared, unread, diluted = provenance.product_coherence((a, b), laid, (pa, pb),
+                                                                         {d: a.dims.index(d) for d in grown}, sweep.out)
         if a is b:
             reason = "an operand with itself"
         elif coherent and provenance.odd_product(pa, pb):
@@ -249,7 +249,7 @@ class Contract(Primitive):
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
                                               for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                             reason, a is b, lineage=True))
+                                                             reason, a is b, lineage=True, diluted=diluted))
         return {}                           # an LLN limit is deterministic
 
     def change_coherence(self, op, trained, assumptions, zero):

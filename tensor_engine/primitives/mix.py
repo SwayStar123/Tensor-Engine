@@ -283,15 +283,16 @@ class Mix(Primitive):
             laid = [lineage.copied(sweep.out.lineage[w.name], (*range(n_over + n_targets), *(None,) * n_rest)),
                     lineage.copied(sweep.out.lineage[v.name],
                                    (*range(n_over), *(None,) * n_targets, *range(n_over, n_over + n_rest)))]
-            coherent, shared, _ = provenance.product_coherence(op.inputs, laid, (pw, pv),
-                                                               {d: w.dims.index(d) for d in grown}, sweep.out)
+            coherent, shared, _, diluted = provenance.product_coherence(op.inputs, laid, (pw, pv),
+                                                                        {d: w.dims.index(d) for d in grown}, sweep.out)
             # sides sharing no source but through a norm are independent given it: terms differing along a dim have
             # E[w_i w_j] E[x_i x_j], zero unless each side reads one entry at both or may have a mean
             reads = [lineage.unnormed(sweep.out.lineage[t.name]).keys() for t in op.inputs]
             if provenance.odd_product(pw, pv) and not reads[0] & reads[1]:
                 repeated = [provenance.repeated_dims(sweep.out.lineage[t.name], t, grown) for t in op.inputs]
                 mean = [not provenance.zero_mean(t.name, sweep.out) for t in op.inputs]
-                coherent = tuple(d for d in coherent if all(r[d] or m for r, m in zip(repeated, mean)))
+                coherent, diluted = (tuple(d for d in dims if all(r[d] or m for r, m in zip(repeated, mean)))
+                                     for dims in (coherent, diluted))
                 shared = {d: frozenset().union(*(r[d] for r in repeated)) for d in grown}
             read = sorted(set().union(*(shared[d] for d in coherent)))
             if read:
@@ -302,7 +303,7 @@ class Mix(Primitive):
             else:
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                                 reason))
+                                                                 reason, diluted=diluted))
         return out
 
     def change_coherence(self, op, trained, assumptions, zero):
