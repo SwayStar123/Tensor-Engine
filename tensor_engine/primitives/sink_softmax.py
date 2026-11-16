@@ -14,13 +14,13 @@ change are the softmax derivative (v - keys); a sink change moves each weight by
 logit's gradient is -p_sink times the weights' gradient averaged with the weights over the keys (a convex-like
 combination, claims.CONVEX_MEAN_PLUS_NOISE); its mean is resolved with the other broadcast parameter sums. The sink is
 a vector parameter (no fan-in), a logit: O(1) at init and O(1) per step at most.
-Spread attention is assumed (`assumptions.SPREAD_ATTENTION`, `SPREAD_ATTENTION_BEYOND_SAMPLE`); a dominant sink
-(p_sink -> 1) is the regime the readings do not cover.
+Spread attention is assumed (`assumptions.SPREAD_ATTENTION`, its remainder beside it); a dominant sink (p_sink -> 1)
+is the regime the readings do not cover.
 """
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, SPREAD_ATTENTION_BEYOND_SAMPLE
+from ..assumptions import SPREAD_ATTENTION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
@@ -50,9 +50,6 @@ class SinkSoftmax(Primitive):
 
     assumes = (SPREAD_ATTENTION,)
     normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
-
-    def stated(self, op, assumptions=None):
-        return super().stated(op, assumptions) + (SPREAD_ATTENTION_BEYOND_SAMPLE,)
 
     builders = ("sink_softmax",)
 

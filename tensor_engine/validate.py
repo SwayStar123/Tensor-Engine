@@ -49,6 +49,7 @@ from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.base import weights_logits
+from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import scoped, zero_set
@@ -1682,9 +1683,17 @@ class UserModule:
     undeclared = ShippedModel.undeclared
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
-        """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`)."""
+        """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
+        tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
         model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law)
-        return model.predicted_rms(seq, batch=batch)
+        found = model.predicted_rms(seq, batch=batch)
+        kept, graph = self.traced.kept_init(), self.traced.graph
+        for name in found if kept else ():
+            producer = graph.tensors[name].producer
+            upstream = () if producer is None else _executed_upstream(graph, producer)
+            if read := [o.param.name for o in upstream if o.param is not None and o.param.name in kept]:
+                found[name] = f"{read[0]}: {kept[read[0]]}"
+        return found
 
     def _build(self):
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
@@ -2114,10 +2123,12 @@ def _lookup_reads(d) -> dict:
 
 
 def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the ids executed at every
-    seed (once per forward: a graph input), pooled over seeds, batch and positions, against as many uniform ids
-    (`collision_p_value`); margin p / level, `ERROR_RATE` split over the inputs tested. The ids are the law itself:
-    read only where they are declared data."""
+    """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
+    executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
+    pooled over batches and positions, against as many uniform ids (`collision_p_value`); margin p / level,
+    `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
+    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data. Power grows
+    with the ids pooled: a 64x skew of one id in 64 still confirmed 3 of 20 times at batch 1, 4 positions, 3 seeds."""
     from .torch_ops import ENCODINGS
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
@@ -2148,11 +2159,22 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
                         continue
                     read.add(t.name)
                     size = math.prod(x.shape[x.dim() - len(t.dims):])      # its dims trail the batch and positions
-                    pooled.setdefault(t.name, (size, []))[1].append(ids)
+                    batches = pooled.setdefault(t.name, (size, []))[1]
+                    if not any(np.array_equal(ids, batch) for batch in batches):
+                        batches.append(ids)
     tested = {op.output.name: {op.inputs[i].name for i in reads[op]} for op in ops if op.output.name not in unmeasured}
-    p = {t: collision_p_value(np.concatenate(pooled[t][1]), pooled[t][0]) for t in set().union(*tested.values())}
-    level = ERROR_RATE / max(len(p), 1)
-    return CheckReading({name: (min(p[t] for t in inputs) / level,) for name, inputs in tested.items()}, unmeasured)
+    inputs = set().union(*tested.values())
+    level = ERROR_RATE / max(len(inputs), 1)
+    p, unreachable = {}, {}
+    for t in inputs:
+        ids, size = np.concatenate(pooled[t][1]), pooled[t][0]
+        p[t] = collision_p_value(ids, size)
+        if (least := collision_p_value(np.zeros_like(ids), size)) >= level:
+            unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g}, not "
+                              f"below the level {level:.3g}")
+    unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
+    return CheckReading({name: (min(p[t] for t in found) / level,) for name, found in tested.items()
+                         if name not in unmeasured}, unmeasured)
 
 
 uniform_ids.checks = CHECKS[uniform_ids.__name__]
@@ -2168,42 +2190,53 @@ def _normaliser(op) -> tuple | None:
     return None
 
 
-def _row_variances(model, op, i: int, executions, predicted: dict) -> np.ndarray | str:
-    """Per sampled row of the normalising ``op``'s executions (logits input ``i``) with two or more unmasked keys: its
-    scores' variance over them (unbiased) over the logits' predicted mean square at that execution's layer (0 / 0
-    reads 0); or why none is read. Unmasked: the keys ``op`` weights on the logits zeroed where finite (a masked
-    logit is -inf, or masked by the op). ``predicted``: `predicted_rms` by (batch, positions), filled as read."""
-    shape = tuple(executions[0][0][i].shape[:2])
-    if shape not in predicted:
-        try:
-            predicted[shape] = model.predicted_rms(shape[1], shape[0])[op.inputs[i].name]
-        except NotImplementedError as error:
-            predicted[shape] = f"no predicted score RMS: {error}"
-    rms = predicted[shape]
+def _row_variances(op, i: int, executions, rms) -> np.ndarray | str:
+    """Per sampled row of the normalising ``op``'s executions (logits input ``i``) with two or more unmasked keys, or a
+    non-finite unmasked score: its scores' variance over the unmasked keys (unbiased) over the predicted mean square
+    ``rms`` at that execution's layer (0 / 0 reads 0; NaN for a non-finite score); or why none is read. Unmasked: the
+    keys ``op`` weights on all-zero scores, a masked logit (-inf where its keys are restricted upstream) kept."""
     if isinstance(rms, str) or len(rms) not in (1, len(executions)):
         return rms if isinstance(rms, str) else f"{len(executions)} executions of {len(rms)} predicted layers"
+    restricted = not plain_rows(op.inputs[i])
     out = []
     for (xs, w, ctx), layer_rms in zip(executions, rms if len(rms) > 1 else rms * len(executions)):
         if op.param is not None and w is None:
             return f"{op.output.name}: its parameter as used is not recorded"
         scores = xs[i].double()
-        zeroed = [*xs[:i], torch.where(scores.isfinite(), 0.0, scores), *xs[i + 1:]]
-        unmasked = of(op).run(op, zeroed, w, ctx) > 0
-        if not scores[unmasked].isfinite().all():
-            raise FloatingPointError(f"{op.output.name}: a non-finite unmasked score at init")
+        hidden = (scores == -math.inf) & restricted
+        unmasked = of(op).run(op, [*xs[:i], torch.where(hidden, -math.inf, 0.0), *xs[i + 1:]], w, ctx) > 0
+        finite = unmasked & scores.isfinite()
+        nonfinite = (unmasked & ~finite).any(KEY_AXIS)
         keys = unmasked.sum(KEY_AXIS)
-        mean = torch.where(unmasked, scores, 0.0).sum(KEY_AXIS, keepdim=True) / keys.clamp(min=1).unsqueeze(KEY_AXIS)
-        variance = (torch.where(unmasked, scores - mean, 0.0) ** 2).sum(KEY_AXIS)[keys >= 2] / (keys[keys >= 2] - 1)
-        out.append(torch.where(variance == 0, 0.0, variance / layer_rms ** 2).cpu().numpy())    # one key: weight 1
+        mean = torch.where(finite, scores, 0.0).sum(KEY_AXIS, keepdim=True) / keys.clamp(min=1).unsqueeze(KEY_AXIS)
+        variance = (torch.where(finite, scores - mean, 0.0) ** 2).sum(KEY_AXIS) / (keys - 1).clamp(min=1)
+        ratio = torch.where(variance == 0, 0.0, variance / layer_rms ** 2)     # one key: weight 1
+        out.append(torch.where(nonfinite, math.nan, ratio)[(keys >= 2) | nonfinite].cpu().numpy())
     return np.concatenate(out)
 
 
-def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list | str:
+    """``model.predicted_rms`` of tensor ``name`` at the (batch, positions) ``scores`` executed at, or why there is
+    none; ``cache``: each shape's predictions, filled as read."""
+    shape = tuple(scores.shape[:2])
+    if shape not in cache:
+        try:
+            cache[shape] = model.predicted_rms(shape[1], shape[0])
+        except NotImplementedError as error:
+            cache[shape] = f"no predicted score RMS: {error}"
+    found = cache[shape]
+    return found if isinstance(found, str) else found[name]
+
+
+def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed: int = 0) -> CheckReading:
     """`assumptions.SPREAD_ATTENTION` checked at init: per op stating it, each seed's mean over sampled rows of the
     scores' within-row variance over their predicted mean square (`_row_variances`; 1 for i.i.d. scores at the
     predicted RMS, less where rows share a part), against 1 across seeds (`_log_mean_margin`), `ERROR_RATE` split over
-    the ops: the seeds' own spread is the noise, since the engine predicts no finite-width score law beyond the mean
-    square. Read where the logits are evidence about the user's data (`model.undeclared`)."""
+    the distinct normalisers: the seeds' own spread is the noise, since the engine predicts no finite-width score law
+    beyond the mean square. A row with a non-finite unmasked score refutes. Read where the logits are evidence about
+    the user's data (`model.undeclared`). Power: the bound sits t_{1 - level, seeds - 1} / sqrt(seeds) seed sds of the
+    log ratio below its mean (one normaliser: 1.69 at 3 seeds, 0.95 at the default 5); a 2x score variance at one
+    layer of the shipped transformer is refuted 10 of 10 times at 5 seeds, 4 of 10 at 3."""
     if seeds < 2:
         raise ValueError(f"spread_attention compares the seeds' spread: at least 2 seeds, not {seeds}")
     d = model.derivation
@@ -2214,37 +2247,47 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 3, first_
     unmeasured = {name: why for name, why in unmeasured.items() if why is not None}
     sites = [op for op in stating if op.output.name not in unmeasured]
     ops = list(dict.fromkeys(normalising[op] for op in sites))
-    means: dict[str, list[float]] = {op.output.name: [] for op in sites}
-    predicted: dict[tuple[int, int], list | str] = {}
+    means: dict[tuple, list[float]] = {found: [] for found in ops}
+    nonfinite = dict.fromkeys(ops, 0)
+    why: dict[tuple, str] = {}
+    predicted: dict[tuple[int, int], Mapping | str] = {}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
         try:
             executed = model.executions([op for op, _ in ops], seed)
         except UnsupportedMeasurementError as error:
             executed = {op: str(error) for op, _ in ops}
-        rows = {(op, i): executed[op] if isinstance(executed[op], str) else
-                _row_variances(model, op, i, executed[op], predicted) if executed[op] else "not executed"
-                for op, i in ops}
-        for site in sites:
-            found = rows[normalising[site]]
-            if isinstance(found, str) or not found.size:
-                unmeasured.setdefault(site.output.name, found if isinstance(found, str) else
-                                      "no row with two unmasked keys executed")
+        for op, i in ops:
+            runs = executed[op]
+            rows = (runs if isinstance(runs, str) else "not executed" if not runs else
+                    _row_variances(op, i, runs, _predicted_rms(model, runs[0][0][i], op.inputs[i].name, predicted)))
+            if isinstance(rows, str) or not rows.size:
+                why.setdefault((op, i), rows if isinstance(rows, str) else "no row with two unmasked keys executed")
             else:
-                means[site.output.name].append(float(found.mean()))
-    k = stats.t.ppf(1 - ERROR_RATE / max(len(sites), 1), seeds - 1)
-    return CheckReading({name: (_log_mean_margin(np.array(found), k),) for name, found in means.items()
-                         if name not in unmeasured}, unmeasured)
+                means[op, i].append(float(rows.mean()))
+                nonfinite[op, i] += int(np.isnan(rows).sum())
+    level = ERROR_RATE / max(len(ops), 1)
+    margins = {found: why.get(found) or _log_mean_margin(np.array(read), level) for found, read in means.items()}
+    unmeasured |= {site.output.name: found for site in sites if isinstance(found := margins[normalising[site]], str)}
+    failures = {site.output.name: f"{nonfinite[normalising[site]]} sampled rows hold a non-finite unmasked score"
+                for site in sites if nonfinite[normalising[site]]}
+    return CheckReading({site.output.name: (margins[normalising[site]],) for site in sites
+                         if site.output.name not in unmeasured}, unmeasured, failures=failures)
 
 
-def _log_mean_margin(ratios: np.ndarray, k: float) -> float:
-    """exp(-b / 2), b the one-sided Student-t lower bound (``k`` its quantile) on the mean log of the seeds' mean-square
+def _log_mean_margin(ratios: np.ndarray, level: float) -> float | str:
+    """exp(-b / 2), b the one-sided Student-t lower bound at ``level`` on the mean log of the seeds' mean-square
     ``ratios``: at least 1 where E[ratio] <= 1 is not rejected (E log <= log E; on the log the seeds' spread is not
-    proportional to the scale); 0 for an infinite ratio, inf for a zero one (constant scores: uniform weights)."""
-    if np.isinf(ratios).any():
+    proportional to the scale); 0 for a non-finite ratio, inf where every ratio is zero (constant scores: uniform
+    weights). Zero ratios among others are dropped (the smallest: dropping them only raises the bound); with fewer
+    than two left, why there is no bound."""
+    if not np.isfinite(ratios).all():
         return 0.0
-    if (ratios == 0).any():
+    if not ratios.any():
         return math.inf
-    logs = np.log(ratios)
+    logs = np.log(ratios[ratios > 0])
+    if len(logs) < 2:
+        return f"{len(ratios) - len(logs)} of {len(ratios)} seeds have constant scores: too few others to bound"
+    k = t_ppf(1 - level, len(logs) - 1)
     return math.exp(-(logs.mean() - k * logs.std(ddof=1) / math.sqrt(len(logs))) / 2)
 
 

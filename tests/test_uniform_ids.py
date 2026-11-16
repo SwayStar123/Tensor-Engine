@@ -101,3 +101,17 @@ def test_the_module_check_reads_the_ids_its_embedding_executes():
     skewed = uniform_ids(_module(_zipf))
     assert skewed.refuted == ("embed.weight",) and not skewed.unmeasured
     assert uniform_ids(_module(_uniform, declared=False)).unmeasured == {"embed.weight": "ids are not declared data"}
+
+
+FIXED = torch.randint(0, VOCAB, (4, 16), generator=torch.Generator().manual_seed(123))
+
+
+def test_a_batch_repeated_over_seeds_is_one_draw():
+    """A fixed example batch (uniform ids drawn once) is read at every seed: tested once, it confirms."""
+    assert uniform_ids(_module(lambda model: (FIXED.clone(),))).confirmed
+
+
+def test_a_sample_that_cannot_reject_is_unmeasured():
+    """One id, at every seed: no outcome has a collision, so no p falls below the level."""
+    found = uniform_ids(_module(lambda model: (torch.zeros(1, 1, dtype=torch.long),)))
+    assert found.unmeasured["embed.weight"].startswith("the sample cannot reject: 1 ids") and not found.margins

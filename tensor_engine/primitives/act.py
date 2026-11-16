@@ -223,10 +223,10 @@ class Act(Primitive):
     def variant(self, op):
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
         regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
-        own = super().stated(op, assumptions) + (() if regime is None else (regime,))
+        own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
         if not _ranged(fn):
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])

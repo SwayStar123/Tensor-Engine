@@ -4,7 +4,9 @@ declared data, a query init scaled up refutes exactly the ops reading it (on a g
 and what it cannot read is unmeasured."""
 import math
 from dataclasses import dataclass
+from typing import Callable
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -15,7 +17,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.sink_softmax import conformance_graph
-from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, spread_attention
+from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, _log_mean_margin, spread_attention
 from tests.derivation_grid import BASE
 
 TRIALS = 400
@@ -38,23 +40,32 @@ def test_the_base_build_part_is_checked_and_the_remainder_stated_beside_it():
         assert _stating(d) and _stating(d) == _stating(d, SPREAD_ATTENTION_BEYOND_SAMPLE)
 
 
+SEEDS = spread_attention.__kwdefaults__["seeds"]
+
+
 @dataclass(frozen=True)
 class Replayed:
     """A model whose softmax executions are i.i.d. N(0, (scale_s rms)^2) scores, scale_s drawn per seed with
-    E[scale^2] = 1 (``spread``: its log-normal sd), the predicted RMS ``rms``."""
+    E[scale^2] = 1 (``spread``: its log-normal sd), the predicted RMS ``rms`` (``rising``: times 1 + its index among
+    the graph's tensors, so each normaliser's differs); ``edit`` applied to each execution's scores."""
     derivation: object
     rms: float
     spread: float = 0.0
     factor: float = 1.0
+    rising: bool = False
+    edit: Callable = lambda scores: scores
+
+    def _rms(self, name):
+        return self.rms * (1 + list(self.derivation.graph.tensors).index(name) if self.rising else 1)
 
     def executions(self, ops, seed):
         g = torch.Generator().manual_seed(seed)
         scale = math.exp(self.spread * torch.randn((), generator=g).item() - self.spread ** 2)
-        return {op: [([torch.randn(4, 16, 16, 2, generator=g, dtype=torch.float64) * scale * self.rms * self.factor],
-                      None, None)] for op in ops}
+        return {op: [([self.edit(torch.randn(4, 16, 16, 2, generator=g, dtype=torch.float64) * scale * self.factor
+                                 * self._rms(op.inputs[0].name))], None, None)] for op in ops}
 
     def predicted_rms(self, seq, batch):
-        return {t.name: [self.rms] for t in self.derivation.graph.tensors.values()}
+        return {name: [self._rms(name)] for name in self.derivation.graph.tensors}
 
     def undeclared(self, op):
         return None
@@ -67,13 +78,13 @@ def one_layer():
 
 @pytest.mark.parametrize("spread", [0.0, 0.3], ids=["fixed_scale", "seed_scales"])
 def test_the_null_fires_at_most_at_the_level(one_layer, spread):
-    """The softmax and the attend read one normaliser: a model is refuted with chance at most ERROR_RATE / 2 (three
-    binomial sds); a factor 3 on the scores refutes them every trial at a fixed scale, most trials under seed scales
-    (whose spread is the test's noise)."""
+    """The softmax and the attend read one normaliser, tested once at ERROR_RATE: a model is refuted with chance at
+    most that (three binomial sds); a factor 3 on the scores refutes them every trial at a fixed scale, most trials
+    under seed scales (whose spread is the test's noise)."""
     def refuted(factor):
-        return [spread_attention(Replayed(one_layer, 0.7, spread, factor), first_seed=3 * t).refuted
+        return [spread_attention(Replayed(one_layer, 0.7, spread, factor), first_seed=SEEDS * t).refuted
                 for t in range(TRIALS)]
-    level = ERROR_RATE / 2
+    level = ERROR_RATE
     assert sum(map(bool, refuted(1.0))) / TRIALS <= level + 3 * math.sqrt(level * (1 - level) / TRIALS)
     sharp = refuted(3.0)
     assert set(sharp) <= {(), ("probs0", "attn0")}
@@ -109,6 +120,35 @@ def test_a_query_init_scaled_up_refutes_exactly_its_softmax_and_attend(monkeypat
     found = spread_attention(model)
     assert set(found.refuted) == {"probs0", "attn0"} and not found.unmeasured
     assert {"probs1", "attn1"} <= set(found.margins)
+
+
+def test_each_normaliser_is_read_against_its_own_predicted_rms():
+    """Two layers predicted at different score RMS (one execution shape): each confirms at its own, refutes at 3x."""
+    d = derive_for(M.transformer(), ADAM)
+    assert spread_attention(Replayed(d, 0.7, rising=True)).confirmed
+    assert set(spread_attention(Replayed(d, 0.7, factor=3.0, rising=True)).refuted) == _stating(d)
+
+
+def _at(index, value):
+    def edit(scores):
+        scores[index] = value
+        return scores
+    return edit
+
+
+def test_a_non_finite_unmasked_score_refutes_and_a_hidden_one_is_masked(one_layer):
+    """Scores (batch, queries, keys, heads) under a causal mask: query 5 sees keys 0 to 5."""
+    for value in (math.inf, -math.inf, math.nan):
+        found = spread_attention(Replayed(one_layer, 0.7, edit=_at((0, 5, 2, 0), value)))
+        assert set(found.refuted) == _stating(one_layer) and found.margins["probs0"] == (0.0,)
+        assert found.failures["probs0"] == f"{SEEDS} sampled rows hold a non-finite unmasked score"
+    assert spread_attention(Replayed(one_layer, 0.7, edit=_at((0, 5, 9, 0), math.inf))).confirmed
+
+
+def test_one_seeds_constant_scores_do_not_pass_the_rest():
+    assert _log_mean_margin(np.array([0.0] * SEEDS), ERROR_RATE) == math.inf
+    assert _log_mean_margin(np.array([0.0] + [4.0] * (SEEDS - 1)), ERROR_RATE) < 1
+    assert "constant scores" in _log_mean_margin(np.array([0.0, 4.0]), ERROR_RATE)
 
 
 def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():
@@ -175,3 +215,54 @@ def test_the_module_check_confirms_and_fires_on_a_scaled_query(monkeypatch):
     assert set(spread_attention(module).refuted) == sites
     undeclared = UserModule(Attention, _example, traced, d, parameterize(d, ADAM))
     assert spread_attention(undeclared).unmeasured.keys() == sites
+
+
+def _module(example=_example, edit=None):
+    traced = trace(Attention, example, (16, 32), {"tokens": "BT"})
+    if edit is not None:
+        init = traced.init_
+
+        def edited(model, *args, **kwargs):
+            stated = init(model, *args, **kwargs)
+            with torch.no_grad():
+                edit(model)
+            return stated
+        traced.init_ = edited
+    d = derive(traced.graph)
+    return UserModule(Attention, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+
+
+def test_a_module_query_overflowing_on_one_token_refutes():
+    """Token 0 alone holds feature 0, which its query reads at 1e36: its rows' scores overflow to +-inf in float32."""
+    def example(model):
+        tokens = torch.randint(1, VOCAB, (4, 16))
+        tokens[:, 0] = 0
+        return (tokens,)
+
+    def overflow(model):
+        model.embed.weight[:, 0] = 0
+        model.embed.weight[0, 0] = 1e3
+        model.q.weight[:, 0] = 1e36
+        model.k.weight[:, 0] = 0
+    module = _module(example, overflow)
+    found = spread_attention(module)
+    assert set(found.refuted) == _stating(module.derivation) and set(found.failures) == _stating(module.derivation)
+
+
+class GainedQuery(Attention):
+    """`Attention` whose queries pass a gain the module initialises to the constant 2 (not the rule's draw)."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.gain = nn.Parameter(torch.full((width,), 2.0))
+
+    def forward(self, tokens):
+        x = self.embed(tokens)
+        q, k = self.q(x) * self.gain, self.k(x)
+        return self.out((q @ k.transpose(-2, -1) / math.sqrt(q.shape[-1])).softmax(-1) @ self.v(x))
+
+
+def test_scores_read_through_a_module_kept_init_are_unmeasured():
+    traced = trace(GainedQuery, _example, (16, 32), {"tokens": "BT"})
+    d = derive(traced.graph)
+    found = spread_attention(UserModule(GainedQuery, _example, traced, d, parameterize(d, ADAM), inputs_are_data=True))
+    assert found.unmeasured == dict.fromkeys(_stating(d), "gain: initialised to the constant 2.0 by the module")

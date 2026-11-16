@@ -843,6 +843,14 @@ class Traced:
             group["name"] = original_parameter_name(group["name"])
         return groups
 
+    def kept_init(self) -> dict[str, str]:
+        """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
+        constants are the graph's `zero_init`) or a rescaled module init."""
+        return {name: (f"initialised to the constant {value} by the module" if kind == "const" else
+                       "its module init is kept, rescaled (not a zero-mean draw)")
+                for name, (kind, value) in self.base_init.items()
+                if (kind == "const" and value != 0) or kind == "rescaled"}
+
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
                      init_law: InitLaw | str = InitLaw.GAUSSIAN):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for

@@ -95,13 +95,9 @@ def min_widths_module(traced, scale: Mapping[str, float], factor: float, delta: 
                       inputs: Mapping[str, Sequence[float]] | None = None):
     """`min_widths` for a traced module (`frontend.trace`) at ``scale``: on the engine-init `GraphModel` of its graph
     with ``rules`` (and ``derivation``, for derived factors) and the base init std the trace recorded. A parameter the
-    module initialises to a non-zero constant (zero constants are the graph's `zero_init`) or keeps rescaled is not a
-    Gaussian draw: its ops are outside."""
-    fixed = {name: f"initialised to the constant {value} by the module"
-             for name, (kind, value) in traced.base_init.items() if kind == "const" and value != 0}
-    fixed |= {name: "its module init is kept, rescaled (not a zero-mean draw)"
-              for name, (kind, _) in traced.base_init.items() if kind == "rescaled"}
-    return min_widths(traced.engine_model(scale, rules, derivation), factor, delta, inputs, fixed_init=fixed)
+    module keeps at its own init (`Traced.kept_init`) is not a Gaussian draw: its ops are outside."""
+    return min_widths(traced.engine_model(scale, rules, derivation), factor, delta, inputs,
+                      fixed_init=traced.kept_init())
 
 
 def _stated(model, inputs) -> dict[str, tuple[float, ...]]:

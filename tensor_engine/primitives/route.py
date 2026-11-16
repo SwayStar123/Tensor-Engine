@@ -397,7 +397,7 @@ class Route(Primitive):
             "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
         return (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = _weights_split(op, assumptions)
         flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`

@@ -137,10 +137,10 @@ class Contract(Primitive):
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         if _coherent(op, assumptions):
-            return super().stated(op, assumptions)
-        return super().stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
+            return super().own_stated(op, assumptions)
+        return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def certificates(self, op):
         return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
