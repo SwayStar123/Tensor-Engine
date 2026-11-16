@@ -591,7 +591,7 @@ class Orders:
 
 @dataclass(frozen=True)
 class CommonPart:
-    """A training-built mean the derivation states on its parameters (a coherent copy sum, `solve._copy_stated`; a
+    """A training-built mean the derivation states on its parameters (a coherent copy sum, `solve.copy_stated`; a
     broadcast parameter's gradient mean) though nothing derives its size: the statement's name, the parameters it is
     stated on, the tensors or parameters whose gradient sum reads it, and the assumptions with that mean zero (`orders`'
     ``reading``)."""

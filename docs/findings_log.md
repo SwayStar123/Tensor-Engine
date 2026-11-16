@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess
+
+depth_read's init query gradient sum_s (1/n)(g . v_s) u_s was read independent, (d n)^1/2 / n; a key is its own source
+normalised, so the feature term g_i v_si^2 / rms is aligned over the sources, O(1), larger once n > d. Fixed: the final
+read's query derives L^1/2 along depth (measured +0.27 / +0.28 at 16x / 32x, local slope +0.44 at 128 blocks), the block
+reads' L^0 (their three `PROFILED` rows dropped). The run's under-excess: 0.221 / 0.232 before, 0.201 / 0.176 after; the
+rest is the documented layer-averaged profile (a log: X 0.255 / 0.228 / 0.190 at 16x / 32x / 64x) and a saturating
+attention forward. `tests/test_depthmix.py::test_a_querys_gradient_pairs_each_key_with_its_own_feature`.
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's

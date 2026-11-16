@@ -38,8 +38,8 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .primitives.base import Moments, weight_std
-from .provenance import broadcast_parameter_means, coherent_at_init, correlated_operands, init_provenance
+from .primitives.base import Moments, holds_keys, weight_std
+from .provenance import copies_read_coherent, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
@@ -126,6 +126,7 @@ class GraphModel(torch.nn.Module):
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
         shape.validate(graph)
+        self.keyed = {t for t in graph.tensors.values() if holds_keys(t)}
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
 
@@ -166,13 +167,8 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
-        # the sums read coherent at init (`Assumptions.init_coherent`; without a derivation the graph's default), and
-        # the broadcast parameter uses whose copies' Theta(1) mean is read at init (`Assumptions.broadcast_means`)
-        means = dict(broadcast_parameter_means(graph) if derivation is None else
-                     derivation.assumptions.broadcast_means or ())
-        self.init_coherent = frozenset(t.name for t, _ in (
-            coherent_at_init(graph) if derivation is None else derivation.assumptions.init_coherent or ())) | {
-            name for name, m in means.items() if m.exponent == Mono() and not m.training_only}
+        # the sums over copies read coherent at init: the first step's backward reads them so
+        self.coherent_copies = copies_read_coherent(graph, derivation.assumptions if derivation else None)
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -548,6 +544,10 @@ class GraphModel(torch.nn.Module):
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
+        if of(op).layout_preserving and op.output in self.keyed:
+            # an input stored (batch, positions, *dims), with no key axis: the same at every key
+            xs = [x.unsqueeze(2) if t not in self.keyed and x.dim() == 2 + len(t.dims) else x
+                  for t, x in zip(op.inputs, xs)]
         if op.param is not None and applies_ball(op):
             renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
         out = self.execute(op, xs, layer)

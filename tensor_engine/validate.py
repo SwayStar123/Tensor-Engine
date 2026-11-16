@@ -846,7 +846,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
-    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    return _checks(d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
 
 # A parameter gradient's seeds hold mean squares (its point is the RMS of their mean); every other quantity's an RMS.
@@ -909,8 +909,9 @@ def held_reading(d: Derivation) -> Derivation:
                    + tuple(s for s in held.stated if s not in d.stated), reach={})
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
-    """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
+def _checks(d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+    """Fit measurements (``data``: {ratio: {key: per-seed values}}) of the graph a derivation ``d`` steps (``d.graph``:
+    a parameter no loss reaches has no scales, and does not execute) and compare them with it (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
@@ -921,10 +922,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
-    grads = d
-    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py), on
-    # the graph its scales and assumptions are resolved on (not ``graph``: the dead ops and the unstepped parameters
-    # `solve.unstepped_graph` drops have no resolved assumptions)
+    graph, grads = d.graph, d
+    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
@@ -1398,8 +1397,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                          base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
                                          first_seed=first_seed, steps=steps, device=device, stack_sizes=stack_sizes,
                                          init_law=init_law)
-        result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
-                               executed, step=steps)
+        result[axis] = _checks(derivation, rules, axis, executed_ratios, data, gradient_scale, executed, step=steps)
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
@@ -1447,7 +1445,7 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks}
 
 
-def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
+def compare(derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
             first_step: Optimizer | None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
@@ -1458,8 +1456,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step)
-    return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
-                   step=step)
+    return _checks(derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed, step=step)
 
 
 def _structural_zeros(graph):

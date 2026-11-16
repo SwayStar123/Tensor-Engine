@@ -64,9 +64,9 @@ class SinkSoftmax(Primitive):
         ``keys``, ``queries``: as `Graph.softmax`."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
+        shown = softmax_pairs(graph, x, mask, keys, queries)
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=sink or name)
-        shown = softmax_pairs(graph, x, mask, keys, queries)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)
 

@@ -335,8 +335,10 @@ def growing_shortconv_graph(*, zero_init: bool = False) -> Graph:
 
 def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     g = Graph()
-    heads = g.dim("heads", width=1)
-    probs = g.sink_softmax(g.input("scores", heads), "probs", keys=Mono.of(keys=1), zero_init=zero_init)
+    heads, key_dim = g.dim("heads", width=1), g.dim("key_dim")
+    queries, keys = (g.input(name, (heads, key_dim), encoding="dense") for name in ("queries", "keys"))
+    scores = g.contract(queries, keys, key_dim, "scores")
+    probs = g.sink_softmax(scores, "probs", keys=Mono.of(keys=1), zero_init=zero_init)
     g.loss(g.linear(probs, g.dim("out"), "W_out"))
     return g
 

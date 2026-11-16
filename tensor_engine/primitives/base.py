@@ -850,6 +850,11 @@ class Primitive:
 
     contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read
 
+    def key_axis(self, op: Op, held: list[bool]) -> bool:
+        """Whether the executed output has a key axis, (batch, queries, keys, *dims), given which inputs have
+        (`holds_keys`). Default: it maps the inputs' dims and keeps their leading axes."""
+        return self.contracts_pairs or any(held)
+
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
         an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
@@ -1778,6 +1783,31 @@ def own_counts(op) -> PairCounts:
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+
+
+def holds_keys(t) -> bool:
+    """Whether ``t`` is executed with a key axis after its query positions (`Primitive.key_axis` along its producers)."""
+    from . import of
+    memo, stack = {}, [t]
+    while stack:
+        x = stack[-1]
+        op = x.producer
+        pending = [] if op is None else [i for i in op.inputs if i not in memo]
+        if pending:
+            stack.extend(pending)
+            continue
+        stack.pop()
+        # a graph input is (batch, positions, *dims)
+        memo[x] = op is not None and of(op).key_axis(op, [memo[i] for i in op.inputs])
+    return memo[t]
+
+
+def require_keys(t, reader: str) -> None:
+    """Refuse ``reader`` of the (query, key) pairs of a ``t`` with no key axis (`holds_keys`): its rules would read the
+    graph's positions as the keys, the executor ``t``'s first feature dim."""
+    if not holds_keys(t):
+        raise ValueError(f"{reader}: {t.name} has no key axis (no pairwise contraction makes one), so it holds no "
+                         "(query, key) pairs; a softmax over a feature dim is feature_softmax")
 
 
 def contracted_pairs(t) -> PairCounts | None:

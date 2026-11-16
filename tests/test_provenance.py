@@ -164,7 +164,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     keys = graph.dim("keys")
     scores = graph.input("scores", (queries, keys), encoding="dense")
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.feature_softmax(shifted, keys, "probabilities"))
 
     assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
@@ -296,7 +296,7 @@ def test_exact_zero_override_of_a_default_mean_is_stated():
     queries, keys = graph.dim("queries", width=1), graph.dim("keys")
     shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
                          param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.feature_softmax(shifted, keys, "probabilities"))
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
     derivation = derive_for(graph, ADAM, supplied)
     mean = _stated_mean(derivation, "key_bias", shifted.name)

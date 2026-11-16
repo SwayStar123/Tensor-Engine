@@ -22,7 +22,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..rulelang import semantics
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed,
-                   passes, visible_counts, visible_keys, same_axes)
+                   passes, require_keys, visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -252,7 +252,8 @@ def softmax_of(t: Tensor):
 def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, hidden: str) -> PairCounts:
     """``keys`` / ``queries`` where given, else the pairs ``t`` is restricted to with the others held at ``hidden``
     (`visible_counts`), else the graph's ``seq``. An underived restriction refuses even given counts, as do zero
-    weights read from masked logits (-inf, not 0, at the hidden pairs)."""
+    weights read from masked logits (-inf, not 0, at the hidden pairs), and a ``t`` with no key axis (`require_keys`)."""
+    require_keys(t, "attention scores or weights")
     restriction = visible_keys(t)
     if hidden == ZERO and restriction is not None and restriction.hidden == MASKED:
         raise DerivationError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "

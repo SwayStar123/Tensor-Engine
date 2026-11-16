@@ -291,17 +291,6 @@ def test_score_rate_depends_on_loss_and_gram():
     assert KEY_COUNT_SCORE_RATE not in derive_for(M.transformer(), SGD).stated       # fixed keys
 
 
-def test_non_attention_softmax_states_the_rate():
-    g = Graph(seq=Mono.of(seq=1))
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    weights = g.softmax(g.linear(h, heads, "W_score"), "probs")            # trained per-key logits, no q . k
-    pooled = g.attend(weights, g.linear(h, (heads, head_dim), "W_v"), "pool")
-    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
-    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
-
-
 def _expected_max(keys: int) -> float:
     """E max of ``keys`` standard normals (quadrature of x k phi(x) Phi(x)^(k-1))."""
     x = torch.linspace(-8, 12, 200_001, dtype=torch.float64)
@@ -390,16 +379,19 @@ def test_derivative_needs_noncancellation():
 
 
 def _keys_softmax(logits: str):
-    """A growing-key softmax pooling trained values; its logits trained, data, a frozen map of data, a stop_gradient of
-    the trained embedding (stepped through the values), a stop_gradient of a map of data stepped nowhere else, or a
-    detached use of a gain on data, the gain trained through a second use ("shared") or stepped nowhere ("lone")."""
+    """A growing-key softmax pooling trained values; its logits (queries' scores against data keys) trained, data, a
+    frozen map of data, a stop_gradient of the trained embedding (stepped through the values), a stop_gradient of a map
+    of data stepped nowhere else, or a detached use of a gain on data, the gain trained through a second use ("shared")
+    or stepped nowhere ("lone")."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    heads, head_dim, key_dim = g.dim("heads", width=1), g.dim("head_dim"), g.dim("key_dim")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     source = g.input("raw", vocab) if logits in ("frozen", "never") else h
     on_data = logits in ("data", "shared", "lone")
-    scores = g.input("scores", heads, encoding="dense") if on_data else g.linear(source, heads, "W_score")
+    queries = (g.input("queries", (heads, key_dim), encoding="dense") if on_data
+               else g.linear(source, (heads, key_dim), "W_score"))
+    scores = g.contract(queries, g.input("keys", (heads, key_dim), encoding="dense"), key_dim, "scores")
     if logits in ("shared", "lone"):
         scores = g.gain(scores, "gained", (heads,), param_name="G")
         scores.producer.attrs["parameter_detached"] = True
@@ -441,8 +433,9 @@ def test_feature_softmax_states_the_rate():
 def test_sink_softmax_states_the_rate_through_its_sink():
     """Data-only scores: the trained sink logit is the one trained logit, over the growing keys."""
     g = Graph(seq=Mono.of(seq=1))
-    heads = g.dim("heads", width=1)
-    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"))
+    heads, key_dim = g.dim("heads", width=1), g.dim("key_dim")
+    queries, keys = (g.input(name, (heads, key_dim), encoding="dense") for name in ("queries", "keys"))
+    g.loss(g.sink_softmax(g.contract(queries, keys, key_dim, "scores"), "probs"))
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 

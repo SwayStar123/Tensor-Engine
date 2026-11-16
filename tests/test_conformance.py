@@ -663,8 +663,8 @@ def test_measurement_rederives_the_route_exposure():
 
 def test_a_reading_at_the_other_gradient_scale_reads_the_derivations_own_graph():
     """A zero-init bias the loss is invariant to (a shift over the softmax's keys) is not stepped, so the derivation's
-    graph drops it (`solve.unstepped_graph`) and resolves no assumption for it; checks at the other gradient scale
-    given the user's graph re-read the derivation's own (they refused: its broadcast mean "was not resolved")."""
+    graph drops it (`solve.unstepped_graph`) and resolves no assumption for it; checks at the other gradient scale read
+    the derivation's own graph (re-reading the built one refused: its broadcast mean "was not resolved")."""
     g = Graph()
     features, heads, head_dim = g.dim("features"), g.dim("heads", width=1), g.dim("head_dim")
     hidden = g.linear(g.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
@@ -674,9 +674,8 @@ def test_a_reading_at_the_other_gradient_scale_reads_the_derivations_own_graph()
     d = derive_for(g, ADAM)
     assert "score_shift" in g.tensors and "score_shift" not in d.graph.tensors
     _, rules, data, executed = validate.measure(g, ADAM, "width", ratios, base, {}, derivation=d, seeds=2)
-    given, own = (validate._checks(graph, d, rules, "width", ratios, data, "init", executed, step=1)
-                  for graph in (g, d.graph))
-    assert given == own and any(c.quantity == "grad" for c in own)
+    checks = validate._checks(d, rules, "width", ratios, data, "init", executed, step=1)
+    assert measured(checks) == expected_quantities(d.graph) and any(c.quantity == "grad" for c in checks)
 
 
 def _tangent(opt, manifold):
@@ -2348,3 +2347,20 @@ def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
     """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
         _check(0.0).seeds_needed(1e-300, 0.05)
+
+
+def test_a_parameter_no_loss_reaches_has_no_check():
+    """A dead branch's parameter has no derived rule and is not executed: the checks read the graph the derivation
+    steps, at the init gradient reading too (given the built graph, `_checks` re-evaluated a derivation holding it and
+    raised for its missing scales)."""
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W1")
+    g.linear(h, d, "W_dead")
+    g.loss(g.linear(h, out, "W_o"))
+    ratios = (1, 2, 4)
+    derivation, rules, data, executed = validate.measure(g, ADAM, "width", ratios, {"d": 16, "out": 8}, {}, seeds=3)
+    assert "parameter W_dead does not reach the loss" in derivation.issues
+    checks = validate._checks(derivation, rules, "width", ratios, data, "init", executed, step=1)
+    assert measured(checks) == expected_quantities(derivation.graph)
+    assert not any("W_dead" in c.name for c in checks)

@@ -169,7 +169,7 @@ def test_a_copy_sum_read_alone_outgrowing_the_scale_cap_states_its_reading_for_e
     settle), the cap's message an issue (an engine limit, not a completed comparison), the statement kept once."""
     _capped_inside(monkeypatch, "_copy_param_stated", lambda a: True)
     d = derive_for(M.copy_sum(), ADAM)
-    site = solve._copy_stated("v_rep")
+    site = solve.copy_stated("v_rep")
     assert d.params and all(site in d.param_stated.get(name, ()) for name in d.params)
     assert [s for s in d.stated if s.name == site.name] == [site]
     assert [i for i in d.issues if i.startswith(site.name)] == [
