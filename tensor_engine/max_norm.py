@@ -224,5 +224,6 @@ def certified(local, g, gap: float):
             factor = 2.0 if primal > dual else 0.5
             rho *= factor
             w = [wk / factor for wk in w]
-    raise RuntimeError(f"dual: the max-norm solve reached a relative gap of {(high - low) / high:.3g}, not "
-                       f"{gap:g}, in {ITERATIONS} iterations ({MAX_NORM_STEP.name} (f)'s certificate)")
+    raise UnsupportedMeasurementError(f"dual: the max-norm solve reached a relative gap of {(high - low) / high:.3g}, "
+                                      f"not {gap:g}, in {ITERATIONS} iterations ({MAX_NORM_STEP.name} (f)'s "
+                                      "certificate)")

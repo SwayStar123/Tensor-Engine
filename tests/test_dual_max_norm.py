@@ -14,7 +14,7 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import Chain
 from tensor_engine.dual import DUAL, Dual
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.max_norm import bound, certified, plan, rescaled
@@ -241,6 +241,14 @@ def test_the_rescaled_step_and_the_admm_solve_against_slsqp_on_every_pair_of_nor
         torch.manual_seed(seed)
         g = torch.randn(2, 3, dtype=torch.double)
         _check_guarantees(local, g, [_ball(a, 2, 3) for a, _ in local])
+
+
+def test_a_solve_short_of_its_gap_is_an_unsupported_measurement(monkeypatch):
+    from tensor_engine import max_norm
+    monkeypatch.setattr(max_norm, "ITERATIONS", max_norm.CHECK)
+    local = tuple((ATOMS[name], (0, 3)) for name in sorted(ATOMS)[:2])
+    with pytest.raises(UnsupportedMeasurementError, match="max-norm solve reached a relative gap"):
+        certified(local, torch.randn(2, 3, dtype=torch.double), 1e-15)
 
 
 @pytest.mark.parametrize("which", [0, 1, 2])
