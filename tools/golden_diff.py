@@ -5,6 +5,7 @@
 Per shard, between --base (default origin/master) and --head (default the working tree): (a) rows whose values changed,
 old -> new; (b) rows whose stated set changed (a reorder is not); (c) annotation-only changes by kind (star markers,
 footnotes, reordered stated lists); (d) rows added or removed. A row is a `key: value` line or a rule-table row.
+A changed table label or row key reads as (d), so `--fail-on-values` does not see value changes under it.
 """
 from __future__ import annotations
 
