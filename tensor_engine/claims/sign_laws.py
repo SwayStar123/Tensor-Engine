@@ -17,7 +17,8 @@ SIGN_PRODUCT_ARCSINE = Claim(
     statement=("Z1, Z2 independent N(0, 1), |rho| <= 1 and Y = rho Z1 + sqrt(1 - rho^2) Z2 (so (Z1, Y) is the standard "
                "bivariate normal of correlation rho): E[sign Z1 sign Y] = (2/pi) arcsin rho, and the orthant probability "
                "P(Z1 > 0, Y > 0) = 1/4 + arcsin(rho) / (2 pi). Sign is scale invariant, so the first identity is the "
-               "correlation of sign(X) and sign(Y) for any centred jointly Gaussian X, Y of correlation rho. Exact."),
+               "correlation of sign(X) and sign(Y) for centred jointly Gaussian X, Y of correlation rho; that extension "
+               "needs nonzero variances and is not formalised. Exact."),
     terms=(),
     lean_identity="(" + PROBABILITY + """ (Z1 Z2 : Ω → ℝ) (ρ : ℝ),
   IndepFun Z1 Z2 → HasLaw Z1 (gaussianReal 0 1) → HasLaw Z2 (gaussianReal 0 1) → |ρ| ≤ 1 →

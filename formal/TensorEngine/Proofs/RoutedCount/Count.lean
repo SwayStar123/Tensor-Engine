@@ -17,9 +17,9 @@ private lemma self_dot_nonneg {D : ℕ} (v : Fin D → ℝ) : 0 ≤ v ⬝ᵥ v :
 private lemma pair_term_nonneg {k D : ℕ} (a : Fin k → Fin D → ℝ) (e f : Fin k) :
     0 ≤ if e < f then (a e - a f) ⬝ᵥ (a e - a f) else 0 := by
   by_cases h : e < f
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact self_dot_nonneg _
-  · simpa only [if_neg h] using (le_refl (0 : ℝ))
+  · simpa only [ite_eq_right h] using (le_refl (0 : ℝ))
 
 private lemma symmetric_pair_sum {k : ℕ} (b : Fin k → Fin k → ℝ)
     (hsymm : ∀ e f, b e f = b f e) (hdiag : ∀ e, b e e = 0) :
@@ -27,10 +27,10 @@ private lemma symmetric_pair_sum {k : ℕ} (b : Fin k → Fin k → ℝ)
   have hsplit (e f : Fin k) :
       b e f = (if e < f then b e f else 0) + (if f < e then b e f else 0) := by
     rcases lt_trichotomy e f with h | h | h
-    · simp only [if_pos h, if_neg (lt_asymm h), add_zero]
+    · simp only [ite_eq_left h, ite_eq_right (lt_asymm h), add_zero]
     · subst f
-      simp only [lt_irrefl, if_false, hdiag, add_zero]
-    · simp only [if_neg (lt_asymm h), if_pos h, zero_add]
+      simp only [lt_irrefl, ite_false, hdiag, add_zero]
+    · simp only [ite_eq_right (lt_asymm h), ite_eq_left h, zero_add]
   calc
     (∑ e, ∑ f, b e f) = ∑ e, ∑ f,
         ((if e < f then b e f else 0) + (if f < e then b e f else 0)) := by
@@ -88,7 +88,7 @@ private lemma pair_energy_eq_zero_iff {k D : ℕ} (a : Fin k → Fin D → ℝ) 
     have hlt (e f : Fin k) (hef : e < f) : a e = a f := by
       have hf := (Finset.sum_eq_zero_iff_of_nonneg
         (fun f _ => pair_term_nonneg a e f)).1 (he e (Finset.mem_univ e)) f (Finset.mem_univ f)
-      rw [if_pos hef, dotProduct_self_eq_zero, sub_eq_zero] at hf
+      rw [ite_eq_left hef, dotProduct_self_eq_zero, sub_eq_zero] at hf
       exact hf
     intro e f
     rcases lt_trichotomy e f with h | h | h
@@ -116,8 +116,8 @@ private lemma cross_sum_identity {k D : ℕ} (a : Fin k → Fin D → ℝ) :
         apply Finset.sum_congr rfl
         intro f _
         by_cases h : e = f
-        · simp only [if_pos h, add_zero]
-        · simp only [if_neg h, zero_add]
+        · simp only [ite_eq_left h, add_zero]
+        · simp only [ite_eq_right h, zero_add]
       _ = a e ⬝ᵥ a e + ∑ f, if e = f then 0 else a e ⬝ᵥ a f := by
         rw [Finset.sum_add_distrib, Finset.sum_ite_eq_of_mem _ _ _ (Finset.mem_univ e)]
   have htotal : (∑ e, a e) ⬝ᵥ (∑ e, a e) =

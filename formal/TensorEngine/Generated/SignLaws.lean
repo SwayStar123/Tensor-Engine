@@ -7,7 +7,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- Z1, Z2 independent N(0, 1), |rho| <= 1 and Y = rho Z1 + sqrt(1 - rho^2) Z2 (so (Z1, Y) is the standard bivariate normal of correlation rho): E[sign Z1 sign Y] = (2/pi) arcsin rho, and the orthant probability P(Z1 > 0, Y > 0) = 1/4 + arcsin(rho) / (2 pi). Sign is scale invariant, so the first identity is the correlation of sign(X) and sign(Y) for any centred jointly Gaussian X, Y of correlation rho. Exact.
+/-- Z1, Z2 independent N(0, 1), |rho| <= 1 and Y = rho Z1 + sqrt(1 - rho^2) Z2 (so (Z1, Y) is the standard bivariate normal of correlation rho): E[sign Z1 sign Y] = (2/pi) arcsin rho, and the orthant probability P(Z1 > 0, Y > 0) = 1/4 + arcsin(rho) / (2 pi). Sign is scale invariant, so the first identity is the correlation of sign(X) and sign(Y) for centred jointly Gaussian X, Y of correlation rho; that extension needs nonzero variances and is not formalised. Exact.
     Used by: calculus.Elementwise.correlation_map (its undamped branch returns 2/pi arcsin(rho), the correlation of two sign outputs whose Gaussian inputs have correlation rho; `dual.Dual.correlation_map` reuses it for a sign dual step, and `step_correlation` reads it as the step's correlation map). -/
 def sign_product_arcsine_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (Z1 Z2 : Ω → ℝ) (ρ : ℝ),
