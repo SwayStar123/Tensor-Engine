@@ -6,8 +6,8 @@ SGD readout over a declared finite law (enumerated with `test_tp_kernel_contract
 1 + K/V factor against a Monte Carlo of `LimitModel._draw`'s readout particles. `balanced_signature_gradient_zero`: the
 limit's first readout step (`LimitModel.step`) is exactly zero on signature-balanced residuals, and only on them.
 `softmax_hessian_lipschitz`: `tp.kernel._curvature` computes the claim's b form, inside its Hessian bounds.
-`parity_t_even_w_odd`: the executed network's first and second logit jets along a frozen-residual step, under the
-readout's sign flip. `transfer_explicit`: its quotient step (6.3) on `ExactGain`'s a, b and error bounds, attained, and
+`parity_t_even_w_odd`: the executed network's first and second logit jets along a frozen-residual batch step, under
+the readout's sign flip, and a Monte Carlo over Gaussian readouts contracting W with a held-out residual. `transfer_explicit`: its quotient step (6.3) on `ExactGain`'s a, b and error bounds, attained, and
 `ExactGain.kappa`'s refusal where its hypothesis delta_A < a fails; its width transfer (6.1)-(6.2) has no executed
 counterpart (`FirstStep.error` carries no width term). `psd_null_iff` has none either (`_sign_check` never forms C).
 """
@@ -52,8 +52,8 @@ def _claim_general(k, tokens, targets, batch: int, split=(1.0, 0.0)) -> tuple[fl
 def test_the_exact_a_and_b_are_the_claims_batch_contractions(chain_gains):
     """E over the enumerated finite law of the SGD readout's exact a and b (B = 2) is the claim's contraction, within
     the kernel's error bound; moving a quarter of the weight from the 1/B term to the (B - 1)/B one misses."""
-    model, found, weights = chain_gains
-    a, b, a_error, b_error = _expected(found["W_out"], weights)
+    model, found = chain_gains
+    a, b, a_error, b_error = _expected(found["W_out"])
     k = _chain_kernels(model)["W_out"]
     claim_a, claim_b = _claim_general(k, DATA.tokens, DATA.targets, BATCH)
     assert _close(a, claim_a, a_error), (a, claim_a)
@@ -132,44 +132,70 @@ def test_curvature_is_the_claims_held_out_mean_of_the_hessian_form(seed):
     assert 0 <= min(forms) and max(f - 0.5 * v @ v for f, v in zip(forms, fdot.reshape(-1, classes))) <= 0
 
 
+def _residual(targets, K):
+    return torch.full((K,), 1 / K, dtype=torch.float64) - torch.nn.functional.one_hot(targets, K).double()
+
+
 def _jets(model, params, psi, tokens, targets):
-    """T and W of the executed logits along theta_h - c d, d = psi(g), g the hidden group W_h's gradient of the frozen
-    residual's contraction r0^T f (r0 = u - e_y), by forward-mode differentiation in c."""
-    K = model.shape.base["out"]
-    r0 = torch.full((K,), 1 / K, dtype=torch.float64) - torch.nn.functional.one_hot(targets, K).double()
+    """T and W of the executed logits (batch, position, class) along theta_h - c d, d = psi(g), g the hidden group
+    W_h's gradient of the frozen step residual's contraction r^T f over the batch, by forward-mode differentiation."""
+    r = _residual(targets, model.shape.base["out"])
 
     def logits(p):
-        return functional_call(model, p, (tokens,))[0][0]
+        return functional_call(model, p, (tokens,))[0][0]      # the one loss input's logits
     w = params["params.W_h__0"].clone().requires_grad_()
-    g, = torch.autograd.grad((r0 * logits({**params, "params.W_h__0": w})).sum(), w)
+    f = logits({**params, "params.W_h__0": w})
+    assert f.shape == r.shape
+    g, = torch.autograd.grad((r * f).sum(), w)
     d = psi(g)
 
     def along(c):
         return logits({**params, "params.W_h__0": params["params.W_h__0"] - c * d})
     c = torch.zeros((), dtype=torch.float64)
-    return jacfwd(along)(c), jacfwd(jacfwd(along))(c), r0
+    return jacfwd(along)(c), jacfwd(jacfwd(along))(c)
+
+
+TOKENS, STEP_TARGETS, HELD_TARGETS = (torch.tensor([[0, 1, 2], [3, 1, 0]]), torch.tensor([[0, 1, 2], [2, 2, 1]]),
+                                      torch.tensor([[1, 0, 0], [2, 1, 1]]))
 
 
 @pytest.mark.parametrize("psi", [lambda g: g, torch.sign], ids=["sgd", "sign"])
 def test_the_executed_jets_are_even_and_odd_in_the_readout(psi):
     """The tanh MLP's executed forward: flipping the readout W_out leaves T unchanged and negates W, exactly, for SGD's
-    and sign's (odd) steps; so over the antithetic pair {R, -R} (a sign-symmetric readout law) E[r0^T W] = 0, while
-    E[r0^T T] does not vanish."""
+    and sign's (odd) steps along the batch gradient of the step residuals."""
     model = _model(mlp(), SGD, {"in": 4, "hidden": 16, "out": 3}).double()
     base = {k: v.detach().clone() for k, v in model.named_parameters()}
-    tokens, targets = torch.tensor([[0, 1, 2], [3, 1, 0]]), torch.tensor([[0, 1, 2], [2, 2, 1]])
-    T, W, r0 = _jets(model, base, psi, tokens, targets)
-    T2, W2, _ = _jets(model, {**base, "params.W_out__0": -base["params.W_out__0"]}, psi, tokens, targets)
-    assert torch.equal(T, T2) and torch.equal(W, -W2)
-    assert W.abs().max() > 0 and (r0 * (W + W2)).sum() == 0
-    assert abs(float((r0 * (T + T2)).sum())) > 1e-3
+    T, W = _jets(model, base, psi, TOKENS, STEP_TARGETS)
+    T2, W2 = _jets(model, {**base, "params.W_out__0": -base["params.W_out__0"]}, psi, TOKENS, STEP_TARGETS)
+    assert torch.equal(T, T2) and torch.equal(W, -W2) and W.abs().max() > 0
+
+
+@pytest.mark.parametrize("psi", [lambda g: g, torch.sign], ids=["sgd", "sign"])
+def test_a_gaussian_readouts_curvature_part_averages_to_zero(psi):
+    """Independent N(0, s^2) readouts (s the init's entry scale), the hidden weights fixed: the held-out residual's
+    contraction with W, a different residual from the step's, averages to 0 within 4 standard errors over 96 draws; its
+    contraction with T, the control, does not."""
+    model = _model(mlp(), SGD, {"in": 4, "hidden": 16, "out": 3}).double()
+    base = {k: v.detach().clone() for k, v in model.named_parameters()}
+    held = _residual(HELD_TARGETS, 3)
+    gen = torch.Generator().manual_seed(0)
+    scale = base["params.W_out__0"].std()
+    draws = []
+    for _ in range(96):
+        readout = scale * torch.randn(base["params.W_out__0"].shape, generator=gen, dtype=torch.float64)
+        T, W = _jets(model, {**base, "params.W_out__0": readout}, psi, TOKENS, STEP_TARGETS)
+        draws.append(((held * W).sum().item(), (held * T).sum().item()))
+    w, t = np.array(draws).T
+    assert abs(w.mean()) < 4 * w.std(ddof=1) / np.sqrt(len(w)), (w.mean(), w.std())
+    assert abs(t.mean()) > 4 * t.std(ddof=1) / np.sqrt(len(t)), (t.mean(), t.std())
 
 
 def test_the_quotient_bound_holds_and_is_attained_on_the_exact_gains_errors(chain_gains):
-    """(6.3) with the readout's E[a], E[b] and their error bounds (`ExactGain.error`, `b_error`) against the claim's
-    closed form, a_* = A_inf: the bound holds; it is attained at A_n = A_inf - delta_A, B_n = B_inf + delta_B."""
-    model, found, weights = chain_gains
-    a, b, da, db = _expected(found["W_out"], weights)
+    """Consistency plus attainment of (6.3): with the readout's E[a], E[b] and their error bounds (`ExactGain.error`,
+    `b_error`, zero for the exact readout) against the claim's closed form, a_* = A_inf, the bound holds; with a
+    perturbed A_n = A_inf - delta_A, B_n = B_inf + delta_B it is attained."""
+    model, found = chain_gains
+    a, b, da, db = _expected(found["W_out"])
     A, B = _claim_general(_chain_kernels(model)["W_out"], DATA.tokens, DATA.targets, BATCH)
     bound = (db + abs(B / A) * da) / (A - da)
     assert da < A and abs(b / a - B / A) <= bound + 1e-12 * abs(B / A)     # float rounding (the readout is exact)
@@ -177,7 +203,15 @@ def test_the_quotient_bound_holds_and_is_attained_on_the_exact_gains_errors(chai
     assert (B + db) / (A - da) - B / A == pytest.approx((db + B / A * da) / (A - da), rel=1e-12)
 
 
+def _gain(error: float, se: float) -> ExactGain:
+    """E[a] = 1 over three replicas, E[b] = 2."""
+    return ExactGain(a=1.0, per_replica=(1.0,) * 3, weights=(1 / 3,) * 3, error=error, se=se, stated=(), b=2.0)
+
+
 def test_the_exact_kappa_refuses_where_the_quotients_hypothesis_fails():
-    """`ExactGain.kappa` is b / a only where delta_A < a (the quotient's hypothesis at a_* = a); else undetermined."""
-    assert ExactGain(1.0, (), 0.5, (), b=2.0).kappa == 2.0
-    assert isinstance(ExactGain(1.0, (), 1.0, (), b=2.0).kappa, Undetermined)
+    """`ExactGain.kappa` is determined only where delta_A = error + t se < a (the quotient's hypothesis at a_* = a):
+    refused at error = a (se 0) and at error + t se >= a with error alone below a (se > 0); determined otherwise."""
+    assert not isinstance(_gain(0.5, 0.0).kappa, Undetermined)
+    assert isinstance(_gain(1.0, 0.0).kappa, Undetermined)
+    assert not isinstance(_gain(0.5, 0.01).kappa, Undetermined)
+    assert isinstance(_gain(0.5, 0.5).kappa, Undetermined)

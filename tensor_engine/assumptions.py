@@ -604,12 +604,13 @@ BP_LIKE_READOUT = Stated(
     "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (fdot the kernel tangent of "
     "the actual step, H the cross-entropy Hessian at the r^0 logits): the network-curvature part <grad_f L, "
     "d^2 f / dc^2> is dropped at r^0. It vanishes in the limit for a BP-like readout R: untied, centred, "
-    "sign-symmetric, Gaussian and never read forward (the tangent T is even in R, the second jet W odd, so "
-    "E[r0^T W] = 0; P79 Thm 1, P114 section 7.1, given `TANGENT_UNIFORM_INTEGRABILITY`). Checked from structure: the "
-    "loss input is a plain linear readout's output (nothing curved after it), its weight not read upstream of its "
-    "input (tied: refused) and an i.i.d. centred Gaussian draw or zero (else refused). At finite width the dropped part "
-    "is O(1/n), not o(1/n): the same order as the Gauss-Newton part's own deviation (P83's residual MLP: n E[r^T W] = "
-    "-2e-3 against n (E b_n - b) = 2e-3).",
+    "sign-symmetric, Gaussian, independent of the hidden jets and never read forward (the tangent T is even in R, "
+    "the second jet W odd, so E[r0^T W] = 0 when (R, jets, residuals) and (-R, jets, residuals) share a law, "
+    "`claims.PARITY_T_EVEN_W_ODD`; P79 Thm 1, P114 section 7.1, given `TANGENT_UNIFORM_INTEGRABILITY`). Checked "
+    "from structure: the loss input is a plain linear readout's output (nothing curved after it), its weight not read "
+    "upstream of its input (tied: refused) and an i.i.d. centred Gaussian draw or zero (else refused). At finite width "
+    "the dropped part is O(1/n), not o(1/n): the same order as the Gauss-Newton part's own deviation (P83's residual "
+    "MLP: n E[r^T W] = -2e-3 against n (E b_n - b) = 2e-3).",
 )
 
 TANGENT_UNIFORM_INTEGRABILITY = Stated(
