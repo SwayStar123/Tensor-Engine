@@ -588,8 +588,9 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     """(parameters, what they state): those whose update, or whose op's output change, holds at onset's fixed point
     only on `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one, `REFUSED_RECURRENCE`, where the
     recurrence refuses a state (`Stated.refused_by`: with the refusal's message, as is `TRAINED_ALIGNMENT` where the
-    init-coherence recurrence it is compared with refuses one). A gradient resting on it alone is read by no rule:
-    the lr by the peak (`peak_gradients`, over both brackets), eps by its smallest reading (`solve.eps_readings`)."""
+    init-coherence recurrence it is compared with refuses one). A gradient resting on it alone is read by no rule but
+    a coupled L2 decay: the lr reads the peak (`peak_gradients`, both brackets), eps its smallest reading
+    (`solve.eps_readings`)."""
     try:
         out = orders(derivation, optimizer)
     except (InvalidState, NoLimit, ScaleTooComplex) as error:
@@ -597,7 +598,10 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     rests = out.trained_alignment
     changed = {op.param.name for op in derivation.graph.ops
                if op.param is not None and op.output.name in rests.get("delta", ())}
-    return (frozenset(rests.get("update", frozenset()) | changed),
+    # a gradient-coupled L2 decay is sized against the gradient (`parameterization`): it reads the gradient's order
+    coupled = {p for p in rests.get("grad", ()) if p in derivation.params
+               and optimizer.gradient_coupled_l2_for(derivation.params[p].param, derivation.params[p].geometry)}
+    return (frozenset(rests.get("update", frozenset()) | changed | coupled),
             next((s for s in out.stated if s.name == TRAINED_ALIGNMENT.name), TRAINED_ALIGNMENT))
 
 

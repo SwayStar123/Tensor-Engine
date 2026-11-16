@@ -518,6 +518,22 @@ def test_no_order_of_an_mlp_rests_on_the_training_alignment():
         assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
 
 
+def test_a_gradient_alone_on_the_alignment_is_stated_only_where_a_rule_reads_it():
+    """Adam's step is scale-invariant and its eps sits at the smallest reading of both brackets, so the transformer's
+    W_q / W_k, whose gradients alone rest on the training-built alignment (not their updates), state nothing; a
+    gradient-coupled L2 decay, sized against that gradient, states it on exactly them (negative control)."""
+    from tensor_engine.calculus import Chain, Elementwise
+    from tests.derivation_grid import GRAPHS as GRID
+
+    coupled = Chain(Elementwise(), gradient_coupled_l2=True)
+    for optimizer, stated in ((ADAM, False), (coupled, True)):
+        d = derive_for(GRID["transformer"](), optimizer)
+        rests = orders(d, optimizer).trained_alignment
+        alone = rests["grad"] - rests.get("update", frozenset())
+        assert alone == {"W_q0", "W_k0", "W_q1", "W_k1"} and not rests.get("delta")
+        assert {n for n, s in d.param_stated.items() if TRAINED_ALIGNMENT in s} == (alone if stated else set())
+
+
 @pytest.mark.parametrize("refusal", [InvalidState, NoLimit])
 def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment(monkeypatch, refusal):
     """Where only the init-scale recurrence (``aligned`` false) refuses a state, no fixed-point order is shown free of
