@@ -232,7 +232,7 @@ def test_a_limit_only_tie_refuses_a_and_b():
 
 # ----- against the executed first step ---------------------------------------------------------------------------------
 
-SEEDS, BLOCK, M = 256, 8, 1024
+SEEDS, M = 256, 1024
 
 
 @pytest.mark.slow
@@ -240,14 +240,14 @@ SEEDS, BLOCK, M = 256, 8, 1024
 def test_the_derived_b_is_the_executed_b_at_width_1024(batch, classes):
     """The executed pure sign step (GraphModel + EngineOptimizer at width 1024, 256 seeds): its E b within z standard
     errors plus the referee's a-priori allowance |B| / sqrt(m) (P80; Gaussian features meet P90's small-ball
-    condition) of the kernel's b; the leading model's (sign(0) = 0 on the atoms: b times 1 - Pr(atom)) excluded where atoms exist."""
-    model, probe, found = _known(batch, classes)
+    condition) of the kernel's b; the leading model's (sign(0) = 0 on the atoms: b times 1 - Pr(atom)) excluded where
+    atoms exist."""
+    _, probe, found = _known(batch, classes)
     b = found["W_out"].b
     wide = _sign_model(_mlp(), {**KNOWN, "out": classes}, M / WIDTH)
-    runs = [kappa.executed(wide, ADAM, "W_out", **probe, seeds=range(i, i + BLOCK)).b for i in range(0, SEEDS, BLOCK)]
-    d = np.array(runs) - b
-    band = float(stats.t.ppf(1 - kappa.TAIL, len(d) - 1)) * d.std(ddof=1) / math.sqrt(len(d)) + abs(b) / math.sqrt(M)
-    assert abs(d.mean()) <= band, (b, d.mean(), band)
+    run = kappa.executed(wide, ADAM, "W_out", **probe, seeds=range(SEEDS))
+    band = float(stats.t.ppf(1 - kappa.TAIL, SEEDS - 1)) * run.b_se + abs(b) / math.sqrt(M)
+    assert abs(run.b - b) <= band, (b, run.b, band)
     atom = {(2, 2): 2 * 0.7 * 0.3, (3, 2): 0.0, (3, 3): 6 * 0.5 * 0.3 * 0.2}[(batch, classes)]
     if atom:
-        assert abs(np.mean(runs) - (1 - atom) * b) > band
+        assert abs(run.b - (1 - atom) * b) > band
