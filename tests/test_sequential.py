@@ -140,4 +140,6 @@ def test_sign_counts_are_the_least_counts_the_enumerated_walk_allows(level):
 
 
 def test_a_zero_level_never_cuts_at_any_look():
-    assert sequential.t_levels(0.0, plan.SCHEDULE) == (0.0,) * len(plan.LOOKS)
+    levels = sequential.t_levels(0.0, plan.SCHEDULE)
+    assert levels == (0.0,) * len(plan.LOOKS)
+    assert list(verdicts._kappa(plan.LOOKS[-1], list(levels))) == [0.0] * len(levels)
