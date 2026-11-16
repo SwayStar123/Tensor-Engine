@@ -407,7 +407,9 @@ def _correction(probe: _Probe, h: str, hyper, atoms: set) -> Num:
     cancels (P80 T6.1, (7.2)): there the step reads sign(c_k), c = H0 F the class's common logit fluctuation (F ~ N(0,
     I_K) up to scale, an iid centred readout), times tau_k, the tangent of a step seeded by class k's one-hot on every
     step row; E[sign c_k sign c_l] = (2 / pi) arcsin(-1 / (K - 1)) for k != l (corr(c_k, c_l) of H0^2); the cross
-    terms with the other classes' leading tangent vanish (E sign c_k = 0)."""
+    terms with the other classes' leading tangent vanish (E sign c_k = 0). The limit value only: no finite-width rate
+    (it needs P90's small-ball condition) and no first-order term a_1 (on partial ties a boundary term joins it, P90
+    W-3)."""
     p = probe.p[probe.step:]
     classes = p.shape[-1]
     tau = {}

@@ -56,7 +56,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   phi is kinked or not known analytic (checked on the strip by `tests/test_tp_expectation.py`). Analytic and not
   constant, phi and phi' then vanish only on a null set (no ``zero_set``): what Adam's sign step's b reads
   (`tp.atoms`; a kinked phi, vanishing on an interval, has no strip and no kernel law).
-* ``odd_part_linear``: phi(t) - phi(-t) = t exactly (SiLU, GELU and its tanh form, ReLU, softplus: t / 2 plus an even part),
+* ``odd_part_linear``: phi(t) - phi(-t) = t exactly (SiLU, GELU and its tanh form, ReLU, softplus: t / 2 + even),
   a relation `tp.atoms.Numbering.nonlinear` folds; ``odd`` and positive homogeneity (``scale`` "homogeneous") too.
 * ``plateau``: phi' (of the real function: float64's saturated tails do not count) is 0 on an interval of positive
   length, so a gradient through phi is exactly 0 with positive probability under a nondegenerate Gaussian input
