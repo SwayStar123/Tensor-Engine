@@ -564,10 +564,12 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
     "exceeds it by more than a constant. Proved (Gaussian init, width limit) for one forward then one transposed use; "
-    "for more uses P39's unverified answer (Lean: its algebraic core; its limit reading, claims.TRANSPOSE_SANDWICH_LIMIT, "
-    "covers moment-free programs and reaches no engine graph) gives [1, 1 + rho] with every forward use first, and "
-    "reuse on inputs built from W0^T (a training step, a tied use) can cancel it. A fan ratio growing with width has "
-    "only the operator-norm upper bound when fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
+    "exceeds it by more than a constant. Proved (Gaussian init, width limit) for one forward then one transposed use; "
+    "for more uses P39's unverified answer gives [1, 1 + rho] in the width limit at fixed rho = fan_out / fan_in with "
+    "every forward use first (Lean: its algebraic core, and a limit reading, claims.TRANSPOSE_SANDWICH_LIMIT, for "
+    "moment-free programs that reaches no engine graph), and reuse on inputs built from W0^T (a training step, a tied "
+    "use) can cancel it. A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
+    "(claims.PROPAGATION_SPLIT).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_sandwich_limit"),
 )
