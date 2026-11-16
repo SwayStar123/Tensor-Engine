@@ -140,7 +140,8 @@ theorem momBdd_rows (hψ : KernPL r ψ) {a : ℕ} {G : (n : ℕ) → (Idx M n �
                   ring_nf
                 rw [e1, e2]
                 nlinarith [sq_nonneg ((1 + x) ^ q - (1 + y) ^ (q * (p + 1))),
-                  pow_nonneg (by linarith : (0 : ℝ) ≤ 1 + x) q, pow_nonneg (by linarith : (0 : ℝ) ≤ 1 + y) (q * (p + 1))]
+                  pow_nonneg (by linarith : (0 : ℝ) ≤ 1 + x) q,
+                  pow_nonneg (by linarith : (0 : ℝ) ≤ 1 + y) (q * (p + 1))]
       unfold momA
       calc (∑ α, (1 + ‖row r ψ (G n Ws) (c + 1) h α‖) ^ q) / n
           ≤ (∑ α, (1 + m) ^ q * ((1 + ‖G n Ws α‖) ^ (2 * q)

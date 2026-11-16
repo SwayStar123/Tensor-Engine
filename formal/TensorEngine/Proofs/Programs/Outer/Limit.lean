@@ -2,10 +2,11 @@
 
    Frozen register b is the outer nonlinearity integrated against the limit law of the earlier lines:
      H_b(u) = ∫ ψ_b(rowF u; rowF(Z ξ₁), …, rowF(Z ξ_(r_b))) dξ,   rowF u = (u, H_c(u^(<c)))_(c<b),
-   ξ_l iid N(0, I_b), Z the limit G-var row map of the moment-free NETSOR⊤ program with inputs σ_a H_a (`zRow`).
-   (`vlim`, one summed row at a time). The definition recurses on b (H_b reads H_c, c < b, in its rows and in Z). The frozen program is that moment-free
-   program; its limit row (Z, H(Z)) is the ket of the NE⊗OR⊤ program. Main fact here: every frozen register is
-   pseudo-Lipschitz (`frz_pl`), so the frozen program is a jointly pseudo-Lipschitz NETSOR⊤ program. -/
+   ξ_l iid N(0, I_b) integrated one at a time (`vlim`), Z the limit G-var row map of the moment-free NETSOR⊤ program
+   with inputs σ_a H_a (`zRow`). The definition recurses on b (H_b reads H_c, c < b, in its rows and in Z). The frozen
+   program is that moment-free program; its limit row (Z, H(Z)) is the ket of the NE⊗OR⊤ program. Main fact here:
+   every frozen register is pseudo-Lipschitz (`frz_pl`), so the frozen program is a jointly pseudo-Lipschitz NETSOR⊤
+   program. -/
 import TensorEngine.Proofs.Programs.General.X.Congr
 import TensorEngine.Proofs.Programs.General.X.MRowLoc
 import TensorEngine.Proofs.Programs.Outer.Kernel
