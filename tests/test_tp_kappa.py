@@ -14,6 +14,7 @@ from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION,
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
@@ -241,10 +242,9 @@ def test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic():
 
 
 def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it():
-    """LayerNorm of 1e6 S x copied over the hidden entries (a cancellation), S also read by R: S's step shifts every
-    entry equally, so the statistic does not move; the ~1e-10 rounding of 1e6 + shift per entry is within 1e-12 of
-    the row's 1e6 and is not read as movement: S is undetermined only because its step does not move the logits at
-    leading order, not for moving the statistic."""
+    """LayerNorm of 1e6 S x copied over the hidden entries (a cancellation), S also read by R: S's eps is n^(1/2) (the
+    copy sum read as coherent), so its step leaves r^0 unmoved and S is undetermined for that alone (`_NO_MOVE`), not
+    for moving the statistic; the shift's rounding is tested at `_reach` (below)."""
     g = Graph()
     x, n, one, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one"), g.dim("out")
     s = g.linear(x, one, "S")
@@ -458,6 +458,20 @@ def test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_
 def _over_rows(attrs: dict) -> SimpleNamespace:
     """A stand-in norm op with ``attrs``, its statistic over the trailing dim."""
     return SimpleNamespace(attrs={**attrs, "over": Reduction((Dim("d", Mono.of()),))})
+
+
+def test_a_uniform_shift_of_a_large_row_is_rounding_not_movement(monkeypatch):
+    """A LayerNorm row of entries ~1e6 across binades, shifted equally by 0.3: the centred change is float64 rounding
+    (~1e-11, within `MOVED_TOL` of the row's largest entry) and reaches 0; with no tolerance the rounding reads as
+    movement; a non-uniform change of 1e-3 is movement."""
+    x0 = Series.of(torch.tensor([[1e6 + 0.1, -1e6 + 0.7, 5e5 + 1.3, 2e6 - 0.37]], dtype=torch.float64))
+    layer = _over_rows({"norm_kind": "layer"})
+    shifted = Series.of(x0.coef(0) + 0.3)
+    assert not _reach(layer, shifted, x0, (1, 4), 1.0, 0, 1e-12).any()
+    moved = Series.of(x0.coef(0) + torch.tensor([[1e-3, 0.0, -1e-3, 0.0]], dtype=torch.float64))
+    assert _reach(layer, moved, x0, (1, 4), 1.0, 0, 1e-12).gt(0).all()
+    monkeypatch.setattr(norm_module, "MOVED_TOL", 0.0)
+    assert _reach(layer, shifted, x0, (1, 4), 1.0, 0, 1e-12).gt(0).any()
 
 
 def test_the_reach_is_the_distance_ratio_to_the_nearest_singularity():

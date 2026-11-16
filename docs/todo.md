@@ -128,7 +128,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   never applies the map): a concat part's decided gradient is refused for another part's floor (too broad).
 - **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
   entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
-  the slots' input law (a linear map of d data features: d).
+  the slots' input law (a linear map of d data features: at most d, less what centring removes).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
 - **`lint`'s liveness sizes ignore the graph's own extents (#248 break-it).** `liveness.executed` gives every dim 4, so a
