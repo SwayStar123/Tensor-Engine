@@ -299,9 +299,23 @@ def _query_reads() -> Graph:
     return g
 
 
-# Finite-size allowance (`validate.off`) of the queries' gradients: d_model 8, 8-64 blocks, past the crossover at
-# sources ~ features
-QUERY_SIZES = 0.2
+QUERY_RATIOS, QUERY_FEATURES, QUERY_BLOCKS = (1, 2, 4, 8), 8, 8
+
+
+def _query_bend(axis: str) -> float:
+    """The finite-size allowance (`validate.off`) of `_query_reads`' query gradients over the test's window: the largest
+    bend, over its reads, of the slope of the query gradient's two mean squares summed (independent d / n, own
+    feature 1, unit coefficients) away from the larger one's, which the engine reads; n the sources of each read (the
+    final read L + 1, block l's read l), averaged over the blocks as measured."""
+    import numpy as np
+    ratios = np.array(QUERY_RATIOS, dtype=float)
+    sizes = [(QUERY_FEATURES * r if axis == "width" else QUERY_FEATURES,
+              int(QUERY_BLOCKS * r) if axis == "depth" else QUERY_BLOCKS) for r in ratios]
+
+    def slope(reads, ms):
+        return np.polyfit(np.log(ratios), [0.5 * np.log(np.mean([ms(d / n) for n in reads(L)])) for d, L in sizes], 1)[0]
+    return max(abs(slope(reads, lambda r: r + 1) - slope(reads, lambda r: max(r, 1)))
+               for reads in (lambda L: [L + 1], lambda L: range(1, L + 1)))
 
 
 @pytest.mark.parametrize("axis", ["depth", "width"])
@@ -312,9 +326,9 @@ def test_a_querys_gradient_pairs_each_key_with_its_own_feature(axis):
     sum stays the larger (the negative control)."""
     from tensor_engine.validate import conformance
     checks = {(c.quantity, c.name): c for c in conformance(
-        _query_reads(), ADAM, axis, ratios=(1, 2, 4, 8), base={"vocab": 16, "d_model": 8}, base_depth={"stack": 8},
-        seeds=16, gradient_scale="init")}
-    assert off([checks[("param", name)] for name in ("read", "read_out")], QUERY_SIZES) == []
+        _query_reads(), ADAM, axis, ratios=QUERY_RATIOS, base={"vocab": 16, "d_model": QUERY_FEATURES},
+        base_depth={"stack": QUERY_BLOCKS}, seeds=32, gradient_scale="init")}
+    assert off([checks[("param", name)] for name in ("read", "read_out")], _query_bend(axis)) == []
 
 
 # ----- the executor against closed forms ------------------------------------------------------------------------------
