@@ -129,7 +129,7 @@ theorem limit_readout_class_identities :
         dotProduct_sum, hrH, smul_eq_mul, Finset.mul_sum, div_eq_mul_inv]
       exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun i _ =>
         Finset.sum_congr rfl fun j _ => by
-          rw [eq_comm (a := yT j) (b := yT i)]
+          simp only [eq_comm (a := yT j) (b := yT i)]
           ring
 
 theorem iid_label_integration :
