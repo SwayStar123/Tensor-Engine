@@ -937,7 +937,7 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
 
 
 def test_an_infinite_crossover_survives_strict_json():
-    """A crossover past the float range (`crossover._ratio`) is exported as "inf": strict JSON (no Infinity) loads it back."""
+    """A crossover past the float range (`crossover._ratio`) exports as "inf"; strict JSON (no Infinity) loads it back."""
     from tests.test_crossovers import head
     derivation = derive_for(head(), ADAM)
     rules = parameterize(derivation, ADAM)

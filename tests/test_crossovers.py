@@ -602,7 +602,7 @@ def test_a_coverage_search_exhausting_its_steps_is_undetermined(monkeypatch):
 
 def test_a_crossover_past_the_float_range_saturates_to_inf():
     """The sign law at n = N with a fan-in exponent so small that its gap puts the crossover past the float range (a
-    damped share iterate's exponents): the ratio is finite (e^(K / gap)) but past the largest float: it saturates to inf, not an overflow."""
+    damped share iterate's exponents): the ratio is finite but past the largest float: it saturates to inf, not an overflow."""
     def at(power):
         fan_in = Mono.of(width=power)
         counts = (BaseCount("positions", "uses", Mono(), 200, bound=True), BaseCount("fan_in", "fan-in", fan_in, 64))
