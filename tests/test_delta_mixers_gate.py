@@ -21,6 +21,7 @@ from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.onset import orders
 from tensor_engine.provenance import built_parts
 from tensor_engine.solve import peak_sized_step
+from tensor_engine.tp.select import UNTRACKED
 from tests.delta_mixer_helpers import coefficients
 
 BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 4, "hv": 16, "out": 8, "rank": 4}
@@ -161,9 +162,16 @@ def test_the_gdn_gate_is_hidden_class_and_agrees_with_the_limit():
 
 
 def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
-    """q and k clamped at Theta(1) (`F.normalize`, `norm._clamped_l2`): the limit runs and every row is the
-    added-eps mixer's, the two maps one above the clamp."""
+    """q and k clamped at Theta(1) (`F.normalize`, `norm._clamped_l2`): the limit runs (`norm._tail_guard`: dk > 4)
+    and every row is the added-eps mixer's, the two maps one above the clamp, except those reading the clamp's branch
+    after a step: decided from the updated W_q's and W_k's sampled coefficients, whose noise is untracked, they are
+    refused (`select.UNTRACKED`)."""
     rows = limit(derive_for(mixer(False, clamp=True), ADAM), ADAM)
-    assert {r.kind for r in rows} == {"agree", "convention"}           # run, not refused (`norm._tail_guard`: dk > 4)
-    assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows] == \
-        [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)]
+    refused = [r for r in rows if r.kind == "refused"]
+    assert refused and all(UNTRACKED in r.note for r in refused if r.quantity != "limit")
+    assert {r.step for r in refused if r.quantity != "limit"} == set(range(1, STEPS + 1))
+    kept = {(r.quantity, r.name, r.step) for r in rows if r.kind != "refused"}
+    assert all(r.kind != "refused" for r in rows if r.step == 0 and r.quantity != "limit")
+    assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows if r.kind != "refused"] == \
+        [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)
+         if (r.quantity, r.name, r.step) in kept]

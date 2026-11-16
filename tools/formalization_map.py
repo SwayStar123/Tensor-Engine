@@ -523,9 +523,8 @@ ASSUMPTION_DISPOSITIONS = {
                                       "fluctuations, an init fluctuation recorded for a zero-limit sum, or carried "
                                       "through a reduction, is an RMS estimate reading the summed coordinates as "
                                       "independent and centred (sqrt(n)), not derived from their covariance"),
-    "clamped norm law": ("limit-calculator assumption, not a derivation rule — the TP limit checks every particle's "
-                         "leading norm above a clamped L2 norm's eps; the input law's unsampled mass at or below the "
-                         "clamp is stated, small only for eps far below the input's scale"),
+    "joint buffer law": ("limit-calculator assumption, not a derivation rule — the TP limit's particles sample a fixed "
+                         "buffer (RoPE / ALiBi tables) under its declared width family's joint law"),
     "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
                               "over a fixed statistic of at most 4 entries; a bounded input density near 0, and the "
                               "lower orders' tails, are stated"),
@@ -859,7 +858,7 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "clamped norm law", "normaliser input tail",
+    "joint buffer law", "normaliser input tail",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
