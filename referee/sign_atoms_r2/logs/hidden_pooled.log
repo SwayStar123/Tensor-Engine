@@ -1,0 +1,24 @@
+
+== P96 Thm 5: pooled partial atom (K=2, rows s +/- 2b, held s*b; null: held s + b)
+ m=64  exact signs (16) and leading atom mask: True
+  m=64 E[b_true - b_lead] (23): MC 1.13591 ± 0.00161  pred 1.13619  tol 0.00646  PASS
+  m=64 null (affine held) E[b_true - b_lead] -> 0: MC 0.00679 ± 0.00070  pred 0.00000  tol 0.03405  PASS
+  m=64 (28) |E a_true - E a_lead| <= sqrt2/(2m): 8.13e-03 ± 6.3e-04 vs 1.10e-02  PASS
+  m=64 E[W^T H0 W] = 1/(2m) (21): MC 0.00768 ± 0.00008  pred 0.00781  tol 0.00031  PASS
+ m=256  exact signs (16) and leading atom mask: True
+  m=256 E[b_true - b_lead] (23): MC 1.13077 ± 0.00081  pred 1.13033  tol 0.00323  PASS
+  m=256 null (affine held) E[b_true - b_lead] -> 0: MC 0.00236 ± 0.00035  pred 0.00000  tol 0.00922  PASS
+  m=256 (28) |E a_true - E a_lead| <= sqrt2/(2m): 2.03e-03 ± 3.1e-04 vs 2.76e-03  PASS
+  m=256 E[W^T H0 W] = 1/(2m) (21): MC 0.00196 ± 0.00002  pred 0.00195  tol 0.00008  PASS
+ m=1024  exact signs (16) and leading atom mask: True
+  m=1024 E[b_true - b_lead] (23): MC 1.12913 ± 0.00040  pred 1.12887  tol 0.00160  PASS
+  m=1024 null (affine held) E[b_true - b_lead] -> 0: MC 0.00058 ± 0.00018  pred 0.00000  tol 0.00266  PASS
+  m=1024 (28) |E a_true - E a_lead| <= sqrt2/(2m): 6.89e-04 ± 1.6e-04 vs 6.91e-04  PASS
+  m=1024 E[W^T H0 W] = 1/(2m) (21): MC 0.00049 ± 0.00000  pred 0.00049  tol 0.00002  PASS
+ m=4096  exact signs (16) and leading atom mask: True
+  m=4096 E[b_true - b_lead] (23): MC 1.12829 ± 0.00020  pred 1.12850  tol 0.00080  alt 0.00012 excluded=True  PASS
+  m=4096 null (affine held) E[b_true - b_lead] -> 0: MC 0.00006 ± 0.00009  pred 0.00000  tol 0.00084  PASS
+  m=4096 (28) |E a_true - E a_lead| <= sqrt2/(2m): 9.60e-05 ± 7.8e-05 vs 1.73e-04  PASS
+  m=4096 E[W^T H0 W] = 1/(2m) (21): MC 0.00012 ± 0.00000  pred 0.00012  tol 0.00000  PASS
+
+ALL CHECKS PASSED

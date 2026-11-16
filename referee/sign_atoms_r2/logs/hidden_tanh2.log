@@ -1,0 +1,33 @@
+
+== P96 Thm 9: K=3, rows (+e, -e) x labels {1,2,3}, bias b; control: independent embeddings
+  limits: antisymmetric 2 kappa^2/(3 pi) = 0.07785 (leading model 0, first-correction rule 0); control w(F) rule = 0.06602
+ m=64  max |first-correction score| on the antisymmetric tie: 0.0e+00
+  m=64 antisym E b_true: MC 0.07854 ± 0.00015  pred 0.07785  tol 0.01032  PASS
+  m=64 antisym E a_true -> 0: MC 0.00064 ± 0.00009  pred 0.00000  tol 0.06287  PASS
+  m=64 control E b_true vs w(F): MC 0.06713 ± 0.00018  pred 0.06602  tol 0.00896  PASS
+  m=64 control E a_true -> 0: MC 0.01195 ± 0.00007  pred 0.00000  tol 0.06277  PASS
+  m=64 Cor 8: E CE_1(f_H(1)) >= log 3: +3.43e-02 ± 1.9e-03  PASS
+  m=64 Cor 8 null (no tie) fires: E CE_1 < log 3: -3.23e-01 ± 3.5e-04  PASS
+ m=256  max |first-correction score| on the antisymmetric tie: 0.0e+00
+  m=256 antisym E b_true: MC 0.07791 ± 0.00007  pred 0.07785  tol 0.00515  PASS
+  m=256 antisym E a_true -> 0: MC 0.00006 ± 0.00005  pred 0.00000  tol 0.03143  PASS
+  m=256 control E b_true vs w(F): MC 0.06631 ± 0.00013  pred 0.06602  tol 0.00464  PASS
+  m=256 control E a_true -> 0: MC 0.00604 ± 0.00003  pred 0.00000  tol 0.03138  PASS
+  m=256 Cor 8: E CE_1(f_H(1)) >= log 3: +3.08e-02 ± 1.8e-03  PASS
+  m=256 Cor 8 null (no tie) fires: E CE_1 < log 3: -3.24e-01 ± 1.7e-04  PASS
+ m=1024  max |first-correction score| on the antisymmetric tie: 0.0e+00
+  m=1024 antisym E b_true: MC 0.07792 ± 0.00003  pred 0.07785  tol 0.00257  PASS
+  m=1024 antisym E a_true -> 0: MC 0.00004 ± 0.00002  pred 0.00000  tol 0.01571  PASS
+  m=1024 control E b_true vs w(F): MC 0.06599 ± 0.00011  pred 0.06602  tol 0.00252  PASS
+  m=1024 control E a_true -> 0: MC 0.00298 ± 0.00002  pred 0.00000  tol 0.01569  PASS
+  m=1024 Cor 8: E CE_1(f_H(1)) >= log 3: +3.25e-02 ± 1.8e-03  PASS
+  m=1024 Cor 8 null (no tie) fires: E CE_1 < log 3: -3.25e-01 ± 8.7e-05  PASS
+ m=4096  max |first-correction score| on the antisymmetric tie: 0.0e+00
+  m=4096 antisym E b_true: MC 0.07786 ± 0.00002  pred 0.07785  tol 0.00128  alt 0.00000 excluded=True  PASS
+  m=4096 antisym E a_true -> 0: MC 0.00001 ± 0.00001  pred 0.00000  tol 0.00786  PASS
+  m=4096 control E b_true vs w(F): MC 0.06591 ± 0.00011  pred 0.06602  tol 0.00147  alt 0.00000 excluded=True  PASS
+  m=4096 control E a_true -> 0: MC 0.00149 ± 0.00001  pred 0.00000  tol 0.00785  PASS
+  m=4096 Cor 8: E CE_1(f_H(1)) >= log 3: +3.46e-02 ± 1.8e-03  PASS
+  m=4096 Cor 8 null (no tie) fires: E CE_1 < log 3: -3.25e-01 ± 4.3e-05  PASS
+
+ALL CHECKS PASSED

@@ -1,0 +1,224 @@
+
+== known example: K=2, B=2, q=0.7, one token, Gaussian features
+  limit: A0 = A_G = 0.1273, B0 = 0.3673, dB (7.2 arcsine) = 0.2663, dB (6.4 direct F) = 0.2676, first-order gain term a1 = 0.1888
+ m=64
+  E a zero: MC 0.1253 ± 0.0030  pred 0.1273  |err| 0.0020 tol 0.0279  PASS
+  E a gauss: MC 0.1463 ± 0.0039  pred 0.1273  |err| 0.0189 tol 0.0317  PASS
+  E b zero: MC 0.3720 ± 0.0016  pred 0.3673  |err| 0.0048 tol 0.0525  PASS
+  E b gauss: MC 0.6356 ± 0.0006  pred 0.6335  |err| 0.0020 tol 0.0816  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0210 ± 0.0026  pred 0.0236  |err| 0.0026 tol 0.0133  PASS
+  E[b gauss - b lead]: MC 0.2664 ± 0.0016  pred 0.2663  |err| 0.0002 tol 0.0397  PASS
+ m=256
+  E a zero: MC 0.1221 ± 0.0030  pred 0.1273  |err| 0.0052 tol 0.0199  PASS
+  E a gauss: MC 0.1359 ± 0.0039  pred 0.1273  |err| 0.0086 tol 0.0237  PASS
+  E b zero: MC 0.3699 ± 0.0016  pred 0.3673  |err| 0.0026 tol 0.0293  PASS
+  E b gauss: MC 0.6370 ± 0.0003  pred 0.6335  |err| 0.0034 tol 0.0408  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0139 ± 0.0026  pred 0.0118  |err| 0.0021 tol 0.0111  PASS
+  E[b gauss - b lead]: MC 0.2678 ± 0.0016  pred 0.2663  |err| 0.0015 tol 0.0230  PASS
+ m=1024
+  E a zero: MC 0.1271 ± 0.0030  pred 0.1273  |err| 0.0002 tol 0.0159  PASS
+  E a gauss: MC 0.1357 ± 0.0039  pred 0.1273  |err| 0.0083 tol 0.0197  PASS
+  E b zero: MC 0.3698 ± 0.0016  pred 0.3673  |err| 0.0026 tol 0.0178  PASS
+  E b gauss: MC 0.6367 ± 0.0002  pred 0.6335  |err| 0.0032 tol 0.0204  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0086 ± 0.0026  pred 0.0059  |err| 0.0027 tol 0.0105  PASS
+  E[b gauss - b lead]: MC 0.2671 ± 0.0016  pred 0.2663  |err| 0.0008 tol 0.0146  PASS
+ m=4096
+  E a zero: MC 0.1269 ± 0.0030  pred 0.1273  |err| 0.0004 tol 0.0139  PASS
+  E a gauss: MC 0.1300 ± 0.0039  pred 0.1273  |err| 0.0027 tol 0.0177  PASS
+  E b zero: MC 0.3682 ± 0.0016  pred 0.3673  |err| 0.0009 tol 0.0120  alt 0.6335 excluded=True  PASS
+  E b gauss: MC 0.6367 ± 0.0001  pred 0.6335  |err| 0.0032 tol 0.0102  alt 0.3673 excluded=True  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0031 ± 0.0026  pred 0.0030  |err| 0.0001 tol 0.0104  PASS
+  E[b gauss - b lead]: MC 0.2686 ± 0.0016  pred 0.2663  |err| 0.0024 tol 0.0105  PASS
+
+== control, no atoms: K=2, B=3, q=0.7
+  limit: A0 = A_G = 0.1812, B0 = 0.6363, dB (7.2 arcsine) = 0.0000, dB (6.4 direct F) = 0.0000, first-order gain term a1 = 0.0000
+ m=64
+  E a zero: MC 0.1795 ± 0.0039  pred 0.1812  |err| 0.0017 tol 0.0383  PASS
+  E a gauss: MC 0.1799 ± 0.0039  pred 0.1812  |err| 0.0013 tol 0.0383  PASS
+  E b zero: MC 0.6422 ± 0.0006  pred 0.6363  |err| 0.0059 tol 0.0820  PASS
+  E b gauss: MC 0.6371 ± 0.0006  pred 0.6363  |err| 0.0009 tol 0.0819  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0001 ± 0.0001  pred 0.0000  |err| 0.0001 tol 0.0003  PASS
+  E[b gauss - b lead]: MC 0.0000 ± 0.0000  pred 0.0000  |err| 0.0000 tol 0.0000  PASS
+ m=256
+  E a zero: MC 0.1887 ± 0.0039  pred 0.1812  |err| 0.0075 tol 0.0269  PASS
+  E a gauss: MC 0.1882 ± 0.0039  pred 0.1812  |err| 0.0070 tol 0.0269  PASS
+  E b zero: MC 0.6381 ± 0.0003  pred 0.6363  |err| 0.0018 tol 0.0410  PASS
+  E b gauss: MC 0.6369 ± 0.0003  pred 0.6363  |err| 0.0006 tol 0.0410  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0000 ± 0.0000  pred 0.0000  |err| 0.0000 tol 0.0000  PASS
+  E[b gauss - b lead]: MC 0.0000 ± 0.0000  pred 0.0000  |err| 0.0000 tol 0.0000  PASS
+ m=1024
+  E a zero: MC 0.1902 ± 0.0039  pred 0.1812  |err| 0.0090 tol 0.0212  PASS
+  E a gauss: MC 0.1901 ± 0.0039  pred 0.1812  |err| 0.0089 tol 0.0212  PASS
+  E b zero: MC 0.6369 ± 0.0002  pred 0.6363  |err| 0.0007 tol 0.0205  PASS
+  E b gauss: MC 0.6366 ± 0.0002  pred 0.6363  |err| 0.0004 tol 0.0205  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0000 ± 0.0000  pred 0.0000  |err| 0.0000 tol 0.0000  PASS
+  E[b gauss - b lead]: MC 0.0000 ± 0.0000  pred 0.0000  |err| 0.0000 tol 0.0000  PASS
+ m=4096
+  E a zero: MC 0.1838 ± 0.0039  pred 0.1812  |err| 0.0026 tol 0.0184  PASS
+  E a gauss: MC 0.1838 ± 0.0039  pred 0.1812  |err| 0.0026 tol 0.0184  PASS
+  E b zero: MC 0.6368 ± 0.0001  pred 0.6363  |err| 0.0005 tol 0.0102  PASS
+  E b gauss: MC 0.6367 ± 0.0001  pred 0.6363  |err| 0.0004 tol 0.0102  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0000 ± 0.0000  pred 0.0000  |err| 0.0000 tol 0.0000  PASS
+  E[b gauss - b lead]: MC 0.0000 ± 0.0000  pred 0.0000  |err| 0.0000 tol 0.0000  PASS
+
+== K=3, B=3, two tokens, token-dependent labels, tanh(.+0.5)
+  limit: A0 = A_G = 0.0382, B0 = 0.1377, dB (7.2 arcsine) = 0.0172, dB (6.4 direct F) = 0.0176, first-order gain term a1 = 0.0165
+ m=64
+  E a zero: MC 0.0374 ± 0.0019  pred 0.0382  |err| 0.0007 tol 0.0125  PASS
+  E a gauss: MC 0.0409 ± 0.0020  pred 0.0382  |err| 0.0027 tol 0.0129  PASS
+  E b zero: MC 0.1413 ± 0.0005  pred 0.1377  |err| 0.0036 tol 0.0190  PASS
+  E b gauss: MC 0.1597 ± 0.0005  pred 0.1548  |err| 0.0049 tol 0.0214  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0034 ± 0.0007  pred 0.0021  |err| 0.0013 tol 0.0031  PASS
+  E[b gauss - b lead]: MC 0.0188 ± 0.0003  pred 0.0172  |err| 0.0016 tol 0.0033  PASS
+ m=256
+  E a zero: MC 0.0387 ± 0.0019  pred 0.0382  |err| 0.0005 tol 0.0100  PASS
+  E a gauss: MC 0.0406 ± 0.0020  pred 0.0382  |err| 0.0024 tol 0.0104  PASS
+  E b zero: MC 0.1378 ± 0.0004  pred 0.1377  |err| 0.0002 tol 0.0103  PASS
+  E b gauss: MC 0.1557 ± 0.0005  pred 0.1548  |err| 0.0008 tol 0.0116  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0019 ± 0.0007  pred 0.0010  |err| 0.0009 tol 0.0028  PASS
+  E[b gauss - b lead]: MC 0.0179 ± 0.0003  pred 0.0172  |err| 0.0008 tol 0.0022  PASS
+ m=1024
+  E a zero: MC 0.0356 ± 0.0019  pred 0.0382  |err| 0.0026 tol 0.0088  PASS
+  E a gauss: MC 0.0350 ± 0.0020  pred 0.0382  |err| 0.0031 tol 0.0092  PASS
+  E b zero: MC 0.1381 ± 0.0004  pred 0.1377  |err| 0.0004 tol 0.0060  PASS
+  E b gauss: MC 0.1552 ± 0.0005  pred 0.1548  |err| 0.0004 tol 0.0068  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC -0.0005 ± 0.0007  pred 0.0005  |err| 0.0010 tol 0.0026  PASS
+  E[b gauss - b lead]: MC 0.0172 ± 0.0003  pred 0.0172  |err| 0.0000 tol 0.0016  PASS
+ m=4096
+  E a zero: MC 0.0400 ± 0.0019  pred 0.0382  |err| 0.0018 tol 0.0082  PASS
+  E a gauss: MC 0.0391 ± 0.0020  pred 0.0382  |err| 0.0010 tol 0.0086  PASS
+  E b zero: MC 0.1383 ± 0.0004  pred 0.1377  |err| 0.0007 tol 0.0039  alt 0.1548 excluded=True  PASS
+  E b gauss: MC 0.1556 ± 0.0005  pred 0.1548  |err| 0.0007 tol 0.0044  alt 0.1377 excluded=True  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC -0.0008 ± 0.0007  pred 0.0003  |err| 0.0011 tol 0.0026  PASS
+  E[b gauss - b lead]: MC 0.0173 ± 0.0003  pred 0.0172  |err| 0.0001 tol 0.0014  PASS
+
+== K=2, B=4, two tokens, rank-2 atoms (A,A,B,B), tanh(.+0.5)
+  limit: A0 = A_G = 0.0421, B0 = 0.1421, dB (7.2 arcsine) = 0.0200, dB (6.4 direct F) = 0.0201, first-order gain term a1 = 0.0172
+ m=64
+  E a zero: MC 0.0427 ± 0.0019  pred 0.0421  |err| 0.0006 tol 0.0129  PASS
+  E a gauss: MC 0.0471 ± 0.0020  pred 0.0421  |err| 0.0050 tol 0.0135  PASS
+  E b zero: MC 0.1462 ± 0.0006  pred 0.1421  |err| 0.0042 tol 0.0203  PASS
+  E b gauss: MC 0.1684 ± 0.0007  pred 0.1620  |err| 0.0063 tol 0.0229  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0043 ± 0.0008  pred 0.0021  |err| 0.0022 tol 0.0034  PASS
+  E[b gauss - b lead]: MC 0.0226 ± 0.0004  pred 0.0200  |err| 0.0026 tol 0.0042  PASS
+ m=256
+  E a zero: MC 0.0431 ± 0.0019  pred 0.0421  |err| 0.0010 tol 0.0101  PASS
+  E a gauss: MC 0.0440 ± 0.0020  pred 0.0421  |err| 0.0019 tol 0.0107  PASS
+  E b zero: MC 0.1429 ± 0.0006  pred 0.1421  |err| 0.0008 tol 0.0114  PASS
+  E b gauss: MC 0.1636 ± 0.0006  pred 0.1620  |err| 0.0015 tol 0.0126  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0009 ± 0.0007  pred 0.0011  |err| 0.0001 tol 0.0030  PASS
+  E[b gauss - b lead]: MC 0.0208 ± 0.0004  pred 0.0200  |err| 0.0008 tol 0.0028  PASS
+ m=1024
+  E a zero: MC 0.0452 ± 0.0019  pred 0.0421  |err| 0.0031 tol 0.0088  PASS
+  E a gauss: MC 0.0453 ± 0.0020  pred 0.0421  |err| 0.0032 tol 0.0093  PASS
+  E b zero: MC 0.1420 ± 0.0006  pred 0.1421  |err| 0.0001 tol 0.0069  PASS
+  E b gauss: MC 0.1628 ± 0.0006  pred 0.1620  |err| 0.0007 tol 0.0075  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0001 ± 0.0007  pred 0.0005  |err| 0.0004 tol 0.0029  PASS
+  E[b gauss - b lead]: MC 0.0209 ± 0.0004  pred 0.0200  |err| 0.0009 tol 0.0022  PASS
+ m=4096
+  E a zero: MC 0.0430 ± 0.0019  pred 0.0421  |err| 0.0009 tol 0.0081  PASS
+  E a gauss: MC 0.0432 ± 0.0020  pred 0.0421  |err| 0.0011 tol 0.0086  PASS
+  E b zero: MC 0.1413 ± 0.0006  pred 0.1421  |err| 0.0008 tol 0.0047  alt 0.1620 excluded=True  PASS
+  E b gauss: MC 0.1610 ± 0.0006  pred 0.1620  |err| 0.0010 tol 0.0050  alt 0.1421 excluded=True  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0002 ± 0.0007  pred 0.0003  |err| 0.0000 tol 0.0028  PASS
+  E[b gauss - b lead]: MC 0.0197 ± 0.0004  pred 0.0200  |err| 0.0002 tol 0.0018  PASS
+
+== K=2, B=3, ReLU: per-column atoms with no balanced batch
+  limit: A0 = A_G = 0.0248, B0 = 0.1057, dB (7.2 arcsine) = 0.0067, dB (6.4 direct F) = 0.0072, first-order gain term a1 = 0.0139
+ m=64
+  E a zero: MC 0.0252 ± 0.0017  pred 0.0248  |err| 0.0004 tol 0.0097  PASS
+  E a gauss: MC 0.0279 ± 0.0017  pred 0.0248  |err| 0.0031 tol 0.0100  PASS
+  E b zero: MC 0.1109 ± 0.0004  pred 0.1057  |err| 0.0052 tol 0.0147  PASS
+  E b gauss: MC 0.1176 ± 0.0004  pred 0.1124  |err| 0.0052 tol 0.0156  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0026 ± 0.0005  pred 0.0017  |err| 0.0009 tol 0.0021  PASS
+  E[b gauss - b lead]: MC 0.0072 ± 0.0002  pred 0.0067  |err| 0.0005 tol 0.0016  PASS
+ m=256
+  E a zero: MC 0.0275 ± 0.0016  pred 0.0248  |err| 0.0027 tol 0.0081  PASS
+  E a gauss: MC 0.0293 ± 0.0017  pred 0.0248  |err| 0.0045 tol 0.0083  PASS
+  E b zero: MC 0.1068 ± 0.0003  pred 0.1057  |err| 0.0011 tol 0.0079  PASS
+  E b gauss: MC 0.1135 ± 0.0003  pred 0.1124  |err| 0.0011 tol 0.0083  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0018 ± 0.0004  pred 0.0009  |err| 0.0010 tol 0.0018  PASS
+  E[b gauss - b lead]: MC 0.0069 ± 0.0002  pred 0.0067  |err| 0.0002 tol 0.0012  PASS
+ m=1024
+  E a zero: MC 0.0266 ± 0.0016  pred 0.0248  |err| 0.0018 tol 0.0073  PASS
+  E a gauss: MC 0.0271 ± 0.0017  pred 0.0248  |err| 0.0022 tol 0.0075  PASS
+  E b zero: MC 0.1055 ± 0.0003  pred 0.1057  |err| 0.0002 tol 0.0045  PASS
+  E b gauss: MC 0.1123 ± 0.0003  pred 0.1124  |err| 0.0001 tol 0.0048  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC 0.0005 ± 0.0004  pred 0.0004  |err| 0.0000 tol 0.0017  PASS
+  E[b gauss - b lead]: MC 0.0068 ± 0.0002  pred 0.0067  |err| 0.0001 tol 0.0009  PASS
+ m=4096
+  E a zero: MC 0.0291 ± 0.0016  pred 0.0248  |err| 0.0042 tol 0.0069  PASS
+  E a gauss: MC 0.0291 ± 0.0017  pred 0.0248  |err| 0.0042 tol 0.0071  PASS
+  E b zero: MC 0.1059 ± 0.0003  pred 0.1057  |err| 0.0002 tol 0.0028  alt 0.1124 excluded=True  PASS
+  E b gauss: MC 0.1127 ± 0.0003  pred 0.1124  |err| 0.0003 tol 0.0030  alt 0.1057 excluded=True  PASS
+  E[a gauss - a lead] vs a1/sqrt(m): MC -0.0000 ± 0.0004  pred 0.0002  |err| 0.0003 tol 0.0017  PASS
+  E[b gauss - b lead]: MC 0.0069 ± 0.0002  pred 0.0067  |err| 0.0001 tol 0.0008  PASS
+
+== hidden matrix group, K=3, B=3, one token (tanh(.+0.5))
+  limit: A = 0.0294, B_lead = 0.0350, B_true = 0.0427, Pr(atom) = 0.180, a1 = 0.0178
+ m=64
+  E a true: MC 0.0326 ± 0.0011  pred 0.0294  |err| 0.0032 tol 0.0079  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC 0.0021 ± 0.0005  pred 0.0022  |err| 0.0001 tol 0.0021  PASS
+  E b lead: MC 0.0354 ± 0.0002  pred 0.0350  |err| 0.0004 tol 0.0051  PASS
+  E b true: MC 0.0431 ± 0.0002  pred 0.0427  |err| 0.0005 tol 0.0061  PASS
+ m=256
+  E a true: MC 0.0276 ± 0.0010  pred 0.0294  |err| 0.0018 tol 0.0060  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC 0.0007 ± 0.0004  pred 0.0011  |err| 0.0004 tol 0.0018  PASS
+  E b lead: MC 0.0352 ± 0.0001  pred 0.0350  |err| 0.0002 tol 0.0027  PASS
+  E b true: MC 0.0429 ± 0.0001  pred 0.0427  |err| 0.0002 tol 0.0030  PASS
+ m=1024
+  E a true: MC 0.0299 ± 0.0010  pred 0.0294  |err| 0.0005 tol 0.0051  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC 0.0004 ± 0.0004  pred 0.0006  |err| 0.0002 tol 0.0018  PASS
+  E b lead: MC 0.0350 ± 0.0001  pred 0.0350  |err| 0.0000 tol 0.0015  PASS
+  E b true: MC 0.0427 ± 0.0000  pred 0.0427  |err| 0.0000 tol 0.0015  PASS
+ m=4096
+  E a true: MC 0.0288 ± 0.0010  pred 0.0294  |err| 0.0005 tol 0.0046  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC -0.0005 ± 0.0004  pred 0.0003  |err| 0.0008 tol 0.0017  PASS
+  E b lead: MC 0.0350 ± 0.0001  pred 0.0350  |err| 0.0000 tol 0.0009  alt 0.0427 excluded=True  PASS
+  E b true: MC 0.0427 ± 0.0000  pred 0.0427  |err| 0.0000 tol 0.0008  alt 0.0350 excluded=True  PASS
+
+== shared scalar gates (Prop 8.1), p = 2
+ m=64
+  E[margin tangent^2]: MC 6.5012 ± 0.0343  pred 6.5465  |err| 0.0453 tol 0.9554  PASS
+ m=256
+  E[margin tangent^2]: MC 6.5462 ± 0.0341  pred 6.5465  |err| 0.0003 tol 0.5456  PASS
+ m=1024
+  E[margin tangent^2]: MC 6.5311 ± 0.0340  pred 6.5465  |err| 0.0153 tol 0.3405  PASS
+ m=4096
+  E[margin tangent^2]: MC 6.5492 ± 0.0341  pred 6.5465  |err| 0.0027 tol 0.2385  alt 4.0000 excluded=True  PASS
+
+== damped Adam, eps = 0.5 fixed (s_m = 1), K=2, B=2, q=0.7
+  limit (10.2-10.3): A = 0.0660, B = 0.0988
+ m=64
+  E a zero (exact at every m): MC 0.0672 ± 0.0015  pred 0.0660  |err| 0.0012 tol 0.0145  PASS
+  E b zero vs (10.12): MC 0.1006 ± 0.0005  pred 0.1005  |err| 0.0001 tol 0.0144  PASS
+  E[a G - a 0]: +0.00347 ± 0.00030, m*diff +0.222, bound (10.10/11) 0.07331  PASS
+  E[b G - b 0]: +0.00122 ± 0.00006, m*diff +0.078, bound (10.10/11) 0.37500  PASS
+ m=256
+  E a zero (exact at every m): MC 0.0648 ± 0.0015  pred 0.0660  |err| 0.0012 tol 0.0103  PASS
+  E b zero vs (10.12): MC 0.0992 ± 0.0004  pred 0.0992  |err| 0.0001 tol 0.0079  PASS
+  E[a G - a 0]: +0.00085 ± 0.00016, m*diff +0.219, bound (10.10/11) 0.01833  PASS
+  E[b G - b 0]: +0.00041 ± 0.00003, m*diff +0.105, bound (10.10/11) 0.09375  PASS
+ m=1024
+  E a zero (exact at every m): MC 0.0656 ± 0.0015  pred 0.0660  |err| 0.0004 tol 0.0082  PASS
+  E b zero vs (10.12): MC 0.0989 ± 0.0004  pred 0.0989  |err| 0.0000 tol 0.0048  PASS
+  E[a G - a 0]: +0.00019 ± 0.00008, m*diff +0.190, bound (10.10/11) 0.00458  PASS
+  E[b G - b 0]: +0.00012 ± 0.00001, m*diff +0.123, bound (10.10/11) 0.02344  PASS
+ m=4096
+  E a zero (exact at every m): MC 0.0670 ± 0.0015  pred 0.0660  |err| 0.0010 tol 0.0072  PASS
+  E b zero vs (10.12): MC 0.0983 ± 0.0004  pred 0.0988  |err| 0.0006 tol 0.0032  PASS
+  E[a G - a 0]: +0.00007 ± 0.00004, m*diff +0.299, bound (10.10/11) 0.00115  PASS
+  E[b G - b 0]: +0.00004 ± 0.00001, m*diff +0.168, bound (10.10/11) 0.00586  PASS
+
+== damped Adam, eps = 0.1/sqrt(m) (Theorem 11.1, 0 < kappa < inf)
+  limit: B = 0.4915 (sign limit 0.6366, eps*>0 limit 0.3692)
+ m=64
+  E b gauss: MC 0.4709 ± 0.0010  pred 0.4915  |err| 0.0206 tol 0.0655  PASS
+ m=256
+  E b gauss: MC 0.4797 ± 0.0010  pred 0.4915  |err| 0.0117 tol 0.0346  PASS
+ m=1024
+  E b gauss: MC 0.4852 ± 0.0010  pred 0.4915  |err| 0.0063 tol 0.0192  PASS
+ m=4096
+  E b gauss: MC 0.4866 ± 0.0010  pred 0.4915  |err| 0.0048 tol 0.0115  alt 0.3692 excluded=True  PASS
+
+ALL CHECKS PASSED

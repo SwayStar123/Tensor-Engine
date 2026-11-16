@@ -1,0 +1,7 @@
+
+== partial atom, embedding group (e_A atom, e_B not), x = tanh(W mean(emb)), held AB, label law q
+  limit: E[W_A^T H0 W_A] = mu^2 c^2 / 8 = 0.03840, c = E[sech^2 X sech^2((X+Y)/2)] / sqrt(E sech^4 X)
+  m=128 mixed term 2E[r^T Q(L, A)] -> 0: MC -0.00768 ± 0.00041  pred 0.00000  tol 0.04584  PASS
+    m=128 E[b_true - b_lead] = 0.03008 ± 0.00045
+  m=512 mixed term 2E[r^T Q(L, A)] -> 0: MC -0.00353 ± 0.00021  pred 0.00000  tol 0.02293  PASS
+    m=512 E[b_true - b_lead] = 0.03479 ± 0.00022

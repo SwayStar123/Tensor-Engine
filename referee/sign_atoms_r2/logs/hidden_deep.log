@@ -1,0 +1,7 @@
+
+== depth 2 exact tie: one token, labels {1,2}, x = tanh(W1 W0 e + 1/2), sign step (eta/m) on W0
+  limit: mu^4 E sech^4 / K = 0.08550; one-layer transfer mu^4 (E sech^2)^2 / K = 0.06400; lead 0
+  m=128 E b_true: MC 0.08420 ± 0.00040  pred 0.08550  tol 0.00916  PASS
+  m=128 E a_true -> 0: MC 0.00953 ± 0.00013  pred 0.00000  tol 0.04473  PASS
+  m=512 E b_true: MC 0.08523 ± 0.00020  pred 0.08550  tol 0.00457  PASS
+  m=512 E a_true -> 0: MC 0.00468 ± 0.00006  pred 0.00000  tol 0.02236  PASS

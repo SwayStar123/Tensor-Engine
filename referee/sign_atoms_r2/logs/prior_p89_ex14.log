@@ -1,0 +1,6 @@
+Example 14: predicted E a_H -0.36755, E b_H 0.31831; conditional held gain (6.5) -0.18378
+  m=256: E a_H -0.36400±0.00138  E b_H 0.31892±0.00143  min|G_j| > 0: True  PASS
+  m=1024: E a_H -0.36572±0.00136  E b_H 0.31891±0.00143  min|G_j| > 0: True  PASS
+  m=4096: E a_H -0.36751±0.00136  E b_H 0.31962±0.00142  min|G_j| > 0: True  PASS
+  m=16384: E a_H -0.36520±0.00135  E b_H 0.31656±0.00141  min|G_j| > 0: True  PASS
+ALL PASS

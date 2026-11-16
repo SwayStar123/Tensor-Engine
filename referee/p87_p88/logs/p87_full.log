@@ -1,0 +1,168 @@
+
+== hidden matrix group, K=3, B=3, one token (tanh(.+0.5))
+  limit: A = 0.0294, B_lead = 0.0350, B_true = 0.0427, Pr(atom) = 0.180, a1 = 0.0178
+ m=64
+  E a true: MC 0.0326 ± 0.0011  pred 0.0294  |err| 0.0032 tol 0.0079  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC 0.0021 ± 0.0005  pred 0.0022  |err| 0.0001 tol 0.0021  PASS
+  E b lead: MC 0.0354 ± 0.0002  pred 0.0350  |err| 0.0004 tol 0.0051  PASS
+  E b true: MC 0.0431 ± 0.0002  pred 0.0427  |err| 0.0005 tol 0.0061  PASS
+ m=256
+  E a true: MC 0.0276 ± 0.0010  pred 0.0294  |err| 0.0018 tol 0.0060  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC 0.0007 ± 0.0004  pred 0.0011  |err| 0.0004 tol 0.0018  PASS
+  E b lead: MC 0.0352 ± 0.0001  pred 0.0350  |err| 0.0002 tol 0.0027  PASS
+  E b true: MC 0.0429 ± 0.0001  pred 0.0427  |err| 0.0002 tol 0.0030  PASS
+ m=1024
+  E a true: MC 0.0299 ± 0.0010  pred 0.0294  |err| 0.0005 tol 0.0051  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC 0.0004 ± 0.0004  pred 0.0006  |err| 0.0002 tol 0.0018  PASS
+  E b lead: MC 0.0350 ± 0.0001  pred 0.0350  |err| 0.0000 tol 0.0015  PASS
+  E b true: MC 0.0427 ± 0.0000  pred 0.0427  |err| 0.0000 tol 0.0015  PASS
+ m=4096
+  E a true: MC 0.0288 ± 0.0010  pred 0.0294  |err| 0.0005 tol 0.0046  PASS
+  E[a true - a lead] vs a1/sqrt(m): MC -0.0005 ± 0.0004  pred 0.0003  |err| 0.0008 tol 0.0017  PASS
+  E b lead: MC 0.0350 ± 0.0001  pred 0.0350  |err| 0.0000 tol 0.0009  alt 0.0427 excluded=True  PASS
+  E b true: MC 0.0427 ± 0.0000  pred 0.0427  |err| 0.0000 tol 0.0008  alt 0.0350 excluded=True  PASS
+
+== target a1, Theorem-2 estimator (one token, K=3, B=3, tanh(.+0.5), eta/m on W)
+ m=64: sqrt(m) E[a true - a lead] = 0.0210 ± 0.0001
+ m=256: sqrt(m) E[a true - a lead] = 0.0196 ± 0.0001
+ m=1024: sqrt(m) E[a true - a lead] = 0.0186 ± 0.0001
+ m=4096: sqrt(m) E[a true - a lead] = 0.0179 ± 0.0001
+  sqrt(m) E[a true - a lead] -> a1 (extrapolated): intercept 0.0177 ± 0.0001 (slope 0.028) vs pred 0.0178, alt 0.0000  PASS
+
+== hidden bias vector, K=2, B=4, two tokens (rank-2 atoms), tanh(e + b), b0 = 1/2
+  limit: Pr(atom) = 0.1137, A = 0.0118, B_lead = 0.0623, dB = E[W^T H0 W] = 0.0098, B_true = 0.0721, a1 = 0.0100
+ m=64
+  E a true: MC 0.0116 ± 0.0014  pred 0.0118  |err| 0.0001 tol 0.0069  PASS
+  sqrt(m) E[a true - a lead] = 0.0178 ± 0.0006
+  E b lead: MC 0.0621 ± 0.0003  pred 0.0623  |err| 0.0002 tol 0.0091  PASS
+  E b true: MC 0.0724 ± 0.0003  pred 0.0721  |err| 0.0003 tol 0.0103  PASS
+  E[b true - b lead] -> E[W^T H0 W]: MC 0.0104 ± 0.0002  pred 0.0098  |err| 0.0005 tol 0.0019  PASS
+  atom tangent = w(F_m): E|tau_m - w(F_m)|^2 / E tau_m^2 = 0.0214, x m = 1.37 (bound 4/sqrt(m) = 0.5000)  PASS
+ m=256
+  E a true: MC 0.0123 ± 0.0013  pred 0.0118  |err| 0.0006 tol 0.0061  PASS
+  sqrt(m) E[a true - a lead] = 0.0145 ± 0.0006
+  E b lead: MC 0.0620 ± 0.0003  pred 0.0623  |err| 0.0002 tol 0.0049  PASS
+  E b true: MC 0.0720 ± 0.0002  pred 0.0721  |err| 0.0001 tol 0.0055  PASS
+  E[b true - b lead] -> E[W^T H0 W]: MC 0.0100 ± 0.0002  pred 0.0098  |err| 0.0001 tol 0.0012  PASS
+  atom tangent = w(F_m): E|tau_m - w(F_m)|^2 / E tau_m^2 = 0.0054, x m = 1.39 (bound 4/sqrt(m) = 0.2500)  PASS
+ m=1024
+  E a true: MC 0.0140 ± 0.0013  pred 0.0118  |err| 0.0022 tol 0.0057  PASS
+  sqrt(m) E[a true - a lead] = 0.0139 ± 0.0007
+  E b lead: MC 0.0621 ± 0.0002  pred 0.0623  |err| 0.0002 tol 0.0029  PASS
+  E b true: MC 0.0720 ± 0.0002  pred 0.0721  |err| 0.0001 tol 0.0031  PASS
+  E[b true - b lead] -> E[W^T H0 W]: MC 0.0099 ± 0.0001  pred 0.0098  |err| 0.0000 tol 0.0009  PASS
+  atom tangent = w(F_m): E|tau_m - w(F_m)|^2 / E tau_m^2 = 0.0015, x m = 1.52 (bound 4/sqrt(m) = 0.1250)  PASS
+ m=4096
+  E a true: MC 0.0105 ± 0.0013  pred 0.0118  |err| 0.0013 tol 0.0056  PASS
+  sqrt(m) E[a true - a lead] = 0.0115 ± 0.0008
+  E b lead: MC 0.0623 ± 0.0002  pred 0.0623  |err| 0.0001 tol 0.0019  alt 0.0721 excluded=True  PASS
+  E b true: MC 0.0722 ± 0.0002  pred 0.0721  |err| 0.0001 tol 0.0019  alt 0.0623 excluded=True  PASS
+  E[b true - b lead] -> E[W^T H0 W]: MC 0.0098 ± 0.0001  pred 0.0098  |err| 0.0000 tol 0.0007  alt 0.0000 excluded=True  PASS
+  atom tangent = w(F_m): E|tau_m - w(F_m)|^2 / E tau_m^2 = 0.0004, x m = 1.53 (bound 4/sqrt(m) = 0.0625)  PASS
+  sqrt(m) E[a true - a lead] -> a1 (extrapolated): intercept 0.0114 ± 0.0006 (slope 0.051) vs pred 0.0100, alt 0.0000  PASS
+
+== shared scalar gates (p = 2): step eta sqrt(m) (answer) vs eta (maximal update)
+ m=64
+  E tangent^2, step eta sqrt(m): MC 6.5409 ± 0.0350  pred 6.5465  |err| 0.0056 tol 0.9585  PASS
+  m E tangent^2, step eta: MC 6.5409 ± 0.0350  pred 6.5465  |err| 0.0056 tol 0.9585  PASS
+  RMS per-unit dh (big): MC 11.3236 ± 0.0050  pred 11.3137  |err| 0.0099 tol 1.4342  PASS
+  RMS per-unit dh (mup): MC 1.4155 ± 0.0006  pred 1.4142  |err| 0.0012 tol 0.1793  PASS
+ m=256
+  E tangent^2, step eta sqrt(m): MC 6.5690 ± 0.0341  pred 6.5465  |err| 0.0225 tol 0.5457  PASS
+  m E tangent^2, step eta: MC 6.5690 ± 0.0341  pred 6.5465  |err| 0.0225 tol 0.5457  PASS
+  RMS per-unit dh (big): MC 22.6408 ± 0.0050  pred 22.6274  |err| 0.0134 tol 1.4341  PASS
+  RMS per-unit dh (mup): MC 1.4151 ± 0.0003  pred 1.4142  |err| 0.0008 tol 0.0896  PASS
+ m=1024
+  E tangent^2, step eta sqrt(m): MC 6.5700 ± 0.0342  pred 6.5465  |err| 0.0235 tol 0.3413  PASS
+  m E tangent^2, step eta: MC 6.5700 ± 0.0342  pred 6.5465  |err| 0.0235 tol 0.3413  PASS
+  RMS per-unit dh (big): MC 45.2533 ± 0.0050  pred 45.2548  |err| 0.0015 tol 1.4343  PASS
+  RMS per-unit dh (mup): MC 1.4142 ± 0.0002  pred 1.4142  |err| 0.0000 tol 0.0448  PASS
+ m=4096
+  E tangent^2, step eta sqrt(m): MC 6.5948 ± 0.0341  pred 6.5465  |err| 0.0484 tol 0.2388  PASS
+  m E tangent^2, step eta: MC 6.5948 ± 0.0341  pred 6.5465  |err| 0.0484 tol 0.2388  PASS
+  RMS per-unit dh (big): MC 90.5056 ± 0.0050  pred 90.5097  |err| 0.0040 tol 1.4342  PASS
+  RMS per-unit dh (mup): MC 1.4142 ± 0.0001  pred 1.4142  |err| 0.0001 tol 0.0224  PASS
+
+== P87 Counterexample 1: matrix group pooled to a scalar with 1/sqrt(m)
+ m=64
+  E b_true (exact 0 at every m): MC -0.0020 ± 0.0050  pred 0.0000  |err| 0.0020 tol 0.0199  PASS
+  E[T^T H0 T] -> eta^2 lam^2/2: MC 0.4972 ± 0.0036  pred 0.5000  |err| 0.0028 tol 0.0769  PASS
+  Var(W | F) -> eta^2 lam^2 (1 - 2/pi): MC 0.3668 ± 0.0032  pred 0.3634  |err| 0.0034 tol 0.0583  PASS
+  m E[T^T H0 T] at Delta th = eta (maximal update): MC 0.4972 ± 0.0036  pred 0.5000  |err| 0.0028 tol 0.0769  PASS
+ m=256
+  E b_true (exact 0 at every m): MC 0.0041 ± 0.0050  pred 0.0000  |err| 0.0041 tol 0.0200  PASS
+  E[T^T H0 T] -> eta^2 lam^2/2: MC 0.5011 ± 0.0035  pred 0.5000  |err| 0.0011 tol 0.0454  PASS
+  Var(W | F) -> eta^2 lam^2 (1 - 2/pi): MC 0.3636 ± 0.0031  pred 0.3634  |err| 0.0002 tol 0.0350  PASS
+  m E[T^T H0 T] at Delta th = eta (maximal update): MC 0.5011 ± 0.0035  pred 0.5000  |err| 0.0011 tol 0.0454  PASS
+ m=1024
+  E b_true (exact 0 at every m): MC 0.0058 ± 0.0049  pred 0.0000  |err| 0.0058 tol 0.0198  PASS
+  E[T^T H0 T] -> eta^2 lam^2/2: MC 0.4998 ± 0.0035  pred 0.5000  |err| 0.0002 tol 0.0296  PASS
+  Var(W | F) -> eta^2 lam^2 (1 - 2/pi): MC 0.3576 ± 0.0030  pred 0.3634  |err| 0.0058 tol 0.0233  PASS
+  m E[T^T H0 T] at Delta th = eta (maximal update): MC 0.4998 ± 0.0035  pred 0.5000  |err| 0.0002 tol 0.0296  PASS
+ m=4096
+  E b_true (exact 0 at every m): MC -0.0001 ± 0.0050  pred 0.0000  |err| 0.0001 tol 0.0200  alt 0.5000 excluded=True  PASS
+  E[T^T H0 T] -> eta^2 lam^2/2: MC 0.5019 ± 0.0036  pred 0.5000  |err| 0.0019 tol 0.0220  PASS
+  Var(W | F) -> eta^2 lam^2 (1 - 2/pi): MC 0.3651 ± 0.0031  pred 0.3634  |err| 0.0017 tol 0.0181  alt 0.0000 excluded=True  PASS
+  m E[T^T H0 T] at Delta th = eta (maximal update): MC 0.5019 ± 0.0036  pred 0.5000  |err| 0.0019 tol 0.0220  PASS
+
+== P87 Counterexample 2: even atom tangent (K=3)
+ m=64
+  Pr[sign g(-R) = -sign g(R)] (even W) -> 1: MC 0.9751 ± 0.0008  pred 1.0000  |err| 0.0249 tol 0.1281  PASS
+  Pr[sign g = sign D] -> 1: MC 0.9875 ± 0.0006  pred 1.0000  |err| 0.0125 tol 0.1272  PASS
+ m=256
+  Pr[sign g(-R) = -sign g(R)] (even W) -> 1: MC 0.9887 ± 0.0005  pred 1.0000  |err| 0.0113 tol 0.0646  PASS
+  Pr[sign g = sign D] -> 1: MC 0.9941 ± 0.0004  pred 1.0000  |err| 0.0059 tol 0.0640  PASS
+ m=1024
+  Pr[sign g(-R) = -sign g(R)] (even W) -> 1: MC 0.9937 ± 0.0004  pred 1.0000  |err| 0.0063 tol 0.0328  PASS
+  Pr[sign g = sign D] -> 1: MC 0.9968 ± 0.0003  pred 1.0000  |err| 0.0032 tol 0.0324  PASS
+ m=4096
+  Pr[sign g(-R) = -sign g(R)] (even W) -> 1: MC 0.9973 ± 0.0003  pred 1.0000  |err| 0.0027 tol 0.0167  alt 0.0000 excluded=True  PASS
+  Pr[sign g = sign D] -> 1: MC 0.9987 ± 0.0002  pred 1.0000  |err| 0.0013 tol 0.0163  PASS
+
+== P87 Counterexample 3: nonatom contribution to a1 (pi = 0.5), continuous data law
+ m=64: sqrt(m) E[a true - a lead] = 0.8966 ± 0.0069
+  (6.10) explicit bound: |err| 0.2982 <= 181/sqrt(m) = 22.62  PASS
+ m=256: sqrt(m) E[a true - a lead] = 0.7598 ± 0.0086
+  (6.10) explicit bound: |err| 0.1614 <= 181/sqrt(m) = 11.31  PASS
+ m=1024: sqrt(m) E[a true - a lead] = 0.6590 ± 0.0107
+  (6.10) explicit bound: |err| 0.0605 <= 181/sqrt(m) = 5.66  PASS
+ m=4096: sqrt(m) E[a true - a lead] = 0.6250 ± 0.0140
+  (6.10) explicit bound: |err| 0.0266 <= 181/sqrt(m) = 2.83  PASS
+  sqrt(m) E[a true - a lead] (extrapolated): intercept 0.5923 ± 0.0095 (slope 2.460) vs pred 0.5984, alt 0.1995  PASS
+
+== P87 lemma spot-checks
+  (8.6) m=16: E||S - mu abar n||^2 = 0.0709 ± 0.0052 <= 0.7500  PASS
+  (8.6) m=64: E||S - mu abar n||^2 = 0.0150 ± 0.0010 <= 0.1875  PASS
+  (8.6) m=256: E||S - mu abar n||^2 = 0.0043 ± 0.0002 <= 0.0469  PASS
+  angular constant d=2: max Pr / (2 sqrt(d) delta) = 0.235 <= 1  PASS
+  angular constant d=3: max Pr / (2 sqrt(d) delta) = 0.289 <= 1  PASS
+  angular constant d=5: max Pr / (2 sqrt(d) delta) = 0.343 <= 1  PASS
+
+ALL CHECKS PASSED
+
+== hidden ReLU bias vector, K=2, B=3 (per-coordinate atoms, no whole-group tie)
+  limit: A = 0.0152, B_lead = 0.0526, dB = 0.0034, B_true = 0.0560, a1 = 0.0095
+ m=64
+  E a true: MC 0.0179 ± 0.0012  pred 0.0152  |err| 0.0027 tol 0.0068  PASS
+  E b lead: MC 0.0552 ± 0.0002  pred 0.0526  |err| 0.0025 tol 0.0074  PASS
+  E[b true - b lead] -> E[W^T H0 W] (cross term 0): MC 0.0035 ± 0.0001  pred 0.0034  |err| 0.0001 tol 0.0008  PASS
+  sqrt(m) E[a true - a lead] = 0.0096 ± 0.0001
+ m=256
+  E a true: MC 0.0161 ± 0.0012  pred 0.0152  |err| 0.0009 tol 0.0057  PASS
+  E b lead: MC 0.0532 ± 0.0002  pred 0.0526  |err| 0.0006 tol 0.0040  PASS
+  E[b true - b lead] -> E[W^T H0 W] (cross term 0): MC 0.0033 ± 0.0001  pred 0.0034  |err| 0.0001 tol 0.0006  PASS
+  sqrt(m) E[a true - a lead] = 0.0094 ± 0.0001
+ m=1024
+  E a true: MC 0.0152 ± 0.0012  pred 0.0152  |err| 0.0000 tol 0.0052  PASS
+  E b lead: MC 0.0529 ± 0.0002  pred 0.0526  |err| 0.0003 tol 0.0023  PASS
+  E[b true - b lead] -> E[W^T H0 W] (cross term 0): MC 0.0032 ± 0.0001  pred 0.0034  |err| 0.0001 tol 0.0005  PASS
+  sqrt(m) E[a true - a lead] = 0.0096 ± 0.0001
+ m=4096
+  E a true: MC 0.0153 ± 0.0012  pred 0.0152  |err| 0.0001 tol 0.0050  PASS
+  E b lead: MC 0.0527 ± 0.0002  pred 0.0526  |err| 0.0001 tol 0.0015  PASS
+  E[b true - b lead] -> E[W^T H0 W] (cross term 0): MC 0.0034 ± 0.0001  pred 0.0034  |err| 0.0001 tol 0.0004  alt 0.0000 excluded=True  PASS
+  sqrt(m) E[a true - a lead] = 0.0093 ± 0.0001
+  sqrt(m) E[a true - a lead] -> a1 (extrapolated): intercept 0.0093 ± 0.0001 (slope 0.002) vs pred 0.0095, alt 0.0000  PASS
+
+ALL CHECKS PASSED
+exit 0

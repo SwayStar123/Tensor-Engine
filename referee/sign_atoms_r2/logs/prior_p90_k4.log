@@ -1,0 +1,10 @@
+== k4
+k4: E a = 1/4 + (57/40) q* t (alpha-only 0.1727); E b = 7/8 + (1/20) q* t (beta-only -0.0576)
+  k4 m=64: (E a - 1/4)/t 0.6404±0.0004 pred 0.6564; (E b - 7/8)/t -0.0061±0.0001 pred 0.0230; E s1/t -0.625 pred -0.645  PASS
+  k4 m=256: (E a - 1/4)/t 0.6522±0.0005 pred 0.6564; (E b - 7/8)/t 0.0089±0.0001 pred 0.0230; E s1/t -0.640 pred -0.645  PASS
+  k4 m=1024: (E a - 1/4)/t 0.6548±0.0008 pred 0.6564; (E b - 7/8)/t 0.0160±0.0001 pred 0.0230; E s1/t -0.643 pred -0.645  PASS
+  k4 m=4096: (E a - 1/4)/t 0.6563±0.0011 pred 0.6564; (E b - 7/8)/t 0.0196±0.0002 pred 0.0230; E s1/t -0.645 pred -0.645  PASS
+  k4 m=16384: (E a - 1/4)/t 0.6571±0.0015 pred 0.6564; (E b - 7/8)/t 0.0214±0.0003 pred 0.0230; E s1/t -0.646 pred -0.645  PASS
+  k4 m=65536: (E a - 1/4)/t 0.6577±0.0022 pred 0.6564; (E b - 7/8)/t 0.0224±0.0004 pred 0.0230; E s1/t -0.647 pred -0.645  PASS
+    (2.4) C_A = 101.5 (vs measured first-order coefficient 0.656): valid, loose
+ALL PASS

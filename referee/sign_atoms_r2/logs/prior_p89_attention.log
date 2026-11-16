@@ -1,0 +1,100 @@
+== 1. brute-force autograd vs the answer's exact reduction
+  full m=64 block: max |autograd - reduction| over 100 inits = 1.70e-16  PASS
+  full m=256 block: max |autograd - reduction| over 20 inits = 8.33e-17  PASS
+  full m=64 gauss: max |autograd - reduction| over 100 inits = 1.04e-16  PASS
+  full m=256 gauss: max |autograd - reduction| over 20 inits = 8.33e-17  PASS
+== 2. block embeddings (the answer's model)
+block v=1.0 q=1.0: limit E b (7.23) = 0.07958, exact-tie b = 0.15915, sqrt(m) E a -> 0.22508
+  (8.13)-(8.14) m=64: E a 0.028171±0.000035  lead 0.028135  |diff| 3.60e-05  bound 3.04e-02  sqrt(m)(E a - lead) +0.0003  PASS
+  (8.15) m=64: min a 7.25e-05 >= 0, E a <= 0.13258  PASS
+  (8.19) m=64: E b 0.08156±0.00018  limit 0.07958  |diff| 0.00198  bound 0.4695  PASS
+  (8.3)/(8.4)+ m=64: E|X-(F±Y)| 0.1100 <= 0.8169;  mismatch 0.0223 <= 1.358  (sqrt(m)*mismatch 0.178)  PASS
+  (8.3)/(8.4)- m=64: E|X-(F±Y)| 0.1097 <= 0.8169;  mismatch 0.0226 <= 1.358  (sqrt(m)*mismatch 0.181)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0963±0.0004; sign mismatch where A != 0: 0.0171
+  Prop 8 held gamma=1 m=64: held first-position A (W has an even part): E a +0.01456±0.00090, sqrt(m) E a +0.1165  PASS
+  (8.13)-(8.14) m=256: E a 0.014052±0.000017  lead 0.014067  |diff| 1.58e-05  bound 7.59e-03  sqrt(m)(E a - lead) -0.0003  PASS
+  (8.15) m=256: min a 1.29e-05 >= 0, E a <= 0.06629  PASS
+  (8.19) m=256: E b 0.08028±0.00018  limit 0.07958  |diff| 0.00071  bound 0.3225  PASS
+  (8.3)/(8.4)+ m=256: E|X-(F±Y)| 0.0551 <= 0.4085;  mismatch 0.0114 <= 0.960  (sqrt(m)*mismatch 0.183)  PASS
+  (8.3)/(8.4)- m=256: E|X-(F±Y)| 0.0549 <= 0.4085;  mismatch 0.0118 <= 0.960  (sqrt(m)*mismatch 0.189)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0494±0.0003; sign mismatch where A != 0: 0.0086
+  Prop 8 held gamma=1 m=256: held first-position A (W has an even part): E a +0.00687±0.00089, sqrt(m) E a +0.1099  PASS
+  (8.13)-(8.14) m=1024: E a 0.007030±0.000008  lead 0.007034  |diff| 3.69e-06  bound 1.90e-03  sqrt(m)(E a - lead) -0.0001  PASS
+  (8.15) m=1024: min a 7.56e-06 >= 0, E a <= 0.03315  PASS
+  (8.19) m=1024: E b 0.07979±0.00018  limit 0.07958  |diff| 0.00021  bound 0.2241  PASS
+  (8.3)/(8.4)+ m=1024: E|X-(F±Y)| 0.0276 <= 0.2042;  mismatch 0.0056 <= 0.679  (sqrt(m)*mismatch 0.180)  PASS
+  (8.3)/(8.4)- m=1024: E|X-(F±Y)| 0.0276 <= 0.2042;  mismatch 0.0058 <= 0.679  (sqrt(m)*mismatch 0.186)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0247±0.0002; sign mismatch where A != 0: 0.0045
+  Prop 8 held gamma=1 m=1024: held first-position A (W has an even part): E a +0.00487±0.00089, sqrt(m) E a +0.1559  PASS
+  (8.13)-(8.14) m=4096: E a 0.003510±0.000004  lead 0.003517  |diff| 6.72e-06  bound 4.74e-04  sqrt(m)(E a - lead) -0.0004  PASS
+  (8.15) m=4096: min a 4.73e-06 >= 0, E a <= 0.01657  PASS
+  (8.19) m=4096: E b 0.07966±0.00018  limit 0.07958  |diff| 0.00008  bound 0.1567  PASS
+  (8.3)/(8.4)+ m=4096: E|X-(F±Y)| 0.0138 <= 0.1021;  mismatch 0.0028 <= 0.480  (sqrt(m)*mismatch 0.182)  PASS
+  (8.3)/(8.4)- m=4096: E|X-(F±Y)| 0.0138 <= 0.1021;  mismatch 0.0029 <= 0.480  (sqrt(m)*mismatch 0.187)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0125±0.0001; sign mismatch where A != 0: 0.0024
+  Prop 8 held gamma=1 m=4096: held first-position A (W has an even part): E a +0.00065±0.00089, sqrt(m) E a +0.0414  PASS
+  (8.13)-(8.14) m=16384: E a 0.001758±0.000002  lead 0.001758  |diff| 6.92e-07  bound 1.19e-04  sqrt(m)(E a - lead) -0.0001  PASS
+  (8.15) m=16384: min a 5.04e-06 >= 0, E a <= 0.00829  PASS
+  (8.19) m=16384: E b 0.07988±0.00018  limit 0.07958  |diff| 0.00030  bound 0.1100  PASS
+  (8.3)/(8.4)+ m=16384: E|X-(F±Y)| 0.0069 <= 0.0511;  mismatch 0.0014 <= 0.339  (sqrt(m)*mismatch 0.173)  PASS
+  (8.3)/(8.4)- m=16384: E|X-(F±Y)| 0.0069 <= 0.0511;  mismatch 0.0013 <= 0.339  (sqrt(m)*mismatch 0.170)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0061±0.0001; sign mismatch where A != 0: 0.0011
+  Prop 8 held gamma=1 m=16384: held first-position A (W has an even part): E a +0.00258±0.00089, sqrt(m) E a +0.3300  PASS
+  pathwise W m=16384: E|tdot - W| 0.0061 < 0.1 (2-dim environment (F, Y) suffices)  PASS
+  (7.24) exact tie m=16384: exact-tie E b 0.15916±0.00000 vs 0.15915; limit-tie 0.07988 (ratio 0.502, pred 0.500)  PASS
+block v=1.0 q=0.5: limit E b (7.23) = 0.11218, exact-tie b = 0.15915, sqrt(m) E a -> 0.17794
+  (8.13)-(8.14) m=64: E a 0.022294±0.000032  lead 0.022243  |diff| 5.15e-05  bound 1.98e-02  sqrt(m)(E a - lead) +0.0004  PASS
+  (8.15) m=64: min a 1.62e-05 >= 0, E a <= 0.08839  PASS
+  (8.19) m=64: E b 0.11343±0.00017  limit 0.11218  |diff| 0.00125  bound 0.4267  PASS
+  (8.3)/(8.4)+ m=64: E|X-(F±Y)| 0.0757 <= 0.5281;  mismatch 0.0164 <= 1.228  (sqrt(m)*mismatch 0.131)  PASS
+  (8.3)/(8.4)- m=64: E|X-(F±Y)| 0.0757 <= 0.5281;  mismatch 0.0158 <= 1.228  (sqrt(m)*mismatch 0.126)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0771±0.0003; sign mismatch where A != 0: 0.0105
+  Prop 8 held gamma=1 m=64: held first-position A (W has an even part): E a +0.01834±0.00090, sqrt(m) E a +0.1467  PASS
+  (8.13)-(8.14) m=256: E a 0.011137±0.000016  lead 0.011121  |diff| 1.54e-05  bound 4.96e-03  sqrt(m)(E a - lead) +0.0002  PASS
+  (8.15) m=256: min a 2.14e-05 >= 0, E a <= 0.04419  PASS
+  (8.19) m=256: E b 0.11235±0.00017  limit 0.11218  |diff| 0.00018  bound 0.2928  PASS
+  (8.3)/(8.4)+ m=256: E|X-(F±Y)| 0.0381 <= 0.2641;  mismatch 0.0082 <= 0.868  (sqrt(m)*mismatch 0.130)  PASS
+  (8.3)/(8.4)- m=256: E|X-(F±Y)| 0.0380 <= 0.2641;  mismatch 0.0082 <= 0.868  (sqrt(m)*mismatch 0.131)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0390±0.0002; sign mismatch where A != 0: 0.0054
+  Prop 8 held gamma=1 m=256: held first-position A (W has an even part): E a +0.00963±0.00089, sqrt(m) E a +0.1542  PASS
+  (8.13)-(8.14) m=1024: E a 0.005574±0.000008  lead 0.005561  |diff| 1.30e-05  bound 1.24e-03  sqrt(m)(E a - lead) +0.0004  PASS
+  (8.15) m=1024: min a 1.07e-05 >= 0, E a <= 0.02210  PASS
+  (8.19) m=1024: E b 0.11235±0.00016  limit 0.11218  |diff| 0.00017  bound 0.2033  PASS
+  (8.3)/(8.4)+ m=1024: E|X-(F±Y)| 0.0191 <= 0.1320;  mismatch 0.0042 <= 0.614  (sqrt(m)*mismatch 0.134)  PASS
+  (8.3)/(8.4)- m=1024: E|X-(F±Y)| 0.0191 <= 0.1320;  mismatch 0.0042 <= 0.614  (sqrt(m)*mismatch 0.134)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0198±0.0002; sign mismatch where A != 0: 0.0028
+  Prop 8 held gamma=1 m=1024: held first-position A (W has an even part): E a +0.00532±0.00089, sqrt(m) E a +0.1701  PASS
+  (8.13)-(8.14) m=4096: E a 0.002779±0.000004  lead 0.002780  |diff| 1.46e-06  bound 3.10e-04  sqrt(m)(E a - lead) -0.0001  PASS
+  (8.15) m=4096: min a 4.27e-06 >= 0, E a <= 0.01105  PASS
+  (8.19) m=4096: E b 0.11209±0.00016  limit 0.11218  |diff| 0.00009  bound 0.1420  PASS
+  (8.3)/(8.4)+ m=4096: E|X-(F±Y)| 0.0095 <= 0.0660;  mismatch 0.0021 <= 0.434  (sqrt(m)*mismatch 0.135)  PASS
+  (8.3)/(8.4)- m=4096: E|X-(F±Y)| 0.0095 <= 0.0660;  mismatch 0.0019 <= 0.434  (sqrt(m)*mismatch 0.124)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0098±0.0001; sign mismatch where A != 0: 0.0012
+  Prop 8 held gamma=1 m=4096: held first-position A (W has an even part): E a +0.00223±0.00089, sqrt(m) E a +0.1430  PASS
+  (8.13)-(8.14) m=16384: E a 0.001396±0.000002  lead 0.001390  |diff| 5.87e-06  bound 7.75e-05  sqrt(m)(E a - lead) +0.0008  PASS
+  (8.15) m=16384: min a 6.31e-07 >= 0, E a <= 0.00552  PASS
+  (8.19) m=16384: E b 0.11242±0.00016  limit 0.11218  |diff| 0.00024  bound 0.0996  PASS
+  (8.3)/(8.4)+ m=16384: E|X-(F±Y)| 0.0048 <= 0.0330;  mismatch 0.0009 <= 0.307  (sqrt(m)*mismatch 0.114)  PASS
+  (8.3)/(8.4)- m=16384: E|X-(F±Y)| 0.0048 <= 0.0330;  mismatch 0.0009 <= 0.307  (sqrt(m)*mismatch 0.122)  PASS
+    pathwise (7.17): E|tdot_AB - W(F,Y)| = 0.0048±0.0001; sign mismatch where A != 0: 0.0006
+  Prop 8 held gamma=1 m=16384: held first-position A (W has an even part): E a +0.00117±0.00089, sqrt(m) E a +0.1503  PASS
+  pathwise W m=16384: E|tdot - W| 0.0048 < 0.1 (2-dim environment (F, Y) suffices)  PASS
+  (7.24) exact tie m=16384: exact-tie E b 0.15916±0.00000 vs 0.15915; limit-tie 0.11242 (ratio 0.706, pred 0.705)  PASS
+== 3. Gaussian embeddings (engine default)
+gauss v=1.0 q=1.0: referee limit E b = 0.05066 (answer's block formula 0.07958); sqrt(m) E a -> 0.19951
+    m=64: sqrt(m) E a 0.2014±0.0005; E b 0.05422±0.00019; E|tdot - W(F_m,Y_m)| 0.0850
+    m=256: sqrt(m) E a 0.2002±0.0005; E b 0.05145±0.00017; E|tdot - W(F_m,Y_m)| 0.0424
+    m=1024: sqrt(m) E a 0.2000±0.0005; E b 0.05104±0.00016; E|tdot - W(F_m,Y_m)| 0.0213
+    m=4096: sqrt(m) E a 0.1991±0.0005; E b 0.05067±0.00016; E|tdot - W(F_m,Y_m)| 0.0106
+  gauss E b m=4096: E b 0.05067±0.00016: referee 0.05066, answer's block formula 0.07958 excluded  PASS
+  gauss E a m=4096: sqrt(m) E a 0.1991 vs 0.1995  PASS
+  gauss pathwise W m=4096: E|tdot - W(F_m, Y_m)| 0.0106 < 0.05  PASS
+gauss v=1.0 q=0.5: referee limit E b = 0.06755 (answer's block formula 0.11218); sqrt(m) E a -> 0.15380
+    m=64: sqrt(m) E a 0.1556±0.0004; E b 0.06972±0.00019; E|tdot - W(F_m,Y_m)| 0.0753
+    m=256: sqrt(m) E a 0.1543±0.0004; E b 0.06822±0.00016; E|tdot - W(F_m,Y_m)| 0.0375
+    m=1024: sqrt(m) E a 0.1534±0.0004; E b 0.06749±0.00015; E|tdot - W(F_m,Y_m)| 0.0189
+    m=4096: sqrt(m) E a 0.1537±0.0004; E b 0.06752±0.00015; E|tdot - W(F_m,Y_m)| 0.0094
+  gauss E b m=4096: E b 0.06752±0.00015: referee 0.06755, answer's block formula 0.11218 excluded  PASS
+  gauss E a m=4096: sqrt(m) E a 0.1537 vs 0.1538  PASS
+  gauss pathwise W m=4096: E|tdot - W(F_m, Y_m)| 0.0094 < 0.05  PASS
+ALL PASS

@@ -1,0 +1,11 @@
+== sec7
+sec7 (eps = 0): A0 = -3/4, B = 5/8; alpha = 0.1397, a1 = alpha + 2c0 E X = 1.1544, b1 = -1.0147
+  sec7 m=64: population (A-A0)/t 1.4727±0.0003 (B-B)/t -0.6123±0.0001; finite sqrt(m)(E a - A0) 1.4755±0.0071, sqrt(m)(E b - B) -0.5568±0.0024; m(E a_m - A(t)) +0.022±0.057  PASS
+  sec7 m=256: population (A-A0)/t 1.3013±0.0002 (B-B)/t -0.8678±0.0001; finite sqrt(m)(E a - A0) 1.3015±0.0058, sqrt(m)(E b - B) -0.8438±0.0033; m(E a_m - A(t)) +0.003±0.093  PASS
+  sec7 m=1024: population (A-A0)/t 1.2250±0.0002 (B-B)/t -0.9530±0.0002; finite sqrt(m)(E a - A0) 1.2188±0.0053, sqrt(m)(E b - B) -0.9362±0.0039; m(E a_m - A(t)) -0.198±0.171  PASS
+  sec7 m=4096: population (A-A0)/t 1.1887±0.0002 (B-B)/t -0.9862±0.0002; finite sqrt(m)(E a - A0) 1.1846±0.0051, sqrt(m)(E b - B) -0.9770±0.0042; m(E a_m - A(t)) -0.258±0.326  PASS
+  oscillating law (eps 1/4, omega 1/10), population: (A(t)-A0)/t at omega log t = pi/2 and 3pi/2 mod 2pi
+    t = 3.423e-21: (A-A0)/t 1.4099±0.0002; (B-B)/t 0.0000±0.0000
+    t = 1.507e-07: (A-A0)/t 0.9030±0.0002; (B-B)/t -0.7634±0.0001
+  sec7 oscillation: difference 0.5068 > 3/16 (answer: 4 c0 eps A > 3/16)  PASS
+ALL PASS

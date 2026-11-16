@@ -1,0 +1,8 @@
+== partial
+partial: training labels (1,1,2,3), held q = [0.1, 0.4, 0.4, 0.1]: alpha (prompt/P80 a1) = 0.2757, referee a1 = alpha + boundary = 0.3308
+  partial population t=0.02: (A(t) - A0)/t 0.3306±0.0001: referee 0.3308, alpha 0.2757 excluded  PASS
+  partial population t=0.005: (A(t) - A0)/t 0.3309±0.0003: referee 0.3308, alpha 0.2757 excluded  PASS
+  partial finite m=256: sqrt(m) E[aG - aL] 0.3319±0.0018: referee 0.3308, alpha 0.2757  PASS
+  partial finite m=1024: sqrt(m) E[aG - aL] 0.3279±0.0023: referee 0.3308, alpha 0.2757  PASS
+  partial finite m=4096: sqrt(m) E[aG - aL] 0.3285±0.0033: referee 0.3308, alpha 0.2757  PASS
+ALL PASS

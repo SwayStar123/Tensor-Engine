@@ -1,0 +1,13 @@
+== known
+known: a1 = 0.189066; E b_m = 2/pi + (1 - 3/pi)/m + R
+  known full m=64: E[aG-aL] 0.02368±0.00020 (reduction (8.5) 0.02368) vs a1/sqrt(m) 0.02363; E aL 0.12669±0.00105 vs A0 0.12766  PASS
+  known full m=256: E[aG-aL] 0.01165±0.00010 (reduction (8.5) 0.01165) vs a1/sqrt(m) 0.01182; E aL 0.12898±0.00103 vs A0 0.12766  PASS
+  known full m=1024: E[aG-aL] 0.00584±0.00005 (reduction (8.5) 0.00584) vs a1/sqrt(m) 0.00591; E aL 0.12628±0.00104 vs A0 0.12766  PASS
+  known full m=4096: E[aG-aL] 0.00295±0.00002 (reduction (8.5) 0.00295) vs a1/sqrt(m) 0.00295; E aL 0.12832±0.00103 vs A0 0.12766  PASS
+  m      E[aG-aL]            a1/sqrt(m)   diff          bound(8.2)   m(E b - 2/pi - (1-s^2)/m)  pred -s^2/2
+  known reduced m=64: 0.0236091±9.4e-06  0.0236333  -2.42e-05  1.23e-03   -0.32602±0.00026  -0.31831  PASS
+  known reduced m=256: 0.0118119±2.4e-06  0.0118167  -4.71e-06  1.53e-04   -0.32020±0.00013  -0.31831  PASS
+  known reduced m=1024: 0.0059070±5.9e-07  0.0059083  -1.35e-06  1.92e-05   -0.31870±0.00006  -0.31831  PASS
+  known reduced m=4096: 0.0029542±1.5e-07  0.0029542  +1.40e-09  2.40e-06   -0.31845±0.00003  -0.31831  PASS
+  known reduced m=16384: 0.0014771±3.7e-08  0.0014771  +1.16e-08  2.99e-07   -0.31835±0.00002  -0.31831  PASS
+ALL PASS
