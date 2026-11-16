@@ -14,7 +14,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   rule `UNCORRELATED_SCORES`. A feature sum of a constant of no source read CLT; now coherent.
 - Over-statements left: zero means through a sum of mixed parity (x + tanh(z), relu(x) − relu(−x)); ops declaring no
   position map (rope, shortconv's fixed window, grouped, dropout) read as mixing; a user β < 1 on zero-mean values;
-  independent draws (tanh(W x) tanh(V x)).
+  independent draws (tanh(W x) tanh(V x)); an odd factor times a mix of the same data, tanh(x) attend(tanh(x)) (even:
+  attended at −½, executed −0.94).
+- Spatial pools and scans sum fixed counts; short convolutions sum independent random taps (CLT whatever the input's
+  mean).
 - Feature sums need no mixing condition: lineage tracks feature coordinates (`repeated_along`).
 - Attention at unscaled scores (sd √8) is pre-asymptotic over 64..1024 positions (tanh −0.17; −0.47 spread).
 - The coherent position_reduce branch has no Lean soundness obligation (no engine credit). Golden unchanged: its models

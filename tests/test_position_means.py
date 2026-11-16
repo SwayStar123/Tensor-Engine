@@ -35,8 +35,9 @@ def _graph(kind: str, fn: str, encoding: str, origin: str):
     f = g.dim("feats")
     vocab = {"one_hot": g.dim("vocab"), "position_index": g.dim("ctx", seq=1)}.get(encoding, f)
     x = g.input("x", vocab, encoding=encoding, origin=origin)
-    if fn == "odd_product":
-        v = g.mul(_map(g, x, "tanh"), _map(g, g.input("y", f, encoding="dense"), "tanh"), "v")
+    if fn in ("odd_product", "odd_times_mixed"):
+        y = _map(g, g.input("y", f, encoding="dense"), "tanh" if fn == "odd_product" else "A_tanh")
+        v = g.mul(_map(g, x, "tanh"), y, "v")
     else:
         v = _map(g, x, fn)
     if kind == "position_reduce":
@@ -100,11 +101,13 @@ def test_a_mean_over_positions_through_a_random_map_reads_the_data_parity(kind, 
     assert off([check], SIZES) == []
 
 
-@pytest.mark.parametrize("kind, fn, engine", [("attend", "A_tanh", -0.5), ("delta_rule", "A_tanh", -1.0)])
+@pytest.mark.parametrize("kind, fn, engine", [("attend", "A_tanh", -0.5), ("delta_rule", "A_tanh", -1.0),
+                                              ("attend", "odd_times_mixed", -1.0)])
 def test_a_mean_over_positions_already_mixed_keeps_their_common_part(kind, fn, engine):
     """tanh(x) averaged over the positions (o_t ~ T^-1/2, every o_t sharing that average) is no longer orthogonal across
     positions: attending to it keeps its scale (T^-1/2); a delta rule whose keys and values are both such averages
-    keeps the product of their common parts (T^-1, not the CLT T^-3/2)."""
+    keeps the product of their common parts (T^-1, not the CLT T^-3/2). A position-wise odd factor (tanh(x) times
+    the attended tanh(y)) keeps the product's positions orthogonal: attending to it is CLT (T^-1)."""
     check = _check(kind, fn)
     assert check.engine == pytest.approx(engine, abs=1e-9)
     assert off([check], SIZES) == []
@@ -161,3 +164,41 @@ def test_large_scores_leave_an_odd_attention_read_pre_asymptotic():
     concentrated = _check("attend", "tanh", query=1.0)
     assert concentrated.engine == pytest.approx(-0.5, abs=1e-9)
     assert fired([concentrated], SIZES)
+
+
+def _stream(write: str):
+    """A residual block on a stream of dense data: h = tanh(s), red = its mean over positions; the block writes back
+    a position mix (attend(h) + red) or h itself (red read by a loss of its own)."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    f = g.dim("feats")
+    s = g.stream(g.input("x", f, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    h = g.act(s, "tanh", "h")
+    red = g.position_reduce(h, "red", keepdim=True)
+    if write == "mix":
+        q, k = (g.input(name, f, encoding="dense") for name in ("q", "k"))
+        branch = g.add(g.attend(g.softmax(g.contract(q, k, over=f, name="s"), "p", mask="none"), h, "a"), red, "br")
+    else:
+        branch = h
+        g.loss(red)
+    g.loss(g.residual(s, branch, "res"))
+    return g
+
+
+@pytest.mark.parametrize("write, coherent", [("mix", True), ("position-wise", False)])
+def test_a_stream_carries_its_layers_position_mix(write, coherent):
+    """A layer's write reaches every layer's input: where the block mixes positions, tanh(s) at its start reads them
+    mixed, so its mean over positions is SHARED (coherent); a position-wise stream keeps it ZERO."""
+    (record,) = [c for c in provenance.init_coherence(_stream(write)) if c.op == "red"]
+    assert record.coherent == coherent
+
+
+def test_a_sum_with_a_mix_of_its_own_data_is_not_read_zero():
+    """x + attend(x): odd in x, but its positions share attend(x)'s average, so an attention over them is read
+    coherent (SHARED), not ZERO."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    f = g.dim("feats")
+    x, q, k, q2, k2 = (g.input(name, f, encoding="dense") for name in ("x", "q", "k", "q2", "k2"))
+    mixed = g.add(x, g.attend(g.softmax(g.contract(q, k, over=f, name="s"), "p", mask="none"), x, "a"), "y")
+    g.loss(g.attend(g.softmax(g.contract(q2, k2, over=f, name="s2"), "p2", mask="none"), mixed, "out"))
+    assert provenance.position_mean((mixed,), provenance.init_provenance(g))[0] == provenance.SHARED
+    assert "out" in provenance.coherent_averages(g)
