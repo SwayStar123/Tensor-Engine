@@ -180,12 +180,10 @@ class Softmax(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, vanishing
+        from ..step_constants import StepRule
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
         rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        # vanishing logits give uniform weights in the limit: no random Gram survives
-        return StepRule(score_backward(rows), classes=xs[0].score_classes,     # the attend reads its weights at these
-                        random_gram=xs[0].random_gram and not vanishing(sc.ctx, op.inputs[0]))
+        return StepRule(score_backward(rows), classes=xs[0].score_classes)     # the attend reads its weights at these
 
     limit_masked = True
 

@@ -397,13 +397,16 @@ def varies(x: Stat) -> bool:
                           or x.along.mean ** 2 < 1.0 - 8 * np.finfo(float).eps)
 
 
-def sum_flags(parts: Sequence[Stat], shares: Sequence[Mono | None] | None = None, ctx=None) -> dict:
+def sum_flags(parts: Sequence[Stat], scales: Sequence[Mono | None] | None = None, ctx=None) -> dict:
     """`Stat.gated`, `Stat.random_gram`, `Stat.atom` and `Stat.row_atom` of a sum of independent tensors: gated where a
-    nonzero part is; a random Gram where a nonzero part's is whose init ``shares`` of the sum (None: not derived) does
-    not vanish (`vanishes`); each kind of atom where a part has one (any part at it), its floor the parts' floors (a
-    part without one: its other atom's floor, else its mean square)."""
-    shares = [None] * len(parts) if shares is None else shares
-    live = [(x, share) for x, share in zip(parts, shares) if x.rms > 0]
+    nonzero part is; a random Gram where a nonzero part's is unless its init scale (``scales``, None: not derived)
+    vanishes against another nonzero part's (`vanishes`); each kind of atom where a part has one (any part at it), its
+    floor the parts' floors (a part without one: its other atom's floor, else its mean square)."""
+    scales = [None] * len(parts) if scales is None else scales
+    live = [(x, scale) for x, scale in zip(parts, scales) if x.rms > 0]
+
+    def outweighed(scale):
+        return scale is not None and any(other is not None and vanishes(ctx, scale - other) for _, other in live)
 
     def summed(kind, other):
         atoms = [getattr(x, kind) for x, _ in live if getattr(x, kind) is not None]
@@ -412,7 +415,7 @@ def sum_flags(parts: Sequence[Stat], shares: Sequence[Mono | None] | None = None
         floors = (getattr(x, kind) or getattr(x, other) or PointMass(0.0, x.rms ** 2) for x, _ in live)
         return PointMass(union_mass(atoms), sum(a.floor for a in floors))
     return {"gated": any(x.gated for x, _ in live),
-            "random_gram": any(x.random_gram and not vanishes(ctx, share) for x, share in live),
+            "random_gram": any(x.random_gram and not outweighed(scale) for x, scale in live),
             "atom": summed("atom", "row_atom"), "row_atom": summed("row_atom", "atom")}
 
 
@@ -428,14 +431,12 @@ def vanishing(ctx, tensor) -> bool:
     return ctx.forward_scale is not None and vanishes(ctx, ctx.forward_scale(tensor.name))
 
 
-def summand_shares(ctx, summands: Sequence[str], whole: str, factor: Mono = ONE) -> list[Mono | None]:
-    """Each summand tensor's init scale relative to the sum's (`GraphModel.forward_scale`; ``factor``: the last
-    summand's multiplier), None where not derived."""
-    read = (lambda name: None) if ctx.forward_scale is None else ctx.forward_scale
-    total = read(whole)
-    scales = [read(name) for name in summands]
+def summand_scales(ctx, summands: Sequence[str], factor: Mono = ONE) -> list[Mono | None]:
+    """Each summand tensor's init scale (`GraphModel.init_growth`; ``factor``: the last summand's multiplier), None
+    where not derived."""
+    scales = [None if ctx.init_growth is None else ctx.init_growth(name) for name in summands]
     scales[-1] = None if scales[-1] is None else scales[-1] + factor
-    return [None if total is None or scale is None else scale - total for scale in scales]
+    return scales
 
 
 def union_mass(atoms: Sequence[PointMass]) -> float:

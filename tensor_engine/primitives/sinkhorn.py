@@ -296,7 +296,7 @@ class Sinkhorn(Primitive):
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
         from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
-        from ..step_constants import StepRule, sign_mean, vanishing
+        from ..step_constants import StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
         z = xs[0]
@@ -347,9 +347,7 @@ class Sinkhorn(Primitive):
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
-                        atom=None, row_atom=None,   # positive entries: no atom at 0
-                        # vanishing logits give the uniform doubly stochastic matrix in the limit
-                        random_gram=xs[0].random_gram and not vanishing(sc.ctx, op.inputs[0]))
+                        atom=None, row_atom=None)   # positive entries: no atom at 0
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

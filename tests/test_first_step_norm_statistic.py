@@ -430,8 +430,8 @@ def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, 
 
 
 def test_sums_and_scalings_carry_the_flags():
-    """`sum_flags`: gated where a nonzero part is, a random Gram where a nonzero part's is whose share of the sum does
-    not vanish; each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without
+    """`sum_flags`: gated where a nonzero part is, a random Gram where a nonzero part's is whose init scale does not
+    vanish against another nonzero part's; each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without
     one: its other atom's, else its mean square; zero parts ignored). `scaled` scales both floors by the factor squared.
     `varies` reads a mean ratio within rounding of 1 as fixed."""
     from tensor_engine.along import Along
@@ -448,6 +448,9 @@ def test_sums_and_scalings_carry_the_flags():
     assert step_constants.sum_flags([plain, drawn])["random_gram"]
     assert not step_constants.sum_flags([plain, drawn], [ONE, shrinking], ctx)["random_gram"]
     assert step_constants.sum_flags([plain, drawn], [ONE, kept], ctx)["random_gram"]     # constant along width
+    assert step_constants.sum_flags([plain, drawn], [None, shrinking], ctx)["random_gram"]   # no scale to outweigh it
+    # a zero part's (grown) scale outweighs nothing
+    assert step_constants.sum_flags([Stat(0.0), drawn], [ONE, shrinking], ctx)["random_gram"]
     assert not step_constants.sum_flags([plain, Stat(0.0, random_gram=True)])["random_gram"]
     assert (step_constants.scaled(row, 3.0).atom, step_constants.scaled(row, 3.0).row_atom) == (
         PointMass(0.5, 4.5), PointMass(0.1, pytest.approx(1.8)))

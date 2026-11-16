@@ -176,10 +176,12 @@ def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_ta
 
 
 def _uniform(op, ctx) -> bool:
-    """Whether the weights' logits (`Primitive.logits`) vanish at init: the weights are uniform in the limit."""
+    """Whether the weights are a map of their logits (`Primitive.logits`: the producer's own input, so no op between
+    adds per-use noise, as a dropout would) whose init scale vanishes: uniform weights in the limit."""
     from ..step_constants import vanishing
-    logits = weights_logits(op.inputs[0])
-    return logits is not None and vanishing(ctx, logits)
+    weights = op.inputs[0]
+    logits = weights_logits(weights)
+    return logits is not None and logits in weights.producer.inputs and vanishing(ctx, logits)
 
 
 def mix(weights, values):

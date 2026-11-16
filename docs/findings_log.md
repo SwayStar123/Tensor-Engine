@@ -22,11 +22,18 @@ passed the guard, yet G is the fixed-size random Gram of the embedding rows (v_i
 averages: CV at width ratio 1, 4, 16, 64 was 0.75, 0.57, 0.60, 0.62 (head_dim growing) and 0.75, 0.41, 0.29, 0.27
 (heads growing), while a norm on the output was accepted. Fix: a nonzero random draw onto fixed-size outputs (`linear`)
 sets `Stat.random_gram`, and attend gates on random-Gram values whatever its logits. Embeddings of growing width stay
-ungated. Weights drop the flag (attend's probs, mix's weights: their noise is `gated`'s), as do softmaxes and f(0) != 0
-activations of vanishing logits and sum parts whose init share vanishes; other ops pass it on (conservative). Mix's
-weights of vanishing logits no longer gate (uniform in the limit): a μP soft MoE (router d → 4 experts, logits n^-1/2)
-before attention is ungated, CV 0.597, 0.313, 0.182 at width ratio 1, 4, 16 (it refused at the post-MoE norm before).
-mHC's norms refuse on `gated` as before, with no random Gram.
+ungated. Weights drop the flag (attend's probs, mix's weights: their noise is `gated`'s), as do sum parts whose init
+scale vanishes against another nonzero part's (zero-init parts and scales reading a grown part do not count); every
+other op passes it on. Attend also gates where its logits carry the flag at a non-vanishing scale (heads share it).
+Mix's weights no longer gate when they are a softmax of vanishing logits: a μP soft MoE (router d → 4 experts, logits
+n^-1/2) before attention is ungated, CV 0.597, 0.313, 0.182 at width ratio 1, 4, 16 (it refused at the post-MoE norm
+before). mHC's norms refuse on `gated` as before, with no random Gram.
+
+Second break-it (CV at width 1, 4, 16; all now gated): dropping the flag at a sigmoid or a softmax of a vanishing draw
+was unsound, a centring norm removes f(0) and restores the fixed-size Gram (0.768, 0.617, 0.607; feature softmax 0.706,
+0.560, 0.573); a zero-init partner's grown scale made a live summand's share look vanishing (0.755, 0.615, 0.606);
+dropout between the router softmax and the mix kept the narrowed gate open (mix output 1.543, 0.870, 0.596); q / k
+read from a fixed-size embedding with heads growing leave a floor near 0.04 (0.092 at 64, 0.063 at 256).
 
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 

@@ -185,7 +185,8 @@ class GraphModel(torch.nn.Module):
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
-                           factor_scale=self.factor_scale, forward_scale=self.forward_scale)
+                           factor_scale=self.factor_scale, forward_scale=self.forward_scale,
+                           init_growth=self.init_growth)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -448,6 +449,22 @@ class GraphModel(torch.nn.Module):
         """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation, or where the rules
         fail a forward requirement: no scale is then read)."""
         return None if self._init_forward is None else self._init_forward[name]
+
+    def init_growth(self, name: str) -> Mono | None:
+        """`forward_scale` where no zero-init parameter lies upstream (None there: the forward rules read its grown
+        part, not its init)."""
+        return None if name in self._grown_reads else self.forward_scale(name)
+
+    @cached_property
+    def _grown_reads(self) -> frozenset[str]:
+        """The tensors downstream of a zero-init parameter."""
+        zero = {name for name, p in self.graph.params.items()
+                if p.zero_init or (name in self.rules and self.rules[name].init_std is None)}
+        reads = set()
+        for op in self.graph.ops:
+            if (op.param is not None and op.param.name in zero) or any(t.name in reads for t in op.inputs):
+                reads.add(op.output.name)
+        return frozenset(reads)
 
     @cached_property
     def _init_forward(self) -> dict[str, Mono] | None:
