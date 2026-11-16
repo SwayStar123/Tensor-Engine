@@ -19,9 +19,11 @@ from functools import lru_cache
 
 import numpy as np
 import pytest
+import torch
 from scipy import stats
 
-from tensor_engine import SGD
+from tensor_engine import SGD, Graph
+from tensor_engine.torch_model import GraphModel, param_groups
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 
@@ -112,3 +114,109 @@ def test_the_extrapolated_check_fires_on_a_wrong_exact_gain(name):
         for other, (wrong, *_) in cases.items():
             if abs(wrong.a - found.a) > 0.2 * found.a:
                 assert _miss(real + found.a - wrong.a, wrong.error) > 0, (h, other)
+
+
+# ----- P83's residual RMSNorm MLP: the final norm's factor in the exact a and b (pro answer p83, referee R1) ----------
+
+NORM_EPS = 0.1      # every RMSNorm's: s_D^2 = Q^D(x, x) + eps is far from 1 here, so the final norm's factor shows
+BLOCKS_P83 = 2
+NODES, WEIGHTS = np.polynomial.hermite_e.hermegauss(100)
+WEIGHTS = WEIGHTS / WEIGHTS.sum()
+ACTS = {"tanh": (np.tanh, lambda u: 1 - np.tanh(u) ** 2),
+        "silu": (lambda u: u / (1 + np.exp(-u)), lambda u: (1 + np.exp(-u) + u * np.exp(-u)) / (1 + np.exp(-u)) ** 2)}
+
+
+def _residual_rms_mlp(act: str) -> Graph:
+    """x^0 = W0 x, blocks x + W_down phi(W_up N(x)), f = R N(x^D); N an RMSNorm without gain at `NORM_EPS`."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.linear(g.input("x", d_in, encoding="dense"), n, "W0")
+    for j in range(1, BLOCKS_P83 + 1):
+        up = g.linear(g.norm(x, f"n{j}", gain=False, eps=NORM_EPS), n, f"W_up{j}")
+        x = g.add(x, g.linear(g.act(up, act, name=f"h{j}"), n, f"W_down{j}"), name=f"x{j}")
+    g.loss(g.linear(g.norm(x, "nf", gain=False, eps=NORM_EPS), d_out, "R"))
+    return g
+
+
+def _pair(f, cov: np.ndarray) -> np.ndarray:
+    """E f(G) f(G') for every row pair, (G, G') ~ N(0, cov) (2-D Gauss-Hermite)."""
+    v = np.sqrt(np.diag(cov))
+    rho = np.clip(cov / np.outer(v, v), -1, 1)[:, :, None, None]
+    out = np.empty_like(cov)
+    for i in range(len(cov)):
+        left = f(v[i] * NODES)[None, :, None]
+        right = f(v[:, None, None] * (rho[i] * NODES[None, :, None] + np.sqrt(1 - rho[i] ** 2) * NODES[None, None, :]))
+        out[i] = (WEIGHTS[:, None] * WEIGHTS[None, :] * left * right).sum((1, 2))
+    return out
+
+
+def _logit_kernels(xs: np.ndarray, var: dict, lr: dict, n: int, act: str) -> tuple[dict, np.ndarray]:
+    """Per group, the limit logit kernel of one SGD step on it over the rows ``xs`` before the final norm, by P83's
+    recursion, and the final norm's s_D s_D^T, which divides it (referee R1's correction of P83's (9.5)):
+    Q^0 = v_0 x.z, s_j = sqrt(Q^j(x, x) + eps), N_j = Q^j / (s_j s_j^T), Q^(j+1) = Q^j + n v_down A_j with A_j, Adot_j
+    the phi, phi' pair means at covariance n v_up N_j; the backward factor from the stepped block on,
+    V^(j+1) = V^j (1 + n v_up n v_down Adot_j / (s_j s_j^T)); k = lr n^2 v_R V^D times the step's input overlap.
+    ``var``: each matrix's effective entry variance (init std times multiplier, squared); ``lr``: its effective lr (lr
+    times multiplier squared; SGD's first step from a zero momentum buffer)."""
+    phi, dphi = ACTS[act]
+    q = var["W0"] * xs @ xs.T
+    blocks = []
+    for j in range(1, BLOCKS_P83 + 1):
+        s = np.sqrt(np.diag(q) + NORM_EPS)
+        overlap = q / np.outer(s, s)
+        cov = n * var[f"W_up{j}"] * overlap
+        blocks.append((s, overlap, _pair(phi, cov), _pair(dphi, cov)))
+        q = q + n * var[f"W_down{j}"] * blocks[-1][2]
+
+    def back(v: np.ndarray, start: int) -> np.ndarray:
+        for j in range(start, BLOCKS_P83 + 1):
+            s, _, _, adot = blocks[j - 1]
+            v = v * (1 + n * var[f"W_up{j}"] * n * var[f"W_down{j}"] * adot / np.outer(s, s))
+        return v
+    readout = n * n * var["R"]
+    k = {"R": lr["R"] * n * q, "W0": lr["W0"] * readout / n * back(xs @ xs.T, 1)}
+    for j, (_, overlap, a, adot) in enumerate(blocks, start=1):
+        k[f"W_up{j}"] = lr[f"W_up{j}"] * readout * back(n * var[f"W_down{j}"] * adot, j + 1) * overlap
+        k[f"W_down{j}"] = lr[f"W_down{j}"] * readout * back(a, j + 1)
+    final = np.sqrt(np.diag(q) + NORM_EPS)
+    return k, np.outer(final, final)
+
+
+def _closed_gains(model, act: str, replica: int) -> dict:
+    """Per group, (a, b) at the r^0 logits of replica ``replica``'s batches with the final norm's factor, and b
+    without it: fdot(x) = -w sum_i k(x, x_i) r_i over the step rows, a = -w sum_x r_x . fdot(x),
+    b = w sum_x fdot^T H fdot (w = 1 / rows, r = 1/K - e_y, H = I/K - 1 1^T / K^2)."""
+    net = GraphModel(model.graph, model.derivation, model.rules, model.shape)
+    var = {op.param.name: (net.weight_std(op) * net.use_multiplier(op)) ** 2 for op in model.graph.ops if op.param}
+    lr = {g["name"].rsplit("__", 1)[0]: g["lr"] * net.multiplier(g["name"].rsplit("__", 1)[0]) ** 2
+          for g in param_groups(net, 1.0, None, optimizer=SGD, base_betas=PROBE["betas"])}
+    gen = torch.Generator().manual_seed(replica)
+    batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
+               for _ in range(2)]
+    xs = torch.cat([dense["x"] for _, _, dense in batches]).reshape(-1, MLP_BASE["in"]).numpy()
+    ys = torch.cat([targets for _, targets, _ in batches]).reshape(-1).numpy()
+    classes, rows = MLP_BASE["out"], len(ys) // 2
+    r = 1 / classes - np.eye(classes)[ys]
+
+    def gains(k: np.ndarray) -> tuple[float, float]:
+        fdot = -k[rows:, :rows] @ r[:rows] / rows
+        curvature = (fdot ** 2).sum(-1) / classes - fdot.sum(-1) ** 2 / classes ** 2
+        return -(r[rows:] * fdot).sum() / rows, curvature.sum() / rows
+    kernels, scale = _logit_kernels(xs, var, lr, MLP_BASE["hidden"], act)
+    return {h: (*gains(k / scale), gains(k)[1]) for h, k in kernels.items()}
+
+
+@pytest.mark.parametrize("act", list(ACTS))
+def test_the_exact_gain_of_a_residual_rms_norm_mlp_carries_its_final_norm(act):
+    """Every group's exact a and b per replica equal the closed form from an independent quadrature of P83's corrected
+    kernel k = lr sigma_R^2 V^D / (s_D s_D) within their error bounds plus the quadrature's (relative 1e-8); the
+    uncorrected kernel without the final norm's 1 / (s_D s_D) (P83's (9.5)) misses every group's b by over 25%."""
+    model = _model(_residual_rms_mlp(act), SGD, MLP_BASE)
+    exact = first_order_gains(model, SGD, **PROBE, replicas=2, curvature=True)
+    assert all(isinstance(v, ExactGain) and isinstance(v.b, float) for v in exact.values()), exact
+    for replica in range(2):
+        for h, (a, b, wrong) in _closed_gains(model, act, replica).items():
+            found = exact[h]
+            assert abs(found.per_replica[replica] - a) <= found.error + 1e-8 * abs(a), (h, replica, a)
+            assert abs(found.b_per_replica[replica] - b) <= found.b_error + 1e-8 * b, (h, replica, b)
+            assert abs(found.b_per_replica[replica] - wrong) > 0.25 * b, (h, replica, wrong)

@@ -338,7 +338,7 @@ class Copies:
                 raise KernelRefused(f"{name}: the axis {have.name} repeated into {want.name}, "
                                     f"{'growing' if model.grows(want) else 'fixed'} from "
                                     f"{'growing' if model.grows(have) else 'fixed'}: no kernel map")
-            sizes = [model.limit.layout.base[a.name] if model.grows(a) else model.size(a) for a in (have, want)]
+            sizes = [model.size(a) for a in (have, want)]
             if sizes[1] % sizes[0]:
                 raise KernelRefused(f"{name}: {want.name} ({sizes[1]}) is not a multiple of {have.name} ({sizes[0]}) "
                                     "at the base shape: the expand does not run there")

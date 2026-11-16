@@ -2,21 +2,24 @@
 form (25) (`docs/research/cross_arch_conversion.md` §2, *Exact b_h*): with the logits 0 at init (u = 1/K) and a
 scalar kernel k, A = E[k e^T e'], B = (1/K)[(1/B) E||U||^2 + ((B-1)/B) E||t||^2], e = u - pi. The models are chains of
 linear maps and Gaussian-init biases on one-hot inputs, so k is the LLN covariance of their features, read off the
-model's own rules (`GraphModel.weight_std`, `multiplier`, the group's lr), not off `tp.kernel`. The expectation over
-the declared finite `DataLaw` is enumerated (every probe batch, `kappa.probe` patched), so the comparison is exact:
-the tolerance is the kernel's own error bound plus float rounding."""
+model's own rules (`GraphModel.weight_std`, `multiplier`, the group's lr), not off `tp.kernel`. The engine enumerates
+the expectation over the declared finite `DataLaw` (`kernel._law_batches`), so the comparison is exact: the tolerance
+is the kernel's own error bound plus float rounding. Also: an enumerated law's a is deterministic, a sampled one
+reports its se, and kappa refuses an a inside its se band."""
 import itertools
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
-import torch
+from scipy import stats
 
 from tensor_engine import SGD, Graph
 from tensor_engine.assumptions import DataLaw
+from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
-from tensor_engine.tp import kernel
+from tensor_engine.tp import kappa
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 
 from .test_tp_kappa import _model
@@ -108,53 +111,15 @@ def _sequences(alphabet: int, law, T: int) -> list:
     return [(math.prod(law[i] for i in x), x) for x in itertools.product(range(alphabet), repeat=T)]
 
 
-def _enumerated(model, monkeypatch, data: DataLaw, alphabet: int, T: int) -> tuple[dict, np.ndarray]:
-    """`first_order_gains(curvature=True)` over every probe batch of the declared law (`_configs`), with the replicas'
-    weights."""
-    configs, weights = _configs(data, alphabet, T)
-    _patch(monkeypatch, configs)
-    found = first_order_gains(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=T, data=data,
-                              replicas=len(configs), curvature=True)
-    return found, weights
+def _enumerated(model, data: DataLaw, T: int, **kw) -> dict:
+    """`first_order_gains(curvature=True)` over the declared law (enumerated by the engine)."""
+    return first_order_gains(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=T, data=data, curvature=True, **kw)
 
 
-def _configs(data: DataLaw, alphabet: int, T: int) -> tuple[list, np.ndarray]:
-    """Every probe batch pair of the declared law and its weight: the step batch's B sequences enumerated; the held-out
-    batch B copies of one sequence (a and b average its rows), it enumerated over its tokens with every target equal to
-    y, weight pi_y (a is linear in each held-out row's r0 and b does not read it, so this mixture gives the expectation
-    over its i.i.d. targets)."""
-    tokens = _sequences(alphabet, data.tokens, T)
-    rows = [(p * q, (x, y)) for p, x in tokens for q, y in _sequences(len(data.targets), data.targets, T)]
-    held = [(p * data.targets[y], (x, (y,) * T)) for p, x in tokens for y in range(len(data.targets))]
-    configs, weights = [], []
-    for step in itertools.product(rows, repeat=BATCH):
-        ids, targets = (torch.tensor([row[i] for _, row in step]) for i in (0, 1))
-        for w, (x, y) in held:
-            configs.append([(ids, targets, {}), (torch.tensor([x] * BATCH), torch.tensor([y] * BATCH), {})])
-            weights.append(w * math.prod(p for p, _ in step))
-    weights = np.array(weights)
-    assert math.isclose(weights.sum(), 1.0, rel_tol=1e-12)
-    return configs, weights
-
-
-def _patch(monkeypatch, configs: list) -> None:
-    """`tp.kernel`'s probe returning ``configs``' batch pairs in turn (the real one for its check that the law fits)."""
-    calls = itertools.count()
-    real = kernel.probe
-
-    def probe(graph, base, batch, seq_len, data, gen):
-        if gen.initial_seed() >= len(configs):     # the check that the law fits
-            return real(graph, base, batch, seq_len, data, gen)
-        i = next(calls)
-        return configs[i // 2][i % 2]
-    monkeypatch.setattr(kernel, "probe", probe)
-
-
-def _expected(found: ExactGain, weights: np.ndarray) -> tuple[float, float, float, float]:
-    """E[a], E[b] and their error bounds: sum_r w_r err_r <= max w * R * (the mean error `ExactGain` reports)."""
-    scale = weights.max() * len(weights)
-    return (float(weights @ found.per_replica), float(weights @ found.b_per_replica), scale * found.error,
-            scale * found.b_error)
+def _expected(found: ExactGain) -> tuple[float, float, float, float]:
+    """E[a], E[b] and their error bounds; exact over the law (se 0)."""
+    assert found.se == 0 and found.b_se == 0 and math.isclose(sum(found.weights), 1.0, rel_tol=1e-12), found
+    return found.a, found.b, found.error, found.b_error
 
 
 def _close(value: float, closed: float, error: float) -> bool:
@@ -163,9 +128,8 @@ def _close(value: float, closed: float, error: float) -> bool:
 
 @pytest.fixture(scope="module")
 def chain_gains():
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        model = _model(chain(), SGD, CHAIN_BASE)
-        return model, *_enumerated(model, monkeypatch, DATA, CHAIN_BASE["in"], 1)
+    model = _model(chain(), SGD, CHAIN_BASE)
+    return model, _enumerated(model, DATA, 1)
 
 
 def _chain_closed(model, group: str, **kw) -> tuple[float, float]:
@@ -177,8 +141,8 @@ def _chain_closed(model, group: str, **kw) -> tuple[float, float]:
 def test_the_readouts_exact_a_and_b_are_the_kernel_contractions(chain_gains):
     """The readout W_out (no premise: its kernel is its features' inner product): E[a] is (22) and E[b] is (23) within
     the kernel's error bound; (23) without its diagonal term c_K E k^2 / B misses."""
-    model, found, weights = chain_gains
-    a, b, a_error, b_error = _expected(found["W_out"], weights)
+    model, found = chain_gains
+    a, b, a_error, b_error = _expected(found["W_out"])
     closed_a, closed_b = _chain_closed(model, "W_out")
     assert _close(a, closed_a, a_error), (a, closed_a)
     assert _close(b, closed_b, b_error), (b, closed_b)
@@ -189,8 +153,8 @@ def test_a_hidden_groups_exact_a_and_b_are_the_kernel_contractions(chain_gains):
     """W_h, resting on the kernel premise (P77b R-B, unproved for any architecture: the group's NTK tends to k I_K; here
     W_out^T r's inner product to n s_out^2 r^T r'): E[a], E[b] are (22), (23) with its own kernel; the readout's kernel
     (a different one: b_h enters it) misses."""
-    model, found, weights = chain_gains
-    a, b, a_error, b_error = _expected(found["W_h"], weights)
+    model, found = chain_gains
+    a, b, a_error, b_error = _expected(found["W_h"])
     closed_a, closed_b = _chain_closed(model, "W_h")
     assert _close(a, closed_a, a_error), (a, closed_a)
     assert _close(b, closed_b, b_error), (b, closed_b)
@@ -198,13 +162,13 @@ def test_a_hidden_groups_exact_a_and_b_are_the_kernel_contractions(chain_gains):
     assert not _close(a, wrong_a, a_error) and not _close(b, wrong_b, b_error)
 
 
-def test_the_sequence_form_averages_per_sequence(monkeypatch):
+def test_the_sequence_form_averages_per_sequence():
     """Positions (T = 2) through a biased embedding into the readout: E[a], E[b] are (25), U_t averaging k r0 over the
     step sequence's positions; reading the batch as B T i.i.d. rows ((23) at batch B T, uniform positions) misses."""
     model = _model(positions(), SGD, POSITIONS_BASE)
     T = POSITIONS_BASE["ctx"]
-    found, weights = _enumerated(model, monkeypatch, DataLaw(targets=DATA.targets), 1, T)
-    a, b, a_error, b_error = _expected(found["W_out"], weights)
+    found = _enumerated(model, DataLaw(targets=DATA.targets), T)
+    a, b, a_error, b_error = _expected(found["W_out"])
     k = _positions_kernel(model)
     closed_a, closed_b = _contractions(lambda x, t, y, s: k(t, s), _sequences(1, None, T), DATA.targets, BATCH)
     assert _close(a, closed_a, a_error), (a, closed_a)
@@ -212,3 +176,30 @@ def test_the_sequence_form_averages_per_sequence(monkeypatch):
     rows = [(1 / T, (t,)) for t in range(T)]
     _, flat = _contractions(lambda x, t, y, s: k(x, y), rows, DATA.targets, BATCH * T)
     assert not _close(b, flat, b_error), (b, flat)
+
+
+def test_an_enumerated_laws_a_is_deterministic_and_a_sampled_one_reports_its_se(chain_gains):
+    """The enumerated law gives the same a and b from any seed, with se 0; sampled (``law_cap`` 0) at 16 replicas it
+    reports se > 0, finite, and holds the exact a within its error bound plus t se."""
+    model, found = chain_gains
+    again = _enumerated(model, DATA, 1, seed=7)
+    for h, gain in found.items():
+        assert (again[h].a, again[h].b, again[h].se) == (gain.a, gain.b, 0.0), h
+    sampled = _enumerated(model, DATA, 1, law_cap=0, replicas=16)
+    t = float(stats.t.ppf(1 - kappa.TAIL, 15))
+    for h, gain in sampled.items():
+        assert 0 < gain.se < math.inf and 0 < gain.b_se < math.inf, (h, gain.se)
+        assert abs(gain.a - found[h].a) <= gain.error + found[h].error + t * gain.se, (h, gain.a, found[h].a)
+
+
+def test_kappa_refuses_an_a_inside_its_data_sampling_band(chain_gains):
+    """A sampled gain whose a sits above its error bound but inside error + t se: kappa refused, naming the se; the
+    same a with se 0 (enumerated) gives b / a; one sampled draw (se inf) is refused."""
+    model, _ = chain_gains
+    gain = _enumerated(model, DATA, 1, law_cap=0, replicas=16)["W_out"]
+    t = float(stats.t.ppf(1 - kappa.TAIL, 15))
+    inside = replace(gain, a=gain.error + 0.5 * t * gain.se)
+    assert isinstance(inside.kappa, Undetermined) and "data-sampling se" in inside.kappa.reason, inside.kappa
+    assert replace(inside, se=0.0).kappa == inside.b / inside.a
+    single = _enumerated(model, DATA, 1, law_cap=0, replicas=1)["W_out"]
+    assert single.se == math.inf and isinstance(single.kappa, Undetermined), single

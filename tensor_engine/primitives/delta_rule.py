@@ -669,7 +669,7 @@ class DeltaRule(Primitive):
         if read.e_c is None or read.v.exp is None:
             return model.zero(axes)
         if read.c is None:
-            return model.underived(axes, read.e_c - Fraction(1, 2) + read.v.exp, read.why)
+            return model.underived(axes, read.e_f + read.v.exp, read.why)
         return _mix(read.v, read.c, read.e_c)
 
     def kernel_backward(self, op, model, xs, g, layer):
@@ -684,7 +684,7 @@ class DeltaRule(Primitive):
         if read.e_c is None:
             g_v = model.zero(axes["v"])
         elif read.c is None:
-            g_v = model.underived(axes["v"], g.exp + read.e_c - Fraction(1, 2), read.why)
+            g_v = model.underived(axes["v"], g.exp + read.e_f, read.why)
         else:
             g_v = _mix(g, read.c.map(lambda m: np.swapaxes(m, -1, -2)), read.e_c)
         dv = op.inputs[slots.index("v")].dims[-1]
@@ -703,10 +703,10 @@ class DeltaRule(Primitive):
                     "Grams is not derived") for slot in slots]
             if not grows:
                 return [g_v if slot == "v" else model.zero(axes[slot]) for slot in slots]
-            e_x -= Fraction(1, 2)
+            e_x = model.fluctuation(g, read.v)
             why = ("E[g_o v] = 0 at init (the output gradient is independent of the forward), so X's leading part is "
-                   "its CLT fluctuation, a random P x P matrix per head and sequence: the gradient is a Gaussian scale "
-                   "mixture, not a term")
+                   "its CLT fluctuation (or the LLN term of parts of g_o and v their laws do not carry), a random P x P "
+                   "matrix per head and sequence: the gradient is a Gaussian scale mixture, not a term")
         orders = {"v": None, "q": _plus(e_x, read.e_b, read.k.exp), "k": _plus(e_x, read.e_b, read.q.exp),
                   "beta": _plus(e_x, read.e_q), "decay": _plus(e_x, read.e_b, read.e_q)}
         return [g_v if slot == "v" else model.zero(axes[slot]) if orders[slot] is None else model.underived(
@@ -883,8 +883,9 @@ class _KernelRead:
     """The scan at init over a growing d_k (`docs/research/cross_arch_conversion.md` §2, *Delta rule*): with
     deterministic beta and decay, the compact scan (`_scan`) reads only the Grams Q_tr = q_t . k_r and K_rs = k_r . k_s,
     law-of-large-numbers moments, so o = C v, C (batch, lead, P, P) deterministic at r^``e_c`` (None: exactly zero), the Grams' CLT fluctuations r^-1/2 below. ``c`` None with ``e_c`` set: C's
-    law-of-large-numbers part is zero (``why``), its leading part that fluctuation. Refused: a fixed d_k, random gates,
-    a decay not at r^0, a growing erasure."""
+    law-of-large-numbers part is zero (``why``), its leading part at r^``e_f`` (`Recursion.fluctuation`: that
+    fluctuation, or the LLN term of parts q and k do not carry). Refused: a fixed d_k, random gates, a decay not at r^0,
+    a growing erasure."""
 
     def __init__(self, op, model, xs, name: str):
         s = dict(zip(op.attrs["slots"], xs))
@@ -917,9 +918,11 @@ class _KernelRead:
                                 "is not a contraction")
         c = _scan(self._blocks(q_gram), self._blocks(k_gram), beta, alpha, op.attrs["erase"] and erasure == 0)
         self.c = c if c.v.any() or c.e.any() else None
+        self.e_f = self.e_b + model.fluctuation(self.q, self.k)
         self.why = (f"delta_rule {name}: C_ts = beta_s q_t . Phi(t, s) k_s is zero in the law of large numbers over "
-                    "d_k (E[q k] = 0 at init), so its leading part (r^-1/2 below) is the Grams' CLT fluctuation, a "
-                    "random P x P matrix per head and sequence times v: a Gaussian scale mixture, not a term")
+                    f"d_k (E[q k] = 0 at init), so its leading part (r^{self.e_f}) is the Grams' CLT fluctuation (or "
+                    "the LLN term of parts of q and k their laws do not carry), a random P x P matrix per head and "
+                    "sequence times v: a Gaussian scale mixture, not a term")
 
     def _blocks(self, gram):
         """A Gram over all row pairs as its per-(batch, lead) P x P blocks."""

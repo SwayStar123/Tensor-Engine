@@ -195,6 +195,10 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $\hat Z^{W^\top g}$), distinct matrices and directions independent. $\dot Z=0$: $\mathbb E[\partial Z^g/\partial\hat
   Z^{Wx}]$ is odd in the readout, independent of the forward (a readout read forward: refused). Exponents in $r$ ride
   each coefficient; $a_h$ is the $r^0$ term.
+  The data expectation is exact where the declared finite `DataLaw`'s probe batches enumerate (step batch a multiset
+  of (sequence, label) cells, multinomial weights; held-out batch one cell; `_law_batches`, up to `LAW_CAP`); else
+  sampled over $R$ draws with its se (`ExactGain.se`: sampling over the data law, not particles), and $\kappa$
+  refused unless $a>\text{error}+t_{R-1}\,\text{se}$.
   - *Expectations.* Arguments split into independent blocks; identity factors by Isserlis; rank $\le2$ by the
     trapezoid rule, error $2M/(e^{2\pi a/h}-1)$ plus tails from each factor's declared strip. Rank $>2$ or no strip:
     refused (dimension stated). One backend for every nonlinear expectation.
@@ -216,11 +220,13 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
       mapped parameter only as a bijection of its entries.
     - **Scores** $f\sum_Dqk$, $D$ growing: LLN part $fn\mathbb E[qk']$; where 0, the CLT fluctuation (order
       $f+e_q+e_k+\frac12$) dropped below $r^0$, refused at $r^0$ (a softmax over a Gaussian score vector of dimension
-      up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$. Assumes $q$'s and
-      $k$'s sub-leading parts (dropped by `Law.__add__`) do not correlate across them above the CLT order.
+      up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$. A law tracks the
+      order $e'$ of the parts it does not carry (`Law.below`: dropped by a sum, or a softmax of sub-$r^0$ scores); where
+      the LLN part is 0 their LLN term, $e'+1$ in the product, replaces the CLT order when above it (derived, not
+      assumed: their correlation is not carried).
     - **Softmax** deterministic, $g_s=A\odot(g_A-\sum_uAg_A)$. **Attend** $o=Av$, $g_v=A^\top g_o$; $g_A=\sum_dg_ov'$
-      its LLN part, where 0 a placeholder at $e_{g_o}+e_v+\frac12$ (μP, independent $v$: $a_{W_q},a_{W_k}\to0$),
-      assuming $g_o$'s and $v$'s sub-leading parts do not correlate above that order.
+      its LLN part, where 0 a placeholder at $e_{g_o}+e_v+\frac12$ (μP, independent $v$: $a_{W_q},a_{W_k}\to0$), or
+      at the uncarried parts' LLN order where above it.
     - **Delta rule** over growing $d_k$, $\beta,\alpha$ deterministic: $o=Cv$ by the compact (WY / UT) scan
       $S_t=V_tB_tK_t^\top$, $C=(\Gamma\circ Q)\,(I+\mathrm{diag}\beta\,L)^{-1}\mathrm{diag}\beta$, $L$ the strictly lower
       $\Gamma\circ K$, from the LLN Grams $Q,K$ (erasure kept at $e_\beta+e_K=0$, dropped below, refused above);
@@ -245,13 +251,25 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     - **Muon**: refused (not entrywise).
   - *Demos*: both tiny models put heads on the growing axis at $d_{\rm head}=8$, so dense's QK-norm and GDN's $\ell_2$
     over $d_k$ refuse every group; exact values need a cubature in dimension $\ge8(P+2)$.
-- *Exact $b_h$* (`first_order_gains(curvature=True)`). With the readout untied, centred, sign-symmetric and not read
-  forward, $\langle\nabla_fL,\ddot f\rangle=0$ at $r^0$ (TP2's BP-like condition, TP4's `prop:Zdotdx0`;
-  `READOUT_CURVATURE_FREE`), so $\mathring b=\mathbb E\sum_{h\in H}w_h\dot f(h)^\top H(h)\dot f(h)\ge0$,
-  $H=\mathrm{diag}\,p-pp^\top$ at the $r^0$ logits, $\dot f_k(h)$ $a$'s contraction with the held-out seed $e_k$ at $h$
-  (one backward per position and class; $a=-\sum_hw_h(p-y)^\top\dot f$). Refused where $\dot f$ is, after a curved
-  map past the readout, and for Adam's sign step on gradient entries zero with positive probability (lower orders
-  decide $\psi^2$ there: $\mathbb Eb$ 0.369 vs 0.637 between a zero and a Gaussian readout).
+- *Exact $b_h$* (`first_order_gains(curvature=True)`): $\mathring b=\mathbb E\sum_{h\in H}w_h\dot f(h)^\top
+  H(h)\dot f(h)\ge0$, $\dot f$ the kernel tangent of the actual step ($a$'s contraction with the held-out seed $e_k$;
+  $a=-\sum_hw_h(p-y)^\top\dot f$), $H=\mathrm{diag}\,p-pp^\top$ at the $r^0$ logits. Derived under stated assumptions,
+  no rate (`EXACT_B_NO_RATE`):
+  - the network curvature $\langle\nabla_fL,\ddot f\rangle$ is dropped: zero in the limit for an untied, centred,
+    sign-symmetric Gaussian readout never read forward ($T$ is $R$-even, $W$ $R$-odd, so $\mathbb E[r_0^\top W]=0$;
+    P79 Thm 1, P114 §7.1, `BP_LIKE_READOUT`), an $O(1/n)$ error at finite width, the order of the Gauss–Newton
+    part's own deviation (P83);
+  - tangent and second jet uniformly integrable ($L^{2+\delta}$, $L^{1+\delta}$; `TANGENT_UNIFORM_INTEGRABILITY`):
+    L2 normalisation over $d_k$ under coincident SGD has $T\propto\|q\|^{-2}$, fine only for $d_k>4+2\delta$ ($M_4$:
+    $d_k>8$); the kernel refuses every fixed-axis normaliser, `tp.kappa` $d\le8$ there (`NORMALISER_TAIL`);
+  - sign groups: no $r^0$ zero-gradient atom (Adam's sign step on entries zero with positive probability: refused)
+    and anti-concentration (`SIGN_ANTI_CONCENTRATION`);
+  - rate: $|\kappa_n-\kappa|=O(n^{-1/2})$ proved only for SGD hidden matrices of a final-normed residual MLP /
+    SwiGLU with a BP-like readout and Gaussian embeddings (P83, P114's $M_4$); $O(1/n)$ there ($\approx12\,b$, tanh)
+    is numerical. Attention, GDN, embedding / first matrix: numerical only, attention $W_o$'s $1/n$ coefficient
+    $\sim100\,b$ (head fluctuation, P114 R1), so its $\mathring b$ is the limit, not a width-$n$ value. Sign / Adam:
+    conditional, damping error separate. No $c_1$ is universal;
+  - refused where $\dot f$ is and after a curved map past the readout.
   Closed-form checks: P77b's kernel contractions (22)–(23) and their per-sequence form (25), exact over a finite
   `DataLaw` (`tests/test_tp_kernel_contractions.py`; hidden groups on the kernel premise). A $V$-particle readout
   Gram biases $\mathbb Eb$ by exactly $1+K/N$ (P77b (40)): `tp.kappa`'s particle-bias coefficients are affine in $K$

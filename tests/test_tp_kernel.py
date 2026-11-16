@@ -123,6 +123,16 @@ def _fixed_axis_norm() -> Graph:
     return g
 
 
+def _fixed_axis_normalize() -> Graph:
+    """F.normalize over a fixed axis: under SGD with coincident rows its tangent goes like |q|^-2, uniformly integrable
+    only for d > 4 + 2 delta (`TANGENT_UNIFORM_INTEGRABILITY`), so the kernel must keep refusing it."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="a")
+    g.loss(g.norm(g.linear(h, d_out, "W_out"), "qn", gain=False, kind="l2", clamp=True))
+    return g
+
+
 def _tied_readout() -> Graph:
     """The readout's weight R also read upstream of its input (through a fixed bottleneck fed back into the width)."""
     g = Graph()
@@ -138,9 +148,11 @@ def _tied_readout() -> Graph:
     (_two_tanh, SGD, "act b@0: its input is not a centred Gaussian"),
     (mlp_zero_readout, SGD, "activation relu declares no analytic strip"),
     (_fixed_axis_norm, SGD, "norm ln_f@0: a normaliser over ['out'], not one growing axis: over a fixed axis"),
+    (_fixed_axis_normalize, SGD, "norm qn@0: a normaliser over ['out'], not one growing axis: over a fixed axis"),
     (_tied_readout, SGD, "R2@0: a readout whose weight is read upstream of its input (tied)"),
     (mlp, MUON, "an orthogonalised first step is not entrywise"),
-], ids=["adam-non-gaussian", "act-non-gaussian", "kinked-act", "fixed-axis-norm", "tied-readout", "muon"])
+], ids=["adam-non-gaussian", "act-non-gaussian", "kinked-act", "fixed-axis-norm", "fixed-axis-normalize",
+        "tied-readout", "muon"])
 def test_what_the_kernel_does_not_derive_is_refused_with_its_reason(graph, optimizer, reason):
     for h, why in _refusals(graph(), optimizer).items():
         assert reason in why, (h, why)
