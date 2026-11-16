@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Refereed P91-P93: Muon's susceptibility fails for independent-entry and K-FAC laws
+
+The P91-P93 referee (`cl-referee-p91-p93:referee/p91_p93/`) finds every proved item correct and refutes the
+Kronecker premise. Counterexamples: P91's 513x513 independent-entry array, j₁₁ ∈ (−0.003, −0.002) (exact-integer
+certificate; Monte Carlo −0.00231 ± 0.00012); a separable V = a cᵀ at 1001x1001 with condition number 37.6 per side,
+j₀₀ = −0.112 ± 0.019 (numerical), which by bi-orthogonal equivariance covers K-FAC's A ⊗ C. Mechanism: concentrated
+cross-star arms put two normalised singular values where h(u) = √u q(√u) decreases (h′ < 0 on 11 intervals of (0, 1],
+h′(1/2) ≈ −0.1567). Proved positive: vectors, one-sided Kronecker (P91 (54)), iid (55), and ε₀ ≥ 301 for any law
+(P92 (9.8)).
+
+Gaussian factors F (Σ = FFᵀ, low-rank limit, 4x4 to 16x16 and 4x32):
+
+| rank k | indefinite |
+|---|---|
+| 2 | 34/34 |
+| 3 | 13/34 |
+| ≥ 4 | 0/154 |
+
+Quaternion (k = 4) and octonion (k = 8) laws are negative and the 513x513 array has participation ratio ≈ 10³, so
+effective rank is a risk flag, not a proxy. Damping: the 2x2 rank-2 limit is negative at ε₀ ∈ (0, 0.011),
+(0.21, 0.71), (2.36, 10.7), (48.3, 66.7) and positive beyond 66.7; a reading holds only at its executed ε₀. P93's
+certificate is sound but infeasible: a positive case at 64x64 needs N ≈ 6·10⁷ samples (every run inconclusive). The
+numerical check (one-SVD operator, ray estimator, Lanczos) costs ~37 CPU-min per layer at 1000x1000 (N = 64, t = 60).
+
 ## 2026-11-16 — Δ_NL: a nonlinear excess in Muon's √(B/D) slope at β = 0.95
 
 Measured anomaly (P94 referee, `cl-referee-p94:referee/p94/`, 8x8 frozen isotropic quadratic, 3 seeds). The
@@ -43,7 +67,8 @@ the sign is J's at ε/√v (Thm 13). The "no band" statement is exact: at ε = 0
 is not constant on the positive t_i; at ε > 0 it is PSD iff α(1 + √(μν)) ≤ 2, so the linear branch is monotone.
 Numerical: generic rank-2 laws are indefinite (N1: positivity needs effective rank, not bounded κ); damping moves Σ_δ's
 sign change from κ ≈ 846 to ≈ 20-25 at ε₀ ≈ 0.5 (N2); the 4x4 quaternion subspace is negative at κ ≈ 101 (N3).
-Two-sided Kronecker (the K-FAC form of real layer gradients) and independent entries stay premised.
+Two-sided Kronecker (the K-FAC form of real layer gradients) and independent entries stay premised (both refuted
+by P91-P93, [below](#2026-11-16--refereed-p91-p93-muons-susceptibility-fails-for-independent-entry-and-k-fac-laws)).
 
 The engine now derives the h = 1 case: a Muon matrix with a fan of size 1 at every scale (a d → 1 head) rests on the
 proved vector susceptibility, not the premise (`QUINTIC_MONOTONICITY.unit_dimension`). It cannot derive the one-sided
