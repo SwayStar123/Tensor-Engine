@@ -249,15 +249,19 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $a=-\sum_hw_h(p-y)^\top\dot f$), $H=\mathrm{diag}\,p-pp^\top$ at the $r^0$ logits. Derived under stated assumptions,
   no rate (`EXACT_B_NO_RATE`):
   - the network curvature $\langle\nabla_fL,\ddot f\rangle$ is dropped: zero in the limit for an untied, centred,
-    sign-symmetric Gaussian readout never read forward (P79 Thm 1, `BP_LIKE_READOUT`), an $O(1/n)$ error at finite
-    width, the order of the Gauss–Newton part's own deviation (P83);
+    sign-symmetric Gaussian readout never read forward ($T$ is $R$-even, $W$ $R$-odd, so $\mathbb E[r_0^\top W]=0$;
+    P79 Thm 1, P114 §7.1, `BP_LIKE_READOUT`), an $O(1/n)$ error at finite width, the order of the Gauss–Newton
+    part's own deviation (P83);
   - tangent and second jet uniformly integrable ($L^{2+\delta}$, $L^{1+\delta}$; `TANGENT_UNIFORM_INTEGRABILITY`):
-    F.normalize over $d_k$ under coincident SGD has $T\propto\|q\|^{-2}$, fine only for $d_k>4+2\delta$; the kernel
-    refuses every fixed-axis normaliser;
+    L2 normalisation over $d_k$ under coincident SGD has $T\propto\|q\|^{-2}$, fine only for $d_k>4+2\delta$ ($M_4$:
+    $d_k>8$); the kernel refuses every fixed-axis normaliser, `tp.kappa` $d\le8$ there (`NORMALISER_TAIL`);
   - sign groups: no $r^0$ zero-gradient atom (Adam's sign step on entries zero with positive probability: refused)
     and anti-concentration (`SIGN_ANTI_CONCENTRATION`);
-  - rate: P83's $O(n^{-1/2})$ only for SGD hidden matrices of a final-normed residual MLP / SwiGLU with an untied
-    readout, conditional on its open M4; $O(1/n)$ there is numerical. None elsewhere;
+  - rate: $|\kappa_n-\kappa|=O(n^{-1/2})$ proved only for SGD hidden matrices of a final-normed residual MLP /
+    SwiGLU with a BP-like readout and Gaussian embeddings (P83, P114's $M_4$); $O(1/n)$ there ($\approx12\,b$, tanh)
+    is numerical. Attention, GDN, embedding / first matrix: numerical only, attention $W_o$'s $1/n$ coefficient
+    $\sim100\,b$ (head fluctuation, P114 R1), so its $\mathring b$ is the limit, not a width-$n$ value. Sign / Adam:
+    conditional, damping error separate. No $c_1$ is universal;
   - refused where $\dot f$ is and after a curved map past the readout.
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$

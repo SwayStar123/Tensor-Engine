@@ -563,8 +563,12 @@ KAPPA_AT_INIT = Stated(
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
     "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
-    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
-    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; it needs an "
+    "embedding law with a finite fourth moment (heavier tails break the kernel's rate: P114 section 1.1) and, for sign "
+    "and Adam groups, no atom at 0 in the zero-logit gradient (else an n^-1/2 term and a wrong frozen-residual limit: "
+    "P114 section 1.2). The limit stands for the finite width up to a width error whose 1/r coefficient is "
+    "group-dependent, not assumed small (~100 kappa for attention W_o: P114 R1); damped Adam's eps error is a "
+    "separate term (P114 section 1.3). A kappa ratio predicts the ratio of "
     "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
     "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
@@ -597,21 +601,24 @@ BP_LIKE_READOUT = Stated(
     "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (fdot the kernel tangent of "
     "the actual step, H the cross-entropy Hessian at the r^0 logits): the network-curvature part <grad_f L, "
     "d^2 f / dc^2> is dropped at r^0. It vanishes in the limit for a BP-like readout R: untied, centred, "
-    "sign-symmetric, Gaussian and never read forward (odd in R, independent of the forward; P79 Thm 1, given "
-    "`TANGENT_UNIFORM_INTEGRABILITY`). Checked from structure: the loss input is a plain linear readout's output "
-    "(nothing curved after it), its weight not read upstream of its input (tied: refused) and an i.i.d. centred "
-    "Gaussian draw or zero (else refused). At finite width the dropped part is O(1/n), not o(1/n): the same order as "
-    "the Gauss-Newton part's own deviation (P83's residual MLP: n E[r^T W] = -2e-3 against n (E b_n - b) = 2e-3).",
+    "sign-symmetric, Gaussian and never read forward (the tangent T is even in R, the second jet W odd, so "
+    "E[r0^T W] = 0; P79 Thm 1, P114 section 7.1, given `TANGENT_UNIFORM_INTEGRABILITY`). Checked from structure: the "
+    "loss input is a plain linear readout's output (nothing curved after it), its weight not read upstream of its "
+    "input (tied: refused) and an i.i.d. centred Gaussian draw or zero (else refused). At finite width the dropped part "
+    "is O(1/n), not o(1/n): the same order as the Gauss-Newton part's own deviation (P83's residual MLP: n E[r^T W] = "
+    "-2e-3 against n (E b_n - b) = 2e-3).",
 )
 
 TANGENT_UNIFORM_INTEGRABILITY = Stated(
     "tangent uniform integrability",
     "`tp.kernel`'s exact b is the width limit of E b_n only if the held-out tangent T_n = df/dc and second jet "
     "W_n = d^2 f / dc^2 are uniformly integrable: sup_n E|T_n|^(2+delta) and sup_n E|W_n|^(1+delta) finite for some "
-    "delta > 0 (Vitali; P79 section 1.4). Not proved. It fails where a statistic has mass near 0: F.normalize over a "
-    "fixed axis d_k under SGD with first-token coincidence has T proportional to |q|^-2, in L^(2+delta) only for "
-    "d_k > 4 + 2 delta. The kernel refuses every normaliser over a fixed axis (`primitives.norm._kernel_scaled`), so "
-    "it never reaches that case.",
+    "delta > 0 (Vitali; P79 section 1.4). Not proved. It fails where a statistic has mass near 0: L2 normalisation "
+    "over a fixed axis d_k under SGD with first-token coincidence has T proportional to |q|^-2, in L^(2+delta) only "
+    "for d_k > 4 + 2 delta, its fourth moment (a rate's premise) only for d_k > 8 (P114 (2.3); F.normalize's clamp "
+    "makes it finite only at clamp-sized values below that). The kernel refuses every normaliser over a fixed axis "
+    "(`primitives.norm._kernel_scaled`), so it never reaches that case; `tp.kappa`'s particles refuse d <= 4, and "
+    "d <= 8 under a gradient-scaled step on coincident rows (`NORMALISER_TAIL`).",
 )
 
 SIGN_ANTI_CONCENTRATION = Stated(
@@ -625,11 +632,15 @@ SIGN_ANTI_CONCENTRATION = Stated(
 EXACT_B_NO_RATE = Stated(
     "exact b: derived under stated assumptions; no rate",
     "`tp.kernel`'s exact b is the limit of E b_n under `BP_LIKE_READOUT`, `TANGENT_UNIFORM_INTEGRABILITY` and, for "
-    "sign groups, `SIGN_ANTI_CONCENTRATION`, with no rate in the width. A rate is known only for SGD hidden matrices "
-    "of a pre-RMSNorm residual MLP or SwiGLU stack with a final RMSNorm and an untied N(0, 1/n^2) readout, one SGD "
-    "step from init at the muP lr: O(n^-1/2) given P83's fourth-moment premise M4 (open), and O(1/n) observed "
-    "numerically (coefficient about 12 b for tanh, 8 b for SiLU). None for Adam, sign, Lion or Muon groups, "
-    "attention, the embedding or first matrix, or tied embeddings.",
+    "sign groups, `SIGN_ANTI_CONCENTRATION`; the engine states no width rate for it. A rate is proved only for SGD "
+    "hidden matrices of a pre-RMSNorm residual MLP or SwiGLU stack with a final RMSNorm, a BP-like readout and "
+    "Gaussian embeddings, one SGD step from init at the muP lr: |kappa_n - kappa| = O(n^-1/2) (P83's premises, P114's "
+    "M4 and transfer theorem); O(1/n) there, coefficient about 12 b for tanh and 8 b for SiLU, is numerical. "
+    "Attention, GDN, the embedding or first matrix under SGD: numerical only (n = 64 to 512), with 1/n coefficients "
+    "of ~100 b for attention W_o from per-head kernel fluctuation (P114 R1, conjectured), so for W_o and head-internal "
+    "groups this b is the limit, not a width-n value. Sign and damped Adam: conditional only, the damping error a "
+    "term separate from the width's. Tied embeddings: none. No 1/n coefficient is universal or carries across "
+    "architectures.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
