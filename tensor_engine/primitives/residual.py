@@ -79,8 +79,7 @@ class Residual(Primitive):
     stream_role = "update"
 
     def key_axis(self, op, held):
-        # the stream's next block reads the sum: it keeps the stream's layout
-        return keyless(op, held, "is a stream's update") if held[1] else held[0]
+        return keyless(op, held, "is a stream's update")
 
     def axis_links(self, op):
         links = same_axes(op, [0, 1])

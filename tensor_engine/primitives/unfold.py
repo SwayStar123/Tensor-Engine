@@ -6,7 +6,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
-from .base import Dependence, PositionMap, Primitive, Sums, passes, keyless
+from .base import Dependence, PositionMap, Primitive, Sums, keyless, passes
 from .reshape import Reshape, _linked
 from .spatial_pool import _pair
 

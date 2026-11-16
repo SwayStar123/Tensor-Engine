@@ -12,8 +12,8 @@ from __future__ import annotations
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
-                   param_axes, same_axes, suffix_axes, require_keys)
+from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, require_keys,
+                   weight_std, param_axes, same_axes, suffix_axes)
 from .bias import Bias
 
 

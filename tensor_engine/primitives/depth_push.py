@@ -20,7 +20,7 @@ from ..lipschitz import OpBound, const
 from ..rulelang import G, Cat, Change, Do, Input, Need, Require, Str, Sub, Sum, SumGains, Var
 from ..rulelang import semantics
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, DepthShare, Primitive, Sums, backward_sum,
-                   gradient_formed, own_sum, same_axes, keyless)
+                   gradient_formed, keyless, own_sum, same_axes)
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start, uniform_weight
 

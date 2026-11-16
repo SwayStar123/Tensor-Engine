@@ -20,9 +20,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std, keyless)
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
+                   Tail, bounded, derived_factor, gradient_formed, keyless, param_along, passes, per_entry_support,
+                   rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, UnsupportedMeasurementError
 

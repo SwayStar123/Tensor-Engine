@@ -24,7 +24,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X, Attr, Expr, Need, Sum, Term, claim
-from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes, keyless
+from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, keyless, own_first, same_axes
 from .dependence import Gather
 
 

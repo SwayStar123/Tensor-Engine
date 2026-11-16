@@ -44,7 +44,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
-                   rescaled, keyless)
+                   keyless, rescaled)
 from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(

@@ -32,7 +32,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
-                   derived_factor, gradient_formed, passes, product_sum, rescaled, keyless)
+                   derived_factor, gradient_formed, keyless, passes, product_sum, rescaled)
 from ..errors import DerivationError
 
 ORTHOGONAL_TERMS = Stated(

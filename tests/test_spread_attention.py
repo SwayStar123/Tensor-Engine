@@ -422,6 +422,19 @@ def test_pool_states_the_rate():
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 
+def test_attention_pooling_states_the_rate():
+    """Softmax pooling over the whole sequence with trained per-key logits (no q . k): `pool` over a block growing like
+    the sequence (a softmax of keyless logits is refused: it has no key axis)."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    pooled = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_score"), g.dim("block", seq=1), "pool", bias=False)
+    g.loss(g.linear(pooled, vocab, "unembed"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+    with pytest.raises(ValueError, match="softmax pooling of values over positions with learned logits is pool"):
+        g.softmax(g.linear(h, d, "W_logits"), "probs")
+
+
 def test_feature_softmax_states_the_rate():
     g = Graph()
     vocab, d, experts = g.dim("vocab"), g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)

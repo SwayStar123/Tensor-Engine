@@ -28,8 +28,8 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
-from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std, same_axes, keyless)
+from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, keyless, product_sum,
+                   rescaled, weight_gradient, weight_std, same_axes)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",

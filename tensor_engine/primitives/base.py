@@ -1786,12 +1786,12 @@ def pairwise_contractions(t) -> tuple:
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
 
 
-def require_keys(t, reader: str) -> None:
+def require_keys(t, reader: str, hint: str = "") -> None:
     """Refuse ``reader`` of the (query, key) pairs of a ``t`` with no key axis (`Tensor.keyed`): its rules would read the
-    graph's positions as the keys, the executor ``t``'s first feature dim."""
+    graph's positions as the keys, the executor ``t``'s first feature dim. ``hint``: the reader's alternative."""
     if not t.keyed:
         raise ValueError(f"{reader}: {t.name} has no key axis (no pairwise contraction makes one), so it holds no "
-                         "(query, key) pairs; a softmax over a feature dim is feature_softmax")
+                         f"(query, key) pairs{hint}")
 
 
 def keyless(op: Op, held: list[bool], reads: str) -> bool:

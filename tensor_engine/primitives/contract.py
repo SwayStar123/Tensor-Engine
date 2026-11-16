@@ -17,7 +17,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled, same_axes, unknown_value, keyless)
+                   derived_factor, first_step_keys, keyless, passes, rescaled, same_axes, unknown_value)
 from . import softmax
 from .softmax import ScoreClasses
 

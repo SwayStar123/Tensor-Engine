@@ -10,8 +10,8 @@ from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
-from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
-                   same_axes, keyless)
+from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, keyless, own_first, passes,
+                   rescaled, same_axes)
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum

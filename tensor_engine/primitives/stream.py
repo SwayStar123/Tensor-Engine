@@ -6,7 +6,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes, keyless
+from .base import POSITION_WISE, Dependence, Primitive, Sums, keyless, own_first, rescaled, same_axes
 from .dependence import pointwise
 
 

@@ -13,9 +13,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare,
-                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes,
-                   rescaled, stream_depth_sums, same_axes, keyless)
+from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains,
+                   Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, keyless, mix,
+                   passes, rescaled, stream_depth_sums, same_axes)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
