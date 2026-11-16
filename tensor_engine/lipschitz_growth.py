@@ -21,6 +21,7 @@ from typing import Mapping
 
 from .assumptions import Structure
 from .claims import GROWTH_ALGEBRA, RESIDUAL_PRODUCT, STACK_RECURRENCE
+from .errors import DerivationError
 from .exponents import Scale, frac, mono_max, ray_label
 from .lipschitz import FLOOR, LAYER, SPREAD, STREAM, UNIT, UNIT_BOUND, ZERO, Bound, Stack, postorder, product, total
 
@@ -213,7 +214,7 @@ def blocks_product(factor: Bound, stack: Stack, ray: Mapping[str, Fraction], lea
     (assumed); c < 1, 0 or undetermined: open."""
     d = stack.depth.at(ray)
     if d < 0:
-        raise ValueError(f"{stack.name}: a block count shrinking along the ray (exponent {d})")
+        raise DerivationError(f"{stack.name}: a block count shrinking along the ray (exponent {d})")
     whole = growth(factor, ray, leaf)
     if not d or whole.kind in ("infinite", "open", "zero"):
         return _combine("product", [whole] * stack.blocks)

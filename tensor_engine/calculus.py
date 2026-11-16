@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .errors import DerivationError, LimitRefusal
+from .errors import DerivationError, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, is_mono, mono_min
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -703,7 +703,7 @@ class Transform:
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_optim`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
         matrix the step updates (read by a weight-relative step, `relative.Relative`)."""
-        raise NotImplementedError(f"no torch execution for transform {self}")
+        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def unit_ball(self) -> UnitBall | None:
         """The ball whose maximiser of <u, A> (its LMO) this direction is, applied to the filtered gradient u
@@ -740,7 +740,7 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise NotImplementedError(f"first-step coefficients of transform {self}")
+        raise DerivationError(f"first-step coefficients of transform {self}")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -748,7 +748,7 @@ class Transform:
 
     def momentum_filter(self, betas) -> Filter:
         """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `step_correlation`)."""
-        raise NotImplementedError(f"no torch execution for transform {self}")
+        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def zero_state_term(self, betas) -> Filter | None:
         """e: run from a zero state, the executed filtered gradient is the stationary filter's output minus e_T G_0
@@ -757,7 +757,7 @@ class Transform:
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
         """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
-        raise NotImplementedError(f"no torch execution for transform {self}")
+        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def stateless_step(self) -> Callable | None:
         """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
@@ -782,7 +782,7 @@ class Transform:
 
     def _executed(self) -> None:
         if not self.executable:
-            raise NotImplementedError(f"no torch execution for transform {self}")
+            raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
 
 def _entails_attainment(assumptions) -> bool:
@@ -1806,17 +1806,17 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
         terms.append(BaseCount("input_set", "distinct inputs per step (summed over its uses)", *input_set))
     unknown = [count.what for count in terms if count.base is None]
     if unknown:
-        raise ValueError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
-                         "trace the model)")
+        raise DerivationError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
+                              "trace the model)")
     base = min(count.base for count in terms)
     tied = [count for count in terms if count.base == base]
     axes = sorted({axis for count in terms for axis in count.size.axes})
     smallest = [count for count in tied if all(count.size.get(axis) <= other.size.get(axis)
                                                for other in tied for axis in axes)]
     if not smallest:
-        raise ValueError(f"rank 'auto': {', '.join(count.what for count in tied)} tie at the base ({base}) and none "
-                         "is the smallest along every axis, so no one regime holds on a joint ray; project the graph "
-                         "onto a scaling ray with Graph.along")
+        raise DerivationError(f"rank 'auto': {', '.join(count.what for count in tied)} tie at the base ({base}) and none "
+                              "is the smallest along every axis, so no one regime holds on a joint ray; project the graph "
+                              "onto a scaling ray with Graph.along")
     chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
     fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
     rank = "full" if fan else "one" if chosen.size == ONE else ExactRank.reading(chosen.size)
@@ -1838,9 +1838,9 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
     cap = BaseCount("input_set", "distinct inputs per step (summed over its uses)", *geometry.input_set)
     smaller = min(fans, key=lambda fan: fan.base)
     if cap.base < smaller.base:
-        raise ValueError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} cap the gradient's rank at "
-                         f"{cap.base}, below its {smaller.what} {smaller.base} at the base; give rank='auto' (read off "
-                         "the graph) or the rank")
+        raise DerivationError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} cap the gradient's rank at "
+                              f"{cap.base}, below its {smaller.what} {smaller.base} at the base; give rank='auto' (read off "
+                              "the graph) or the rank")
     r = geometry.read_fan_in.min(geometry.fan_out)
     axes = sorted({axis for count in (*fans, cap) for axis in count.size.axes})
     crossings = []
@@ -1945,7 +1945,7 @@ def lag_count(transform: Transform, uses: float) -> float | None:
         if abs(longer - count) <= 1e-9 * longer:
             return longer
         count = longer
-    raise ValueError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
+    raise DerivationError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
 
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
@@ -1957,11 +1957,11 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
     if not shares:
         return BaseCount("uses", what, geometry.uses, geometry.base_uses), (RANK_READING,)
     if len(shares) > 1 or None in geometry.routed:
-        raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
+        raise DerivationError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
     (share,) = shares
     if share == UNRECORDED:
-        raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
-                         "rank")
+        raise DerivationError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
+                              "rank")
     size, base = use_terms(geometry.uses, geometry.base_uses, share)
     return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
             (RANK_READING, BALANCED_EXPOSURE))
@@ -2259,7 +2259,7 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise NotImplementedError("first-step coefficients of Muon on a vector")
+            raise DerivationError("first-step coefficients of Muon on a vector")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):
@@ -2503,7 +2503,7 @@ class Kronecker(Transform):
         one; below it by a deficit (`damping`), the bound is loose by deficit^(2 (e_left + e_right)) ((eps / s_j^2)^(e_left +
         e_right)). Unexecuted blocks have no such first step."""
         if self.block is not None:
-            raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
+            raise DerivationError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
         return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
 
@@ -2578,10 +2578,11 @@ class Rotated(Transform):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
         object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank, self.block))
         if self.rank != "auto" and self._flat and (self.decay is not None or self.spread != 0):
-            raise ValueError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank 'one'")
+            raise DerivationError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank "
+                                  "'one'")
         if not (self.left and self.right) and self.rank not in ("one", "auto"):
-            raise ValueError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank 'one', or "
-                             "'auto' read off the graph)")
+            raise DerivationError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank "
+                                  "'one', or 'auto' read off the graph)")
 
     @property
     def spectral(self):
@@ -2620,7 +2621,7 @@ class Rotated(Transform):
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
         if not (self.left and self.right) and rank != "one":
-            raise ValueError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
+            raise DerivationError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
         return dataclasses.replace(self, rank=rank)
 
     @property
@@ -2741,7 +2742,7 @@ class Rotated(Transform):
         filling the zero entries). One-sided or blocked rotations are not executed: the rotated gradient is then S V^T
         with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
-            raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
+            raise DerivationError("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response
         return spectral_response(law, 0.0)
 
@@ -3074,8 +3075,8 @@ class Chain(Optimizer):
         decides (`Transform.resolved`: a derived Muon rank)."""
         try:
             return self._unresolved(param, geometry).resolved(geometry)
-        except ValueError as error:
-            raise ValueError(f"parameter {param.name}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            reraise_prefixed(error, f"parameter {param.name}: ")
 
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
         """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`), a rank one checked
@@ -3115,8 +3116,8 @@ class Chain(Optimizer):
             unresolved = self._unresolved(param, geometry)
             return (unresolved.rank_reading(geometry)
                     or full_rank_premise(unresolved.resolved(geometry).assumes, geometry))
-        except ValueError as error:
-            raise ValueError(f"parameter {param.name}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            reraise_prefixed(error, f"parameter {param.name}: ")
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
@@ -3319,7 +3320,7 @@ class Manifold(Constraint):
     def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
         """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""
         if r.sigma is None:
-            raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
+            raise DerivationError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
 
     def stated_for(self, structure, cap):
@@ -3473,8 +3474,8 @@ class Assignment(Optimizer):
             return reading
         try:
             return full_rank_premise(self._manifold_stated(param, geometry, optimizer, manifold), geometry)
-        except ValueError as error:
-            raise ValueError(f"parameter {param.name}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            reraise_prefixed(error, f"parameter {param.name}: ")
 
     @staticmethod
     def _manifold_stated(param, geometry, optimizer, manifold) -> tuple:

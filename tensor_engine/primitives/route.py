@@ -47,7 +47,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GR
                            NotDerived, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
@@ -734,8 +734,8 @@ def refresh_routed_support(graph: Graph) -> None:
             if op.param is None or over not in op.param.shape or not isinstance(route, Op):
                 continue
             if "support_over" in op.attrs:
-                raise ValueError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
-                                 f"and {over}: nested routing is not derived")
+                raise DerivationError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
+                                      f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
                                                route.attrs["exposure_constant"],
                                                spreads(route))))   # Mono attrs: `Graph.along` maps them
@@ -852,13 +852,13 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
                 if isinstance(local, str):
                     local = local in unseen[user.output.name]
                 if local is None:
-                    raise ValueError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
-                                     f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")
+                    raise DerivationError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
+                                          f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")
                 reaching.add(out if local else DENSE)
         routes = sorted((r for r in reaching if r is not DENSE), key=lambda r: r.output.name)
         if len(routes) > 1 and DENSE not in reaching:
-            raise ValueError(f"{t.name} carries the selections of routes {routes[0].output.name} and "
-                             f"{routes[1].output.name} over {over}: the count of a union of selections is not derived")
+            raise DerivationError(f"{t.name} carries the selections of routes {routes[0].output.name} and "
+                                  f"{routes[1].output.name} over {over}: the count of a union of selections is not derived")
         if reaching:
             carried[id(t)] = routes[0] if len(reaching) == 1 and routes and over in t.dims else DENSE
     return carried

@@ -1,6 +1,6 @@
 """The architecture-lint demo (`experiments/lint_demo.py`) on real Hugging Face / timm / diffusers models: the README's
 claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters), or the exact
-`FrontendError` the frontend rejects it with."""
+`FrontendError` the frontend rejects it with; a dead finding's reason, and a pinned part of some others'."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -75,16 +75,23 @@ OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",),
                  "its parameter")
 EXPERTS = tuple(MOE_LAYER + f"mlp.experts.{p}" for p in ("down_proj", "gate_up_proj"))
 ROUTER = MOE_LAYER + "mlp.gate.weight"
+# the router's init n^-1 (its largest stable one at fixed experts) puts its scores, and so the top-k margin, at n^-1/2
+# of their trained Theta(1) scale: the first steps re-rank the selection (`base.margin_reads`, a diagnostic)
+MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its trained scale; the read is n^(-1/2), "
+                                  "vanishing on the ray width=1")
+# with experts growing too, the coupled joint-ray derivation fails its evaluation (the stream sweep stops unconverged),
+# so the per-axis product n^-1 is held below its joint stable bound (`assumptions.CROSSED_FAN_INITS`)
+HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
-RAW_EXPERTS = [("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")), ("starved", EXPERTS),
-               *MOE_GAUGES, *QK_NORM_GAUGES]
+RAW_EXPERTS = [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
+               ("starved", EXPERTS), HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
 # apart: no rescaling, no placement
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
-NORMALIZED_EXPERTS = [("starved", (*EXPERTS, ROUTER)), *ROUTED_GAUGES, *QK_NORM_GAUGES]
+NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER)), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
@@ -98,11 +105,11 @@ EXPECTED = {
     "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:]],
-    "hf_mixtral": [MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+    "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [*ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_olmoe": [OLMOE_PADDING, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe": [MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_qwen3_moe_experts": RAW_EXPERTS,
     "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
@@ -125,8 +132,10 @@ def test_lint_demo(name):
             traced(name)
         assert str(error.value) == expected
         return
-    assert [(f.kind, f.params, f.reason) if f.kind == "dead" else (f.kind, f.params)
-            for f in lint(traced(name))] == expected
+    found = lint(traced(name))
+    assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
+    for f, e in zip(found, expected):       # a dead finding's whole reason; another's pinned part of reason and scaling
+        assert (f.reason == e[2]) if f.kind == "dead" else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
 
 
 @pytest.mark.slow

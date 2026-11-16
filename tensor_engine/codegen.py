@@ -37,7 +37,8 @@ from typing import Mapping
 
 import torch.nn as nn
 
-from .assumptions import PRODUCT_KEPT, Stated
+from .assumptions import MAXIMALITY_UNCHECKED, Stated
+from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Envelope, Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
@@ -155,17 +156,17 @@ class Generated:
     ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
     name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
     ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
-    param group (its torch parameter ``name`` and scalar hyperparameters). ``product_kept``: torch parameter, marker or
+    param group (its torch parameter ``name`` and scalar hyperparameters). ``qualified_by``: torch parameter, marker or
     free module name -> the premises qualifying its coefficients (`parameterization.coefficient_premises`).
     ``stated``: what the init law's limits, the init plan and the coefficients assume (`Traced.init_`'s, and every
-    premise in ``product_kept``; not part of the generated file)."""
+    premise in ``qualified_by``; not part of the generated file)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
     numeric_constants: dict[str, dict] = field(default_factory=dict)
     groups: tuple[dict, ...] = ()
-    product_kept: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
     note: str = ""
     stated: tuple[Stated, ...] = ()
 
@@ -189,8 +190,8 @@ class Generated:
                 f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
                 f"# torch parameter, marker or free module -> premises qualifying its coefficients above\n"
-                f"# ({PRODUCT_KEPT})\n"
-                f"PRODUCT_KEPT = {dict(sorted(self.product_kept.items()))!r}\n")
+                f"# ({MAXIMALITY_UNCHECKED})\n"
+                f"QUALIFIED_BY = {dict(sorted(self.qualified_by.items()))!r}\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
     def write(self, path: str | Path) -> Path:
@@ -222,11 +223,12 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                     if isinstance((value := getattr(rule, coefficient)), Undetermined)]
     if undetermined:
         name, coefficient, reason = undetermined[0]
-        raise ValueError(f"{name}: {coefficient} is undetermined: {reason}")
+        raise DerivationError(f"{name}: {coefficient} is undetermined: {reason}")
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
-        raise ValueError(f"codegen supports only plain per-group lr/eps/weight_decay optimizers, but {unsupported} "
-                         "are updated by an engine transform or sphere: use EngineOptimizer")
+        raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
+                                          f"{unsupported} are updated by an engine transform or sphere: use "
+                                          "EngineOptimizer")
     ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
                                                        "one_minus_beta1", "one_minus_beta2", "multiplier")))
     init = traced.init_plan(model, rules, scale, init_law)
@@ -269,10 +271,10 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         raise ValueError(f"factors {shared} are named as torch parameters with other premises")
     owners |= {name: name for name in (*multipliers, *free)}
     if differ := [name for name, grad in trainable.items()
-                  if rule_for(rules, name, grad).product_kept != premises[name]]:
+                  if rule_for(rules, name, grad).qualified_by != premises[name]]:
         raise ValueError(f"the rules of {differ} carry other premises than the given ones: pass the "
                          "`coefficient_premises` of the derivation they render")
-    product_kept = {name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
+    qualified_by = {name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
                     for name, owner in owners.items() if premises[owner]}
     parameter_multipliers = traced.parameter_multipliers(model, rules, ratios)
     from .primitives import of
@@ -290,6 +292,6 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         }
     return Generated(init=tuple(init), multipliers=multipliers, factors=free,
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
-                     groups=tuple(groups), product_kept=product_kept, note=note,
+                     groups=tuple(groups), qualified_by=qualified_by, note=note,
                      stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules)
                      + tuple(dict.fromkeys(s for owner in owners.values() for s in premises[owner])))

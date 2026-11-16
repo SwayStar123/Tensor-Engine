@@ -5,10 +5,11 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 
+from ..errors import LimitRefusal
 from .series import UNDETERMINED, Origin, Series, Term
 
 
-class SubleadingUndefined(ValueError):
+class SubleadingUndefined(LimitRefusal):
     """The requested CLT-order correction is not represented by the program."""
 
 

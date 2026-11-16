@@ -4,6 +4,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
@@ -354,7 +355,7 @@ def test_execution_reads_the_transform_from_the_descriptor():
     assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise(memory_class="fixed")
     assert update_config(ADAFACTOR, w, geometry["W_h1"])["transform"] == ADAFACTOR.transform
     assert update_config(ADAM_MINI, w, geometry["W_h1"])["transform"] == Elementwise(moment="rows")
-    with pytest.raises(ValueError, match="no torch execution"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
         update_config(Chain(Kronecker(block=(Mono(), Mono()))), w, geometry["W_h1"])
 
 
@@ -396,7 +397,7 @@ def test_executability_is_the_transforms_own_answer():
     one = Mono()
     assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False, rank="one").executable and Grafted(Elementwise(), Kronecker()).executable
-    with pytest.raises(NotImplementedError, match="no torch execution"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
         Kronecker(block=(one, one)).correlation_map(2, 2)
     assert Kronecker(block=(one, one)).momentum_filter((0.9, 0.99)) == Filter.ema(0.9)     # declared: sde reads it
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
@@ -557,7 +558,7 @@ def test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name
                                   "direction": "adam"}])
     dense_before = dense.detach().clone()
     sparse_before = parameter.detach().clone()
-    with pytest.raises(RuntimeError, match="parameter group 'embedding.weight': sparse gradients have no .* rule"):
+    with pytest.raises(UnsupportedMeasurementError, match="parameter group 'embedding.weight': sparse gradients have no .* rule"):
         optimizer.step()
     assert torch.equal(dense, dense_before)
     assert torch.equal(parameter, sparse_before)
@@ -616,12 +617,12 @@ def test_assumptions_follow_the_rank_regime():
     assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
     assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
     for rank in ("full", n(1)):
-        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+        with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
     for refused in (many, growing):
-        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+        with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             one_sided.resolved(refused)
-    with pytest.raises(ValueError, match="only at rank 'one'"):
+    with pytest.raises(DerivationError, match="only at rank 'one'"):
         Rotated(spread=Fraction(1, 2))
     with pytest.raises(ValueError, match="cannot shrink"):
         Kronecker(rank=n(-1))

@@ -12,6 +12,7 @@ from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import PostSecondMoment
+from tensor_engine.errors import DerivationError
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
                                        exponents, flush_gradient, flushed_fraction, freezes, onsets, ratchet_path,
                                        residual_deviation, rise_band, rounded_mean, update_bias,
@@ -134,7 +135,7 @@ def test_rise_band_brackets_the_first_rise(execution):
         first = next(r for r in ratios if ema_step(x, r * x, decay, gain, store, FP32, execution) > x)
         assert lo < first <= hi + Fraction(1, 1000)
         assert all(ema_step(x, r * x, decay, gain, store, FP32, execution) == x for r in ratios if r <= lo)
-    with pytest.raises(ValueError):
+    with pytest.raises(DerivationError):
         rise_band(f32(0.99), f32(0.01), store.unit_roundoff, execution)
 
 
@@ -376,7 +377,7 @@ def test_a_damped_statistic_has_no_undamped_flush_fraction():
     assert not plain_statistic.damped
     assert flushed_fraction(rms, gain, store.min_subnormal, plain_statistic) == 1.0
     assert flushed_fraction(rms, gain, store.min_subnormal) == 1.0
-    with pytest.raises(ValueError, match="damped-statistic"):
+    with pytest.raises(DerivationError, match="damped-statistic"):
         flushed_fraction(rms, gain, store.min_subnormal, statistic)
 
 
@@ -444,7 +445,7 @@ def test_a_fixed_block_flush_law_refuses_intermediate_rounding(features, decay):
     assert all(isinstance(found[key]["width"], Undetermined) for key in ("flush", "eps"))
     assert e.statistic is None
     (statistic,) = transform.second_moment_statistics(d.params["W_in"].geometry)
-    with pytest.raises(ValueError, match="intermediate-rounding"):
+    with pytest.raises(DerivationError, match="intermediate-rounding"):
         flushed_fraction(base.gradient_rms, decay, store.min_subnormal, statistic)
 
 

@@ -16,6 +16,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
 from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import DerivationError, evaluate
@@ -876,7 +877,7 @@ def test_a_drawn_gain_refuses_the_readings_of_a_known_value():
     g.init_laws.update(gate="normal", ln="normal")
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     for op in (g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer):
-        with pytest.raises(NotImplementedError, match="random draw at init, read as a known value"):
+        with pytest.raises(DerivationError, match="random draw at init, read as a known value"):
             of(op).first_step(op, None, None, None)
     from types import SimpleNamespace
     norm = g.tensors["ln"].producer

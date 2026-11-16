@@ -17,6 +17,7 @@ import torch
 from tensor_engine import Graph, Mono, claims, rules
 from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, resolve
 from tensor_engine.assumptions import BroadcastMean
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
@@ -552,7 +553,7 @@ def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
     graph = Graph()
     source = graph.input("source", graph.dim("source_width"))
     grown = graph.slice(source, (graph.dim("grown_width", width=1),), "grown").producer
-    with pytest.raises(ValueError, match="injective selection"):
+    with pytest.raises(DerivationError, match="injective selection"):
         rules.backward(grown, [X], G, None, None, TRAINING)
 
 
@@ -705,12 +706,12 @@ def test_concat_without_a_dominant_part_is_refused_by_the_builder_and_read_only_
     wide, deep, cat = g.dim("wide", width=1), g.dim("deep", depth=1), g.dim("cat", width=1, depth=1)
     x = g.input("x", g.dim("in"))
     parts = (g.linear(x, wide, "Wa"), g.linear(x, deep, "Wb"))
-    with pytest.raises(ValueError, match="no part dominates the size"):
+    with pytest.raises(DerivationError, match="no part dominates the size"):
         g.concat(list(parts), (cat,), "cat")
     op = g._op("concat", parts, (cat,), "cat", along="features", axis=cat).producer
-    with pytest.raises(ValueError, match="no part dominates the size"):
+    with pytest.raises(DerivationError, match="no part dominates the size"):
         rules.forward(op, [Mono(), Mono()], None, _Ctx())
-    with pytest.raises(ValueError, match="no part dominates the size"):
+    with pytest.raises(DerivationError, match="no part dominates the size"):
         rules.delta(op, [Mono(), Mono()], [Mono(), None], None, _Ctx())
     assert rules.delta(op, [Mono(), Mono()], [None, None], None, _Ctx()) == []
 

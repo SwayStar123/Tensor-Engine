@@ -756,7 +756,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     inputs = SDPA_EXAMPLE(None)
     recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stack_outside)
     recorder.run(*inputs)
-    with pytest.raises(ValueError, match="no traced axis roles"):
+    with pytest.raises(UnsupportedMeasurementError, match="no traced axis roles"):
         recorder.rows({})
 
 

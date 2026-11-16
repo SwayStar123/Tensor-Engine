@@ -129,9 +129,9 @@ def test_kept_init_of_a_growing_fan_in_is_refused():
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     assert traced.base_init["lin.weight"][0] == "rescaled"
-    with pytest.raises(ValueError, match="lin.weight: a use sums over a growing fan-in"):
+    with pytest.raises(FrontendError, match="lin.weight: a use sums over a growing fan-in"):
         traced.init_(Shifted(32), rules, {"width": 32})
-    with pytest.raises(ValueError, match="lin.weight: a use sums over a growing fan-in"):
+    with pytest.raises(FrontendError, match="lin.weight: a use sums over a growing fan-in"):
         generate(traced, Shifted(32), rules, {"width": 32}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                  numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99))
 
