@@ -56,11 +56,13 @@ variable [DecidableEq C]
 variable (P : FeedbackPLProgram S T L p) (hB : ∀ᶠ m in atTop, ∃ ν, Balanced (n m) R ν)
 include P hB
 
+/-- Empirical moments are bounded in probability (P71 Prop 9). -/
 theorem FeedbackPLProgram.tight_empMoment {k : ℕ} (hk : k < T) (q : ℕ) :
     Tight (fun m => law S (n m)) fun m W => empMoment S (n m) W k q := by
   obtain ⟨M, hM⟩ := uniform_moments_feedback (R := R) S P
   exact tight_of_balanced hB (fun N W => empMoment_nonneg N W k q) fun N ν hν => hM N ν hν k hk q
 
+/-- Scalar moments' powers are bounded in probability (P71 Prop 9). -/
 theorem FeedbackPLProgram.tight_outMoment {b : ℕ} (hb : b < T) (q : ℕ) :
     Tight (fun m => law S (n m)) fun m W => |outMoment S (n m) W b| ^ q := by
   obtain ⟨M, hM⟩ := uniform_scalar_moments_feedback (R := R) S P
