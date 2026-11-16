@@ -1846,6 +1846,19 @@ Primitive values remain numerical checks (`tests/test_tp_primitives.py`, `test_t
 - the attention-probability dropout rule composes `DROPOUT_NOISE`, the attend's sum over keys and `SPREAD_ATTENTION`; its exact finite-size identity (variance rho^2 sum_k p_k^2 |v_k|^2) is a one-line claim for `claims/elementwise.py`;
 - `Gain.run` aligned by dim (`primitives/gain.aligned`): `Ops.gainMul` states x_i * w_i elementwise, which the aligned layout realises; `primcheck` could include a leading-dim gain case.
 
+## Exact first-step gain and curvature (`claims/kappa_kernel.py`, `Proofs/KappaKernel/`; P77b, P79, P80)
+Cited by `tp.kernel` / `tp.kappa` / `tp.program`, read by none (research area):
+- [x] `kernel_batch_contractions`: over a finite example law, E of `tp.kernel`'s per-replica a and b (iid step and
+  held-out batches, matrix kernel, any residual and curvature, 1/T per sequence) splits into one-draw and mean-tangent
+  terms; P77b (22), (23) and (25) at the uniform logits are corollaries.
+- [x] `gram_gjg_moment`: for G = (1/m) Σ v vᵀ, v ~ N(0, I_K) (Isserlis proved, `StepConstants.isserlis_four`):
+  E G J G = (1 + 1/m) J + tr(J) I / m, and E r0ᵀ G H0 G r0 = w_K (1 + K/m): `KAPPA_PARTICLE_BIAS`'s O(1/V) is in K/V.
+- [x] `softmax_hessian_lipschitz`: ‖H‖ ≤ ½, softmax ½-Lipschitz (mean value theorem), ‖H(f) − H(g)‖ ≤ 3‖p − q‖ ≤
+  (3/2)‖f − g‖, ‖H0‖ = 1/K (attained for K ≥ 2).
+- [x] `psd_null_iff`, `balanced_signature_gradient_zero`: rᵀV = 0 a.s. iff E V Vᵀ r = 0; a signature-balanced batch's
+  readout gradient is zero, and with a positive definite signature moment only then (P80 (3.7), probability-one side;
+  the analytic no-atom dichotomy is not formalised).
+
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors
