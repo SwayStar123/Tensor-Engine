@@ -776,15 +776,18 @@ def _degenerate(op, x, shape, coef, power, eps, held) -> tuple[str, bool, object
 
 
 def _outgrows(op, x, shape, coef, power, rows) -> bool:
-    """Whether a growing statistic's eps-dominated ``rows`` outgrow eps in the limit: a row nonzero at some decided order
-    e of x whose statistic grows (2 e + l2's power > 0); a clamp's other rows stay clamped (x / eps, `_clamped_l2`)."""
+    """Whether a growing statistic's eps-dominated ``rows`` may outgrow eps in the limit: a row nonzero at an order e of x
+    whose statistic grows (2 e + l2's power > 0), or on the support of a floor at such an order (its unknown part); a
+    clamp's other rows stay clamped (x / eps, `_clamped_l2`)."""
     if not op.attrs.get("clamp"):
         return True
     import torch
+    parts = [term.coef for e, term in x.terms.items() if 2 * e + power > 0]
+    if x.floor is not None and 2 * x.floor.order + power > 0:
+        parts.append(torch.ones(()) if x.floor.support is None else x.floor.support)
     live = torch.zeros((), dtype=torch.bool)
-    for e, term in x.terms.items():
-        if 2 * e + power > 0 and (x.floor is None or e > x.floor.order):
-            live = live | (_statistic(op, term.coef.double().expand(shape), coef) > 0)
+    for part in parts:
+        live = live | (_statistic(op, part.double().expand(shape), coef) > 0)
     return bool((live & rows).any())
 
 

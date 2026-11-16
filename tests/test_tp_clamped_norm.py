@@ -13,7 +13,7 @@ from tensor_engine.assumptions import NORMALISER_TAIL
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives.norm import _outgrows
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.series import Floor, Series, Term
 
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
 
@@ -136,12 +136,26 @@ def test_a_growing_clamped_norm_with_a_zero_row_is_clamped():
 
 
 def test_a_clamps_eps_dominated_rows_outgrow_eps_only_where_nonzero_at_a_growing_order():
-    """An l2 clamp over a growing dim (power 1), all three rows eps-dominated at the base shape: a row nonzero at order
-    0 (statistic r^1) outgrows eps; a zero row, or one nonzero only at order -1 (statistic r^-1), stays clamped."""
+    """An l2 clamp over a growing dim (power 1): a row whose statistic grows (nonzero at order 0, or at -1/4 below the
+    lead: r^(1/2)), or that a floor at a growing order may reach, outgrows eps; a zero row, or one nonzero only at
+    order -1 (r^-1), stays clamped (`_outgrows` reads the rows `_degenerate` marks eps-dominated)."""
     op = SimpleNamespace(attrs={"norm_kind": "l2", "clamp": True, "over": Reduction((Dim("d", Mono.of()),))})
-    lead = torch.tensor([[0.0, 0.0], [0.0, 0.0], [1e-3, 0.0]], dtype=torch.float64)
-    below = torch.tensor([[0.0, 0.0], [1e-3, 0.0], [0.0, 0.0]], dtype=torch.float64)
-    x = Series({Fraction(0): Term(lead, {}), Fraction(-1): Term(below, {})})
-    rows = torch.ones(3, 2, dtype=torch.bool)
-    assert _outgrows(op, x, (3, 2), 1.0, 1, rows)
-    assert not _outgrows(op, x, (3, 2), 1.0, 1, rows & torch.tensor([[True], [True], [False]]))
+
+    def coef(row):
+        c = torch.zeros(4, 2, dtype=torch.float64)
+        c[row, 0] = 1e-3
+        return c
+    x = Series({Fraction(0): Term(coef(0), {}), Fraction(-1, 4): Term(coef(1), {}), Fraction(-1): Term(coef(2), {})})
+
+    def outgrows(series, *rows):
+        mask = torch.zeros(4, 2, dtype=torch.bool)
+        mask[list(rows)] = True
+        return _outgrows(op, series, (4, 2), 1.0, 1, mask)
+    assert outgrows(x, 0) and outgrows(x, 1)
+    assert not outgrows(x, 2) and not outgrows(x, 3) and not outgrows(x, 2, 3)
+    support = torch.zeros(4, 1, dtype=torch.bool)
+    support[3] = True
+    for order, reached in ((Fraction(-1, 4), True), (Fraction(-1), False)):
+        assert outgrows(Series(x.terms, Floor(order, support=support)), 3) == reached
+        assert outgrows(Series(x.terms, Floor(order)), 2) == reached
+    assert not outgrows(Series(x.terms, Floor(Fraction(-1, 4), support=support)), 2)
