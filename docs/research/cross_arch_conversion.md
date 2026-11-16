@@ -244,13 +244,21 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     - **Muon**: refused (not entrywise).
   - *Demos*: both tiny models put heads on the growing axis at $d_{\rm head}=8$, so dense's QK-norm and GDN's $\ell_2$
     over $d_k$ refuse every group; exact values need a cubature in dimension $\ge8(P+2)$.
-- *Exact $b_h$* (`first_order_gains(curvature=True)`). With the readout untied, centred, sign-symmetric and not read
-  forward, $\langle\nabla_fL,\ddot f\rangle=0$ at $r^0$ (TP2's BP-like condition, TP4's `prop:Zdotdx0`;
-  `READOUT_CURVATURE_FREE`), so $\mathring b=\mathbb E\sum_{h\in H}w_h\dot f(h)^\top H(h)\dot f(h)\ge0$,
-  $H=\mathrm{diag}\,p-pp^\top$ at the $r^0$ logits, $\dot f_k(h)$ $a$'s contraction with the held-out seed $e_k$ at $h$
-  (one backward per position and class; $a=-\sum_hw_h(p-y)^\top\dot f$). Refused where $\dot f$ is, after a curved
-  map past the readout, and for Adam's sign step on gradient entries zero with positive probability (lower orders
-  decide $\psi^2$ there: $\mathbb Eb$ 0.369 vs 0.637 between a zero and a Gaussian readout).
+- *Exact $b_h$* (`first_order_gains(curvature=True)`): $\mathring b=\mathbb E\sum_{h\in H}w_h\dot f(h)^\top
+  H(h)\dot f(h)\ge0$, $\dot f$ the kernel tangent of the actual step ($a$'s contraction with the held-out seed $e_k$;
+  $a=-\sum_hw_h(p-y)^\top\dot f$), $H=\mathrm{diag}\,p-pp^\top$ at the $r^0$ logits. Derived under stated assumptions,
+  no rate (`EXACT_B_NO_RATE`):
+  - the network curvature $\langle\nabla_fL,\ddot f\rangle$ is dropped: zero in the limit for an untied, centred,
+    sign-symmetric Gaussian readout never read forward (P79 Thm 1, `BP_LIKE_READOUT`), an $O(1/n)$ error at finite
+    width, the order of the Gauss–Newton part's own deviation (P83);
+  - tangent and second jet uniformly integrable ($L^{2+\delta}$, $L^{1+\delta}$; `TANGENT_UNIFORM_INTEGRABILITY`):
+    F.normalize over $d_k$ under coincident SGD has $T\propto\|q\|^{-2}$, fine only for $d_k>4+2\delta$; the kernel
+    refuses every fixed-axis normaliser;
+  - sign groups: no $r^0$ zero-gradient atom (Adam's sign step on entries zero with positive probability: refused)
+    and anti-concentration (`SIGN_ANTI_CONCENTRATION`);
+  - rate: P83's $O(n^{-1/2})$ only for SGD hidden matrices of a final-normed residual MLP / SwiGLU with an untied
+    readout, conditional on its open M4; $O(1/n)$ there is numerical. None elsewhere;
+  - refused where $\dot f$ is and after a curved map past the readout.
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s

@@ -592,15 +592,44 @@ KERNEL_FIRST_ORDER_ERROR = Stated(
     "bound on eps's part of the step (|psi - sign| <= min(1, eps / |y|)), a model term, not a numerical one.",
 )
 
-READOUT_CURVATURE_FREE = Stated(
-    "readout curvature free",
-    "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (H the cross-entropy "
-    "Hessian at the r^0 logits): the network-curvature part <grad_f L, d^2 f / dc^2> is zero at r^0 when the readout "
-    "is untied, centred and sign-symmetric at init and not read forward (odd in it, independent of the forward: TP2's "
-    "BP-like condition, TP4's prop:Zdotdx0). Checked from structure: the loss input is a plain linear readout's output "
+BP_LIKE_READOUT = Stated(
+    "bp-like readout",
+    "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (fdot the kernel tangent of "
+    "the actual step, H the cross-entropy Hessian at the r^0 logits): the network-curvature part <grad_f L, "
+    "d^2 f / dc^2> is dropped at r^0. It vanishes in the limit for a BP-like readout R: untied, centred, "
+    "sign-symmetric, Gaussian and never read forward (odd in R, independent of the forward; P79 Thm 1, given "
+    "`TANGENT_UNIFORM_INTEGRABILITY`). Checked from structure: the loss input is a plain linear readout's output "
     "(nothing curved after it), its weight not read upstream of its input (tied: refused) and an i.i.d. centred "
-    "Gaussian draw or zero (else refused). Stated: that the vanishing carries from Z-dot to the step's second "
-    "derivative at r^0, not proved in the engine.",
+    "Gaussian draw or zero (else refused). At finite width the dropped part is O(1/n), not o(1/n): the same order as "
+    "the Gauss-Newton part's own deviation (P83's residual MLP: n E[r^T W] = -2e-3 against n (E b_n - b) = 2e-3).",
+)
+
+TANGENT_UNIFORM_INTEGRABILITY = Stated(
+    "tangent uniform integrability",
+    "`tp.kernel`'s exact b is the width limit of E b_n only if the held-out tangent T_n = df/dc and second jet "
+    "W_n = d^2 f / dc^2 are uniformly integrable: sup_n E|T_n|^(2+delta) and sup_n E|W_n|^(1+delta) finite for some "
+    "delta > 0 (Vitali; P79 section 1.4). Not proved. It fails where a statistic has mass near 0: F.normalize over a "
+    "fixed axis d_k under SGD with first-token coincidence has T proportional to |q|^-2, in L^(2+delta) only for "
+    "d_k > 4 + 2 delta. The kernel refuses every normaliser over a fixed axis (`primitives.norm._kernel_scaled`), so "
+    "it never reaches that case.",
+)
+
+SIGN_ANTI_CONCENTRATION = Stated(
+    "sign anti-concentration",
+    "A sign group's exact b (its first step the sign of the gradient's leading coefficient: "
+    "`LimitRule.undamped_sign`) also needs that leading coefficient G0 with no atom at 0 (else refused: "
+    "`LimitRule.kernel_jump`) and anti-concentrated, Pr(0 < |G0| <= t) <= L t^alpha for some L, alpha > 0, so the "
+    "finite-width step's sign leaves sign(G0) on a vanishing set (P79 (1.18)). Not checked.",
+)
+
+EXACT_B_NO_RATE = Stated(
+    "exact b: derived under stated assumptions; no rate",
+    "`tp.kernel`'s exact b is the limit of E b_n under `BP_LIKE_READOUT`, `TANGENT_UNIFORM_INTEGRABILITY` and, for "
+    "sign groups, `SIGN_ANTI_CONCENTRATION`, with no rate in the width. A rate is known only for SGD hidden matrices "
+    "of a pre-RMSNorm residual MLP or SwiGLU stack with a final RMSNorm and an untied N(0, 1/n^2) readout, one SGD "
+    "step from init at the muP lr: O(n^-1/2) given P83's fourth-moment premise M4 (open), and O(1/n) observed "
+    "numerically (coefficient about 12 b for tanh, 8 b for SiLU). None for Adam, sign, Lion or Muon groups, "
+    "attention, the embedding or first matrix, or tied embeddings.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(

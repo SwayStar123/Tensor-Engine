@@ -6,7 +6,8 @@ second-order coefficient b_h (*Exact b_h*).
 At r^0 the logits are deterministic, so the loss gradient is; each group's gradient factors (`Gradient`) give a_h by its
 transform's `LimitRule.kernel_gain`, at r^0 (below: the step does not move the logits; above: they grow). The same
 contraction with a class's one-hot as the held-out rows' seed gives the logits' first-order change fdot along the step,
-and b = sum_h w_h fdot(h)^T H(h) fdot(h), H the cross-entropy Hessian at the r^0 logits (`READOUT_CURVATURE_FREE`).
+and b = sum_h w_h fdot(h)^T H(h) fdot(h), H the cross-entropy Hessian at the r^0 logits: derived under stated
+assumptions, with no width rate (`EXACT_B_NO_RATE`).
 """
 from __future__ import annotations
 
@@ -18,7 +19,8 @@ import numpy as np
 import torch
 
 from .. import torch_ops
-from ..assumptions import KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, READOUT_CURVATURE_FREE, DataLaw, Stated
+from ..assumptions import (BP_LIKE_READOUT, EXACT_B_NO_RATE, KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR,
+                           SIGN_ANTI_CONCENTRATION, TANGENT_UNIFORM_INTEGRABILITY, DataLaw, Stated)
 from ..errors import KernelRefused, LimitUnsupported
 from ..parameterization import Status
 from ..primitives.linear import executes_plain_linear
@@ -242,7 +244,7 @@ class Gradient:
 # ----- the second-order coefficient ----------------------------------------------------------------------------------
 
 def _readout(limit: LimitModel) -> str | None:
-    """Why the loss input is not a readout's output (`READOUT_CURVATURE_FREE`'s structural part: a plain linear map from
+    """Why the loss input is not a readout's output (`BP_LIKE_READOUT`'s structural part: a plain linear map from
     the growing width to fixed logits, nothing curved after it), else None. Its weight read upstream of its input, or
     not a centred Gaussian draw, is refused by its `kernel` for a already."""
     (t,) = limit.graph.loss_inputs
@@ -300,8 +302,10 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
                       curvature: bool = False) -> dict[str, ExactGain | Undetermined]:
     """Every stepped group's (of ``groups``, default all) exact a of a `torch_model.GraphModel` rendered for
     ``optimizer``, over the replica draws of `kappa.first_steps` (seeds ``seed`` onwards, its probe batches), or why it
-    is undetermined; with ``curvature`` also its exact b (`ExactGain.b`): refused where fdot is, where the update jumps
-    on the gradient's zero set (`LimitRule.kernel_jump`) or where the loss input is not a readout's output."""
+    is undetermined; with ``curvature`` also its exact b (`ExactGain.b`), stated without a width rate
+    (`EXACT_B_NO_RATE` and its premises, a sign group's anti-concentration among them): refused where fdot is, where
+    the update jumps on the gradient's zero set (`LimitRule.kernel_jump`) or where the loss input is not a readout's
+    output."""
     if replicas < 1:
         raise ValueError("at least one replica")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
@@ -320,6 +324,7 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
     curvatures: dict[str, list] = {h: [] for h in groups}
     refused: dict[str, str] = {}
     flat: dict[str, str] = {}       # why b is not determined (a may be)
+    sign: set[str] = set()          # sign groups (`SIGN_ANTI_CONCENTRATION`)
     for r in range(seed, seed + replicas):
         gen = torch.Generator().manual_seed(r)
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
@@ -341,10 +346,12 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
             except KernelRefused as e:
                 refused[h] = str(e)
                 continue
-            jump = curvature and h not in flat and limit.hyper[h].transform.limit_rule().kernel_jump(
-                gradient, limit.hyper[h])
+            rule = limit.hyper[h].transform.limit_rule()
+            jump = curvature and h not in flat and rule.kernel_jump(gradient, limit.hyper[h])
             if jump:
                 flat[h] = jump
+            if rule.undamped_sign(limit.hyper[h], sum(f.exp for f, _ in gradient.factors)):
+                sign.add(h)
         if not curvature:
             continue
         for h, fdot in _tangents(replica, {h: limit.hyper[h] for h in groups
@@ -367,6 +374,7 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
             b = [float(v.v) for v in curvatures[h]]
             gain = replace(gain, b=float(np.mean(b)), b_per_replica=tuple(b),
                            b_error=float(np.mean([float(v.e) for v in curvatures[h]])),
-                           stated=(*gain.stated, READOUT_CURVATURE_FREE))
+                           stated=(*gain.stated, EXACT_B_NO_RATE, BP_LIKE_READOUT, TANGENT_UNIFORM_INTEGRABILITY,
+                                   *((SIGN_ANTI_CONCENTRATION,) if h in sign else ())))
         found[h] = gain
     return found
