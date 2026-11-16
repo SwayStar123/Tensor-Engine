@@ -2,11 +2,13 @@
 
 For every damped parameter and each of the first K optimizer steps (the shipped path: `GraphModel`, `parameterize`,
 `param_groups`, `EngineOptimizer`) it reads, off the optimizer's own state, the ratio eps / Q of the eps to the
-quantity it is added to (Adam: RMS of sqrt(V_hat); Muon: ||M||_F; Shampoo: the largest eigenvalue of the L statistic
-its roots were built from), and fits its log-log slope in width. The engine's prediction for step k is the rule's eps
+quantity it is added to (Adam: RMS of sqrt(V_hat); Muon: ||M||_F; Shampoo: the L statistic its roots were built
+from, as its mean nonzero eigenvalue tr(L) / rank(L), the flat-spectrum eigenvalue the rule reads: its largest is a
+spike, n^0.4..0.9 above the rest at step 1), and fits its log-log slope in width. The engine's prediction for step k is the rule's eps
 exponent minus the largest damped-quantity exponent of the gradients steps 1..k read (`onset.orders`, undamped; the
 damped quantity's exponent from the optimizer's own `eps` rule), so a stated eps-damped onset predicts a positive
-slope and eps sized at the smallest gradient order a slope <= 0. Run once per engine checkout, then compare:
+slope and eps sized at the smallest gradient order a slope <= 0; none past a rank crossing (`RankCrossing`) inside
+the measured widths, where the rule's rank exponent no longer holds. Run once per engine checkout, then compare:
 
     python -m experiments.eps_onset_check run results/eps_onset/new.json
     python -m experiments.eps_onset_check report results/eps_onset/old.json results/eps_onset/new.json
@@ -64,21 +66,34 @@ def damped_ratio(group, states, batch_state) -> tuple[float, float] | None:
         mu = transform._mu(group["betas"])
         norms = [(g + mu * s["m"]).double().norm().item() for s, g in zip(states, batch_state)]
     elif isinstance(transform, Kronecker):     # the roots were built from step 1's statistics (`every`)
-        norms = [torch.linalg.eigvalsh((s["L0"]).double()).max().item() for s in states]
+        norms = [flat_eigenvalue(torch.linalg.eigvalsh(s["L0"].double())) for s in states]
     else:
         return None
     return eps / float(np.mean(norms)), float(np.mean([eps / (n + eps) for n in norms]))
 
 
-def predictions(d, optimizer, rules, steps: int) -> dict[str, list[float | None]]:
+def flat_eigenvalue(eigenvalues) -> float:
+    """tr(L) / rank(L): the mean nonzero eigenvalue (rank counted above roundoff of the largest)."""
+    top = eigenvalues.max().item()
+    return eigenvalues.clamp(min=0).sum().item() / int((eigenvalues > top * 1e-10).sum())
+
+
+def crosses(optimizer, r, ratio: float) -> bool:
+    """Whether ``r``'s rank reading stops holding along width below ``ratio`` times the base."""
+    reading = optimizer.rank_reading(r.param, r.geometry)
+    return reading is not None and any(c.axis == "width" and (c.ratio is None or c.ratio < ratio)
+                                       for c in reading.crossings)
+
+
+def predictions(d, optimizer, rules, steps: int, ratio: float) -> dict[str, list[float | None]]:
     """Per damped parameter and step k: the rule's eps exponent minus the largest damped-quantity exponent of the
     undamped gradients of steps 1..k (the last listed order repeats: the recurrence ends at its fixed point), along the
-    width ray."""
+    width ray; none for a parameter whose rank reading crosses within ``ratio`` (`crosses`)."""
     alpha = MultiplierFree().multiplier
     grads = orders(d, optimizer, damping=False).grad
     out = {}
     for name, rule in rules.items():
-        if rule.eps is None or name not in d.params:
+        if rule.eps is None or name not in d.params or crosses(optimizer, d.params[name], ratio):
             continue
         r, row = d.params[name], []
         quantities = []
@@ -99,7 +114,7 @@ def run_case(case: str, optimizer, ratios, seeds: int, steps: int, eps_scale: fl
     graph = d.graph
     stated = sorted(n for n, s in d.param_stated.items() if any(a.name == "eps-damped onset" for a in s))
     out = {"rules_eps": {n: str(r.eps) for n, r in rules.items() if r.eps is not None}, "stated": stated,
-           "predicted": predictions(d, optimizer, rules, steps), "measured": {}, "issues": len(d.issues),
+           "predicted": predictions(d, optimizer, rules, steps, max(ratios)), "measured": {}, "issues": len(d.issues),
            "unresolved": len(d.unresolved)}
     for ratio in ratios:
         per_seed = []

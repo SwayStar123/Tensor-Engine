@@ -614,14 +614,13 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)
 - [mHC's first-step copy deficit was Adam's eps damping](findings_log.md#2026-11-16--mhcs-first-step-copy-deficit-was-adams-eps-damping)
 - [A gradient order resting on the training-built alignment is read beyond the rules](findings_log.md#2026-11-16--a-gradient-order-resting-on-the-training-built-alignment-is-read-beyond-the-rules)
 - [SGD's lr sized at the onset recurrence's peak: the "at init" gaps are onsets, measured short](findings_log.md#2026-11-16--sgds-lr-sized-at-the-onset-recurrences-peak-the-at-init-gaps-are-onsets-measured-short)
 - [Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins](findings_log.md#2026-11-16--channel-law-review-a-stream-start-passed-its-inputs-law-and-few-nodes-missed-many-fan-ins)
 - [A norm on a gate's chain passes its channel law as a sphere projection](findings_log.md#2026-11-15--a-norm-on-a-gates-chain-passes-its-channel-law-as-a-sphere-projection)
 - [Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)
-- Open: KDA's f_up reads n^-5/4 in a standalone init-scale derivation, n^-3/2 at the trained one's scales (step 1;
-  [log](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)).
 - [ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)
 - [A gate's channel law moves the delta rule's init energy, also for a per-head decay](findings_log.md#2026-11-15--a-gates-channel-law-moves-the-delta-rules-init-energy-also-for-a-per-head-decay)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)

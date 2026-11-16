@@ -109,7 +109,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import DAMPING_ABOVE_ROUNDOFF, ManifoldStep, RowBlocks, flat_rank_premise, read_rank
+from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray, averages,
                          gradient_premises, backward_regimes, broadcast_parameter_means, built_ceilings, capped_share,
                          coherent_averages, contractions, copy_common, correlated_operands, damp_propagation,
@@ -2907,11 +2907,6 @@ def eps_params(d: Derivation, optimizer) -> list[str]:
             and optimizer.has_eps(r.param, r.geometry)]
 
 
-# premises reading eps against the gradient it damps (float roundoff, exact cancellation): an eps sized below the trained
-# gradient falls relative to it along width
-EPS_RELATIVE_PREMISES = (DAMPING_ABOVE_ROUNDOFF.name, EXACT_CANCELLATION.name)
-
-
 def _column_blocks_unread(d: Derivation, other: Derivation, name: str) -> bool:
     """Whether ``name`` reads, along one of its fan-in dims, the joined axis of a feature concat
     (`INPUT_PROPORTIONAL_UPDATE`) whose parts' scales differ on some ray at either gradient scale (``other``: the other
@@ -3252,10 +3247,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
-    for name, stated in by_param.items():      # an eps sized below the trained gradient, read against it
+    for name, stated in by_param.items():      # an eps sized below the trained gradient: its share falls in training
         r = d.params.get(name)
-        if (r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient)
-                and any(s.name in EPS_RELATIVE_PREMISES for s in stated)):
+        if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step

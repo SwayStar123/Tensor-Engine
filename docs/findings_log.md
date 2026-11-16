@@ -3,6 +3,35 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε
+
+A standalone init-scale derivation reads hourglass's W_b (Adam) at inner^-1 outer^-3/4 and merge (HyperP) at
+inner^-1 outer^-1/2, below their shipped ε (min(inner^-1, outer^-1), min(inner^-1, inner^-1/2 outer^-1/2)). It also
+picks other inits (merge's σ outer^-3/4, split's inner^-1): another network, whose gradients the shipped run never
+meets. At the shipped scales the init reading is ε exactly (`test_eps_damped_onset.py`). KDA's f_up (n^-5/4 standalone
+vs n^-3/2) is the same: the standalone derivation re-inits f_down (σ n^-3/4 vs n^-1). Closed: ε reads the shipped run.
+
+Two golden sections beyond the 74 whose `eps-damped onset` was dropped moved ε: `transformer / hyperp` and
+`hourglass / hyperp`. The first fixes a silent damping: the Sphere wrapper's W_q / W_k ε sat at Θ(1), above their
+n^-1/2 init gradient, and nothing was stated.
+
+`EPS_BELOW_TRAINED_GRADIENT` is now stated wherever ε is sized below the trained gradient, not only where a roundoff or
+cancellation premise reads it: once the gradient reaches its trained order, ε's share falls as n^(e_min − e_trained),
+so a base ε tuned in training does not transfer (a stated departure from recipe 5).
+
+Shampoo's executed ε/Q slopes of −0.72 to −0.90 (W_down, W_v, W_o) were the metric. Q was L's largest eigenvalue,
+and at step 1 that is a spike n^0.4..0.9 above the mean nonzero eigenvalue tr(L)/rank(L), which is what the rule
+reads (`FLAT_GRADIENT_SPECTRUM`). Against tr(L)/rank(L) the slopes are −0.14..+0.27 (transformer, deep_transformer;
+3 seeds). The step-1 spike is a measured departure from that stated premise. unembed's −0.83 lies past its rank
+reading's crossing (d_model meets vocab at 2x): the rule's rank exponent no longer holds there.
+`experiments/eps_onset_check.py` now uses tr(L)/rank(L) and predicts nothing past a crossing inside the measured widths.
+
+Muon's ε/Q on mlp2 drifts by step 10 (12 seeds, sem): W_h1 +0.23 ± 0.05, W_out +0.21 ± 0.09, W_in +0.11 ± 0.04; step 1
+is flat. Identical at lr 1e-4, so not training. ‖M_k‖_F grows over steps more at narrow width: successive fresh-batch
+gradients are more coherent there. This is bounded. Between the incoherent and aligned momentum sums the ratio is
+Σβ^j / √(Σβ^2j) ≈ 3.1 at k = 10, β = 0.95, whatever the width; the 1x→8x change is 1.70x and W_h1's per-octave slope
+flattens (0.33, 0.30, 0.13). It is a finite-width crossover, not an exponent: recorded, no rule change.
+
 ## 2026-11-16 — mHC's first-step copy deficit was Adam's eps damping
 
 hyper_residual's recorded W_res change deficit along width (Adam -0.31, -0.30 at held-out seeds) was the training-sized
@@ -81,7 +110,7 @@ Every step with an ε (normalised sphere steps included) has it sized at the sma
 gradient scales, where ε is per entry its row slices' at both scales and at each step of the split graph's recurrence,
 and each step of the undamped onset recurrence, aligned and not (`solve.size_eps`). The init scale is a state at no
 one time (KDA's f_up: n^-3/2 read at the trained derivation's scales, as at step 1 and the unaligned fixed point; a
-standalone init-scale derivation reads n^-5/4, the hourglass alike; open); an extra reading only lowers ε. With every ε at or below each reading, the damped recurrence is the
+standalone init-scale derivation reads n^-5/4 at other inits, the hourglass alike: closed 2026-11-16); an extra reading only lowers ε. With every ε at or below each reading, the damped recurrence is the
 undamped one, so no step is damped. ε is a function of the gradient's entry scale for every damped transform, so Adam,
 Muon, Shampoo, SOAP and Adafactor move together. KDA's f_down / f_up ε fall n^-1/2 below the trained gradient and
 every limit row agrees over three steps; ε re-sized at the trained gradient brings the decay path's rows back, each

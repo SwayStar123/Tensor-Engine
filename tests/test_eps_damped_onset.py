@@ -5,13 +5,12 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, SHAMPOO2, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
+from tensor_engine import ADAM, MUON, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
 from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, ONSET_EPS_SCHEDULE, Assumptions,
                                        GradientScale)
-from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, Chain
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.model_zoo.models import transformer
+from tensor_engine.model_zoo.models import hourglass, transformer
 from tensor_engine.solve import InvalidState
 from tests.test_delta_mixers_gate import mixer, smallest_readings
 from tests.test_fused_slices import Attention, derived
@@ -155,14 +154,13 @@ def test_damping_reads_the_damped_recurrence_where_an_eps_is_above_a_reading():
     assert onset.orders(d, ADAM) is not free and onset.orders(d, ADAM).update != free.update
 
 
-def test_an_eps_below_the_trained_gradient_states_the_premises_reading_it(monkeypatch):
-    """A premise reading eps against the gradient (here `DAMPING_ABOVE_ROUNDOFF`, planted on every step) fails along
-    width where eps is sized below the trained gradient: stated there (`EPS_BELOW_TRAINED_GRADIENT`), nowhere else."""
-    real = Chain.assumptions_for
-    monkeypatch.setattr(Chain, "assumptions_for", lambda self, p, g: real(self, p, g) + (DAMPING_ABOVE_ROUNDOFF,))
+def test_an_eps_below_the_trained_gradient_is_stated_exactly_where_sized_below_it():
+    """An eps sized below the trained gradient on some ray falls relative to it in training (its share n^(e_min -
+    e_trained)): stated on exactly those parameters (`EPS_BELOW_TRAINED_GRADIENT`), nowhere else."""
     d = derive_for(attention_graph(scale_heads=False), ADAM)
     lowered = {n for n, r in d.params.items() if r.eps_gradient is not None and not r.grad.le(r.eps_gradient)}
-    assert lowered and {n for n, s in d.param_stated.items() if EPS_BELOW_TRAINED_GRADIENT in s} == lowered
+    assert lowered and lowered != {n for n, r in d.params.items() if r.eps_gradient is not None}
+    assert {n for n, s in d.param_stated.items() if EPS_BELOW_TRAINED_GRADIENT in s} == lowered
 
 
 def test_an_onset_eps_under_the_batch_law_is_stated():
@@ -215,3 +213,17 @@ def test_a_copied_derivation_keeps_the_sizes_of_its_own_optimizer():
     assert parts.row_steps_mismatch(copied, ADAM) is None
     assert parameterize(copied, copy.deepcopy(ADAM)) == parameterize(d, ADAM)
     assert solve.eps_mismatch(copied, SHAMPOO2) is not None
+
+
+@pytest.mark.parametrize("optimizer, name", [(ADAM, "W_b"), (Sphere(MUON, edge=ADAM, exclude_input=True), "merge")],
+                         ids=["adam", "hyperp"])
+def test_a_standalone_init_derivation_reads_another_networks_gradient(optimizer, name):
+    """A standalone init-scale derivation reads ``name``'s gradient lower than eps on some rays, but it picks other
+    inits (``merge``'s, ``split``'s sigma): another network. At the shipped scales the init reading is eps exactly."""
+    d = derive_for(hourglass(), optimizer)
+    standalone = derive_for(hourglass(), optimizer, Assumptions(gradient_scale="init"))
+    eps = d.params[name].eps_gradient
+    assert not eps.le(standalone.params[name].grad)
+    assert {p for p in d.params if d.scales[p] != standalone.scales[p]} == {"merge", "split"}
+    assert all(d.scales[p].sigma != standalone.scales[p].sigma for p in ("merge", "split"))
+    assert solve._at_other_scale(d).params[name].grad == eps and name not in stated(d)

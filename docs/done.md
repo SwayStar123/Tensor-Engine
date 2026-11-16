@@ -14,7 +14,8 @@
   it damps no step; every damped optimizer at once. KDA's decay path agrees with the TP limit at every step
   (`test_delta_mixers_gate.py`). `eps-damped onset` is stated where a reading is refused, unsettled or zero, a falling
   step keeps ε at its sizing gradient, a concat's column blocks are unread, or a step still damped lowers another.
-  A derivation's ε sizes are its optimizer's (`parameterize` refuses another).
+  A derivation's ε sizes are its optimizer's (`parameterize` refuses another). An ε below the trained gradient states
+  that its share falls in training (`EPS_BELOW_TRAINED_GRADIENT`).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
