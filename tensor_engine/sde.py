@@ -19,6 +19,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
 from .exponents import Mono, is_mono
+from .linear_filter import Filter
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -672,16 +673,18 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
 
 
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono, gain: Mono,
-                factor: tuple[float, float] | str) -> tuple[Mono | None, str | None]:
+                factor: tuple[float, float] | str) -> tuple[Mono | None, str | None, bool]:
     """RMS scale of the executed first moment, or why it is unresolved: the larger of the mean and the per-step noise
     ``step_noise`` averaged over the EMA's effective count (`_averaging`), compared at the base ratio times the filter's
-    mean-to-noise ``factor`` (`_filter_constant`), times the filter's gain (`_filter_gain`)."""
+    mean-to-noise ``factor`` (`_filter_constant`), times the filter's gain (`_filter_gain`); and whether the comparison
+    read ``factor`` (A and the filtered noise differ in exponent, at a stated ratio)."""
     averaging, error = _averaging(first_clock)
     if error:
-        return None, error
-    first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
-                                                                                       averaging=averaging)[0], factor)
-    return (None, error) if error else (first + gain, None)
+        return None, error, False
+    noise = SDE_FILTERED_NOISE.exponent(noise=step_noise, averaging=averaging)[0]
+    read = scale.mean_gradient != noise and scale.mean_noise_ratio is not None and not isinstance(factor, str)
+    first, error = scale._dominant("filtered first moment", noise, factor)
+    return (None, error, read) if error else (first + gain, None, read)
 
 
 def _filter_constant(data: TransformRuleData, betas: tuple[float, float] | None) -> tuple[float, float] | str:
@@ -977,11 +980,31 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
 FILTERED_DOMINANCE = "filtered-state dominance"
 
 
-def dominance_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s read of a filtered state's dominance at its filter's factor at base ``betas`` (`_filter_constant`),
-    which `torch_bridge.param_groups` requires its base betas to match."""
+def dominance_record(filt: Filter) -> Decided:
+    """`schedule`'s read of a filtered state's dominance at the factor of ``filt`` (`_filter_constant`): the declared
+    momentum filter at the base betas, or at symbolic ones where none were given (the read then holds over every
+    beta, not over the transform's other settings). The executed filter must be it (`filter_mismatch`)."""
     return Decided(FILTERED_DOMINANCE, Decision.DERIVED,
-                   f"the filtered state's mean-to-noise factor read at base betas {betas[0]}, {betas[1]}")
+                   f"the filtered state's mean-to-noise factor read on the momentum filter {filt}")
+
+
+def filter_mismatch(decided, transform: Transform, betas: tuple[float, float]) -> str | None:
+    """Why the executed ``transform``'s momentum filter at base ``betas`` (or symbolic betas, for a read over every
+    beta) is not the one a dominance record in ``decided`` was read on (None: it is, or no record): its betas and every
+    setting the filter reads (e.g. Muon's momentum) bind the read."""
+    records = [o for o in decided if o.name == FILTERED_DOMINANCE]
+    if not records:
+        return None
+    executed = []
+    for at in (tuple(betas), Gaps.betas()):
+        try:
+            executed.append(dominance_record(transform.momentum_filter(at)))
+        except (NotImplementedError, NotEvaluated):
+            continue
+    if all(record in executed for record in records):
+        return None
+    return (f"its filtered-state dominance was read on another filter ({records[0].reason}) than {transform} "
+            f"executes at base betas {tuple(betas)}")
 
 
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
@@ -1128,14 +1151,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             biased_drift = "finite skew-induced stationary drift"
     # a fixed filter's state the mean dominates (base ratio times the filter's factor): its readout is linearised at the
     # mean (`FIXED_MEAN_DOMINATED_RESPONSE`), no susceptibility certificate
-    free = _filter_constant(data, None)
-    factor = free if betas is None else _filter_constant(data, betas)
-    if factor != free:      # the read rests on these betas
-        decided.append(dominance_record(betas))
+    factor = _filter_constant(data, betas)
+    record = None if isinstance(factor, str) else dominance_record(
+        data.momentum_filter(Gaps.betas() if betas is None else betas))     # appended where the response reads it
     first_state, mean_dominated = b, False
     if memory is MemoryClass.FIXED and not declared_response and scale.stationary_response is None and not moment_error:
-        first_state, moment_error = _filter_rms(scale, beta1, step_noise, Mono(), factor)
+        first_state, moment_error, read = _filter_rms(scale, beta1, step_noise, Mono(), factor)
         mean_dominated = first_state == scale.mean_gradient != step_noise
+        if read:
+            decided.append(record)
     response_source = "transform"
     offset_certificate_status = CertificateStatus.UNCHECKED
 
@@ -1334,7 +1358,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
-        first, error = _filter_rms(scale, beta1, step_noise, gain, factor) if grade.first else (Mono(), None)
+        # the step RMS (``update``, which no rule renders) records no read: only the response's binds the groups
+        first, error, _ = _filter_rms(scale, beta1, step_noise, gain, factor) if grade.first else (Mono(), None, False)
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:

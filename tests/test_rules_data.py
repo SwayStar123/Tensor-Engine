@@ -21,6 +21,7 @@ from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale, _filter_constant, _rule_data, dominance_record
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
 from .patching import patch_depth_coherence
@@ -319,23 +320,59 @@ def test_innovation_laws_reach_the_exported_assumptions():
     assert exported["gaussian"]["entries"] == exported["sign_symmetric"]["entries"] == exported[None]["entries"]
 
 
-def test_a_dominance_decided_at_base_betas_is_exported_and_binds_the_groups():
-    """Given base betas, fixed Adam's filter factor is read at them: noise dominated after it, the rule derives,
-    records the betas (exported and loaded), and param groups at other base betas are refused."""
-    optimizer, betas = Chain(Elementwise(memory_class="fixed")), (0.5, 0.5)
+def _noise_side_rule(optimizer, betas):
+    """``optimizer``'s W_h1 rule, derived at ``betas`` with its filtered state noise dominated (A/sigma 1/2 after the
+    filter), and the graph."""
     derivation = derive_for(mlp(biases=False), optimizer)
     factor, _ = _filter_constant(_rule_data(optimizer.transform), betas)
     training = replace(_base_point(), mean_noise_ratio=1 / (2 * factor))
     rules = parameterize(derivation, optimizer, training=training, base_betas=betas)
+    return derivation, training, rules
+
+
+def _groups(optimizer, graph, rule, betas):
+    weight = {"W_h1": torch.nn.Parameter(torch.ones(4, 4, dtype=torch.float64))}
+    return param_groups(weight, {"W_h1": rule}, {"width": 1, "batch": 1, "tokens": 1}, 1e-3, 1e-8,
+                        optimizer=optimizer, graph=graph, base_betas=betas)
+
+
+def test_a_dominance_read_at_base_betas_is_exported_and_binds_the_groups():
+    """Given base betas, fixed Adam's filter factor is read at them: the rule derives and records the filter it read
+    (exported and loaded); groups at other base betas run another filter and are refused, here and by
+    `EngineOptimizer`."""
+    optimizer, betas = Chain(Elementwise(memory_class="fixed")), (0.5, 0.5)
+    derivation, training, rules = _noise_side_rule(optimizer, betas)
     rule = rules["W_h1"]
-    assert rule.response_source == "derived" and dominance_record(betas) in rule.decided
+    assert rule.response_source == "derived"
+    assert dominance_record(optimizer.transform.momentum_filter(betas)) in rule.decided
     data = export_rules(derivation, rules, optimizer=optimizer, training=training, base_betas=betas,
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].decided == rule.decided
-    weight, ratios = {"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"width": 1, "batch": 1, "tokens": 1}
-    assert param_groups(weight, {"W_h1": rule}, ratios, 1e-3, 1e-8, base_betas=betas)[0]["betas"] == betas
-    with pytest.raises(ValueError, match="dominance was decided at other betas"):
-        param_groups(weight, {"W_h1": rule}, ratios, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = _groups(optimizer, derivation.graph, rule, betas)
+    assert EngineOptimizer(groups).param_groups[0]["betas"] == betas
+    with pytest.raises(ValueError, match="read on another filter"):
+        _groups(optimizer, derivation.graph, rule, (0.9, 0.99))
+    groups[0]["dominance_read"] = (groups[0]["dominance_read"][0], (0.9, 0.99))
+    with pytest.raises(ValueError, match="read on another filter"):
+        EngineOptimizer(groups)
+
+
+def test_a_filter_setting_the_dominance_read_on_binds_the_executed_transform():
+    """Muon's filter reads its own momentum, no beta: a rule read at 0.95 (noise dominated after the filter's 5.74)
+    runs at any base betas, but an executed momentum of 0.995 (factor 19.8, the mean dominant) is refused, set on
+    the optimizer or on the group."""
+    derivation, _, rules = _noise_side_rule(MUON, DEFAULT_BETAS)
+    rule = rules["W_h1"]
+    assert dominance_record(MUON.transform.momentum_filter(None)) in rule.decided
+    for betas in (DEFAULT_BETAS, (0.5, 0.5)):
+        EngineOptimizer(_groups(MUON, derivation.graph, rule, betas))
+    EngineOptimizer(_groups(MUON, derivation.graph, rule, DEFAULT_BETAS), momentum=0.95)
+    with pytest.raises(ValueError, match="read on another filter"):
+        EngineOptimizer(_groups(MUON, derivation.graph, rule, DEFAULT_BETAS), momentum=0.995)
+    groups = _groups(MUON, derivation.graph, rule, DEFAULT_BETAS)
+    groups[0]["momentum"] = 0.995
+    with pytest.raises(ValueError, match="read on another filter"):
+        EngineOptimizer(groups)
 
 
 def _exported_rests_on(optimizer, law):
