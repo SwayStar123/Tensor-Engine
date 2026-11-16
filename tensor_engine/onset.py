@@ -627,7 +627,7 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, sized_by: Scale,
                 eps_at: Scale | None) -> Mono | None:
-    """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_sized_by`)."""
+    """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``)."""
     if g is None:
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
