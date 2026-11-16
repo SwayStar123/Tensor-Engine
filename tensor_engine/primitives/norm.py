@@ -669,7 +669,8 @@ class Norm(Primitive):
         init = model.init_input(name, xs[0].value)
         if model.at_init:
             found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, held)
-            if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0:
+            # a clamp's eps-dominated rows are exact (x / eps, `_clamped_l2`) at every width: marked, not refused
+            if found is not None and found[1] and not clamp and lead is not None and _order(op, xs[0].value, power) > 0:
                 model.refuse(f"{name}: {found[0]}")
             elif found is not None:
                 model.degenerate_at_init(name, found[0], found[2])
@@ -918,7 +919,8 @@ def _share(op, eps: float):
 
 
 def radial_share(op, x, eps):
-    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
+    """share = eps / (ms + eps) (a clamp: 1 where it binds, else 0), kept over the normalised dims: x . J^T g =
+    share f(x) . g (J x = share f(x))."""
     from ..torch_ops import per_group
     reduction = op.attrs["over"]
     dims = reduction.executed(x.dim())
@@ -928,7 +930,7 @@ def radial_share(op, x, eps):
         if kind == "layer":
             a = a - a.mean(axes, keepdim=True)
         ms = a.pow(2).sum(axes, keepdim=True) if kind == "l2" else a.pow(2).mean(axes, keepdim=True)
-        return eps / (ms + eps)
+        return (ms.sqrt() <= eps).to(a.dtype) if op.attrs.get("clamp") else eps / (ms + eps)
     return per_group(x, dims, reduction.split(x.dim()), share)
 
 
