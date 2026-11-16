@@ -210,7 +210,7 @@ lemma vstat_succ {n r : ℕ} (q : (Fin (r + 1) → Fin k → ℝ) → ℝ) (Rs :
   exact Fin.cases rfl (fun _ => rfl) l
 
 /-- A V-statistic of a kernel dominated by a product is dominated by the power of the average. -/
-lemma vstat_abs_le {n r : ℕ} {q : (Fin r → Fin k → ℝ) → ℝ} {C : ℝ} {g : (Fin k → ℝ) → ℝ} (hg : ∀ z, 0 ≤ g z)
+lemma vstat_abs_le {n r : ℕ} {q : (Fin r → Fin k → ℝ) → ℝ} {C : ℝ} {g : (Fin k → ℝ) → ℝ}
     (hq : ∀ w, |q w| ≤ C * ∏ l, g (w l)) (Rs : Fin n → Fin k → ℝ) :
     |vstat q Rs| ≤ C * ((∑ i, g (Rs i)) / n) ^ r := by
   unfold vstat
@@ -315,7 +315,7 @@ theorem unif_vstat (hΦ : CoordPL Φ) (hR : LawConv μ R Φ) : ∀ (r : ℕ) {E 
             exact (one_add_norm_prod_le v _).trans (by gcongr)
           have h1 : |vstat (fun w => q' ((v, R n ω γ), w)) (R n ω)|
               ≤ C1 * (1 + ‖(v, R n ω γ)‖) ^ (p + 1) * momA (p + 1) (R n ω) ^ r :=
-            vstat_abs_le (g := fun z => (1 + ‖z‖) ^ (p + 1)) (fun _ => by positivity)
+            vstat_abs_le (g := fun z => (1 + ‖z‖) ^ (p + 1))
               (fun w => hq'.growth_split (v, R n ω γ) w) (R n ω)
           have h2 : |Q (v, R n ω γ)| ≤ CQ * (1 + ‖(v, R n ω γ)‖) ^ (p + 1) := hQ.growth _
           have h3 : momA (p + 1) (R n ω) ^ r ≤ (A + 1) ^ r := pow_le_pow_left₀ hM hm1.le r
@@ -401,7 +401,7 @@ theorem ms_vstat (hΦ : CoordPL Φ) (hR : LawConv μ R Φ) {r : ℕ} {q : (Fin k
       linarith
     · have h1 : |vstat (fun w => q (R n ω α, w)) (R n ω)|
           ≤ (|q 0| + |L|) * (1 + ‖R n ω α‖) ^ (p + 1) * momA (p + 1) (R n ω) ^ r :=
-        vstat_abs_le (g := fun z => (1 + ‖z‖) ^ (p + 1)) (fun _ => by positivity)
+        vstat_abs_le (g := fun z => (1 + ‖z‖) ^ (p + 1))
           (fun w => hq.growth_split (R n ω α) w) (R n ω)
       have h2 : |F (R n ω α)| ≤ (|F 0| + |LQ|) * (1 + ‖R n ω α‖) ^ (p + 1) := hQ.growth _
       have h3 : momA (p + 1) (R n ω) ^ r ≤ (A + 1) ^ r := pow_le_pow_left₀ hM hm1.le r

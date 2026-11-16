@@ -193,7 +193,8 @@ lemma norm_consHom {X : Type*} [SeminormedAddCommGroup X] {r : ℕ} (x : (E × X
   simp only [consHom, AddMonoidHom.coe_mk, ZeroHom.coe_mk, Prod.norm_def]
   refine max_le (le_max_of_le_left (le_max_left _ _)) ((pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_)
   refine Fin.cases ?_ (fun l => ?_) i
-  · simpa using le_max_of_le_left (le_max_right ‖x.1.1‖ ‖x.1.2‖)
+  · simp only [Fin.cons_zero]
+    exact le_max_of_le_left (le_max_right ‖x.1.1‖ ‖x.1.2‖)
   · simp only [Fin.cons_succ]
     exact le_max_of_le_right (norm_le_pi_norm x.2 l)
 
