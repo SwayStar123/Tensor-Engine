@@ -6,6 +6,8 @@ import TensorEngine.Proofs.Programs.NoRank.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.SquareMom
 import TensorEngine.Proofs.Programs.NoRank.Stable
 import TensorEngine.Proofs.Programs.NoRank.ZdotMaster
+import TensorEngine.Proofs.ProgramsAS.ScalarLimit
+import TensorEngine.Proofs.ProgramsAS.ScalarWitness
 
 open MeasureTheory ProbabilityTheory
 
@@ -56,5 +58,11 @@ theorem netsor_moment_factor_rewrite_identity_holds : netsor_moment_factor_rewri
 
 theorem netsor_mlp_sgd_step_all_degrees_identity_holds : netsor_mlp_sgd_step_all_degrees_identity :=
   fun act dact dl ρ s η ha hd hl => Programs.GenX.NoRankMlp.mlp_step_all_degrees act dact dl ρ s η ha hd hl
+
+theorem netsor_moment_random_scalars_identity_holds : netsor_moment_random_scalars_identity :=
+  ⟨⟨ProgramsAS.jointPLS_wPhi, ProgramsAS.jointPLS_wPsi, ProgramsAS.cvp_thetaW 0,
+    fun _ hn => ⟨0, fun _ => Real.pi, ProgramsAS.thetaW_ne hn⟩⟩,
+   fun mat tr σ _φ _ψ K _θ hφ hψ => ⟨fun hθ => ProgramsAS.momBdd_random_scalars mat tr σ hφ hψ K hθ,
+     fun _θ0 hθ => ProgramsAS.master_random_scalars mat tr σ hφ hψ K hθ⟩⟩
 
 end TensorEngine

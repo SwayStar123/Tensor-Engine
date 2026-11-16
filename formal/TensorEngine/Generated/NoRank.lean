@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Programs.NoRank.Rewrite
 import TensorEngine.Proofs.Programs.NoRank.Vectors
 import TensorEngine.Proofs.Programs.NoRank.Witness
+import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 
 namespace TensorEngine
 
@@ -188,5 +189,31 @@ def netsor_mlp_sgd_step_all_degrees_identity : Prop :=
           n 7 Ws) b)
       (Programs.GenX.momStar Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
         (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 b)
+
+/-- NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); g^k = `Ops.linear (1/√n) W_(mat k) x̃^k` or `Ops.linearT (1/√n) W_(mat k) x̃^k` when `tr k`, any reuse and order of forward and transposed uses; moments m_b = (1/n) Σ_i ψ_b(m_(<b); g_i^(<b)) (`Programs.GenX.momF`), inputs x̃^k_j = σ_k φ_k(m_(<k); g_j^(<k)). `Programs.GenX.JointPL f`: f_a is pseudo-Lipschitz jointly in (moments, row) (a product of two G-vars g g' is, of degree 1; a division by a moment is not, x/√(max(m, 0) + ε) with ε > 0 (RMSNorm, LayerNorm) is). `Programs.StableDeg.ConvDeg p G Z`: every pseudo-Lipschitz average of degree p (growth |u|^(p+1)) converges in probability to its expectation under the limit row map Z = `Programs.GenX.zG … K θ*` (θ* = `Programs.GenX.thetaStarG`), ξ ~ N(0, I_K). `Programs.NoRank.MomBdd G`: for every q, (1/n) Σ_i |G_i|^q is bounded in probability. m*_b = `Programs.GenX.momStar` (the limit moments). Here the inputs and moments also read r initial scalars θ_n ∈ ℝ^r, a random vector with ANY dependence on the matrices: at scalars c the program is `Programs.GenX.xM σ (ProgramsAS.atS φ c) (ProgramsAS.atS ψ c)` (σ_k φ_k(c; m; g_j), ψ_b(c; m; g_j)), executed at c = θ_n(W). Hypotheses: φ, ψ jointly pseudo-Lipschitz in (scalars, moments, row) (`ProgramsAS.JointPLS`); no rank hypothesis. (0) Witness: one scalar used multiplicatively, x̃^k = θ (1 + g^0), m_k = θ (g^0)², is JointPLS, and θ_n = 1 + (Σ_e cos W_e)/(n² log(n + 2)) (all matrix entries) converges to 1 in probability (surely, at rate 1/log n) and is not constant in W at any n ≥ 1. (1) θ_n tight ⇒ the executed G-vars have bounded empirical moments of every order (MomBdd). (2) θ_n → θ° in probability (θ° deterministic, no rate) ⇒ at every degree every pseudo-Lipschitz average converges to its limit under the limit row map of the program at θ°, every average of a jointly pseudo-Lipschitz h((θ_n, m), row) converges to E h((θ°, m*); Z), and every moment m_b, b <= K, converges to m*_b of the program at θ°. P67 Theorem 2. Proof of (1): the programs at the scalars of a cube are feedback PL programs with common constants (`Programs.NoRank.feedbackPL_atS`), so P71 Prop 9's tables (`VardimReal.uniform_moments_family`) bound E (1/n) Σ |row|^q uniformly over the cube; execution stability jointly in (scalars, matrices) with constants independent of the scalars (`ProgramsAS.execErrS_le`, `avgS_stable`) and the Gaussian distance moments (`deviation_le_of_typical`) give tails O(n^-k) for every k uniformly over the cube (`rowMom_tail`); a grid of mesh 1/n (O(n^r) points) and stability in the scalars bound the supremum over the cube in probability (`rowMom_sup`), and θ_n is plugged in without conditioning (`momBdd_random_scalars`). (2): by induction over instructions the executed G-vars stay close in mean square to the frozen program at θ° (`scalar_close_random`: (θ_n, m) → (θ°, m*), joint stability along arrays with tight tails, the input maps chosen after seeing the matrices), whose master theorem transfers (`master_random_scalars`). Not covered: A3(1) parameter-only moments θ' = φ(θ_prev) with φ merely continuous, almost-sure convergence θ_n → θ° (TP4 Setup 7.2(3)'s a.s. form). Gaussian weights, square matrices, in probability.
+    Used by: TP4 Setup 7.2(3)'s random initial scalars in the rank-free master theorem (in probability): scalars computed from the matrices, e.g. data- or weight-dependent coefficients; extends `netsor_moment_master_joint_pl` and `netsor_initial_scalars` (deterministic scalars). -/
+def netsor_moment_random_scalars_identity : Prop :=
+  (ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * (1 + Programs.eg u 0)) ∧
+    ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * Programs.eg u 0 ^ 2) ∧
+    Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n (W : Programs.Idx 1 n → ℝ) => 1 + (∑ e, Real.cos (W e)) / ((n : ℝ) ^ 2 * Real.log (n + 2))) 1 ∧
+    ∀ n : ℕ, 1 ≤ n → ∃ W W' : Programs.Idx 1 n → ℝ,
+      1 + (∑ e, Real.cos (W e)) / ((n : ℝ) ^ 2 * Real.log (n + 2)) ≠ 1 + (∑ e, Real.cos (W' e)) / ((n : ℝ) ^ 2 * Real.log (n + 2))) ∧
+  ∀ {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
+    (θ : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin r → ℝ),
+    ProgramsAS.JointPLS φ → ProgramsAS.JointPLS ψ →
+    (Programs.Tight (fun n => Programs.matsLaw M n) (fun n Ws => ‖θ n Ws‖) →
+      Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws)) ∧
+    ∀ θ0 : Fin r → ℝ, (∀ i, Programs.CvP (fun n => Programs.matsLaw M n) (fun n Ws => θ n Ws i) (θ0 i)) →
+      (∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws) (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ θ0) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K K))) ∧
+      (∀ (h : (Fin (r + K) → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+        Limits.PseudoLipschitz (fun v : Fin (r + K + K) → ℝ =>
+          h (fun b => v (Fin.castAdd K b)) (fun c => v (Fin.natAdd (r + K) c))) L p →
+        Programs.CvP (fun n => Programs.matsLaw M n)
+          (fun n Ws => (∑ i, h (Fin.append (θ n Ws)
+            (fun b => Programs.GenX.momF (ProgramsAS.atS ψ (θ n Ws)) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws) b)) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws i)) / n)
+          (∫ ξ, h (Fin.append θ0 (fun b => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K b)) (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ θ0) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K K) ξ) ∂(Programs.stdPi K))) ∧
+      ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+        (fun n Ws => Programs.GenX.momF (ProgramsAS.atS ψ (θ n Ws)) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws) b) (Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K b)
 
 end TensorEngine
