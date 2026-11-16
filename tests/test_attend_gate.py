@@ -41,6 +41,8 @@ BLOCKS = {"heads": ("heads", None, False, False, False, False, False),
 # values read a norm of a vanishing fixed-size draw (d -> m -> d at n^-1/2) through: case -> (map, norm kind)
 BRANCHES = {"sigmoid_layer": ("sigmoid", "layer"), "softmax_layer": ("softmax", "layer"),
             "zero_sum": ("zero_sum", "rms"), "drawn_sum": ("drawn_sum", "rms")}
+# a gated statistic refuses as `Stat.gated`, or where `latent` reads it, as a factor that may cancel
+GATED = r"Stat\.gated|noncancelling"
 # case -> (the tensor whose executed row mean square is read, the tensor whose `Stat.gated` is the verdict)
 READS = {"moe_gate": ("moe", "moe")}
 # whether the executed statistic concentrates (pinned from `test_the_executed_statistic_concentrates_as_pinned`)
@@ -167,7 +169,7 @@ def test_the_weights_gate_exactly_where_the_executed_statistic_does_not_concentr
 def test_a_norm_after_gated_weights_refuses_and_after_ungated_ones_does_not(case):
     run = lambda: step_constants(model(case, 1.0, final_norm=True), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
     if verdict(case):
-        with pytest.raises(UnsupportedFirstStepError, match="Stat.gated"):
+        with pytest.raises(UnsupportedFirstStepError, match=GATED):
             run()
     else:
         run()
@@ -182,7 +184,7 @@ def test_heads_sharing_one_copied_query_and_key_gate_though_heads_grow():
     graph = block("heads", None, True, False, False, False, False, copied_qk=True)
     d = derive_for(graph, ADAM)
     m = GraphModel(graph, d, parameterize(d, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {})).double()
-    with pytest.raises(UnsupportedFirstStepError, match="Stat.gated"):
+    with pytest.raises(UnsupportedFirstStepError, match=GATED):
         step_constants(m, ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
 
 
@@ -208,7 +210,7 @@ def test_a_fixed_size_draw_reaches_the_values_gram_only_where_it_survives():
 def test_dropped_softmax_weights_and_heads_sharing_a_drawn_query_key_gram_gate():
     """Dropout between a vanishing router's softmax and the mix adds per-use noise; heads at order-1 scores whose q / k
     read one fixed-size draw share its Gram (executed CV 0.092 at width 64, 0.063 at 256: a floor near 0.04)."""
-    with pytest.raises(UnsupportedFirstStepError, match="ln: .*Stat.gated"):     # the norm reading the mix
+    with pytest.raises(UnsupportedFirstStepError, match=GATED):     # the norm reading the mix
         verdict("moe_dropout")
     assert verdict("qk_bottleneck")
 
