@@ -9,12 +9,15 @@ O2(b). Claim: the attention output's row mean square per head, p^T G p ms(v), is
 only when the weights' noise and the values' Gram G both average out. Mechanism: heads growing on fixed value dims
 average independent factors and μP's vanishing scores give uniform weights; Θ(1) scores (1/√d at standard q / k init)
 shared along a growing head_dim keep a Θ(1) spread, and so does a G or q / k Gram read from a fixed-size draw
-(`Stat.random_gram`, set by a linear onto fixed-size outputs, kept by every op but weights and vanishing sum parts).
+(`Stat.random_gram`, set by any op whose drawn parameter is fixed-size or maps onto fixed-size outputs, kept by every op
+but weights and vanishing sum parts).
 Executed CV, 200 inits, width 8 → 64: heads 0.233 → 0.080, head_dim (μP) 0.242 → 0.084, 1/√d control 0.330 → 0.268;
 at width 1, 4, 16 (64): ALBERT bottleneck (vocab → 4 → norm → d_model) 0.75, 0.57, 0.60 (0.62); a sigmoid or softmax
 of a vanishing draw before a centring norm 0.768, 0.617, 0.607 and 0.706, 0.560, 0.573; a draw summed with a zero-init
 part 0.755, 0.615, 0.606; μP soft MoE before attention 0.597, 0.313, 0.182 (ungated); q / k from a fixed-size
-embedding, heads growing, a floor near 0.04 (0.092 at 64, 0.063 at 256). Rule: attend gates on a random-Gram value, on
+embedding, heads growing, a floor near 0.05 (0.092 at 64, 0.063 at 256; sqrt(c² + a²/w) fits c ≈ 0.048). Break-it:
+a drawn bias over head_dim shared by growing heads was read ungated (only a linear set the flag): on v the CV stays
+0.49–0.51 at width 8–64 (unbiased null 0.22 → 0.077); on q 0.63, 0.24, 0.13 at 1, 8, 64 (a floor c ≈ 0.10). Rule: attend gates on a random-Gram value, on
 random-Gram logits at a non-vanishing scale, and on logits not vanishing along a growing value axis; mix weights that
 are a softmax of vanishing logits no longer gate; a growing key count at Θ(1) scores is refused earlier.
 
