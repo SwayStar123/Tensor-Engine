@@ -1,0 +1,17 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+   attn W_o n=128: b_exec 2.588e-05±1e-06; frozen GGN 2.553e-05±9e-07; per-seed formula 2.577e-05±9e-07; limit formula 1.392e-05;  a_exec 0.004571±8e-05 vs 0.00452;  n(b_exec/b_lim - 1) = 110.0 ± 12.6
+PASS  attn W_o n=128: frozen GGN = per-seed kernel formula + O(1/n) Wishart (|z| < 4 or 3%)  z -0.2
+   attn W_o n=256: b_exec 2.057e-05±9e-07; frozen GGN 2.018e-05±6e-07; per-seed formula 2.025e-05±5e-07; limit formula 1.444e-05;  a_exec 0.004632±6e-05 vs 0.004661;  n(b_exec/b_lim - 1) = 108.8 ± 15.3
+PASS  attn W_o n=256: frozen GGN = per-seed kernel formula + O(1/n) Wishart (|z| < 4 or 3%)  z -0.1
+   attn W_o n=512: b_exec 1.7e-05±8e-07; frozen GGN 1.711e-05±4e-07; per-seed formula 1.716e-05±4e-07; limit formula 1.423e-05;  a_exec 0.004629±5e-05 vs 0.004632;  n(b_exec/b_lim - 1) = 99.8 ± 27.3
+PASS  attn W_o n=512: frozen GGN = per-seed kernel formula + O(1/n) Wishart (|z| < 4 or 3%)  z -0.1
+PASS  attn W_o: the b deviation is O(1/n) (n x deviation varies < 2x over n = 128..512)  [np.float64(110.0), np.float64(108.8), np.float64(99.8)]
+   gdn W_o n=128: b_exec 5.2e-06±4e-07; frozen GGN 5.428e-06±4e-07; per-seed formula 5.256e-06±3e-07; limit formula 4.832e-07;  a_exec -0.0001003±8e-05 vs -0.0001028;  n(b_exec/b_lim - 1) = 1249.6 ± 96.4
+PASS  gdn W_o n=128: frozen GGN = per-seed kernel formula + O(1/n) Wishart (|z| < 4 or 3%)  z 0.4
+   gdn W_o n=256: b_exec 2.733e-06±2e-07; frozen GGN 2.827e-06±2e-07; per-seed formula 2.766e-06±2e-07; limit formula 4.579e-07;  a_exec -7.416e-05±6e-05 vs -5.967e-05;  n(b_exec/b_lim - 1) = 1271.8 ± 97.4
+PASS  gdn W_o n=256: frozen GGN = per-seed kernel formula + O(1/n) Wishart (|z| < 4 or 3%)  z 0.2
+   gdn W_o n=512: b_exec 1.558e-06±1e-07; frozen GGN 1.554e-06±1e-07; per-seed formula 1.537e-06±9e-08; limit formula 4.05e-07;  a_exec -7.953e-05±5e-05 vs -8.36e-05;  n(b_exec/b_lim - 1) = 1457.8 ± 126.1
+PASS  gdn W_o n=512: frozen GGN = per-seed kernel formula + O(1/n) Wishart (|z| < 4 or 3%)  z 0.1
+PASS  gdn W_o: the b deviation is O(1/n) (n x deviation varies < 2x over n = 128..512)  [np.float64(1249.6), np.float64(1271.8), np.float64(1457.8)]
+xarch2.py: 0 FAIL

@@ -1,0 +1,18 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+   attn      readout: kappa formula 0.024183, executed 0.02501;  a 0.03428 vs 0.03435±0.0002 (z 0.3); b 0.0008291 vs 0.0008591±1e-05 (z 3.0)
+PASS  (10.1)-(10.2) attn readout: kappa from the model's own kernel (|rel dev| < 5% or |z| < 4)  rel 0.036
+   attn      W_o    : kappa formula 0.0030946, executed 0.0038553;  a 0.004649 vs 0.004692±5e-05 (z 0.9); b 1.439e-05 vs 1.809e-05±8e-07 (z 4.9)
+FAIL  (10.1)-(10.2) attn W_o: kappa from the model's own kernel (|rel dev| < 5% or |z| < 4)  rel 0.257
+   gdn       readout: kappa formula 0.024954, executed 0.025757;  a 0.03715 vs 0.03718±0.0002 (z 0.2); b 0.0009269 vs 0.0009577±1e-05 (z 3.0)
+PASS  (10.1)-(10.2) gdn readout: kappa from the model's own kernel (|rel dev| < 5% or |z| < 4)  rel 0.033
+   gdn       W_o    : kappa formula -0.01005, executed -0.038934;  a -4.389e-05 vs -4.548e-05±5e-05 (z -0.0); b 4.411e-07 vs 1.771e-06±1e-07 (z 10.6)
+FAIL  (10.1)-(10.2) gdn W_o: kappa from the model's own kernel (|rel dev| < 5% or |z| < 4)  rel 3.014
+   attn+mlp  readout: kappa formula 0.024285, executed 0.025373;  a 0.03446 vs 0.03433±0.0002 (z -0.5); b 0.0008368 vs 0.0008711±1e-05 (z 3.1)
+PASS  (10.1)-(10.2) attn+mlp readout: kappa from the model's own kernel (|rel dev| < 5% or |z| < 4)  rel 0.041
+   attn+mlp  W_o    : kappa formula 0.0025752, executed 0.0038959;  a 0.003863 vs 0.004674±5e-05 (z 15.1); b 9.949e-06 vs 1.821e-05±1e-06 (z 6.9)
+PASS  control attn+mlp W_o: the branch-Gram kernel misses (|rel dev| > 10% and z > 5)  rel 0.83
+   readout: kappa_attn / kappa_gdn = 0.9691 (formula), 0.9710 (executed)
+FAIL  §10.1 shared readout: the ratio is not 1 and is predicted per model (5%)  
+   W_o: kappa_attn / kappa_gdn = -0.0990 (executed; meaningful only if both gains are positive, see the a lines)
+xarch.py: 3 FAIL

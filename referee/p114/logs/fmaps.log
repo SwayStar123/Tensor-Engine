@@ -1,0 +1,17 @@
+   mlp n=64: max|E G_n - Phi| = 1.44e-02 (max z 2.7); control max z 5.1
+   mlp n=256: max|E G_n - Phi| = 7.60e-03 (max z 2.8); control max z 9.1
+   mlp n=1024: max|E G_n - Phi| = 5.64e-03 (max z 2.5); control max z 10.9
+PASS  (3.7) mlp forward map at n=1024 (z < 5) and its control rejected (z > 10)
+   swiglu n=64: max|E G_n - Phi| = 2.80e-02 (max z 3.4); control max z 14.6
+   swiglu n=256: max|E G_n - Phi| = 1.55e-02 (max z 3.2); control max z 27.5
+   swiglu n=1024: max|E G_n - Phi| = 2.04e-02 (max z 3.1); control max z 37.6
+PASS  (3.8) swiglu forward map at n=1024 (z < 5) and its control rejected (z > 10)
+   attn n=64: max|E G_n - Phi| = 4.66e-02 (max z 2.4); control max z 6.9
+   attn n=256: max|E G_n - Phi| = 1.56e-02 (max z 2.0); control max z 13.0
+   attn n=1024: max|E G_n - Phi| = 1.76e-02 (max z 2.2); control max z 15.6
+PASS  (3.9) attn forward map at n=1024 (z < 5) and its control rejected (z > 10)
+   gdn n=64: max|E G_n - Phi| = 1.97e-02 (max z 2.7); control max z 7.0
+   gdn n=256: max|E G_n - Phi| = 1.57e-02 (max z 2.4); control max z 14.0
+   gdn n=1024: max|E G_n - Phi| = 8.55e-03 (max z 2.3); control max z 18.8
+PASS  (3.10) gdn forward map at n=1024 (z < 5) and its control rejected (z > 10)
+fmaps.py: 0 FAIL

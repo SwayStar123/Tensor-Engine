@@ -1,0 +1,9 @@
+PASS  T0 = -sum w Z B_s Z^T r0 (n=16)  rel err 2.3e-16
+PASS  T0 = -sum w Z B_s Z^T r0 (n=16)  rel err 1.3e-15
+PASS  T0 = -sum w Z B_s Z^T r0 (n=16)  rel err 3.7e-16
+PASS  (4.1)/(4.2) vs MC over R on a fixed tape (n=16)  z_a -0.13 z_GGN -0.26; control without the Wishart terms z 204.7
+PASS  T0 = -sum w Z B_s Z^T r0 (n=48)  rel err 3.4e-16
+PASS  T0 = -sum w Z B_s Z^T r0 (n=48)  rel err 6.1e-16
+PASS  T0 = -sum w Z B_s Z^T r0 (n=48)  rel err 4.1e-16
+PASS  (4.1)/(4.2) vs MC over R on a fixed tape (n=48)  z_a -0.07 z_GGN 0.02; control without the Wishart terms z 137.8
+p83decomp check: 0 FAIL

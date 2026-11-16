@@ -1,0 +1,5 @@
+PASS  n=64: sup_s E E_s^4 = 1.501e-02, (5.1) bound 5.675e+01 >= E|T|^4 1.36e-06 (loose x41728365); mean E_s 0.3180
+PASS  n=256: sup_s E E_s^4 = 1.072e-02, (5.1) bound 4.052e+01 >= E|T|^4 4.01e-07 (loose x101053787); mean E_s 0.3135
+PASS  n=1024: sup_s E E_s^4 = 1.007e-02, (5.1) bound 3.806e+01 >= E|T|^4 2.81e-07 (loose x135437946); mean E_s 0.3129
+   (5.2) for tanh, L=2, e=0.1: W=35.9 D=9.13 P=41.5 J=7.696e+07; (5.4) bound 4.651e+66 vs measured E|T|^4 ~ 3e-7
+m4.py: 0 FAIL

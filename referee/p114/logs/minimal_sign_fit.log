@@ -1,0 +1,9 @@
+PASS  (9.1) K=3, m in [32, 64]: c = 0.1814 ± 0.0070 vs 0.1667 (z 2.11), chi2 0.0/0
+PASS  (9.2) K=3, m in [32, 64]: c = 2.1391 ± 0.0080 vs 2.1416 (z -0.31), chi2 0.0/0
+PASS  (9.1) K=5, m in [32, 64, 128, 256]: c = 0.1538 ± 0.0022 vs 0.1500 (z 1.68), chi2 2.6/2
+PASS  (9.2) K=5, m in [32, 64, 128, 256]: c = 5.4830 ± 0.0065 vs 5.4832 (z -0.03), chi2 2.0/2
+PASS  control K=5: zero-logit-only coefficient rejected (z 30.7)
+PASS  (9.1) K=8, m in [32, 64, 128, 256]: c = 0.1077 ± 0.0020 vs 0.1071 (z 0.31), chi2 0.6/2
+PASS  (9.2) K=8, m in [32, 64, 128, 256]: c = 10.1803 ± 0.0109 vs 10.1741 (z 0.57), chi2 2.2/2
+PASS  control K=8: zero-logit-only coefficient rejected (z 17.0)
+minimal_sign_fit.py: 0 FAIL

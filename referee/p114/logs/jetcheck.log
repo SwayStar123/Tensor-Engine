@@ -1,0 +1,26 @@
+PASS  (3.3) RMSNorm first jet  err 2.22e-16
+PASS  (3.4) RMSNorm second jet  err 4.44e-16
+PASS  §3.3 softmax first jet  err 0.00e+00
+PASS  §3.3 softmax second jet  err 1.18e-16
+PASS  §3.3 attention reverse rules  err 2.78e-17
+PASS  (3.12) delta-rule reverse rules (k, v, alpha, beta)  err 2.22e-16
+PASS  (3.14) |S_t|_F, |o_t| <= sum |v_u| (max ratio - 1, must be <= 0)  err 0.00e+00
+PASS  net.py jets vs finite differences, ['mlp', 'mlp'] 0.up  err 2.83e-08
+PASS  net.py jets vs finite differences, ['mlp', 'mlp'] 0.down  err 1.45e-08
+PASS  net.py jets vs finite differences, ['mlp', 'mlp'] 1.up  err 3.58e-08
+PASS  net.py jets vs finite differences, ['mlp', 'mlp'] 1.down  err 9.18e-10
+PASS  net.py jets vs finite differences, ['swiglu'] 0.gate  err 1.04e-08
+PASS  net.py jets vs finite differences, ['swiglu'] 0.val  err 4.61e-10
+PASS  net.py jets vs finite differences, ['swiglu'] 0.down  err 1.60e-10
+PASS  net.py jets vs finite differences, ['attn'] 0.q  err 6.09e-10
+PASS  net.py jets vs finite differences, ['attn'] 0.k  err 1.46e-09
+PASS  net.py jets vs finite differences, ['attn'] 0.v  err 2.43e-09
+PASS  net.py jets vs finite differences, ['attn'] 0.o  err 1.44e-09
+PASS  net.py jets vs finite differences, ['gdn'] 0.q  err 2.47e-08
+PASS  net.py jets vs finite differences, ['gdn'] 0.k  err 1.06e-06
+PASS  net.py jets vs finite differences, ['gdn'] 0.v  err 3.78e-09
+PASS  net.py jets vs finite differences, ['gdn'] 0.b  err 2.22e-09
+PASS  net.py jets vs finite differences, ['gdn'] 0.a  err 3.65e-09
+PASS  net.py jets vs finite differences, ['gdn'] 0.g  err 8.70e-10
+PASS  net.py jets vs finite differences, ['gdn'] 0.o  err 3.86e-10
+jetcheck.py: 0 FAIL

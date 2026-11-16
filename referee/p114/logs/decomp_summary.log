@@ -1,0 +1,6 @@
+b_inf 1.653830e-04, a_inf 1.733353e-02
+n=   32 tapes= 4000: n(E B0 - b_inf) = 5.634e-03 ± 1.8e-04 [34.06 b_inf];  n(E A0 - a_inf) = -2.681e-02 ± 5.8e-03;  split: bias -5.36e-04, Sigma 3.53e-03, d 8.07e-04, e 1.83e-03
+n=   64 tapes= 4000: n(E B0 - b_inf) = 4.849e-03 ± 1.9e-04 [29.32 b_inf];  n(E A0 - a_inf) = -2.745e-02 ± 7.9e-03;  split: bias -5.46e-04, Sigma 3.35e-03, d 6.36e-04, e 1.41e-03
+n=  128 tapes= 2000: n(E B0 - b_inf) = 4.704e-03 ± 3.2e-04 [28.44 b_inf];  n(E A0 - a_inf) = -1.637e-02 ± 1.5e-02;  split: bias -2.18e-04, Sigma 3.12e-03, d 5.66e-04, e 1.24e-03
+n=  256 tapes= 2000: n(E B0 - b_inf) = 3.770e-03 ± 4.3e-04 [22.79 b_inf];  n(E A0 - a_inf) = -4.880e-02 ± 2.2e-02;  split: bias -1.09e-03, Sigma 3.21e-03, d 5.19e-04, e 1.13e-03
+n=  512 tapes=  600: n(E B0 - b_inf) = 3.692e-03 ± 1.0e-03 [22.32 b_inf];  n(E A0 - a_inf) = -5.077e-02 ± 5.3e-02;  split: bias -7.88e-04, Sigma 2.88e-03, d 5.05e-04, e 1.10e-03
