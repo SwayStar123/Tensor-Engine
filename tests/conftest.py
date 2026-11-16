@@ -71,7 +71,14 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
-    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[hdit]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[moe]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[moe_unnormalized]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[readout_stack]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[transformer]",
     "test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden",
     "test_claims_adam_batch.py::test_adam_batch_limit",
     "test_claims_adam_limit.py::test_adam_t_steps_limit",
