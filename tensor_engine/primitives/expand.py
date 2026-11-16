@@ -147,12 +147,20 @@ class Expand(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, scaled
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
-        # the gradient of a feature sums over its copies' gradients, taken independent (a random linear map's rows differ per
-        # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
+        coherent = op.output.name in sc.coherent
+        # the gradient of a feature sums over its copies' gradients (claim BROADCAST_BACKWARD_SUM): read coherent at
+        # init, K^2 ms (the derivation's `Assumptions.init_coherent`: identical copies, the same entries, or an upper
+        # bound, stated), else mean-zero copies taken independent (a random map's rows differ per copy), K ms, Gaussian
         def backward(g):
-            return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
+            if copies == 1:
+                return (g,)
+            if coherent:
+                if op.output.name in sc.bounded:
+                    sc.state(sc.bounded[op.output.name])
+                return (scaled(g, copies),)
+            return (replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
 
     limit_masked = True
