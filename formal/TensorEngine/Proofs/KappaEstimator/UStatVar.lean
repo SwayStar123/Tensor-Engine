@@ -28,7 +28,7 @@ lemma ustat_sum_offDiag {V : ℕ} (a : Fin V → Fin V → ℝ) :
           · simp only [h, if_false, sub_zero]
         _ = _ := by simp only [Finset.sum_sub_distrib, Finset.sum_ite_eq,
           Finset.mem_univ, if_true]
-    _ = _ := Finset.sum_sub_distrib
+    _ = _ := Finset.sum_sub_distrib (fun p => ∑ q, a p q) (fun p => a p p)
 
 lemma ustat_sum_offDiag_left {V : ℕ} (f : Fin V → ℝ) :
     ∑ p, ∑ q, (if p = q then 0 else f p) = ((V : ℝ) - 1) * ∑ p, f p := by
@@ -204,9 +204,10 @@ lemma ustat_integral_centered_linear_product {V D : ℕ}
       = μ i * ((∫ ω, (F p0 ω i - μ i) * (F p0 ω j - μ j)) * μ j)
     rw [ustat_covariance_identDistrib (F p) (F p0) μ (hid p p0) i j]
     ring
-  · simp only [hpq, if_false, Pi.sub_apply,
-      ustat_integral_centered_product_of_ne F hF hind hid p0 p q hpq,
-      zero_mul, Finset.sum_const_zero]
+  · have hzero : ∀ i j : Fin D,
+        ∫ ω, (F p ω i - μ i) * (F q ω j - μ j) = 0 := fun i j =>
+      ustat_integral_centered_product_of_ne F hF hind hid p0 p q hpq i j
+    simp only [if_neg hpq, Pi.sub_apply, hzero, zero_mul, Finset.sum_const_zero]
 
 lemma ustat_integral_indep_dotProduct_sq {D : ℕ} (X Y : Ω → Fin D → ℝ)
     (hX : ∀ i, MemLp (fun ω => X ω i) 2)
@@ -257,13 +258,16 @@ lemma ustat_integral_centered_kernel_sq {V D : ℕ} (F : Fin V → Ω → Fin D 
       (∫ ω, (F q ω i - μ i) * (F q ω j - μ j)) = S i j * S i j
   rw [ustat_covariance_identDistrib (F p) (F p0) μ (hid p p0) i j,
     ustat_covariance_identDistrib (F q) (F p0) μ (hid q p0) i j]
+  rfl
 
 lemma ustat_indep_mul_memLp (X Y : Ω → ℝ) (hX : MemLp X 2) (hY : MemLp Y 2)
     (hind : IndepFun X Y) : MemLp (fun ω => X ω * Y ω) 2 := by
   apply (memLp_two_iff_integrable_sq
     (hX.aestronglyMeasurable.mul hY.aestronglyMeasurable)).mpr
-  have hs := (hind.comp (measurable_id.pow_const (2 : ℕ))
-    (measurable_id.pow_const (2 : ℕ))).integrable_mul hX.integrable_sq hY.integrable_sq
+  have hs : Integrable (fun ω => X ω ^ 2 * Y ω ^ 2) :=
+    (hind.comp (measurable_id.pow_const (2 : ℕ))
+      (measurable_id.pow_const (2 : ℕ))).integrable_mul hX.integrable_sq hY.integrable_sq
+  change Integrable (fun ω => (X ω * Y ω) ^ 2)
   simpa only [mul_pow] using hs
 
 lemma ustat_coordinate_pair_memLp {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
