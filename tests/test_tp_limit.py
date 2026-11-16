@@ -368,9 +368,11 @@ def test_unit_scores_retained_gradient_changes_adam_damping_regime():
     for eps in (1e-12, 1.0):
         own, sized_at_training = rows(eps, rules), rows(eps, rules | trained)
         for name in lowered:
-            key, gap = ("update", name, 1), width_exp(d.params[name].grad - d.params[name].eps_gradient)
+            r = d.params[name]
+            key, gap = ("update", name, 1), width_exp(r.grad - r.eps_gradient)
             assert own[key].engine == own[key].tp, key
-            assert sized_at_training[key].tp == sized_at_training[key].engine - gap, key
+            degree = ADAM.below_damping_degree(r.param, r.geometry)
+            assert sized_at_training[key].tp == sized_at_training[key].engine - degree * gap, key
 
 
 def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
