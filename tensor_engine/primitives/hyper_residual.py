@@ -414,12 +414,9 @@ class HyperResidual(Primitive):
         # logits', the Sinkhorn bound) and the copies' first-step changes rest on unattained claims: upper bounds
         # `bounds` reads off them, not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
-        deficit = ("first-step copy deficit (Adam -0.31, -0.30 at held-out seeds; Muon -0.06). Its cap is a regression "
-                   "tripwire at the measured size, not a bound")
         deviations = tuple(Deviation(q, name, "lower", read, axis="depth")
                            for q, name in (("grad", "A"), *((q, name) for q in ("grad", "param")
                                                             for name in ("W_pre", "S_pre"))))
-        deviations += (Deviation("delta", "W_res", "upper", deficit, axis="width", cap=COPY_DEFICIT_CAP),)
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
@@ -427,11 +424,6 @@ class HyperResidual(Primitive):
                                        ("seeds", powered_seeds(36)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                deviations=lambda: deviations)
-
-
-# the copy deficit's cap (`validate.Deviation`: a tripwire): its size at held-out seeds (1000+) and the gate's, rounded
-# up to a tenth
-COPY_DEFICIT_CAP = 0.4
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:

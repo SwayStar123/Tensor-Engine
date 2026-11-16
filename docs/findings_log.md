@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — mHC's first-step copy deficit was Adam's eps damping
+
+hyper_residual's recorded W_res change deficit along width (Adam -0.31, -0.30 at held-out seeds) was the training-sized
+eps damping the first step: with eps re-sized at the training gradient the case reproduces it (-0.31 / -0.30), with
+eps at the run's smallest reading (`solve.size_eps`) Adam's error is -0.11 / -0.10 and Muon's -0.06 either way, inside
+the allowance. The deviation and its 0.4 cap are removed.
+
 ## 2026-11-16 — A gradient order resting on the training-built alignment is read beyond the rules
 
 The entry below dropped "attainment step undetermined" where only a parameter's gradient rests on the alignment,
