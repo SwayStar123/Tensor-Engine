@@ -1,6 +1,7 @@
 """A probe or measurement never returns NaN or infinity unannounced: each refuses with `UnsupportedMeasurementError`
-naming the quantity (a documented infinite answer, `gradient_noise_scale`'s ratio at a non-positive signal and
-`effective_positions` at zero coherence, stays)."""
+naming the quantity. Documented answers stay: `gradient_noise_scale`'s infinite ratio at a non-positive signal and its
+NaN variances (fewer than three microbatches, or no positive signal), and `effective_positions`' infinity at zero
+coherence."""
 import math
 
 import pytest
@@ -106,7 +107,7 @@ def test_a_nan_loss_gradient_is_not_called_zero(monkeypatch):
 
 
 def test_a_non_finite_rms_along_an_axis_is_a_typed_refusal(monkeypatch):
-    """`validate.conformance` reads each quantity's RMS across the ratios: a NaN one refuses (not a plain ValueError)."""
+    """`validate.conformance` reads each quantity's RMS across the ratios: a NaN one refuses, not as a ValueError."""
     from tensor_engine.model_zoo.models import mlp
     monkeypatch.setattr(validate, "_rms", lambda *args, **kwargs: math.nan)
     with pytest.raises(UnsupportedMeasurementError, match="non-finite or negative RMS"):

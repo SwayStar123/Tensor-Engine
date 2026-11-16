@@ -698,7 +698,6 @@ def test_a_concat_reading_a_dim_that_a_later_concat_fixes_sums_its_final_extent(
     assert size("d") == 2 * size("n") and size("e") == size("d") + size("n")
 
 
-
 def _dim_cycle():
     g = Graph()
     d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
@@ -716,3 +715,18 @@ def test_concats_that_fix_each_others_dims_without_end_are_refused_not_looped():
     with pytest.raises(Unexecuted, match="fix each other's extents without end"):
         executed(g)
     assert any("fix each other's extents" in str(f) for f in lint(g))
+
+
+def test_two_concats_fixing_one_dim_to_different_extents_are_refused():
+    from tensor_engine import lint
+    from tensor_engine.liveness import Unexecuted
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    a, b = g.linear(x, n, "W_a"), g.linear(x, n, "W_b")
+    first = g.concat([a, b], (d,), "first")
+    second = g.concat([a, b, g.linear(x, n, "W_c")], (d,), "second")
+    g.loss(g.linear(g.add(first, second, "sum"), g.dim("out"), "W_o"))
+    with pytest.raises(Unexecuted, match="fixed to different extents"):
+        executed(g)
+    assert any("fixed to different extents" in str(f) for f in lint(g))
