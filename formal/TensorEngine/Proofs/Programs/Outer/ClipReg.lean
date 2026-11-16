@@ -4,7 +4,8 @@
    (`vn_reg_sub_le`: registers of a Lipschitz kernel are Lipschitz in Euclidean norm); with a bounded kernel they
    are bounded (`abs_reg_le`). -/
 import TensorEngine.Proofs.Programs.ClipMom.Lip
-import TensorEngine.Proofs.Programs.Outer.Clip
+import TensorEngine.Proofs.Programs.Outer.Lang
+import TensorEngine.Proofs.Programs.Outer.Vstat
 
 open Finset
 

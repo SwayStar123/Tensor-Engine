@@ -15,8 +15,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Outer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.General.X.LawG",
-                                 "TensorEngine.Proofs.Programs.Outer.MomBdd",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Outer.Master",
                                  "TensorEngine.Proofs.Programs.Outer.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

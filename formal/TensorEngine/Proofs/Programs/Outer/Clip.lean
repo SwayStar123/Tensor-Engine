@@ -1,8 +1,8 @@
 /- NE⊗OR⊤ programs, clipping (P71 (4.4) for outer nonlinearities): the K-clipped kernel ψ^K reads every argument
    clipped to [-K, K] (`clipK`). It is Lipschitz with constant |L| (1 + 2K)^p and bounded by (|ψ 0| + |L|)(1 + K)^(p+1),
    and it differs from ψ by |L| (1 + 2‖x‖)^(p+1+s) / K^s for every s (`clipK_lip`, `clipK_abs_le`, `clipK_defect`). -/
-import TensorEngine.Proofs.Limits.Clip
-import TensorEngine.Proofs.Programs.Outer.Moments
+import TensorEngine.Proofs.Programs.Outer.Kernel
+import TensorEngine.Proofs.Programs.Outer.Lang
 
 open Finset
 

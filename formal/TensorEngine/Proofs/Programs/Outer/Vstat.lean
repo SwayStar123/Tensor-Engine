@@ -97,7 +97,7 @@ lemma PLn.lip_param (hQ : PLn Q L p) {ρ : ℝ} {v t : E} (hv : ‖v‖ ≤ ρ) 
           (abs_nonneg L)) (norm_nonneg _)
     _ = |L| * (2 + 2 * ρ) ^ p * ‖v - t‖ * (1 + ‖z‖) ^ (p + 1) := by ring
 
-lemma avg_sub_le {n : ℕ} (f g : Fin n → ℝ) {c : ℝ} (w : Fin n → ℝ) (h : ∀ i, |f i - g i| ≤ c * w i) :
+lemma avg_sub_le_mul {n : ℕ} (f g : Fin n → ℝ) {c : ℝ} (w : Fin n → ℝ) (h : ∀ i, |f i - g i| ≤ c * w i) :
     |(∑ i, f i) / n - (∑ i, g i) / n| ≤ c * ((∑ i, w i) / n) := by
   rw [← sub_div, ← sum_sub_distrib, abs_div, Nat.abs_cast, mul_div_assoc', mul_sum]
   exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => h i))
@@ -160,7 +160,7 @@ theorem unif_lln [ProperSpace E] (hΦ : CoordPL Φ) (hR : LawConv μ R Φ) (hQ :
   have htρ : ‖t‖ ≤ ρ := mem_closedBall_zero_iff.1 (hTs t ht)
   have hvt' : ‖v - t‖ ≤ δ := (dist_eq_norm v t ▸ Metric.mem_ball.1 hvt).le
   have havg : |(∑ i, Q (v, R n ω i)) / n - (∑ i, Q (t, R n ω i)) / n| ≤ ε / 3 := by
-    refine (avg_sub_le _ _ _ fun i => hQ.lip_param hv htρ (R n ω i)).trans ?_
+    refine (avg_sub_le_mul _ _ _ fun i => hQ.lip_param hv htρ (R n ω i)).trans ?_
     have : c * ‖v - t‖ * momA (p + 1) (R n ω) ≤ c * δ * (A + 1) :=
       mul_le_mul (mul_le_mul_of_nonneg_left hvt' hc) hmom.le (momA_nonneg _ _) (by positivity)
     exact (le_of_eq (by rfl)).trans (this.trans hcδ)
