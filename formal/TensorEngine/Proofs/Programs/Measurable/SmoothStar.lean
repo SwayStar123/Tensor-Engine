@@ -82,9 +82,15 @@ lemma measurable_smoothStar {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable
     (measurable_regVec hφm) _ _
 
 omit hφm in
-lemma polyBounded_smoothStar (hφ : ∀ a, PolyBounded (φ a)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : PolyBounded f) :
-    PolyBounded (smoothStar mat tr σ φ ν f) := by
-  obtain ⟨A, hA, p, hp⟩ := hf.exists_nonneg
+lemma abs_comp_snoc_le {f : (Fin (k + 1) → ℝ) → ℝ} {A : ℝ} {p : ℕ} (hA : 0 ≤ A)
+    (hp : ∀ w, |f w| ≤ A * (1 + ‖w‖) ^ p) (u : Fin k → ℝ) (y : ℝ) :
+    |f (Fin.snoc (α := fun _ => ℝ) u y)| ≤ A * (1 + ‖u‖ + |y|) ^ p :=
+  (hp _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith [norm_snoc_le u y]) p) hA)
+
+omit hφm in
+/-- ‖v(u)‖ ≤ V(1 + ‖u‖)^d with d ≥ 1. -/
+lemma exists_regVec_bound (hφ : ∀ a, PolyBounded (φ a)) :
+    ∃ V, 0 ≤ V ∧ ∃ d, 1 ≤ d ∧ ∀ u, ‖regVec mat tr σ φ ν u‖ ≤ V * (1 + ‖u‖) ^ d := by
   have hv : PolyBounded fun u => ∑ i, |(regVec mat tr σ φ ν u) i| := by
     refine PolyBounded.sum _ fun i _ => ?_
     have h : PolyBounded fun u => (regVec mat tr σ φ ν u) i := by
@@ -94,15 +100,17 @@ lemma polyBounded_smoothStar (hφ : ∀ a, PolyBounded (φ a)) {f : (Fin (k + 1)
     obtain ⟨B, q, hq⟩ := h
     exact ⟨B, q, fun u => by simpa using hq u⟩
   obtain ⟨V, hV, d, hd⟩ := hv.exists_nonneg
-  have hvn : ∀ u, ‖regVec mat tr σ φ ν u‖ ≤ V * (1 + ‖u‖) ^ (d + 1) := fun u => by
-    refine le_trans ?_ (bound_mono_pow hV hd (Nat.le_succ d) u)
-    rw [EuclideanSpace.norm_eq, abs_of_nonneg (Finset.sum_nonneg fun i _ => abs_nonneg _)]
-    refine Real.sqrt_le_iff.2 ⟨Finset.sum_nonneg fun i _ => abs_nonneg _, ?_⟩
-    simpa [Real.norm_eq_abs, sq_abs] using
-      Finset.sum_sq_le_sq_sum_of_nonneg (s := univ) fun i _ => abs_nonneg ((regVec mat tr σ φ ν u) i)
-  have hfb : ∀ u y, |f (Fin.snoc (α := fun _ => ℝ) u y)| ≤ A * (1 + ‖u‖ + |y|) ^ p := fun u y =>
-    (hp _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
-      (by linarith [norm_snoc_le u y]) p) hA)
-  exact ⟨_, _, fun u => abs_smoothK_le hfb (Nat.le_add_left 1 d) hV hvn le_rfl (Real.sqrt_nonneg _) le_rfl u⟩
+  refine ⟨V, hV, d + 1, Nat.le_add_left 1 d, fun u => le_trans ?_ (bound_mono_pow hV hd (Nat.le_succ d) u)⟩
+  rw [EuclideanSpace.norm_eq, abs_of_nonneg (Finset.sum_nonneg fun i _ => abs_nonneg _)]
+  refine Real.sqrt_le_iff.2 ⟨Finset.sum_nonneg fun i _ => abs_nonneg _, ?_⟩
+  simpa [Real.norm_eq_abs, sq_abs] using
+    Finset.sum_sq_le_sq_sum_of_nonneg (s := univ) fun i _ => abs_nonneg ((regVec mat tr σ φ ν u) i)
+
+omit hφm in
+lemma polyBounded_smoothStar (hφ : ∀ a, PolyBounded (φ a)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : PolyBounded f) :
+    PolyBounded (smoothStar mat tr σ φ ν f) := by
+  obtain ⟨A, hA, p, hp⟩ := hf.exists_nonneg
+  obtain ⟨V, hV, d, hd, hvn⟩ := exists_regVec_bound (mat := mat) (tr := tr) (ν := ν) hφ
+  exact ⟨_, _, fun u => abs_smoothK_le (abs_comp_snoc_le hA hp) hd hV hvn le_rfl (Real.sqrt_nonneg _) le_rfl u⟩
 
 end TensorEngine.Programs.Measurable
