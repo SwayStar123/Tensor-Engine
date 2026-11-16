@@ -4,6 +4,7 @@ times prod_j chi^2_{n_j} / n_j over the maps' fan-ins, and `DeltaRule.predict` a
 that law. Checked against the executed scan: Kimi Delta Attention's fixed-rank bottleneck and a per-head decay of fixed
 fan-in, where the pooled reading misses, and a per-channel decay of growing fan-in, where it does not."""
 import math
+from dataclasses import replace
 
 import pytest
 import torch
@@ -130,3 +131,14 @@ def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkey
     mean, band = _mean_band(_measured(g, d, parameterize(d, ADAM)), 2)
     assert band < POWER_RESOLUTION * derived and abs(mean - derived) < band, (mean, derived, band)
     assert (abs(mean - pooled) > band) == (abs(derived - pooled) > 2 * band), (mean, pooled, band)
+
+
+def test_a_derived_gate_law_outside_a_prediction_pass_refuses():
+    """The law reads its act's input moments from the pass (`ctx.moments`): called alone, `predict` refuses."""
+    g = graph("bottleneck")
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
+    op = g.tensors["o"].producer
+    moments = [(1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.5, 0.9), (0.3, 0.8)]
+    with pytest.raises(NotImplementedError, match="prediction pass"):
+        of(op).predict(op, moments, replace(model.ctx, seq_len=T))

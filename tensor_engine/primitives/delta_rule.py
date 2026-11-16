@@ -307,8 +307,9 @@ def gate_laws(op) -> dict:
 
 def _atoms(law, moments, ctx):
     """A gate's channel atoms (probability, mean, mean square): its law's (`channel_law.ChannelLaw.scales`), the
-    act's moments at each scale (Gaussian, or the sphere projection after a norm) times the executed output's ratio to
-    the pooled act (an op scale); one pooled atom without a law."""
+    act's moments at each scale (Gaussian, or the sphere projection after a norm) around its input's pooled RMS (the
+    pass's `ctx.moments`), times the executed output's ratio to the pooled act (an op scale); one pooled atom without a
+    law."""
     import numpy as np
     from ..activations import ACTIVATIONS
     from ..channel_law import sphere_moment
@@ -324,11 +325,11 @@ def _atoms(law, moments, ctx):
     ratio, weight = law.scales(ctx.numel)
     if law.act is None:
         return weight, np.zeros_like(ratio), rms ** 2 * ratio
-    key = (law.act.output, "input")
-    if key not in ctx.notes:
-        raise NotImplementedError(f"{law.act.output.name}: a gate's per-channel law reads its act's input RMS, which "
-                                  "`Act.predict` records in a prediction pass (`GraphModel.predicted_rms`); none ran")
-    fn, pooled = executed(law.act), ctx.notes[key]
+    pre = law.act.inputs[0]
+    if ctx.moments is None or pre not in ctx.moments:
+        raise NotImplementedError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
+                                  "which only a prediction pass holds (`GraphModel.predicted_rms`)")
+    fn, pooled = executed(law.act), ctx.moments[pre][0]
     if rms == 0:
         return weight, np.zeros_like(ratio), np.zeros_like(ratio)
     factor = rms / act_rms(fn, pooled)

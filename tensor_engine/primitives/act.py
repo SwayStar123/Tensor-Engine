@@ -383,7 +383,6 @@ class Act(Primitive):
     def predict(self, op, xs, ctx):
         from ..constants import act_corr, act_rms
         x, rho = xs[0]
-        ctx.notes[(op.output, "input")] = x         # a per-channel gate law's pooled scale (`DeltaRule.predict`)
         return act_rms(executed(op), x), act_corr(executed(op), x, rho)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
