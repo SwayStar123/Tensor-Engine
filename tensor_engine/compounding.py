@@ -14,6 +14,7 @@ from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from .calculus import MomentStatistic, Optimizer
+from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .formats import Format
 from .grades import Formed, Grade
@@ -57,7 +58,7 @@ def rise_band(decay, gain, u: Fraction, execution: Execution) -> tuple[Fraction,
     """(lo, hi]: a frozen normal state x rises iff y / x exceeds a threshold in (lo, hi] set by x's position in its
     binade (hi at a power of two). Two-step: gain y > spacing(x) / 2; otherwise gain y - (1 - decay) x > it."""
     if not freezes(decay, u):
-        raise ValueError(f"1 - decay = {1 - Fraction(decay)} exceeds u/2 = {u / 2}: the state is not frozen")
+        raise DerivationError(f"1 - decay = {1 - Fraction(decay)} exceeds u/2 = {u / 2}: the state is not frozen")
     leak = 0 if Execution(execution) is Execution.TWO_STEP else 1 - Fraction(decay)
     return (leak + u / 2) / Fraction(gain), (leak + u) / Fraction(gain)
 
@@ -100,7 +101,8 @@ def ratchet_drift(x: float, variance: float, gain: float, grid: Format) -> float
 def ratchet_path(variances: Sequence[float], decay: float, gain: float, grid: Format) -> list[float]:
     """A frozen two-step state's path from zero under per-step gradient variances (MEAN_FIELD_RATCHET)."""
     if not freezes(decay, grid.unit_roundoff):
-        raise ValueError(f"1 - decay = {1 - decay} exceeds u/2 = {float(grid.unit_roundoff) / 2}: the state is not frozen")
+        raise DerivationError(f"1 - decay = {1 - decay} exceeds u/2 = {float(grid.unit_roundoff) / 2}: the state is "
+                              "not frozen")
     x, path = 0.0, []
     for variance in variances:
         x += ratchet_drift(x, variance, gain, grid)
@@ -181,7 +183,7 @@ def vanishes(eps, tiny: Fraction) -> bool:
 def _block(statistic: MomentStatistic | None) -> tuple[int, int]:
     """The one-square law's counts; block reductions round their squares and reduction before the EMA gain."""
     if statistic is not None and (statistic.mean or statistic.counts != (1, 1)):
-        raise ValueError("intermediate-rounding: the executed block flush law is not derived")
+        raise DerivationError("intermediate-rounding: the executed block flush law is not derived")
     return 1, 1
 
 
@@ -190,7 +192,8 @@ def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: Momen
     Blocks and eps inside v are refused: the single-round undamped chi-square law does not model their execution."""
     read, over = _block(statistic)
     if statistic is not None and statistic.damped:
-        raise ValueError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not derived")
+        raise DerivationError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not "
+                              "derived")
     return float(special.gammainc(read / 2, over * (flush_gradient(gain, tiny) / gradient_rms) ** 2 / 2))   # chi2 CDF
 
 

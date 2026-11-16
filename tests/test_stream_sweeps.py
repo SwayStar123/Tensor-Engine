@@ -13,6 +13,7 @@ import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
                                    same_on_axes, swept, sweeping, witness)
 from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
@@ -187,7 +188,7 @@ READS = {
 def _raises(f) -> bool:
     try:
         f()
-    except ValueError:
+    except DerivationError:
         return True
     return False
 

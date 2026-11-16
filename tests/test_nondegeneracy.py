@@ -4,6 +4,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import mono_max
@@ -370,7 +371,7 @@ def test_activation_zero_facts_come_from_the_executed_table():
     facts = {fn: at_zero(fn) for fn in ("identity", "relu", "tanh", "gelu", "silu", "sigmoid")}
     assert facts == {"identity": (True, False), "relu": (True, True), "tanh": (True, False),
                      "gelu": (True, False), "silu": (True, False), "sigmoid": (False, False)}
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(DerivationError):
         at_zero("cos")
 
 

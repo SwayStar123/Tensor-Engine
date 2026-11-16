@@ -252,9 +252,9 @@ ATTEND_CLAIMS_SPREAD = Claim(
     conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("`deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
              "every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, "
-             "assumptions.SPREAD_ATTENTION in pointwise form discharging p2; not `attn_plain`'s Gaussian W_q, W_k "
-             "without qk-norm over a random embedding, nor the overlap branch (its token-Gram condition, a hypothesis here "
-             "as rho is in `attend_claims_real`, fails at the values' common part when lambda P is comparable)"),
+             "assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE in pointwise form discharging p2; not `attn_plain`'s Gaussian "
+             "W_q, W_k without qk-norm over a random embedding, nor the overlap branch (its token-Gram condition, a "
+             "hypothesis here as rho is in `attend_claims_real`, fails at the values' common part when lambda P is comparable)"),
     statement=(_SEMANTICS + " As `attend_claims_real` (one query row, `Rules.Bundles.AttendData`, T keys of order "
                "N^keys, d >= 1), with primitive hypotheses in place of fields of `AttendReal` (built by "
                "`Rules.Bundles.AttendReal.ofSpreadLinear`): P the executed causal softmax row at a query q of "

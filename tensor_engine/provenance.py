@@ -48,13 +48,13 @@ from collections.abc import Mapping
 from fractions import Fraction
 from itertools import product
 
-from . import lineage, rule_memo
-from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
+from . import exponents, fixpoint, lineage, rule_memo
+from .assumptions import NESTED_SHARE, BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
-from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, is_mono, mono_max
+from .errors import DerivationError, ScaleTooComplex, SearchExhausted
+from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
-from .graph import DENSE, Graph, Param, Tensor, along_scale
+from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -177,10 +177,10 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
-    random matrix (`Primitive.law`), or a sum over a growing dim read independent (a `Contraction` of the output: its
-    CLT fluctuation, whose parity is the deterministic limit's). The data's flips are not read (`mean_sources`)."""
-    records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
-    return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
+    random matrix (`Primitive.law`), or a sum over growing dims read CLT along one (a `Contraction` of the output: terms
+    sharing a nonzero mean would make every dim coherent). The data's flips are not read (`mean_sources`)."""
+    records = [c.clt for c in out.contractions if c.op == name and c.of_output]
+    return (out.law.get(name) == "gaussian" or bool(records) and all(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
@@ -200,16 +200,62 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
 
 
-def copies_along(operands, dims, out) -> frozenset:
-    """The sources every operand that reads them reads only as copies along one of feature ``dims``
-    (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
-    renames them."""
-    reads = [out.lineage[t.name] for t in operands]
-    copied = [frozenset().union(*(lineage.copied_along(read, t.dims.index(d)) for d in dims))
-              for t, read in zip(operands, reads)]
-    names = frozenset(name for name in frozenset().union(*copied)
-                      if all(name in c or name not in read for c, read in zip(copied, reads)))
-    return names | {APART + name for name in names}
+def repeated_dims(read: dict, t: Tensor, dims) -> dict[Dim, list[str]]:
+    """Per dim of ``dims`` (a sum's summed dims of ``t``), the sources ``read`` (``t``'s lineage, or one laid out as
+    ``t``) reads one entry of at two coordinates differing along it, whatever their other summed coordinates
+    (`lineage.repeated_along`)."""
+    axes = tuple(t.dims.index(d) for d in dims)
+    return {d: lineage.repeated_along(read, axis, d.base_size, axes) for d, axis in zip(dims, axes)}
+
+
+def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tuple[Dim, ...], dict, frozenset,
+                                                                             tuple[Dim, ...]]:
+    """Per summed dim of a sum of the ``operands``' products (``axes``: each dim's axis in the one layout of their
+    ``lineages``), whether it is read coherent: CLT only where the product (``parities``: the operands' `summed_parity`,
+    the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two terms differing
+    along the dim read one entry of. Dropped along a dim: the sources read one entry of at two such terms
+    (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they add
+    at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
+    Gaussian product reads its input only through its Gram); every key of an operand whose lineage reads such a shared
+    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns the
+    coherent dims, the shared sources per dim, the unread ones, and the dims read CLT only through a dilution
+    (`DILUTED_READS`)."""
+    read = lineage.merged(lineages)
+
+    def name(key):          # an `apart` key the lineage does not rename reads the source's entries
+        k = key.removesuffix(OWN)
+        return k if k in read else k.removeprefix(APART)
+    unread = frozenset(name(k) for p in parities for k in p if name(k) not in read)
+    silent = []
+    for t, read_t in zip(operands, lineages):
+        keys = {key.removesuffix(OWN) for key in out.parity[t.name]}
+        silent.append({k for k in read_t if k.removeprefix(APART) not in keys} - out.inputs)
+    free = tuple(axes.values())
+
+    def shared_along(terms, factors, d, axis):
+        """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
+        shared = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
+        dropped = shared | unread
+        kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
+                for p, quiet in zip(factors, silent)]
+        return shared, not odd_product(*kept)
+    extent = sum(d.size.get("width") for d in axes)
+    terms = lineage.undiluted(read, extent)
+
+    def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
+        kept = lineage.undiluted(read_t, extent)
+        partly = {n for n, pieces in kept.items() if pieces != read_t[n]}
+        held = {k: v for k, v in p.items() if name(k) in kept or name(k) not in read_t}
+        return {**held, **{k: 0 for n in partly for k in (n, n + OWN)}}
+    factors = parities if terms == read else [factored(p, read_t) for p, read_t in zip(parities, lineages)]
+    coherent, shared, diluted = [], {}, []
+    for d, axis in axes.items():
+        shared[d], along = shared_along(terms, factors, d, axis)
+        if along:
+            coherent.append(d)
+        elif terms != read and shared_along(read, parities, d, axis)[1]:
+            diluted.append(d)
+    return tuple(coherent), shared, unread, tuple(diluted)
 
 
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
@@ -244,23 +290,34 @@ def kind_of(p: Param) -> str:
 
 @dataclass
 class Contraction:
-    """A sum over a growing dim at init: a linear use summing over its growing side, or a contract."""
+    """A sum over growing dims at init (a linear use summing over its growing side, a contract, a feature reduction, a
+    mix), its verdict per summed dim: coherent (LLN, size n) or CLT (size sqrt(n)). A dim is read CLT only where any
+    two terms whose coordinates differ along it (whatever their other summed coordinates) are uncorrelated, and terms
+    sharing a nonzero mean make every dim coherent: Var(sum) <= s^2 prod_coherent n^2 prod_CLT n."""
     op: str                  # output tensor name
     kind: str                # the op kind ("linear", "contract")
-    coherent: bool           # E[...] can be nonzero (LLN); False: exactly zero (CLT fluctuation)
-    engine: bool             # what the engine's forward rule assumes by default: since round 2 the derived value
-                             # (Assumptions.init_coherent defaults to this analysis), or contract(a, a)
+    over: tuple[Dim, ...]    # the growing dims it sums over
+    coherent: tuple[Dim, ...]   # those read coherent (the others CLT): a nonempty one makes E[...] possibly nonzero
+    engine: tuple[Dim, ...]  # those the engine's forward rule reads coherent: the derived ones by default
+                             # (Assumptions.init_coherent), or every one of contract(a, a)
     reason: str
     self_contraction: bool = False   # contract(a, a): the engine reads its diagonal whatever init_coherent says
     lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
+    diluted: tuple[Dim, ...] = ()    # dims read CLT only through a diluted read (`product_coherence`, `DILUTED_READS`)
+
+    @property
+    def clt(self) -> tuple[Dim, ...]:
+        """The summed dims read CLT."""
+        return tuple(d for d in self.over if d not in self.coherent)
 
     def __str__(self) -> str:
-        tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
-        eng = "coherent" if self.engine else "independent"
-        flag = "" if self.coherent == self.engine else "   <-- engine assumes " + eng
-        return f"{self.op:14s} {self.kind:8s} {tag:18s} {self.reason}{flag}"
+        def verdict(coherent):
+            return ("coherent (LLN)" if not set(self.over) - set(coherent) else "independent (CLT)" if not coherent
+                    else "coherent along " + ", ".join(d.name for d in coherent) + ", else CLT")
+        flag = "" if set(self.coherent) == set(self.engine) else "   <-- engine assumes " + verdict(self.engine)
+        return f"{self.op:14s} {self.kind:8s} {verdict(self.coherent):18s} {self.reason}{flag}"
 
 
 @dataclass
@@ -277,8 +334,8 @@ class InitProvenance:
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     fixed: frozenset = frozenset()                                   # parameters of no growing dim (fixed-size draws)
-    deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
-                                            # adding none (random biases and dropout masks are no lineage source)
+    deterministic: frozenset = frozenset()  # tensors fixed at init: zero, or of such by an op adding no lineage
+                                            # source and reading no random parameter (dropout masks are not read)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
@@ -462,7 +519,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
            zeros: frozenset) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name). The data parity
     runs the same `init_parity` rules on a shadow sweep sharing the rest of the state (its verdicts are dropped)."""
-    from .primitives import of
+    from .primitives import differs_at_init, of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
@@ -487,13 +544,39 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
         law = of(op).law(op, [out.law.get(t.name) for t in op.inputs], sweep)
         if law is not None and layers_parity is None:          # a stream also holds its other layers' writes
             out.law[op.output.name] = law
-        lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
-                                              layers_lineage])
-        if (not layers_lineage and all(t.name in deterministic for t in op.inputs)
+        lin[op.output.name] = lineage.merged([of(op).lineage(op, summed_reads(op, [lin[t.name] for t in op.inputs]),
+                                                             sweep), layers_lineage])
+        # ``zero`` also holds derive's init overrides, which `differs_at_init` (graph-level zero_init only) misses
+        random_param = op.param is not None and op.param.name not in zero and differs_at_init(op)
+        if (not layers_lineage and not random_param and all(t.name in deterministic for t in op.inputs)
                 and not of(op).lineage(op, [{} for _ in op.inputs], sweep)):
             deterministic.add(op.output.name)
     out.deterministic = frozenset(deterministic)
     return out
+
+
+def summed_reads(op, ins: list[dict]) -> list[dict]:
+    """``ins`` (``op``'s inputs' lineages) as its output reads them where it sums over growing dims into no growing dim:
+    the sources an input holding every such summed axis reads at distinct entries along them (`lineage.repeated_along`,
+    its inputs of one layout together) are read only through that fixed number of sums (`lineage.diluted`)."""
+    from . import rules
+    from .primitives import of
+    from .primitives.base import Sums
+    if of(op).sums is Sums.NONE:            # no sum (its axis links may not even be derivable: a reshape's layout)
+        return ins
+    links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
+    if not links or grows(op.output.dims):
+        return ins
+    extent = sum(rules.slot_dim(op, ends[0]).size.get("width") for ends in links)
+    held = {i: tuple(next((end[2] for end in ends if end[:2] == ("in", i)), None) for ends in links)
+            for i in range(len(ins))}
+    summing = {i: (op.inputs[i].dims, axes) for i, axes in held.items() if None not in axes}
+    repeated = set()
+    for dims, axes in set(summing.values()):
+        read = lineage.merged(ins[i] for i, layout in summing.items() if layout == (dims, axes))
+        repeated.update(name for axis in axes
+                        for name in lineage.repeated_along(read, axis, dims[axis].base_size, axes))
+    return [lineage.diluted(l, l.keys() - repeated, extent) if i in summing else l for i, l in enumerate(ins)]
 
 
 def _symmetric(t: Tensor) -> bool:
@@ -597,9 +680,23 @@ def apart(a: Tensor, b: Tensor, pb: dict, out: InitProvenance) -> dict:
     at each coordinate, flipping the entries of it that ``a`` reads is an init symmetry that fixes ``b`` (the rows of a
     packed projection), so a moment of the two is odd where ``a`` or ``b`` is odd in that source. A pretrained
     weight's rows are not independent: it is never renamed."""
-    la, lb = out.lineage[a.name], out.lineage[b.name]
-    distinct = (la.keys() & lb.keys()) - set(met_sources(a, b, la, lb)) - out.pretrained
+    distinct = _apart_sources(a, b, out)
     return {(APART + k if k.removesuffix(OWN) in distinct else k): v for k, v in pb.items()}
+
+
+def _apart_sources(a: Tensor, b: Tensor, out: InitProvenance) -> set[str]:
+    """The random sources ``a`` and ``b`` both read but never at one coordinate (`apart`)."""
+    la, lb = out.lineage[a.name], out.lineage[b.name]
+    return (la.keys() & lb.keys()) - set(met_sources(a, b, la, lb)) - out.pretrained
+
+
+def apart_read(a: Tensor, b: Tensor, out: InitProvenance) -> dict:
+    """``b``'s lineage with the sources `apart` renames in its parity renamed alike where ``a`` and ``b`` read disjoint
+    entries of them (`lineage.read_overlap`): a flip of the entries one reads then never touches the other's."""
+    la, lb = out.lineage[a.name], out.lineage[b.name]
+    disjoint = {k for k in _apart_sources(a, b, out)
+                if not any(lineage.read_overlap(p, q) for p in la[k] for q in lb[k])}
+    return {APART + k if k in disjoint else k: pieces for k, pieces in lb.items()}
 
 
 NONCANCELLING = Stated(
@@ -628,6 +725,13 @@ COHERENT_AVERAGE = Stated(
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
     consequence=("weighted_sum_coherent",))
 
+
+DILUTED_READS = Stated(
+    "diluted reads do not saturate",
+    "contractions read CLT along dims whose terms meet only through a source one operand reads through a fixed number "
+    "of sums over n growing terms (`lineage.diluted`): one source entry moves those sums by O(n^-1/2) relative, and "
+    "every function of them on the way to the product likewise only where those functions neither saturate nor cancel "
+    "(a relative derivative O(1)); not derived from the graph")
 
 GIVEN_INPUT = Stated(
     "operands read given their shared input",
@@ -701,7 +805,11 @@ class Correlated:
         return f"{self}: its {what} has no rule for correlated operands"
 
     def reject(self, what: str):
-        raise NotImplementedError(self.refusal(what))
+        raise DerivationError(self.refusal(what))
+
+
+def _dim_names(dims) -> str:
+    return ", ".join(d.name for d in dims)
 
 
 def _names(sources) -> str:
@@ -732,7 +840,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     found, stated, given, rotated, gram = [], [], [], [], []
     for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
-        coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
+        coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
+                    for i in c.operands}
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
@@ -833,8 +942,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if repeated:
                 record(f"reads the entries of {t.name} over its stream's layers as independent at init, but every "
                        f"layer writes {_names(repeated)}", repeated)
-    found += [Correlated(c.op, c.kind, f"reads its sum as a CLT sum, but it is coherent at init ({c.reason})",
-                         derived=True) for c in prov.contractions if c.coherent]
+    found += [Correlated(c.op, c.kind, ("reads its sum as a CLT sum, but it is coherent at init" if not c.clt else
+                                        f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
+                                        f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)
+              for c in prov.contractions if c.coherent]
     if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
@@ -876,17 +987,19 @@ def stated_for(stated: Stated, labels) -> Stated:
     return replace(stated, statement=f"{', '.join(dict.fromkeys(labels))}: {stated.statement}")
 
 
-def coherence_disagreements(graph: Graph, init_coherent: tuple[Tensor, ...] | None = None) -> list[Contraction]:
-    """Growing contractions whose derived init coherence differs from the engine's tensor override."""
+def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = None
+                             ) -> list[Contraction]:
+    """Growing contractions whose derived init coherence differs from the engine's per-dim override."""
     from .assumptions import Assumptions
-    from .rules import init_coherent as selected_coherence
+    from .rules import coherent_dims
 
     assumptions = Assumptions(init_coherent=init_coherent)
     out = []
     for c in init_coherence(graph):
-        op = graph.tensors[c.op].producer
-        engine = c.engine if init_coherent is None else selected_coherence(op, assumptions) or c.self_contraction
-        if c.coherent != engine:
+        named = coherent_dims(graph.tensors[c.op].producer, assumptions)
+        engine = c.engine if init_coherent is None else c.over if c.self_contraction else tuple(
+            d for d in c.over if d.name in named)
+        if set(c.coherent) != set(engine):
             out.append(replace(c, engine=engine))
     return out
 
@@ -1177,17 +1290,25 @@ class BuiltPart:
     change: Mono | None      # the input's change per step (None: it does not change)
     built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
     settled: bool = True     # the evaluations it was read off reached their fixed points
-    capped: str | None = None   # why its own evaluation outgrew the scale cap (`built` is then the change: the bound)
+    capped: str | None = None   # why its own evaluation is past a tractability bound (`built` is then the change)
+    bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point
+    truncated: tuple[str, ...] = ()     # the ratios (an update's built part, the share) read above their value
+    # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
+    # (no built part, or no change)
+    share: Scale | None = field(init=False)
+    # the evaluated built part where it is not at most the change on every ray (the share's clip at 1 then acts)
+    exceeds: Scale | None = field(init=False, default=None)
 
-    @property
-    def share(self) -> Mono | None:
-        """The built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part),
-        None (no built part, or no change)."""
+    def __post_init__(self):
+        notes = []
         if self.change is None or self.built is None:
-            return None
-        if self.capped is not None:     # the bound, unsubtracted: negating an envelope change can outgrow the cap
-            return ONE
-        return (self.built - self.change).min(ONE)
+            self.share = None
+        elif self.capped is not None:   # the bound, unsubtracted: negating an envelope change can outgrow the cap
+            self.share = ONE
+        else:
+            self.share = _relative(self.built, self.change, notes)
+            self.exceeds = None if self.built.le(self.change) else self.built
+        self.truncated = tuple(dict.fromkeys((*self.truncated, *notes)))
 
     def __str__(self) -> str:
         share = "none" if self.share is None else str(self.share)
@@ -1268,38 +1389,64 @@ def _size(channels: dict) -> Mono | None:
     return mono_max(v for v in channels.values() if v is not None)
 
 
+# the normal-form search steps (`exponents.search_budget`) one built sweep may take, past which it is refused as one
+# past the scale cap is: a tractability bound, not derived, that like `exponents.MAX_MONOMIALS` decides which uses are
+# derived and which read coarser or capped (so DeepSeek-V4.1's rules depend on it; sizes: findings 2026-11-16). A
+# replayed or cached search charges its steps, so the outcome is the computation's alone.
+BUILT_SEARCH_STEPS = 1_000_000
+
+
+# (graph, the assumptions a built sweep reads but the shares) -> use -> (the largest ratio budget to try, the refusal
+# above it; 0: none fits), kept through a `built_ceilings` block: a built evaluation refused at a finer budget is not
+# run there again (each refusal costs up to `BUILT_SEARCH_STEPS` steps) while the shares and the scales solved at them
+# iterate (`_derive`'s cheap, final and held steps too): deliberately not keyed by those, so its later reads depend on
+# the path, as a capped pin's do (keyed by them, DeepSeek-V4.1 / Adam retries every refusal per iterate: past 50 min)
+_CEILINGS: ContextVar[dict | None] = ContextVar("built_ceilings", default=None)
+
+
+@contextmanager
+def built_ceilings():
+    """`built_parts` inside keeps each use's refused ratio budgets (`_CEILINGS`), unless an enclosing block does."""
+    if _CEILINGS.get() is not None:
+        yield
+        return
+    token = _CEILINGS.set({})
+    try:
+        yield
+    finally:
+        _CEILINGS.reset(token)
+
+
 def built_parts(d) -> list[BuiltPart]:
     """The built part of every contraction's input change, for the parameterization of a `solve.Derivation` ``d``.
 
-    A change of the input x of a use u of weight W is the sum of the changes the upstream updates cause. An update of a
-    parameter V is built from the gradient at V's output; the part of that gradient that came through u (u's own
-    backward, the INIT matrix W0^T applied to the gradient of u's output, then carried back to V's output: the grown
-    part of W is built from data and does not involve W0) depends on W0, so the change it causes does too (the Z-dot
-    term of W x, claims.NETSOR_YANG_ZDOT; the rest of the gradient came by other paths and does not). Optimizers that
-    act on a gradient by its direction (Adam, sign, Muon) and SGD alike respond to a part of a gradient in proportion
-    to its relative size, so the size of V's update that is built through u is V's update scaled by s_V = (u's part of
-    the gradient at V's output) - (the whole gradient there) (<= 0). The built part of x's change is the change of x
-    with every update scaled by its s_V (a source with no u-part dropped): the same change rules, re-evaluated, so
-    every primitive propagates it by its own delta rule (no primitive needs to know about it).
-
-    Uses of the same weight in the same orientation all send W^T-built gradients (every one of them builds a change
-    W acts on coherently), and a use in the opposite orientation builds one by its forward pass
-    (`_built_through_opposite_uses`). A built gradient reaching a fixed-size tensor stops there (`solve._backward`). Two
-    approximations, both in the direction of the old operator-norm reading: a built part that passes a pooling or an
-    inner product into a tensor that still grows (an attention score, a norm's RMS) keeps its size here (its dependence
-    on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
-    built part of a change built through another weight's transpose is counted for this one too."""
+    The change of the input x of a use u of weight W is re-evaluated with every upstream update V scaled by s_V, the
+    part of the gradient at V's output that came through u's backward (W0^T times the gradient of u's output) relative
+    to the whole (the Z-dot term of W x, claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of
+    a gradient in proportion to its relative size. Every primitive propagates it by its own delta rule. Same-orientation
+    uses of W all build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a
+    built gradient stops at a fixed-size tensor (`solve._backward`). Two approximations lean to the operator-norm
+    reading: a built part through a pooling or inner product into a growing tensor keeps its size, and a change built
+    through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
+    jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
+    `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
+    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     uses = contractions(graph)
     if not uses:
         return []
-    ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
+    ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
     settled = ctx.settled
-    swept = {}      # scaled scales -> the sweep's settledness, changes and logs (its other inputs are this call's)
+    # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
+    swept = {}
+    kept = _CEILINGS.get()
+    # (the starts read at their change: only the solve's rows and statements read them, no sweep)
+    unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
+    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -1319,34 +1466,126 @@ def built_parts(d) -> list[BuiltPart]:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
             through, _ = solve._backward(graph, acts, scales, ctx, seeds)
-            scaled = {}
-            for name, s in scales.items():
-                built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
-                                 if o.param is graph.params[name] and through[o.output] is not None
-                                 and grad[o.output] is not None)
-                scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-            key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
-            if key in swept and not regimes_active():   # (a replay would skip the regimes read inside `regimes_read`)
-                swept[key][2].replay()
-            else:
-                (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                    lambda: solve._sweep(graph, scaled, a, factors, like=ctx))
-                swept[key] = built_ctx.settled, built_change, logs
-            built_settled, built_change, _ = swept[key]
+
+            def scaled_updates(budget: int):
+                """(a key of the scales, (the scales, every trained update scaled by its built part of the gradient,
+                each ratio within ``budget`` monomials; the ratios' notes))."""
+                scaled, truncated = dict(scales), []
+                for name, s in scales.items():
+                    if s.mu is None:        # not trained: no update to scale
+                        continue
+                    built = mono_max(_relative(through[o.output], grad[o.output], truncated, budget)
+                                     for o in graph.ops if o.param is graph.params[name]
+                                     and through[o.output] is not None and grad[o.output] is not None)
+                    scaled[name] = replace(s, mu=None if built is None else s.mu + built)
+                return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
+
+            def built_sweep(key, scaled):
+                if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
+                    raise swept[key].with_traceback(None)
+                if key in swept and not regimes_active():   # (a replay would skip the regimes read in `regimes_read`)
+                    swept[key][3].replay()
+                else:
+                    try:
+                        with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
+                            (built_ctx, _, built_change, _), logs = rule_memo.recorded(
+                                lambda: solve._sweep(graph, scaled[0], a, factors, like=ctx, ceiling=streams))
+                    except (ScaleTooComplex, SearchExhausted) as error:
+                        swept[key] = error
+                        raise
+                    swept[key] = built_ctx.settled, built_change, tuple(raised), logs
+                return swept[key][:3], scaled[1]
+
+            start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
+            if start < 1:
+                raise refused.with_traceback(None)
+            try:
+                ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
+                    scaled_updates, built_sweep, unscaled, start, refused)
+            except (ScaleTooComplex, SearchExhausted) as error:
+                ceilings[use.output.name] = 0, error
+                raise
+            if refused is not None:
+                ceilings[use.output.name] = budget, refused
+                truncated.append(_coarsened_note(refused, budget))
             built = _size(built_change[x])
-            forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
-        except ScaleTooComplex as error:        # this use alone is read at the bound; the others keep their shares
+            forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
+        except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
             continue
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
-                               settled and ctx.settled and built_settled and forward_settled))
+                               settled and ctx.settled and built_settled and forward_settled,
+                               bounded=bounds + forward_bounds, truncated=tuple(truncated)))
     return parts
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool]:
-    """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation, and
-    whether that evaluation settled.
+def _coarsened(read, run, whole, start: int = exponents.MAX_MONOMIALS, refused: Exception | None = None):
+    """(``run(*read(budget))``, the first refusal or None, the budget) at the largest monomial budget from ``start``
+    (the scale cap, or below it after an earlier refusal) halved down to 1 at which ``run`` is not refused:
+    ``read(budget)`` returns (a key, a value), each value at least the exact one (`_relative`; not ordered by the
+    budget: its fold is greedy), so an upper bound where ``run`` is monotone. A key that outgrew the cap or its step
+    budget (`BUILT_SEARCH_STEPS`) is not run again, nor, after a refusal (or ``refused``: an earlier evaluation's,
+    above ``start``), the key ``whole`` (nothing read below the whole: no bound). The first refusal is raised where no
+    budget is left."""
+    budget, failed, error = start, set(), refused
+    while budget >= 1:
+        key = None
+        try:
+            key, value = read(budget)
+            if key not in failed and (error is None or key != whole):
+                return run(key, value), error, budget
+        except (ScaleTooComplex, SearchExhausted) as outgrown:
+            if key is not None:
+                failed.add(key)
+            error = error or outgrown
+        budget //= 2
+    raise error
+
+
+def _coarsened_note(error: Exception, budget: int) -> str:
+    return f"its evaluation is past a tractability bound ({error}): each ratio read within {budget} monomials"
+
+
+def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | None = None) -> Scale:
+    """``part`` relative to ``whole``, at most 1: min(1, min over whole's groups G of part / min G), exactly where that
+    fits the scale cap (``budget`` monomials, if given). Past it each group that does not fit is read at a monomial
+    below it (`solve._floor`, the group itself on every axis ray) or, where that does not fit either, dropped, the
+    groups leading ``whole`` on an axis first: lowering or dropping a group raises the min, so an upper bound (sound
+    where the sizes read off it are nondecreasing in it: a share's, and the built sweep's in each update's mu it
+    scales), exact on every axis ray a kept group leads ``whole`` on, noted in ``truncated``. (No canonical choice
+    exists: no budgeted rule is monotone in its operands.)"""
+    from . import solve
+    with exponents.budget(budget):
+        try:
+            return (part - whole).min(ONE)
+        except ScaleTooComplex as error:
+            why = error
+        groups = [g[0] if len(g) == 1 else Envelope((g,)) for g in _groups(whole)]
+        axes = sorted(part.axes | whole.axes)
+        leading = [g for g in groups if any(g.get(a) == whole.get(a) for a in axes)]
+        bound, kept, loosened = ONE, [], 0
+        for g in leading + [g for g in groups if g not in leading]:
+            for below in (g, solve._floor(g)):
+                try:
+                    bound = (part - below).min(bound)
+                except ScaleTooComplex:
+                    continue
+                kept.append(g)
+                break
+            loosened += below is not g
+    if loosened:
+        off = [a for a in axes if not any(g.get(a) == whole.get(a) for g in kept)]
+        with message():
+            truncated.append(f"a part relative to its whole {whole} ({why}) read at {bound}: {loosened} of the "
+                             f"whole's {len(groups)} parts lowered or dropped; exact on every axis ray"
+                             + (f" but {', '.join(off)}" if off else ""))
+    return bound
+
+
+def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
+    """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation,
+    whether that evaluation settled, and where it is an upper bound (`BuiltPart.bounded`).
 
     A use v of the same weight in the opposite orientation (W^T z where ``use`` applies W) rotates every change of its
     input by the transposed matrix, and what it outputs then meets W in ``use``: W W^T z is the coherent sum, however the
@@ -1369,50 +1608,89 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
         if size is not None:
             injected[v.output] = size
     if not injected:
-        return None, True
+        return None, True, ()
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
-    return _size(via_forward[use.inputs[0]]), swept.settled
+    with fixpoint.bounded() as raised:
+        swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
+    return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised)
 
 
-# how `derive_propagation` notes a built share it does not derive jointly: kept at its per-axis product (no checked
-# bound), or read as the whole change built (the operator-norm bound) where an axis does not settle either
-PER_AXIS_KEPT = "neither joint optimality nor joint stability is checked"
+# how a built share read at an upper bound is noted (`Checked.BOUNDED`): its streams' pre-fixed point
+# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), a built part evaluated above the change (clipped at
+# it), the shares' last iterate above the ones it implies (`solve._derived_propagation`), or the whole change built
+# where its evaluation does not settle or outgrows the scale cap
+BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
+RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
+CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
+# (`assumptions.NESTED_SHARE`: the premise of every share's certificate, a fixed point's too)
+PRE_FIXED_READ = f"read at shares at or above the ones they imply (an upper bound where {NESTED_SHARE})"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
+UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)
 
 
 def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
-    whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
-    point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
-    kept and noted in ``d.joint_optimality_unchecked`` (neither its joint optimality nor its joint stability checked;
-    the whole change built if an axis does not settle either). A use whose own evaluation outgrows the scale cap is
-    read as the whole change built, recorded in ``d.capped_shares`` (never per axis)."""
+    whole change built (0) for every use not listed. A share read at an upper bound (one note per cause, the reads of
+    `UPPER_BOUND_READS`) is sound but its maximality unchecked: a `Checked.BOUNDED` note in
+    ``d.joint_optimality_unchecked``, owned by `share_owners`. A use whose own evaluation outgrows the scale cap is read
+    as the whole change built and recorded in ``d.capped_shares`` (its note: `capped_share`, where it is pinned)."""
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
-    unsettled = [p.use for p in parts if p.change is not None and p.capped is None and not p.settled]
-    if unsettled:
-        from . import solve
-        axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
-        along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
-        for use in unsettled:
-            per_axis = {axis: along[axis].get(use) for axis in axes}
-            exact = all(q is None or q.settled and q.capped is None and q.share is not None for q in per_axis.values())
-            shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
-                                          for axis, q in per_axis.items()}) if exact else ONE
-            note = Verdict(Checked.KEPT, (solve._output_param(d.graph, use),),
-                           f"built share of {use}: its evaluation does not settle inside the cone; "
-                           + (f"the per-axis share {shares[use]} is kept, {PER_AXIS_KEPT}" if exact else
-                              f"nor on every axis: {WHOLE_CHANGE_READ}"))
+    d.built_changes = {p.use: p.change for p in parts}
+    for p in parts:
+        if p.change is None or p.capped is not None:
+            continue
+        if p.settled:
+            causes = ([f"its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): {BOUND_READ}"]
+                      * bool(p.bounded)
+                      + [f"a ratio outgrows the scale cap ({'; '.join(p.truncated)}): {RATIO_READ}"]
+                      * bool(p.truncated)
+                      + [f"its built part {p.exceeds} exceeds the change {p.change} on some ray: {CLIP_READ}"]
+                      * (p.exceeds is not None))
+        else:
+            shares[p.use] = ONE
+            causes = [f"its evaluation does not settle: {WHOLE_CHANGE_READ}"]
+        for why in causes:
+            note = Verdict(Checked.BOUNDED, share_owners(d.graph, p.use), f"built share of {p.use}: {why}")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))
 
 
+def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
+    """The coefficient owners whose rules may rest on ``use``'s built share (a sound superset): its weight, and every
+    parameter and free multiplier of the ops upstream or downstream of any use of that weight (upstream gradients
+    pass back through it, downstream tensors read changes its scales size)."""
+    from .solve import upstream_ops
+    weight = graph.tensors[use].producer.param.name
+    uses = [op for op in graph.ops if op.param is not None and op.param.name == weight]
+    consumers: dict[int, list] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(id(t), []).append(op)
+    found = {id(op): op for op in [*uses, *upstream_ops([t for op in uses for t in op.inputs])]}
+    todo = [op.output for op in uses]
+    while todo:
+        for op in consumers.get(id(todo.pop()), ()):
+            if id(op) not in found:
+                found[id(op)] = op
+                todo.append(op.output)
+    free = {id(o) for o in graph.free_scales}
+    return tuple(sorted({o.param.name for o in found.values() if o.param is not None}
+                        | {o.output.name for o in found.values() if id(o) in free}))
+
+
+def capped_share(graph: Graph, use: str, why: str) -> Verdict:
+    """The note of ``use``'s share pinned at the bound, its evaluation having outgrown the scale cap (``why``:
+    `solve._derived_propagation`)."""
+    return Verdict(Checked.BOUNDED, share_owners(graph, use),
+                   f"built share of {use}: its evaluation is past a tractability bound ({why}): {WHOLE_CHANGE_READ}")
+
+
 @dataclass(frozen=True)
 class _Along:
-    """A derivation's evaluated parameterization along one axis, as the axis "t" (`Graph.along`): what `built_parts`
+    """A derivation's evaluated parameterization along one ray, as the axis "t" (`Graph.along`): what `built_parts`
     and `solve._reach` read."""
     graph: Graph
     assumptions: object
@@ -1420,10 +1698,9 @@ class _Along:
     evaluated_factors: dict
 
 
-def along_axis(d, axis: str) -> _Along:
+def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
     from .rules import ParamScales
-    rates = {axis: Fraction(1)}
     graph = solve.along_graph(d.graph, rates)
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}

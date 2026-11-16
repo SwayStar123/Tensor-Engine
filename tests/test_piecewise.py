@@ -928,3 +928,29 @@ def test_the_crossed_init_conforms(optimizer):
     for axis in ("outer", "inner"):
         _gate(hourglass(), optimizer, axis, {"a": 32, "b": 32, "in": 8, "out": 8})
 
+
+def _crossing_pair(x: str, y: str, z: str):
+    """Two envelopes over the axes ``x``, ``y``, ``z`` whose sum takes a normal-form search."""
+    def m(**powers):
+        return Mono.from_dict({{"x": x, "y": y, "z": z}[a]: p for a, p in powers.items()})
+    return (mono_max([mono_min([m(x=1), m(y=2)]), mono_min([m(z=1), m(x=-1, y=3)])]),
+            mono_max([mono_min([m(y=1), m(z=2)]), mono_min([m(x=2), m(z=-1, y=1)])]))
+
+
+def test_a_search_budget_charges_a_cached_search_as_its_computation():
+    """`exponents.search_budget` counts a normal-form search's steps whether it is computed or read from a cache: a sum
+    is refused under a budget one step short of its computation's both fresh (on axes no other test uses) and cached,
+    and passes at it."""
+    from tensor_engine import exponents
+    from tensor_engine.errors import SearchExhausted
+    a, b = _crossing_pair("bx", "by", "bz")
+    start = exponents._steps()
+    expected = a + b
+    steps = exponents._steps() - start
+    assert steps > 0
+    fresh = _crossing_pair("cx", "cy", "cz")
+    for pair in (fresh, (a, b)):
+        with pytest.raises(SearchExhausted), exponents.search_budget(steps - 1):
+            pair[0] + pair[1]
+    with exponents.search_budget(steps):
+        assert a + b == expected
