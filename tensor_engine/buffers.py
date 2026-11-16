@@ -5,6 +5,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .errors import FrontendError
+
 
 @dataclass(frozen=True)
 class BufferFamily:
@@ -73,7 +75,7 @@ class AlibiSlopes(BufferFamily):
         if op.kind != "offset" or len(op.output.dims) != 1:
             raise ValueError("AlibiSlopes requires an offset of scores with one head axis")
         if ctx.runtime_size is None:
-            raise ValueError("AlibiSlopes needs the run's position extent")
+            raise FrontendError("AlibiSlopes needs the run's position extent")
         heads = ctx.size(op.output.dims[0])
         import torch
         slopes = 2.0 ** (-self.span * torch.arange(1, heads + 1, dtype=torch.float64) / heads)

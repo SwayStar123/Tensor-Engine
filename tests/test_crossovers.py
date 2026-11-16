@@ -11,6 +11,7 @@ import pytest
 from tensor_engine import crossover as crossover_module
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
@@ -107,6 +108,23 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
     assert identity.conservative and identity.kind == "identity"
     assert other == replace(identity, kind=kind, conservative=False)
     assert f"its terms are {kind}" in str(other)
+
+
+def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fixes():
+    """E M = 1 + n q exactly: the terms' constants (1, 1) are the claim's, generated into its Lean identity (another
+    value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term P k / N
+    falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
+    assert "= (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in ROUTED_EFFECTIVE_POSITIONS.lean()
+    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(2.0, 1.0)).lean()
+    with pytest.raises(KeyError, match=r"\{t0\}"):
+        replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
+    experts = Mono.of(experts=1)
+    reads = [(ROUTED_EFFECTIVE_POSITIONS, (("positions", Mono()), ("top", Mono()), ("members", experts)))]
+    counts = (BaseCount("positions", "uses", Mono(), 64, bound=True), BaseCount("top", "selected", Mono(), 2),
+              BaseCount("members", "members", experts, 8))
+    (c,) = crossovers("W", "delta", reads, counts)
+    assert (c.leading, c.dropped, c.constant, c.unit) == (0, -1, 1.0, ())
+    assert c.crossover == pytest.approx(16) and c.conservative and c.stated == ()
 
 
 def test_an_unknown_base_leaves_the_crossover_unknown():
@@ -325,7 +343,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     assert CYCLE_RATE in d.stated
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
-    along = provenance.along_axis(d, "width")
+    along = provenance.along_ray(d, {"width": 1})
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
     assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
     base, _ = solve._probed_rows(along, None)
@@ -358,7 +376,7 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
 def _run_copy_deviations(derive, **options):
     """The mHC stream's (``derive``'s) copy deviations (`copies.deviations` with ``options``) on a fresh context; the
     context."""
-    along = provenance.along_axis(derive(), "width")
+    along = provenance.along_ray(derive(), {"width": 1})
     graph, scales = along.graph, along.scales
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
@@ -483,7 +501,7 @@ def test_coverage_edge_cases():
     assert _coverage(1, 1).max_ratio(TOLERANCE) == 1.0
     c = _coverage(8, 4)
     assert c.max_ratio(2.0) == math.inf and c.max_ratio() == c.crossover
-    with pytest.raises(ValueError, match="needs P >= 1"):
+    with pytest.raises(DerivationError, match="needs P >= 1"):
         coverage_max_ratio(replace(c, base=(BaseCount("covered", "P q", Mono.of(n=-1), 1),
                                             BaseCount("draws", "P", Mono(), Fraction(1, 2)))), TOLERANCE)
     with pytest.raises(ValueError, match="below crossover's terms are alternatives, an identity or a coverage"):
@@ -569,7 +587,7 @@ def test_a_coverage_ray_endpoint_is_rounded_conservatively(draws, covered, along
 
 def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():
     c = _coverage(8, 4, 0, Fraction(1, 2))
-    with pytest.raises(ValueError, match="P q shrinking"):
+    with pytest.raises(DerivationError, match="P q shrinking"):
         coverage_max_ratio(c, TOLERANCE)
 
 

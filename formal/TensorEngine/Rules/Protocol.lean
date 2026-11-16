@@ -86,8 +86,8 @@
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
-     vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
-     `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
+     vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name>mono|...`, the
+     size of the summed dims each is coherent along, `-` empty, `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
      (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
      (held_selection: `1` held, else `0`), rme (route_margin_exponent, a rational).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
@@ -186,13 +186,13 @@ def parseBroadcastMean (item : String) : Except String (String × Option Exp × 
   | [n, m, t] => do pure (n, ← parseOpt m, t == "1")
   | _ => throw s!"bad broadcast mean '{item}'"
 
-/-- `name>overlap` (`Assumptions.across_overlaps`: a mono). -/
-def parseOverlap (item : String) : Except String (String × Exp) := do
+/-- `name>mono` (`Assumptions.across_overlaps`' overlap, `init_coherent`'s coherent size). -/
+def parseNamed (what item : String) : Except String (String × Exp) := do
   match item.splitOn ">" with
   | [n, m] => match ← parseOpt m with
     | some e => pure (n, e)
-    | none => throw s!"bad across overlap '{item}'"
-  | _ => throw s!"bad across overlap '{item}'"
+    | none => throw s!"bad {what} '{item}'"
+  | _ => throw s!"bad {what} '{item}'"
 
 /-- `name>share` (a share is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
 def parseShare (item : String) : Except String (String × Option Exp) :=
@@ -206,11 +206,12 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let ur := str f "ur" "-"
   let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
   let ic := str f "ic" "_"
-  let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
+  let initCoherent ← if ic == "_" then pure none else if ic == "-" then pure (some [])
+    else some <$> (ic.splitOn "|").mapM (parseNamed "init coherent")
   let ca := str f "ca" "-"
   let coherentAverages := if ca == "-" then [] else ca.splitOn "|"
   let ao := str f "ao" "-"
-  let acrossOverlaps ← if ao == "-" then pure [] else (ao.splitOn "|").mapM parseOverlap
+  let acrossOverlaps ← if ao == "-" then pure [] else (ao.splitOn "|").mapM (parseNamed "across overlap")
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"

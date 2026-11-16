@@ -16,6 +16,7 @@ from fractions import Fraction
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
 from ..claims import STOCHASTIC_ROUNDING_VARIANCE
+from ..errors import DerivationError
 from ..exponents import Mono, Scale, is_mono
 from ..formats import Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
@@ -172,7 +173,7 @@ class RoundingNoise:
         (`expected_variance`: GAUSSIAN_ENTRIES, INDEPENDENT_STEP, ROUNDING_POSITION)."""
         known = self._known()
         if isinstance(known, Undetermined):
-            raise ValueError(f"{self.param}: {known}")
+            raise DerivationError(f"{self.param}: {known}")
         w, du = known[0].at(ratios), known[1].at(ratios) * lr_scale
         if law is not None:
             return expected_variance(self.format, w, du, law)

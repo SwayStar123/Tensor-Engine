@@ -203,9 +203,89 @@ def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
     h = Node(Series.of(w, 0, source("W")), (d,), (virtual,), "h")
     picked = tape.linear_map(h, lambda c: c[0], (), "picked")
     copies = tape.linear_map(picked, lambda c: c.expand(virtual), (e,), "copies", sums=(e,))
-    total = tape.reduce(copies, lambda c: c.sum(0), (), (e,), "total")
+    total = tape.reduce(copies, (0,), (), "total")
     torch.testing.assert_close(total.value.coef(1), w[0])
     assert tape.refusals == []
+
+
+def _drop_tape(virtual: int = 16):
+    """A tape over growing dims d, e of ``virtual`` particles and h = W x along (d, e), W a source along d."""
+    graph = Graph()
+    d, e = graph.dim("d", width=1), graph.dim("e", width=1)
+    tape = Tape(Layout(graph, {"d": 1, "e": 1}, virtual))
+    tape.layout.add_source("W", (d,))
+    value = torch.randn(virtual, virtual, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    return tape, d, e, Node(Series.of(value, 0, source("W")), (d, e), (virtual, virtual), "h")
+
+
+@pytest.mark.parametrize("fn", [lambda c: c.sum(0), lambda c: c[0] - c[1], lambda c: c[0] + 1e-20 * c[1],
+                                lambda c: c[0] + 1e-17 * c[5]], ids=["sum", "difference", "absorbed", "absorbed_far"])
+def test_a_map_dropping_a_growing_dim_without_selecting_a_coordinate_is_refused(fn):
+    """A `linear_map` drop is read as a coordinate selection (one shared draw); a sum or difference over the dropped
+    dim is not one, however small a coefficient, so it is refused, not read as the selected coordinate."""
+    tape, d, e, h = _drop_tape()
+    with pytest.raises(LimitRefusal, match="drops \\['d'\\] without selecting"):
+        tape.linear_map(h, fn, (e,), "dropped")
+
+
+@pytest.mark.parametrize("fn, axes", [(lambda c: c[3], "e"), (lambda c: c.flip(1)[5], "e"),
+                                      (lambda c: c[:, 2], "d"), (lambda c: c.flip(0)[:, 7], "d"),
+                                      (lambda c: c[::4, 3], "d"), (lambda c: torch.diagonal(c), "d")],
+                         ids=["first", "reversed", "second", "flipped", "strided", "diagonal"])
+def test_a_genuine_coordinate_selection_is_accepted(fn, axes):
+    tape, d, e, h = _drop_tape()
+    out = tape.linear_map(h, fn, ({"d": d, "e": e}[axes],), "selected")
+    torch.testing.assert_close(out.value.coef(0), fn(h.value.coef(0)))
+
+
+@pytest.mark.parametrize("fn, selects", [(torch.diagonal, True), (lambda c: c[:, 3], True),
+                                         (lambda c: c.sum(1), False)], ids=["diagonal", "column", "row_sum"])
+def test_a_map_dropping_one_copy_of_a_repeated_dim_must_select(fn, selects):
+    """(d, d) onto (d) drops a d though the name stays: it is checked as a drop (`_selects`), counted per copy."""
+    tape, d, e, h = _drop_tape()
+    square = Node(Series.of(h.value.coef(0), 0, source("W")), (d, d), h.shape, "square")
+    if selects:
+        torch.testing.assert_close(tape.linear_map(square, fn, (d,), "kept").value.coef(0), fn(h.value.coef(0)))
+    else:
+        with pytest.raises(LimitRefusal, match="drops \\['d'\\] without selecting"):
+            tape.linear_map(square, fn, (d,), "summed")
+
+
+def test_a_selection_dropping_both_growing_dims_is_accepted():
+    tape, d, e, h = _drop_tape()
+    out = tape.linear_map(h, lambda c: c[2, 9], (), "selected")
+    torch.testing.assert_close(out.value.coef(0), h.value.coef(0)[2, 9])
+
+
+@pytest.mark.parametrize("dims, axes, keepdim", [((1,), "j", False), ((1,), "", False), ((), "i", False),
+                                                  ((1, 1), "i", False), ((1, -1), "i", False), ((1,), "i", True)],
+                         ids=["keeps_the_summed", "drops_the_kept", "sums_nothing", "twice", "twice_negative",
+                              "keepdim_rank"])
+def test_a_reduce_onto_axes_that_are_not_its_kept_dims_raises(dims, axes, keepdim):
+    tape, i, j = _two_axes(8)
+    x = Node(Series.of(torch.ones(8, 8, dtype=torch.float64)), (i, j), (8, 8), "x")
+    with pytest.raises(ValueError, match="is not onto"):
+        tape.reduce(x, dims, tuple({"i": i, "j": j}[a] for a in axes), "total", keepdim)
+
+
+def test_a_reduce_sums_its_dims_and_derives_over_from_them():
+    """The tape builds the sum from its array dims, so ``over`` (its growing ones) cannot disagree with it: a fixed dim
+    is summed exactly, a growing one up to its true-sum factor, and a square's two copies of one dim are told apart by
+    position."""
+    graph = Graph()
+    i, j, f, one = (graph.dim("i", width=1), graph.dim("j", width=1), graph.dim("f", width=0),
+                    graph.dim("one", width=0))
+    tape = Tape(Layout(graph, {"i": 1, "j": 1, "f": 3, "one": 1}, 8))
+    value = torch.rand(8, 3, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    x = Node(Series.of(value), (i, f, j), (8, 3, 8), "x")
+    torch.testing.assert_close(tape.reduce(x, (1,), (i, j), "fixed").value.coef(0), value.sum(1))
+    for node, dims, axes, keepdim in ((x, (1, 2), (i, one, one), True), (Node(Series.of(value[:, 0]), (i, i), (8, 8),
+                                                                            "square"), (0,), (i,), False)):
+        total = tape.reduce(node, dims, axes, node.name, keepdim)
+        (term,) = total.value.terms.values()
+        expected = node.value.coef(0).sum(dims, keepdim=keepdim)
+        torch.testing.assert_close(term.coef / term.coef.flatten()[0], expected / expected.flatten()[0])
+        assert total.shape == expected.shape
 
 
 def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
@@ -1018,7 +1098,7 @@ def test_an_unrepresented_clt_at_order_zero_is_refused():
     x = Node(Series.of(torch.randn(64, dtype=torch.float64), -sum_power(1, zero_mean=True), source("E")), (i,), (64,),
              "x")
     x.set_noise(exact)
-    out = tape.reduce(x, lambda c: c.sum(0), (), (i,), "total")
+    out = tape.reduce(x, (0,), (), "total")
     assert out.refused and [r.split(":")[0] for r in tape.refusals] == ["total"]
 
 

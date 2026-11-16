@@ -5,7 +5,7 @@ import torch
 from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
 from tensor_engine.calculus import Momentum, Orthogonal, executed_transforms, transform_rule_data
 from tensor_engine.dual import DUAL, Dual
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
@@ -98,7 +98,7 @@ def test_only_a_resolved_step_executes():
     """The descriptor's kind "auto" knows no norm, so it does not execute (a group built by name would otherwise guess);
     an explicit kind is checked against the parameter's derived one, whose fans and layout it takes."""
     assert not Dual().executable and "dual" not in [t.name for t in executed_transforms()]
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(UnsupportedMeasurementError):
         Dual().execute(torch.ones(2, 2), {}, 1, (0.9, 0.99), 1e-8)
     geometry = param_geometry(M.mlp())
     with pytest.raises(DerivationError, match="dual columns"):

@@ -11,7 +11,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import MOE_BASE, moe_block
@@ -203,7 +203,7 @@ def test_the_builder_refuses_a_dim_not_executed_last_or_growing_with_the_logits_
         if not refused:
             g.feature_softmax(logits, members, f"p_{members.name}")
             continue
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(DerivationError) as error:
             g.feature_softmax(logits, members, f"p_{members.name}")
         axis = next(axis for axis, _ in members.size.powers if source.size.get(axis))
         assert str(error.value) == f"feature_softmax p_{members.name}: " + JOINT.format(members, axis, source)

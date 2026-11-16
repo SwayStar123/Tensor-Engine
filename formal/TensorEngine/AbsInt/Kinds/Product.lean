@@ -6,6 +6,7 @@
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Product
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
@@ -28,17 +29,29 @@ theorem mul_rule_val (hk : op.kind = "mul") (hng : pretrainedShape p = false)
   subst hm
   simp
 
-/-- The rule's output exponent for `contract` on its coherent branch (same inputs or init-coherent:
-    claims.CONTRACT_SELF_DIAGONAL): the inputs' sum, the contracted size and the factor. -/
-theorem contract_rule_val (hk : op.kind = "contract") (hng : pretrainedShape p = false)
-    (hb : op.sameInputs = true ∨ initCoherent op ctx.assumptions = true) {o k : Exp} (ho : op.over = some o)
-    (hf : ctx.factor = some k) (h : (forwardNode op inputs p ctx).rule [x, y] = some e) :
+/-- An independent sum over no growing count (the CLT part of a contraction coherent along every contracted dim):
+    the one term 0. -/
+theorem sumGains_sub_self (o : Exp) : sumGains (o.sub o) "independent" = pure [Exp.one] := by
+  rw [show o.sub o = Exp.one by simp [Exp.sub, Exp.combine, Exp.build, Exp.one]]
+  exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+
+/-- The rule's output exponent for `contract` on its coherent branch (same inputs, or init-coherent along every
+    contracted dim: claims.CONTRACT_SELF_DIAGONAL): the inputs' sum, the contracted size and the factor. -/
+theorem contract_rule_val (hk : op.kind = "contract") (hng : pretrainedShape p = false) {o k : Exp}
+    (hb : op.sameInputs = true ∨ initCoherent op ctx.assumptions = true ∧ coherentSizeOf op ctx.assumptions = o)
+    (ho : op.over = some o) (hf : ctx.factor = some k) (h : (forwardNode op inputs p ctx).rule [x, y] = some e) :
     val A r e = val A r x + val A r y + val A r o + val A r k := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  cases hs : op.sameInputs <;> cases hi : initCoherent op ctx.assumptions <;>
-    simp_all [forwardPrim, nth, need, Claim.exponent, Claim.termValue, Claims.CONTRACT_SELF_DIAGONAL]
-  all_goals
+  cases hs : op.sameInputs
+  · obtain ⟨hi, hc⟩ := hb.resolve_left (by simp [hs])
+    simp_all [forwardPrim, nth, need, oneTerm, Claim.exponent, Claim.termValue, Claims.CONTRACT_SELF_DIAGONAL,
+      sumGains_sub_self]
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
+    simp only [maxList, List.foldl_nil, Option.some.injEq] at hm
+    subst hm
+    simp
+  · simp_all [forwardPrim, nth, need, Claim.exponent, Claim.termValue, Claims.CONTRACT_SELF_DIAGONAL]
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, List.foldl_nil, Option.some.injEq] at hm
     subst hm

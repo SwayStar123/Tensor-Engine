@@ -13,6 +13,7 @@ from scipy.integrate import quad
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
+from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
 # set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
@@ -31,8 +32,8 @@ def _gaussian(fn: str):
     """The registry activation ``fn`` (a family member's key: `activations.key`) whose constants are read at a Gaussian
     input; a floored one (sqrt) has none: its input is floored, not Gaussian."""
     if REGISTRY[fn].floored:
-        raise ValueError(f"{fn}: no Gaussian-input constant: its input is floored at a positive constant "
-                         "(`Activation.floored`), not Gaussian")
+        raise DerivationError(f"{fn}: no Gaussian-input constant: its input is floored at a positive constant "
+                              "(`Activation.floored`), not Gaussian")
     return REGISTRY[fn]
 
 
@@ -164,12 +165,12 @@ def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[fl
     if r == 0:
         value = abs(float(f(np.zeros(1))[0]))
         if value == 0:
-            raise ValueError(f"{label}: the correlation is undefined at zero input RMS")
+            raise DerivationError(f"{label}: the correlation is undefined at zero input RMS")
         return value, 1.0
     if ms is None:
         ms = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=tuple(x / r for x in points))
     if ms == 0:
-        raise ValueError(f"{label}: the correlation is undefined: second moment zero")
+        raise DerivationError(f"{label}: the correlation is undefined: second moment zero")
     return math.sqrt(ms), _act_corr_value(label, f, r, rho, points, ms)
 
 
@@ -274,12 +275,12 @@ def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
     if r == 0:
         value = _gaussian(fn).derivative_at_zero
         if value == 0:
-            raise ValueError(f"act_corr_map is undefined for {fn} at zero input RMS")
+            raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS")
         return 1.0
     points = tuple(point + offset for point in _gaussian(fn).breakpoints for offset in (-h, 0.0, h))
     norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=tuple(point / r for point in points))
     if norm == 0:
-        raise ValueError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
+        raise DerivationError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
     return _act_corr_value(fn, g, r, rho, points, norm, "act_corr_map derivative")
 
 

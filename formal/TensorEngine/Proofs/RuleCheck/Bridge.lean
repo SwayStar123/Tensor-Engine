@@ -24,34 +24,6 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A self- or init-coherent contraction (claims.CONTRACT_SELF_DIAGONAL) when the operands are coherent by weight
-    reuse rather than being one tensor. -/
-theorem forward_contract_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "contract")
-    (o : Exp) (ho : op.over = some o) (x y k : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
-    (hcoh : initCoherent op ctx.assumptions = true) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp)
-    (s' : Effects) (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
-    (qz qx qy kk n : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
-    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * n N ^ 2 * qx N * qy N)) :
-    ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
-      = (CONTRACT_SELF_DIAGONAL.exponent [("a", x), ("b", y), ("size", o), ("factor", k)]).run s := by
-    simp [forwardPrim, hk, hcoh, ho, hf, nth, need, ctxFactor]
-  rw [heq] at h
-  let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else if nm = "b" then qy
-    else if nm = "size" then (fun N => n N ^ 2) else kk
-  refine exponent_sound_max hr _ (by simp [CONTRACT_SELF_DIAGONAL]) _ ts s s' h Q ?_ ?_ qz ?_
-  · simp only [CONTRACT_SELF_DIAGONAL, List.mem_singleton, forall_eq, List.forall_mem_cons, Q]
-    simp
-    exact ⟨h0.1, h0.2.1, fun N _ => sq_nonneg _, h0.2.2⟩
-  · simp only [CONTRACT_SELF_DIAGONAL, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
-    simp
-    exact ⟨hx, hy, upper_count hn, hkk⟩
-  · refine ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
-    congr 1
-    simp [claimSum, termProd, CONTRACT_SELF_DIAGONAL, Q]
-    ring
-
 /-- **Soundness of the primitive's forward rule from the per-op theorems**: every forward op whose hypotheses are
     supplied bounds its output by the max of `forwardPrim`'s terms (and, but for a concatenation, which may have no
     term, there is one). -/
@@ -181,11 +153,6 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
   | contractSelf hk hsame ho hf hkk hn h0 K hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
     obtain ⟨m, hm, hU⟩ := forward_contract_self_sound hr op hk hsame _ ho _ _ _ _ _ ctx hf {} ts eff hrun _ _ _ _ _
-      hx hy hkk hn h0 K hid
-    exact fin m hm hU
-  | contractCoherent hk hcoh ho hf hkk hn h0 K hid =>
-    cases hes with | cons hx hes => cases hes with | cons hy _ =>
-    obtain ⟨m, hm, hU⟩ := forward_contract_coherent_sound hr op hk _ ho _ _ _ _ _ ctx hcoh hf {} ts eff hrun _ _ _ _ _
       hx hy hkk hn h0 K hid
     exact fin m hm hU
   | softmax hk hkeys hn K hid =>

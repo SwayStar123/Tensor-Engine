@@ -26,7 +26,8 @@ structure Assumptions where
   gradientScale : String := "training"
   valueIndependence : String := "1"
   updateRanks : List (String × RankSetting) := []   -- per-parameter rank of a "flat" update (cap or exact)
-  initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
+  initCoherent : Option (List (String × Exp)) := none   -- per op coherent at init along some summed dims: its output
+                                                         -- name and those dims' size
   coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
   acrossOverlaps : List (String × Exp) := []   -- per average reading its score-value covariance: P^1/2's exponent
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
