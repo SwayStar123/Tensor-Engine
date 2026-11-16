@@ -295,13 +295,15 @@ class ParamResult:
 
 @dataclass(frozen=True)
 class Violation:
-    """A failed requirement of the ``quantity`` rule ("forward" or "delta") of the op producing ``tensor``, on the rays
-    where ``excess`` (the checked scale over its bound) grows; no bound is claimed past it. ``issue``: its text in
-    `Derivation.issues`."""
+    """A failed requirement of the ``quantity`` row ("forward" or "delta") of ``tensor`` (an op's output, or a stream
+    for its O(1) check), on the rays where ``excess`` (the checked scale over its bound) grows; no bound is claimed past
+    it. ``issue``: its text in `Derivation.issues`; ``rule``: the requirement is a rule's (`_EvalContext.rule`), else a
+    tensor's, stream's or noise channel's O(1) check."""
     tensor: str
     quantity: str
     issue: str
     excess: Mono
+    rule: bool = True
 
 
 @dataclass(frozen=True)
@@ -343,10 +345,14 @@ class Derivation(DesiderataReport):
     unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
     issues: list[str] = field(default_factory=list)       # violated checks after solving
-    # (quantity, name) -> the violations of forward and change rules (`_EvalContext.rule`) its exponent rests on
+    # (quantity, name) -> the violations of forward and change rules (`Violation.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
-    # too). The noise sweep's, gradient rules' and the other checks after the sweep (O(1) changes) reach `issues` only
+    # too)
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
+    # every failed requirement attributed to a row: the rules' and the O(1) checks'. Unattributed, in `issues` only:
+    # the unit-scale check (`_propagate`), primitives' `issues` and `issue` calls (rope's), `_across_issues`,
+    # `_buffer_issues` and gradient rules' checks
+    violations: tuple[Violation, ...] = ()
     # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`: a closure that
     # over-includes; `crossover_reach` keeps the rows each one moves, with its direction)
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
@@ -3647,8 +3653,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
     """Every rule ``d`` returns where several axes grow together and does not certify on the cone, stated with the
     coefficients it applies to (also by parameter or factor, for `parameterization.coefficient_premises`): its
     `Verdict`s (sampled coupled rules, per-axis products kept, inits held among them) and the other solved inits held
-    (`Derivation.held_inits`); and the crossed fans' inits held (`Checked.HELD`), stable but below their joint stable
-    bound, as `NotMaximal` issues (`_crossed_init_held`)."""
+    (`Derivation.held_inits`); and the crossed fans' inits held (`Checked.HELD`), as `NotMaximal` issues where below
+    their joint stable bound and failing no requirement they enter, else `NotDerived` (`_crossed_init_held`)."""
     notes: dict[Checked, dict[str, list[str]]] = {kind: {} for kind in (Checked.HELD, Checked.KEPT, Checked.SAMPLED)}
     for verdict in (*d.joint_optimality_unchecked, *d.coupled.values()):
         if verdict.kind in notes:
@@ -3671,7 +3677,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                 lambda name: joint_rule(kind, reasons({name: notes[kind][name]})), notes[kind])
 
     crossed = _crossed_fans(graph)
-    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}))
+    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}),
+                                 _entered_violations(graph, d, name))
               for name, why in sorted(notes[Checked.HELD].items()) if name in crossed]
     for name, why in notes[Checked.HELD].items():       # a held init is a per-axis product too
         notes[Checked.KEPT].setdefault(name, []).extend(why)
@@ -3695,26 +3702,41 @@ def _held_inits(names) -> Stated:
                   "multipliers are solved at those inits)")
 
 
-def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma: Mono | Envelope,
-                       why: str) -> NotMaximal | NotDerived:
+def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma: Mono | Envelope, why: str,
+                       failing: list[Violation]) -> NotMaximal | NotDerived:
     """A crossed fan's init held at the product of its per-axis rules: each axis's exponent is at most the per-axis
     minimum of its uses' stable bounds on the stored init, min(fan_in^-1/2, fan_out^1/2 / fan_in) over the use's
     multiplier (its fixed ``factor`` or derived one in ``factors``), and a sum of per-axis minima is at most the minimum
-    of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on different axes
-    together: by at most their gap, the other rows of the joint solve not being read. Not derived where the held init
-    is not below that bound."""
+    of the sums, so the product is below that joint bound. Its other rows are not read here: the derivation's exact
+    evaluation at its returned rules checks them on every ray, and ``failing`` are the failed ones it enters
+    (`_entered_violations`). Not derived where the held init exceeds its bound or ``failing`` is not empty."""
     bounds = [(-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) - _use_factor(op, factors) for op in graph.ops
               if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral"]
     assert bounds, f"{name} is a crossed fan with no spectral use"
     bound = mono_min(bounds)
+    held = f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why})"
     if not sigma.le(bound):
-        return NotDerived(f"coefficients not derived: {name}'s init is held at {sigma}, the product of its per-axis "
-                          f"rules ({why}), which exceeds the largest stable init of its uses {bound} on some ray", (name,))
-    return NotMaximal(f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why}): below the largest "
-                      f"init its uses' fans keep stable, {bound} (`solve._crossed_fans`), by at most {bound - sigma} on "
-                      "the rays where its fans grow on different axes together; another binding row can hold its joint "
-                      "maximal init lower, which is not derived", (name,),
+        return NotDerived(f"coefficients not derived: {held}, which exceeds the largest stable init of its uses {bound} "
+                          "on some ray", (name,))
+    if failing:
+        return NotDerived(f"coefficients not derived: {held}; the returned rules fail requirements it enters: "
+                          + "; ".join(v.issue for v in failing), (name,))
+    return NotMaximal(f"{held}: below the largest init its uses' fans keep stable, {bound} (`solve._crossed_fans`), by "
+                      f"at most {bound - sigma} on the rays where its fans grow on different axes together; another "
+                      "binding row can hold its joint maximal init lower, which is not derived", (name,),
                       f"uses of {name} whose fans grow on the same axes, or an init solved on the joint rays")
+
+
+def _entered_violations(graph: Graph, d: Derivation, name: str) -> list[Violation]:
+    """The failed requirements at ``d``'s returned rules (`Derivation.violations`) on rows that read ``name``'s init:
+    its uses' forward and change rows and every row `rests_on` closes over them."""
+    uses = {op.output.name for op in graph.ops if op.param is not None and op.param.name == name}
+    reads = set(rests_on(graph, {(quantity, out): (name,) for out in uses for quantity in ("forward", "delta")},
+                         d.assumptions))
+    # a stream's O(1) change check is on the stream's name; `rests_on` keys its members
+    reads |= {("delta", graph.stream_of(op.output).name) for op in graph.ops
+              if _in_stream(op) and ("delta", op.output.name) in reads}
+    return [v for v in d.violations if (v.quantity, v.tensor) in reads]
 
 
 def _use_factor(op: Op, factors: dict[str, Mono]) -> Mono:
@@ -3933,7 +3955,7 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.ray_binding = []      # the joint solutions are discarded
         return
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
-                 "gradient_uses", "noise", "issues", "unsound", "crossovers", "scales", "evaluated_factors"):
+                 "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
@@ -5323,7 +5345,7 @@ class _EvalContext(_Channels):
             self.numeric_records = like.numeric_records
             self.numeric_scales = like.numeric_scales
         self.issues: list[str] = []
-        self.violations: list[Violation] = []      # failed requirements of the rules `_propagate` runs (`rule`)
+        self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
@@ -5336,14 +5358,15 @@ class _EvalContext(_Channels):
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
 
-    def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
+    def require_le(self, expr: Mono, bound: Mono, why: str, at: tuple[str, str] | None = None) -> None:
+        """``at``: the (tensor, quantity) row a check outside a rule (`reading`) is on."""
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
             self.issues.append(issue)
-            if self.reading is not None:
-                self.violations.append(Violation(*self.reading, issue, expr - bound))
+            if (row := self.reading or at) is not None:
+                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -5984,12 +6007,12 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             continue
         for channel, value in change[t].items():
             if value is not None:
-                ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
+                ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})", (t.name, "delta"))
     noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
     for name, by_channel in streams.items():
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
-                ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
+                ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step", (name, "delta"))
     own_fractions, own_issues = _own_fractions(graph, fwd, scales, ctx)
 
     def mean_scale(op, buffers_differ=False):
@@ -6055,7 +6078,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
-                   issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
+                   issues=ctx.issues, violations=tuple(ctx.violations),
+                   unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
@@ -7178,7 +7202,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         else:
             with ctx.rule(op, "forward"):
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
-        ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
+        ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init", (out.name, "forward"))
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used, ctx.rule(op, "delta"):
@@ -7331,7 +7355,8 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                          f"sweeps; last state: {updated}")
         for t, value in noise.items():
             if value is not None:
-                ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step")
+                # a noise channel is part of its tensor's change
+                ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
         result[c] = noise
     return result
 

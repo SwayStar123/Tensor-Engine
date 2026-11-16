@@ -58,7 +58,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
-    one; crossed-fan "stable" reads only spectral uses.
+    one; unattributed failed requirements.
   - **O9 The routed product's correlation.** `ALIGNED_ROUTED_PRODUCT`'s c is marked fitted, pending derivation (no
     rule reads it; no one c fits ρ = c/D). Open: derive ρ (P59, gpt-6-pro); record the training row's two causes
     (findings 2026-11-15: the members' √k term's base-constant crossover, the weights' unattained alignment) as
@@ -318,10 +318,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
     Cov(y_c, y_c') = Var b): it needs that convention replaced first.
-- **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
-  against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
-  non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is
-  unshown there. Needs a regression on such a row, or reading the joint rows the held init enters (review of #169).
 - **rank='auto' reads a fixed R > 1 as rank one.** `read_rank` maps any R of exponent 0 to "one" (Orthogonal:
   ALIGNED), so a Muon router over 16 fixed positions per step reads aligned and escapes the unsplit-router refusal,
   as a declared rank one did (now refused, `check_rank_one`); Sign(M) already requires one exact term (`_one_term`).
@@ -332,6 +328,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
   `Primitive.forward_value`, so a flat-piece saddle behind one reads live (conservative; break-it probe on o8-d).
+- **Unattributed failed requirements.** A held crossed init reads only `Derivation.violations`; the unit-scale check,
+  primitives' `issues` (rope's), `_across_issues`, `_buffer_issues` and gradient rules' checks reach `issues` with no
+  row. A case-split row failing at a held per-axis product: no instance known.
 - **Absorptions no primitive declares.** lerp of equal operands, attend over values equal at every key and a one-entry
   RMSNorm (sign(x), off a sign flip) leave their output still, but `absorption` reads its change as Theta(1): an
   over-estimate, and the desiderata name them open, not failed (they are always stated). Reproducers:
