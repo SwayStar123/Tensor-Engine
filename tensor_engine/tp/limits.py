@@ -337,8 +337,9 @@ def _explicit(gradient, damp: float) -> tuple:
 def _sign(gradient, damp: float) -> tuple:
     """Two Gaussian factors p, q on independent particles: given q, (X, Y) is Gaussian with C = q^T A q,
     V = q^T B q (A, B from p's covariance), so the sign part is sqrt(2 / pi) E[C V^(-1/2)] (`expectation.sign_gain`;
-    its inputs' errors read as relative scalings, by its homogeneity: degree 1 in A, -1/2 in B, 1/2 in Pi_q) and eps's
-    part at most sqrt(E X^2) (4 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2), |psi - sign| <= min(1, eps / |y|)."""
+    its inputs' errors an estimate, not a bound: relative scalings at their largest relative entry error, by its
+    homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2)
+    E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|), is a model term added to the error."""
     from . import expectation
     from .law import TOL, Num
     (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
@@ -347,7 +348,7 @@ def _sign(gradient, damp: float) -> tuple:
     a, b = (a_half + a_half.T) / 2, s @ pi_p.v @ s
     try:
         value, error = expectation.sign_gain(a, b, pi_q.v, TOL)
-    except ValueError as e:
+    except KernelRefused as e:
         raise KernelRefused(f"Adam's sign step on two Gaussian gradient factors: {e}") from None
     value *= math.sqrt(2 / math.pi)
     error = math.sqrt(2 / math.pi) * error + abs(value) * sum(

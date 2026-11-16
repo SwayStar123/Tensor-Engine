@@ -7,9 +7,8 @@ Gaussian leaves (`Family`: one per matrix and direction, over the rows of all it
 whose coefficient alone is kept. A fixed tensor is a deterministic array. A `Recursion` runs each op's primitive
 `kernel` (input laws to its output's) forward and `kernel_backward` (its output gradient's law to its inputs') backward.
 Every expectation over a Gaussian block goes through the injected backend (`Quadrature`, the default: Isserlis and the
-trapezoid rule of `expectation`, bounded; a Monte Carlo backend would return a standard error, ``bounded`` False). Every
-array carries its numerical error (`Num`): each integral's own, and its inputs' propagated to first order (Price's
-theorem; `KERNEL_FIRST_ORDER_ERROR`).
+trapezoid rule of `expectation`, each with an error bound). Every array carries its numerical error (`Num`): each
+integral's own, and its inputs' propagated to first order (Price's theorem; `KERNEL_FIRST_ORDER_ERROR`).
 """
 from __future__ import annotations
 
@@ -501,10 +500,10 @@ def _quadrature(fns: list[Fn], cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     shape = cov.shape[:-2]
     return value[inverse.reshape(-1)].reshape(shape), error[inverse.reshape(-1)].reshape(shape)
 
+
 class Quadrature:
     """The bounded expectation backend: a block of identity factors by Isserlis, of at most two arguments by the
-    trapezoid rule; refused beyond (no bounded quadrature). ``bounded``: its errors are bounds (not standard errors)."""
-    bounded = True
+    trapezoid rule; refused beyond (no bounded quadrature)."""
 
     def mean(self, fns: list[list[Fn]], cov: Num) -> Num:
         """E[prod_k prod fns[k](X_k)], X ~ N(0, cov) per row pair (cov: (..., k, k))."""
@@ -934,9 +933,9 @@ class Recursion:
             out = part if out is None else out + part
         return out
 
-    def record(self, op, layer: int, factors: list[tuple[Law, tuple]]) -> None:
+    def record(self, op, layer: int, factors: list[tuple[Law, tuple]] | KernelRefused) -> None:
         """A use's gradient of its parameter per entry: summed over rows, the product of independent ``factors`` (a
-        `Law` and the parameter axes it carries)."""
+        `Law` and the parameter axes it carries), or why it is refused."""
         self.records.setdefault(op.param.name, []).append(factors)
 
     # ----- the passes ------------------------------------------------------------------------------------------------
@@ -986,7 +985,7 @@ class Recursion:
             except KernelRefused as e:
                 back = [e] * len(xs)
             if op.param is not None and isinstance(back[0], KernelRefused):
-                self.records.setdefault(op.param.name, []).append(back[0])
+                self.record(op, layer, back[0])
             for k, gx in zip(keys, back):
                 have = grads.get(k)
                 if gx is None or isinstance(have, KernelRefused):

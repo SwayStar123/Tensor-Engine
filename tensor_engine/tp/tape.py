@@ -30,6 +30,7 @@ from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, 
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
+from ..errors import LimitUnsupported
 from ..graph import Dim, Graph
 from ..provenance import OWN, Parity, source_mask
 
@@ -105,7 +106,7 @@ class Layout:
                 raise ValueError(f"dim {d.name}: {DERIVED!r} and {VIEW!r} separate a derived source's or a view's dims")
             w = d.size.get("width")
             if w not in (0, 1):
-                raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
+                raise LimitUnsupported(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
             if w == 1 and not (b > 0 and round(b * virtual) >= 1):
                 raise ValueError(f"growing dim {d.name}: base size {b!r} must be positive with at least one particle")
             if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):

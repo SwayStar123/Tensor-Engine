@@ -174,100 +174,55 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); the rest keep κ. This explains the delta rule's
   under-predicted first step. Ratios carry the exact interval of the two bounds; `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
-- *Exact $a_h$ (`tensor_engine/tp/kernel.py`).* $a_h$ is first order in the step, so at init it needs only the first
-  forward and the first backward: no particles. Rows $I=S\cup H$ (step, held out), each a (sequence, position) pair
-  times the tensor's fixed axes. At r^0 the logits are deterministic (μP head: $f_0=0$; the $r^{-1/2}$ GP is dropped, the
-  $O(r^{-1})$ of the bullet above), so $e(i)=(p(i)-y(i))w(i)$ is deterministic ($w=1/|S|$, $1/|H|$). A growing axis's
-  coordinates are i.i.d. particles; a fixed tensor on them is a finite sum of *terms* $c(i)\prod_k\phi_k(G_k(i))$ over
-  jointly Gaussian *leaves*: $\hat Z^{Wx}$ (covariance $n_{\rm in}\sigma^2\mathbb E[xx']$; across uses of one $W$
-  jointly), an embedding's row ($\sigma^2[t=t']$), and in the backward $\hat Z^{W^\top g}$ ($n_{\rm out}\sigma^2\,
-  \mathbb E[gg']$); distinct matrices and the two directions independent (`tp/gaussian.py`). $\dot Z=0$: no $W^\top$
-  precedes the first forward, and at the first backward $\mathbb E[\partial Z^g/\partial\hat Z^{Wx}]$ is odd in the
-  readout's rows, which are independent of the forward when the logits are deterministic and the readout is not read
-  forward (refused otherwise). Exponents in $r$ ride along each coefficient; a group's $a_h$ is its $r^0$ term.
-  - *Expectations.* $\mathbb E[T(i)T'(j)]$: its Gaussian arguments split into independent blocks by covariance; a block
-    of identity factors by Isserlis; a block of rank $\le2$ by the trapezoid rule on whitened coordinates, its error
-    bounded by $2M/(e^{2\pi a/h}-1)$ plus the truncated tails, from the strip $|\Im z|<a$ where each factor is
-    analytic with $|\phi(z)|\le c_0+c_1|z|$ (declared per activation; $M$ a Gaussian moment of that bound). Rank $>2$, or
-    a factor without a strip: refused (dimension stated). The primitives' maps are of laws over any row set, not of
-    κ; every nonlinear expectation goes through one backend (this bounded quadrature; a Monte Carlo backend with a
-    standard error would take the higher-dimensional blocks), so the same maps can drive the general limit calculator.
-  - *Per primitive* (forward; backward). **Linear**, both sides growing: a new leaf (a fixed output axis beside the growing one: independent
-    copies, covariance $\mathrm{gram}\otimes I$); a new backward leaf. Fixed input
-    (lookup, dense input): a leaf of covariance $\sigma^2\sum_jx_j(i)x_j(i')$. Fixed output (readout): its r^0 is 0 below
-    exponent 0 (exponent 0 is random logits, a vocabulary-dimensional integral: refused); backward the leaf
-    $\sigma^2\sum_ce_c(i)e_c(i')$. **Activation** of a Gaussian: $\phi(G)$; $\times\phi'(G)$. Of a non-Gaussian input:
-    refused (its pair law is not its covariance). **Mul / add / residual / fixed scale**: products and sums of terms.
-    **Norms over a growing axis** (RMS, Layer, L2 with clamp): per-row deterministic affine maps (the mean, the moment
-    $m(i)$ against $\epsilon$ at their exponents, $\|x\|\sim\sqrt n$ against the clamp); backward $g/\sqrt{m+\epsilon}$,
-    the projection $n\,\mathbb E[ng]$ and Layer's $\mathbb E[g]$ being 0 (odd in the readout); $m=0$ refused (R1).
-    **Fixed linear maps over fixed axes** (RoPE, short convolution, reshape, expand): a Gaussian's image is Gaussian
-    (RoPE: its coefficient matrices mixed by the position's rotation, the transpose backward), a non-Gaussian input
-    refused (a mix of rows is not a term); a growing axis split into a growing and a fixed one carries independent
-    copies (copy k: the old coordinate at entry k), folded back it is one law only where every slice has the same
-    joint law with the unsplit tensor and earlier folds (else a mixture: refused; RoPE's per-pair frequencies make it
-    so, a rotation along the growing axis too), entry 0 then standing for all (copy 0 the old coordinate itself, a
-    round trip the identity); a repeat of a growing axis keeps the law, shared by each group of repeats (backward: the
-    sum of independent copies), of a fixed one gathers rows (backward: row sums); a mapped parameter is
-    read where the map is a bijection of its entries (a table's transpose: still an i.i.d. matrix). **A normaliser over a fixed axis** (QK-norm, the delta
-    rule's $\ell_2$ over $d_k$): refused, its output a direction of a $d$-dimensional Gaussian whose consumers read
-    joint laws of $2d$ and more entries. **Attention** (single-sequence keys, as executed with its mask). Scores
-    $s=f\sum_{d\in D}q(t,d)k(u,d)$ over a growing $D$: the LLN part $f\,n\,\mathbb E[qk']$ (`Recursion.lln`),
-    deterministic; where it is zero (independent $W_q,W_k$) its CLT fluctuation, order $f+e_q+e_k+\tfrac12$, is dropped below $r^0$ (uniform weights) and refused at
-    $r^0$ (each row's softmax an integral over a Gaussian score vector of dimension the keys it sees, up to $P$) or above,
-    as is a growing LLN part; one at $r^0$ (shared $q=k$, $f\propto1/n$) gives exact non-uniform weights. Softmax:
-    deterministic; backward $g_s=A\odot(g_A-\sum_uAg_A)$. Attend $o=Av$, a fixed mix over positions ($\Sigma_o=A\Sigma_vA^\top$ for a Gaussian
-    $v$); backward $g_v=A^\top g_o$ and $g_A=\sum_dg_ov'$, whose LLN part $n\mathbb E[g_ov']$ is $0$ ($g_o$, $v$
-    independent centred families), so its CLT fluctuation leads at $e_{g_o}+e_v+\tfrac12$ beside the sum's
-    finite-width mean correction of that order: a placeholder (below). $g_q=f\sum_ug_sk$ is then a random fixed tensor
-    times a particle; its gram's mean, $f^2\sum\mathbb E[g_sg_s']\,n\mathbb E[kk']$, puts $W_q$'s SGD gain at $r^{2(f+e_v+e_k+1/2)}$ relative to $W_v$'s
-    (equal lr and input): with $e_q=e_v$ below $r^0$ exactly when the forward fluctuation is (μP's $f\propto1/n$:
-    $r^{-1}$, so $a_{W_q},a_{W_k}\to0$; under Adam $\epsilon$ then dominates their gradient, also $\to0$; the kernel
-    bounds the exponent). $D$ fixed (heads as particles at fixed $d_{\rm head}$): a pair moment of a head's weights is an integral
-    over its $(q,k)$ law of dimension $d_{\rm head}(2+$ keys of both rows$)$, up to $d_{\rm head}(2P+2)$ ($v$ enters
-    linearly), with no bounded cubature: refused. **Delta rule** $o_t=\sum_{s\le t}\beta_s(q_t\cdot\Phi(t,s)k_s)v_s$,
-    $\Phi(t,s)=\prod_{r=s+1}^t\alpha_r(I-\beta_rk_rk_r^\top)$. Over a growing $d_k$ with $\beta,\alpha$ deterministic
-    (a decay random along $d_k$ refused: $\mathbb E[qk\prod_r\alpha_r]$ over up to $P+1$ nonlinear arguments),
-    $\Phi(t,s)k_s=\sum_rM_{rs}k_r$ with $M_{\cdot s}\leftarrow\alpha_t(M_{\cdot s}-\beta_te_tK_{t\cdot}M_{\cdot s})$ from
-    $e_s$, on the LLN Grams $Q_{tr}=n\mathbb E[q_tk_r]$, $K_{rs}=n\mathbb E[k_rk_s]$: $o=Cv$, $C_{ts}=\beta_s(QM)_{ts}$
-    deterministic at $r^{e_\beta+e_Q}$ per sequence and head, a mix over positions; the erasure kept at
-    $e_\beta+e_K=0$, dropped below, refused above (no contraction). The Grams' CLT fluctuations, $r^{-1/2}$ below, are
-    dropped where $C\ne0$; with $q,k$ from independent matrices $\mathbb E[qk]=0$, $C=0$ and $o$'s leading part is that
-    fluctuation (a random $P\times P$ matrix times $v$: a Gaussian scale mixture), a placeholder at
-    $r^{e_C-1/2+e_v}$. Backward $g_v=C^\top g_o$; $q,k,\beta,\alpha$ read $X_{ts}=g_{o,t}\cdot v_s$ with
-    $\mathbb E[g_ov]=0$ (odd in the readout; nonzero: refused), so their gradients are placeholders at the order of
-    $X$'s CLT fluctuation $e_X=e_g+e_v+\frac12$: $q$ at most $e_X+e_\beta+e_k$, $k$ $e_X+e_\beta+e_q$, $\beta$
-    $e_X+e_Q$, $\alpha$ $e_X+e_\beta+e_Q$. Under the engine's μP ($\ell_2$-normalised $q,k$: $e_q=e_k=-\frac12$,
-    $e_Q=e_K=0$; readout-like gate projections, zero at $r^0$: $\beta=\alpha=\frac12$) $e_g=-1$, so the $W_q$, $W_k$,
-    gate groups' $a$ is below $r^0$ (SGD: $O(r^{-1})$; Adam too): their first step leaves the logits at $r^0$ (`tp.kappa`'s tape
-    agrees), as do $W_v$, $W_o$'s with independent $q,k$; with $q=k$ one tensor $C$ is the keys' cosines and $W_v$,
-    $W_o$ are exact. At fixed $d_k$ (heads as particles) $o_t$ is a degree-$(2P+1)$ polynomial in the head's
-    $(q,k,\beta,\alpha)$: an integral of dimension $\ge2d_kP$ per head, no bounded cubature: refused.
-  - *Placeholders* (`Recursion.underived`). A part whose order is derived and whose law is not is a fresh Gaussian
-    family carrying why: it rides images, sums, products and a normaliser's backward (at $g/s$'s order), is dropped
-    beside a higher order, and refuses where a covariance reads it. A group whose gradient holds one gets its order
-    only: $a$'s exponent is monotone in its factors' orders, so the transform's rule on generic laws of those orders
-    bounds it; below $r^0$ $a\to0$, else refused with why.
-  - *Per transform* (`LimitRule.kernel_gain`). SGD: a matrix's $a_h=\eta n_{\rm out}n_{\rm in}\sum\mathbb E[g(h)g(s)]
-    \,\mathbb E[x(h)x(s)]$ over uses and $h\in H$, $s\in S$ (two LLN averages over independent particles; a fixed side is
-    its exact sum), a vector's $\eta n\,\mathbb E[XY]$ with $X=\sum_hg(h)x(h)$, $Y=\sum_sg(s)x(s)$ on one particle.
-    Adam's first step $\psi(G)=G/(|G|+\epsilon)$: $a_h=\eta\,n_{\rm out}n_{\rm in}\mathbb E[X\psi(Y)]$. Given the
-    backward side $g$, $(X,Y)$ is Gaussian when $x$ is a Gaussian independent of $g$, so
-    $\mathbb E[X\psi(Y)|g]=C\,\mathbb E\psi'(\sqrt VZ)$, $C=g^\top Ag$, $V=g^\top Bg$. With $g$ deterministic (a readout)
-    this is closed, $\mathbb E\psi'$ a monotone 1-D integral bracketed by Riemann sums; with $g$ Gaussian, the sign part
-    is $\sqrt{2/\pi}\,\mathbb E[C V^{-1/2}]=\sqrt{2/\pi}\,\pi^{-1/2}\int_0^\infty t^{-1/2}\det(I+2t\tilde B)^{-1/2}
-    \operatorname{tr}(\tilde A(I+2t\tilde B)^{-1})\,dt$ (whitened; finite iff rank $\tilde B\ge2$), and the $\epsilon$
-    part is at most $\sqrt{\mathbb EX^2}\,(4\epsilon(2\pi)^{-1/2}\mathbb EV^{-1/2})^{1/2}$ ($|\psi-{\rm sign}|\le
-    \min(1,\epsilon/|y|)$). Otherwise (both sides non-Gaussian, e.g. a SwiGLU's $W_1$, whose backward carries
-    $\phi'(a)b$, or $W_2$, whose input is $\phi(a)b$) the expectation is over a non-Gaussian law of dimension $\ge|S|+|H|$:
-    refused. **The task's premise that Adam's step is a per-entry function of a Gaussian gradient holds only
-    conditionally**: $G_{ij}=\sum_sg_i(s)x_j(s)$ is Gaussian given one side, and the outer expectation is closed only in
-    the cases above. Orthogonalised steps (Muon): refused (not entrywise).
-  - *Where it refuses on the demos.* Both tiny models (`tests.test_demos_dryrun.tiny`) put heads on the growing axis at
-    $d_{\rm head}=8$: dense's QK RMSNorm over the head and GDN's $\ell_2$ over $d_k$ refuse, and with them every group
-    (each group's forward or backward crosses the head particle). Exact values there need the head-particle integral:
-    a bounded cubature in dimension $\ge8(P+2)$ is out of reach; sampling only the head particle (exact elsewhere) is
-    the control variate's natural split.
+- *Exact $a_h$ (`tensor_engine/tp/kernel.py`).* $a_h$ is first order in the step: the first forward and backward at
+  init, no particles. Rows $I=S\cup H$ (step, held out) times a tensor's fixed axes. At r^0 the logits are
+  deterministic (μP head, the $r^{-1/2}$ GP dropped), so $e(i)=(p(i)-y(i))w(i)$ is. A growing axis's coordinates are
+  i.i.d.; a tensor on them is a sum of terms $c(i)\prod_k\phi_k(G_k(i))$ over jointly Gaussian leaves ($\hat Z^{Wx}$,
+  covariance $n_{\rm in}\sigma^2\mathbb E[xx']$, joint across uses of one $W$; an embedding row; backward
+  $\hat Z^{W^\top g}$), distinct matrices and directions independent. $\dot Z=0$: $\mathbb E[\partial Z^g/\partial\hat
+  Z^{Wx}]$ is odd in the readout, independent of the forward (a readout read forward: refused). Exponents in $r$ ride
+  each coefficient; $a_h$ is the $r^0$ term.
+  - *Expectations.* Arguments split into independent blocks; identity factors by Isserlis; rank $\le2$ by the
+    trapezoid rule, error $2M/(e^{2\pi a/h}-1)$ plus tails from each factor's declared strip. Rank $>2$ or no strip:
+    refused (dimension stated). One backend for every nonlinear expectation.
+  - *Per primitive* (forward; backward).
+    - **Linear**: a new Gaussian leaf each way; fixed input: covariance $\sigma^2\sum_jx_jx_j'$; readout: 0 below
+      $r^0$, refused at $r^0$ (random logits, a vocabulary-dimensional integral); a detached use: refused.
+    - **Activation** $\phi(G)$; $\times\phi'(G)$. Non-Gaussian input: refused (pair law not its covariance).
+    - **Mul / add / scale**: products and sums of terms.
+    - **Norm over a growing axis** (RMS, Layer, L2, clamp): $x/\sqrt{m+\epsilon}$ per row, $\epsilon$ kept at $m$'s
+      order, dropped above, alone below; backward $g/\sqrt{m+\epsilon}$ minus its projections; rows where $m$ cancels
+      zero if $\epsilon$ is of at least $m$'s order (their lower orders below it), else refused. Refused: $m=0$ (R1);
+      backward with $m$ below $\epsilon$'s order; $\epsilon$-dominated at the base shape above it; a binding clamp.
+    - **Norm over a fixed axis** (QK-norm, $\ell_2$ over $d_k$): refused, joint laws of $2d$ and more entries.
+    - **Fixed linear maps** (RoPE, short conv, reshape, expand): Gaussian image; a non-Gaussian input refused (a mix of
+      rows is not a term); a growing axis split carries independent copies (copy 0 the old coordinate), folded back one
+      law only if every slice has the same joint law with the unsplit tensor and earlier folds (else a mixture:
+      refused, e.g. RoPE's frequencies); a repeat shares the law per group of repeats (backward: the sum of copies); a
+      mapped parameter only as a bijection of its entries.
+    - **Scores** $f\sum_Dqk$, $D$ growing: LLN part $fn\mathbb E[qk']$; where 0, the CLT fluctuation (order
+      $f+e_q+e_k+\frac12$) dropped below $r^0$, refused at $r^0$ (a softmax over a Gaussian score vector of dimension
+      up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$.
+    - **Softmax** deterministic, $g_s=A\odot(g_A-\sum_uAg_A)$. **Attend** $o=Av$, $g_v=A^\top g_o$; $g_A=\sum_dg_ov'$
+      has zero LLN part, a placeholder at $e_{g_o}+e_v+\frac12$ (μP: $a_{W_q},a_{W_k}\to0$).
+    - **Delta rule** over growing $d_k$, $\beta,\alpha$ deterministic: $o=Cv$, $C=\beta(QM)$ from the LLN Grams $Q,K$
+      (erasure kept at $e_\beta+e_K=0$, dropped below, refused above); $C=0$ (independent $q,k$): a placeholder at
+      $r^{e_C-1/2+e_v}$. Backward $g_v=C^\top g_o$; $q,k,\beta,\alpha$ read $g_o\cdot v$ ($\mathbb E=0$, else
+      refused): placeholders at $e_g+e_v+\frac12$ plus their factors (μP: below $r^0$). Refused: a decay random along
+      $d_k$ (up to $P+1$ nonlinear arguments); fixed $d_k$ (dimension $\ge2d_kP$ per head).
+  - *Placeholders* (`Recursion.underived`): a part of derived order and underived law; a group holding one gets $a$'s
+    exponent from generic laws of its factors' orders ($a$ monotone in them): below $r^0$ $a\to0$, else refused.
+  - *Per transform* (`LimitRule.kernel_gain`).
+    - **SGD**: $a_h=\eta n_{\rm out}n_{\rm in}\sum\mathbb E[g(h)g(s)]\mathbb E[x(h)x(s)]$; a vector's $\eta n\mathbb
+      E[XY]$.
+    - **Adam** $\psi(G)=G/(|G|+\epsilon)$: $G_{ij}=\sum_sg_i(s)x_j(s)$ is Gaussian only given one side, so
+      $\mathbb E[X\psi(Y)|g]=C\,\mathbb E\psi'(\sqrt VZ)$ is closed with $g$ deterministic (1-D bracketed integral),
+      and with $g$ Gaussian its sign part is $\sqrt{2/\pi}\mathbb E[CV^{-1/2}]$ (finite iff rank $\tilde B\ge2$), the
+      $\epsilon$ part bounded by $\sqrt{\mathbb EX^2}(4\epsilon(2\pi)^{-1/2}\mathbb EV^{-1/2})^{1/2}$. Both sides
+      non-Gaussian (SwiGLU's $W_1$, $W_2$): refused, dimension $\ge|S|+|H|$.
+    - **Muon**: refused (not entrywise).
+  - *Demos*: both tiny models put heads on the growing axis at $d_{\rm head}=8$, so dense's QK-norm and GDN's $\ell_2$
+    over $d_k$ refuse every group; exact values need a cubature in dimension $\ge8(P+2)$.
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s

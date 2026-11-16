@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph
+from tensor_engine import ADAM, LION, MUON, SGD, Graph
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
@@ -187,3 +187,67 @@ def test_a_split_carries_independent_copies_of_the_law():
         assert np.allclose(pair[..., k, :, :, k], same, rtol=0, atol=1e-12)
         assert np.allclose(pair[..., k, :, :, (k + 1) % MLP_BASE["out"]], np.multiply.outer(mean, mean), rtol=0,
                            atol=1e-12)
+
+
+def _eps_norm(eps: float) -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "ln", gain=False, eps=eps)
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+def test_eps_of_the_statistics_order_stays_in_the_exact_gain():
+    """An RMSNorm with eps 2 (r^0, like its mean square, which it exceeds on some rows): the readout's exact a reads
+    x / sqrt(ms + eps) and matches the particle estimate, not x / sqrt(eps); W_in's, through its exact backward
+    (which the particles refuse), matches the executed first step at width 1024 on the same seeds."""
+    model = _model(_eps_norm(2.0), SGD, MLP_BASE)
+    found = first_order_gains(model, SGD, **PROBE, replicas=REPLICAS)
+    assert all(isinstance(v, ExactGain) for v in found.values()), found
+    at_v, at_2v = _particles(model, SGD, "W_out")
+    assert _paired_miss(found["W_out"], at_v, at_2v) <= 0, (found["W_out"].a, at_2v.mean().item())
+    wide = _model(_eps_norm(2.0), SGD, MLP_BASE, 1024 / MLP_BASE["hidden"])
+    executed = kappa.executed(wide, SGD, "W_in", **PROBE, seeds=range(REPLICAS))
+    assert abs(found["W_in"].a - executed.a) <= Z * executed.a_se + found["W_in"].error, (found["W_in"].a, executed)
+
+
+def _shared_hidden(detached: bool) -> Graph:
+    """W_h used twice; its second use's parameter ``detached`` (no gradient flows into W_h from it)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h0 = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    h2 = g.linear(g.act(g.linear(h0, n, "W_h"), "tanh", name="h1"), n, "W_h2", shared="W_h")
+    if detached:
+        h2.producer.attrs["parameter_detached"] = True
+    g.loss(g.linear(g.act(h2, "tanh", name="h3"), d_out, "W_out"))
+    return g
+
+
+def test_a_detached_use_refuses_its_parameters_group():
+    """Its step moves the detached use, which the recorded gradient omits: W_h is refused, the others are exact; the
+    same graph without the detach gives W_h an exact a."""
+    found = first_order_gains(_model(_shared_hidden(True), SGD, MLP_BASE), SGD, **PROBE, replicas=1)
+    assert "W_h2@0: a detached use of W_h" in found["W_h"].reason, found["W_h"]
+    assert all(isinstance(found[h], ExactGain) for h in ("W_in", "W_out")), found
+    attached = first_order_gains(_model(_shared_hidden(False), SGD, MLP_BASE), SGD, **PROBE, replicas=1)
+    assert isinstance(attached["W_h"], ExactGain), attached["W_h"]
+
+
+def _mlp_growing(power) -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=power), g.dim("out")
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h"), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("graph, optimizer, reason", [
+    (mlp, LION, "limit of transform Elementwise(power=1, damped=False"),
+    (lambda: _mlp_growing(2), SGD, "dim hidden grows like width^2; only fixed or linear dims are supported"),
+], ids=["lion", "width-squared"])
+def test_what_the_limit_has_no_rule_for_is_undetermined_with_its_reason(graph, optimizer, reason):
+    """No limit rule (an optimizer without one, a dim growing other than linearly): every group Undetermined with the
+    reason, nothing raised; the same graph under SGD at linear growth is exact."""
+    for h, why in _refusals(graph(), optimizer).items():
+        assert why.startswith("the limit has no rule for this model: ") and reason in why, (h, why)
+    control = first_order_gains(_model(_mlp_growing(1), SGD, MLP_BASE), SGD, **PROBE, replicas=1)
+    assert all(isinstance(v, ExactGain) for v in control.values()), control

@@ -586,8 +586,10 @@ KERNEL_FIRST_ORDER_ERROR = Stated(
     "kernel first-order error",
     "`tp.kernel`'s error bound on the exact a: each integral's own bound (trapezoid, Riemann brackets) is rigorous; "
     "the errors of its inputs (earlier integrals' covariances and coefficients) are propagated to first order (Price's "
-    "theorem for Gaussian expectations, products' linear terms plus their cross term), their higher orders dropped; "
-    "Adam's sign gain reads its covariances' errors as relative scalings (its homogeneity), not entrywise.",
+    "theorem for Gaussian expectations, products' linear terms plus their cross term), their higher orders dropped. "
+    "Adam's sign gain on two Gaussian factors is the exception: its covariances' errors enter as an estimate (relative "
+    "scalings at their largest relative entry error, by its homogeneity), not a bound, and its error also carries the "
+    "bound on eps's part of the step (|psi - sign| <= min(1, eps / |y|)), a model term, not a numerical one.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
