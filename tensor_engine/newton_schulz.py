@@ -7,7 +7,7 @@ quintic (`orthogonalise`) or the exact polar factor (`polar`); what each does to
 by `step_correlation`).
 
 Monotonicity, <O(A) - O(B), A - B>_F >= 0, makes the mean response of O under any noise positive semidefinite.
-The polar factor is monotone (`POLAR_MONOTONICITY`, a nuclear-norm subgradient). The quintic is not: its singular-value map p has p'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
+The polar factor is monotone (`POLAR_MONOTONICITY`, a nuclear-norm subgradient). The quintic is not: its singular-value map q (`NEWTON_SCHULZ_STEPS` steps) has q'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
 rational arithmetic in the tests), and `QUINTIC_WITNESS` is a pair with a negative inner product through `orthogonalise`.
 A monotone scale-invariant map is the gradient of a convex 1-homogeneous spectral function; a Frobenius-normalised
 Newton-Schulz polynomial need not be one even with an increasing singular-value map (one normalised cubic step has
@@ -129,7 +129,7 @@ def _rank_cut_violation(a, b) -> float:
     return 2 * min(a.shape) * abs(taus[0] - taus[1])
 
 
-QUINTIC_DECREASING_AT = Fraction(1, 160)            # p'(1/160) < 0 for the executed quintic p (exact arithmetic)
+QUINTIC_DECREASING_AT = Fraction(1, 160)            # q'(1/160) < 0 for the executed singular-value map q (claim quintic_deriv_rational)
 QUINTIC_WITNESS = (Fraction(1, 200), Fraction(1, 125))     # A = diag(1, x), B = diag(1, y)
 
 
@@ -154,14 +154,14 @@ QUINTIC_VECTOR_MONOTONICITY = Monotonicity(False, Stated(
         "lambda_max(Sigma)) + eps) (pro answer P82 (2.1), refereed; on paper, not formalised)."))
 QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     "newton-schulz quintic not monotone",
-    f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map p has "
-    f"p'({QUINTIC_DECREASING_AT}) < 0, and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
+    f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map q has "
+    f"q'({QUINTIC_DECREASING_AT}) < 0 (claim quintic_deriv_rational), and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
     "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}). No band of normalised "
     "singular values makes it monotone at eps = 0: on the singular values t = s / R (R = ||G||_F) its Jacobian's "
-    "symmetric diagonal block (1/R)[D - (D t t^T + t t^T D) / 2], D = diag(p'(t)), is indefinite iff p' is not "
+    "symmetric diagonal block (1/R)[D - (D t t^T + t t^T D) / 2], D = diag(q'(t)), is indefinite iff q' is not "
     "constant on the positive t_i. At eps > 0 it is PSD iff alpha (1 + sqrt(mu nu)) <= 2, with alpha = R / (R + eps), "
-    "u = s / R, mu = sum u_i^2 p'(alpha u_i), nu = sum u_i^2 / p'(alpha u_i) (all p' > 0), so the linear branch "
-    "||G||_F << eps is monotone (pro answer P82 (3.3), refereed).".format(*_witness_values())),
+    "u = s / R, mu = sum u_i^2 q'(alpha u_i), nu = sum u_i^2 / q'(alpha u_i) (all q' > 0), so the linear branch "
+    "||G||_F << eps is monotone (pro answer P82 (3.3), refereed; claim diag_block_psd).".format(*_witness_values())),
     premise=Stated(
         "positive Newton-Schulz susceptibility",
         "The executed quintic's mean susceptibility J = E DNS(M) under the Gaussian law Sigma of the filtered momentum "
@@ -181,7 +181,8 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "sqrt(tr Sigma) ~ 0.5 (N2). Every proof reads iid gradients with a deterministic mean; in training the "
         "filtered mean H x_{t-j} carries the iterate's own noise, correlated with the noise in the same filter window "
         "(P94 referee G3), which none covers.",
-        special_cases=("post_filter_muon_susceptibility_trace",), check="mean_susceptibility"),
+        special_cases=("post_filter_muon_susceptibility_trace", "quintic_ge_linear", "quintic_iterate_bound",
+                       "linear_filter_susceptibility"), check="mean_susceptibility"),
     unit_dimension=QUINTIC_VECTOR_MONOTONICITY)
 QUINTIC_RESPONSE_WINDOW = ResponseWindow(
     0.465, 0.206, "about +0.07 (Nesterov 0.95: +0.071, +0.067, +0.079 at A / sigma 0.1; +0.043 at 0.025)", Stated(
