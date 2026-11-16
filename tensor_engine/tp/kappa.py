@@ -418,11 +418,13 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
 @dataclass(frozen=True)
 class Executed:
     """The executed first step's quadratic model at one finite width: ``kappa`` (`_richardson`'s) with standard error
-    ``se``, ``a`` = E[a] (Richardson-extrapolated) with ``a_se``."""
+    ``se``, ``a`` = E[a] and ``b`` = E[b] (Richardson-extrapolated) with ``a_se``, ``b_se``."""
     kappa: float
     se: float
     a: float
     a_se: float
+    b: float
+    b_se: float
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
@@ -471,5 +473,5 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         kappa, psi, *_ = _richardson(stencils)
     except _Refused as e:
         raise ValueError(str(e)) from None
-    a = (4 * a1 - a0) / 3
-    return Executed(kappa, _se(psi), a.mean().item(), a.std().item() / math.sqrt(len(a)))
+    a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b))

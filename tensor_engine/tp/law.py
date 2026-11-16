@@ -459,10 +459,10 @@ def _isserlis(cov: Num, mult: list[int]) -> Num:
     return Num(value, error)
 
 
-def _trapezoid(fns: list[Fn], cov: Num) -> Num:
+def _trapezoid(fns: list[Fn], cov: Num, memo: dict) -> Num:
     """E[prod_k fns[k](X_k)], X ~ N(0, cov) (k <= 2), with the quadrature's bound and the covariance's error to first
     order: by Price, d/dC_pq = E[d_p d_q F] (1/2 E[d_p^2 F] on the diagonal), bounded by its factors' envelopes."""
-    value, error = _quadrature(fns, cov.v)
+    value, error = _quadrature(fns, cov.v, memo)
     for p in range(len(fns)):
         for q in range(p, len(fns)):
             if cov.e[..., p, q].any():
@@ -484,26 +484,32 @@ def _envelope(fns: list[Fn], cov: np.ndarray) -> np.ndarray:
     return a0 * b0 + (a0 * b1 + a1 * b0) * math.sqrt(2 / math.pi) + a1 * b1
 
 
-def _quadrature(fns: list[Fn], cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """`expectation.trapezoid` over a batch of covariances, each distinct one once, in chunks of `CHUNK`."""
+def _quadrature(fns: list[Fn], cov: np.ndarray, memo: dict) -> tuple[np.ndarray, np.ndarray]:
+    """`expectation.trapezoid` over a batch of covariances, each distinct one once (``memo``: (functions, covariance)
+    -> (value, error), across calls), in chunks of `CHUNK`."""
     k = cov.shape[-1]
     flat = cov.reshape(-1, k * k)
     if k == 2 and fns[0].key == fns[1].key:     # one function twice: the arguments' order is free
         swap = flat[:, 0] > flat[:, 3]
         flat = np.where(swap[:, None], flat[:, [3, 2, 1, 0]], flat)
     unique, inverse = np.unique(flat, axis=0, return_inverse=True)
-    value, error = np.empty(len(unique)), np.empty(len(unique))
-    for start in range(0, len(unique), CHUNK):
-        part = unique[start:start + CHUNK].reshape(-1, k, k)
-        value[start:start + CHUNK], error[start:start + CHUNK] = expectation.trapezoid(
-            [(f, f.strip) for f in fns], part, TOL)
+    keys = [(tuple(f.key for f in fns), row.tobytes()) for row in unique]
+    todo = [i for i, key in enumerate(keys) if key not in memo]
+    for start in range(0, len(todo), CHUNK):
+        part = todo[start:start + CHUNK]
+        value, error = expectation.trapezoid([(f, f.strip) for f in fns], unique[part].reshape(-1, k, k), TOL)
+        memo.update({keys[i]: pair for i, pair in zip(part, zip(value, error))})
+    value, error = (np.array([memo[key][i] for key in keys]) for i in (0, 1))
     shape = cov.shape[:-2]
     return value[inverse.reshape(-1)].reshape(shape), error[inverse.reshape(-1)].reshape(shape)
 
 
 class Quadrature:
     """The bounded expectation backend: a block of identity factors by Isserlis, of at most two arguments by the
-    trapezoid rule; refused beyond (no bounded quadrature)."""
+    trapezoid rule (each distinct integral once: ``memo``); refused beyond (no bounded quadrature)."""
+
+    def __init__(self):
+        self.memo: dict = {}
 
     def mean(self, fns: list[list[Fn]], cov: Num) -> Num:
         """E[prod_k prod fns[k](X_k)], X ~ N(0, cov) per row pair (cov: (..., k, k))."""
@@ -513,22 +519,21 @@ class Quadrature:
             raise KernelRefused(f"an expectation over a block of {len(fns)} jointly Gaussian arguments with a "
                                 f"nonlinear factor: no bounded quadrature at dimension {len(fns)}")
         where = f"an expectation over {len(fns)} jointly Gaussian arguments"
-        return _trapezoid([_product(fs, where) for fs in fns], cov)
-
-
-QUADRATURE = Quadrature()
+        return _trapezoid([_product(fs, where) for fs in fns], cov, self.memo)
 
 
 class Recursion:
     """The kernel recursion of one graph at init on a `LimitModel`'s conventions (its hyper, init scales, factors,
-    layout, blocks; its own forward is not run), over ``batch`` x ``positions`` rows; ``backend``: its expectations'."""
+    layout, blocks; its own forward is not run), over ``batch`` x ``positions`` rows; ``backend``: its expectations'
+    (default: its own `Quadrature`)."""
 
-    def __init__(self, limit: LimitModel, batch: int, positions: int, backend=QUADRATURE):
-        self.limit, self.batch, self.positions, self.backend = limit, batch, positions, backend
+    def __init__(self, limit: LimitModel, batch: int, positions: int, backend=None):
+        self.limit, self.batch, self.positions = limit, batch, positions
+        self.backend = Quadrature() if backend is None else backend
         self.families: dict[tuple, Family] = {}
         self._readings: dict = {}                 # families and arguments read across a `Regroup`
         self._merges: list = []                   # (regroup, arguments, slices) of each merge
-        self.records: dict[str, list] = {}       # parameter -> per use: its gradient factors, or why refused
+        self.records: dict[str, list] = {}       # the last backward's: parameter -> per use its factors or refusal
         self.values: dict[tuple, Law | KernelRefused] = {}
         self.ran: list = []                       # (op, layer, block) in forward order
 
@@ -969,9 +974,13 @@ class Recursion:
         self.ran.append((op, layer, block))
 
 
-    def backward(self, seeds: dict) -> None:
+    def backward(self, seeds: dict) -> dict[str, list]:
         """Every op's `kernel_backward` in reverse from the gradients' laws ``seeds`` ((tensor, layer) -> `Law`), a
-        refusal propagating to everything its gradient reaches; parameters' gradient factors land in ``records``."""
+        refusal propagating to everything its gradient reaches; parameters' gradient factors land in ``records``
+        (returned). Each backward is its own: the families and merges it adds are dropped after it, so a later one
+        starts from the forward's (two backwards' images are never read jointly)."""
+        self.records = {}
+        families, merges = dict(self.families), len(self._merges)
         grads: dict[tuple, Law | KernelRefused] = dict(seeds)
         for op, layer, block in reversed(self.ran):
             g = grads.pop((op.output.name, layer), None)
@@ -991,4 +1000,7 @@ class Recursion:
                 if gx is None or isinstance(have, KernelRefused):
                     continue
                 grads[k] = gx if have is None or isinstance(gx, KernelRefused) else have + gx
+        self.families = families
+        del self._merges[merges:]
+        return self.records
 

@@ -53,7 +53,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   entry is its member at the option's default, ``ACTIVATIONS[key(name, {option: value})]`` the member at ``value``.
 * ``strip``: (a, (c0, c1), (d0, d1)): phi and phi' are analytic on |Im z| < a with |phi(z)| <= c0 + c1 |z| and
   |phi'(z)| <= d0 + d1 |z| there, what the exponentially convergent quadrature reads (`tp.expectation`); None when
-  phi is kinked or not known analytic (checked on the strip by `tests/test_tp_expectation.py`).
+  phi is kinked or not known analytic (checked on the strip by `tests/test_tp_expectation.py`). Analytic and not
+  constant, phi and phi' then vanish only on a null set (no ``zero_set``): what Adam's sign step's b reads
+  (`tp.limits.AdamEntrywise.kernel_jump`; a kinked phi, vanishing on an interval, has no strip and no kernel law).
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 
@@ -289,6 +291,8 @@ class Activation:
         if sum(bounds) != 1 or not paired or self.subgaussian_claims is not None and self.on_range is None:
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range with where it reaches a magnitude, or that it is floored")
+        if self.strip is not None and self.zero_set is not None:
+            raise ValueError("an analytic strip excludes a zero set: a non-constant analytic phi vanishes on a null set")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)

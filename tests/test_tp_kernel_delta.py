@@ -104,7 +104,7 @@ def _recursion(shared: bool):
     gen = torch.Generator().manual_seed(0)
     batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
                for _ in range(2)]
-    return _replica(limit, batches, PROBE["data"])
+    return _replica(limit, batches, PROBE["data"]).recursion
 
 
 def test_the_reads_fluctuation_is_a_placeholder_at_its_order_dropped_beside_the_residual():
