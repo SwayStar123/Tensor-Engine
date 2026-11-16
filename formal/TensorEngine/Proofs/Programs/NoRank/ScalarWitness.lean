@@ -93,4 +93,17 @@ lemma thetaW_ne {n : ℕ} (hn : 1 ≤ n) (c : ℝ) : 0 < matsLaw 1 n {W | thetaW
     Set.eq_univ_of_forall fun W => em' _, measure_univ] at hu
   exact one_ne_zero (nonpos_iff_eq_zero.1 hu)
 
+/-- θ_n is unbounded: it exceeds any bound B with positive probability at every width n ≥ 1. -/
+lemma thetaW_unbounded {n : ℕ} (hn : 1 ≤ n) (B : ℝ) : 0 < matsLaw 1 n {W | B < |thetaW n W 0|} := by
+  have hn0 : 0 < n := hn
+  have hl : 0 < Real.log (n + 2) := Real.log_pos (by linarith [Nat.cast_nonneg (α := ℝ) n])
+  have hpos : 0 < gaussianReal 0 1 (Set.Ioi (|B| * Real.log (n + 2))) := pos_iff_ne_zero.2 fun h0 =>
+    by simpa using gaussianReal_absolutelyContinuous' 0 one_ne_zero h0
+  rw [← matsLaw_entry hn0 measurableSet_Ioi] at hpos
+  refine hpos.trans_le (measure_mono fun W (hW : |B| * Real.log (n + 2) < W (0, ⟨0, hn0⟩, ⟨0, hn0⟩)) => ?_)
+  have h := thetaW_sub hn0 W
+  have hq : |B| < W (0, ⟨0, hn0⟩, ⟨0, hn0⟩) / Real.log (n + 2) := (lt_div_iff₀ hl).2 hW
+  show B < |thetaW n W 0|
+  linarith [le_abs_self B, le_abs_self (thetaW n W 0)]
+
 end TensorEngine.Programs.NoRank

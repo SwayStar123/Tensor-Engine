@@ -400,7 +400,9 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
              "`netsor_moment_master_joint_pl`, complementing `netsor_moment_master_stable_as`: the classes are "
              "incomparable (`StableLipAt` admits divisions by a moment with nonzero limit, e.g. ε-free RMSNorm "
              "when m* > 0, which joint pseudo-Lipschitz excludes; joint pseudo-Lipschitz admits g·g', which "
-             "`StableLipAt` excludes), and this holds at every test degree"),
+             "`StableLipAt` excludes), and this holds at every test degree. No rule reads it: it upgrades the mode of "
+             "convergence to the limit the TP calculator samples (read from `netsor_moment_master_joint_pl`), not "
+             "the limit"),
     statement=("The program, test functions and limits of `netsor_moment_master_joint_pl`; φ, ψ jointly "
                "pseudo-Lipschitz; NO rank, pivot or nondegeneracy hypothesis; no initial data (Gaussian initial "
                "vectors: `netsor_initial_vectors`). "
@@ -446,7 +448,7 @@ NETSOR_MOMENT_NORM_COMPLETE = Claim(
     name="netsor_moment_norm_complete",
     used_by=("complete convergence of the real-power empirical moments (1/n) Σ_i |g_i|^q of the executed G-vars, "
              "q > 0 not necessarily an integer: the rate strengthening of the bounded-moment statement of "
-             "`netsor_moment_master_joint_pl`"),
+             "`netsor_moment_master_joint_pl`. No rule reads it"),
     statement=("The program and limits of `netsor_moment_master_joint_pl` (sup norm on Fin K → ℝ); φ, ψ jointly "
                "pseudo-Lipschitz; no rank hypothesis. For every real q > 0 and ε > 0, P(|(1/n) Σ_i |g_i|^q − "
                "E |Z|^q| >= ε) <= C/n² (n >= 1, C < ∞ depending on the program, q and ε; non-effective, through the "
@@ -859,7 +861,8 @@ NETSOR_INITIAL_VECTORS = Claim(
     used_by=("TP IV Setup 7.2's initial vectors (inputs, embeddings, biases with iid Gaussian rows of any mean and "
              "covariance) in the master theorem: TP4 Thm 7.4 for jointly pseudo-Lipschitz programs that read them, "
              "with no rank hypothesis, O(n⁻²) bad events and a.s. under every coupling (extends "
-             "`netsor_moment_master_complete`)"),
+             "`netsor_moment_master_complete`). No rule reads it: the TP calculator's Gaussian-matrix rules read only "
+             "`netsor_moment_master_joint_pl`, which has no initial vectors"),
     statement=("NETSOR⊤+ with d initial vectors (`Programs.IV.gvarsV`): rows v_j iid N(μ, S) (Mathlib's "
                "`multivariateGaussian`; S positive semidefinite, otherwise Mathlib's junk value, the point mass at "
                "μ) independent of the M matrices (`IV.ivLaw`); inputs σ_k φ_k(m; v_j, g_j), moments ψ_b(m; v_j, "

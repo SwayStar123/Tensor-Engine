@@ -16,7 +16,8 @@ _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limi
 UNIFORM_MOMENTS_FEEDBACK = Claim(
     name="uniform_moments_feedback",
     used_by=("Generalises uniform_moments_pl to moment feedback; the one-class case gives NoRank.MomBdd for JointPL "
-             "programs (gap G7). No engine rule consumes it."),
+             "programs (gap G7), the step of netsor_moment_master_joint_pl that removes rank stability from the limit "
+             "the TP calculator's Gaussian-matrix rules read. No engine rule consumes it directly."),
     statement=(
         "P71 Proposition 9 on the shipped evaluator, for programs with no initial arrays: if every input sigma_k "
         "phi_k(mu, u) and every moment map psi_b(mu, u) is jointly pseudo-Lipschitz of degree p with constant L in "
@@ -51,12 +52,13 @@ UNIFORM_MOMENTS_FEEDBACK = Claim(
 
 FEEDBACK_WITNESS_MOMENTS = Claim(
     name="feedback_witness_moments",
-    used_by="Nondegenerate witness for uniform_moments_feedback; no engine rule",
+    used_by=("Nondegenerate witness for uniform_moments_feedback (moment feedback, matrix reuse on an earlier output); "
+             "no engine rule"),
     statement=(
         "uniform_moments_feedback applies to an RMSNorm-type program with genuine moment feedback (one class, one "
-        "square matrix A used three times): h0 = A 1, h1 = A 1, mu_1 = (1/n) sum_i (h0_i)^2, h2 = A (h0 / "
-        "sqrt(max(mu_1, 0) + 1)); h1 is a filler, since instruction k reads only mu_b, b < k, and mu_1 is the first "
-        "moment to read h0. Its inputs and moment maps are jointly pseudo-Lipschitz of degree 1 with L = 2, its "
+        "square matrix A used three times, each use reading the first one's output): h0 = A 1, h1 = A h0, mu_1 = "
+        "(1/n) sum_i (h0_i)^2, h2 = A (h0 / sqrt(max(mu_1, 0) + 1)) (instruction k reads only mu_b, b < k, so h2 is "
+        "the first to read mu_1). Its inputs and moment maps are jointly pseudo-Lipschitz of degree 1 with L = 2, its "
         "third input changes with the moment it reads (so it is not moment-free), and its empirical moments and its "
         "scalar moments' absolute moments of every order are bounded uniformly over all balanced profiles."),
     terms=(),

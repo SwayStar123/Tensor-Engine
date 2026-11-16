@@ -1,4 +1,4 @@
-/- A witness for P71 Proposition 9 with genuine moment feedback, of RMSNorm type: h⁰ = A·1, h¹ = A·1,
+/- A witness for P71 Proposition 9 with genuine moment feedback, of RMSNorm type: h⁰ = A·1, h¹ = A h⁰,
    μ₁ = (1/n) Σ_i (h⁰_i)², h² = A (h⁰ / √(max μ₁ 0 + 1)). Its third input reads the moment μ₁, it is jointly
    pseudo-Lipschitz (degree 1, L = 2), and so it has width-uniform moments of every order. -/
 import TensorEngine.Proofs.VardimPL.Moments
@@ -10,11 +10,11 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-- The inputs: `1`, `1`, then `u₀ / √(max μ₁ 0 + 1)`. Instruction `k` reads only `μ_b`, `b < k`, and `μ₁` is the
-    first moment to read `h⁰`, so the first reader is instruction 2 and instruction 1 is a filler. -/
+/-- The inputs: `1`, `h⁰`, then `h⁰ / √(max μ₁ 0 + 1)` (instruction `k` reads `μ_b` for `b < k` only, so the
+    first to read `μ₁` is instruction 2). -/
 def rmsGate : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ
   | 0, _, _ => 1
-  | 1, _, _ => 1
+  | 1, _, u => u 0
   | _ + 2, μ, u => u 0 * (1 / Real.sqrt (max (μ 1) 0 + 1))
 
 /-- The moment maps: `u₀²` for `μ₁`, zero otherwise. -/
@@ -47,8 +47,10 @@ theorem rmsSpec_feedback : FeedbackPLProgram rmsSpec 3 2 1 where
       simp only [rmsSpec, rmsGate, sub_self, abs_zero]
       positivity
     · intro v v'
-      simp only [rmsSpec, rmsGate, sub_self, abs_zero]
-      positivity
+      have hd : |v (Fin.natAdd 1 0) - v' (Fin.natAdd 1 0)| ≤ ‖v - v'‖ := abs_coord_le (v - v') _
+      show |1 * v (Fin.natAdd 1 0) - 1 * v' (Fin.natAdd 1 0)| ≤ 2 * (1 + ‖v‖ + ‖v'‖) ^ 1 * ‖v - v'‖
+      rw [one_mul, one_mul, pow_one]
+      nlinarith [norm_nonneg v, norm_nonneg v', norm_nonneg (v - v')]
     · intro v v'
       have hg := invSqrt_abs_le one_pos (v (Fin.castAdd 2 1))
       have hgg := invSqrt_lipschitz one_pos (v (Fin.castAdd 2 1)) (v' (Fin.castAdd 2 1))

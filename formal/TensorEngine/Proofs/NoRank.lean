@@ -3,6 +3,7 @@
    `Proofs/Programs/NoRank/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
+import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.NoRank.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.ScalarLimit
 import TensorEngine.Proofs.Programs.NoRank.ScalarWitness
@@ -18,10 +19,20 @@ theorem netsor_moment_master_moments_identity_holds : netsor_moment_master_momen
     fun hB => (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2,
     fun hB => Programs.NoRank.master_vectors_of_momBdd mat tr hφ hψ K hB⟩
 
-theorem netsor_moment_master_joint_pl_identity_holds : netsor_moment_master_joint_pl_identity :=
-  fun mat tr σ φ ψ K hφ hψ =>
-    have hB := Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
-    ⟨hB, Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB⟩
+theorem netsor_moment_master_joint_pl_identity_holds : netsor_moment_master_joint_pl_identity := by
+  intro M mat tr σ φ ψ K hφ hψ
+  have hB := Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
+  have hY := Programs.GenX.zdot_identification mat tr σ ψ hφ K
+  refine ⟨hB, (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).1,
+    (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2, fun i j hi hj => by rw [hY.1 i j hi hj, one_mul],
+    fun k hk a ha ξ => ?_⟩
+  rw [one_mul]
+  refine (hY.2.2 k hk).2.2.1 a (fun t ht htc => ?_) ξ
+  rw [← ha t ht htc]
+  refine Finset.sum_congr rfl fun t' _ => ?_
+  split_ifs with htc'
+  · rw [hY.1 t t' (ht.trans hk) (t'.isLt.trans hk), if_pos (htc.trans htc'.symm)]
+  · rfl
 
 theorem netsor_moment_master_rank_opp_identity_holds : netsor_moment_master_rank_opp_identity :=
   fun mat tr σ φ ψ K => ⟨Programs.NoRank.rankStableOpp_of_rankStableG mat tr σ φ ψ,
@@ -41,8 +52,11 @@ theorem netsor_moment_rank_unstable_witness_identity_holds : netsor_moment_rank_
 
 theorem netsor_moment_joint_pl_witness_identity_holds : netsor_moment_joint_pl_witness_identity :=
   open Programs.GenX.NoRankWitness in
-  ⟨jointPL_wPhi, jointPL_wPsi, not_rankStableOpp,
-    netsor_moment_master_joint_pl_identity_holds _ _ _ _ _ 4 jointPL_wPhi jointPL_wPsi⟩
+  ⟨jointPL_wPhi, jointPL_wPsi, not_rankStableOpp, not_rankStableG,
+    fun _ hI h => not_rankStableG (Rate.rankStableG_of_rankStableI _ _ _ hI h),
+    (netsor_moment_master_joint_pl_identity_holds _ _ _ _ _ 4 jointPL_wPhi jointPL_wPsi).1,
+    (netsor_moment_master_joint_pl_identity_holds _ _ _ _ _ 4 jointPL_wPhi jointPL_wPsi).2.1,
+    (netsor_moment_master_joint_pl_identity_holds _ _ _ _ _ 4 jointPL_wPhi jointPL_wPsi).2.2.1⟩
 
 theorem netsor_moment_stable_all_degrees_identity_holds : netsor_moment_stable_all_degrees_identity :=
   ⟨fun mat tr X K hX hone hin => Programs.NoRank.momBdd_oneOrientation mat tr X hX K hone hin,
@@ -61,7 +75,8 @@ theorem netsor_mlp_sgd_step_all_degrees_identity_holds : netsor_mlp_sgd_step_all
 
 theorem netsor_moment_random_scalars_identity_holds : netsor_moment_random_scalars_identity :=
   open Programs.NoRank in
-  ⟨⟨jointPLS_wPhi, jointPLS_wPsi, cvp_thetaW 0, fun _ hn c => thetaW_ne hn c⟩,
+  ⟨⟨jointPLS_wPhi, jointPLS_wPsi, cvp_thetaW 0, fun _ hn B => thetaW_unbounded hn B,
+    fun _ hn c => thetaW_ne hn c⟩,
    fun mat tr σ _φ _ψ K _θ hφ hψ => ⟨fun hθ => momBdd_random_scalars mat tr σ hφ hψ K hθ,
      fun _θ0 hθ => master_random_scalars mat tr σ hφ hψ K hθ⟩⟩
 

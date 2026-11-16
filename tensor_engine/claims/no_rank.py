@@ -16,17 +16,18 @@ the mixed cases. For jointly pseudo-Lipschitz programs `MomBdd` holds with no su
 (`netsor_moment_master_joint_pl`), so the master theorem holds at every degree for every one of them; `ZdotMom`
 (sufficient, not shown necessary) remains for the earlier route. Gaussian initial vectors: `netsor_initial_vectors`.
 Random initial scalars (tight, or → θ° in probability): `netsor_moment_random_scalars`. Not covered: parameter-only
-moments (A3(1)), non-pseudo-Lipschitz classes. No rule computes
-from these claims.
+moments (A3(1)), non-pseudo-Lipschitz classes. The TP calculator's Gaussian-matrix rules (`tp/gaussian.py`) read
+`netsor_moment_master_joint_pl`'s constants; no rule computes from the other claims.
 """
 from __future__ import annotations
 
-from .core import Claim, claim_exports
+from .core import F, Claim, claim_exports
 
 AREA = "NoRank"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.Programs.NoRank.Vectors",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness",
+                                 "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
                                  "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -91,29 +92,46 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
 """,
 )
 
+# Ẑ_j and x̃*_a of the limit row ξ (`Programs.GenX.zHat`, `xStar`)
+_ZHAT = {j: f"Programs.GenX.zHat mat tr σ φ ψ K {j} ξ" for j in ("i", "j", "k", "t")} | {
+    "tp": "Programs.GenX.zHat mat tr σ φ ψ K t' ξ"}
+_XSTAR = {a: f"Programs.GenX.xStar mat tr σ ψ (φ := φ) K {a} ξ" for a in ("k", "t")}
+
 NETSOR_MOMENT_MASTER_JOINTPL = Claim(
     name="netsor_moment_master_joint_pl",
-    used_by=("the NETSOR⊤+ master theorem at every degree for EVERY jointly pseudo-Lipschitz program, with no rank, "
-             "pivot or orientation hypothesis: closes the `MomBdd` gap of `netsor_moment_master_moments` and "
+    used_by=("tp.gaussian.GaussianMatrix._apply_unit (Ẑ sampled with covariance hat_covariance x the inputs' Gram "
+             "matrix, conditioned only on its own family) and tp.gaussian.GaussianMatrix._zdot (Ż = zdot_coefficient "
+             "x the inputs of the opposite family weighted by the regression of x on that family's Ẑ): the TP "
+             "calculator's Gaussian-matrix limit, for square matrices (W^T's factor rho = n_out/n_in = 1), Gaussian "
+             "weights and jointly pseudo-Lipschitz programs, with no rank hypothesis; rectangular factors, "
+             "non-pseudo-Lipschitz classes and the Z-dot control variates stay unbridged (tp/claim_bridge.py "
+             "NOT_BRIDGED). Also closes the `MomBdd` gap of `netsor_moment_master_moments` and "
              "`netsor_moment_master_rank_opp`"),
     statement=(_PROGRAM + " Hypotheses: φ, ψ jointly pseudo-Lipschitz; NO rank, pivot, orientation or nondegeneracy "
                "hypothesis; deterministic (no) initial data. (1) The executed G-vars have bounded empirical moments of "
                "every order (MomBdd). Hence (2) ∀ p, ConvDeg p: every pseudo-Lipschitz average of degree p converges in "
                "probability to its limit under the limit row map, and (3) every moment m_b, b <= K, converges in "
-               "probability to m*_b. This is the square, in-probability case (G-var tests and moments) of TP4 Thm "
+               "probability to m*_b. The limit row map is Yang's Z (TP4 Def 7.3, `netsor_zdot_identification`): (4) "
+               "Cov(Ẑ_i, Ẑ_j) = hat_covariance [same class] E x̃^i x̃^j (Ẑ = `Programs.GenX.zHat`, linear in ξ), and (5) "
+               "for every a solving the normal equations of the regression of x̃^k on the opposite class's earlier Ẑ_t "
+               "(Σ_t' a_t' E Ẑ_t Ẑ_t' = E Ẑ_t x̃^k), Z_k = Ẑ_k + zdot_coefficient Σ_t a_t x̃^t at every row (both "
+               "constants 1). This is the square, in-probability case (G-var tests and moments) of TP4 Thm "
                "7.4 / TP3 `thm:PLNetsorT+MasterTheoremNoRS`, at every degree. Proof: P71 Prop 9 (uniform moments under jointly "
                "pseudo-Lipschitz moment feedback, with clipping of the row and scalar reads; "
                "`VardimReal.uniform_moments_feedback`) on the one-class spec (`VardimReal.sqSpec`, execution equality "
                "`VardimReal.execute_eq`, `toIdx_measurePreserving`) bounds E (1/n) Σ_i |g_i|^q uniformly in n, Markov "
                "gives MomBdd (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
-               "`Programs.NoRank.master_of_momBdd` gives (2) and (3). Gaussian initial vectors: "
+               "`Programs.NoRank.master_of_momBdd` gives (2) and (3); (4) and (5) are "
+               "`Programs.GenX.zdot_identification` (with (4) turning the regression's Gram into the inputs'). Gaussian "
+               "initial vectors: "
                "`netsor_initial_vectors`; random initial scalars: `netsor_moment_random_scalars`. Not covered: A3(1) "
                "parameter-only moments, "
                "non-pseudo-Lipschitz classes. "
                "Gaussian weights, square matrices, in probability, no rate."),
     terms=(),
-    lean_identity="""
-∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
+    constants=(("hat_covariance", F(1)), ("zdot_coefficient", F(1))),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ →
   Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) ∧
   (∀ p : ℕ, Programs.StableDeg.ConvDeg p
@@ -121,7 +139,19 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
   (∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
       (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
-      (Programs.GenX.momStar mat tr σ φ ψ K b))
+      (Programs.GenX.momStar mat tr σ φ ψ K b)) ∧
+  (∀ i j : ℕ, i < K → j < K → ∫ ξ, {_ZHAT['i']} * {_ZHAT['j']} ∂(Programs.stdPi K)
+      = if Programs.cls mat tr i = Programs.cls mat tr j then
+          {{k_hat_covariance}} * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j
+        else 0) ∧
+  ∀ k (hk : k < K) (a : ℕ → ℝ),
+    (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+      ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
+          a t' * (∫ ξ, {_ZHAT['t']} * {_ZHAT['tp']} ∂(Programs.stdPi K)) else 0)
+        = ∫ ξ, {_ZHAT['t']} * {_XSTAR['k']} ∂(Programs.stdPi K)) →
+    ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+      = {_ZHAT['k']} + {{k_zdot_coefficient}} * ∑ t : Fin k,
+          if Programs.cls mat tr t = Programs.oppClass mat tr k then a t * {_XSTAR['t']} else 0
 """,
 )
 
@@ -213,19 +243,23 @@ _WG = f"Programs.GenX.gvarsT {_W}wMat ({_W}wTr true) (Programs.GenX.xM {_W}wSig 
 
 NETSOR_MOMENT_JOINT_PL_WITNESS = Claim(
     name="netsor_moment_joint_pl_witness",
-    used_by=("showing that `netsor_moment_master_joint_pl` reaches programs outside `RankStableOpp`, hence outside "
-             "`netsor_moment_master_rank_opp` and `netsor_moment_master_theorem`"),
+    used_by=("showing that `netsor_moment_master_joint_pl` (the limit the TP calculator's Gaussian-matrix rules "
+             "read) reaches programs with a nonzero Ż term outside `RankStableOpp`, hence outside "
+             "`netsor_moment_master_rank_opp`, `netsor_moment_master_theorem` and `netsor_moment_master_rate`. No "
+             "rule reads it"),
     statement=("The program of `netsor_moment_rank_unstable_witness` with use 3 TRANSPOSED "
                "(`Programs.GenX.NoRankWitness.wTr true`): use 2 (input g^0 + m_1 (g^0)², zero limit pivot, empirical "
                "pivot nonzero with probability 1 at every n >= 2) is now followed by a use of the opposite "
-               "orientation. (1) φ, ψ are jointly pseudo-Lipschitz. (2) `RankStableOpp … 4` FAILS (hence "
-               "`RankStableG` fails, `netsor_moment_master_rank_opp` (1)), so neither `netsor_moment_master_rank_opp` "
-               "nor `netsor_moment_master_theorem` applies. (3) The G-vars have bounded moments, and every degree and "
+               "orientation. (1) φ, ψ are jointly pseudo-Lipschitz. (2) `RankStableOpp … 4` FAILS, and so do `RankStableG` "
+               "and `Rate.RankStableI I` for every rate ideal I (`ProbRate`, `SummableRate`, …: `RankStableI I` "
+               "implies `RankStableG`), so none of `netsor_moment_master_rank_opp`, `netsor_moment_master_theorem` "
+               "and `netsor_moment_master_rate` applies. (3) The G-vars have bounded moments, and every degree and "
                "every moment converge (`netsor_moment_master_joint_pl`)."),
     terms=(),
     lean_identity=f"""
 Programs.GenX.JointPL {_W}wPhi ∧ Programs.GenX.JointPL {_W}wPsi ∧
-  ¬ Programs.NoRank.RankStableOpp {_WP} 4 ∧
+  ¬ Programs.NoRank.RankStableOpp {_WP} 4 ∧ ¬ Programs.GenX.RankStableG {_WP} 4 ∧
+  (∀ I : (ℕ → ENNReal) → Prop, Rate.RateIdeal I → ¬ Rate.RankStableI I {_WP} 4) ∧
   Programs.NoRank.MomBdd (fun n Ws => {_WG}) ∧
   (∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => {_WG})
     (Programs.GenX.zG {_W}wMat ({_W}wTr true) {_W}wSig {_W}wPhi 4 (Programs.GenX.thetaStarG {_WP} 4 4))) ∧
@@ -417,14 +451,16 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
     name="netsor_moment_random_scalars",
     used_by=("TP4 Setup 7.2(3)'s random initial scalars in the rank-free master theorem (in probability): scalars "
              "computed from the matrices, e.g. data- or weight-dependent coefficients; complements "
-             "`netsor_initial_scalars`; extends `netsor_moment_master_joint_pl` (r = 0)"),
+             "`netsor_initial_scalars`; extends `netsor_moment_master_joint_pl` (r = 0). No rule reads it: the TP "
+             "calculator's Gaussian-matrix rules read only the r = 0 case"),
     statement=(_PROGRAM + " Here the inputs and moments also read r initial scalars θ_n ∈ ℝ^r, a random vector with "
                "ANY dependence on the matrices: at scalars c the program is `Programs.GenX.xM σ (ProgramsAS.atS φ c) "
                "(ProgramsAS.atS ψ c)` (σ_k φ_k(c; m; g_j), ψ_b(c; m; g_j)), executed at c = θ_n(W). Hypotheses: φ, ψ "
                "jointly pseudo-Lipschitz in (scalars, moments, row) (`ProgramsAS.JointPLS`); no rank hypothesis. "
                "(0) Witness: one scalar used multiplicatively, x̃^k = θ (1 + g^0), m_k = θ (g^0)², is JointPLS, and "
-               "θ_n = 1 + W_e₀ / log(n + 2) for the matrix entry e₀ = (0, 0, 0) (0 at n = 0) is unbounded, converges "
-               "to 1 in probability, and at every n ≥ 1 differs from any given value with positive probability. "
+               "θ_n = 1 + W_e₀ / log(n + 2) for the matrix entry e₀ = (0, 0, 0) (0 at n = 0) converges to 1 in "
+               "probability and at every n ≥ 1 exceeds any bound B in absolute value, and differs from any given "
+               "value, with positive probability (so it is not bounded at any width). "
                "(1) θ_n tight ⇒ the executed G-vars have bounded empirical moments of every order (MomBdd). (2) θ_n "
                "→ θ° in probability (θ° deterministic, no rate; a.s. convergence included) ⇒ at every degree every "
                "pseudo-Lipschitz average converges to its limit under the limit row map of the program at θ°, every "
@@ -441,6 +477,7 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
 (ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * (1 + Programs.eg u 0)) ∧
   ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * Programs.eg u 0 ^ 2) ∧
   Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n (W : Programs.Idx 1 n → ℝ) => {_RS_THETA}) 1 ∧
+  (∀ n : ℕ, 1 ≤ n → ∀ B : ℝ, 0 < Programs.matsLaw 1 n {{W : Programs.Idx 1 n → ℝ | B < |{_RS_THETA}|}}) ∧
   ∀ n : ℕ, 1 ≤ n → ∀ c : ℝ, 0 < Programs.matsLaw 1 n {{W : Programs.Idx 1 n → ℝ | {_RS_THETA} ≠ c}}) ∧
 ∀ {{M r : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
