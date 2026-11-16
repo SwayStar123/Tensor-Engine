@@ -507,3 +507,63 @@ def test_a_reproducers_shrink_stops_at_the_sizes_the_band_is_calibrated_at():
     assert growing(small) and {d.base for d in growing(small)} == {floor}
     assert not fails(dataclasses.replace(small, dims=tuple(dataclasses.replace(d, base=1) if d in growing(small) else d
                                                             for d in small.dims)))
+
+
+# ----- the standing gates: what the fuzzer confirms on master, and what a planted control adds ----------------
+
+# The under-statements the hunts below confirm on master, each with its mechanism (the root-cause triage of
+# results/fuzz/master_ops). A new confirmation fails the test; a fix empties its entries and the test then forces them
+# off this list.
+COPY_AXIS = ("a weight applied along a copy axis: the copies are counted as independent positions "
+             "(Linear.gradient_positions / Graph._parameter_uses -> P_eff, the sign update's gain); the "
+             "copy_axis_gradient control")
+EXPAND_BACKWARD = ("expand's backward sums copies with identical cotangents and reads the sum as a CLT sum "
+                   "(primitives/expand.py BROADCAST_BACKWARD_SUM / provenance.copy_common)")
+UNCLASSIFIED = ("UNCLASSIFIED (flagged to the lead, matches none of the triaged mechanisms): a feature_reduce mean "
+                "over a layer-normalised axis (ln4 with gain, mean5) feeding W_out10: forward exponent 0.3 above "
+                "the derived -1/2")
+
+
+def known(seed: int, reason: str, *groups) -> dict:
+    """{(seed, quantity, op kind, step, optimizer, axis): reason} of (quantity, op kind, step) groups, adam, width."""
+    return {(seed, *group, "adam", "width"): reason for group in groups}
+
+
+KNOWN_FAST = known(175, COPY_AXIS, ("delta", "feature_reduce", 1), ("delta", "feature_reduce", 3),
+                   ("delta", "linear", 1), ("delta", "linear", 3), ("param", "linear", 1))
+KNOWN_OPS = {
+    **known(2, COPY_AXIS, ("delta", "feature_reduce", 1), ("delta", "linear", 1)),
+    **known(27, COPY_AXIS, ("delta", "linear", 1), ("delta", "linear", 3), ("delta", "reshape", 1),
+            ("delta", "reshape", 3), ("param", "linear", 1)),
+    **known(28, COPY_AXIS, ("param", "linear", 1)),
+    **known(32, COPY_AXIS, ("delta", "expand", 1), ("delta", "norm", 1), ("param", "linear", 1)),
+    **known(35, EXPAND_BACKWARD, ("grad", "linear", 1), ("param", "linear", 1)),
+    **known(58, UNCLASSIFIED, ("forward", "feature_reduce", 1), ("forward", "linear", 1), ("param", "linear", 1)),
+}
+KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing
+
+
+def hunted_records(out, seeds, generator, plant=None, workers=1):
+    understate.hunt(seeds, out, generators=(generator,), optimizers=(OPTIMIZERS["adam"],), budget=0, plant=plant,
+                    workers=workers)
+    return [understate.read_lines(out / f) for f in (understate.SEEDS_FILE, understate.CONFIRMS_FILE)]
+
+
+def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own(tmp_path):
+    """Ops seed 175 (a weight applied along a copy axis, `COPY_AXIS`) on master, and again with the copy_axis_clt
+    plant: the confirmed set is `KNOWN_FAST` and the plant adds exactly the forward rows of its structure."""
+    master = hunted_records(tmp_path / "master", (175,), "ops")
+    assert KNOWN_FAST and understate.confirmed(*master) == set(KNOWN_FAST)
+    planted = hunted_records(tmp_path / "planted", (175,), "ops", plant="copy_axis_clt")
+    assert controls.detected(planted, master) == known(175, "", ("forward", "feature_reduce", 1),
+                                                       ("forward", "linear", 1)).keys()
+
+
+@pytest.mark.slow
+def test_a_longer_hunt_confirms_exactly_the_known_under_statements(tmp_path):
+    """Ops seeds 0:60 and six small `arch` seeds, adam, width, no shrinking: the confirmed set equals the recorded
+    one, so a new under-statement fails and a fix must shrink `KNOWN_OPS`."""
+    ops = hunted_records(tmp_path / "ops", range(60), "ops", workers=2)
+    assert understate.confirmed(*ops) == set(KNOWN_OPS), (set(KNOWN_OPS) ^ understate.confirmed(*ops))
+    arch = hunted_records(tmp_path / "arch", (11, 13, 29, 30, 31, 37), "arch", workers=2)
+    assert understate.confirmed(*arch) == set(KNOWN_ARCH)
