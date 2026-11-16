@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — SGD's lr sized at the onset recurrence's peak: the "at init" gaps are onsets, measured short
+
+SGD's lr is now sized at its run's peak P (`onset.peak_gradients`: raised from the training gradient to every step's
+gradient that over-steps in either bracket of the recurrence), not at the init-scale reading at the steady grown parts
+(a state at no one time). The derivation golden's 86 "at init" `NotMaximal` gaps become onset records; the 5 "in
+training" ones (`readout_stack_final_norm`) stay, mid.up's among them: behind the final norm the unaligned bracket's
+step-2 gradient is above the aligned one (the bracket order inverts where a normaliser's gradient falls as its input
+grows, P59 Q1), so the stable peak keeps it; no rule changes. "attainment step undetermined" goes from 125 lists to 33
+(SGD's, and the readout stacks'): a scale-invariant step's update is mu at every step, its gradient alone read by no
+rule. Executed (`experiments/sgd_onset_check.py`, transformer, plain SGD, widths 1-8x, 3 seeds, 4 steps): no
+parameter over-steps; W_q / W_k's step 1 is at its exact onset (-1.51 to -1.65 against -1.5; the steady -1.0 rejected)
+and steps 2-4 stay at the unaligned bracket (-1.53 to -1.69) at lr 0.05: the alignment is not built within 4 steps
+there, so the attainment step stays undetermined. Pre-existing, outside the change: ln_f's step is n^-1/2 below its
+derived order at every step (-0.50 to -0.53 against 0; the null parameters sit at -0.0 to -0.3).
+
 ## 2026-11-16 — Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins
 
 A break-it review found two errors in the gate channel law. A stream start is its input only at its first layer, but

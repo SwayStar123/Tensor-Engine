@@ -30,7 +30,7 @@ from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
 
-from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
 
 GAUGE = PRESETS["mup"].gauge
 
@@ -146,6 +146,28 @@ def test_an_onset_below_the_peak_is_decided_bounded_not_a_gap(monkeypatch):
                                    "alignment only")
     (derived,) = [o for o in d.decided if o.name == PEAK_STEP_ONSET.name and o.outcome.value == "derived"]
     assert derived.reason.startswith("W_out: ") and "W_gate" not in derived.reason
+
+
+@pytest.mark.slow
+def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset():
+    """The transformer under plain SGD on the shipped path (`experiments.sgd_onset_check`), widths 1..8x, 3 seeds:
+    no parameter's stored change grows faster with width than its upper bracket at any of 4 steps (the peak-sized lr
+    over-steps nowhere); W_q / W_k's first step sits at its exact onset, n^-1/2 below the steady update, and rejects
+    the steady order (the detector fires: those steps are short)."""
+    from experiments.sgd_onset_check import BASE, measured, predicted
+    from tensor_engine.validate import at_measurement
+
+    d = derive_for(at_measurement(transformer(), BASE, {}, batch=8, seq=16), SGD)
+    derived = parameterize(d, SGD)
+    bracket = predicted(d, derived, 4)
+    slopes = measured(d, derived, d.graph, [1, 2, 4, 8], 3, 4, 0.05, 8, 16)
+    for name, steps in bracket.items():
+        for k, (_, upper) in enumerate(steps):
+            assert slopes[name][:, k].mean() < upper + 0.15, (name, k + 1, slopes[name][:, k], upper)
+    for name in ("W_q0", "W_k0", "W_q1", "W_k1"):
+        (low, up), steady = bracket[name][0], bracket[name][-1][1]
+        first = slopes[name][:, 0].mean()
+        assert low == up == steady - 0.5 and abs(first - low) < 0.2 and first < steady - 0.3, (name, first)
 
 
 def test_above_somewhere_is_above_on_some_ray():

@@ -1,4 +1,8 @@
 # Done
+- **SGD's lr at the onset recurrence's peak (2026-11-16).** `onset.peak_gradients` replaces the init-scale reading
+  (`grad_init`, a state at no one time); a short first step is an onset (`PEAK_STEP_ONSET`, decided), not a
+  `NotMaximal` gap (89 golden gaps to 5); attainment is stated only where an update or op change rests on the
+  training-built alignment (125 lists to 33). Measured: no step over-steps; W_q's first step at its onset.
 - **ε at the run's smallest gradient (2026-11-15).** Every step with an ε has it sized at the smallest gradient of its
   run (both gradient scales, its row slices' and their steps, each step of the onset recurrence: `solve.size_eps`), so
   it damps no step; every damped optimizer at once. KDA's decay path agrees with the TP limit at every step

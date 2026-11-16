@@ -84,7 +84,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
     constant" (145 lists) carried from the claims' Lean constants.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
-    ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
+    ("attainment step undetermined", 33 lists: SGD's and the readout stacks'; next, the built fraction and a derived
+    attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
   frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
@@ -430,10 +431,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (pre-existing); the leading-order update approximation (Adam/Muon) represents no floor for the gradient orders it
     does not read (breakit adam_break (b): a nonzero r^-1/2 step term read as absent, pre-existing); flooring them
     refuses Adam rows broadly (8 TP tests), so it needs its own design (e.g. derive the next-order step term).
-- **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
-  steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
-  from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings
-  2026-11-09 'Step damping and SGD's lr sizing read a state at no one time'
+- **A sliced SGD step's per-slice peak still reads the init-scale state at no one time** (`parts._slice_gradients`);
+  SGD's lr and step damping now read onset's recurrence (`onset.peak_gradients`). `derive_for` still switches grown
+  starts off wherever a step grows with the gradient (`solve._grown_starts_off`), which the peak may not need (the
+  forced start now settles, `test_a_forced_start_sized_at_the_recurrences_peak_settles`).
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
   packaged for JUPITER (`experiments/p06_jupiter.py`), not run. Runs: P2.17a-b.
