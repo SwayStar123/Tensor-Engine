@@ -123,7 +123,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
+  and V4 open in task 81) and fuzzer calibration: the two-sided band 0.23 re-selects as 0.16 on master 2d412e1
+  (`test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects` fails there).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
