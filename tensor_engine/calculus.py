@@ -3563,7 +3563,7 @@ NORMALISED_STEP_RESPONSE = Monotonicity(False, Stated(
         "states (the momentum, and a running second moment where kept) under the Gaussian law of the gradient "
         "innovations at the base shape, is positive definite; S is 0-homogeneous in those states with eps co-scaled, "
         "so J's sign does not move along batch and duration. Proved for no law. Checked at the base shape by "
-        "`validate.mean_susceptibility` (numerical, on the fitted law F F^T + lambda P at the executed eps, "
+        "`validate.mean_susceptibility` (numerical, on the fitted law F F^T + diag(r) at the executed eps, "
         "participation ratio and damping window reported as flags; a kept second moment held at its mean, "
         "`validate.HELD_SECOND_MOMENT`), per layer and only at its executed eps. No counterexample is known for the "
         "normalised step; its Muon inner step's quintic fails for independent-entry, two-sided Kronecker and "

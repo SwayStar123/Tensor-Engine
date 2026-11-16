@@ -1803,6 +1803,9 @@ RITZ_TOL = 1e-3             # `_ritz`: a least Ritz pair converges at a residual
 AUTOGRAD_AGREEMENT = 1e-4   # the operator's least Ritz value against its finite difference, relative to max |value|
 SPIKE_QUANTILE = 2.0234     # `_fitted`: the Tracy-Widom (beta = 1) 99% quantile of a white Wishart's top eigenvalue
 RAY_FLOOR = 1e-4            # `Law.ray`: the floor's rms share of the spikes' below which the ray limit stands alone
+RESIDUAL_FLOOR = 1e-6       # `_fitted`: each entry's residual variance at least this share of their mean
+FITTED_LAW = ("the fitted law F F^T + diag(r): the batches' spikes, the rest independent across entries at its "
+              "per-entry residual variances (estimates with batches - 1 degrees of freedom)")
 RADIAL_NODES = 16           # `Law.draws`: Gauss-Laguerre nodes of the ray estimator's radius
 DIVIDED = 1e-4              # `_divided`: below this separation a divided difference is the mean of f' (Gauss-Legendre)
 NUMERICAL = ("numerical: Lanczos on a pilot average, its error the split halves, not certified (P93's certificate "
@@ -1826,24 +1829,31 @@ class Susceptibility(NamedTuple):
 
 
 class Law(NamedTuple):
-    """A centred Gaussian law of one matrix's noise, vec G = F w + sqrt(floor) P z (w, z standard, P the projector
-    normal to F's columns; vec row-major): ``spikes`` F (entries x k). ``ray``: read by the ray estimator G = r F w
-    (w uniform on S^(k-1), r ~ chi_k), the floor dropped: pathwise DS has infinite variance at k = 2, eps = 0 (P93
-    (16), (19), refereed)."""
+    """A centred Gaussian law of one matrix's noise, vec G = F w + sqrt(r) o z (w, z standard; vec row-major), Sigma =
+    F F^T + diag(r): ``spikes`` F (entries x k) and the ``floor`` r, each entry's variance off them (a float: the same
+    for every entry). ``ray``: read by the ray estimator G = r F w (w uniform on S^(k-1), r ~ chi_k), the floor
+    dropped: pathwise DS has infinite variance at k = 2, eps = 0 (P93 (16), (19), refereed)."""
     spikes: torch.Tensor
-    floor: float = 0.0
+    floor: torch.Tensor | float = 0.0
     ray: bool = False
+
+    @property
+    def residual(self) -> torch.Tensor:
+        """r, per entry."""
+        return torch.as_tensor(self.floor, dtype=self.spikes.dtype).expand(len(self.spikes))
 
     @property
     def rms(self) -> float:
         """sqrt(tr Sigma)."""
-        return math.sqrt(self.spikes.square().sum().item() + self.floor * (len(self.spikes) - self.spikes.shape[1]))
+        return math.sqrt(self.spikes.square().sum().item() + self.residual.sum().item())
 
     @property
     def participation(self) -> float:
         """tr(Sigma)^2 / tr(Sigma^2)."""
-        rest = len(self.spikes) - self.spikes.shape[1]
-        return self.rms ** 4 / ((self.spikes.T @ self.spikes).square().sum().item() + self.floor ** 2 * rest)
+        r = self.residual
+        square = ((self.spikes.T @ self.spikes).square().sum() + 2 * (r * self.spikes.square().sum(1)).sum()
+                  + r.square().sum())
+        return self.rms ** 4 / square.item()
 
     @property
     def basis(self) -> torch.Tensor:
@@ -1852,15 +1862,15 @@ class Law(NamedTuple):
 
     @property
     def diagonal(self) -> torch.Tensor:
-        """diag Sigma = sum_k F_k^2 + floor (1 - sum_k Q_k^2), Q the spikes' orthonormal basis."""
-        return self.spikes.square().sum(1) + self.floor * (1 - self.basis.square().sum(1))
+        """diag Sigma = sum_k F_k^2 + r."""
+        return self.spikes.square().sum(1) + self.residual
 
     def columns(self):
-        """Columns C_i with sum_i C_i C_i^T = Sigma (F's, then sqrt(floor) P's), lazily, and their count."""
-        entries, basis = len(self.spikes), self.basis
+        """Columns C_i with sum_i C_i C_i^T = Sigma (F's, then sqrt(r_i) e_i), lazily, and their count."""
+        entries, root = len(self.spikes), self.residual.sqrt()
         unit = torch.eye(1, entries, dtype=self.spikes.dtype)
-        floor = (math.sqrt(self.floor) * ((e := unit.roll(i, 1)[0]) - basis @ (basis.T @ e)) for i in range(entries))
-        return (*self.spikes.T, *(floor if self.floor else ())), self.spikes.shape[1] + (entries if self.floor else 0)
+        floor = (root[i] * unit.roll(i, 1)[0] for i in range(entries) if root[i] > 0)
+        return (*self.spikes.T, *floor), self.spikes.shape[1] + int((root > 0).sum())
 
     def draws(self, count: int, shape, generator: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
         """``count`` independent draws, each a weighted set of points (count, nodes, *shape) with weights (nodes,):
@@ -1877,10 +1887,8 @@ class Law(NamedTuple):
             points = radius[None, :, None] * directions[:, None]
             return points.view(count, RADIAL_NODES, *shape), torch.from_numpy(inverse * c / c.sum()) * radius
         g = w @ self.spikes.T
-        if self.floor:
-            basis = self.basis
-            z = torch.randn(count, len(self.spikes), generator=generator, dtype=g.dtype)
-            g = g + math.sqrt(self.floor) * (z - (z @ basis) @ basis.T)
+        if (self.residual > 0).any():
+            g = g + self.residual.sqrt() * torch.randn(count, len(self.spikes), generator=generator, dtype=g.dtype)
         return g.view(count, 1, *shape), torch.ones(1, dtype=g.dtype)
 
 
@@ -1896,12 +1904,14 @@ def _edge(samples: int, dimensions: int) -> float:
 def _fitted(factor: torch.Tensor, dof: int) -> Law:
     """The law the check reads, fitted to the sample covariance factor F-hat (``dof`` degrees of freedom; the
     minibatches' rank-dof surrogate is not the law): its eigen-directions above the floor's noise edge as spikes F,
-    an isotropic floor lambda = (tr - tr F F^T) / (entries - k) on the rest carrying the rest of the unbiased trace.
-    A spike takes one of the dof sample dimensions, so with k of them the floor's part is a white Wishart of dof - k
-    samples in entries - k dimensions, its eigenvalues over lambda below `_edge` (and lambda is the floor times
-    (dof - k) / dof); k is iterated to a fixed point. It assumes the complement isotropic at the floor (the batches
-    resolve nothing below the edge). Ray-read where k >= 2 and the floor's rms is at most `RAY_FLOOR` of the spikes'
-    (at 1e-2 the ray limit is 6.4 rms off, at 1e-4 0.16: P92 (3.1), refereed)."""
+    and on each entry the residual variance diag(Sigma-hat - F F^T) (``dof`` degrees of freedom, so the low-variance
+    entries an indefinite J may rest on are kept), at least `RESIDUAL_FLOOR` of its mean so the law is full rank. Edge:
+    a spike takes one of the dof sample dimensions, so with k of them the rest is read as a white Wishart of dof - k
+    samples in entries - k dimensions at its mean variance lambda = (tr - tr F F^T) / (entries - k), its eigenvalues
+    over lambda below `_edge`; k is iterated to a fixed point. It assumes the rest independent across entries at
+    those variances (`FITTED_LAW`): the batches resolve no correlation below the edge. Ray-read where k >= 2 and the
+    floor's rms is at most `RAY_FLOOR` of the spikes' (at 1e-2 the ray limit is 6.4 rms off, at 1e-4 0.16: P92 (3.1),
+    refereed)."""
     entries = len(factor)
     u, s, _ = torch.linalg.svd(factor, full_matrices=False)
     eig, total = s.square(), s.square().sum().item()
@@ -1913,9 +1923,10 @@ def _fitted(factor: torch.Tensor, dof: int) -> Law:
             break
         k = int((eig > _edge(dof - k, entries - k) * floor).sum())
     spikes = u[:, :k] * s[:k]
-    floor = max(total - eig[:k].sum().item(), 0.0) / (entries - k) if k < entries else 0.0
-    ray = k >= 2 and math.sqrt(floor * (entries - k)) <= RAY_FLOOR * spikes.norm().item()
-    return Law(spikes, floor, ray)
+    residual = (factor.square().sum(1) - spikes.square().sum(1)).clamp_min(0)
+    residual = residual.clamp_min(RESIDUAL_FLOOR * residual.mean().item()) if residual.sum() > 0 else residual
+    ray = k >= 2 and math.sqrt(residual.sum().item()) <= RAY_FLOOR * spikes.norm().item()
+    return Law(spikes, residual, ray)
 
 
 STEIN_CUTOFF = 6.0          # `per_entry`: its scores truncated at |Z| <= this many standard deviations
@@ -1943,8 +1954,9 @@ class Kronecker(NamedTuple):
 
 class PerEntry(NamedTuple):
     """`per_entry`'s reading of one matrix: the least diagonal j_ij times the law's rms and its entry, the margin
-    min_ij j_ij / r_ij (at least 1: every entry certified positive; at most -1: one refuted), its draws, whether its
-    factors were estimated and the factor ``scale`` its declared law was rescaled by to the batches' trace."""
+    min_ij j_ij / r_ij (at least 1: every entry certified positive; at most -1: one refuted; NaN on estimated
+    factors, which certify nothing), its draws, whether its factors were estimated and the factor ``scale`` its
+    declared law was rescaled by to the batches' trace."""
     least: float
     entry: tuple[int, int]
     margin: float
@@ -1983,13 +1995,40 @@ def per_entry(step: Callable, bound: float, law: Kronecker, *, draws: int, gener
                     draws, law.estimated)
 
 
+def _variance_band(dof: int, entries: int, error_rate: float = ERROR_RATE) -> tuple[float, float]:
+    """The factors [chi^2_dof(a) / dof, chi^2_dof(1 - a) / dof], a = ``error_rate`` / (2 ``entries``): under Gaussian
+    batches every entry's sample variance over its true one lies within them at once with probability 1 -
+    ``error_rate`` (two-sided, union over the entries). It is the per-entry tests' power: a law off by less is not
+    told from the batches."""
+    tail = error_rate / (2 * entries)
+    return stats.chi2.ppf(tail, dof) / dof, stats.chi2.isf(tail, dof) / dof
+
+
+def _rejected(law: Kronecker, factor: torch.Tensor, dof: int) -> str | None:
+    """Why the batches (sample covariance factor ``factor``, ``dof`` degrees of freedom) reject ``law``: some entry's
+    sample variance over the law's (diag of U (sd^2) V^T squared, row-major) outside `_variance_band`; None: they do
+    not."""
+    rows = law.rows if law.rows is not None else torch.eye(len(law.sd), dtype=law.sd.dtype)
+    cols = law.cols if law.cols is not None else torch.eye(law.sd.shape[1], dtype=law.sd.dtype)
+    implied = rows.square() @ law.sd.square() @ cols.square().T
+    ratio = factor.square().sum(1) / implied.flatten()
+    low, high = _variance_band(dof, len(ratio))
+    if not ((ratio >= low) & (ratio <= high)).all():
+        worst = int((ratio.log().abs()).argmax())
+        return (f"the batches reject its law: entry {divmod(worst, law.sd.shape[1])} has sample variance "
+                f"{ratio[worst].item():.3g} times the law's, outside [{low:.2f}, {high:.2f}] (Gaussian, {dof} degrees "
+                "of freedom, every entry)")
+    return None
+
+
 def _kronecker(factor: torch.Tensor, dof: int, shape) -> Kronecker | None:
     """The batches' law as K-FAC, where they do not reject it: the nearest Kronecker product s A (x) C (unit A, C;
     Van Loan-Pitsianis, by alternating A ~ sum_b G_b C G_b^T, C ~ sum_b G_b^T A G_b over the factor's columns G_b)
     of the sample covariance, kept where its residual |Sigma-hat - s A (x) C|_F^2 is within the sample covariance's
     own error under that K-FAC law, E |Sigma-hat - Sigma|_F^2 = ((tr Sigma)^2 + tr Sigma^2) / dof (Gaussian), with a
-    three-standard-deviation allowance (1 + 3 sqrt(2 / dof), a heuristic chi-square spread). Weak where the batches
-    are few against the entries: the reading on it says its factors are estimated."""
+    three-standard-deviation allowance (1 + 3 sqrt(2 / dof), a heuristic chi-square spread), and where every entry's
+    implied variance passes `_rejected`. Weak where the batches are few against the entries (variances resolved only
+    within `_variance_band`): a reading on it reports, never certifies."""
     columns = factor.T.reshape(-1, *shape)
     a, c = torch.eye(shape[0], dtype=factor.dtype), torch.eye(shape[1], dtype=factor.dtype)
     for _ in range(50):
@@ -2004,7 +2043,8 @@ def _kronecker(factor: torch.Tensor, dof: int, shape) -> Kronecker | None:
     (row_values, rows), (col_values, cols) = torch.linalg.eigh(a), torch.linalg.eigh(c)
     variance = (scale * row_values[:, None] * col_values[None]).clamp_min(DEGENERATE * scale * row_values.max()
                                                                          * col_values.max())
-    return Kronecker(variance.sqrt(), rows, cols, estimated=True)
+    law = Kronecker(variance.sqrt(), rows, cols, estimated=True)
+    return None if _rejected(law, factor, dof) else law
 
 
 def _paired(fn: Callable, points: torch.Tensor, directions: torch.Tensor) -> torch.Tensor:
@@ -2080,11 +2120,15 @@ def susceptibility(step: Callable, law: Law, probes: Mapping[str, torch.Tensor],
                    generator: torch.Generator) -> list[Susceptibility]:
     """Each probe's `Susceptibility` for the map ``step`` of one matrix under ``law``: the mean over ``draws``
     independent draws (`Law.draws`) of their weighted <S(R + tH) - S(R - tH), H> / (2t |H|^2), t = `FD_STEP` |R|,
-    with common random numbers across sides and probes; the SE is the draws' (a CLT reading)."""
+    with common random numbers across sides and probes; the SE is the draws' (a CLT reading). Drawn in blocks of at
+    most 64 `CHUNK` entries, so a large matrix's draws are never all held at once."""
     directions = torch.stack([h / h.norm() for h in probes.values()])
-    points, weights = law.draws(draws, directions.shape[1:], generator)
-    quotients = _paired(_difference(step), points.flatten(0, 1), directions).view(len(directions), draws, -1)
-    quotients = quotients @ weights * law.rms
+    found = []
+    for count in torch.arange(draws).split(max(1, 64 * CHUNK // directions[0].numel())):
+        points, weights = law.draws(len(count), directions.shape[1:], generator)
+        quotients = _paired(_difference(step), points.flatten(0, 1), directions).view(len(directions), len(count), -1)
+        found.append(quotients @ weights * law.rms)
+    quotients = torch.cat(found, 1)
     return [Susceptibility(name, q.mean().item(), q.std().item() / math.sqrt(draws))
             for name, q in zip(probes, quotients)]
 
@@ -2296,7 +2340,7 @@ class SusceptibilityReading(CheckReading):
     indefinite, the 513 x 513 counterexample's ratio is ~10^3), its executed relative damping eps_0 (``damping``),
     its numerical least eigenpair (``spectra``, `Spectrum`), its per-entry reading (``entrywise``, `PerEntry`: the
     decision on a declared law, a report on estimated factors) and the family-wise error rate its decisions spend
-    (``family``)."""
+    (``family``), and the law each sampled reading rests on (``assumed``: `FITTED_LAW`, never silent)."""
     smallest: Mapping[str, tuple[Susceptibility, ...]] = field(default_factory=dict)
     dropped: Mapping[str, str] = field(default_factory=dict)
     approximated: Mapping[str, str] = field(default_factory=dict)
@@ -2305,13 +2349,14 @@ class SusceptibilityReading(CheckReading):
     damping: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     spectra: Mapping[str, tuple[Spectrum, ...]] = field(default_factory=dict)
     entrywise: Mapping[str, tuple[PerEntry, ...]] = field(default_factory=dict)
+    assumed: Mapping[str, str] = field(default_factory=dict)
     family: float = 0.0
 
     def __post_init__(self):
         super().__post_init__()
         for name in ("smallest", "participation", "damping", "spectra", "entrywise"):
             object.__setattr__(self, name, MappingProxyType({k: tuple(v) for k, v in getattr(self, name).items()}))
-        for name in ("dropped", "approximated", "proved"):
+        for name in ("dropped", "approximated", "assumed", "proved"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
 
@@ -2335,9 +2380,9 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     shape: per stepped parameter assuming one (`model.assumes`), per seed, on every layer and stack member, its
     executed step S at its stationary filtered state and executed eps (`executed_step`, base eps ``eps``) in its whole
     (tangent, on a sphere) space, under the law fitted to its ``batches`` minibatch gradients at init (`_fitted`:
-    spikes over an isotropic floor; zero mean: the weak force). That is the estimand because the premise names the
-    full-rank law of the filtered noise, of which the batches resolve only the spikes; it assumes the complement
-    isotropic at the floor.
+    spikes over a per-entry floor; zero mean: the weak force). That is the estimand because the premise names the
+    full-rank law of the filtered noise, of which the batches resolve the spikes and each entry's variance; it assumes
+    the rest independent across entries at those variances, stated on every sampled reading (``assumed``).
     - Error rate: one family-wise correction over everything the reading decides. Each unit (parameter, seed, layer
       or stack member) gets `ERROR_RATE` / U, U the units read; within a unit its probes share it by Bonferroni, a
       per-entry check spends it on the union over its entries, the proof on its one bound (``family``: the total).
@@ -2350,7 +2395,8 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
       independent-entry or K-FAC (``kronecker``: its rotated law per parameter, rescaled to the batches' trace so it
       is read at the executed damping; `PerEntry.scale`), the decision, in place of the probes (margin
       `PerEntry.margin`); on factors estimated from the batches where they do not reject K-FAC
-      (`_kronecker`), reported only (``entrywise``), since the certificate does not carry their error.
+      (`_kronecker`), reported only (``entrywise``, no margin), since the certificate does not carry their error. A
+      declaration the batches reject entry by entry (`_rejected`) is refused (``unmeasured``).
     - Probes (`_searched`): the force, ``principal`` principal directions of the innovations, ``random`` Gaussian
       ones and the ``least`` Ritz vectors of block Lanczos (`_ritz`, full reorthogonalisation, at most ``iterations``
       steps t) on the pilot average of sym DS over ``pilot`` draws N of the law (P93's one-SVD operator for a
@@ -2379,6 +2425,7 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     partial: dict[str, list[str]] = {name: [] for name in stating}
     dropped: dict[str, str] = {}
     approximated: dict[str, str] = {}
+    assumed: dict[str, str] = {}
     proved: dict[str, int] = {name: 0 for name in stating}
     margins: dict[str, list[float]] = {}
     level, spent = None, 0
@@ -2431,6 +2478,9 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                         declared = kronecker.get(name)
                         if declared is not None:
                             declared = declared._replace(sd=declared.sd * (law.rms / declared.rms))
+                            if (why := _rejected(declared, factor, batches - 1)) is not None:
+                                unmeasured.setdefault(name, f"{group['name']}: declared Kronecker law refused: {why}")
+                                continue
                         entrywise = declared or _kronecker(factor, batches - 1, member.shape[1:])
                         if entrywise is not None:
                             found_entry = per_entry(step, rules.operator_bound, entrywise, draws=entries,
@@ -2438,6 +2488,13 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                             if declared is not None:
                                 found_entry = found_entry._replace(scale=law.rms / kronecker[name].rms)
                                 unit_margins.append(found_entry.margin)
+                            else:
+                                low, high = _variance_band(batches - 1, factor.shape[0])
+                                found_entry = found_entry._replace(margin=math.nan)
+                                approximated.setdefault(name, (
+                                    f"{group['name']}: a per-entry reading on K-FAC factors estimated from "
+                                    f"{batches} batches, which resolve entry variances only within [{low:.2f}, "
+                                    f"{high:.2f}] times: reported, no margin, not a certificate"))
                             reported["entrywise"][name].append(found_entry)
                             if declared is not None:
                                 continue
@@ -2455,7 +2512,8 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                         unmeasured.setdefault(name, f"{group['name']}: {error}")
                         continue
                     how = (f"ray rank {law.spikes.shape[1]}" if law.ray else
-                           f"{law.spikes.shape[1]} spikes + floor {law.floor:.2e}")
+                           f"{law.spikes.shape[1]} spikes + per-entry floor (mean {law.residual.mean().item():.2e})")
+                    assumed.setdefault(name, f"{group['name']}: {FITTED_LAW}")
                     reported["spectra"][name].append(Spectrum(group["name"], how, lowest, halves, witness))
                     partial[name] += [f"{group['name']}: {why}" for why in unchecked]
                     readings = susceptibility(step, law, probes, draws=draws, generator=generator)
@@ -2476,7 +2534,7 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
         margins, {name: w for name, w in why.items() if name not in margins} | unmeasured,
         {name: w for name, w in why.items() if name in margins},
         smallest={name: found for name, found in smallest.items() if found}, dropped=dropped,
-        approximated=approximated,
+        approximated=approximated, assumed=assumed,
         proved={name: f"{count} unit(s) with eps_0's lower confidence bound at least its singular-value map's "
                       "universal damping: sym J is PSD for any centred law (P92 (9.8), refereed), not sampled"
                 for name, count in proved.items() if count},
@@ -2498,6 +2556,26 @@ def _filtered_dominance(drawn: torch.Tensor, filter_: Filter) -> tuple[torch.Ten
     ratio = mean / sd
     se = torch.sqrt(1 / batches + ratio.square() / (2 * (batches - 1)))
     return filter_.amplification * ratio, filter_.amplification * se
+
+
+GAUSSIAN_LEVEL = 1e-3       # `_non_gaussian`: the rate at which Gaussian batches are refused, per group and seed
+
+
+def _non_gaussian(drawn: torch.Tensor, error_rate: float = GAUSSIAN_LEVEL) -> str | None:
+    """Why the batches ``drawn`` (stacked minibatch gradients) reject Gaussian innovations, which `_filtered_dominance`'s
+    delta-method error assumes: some entry's Grubbs statistic max_b |g_b - mean| / s beyond its two-sided critical
+    value (B - 1) / sqrt(B) sqrt(t^2 / (B - 2 + t^2)), t the Student-t point at ``error_rate`` / (2 B entries)
+    (Bonferroni over entries and draws). Sparse or heavy-tailed batches (one draw carrying an entry's spread) fail it;
+    None: they pass."""
+    batches, entries = drawn.shape[0], drawn[0].numel()
+    t = float(stats.t.isf(error_rate / (2 * batches * entries), batches - 2))
+    critical = (batches - 1) / math.sqrt(batches) * math.sqrt(t * t / (batches - 2 + t * t))
+    flat = drawn.flatten(1)
+    grubbs = (flat - flat.mean(0)).abs().max(0).values / flat.std(0)
+    if (grubbs > critical).any():
+        return (f"its batches reject Gaussian innovations ({int((grubbs > critical).sum())} entries with a Grubbs "
+                f"statistic above {critical:.2f}: one draw carries their spread), so the ratio's error is not read")
+    return None
 
 
 def _dominance_margin(ratio: torch.Tensor, se: torch.Tensor, critical: float) -> float | None:
@@ -2522,7 +2600,8 @@ def mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
     (`_dominance_margin`), at least 1 where confirmed, and below 1 where some entry's upper bound is (an entry with a zero
     mean refutes). An undecided seed gives no margin: its parameter is ``partial`` (``unmeasured`` if no seed decides).
     The 1 is the minimal ordering of mean over noise; the stated linearisation's error (sigma_step / A)^2 is not
-    bounded by it. It validates; it sets no coefficient."""
+    bounded by it. The error rests on Gaussian innovations: a group whose batches do not vary or reject them
+    (`_non_gaussian`) is ``unmeasured``. It validates; it sets no coefficient."""
     premises = set(mean_dominance.checks)
     stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
     read: dict[str, list[tuple[torch.Tensor, torch.Tensor]]] = {name: [] for name in stating}
@@ -2549,6 +2628,9 @@ def mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
                 if not (steady := int((drawn.std(0) == 0).sum())) == 0:
                     unmeasured.setdefault(name, f"{group['name']}: its minibatch gradients do not vary ({steady} "
                                                 "entries without spread: their noise is not read)")
+                    continue
+                if (why := _non_gaussian(drawn)) is not None:
+                    unmeasured.setdefault(name, f"{group['name']}: {why}")
                     continue
                 ratio, se = _filtered_dominance(drawn, filter_)
                 ratios.append(ratio.flatten())

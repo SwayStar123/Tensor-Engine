@@ -190,7 +190,7 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "in 13/34, rank >= 4 positive in 154/154, but the quaternion (rank 4) and octonion (rank 8) laws are negative "
         "(numerical, referee). Damping: the 2x2 rank-2 limit is negative at eps / sqrt(tr Sigma) in (0, 0.011), "
         "(0.21, 0.71), (2.36, 10.7) and (48.3, 66.7), so a reading holds only at its executed eps. Checked per layer at "
-        "the base shape by `validate.mean_susceptibility` (numerical, on the fitted law F F^T + lambda P at the "
+        "the base shape by `validate.mean_susceptibility` (numerical, on the fitted law F F^T + diag(r) at the "
         "executed eps, P93's one-SVD operator, participation ratio and damping reported as flags; eps / sqrt(tr "
         f"Sigma) >= {QUINTIC_UNIVERSAL_DAMPING} confirms by proof). Every proof reads iid gradients with a "
         "deterministic mean; in training the "

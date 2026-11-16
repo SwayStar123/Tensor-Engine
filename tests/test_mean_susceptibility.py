@@ -28,8 +28,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (ERROR_RATE, RITZ_TOL, Kronecker, Law, ShippedModel, UserModule, _fitted,
-                                    _operator, _paired, _ritz, _searched, _space, _state_noise, _symmetric,
-                                    executed_step, mean_susceptibility, per_entry, susceptibility)
+                                    _kronecker, _operator, _paired, _ritz, _searched, _space, _state_noise, _symmetric,
+                                    _variance_band, executed_step, mean_susceptibility, per_entry, susceptibility)
 from tests.derivation_grid import GRAPHS, MLP_BASE, OPTIMIZERS
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -176,8 +176,7 @@ def test_the_adam_edge_holds_the_laws_second_moment():
     group = next(g for g in optimizer.param_groups if g["name"] == "W_out__0")
     weight = group["params"][0].detach()
     law = Law(torch.randn(weight.numel(), 6, generator=torch.Generator().manual_seed(1), dtype=weight.dtype), 0.3)
-    basis = torch.linalg.qr(law.spikes).Q
-    second = law.spikes.square().sum(1) + law.floor * (1 - basis.square().sum(1))
+    second = law.spikes.square().sum(1) + law.floor
     g = torch.randn(weight.shape, generator=torch.Generator().manual_seed(2), dtype=weight.dtype)
     adam = g / (second.sqrt().view(weight.shape) + group["eps"])
     expected = adam * optimizer._norms(weight, group["per"], group["side"]) / optimizer._norms(adam, group["per"],
@@ -210,8 +209,8 @@ def test_the_held_second_moment_from_diag_sigma_is_the_column_construction():
 def test_the_fitted_law_recovers_a_planted_spiked_law():
     """32 batches of Sigma = F F^T + lambda I on 16 x 16 (F three spikes far above the noise edge, lambda = 0.01): on
     six draws the fit finds k = 3, their directions (the spiked model's overlap 1 - gamma lambda / l at the least,
-    0.98), and a floor at lambda (n - k) / n (the spikes take k of the n sample dimensions) within four of its
-    standard errors, and reads it by sampling, not by rays."""
+    0.98), and a per-entry floor averaging lambda (n - k) / n over the entries off them (the spikes take k of the n
+    sample dimensions) within four of its standard errors, and reads it by sampling, not by rays."""
     for seed in range(6):
         generator = torch.Generator().manual_seed(seed)
         directions = torch.linalg.qr(torch.randn(256, 3, generator=generator, dtype=torch.float64)).Q
@@ -220,7 +219,7 @@ def test_the_fitted_law_recovers_a_planted_spiked_law():
                  + math.sqrt(floor) * torch.randn(32, 256, generator=generator, dtype=torch.float64))
         law = _fitted((draws - draws.mean(0)).T / math.sqrt(n), n)
         assert law.spikes.shape[1] == 3 and not law.ray
-        assert abs(law.floor / (floor * (n - 3) / n) - 1) <= 4 * math.sqrt(2 / ((n - 3) * 253))
+        assert abs(law.residual.mean() * 256 / 253 / (floor * (n - 3) / n) - 1) <= 4 * math.sqrt(2 / ((n - 3) * 253))
         assert torch.linalg.svdvals(law.basis.T @ directions).min() > 0.95    # spiked model: 0.98 at 1.5
 
 
@@ -413,8 +412,8 @@ def test_isotropic_law_is_not_refuted_and_a_zero_force_is_dropped():
 
 
 def _two_by_two(plane: torch.Tensor) -> Law:
-    """Sigma = P / 2 + delta P_perp on 2x2 at condition number 1000 (delta = 1 / 1998), P the projector onto the span of
-    ``plane``'s orthonormal columns (vec, row-major)."""
+    """Sigma = P / 2 + delta I on 2x2 at condition number 1000 (delta = 1 / 1998), P the projector onto the span of
+    ``plane``'s orthonormal columns (vec, row-major): spectrum {1/2 + delta, 1/2 + delta, delta, delta}."""
     return Law(plane / math.sqrt(2), 1 / 1998)
 
 
@@ -553,7 +552,7 @@ def test_the_separable_profile_reads_positive_at_64():
 def test_a_declared_law_is_decided_per_entry_and_estimated_factors_only_reported():
     """A declared independent-entry law on the 8 x 8 W_h1 is decided by the per-entry check (no Lanczos spectrum read
     there); on the shipped MLP, factors estimated from the batches (where they do not reject K-FAC) give a per-entry
-    reading marked estimated, while the probes still decide. A declaration 100 times too large is rescaled to the
+    reading marked estimated, with no margin and its power stated, while the probes still decide. A declaration 100 times too large is rescaled to the
     batches' trace: the same reading, at the executed damping, its scale reported."""
     declared, scaled = (mean_susceptibility(_drawn(8, torch.eye(64, dtype=torch.float64)), seeds=1,
                                             kronecker={"W_h1": Kronecker(scale * torch.ones(8, 8, dtype=torch.float64))})
@@ -565,7 +564,8 @@ def test_a_declared_law_is_decided_per_entry_and_estimated_factors_only_reported
     assert math.isclose(rescaled.least, entry.least, rel_tol=1e-12) and math.isclose(rescaled.margin, entry.margin,
                                                                                    rel_tol=1e-12)
     estimated = mean_susceptibility(_shipped("muon"), seeds=1)
-    assert estimated.entrywise and all(e.estimated for found in estimated.entrywise.values() for e in found)
+    assert all(e.estimated and math.isnan(e.margin) for found in estimated.entrywise.values() for e in found)
+    assert all("not a certificate" in estimated.approximated[name] for name in estimated.entrywise)
     assert set(estimated.spectra) == set(estimated.margins) and estimated.confirmed
 
 
@@ -577,3 +577,31 @@ def test_one_family_wise_error_rate_covers_both_paths():
     found = mean_susceptibility(model, seeds=2, kronecker={"W_h1": Kronecker(torch.ones(8, 8, dtype=torch.float64))})
     assert found.entrywise["W_h1"] and found.smallest["W_in"] and math.isclose(found.family, ERROR_RATE)
     assert mean_susceptibility(model, seeds=1, eps=1e4).family <= ERROR_RATE
+
+
+@pytest.mark.parametrize("hidden", [24, 64])
+def test_a_planted_cross_law_is_refuted_on_its_per_entry_floor(hidden):
+    """The cross law (row arm 0.2, column arm 0.27, corner 1e-4; truth j_00 rms -0.21 at 24 x 24, -1.20 at 64 x 64)
+    planted in W_h1: the fitted law keeps the corner's low variance (an isotropic floor had lifted it tenfold and
+    confirmed the law) within its per-entry band, and the check refutes on every seed, stating the law it rests on."""
+    sd = _cross(hidden)
+    model = _drawn(hidden, torch.diag(sd.flatten()))
+    _, gradients = model.minibatch_gradients(0, 32, 1e-12)
+    g = gradients["W_h1__0"].flatten(1)
+    law = _fitted((g - g.mean(0)).T / math.sqrt(31), 31)
+    low, high = _variance_band(31, hidden * hidden)
+    assert low <= law.diagonal[0] / sd[0, 0] ** 2 <= high
+    found = mean_susceptibility(model)
+    assert "W_h1" in found.refuted and all(margin <= -1 for margin in found.margins["W_h1"])
+    assert "independent across entries" in found.assumed["W_h1"]
+
+
+def test_a_declaration_or_an_estimate_the_batches_reject_is_not_used():
+    """On the 24 x 24 cross's batches an isotropic Kronecker declaration is refused (its corner variance off the
+    batches' entry by entry), and the batches' nearest Kronecker product is not accepted as K-FAC."""
+    model = _drawn(24, torch.diag(_cross(24).flatten()))
+    found = mean_susceptibility(model, seeds=1, kronecker={"W_h1": Kronecker(torch.ones(24, 24, dtype=torch.float64))})
+    assert "declared Kronecker law refused" in found.unmeasured["W_h1"] and "W_h1" not in found.margins
+    _, gradients = model.minibatch_gradients(0, 32, 1e-12)
+    g = gradients["W_h1__0"].flatten(1)
+    assert _kronecker((g - g.mean(0)).T / math.sqrt(31), 31, (24, 24)) is None
