@@ -7454,18 +7454,17 @@ def keeps_history(start: Op) -> bool:
 
 def _earliest(streams: dict, reads: dict) -> dict:
     """``streams`` with each history stream's gradient at its earliest entries' (`Primitive.earliest_gradient`, from its
-    reads per copy ``reads``), its centered parts raised by the same factor (to the full gradient, an upper bound,
-    where either is an envelope)."""
+    reads per copy ``reads``), its centered parts at least that gradient (an upper bound: raising a part by the total's
+    raise can under-state a part the reads dominate where another term sets the typical total)."""
     out = dict(streams)
     for start, found in reads.items():
         typical = streams.get(start.output.name)
         if typical is None:
             continue
         earliest = primitives.of(start).earliest_gradient(start, typical, found)
-        exact = is_mono(earliest) and is_mono(typical)
         for key, value in streams.items():
             if isinstance(key, tuple) and key[0] == start.output.name:
-                out[key] = value + earliest - typical if exact and is_mono(value) else earliest
+                out[key] = mono_max([value, earliest])
         out[start.output.name] = earliest
     return out
 
