@@ -1,0 +1,46 @@
+== (1) §4.2 zero logits
+PASS  K=3 m=4 E a_s  0.50972+-0.00014 vs 0.50961
+PASS  K=3 m=4 E b_s  0.19944+-0.00009 vs 0.19937
+PASS  K=3 m=4 control: 1/m term needed  z=746.6
+PASS  K=5 m=7 E a_s  0.46176+-0.00009 vs 0.46171
+PASS  K=5 m=7 E b_s  0.09355+-0.00003 vs 0.09352
+PASS  K=5 m=7 control: 1/m term needed  z=1296.3
+== (2) §4.3 conditional rule at fixed h, K = 3
+PASS  m=4 rule E a_s  direct 0.817747+-0.000308 rule 0.817850+-0.000309
+PASS  m=4 rule E b_s  direct 0.390277+-0.000186 rule 0.390093+-0.000161
+PASS  m=4 control: rule without Cov(Ts) rejected  z=271.8
+PASS  m=6 rule E a_s  direct 0.304009+-0.000106 rule 0.304222+-0.000106
+PASS  m=6 rule E b_s  direct 0.047127+-0.000020 rule 0.047092+-0.000018
+PASS  m=6 control: rule without Cov(Ts) rejected  z=237.3
+== (3) §5.1 K = 2 nonzero logits: exact gain, curvature through m^-2, D_s
+PASS  diffuse m=4 exact gain  1.006213+-0.000098 vs 1.006061
+PASS  diffuse m=4 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = -1.063 +- 0.006  (D_s = 5936.7)
+PASS  diffuse m=8 exact gain  0.578117+-0.000041 vs 0.578099
+PASS  diffuse m=8 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = +1.006 +- 0.014  (D_s = 260.3)
+PASS  diffuse m=16 exact gain  0.747176+-0.000046 vs 0.747201
+PASS  diffuse m=16 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = +2.499 +- 0.155  (D_s = 767.5)
+PASS  diffuse m=32 exact gain  0.646266+-0.000031 vs 0.646259
+PASS  diffuse m=32 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = +2.032 +- 0.781  (D_s = 407.1)
+      m   m^2 (Eb - first order)/M0  vs  m^-2 coefficient/M0
+      4   +0.5421 +- 0.0004    +0.6257
+      8   -0.0940 +- 0.0016    -0.2138
+     16   -0.0308 +- 0.0055    -0.1198
+     32   -0.1361 +- 0.0186    -0.1845
+PASS  diffuse m^-2 coefficient at m = 32  -0.1361+-0.0186 vs -0.1845
+PASS  diffuse control: m^-2 coefficient nonzero  
+PASS  concentrated m=4 exact gain  0.493505+-0.000041 vs 0.493539
+PASS  concentrated m=4 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = +0.403 +- 0.001  (D_s = 101.0)
+PASS  concentrated m=8 exact gain  0.523515+-0.000037 vs 0.523479
+PASS  concentrated m=8 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = +0.786 +- 0.011  (D_s = 202.7)
+PASS  concentrated m=16 exact gain  0.552204+-0.000032 vs 0.552210
+PASS  concentrated m=16 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = +0.988 +- 0.085  (D_s = 219.5)
+PASS  concentrated m=32 exact gain  0.588528+-0.000028 vs 0.588543
+PASS  concentrated m=32 curvature within D_s/m^3 of the m^-2 expansion  m^3 (Eb - expansion) = +0.826 +- 0.649  (D_s = 243.6)
+      m   m^2 (Eb - first order)/M0  vs  m^-2 coefficient/M0
+      4   -0.1251 +- 0.0005    -0.2567
+      8   -0.1052 +- 0.0016    -0.2193
+     16   -0.1576 +- 0.0056    -0.2220
+     32   -0.2006 +- 0.0186    -0.2243
+PASS  concentrated m^-2 coefficient at m = 32  -0.2006+-0.0186 vs -0.2243
+PASS  concentrated control: m^-2 coefficient nonzero  
+0 FAIL []

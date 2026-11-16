@@ -1,0 +1,175 @@
+PASS  quadrature converged (theta, Sigma, M3)  
+   lambda=0.6400 q_inf=0.37205 t_inf=0.34331 mu=E c=0.55718 Var c=0.07190 E c^2=0.38235
+== (A) tangent (6) vs finite differences of program (1)
+PASS  tangent (6) = d/dc f_V(x_H; W + c dW)  max rel err 3.0e-10
+== (B) traces (17) and rho-integrated means (10)-(11)
+PASS  tr Q, tr Q^2, tr QQ^T of (17)  max err 1.3e-15
+PASS  (10)-(11) E_rho[a-hat | w] K=3 V=4  0.377853+-0.000256 vs 0.378114
+PASS  (10)-(11) E_rho[b-hat | w] K=3 V=4  0.170345+-0.000260 vs 0.170697
+PASS  control K=3 V=4: (11) without tr(Q^2) rejected  z=146.9
+PASS  (10)-(11) E_rho[a-hat | w] K=5 V=3  0.638096+-0.000454 vs 0.638042
+PASS  (10)-(11) E_rho[b-hat | w] K=5 V=3  0.360387+-0.000484 vs 0.360487
+PASS  control K=5 V=3: (11) without tr(Q^2) rejected  z=150.0
+   K=    2: A=0.498887 A1/A=-0.3379 A2/A=-0.1156 | B1/B=+2.7536 B2/B=+1.7373 | kappa1/kappa=+3.0915 kappa2/kappa=+2.8973
+   K=    8: A=0.873051 A1/A=-0.3379 A2/A=-0.1156 | B1/B=+10.1432 B2/B=+7.6006 | kappa1/kappa=+10.4811 kappa2/kappa=+11.2573
+   K=   64: A=0.982183 A1/A=-0.3379 A2/A=-0.1156 | B1/B=+79.1128 B2/B=+62.3254 | kappa1/kappa=+79.4507 kappa2/kappa=+89.2837
+   K=  512: A=0.995824 A1/A=-0.3379 A2/A=-0.1156 | B1/B=+630.8698 B2/B=+500.1237 | kappa1/kappa=+631.2077 kappa2/kappa=+713.4955
+   K=50304: A=0.997753 A1/A=-0.3379 A2/A=-0.1156 | B1/B=+61954.7187 B2/B=+49158.2734 | kappa1/kappa=+61955.0566 kappa2/kappa=+70090.1728
+== (C) full program with sampled readouts: E a-hat, E b-hat vs A + A1/V + A2/V^2
+PASS  K=  2 V= 8 E a-hat  0.477059+-0.000151 vs 0.476917 (A=0.498887)
+PASS  K=  2 V= 8 E b-hat  0.341903+-0.00026 vs 0.341311 (B=0.248888, E b-hat / B = 1.374)
+PASS  K=  2 V=32 E a-hat  0.493656+-0.000147 vs 0.493563 (A=0.498887)
+PASS  K=  2 V=32 E b-hat  0.27076+-0.00017 vs 0.270727 (B=0.248888, E b-hat / B = 1.088)
+PASS  K=  8 V= 8 E a-hat  0.835229+-0.000530 vs 0.834604 (A=0.873051)
+PASS  K=  8 V= 8 E b-hat  0.260701+-0.00033 vs 0.25988 (B=0.108888, E b-hat / B = 2.394)
+PASS  K=  8 V=32 E a-hat  0.863815+-0.000460 vs 0.863735 (A=0.873051)
+PASS  K=  8 V=32 E b-hat  0.1442+-0.00015 vs 0.144212 (B=0.108888, E b-hat / B = 1.324)
+PASS  K= 64 V= 8 E a-hat  0.937925+-0.001056 vs 0.938930 (A=0.982183)
+PASS  K= 64 V= 8 E b-hat  0.181684+-0.00032 vs 0.18165 (B=0.0153124, E b-hat / B = 11.865)
+PASS  K= 64 V=32 E a-hat  0.971311+-0.000513 vs 0.971702 (A=0.982183)
+PASS  K= 64 V=32 E b-hat  0.0540732+-4.6e-05 vs 0.054101 (B=0.0153124, E b-hat / B = 3.531)
+PASS  K=512 V= 8 E a-hat  0.951216+-0.002158 vs 0.951971 (A=0.995824)
+PASS  K=512 V= 8 E b-hat  0.170298+-0.00056 vs 0.170142 (B=0.00194064, E b-hat / B = 87.753)
+PASS  control: E b-hat / B far from 1 at K=512, V=8  
+PASS  K=512 V=32 E a-hat  0.983335+-0.002112 vs 0.985198 (A=0.995824)
+PASS  K=512 V=32 E b-hat  0.0410886+-0.00012 vs 0.0411475 (B=0.00194064, E b-hat / B = 21.173)
+== (D) rho-integrated program (20)-(21), control variates: second coefficients and V^-3 remainders
+      V   V^2(Ea - 1st)/lamR  alpha2    V^3 resid_a   | K: V^2(Eb - 1st)/pref  beta2   V^3 resid_b
+      4  -0.11217+-0.00240  -0.18017  +0.2720+-0.0096 | K=2: +4.91+-0.029 +4.222 +2.749 | K=512: +1207+-2.5 +1216 -34.96
+      8  -0.15188+-0.00462  -0.18017  +0.2264+-0.0370 | K=2: +4.63+-0.041 +4.222 +3.257 | K=512: +1237+-2.1 +1216 +173.5
+     16  -0.15067+-0.00911  -0.18017  +0.4720+-0.1457 | K=2: +4.552+-0.068 +4.222 +5.274 | K=512: +1236+-2 +1216 +334.4
+     32  -0.18855+-0.01807  -0.18017  -0.2679+-0.5781 | K=2: +4.226+-0.12 +4.222 +0.1039 | K=512: +1224+-1.9 +1216 +274.9
+     64  -0.08665+-0.05106  -0.18017  +5.9858+-3.2680 | K=2: +4.834+-0.33 +4.222 +39.16 | K=512: +1226+-2.8 +1216 +645.9
+    128  -0.14817+-0.10179  -0.18017  +4.0965+-13.0294 | K=2: +4.508+-0.63 +4.222 +36.51 | K=512: +1220+-3 +1216 +508.9
+PASS  [a] second coefficient (V=64,128 extrapolated)  -0.20969+-0.21 vs -0.18017
+PASS  [a] V^3 remainder bounded for V >= 32  [-0.2679  5.9858  4.0965] (se [ 0.5781  3.268  13.0294])
+PASS  [2] second coefficient (V=64,128 extrapolated)  +4.181+-1.3 vs +4.2225
+PASS  [2] V^3 remainder bounded for V >= 32  [ 0.1039 39.1631 36.5103] (se [ 3.8871 20.8487 80.8545])
+PASS  [8] second coefficient (V=64,128 extrapolated)  +18.408+-1.4 vs +18.474
+PASS  [8] V^3 remainder bounded for V >= 32  [ 3.3371 46.3009 42.0684] (se [ 4.5534 22.6714 84.4231])
+PASS  [64] second coefficient (V=64,128 extrapolated)  +151.19+-1.9 vs +151.48
+PASS  [64] V^3 remainder bounded for V >= 32  [ 33.5136 112.9194  93.9439] (se [ 10.7793  39.7015 117.756 ])
+PASS  [512] second coefficient (V=64,128 extrapolated)  +1213.4+-6.6 vs +1215.6
+PASS  [512] V^3 remainder bounded for V >= 32  [274.9257 645.8681 508.9478] (se [ 60.6171 176.0844 384.7857])
+PASS  beta_j affine in K (from K=2,512, predicts K=8,64)  
+PASS  alpha_j independent of K  
+PASS  d beta1 / dK = E c^2 / (q t)  2.993460 vs 2.993460
+   relative first curvature correction beta1/(beta0) = 2.754 + K * 1.2316  (E c^2/mu^2 = 1.2316); second: beta2/beta0 = 1.737 + K * 0.9772
+== (E) unbiased estimators (54), variances (56)-(59), ratio bias (62), raw variance (68)
+PASS  (23) A, B from coefficients match closed form  
+PASS  (24) B = A^2/(K-1)  
+PASS  V=2 E A* unbiased  0.873004+-0.00015 vs 0.873051
+PASS  V=2 Var A* formula  0.088211 vs 0.088265
+PASS  V=2 E B* unbiased  0.108874+-3.9e-05 vs 0.108888
+PASS  V=2 Var B* formula  0.0061219 vs 0.006128
+PASS  V=2 E kappa* unbiased  0.124715+-2.1e-05 vs 0.124722
+PASS  V=2 Var kappa* formula  0.0018002 vs 0.0018013
+PASS  V=2 Cov(A*,B*) (59)  0.022 vs 0.022017
+PASS  V=2 (62) pointwise identity B*/A* = (g/K)(cbar - s^2/((V-1)cbar))  
+PASS  V=2 B*/A* biased (control)  
+PASS  V=3 E A* unbiased  0.873049+-0.00012 vs 0.873051
+PASS  V=3 Var A* formula  0.058873 vs 0.058843
+PASS  V=3 E B* unbiased  0.108889+-3.1e-05 vs 0.108888
+PASS  V=3 Var B* formula  0.0038761 vs 0.0038733
+PASS  V=3 E kappa* unbiased  0.124721+-1.7e-05 vs 0.124722
+PASS  V=3 Var kappa* formula  0.0012015 vs 0.0012009
+PASS  V=3 Cov(A*,B*) (59)  0.014687 vs 0.014678
+PASS  V=3 (62) pointwise identity B*/A* = (g/K)(cbar - s^2/((V-1)cbar))  
+PASS  V=3 B*/A* biased (control)  
+PASS  V=4 E A* unbiased  0.873222+-0.00011 vs 0.873051
+PASS  V=4 Var A* formula  0.044124 vs 0.044133
+PASS  V=4 E B* unbiased  0.108929+-2.7e-05 vs 0.108888
+PASS  V=4 Var B* formula  0.0028525 vs 0.002852
+PASS  V=4 E kappa* unbiased  0.124746+-1.5e-05 vs 0.124722
+PASS  V=4 Var kappa* formula  0.00090049 vs 0.00090066
+PASS  V=4 Cov(A*,B*) (59)  0.011009 vs 0.011009
+PASS  V=4 (62) pointwise identity B*/A* = (g/K)(cbar - s^2/((V-1)cbar))  
+PASS  V=4 B*/A* biased (control)  
+PASS  control: B* with empirical normalisers is biased at V=4  rel bias +0.6809 (z=683.6)
+PASS  K=8 V=16 E A_raw unbiased  0.8734+-0.00072 vs 0.87305
+PASS  K=8 V=16 Var A_raw (67)-(68)  0.12816 vs 0.12838; relative sd 0.410
+PASS  K=8 V=16 E B_raw unbiased  0.10893+-0.0002 vs 0.10889
+PASS  K=8 V=16 Var B_raw (67)-(68)  0.0095888 vs 0.0096046; relative sd 0.900
+PASS  K=64 V=16 E A_raw unbiased  0.98352+-0.0023 vs 0.98218
+PASS  K=64 V=16 Var A_raw (67)-(68)  0.16269 vs 0.16248; relative sd 0.410
+PASS  K=64 V=16 E B_raw unbiased  0.015407+-0.00011 vs 0.015312
+PASS  K=64 V=16 Var B_raw (67)-(68)  0.00035661 vs 0.00035591; relative sd 1.232
+PASS  K=512 V=16 E A_raw unbiased  0.98463+-0.0089 vs 0.99582
+PASS  K=512 V=16 Var A_raw (67)-(68)  0.15862 vs 0.16702; relative sd 0.410
+PASS  K=512 V=16 E B_raw unbiased  0.0018978+-0.00012 vs 0.0019406
+PASS  K=512 V=16 Var B_raw (67)-(68)  2.6597e-05 vs 2.7043e-05; relative sd 2.680
+== (F) Richardson (83)-(84) and the two-width criterion (85)-(86)
+   K=2: kappa=0.498887  kappa1/kappa=+3.0915  kappa2/kappa=+2.8973
+     V=  8: V^2(2k_2V - k_V - kappa)/kappa = -1.6758+-0.0235 (-kappa2/(2 kappa) = -1.4486)   V^3(three-width - kappa)/kappa = +0.134+-0.145   |k_V-k_2V|/|k_2V-kappa| = 1.128
+PASS  K=2 V=8 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +1.13e-02, ratio 1.128
+     V= 16: V^2(2k_2V - k_V - kappa)/kappa = -1.6257+-0.0393 (-kappa2/(2 kappa) = -1.4486)   V^3(three-width - kappa)/kappa = +1.241+-0.580   |k_V-k_2V|/|k_2V-kappa| = 1.064
+PASS  K=2 V=16 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +2.82e-03, ratio 1.064
+     V= 32: V^2(2k_2V - k_V - kappa)/kappa = -1.3930+-0.0869 (-kappa2/(2 kappa) = -1.4486)   V^3(three-width - kappa)/kappa = -2.272+-2.706   |k_V-k_2V|/|k_2V-kappa| = 1.028
+PASS  K=2 V=32 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +7.06e-04, ratio 1.028
+PASS  K=2 (83): V^2 x two-width residual -> -kappa2/2 (V=16,32 extrapolated)  -1.1604+-0.1782 vs -1.4486
+PASS  K=2 (84): V^3 x three-width residual bounded (V=8,16,32)  [np.float64(0.134), np.float64(1.241), np.float64(-2.272)]
+PASS  K=2 control: V^2 x two-width residual nonzero  
+   K=64: kappa=0.0155902  kappa1/kappa=+79.4507  kappa2/kappa=+89.2837
+     V=  8: V^2(2k_2V - k_V - kappa)/kappa = -49.1972+-0.1489 (-kappa2/(2 kappa) = -44.6419)   V^3(three-width - kappa)/kappa = +4.765+-0.663   |k_V-k_2V|/|k_2V-kappa| = 1.144
+PASS  K=64 V=8 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +1.09e-02, ratio 1.144
+     V= 16: V^2(2k_2V - k_V - kappa)/kappa = -47.4103+-0.1500 (-kappa2/(2 kappa) = -44.6419)   V^3(three-width - kappa)/kappa = +8.893+-1.537   |k_V-k_2V|/|k_2V-kappa| = 1.072
+PASS  K=64 V=16 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +2.72e-03, ratio 1.072
+     V= 32: V^2(2k_2V - k_V - kappa)/kappa = -45.7429+-0.1980 (-kappa2/(2 kappa) = -44.6419)   V^3(three-width - kappa)/kappa = +1.880+-5.013   |k_V-k_2V|/|k_2V-kappa| = 1.035
+PASS  K=64 V=32 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +6.80e-04, ratio 1.035
+PASS  K=64 (83): V^2 x two-width residual -> -kappa2/2 (V=16,32 extrapolated)  -44.0754+-0.4235 vs -44.6419
+PASS  K=64 (84): V^3 x three-width residual bounded (V=8,16,32)  [np.float64(4.765), np.float64(8.893), np.float64(1.88)]
+PASS  K=64 control: V^2 x two-width residual nonzero  
+   K=512: kappa=0.00194878  kappa1/kappa=+631.2077  kappa2/kappa=+713.4955
+     V=  8: V^2(2k_2V - k_V - kappa)/kappa = -392.5776+-1.0599 (-kappa2/(2 kappa) = -356.7477)   V^3(three-width - kappa)/kappa = +38.230+-4.456   |k_V-k_2V|/|k_2V-kappa| = 1.145
+PASS  K=512 V=8 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +1.09e-02, ratio 1.145
+     V= 16: V^2(2k_2V - k_V - kappa)/kappa = -378.2413+-0.9592 (-kappa2/(2 kappa) = -356.7477)   V^3(three-width - kappa)/kappa = +64.187+-8.672   |k_V-k_2V|/|k_2V-kappa| = 1.072
+PASS  K=512 V=16 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +2.72e-03, ratio 1.072
+     V= 32: V^2(2k_2V - k_V - kappa)/kappa = -366.2063+-1.0200 (-kappa2/(2 kappa) = -356.7477)   V^3(three-width - kappa)/kappa = +31.876+-22.164   |k_V-k_2V|/|k_2V-kappa| = 1.036
+PASS  K=512 V=32 (85): sign of |d0|-|e0| predicts whether |k_V-k_2V| >= |k_2V-kappa|  |d0|-|e0| = +6.79e-04, ratio 1.036
+PASS  K=512 (83): V^2 x two-width residual -> -kappa2/2 (V=16,32 extrapolated)  -354.1713+-2.2543 vs -356.7477
+PASS  K=512 (84): V^3 x three-width residual bounded (V=8,16,32)  [np.float64(38.23), np.float64(64.187), np.float64(31.876)]
+PASS  K=512 control: V^2 x two-width residual nonzero  
+== (G) counterexample (89)-(90): K=2, d0=1, eps=1, x_T = x_H = sqrt(s)
+   s=1e-02: kappa1' = 1.927759 (2-20s..), kappa2' = -2.7606e-02, kappa2'/s = -2.7606
+   s=3e-03: kappa1' = 1.976744 (2-20s..), kappa2' = -1.0740e-02, kappa2'/s = -3.5799
+   s=1e-03: kappa1' = 1.992084 (2-20s..), kappa2' = -3.8547e-03, kappa2'/s = -3.8547
+   s=3e-04: kappa1' = 1.997608 (2-20s..), kappa2' = -1.1868e-03, kappa2'/s = -3.9558
+PASS  kappa1' > 0 and -> 2  
+PASS  kappa2'/s -> -4 (claimed |kappa2' + 4s| <= 704000 s^2)  -3.9558
+== (H) sign steps
+PASS  (95) Cantelli bound, skewed exponential law (exact)  max ratio 0.625
+FAIL  (97)-(98) Gaussian remainder within bound  max ratio 5.626
+      V      t   MC E sign            Edgeworth (101)   2Phi(t)-1    |err|/bound(102)
+      16   0.0   -0.05043+-0.00022   -0.05118          +0.00000   0.0004
+PASS  V=16 t=0.0 Edgeworth error within (102)  
+      16   0.7   +0.50314+-0.00019   +0.49564          +0.51607   0.0039
+PASS  V=16 t=0.7 Edgeworth error within (102)  
+      16   2.0   +0.97435+-0.00005   +0.97528          +0.95450   0.0005
+PASS  V=16 t=2.0 Edgeworth error within (102)  
+      64   0.0   -0.02565+-0.00022   -0.02559          +0.00000   0.0001
+PASS  V=64 t=0.0 Edgeworth error within (102)  
+PASS  V=64 sqrt(V) E sign -> -8/(9 sqrt(6 pi)) = -0.2047  -0.2052 +- 0.0018
+PASS  V=64 control: E sign != 0 at t = 0  
+      64   0.7   +0.50728+-0.00019   +0.50586          +0.51607   0.0035
+PASS  V=64 t=0.7 Edgeworth error within (102)  
+      64   2.0   +0.96485+-0.00006   +0.96489          +0.95450   0.0001
+PASS  V=64 t=2.0 Edgeworth error within (102)  
+     256   0.0   -0.01286+-0.00022   -0.01280          +0.00000   0.0007
+PASS  V=256 t=0.0 Edgeworth error within (102)  
+PASS  V=256 sqrt(V) E sign -> -8/(9 sqrt(6 pi)) = -0.2047  -0.2058 +- 0.0036
+PASS  V=256 control: E sign != 0 at t = 0  
+     256   0.7   +0.51167+-0.00019   +0.51096          +0.51607   0.0077
+PASS  V=256 t=0.7 Edgeworth error within (102)  
+     256   2.0   +0.95964+-0.00006   +0.95970          +0.95450   0.0006
+PASS  V=256 t=2.0 Edgeworth error within (102)  
+    1024   0.0   -0.00667+-0.00022   -0.00640          +0.00000   0.0123
+PASS  V=1024 t=0.0 Edgeworth error within (102)  
+PASS  V=1024 sqrt(V) E sign -> -8/(9 sqrt(6 pi)) = -0.2047  -0.2134 +- 0.0072
+PASS  V=1024 control: E sign != 0 at t = 0  
+    1024   0.7   +0.51376+-0.00019   +0.51352          +0.51607   0.0108
+PASS  V=1024 t=0.7 Edgeworth error within (102)  
+    1024   2.0   +0.95713+-0.00006   +0.95710          +0.95450   0.0013
+PASS  V=1024 t=2.0 Edgeworth error within (102)  
+PASS  V=5 jackknife E = -3/(V(V-1))  -0.15017+-0.00060 vs -0.15000
+PASS  V=10 jackknife E = -3/(V(V-1))  -0.03320+-0.00011 vs -0.03333
+1 FAIL ['(97)-(98) Gaussian remainder within bound']

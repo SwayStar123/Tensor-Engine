@@ -1,0 +1,127 @@
+== (1) exact reduction vs direct full-model Monte Carlo
+PASS  reduction Ea K=2 m=1  direct 1.00608 reduction 1.00829 z=-1.07
+PASS  reduction Eb K=2 m=1  direct 0.55961 reduction 0.56379 z=-1.80
+PASS  reduction Ea K=2 m=2  direct 0.89273 reduction 0.89127 z=+1.12
+PASS  reduction Eb K=2 m=2  direct 0.57446 reduction 0.57325 z=+0.99
+PASS  reduction Ea K=2 m=3  direct 0.83137 reduction 0.83094 z=+0.43
+PASS  reduction Eb K=2 m=3  direct 0.56160 reduction 0.56103 z=+0.62
+PASS  reduction Ea K=2 m=5  direct 0.76923 reduction 0.76945 z=-0.32
+PASS  reduction Eb K=2 m=5  direct 0.53211 reduction 0.53287 z=-1.17
+PASS  reduction Ea K=3 m=1  direct 1.45503 reduction 1.45737 z=-0.97
+PASS  reduction Eb K=3 m=1  direct 0.87687 reduction 0.88023 z=-1.30
+PASS  reduction Ea K=3 m=2  direct 1.20824 reduction 1.20887 z=-0.44
+PASS  reduction Eb K=3 m=2  direct 0.76411 reduction 0.76342 z=+0.53
+PASS  reduction Ea K=3 m=3  direct 1.10047 reduction 1.10163 z=-1.10
+PASS  reduction Eb K=3 m=3  direct 0.67972 reduction 0.68038 z=-0.73
+PASS  reduction Ea K=3 m=5  direct 1.00669 reduction 1.00688 z=-0.27
+PASS  reduction Eb K=3 m=5  direct 0.58293 reduction 0.58291 z=+0.04
+   control: F_b without its (r^T z)^2 z^T H z / m^2 term
+PASS  control fires (b without C2/m^2 rejected)  z=+217.9
+== (2) K = 2 by quadrature (exact up to ~1e-12)
+PASS  [Q = 1] quadrature converged  1.1e-16 0.0e+00
+   [Q = 1] u1=0.750000 u2=0.375000 v2=-1.687500 c1=1.250000 c2=-3.000000
+      m     m^2*rho_a    m^2*rho_b   m^3*eps_a   m^3*eps_b   m^2*rho_k  m^3*eps_k   |rho_a|m^2/Ca  |rho_b|m^2/Cb
+       4    -0.055603    -2.460059    -1.72241    -3.09023   -2.807864    0.76855   1.64e-05      3.04e-05
+PASS  [Q = 1] m=4 E a >= a_inf  
+PASS  [Q = 1] m=4 remainder bounds C_a, C_b, D_a, D_b  
+       8     0.084514    -2.383668    -2.32389    -5.56934   -3.122070   -0.97656   2.50e-05      2.94e-05
+PASS  [Q = 1] m=8 E a >= a_inf  
+PASS  [Q = 1] m=8 remainder bounds C_a, C_b, D_a, D_b  
+      16     0.201940    -2.162461    -2.76896    -7.59937   -3.166738   -2.66781   5.97e-05      2.67e-05
+PASS  [Q = 1] m=16 E a >= a_inf  
+PASS  [Q = 1] m=16 remainder bounds C_a, C_b, D_a, D_b  
+      32     0.279883    -1.965023    -3.04374    -8.88074   -3.119376   -3.82004   8.27e-05      2.43e-05
+PASS  [Q = 1] m=32 E a >= a_inf  
+PASS  [Q = 1] m=32 remainder bounds C_a, C_b, D_a, D_b  
+      64     0.325058    -1.837235    -3.19629    -9.58306   -3.069923   -4.47506   9.61e-05      2.27e-05
+PASS  [Q = 1] m=64 E a >= a_inf  
+PASS  [Q = 1] m=64 remainder bounds C_a, C_b, D_a, D_b  
+     128     0.349402    -1.765199    -3.27651    -9.94552   -3.037650   -4.81923   1.03e-04      2.18e-05
+PASS  [Q = 1] m=128 E a >= a_inf  
+PASS  [Q = 1] m=128 remainder bounds C_a, C_b, D_a, D_b  
+     256     0.362041    -1.727065    -3.31762   -10.12863   -3.019510   -4.99466   1.07e-04      2.13e-05
+PASS  [Q = 1] m=256 E a >= a_inf  
+PASS  [Q = 1] m=256 remainder bounds C_a, C_b, D_a, D_b  
+     512     0.368480    -1.707462    -3.33841   -10.22049   -3.009928   -5.08307   1.09e-04      2.11e-05
+PASS  [Q = 1] m=512 E a >= a_inf  
+PASS  [Q = 1] m=512 remainder bounds C_a, C_b, D_a, D_b  
+    1024     0.371730    -1.697526    -3.34887   -10.26648   -3.005007   -5.12742   1.10e-04      2.10e-05
+PASS  [Q = 1] m=1024 E a >= a_inf  
+PASS  [Q = 1] m=1024 remainder bounds C_a, C_b, D_a, D_b  
+PASS  [Q = 1] m^2 rho_a -> u2  last 0.371730 vs 0.375000
+PASS  [Q = 1] m^2 rho_b -> v2  last -1.697526 vs -1.687500
+PASS  [Q = 1] m^2 rho_kappa -> c2  last -3.005007 vs -3.000000
+PASS  [Q = 1] m^3 eps_a, eps_b, eps_k bounded (O(m^-3) remainder)  [-3.338 -3.349] [-10.22  -10.266] [-5.083 -5.127]
+PASS  [Q = 1] control: u2 without phi1 rejected  
+PASS  [Q in {0.4, 2.5}] quadrature converged  1.1e-16 0.0e+00
+   [Q in {0.4, 2.5}] u1=1.052586 u2=-0.176250 v2=-3.729059 c1=0.947414 c2=-4.550044
+      m     m^2*rho_a    m^2*rho_b   m^3*eps_a   m^3*eps_b   m^2*rho_k  m^3*eps_k   |rho_a|m^2/Ca  |rho_b|m^2/Cb
+       4    -0.620022    -3.589489    -1.77509     0.55828   -3.119784    5.72104   9.15e-05      2.12e-05
+PASS  [Q in {0.4, 2.5}] m=4 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=4 remainder bounds C_a, C_b, D_a, D_b  
+       8    -0.538877    -4.094144    -2.90101    -2.92068   -3.996502    4.42834   7.96e-05      2.41e-05
+PASS  [Q in {0.4, 2.5}] m=8 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=8 remainder bounds C_a, C_b, D_a, D_b  
+      16    -0.421193    -4.174601    -3.91908    -7.12867   -4.440860    1.74694   6.22e-05      2.46e-05
+PASS  [Q in {0.4, 2.5}] m=16 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=16 remainder bounds C_a, C_b, D_a, D_b  
+      32    -0.321238    -4.059478    -4.63961   -10.57341   -4.576852   -0.85787   4.74e-05      2.39e-05
+PASS  [Q in {0.4, 2.5}] m=32 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=32 remainder bounds C_a, C_b, D_a, D_b  
+      64    -0.255518    -3.928841    -5.07315   -12.78604   -4.591546   -2.65614   3.77e-05      2.32e-05
+PASS  [Q in {0.4, 2.5}] m=64 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=64 remainder bounds C_a, C_b, D_a, D_b  
+     128    -0.217743    -3.838690    -5.31114   -14.03276   -4.578976   -3.70335   3.22e-05      2.26e-05
+PASS  [Q in {0.4, 2.5}] m=128 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=128 remainder bounds C_a, C_b, D_a, D_b  
+     256    -0.197483    -3.786450    -5.43576   -14.69209   -4.566707   -4.26591   2.92e-05      2.23e-05
+PASS  [Q in {0.4, 2.5}] m=256 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=256 remainder bounds C_a, C_b, D_a, D_b  
+     512    -0.186991    -3.758416    -5.49950   -15.03068   -4.558944   -4.55700   2.76e-05      2.22e-05
+PASS  [Q in {0.4, 2.5}] m=512 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=512 remainder bounds C_a, C_b, D_a, D_b  
+    1024    -0.181652    -3.743905    -5.53174   -15.20217   -4.554638   -4.70499   2.68e-05      2.21e-05
+PASS  [Q in {0.4, 2.5}] m=1024 E a >= a_inf  
+PASS  [Q in {0.4, 2.5}] m=1024 remainder bounds C_a, C_b, D_a, D_b  
+PASS  [Q in {0.4, 2.5}] m^2 rho_a -> u2  last -0.181652 vs -0.176250
+PASS  [Q in {0.4, 2.5}] m^2 rho_b -> v2  last -3.743905 vs -3.729059
+PASS  [Q in {0.4, 2.5}] m^2 rho_kappa -> c2  last -4.554638 vs -4.550044
+PASS  [Q in {0.4, 2.5}] m^3 eps_a, eps_b, eps_k bounded (O(m^-3) remainder)  [-5.5   -5.532] [-15.031 -15.202] [-4.557 -4.705]
+PASS  [Q in {0.4, 2.5}] control: u2 without phi1 rejected  
+PASS  deterministic-Q c2 = -4C/K + 3(K-2)C^2/(2K^2)  
+== (3) K = 4, 8 Monte Carlo of the reduction (antithetic z, target-averaged)
+      K=4 m=8: m^2 rho_a +1.1450+-0.0032 (u2 +1.3594), m^2 rho_b +1.2072+-0.0063 (v2 +1.6406)
+      K=4 m=16: m^2 rho_a +1.2486+-0.0059 (u2 +1.3594), m^2 rho_b +1.5021+-0.0102 (v2 +1.6406)
+      K=4 m=32: m^2 rho_a +1.2948+-0.0111 (u2 +1.3594), m^2 rho_b +1.5828+-0.0178 (v2 +1.6406)
+      K=4 m=64: m^2 rho_a +1.3115+-0.0215 (u2 +1.3594), m^2 rho_b +1.5997+-0.0329 (v2 +1.6406)
+PASS  K=4 extrapolated m^2*rho_a from m=16,32  +1.3410 +- 0.0230 vs +1.3594
+PASS  K=4 extrapolated m^2*rho_a from m=32,64  +1.3282 +- 0.0444 vs +1.3594
+PASS  K=4 control: m^2*rho_a at m=64 differs from 0  
+PASS  K=4 extrapolated m^2*rho_b from m=16,32  +1.6636 +- 0.0370 vs +1.6406
+PASS  K=4 extrapolated m^2*rho_b from m=32,64  +1.6166 +- 0.0681 vs +1.6406
+PASS  K=4 control: m^2*rho_b at m=64 differs from 0  
+      K=8 m=8: m^2 rho_a +1.4516+-0.0024 (u2 +1.5352), m^2 rho_b +3.6752+-0.0081 (v2 +2.5664)
+      K=8 m=16: m^2 rho_a +1.5000+-0.0042 (u2 +1.5352), m^2 rho_b +3.2318+-0.0107 (v2 +2.5664)
+      K=8 m=32: m^2 rho_a +1.5120+-0.0078 (u2 +1.5352), m^2 rho_b +2.9091+-0.0164 (v2 +2.5664)
+      K=8 m=64: m^2 rho_a +1.5144+-0.0150 (u2 +1.5352), m^2 rho_b +2.7227+-0.0283 (v2 +2.5664)
+PASS  K=8 extrapolated m^2*rho_a from m=16,32  +1.5240 +- 0.0162 vs +1.5352
+PASS  K=8 extrapolated m^2*rho_a from m=32,64  +1.5169 +- 0.0310 vs +1.5352
+PASS  K=8 control: m^2*rho_a at m=64 differs from 0  
+PASS  K=8 extrapolated m^2*rho_b from m=16,32  +2.5864 +- 0.0345 vs +2.5664
+PASS  K=8 extrapolated m^2*rho_b from m=32,64  +2.5362 +- 0.0590 vs +2.5664
+PASS  K=8 control: m^2*rho_b at m=64 differs from 0  
+== (5) §3.4 counterexample
+PASS  K=2 m=4 q1 = q2 = aM/(M+a-1)  M=9.781e+30 q1=1.02236e-31 q2=1.02236e-31
+PASS  K=2 m=4 small-atom weight <= a  
+PASS  K=3 m=10 q1 = q2 = aM/(M+a-1)  M=2.164e+39 q1=4.62191e-40 q2=4.62191e-40
+PASS  K=3 m=10 small-atom weight <= a  
+   M=   50 m= 16: phi1=1.000  kappa_m/kappa_inf=0.7044  first-order 1.0938
+   M=   50 m= 64: phi1=1.000  kappa_m/kappa_inf=0.9105  first-order 1.0234
+PASS  M=50.0 first-order kappa misses by > 10% at m=64 although phi1 = 1  
+   M=  400 m= 16: phi1=1.000  kappa_m/kappa_inf=0.3072  first-order 1.0938
+   M=  400 m= 64: phi1=1.000  kappa_m/kappa_inf=0.5290  first-order 1.0234
+PASS  M=400.0 first-order kappa misses by > 10% at m=64 although phi1 = 1  
+== (6) |p_i^(n)(su)| <= p_i n! 2^n U^n (n <= 6)
+   max ratio to the bound by n: [1.     0.5    0.1667 0.0417 0.0083 0.0017]
+PASS  softmax derivative bound never exceeded  
+0 FAIL []
