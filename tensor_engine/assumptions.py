@@ -580,11 +580,27 @@ KAPPA_STEP_EXPANSION = Stated(
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
-    "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
-    "from V/2, V, 2V. With a sampled readout the coefficients are affine in its classes K (a readout Gram read as a "
-    "particle average: E[G J G] = (1 + 1/N) J + tr(J) I / N, N its particles), so K / N < 1/2 at V/2 is required; a "
-    "sign-like step on particle averages, whose bias is not such a series, is refused. Not derived.")
+    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
+    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
+    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
+    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
+    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
+    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
+    "refused. Not derived.")
+
+KAPPA_LIMIT_READOUT = Stated(
+    "kappa limit readout",
+    "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
+    "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
+    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
+    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
+    "law draws targets i.i.d., independently of the inputs.")
+
+KAPPA_SAMPLING_NORMAL = Stated(
+    "kappa sampling normal",
+    "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
+    "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
+    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",

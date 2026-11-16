@@ -10,7 +10,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
+from tensor_engine.assumptions import (KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+                                      KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import _degenerate, _reach
@@ -104,9 +105,9 @@ def test_identical_models_give_ratio_one_for_every_group():
 def _estimate(replicas: torch.Tensor) -> FirstStep:
     """A `FirstStep` carrying only ``replicas`` (columns a, b at h, h/2, at V then 2V) and no controls."""
     n = len(replicas)
-    return FirstStep(kappa=1.0, se=0.0, a=1.0, a_se=0.0, b=1.0, bias=0.0, step_error=0.0, ratio_bias=0.0, error=2.0,
-                     stated=(), reach=0.0, seeds=tuple(range(n)), virtual=8, replicas=replicas,
-                     controls=torch.zeros(n, 3, dtype=torch.float64))
+    return FirstStep(kappa=1.0, se=0.0, a=1.0, a_se=0.0, a_error=0.0, b=1.0, b_se=0.0, b_error=0.0, bias=0.0,
+                     step_error=0.0, error=2.0, stated=(), reach=0.0, seeds=tuple(range(n)), virtual=8,
+                     replicas=replicas, controls=torch.zeros(n, 3, dtype=torch.float64))
 
 
 def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
@@ -707,22 +708,6 @@ def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():
     assert "particle averages" in found.reason, found
 
 
-def test_the_readout_ratio_counts_the_particles_of_the_readouts_growing_fan_in():
-    """K / N at V/2 = 2: 8 classes over 16 x 2 particles (1/4), 16 classes (exactly 1/2: refused at the boundary),
-    the same behind a scale after the readout; a readout over a fixed hidden dim samples nothing (0)."""
-    def model(classes: int, scaled: bool = False, width: int = 1):
-        g = Graph()
-        h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=width), "W_in"), "tanh")
-        logits = g.linear(h, g.dim("out"), "W_out")
-        g.loss(g.scale(logits, Mono.of(), base_factor=2.0) if scaled else logits)
-        return _model(g, ADAM, {**MLP_BASE, "out": classes})
-    assert kappa._readout_ratio(model(8), 2) == 0.25
-    assert kappa._readout_ratio(model(16), 2) == 0.5 and kappa._readout_ratio(model(16, scaled=True), 2) == 0.5
-    assert kappa._readout_ratio(model(64, width=0), 2) == 0.0
-    found = first_steps(model(16), ADAM, **{**PROBE, "data": DataLaw.zipf(16)}, replicas=2, virtual=4)
-    assert found and all("K / N = 0.5 classes per particle" in f.reason for f in found.values()), found
-
-
 def test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance():
     """x = 2 + 3 c + noise (sd 1), c of mean exactly 0 and sd 1, R = 16, 4000 replica sets: the adjusted mean is
     unbiased (within z standard errors of 2) and its variance near the noise's (1 / R, not 10 / R); a control
@@ -758,36 +743,79 @@ def test_the_held_out_loss_integrates_its_target_exactly():
     assert torch.allclose(expected_loss(scores, [y], law, 2), exact)
 
 
-def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(monkeypatch):
-    """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed): the
-    seeds run at V/2, V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of the 2V replicas (not the ratio of
-    the extrapolated means; the controls held at 0), the error carries |ratio bias|, and the step-expansion and
-    particle-bias assumptions are stated."""
+def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width(monkeypatch):
+    """`kappa._run` replaced by replicas of known a_h = a + 3 h^2, b_h = b + 5 h^2 (a, b by seed and width): the seeds
+    run at V/2, V and 2V are the same; E[a] and E[b] are the 2V replicas' means Richardson-extrapolated in h (exact
+    here), kappa their ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error bounds; the limit
+    readout, step-expansion, particle-bias and sampling assumptions are stated."""
     seen = []
 
     def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
-
-        def loss(c):
-            return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
-        return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0)
+        return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], (), h, 0.0)
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
     found = found.estimate if isinstance(found, kappa.Unbounded) else found
-    stencils = []
-    for i, h in enumerate((0.3, 0.15)):
-        runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
-        a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
-        b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
-        stencils.append(math.fsum(b) / math.fsum(a))
-    assert math.isclose(found.kappa, (4 * stencils[1] - stencils[0]) / 3)
-    runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
-    a_h, a_half = ([(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs] for i, h in enumerate((0.3, 0.15)))
-    assert math.isclose(found.a, math.fsum((4 * y - x) / 3 for x, y in zip(a_h, a_half)) / 6)
-    assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
-    assert found.ratio_bias != 0 and found.error >= abs(found.ratio_bias) + abs(found.bias)
-    assert {KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS} <= set(found.stated)
+    ab = [torch.rand(2, generator=torch.Generator().manual_seed(s + 16), dtype=torch.float64) for s in range(3, 9)]
+    a = math.fsum(1 + 0.3 * x[0].item() for x in ab) / 6
+    b = math.fsum(2 + 0.5 * x[1].item() for x in ab) / 6
+    assert (found.a, found.b) == (pytest.approx(a), pytest.approx(b)) and found.kappa == pytest.approx(b / a)
+    assert found.error == pytest.approx((found.b_error + found.kappa * found.a_error) / (found.a - found.a_error))
+    assert {KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL} <= set(found.stated)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+def test_a_run_at_a_full_vocabulary_holds_no_class_sized_array(optimizer):
+    """K = 50304 classes on the MLP: a stepped run's readout writes the reduced class space (2 rows integrated under
+    SGD, the step's D <= 32 target classes plus the rest under Adam), so no parameter, activation or reduced logit has
+    an axis of K entries."""
+    k = 50304
+    model = _model(mlp(), optimizer, {**MLP_BASE, "out": k})
+    data = DataLaw.zipf(k)
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
+    rules = {n: r if n == "W_h" else replace(r, lr=None) for n, r in model.rules.items()}
+    line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, 4, 0, data, *batches)
+    classes = 2 if optimizer is SGD else len(torch.unique(batches[0][1])) + 1
+    shapes = [n.shape for n in line.limit.params.values() if hasattr(n, "shape")]
+    shapes += [n.shape for n in line.limit.values.values()]
+    assert shapes and max(max(s, default=0) for s in shapes) < k
+    assert line.forward(0.0).shape == (2, BATCH * SEQ, classes)
+
+
+def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
+    """SGD on W_out (targets integrated): per replica the per-row kernel k is read off a run seeding each step row on
+    its own reduced class (`kappa.kernel_step` then gives B exactly); the integrated run's b, whose Rademacher signs must
+    be independent of the probe batch, matches the mean of those B within z standard errors (a sign stream shared with
+    the batch's tokens gave 3.5 B)."""
+    model = _model(mlp(), SGD, MLP_BASE)
+    rules = {n: r if n == "W_out" else replace(r, lr=None) for n, r in model.rules.items()}
+    law = torch.tensor(PROBE["data"].targets, dtype=torch.float64)
+    rows = BATCH * SEQ
+    weights = torch.full((rows,), 1 / rows, dtype=torch.float64)
+    exact, found = [], []
+    for seed in range(24):
+        gen = torch.Generator().manual_seed(seed)
+        batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
+        lines = []
+        for unit in (True, False):
+            classes = kappa._classes
+
+            def reduced(*args, unit=unit, classes=classes):
+                c = classes(*args)
+                return replace(c, seeds=torch.eye(rows, dtype=torch.float64) / rows,
+                               scales=torch.ones(rows, dtype=torch.float64)) if unit else c
+            kappa._classes = reduced
+            try:
+                lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 64, seed, PROBE["data"], *batches))
+            finally:
+                kappa._classes = classes
+        f_unit, f = ((line.forward(1e-3) - line.forward(-1e-3)) / 2e-3 for line in lines)
+        exact.append(kappa.kernel_step(-f_unit.mean(0) * rows, 1.0, weights, weights, law)[1])
+        found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).item())
+    gap = torch.tensor(found) - torch.tensor(exact)
+    assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
