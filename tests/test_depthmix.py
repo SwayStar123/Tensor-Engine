@@ -359,6 +359,16 @@ def test_readings_not_derived_are_stated():
         assert tuple(s for s in (SMALLER_ENTRIES, RANDOM_QUERY) if s in stated) == expected, graph
 
 
+def test_smaller_entries_are_stated_with_the_upstream_frozen():
+    """Every parameter but the reads' zero-init queries frozen: the frozen parameters upstream of the push still carry
+    `SMALLER_ENTRIES` (a derivation's parameters include the frozen ones). Negative control: the normed stack."""
+    from tensor_engine.primitives.depth_push import SMALLER_ENTRIES
+    for norm, expected in ((False, True), (True, False)):
+        graph = _plain_stack(norm)
+        graph.freeze(*(name for name in graph.params if name not in ("read", "read_out")))
+        assert (SMALLER_ENTRIES in derive_for(graph, ADAM, init_independent_of=("depth",)).stated) == expected, norm
+
+
 def _plain_stack(norm: bool) -> Graph:
     """A depth stack whose block reads it once (zero query), with a norm after the read or none, then an MLP."""
     g = Graph()
