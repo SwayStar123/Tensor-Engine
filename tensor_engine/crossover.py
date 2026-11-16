@@ -55,7 +55,7 @@ class Crossover:
     `calculus.RankReading.bounds`), a sum's whose leading term falls to the dropped one (a norm's eps,
     `solve._eps_crossovers`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
     chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`: its law is exact, so ``power`` is
-    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown);
+    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown; inf: saturated, the ratio is past the largest float);
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's: the
     lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ
     in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
@@ -143,8 +143,9 @@ class Crossover:
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
-        at = ("unknown" if self.crossover is None else f"{self.crossover:.4g}x the base {self.axis}"
-              if not self.unit or self.crossover in (0, math.inf)
+        at = ("unknown" if self.crossover is None else f"inf (past the float range)x the base {self.axis}"
+              if self.crossover == math.inf else f"{self.crossover:.4g}x the base {self.axis}"
+              if not self.unit or self.crossover == 0
               else f"~1e{round(math.log10(self.crossover))}x the base {self.axis}")    # a unit reading: its magnitude
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
@@ -487,14 +488,6 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
     return list(dict.fromkeys(out))
 
 
-def _exp(x: float) -> float:
-    """e^x, infinite past the float range: a crossover beyond float range (a tiny exponent gap)."""
-    try:
-        return math.exp(x)
-    except OverflowError:
-        return math.inf
-
-
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
     """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
     count fixed along ``ray`` sets it."""
@@ -512,7 +505,7 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     crossover = None
     if all(c.base is not None for c in read.values()):
         log_gap = sum(float(diff[name]) * math.log(c.base) for name, c in read.items())
-        crossover = _exp(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
+        crossover = _ratio(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
     return fixed, crossover, claim.power, constant, unit, conservative

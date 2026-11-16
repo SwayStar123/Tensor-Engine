@@ -42,11 +42,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
     two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
-    (the TP route); MoE at depth 4: not `MAX_MONOMIALS` but the share iteration's jump at its envelope limit
-    (bounded on #251; a MoE-at-depth-4 test when the model lands; the cap stays a non-convergence guard until the
-    stream iteration terminates exactly, O14), and coupled atlases sampled past
-    `PARAMETRIC_REGION_BUDGET` (14 on master, 2 on `cl-share-bound`; unfinished at 64x the work units); the TP
-    calculator's one weight copy per slice (share one weight across slice views, so a real vocabulary fits).
+    (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
+    guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
+    calculator's one weight copy per slice.
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
