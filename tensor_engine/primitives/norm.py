@@ -692,7 +692,7 @@ def _degenerate(op, x, dims, coef, power, eps, held, particles=()) -> tuple[str,
     cancelled statistic only where a step moves it. Rows that are ``particles`` (axes) of a law (`_tail_guard`'s, its
     density near 0 stated: mass p = O(eps^(k/2)) below eps at the input's order k) are tail draws where at most one of
     the N particles of their slice is below eps (two or more have probability at most (N p)^2 / 2 under the law, so
-    they read a sub-population at eps, refused)."""
+    they read a sub-population at eps, refused; over many slices a tail can trip this, which only over-refuses)."""
     what = "norm" if op.attrs.get("clamp") else STATISTICS[op.attrs.get("norm_kind", "rms")]
     if x.lead is None:
         return f"its {what} is zero at init (its input is exactly zero): {SINGULAR}", False, None
