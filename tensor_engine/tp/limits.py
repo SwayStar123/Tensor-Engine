@@ -408,8 +408,9 @@ def _sign(gradient, damp: float) -> tuple:
     V = q^T B q (A, B from p's covariance), so the sign part is sqrt(2 / pi) E[C V^(-1/2)] (`expectation.sign_gain`;
     B's and Pi_q's errors bound its eigenvalues' band, which decides the rank and enters its error with the
     eigenbasis's rotation; beyond that its inputs' errors are an estimate, not a bound: relative scalings at their
-    largest relative entry error, by its homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most sqrt(E X^2) (4 eps (2 pi)^(-1/2)
-    E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|), is a model term added to the error."""
+    largest relative entry error, by its homogeneity, degree 1 in A, -1/2 in B, 1/2 in Pi_q). Eps's part, at most
+    sqrt(E X^2) (2 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2) by |psi - sign| <= min(1, eps / |y|), is a model term added to
+    the error."""
     from . import expectation
     from .law import TOL, Num
     (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
@@ -427,7 +428,7 @@ def _sign(gradient, damp: float) -> tuple:
     if damp:
         second = np.trace(h @ pi_p.v @ h @ pi_q.v)
         inverse, inverse_error = expectation.inverse_sqrt_mean(b.v, pi_q.v, b_err, pi_q.e, TOL)
-        error += math.sqrt(max(second, 0.0) * 4 * damp * (inverse + inverse_error) / math.sqrt(2 * math.pi))
+        error += math.sqrt(max(second, 0.0) * 2 * damp * (inverse + inverse_error) / math.sqrt(2 * math.pi))
     return Num.of(value * base_p * base_q, error * base_p * base_q), 2
 
 
