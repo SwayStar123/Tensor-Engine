@@ -17,6 +17,12 @@ K/N ≥ 1/2 at V/2 is refused (two widths alone were not a bound, P79).
   (refused). In the demos those groups' first step does not move the logits (a → 0, as dense's q, k, v).
 - With a dense input the delta output is odd in it, so a Zipf skew never reaches a: the old delta test model had
   E a → 0 for every group (executed W_v κ 17 → 43 from width 1 to 4).
+- Arm (d), dense / 3:1 GDN κ ratio (tiny depth 4, V 16, 16 replicas, Zipf), before (#233's two-width bound,
+  independent sides) → after (paired, three widths): out.weight 0.90 [0.22, 6.63] → 0.94 [0.59, 1.29]; block 3 w2
+  refused → 0.87 [0.24, 1.50] (both sides refused alone by their particle bias); block 3 wo, block 2 w2 / wo, blocks
+  0–1 refused both times (block 2 w2: 0.94 within its bound 0.99). The delta layers' radial groups reach a → 0;
+  everything upstream of q / k stays refused. 3:1 KDA: every computed group (out.weight, block 3) needs over 15 GB at
+  2V = 32, before and after; the rest are refused alike.
 
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
