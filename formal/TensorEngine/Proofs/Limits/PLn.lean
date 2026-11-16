@@ -1,5 +1,5 @@
 /- Pseudo-Lipschitz functions on a seminormed group: |f x − f y| ≤ L (1 + ‖x‖ + ‖y‖)^p ‖x − y‖, their growth and
-   continuity. At E = ℝ^k (sup norm) this is `Limits.PseudoLipschitz` by definition. -/
+   continuity. At E = ℝ^k (sup norm) this is `Limits.PseudoLipschitz` by definition, whose lemmas derive from these. -/
 import Mathlib.Analysis.Normed.Group.Basic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.GCongr
