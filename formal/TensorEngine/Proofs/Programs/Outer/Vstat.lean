@@ -359,4 +359,80 @@ theorem unif_vstat (hΦ : CoordPL Φ) (hR : LawConv μ R Φ) : ∀ (r : ℕ) {E 
       linarith [abs_add_le ((∑ γ, (vstat (fun w => q' ((v, R n ω γ), w)) (R n ω) - Q (v, R n ω γ))) / n)
         ((∑ γ, Q (v, R n ω γ)) / n - ∫ ξ, Q (v, Φ ξ) ∂(stdPi j))]
 
+/-- **Outer LLN in mean square.** With the outer row as parameter, n^-r Σ_β q(R_α; R_β) − vlim Φ r (q(R_α, ·)) → 0 in
+    mean square over α, in probability. -/
+theorem ms_vstat (hΦ : CoordPL Φ) (hR : LawConv μ R Φ) {r : ℕ} {q : (Fin k → ℝ) × (Fin r → Fin k → ℝ) → ℝ}
+    {L : ℝ} {p : ℕ} (hq : PLn q L p) (ε : ℝ) (hε : 0 < ε) :
+    Vanish μ fun n => {ω | ε ≤ Stab.ms fun α => vstat (fun w => q (R n ω α, w)) (R n ω)
+      - vlim Φ r (fun w => q (R n ω α, w))} := by
+  obtain ⟨LQ, hQ⟩ := vlim_pl hΦ r hq
+  set F := fun u : Fin k → ℝ => vlim Φ r (fun w => q (u, w))
+  set A := ∫ ξ, (1 + ‖Φ ξ‖) ^ (p + 1) ∂(stdPi j)
+  have hA : 0 ≤ A := integral_nonneg fun _ => by positivity
+  set B := ∫ ξ, (1 + ‖Φ ξ‖) ^ (2 * p + 2 + 1) ∂(stdPi j)
+  have hB : 0 ≤ B := integral_nonneg fun _ => by positivity
+  set K1 := (|q 0| + |L|) * (A + 1) ^ r + (|F 0| + |LQ|)
+  have hK1 : 0 ≤ K1 := by positivity
+  set ε0 := min 1 (ε / 2)
+  have hε0 : 0 < ε0 := lt_min one_pos (by positivity)
+  set ρ := 2 * K1 ^ 2 * (B + 1) / ε
+  have hρ : 0 ≤ ρ := by positivity
+  have htail : K1 ^ 2 * (B + 1) / (1 + ρ) < ε / 2 := by
+    rw [div_lt_div_iff₀ (by linarith) (by norm_num)]
+    have : ε * ρ = 2 * K1 ^ 2 * (B + 1) := by
+      simp only [ρ]
+      field_simp
+    nlinarith
+  refine ((unif_vstat hΦ hR r hq ρ ε0 hε0).union ((CvP.vanish_gt (hR.momA p)).union
+    (CvP.vanish_gt (hR.momA (2 * p + 2))))).mono fun n ω hω => ?_
+  by_contra hnot
+  simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_exists, not_and, not_le] at hnot
+  obtain ⟨hI, hm1, hm2⟩ := hnot
+  have hM : 0 ≤ momA (p + 1) (R n ω) := momA_nonneg _ _
+  have hα : ∀ α, (vstat (fun w => q (R n ω α, w)) (R n ω) - F (R n ω α)) ^ 2
+      ≤ ε0 + K1 ^ 2 * ((1 + ‖R n ω α‖) ^ (2 * p + 2 + 1) / (1 + ρ)) := fun α => by
+    have hw : 0 ≤ K1 ^ 2 * ((1 + ‖R n ω α‖) ^ (2 * p + 2 + 1) / (1 + ρ)) := by positivity
+    by_cases hin : ‖R n ω α‖ ≤ ρ
+    · have h := hI (R n ω α) hin
+      have h0 : (vstat (fun w => q (R n ω α, w)) (R n ω) - F (R n ω α)) ^ 2 ≤ ε0 := by
+        rw [← sq_abs]
+        have h1 : ε0 ≤ 1 := min_le_left _ _
+        nlinarith [abs_nonneg (vstat (fun w => q (R n ω α, w)) (R n ω) - F (R n ω α))]
+      linarith
+    · have h1 : |vstat (fun w => q (R n ω α, w)) (R n ω)|
+          ≤ (|q 0| + |L|) * (1 + ‖R n ω α‖) ^ (p + 1) * momA (p + 1) (R n ω) ^ r :=
+        vstat_abs_le (g := fun z => (1 + ‖z‖) ^ (p + 1)) (fun _ => by positivity)
+          (fun w => hq.growth_split (R n ω α) w) (R n ω)
+      have h2 : |F (R n ω α)| ≤ (|F 0| + |LQ|) * (1 + ‖R n ω α‖) ^ (p + 1) := hQ.growth _
+      have h3 : momA (p + 1) (R n ω) ^ r ≤ (A + 1) ^ r := pow_le_pow_left₀ hM hm1.le r
+      have hb : |vstat (fun w => q (R n ω α, w)) (R n ω) - F (R n ω α)| ≤ K1 * (1 + ‖R n ω α‖) ^ (p + 1) := by
+        refine (abs_sub _ _).trans ((add_le_add h1 h2).trans ?_)
+        have : (|q 0| + |L|) * (1 + ‖R n ω α‖) ^ (p + 1) * momA (p + 1) (R n ω) ^ r
+            ≤ (|q 0| + |L|) * (1 + ‖R n ω α‖) ^ (p + 1) * (A + 1) ^ r := by gcongr
+        linarith
+      have hsq : (vstat (fun w => q (R n ω α, w)) (R n ω) - F (R n ω α)) ^ 2
+          ≤ K1 ^ 2 * (1 + ‖R n ω α‖) ^ (2 * p + 2) := by
+        rw [← sq_abs, show 2 * p + 2 = (p + 1) * 2 by ring, pow_mul, ← mul_pow]
+        exact pow_le_pow_left₀ (abs_nonneg _) hb 2
+      have hw' := tail_weight hρ (not_le.1 hin) (2 * p + 1)
+      have : K1 ^ 2 * (1 + ‖R n ω α‖) ^ (2 * p + 2) ≤ K1 ^ 2 * ((1 + ‖R n ω α‖) ^ (2 * p + 2 + 1) / (1 + ρ)) :=
+        mul_le_mul_of_nonneg_left hw' (by positivity)
+      have : 0 ≤ ε0 := hε0.le
+      linarith
+  have hms : Stab.ms (fun α => vstat (fun w => q (R n ω α, w)) (R n ω) - F (R n ω α)) < ε := by
+    unfold Stab.ms
+    refine (div_le_div_of_nonneg_right (sum_le_sum fun α _ => hα α) (Nat.cast_nonneg n)).trans_lt ?_
+    rw [sum_add_distrib, add_div]
+    have hc := avg_const_le (n := n) hε0.le
+    have : (∑ α, K1 ^ 2 * ((1 + ‖R n ω α‖) ^ (2 * p + 2 + 1) / (1 + ρ))) / n
+        = K1 ^ 2 * momA (2 * p + 2 + 1) (R n ω) / (1 + ρ) := by
+      rw [← mul_sum, ← sum_div, momA]
+      ring
+    rw [this]
+    have : K1 ^ 2 * momA (2 * p + 2 + 1) (R n ω) / (1 + ρ) ≤ K1 ^ 2 * (B + 1) / (1 + ρ) := by
+      gcongr
+    have : ε0 ≤ ε / 2 := min_le_right _ _
+    linarith
+  exact absurd hω (not_le.2 hms)
+
 end TensorEngine.Programs.Outer
