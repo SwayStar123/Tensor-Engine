@@ -136,7 +136,7 @@ Labels: the derivable quantities (filter constants, linear recursion, ρ_t s_t) 
   - Check against: β = 0.95, h = 0.1, x₀ = 1 gives s = 0.699, 0.517, 0.490 at K₀ = 128, 512, 2048; h = 0.025 gives 0.698, 0.542, 0.509.
 
 **Q3 — the self-induced filtered SNR.**
-- **Setting.** The same linear system as Q2, at stationarity (t → ∞) with fixed η. Let f_t = Σ_j w_j h x_{t−j} be the filtered true gradient, with w₀ = 1+β and w_j = β^{j+1}.
+- **Setting.** Per coordinate, x_{t+1} = x_t − η[(1+β)g_t + β²m_{t−1}], m_t = βm_{t−1} + g_t, g_t = h x_t + σξ_t with ξ_t iid N(0, 1) and x* = 0. Take fixed η and stationarity (t → ∞), and v = (1+β)² + β⁴/(1−β²). Let f_t = Σ_j w_j h x_{t−j} be the filtered true gradient, with w₀ = 1+β and w_j = β^{j+1}.
 - **Ask.**
   - Give the stationary E f_t²/(v σ²) in closed form in β, ηh and the filter.
   - Give its leading behaviour as ηh → 0 with β fixed, and as β → 1 with ηh/(1−β) fixed.
