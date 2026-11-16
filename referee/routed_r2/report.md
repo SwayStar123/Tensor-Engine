@@ -109,7 +109,7 @@ No WRONG items. **GAP repair (statement):** with a frozen stream the count tends
 | Thm 4A (23): P = 1, frozen, F/D → γ, fixed V: ρ → K/(K+J)·T_V | proved | CORRECT | (25)–(30) re-derived. V = 8, γ = 1: predicted 0.0345 (T_8 = 0.0773 ± 0.0005); sim 0.0317 ± 0.0039 / 0.0352 ± 0.0031 / 0.0363 ± 0.0026 / 0.0321 ± 0.0040 / [D256] at D = 16 / 32 / 64 / 128 / 256. γ = ¼: predicted 0.0214 (μP), 0.0092 (equal); sim 0.0189 ± 0.0022 / 0.0223 ± 0.0026 (μP) and 0.0086 ± 0.0014 / 0.0099 ± 0.0013 (equal) at D = 32 / 128: μP and equal steps separate as predicted. V = 2: T₂ = 0 predicted; sim −0.005 ± 0.006, 0.009 ± 0.004 (D = 16, 64). |
 | (24) T₂ = 0 | proved | CORRECT | As above, and (68). |
 | (31) bivariate-normal sign product | proved | UNVERIFIED | Not used by the checks. |
-| Thm 4B (33): V → ∞ at any rate; no ν = 1 transition | proved | [VBIG] | V = 2D: predicted 0.0968 (T_∞ = 0.2170). Sim [VBIG]. |
+| Thm 4B (33): V → ∞ at any rate; no ν = 1 transition | proved | CORRECT | V = 2D (ν = 2): predicted 0.0968 (T_∞ = 0.2170). Sim 0.074 ± 0.006 / 0.092 ± 0.004 / 0.094 ± 0.003 at D = 16 / 64 / 128, approaching from below (finite-V T_V < T_∞). |
 | (41)–(42) μP vs equal K | proved | CORRECT | Algebra (b = 1 vs b = γ). |
 | Thm 5: c(F) = F c_∞ + o(F), (48) | proved | CORRECT | Same as P106 Thm 2, with a weaker remainder. |
 | (52)–(54) low-rank Laplace forms | proved | UNVERIFIED | Not implemented. |
