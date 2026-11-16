@@ -326,10 +326,66 @@ def test_init_forward_claim_follows_the_decided_premises(tied_depth):
         assert premises & set(measurable.stated(op, facts, a)) == (set() if decided else premises)
         seen.add(decided)
     assert seen == ({True, False} if tied_depth else {True})
-    undecided = sorted({op.output.name for op in graph.ops if op.param is not None} - set(a.independent_draws))
-    if undecided:       # the decision is the graph's: a supplied tuple may drop a use, never add one
+    # the decision is the graph's: a supplied tuple must equal it (adding a use or dropping one refuses)
+    resolved = resolve_assumptions(graph, rules.Assumptions(independent_draws=a.independent_draws))
+    assert resolved.independent_draws == a.independent_draws
+    undecided = sorted({op.output.name for op in graph.ops if op.kind == "linear"} - set(a.independent_draws))
+    assert bool(undecided) is tied_depth
+    for supplied in (a.independent_draws[1:], a.independent_draws + tuple(undecided[:1]))[:1 + tied_depth]:
         with pytest.raises(DerivationError, match="independent_draws"):
-            resolve_assumptions(graph, rules.Assumptions(independent_draws=tuple(undecided[:1])))
+            resolve_assumptions(graph, rules.Assumptions(independent_draws=supplied))
+
+
+def _two_layer_w2_ratio(zero_init: bool, step: bool, n: int, seeds: int = 10) -> tuple:
+    """x -> W1 -> W2 under SGD (one step on W1 if ``step``): the derivation, and the executed ms(W2 h) over
+    `linear_init_forward`'s reading k^2 s^2 n ms(h), pooled over seeds."""
+    import torch
+    from tensor_engine.calculus import SGD
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.solve import derive_for
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
+    h = g.linear(g.input("x", din, encoding="dense"), w, "W1", zero_init=zero_init)
+    y = g.linear(h, out, "W2")
+    g.loss(y)
+    d = derive_for(g, SGD)
+    rule = parameterize(d, SGD)
+    num = den = 0.0
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        m = GraphModel(g, d, rule, Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
+        xs = torch.randn(8, 1, n, dtype=torch.float64)
+        if step:
+            logits = m(None, inputs={"x": xs})[0][0]
+            (logits * torch.randn_like(logits)).sum().backward()
+            with torch.no_grad():
+                for name, p in m.named_parameters():
+                    if p.grad is not None and "W1" in name:
+                        p -= 0.1 * p.grad
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        k, s = m.factor(y.producer), m.weight_std(y.producer)
+        num += rec["W2"][0].pow(2).mean().item()
+        den += k ** 2 * s ** 2 * n * rec["W1"][0].pow(2).mean().item()
+    return d, num / den
+
+
+def test_zero_init_upstream_is_not_independent_of_a_downstream_weight():
+    """Executed negative control: x -> W1 (zero init) -> W2 under SGD. W2's input is read at the size it grows to, built
+    by backprop through W2^T, so W2 h is not the CLT product: after one step the executed ms(W2 h) exceeds
+    `linear_init_forward`'s reading by a factor growing ~ N / 4. The engine must not decide W2 independent of its
+    input: it reads `linear_independent_input` there and states both premises. Control: with W1 a fresh draw, W2 is
+    decided and the same statistic reads 1 at init."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
+    premises = {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name}
+    (d, small), (_, large) = (_two_layer_w2_ratio(True, True, n) for n in (32, 256))
+    assert "W2" not in d.assumptions.independent_draws and premises <= {s.name for s in d.stated}
+    assert small > 2 and large > 4 * small, (small, large)          # ~ N / 4: about 9 and 67
+    for n in (32, 256):
+        d, ratio = _two_layer_w2_ratio(False, False, n)
+        assert "W2" in d.assumptions.independent_draws and not premises & {s.name for s in d.stated}
+        assert abs(ratio - 1) < 0.15, (n, ratio)
 
 
 def test_evaluate_resolves_init_coherence_like_derive():
