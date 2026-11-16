@@ -634,7 +634,7 @@ def test_a_longer_hunt_confirms_exactly_the_known_under_statements(tmp_path):
 
 # One ops seed per planted control whose derivation its plant changes and where a hunt detects it: from
 # `python -m experiments.fuzz.controls --plant NAME --seeds lo:hi --out DIR`, which reproduces the detection rates.
-PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 234}
+PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 234, "fixed_norm_of_copies": 2186, "data_mean_clt": 386}
 
 
 @pytest.mark.slow
