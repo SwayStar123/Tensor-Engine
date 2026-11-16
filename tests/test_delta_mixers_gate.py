@@ -21,6 +21,7 @@ from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.onset import orders
 from tensor_engine.provenance import built_parts
 from tensor_engine.solve import peak_sized_step
+from tensor_engine.tp.select import UNTRACKED
 from tests.delta_mixer_helpers import coefficients
 
 BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 4, "hv": 16, "out": 8, "rank": 4}
@@ -161,9 +162,12 @@ def test_the_gdn_gate_is_hidden_class_and_agrees_with_the_limit():
 
 
 def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
-    """q and k clamped at Theta(1) (`F.normalize`, `norm._clamped_l2`): the limit runs and every row is the
-    added-eps mixer's, the two maps one above the clamp."""
+    """q and k clamped at Theta(1) (`F.normalize`, `norm._clamped_l2`): the clamp's branch decision reads W_q's and
+    W_k's sampled coefficients, whose noise is untracked, and is refused (`select.refuse_untracked`) with what reads
+    it; every other row is the added-eps mixer's, the two maps one above the clamp."""
     rows = limit(derive_for(mixer(False, clamp=True), ADAM), ADAM)
-    assert {r.kind for r in rows} == {"agree", "convention"}           # run, not refused (`norm._tail_guard`: dk > 4)
-    assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows] == \
-        [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)]
+    refused = [r for r in rows if r.kind == "refused"]
+    assert refused and all(UNTRACKED in part for r in refused if r.note for part in r.note.split("; "))
+    assert {r.kind for r in rows} - {"refused"} == {"agree", "convention"}   # not the tail guard (dk > 4)
+    expected = {(r.quantity, r.name, r.step): (r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)}
+    assert all(expected[r.quantity, r.name, r.step] == (r.kind, r.engine, r.tp) for r in rows if r.kind != "refused")
