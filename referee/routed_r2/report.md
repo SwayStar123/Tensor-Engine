@@ -34,7 +34,7 @@ did (marked).
    - Under μP rates (B at 1/F, G, U and router at 1/D) the direct B update adds a common −bA·sign(g) to every expert.
      So ρ = Θ(1) even when F is fixed and D → ∞.
    - c/D (ρ → 0 like 1/D) is the equal-step, fixed-F result only.
-   - Simulation at V = 8, F = D gives ρ = 0.032 / 0.035 / 0.036 / 0.032 / [D256] (± 0.003–0.004) at
+   - Simulation at V = 8, F = D gives ρ = 0.032 / 0.035 / 0.036 / 0.032 / 0.033 (± 0.003–0.004) at
      D = 16 / 32 / 64 / 128 / 256, against the prediction 0.0345.
    - At F = D the μP and equal-step values are bit-identical, as P117 Theorem 2 says.
    - The open PR #276 text ("ρ = c/D … from the loss Hessian alone") is therefore wrong for the engine's own μP rates.
@@ -106,7 +106,7 @@ No WRONG items. **GAP repair (statement):** with a frozen stream the count tends
 | Thm 2: Gram law (10); readout multiplier irrelevant; frozen F = D μP ≡ equal steps; (11) | proved | CORRECT | Linearity of jvp in the direction. Sim: equal and μP give bit-identical ρ at F = D, frozen (`p1_V8` log). |
 | (12) loss-visible rank min(V − 1, D) | proved | CORRECT | Softmax sees only centred logits. (p78's RB estimator conditioned on WB, which is finer; still valid.) |
 | Thm 3 (15)–(16): exact elimination of B's invisible part | proved | CORRECT | Re-derived: δ, g = 𝒲ᵀδ and Bᵀg depend on B only through 𝒲B. |
-| Thm 4A (23): P = 1, frozen, F/D → γ, fixed V: ρ → K/(K+J)·T_V | proved | CORRECT | (25)–(30) re-derived. V = 8, γ = 1: predicted 0.0345 (T_8 = 0.0773 ± 0.0005); sim 0.0317 ± 0.0039 / 0.0352 ± 0.0031 / 0.0363 ± 0.0026 / 0.0321 ± 0.0040 / [D256] at D = 16 / 32 / 64 / 128 / 256. γ = ¼: predicted 0.0214 (μP), 0.0092 (equal); sim 0.0189 ± 0.0022 / 0.0223 ± 0.0026 (μP) and 0.0086 ± 0.0014 / 0.0099 ± 0.0013 (equal) at D = 32 / 128: μP and equal steps separate as predicted. V = 2: T₂ = 0 predicted; sim −0.005 ± 0.006, 0.009 ± 0.004 (D = 16, 64). |
+| Thm 4A (23): P = 1, frozen, F/D → γ, fixed V: ρ → K/(K+J)·T_V | proved | CORRECT | (25)–(30) re-derived. V = 8, γ = 1: predicted 0.0345 (T_8 = 0.0773 ± 0.0005); sim 0.0317 ± 0.0039 / 0.0352 ± 0.0031 / 0.0363 ± 0.0026 / 0.0321 ± 0.0040 / 0.0329 ± 0.0043 at D = 16 / 32 / 64 / 128 / 256. γ = ¼: predicted 0.0214 (μP), 0.0092 (equal); sim 0.0189 ± 0.0022 / 0.0223 ± 0.0026 (μP) and 0.0086 ± 0.0014 / 0.0099 ± 0.0013 (equal) at D = 32 / 128: μP and equal steps separate as predicted. V = 2: T₂ = 0 predicted; sim −0.005 ± 0.006, 0.009 ± 0.004 (D = 16, 64). |
 | (24) T₂ = 0 | proved | CORRECT | As above, and (68). |
 | (31) bivariate-normal sign product | proved | UNVERIFIED | Not used by the checks. |
 | Thm 4B (33): V → ∞ at any rate; no ν = 1 transition | proved | CORRECT | V = 2D (ν = 2): predicted 0.0968 (T_∞ = 0.2170). Sim 0.074 ± 0.006 / 0.092 ± 0.004 / 0.094 ± 0.003 at D = 16 / 64 / 128, approaching from below (finite-V T_V < T_∞). |

@@ -1,0 +1,10 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+mup_tangent frozen=False D=16 rho=+0.13732 +- 0.08156 (k-1)rho=+0.1373 +- 0.0816 wd2=0.4494 vd2=146.3
+mup_tangent frozen=True D=16 rho=+0.03479 +- 0.10450 (k-1)rho=+0.0348 +- 0.1045 wd2=0.1181 vd2=48.67
+mup_tangent frozen=False D=64 rho=+0.02479 +- 0.04055 (k-1)rho=+0.0248 +- 0.0406 wd2=0.6215 vd2=597.2
+mup_tangent frozen=True D=64 rho=-0.11942 +- 0.07119 (k-1)rho=-0.1194 +- 0.0712 wd2=0.12 vd2=184.1
+mup_tangent frozen=False D=256 rho=+0.00118 +- 0.03667 (k-1)rho=+0.0012 +- 0.0367 wd2=0.9816 vd2=2241
+mup_tangent frozen=True D=256 rho=+0.02043 +- 0.05864 (k-1)rho=+0.0204 +- 0.0586 wd2=0.1203 vd2=727.8
+mup_tangent frozen=False D=512 rho=+0.07622 +- 0.03401 (k-1)rho=+0.0762 +- 0.0340 wd2=2.091 vd2=4717
+mup_tangent frozen=True D=512 rho=+0.10629 +- 0.05501 (k-1)rho=+0.1063 +- 0.0550 wd2=0.1199 vd2=1470

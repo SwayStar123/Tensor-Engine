@@ -1,0 +1,10 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+p1frozen V=8 gamma=1.0 equal D=16 F=16 rho=+0.03168 +- 0.00389 (k-1)rho=+0.0317 +- 0.0039 wd2=31.62 vd2=1.382e+04
+p1frozen V=8 gamma=1.0 muP D=16 F=16 rho=+0.03168 +- 0.00389 (k-1)rho=+0.0317 +- 0.0039 wd2=0.1235 vd2=54
+p1frozen V=8 gamma=1.0 equal D=32 F=32 rho=+0.03522 +- 0.00306 (k-1)rho=+0.0352 +- 0.0031 wd2=124.7 vd2=1.011e+05
+p1frozen V=8 gamma=1.0 muP D=32 F=32 rho=+0.03522 +- 0.00306 (k-1)rho=+0.0352 +- 0.0031 wd2=0.1218 vd2=98.68
+p1frozen V=8 gamma=1.0 equal D=64 F=64 rho=+0.03629 +- 0.00263 (k-1)rho=+0.0363 +- 0.0026 wd2=496.6 vd2=7.754e+05
+p1frozen V=8 gamma=1.0 muP D=64 F=64 rho=+0.03629 +- 0.00263 (k-1)rho=+0.0363 +- 0.0026 wd2=0.1212 vd2=189.3
+p1frozen V=8 gamma=1.0 equal D=128 F=128 rho=+0.03210 +- 0.00396 (k-1)rho=+0.0321 +- 0.0040 wd2=1973 vd2=6.023e+06
+p1frozen V=8 gamma=1.0 muP D=128 F=128 rho=+0.03210 +- 0.00396 (k-1)rho=+0.0321 +- 0.0040 wd2=0.1204 vd2=367.6

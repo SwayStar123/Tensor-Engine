@@ -1,0 +1,5 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+norm_trained_adam_eps1 D=2 V=4 P=1 F=2 kappa=0.5 k=32 rho=+0.00592 +- 0.00214 (k-1)rho=+0.1834 +- 0.0664 wd2=0.0001956 vd2=37.99
+norm_trained_adam_eps1 D=2 V=4 P=1 F=2 kappa=0.5 k=128 rho=+0.00453 +- 0.00082 (k-1)rho=+0.5754 +- 0.1046 wd2=4.949e-05 vd2=54.72
+norm_trained_adam_eps1 D=2 V=4 P=1 F=2 kappa=0.5 k=512 rho=+0.00065 +- 0.00013 (k-1)rho=+0.3297 +- 0.0640 wd2=1.237e-05 vd2=181.6

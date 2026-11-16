@@ -1,0 +1,6 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+p1frozen V=2 gamma=1.0 equal D=16 F=16 rho=-0.00467 +- 0.00553 (k-1)rho=-0.0047 +- 0.0055 wd2=31.74 vd2=1.381e+04
+p1frozen V=2 gamma=1.0 muP D=16 F=16 rho=-0.00467 +- 0.00553 (k-1)rho=-0.0047 +- 0.0055 wd2=0.124 vd2=53.96
+p1frozen V=2 gamma=1.0 equal D=64 F=64 rho=+0.00854 +- 0.00373 (k-1)rho=+0.0085 +- 0.0037 wd2=495.3 vd2=7.705e+05
+p1frozen V=2 gamma=1.0 muP D=64 F=64 rho=+0.00854 +- 0.00373 (k-1)rho=+0.0085 +- 0.0037 wd2=0.1209 vd2=188.1
