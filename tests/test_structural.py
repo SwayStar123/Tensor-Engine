@@ -211,3 +211,29 @@ def test_the_witness_margin_sits_far_above_a_cancellation_residue():
         residue, = torch.autograd.grad(p, shift, g)
         worst = max(worst, float(residue.abs().max()) / max(float(t.detach().abs().max()) for t in (x, p, g)))
     assert 0 < worst < structural.MARGIN / 1e4
+
+
+def _written_without_grad(write):
+    def run(xs, w):
+        y = xs[0] * 1
+        with torch.no_grad():
+            write(y)
+        return y * xs[1]
+    return run
+
+
+@pytest.mark.parametrize("write", [lambda y: y.mul_(0), lambda y: y.fill_(0.0), lambda y: y.copy_(torch.zeros(4)),
+                                   lambda y: y.masked_fill_(torch.arange(4) < 2, 0.0), lambda y: y.data.zero_()],
+                         ids=["mul_", "fill_", "copy_", "masked_fill_", "data zero_"])
+def test_a_write_autograd_does_not_record_proves_no_zero(write):
+    # the values become 0, but autograd's graph keeps y = x0, so x0's gradient is x1 g
+    ins = _zeros_hold(_written_without_grad(write), [((4,), None), ((4,), None)], torch.ones(4, dtype=torch.bool))
+    assert not ins[0].zero.any()
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16, torch.float16])
+def test_a_low_precision_residue_is_no_witness(dtype):
+    # a softmax ignores a shift of its row: computed in a coarser dtype, its residue is far above float64's rounding
+    (_, shift), _ = structural.gradients(lambda xs, w: torch.softmax(xs[0].to(dtype) + xs[1].to(dtype), -1).double(),
+                                         [((5,), None), ((1,), None)], None, torch.ones(5, dtype=torch.bool))
+    assert shift.open.all()

@@ -2102,9 +2102,9 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
     a structural zero under every input law; a seed whose dense inputs hold exact zeros (`_zero_inputs`) is read only
     where they are declared data, a zero there being possibly the data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A
-    refutation needs a proof: liveness (the derived demand, or its invariance pass) shows coordinates dead on the same
-    build (`model.live`), which refutes whatever the seeds showed, its margin the share not proved dead. Coordinates
-    zero at every seed with no proof are partial: within chance under the null that every coordinate is zero at a seed
+    refutation needs a proof: liveness (`Liveness.proved`: the derived demand, or an exact invariance) shows
+    coordinates dead on the same build (`model.live`), which refutes whatever the seeds showed, its margin the share
+    not proved dead. Coordinates zero at every seed with no proof are partial: within chance under the null that every coordinate is zero at a seed
     independently at one common rate, plugged in as known (`_zero_rate` of the witnessed ones; the model's pooled rate
     where a parameter has none), the chance of as many (`_chance_tail`) at least `ERROR_RATE` split over the
     parameters, naming the seeds that decide (`_deciding`); beyond chance, an init's, the data's or a cancellation's
@@ -2186,8 +2186,8 @@ def _proof(live: Liveness | str, name: str) -> tuple[float, str] | None:
     none."""
     if isinstance(live, str):
         return None
-    masks = {key: mask for key, mask in live.params.items() if key.rsplit("__", 1)[0] == name}
-    dead = {key: int((~mask).sum()) for key, mask in masks.items()}
+    masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == name}
+    dead = {key: int(mask.sum()) for key, mask in masks.items()}
     if not any(dead.values()):
         return None
     key = next(key for key, count in dead.items() if count)

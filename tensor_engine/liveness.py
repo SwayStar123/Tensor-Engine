@@ -72,6 +72,14 @@ class Liveness:
     reasons: dict[str, tuple[Cut, ...]]             # parameter copy with a dead entry -> why
     # parameter copy with an entry dead by invariance (demanded, a cancellation) -> those entries
     invariant: dict[str, torch.Tensor]
+    # parameter copy with an entry dead by invariance -> what the invariances it ends at rest on (`Rescaling.stated`:
+    # a norm's scale invariance only while its eps is negligible); empty: exact
+    relies: dict[str, tuple[Stated, ...]]
+
+    def proved(self, key: str) -> torch.Tensor:
+        """A parameter copy's entries dead by structure or by an exact invariance: none rests on a statement."""
+        dead = ~self.params[key]
+        return dead & ~self.invariant[key] if self.relies.get(key) else dead
 
     @property
     def dead(self) -> list[str]:
@@ -269,7 +277,8 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             found |= narrowed(c, seen)
         return found
 
-    reasons, dims, invariant = {}, {}, {}
+    reasons, dims, invariant, relies = {}, {}, {}, {}
+    ops = {_name(op, layer): op for op, layer, _, _ in tape}
     for key, demanded in params.items():
         param = tape[uses[key][0]][0].param
         dims[key] = (tuple(d.name for d in param.shape) if len(param.shape) == demanded.dim()
@@ -287,13 +296,16 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             if not stopped[key]:        # a change unseen through a covering kind ends at an op it leaves unchanged
                 raise RuntimeError(f"liveness: {key} is invariant with no op its changes reach unchanged")
             found |= {Cut("invariant", name) for name in stopped[key]}
+            relies[key] = tuple(dict.fromkeys(s for name in sorted(stopped[key])
+                                              for items in of(ops[name]).rescaling(ops[name]).stated.values()
+                                              for s in items))
         if not visible[key].all():
             reasons[key] = tuple(sorted(found, key=str))
     tensors = {}
     for i, (op, layer, _, _) in enumerate(tape):
         key = (op.output.name, layer)
         tensors[key] = demand[i] if key not in tensors else tensors[key] | demand[i]
-    return Liveness(tensors, visible, dims, reasons, invariant)
+    return Liveness(tensors, visible, dims, reasons, invariant, relies)
 
 
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,

@@ -87,6 +87,8 @@ class _Interpreter(TorchDispatchMode):
         self.fresh = itertools.count(-1, -1)    # computed values' numbers (the leaves' are their indices)
         self.scale = 0.0        # the largest finite magnitude any computed value reached
         self.widened: str | None = None
+        self.tracked: set[int] = set()  # the storages of tensors autograd tracks (leaves, results requiring grad)
+        self.coarsest = torch.finfo(torch.float64).eps   # the coarsest rounding of a varying computed value
 
     def _read(self, table: dict, t: torch.Tensor) -> torch.Tensor:
         found = table.get(t.untyped_storage().data_ptr())
@@ -133,7 +135,7 @@ class _Interpreter(TorchDispatchMode):
         varying = any(self.mask(t).any() for t in operands)
         if varying and (func is aten._local_scalar_dense.default or _shaped(self, func, operands)):
             raise ValueDependent(f"{func} reads a varying value")
-        before = list(args)
+        before, unrecorded = list(args), []
         for i, arg in enumerate(func._schema.arguments):    # writes: in place, or to an ``out=`` keyword
             a = args[i] if i < len(args) else kwargs.get(arg.name)
             if isinstance(a, torch.Tensor) and arg.alias_info is not None and arg.alias_info.is_write:
@@ -141,6 +143,8 @@ class _Interpreter(TorchDispatchMode):
                     before[0] = a.clone()
                     self.set(before[0], self.mask(a), **{m: self.marked(m, a) for m in MARKS})
                 ptr = a.untyped_storage().data_ptr()    # every view of the written storage loses its value number
+                if ptr in self.tracked and (not torch.is_grad_enabled() or not a.requires_grad):
+                    unrecorded.append(a)        # autograd's graph keeps the values this write replaces
                 self.numbers = {key: n for key, n in self.numbers.items() if n[1] != ptr}
                 self.ties = {key: t for key, t in self.ties.items() if t.storage != ptr}
         out = func(*args, **kwargs)
@@ -170,6 +174,8 @@ class _Interpreter(TorchDispatchMode):
                 finite = o.detach()[o.detach().isfinite()] if o.is_floating_point() else o.new_zeros(0)
                 if finite.numel():
                     self.scale = max(self.scale, float(finite.abs().max()))
+                if o.is_floating_point() and self.mask(o).any():
+                    self.coarsest = max(self.coarsest, torch.finfo(o.dtype).eps)
         for o in tree_flatten(out)[0]:
             if isinstance(o, torch.Tensor):     # a fresh value, or an exact copy's
                 copy = (func.overloadpacket in COPIES and o.shape == before[0].shape and o.dtype == before[0].dtype)
@@ -177,6 +183,8 @@ class _Interpreter(TorchDispatchMode):
                 tie = _tie(self, func, before, kwargs, o) if o is out else _base(self, o)
                 if tie is not None:
                     self.ties[id(o)] = tie
+        for a in unrecorded:            # a write autograd does not record: the forward's values leave its graph
+            self.opaque(a)
         return out
 
 
@@ -209,7 +217,7 @@ class _Guard(TorchFunctionMode):
         with _disable_current_modes():      # the bookkeeping is not part of the definition
             if func in ESCAPES and any(self.ip.mask(a).any() for a in operands):
                 raise ValueDependent(f"{getattr(func, '__name__', func)} reads a varying value")
-        if func in DERIVATIVES and not kwargs and torch.is_grad_enabled() and args[0].requires_grad:
+        if func in DERIVATIVES and not kwargs and torch.is_grad_enabled() and args[0].requires_grad and args[0].dim():
             out = DERIVATIVES[func].apply(*args)
         else:
             out = func(*args, **(kwargs or {}))
@@ -224,6 +232,8 @@ class _Guard(TorchFunctionMode):
                 continue
             if tracked and o.grad_fn is None and not any(o is a for a in operands):
                 self.ip.name(o)         # autograd has no path back to the operands (a view under no_grad included)
+            if o.requires_grad:
+                self.ip.tracked.add(o.untyped_storage().data_ptr())
             if self.cut and o.requires_grad and o.grad_fn is not None:
                 keep = self.ip.mask(o)
                 if not keep.all():
@@ -610,6 +620,7 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
         leaves.append(value.requires_grad_())
         ip.set(leaves[-1], varies)
         ip.name(leaves[-1], numbers[k] if k < len(numbers) else None)
+        ip.tracked.add(leaves[-1].untyped_storage().data_ptr())
     n_inputs = len(numbers)
     guard = _Guard(ip, cut)
     with guard, ip:
@@ -629,6 +640,8 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
             continue
         varies, cut, value = ip.mask(grad), ip.marked("cut", grad), grad.detach()
         fixed = ~varies & (value == 0)
-        witnessed = varies & value.isfinite() & (value.abs() > MARGIN * ip.scale)
+        # a witness clears the rounding of the coarsest dtype the computation reached (MARGIN is float64's)
+        floor = MARGIN * ip.scale * ip.coarsest / torch.finfo(torch.float64).eps
+        witnessed = varies & value.isfinite() & (value.abs() > floor)
         found.append(Verdict(fixed & ~cut, fixed & cut, (~varies & value.isfinite() & (value != 0)) | witnessed))
     return found
