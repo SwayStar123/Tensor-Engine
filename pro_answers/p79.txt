@@ -1,0 +1,2183 @@
+## What can be proved
+
+**Proved.** The limiting curvature is the Gauss–Newton contraction you wrote, provided that G4 applies to the **actual optimizer step**, the squared tangents are uniformly integrable, and the frozen-readout cancellation transfers to the actual second jet. Below I give an explicit finite-width inequality separating those requirements. A quantitative rate for G4 is needed to turn that inequality into a rate for the complete network.
+
+**Proved.** The position-0 row has the proposed SGD singularity for parameter directions that change \(s\) transversely at \(s=0\), with a nonzero coincident-training coefficient. Several corrections are necessary:
+
+- At fixed \(d_v\), the denominator contains the random quantity \(\|v\|^2/d_v\). Replacing it by \(\sigma_v^2\) is an additional approximation.
+- The coefficient in the contact integral is determined by that denominator, rather than universally by \(d_v\).
+- Damped Adam generally has an \(\varepsilon^{1/3}\) correction. Its correction is not generally \(O(\varepsilon\log(1/\varepsilon))\).
+- Different parameter groups have different row asymptotics. In particular, the position-0 decay gate contributes exactly zero.
+- “No token coincidence” must be supplemented by a condition on the joint feature law.
+
+**Proved.** An average of i.i.d. tangent particles followed by a quadratic contraction has an **exact \(1/V\) bias**, and its distinct-index U-statistic is unbiased. A complete particle program containing empirical normalization, nonlinear processing, or ratios generally has additional bias. Its \(1/V^2\) coefficient need not vanish.
+
+I will distinguish exact identities, conditional theorems, and asymptotic expansions throughout. No numerical experiments are used below.
+
+---
+
+# 1. Curvature at infinite width
+
+## 1.1 Conventions
+
+Let
+\[
+u_K=\frac{\mathbf 1}{K},\qquad
+r_0(y)=u_K-e_y,\qquad
+H_0=\frac1K I-\frac1{K^2}\mathbf 1\mathbf 1^\top.
+\]
+Write
+\[
+r_*=\|r_0(y)\|=\sqrt{1-\frac1K}.
+\]
+
+For one randomly selected held-out row, with selection probabilities equal to its loss weights, let
+\[
+Z_n=f_n,\qquad T_n=\dot f_n,\qquad W_n=\ddot f_n.
+\]
+All expectations below include initialization, training data, and held-out data unless a conditioning variable is displayed.
+
+With your parameter path
+\[
+\theta(c)=\theta_0-c\eta u,
+\]
+the actual logit derivative is
+\[
+T_n=-\eta J_nu.
+\]
+Thus the positive contraction in G4 is the negative of the actual derivative. I use the actual derivative and G1’s convention
+\[
+A_n:=\mathbb E a_n=-\mathbb E[r(Z_n)^\top T_n].
+\]
+This sign convention does not change curvature.
+
+I use G1–G4 as supplied, without re-proving their decomposition or kernel recursions.
+
+---
+
+## 1.2 Lemma: explicit initial-logit moments
+
+**Proved, exact.** Let \(h_n\) be the output of the final RMSNorm at initialization. Its gain is one, so
+\[
+\|h_n\|^2
+=
+n\frac{\operatorname{ms}(x_n)}
+{\operatorname{ms}(x_n)+\varepsilon}
+\le n.
+\]
+Because the readout is untied and is not used in the hidden computation, it is independent of \(h_n\). Consequently,
+\[
+Z_n\mid h_n
+\sim
+N\!\left(0,\frac{\|h_n\|^2}{n^2}I_K\right).
+\]
+In particular,
+\[
+\boxed{\mathbb E\|Z_n\|^2\le \frac Kn.}
+\tag{1.1}
+\]
+
+More generally, for every integer \(j\ge1\),
+\[
+\boxed{
+\mathbb E\|Z_n\|^{2j}
+\le
+\frac{K(K+2)\cdots(K+2j-2)}{n^j}.
+}
+\tag{1.2}
+\]
+
+### Proof
+
+Condition on \(h_n\). The \(K\) readout rows are independent centered Gaussians. Their inner products with \(h_n\) therefore have the displayed conditional law. If \(G\sim N(0,I_K)\), then
+\[
+\mathbb E\|G\|^{2j}
+=
+2^j\frac{\Gamma(K/2+j)}{\Gamma(K/2)}
+=
+K(K+2)\cdots(K+2j-2).
+\]
+Use \(\|h_n\|^2/n^2\le1/n\), then remove the conditioning. ∎
+
+This is the first place where the readout assumptions matter: **untied and output-only give independence from the hidden features; centering and the \(n^{-2}\) variance give the vanishing logits.**
+
+---
+
+## 1.3 The quantitative transfer theorem
+
+There is an important distinction between:
+
+1. the actual step, constructed using the realized training residuals; and
+2. the auxiliary step constructed using frozen training residuals \(r_0\).
+
+Let \(W_n^0\) denote the second jet for the latter step. G2 supplies
+\[
+\mathbb E[r_0^\top W_n^0]=0.
+\tag{1.3}
+\]
+
+If G2 has already been established for the actual step itself, take \(W_n^0=W_n\) in what follows.
+
+### Theorem 1: realized-residual curvature bound
+
+**Proved under the displayed moment and approximation hypotheses.**
+
+Let \(T_\infty\) be the actual-step tangent supplied by G4. Define
+\[
+e_n=\|T_n-T_\infty\|_{L^2},\qquad
+M=\|T_\infty\|_{L^2},
+\]
+and suppose
+\[
+\|T_n\|_{L^4}\le M_4,\qquad
+\|W_n\|_{L^2}\le M_W,\qquad
+\mathbb E\|W_n-W_n^0\|\le d_n.
+\tag{1.4}
+\]
+
+Set
+\[
+A_\infty=-\mathbb E[r_0^\top T_\infty],
+\qquad
+B_\infty=\mathbb E[T_\infty^\top H_0T_\infty].
+\]
+Then
+\[
+\boxed{
+|A_n-A_\infty|
+\le
+r_*e_n+\frac{\sqrt K}{2\sqrt n}(M+e_n).
+}
+\tag{1.5}
+\]
+The Gauss–Newton part satisfies
+\[
+\boxed{
+|B_{\mathrm{GN},n}-B_\infty|
+\le
+\frac{(2M+e_n)e_n}{K}
++\frac{3\sqrt K}{2\sqrt n}M_4^2.
+}
+\tag{1.6}
+\]
+The network-curvature part satisfies
+\[
+\boxed{
+|B_{\mathrm{NC},n}|
+\le
+\frac{\sqrt K}{2\sqrt n}M_W+r_*d_n.
+}
+\tag{1.7}
+\]
+
+Therefore, if \(e_n\to0\), \(d_n\to0\), and the displayed moment bounds are uniform,
+\[
+\boxed{
+\mathring B_{\mathrm{NC}}=0,\qquad
+\mathring B
+=
+\mathbb E_{\rm train}\mathbb E_{\rm held}
+\left[
+\mathring{\dot f}(x)^\top H_0\mathring{\dot f}(x)
+\right].
+}
+\tag{1.8}
+\]
+
+### Proof
+
+G1 gives the global softmax derivative bound
+\[
+\|r(z)-r(0)\|\le\frac12\|z\|.
+\tag{1.9}
+\]
+For the Hessian, write \(p=\operatorname{softmax}(z)\), \(q=u_K\). Then
+\[
+H(z)-H_0
+=
+\operatorname{diag}(p-q)
+-(p-q)p^\top-q(p-q)^\top.
+\]
+Probability vectors have Euclidean norm at most one. Hence
+\[
+\|H(z)-H_0\|_{\rm op}
+\le3\|p-q\|
+\le\frac32\|z\|.
+\tag{1.10}
+\]
+Also,
+\[
+\|H_0\|_{\rm op}=\frac1K.
+\tag{1.11}
+\]
+
+For the gain, add and subtract \(-\mathbb E[r_0^\top T_n]\). The tangent replacement costs at most \(r_*e_n\). The residual replacement costs at most
+\[
+\frac12\mathbb E[\|Z_n\|\|T_n\|]
+\le
+\frac{\sqrt K}{2\sqrt n}\|T_n\|_{L^2}
+\le
+\frac{\sqrt K}{2\sqrt n}(M+e_n).
+\]
+This proves (1.5).
+
+For Gauss–Newton curvature, replacing \(H(Z_n)\) by \(H_0\) costs at most
+\[
+\frac32\mathbb E[\|Z_n\|\|T_n\|^2]
+\le
+\frac{3\sqrt K}{2\sqrt n}M_4^2.
+\]
+Next,
+\[
+|T_n^\top H_0T_n-T_\infty^\top H_0T_\infty|
+\le
+\frac1K\|T_n-T_\infty\|(\|T_n\|+\|T_\infty\|).
+\]
+Cauchy–Schwarz gives the first term in (1.6).
+
+Finally, by G2,
+\[
+\begin{aligned}
+B_{\mathrm{NC},n}
+={}&
+\mathbb E[(r(Z_n)-r_0)^\top W_n]\\
+&+\mathbb E[r_0^\top(W_n-W_n^0)].
+\end{aligned}
+\]
+The two terms are bounded respectively by
+\[
+\frac{\sqrt K}{2\sqrt n}M_W,\qquad r_*d_n.
+\]
+This proves (1.7), and the limits follow. ∎
+
+### An explicit \(n^{-1/2}\) version
+
+**Proved.** If the compiled program supplies constants \(E,D,M,M_4,M_W\) such that
+\[
+e_n\le E n^{-1/2},\qquad d_n\le D n^{-1/2},
+\]
+then
+\[
+\boxed{
+|A_n-A_\infty|
+\le
+\frac{r_*E+\sqrt K M/2}{\sqrt n}
++\frac{\sqrt K E}{2n},
+}
+\tag{1.12}
+\]
+and
+\[
+\boxed{
+|B_n-B_\infty|
+\le
+\frac{
+2ME/K+(3\sqrt K/2)M_4^2
++(\sqrt K/2)M_W+r_*D
+}{\sqrt n}
++\frac{E^2}{Kn}.
+}
+\tag{1.13}
+\]
+
+These are explicit constants, rather than an unspecified \(O(n^{-1/2})\).
+
+**Scope of this result.** G4 as stated is qualitative. It does not provide \(E\), \(D\), or a rate for \(e_n\). Thus (1.13) is a quantitative theorem with explicit certificates to check; it is not a proof that every allowed compiled architecture automatically has those certificates.
+
+---
+
+## 1.4 The precise uniform-integrability requirements
+
+### Lemma: qualitative passage to expectations
+
+**Proved.** For the Gauss–Newton limit it is sufficient that
+
+1. \(T_n\to T_\infty\) in probability; and
+2. \(\{\|T_n\|^2:n\ge1\}\) is uniformly integrable.
+
+For the realized-residual network-curvature replacement it is sufficient that
+
+1. \(\{\|W_n\|:n\ge1\}\) is uniformly integrable; and
+2. \(\mathbb E\|W_n-W_n^0\|\to0\).
+
+Convenient sufficient conditions are
+\[
+\sup_n\mathbb E\|T_n\|^{2+\delta}<\infty,\qquad
+\sup_n\mathbb E\|W_n\|^{1+\delta}<\infty
+\tag{1.14}
+\]
+for any \(\delta>0\).
+
+### Proof
+
+Uniform integrability of \(\|T_n\|^2\), together with convergence in probability, gives \(L^2\) convergence of \(T_n\). One direct proof applies truncation to
+\[
+X_n=\|T_n-T_\infty\|^2.
+\]
+For any \(M,\eta>0\),
+\[
+\mathbb E[\min(X_n,M)]
+\le \eta+M\Pr(X_n>\eta).
+\]
+The right side tends to \(\eta\); uniform integrability controls the omitted tail. Let first \(n\to\infty\), then \(\eta\downarrow0\), then \(M\uparrow\infty\).
+
+The same truncation argument applies to
+\[
+\|H(Z_n)-H_0\|_{\rm op}\|T_n\|^2,
+\]
+because the first factor is bounded and tends to zero in probability.
+
+For network curvature, \(r(Z_n)-r_0\) is bounded and tends to zero in probability. Multiplication by the uniformly integrable \(\|W_n\|\) therefore gives an \(L^1\)-vanishing term. G2 and the stated second-jet transfer handle the remainder.
+
+Finally,
+\[
+\mathbb E[X\,1_{\{X>M\}}]
+\le M^{-\delta}\mathbb E X^{1+\delta}
+\]
+proves the sufficient moment conditions. ∎
+
+**Proved.** Almost-sure convergence alone is insufficient. For example, if \(U\) is uniform on \((0,1)\),
+\[
+T_n=\sqrt n\,1_{\{U\le1/n\}}
+\]
+converges to zero almost surely, while \(\mathbb E T_n^2=1\) for every \(n\).
+
+That example is a statement about the logical content of qualitative convergence, not a claim about a particular transformer.
+
+---
+
+## 1.5 Where BP-like symmetry is used
+
+**Proved, using G2.**
+
+- **Output-only and untied:** hidden features and their derivatives, before multiplication by the readout, do not contain another occurrence of that readout.
+- **Conditional sign symmetry:** this is the symmetry used in G2. Centering alone would not imply the cancellation.
+- **Centering and readout variance:** these give the zero-logit limit and the quantitative moment bound (1.1).
+- **Odd optimizer map:** this is used by G2 for the frozen-training-residual step.
+- **Integrability:** this allows the odd expectation to be set to zero.
+- **Uniform integrability or the stronger moment bounds:** these allow passage to the width limit.
+
+The cancellation is an expectation statement. It is not a statement that an individual realization has zero network curvature.
+
+---
+
+## 1.6 Actual-step transfer: SGD, Adam, and sign
+
+### Lemma: Lipschitz optimizer transfer
+
+**Proved under explicit scaled-moment hypotheses.**
+
+Work in a chosen μP parameter norm and absorb the learning-rate scaling into an operator of norm at most \(\eta\). Let \(J_{{\rm tr},n}\) be the training Jacobian, and let \(Q_n\) be the bilinear operator norm of the held logit Hessian.
+
+Let \(d_n^{\rm par}\) and \(d_n^{0,\rm par}\) denote the actual and frozen-residual parameter displacements. If the scalar step map is \(L_\psi\)-Lipschitz, then
+\[
+\|d_n^{\rm par}-d_n^{0,\rm par}\|
+\le
+\frac{\eta L_\psi}{2}\|J_{{\rm tr},n}\|\|Z_{{\rm tr},n}\|.
+\tag{1.15}
+\]
+Moreover,
+\[
+\|W_n-W_n^0\|
+\le
+Q_n\|d_n^{\rm par}-d_n^{0,\rm par}\|
+\bigl(\|d_n^{\rm par}\|+\|d_n^{0,\rm par}\|\bigr).
+\tag{1.16}
+\]
+
+Suppose
+\[
+\|Q_n\|_{L^4}\le Q_4,\quad
+\|J_{{\rm tr},n}\|_{L^8}\le J_8,\quad
+\|d_n^{\rm par}\|_{L^2}+\|d_n^{0,\rm par}\|_{L^2}\le P_2.
+\]
+For training weights summing to one, set
+\[
+C_K=[K(K+2)(K+4)(K+6)]^{1/8}.
+\]
+Then
+\[
+\boxed{
+\mathbb E\|W_n-W_n^0\|
+\le
+\frac{\eta L_\psi C_K Q_4P_2J_8}{2\sqrt n}.
+}
+\tag{1.17}
+\]
+
+Here
+\[
+L_{\rm SGD}=1,\qquad L_{\rm Adam}=1/\varepsilon_A.
+\]
+
+### Proof
+
+The gradient difference is the training Jacobian adjoint applied to the residual difference. Apply (1.9), then the Lipschitz bound for the optimizer.
+
+Equation (1.16) follows by subtracting two evaluations of the same bilinear Hessian:
+\[
+D^2f[d,d]-D^2f[d^0,d^0]
+=
+D^2f[d-d^0,d]+D^2f[d^0,d-d^0].
+\]
+Hölder with exponents \(4,4,2\), followed by \(8,8\), gives
+\[
+\mathbb E\|W_n-W_n^0\|
+\le
+\frac{\eta L_\psi}{2}Q_4P_2J_8\|Z_{{\rm tr},n}\|_{L^8}.
+\]
+Equation (1.2) and Jensen’s inequality over training-row weights give
+\[
+\|Z_{{\rm tr},n}\|_{L^8}\le C_K/\sqrt n.
+\]
+This proves (1.17). ∎
+
+For Adam, the normalization of \(g\) and the scaling of \(\varepsilon_A\) must be part of the specification. A fixed damping applied to raw gradients and a fixed damping applied to μP-rescaled gradients define different width limits.
+
+### Sign requires a separate zero-gradient rule
+
+**Proved.** Small gradient error does not imply small sign error at a nonstructural zero.
+
+For a useful positive statement, suppose scalar normalized gradients \(G_n,G_0\) satisfy
+\[
+\mathbb E|G_n-G_0|^2\le D^2/n,
+\]
+\[
+\Pr(0<|G_0|\le t)\le L t^\alpha,
+\]
+and \(G_0=0\) implies \(G_n=0\). Then, for every \(t>0\),
+\[
+\boxed{
+\mathbb E|\operatorname{sign}(G_n)-\operatorname{sign}(G_0)|^2
+\le
+4\left(Lt^\alpha+\frac{D^2}{nt^2}\right).
+}
+\tag{1.18}
+\]
+This follows because a sign change requires either \(0<|G_0|\le t\) or \(|G_n-G_0|>t\).
+
+The explicit optimizing choice is
+\[
+t=\left(\frac{2D^2}{\alpha Ln}\right)^{1/(\alpha+2)}
+\]
+when \(L,D>0\).
+
+**Proved counterexample to automatically freezing the training residual before sign.** Consider binary classification on one repeated input, with two training labels and
+\[
+\Pr(Y=1)=3/4.
+\]
+The balanced-label event has probability \(3/8\). On this event the frozen training residual is zero, so the frozen sign step is zero. The actual residual is
+\[
+\sigma(F_n)-\frac12,
+\]
+where \(F_n=f_{n,1}-f_{n,2}\), and it is nonzero almost surely in a nondegenerate Gaussian model.
+
+Writing
+\[
+J_n=\nabla_{\theta_h}F_n,\qquad
+S_n=\sum_i\eta_i|J_{n,i}|,
+\]
+the actual contrast tangent on the balanced event has magnitude \(S_n\). If \(S_n\to s>0\) in \(L^2\), its Gauss–Newton limit is \(s^2/4\), whereas the frozen step gives zero. The missing averaged contribution is
+\[
+\frac38\frac{s^2}{4}>0.
+\]
+
+Thus, **when taking G4 as given, it must be G4 for the actual step**. A proof of G4 for a step formed by first replacing all training residuals by \(r_0\) does not establish this equivalence for sign descent.
+
+---
+
+# 2. The position-0 delta row
+
+## 2.1 The exact row map
+
+Let
+\[
+m=d_v,\qquad
+U=\frac{\|v\|^2}{m},\qquad
+S=\beta\,q^\top k.
+\]
+
+### Lemma: row geometry
+
+**Proved, exact.**
+\[
+\boxed{
+Y_\varepsilon(S,v)
+=
+\operatorname{RMS}_\varepsilon(Sv)
+=
+\frac{Sv}{\sqrt{\varepsilon+US^2}}.
+}
+\tag{2.1}
+\]
+
+Define
+\[
+K_{\varepsilon,u}(s)
+=
+\frac{\varepsilon}{(\varepsilon+us^2)^{3/2}}.
+\tag{2.2}
+\]
+Then
+\[
+\boxed{
+\partial_sY_\varepsilon=vK_{\varepsilon,U}(s),
+}
+\tag{2.3}
+\]
+and
+\[
+\boxed{
+D_vY_\varepsilon
+=
+\frac{s}{\sqrt{\varepsilon+Us^2}}
+\left(
+I-\frac{s^2vv^\top}{m(\varepsilon+Us^2)}
+\right).
+}
+\tag{2.4}
+\]
+
+The eigenvalue of (2.4) in the radial \(v\) direction is
+\[
+\frac{s\varepsilon}{(\varepsilon+Us^2)^{3/2}},
+\]
+and each of its \(m-1\) angular eigenvalues is
+\[
+\frac{s}{\sqrt{\varepsilon+Us^2}}.
+\]
+
+### Proof
+
+Differentiate (2.1), using
+\[
+D_vU[\delta v]=\frac{2v^\top\delta v}{m}.
+\]
+The radial and angular eigenvalues follow by applying the resulting matrix respectively to \(v\) and to a vector orthogonal to \(v\). ∎
+
+**Proved correction to the proposed scalar \(F\).** At fixed \(m\),
+\[
+U\sim \frac{\sigma_v^2}{m}\chi_m^2,\qquad
+\operatorname{Var}(U)=\frac{2\sigma_v^4}{m}>0.
+\]
+Therefore the exact scalar multiplier is
+\[
+F_{\varepsilon,U}(s)=\frac{s}{\sqrt{\varepsilon+Us^2}},
+\]
+conditional on \(U\). The expression with \(\sigma_v^2\) in place of \(U\) is a population-RMS approximation. Increasing the number of heads does not make the within-head \(U\) deterministic.
+
+For later use,
+\[
+\boxed{
+\mathbb E U^{-a}
+=
+\left(\frac{m}{2\sigma_v^2}\right)^a
+\frac{\Gamma(m/2-a)}{\Gamma(m/2)},
+\qquad m>2a.
+}
+\tag{2.5}
+\]
+If the coefficient also contains \(v\), it must remain inside the expectation; one must not introduce an inverse moment by discarding a cancelling factor of \(v\).
+
+---
+
+## 2.2 The two contact-kernel lemmas
+
+These lemmas determine the singular powers and their constants.
+
+### Lemma 2: first contact kernel
+
+**Proved.** Fix \(u>0\). If \(g\) is globally Lipschitz with constant \(L\), then
+\[
+\boxed{
+\left|
+\int_{\mathbb R}K_{\varepsilon,u}(s)g(s)\,ds
+-\frac{2g(0)}{\sqrt u}
+\right|
+\le \frac{2L\sqrt\varepsilon}{u}.
+}
+\tag{2.6}
+\]
+
+For a sharper bound, suppose \(|g|\le M_0\) everywhere and
+\[
+|g(s)+g(-s)-2g(0)|\le M_2s^2,\qquad |s|\le a.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\left|
+\int K_{\varepsilon,u}g-\frac{2g(0)}{\sqrt u}
+\right|
+\le{}&
+\frac{M_2\varepsilon}{u^{3/2}}
+\left[
+\operatorname{arsinh}\!\left(a\sqrt{\frac u\varepsilon}\right)
+-\frac{a\sqrt u}{\sqrt{\varepsilon+ua^2}}
+\right]\\
+&+\frac{2M_0\varepsilon}{u^{3/2}a^2}.
+\end{aligned}}
+\tag{2.7}
+\]
+In particular, this is an explicit \(O(\varepsilon\log(1/\varepsilon))\) bound.
+
+### Proof
+
+Set \(s=\sqrt{\varepsilon/u}\,t\). Direct integration gives
+\[
+\int K_{\varepsilon,u}(s)\,ds=\frac2{\sqrt u},
+\qquad
+\int |s|K_{\varepsilon,u}(s)\,ds=\frac{2\sqrt\varepsilon}{u}.
+\]
+The Lipschitz estimate proves (2.6).
+
+For (2.7), pair the integrals at \(s\) and \(-s\). On \([0,a]\), use the symmetric quadratic bound and
+\[
+\int_0^a s^2K_{\varepsilon,u}(s)\,ds
+=
+\frac{\varepsilon}{u^{3/2}}
+\left[
+\operatorname{arsinh}\!\left(a\sqrt{\frac u\varepsilon}\right)
+-\frac{a\sqrt u}{\sqrt{\varepsilon+ua^2}}
+\right].
+\]
+On the two tails, \(|g(s)-g(0)|\le2M_0\), and
+\[
+\int_{|s|>a}K_{\varepsilon,u}(s)\,ds
+\le\frac{\varepsilon}{u^{3/2}a^2}.
+\]
+Combining these proves the claim. ∎
+
+### Lemma 3: squared contact kernel
+
+**Proved.** If
+\[
+|g(s)+g(-s)-2g(0)|\le M_2s^2
+\quad\text{for all }s,
+\]
+then
+\[
+\boxed{
+\left|
+\int K_{\varepsilon,u}(s)^2g(s)\,ds
+-\frac{3\pi g(0)}{8\sqrt u\sqrt\varepsilon}
+\right|
+\le
+\frac{\pi M_2\sqrt\varepsilon}{16u^{3/2}}.
+}
+\tag{2.8}
+\]
+
+### Proof
+
+The same substitution gives
+\[
+\int K_{\varepsilon,u}^2
+=
+\frac1{\sqrt u\sqrt\varepsilon}
+\int_{\mathbb R}(1+t^2)^{-3}\,dt
+=
+\frac{3\pi}{8\sqrt u\sqrt\varepsilon}.
+\]
+Also,
+\[
+\int s^2K_{\varepsilon,u}(s)^2\,ds
+=
+\frac{\sqrt\varepsilon}{u^{3/2}}
+\int_{\mathbb R}\frac{t^2}{(1+t^2)^3}\,dt
+=
+\frac{\pi\sqrt\varepsilon}{8u^{3/2}}.
+\]
+Pairing positive and negative \(s\) introduces the factor \(1/2\) in the error bound.
+
+For completeness, \(t=\tan\theta\) turns the two integrals into
+\[
+\int_{-\pi/2}^{\pi/2}\cos^4\theta\,d\theta=\frac{3\pi}{8},
+\quad
+\int_{-\pi/2}^{\pi/2}\sin^2\theta\cos^2\theta\,d\theta=\frac{\pi}{8}.
+\]
+∎
+
+These identities explain the two different limits:
+\[
+\int K_{\varepsilon,u}=O(1),
+\qquad
+\int K_{\varepsilon,u}^2=O(\varepsilon^{-1/2}).
+\]
+
+---
+
+## 2.3 What the exact full-network row contribution depends on
+
+### Proposition: exact contraction for an arbitrary group
+
+**Proved, exact chain rule plus G4.**
+
+For a parameter coordinate \(j\), let
+\[
+d_j=\partial_{\theta_j}s,\qquad
+e_j=\partial_{\theta_j}v.
+\]
+Let \(L_k\in\mathbb R^m\) be the downstream class-\(k\) backward at this normalized row. Its class-\(k\) parameter derivative through the row is
+\[
+X_{k,j}
+=
+L_k^\top
+\left[
+vK_{\varepsilon,U}(s)d_j
++
+(D_vY_\varepsilon)e_j
+\right].
+\tag{2.9}
+\]
+
+Let \(G_j\) be the **complete training gradient**, including all training positions and all paths through this parameter. The row tangent is the G4 contraction
+\[
+\boxed{
+\mu_{\varepsilon,k}
+=
+-\eta\,\mathbb E_{\rm particle}
+\left[\sum_j X_{k,j}\psi(G_j)\right],
+}
+\tag{2.10}
+\]
+with the μP normalization of the coordinate sum included in the expectation notation.
+
+Its contribution for a held-out position-0 loss is
+\[
+\boxed{
+A_{\varepsilon,0}
+=-\mathbb E_{\rm data}[r_0^\top\mu_\varepsilon],
+\qquad
+B_{\varepsilon,0}
+=\mathbb E_{\rm data}[\mu_\varepsilon^\top H_0\mu_\varepsilon],
+}
+\tag{2.11}
+\]
+under the hypotheses of Theorem 1.
+
+This is the exact general answer. It requires the joint law of the row, the downstream backward, and the full training gradient. The density \(p_s\) alone does not determine it.
+
+For sign and Adam, the nonlinearity is applied to the **sum** of training contributions:
+\[
+\psi(G^{(0)}+G^{(1)}+\cdots).
+\]
+Consequently, there is generally no additive decomposition of the step into independently optimized training-row contributions.
+
+### Parameter-group counterexamples
+
+**Proved, exact.**
+
+For the position-0 decay gate,
+\[
+\frac{\partial o_0}{\partial\alpha_0}=0
+\]
+because \(S_{-1}=0\). Thus its row contribution is zero for all three optimizers and every \(\varepsilon>0\).
+
+For the sigmoid gate’s preactivation \(g_\beta\),
+\[
+\frac{\partial s}{\partial g_\beta}
+=
+s(1-\beta).
+\tag{2.12}
+\]
+Its derivative therefore contains \(sK_{\varepsilon,U}(s)\), rather than \(K_{\varepsilon,U}(s)\).
+
+For example, for a smooth weighted density \(g\),
+\[
+\boxed{
+\int s^2K_{\varepsilon,u}(s)^2g(s)\,ds
+=
+\frac{\pi g(0)}{8u^{3/2}}\sqrt\varepsilon+R_\varepsilon,
+}
+\tag{2.13}
+\]
+where, if the global symmetric quadratic bound has constant \(M_2\),
+\[
+\boxed{
+|R_\varepsilon|
+\le
+\frac{3\pi M_2}{16u^{5/2}}\varepsilon^{3/2}.
+}
+\tag{2.14}
+\]
+The proof is the preceding substitution, using additionally
+\[
+\int_{\mathbb R}\frac{t^4}{(1+t^2)^3}\,dt=\frac{3\pi}{8}.
+\]
+
+Thus a coincident SGD sigmoid-gate contribution can **vanish as \(\sqrt\varepsilon\)**. The \(\varepsilon^{-1/2}\) law belongs to directions transverse to \(s=0\).
+
+---
+
+## 2.4 A solvable transverse model: exact formulas for all three optimizers
+
+The following theorem specifies the additional assumptions under which the referee’s scalar argument becomes an exact calculation.
+
+### Theorem 2: scalar transverse normal form
+
+**Proved under these explicit hypotheses.**
+
+Assume:
+
+1. The scalar multiplier is \(F_{\varepsilon,u}\), with a fixed \(u>0\).
+2. The selected parameter direction changes the scalar argument with derivative one.
+3. The head’s class coefficient is
+   \[
+   C\sim N(0,\tau^2I_K),
+   \]
+   independent of the scalar arguments.
+4. There is one training row. Write
+   \[
+   \ell_T=e_{Y_T}-u_K,\qquad
+   \ell_H=e_{Y_H}-u_K,\qquad
+   Z=C^\top\ell_T.
+   \]
+5. Heads are averaged independently in the width limit.
+
+Then the exact limiting tangent is
+\[
+\boxed{
+\mu_\psi
+=
+\eta\,\mathbb E\left[
+C K_{\varepsilon,u_H}(S_H)
+\psi\!\left(ZK_{\varepsilon,u_T}(S_T)\right)
+\right].
+}
+\tag{2.15}
+\]
+The exact gain and curvature are
+\[
+\boxed{
+A=\ell_H^\top\mu_\psi,\qquad
+B=\mu_\psi^\top H_0\mu_\psi
+=\frac{\|\mu_\psi\|^2}{K}.
+}
+\tag{2.16}
+\]
+
+The final equality holds because \(\mu_\psi\) is proportional to \(\ell_T\), whose coordinates sum to zero.
+
+### Proof
+
+The training gradient is \(-ZK(S_T)\). An odd optimizer therefore produces a parameter displacement proportional to \(\psi(ZK(S_T))\). Differentiate the held logit and average heads to obtain (2.15).
+
+Conditioning a centered jointly Gaussian pair gives
+\[
+\mathbb E[C\mid Z]
+=
+\frac{\ell_T}{\|\ell_T\|^2}Z.
+\tag{2.17}
+\]
+This proves that the tangent is proportional to \(\ell_T\). Equation (2.16) then follows from (2.11) and \(H_0\ell_T=\ell_T/K\). ∎
+
+For several training rows, the same proof applies with
+\[
+ZK(S_T)
+\quad\text{replaced by}\quad
+C^\top\sum_t w_t\ell_tK(S_t)d_t.
+\]
+This retains cancellations between training labels and paths.
+
+### Coincidence
+
+Suppose \(S_H=S_T=S\), with density \(p\), and \(u_H=u_T=u\). Define
+\[
+I_1=\int K_{\varepsilon,u}(s)p(s)\,ds,\qquad
+I_2=\int K_{\varepsilon,u}(s)^2p(s)\,ds.
+\]
+Then
+\[
+\boxed{
+\mu_{\rm SGD}=\eta\tau^2\ell_T I_2,
+}
+\tag{2.18}
+\]
+\[
+\boxed{
+\mu_{\rm sign}
+=
+\eta\tau\sqrt{\frac2\pi}
+\frac{\ell_T}{\|\ell_T\|}I_1.
+}
+\tag{2.19}
+\]
+
+These are exact because
+\[
+\mathbb E[CZ]=\tau^2\ell_T,\qquad
+\mathbb E[C\operatorname{sign}Z]
+=
+\tau\sqrt{\frac2\pi}\frac{\ell_T}{\|\ell_T\|}.
+\]
+
+By Lemma 3,
+\[
+\mu_{\rm SGD}
+=
+\frac{3\pi\eta\tau^2p(0)}{8\sqrt u}
+\ell_T\,\varepsilon^{-1/2}
++E_{\rm SGD},
+\tag{2.20}
+\]
+with
+\[
+\boxed{
+\|E_{\rm SGD}\|
+\le
+\frac{\pi\eta\tau^2\|\ell_T\|M_2}{16u^{3/2}}
+\sqrt\varepsilon.
+}
+\tag{2.21}
+\]
+
+Therefore, if the displayed leading coefficients are nonzero,
+\[
+A_{\rm SGD}\asymp\varepsilon^{-1/2},
+\qquad
+B_{\rm SGD}\asymp\varepsilon^{-1}.
+\]
+For sign,
+\[
+\boxed{
+\mu_{\rm sign}\longrightarrow
+\frac{2\eta\tau\sqrt{2/\pi}\,p(0)}{\sqrt u}
+\frac{\ell_T}{\|\ell_T\|}.
+}
+\tag{2.22}
+\]
+Its explicit error follows by multiplying (2.6) or (2.7) by
+\(\eta\tau\sqrt{2/\pi}\).
+
+For every approximation \(\|\mu-\mu_0\|\le e\), the gain and curvature errors obey
+\[
+\boxed{
+|A-A_0|\le r_*e,\qquad
+|B-B_0|\le\frac{2\|\mu_0\|e+e^2}{K}.
+}
+\tag{2.23}
+\]
+Thus the displayed tangent bounds also give explicit errors for \(A\) and \(B\).
+
+**Proved qualification concerning signal.** For conditionally independent training and held labels with the same opening token \(t\),
+\[
+\mathbb E[\ell_H^\top\ell_T\mid t]
+=
+\left\|\Pr(Y=\cdot\mid t)-u_K\right\|^2.
+\tag{2.24}
+\]
+Hence the gain divergence requires signal in that opening-token prediction, together with a nonzero transverse coefficient. Signal elsewhere in the sequence does not establish this coefficient.
+
+### No coincidence with independent scalar arguments
+
+If \(S_H,S_T\) are independent, let
+\[
+I_{1,H}=\mathbb E K_{\varepsilon,u_H}(S_H),
+\qquad
+I_{1,T}=\mathbb E K_{\varepsilon,u_T}(S_T).
+\]
+Then
+\[
+\boxed{
+\mu_{\rm SGD}=\eta\tau^2\ell_T I_{1,H}I_{1,T},
+}
+\tag{2.25}
+\]
+\[
+\boxed{
+\mu_{\rm sign}
+=
+\eta\tau\sqrt{\frac2\pi}
+\frac{\ell_T}{\|\ell_T\|}I_{1,H}.
+}
+\tag{2.26}
+\]
+In particular,
+\[
+\boxed{
+\mu_{\rm SGD}\longrightarrow
+\frac{4\eta\tau^2p_H(0)p_T(0)}
+{\sqrt{u_Hu_T}}\ell_T.
+}
+\tag{2.27}
+\]
+The errors are obtained by expanding the product of the two bounds in Lemma 2.
+
+Independence can be weakened to a regular joint density. If a weighted joint density \(g(s,t)\) satisfies
+\[
+|g(s,t)-g(0,0)|\le L_s|s|+L_t|t|,
+\]
+then
+\[
+\boxed{
+\begin{aligned}
+\left|
+\iint K_{\varepsilon,u_H}(s)K_{\varepsilon,u_T}(t)g(s,t)\,ds\,dt
+-\frac{4g(0,0)}{\sqrt{u_Hu_T}}
+\right|
+\le{}&
+\frac{4L_s\sqrt\varepsilon}{u_H\sqrt{u_T}}\\
+&+\frac{4L_t\sqrt\varepsilon}{u_T\sqrt{u_H}}.
+\end{aligned}}
+\tag{2.28}
+\]
+This follows immediately from the mass and first absolute moment of each kernel.
+
+A positive diagonal component \(S_T=S_H\) instead produces Lemma 3’s divergent integral. The mathematical distinction is therefore **regular joint density versus diagonal or other singular joint mass**. Token identity is one mechanism producing diagonal mass.
+
+---
+
+## 2.5 Damped Adam has a different correction scale
+
+Let
+\[
+C_3=\frac{4\pi}{3\sqrt3}.
+\]
+For \(\lambda>0\), define
+\[
+J_\varepsilon(\lambda)
+=
+\int
+\frac{K_{\varepsilon,u}(s)^2}
+{K_{\varepsilon,u}(s)+\lambda}p(s)\,ds.
+\tag{2.29}
+\]
+
+### Lemma 4: Adam contact correction
+
+**Proved.** If \(p\) is globally Lipschitz with constant \(L\), then
+\[
+\boxed{
+\begin{aligned}
+\left|
+I_1-J_\varepsilon(\lambda)
+-\frac{C_3p(0)}{\sqrt u}
+\lambda^{2/3}\varepsilon^{1/3}
+\right|
+\le{}&
+\frac{15p(0)}{4\sqrt u}\lambda^{4/3}\varepsilon^{2/3}\\
+&+\frac{C_3L}{u}\lambda^{1/3}\varepsilon^{2/3}.
+\end{aligned}}
+\tag{2.30}
+\]
+
+### Proof
+
+Put
+\[
+a=\frac{\varepsilon^{1/3}}{\sqrt u\,\lambda^{1/3}},
+\qquad
+\rho=\varepsilon^{1/3}\lambda^{2/3}.
+\]
+The substitution \(s=at\) gives the exact identity
+\[
+I_1-J_\varepsilon(\lambda)
+=
+\lambda a
+\int_{\mathbb R}
+\frac{p(at)}{1+(t^2+\rho)^{3/2}}\,dt.
+\tag{2.31}
+\]
+Now
+\[
+\int_{\mathbb R}\frac{dt}{1+|t|^3}
+=
+\int_{\mathbb R}\frac{|t|\,dt}{1+|t|^3}
+=C_3.
+\tag{2.32}
+\]
+
+The derivative with respect to \(\rho\) of the kernel in (2.31) has magnitude
+\[
+\frac{3\sqrt{t^2+\rho}}
+{2[1+(t^2+\rho)^{3/2}]^2}.
+\]
+For \(|t|\le1\), this is at most \(3/2\). For \(|t|\ge1\), it is at most \((3/2)|t|^{-5}\). Its integral is therefore at most
+\[
+3+\frac34=\frac{15}{4}.
+\]
+The density replacement \(p(at)\mapsto p(0)\) costs at most \(LaC_3\). Multiply both errors by \(\lambda a\) to obtain (2.30). ∎
+
+### Coincident Adam
+
+**Proved, exact.** In Theorem 2’s model,
+\[
+\boxed{
+\mu_{\rm Adam}
+=
+\eta\frac{\ell_T}{\|\ell_T\|^2}
+\mathbb E_Z\left[
+|Z|J_\varepsilon\!\left(\frac{\varepsilon_A}{|Z|}\right)
+\right].
+}
+\tag{2.33}
+\]
+Thus
+\[
+\boxed{
+\begin{aligned}
+\mu_{\rm Adam}
+={}&\mu_{\rm sign}\\
+&-\eta\frac{\ell_T}{\|\ell_T\|^2}
+\frac{C_3p(0)}{\sqrt u}
+\varepsilon_A^{2/3}\mathbb E|Z|^{1/3}
+\,\varepsilon^{1/3}
++R_\varepsilon,
+\end{aligned}}
+\tag{2.34}
+\]
+where
+\[
+\boxed{
+\begin{aligned}
+\|R_\varepsilon\|
+\le
+\frac{\eta\varepsilon^{2/3}}{\|\ell_T\|}
+\bigg[
+&\frac{15p(0)}{4\sqrt u}
+\varepsilon_A^{4/3}\mathbb E|Z|^{-1/3}\\
+&+\frac{C_3L}{u}
+\varepsilon_A^{1/3}\mathbb E|Z|^{2/3}
+\bigg].
+\end{aligned}}
+\tag{2.35}
+\]
+
+All moments are explicit. If \(\sigma_Z=\tau\|\ell_T\|\), then
+\[
+\boxed{
+\mathbb E|Z|^q
+=
+\sigma_Z^q2^{q/2}
+\frac{\Gamma((q+1)/2)}{\sqrt\pi},
+\qquad q>-1.
+}
+\tag{2.36}
+\]
+
+Consequently, sign and Adam have the same leading coincident transverse limit, but Adam’s first damping correction is generally \(\varepsilon^{1/3}\). This disproves the claimed \(O(\varepsilon\log(1/\varepsilon))\) error for Adam.
+
+### Noncoincident Adam
+
+**Proved.** Under the independence assumptions of (2.25), define
+\[
+M_{\varepsilon,T}(\lambda)
+=
+\int
+\frac{K_{\varepsilon,u_T}(t)}
+{K_{\varepsilon,u_T}(t)+\lambda}p_T(t)\,dt.
+\]
+Then
+\[
+\boxed{
+\mu_{\rm Adam}
+=
+\eta\frac{\ell_T}{\|\ell_T\|^2}
+I_{1,H}\,
+\mathbb E_Z\left[
+|Z|M_{\varepsilon,T}\!\left(\frac{\varepsilon_A}{|Z|}\right)
+\right].
+}
+\tag{2.37}
+\]
+Dividing Lemma 4’s defect formula by \(\lambda\) gives
+\[
+\begin{aligned}
+\left|
+M_{\varepsilon,T}(\lambda)
+-\frac{C_3p_T(0)}{\sqrt{u_T}}
+\lambda^{-1/3}\varepsilon^{1/3}
+\right|
+\le{}&
+\frac{15p_T(0)}{4\sqrt{u_T}}
+\lambda^{1/3}\varepsilon^{2/3}\\
+&+\frac{C_3L_T}{u_T}
+\lambda^{-2/3}\varepsilon^{2/3}.
+\end{aligned}
+\tag{2.38}
+\]
+Therefore
+\[
+\boxed{
+\mu_{\rm Adam}
+=
+\eta\frac{\ell_T}{\|\ell_T\|^2}
+\frac{2C_3p_H(0)p_T(0)}{\sqrt{u_Hu_T}}
+\varepsilon_A^{-1/3}\mathbb E|Z|^{4/3}
+\,\varepsilon^{1/3}
++\text{controlled remainder}.
+}
+\tag{2.39}
+\]
+
+To make that remainder explicit, define
+\[
+D_T=
+\frac{15p_T(0)}{4\sqrt{u_T}}
+\varepsilon_A^{1/3}\mathbb E|Z|^{2/3}
++
+\frac{C_3L_T}{u_T}
+\varepsilon_A^{-2/3}\mathbb E|Z|^{5/3},
+\]
+\[
+C_T=\frac{C_3p_T(0)}{\sqrt{u_T}}
+\varepsilon_A^{-1/3}\mathbb E|Z|^{4/3},
+\]
+and let \(E_H\) be either bound (2.6) or (2.7) for \(I_{1,H}\). The norm of the remainder in (2.39) is at most
+\[
+\boxed{
+\frac{\eta}{\|\ell_T\|}
+\left[
+\frac{2\|p_H\|_\infty}{\sqrt{u_H}}
+D_T\varepsilon^{2/3}
++C_T E_H\varepsilon^{1/3}
+\right].
+}
+\tag{2.40}
+\]
+
+Thus, in this isolated transverse model,
+\[
+A_{\rm Adam}=O(\varepsilon^{1/3}),\qquad
+B_{\rm Adam}=O(\varepsilon^{2/3})
+\]
+without coincidence.
+
+A regular background gradient changes this conclusion. If the actual training gradient is \(ZK(S_T)+G_{\rm background}\), Adam can retain a nonzero contact limit through that background. Formula (2.10) is the general rule.
+
+---
+
+## 2.6 The actual Gaussian density and the clamp
+
+The clamp here is exactly the PyTorch convention \(q/\max(\|q\|,\delta)\), with \(\delta=10^{-12}\). [PyTorch main documentation](https://docs.pytorch.org/docs/main/generated/torch.nn.functional.normalize.html?utm_source=chatgpt.com)
+
+Assume independent isotropic raw Gaussian query and key vectors in dimension \(d=d_k\), and an independently initialized gate. Write
+\[
+A_Q=\min(1,\|Q\|/\delta),\qquad
+A_K=\min(1,\|K\|/\delta),\qquad
+C=A_QA_K.
+\]
+If \(X\) is the inner product of two independent uniform directions, then
+\[
+S=\beta CX.
+\]
+
+### Lemma 5: contact density with the clamp retained
+
+**Proved.** For \(d\ge5\), let
+\[
+c_d=\frac{\Gamma(d/2)}{\sqrt\pi\,\Gamma((d-1)/2)},
+\qquad
+a_d=\frac{d-3}{2},
+\qquad
+A=\beta C.
+\]
+Then
+\[
+p_X(x)=c_d(1-x^2)^{a_d}1_{\{|x|<1\}},
+\]
+and
+\[
+\boxed{p_S(0)=c_d\,\mathbb E A^{-1}>0.}
+\tag{2.41}
+\]
+Moreover,
+\[
+\boxed{
+0\le p_S(0)-p_S(s)
+\le c_da_d\,\mathbb E A^{-3}\,s^2,
+}
+\tag{2.42}
+\]
+and \(p_S\) is globally Lipschitz with constant
+\[
+\boxed{L_S=2c_da_d\,\mathbb E A^{-2}.}
+\tag{2.43}
+\]
+
+### Proof
+
+Gaussian polar coordinates give independent radius and uniform direction. Slicing the sphere, or integrating its Gaussian representation, gives the displayed density of a direction’s first coordinate.
+
+Conditioning on \(A\),
+\[
+p_S(s)=\mathbb E[A^{-1}p_X(s/A)].
+\]
+For \(a_d\ge1\),
+\[
+0\le 1-(1-z^2)_+^{a_d}\le a_dz^2.
+\]
+This proves (2.42). The derivative of \(p_X\) on its support has magnitude at most \(2c_da_d\), and the density is continuous at the endpoints, giving (2.43). ∎
+
+All inverse moments here are explicit. If \(\beta=\sigma(G)\), \(G\sim N(\mu,\tau_g^2)\), then for an integer \(j\ge1\),
+\[
+\boxed{
+\mathbb E\beta^{-j}
+=
+\sum_{\ell=0}^j
+\binom j\ell
+e^{-\ell\mu+\ell^2\tau_g^2/2}.
+}
+\tag{2.44}
+\]
+For a raw query radius \(R\),
+\[
+\boxed{
+\mathbb E A_Q^{-j}
+=
+\Pr(R\ge\delta)+\delta^j\mathbb E[R^{-j};R<\delta].
+}
+\tag{2.45}
+\]
+The latter is finite for \(j<d\). These formulas prove the required density regularity without dropping the clamp.
+
+For random \(U\), apply Lemmas 2–4 conditionally and integrate their displayed bounds. The leading coefficient is a conditional expectation such as
+\[
+2\,\mathbb E\!\left[\frac{\Phi_U(0)}{\sqrt U}\right],
+\]
+where \(\Phi_U\) includes the conditional density and the backward/step coefficient. It is generally not obtained by replacing \(U\) with \(\mathbb EU\).
+
+---
+
+## 2.7 H4: the exact equal-dimension law and energy deficit
+
+### Theorem 3: equal query/key/value dimensions
+
+**Proved.** Suppose \(d_k=d_v=d\), \(v\sim N(0,\sigma_v^2I_d)\), and \(v\) is independent of query, key, and gate. With the clamp factors above,
+\[
+\boxed{
+(q^\top k)v\ \stackrel d=\ C\sigma_v Z\omega,
+}
+\tag{2.46}
+\]
+where
+
+- \(Z\sim N(0,1)\);
+- \(\omega\) is uniform on \(S^{d-1}\);
+- \(Z,\omega,C\) are independent.
+
+Consequently, for
+\[
+Q_\varepsilon=\frac1d\|Y_\varepsilon\|^2,
+\qquad
+a=\frac{\sqrt{d\varepsilon}}{\beta C\sigma_v},
+\]
+\[
+\boxed{
+\mathbb E[1-Q_\varepsilon\mid\beta,C]
+=
+J(a)
+=
+a\sqrt{\frac\pi2}\,e^{a^2/2}
+\operatorname{erfc}\!\left(\frac a{\sqrt2}\right).
+}
+\tag{2.47}
+\]
+For every \(a\ge0\),
+\[
+\boxed{
+0\le
+J(a)-\sqrt{\frac\pi2}a+a^2
+\le
+\frac12\sqrt{\frac\pi2}a^3.
+}
+\tag{2.48}
+\]
+
+### Proof
+
+Write \(v=\sigma_vR_v\omega\), where \(R_v\sim\chi_d\) and \(\omega\) is independent and uniform. The angular inner product \(X\) has the same law as the first coordinate of an independent uniform direction. Therefore
+\[
+R_vX\sim N(0,1).
+\]
+It is independent of \(\omega\) and of the query/key radial clamp factors. This proves (2.46).
+
+It follows that
+\[
+Q_\varepsilon
+\stackrel d=
+\frac{Z^2}{a^2+Z^2}.
+\]
+Direct Gaussian integration gives
+\[
+J(a)=\mathbb E\frac{a^2}{a^2+Z^2}
+=
+a\int_0^\infty e^{-at-t^2/2}\,dt,
+\]
+which is equivalent to (2.47).
+
+Finally,
+\[
+0\le e^{-at}-1+at\le \frac{a^2t^2}{2}.
+\]
+Multiply by \(ae^{-t^2/2}\), integrate, and use
+\[
+\int_0^\infty e^{-t^2/2}dt=\sqrt{\frac\pi2},
+\quad
+\int_0^\infty te^{-t^2/2}dt=1,
+\quad
+\int_0^\infty t^2e^{-t^2/2}dt=\sqrt{\frac\pi2}.
+\]
+This proves (2.48). ∎
+
+After averaging the gate and clamp,
+\[
+\boxed{
+\begin{aligned}
+1-\mathbb EQ_\varepsilon
+={}&
+\sqrt{\frac{\pi d\varepsilon}{2}}\,
+\frac{\mathbb E[(\beta C)^{-1}]}{\sigma_v}\\
+&-
+d\varepsilon\,
+\frac{\mathbb E[(\beta C)^{-2}]}{\sigma_v^2}
++R_\varepsilon,
+\end{aligned}}
+\tag{2.49}
+\]
+with
+\[
+\boxed{
+0\le R_\varepsilon
+\le
+\frac12\sqrt{\frac\pi2}
+\frac{(d\varepsilon)^{3/2}}{\sigma_v^3}
+\mathbb E[(\beta C)^{-3}].
+}
+\tag{2.50}
+\]
+
+This corrects H4. Without clamping and conditional on \(\beta\), its leading denominator is \(\beta\sigma_v\), not the random angular scalar \(S\).
+
+**Proved.** The statement “the output vanishes to first order in \(s\)” is valid at fixed \(\varepsilon>0\):
+\[
+\left\|
+Y_\varepsilon(s,v)-\frac{sv}{\sqrt\varepsilon}
+\right\|
+\le
+\frac{\|v\|U|s|^3}{2\varepsilon^{3/2}}.
+\tag{2.51}
+\]
+This follows from \(0\le1-(1+x)^{-1/2}\le x/2\).
+
+The limits \(s\to0\) and \(\varepsilon\to0\) do not commute. At fixed \(s\ne0\),
+\[
+Y_\varepsilon(s,v)\longrightarrow
+\operatorname{sign}(s)\sqrt m\,\frac v{\|v\|}.
+\]
+
+For \(d_k\ne d_v\), (2.1) remains exact, while the Gaussian product identity (2.46) generally does not hold. The exact energy deficit is
+\[
+\boxed{
+1-\mathbb EQ_\varepsilon
+=
+\mathbb E_{S,U}\frac{\varepsilon}{\varepsilon+US^2}.
+}
+\tag{2.52}
+\]
+
+---
+
+# 3. The finite-particle estimator
+
+The first distinction is between a particle estimator of an already-defined expectation and a complete program in which empirical averages are fed into later nonlinear operations.
+
+## 3.1 Exact bias and variance for i.i.d. tangent particles
+
+Condition on the training/held data. Suppose
+\[
+T_1,\ldots,T_V\in\mathbb R^K
+\]
+are genuinely i.i.d. tangent particles. Let
+\[
+\mu=\mathbb ET,\qquad \Sigma=\operatorname{Cov}(T),\qquad H=H_0.
+\]
+Define
+\[
+\widehat A_V=-r_0^\top\bar T,\qquad
+\widehat B_V=\bar T^\top H\bar T.
+\]
+
+### Theorem 4: exact quadratic bias
+
+**Proved.**
+\[
+\boxed{
+\mathbb E\widehat A_V=A_\infty,
+\qquad
+\mathbb E\widehat B_V=B_\infty+\frac dV,
+}
+\tag{3.1}
+\]
+where
+\[
+A_\infty=-r_0^\top\mu,\qquad
+B_\infty=\mu^\top H\mu,\qquad
+d=\operatorname{tr}(H\Sigma)\ge0.
+\]
+Also,
+\[
+\boxed{
+\operatorname{Var}(\widehat A_V)
+=\frac{r_0^\top\Sigma r_0}{V}.
+}
+\tag{3.2}
+\]
+
+If \(A_\infty\ne0\), the ratio of expectations is therefore exactly
+\[
+\boxed{
+\frac{\mathbb E\widehat B_V}{\mathbb E\widehat A_V}
+=
+\kappa_\infty+\frac{d}{A_\infty V}.
+}
+\tag{3.3}
+\]
+There is no \(1/V^2\) term in this particular estimator.
+
+### Proof
+
+Write \(Y_i=T_i-\mu\). Then
+\[
+\bar T^\top H\bar T
+=
+\mu^\top H\mu+2\mu^\top H\bar Y+\bar Y^\top H\bar Y.
+\]
+The middle term has zero mean. Independence gives
+\[
+\mathbb E[\bar Y\bar Y^\top]=\Sigma/V.
+\]
+Taking the trace proves (3.1); the remaining assertions follow directly. ∎
+
+### Exact variance of the plain quadratic estimator
+
+**Proved.** Assume \(\mathbb E\|T\|^4<\infty\). Define
+\[
+L=\mu^\top H\Sigma H\mu,\qquad
+Q=\operatorname{tr}(H\Sigma H\Sigma),
+\]
+\[
+q=Y^\top HY,\qquad
+\tau=\mathbb E[(\mu^\top HY)(Y^\top HY)].
+\]
+Then
+\[
+\boxed{
+\operatorname{Var}(\widehat B_V)
+=
+\frac{4L}{V}
++\frac{4\tau+2Q}{V^2}
++\frac{\mathbb Eq^2-d^2-2Q}{V^3}.
+}
+\tag{3.4}
+\]
+
+### Proof
+
+The linear part has variance \(4L/V\). Only three equal particle indices survive in
+\[
+\mathbb E[(\mu^\top H\bar Y)(\bar Y^\top H\bar Y)],
+\]
+so that expectation is \(\tau/V^2\).
+
+For the fourth moment, the surviving index patterns are one block of four and the three pairings:
+\[
+\mathbb E(\bar Y^\top H\bar Y)^2
+=
+\frac{\mathbb Eq^2}{V^3}
++\frac{V-1}{V^3}(d^2+2Q).
+\]
+Subtract \(d^2/V^2\), and include twice the covariance with the linear part. This gives (3.4). ∎
+
+---
+
+## 3.2 Cross-fitting and U-statistics
+
+### Theorem 5: exact unbiasedness and variance
+
+**Proved.** For \(V\ge2\), define
+\[
+\widehat B_V^U
+=
+\frac1{V(V-1)}
+\sum_{i\ne j}T_i^\top HT_j.
+\]
+Then
+\[
+\boxed{
+\mathbb E\widehat B_V^U=B_\infty,
+\qquad
+\operatorname{Var}(\widehat B_V^U)
+=
+\frac{4L}{V}+\frac{2Q}{V(V-1)}.
+}
+\tag{3.5}
+\]
+
+For independent halves of sizes \(v_1,v_2\),
+\[
+\widehat B_{\rm split}=\bar T_1^\top H\bar T_2
+\]
+satisfies
+\[
+\boxed{
+\mathbb E\widehat B_{\rm split}=B_\infty,
+\qquad
+\operatorname{Var}(\widehat B_{\rm split})
+=
+\left(\frac1{v_1}+\frac1{v_2}\right)L+\frac{Q}{v_1v_2}.
+}
+\tag{3.6}
+\]
+For equal halves, \(v_1=v_2=V/2\),
+\[
+\operatorname{Var}(\widehat B_{\rm split})
+=
+\frac{4L}{V}+\frac{4Q}{V^2}.
+\tag{3.7}
+\]
+
+### Proof
+
+Each off-diagonal product has expectation \(\mu^\top H\mu\). Expanding the U-statistic,
+\[
+\widehat B_V^U
+=
+B_\infty+\frac2V\sum_i\mu^\top HY_i
++\frac1{V(V-1)}\sum_{i\ne j}Y_i^\top HY_j.
+\]
+The last term has conditional mean zero given any single particle, so it is uncorrelated with the linear term. Products of its summands have zero expectation unless the two ordered pairs are identical or reversed. There are \(2V(V-1)\) surviving products, each of expectation \(Q\). This proves (3.5).
+
+For the split estimator, expand the two independent half-averages around \(\mu\). The two linear terms and the bilinear centered term are mutually uncorrelated. Their variances are \(L/v_1\), \(L/v_2\), and \(Q/(v_1v_2)\). ∎
+
+**Proved variance comparison.** If the tangent particles are Gaussian, then \(\tau=0\) and
+\[
+\mathbb Eq^2=d^2+2Q.
+\]
+Thus the plain estimator has variance
+\[
+4L/V+2Q/V^2.
+\]
+The U-statistic has a slightly larger variance and removes the bias exactly. For non-Gaussian particles, (3.4)–(3.6) give the comparison; there is no universal ordering of variances.
+
+For \(R\) independent replicas, averaging divides each conditional variance by \(R\), exactly. It does not divide the systematic \(d/V\) bias by \(R\).
+
+If the data are resampled too, apply
+\[
+\operatorname{Var}(\widehat B)
+=
+\mathbb E\operatorname{Var}(\widehat B\mid D)
++\operatorname{Var}(\mathbb E[\widehat B\mid D]).
+\tag{3.8}
+\]
+A common random batch shared across replicas retains its outer-data variance.
+
+---
+
+## 3.3 Why cross-fitting the complete program is not generally unbiased
+
+**Proved.** Disjoint particle indices establish the preceding theorem only when the two factors are independent with the correct mean. If both halves use a normalization or state estimated from all particles, this independence condition need not hold.
+
+Even with independent halves, if each half produces a biased nonlinear estimate \(\widehat\mu\), then
+\[
+\mathbb E[\widehat\mu_1^\top H\widehat\mu_2]
+=
+(\mathbb E\widehat\mu_1)^\top H(\mathbb E\widehat\mu_2),
+\]
+which need not equal \(\mu^\top H\mu\).
+
+The next theorem describes the bias created by smooth nonlinear processing.
+
+### Theorem 6: sample-mean expansion through \(1/V^2\)
+
+**Proved under the stated smoothness hypotheses.**
+
+Let \(X_i\in\mathbb R^d\) be i.i.d. with mean \(\mu\). Set \(Y=X-\mu\) and
+\[
+m_j=\mathbb E\|Y\|^j,\qquad j=2,\ldots,6.
+\]
+Suppose \(F\in C^6\) on the convex hull of the support and
+\[
+\sup_x\|D^jF(x)\|_{\rm op}\le M_j,\qquad j=4,5,6.
+\]
+For independent copies \(Y,Y'\),
+\[
+\boxed{
+\mathbb EF(\bar X_V)
+=
+F(\mu)+\frac{c_1(F)}V+\frac{c_2(F)}{V^2}+\rho_V,
+}
+\tag{3.9}
+\]
+where
+\[
+\boxed{
+c_1(F)=\frac12\mathbb ED^2F(\mu)[Y,Y],
+}
+\tag{3.10}
+\]
+\[
+\boxed{
+c_2(F)=
+\frac16\mathbb ED^3F(\mu)[Y,Y,Y]
++\frac18\mathbb ED^4F(\mu)[Y,Y,Y',Y'],
+}
+\tag{3.11}
+\]
+and
+\[
+|\rho_V|\le \frac{C_F}{V^3},
+\]
+with
+\[
+\boxed{
+\begin{aligned}
+C_F={}&
+\frac{M_4}{24}(m_4+3m_2^2)
++\frac{M_5}{120}(m_5+10m_3m_2)\\
+&+\frac{M_6}{720}
+(m_6+15m_4m_2+10m_3^2+15m_2^3).
+\end{aligned}}
+\tag{3.12}
+\]
+
+### Proof
+
+Taylor-expand at \(\mu\) through degree five, with sixth-order remainder bounded by \(M_6\|\bar Y_V\|^6/720\).
+
+Centering and independence imply
+\[
+\mathbb ED^2F[\bar Y_V^2]
+=\frac1V\mathbb ED^2F[Y^2],
+\]
+\[
+\mathbb ED^3F[\bar Y_V^3]
+=\frac1{V^2}\mathbb ED^3F[Y^3].
+\]
+For degree four,
+\[
+\begin{aligned}
+\mathbb ED^4F[\bar Y_V^4]
+={}&
+\frac3{V^2}\mathbb ED^4F[Y,Y,Y',Y']\\
+&+\frac1{V^3}
+\left(
+\mathbb ED^4F[Y^4]
+-3\mathbb ED^4F[Y,Y,Y',Y']
+\right).
+\end{aligned}
+\]
+The degree-five surviving partitions have block sizes \(5\) and \(3+2\), with counts \(1,10\). Their total absolute contribution is bounded by
+\[
+M_5(m_5+10m_3m_2)/V^3.
+\]
+For degree six the surviving block sizes are \(6,4+2,3+3,2+2+2\), with counts \(1,15,10,15\). Therefore
+\[
+\mathbb E\|\bar Y_V\|^6
+\le
+\frac{m_6+15m_4m_2+10m_3^2+15m_2^3}{V^3}.
+\]
+Collect the terms with their Taylor factorials. ∎
+
+This theorem applies separately to the maps producing \(A\) and \(B\) when the estimator has this sample-mean form. A recursive particle program requires the corresponding derivative and covariance propagation through its actual sampling graph. Its coefficient is not determined by the final tangent covariance alone.
+
+Also, the engine’s \(C^2\) assumption does not automatically provide this theorem’s \(C^6\) hypothesis. That stronger hypothesis is stated explicitly because a controlled second-order bias expansion requires more information than a qualitative limit.
+
+---
+
+## 3.4 An RMS counterexample with a nonzero \(1/V^2\) term
+
+### Proposition: Gaussian RMS energy
+
+**Proved.** Let \(Z_i\sim N(0,1)\) independently, and set
+\[
+S_V=\frac1V\sum_iZ_i^2,\qquad F(s)=\frac{s}{1+s}.
+\]
+Then
+\[
+F(S_V)
+=
+\frac1V\left\|
+\frac{Z}{\sqrt{1+\|Z\|^2/V}}
+\right\|^2
+\]
+is an RMS-normalized energy, and
+\[
+\boxed{
+\mathbb EF(S_V)
+=
+\frac12-\frac1{4V}+\frac1{8V^2}+\rho_V,
+\qquad
+|\rho_V|\le\frac{18088}{V^3}.
+}
+\tag{3.13}
+\]
+
+### Proof
+
+For \(Y=Z^2-1\),
+\[
+\mathbb EY^2=2,\quad
+\mathbb EY^3=8,\quad
+\mathbb EY^4=60,\quad
+\mathbb EY^6=6040.
+\]
+Also,
+\[
+\mathbb E|Y|^3\le\mathbb E(Z^2+1)^3=28,
+\]
+\[
+\mathbb E|Y|^5\le\mathbb E(Z^2+1)^5=1656.
+\]
+At \(s=1\),
+\[
+F''=-\frac14,\qquad F'''=\frac38,\qquad F^{(4)}=-\frac34.
+\]
+Equations (3.10)–(3.11) give
+\[
+c_1=-\frac14,
+\qquad
+c_2=\frac16\frac38(8)+\frac18\left(-\frac34\right)(2)^2
+=\frac18.
+\]
+On \(s\ge0\), \(M_j=j!\). Substitution into (3.12) yields
+\[
+C_F=72+2216+15800=18088.
+\]
+∎
+
+For general \(\varepsilon>0\), the same calculation gives
+\[
+\boxed{
+c_1=-\frac{2\varepsilon}{(1+\varepsilon)^3},
+\qquad
+c_2=\frac{4\varepsilon(2\varepsilon-1)}{(1+\varepsilon)^5}.
+}
+\tag{3.14}
+\]
+
+Thus an allowed normalization primitive already generates a nonzero \(1/V^2\) coefficient.
+
+---
+
+## 3.5 Bias of \(\kappa\), and the role of replicas
+
+There are two different objects:
+\[
+\kappa_V^{\rm systematic}
+=
+\frac{\mathbb E\widehat B_V}{\mathbb E\widehat A_V},
+\qquad
+\widehat\kappa_{V,R}
+=
+\frac{R^{-1}\sum_r\widehat B_{V,r}}
+{R^{-1}\sum_r\widehat A_{V,r}}.
+\]
+
+### Lemma: ratio of expected estimators
+
+**Proved.** Suppose
+\[
+A_V=A+\frac{a_1}V+\frac{a_2}{V^2}+r_{A,V},
+\qquad |r_{A,V}|\le C_A/V^3,
+\]
+\[
+B_V=B+\frac{b_1}V+\frac{b_2}{V^2}+r_{B,V},
+\qquad |r_{B,V}|\le C_B/V^3,
+\]
+and \(A>0\). Define
+\[
+\kappa=\frac BA,\qquad
+k_1=\frac{b_1-\kappa a_1}{A},
+\qquad
+k_2=\frac{b_2-\kappa a_2-k_1a_1}{A}.
+\]
+For
+\[
+V\ge\max\left\{1,\frac{2(|a_1|+|a_2|+C_A)}A\right\},
+\]
+\[
+\boxed{
+\frac{B_V}{A_V}
+=
+\kappa+\frac{k_1}V+\frac{k_2}{V^2}+r_{\kappa,V},
+}
+\tag{3.15}
+\]
+where
+\[
+\boxed{
+|r_{\kappa,V}|
+\le
+\frac{2}{AV^3}
+\left[
+|a_1k_2|+|a_2k_1|+|a_2k_2|
++C_A(|\kappa|+|k_1|+|k_2|)+C_B
+\right].
+}
+\tag{3.16}
+\]
+
+### Proof
+
+The width condition gives \(A_V\ge A/2\). Multiply the proposed ratio expansion by \(A_V\). The coefficients through \(V^{-2}\) cancel by definition. Bound every remaining term and divide by \(A_V\). ∎
+
+Even when \(A_V=A+a_1/V\) and \(B_V=B+b_1/V\) exactly,
+\[
+k_2=-\frac{a_1(b_1-\kappa a_1)}{A^2}.
+\]
+Thus a ratio generally creates a \(1/V^2\) term.
+
+### Finite-replica ratio bias
+
+**Proved under a denominator bound.** Suppose each replica satisfies
+\[
+\widehat A_{V,r}\ge\delta>0,\qquad
+|\widehat B_{V,r}|\le M_B.
+\]
+Let \(m_j\) be the centered Euclidean moments of the replica pair
+\((\widehat A_V,\widehat B_V)\). Then
+\[
+\boxed{
+\begin{aligned}
+\mathbb E\widehat\kappa_{V,R}
+={}&\frac{B_V}{A_V}\\
+&+\frac1R\left[
+\frac{B_V\operatorname{Var}(\widehat A_V)}{A_V^3}
+-\frac{\operatorname{Cov}(\widehat A_V,\widehat B_V)}{A_V^2}
+\right]
++\rho_R,
+\end{aligned}}
+\tag{3.17}
+\]
+with
+\[
+\boxed{
+|\rho_R|
+\le
+\frac1{R^2}
+\left[
+\left(\frac{M_B}{\delta^4}+\frac1{\delta^3}\right)m_3
++
+\left(\frac{M_B}{\delta^5}+\frac1{\delta^4}\right)
+(m_4+3m_2^2)
+\right].
+}
+\tag{3.18}
+\]
+This is Taylor expansion of \(b/a\) through degree three, followed by the fourth-order remainder bound.
+
+A positive mean denominator is insufficient. For an exact Gaussian example, let
+\[
+\widehat A_V=\frac1V\sum_iZ_i^2,\qquad \widehat B_V=1.
+\]
+Both are unbiased for one, but
+\[
+\boxed{
+\mathbb E\frac{\widehat B_V}{\widehat A_V}
+=
+\frac V{V-2}\quad(V>2),
+}
+\tag{3.19}
+\]
+and the expectation is infinite for \(V\le2\). Equation (3.19) follows by integrating the \(\chi_V^2\) density against \(V/x\).
+
+### Your reported fit
+
+**Numerical, user-reported.** A \(\chi^2\) of \(8.6\) on \(9\) degrees of freedom is compatible with the fitted affine \(1/V\) model. It does not establish that a higher-order coefficient is identically zero.
+
+**Proved explanation that is consistent with that observation.** If your MLP estimator is effectively the i.i.d. quadratic estimator of Theorem 4, with unbiased gain, then (3.3) predicts an exact \(c/V\) law. A nonlinear upstream moment estimate predicts coefficients such as (3.10)–(3.11); a ratio with biased denominator predicts (3.15). The compiled sampling graph determines which case applies.
+
+---
+
+## 3.6 Does realized-residual network curvature cancel the \(1/V\) self-term?
+
+There is no universal cancellation.
+
+### Proposition: an allowed group with identically zero network curvature
+
+**Proved, exact.** Select the final RMSNorm gain vector \(\gamma\) as the parameter group. With normalized features \(h\) fixed for this differentiation,
+\[
+f(\gamma)=R\operatorname{diag}(\gamma)h.
+\]
+For every frozen optimizer direction,
+\[
+\boxed{\ddot f\equiv0.}
+\tag{3.20}
+\]
+Therefore
+\[
+B_{\mathrm{NC},V}=0
+\]
+for every finite \(V\), including with the realized residual.
+
+The Gauss–Newton self-term can nevertheless be strictly positive.
+
+For a concrete i.i.d. tangent model, let \(h_i=a\ne0\), let \(Z_i\sim N(0,I_K)\), and use a frozen SGD residual \(r_0\). The normalized tangent particle has the form
+\[
+T_i=-cZ_i(Z_i^\top r_0),\qquad c=\eta a^2.
+\]
+Gaussian second and fourth moments give
+\[
+\mu=-cr_0,
+\qquad
+\Sigma=c^2\bigl(\|r_0\|^2I+r_0r_0^\top\bigr).
+\]
+Hence
+\[
+A_\infty=c\|r_0\|^2,\qquad
+B_\infty=\frac{c^2\|r_0\|^2}{K},
+\qquad
+d=c^2\|r_0\|^2>0.
+\]
+Thus
+\[
+\boxed{
+\kappa_V=\frac cK+\frac cV,
+}
+\tag{3.21}
+\]
+while network curvature is exactly zero.
+
+To verify the Gaussian fourth-moment calculation, rotate \(r_0\) to a coordinate axis. The distinguished coordinate has fourth moment \(3\), the others have mixed second moments \(1\), and all odd cross terms vanish.
+
+This is an explicit counterexample to universal cancellation.
+
+### A positive theorem describing a possible \(1/V\) network-curvature term
+
+**Proved under an explicit i.i.d. second-jet representation.**
+
+Suppose
+\[
+f_V=\frac1V\sum_iF_i,\qquad
+W_V=\frac1V\sum_iW_i,
+\]
+where the pairs \((F_i,W_i)\) are i.i.d., centered, and jointly invariant under
+\[
+(F_i,W_i)\mapsto(-F_i,-W_i).
+\]
+Let
+\[
+m_j=\mathbb E\|F_i\|^j,\qquad w_2=\mathbb E\|W_i\|^2,
+\]
+and define
+\[
+M_6=m_6+15m_4m_2+10m_3^2+15m_2^3.
+\]
+Then
+\[
+\boxed{
+\mathbb E[r(f_V)^\top W_V]
+=
+\frac{\mathbb E[F_i^\top H_0W_i]}V+\rho_V,
+}
+\tag{3.22}
+\]
+with
+\[
+\boxed{
+|\rho_V|
+\le
+\frac{11}{3V^2}\sqrt{M_6w_2}.
+}
+\tag{3.23}
+\]
+
+### Proof
+
+Taylor-expand the softmax residual at zero:
+\[
+r(f)=r_0+H_0f+\frac12D^2p(0)[f,f]+R_3(f).
+\]
+The constant term has zero expectation after contraction with \(W_V\). Joint sign symmetry makes the quadratic term’s contraction odd, so its expectation is also zero.
+
+For an explicit remainder constant, along any direction \(v\), softmax coordinates satisfy
+\[
+p_i'''
+=
+p_i\left[
+(v_i-\bar v)^3
+-3(v_i-\bar v)\operatorname{Var}_p(v)
+-\mathbb E_p(v-\bar v)^3
+\right].
+\]
+Using
+\[
+|v_i-\bar v|\le2\|v\|,
+\quad
+\operatorname{Var}_p(v)\le\|v\|^2,
+\quad
+\mathbb E_p|v-\bar v|^3\le8\|v\|^3
+\]
+gives
+\[
+\|D^3p(z)[v,v,v]\|\le22\|v\|^3.
+\]
+Therefore
+\[
+\|R_3(f)\|\le\frac{11}{3}\|f\|^3.
+\]
+
+Independence gives
+\[
+\mathbb E[f_V^\top H_0W_V]
+=
+\frac1V\mathbb E[F_i^\top H_0W_i].
+\]
+The degree-six index-count bound used in Theorem 6 gives
+\[
+\mathbb E\|f_V\|^6\le M_6/V^3,
+\qquad
+\mathbb E\|W_V\|^2=w_2/V.
+\]
+Cauchy–Schwarz now proves (3.23). ∎
+
+Thus a \(1/V\) network-curvature term can exist. Its coefficient is
+\[
+c_{\mathrm{NC}}=\mathbb E[F_i^\top H_0W_i].
+\]
+Cancellation of the Gauss–Newton self-term requires the additional identity
+\[
+\boxed{
+c_{\mathrm{NC}}=-\operatorname{tr}(H_0\Sigma).
+}
+\tag{3.24}
+\]
+Neither readout oddness nor μP implies this identity. If a particular architecture proves it, the two displayed contributions cancel through order \(1/V\), leaving the controlled \(O(V^{-2})\) remainder in this representation. The actual training-residual dependence and other nonlinear particle biases must still be included separately.
+
+---
+
+# 4. The resulting engine rules
+
+The following are the strongest rules established above.
+
+**Proved.**
+
+1. **Curvature rule.** Once the actual-step tangent has a certified limit and the moment/transfer hypotheses of Theorem 1 hold,
+   \[
+   \mathring B
+   =
+   \mathbb E_{\rm data}\left[
+   \frac1K\left\|
+   \left(I-\frac{\mathbf1\mathbf1^\top}{K}\right)
+   \mathring{\dot f}
+   \right\|^2
+   \right],
+   \qquad
+   \mathring B_{\rm NC}=0.
+   \]
+   The finite-width error is (1.5)–(1.7), or (1.12)–(1.13) when quantitative tangent and step-transfer certificates are available.
+
+2. **Position-0 rule.** Preserve the random within-head energy \(U\), the parameter derivative \(d_j=\partial_{\theta_j}s\), and the full training-gradient conditional law. A nonzero transverse diagonal contribution uses the squared kernel and gives the SGD \(\varepsilon^{-1/2}\) tangent law. A regular two-variable contribution uses the product contact kernel and has a finite limit. Gate and value directions require their own Jacobians.
+
+3. **Bounded-step rule.** A regular coincident transverse sign contribution has a finite contact limit. Fixed-damping Adam has the same leading limit in the scalar model, with the explicit \(\varepsilon^{1/3}\) correction. Uniform bounds on the remaining coefficients are required when other normalization parameters also tend to zero.
+
+4. **Particle rule.** For a product of expectations of genuinely independent particles, compile the distinct-index U-statistic. Its unbiasedness and variance are exact. Keep separate bias terms for empirical nonlinear normalization, upstream particle dependence, nonsmooth optimizer boundaries, and ratios.
+
+5. **No automatic cancellation rule.** A realized-residual \(1/V\) network-curvature coefficient must be derived. It cannot be inserted as the negative of the Gauss–Newton self-term by symmetry alone.
+
+6. **Ratio rule.** Require a nonzero, quantitatively bounded gain denominator. “The data have signal” does not imply positive gain for every group; a structurally irrelevant group can have \(A=B=0\).
+
+The remaining gap in an **unconditional architecture-wide finite-\(n\) theorem** is precise: the supplied qualitative G4 does not furnish a quantitative tangent error or uniform scaled jet moments for every compiled network. I have isolated those quantities in explicit inequalities rather than assigning them an unproved universal rate. Everything else above—including the corrected contact constants, Adam fractional-power correction, exact quadratic particle bias, U-statistic variance, nonlinear RMS counterexample, and failure of universal curvature cancellation—is proved under its stated hypotheses.

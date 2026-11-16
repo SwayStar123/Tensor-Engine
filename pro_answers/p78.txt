@@ -1,0 +1,2501 @@
+There are two substantial complications in this problem.
+
+First, the four items in (A) are **not four additive contributions to \(\rho\)**. They interact inside the gradient signs and inside both the numerator and denominator. A decomposition into those four named sources requires an additional convention.
+
+Second, **exact normalization of a trainable Gaussian embedding changes the small-\(\eta\) limit at low dimension**. In dimensions \(2,3,4\), differentiating each sample first and then taking its second moment gives an infinite denominator. The finite-step expectations remain finite, but their leading orders are respectively \(\eta^2,\eta^3,\eta^4\log(1/\eta)\), rather than \(\eta^4\).
+
+For the executed score function, the main results are:
+
+| Regime | Proved result |
+|---|---|
+| \(D\to\infty\), other dimensions fixed, with the scaling in B1 | \(\displaystyle \rho_0=\frac{c}{D}+o(D^{-1})\), with the explicit finite Gaussian integral for \(c\) below |
+| Same wide-stream limit, \(E\) frozen | **The same \(c\)** |
+| Same wide-stream limit, stream normalized | **The same \(c\)** |
+| \(k\to\infty\), raw stream, trainable \(E\) | A nonnegative limit given by a finite Gaussian expectation; it can be strictly positive |
+| \(k\to\infty\), frozen \(E\) | \(\rho_0\to0\), with an explicit \(O(k^{-1/4})\) bound below |
+| \(k\to\infty\), normalized trainable \(E\), \(D=2,3,4\), taking \(\eta\downarrow0\) first | \(\rho_0\to0\), also with an explicit \(O(k^{-1/4})\) bound |
+| \(F=F_0k_0/k\), \(F_0k_0\) fixed, \(F\ge1\) | A finite family, not a \(k\to\infty\) asymptotic regime |
+| Divergence | Yes: an allowed raw-stream example has \(\rho_0\to r_*>0\), so \(\rho_0(k-1)\to\infty\) |
+
+The general trained-embedding many-expert rate below is an **explicit sign-stability modulus bound**. I do not replace it with an unproved universal power of \(k\). The frozen and scalar results have simpler power bounds.
+
+I use \(\rho_0\) for the \(\eta\downarrow0\) limit and \(\rho(\eta)\) for the finite-step quantity.
+
+---
+
+# 1. Preconditions and a necessary restriction on \(\phi\)
+
+Assume throughout that
+
+\[
+k\ge2,\qquad V\ge2,
+\]
+
+all initialization variances are positive, and \(N=k/\kappa\) is an integer. Set \(\operatorname{sign}(0)=0\).
+
+If \(V=1\), the loss and every gradient vanish, so the ratio is \(0/0\). If \(k=1\), its stated denominator vanishes.
+
+**Smoothness, positivity and monotonicity of \(\phi\) alone do not guarantee that \(\rho\) exists.** For example, take
+
+\[
+D=P=F=1,\quad V=2,\quad k=N=2,\quad
+\phi(z)=\exp(\exp z).
+\]
+
+Condition on the positive-probability event
+
+\[
+x,G_e,U_e,B_e\in[1,2],\quad r_2\in[0,1],
+\quad c=2,\quad W_1\in[1,2],\quad W_2\in[-2,-1].
+\]
+
+For every \(r_1\ge0\), all participating upstream gradients are positive. Their sign-step directions are therefore \(-1\). For expert 1,
+
+\[
+\dot z=-(x+r_1),\qquad \dot v=-C,
+\]
+
+where
+
+\[
+C=a+B\left[
+\operatorname{silu}'(Gx)(Ux)(x+G)
++\operatorname{silu}(Gx)(x+U)
+\right]>0
+\]
+
+does not depend on \(r_1\). Consequently,
+
+\[
+|\dot s\,\dot v|^2
+=\exp\!\left(2r_1x+2e^{r_1x}\right)(x+r_1)^2C^2,
+\]
+
+whose Gaussian \(r_1\)-integral diverges. The finite-step second moment also diverges for sufficiently small fixed positive \(\eta\).
+
+Thus the statements below specialize to the **executed**
+
+\[
+\boxed{\phi(z)=\sqrt{\log(1+e^z)}}.
+\]
+
+They extend to other scores if the explicitly used derivative-envelope moments are finite.
+
+Put \(\psi=\operatorname{silu}\). Useful global bounds are
+
+\[
+|\psi(z)|\le |z|,\qquad
+|\psi'(z)|\le 1+e^{-1},\qquad
+|\psi''(z)|\le1,\qquad
+|\psi'''(z)|\le2,
+\]
+
+and
+
+\[
+0<\phi'(z)\le\tfrac12,\qquad
+|\phi''(z)|\le\tfrac34,\qquad
+|\phi'''(z)|\le\tfrac{13}{8}.
+\tag{1}
+\]
+
+For example, writing \(l=\log(1+e^z)\), \(s=l'\), one has \(s\le\min(1,l)\), \(|s'|\le s\), and \(|s''|\le s\). Substitution into the derivatives of \(\sqrt l\) proves the three bounds for \(\phi\).
+
+---
+
+# 2. Exact gradients and the ordinary small-step expansion
+
+Write
+
+\[
+H_\theta=-\operatorname{sign}(\nabla_\theta L),
+\qquad \theta'=\theta+\eta H_\theta.
+\]
+
+All \(H_\theta\) below are evaluated at initialization and held fixed during this single step.
+
+Let
+
+\[
+\pi_p=\operatorname{softmax}(W\,\mathrm{out}_p),\qquad
+g_p=\frac1P W^\top(\pi_p-e_{c_p}),
+\]
+
+and, for a selected member, let
+
+\[
+m_{pe}=G_ex_p,\quad n_{pe}=U_ex_p,\quad
+a_{pe}=\psi(m_{pe})\odot n_{pe}.
+\]
+
+The exact gradients, with the selection indicators held fixed, are
+
+\[
+\nabla_{r_e}L
+=\sum_{p:e\in S_p}
+\phi'(z_{pe})\langle g_p,v_{pe}\rangle x_p,
+\tag{2}
+\]
+
+\[
+\nabla_{B_e}L
+=\sum_{p:e\in S_p}s_{pe}g_pa_{pe}^{\top},
+\tag{3}
+\]
+
+\[
+\nabla_{G_e}L
+=\sum_{p:e\in S_p}
+s_{pe}
+\left[(B_e^\top g_p)\odot\psi'(m_{pe})\odot n_{pe}\right]x_p^\top,
+\tag{4}
+\]
+
+\[
+\nabla_{U_e}L
+=\sum_{p:e\in S_p}
+s_{pe}
+\left[(B_e^\top g_p)\odot\psi(m_{pe})\right]x_p^\top.
+\tag{5}
+\]
+
+Define the expert input Jacobian
+
+\[
+J_{pe}
+=B_e\left[
+\operatorname{diag}(\psi'(m_{pe})\odot n_{pe})G_e
++\operatorname{diag}(\psi(m_{pe}))U_e
+\right].
+\]
+
+The gradient with respect to the stream variable is
+
+\[
+b_p
+=g_p+\sum_{e\in S_p}
+\left[
+s_{pe}J_{pe}^{\top}g_p
++\phi'(z_{pe})\langle g_p,v_{pe}\rangle r_e
+\right].
+\tag{6}
+\]
+
+For raw embeddings,
+
+\[
+\nabla_{E[:,j]}L=\sum_{p:t_p=j}b_p.
+\tag{7}
+\]
+
+These formulas include token collisions exactly. In particular, the common positive factor \(1/P\) cancels from every update sign.
+
+## 2.1 Exact first two coefficients for a raw stream
+
+For one selected member, suppress \(p,e\) and put
+
+\[
+q=H_{E[:,t_p]},
+\]
+
+or \(q=0\) when \(E\) is frozen. Define
+
+\[
+\alpha=H_r^\top x+r^\top q,\qquad
+\beta=H_r^\top q,
+\]
+
+\[
+d_1=\phi'(z)\alpha,\qquad
+d_2=\phi'(z)\beta+\tfrac12\phi''(z)\alpha^2.
+\tag{8}
+\]
+
+For the hidden preactivations, set
+
+\[
+m_1=H_Gx+Gq,\quad m_2=H_Gq,
+\qquad
+n_1=H_Ux+Uq,\quad n_2=H_Uq.
+\]
+
+Then
+
+\[
+a_1=\psi'(m)\odot m_1\odot n+\psi(m)\odot n_1,
+\tag{9}
+\]
+
+\[
+\begin{aligned}
+a_2={}&
+\psi'(m)\odot m_2\odot n
++\tfrac12\psi''(m)\odot m_1^2\odot n\\
+&+\psi'(m)\odot m_1\odot n_1+\psi(m)\odot n_2,
+\end{aligned}
+\tag{10}
+\]
+
+\[
+u_1=H_Ba+Ba_1,\qquad
+u_2=H_Ba_1+Ba_2.
+\]
+
+Therefore
+
+\[
+\boxed{
+X_{pe}=\eta^2A_{pe}+\eta^3T_{pe}+O(\eta^4),
+\quad
+A=d_1u_1,\quad T=d_1u_2+d_2u_1.
+}
+\tag{11}
+\]
+
+The coefficients in (8)–(11) are exact directional Taylor coefficients.
+
+Define the normalized cross coefficients
+
+\[
+N_0=\frac1{k-1}
+\mathbb E\sum_p\sum_{e\ne f\in S_p}\langle A_{pe},A_{pf}\rangle,
+\]
+
+\[
+N_1=\frac2{k-1}
+\mathbb E\sum_p\sum_{e\ne f\in S_p}\langle A_{pe},T_{pf}\rangle,
+\]
+
+and
+
+\[
+M_0=\mathbb E\sum_{p,e\in S_p}\|A_{pe}\|^2,\qquad
+M_1=2\mathbb E\sum_{p,e\in S_p}\langle A_{pe},T_{pe}\rangle.
+\]
+
+Then
+
+\[
+\boxed{
+\rho_0=\frac{N_0}{M_0},\qquad
+\rho_1=\frac{N_1-\rho_0M_1}{M_0},
+\qquad
+\rho(\eta)=\rho_0+\eta\rho_1+O(\eta^2).
+}
+\tag{12}
+\]
+
+There is no general reason for \(\rho_1\) to vanish.
+
+## 2.2 An explicit remainder for (12)
+
+Here is a deliberately conservative bound, so that the \(O(\eta^2)\) contains no unspecified constant.
+
+Let
+
+\[
+m_{\rm par}=2DV+ND+3NFD,
+\]
+
+let \(s\) be the largest initialization standard deviation, and set
+
+\[
+\begin{aligned}
+H_*={}&137873Pk\,2^{29}\\
+&\times\left[
+(1+\sqrt{m_{\rm par}})^{30}
++s^{30}\prod_{j=0}^{14}(m_{\rm par}+2j)
+\right].
+\end{aligned}
+\tag{13}
+\]
+
+For
+
+\[
+|\eta|\le
+\min\left\{1,\frac{M_0}{2(|M_1|+H_*)}\right\},
+\]
+
+one has
+
+\[
+\boxed{
+|\rho(\eta)-\rho_0-\eta\rho_1|
+\le
+\frac2{M_0}
+\left[2H_*+|\rho_1|(|M_1|+H_*)\right]\eta^2.
+}
+\tag{14}
+\]
+
+**Proof.** Put \(R=1+\|\theta\|_2+\sqrt{m_{\rm par}}\). Applying (1) along the line segment \(\theta+\eta H\), \(|\eta|\le1\), gives
+
+\[
+\|A\|\le7R^7,\qquad
+\|T\|\le33R^9,
+\]
+
+\[
+\left\|\eta^{-2}X-A-\eta T\right\|
+\le332R^{15}\eta^2.
+\]
+
+The last constant follows by bounding the third derivatives of the score and expert output by \(22R^6\) and \(178R^9\), respectively, and multiplying their Taylor expansions. The error in each diagonal or pairwise quadratic expression is then at most
+
+\[
+\left(33^2+2\cdot40\cdot332+332^2\right)R^{30}\eta^2
+=137873R^{30}\eta^2.
+\]
+
+Also,
+
+\[
+\mathbb ER^{30}\le
+2^{29}\left[
+(1+\sqrt{m_{\rm par}})^{30}
++s^{30}\prod_{j=0}^{14}(m_{\rm par}+2j)
+\right].
+\]
+
+Thus numerator and denominator, after division by \(\eta^4\), have remainder at most \(H_*\eta^2\). Division by a denominator at least \(M_0/2\) proves (14). ∎
+
+---
+
+# 3. An exact conditional-Gaussian formula for the whole correlation
+
+This is useful both conceptually and computationally.
+
+Let \(r_W=\operatorname{rank}W=\min(D,V)\), almost surely. Choose a \(D\times r_W\) matrix \(O\) with orthonormal columns spanning the row space of \(W\). Decompose
+
+\[
+B_e=OJ_e+B_e^\perp,\qquad J_e=O^\top B_e.
+\]
+
+Conditional on \(W\),
+
+- \(J_e\) has independent \(N(0,\sigma_{\rm out}^2)\) entries;
+- the \(B_e^\perp\)'s are independent across experts;
+- each column of \(B_e^\perp\) has covariance
+  \(\sigma_{\rm out}^2(I-OO^\top)\).
+
+Every forward quantity used in the loss, and every relevant update sign, depends on \(B_e\) only through \(WB_e\), equivalently through \(J_e\). This follows directly from (2)–(7): \(g_p=W^\top(\pi_p-e_{c_p})/P\), so upstream occurrences of \(B_e\) reduce to \(B_e^\top W^\top\).
+
+This remains true when the embedding is normalized.
+
+For finite \(\eta\), write
+
+\[
+\Delta a_{pe}=a'_{pe}-a_{pe},\qquad
+K_{pe}(\eta)=\eta H_{B_e}a'_{pe},
+\]
+
+and
+
+\[
+m_{pe}(\eta)=OJ_e\Delta a_{pe}+K_{pe}(\eta).
+\]
+
+Since
+
+\[
+dv_{pe}=B_e^\perp\Delta a_{pe}+m_{pe}(\eta),
+\]
+
+conditional Gaussian integration gives, **exactly**,
+
+\[
+\boxed{
+\begin{aligned}
+\mathbb E[\langle X_{pe},X_{pf}\rangle\mid\mathcal F]
+&=dw_{pe}dw_{pf}\,
+\langle m_{pe}(\eta),m_{pf}(\eta)\rangle,\quad e\ne f,\\
+\mathbb E[\|X_{pe}\|^2\mid\mathcal F]
+&=dw_{pe}^{\,2}
+\left[
+\|m_{pe}(\eta)\|^2+
+\sigma_{\rm out}^2(D-r_W)\|\Delta a_{pe}\|^2
+\right].
+\end{aligned}
+}
+\tag{15}
+\]
+
+Here \(\mathcal F\) contains everything except the independent residual matrices \(B_e^\perp\).
+
+Equation (15) is valid at finite width, finite expert count and finite step size. It does not assume independent loss gradients or independent update signs.
+
+---
+
+# 4. Part (A): what the proposed “sources” do and do not mean
+
+## 4.1 Shared stream change
+
+At first order, write
+
+\[
+\dot s=\dot s_\theta+\dot s_x,\qquad
+\dot v=\dot v_\theta+\dot v_x.
+\]
+
+Then the actual algebraic decomposition is
+
+\[
+\boxed{
+A=
+\dot s_\theta\dot v_\theta
++\dot s_\theta\dot v_x
++\dot s_x\dot v_\theta
++\dot s_x\dot v_x.
+}
+\tag{16}
+\]
+
+The correlation numerator has all sixteen pairings of these terms. Its denominator has the corresponding self-pairings.
+
+Thus even “the contribution of the shared stream” is not a single additive number unless one specifies how to allocate the mixed terms.
+
+Two proved facts are nevertheless clear:
+
+- In B1, the shared stream update does **not change the leading coefficient \(c\)**.
+- In B2, a trainable raw stream can produce a strictly positive limiting correlation. The explicit example in Section 7 proves this.
+
+These statements concern different limits and are compatible.
+
+## 4.2 The loss-Hessian mean is exact, but is not a separate contribution to \(\rho\)
+
+Condition on everything except \(B_e\). Put
+
+\[
+\tau_{pe}^2=\sigma_{\rm out}^2\|a_{pe}\|^2,
+\]
+
+\[
+\mathcal H_p
+=\frac1P W^\top
+\left[\operatorname{diag}(\pi_p)-\pi_p\pi_p^\top\right]W.
+\]
+
+Since \(v_{pe}\) is conditionally Gaussian with covariance \(\tau_{pe}^2I\), Gaussian integration by parts gives
+
+\[
+\boxed{
+\mathbb E_{B_e}\langle g_p,v_{pe}\rangle
+=s_{pe}\tau_{pe}^2
+\mathbb E_{B_e}\operatorname{tr}\mathcal H_p\ge0.
+}
+\tag{17}
+\]
+
+The identity is exact. The derivative of \(g_p\) with respect to \(v_{pe}\) is \(s_{pe}\mathcal H_p\), which proves it.
+
+A categorical covariance matrix has operator norm at most \(1/2\): for a unit vector \(u\), its variance under any categorical distribution is at most
+\((\max u-\min u)^2/4\le1/2\). Hence
+
+\[
+0\le\mathbb E\langle g_p,v_{pe}\rangle
+\le
+\frac{VD\sigma_W^2}{2P}
+\mathbb E[s_{pe}\tau_{pe}^2].
+\tag{18}
+\]
+
+Under B1 this bound is of order \(1/P\), **not \(1/D\)**. But the common factor \(1/P\) disappears from sign descent. Equation (18) therefore does not establish an \(O(1/P)\) contribution to \(\rho\).
+
+A particularly decisive cancellation is:
+
+\[
+\boxed{
+P=1,\quad V=2,\quad E\text{ frozen}
+\quad\Longrightarrow\quad
+\rho_0=0
+}
+\tag{19}
+\]
+
+for every finite \(D,F,N,k\).
+
+To prove (19), binary cross-entropy gives \(g=\alpha h\), where \(\alpha>0\) and \(h=w_{\rm other}-w_{\rm label}\) is independent of the experts. The scalar \(\alpha\) disappears from every sign. Conditional on \(x,W,R\), reflect \(B_e\mapsto-B_e\). Then \(\dot s_e\) changes sign, while \(\dot v_e\) is unchanged: \(H_Ba\) is unchanged, and \(B\dot a\) acquires two minus signs. Thus \(A_e\) is odd in \(B_e\), and distinct experts have zero cross expectation.
+
+The Hessian in (17) is still nonzero in this example.
+
+## 4.3 Top-\(k\) conditioning
+
+For one position and a tagged expert, write \(Z\sim N(0,1)\), and define
+
+\[
+h_{N,k}(z)=
+\sum_{j=0}^{k-1}
+\binom{N-1}{j}
+(1-\Phi(z))^j\Phi(z)^{N-1-j},
+\]
+
+\[
+m_{N,k}
+=\frac Nk\int_{\mathbb R}z\,\varphi(z)h_{N,k}(z)\,dz,
+\tag{20}
+\]
+
+where \(\varphi,\Phi\) are the standard normal density and CDF.
+
+Gaussian orthogonal decomposition gives the exact identity
+
+\[
+\boxed{
+\mathbb E[r_e\mid e\in S_p,x_p]
+=\sigma_r m_{N,k}\frac{x_p}{\|x_p\|}.
+}
+\tag{21}
+\]
+
+Under B1 its norm is \(m_{N,k}/\sqrt D\). The selected-router alignment therefore has a natural \(1/D\) scale when squared.
+
+But (21) is a geometric fact about routers. It is not an additive \(1/D\) term in \(\rho\); selection also changes all the coefficients in the loss and sign updates.
+
+## 4.4 Signs of sums over shared positions
+
+For fixed vectors \(a,b\) independent of \(Z\sim N(0,I)\),
+
+\[
+\boxed{
+\mathbb E[\operatorname{sign}(a^\top Z)
+          \operatorname{sign}(b^\top Z)]
+=\frac2\pi\arcsin
+\frac{a^\top b}{\|a\|\|b\|}.
+}
+\tag{22}
+\]
+
+A two-dimensional rotation proves this: the Gaussian angle is uniform, and the disagreement wedges have total angle twice the angle between \(a,b\).
+
+At finite \(D\), the coefficients in your gradient sums depend on the same embeddings and forward variables whose coordinates are being signed. Applying (22) as if those coefficients were independent is generally invalid.
+
+There is also no intrinsic \(1/P\) factor from averaging the loss. Token collisions combine gradients before taking their signs. The probability that all \(P\) positions use the same token is
+
+\[
+V^{1-P}>0.
+\]
+
+Consequently, no universal classification of these four items as separate \(1/D\), \(1/P\), \(1/F\), or zero terms is defined by the problem. Equations (16)–(22) are the exact replacements.
+
+---
+
+# 5. B1: the explicit wide-stream coefficient
+
+Fix \(k,N,P,F,V\), with the variances specified in B1. Set
+
+\[
+\mu=\sqrt{\frac2\pi}.
+\]
+
+Independently sample the finite arrays
+
+\[
+z_{ev},q_{ehv},u_{ehv},b_{av}\sim N(0,1),
+\qquad
+M_{aeh}\sim N(0,1/F).
+\tag{23}
+\]
+
+Retain the original discrete token and label sampling.
+
+At position \(p\), use the entries indexed by \(t_p\). Let \(I_{pe}\) be the top-\(k\) indicator from \(z_{e,t_p}\), and define
+
+\[
+a_{peh}=\psi(q_{eh,t_p})u_{eh,t_p},
+\qquad s_{pe}=\phi(z_{e,t_p}),
+\]
+
+\[
+\ell_{pa}
+=b_{a,t_p}
++\sum_e I_{pe}s_{pe}\sum_hM_{aeh}a_{peh},
+\qquad
+\delta_p=\operatorname{softmax}(\ell_p)-e_{c_p},
+\]
+
+\[
+m_{peh}=M_{:eh}^{\top}\delta_p,\qquad
+\tau_{pe}=\sum_h a_{peh}m_{peh}.
+\]
+
+Group gradient coefficients by token:
+
+\[
+C^r_{ev}
+=\sum_{p:t_p=v}I_{pe}\phi'(z_{pe})\tau_{pe},
+\tag{24}
+\]
+
+\[
+C^G_{ehv}
+=\sum_{p:t_p=v}
+I_{pe}s_{pe}m_{peh}\psi'(q_{peh})u_{peh},
+\tag{25}
+\]
+
+\[
+C^U_{ehv}
+=\sum_{p:t_p=v}
+I_{pe}s_{pe}m_{peh}\psi(q_{peh}).
+\tag{26}
+\]
+
+For \(C\in\mathbb R^V\), put
+
+\[
+T_p(C)=
+\begin{cases}
+\mu C_{t_p}/\|C\|,&C\ne0,\\
+0,&C=0.
+\end{cases}
+\]
+
+Finally define
+
+\[
+d_{pe}=-\phi'(z_{pe})T_p(C^r_e),
+\tag{27}
+\]
+
+\[
+\beta_{peh}
+=-\psi'(q_{peh})u_{peh}T_p(C^G_{eh})
+-\psi(q_{peh})T_p(C^U_{eh}).
+\tag{28}
+\]
+
+Then the answer to B1 is
+
+\[
+\boxed{
+\rho_0(D)=\frac{c}{D}+o(D^{-1}),
+}
+\tag{29}
+\]
+
+where
+
+\[
+\boxed{
+c=
+F\,
+\frac{
+\displaystyle
+\mathbb E\sum_p\sum_{e\ne f\in S_p}
+d_{pe}d_{pf}
+\langle M_e\beta_{pe},M_f\beta_{pf}\rangle
+}{
+\displaystyle
+(k-1)\mathbb E\sum_p\sum_{e\in S_p}
+d_{pe}^{\,2}\|\beta_{pe}\|^2
+}.
+}
+\tag{30}
+\]
+
+This is a specified Gaussian integral of continuous dimension
+
+\[
+\boxed{V^2+NV(1+3F),}
+\]
+
+plus the \(2P\) discrete draws. It includes top-\(k\), label dependence and token collisions.
+
+**The same formula (30) applies with \(E\) frozen and with the stream normalized.**
+
+## 5.1 Proof
+
+For \(D\ge V\), write
+
+\[
+A_W=WW^\top,\qquad
+O=W^\top A_W^{-1/2},\qquad
+J_e=A_W^{-1/2}WB_e.
+\]
+
+Then \(J_e\) has iid \(N(0,1/F)\) entries and is independent of \(W,E,R,G,U\). Put
+
+\[
+d_{D,pe}=\dot s_{pe}/D,\qquad
+\beta_{D,pe}=\dot a_{pe}/D,\qquad
+K_{pe}=H_{B_e}a_{pe}.
+\]
+
+Equation (15) gives exactly
+
+\[
+\begin{aligned}
+\frac{1}{D^4}
+\mathbb E\sum_{p,e\ne f}\langle A_{pe},A_{pf}\rangle
+={}&
+\mathbb E\sum_{p,e\ne f}
+d_{D,pe}d_{D,pf}\\
+&\quad\times
+\left\langle
+OJ_e\beta_{D,pe}+\frac{K_{pe}}D,\,
+OJ_f\beta_{D,pf}+\frac{K_{pf}}D
+\right\rangle,
+\end{aligned}
+\tag{31}
+\]
+
+and
+
+\[
+\begin{aligned}
+\frac{M_0}{D^5}
+=
+\mathbb E\sum_{p,e}
+d_{D,pe}^{\,2}
+\left[
+\frac{1-V/D}{F}\|\beta_{D,pe}\|^2
++\frac1D
+\left\|OJ_e\beta_{D,pe}+\frac{K_{pe}}D\right\|^2
+\right].
+\end{aligned}
+\tag{32}
+\]
+
+Since
+
+\[
+\|K_{pe}\|\le\sqrt D\,\|a_{pe}\|_1,
+\tag{33}
+\]
+
+the \(K\)-terms vanish in the displayed scalings.
+
+The required empirical sign projection is also quantitative. If \(X_i\) are iid \(N(0,I_V)\), then
+
+\[
+\mathbb E[X_{ij}\operatorname{sign}(X_i^\top C)]
+=\mu C_j/\|C\|.
+\]
+
+Moreover, for \(D\ge V\), setting
+
+\[
+M_D=2\sum_{j=0}^{V-1}\binom{D-1}{j},
+\]
+
+one has
+
+\[
+\boxed{
+\mathbb E\sup_{C\ne0}
+\left|
+\frac1D\sum_{i=1}^D X_{ij}\operatorname{sign}(X_i^\top C)
+-\mu C_j/\|C\|
+\right|
+\le
+2\sqrt{\frac{2\log(2M_D)}D}.
+}
+\tag{34}
+\]
+
+To prove (34), symmetrize with independent Rademacher signs. Conditional on the sample, there are at most \(M_D\) homogeneous-halfspace sign patterns. The exponential-moment bound for their maximum gives
+\(\sqrt{2\log(2M_D)\sum_iX_{ij}^2}\); Jensen and the symmetrization factor \(2\) give (34). Boundary sign patterns are convex combinations of adjacent patterns and do not enlarge the supremum.
+
+Thus (34) applies even when the coefficient vector \(C\) depends on the whole sample. Applying it to (24)–(26) yields (27)–(28).
+
+The forward Gaussian limit has explicit Gram errors:
+
+\[
+\mathbb E\left\|E^\top E/D-I_V\right\|_F^2
+=
+\mathbb E\|WW^\top-I_V\|_F^2
+=\frac{V(V+1)}D.
+\tag{35}
+\]
+
+Conditional Gaussian rotation and
+\(\|H^{1/2}-I\|_F\le\|H-I\|_F\)
+therefore couple the forward arrays to (23). Their squared \(L^2\) errors are bounded by \(N,NF,NF,V,N\), respectively, times the right side of (35).
+
+Router ties have probability zero. Selected grouped gradients are nonzero almost surely: conditional on other variables, the independent Gaussian residual readout \(b_{:v}\) makes each relevant coefficient a nonconstant analytic function of a full Gaussian vector. Its zero set is null.
+
+For completeness, explicit uniform moment bounds are available. Put
+
+\[
+m_r=\frac{2^{r/2}\Gamma((r+1)/2)}{\sqrt\pi},
+\qquad H_1=1+e^{-1},
+\]
+
+\[
+B_r=4^{r-1}(H_1^r+1)(m_rm_{2r}+m_r^3),
+\qquad A_r=m_r^2m_{2r}.
+\]
+
+For \(r\ge2\),
+
+\[
+\mathbb E|d_D|^r\le m_r,\qquad
+\mathbb E|\beta_{D,h}|^r\le B_r,
+\]
+
+\[
+\mathbb E\|a\|_1^r\le F^rA_r,\qquad
+\mathbb E\|J_e\|_F^r\le V^{r/2}m_r.
+\tag{36}
+\]
+
+These follow from
+
+\[
+\frac{|\dot z|}D
+\le\frac{\|x\|}{\sqrt D}+\frac{\|r\|}{\sqrt D},
+\]
+
+and
+
+\[
+|\beta_{D,h}|
+\le
+H_1|n_h|
+\left(\frac{\|x\|}{\sqrt D}+\frac{\|G_h\|}{\sqrt D}\right)
++
+|m_h|
+\left(\frac{\|x\|}{\sqrt D}+\frac{\|U_h\|}{\sqrt D}\right).
+\]
+
+Taking \(r=16\) proves uniform integrability in (31)–(32).
+
+The denominator in (30) is positive. On the event that all tokens coincide, each active coefficient vector has one nonzero coordinate; then \(d\ne0\) and
+
+\[
+\beta_h
+=-\mu\,\operatorname{sign}\Big(\sum_pm_{ph}\Big)
+\left(|\psi'(q_h)u_h|+|\psi(q_h)|\right)\ne0
+\]
+
+almost surely.
+
+Equations (31)–(36) now give (29)–(30). ∎
+
+## 5.2 Why freezing and normalization leave \(c\) unchanged
+
+For raw trainable embeddings,
+
+\[
+\|\dot x\|\le\sqrt D.
+\]
+
+Hence the stream terms \(r^\top\dot x,G_h^\top\dot x,U_h^\top\dot x\) are at most row norm times \(\sqrt D\). Their own parameter-update contributions scale as \(D\). The stream terms therefore disappear from \(\dot s/D,\dot a/D\).
+
+For normalized embeddings,
+
+\[
+x=\sqrt D\,e/\|e\|,\qquad
+\dot x=\frac{\sqrt D}{\|e\|}(I-nn^\top)H_E.
+\tag{37}
+\]
+
+For even \(r=2m\) and \(D\ge4m\),
+
+\[
+\mathbb E\left(\frac{\sqrt D}{\|e\|}\right)^{2m}
+=
+\frac{D^m}{(D-2)(D-4)\cdots(D-2m)}
+\le2^m.
+\tag{38}
+\]
+
+Thus the same negligibility and uniform-integrability argument applies as \(D\to\infty\). The normalized embedding Gram error is
+
+\[
+\mathbb E\|X^\top X/D-I_V\|_F^2=\frac{V(V-1)}D.
+\]
+
+This proves the frozen and normalized B1 statements.
+
+## 5.3 The coefficient can vanish
+
+Besides (19), there is the stronger wide-limit cancellation
+
+\[
+\boxed{P=1,\quad F=1\quad\Longrightarrow\quad c=0}
+\tag{39}
+\]
+
+for every \(V\ge2\).
+
+Indeed, with \(a=\psi(q)u\) and \(m=B^\top g\),
+
+\[
+d=-\mu\phi'(z)\operatorname{sign}(am),
+\]
+
+\[
+\beta=-\mu\operatorname{sign}(m)
+\left(|\psi'(q)u|+|\psi(q)|\right).
+\]
+
+Their product is
+
+\[
+d\beta=
+\mu^2\phi'(z)\operatorname{sign}(a)
+\left(|\psi'(q)u|+|\psi(q)|\right),
+\]
+
+which is independent of the readout and \(M\). The cross expectation in (30) then vanishes by independence and centering of \(M_e,M_f\).
+
+Thus \(c\) is neither a universal positive constant nor necessarily nonzero.
+
+---
+
+# 6. B2: the general many-expert limit
+
+Here \(D,P,F,V,\kappa\) and the initialization variances are fixed.
+
+## 6.1 A finite Gaussian construction of the limit
+
+Group repeated tokens. For each used token \(u\), let
+
+\[
+n_u=\#\{p:t_p=u\},\qquad
+c_{uj}=\#\{p:t_p=u,\ c_p=j\}.
+\]
+
+Let \(m\le P\) be the number of distinct used tokens.
+
+For a fresh expert define
+
+\[
+a_u=\psi(Gx_u)\odot Ux_u,
+\]
+
+\[
+A_u=D_xa_u
+=\operatorname{diag}(\psi'(Gx_u)\odot Ux_u)G
++\operatorname{diag}(\psi(Gx_u))U.
+\]
+
+For \(0<\kappa<1\), set
+
+\[
+q_\kappa=\Phi^{-1}(1-\kappa),\qquad
+I_u(r)=1_{\{r^\top x_u>\sigma_r\|x_u\|q_\kappa\}};
+\]
+
+for \(\kappa=1\), set \(I_u=1\). Put
+
+\[
+T=
+\left[
+I_us_ua_u,\;
+I_u\{s_uA_u+\phi'(r^\top x_u)a_ur^\top\}
+\right]_{u=1}^m,
+\tag{40}
+\]
+
+an \(F\times m(D+1)\) matrix, and define
+
+\[
+\boxed{
+\Sigma_X=\sigma_{\rm out}^2\mathbb E_{r,G,U}[T^\top T].
+}
+\tag{41}
+\]
+
+Draw a \(D\times m(D+1)\) Gaussian matrix with independent rows of covariance \(\Sigma_X\), and denote its blocks by
+
+\[
+[Y_u,\mathcal J_u]_{u=1}^m.
+\]
+
+These are the limiting normalized aggregate outputs and Jacobians:
+
+\[
+N^{-1/2}(y_u,J^{\,y}_u)_u
+\ \Rightarrow\ (Y_u,\mathcal J_u)_u.
+\tag{42}
+\]
+
+**Proof of (42).** Conditional on all \(R,G,U\), the finite-\(N\) matrix of aggregate outputs and Jacobians is exactly
+
+\[
+\sum_{e=1}^N B_eT_e^N,
+\]
+
+where \(T_e^N\) uses the empirical top-\(k\) masks. It is already Gaussian in \(B\), with row covariance
+\(\sigma_{\rm out}^2\sum_e(T_e^N)^\top T_e^N\).
+
+The empirical router quantiles converge to their population quantiles. Changed masks lie in shrinking bands around those quantiles. The strong law applied to the integrable squared feature norm on such bands shows
+
+\[
+\frac{\sigma_{\rm out}^2}{N}
+\sum_e(T_e^N)^\top T_e^N\longrightarrow\Sigma_X.
+\]
+
+Deleting finitely many tagged experts does not change the limit. Therefore the Gaussian environment in (42) is conditionally independent of any fixed number of tagged experts. ∎
+
+## 6.2 The limiting loss directions must retain correctly predicted tokens
+
+Let \(j_u,l_u\) be the largest and second-largest indices of \(WY_u\), and set
+
+\[
+\gamma_u=(w_{j_u}-w_{l_u})^\top Y_u>0.
+\]
+
+Call a token **hard** when \(c_u\ne n_ue_{j_u}\). For such a token define
+
+\[
+\bar g_u=W^\top(n_ue_{j_u}-c_u).
+\]
+
+For a pure-label, correctly predicted token define
+
+\[
+d_u=w_{l_u}-w_{j_u}.
+\]
+
+For a tagged expert with active set \(I\):
+
+- If a hard token is active, its limiting sign update uses
+  \[
+  \Psi=\sum_{u\in I,\ u\text{ hard}}s_u\bar g_u^\top v_u.
+  \]
+- Otherwise, if \(I\ne\varnothing\), let \(u_*\) minimize \(\gamma_u\) among its active tokens and use
+  \[
+  \Psi=s_{u_*}d_{u_*}^\top v_{u_*}.
+  \]
+- If \(I=\varnothing\), its parameter update is zero.
+
+Set
+
+\[
+(h_r,h_G,h_U,h_B)
+=-\operatorname{sign}\nabla_{r,G,U,B}\Psi,
+\tag{43}
+\]
+
+holding the masks fixed during differentiation.
+
+The second rule is necessary. A correctly predicted pure-label token has gradient magnitude asymptotic to a positive multiple of
+
+\[
+e^{-\sqrt N\,\gamma_u},
+\]
+
+but its sign still controls an update. Among such tokens, the smallest gap dominates.
+
+For raw streams, define
+
+\[
+h_{x,u}
+=-\operatorname{sign}(\mathcal J_u^\top\widehat g_u),
+\qquad
+\widehat g_u=
+\begin{cases}
+\bar g_u,&u\text{ hard},\\
+d_u,&u\text{ pure and correctly predicted}.
+\end{cases}
+\tag{44}
+\]
+
+For normalized streams, replace (44) by
+
+\[
+M_u=\frac{\sqrt D}{\|E[:,u]\|}
+\left(I-\frac{x_ux_u^\top}{D}\right),
+\]
+
+\[
+h_{x,u}
+=-M_u\operatorname{sign}(M_u^\top\mathcal J_u^\top\widehat g_u).
+\tag{45}
+\]
+
+For frozen embeddings, \(h_{x,u}=0\).
+
+Finally set
+
+\[
+Q_u=
+\phi'(r^\top x_u)
+(x_u^\top h_r+r^\top h_{x,u})
+\left[
+D_{G,U,B}v_u[h_G,h_U,h_B]+(D_xv_u)h_{x,u}
+\right].
+\tag{46}
+\]
+
+Let \(\Omega\) denote the common Gaussian environment, embeddings, readout, tokens and labels, and define
+
+\[
+\mu_u(\Omega)=\mathbb E[Q_u\mid I_u=1,\Omega],
+\]
+
+\[
+\nu_u(\Omega)=\mathbb E[\|Q_u\|^2\mid I_u=1,\Omega].
+\]
+
+Then
+
+\[
+\boxed{
+\rho_0(k)\longrightarrow
+\rho_\infty=
+\frac{\mathbb E\sum_un_u\|\mu_u(\Omega)\|^2}
+{\mathbb E\sum_un_u\nu_u(\Omega)}
+\in[0,1].
+}
+\tag{47}
+\]
+
+For a trainable normalized stream, (47) applies to the ordinary derivative limit when \(D>4\). The lower-dimensional normalization cases are treated in Section 9.
+
+## 6.3 Why the sign limits used above are valid
+
+Here are details that avoid leaving a “generic nondegeneracy” assumption unproved.
+
+For distinct nonzero nodes \(x_u\) with no antipodal pair, the family
+
+\[
+x\longmapsto\psi(g^\top x)(u^\top x)
+\]
+
+can interpolate arbitrary values and first derivatives at those nodes in the following linear-span sense.
+
+The recurrence from \(\tanh'=1-\tanh^2\) shows that every odd Taylor coefficient of \(\tanh\) is nonzero. Hence the even Taylor coefficients of \(\psi(z)-z/2\) are nonzero. Taylor coefficients of
+\(\psi(\lambda v^\top x)(v^\top x)\)
+therefore supply all ridge powers of odd degree at least \(3\). Polarization,
+
+\[
+\prod_{j=1}^dz_j
+=\frac1{2^dd!}
+\sum_{\epsilon\in\{-1,1\}^d}
+\left(\prod_j\epsilon_j\right)
+\left(\sum_j\epsilon_jz_j\right)^d,
+\]
+
+supplies all homogeneous odd polynomials of those degrees.
+
+An explicit interpolation construction is available. On
+
+\[
+Z=\{0,\pm x_1,\ldots,\pm x_m\},
+\]
+
+put
+
+\[
+L_a(x)=\prod_{b\in Z,\ b\ne a}
+\frac{\|x-b\|^2}{\|a-b\|^2}.
+\]
+
+The polynomials
+
+\[
+[1-\nabla L_a(a)^\top(x-a)]L_a(x),
+\qquad
+(x_j-a_j)L_a(x)
+\]
+
+interpolate the value and each first derivative at \(a\), with zero first jets at the other nodes. Assign opposite values and equal gradients at antipodal pairs, zero first jet at \(0\), and antisymmetrize. The resulting polynomial has only odd degrees at least \(3\).
+
+Multiplication by the positive function \(\phi(r^\top x)\) is invertible on first jets. It follows that \(\Sigma_X\) in (41) is positive definite: a zero-variance functional would annihilate all these jets at every active node; each node is active with positive probability, so the functional must be zero.
+
+Raw Gaussian inputs have the required node geometry almost surely, in every \(D\ge1\). Normalized Gaussian directions do so when \(D\ge2\).
+
+Positive definiteness gives strict Gaussian readout gaps and nonzero embedding-gradient coordinates almost surely. For tagged parameter gradients, the same interpolation argument applies to:
+
+- \(\psi(g^\top x)(u^\top x)\) for \(B\) and router gradients;
+- the even polynomial coefficients of \(\psi\) for \(U\) gradients;
+- the odd polynomial coefficients of \(\psi'\) for \(G\) gradients.
+
+Thus each relevant gradient coordinate is a nonzero real-analytic function of continuous Gaussian variables and vanishes only on a null set. The analytic zero-set fact follows by induction and Fubini from isolated zeros of a nonzero one-dimensional analytic function.
+
+Consequently, the winner, gap ordering and update signs are locally stable almost surely. The Gaussian convergence (42) implies convergence of the tagged \(Q\)'s.
+
+Uniform integrability follows from the explicit envelope below. This proves (47). Conditional Jensen gives its upper bound \(1\); its numerator is nonnegative.
+
+## 6.4 An explicit general rate bound
+
+This bound is more complicated than a power law because it retains the probability of approaching a sign boundary.
+
+Let \(T_*\) be (40) with every routing indicator set to \(1\), and define
+
+\[
+M_2=\mathbb E\|\sigma_{\rm out}T_*\|_F^2,\qquad
+M_4=\mathbb E\|\sigma_{\rm out}T_*\|_F^4,
+\]
+
+\[
+a_\kappa=\sqrt{\kappa(1-\kappa)},\qquad L=P(D+1).
+\]
+
+Set
+
+\[
+\begin{aligned}
+R_N={}&\frac{4DM_2}{N}\\
+&+2DL\left[
+\frac{\sqrt{M_4}}{\sqrt N}
++\frac{2M_2}{N}
++2\sqrt{M_4}\sqrt{Pa_\kappa}\,N^{-1/4}
+\right].
+\end{aligned}
+\tag{48}
+\]
+
+There is a coupling of the finite aggregate record \(H_N\) and the limiting record \(H\), sharing two tagged experts, such that
+
+\[
+\boxed{\mathbb E\|H_N-H\|_F^2\le R_N.}
+\tag{49}
+\]
+
+To prove this, remove the two tagged terms and couple the remaining exactly Gaussian aggregate by the same standard Gaussian matrix. For positive semidefinite matrices,
+
+\[
+\|A^{1/2}-B^{1/2}\|_F^2
+\le L\|A-B\|_F.
+\]
+
+This follows from operator monotonicity of the square root and
+\(A\le B+\varepsilon I\Rightarrow A^{1/2}\le B^{1/2}+\sqrt\varepsilon I\).
+The empirical covariance error contributes \(\sqrt{M_4/N}\). Removing the tags contributes \(2M_2/N\). For each position, the expected fraction of empirical/population mask discrepancies is at most \(a_\kappa/\sqrt N\); Cauchy–Schwarz gives the last term in (48).
+
+Define \(\beta_N(\delta)\) as follows. Draw the limiting environment and two independent tagged experts. Compute:
+
+1. the limiting update-sign vector from (43)–(45);
+2. the finite-\(N\) update signs using logits
+   \[
+   W(x_u+\sqrt N\,Y_u)
+   \]
+   and aggregate Jacobians \(\sqrt N\,\mathcal J_u\), with the tagged population masks.
+
+Then \(\beta_N(\delta)\) is the probability that **some** perturbation of the common record by Frobenius norm at most \(\delta\) makes any relevant finite-\(N\) sign differ from its limiting sign.
+
+This is a specified finite-dimensional Gaussian probability, independent of the number of simulated experts. By the strict-gap and nonzero-gradient proof above,
+
+\[
+\beta_N(\delta_N)\longrightarrow0
+\quad\text{for every }\delta_N\downarrow0.
+\tag{50}
+\]
+
+Here is an explicit moment envelope. Put \(X=\|x\|\), \(H_1=1+e^{-1}\), and use
+
+\[
+H_x=
+\begin{cases}
+\sqrt D,&\text{raw trainable stream},\\
+D/\|E[:,t]\|,&\text{normalized trainable stream},\\
+0,&E\text{ frozen}.
+\end{cases}
+\]
+
+Define
+
+\[
+\begin{aligned}
+\mathcal L={}&
+\frac12(\sqrt D\,X+\|r\|H_x)\\
+&\times\left[
+\sqrt D\,\|a\|_1+
+\|B\|_F\left\{
+H_1\|Ux\|(\sqrt D\,X+\|G\|_FH_x)
++\|Gx\|(\sqrt D\,X+\|U\|_FH_x)
+\right\}
+\right].
+\end{aligned}
+\tag{51}
+\]
+
+Then \(\|Q\|\le\mathcal L\). For raw streams take \(q=2\). For normalized streams with \(D>4\), one may take
+
+\[
+q=\frac{D+4}{8}>1.
+\]
+
+In both cases \(M_q^{Q}:=\mathbb E\mathcal L^{2q}<\infty\).
+
+Set
+
+\[
+p_N(\delta)=
+\beta_N(\delta)+\frac{R_N}{\delta^2}
++\frac{2Pa_\kappa}{\sqrt N},
+\]
+
+\[
+\epsilon_N(\delta)
+=2(M_q^{Q})^{1/q}
+p_N(\delta)^{\,1-1/q}.
+\tag{52}
+\]
+
+Every tagged diagonal or pair expectation differs from its limiting value by at most \(\epsilon_N(\delta)\). Indeed, outside the three bad events in (52), masks and all relevant signs agree, so the two \(Q\)'s agree **exactly**. Hölder's inequality and (51) bound the remaining event.
+
+For one position, write
+
+\[
+v_\infty=\mathbb E[I_1\|Q_1\|^2]>0.
+\]
+
+Whenever \(\epsilon_N<v_\infty\),
+
+\[
+\boxed{
+|\rho_0(k)-\rho_\infty|
+\le
+\frac{N-1}{k-1}
+\frac{(1+\kappa)\epsilon_N}{v_\infty-\epsilon_N}
++\frac{1-\kappa}{k-1}.
+}
+\tag{53}
+\]
+
+This follows by subtracting the two ratios and using
+\(\mathbb E\|\mathbb E[I Q\mid\Omega]\|^2\le\kappa v_\infty\).
+
+Choosing \(\delta=N^{-1/16}\) makes the non-modulus part of \(p_N\) \(O(N^{-1/8})\), with its full constant given by (48). Equations (48)–(53) are the promised general quantitative rate. They do **not** assert that \(\beta_N\) obeys an unproved universal power law.
+
+---
+
+# 7. A fully explicit positive many-expert limit and divergence
+
+The following allowed instance answers the divergence question without any unproved approximation:
+
+\[
+D=P=F=1,\quad \kappa=1,\quad V=2,
+\]
+
+with all initialization variances equal to \(1\).
+
+Let \(x,r,g,u,b\) be independent standard Gaussians and define
+
+\[
+v=bux\psi(gx),
+\]
+
+\[
+q=\partial_xv=bu[\psi(gx)+gx\psi'(gx)],
+\]
+
+\[
+A=\|\nabla_{b,u,g}v\|_1
+=|x\psi(gx)|(|u|+|b|)
++|bu|x^2|\psi'(gx)|.
+\]
+
+For each expert put
+
+\[
+d=\phi'(rx)rv+\phi(rx)q,
+\qquad
+j=\operatorname{sign}\left(1+\sum_{e=1}^kd_e\right).
+\]
+
+The binary loss-gradient sign is a fair sign independent of the experts. It cancels from the product, giving the exact first-order identity
+
+\[
+\boxed{Q_e=\mathcal O_e+j\mathcal C_e,}
+\tag{54}
+\]
+
+where
+
+\[
+\mathcal O
+=\phi'(rx)\left[|x|\operatorname{sign}(v)A+rq\right],
+\]
+
+\[
+\mathcal C
+=\phi'(rx)\left[rA+|x|\operatorname{sign}(v)q\right].
+\tag{55}
+\]
+
+Under \(b\mapsto-b\),
+
+\[
+(\mathcal O,d)\mapsto(-\mathcal O,-d),
+\qquad
+\mathcal C\mapsto\mathcal C.
+\]
+
+Define the explicit Gaussian integrals
+
+\[
+\mathcal A
+=\mathbb E_x\left[\mathbb E(\mathcal C\mid x)^2\right],
+\qquad
+\mathcal B=\mathbb E(\mathcal O^2+\mathcal C^2).
+\tag{56}
+\]
+
+Then
+
+\[
+\boxed{
+\rho_0(k)\longrightarrow
+r_*=\frac{\mathcal A}{\mathcal B}\in(0,1).
+}
+\tag{57}
+\]
+
+## 7.1 Proof that the numerator is strictly positive
+
+Let
+
+\[
+a(x)=\frac2\pi x^2
+\left[1+\mathbb E_G|\psi'(Gx)|\right],
+\]
+
+\[
+m_0(x)=\mathbb E_R\phi'(Rx),\qquad
+m_1(x)=\mathbb E_R[R\phi'(Rx)].
+\]
+
+Direct Gaussian integration gives
+
+\[
+\boxed{
+\mathbb E[\mathcal C\mid x]
+=a(x)m_1(x)
++|x|\left(\frac2\pi\right)^{3/2}x\,m_0(x).
+}
+\tag{58}
+\]
+
+For the second term, use
+
+\[
+\mathbb E|v|
+=\frac12\left(\frac2\pi\right)^{3/2}x^2
+\]
+
+and differentiate under the expectation to obtain
+\(\mathbb E[\operatorname{sign}(v)q\mid x]=(2/\pi)^{3/2}x\).
+
+For \(z>0\),
+
+\[
+\phi'(z)>\phi'(-z).
+\]
+
+Indeed, with \(t=e^z>1\), this is equivalent to
+
+\[
+t^2\log(1+t^{-1})>\log(1+t).
+\]
+
+The difference is zero at \(t=1\) and has derivative
+
+\[
+2t\log(1+t^{-1})-1>0.
+\]
+
+Thus \(m_1(x)\) has the sign of \(x\), and both terms in (58) have that sign. Hence \(\mathcal A>0\). Jensen and \(\mathbb E\mathcal O^2>0\) give \(\mathcal A<\mathcal B\).
+
+## 7.2 Explicit \(k^{-1/2}\) bound
+
+Put
+
+\[
+h_0=\sqrt{\log2},
+\]
+
+\[
+p=(\Phi(2)-\Phi(1))(\Phi(1)-1/2)\,2(1-\Phi(1))>0.
+\]
+
+For \(k\ge3\), define
+
+\[
+\begin{aligned}
+\delta_n(k)={}&
+\frac4{h_0\sqrt{\pi p(k-2)}}
+\mathbb E_x\left[
+\frac{
+\mathbb E[|\mathcal O d|\mid x]\,
+\mathbb E[|\mathcal C|\mid x]
+}{|x|}
+\right]\\
+&+
+2e^{-(k-2)p/8}
+\mathbb E_x\left[
+\mathbb E[|\mathcal O|\mid x]\,
+\mathbb E[|\mathcal C|\mid x]
+\right],
+\end{aligned}
+\]
+
+\[
+\delta_d(k)=
+\frac4{h_0\sqrt{\pi p(k-1)}}
+\mathbb E\frac{|\mathcal O\mathcal C d|}{|x|}
++
+2e^{-(k-1)p/8}\mathbb E|\mathcal O\mathcal C|.
+\tag{59}
+\]
+
+All these are finite Gaussian integrals. Then
+
+\[
+|\mathbb E Q_1Q_2-\mathcal A|\le\delta_n(k),
+\qquad
+|\mathbb E Q_1^2-\mathcal B|\le\delta_d(k),
+\]
+
+and, whenever \(\delta_d(k)<\mathcal B\),
+
+\[
+\boxed{
+|\rho_0(k)-r_*|
+\le
+\frac{\delta_n(k)+r_*\delta_d(k)}
+{\mathcal B-\delta_d(k)}.
+}
+\tag{60}
+\]
+
+**Proof.** Write \(d=buH\). Conditional on \(g,r,u\), a sum of \(d\)'s is Gaussian. On the event
+
+\[
+g\in\operatorname{sign}(x)[1,2],\quad
+r\in\operatorname{sign}(x)[0,1],\quad |u|\ge1,
+\]
+
+whose probability is \(p\), one has \(|uH|\ge h_0|x|\). A binomial lower-tail bound gives, for \(S_m=\sum_{i=1}^md_i\),
+
+\[
+\Pr(|S_m+t|\le a\mid x)
+\le
+\frac{2a}{h_0|x|\sqrt{\pi mp}}+e^{-mp/8}.
+\tag{61}
+\]
+
+To obtain the exponential term directly, exponential Markov with parameter \(\log2\) bounds the probability of fewer than \(mp/2\) good events by
+\(e^{-mp(1-\log2)/2}\le e^{-mp/8}\).
+
+Reflecting \(b_1\) and averaging gives
+
+\[
+|\mathbb E[j\mathcal O_1\mathcal C_2\mid x]|
+\le
+\mathbb E\left[
+|\mathcal O_1\mathcal C_2|
+1_{\{|1+d_2+S_{k-2}|\le|d_1|\}}
+\mid x
+\right].
+\]
+
+Apply (61), then conditional independence of the two tags. This gives \(\delta_n\); the identical one-tag argument gives \(\delta_d\).
+
+Finiteness follows from (1), \(\phi(z)\le\sqrt{\log2+|z|}\), and polynomial Gaussian moment bounds. For example, with \(L=1+e^{-1}\), \(M=2+e^{-1}\), and
+\(T=|g|(|u|+|b|)+L|bu|\),
+
+\[
+|\mathcal O|\le\tfrac12(|x|^3T+M|rbug||x|),
+\]
+
+\[
+|\mathcal C|\le\tfrac12x^2(|r|T+M|bug|),
+\]
+
+\[
+\frac{|d|}{|x|}
+\le
+|bug|\left[
+\frac{|r||x|}{2}+Mh_0+\frac M2(|r|+|x|)
+\right].
+\]
+
+These bounds also justify the differentiation used in (58). ∎
+
+Therefore
+
+\[
+\boxed{\rho_0(k)(k-1)\longrightarrow+\infty.}
+\]
+
+In this example the first finite-\(\eta\) correction is quadratic: averaging the fair binary label sign makes numerator and denominator even in \(\eta\), so \(\rho_1=0\), and (14) gives an explicit \(O(\eta^2)\) remainder.
+
+---
+
+# 8. C: frozen embedding, including a general explicit many-expert rate
+
+The wide-stream answer is already (30).
+
+For fixed \(D,P,F\), frozen \(E\) satisfies
+
+\[
+\boxed{\rho_0(k)\to0.}
+\]
+
+Here is a quantitative result that does not require estimating sign-boundary probabilities.
+
+Put \(H_1=1+e^{-1}\), \(X=\|x\|\), and define
+
+\[
+\mathcal L_f
+=\frac D2X
+\left[
+\|a\|_1+
+\|B\|_FX\{H_1\|Ux\|+\|Gx\|\}
+\right].
+\tag{62}
+\]
+
+This bounds \(\|Q\|\) when \(E\) is frozen.
+
+Let
+
+\[
+A_\kappa=\Phi^{-1}(1-\kappa/2)
+\]
+
+and define
+
+\[
+\boxed{
+d_*=
+\frac{V^{1-P}}{2\kappa}
+\mathbb E_x\left[
+\|x\|_1^2\,
+\mathbb E_{G,U}\|a\|_1^2
+\int_{A_\kappa}^{A_\kappa+1}
+\phi'(\sigma_r\|x\|z)^2\varphi(z)\,dz
+\right]>0.
+}
+\tag{63}
+\]
+
+Then, for every admissible \(k\ge2\),
+
+\[
+\boxed{
+|\rho_0(k)|
+\le
+\frac{4\sqrt2}{\kappa^2d_*}
+(\mathbb E\mathcal L_f^4)^{1/2}
+\left(\frac{PD\kappa}{k}\right)^{1/4}.
+}
+\tag{64}
+\]
+
+The bound is conservative, especially through \(V^{1-P}\). It is a rate bound, not an assertion that the true leading term is \(k^{-1/4}\).
+
+## Proof
+
+Condition on all non-\(B\) variables. The vector of all aggregate outputs is Gaussian of rank at most \(PD\). Whiten it on its covariance support.
+
+For a tagged expert, let \(\ell_e\) be its Gaussian leverage in this whitened aggregate. Then
+
+\[
+\sum_e\ell_e=\operatorname{rank}\le PD,
+\qquad
+\mathbb E(\ell_1+\ell_2)\le2PD/N.
+\]
+
+Compare the joint Gaussian law of two tags and the aggregate with the law having independent tags and the same aggregate. If \(\ell=\ell_1+\ell_2\le1/2\), the Gaussian relative entropy is at most \(\ell\); otherwise use the trivial total-variation bound \(1\). In both cases,
+
+\[
+\mathrm{TV}\le\sqrt{2\ell}.
+\]
+
+For completeness, the entropy calculation follows by diagonalizing the tag/aggregate cross-correlation block: its singular values \(s_i\) give
+\(-\frac12\sum_i\log(1-s_i^2)\le\sum_i s_i^2=\ell\).
+The inequality \(\mathrm{TV}\le\sqrt{\mathrm{KL}/2}\) follows by reducing entropy to a maximizing event and using the binary entropy inequality
+\(D(p\|q)\ge2(p-q)^2\).
+
+Averaging gives
+
+\[
+\mathbb E\,\mathrm{TV}\le2\sqrt{PD/N}.
+\]
+
+Under the auxiliary independent-tag law, the common loss gradients are fixed. The reflection \(B_e\mapsto-B_e\) makes \(Q_e\) odd, exactly as in (19). Thus the auxiliary cross expectation is zero.
+
+Couple the two laws using their common density, whose mass is \(1-\mathrm{TV}\). Cauchy–Schwarz and (62) give
+
+\[
+|\mathbb E[I_1I_2\langle Q_1,Q_2\rangle]|
+\le
+2\sqrt2(\mathbb E\mathcal L_f^4)^{1/2}
+(PD/N)^{1/4}.
+\tag{65}
+\]
+
+For the denominator, use the event that all tokens coincide. With aggregate output gradient \(g\),
+
+\[
+g^\top\dot v\le-\|g\|_1\|a\|_1,
+\qquad
+\|\dot v\|\ge\|a\|_1,
+\]
+
+because each parameter contribution is a sign-descent contribution to the same scalar function \(g^\top v\). Also
+
+\[
+|\dot s|=\phi'(r^\top x)\|x\|_1.
+\]
+
+Conditional on standardized router logit \(z\ge A_\kappa\), the expected number of other larger logits is at most \((N-1)\kappa/2\). Markov's inequality therefore gives selection probability at least \(1/2\). This proves the per-selected-member lower bound (63).
+
+Finally, use
+\(N(N-1)/(k(k-1))\le2/\kappa^2\)
+in (65), obtaining (64). ∎
+
+The proof and bound hold unchanged for a **frozen normalized stream**, using its spherical distribution for \(x\).
+
+---
+
+# 9. D: exact normalization of a trainable Gaussian embedding
+
+Here normalization is part of the forward graph and is recomputed after the update:
+
+\[
+x=\sqrt D\,e/\|e\|.
+\]
+
+Write a used raw embedding column as
+
+\[
+e=rn,\qquad \|n\|=1.
+\]
+
+Equation (6) gives
+
+\[
+H_E
+=-\operatorname{sign}\left[
+(I-nn^\top)\sum_{p:t_p=t}b_p
+\right].
+\tag{66}
+\]
+
+The factor \(\sqrt D/r\) cancels from the sign. Hence **all update signs are independent of all raw embedding radii**, conditional on directions and the other initialization variables.
+
+This is why the radial calculation below is exact even with token collisions.
+
+## 9.1 Exact radial representation
+
+By position exchangeability, work with one position and stack its selected \(X_e\)'s in \(\mathbb R^{kD}\). Define
+
+\[
+Q_d=I,\qquad
+Q_n=\frac{\mathbf1\mathbf1^\top-I_k}{k-1}\otimes I_D.
+\]
+
+Both have operator norm at most \(1\), and
+
+\[
+\rho(\eta)=
+\frac{\mathbb E\langle X,Q_nX\rangle}
+{\mathbb E\langle X,Q_dX\rangle}.
+\tag{67}
+\]
+
+Let \(h=H_E\), \(x_0=\sqrt D\,n\), and
+
+\[
+x_u=\sqrt D\,\frac{un+h}{\|un+h\|}.
+\]
+
+For a free input \(x\), define the exactly updated maps \(w_e(\eta,x)\), \(v_e(\eta,x)\), and stack
+
+\[
+\mathcal F_e(\eta,x)
+=[w_e(\eta,x)-w_e(0,x_0)]
+[v_e(\eta,x)-v_e(0,x_0)].
+\]
+
+Put
+
+\[
+K(u)=\mathcal F(0,x_u),\qquad
+L(u)=\partial_\eta\mathcal F(0,x_u).
+\]
+
+With \(\sigma=\sigma_E\),
+
+\[
+c_D=\frac1{2^{D/2-1}\sigma^D\Gamma(D/2)}.
+\]
+
+Changing variables \(r=\eta u\) gives the exact identity
+
+\[
+\boxed{
+I_Q(\eta):=\mathbb E\langle X,QX\rangle
+=
+c_D\eta^D\,
+\mathbb E_*
+\int_0^\infty
+u^{D-1}e^{-\eta^2u^2/(2\sigma^2)}
+\langle\mathcal F(\eta,x_u),Q\mathcal F(\eta,x_u)\rangle\,du.
+}
+\tag{68}
+\]
+
+The expectation \(\mathbb E_*\) excludes only this one radius.
+
+## 9.2 Local coefficients and the source of the singularity
+
+Let
+
+\[
+a=n^\top h,\quad b=\|h\|^2,
+\]
+
+\[
+t=\sqrt D(h-an),
+\qquad
+j=\sqrt D\left[\frac{3a^2-b}{2}n-ah\right].
+\]
+
+All derivatives in the next display are at \((0,x_0)\):
+
+\[
+A_0=\tfrac12\mathcal F_{\eta\eta},\quad
+A_1=\mathcal F_{\eta x}[t],\quad
+A_2=\tfrac12\mathcal F_{xx}[t,t],
+\]
+
+\[
+T_0=\tfrac16\mathcal F_{\eta\eta\eta},\quad
+T_1=\tfrac12\mathcal F_{\eta\eta x}[t],
+\]
+
+\[
+T_2=\tfrac12\mathcal F_{\eta xx}[t,t]+\mathcal F_{\eta x}[j],
+\]
+
+\[
+T_3=\tfrac16\mathcal F_{xxx}[t,t,t]+\mathcal F_{xx}[t,j].
+\tag{69}
+\]
+
+For fixed \(r>0\),
+
+\[
+X=\eta^2A(r)+\eta^3T(r)+O_r(\eta^4),
+\]
+
+where, exactly,
+
+\[
+A(r)=A_0+A_1/r+A_2/r^2,
+\qquad
+T(r)=T_0+T_1/r+T_2/r^2+T_3/r^3.
+\tag{70}
+\]
+
+In particular,
+
+\[
+(A_2)_e
+=\phi'(z_e)(r_e^\top t)J_et.
+\tag{71}
+\]
+
+There is positive probability that \(A_2\ne0\): choose a nonzero tangent readout gradient, a router with nonzero tangent component, and an expert with nonzero input derivative in that direction. These conditions, together with strict routing inequalities, hold on an open set of Gaussian parameters.
+
+Since the radial density is \(c_Dr^{D-1}e^{-r^2/(2\sigma^2)}\),
+
+\[
+\boxed{\mathbb E\|A(r)\|^2=\infty,\qquad D=2,3,4.}
+\tag{72}
+\]
+
+Indeed, on \(A_2\ne0\), \(\|A(r)\|^2\ge\|A_2\|^2/(4r^4)\) for sufficiently small \(r\).
+
+For \(D=1\), normalization is \(x=\operatorname{sign}(e)\), its derivative is zero almost surely, and \(H_E=0\) exactly.
+
+## 9.3 The correct leading terms and first corrections
+
+Write \(q_Q(z)=\langle z,Qz\rangle\).
+
+### Dimension \(2\)
+
+Define
+
+\[
+J_Q=\mathbb E_*\int_0^\infty u\,q_Q(K(u))\,du,
+\]
+
+\[
+B_Q=2\mathbb E_*\int_0^\infty
+u\,\langle K(u),QL(u)\rangle\,du.
+\]
+
+Then
+
+\[
+\boxed{
+\frac{I_Q(\eta)}{c_2\eta^2}
+=J_Q+\eta B_Q+O(\eta^2\log(1/\eta)).
+}
+\tag{73}
+\]
+
+Therefore
+
+\[
+\boxed{
+\rho_0=\frac{J_n}{J_d},\qquad
+\rho(\eta)=\rho_0+
+\eta\frac{B_n-\rho_0B_d}{J_d}
++O(\eta^2\log(1/\eta)).
+}
+\tag{74}
+\]
+
+### Dimension \(3\)
+
+Define
+
+\[
+J_Q=\mathbb E_*\int_0^\infty u^2q_Q(K(u))\,du,
+\qquad
+\ell_Q=2\mathbb E_*\langle A_2,QA_1\rangle.
+\]
+
+Then
+
+\[
+\boxed{
+\frac{I_Q(\eta)}{c_3\eta^3}
+=J_Q+\eta\log(1/\eta)\ell_Q+O(\eta),
+}
+\tag{75}
+\]
+
+and the first correlation correction is
+
+\[
+\boxed{
+\eta\log(1/\eta)\,
+\frac{\ell_n-\rho_0\ell_d}{J_d},
+\qquad
+\rho_0=J_n/J_d.
+}
+\tag{76}
+\]
+
+### Dimension \(4\)
+
+Let \(a_Q=\mathbb E_*q_Q(A_2)\), and define the convergent finite-part integral
+
+\[
+J_Q^{\rm ren}
+=
+\mathbb E_*\left[
+\int_0^1u^3q_Q(K(u))\,du+
+\int_1^\infty
+\left(u^3q_Q(K(u))-\frac{q_Q(A_2)}u\right)du
+\right].
+\]
+
+Put \(b_\sigma=\sigma\sqrt{\pi/2}\) and
+
+\[
+\begin{aligned}
+B_Q={}&J_Q^{\rm ren}
++\frac{\log(2\sigma^2)-\gamma}{2}a_Q\\
+&+2b_\sigma\mathbb E_*\langle A_2,QA_1\rangle\\
+&+\sigma^2\mathbb E_*
+[q_Q(A_1)+2\langle A_2,QA_0\rangle]\\
+&+2\sigma^2b_\sigma\mathbb E_*\langle A_1,QA_0\rangle
++2\sigma^4\mathbb E_*q_Q(A_0).
+\end{aligned}
+\tag{77}
+\]
+
+Then
+
+\[
+\boxed{
+\frac{I_Q(\eta)}{c_4\eta^4}
+=a_Q\log(1/\eta)+B_Q+O(\eta\log(1/\eta)),
+}
+\tag{78}
+\]
+
+so
+
+\[
+\boxed{
+\rho(\eta)=\frac{a_n}{a_d}
++\frac{B_n-(a_n/a_d)B_d}
+{a_d\log(1/\eta)}
++O(\log(1/\eta)^{-2}).
+}
+\tag{79}
+\]
+
+### Dimensions \(D\ge5\)
+
+For \(q<D\),
+
+\[
+m_q:=\mathbb Er^{-q}
+=\sigma^{-q}2^{-q/2}
+\frac{\Gamma((D-q)/2)}{\Gamma(D/2)}.
+\tag{80}
+\]
+
+Define
+
+\[
+\mu_Q=\sum_{i,j=0}^2m_{i+j}
+\,\mathbb E_*\langle A_i,QA_j\rangle.
+\]
+
+For \(D\ge6\), also define
+
+\[
+\nu_Q=
+2\sum_{i=0}^2\sum_{j=0}^3m_{i+j}
+\,\mathbb E_*\langle A_i,QT_j\rangle.
+\]
+
+Then:
+
+| Dimension | Expansion of \(I_Q/\eta^4\) |
+|---|---|
+| \(D=5\) | \(\mu_Q+\eta\log(1/\eta)\lambda_Q+O(\eta)\), where \(\lambda_Q=2c_5\mathbb E_*\langle A_2,QT_3\rangle\) |
+| \(D=6\) | \(\mu_Q+\eta\nu_Q+O(\eta^2\log(1/\eta))\) |
+| \(D\ge7\) | \(\mu_Q+\eta\nu_Q+O(\eta^2)\) |
+
+The corresponding correlation coefficient is \(\rho_0=\mu_n/\mu_d\); subtract \(\rho_0\) times the denominator correction and divide by \(\mu_d\), as in (12).
+
+A symmetry can cancel a displayed coefficient. For example, \(P=1,V=2\) cancels the \(D=5\) logarithmic coefficient because \(A_2\) is even and \(T_3\) odd under reversal of all update directions.
+
+## 9.4 Explicit bounds and proof of the normalization error orders
+
+To specify the remainders without unnamed constants, take all following suprema over \(\|x\|\le\sqrt D\), and where appropriate \(0\le\eta\le1\):
+
+\[
+H_2=\sup\|D_x^2\mathcal F(0,x)\|,
+\quad H_3=\sup\|D_x^3\mathcal F(0,x)\|,
+\]
+
+\[
+J_1=\sup\|D_x\partial_\eta\mathcal F(0,x)\|,
+\quad J_2=\sup\|D_x^2\partial_\eta\mathcal F(0,x)\|,
+\]
+
+\[
+C=\tfrac12\sup\|\partial_\eta^2\mathcal F\|,
+\quad C_x=D\sup\|D_x\partial_\eta^2\mathcal F\|,
+\quad C_\eta=\tfrac16\sup\|\partial_\eta^3\mathcal F\|.
+\]
+
+Let
+
+\[
+\mathcal K=1+H_2+H_3+J_1+J_2+C+C_x+C_\eta,
+\]
+
+\[
+\boxed{
+\mathfrak C_D=
+10^9(1+D+\sigma+\sigma^{-1})^{20}
+\,\mathbb E_*\mathcal K^2.
+}
+\tag{81}
+\]
+
+For \(0<\eta\le(2\sqrt D)^{-1}\), the absolute remainders in (73), (75), and (78), in their displayed normalized units, are respectively bounded by
+
+\[
+\boxed{
+\mathfrak C_2\eta^2(1+\log(1/\eta)),\quad
+\mathfrak C_3\eta,\quad
+\mathfrak C_4\eta(1+\log(1/\eta)).
+}
+\tag{82}
+\]
+
+These constants are intentionally loose. Their finiteness follows from (1) and the additional bounds
+\(|\phi^{(4)}|\le87/16\), \(|\psi^{(4)}|\le39\).
+
+Here are the estimates proving (82). With \(h_0(u)=\min(1,u^{-1})\), set
+
+\[
+\mathcal A=2D^2H_2,\quad \mathcal B=2DJ_1,
+\]
+
+\[
+\mathcal A_3=18D^{5/2}H_2+\tfrac43D^3H_3,\quad
+\mathcal B_2=12D^{3/2}J_1+2D^2J_2.
+\]
+
+The normalization inequality gives
+
+\[
+\|x_u-x_0\|\le2D h_0(u).
+\]
+
+Taylor's theorem therefore gives
+
+\[
+\|K(u)\|\le\mathcal A h_0(u)^2,\qquad
+\|L(u)\|\le\mathcal B h_0(u),
+\]
+
+\[
+\|\mathcal F(\eta,x_u)-K(u)-\eta L(u)\|\le C\eta^2.
+\tag{83}
+\]
+
+For \(u\ge2\sqrt D\), differentiating the normalizer twice gives
+
+\[
+\|x_u-x_0-t/u\|\le12D^{3/2}/u^2,
+\]
+
+hence
+
+\[
+\|K(u)-A_2/u^2\|\le\mathcal A_3/u^3,
+\qquad
+\|L(u)-A_1/u\|\le\mathcal B_2/u^2.
+\tag{84}
+\]
+
+If \(\mathcal F=K+\eta L+\eta^2M_\eta\), then
+
+\[
+\|M_\eta\|\le C,\qquad
+\|M_\eta-A_0\|\le C_xh_0(u)+C_\eta\eta.
+\tag{85}
+\]
+
+Substitute (83)–(85) into the six terms in the quadratic expansion of
+\(K+\eta L+\eta^2M_\eta\). The required radial integrals are elementary. In particular,
+
+\[
+\int_1^\infty\frac{e^{-\eta^2u^2/(2\sigma^2)}}u\,du
+=
+\log(1/\eta)
++\frac{\log(2\sigma^2)-\gamma}{2}
++\varepsilon_\eta,
+\quad
+|\varepsilon_\eta|\le\frac{\eta^2}{4\sigma^2}.
+\]
+
+The other tails are powers \(u^{-2},u^{-3},u^{-4}\), or Gaussian moments. Each envelope in (83)–(85) is at most
+\(20(1+D+\sigma+\sigma^{-1})^3\mathcal K\).
+Bounding these six quadratic terms gives (82), with the stated \(10^9\) coefficient. Their surviving constant and logarithmic terms are exactly (73)–(78).
+
+For \(D\ge5\), a compact explicit remainder bound is available without expanding a long list of constants. Let
+
+\[
+K_j=\sup_{0\le\eta\le1,\ \|x\|\le\sqrt D}
+\|D^j_{(\eta,x)}\mathcal F(\eta,x)\|,
+\qquad j=2,3,4,
+\]
+
+and \(U=2\sqrt D\). Define
+
+\[
+a_1=1+2D/r,\quad
+a_2=24D^{3/2}/r^2,\quad
+a_3=288D^2/r^3,\quad
+a_4=4800D^{5/2}/r^4,
+\]
+
+\[
+\bar A=\tfrac12K_2a_1^2,\qquad
+\bar T=(K_3a_1^3+3K_2a_1a_2)/6,
+\]
+
+\[
+\bar R=
+\frac{
+K_4a_1^4+6K_3a_1^2a_2+
+K_2(3a_2^2+4a_1a_3+(r/U)a_1a_4)
+}{24},
+\]
+
+\[
+H(r)=\bar T^2+2\bar A\bar R
++2(r/U)\bar T\bar R+(r/U)^2\bar R^2.
+\tag{86}
+\]
+
+On \(r\ge U\eta\), the raw updated embedding stays at distance at least \(r/2\) from zero. Four differentiations of the normalizer and Taylor's theorem yield
+
+\[
+\left|
+\eta^{-4}q_Q(X)-q_Q(A(r))-2\eta\langle A(r),QT(r)\rangle
+\right|
+\le\eta^2H(r).
+\tag{87}
+\]
+
+The function \(H(r)\) is an explicit Laurent polynomial with smallest power \(r^{-6}\). Thus its truncated radial integral is \(O(\eta^{-1})\) at \(D=5\), \(O(\log(1/\eta))\) at \(D=6\), and finite at \(D\ge7\).
+
+To bound the omitted small-radius interval explicitly, put
+
+\[
+Z_*=\tfrac12K_2(1+2\sqrt D)^2,\quad
+A_*=\tfrac12K_2(U+2D)^2,
+\]
+
+\[
+T_*=
+\frac{K_3(U+2D)^3+72K_2(U+2D)D^{3/2}}6.
+\]
+
+For \(D\ge6\), the error after subtracting \(\mu_Q+\eta\nu_Q\) is bounded by
+
+\[
+\boxed{
+\begin{aligned}
+r_D(\eta)={}&
+\eta^2\mathbb E_*\int_{U\eta}^\infty H(r)f_D(r)\,dr\\
+&+c_D\eta^{D-4}\mathbb E_*
+\left[
+\frac{Z_*^2U^D}{D}
++\frac{A_*^2U^{D-4}}{D-4}
++\frac{2A_*T_*U^{D-5}}{D-5}
+\right].
+\end{aligned}
+}
+\tag{88}
+\]
+
+This proves the stated \(D=6\) and \(D\ge7\) orders with a fully specified bound.
+
+At \(D=5\), subtract the \(r^{-5}\) term
+\(d_Q=2\langle A_2,QT_3\rangle\)
+from \(2\langle A(r),QT(r)\rangle\). Its remaining radial integral is finite. An explicit bound for the remainder after \(\mu_Q+\eta\log(1/\eta)\lambda_Q\) is
+
+\[
+\begin{aligned}
+r_5(\eta)={}&
+\eta^2\mathbb E_*\int_{U\eta}^\infty H(r)f_5(r)\,dr\\
+&+c_5\eta\,\mathbb E_*\left[Z_*^2U^5/5+A_*^2U\right]\\
+&+\eta\,\mathbb E\left|
+2\langle A(r),QT(r)\rangle-d_Q/r^5
+\right|\\
+&+c_5\eta\,\mathbb E_*|d_Q|
+\left[\log U+\frac1{4\sigma^2}+\sigma^2\right].
+\end{aligned}
+\tag{89}
+\]
+
+Its order is \(O(\eta)\), as asserted.
+
+Finally, all ratio errors above follow from the exact elementary identity
+
+\[
+\rho-\rho_0-\Delta
+=
+\frac{R_n-\rho_0R_d-\Delta(b_d+R_d)}
+{J_d+b_d+R_d},
+\]
+
+where \(I_Q/s=J_Q+b_Q+R_Q\),
+\(\rho_0=J_n/J_d\), and
+\(\Delta=(b_n-\rho_0b_d)/J_d\).
+If \(|R_Q|\le r\) and \(|b_d|+r\le J_d/2\), then
+
+\[
+\boxed{
+|\rho-\rho_0-\Delta|
+\le\frac2{J_d}\left[2r+|\Delta|(|b_d|+r)\right].
+}
+\tag{90}
+\]
+
+Equations (82), (88), (89), and (90) specify all the normalization remainder constants.
+
+## 9.5 Many experts with normalized \(D=2,3,4\)
+
+For \(D=2,3\), the leading angular product is
+
+\[
+K_e(u)
+=[\phi(r_e^\top x_u)-\phi(r_e^\top x_0)]
+B_e[a_e(x_u)-a_e(x_0)].
+\tag{91}
+\]
+
+Conditional on the aggregate outputs and Jacobians, the embedding sign is fixed. Under the auxiliary law used in Section 8, with tagged \(B\)'s independent of this aggregate, (91) is odd in \(B_e\). The same is true of the \(D=4\) coefficient (71).
+
+Consequently, the leverage argument proves
+
+\[
+\boxed{\rho_0(k)\to0,\qquad D=2,3,4,}
+\tag{92}
+\]
+
+with an explicit quarter-power bound as follows.
+
+Put \(M=2+e^{-1}\) and
+
+\[
+C_e=2MD^{3/2}\|r_e\|\|B_e\|_F\|G_e\|_F\|U_e\|_F.
+\]
+
+Then
+
+\[
+\|K_e(u)\|
+\le C_e\min(1,D/u^2),
+\]
+
+and
+
+\[
+I_D:=\int_0^\infty
+u^{D-1}\min(1,D/u^2)^2\,du
+=\frac{4D^{D/2-1}}{4-D}.
+\tag{93}
+\]
+
+For a unit vector \(n\), define the finite set
+
+\[
+\mathcal S(n)=
+\{h\in\{-1,0,1\}^D:\|(I-nn^\top)h\|\ge1\}.
+\]
+
+The actual embedding sign belongs to this set almost surely: for a nonzero tangent gradient \(t\),
+
+\[
+t^\top(I-nn^\top)\operatorname{sign}t=\|t\|_1
+\]
+
+implies the claimed lower bound by Cauchy–Schwarz.
+
+Let \(K_h(u)\) mean (91) with that fixed \(h\), and \(Z=r^\top n/\sigma_r\). Define the positive, finite Gaussian/angular integral
+
+\[
+d_D^{\rm ang}
+=
+\frac{V^{1-P}}{2\kappa}
+\mathbb E\left[
+1_{\{Z\in[A_\kappa,A_\kappa+1]\}}
+\int_{2\sqrt D}^{3\sqrt D}
+u^{D-1}\min_{h\in\mathcal S(n)}
+\|K_h(u)\|^2\,du
+\right].
+\tag{94}
+\]
+
+It is positive because the finite set of normalized input changes is nonzero, and each score/output difference is nonzero almost surely.
+
+The proof of (64), now with aggregate rank at most \(PD(D+1)\), gives
+
+\[
+\boxed{
+|\rho_0(k)|
+\le
+\frac{4\sqrt2\,I_D}{\kappa^2d_D^{\rm ang}}
+(\mathbb EC_e^4)^{1/2}
+\left(\frac{PD(D+1)\kappa}{k}\right)^{1/4},
+\quad D=2,3.
+}
+\tag{95}
+\]
+
+For \(D=4\), replace \(K_h(u)\) in (94) by the tangent coefficient
+\(\phi'(r^\top x)(r^\top t_h)J_vt_h\), remove the radial integral, and replace \(C_e\) by
+
+\[
+C_e^{\rm tan}
+=\tfrac12MD^{5/2}
+\|r_e\|\|B_e\|_F\|G_e\|_F\|U_e\|_F.
+\]
+
+The same bound (95), without \(I_D\), follows.
+
+These are bounds for the correct small-\(\eta\) coefficients—angular for \(D=2,3\), logarithmic for \(D=4\)—rather than for the divergent ordinary derivative quotient.
+
+---
+
+# 10. B3 and the effective member count
+
+Write \(C=F_0k_0\). The condition
+
+\[
+F=C/k\ge1
+\]
+
+implies
+
+\[
+k\le C.
+\]
+
+Since widths are integers, only finitely many \(k\)'s are admissible. There is no \(k\to\infty\) limit in this family unless one also specifies how \(C\to\infty\). Different joint limits need not share a leading law.
+
+For every finite model, the exact identity
+
+\[
+\boxed{
+1+(k-1)\rho
+=
+\frac{
+\mathbb E\sum_p\left\|\sum_{e\in S_p}X_{pe}\right\|^2
+}{
+\mathbb E\sum_p\sum_{e\in S_p}\|X_{pe}\|^2
+}
+}
+\tag{96}
+\]
+
+gives
+
+\[
+0\le1+(k-1)\rho\le k,
+\qquad
+-\frac1{k-1}\le\rho\le1.
+\tag{97}
+\]
+
+Your fine-grained family has \(Fk=64\), so it stops at \(k=64\). It cannot exhibit divergence within that fixed family. The divergence in Section 7 uses fixed \(F\) and unbounded \(k\).
+
+For finite admissible \(k\), the exact formulas (11)–(15), or (68) in the low-dimensional normalized case, define its law without assuming an unsupported power of \(k\).
+
+---
+
+# 11. What this says about the sanity table
+
+The derivation gives several concrete reasons that a single fitted \(\rho=c/D\), with \(c\approx1/16\), should fail.
+
+**The wide coefficient is not constant across your columns.** Equation (30) depends on \(k,F,N,P,V,\kappa\). Your table changes \(k\) and \(F\) simultaneously.
+
+**The displayed widths are not in the fixed-\(V\) wide-stream limit.** Here \(V=64\), while \(D\le32\). The exact decomposition (15) has \(r_W=D\) throughout these rows, so its independent residual dimension \(D-r_W\) is zero. The proof of the \(1/D\) law relies on the eventual \(D-V\) residual directions. Its explicit Gram error \(V(V+1)/D\) is also large at these widths.
+
+**The small-step and wide-stream limits are not uniform in each other.** Sign updates of router and input weights can change their preactivations at order \(\eta D\). Thus \(\eta=0.1\) is not automatically a small perturbation merely because it is numerically less than one.
+
+**Literal normalized \(D=2\) has the rare-radius limit (74).** It is not governed by the ordinary derivative quotient. With \(\sigma_E=1\),
+
+\[
+\Pr(\|E[:,t]\|\le\sqrt2\,\eta)
+=1-e^{-\eta^2}\le\eta^2.
+\]
+
+Across all \(64\) columns in eight seeds, the probability of even one such column is at most
+
+\[
+512\eta^2.
+\]
+
+At \(\eta=10^{-3}\), this is \(5.12\times10^{-4}\). These characteristic small-radius events can therefore be absent from a small simulation while remaining relevant to the population expectation.
+
+**The estimator matters.** If “means over seeds” means averaging each seed's ratio, that estimates
+
+\[
+\mathbb E\!\left[\frac{\text{cross sum}}{(k-1)\,\text{diagonal sum}}\right],
+\]
+
+whereas the question defines the ratio of the two expectations. Those are different quantities.
+
+An RMS-normalization epsilon, a fixed-radius embedding initialization, or normalization performed only once at initialization would also change the low-dimensional conclusion. They are not part of the literal normalization specified here.
+
+The formulas above determine the population quantities without fitting to the table. I have not numerically evaluated those integrals for the table's nine configurations, so I am not claiming a numerical match to its individual entries. What is proved is that the model does **not** imply a universal \(c/D\) fit across them, that freezing the embedding removes the many-expert conditional mean, and that the \(D=2\) normalized expectation requires a different small-step calculation from the \(D=8,32\) cases.

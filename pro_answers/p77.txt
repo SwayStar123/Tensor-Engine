@@ -1,0 +1,1412 @@
+**The universal theorem you ask for is false under the stated hypotheses.** There are admissible networks for which \(\mathbb E[a_h]=+\infty\) at every finite width, others for which \(b_h\) does not exist, and smooth examples for which \(\mathbb E[b_h]\) is undefined because its positive and negative parts both have infinite expectation.
+
+There is nevertheless a substantial exact replacement: a second-order directional engine for all your primitives, precise conditions for taking its width limit, explicit attention/delta scaling results, and complete readout theorems—including the distinction between an exactly zero readout and a vanishing Gaussian readout under sign descent.
+
+I wrote the full statements, named lemmas, proofs, constants, and formalisation boundaries in a **28-page proof note**, with editable source:
+
+- :chatgpt-content-reference{index="2"}[initialization_gain_curvature.pdf](sandbox:/workspace/scratch/84cbb830ba9a/output/pdf/initialization_gain_curvature.pdf)
+- :chatgpt-content-reference{index="3"}[initialization_gain_curvature.tex](sandbox:/workspace/scratch/84cbb830ba9a/output/pdf/initialization_gain_curvature.tex)
+
+The proofs are mathematical proofs, **not yet Lean-checked**. Below are the main results and the essential derivations. All results below are labelled **proved**, with conditional results explicitly identified. No numerical experiment is used.
+
+## 1. What fails in the original statement
+
+| Target | Status |
+|---|---|
+| Finite expected gain and curvature throughout the stated class | **Proved false.** The activation and exact-L2 hypotheses permit divergent or nonexistent derivatives. |
+| A recursion retaining only forward/backward covariance matrices for sign descent | **Proved false.** Nonlinear endpoint distributions carry information that covariance discards. |
+| All forward and backward variables have a joint Gaussian limit | **Proved false.** Gaussian innovations generate nonlinear, generally non-Gaussian coordinate laws. |
+| Exact per-primitive rules for gain and curvature | **Proved**, using forward values, adjoints, and two directional derivatives. |
+| A general quantitative transformer width theorem | **Proved conditional replacement**, requiring a quantitative joint-jet convergence certificate. The original assumptions cannot imply it. |
+| Universal cancellation in the cross-architecture ratio | **Proved false.** A matched-\(W_o\) example has \(\kappa_A/\kappa_D\sim \varepsilon d/(3\beta^2)\). |
+| Multi-step generalisation | **Proved** for sufficiently differentiable update maps; **proved false in general for sign**, even with an analytic network. |
+
+### 1.1 **Proved: bounded smooth activations can give infinite expected gain**
+
+Consider a one-token, binary-class residual MLP and a deterministic target. Select one row of \(W_{\mathrm{up}}\). Conditional on the other weights, its binary logit difference has the form
+
+\[
+D=A+C\phi(G),\qquad G\sim N(0,q),\quad q>0,\quad C\ne0,
+\]
+
+and its row gradient is
+
+\[
+g=C\,\sigma(A+C\phi(G))\,\phi'(G)\,z.
+\]
+
+This construction uses the stipulated Gaussian hidden weights and Gaussian readout variance \(n^{-2}\).
+
+Choose the allowed activation
+
+\[
+\boxed{\phi(x)=\sin(e^{x^4}).}
+\]
+
+It is bounded and \(C^\infty\), but
+
+\[
+\mathbb E|\phi'(G)|=\infty.
+\]
+
+**Proof.** On \(x>0\), substitute \(t=e^{x^4}\):
+
+\[
+\int_0^\infty |\phi'(x)|e^{-x^2/(2q)}\,dx
+=
+\int_1^\infty |\cos t|\,
+e^{-\sqrt{\log t}/(2q)}\,dt.
+\]
+
+For sufficiently large \(t\), the exponential factor is at least \(t^{-1/2}\). Integrating over intervals on which \(|\cos t|\ge1/2\) gives a divergent series proportional to \(\sum_m m^{-1/2}\).
+
+Because \(|\phi|\le1\),
+
+\[
+\sigma(A+C\phi(G))\ge \sigma(A-|C|)>0.
+\]
+
+Thus nonzero gradient coordinates have infinite absolute first moment. Since training and population losses coincide for this point-mass data law,
+
+\[
+a_{\rm SGD}=\eta\|g\|^2,\qquad
+a_{\rm sign}=\eta\|g\|_1,
+\]
+
+and
+
+\[
+a_{\rm Adam}
+=\eta\sum_i\frac{g_i^2}{|g_i|+\epsilon_A}.
+\]
+
+All three expectations are infinite; for Adam use
+
+\[
+\frac{x^2}{|x|+\epsilon_A}\ge |x|-\epsilon_A.
+\]
+
+This holds at **every finite width**. No positive finite width normalisation repairs it. Selecting the entire up matrix also gives infinite gain because its nonnegative gain includes this row. \(\square\)
+
+### 1.2 **Proved: controlling \(\phi'\) still does not suffice for curvature**
+
+There are two distinct failures.
+
+First, define the continuous nowhere-differentiable Takagi function
+
+\[
+\tau(x)=\sum_{k=0}^\infty 2^{-k}
+\operatorname{dist}(2^kx,\mathbb Z),
+\]
+
+and let
+
+\[
+\phi(x)=\int_0^x(2+\tau(t))\,dt.
+\]
+
+Then
+
+\[
+\phi\in C^1,\qquad 2\le\phi'\le3,\qquad |\phi(x)|\le3|x|.
+\]
+
+In the preceding one-row construction, the first-step loss has an integrable first derivative but **no classical second derivative almost surely**. Along the frozen step, \(G(c)=G+vc\), \(v\ne0\), and
+
+\[
+L'(c)=Cv\,\sigma(A+C\phi(G+vc))[2+\tau(G+vc)].
+\]
+
+If \(L''(0)\) existed, division by the nonzero \(C^1\) prefactor would make \(\tau\) differentiable at \(G\), a contradiction. The note includes the elementary dyadic-secant proof that \(\tau\) has no finite derivative.
+
+Second, even \(C^\infty\) regularity does not guarantee integrable curvature. Set
+
+\[
+\phi(x)=\int_0^x[2+\sin(e^{t^4})]\,dt.
+\]
+
+Now \(1\le\phi'\le3\), but
+
+\[
+\phi''(x)=4x^3e^{x^4}\cos(e^{x^4}).
+\]
+
+The first-order gain is integrable. The network-curvature term contains \(\phi''(G)\) multiplied by a coefficient whose absolute value decays at most exponentially in \(|G|\). The same substitution as above shows that positive and negative cosine periods both have divergent integrals:
+
+\[
+\boxed{\mathbb E[b_h^+]=\mathbb E[b_h^-]=\infty.}
+\]
+
+Thus \(\mathbb E[b_h]\) is **undefined**, rather than merely large.
+
+### 1.3 **Proved: exact query/key L2 normalisation creates another obstruction**
+
+For \(G\sim N(0,\sigma^2I_d)\),
+
+\[
+\boxed{
+\mathbb E\|G\|^{-p}
+=
+\sigma^{-p}2^{-p/2}
+\frac{\Gamma((d-p)/2)}{\Gamma(d/2)}
+\quad\text{if }d>p,
+}
+\]
+
+and the expectation diverges when \(d\le p\).
+
+**Proof.** Integrate \(r^{-p}\) against the chi radial density, proportional to \(r^{d-1}e^{-r^2/(2\sigma^2)}\). Integrability at zero requires \(d-p>0\); the gamma formula follows by substitution. \(\square\)
+
+For a nonconstant smooth angular logit \(f(G)=h(G/\|G\|)\),
+
+\[
+\nabla_G f=\frac{A(U)}{\|G\|},\qquad U=G/\|G\|.
+\]
+
+With deterministic training/held data,
+
+\[
+a_{\rm SGD}
+=\eta\,\ell'(h)^2\frac{\|A(U)\|^2}{\|G\|^2},
+\]
+
+\[
+b_{\rm GN,SGD}
+=\eta^2\ell''(h)\ell'(h)^2
+\frac{\|A(U)\|^4}{\|G\|^4}.
+\]
+
+Consequently:
+
+| Quantity | Divergence in a nonconstant angular example |
+|---|---|
+| SGD gain | \(d=2\) |
+| SGD Gauss–Newton curvature | \(2\le d\le4\) |
+| Sign Gauss–Newton curvature | \(d=2\) |
+
+Such angular logits occur in the delta first row itself. A later RMSNorm with positive epsilon does **not** regularise the earlier raw query radius.
+
+These results alone disprove the requested universal finite-expectation theorem, even with otherwise smooth primitives.
+
+---
+
+## 2. The exact identity the engine should implement
+
+### **Proved: frozen-direction loss decomposition**
+
+Let
+
+\[
+d_h=\eta_h u_h,\qquad
+v(x)=D_hf_{\theta_0}(x)[d_h],\qquad
+w(x)=D_h^2f_{\theta_0}(x)[d_h,d_h].
+\]
+
+The actual logit path is
+
+\[
+f_{\theta_0-cd_h}(x)
+=f_0(x)-cv(x)+\frac{c^2}{2}w(x)+o(c^2).
+\]
+
+Write
+
+\[
+r(f,Y)=\operatorname{softmax}(f)-e_Y,
+\]
+
+\[
+H(f)=\operatorname{diag}(p)-pp^\top.
+\]
+
+Then
+
+\[
+\boxed{
+a_h=\mathbb E_{\rm held}[r(f_0,Y)^\top v],
+}
+\]
+
+\[
+\boxed{
+b_h=
+\underbrace{\mathbb E_{\rm held}[v^\top H(f_0)v]}_{b_{\rm GN}}
++
+\underbrace{\mathbb E_{\rm held}[r(f_0,Y)^\top w]}_{b_{\rm NC}}.
+}
+\]
+
+A sufficient hypothesis for differentiating the expected loss is finite initial expected loss, an almost-sure \(C^2\) logit path on a fixed neighbourhood, and
+
+\[
+\mathbb E\sup_{|c|\le c_0}
+\bigl(\|f'(c)\|^2+\|f''(c)\|\bigr)<\infty.
+\]
+
+**Proof.** Cross-entropy satisfies
+
+\[
+\|r\|\le\sqrt2,\qquad \|H\|_{\rm op}\le\frac12.
+\]
+
+Therefore
+
+\[
+|\ell'|\le\sqrt2\|f'\|,\qquad
+|\ell''|\le\frac12\|f'\|^2+\sqrt2\|f''\|.
+\]
+
+Apply the chain rule and dominated differentiation. \(\square\)
+
+**The optimiser direction must remain frozen.** Differentiating the training gradient again while constructing \(w\) computes a different quantity.
+
+### **Proved: useful population identities for SGD**
+
+Let \(F\) be population loss, \(G=\nabla_hF(\theta_0)\), \(J=\nabla_h^2F(\theta_0)\), and let the per-example gradient covariance be \(C\). For a batch of \(B\) independent examples,
+
+\[
+\boxed{\mathbb E[a_h\mid\theta_0]=\eta_h\|G\|^2,}
+\]
+
+\[
+\boxed{
+\mathbb E[b_h\mid\theta_0]
+=\eta_h^2\left(G^\top JG+\frac1B\operatorname{tr}(JC)\right).
+}
+\]
+
+These follow from \(a=\eta G^\top g_{\rm train}\), \(b=\eta^2g_{\rm train}^\top Jg_{\rm train}\), and the batch covariance identity. For sequence losses, \(B\) counts independent sequences; token correlations remain inside \(C\).
+
+For sign descent, expected gain need not be nonnegative. For example, scalar logistic-regression gradients \(2\) with probability \(2/5\) and \(-1\) with probability \(3/5\) have positive mean \(1/5\) but negative mean sign \(-1/5\), giving expected gain \(-\eta/25\).
+
+Also, \(b_h\) need not be positive. Hence
+
+\[
+c^*=\frac{\mathbb E a_h}{\mathbb E b_h}
+\]
+
+is a positive quadratic minimiser only when both numerator and denominator are positive.
+
+---
+
+## 3. The exact layer-by-layer derivative recursion
+
+The correct state contains the joint coordinate law of forward variables, adjoints, first jets, and second jets. In particular, retain all mixed blocks
+
+\[
+M_{ab}^{ij}=\mathbb E[X_a^{(i)}X_b^{(j)}],
+\qquad i,j\in\{0,1,2\},
+\]
+
+and mixed moments with adjoints.
+
+These variables are generally **functions of Gaussian innovations**, not jointly Gaussian themselves. Tensor Programs explicitly retain nonlinear coordinate laws and corrections for transpose reuse; treating a reused transpose as fresh can give the wrong answer. [arxiv.org](https://arxiv.org/abs/2006.14548?utm_source=chatgpt.com)
+
+### 3.1 **Proved: primitive jet algebra**
+
+Use actual derivatives \(x^{(j)}=d^jx/dc^j|_0\). For every bilinear operation—including matrix multiplication, outer products and elementwise products—
+
+\[
+(xy)^{(1)}=x^{(1)}y+xy^{(1)},
+\]
+
+\[
+\boxed{
+(xy)^{(2)}
+=x^{(2)}y+2x^{(1)}y^{(1)}+xy^{(2)}.
+}
+\]
+
+For a \(C^2\) activation,
+
+\[
+(\phi(x))^{(1)}=\phi'(x)x^{(1)},
+\]
+
+\[
+\boxed{
+(\phi(x))^{(2)}
+=\phi'(x)x^{(2)}+\phi''(x)(x^{(1)})^2.
+}
+\]
+
+Initialise updated parameter jets as
+
+\[
+(W,W^{(1)},W^{(2)})=(W,-\eta_hu_h,0),
+\]
+
+and untouched parameter jets as \((W,0,0)\).
+
+MLPs and SwiGLU follow by composing these rules. Residuals satisfy
+
+\[
+(x+\alpha F)^{(j)}=x^{(j)}+\alpha F^{(j)}.
+\]
+
+**Proof.** Product and chain rules, followed by induction over the finite computation graph. \(\square\)
+
+### 3.2 **Proved: norm rules**
+
+Let \(P=I\) for RMSNorm and \(P=I-\mathbf1\mathbf1^\top/m\) for LayerNorm. Set \(z^{(j)}=Px^{(j)}\) and
+
+\[
+q=\epsilon+\frac{\|z\|^2}{m},
+\]
+
+\[
+q^{(1)}=\frac{2\langle z,z^{(1)}\rangle}{m},\qquad
+q^{(2)}=\frac{2(\|z^{(1)}\|^2+\langle z,z^{(2)}\rangle)}m.
+\]
+
+For \(r=q^{-1/2}\),
+
+\[
+r^{(1)}=-\frac12q^{-3/2}q^{(1)},
+\]
+
+\[
+r^{(2)}
+=\frac34q^{-5/2}(q^{(1)})^2
+-\frac12q^{-3/2}q^{(2)}.
+\]
+
+Thus
+
+\[
+y^{(1)}=rz^{(1)}+r^{(1)}z,
+\]
+
+\[
+\boxed{
+y^{(2)}=rz^{(2)}+2r^{(1)}z^{(1)}+r^{(2)}z.
+}
+\]
+
+Compose gain multiplication using the bilinear rule. For an output adjoint \(e\) and gain \(g\),
+
+\[
+\boxed{
+\bar x=P\left[
+\frac{g\odot e}{\sqrt q}
+-\frac{z}{q^{3/2}}\frac{\langle z,g\odot e\rangle}{m}
+\right].
+}
+\]
+
+In the scaled norm \(\|x\|_m=\|x\|/\sqrt m\), valid explicit bounds before gains are
+
+\[
+\|DN_\epsilon\|\le\epsilon^{-1/2},\qquad
+\|D^2N_\epsilon\|\le6\epsilon^{-1},\qquad
+\|D^3N_\epsilon\|\le36\epsilon^{-3/2}.
+\]
+
+The formulas follow by differentiation; the bounds use
+\(\|z\|_m/\sqrt{\|z\|_m^2+\epsilon}\le1\).
+
+### 3.3 **Proved: attention rules**
+
+For \(s_{tu}=q_t^\top k_u/d\),
+
+\[
+s_{tu}^{(1)}
+=\frac{(q_t^{(1)})^\top k_u+q_t^\top k_u^{(1)}}d,
+\]
+
+\[
+s_{tu}^{(2)}
+=\frac{(q_t^{(2)})^\top k_u+
+2(q_t^{(1)})^\top k_u^{(1)}
++q_t^\top k_u^{(2)}}d.
+\]
+
+For one softmax row define
+
+\[
+\mu=\sum_up_us_u^{(1)},\qquad
+V=\sum_up_u(s_u^{(1)}-\mu)^2.
+\]
+
+Then
+
+\[
+p_u^{(1)}=p_u(s_u^{(1)}-\mu),
+\]
+
+\[
+\boxed{
+p_u^{(2)}
+=p_u\left[
+(s_u^{(1)}-\mu)^2+s_u^{(2)}
+-\sum_vp_vs_v^{(2)}-V
+\right].
+}
+\]
+
+For \(o_t=\sum_up_{tu}v_u\),
+
+\[
+o_t^{(2)}
+=\sum_u\left(
+p_{tu}^{(2)}v_u
++2p_{tu}^{(1)}v_u^{(1)}
++p_{tu}v_u^{(2)}
+\right).
+\]
+
+The backward maps are
+
+\[
+\bar v_u=\sum_{t\ge u}p_{tu}e_t,\qquad
+\bar s_{tu}=p_{tu}e_t^\top(v_u-o_t),
+\]
+
+\[
+\bar q_t=d^{-1}\sum_u\bar s_{tu}k_u,\qquad
+\bar k_u=d^{-1}\sum_{t\ge u}\bar s_{tu}q_t.
+\]
+
+These are direct derivatives of softmax and the bilinear score/value operations.
+
+### 3.4 **Proved: delta scan**
+
+Set
+
+\[
+C_t=I-\beta_tk_tk_t^\top,\qquad D_t=\beta_tv_tk_t^\top.
+\]
+
+For \(r=0,1,2\),
+
+\[
+\boxed{
+S_t^{(r)}
+=
+\sum_{i+j+k=r}
+\frac{r!}{i!j!k!}\,
+\alpha_t^{(i)}S_{t-1}^{(j)}C_t^{(k)}
++D_t^{(r)}.
+}
+\]
+
+Also,
+
+\[
+o_t^{(r)}
+=\sum_{i+j=r}\binom riS_t^{(i)}q_t^{(j)}.
+\]
+
+This works for a declared diagonal-gate multiplication order as well.
+
+For scalar gates there is an exact smaller representation. Let
+
+\[
+V_t=[v_1,\ldots,v_t],\qquad K_t=[k_1,\ldots,k_t].
+\]
+
+Then
+
+\[
+S_t=V_tB_tK_t^\top,
+\]
+
+with
+
+\[
+B_1=[\beta_1],
+\]
+
+\[
+\boxed{
+B_t=
+\begin{pmatrix}
+\alpha_tB_{t-1}
+&
+-\alpha_t\beta_tB_{t-1}(K_{t-1}^\top k_t)
+\\
+0&\beta_t
+\end{pmatrix}.
+}
+\]
+
+Define \(r_t=B_tK_t^\top q_t\). Then
+
+\[
+o_t=V_tr_t,
+\]
+
+\[
+\boxed{
+O_{ts}
+=r_t^\top C^V_{\le t,\le s}r_s,\qquad
+Q^Y_{ts}=
+\frac{O_{ts}}
+{\sqrt{(O_{tt}+\epsilon)(O_{ss}+\epsilon)}}.
+}
+\]
+
+Here \(C^V_{ij}=v_i^\top v_j/m\). Differentiating this finite scan supplies the corresponding Gram-jet recursion.
+
+**Proof.** Substitute \(S_{t-1}=V_{t-1}B_{t-1}K_{t-1}^\top\) into the original recurrence and collect coefficients of the old keys and \(k_t\). The displayed block matrix results exactly. \(\square\)
+
+A per-channel decay must specify its side. Left value-channel decay and right key-channel decay are different operations; the general matrix jet rule covers both, but they do not share the scalar-\(B_t\) formula.
+
+### 3.5 **Proved: covariance and backward-covariance maps**
+
+For an untouched fresh Gaussian matrix independent of its entire incoming jet array,
+
+\[
+\operatorname{Cov}(Y_a^{(i)},Y_b^{(j)}\mid X)
+=
+\sigma^2\frac1m\sum_kX_{ka}^{(i)}X_{kb}^{(j)}.
+\]
+
+For a nonlinear primitive \(Y=\Phi(X)\), the exact maps are
+
+\[
+Q^Y_{ab}=\mathbb E[\Phi(X)_a\Phi(X)_b],
+\]
+
+\[
+Q^{\bar X}_{ab}
+=
+\mathbb E[
+(D\Phi(X)^\top\bar Y)_a
+(D\Phi(X)^\top\bar Y)_b],
+\]
+
+with mixed jet moments obtained from the preceding formulas.
+
+For example, an MLP activation has
+
+\[
+Q^\phi_{ab}=\mathbb E[\phi(U_a)\phi(U_b)],
+\]
+
+\[
+Q^{\bar U}_{ab}
+=
+\mathbb E[
+\phi'(U_a)\phi'(U_b)\bar H_a\bar H_b].
+\]
+
+The second expression factors only under a proved independence condition. Reused matrices require Gaussian conditioning, not the fresh-matrix rule. The note gives the exact two-sided matrix conditioner and its inverse-Gram stability bound
+
+\[
+\|G_n^{-1}-G^{-1}\|
+\le \frac{2}{\lambda^2}\|G_n-G\|,
+\]
+
+provided \(G\succeq\lambda I\) and \(\|G_n-G\|\le\lambda/2\).
+
+---
+
+## 4. SGD versus sign: the optimiser-induced cross terms
+
+### **Proved: exact endpoint-law contraction**
+
+Suppose a matrix gradient can be written
+
+\[
+g_{ij}=s_nD_i^\top X_j,
+\]
+
+where \(X_j\in\mathbb R^{BT}\) contains training-position inputs and the loss averaging is included in \(D_i\). Let
+
+\[
+\mu_n=\frac1m\sum_j\delta_{(X_j,X'_j)}.
+\]
+
+Then
+
+\[
+(\dot WX')_i
+=
+-\eta_ns_nm\int x'(D_i^\top x)\,d\mu_n
+\quad\text{for SGD},
+\]
+
+\[
+\boxed{
+(\dot WX')_i
+=
+-\eta_nm\int x'\operatorname{sign}(D_i^\top x)\,d\mu_n
+\quad\text{for sign}.
+}
+\]
+
+For damped Adam, replace sign by
+
+\[
+\psi_n(t)=\frac{t}{|t|+\epsilon_{A,n}/s_n}.
+\]
+
+These are exact finite-width identities, obtained by expanding the matrix product. They do not assume independence between the gradient row and the empirical endpoint law.
+
+For genuinely centred jointly Gaussian endpoints, set
+
+\[
+v=D^\top C_{XX}D,\qquad c=C_{X'X}D.
+\]
+
+For \(v>0\),
+
+\[
+\boxed{
+\mathbb E[X'\operatorname{sign}(D^\top X)]
+=\sqrt{\frac2\pi}\frac{c}{\sqrt v},
+}
+\]
+
+and
+
+\[
+\boxed{
+\mathbb E\left[X'\frac{D^\top X}{|D^\top X|+\epsilon}\right]
+=
+\frac cv\,
+\mathbb E_{G\sim N(0,v)}
+\frac{G^2}{|G|+\epsilon}.
+}
+\]
+
+Only a **one-dimensional integral** remains in the latter. Both follow from Gaussian regression.
+
+For nonlinear endpoints, covariance alone is insufficient: Gaussian and Rademacher variables both have mean zero and variance one, but their \(\mathbb E|X|\) values are \(\sqrt{2/\pi}\) and \(1\). Sign contractions distinguish them.
+
+### **Proved: Adam epsilon scaling is essential**
+
+If \(g_n=s_nG_n\), then exactly
+
+\[
+\frac{g_n}{|g_n|+\epsilon_{A,n}}
+=
+\frac{G_n}{|G_n|+\epsilon_{A,n}/s_n}.
+\]
+
+Thus:
+
+- \(\epsilon_{A,n}/s_n\to0\): a sign limit, subject to treatment of zero-gradient events;
+- \(\epsilon_{A,n}/s_n\to\epsilon_*>0\): the corresponding damped map;
+- \(\epsilon_{A,n}/s_n\to\infty\): a vanishing direction unless the learning rate compensates, producing an SGD-type limit.
+
+A fixed positive Adam epsilon with gradients of order \(1/n\) is not asymptotically sign descent.
+
+---
+
+## 5. What your attention and delta scaling actually do
+
+### 5.1 **Proved: fixed heads, growing \(d\), independent \(q,k\), scores \(q^\top k/d\)**
+
+Conditional on inputs with Gram matrix \(C\),
+
+\[
+\mathbb E[s_{tu}s_{sv}]
+=\frac{\sigma_q^2\sigma_k^2}{d}C_{ts}C_{uv}.
+\]
+
+If \(C_{tt}\le M\),
+
+\[
+\boxed{
+\mathbb E\|p_t-\mathbf1/t\|^2
+\le\frac{\sigma_q^2\sigma_k^2tM^2}{4d}.
+}
+\]
+
+**Proof.** Expand the score sum; only equal-channel terms survive. Softmax is \(1/2\)-Lipschitz, so its squared deviation is at most one quarter of the score’s squared norm. \(\square\)
+
+Consequently, assuming the input Gram converges, the forward attention covariance becomes causal averaging:
+
+\[
+\boxed{
+Q^A_{ts}
+=
+\frac{\sigma_o^2\sigma_v^2}{ts}
+\sum_{u\le t,v\le s}C_{uv}.
+}
+\]
+
+RMS-normalising queries and keys preserves this collapse. Unit L2 normalisation followed by the additional \(1/d\) score factor makes the score variance \(d^{-3}\).
+
+This is a **forward** statement. Score derivatives must still be propagated before taking the width limit.
+
+### 5.2 **Proved: fixed \(d\), growing head count**
+
+Each head retains nontrivial random attention. For \(P\) joint train/held positions, the exact forward softmax integral uses at most
+
+\[
+\boxed{2Pd}
+\]
+
+Gaussian sources for \(Q,K\). Independent values integrate out:
+
+\[
+Q^A_{ts}
+=
+\sigma_o^2\sigma_v^2
+\sum_{u\le t,v\le s}C_{uv}
+\,\mathbb E[p_{tu}(Q,K)p_{sv}(Q,K)].
+\]
+
+The score array is a bilinear Gaussian form, not itself Gaussian at fixed \(d\).
+
+### 5.3 **Proved: the stated wide delta branch collapses at fixed epsilon**
+
+Assume unit keys, gates in \([0,1]\), zero initial state, and a uniform unit query independent of \(S_t\) conditional on block inputs. Independent query projection weights from all state/gate projections suffice. If \(\mathbb E\operatorname{ms}(v_i)\le V^2\), then
+
+\[
+\boxed{
+\mathbb E\operatorname{ms}(o_t)\le\frac{t^2V^2}{d},
+}
+\]
+
+\[
+\boxed{
+\mathbb E\operatorname{ms}(\operatorname{RMS}_\epsilon(o_t))
+\le\frac{t^2V^2}{d\epsilon}.
+}
+\]
+
+**Proof.** Since \(\|I-\beta kk^\top\|_{\rm op}\le1\),
+
+\[
+\|S_t\|_F\le\sum_{i\le t}\|v_i\|.
+\]
+
+Also, \(\mathbb E[qq^\top]=I/d\), so
+
+\[
+\mathbb E[\|S_tq_t\|^2\mid S_t]=\|S_t\|_F^2/d.
+\]
+
+Apply Cauchy–Schwarz to the sum and then
+\(\operatorname{ms}(\operatorname{RMS}_\epsilon(o))
+\le\operatorname{ms}(o)/\epsilon\). \(\square\)
+
+Thus, in this width regime, the initial forward comparison is between a causal-averaging attention branch and a delta branch that vanishes at fixed epsilon. Optimiser-scaled derivatives require their own calculation.
+
+---
+
+## 6. The degenerate first row
+
+### **Proved: exact row derivatives**
+
+Write
+
+\[
+o(c)=\gamma(c)v(c),\qquad
+\gamma(c)=\beta(c)k(c)^\top q(c),
+\]
+
+\[
+y(c)=\frac{\gamma(c)v(c)}
+{\sqrt{\epsilon+\gamma(c)^2\operatorname{ms}(v(c))}}.
+\]
+
+At an exactly zero row, \(\gamma(0)=0\),
+
+\[
+\boxed{
+y'(0)=\frac{\gamma'(0)v(0)}{\sqrt\epsilon},
+}
+\]
+
+\[
+\boxed{
+y''(0)=
+\frac{\gamma''(0)v(0)+2\gamma'(0)v'(0)}
+{\sqrt\epsilon}.
+}
+\]
+
+For a downstream scalar loss with row gradient \(\lambda\) and Hessian \(J\), when only this row varies,
+
+\[
+a=-\epsilon^{-1/2}\langle\lambda,\gamma'v\rangle,
+\]
+
+\[
+\boxed{
+b=
+\epsilon^{-1}(\gamma'v)^\top J(\gamma'v)
++
+\epsilon^{-1/2}\langle\lambda,\gamma''v+2\gamma'v'\rangle.
+}
+\]
+
+These follow by direct differentiation. With multiple varying rows, the full Hessian includes cross-row blocks.
+
+There is **no universal answer** of “vanishes,” “stays \(O(1)\),” or “diverges” without specifying the induced jets and learning-rate scaling.
+
+For an explicit local example, take
+
+\[
+f_\epsilon(x)=\frac{x}{\sqrt{x^2+\epsilon}},\qquad x_0=0,
+\]
+
+with independent Bernoulli\((p)\) train/held labels and \(\delta=p-\tfrac12\). Then:
+
+| Optimiser | \(\mathbb E a\) | \(\mathbb E b\) |
+|---|---:|---:|
+| SGD | \(\eta\delta^2/\epsilon\) | \(\eta^2/(16\epsilon^2)\) |
+| Sign | \(2\eta\delta^2/\sqrt\epsilon\) | \(\eta^2/(4\epsilon)\) |
+
+Here network curvature is zero; the curvature is entirely Gauss–Newton. Zero upstream jets instead give zero contributions.
+
+### **Proved: an exact one-dimensional first-row energy law**
+
+If key and value dimensions both equal \(m\), \(v_i\sim N(0,s^2)\), and \(v,q,k\) are independent, then
+
+\[
+\boxed{
+Q:=\operatorname{ms}(y)
+\overset d=
+\frac{\tau Z^2}{1+\tau Z^2},
+\qquad
+\tau=\frac{\beta^2s^2}{\epsilon m},
+\quad Z\sim N(0,1).
+}
+\]
+
+**Proof.** The Gaussian radius \(\|v\|/s\) is independent of its direction. Multiplying an independent chi radius by a uniform-sphere coordinate produces a standard Gaussian coordinate. Hence
+
+\[
+\beta^2\operatorname{ms}(v)(k^\top q)^2
+\overset d=\frac{\beta^2s^2}{m}Z^2.
+\]
+
+Substitute into the RMS energy. \(\square\)
+
+This also proves noncommutation of limits:
+
+\[
+\lim_{\epsilon\downarrow0}\lim_{m\to\infty}\mathbb EQ=0,
+\qquad
+\lim_{m\to\infty}\lim_{\epsilon\downarrow0}\mathbb EQ=1.
+\]
+
+For \(\epsilon_m=\lambda/m\), the energy has the nontrivial expression
+
+\[
+\mathbb E\frac{AZ^2}{AZ^2+\lambda}
+=
+1-\sqrt{\frac{\pi\lambda}{2A}}
+e^{\lambda/(2A)}
+\operatorname{erfc}\!\left(\sqrt{\lambda/(2A)}\right),
+\qquad A=\beta^2s^2.
+\]
+
+Per-row handling therefore makes the **positive-epsilon primitive** well-defined. It does not justify exchanging width, differentiation, and epsilon limits.
+
+---
+
+## 7. A rigorous width-limit interface
+
+### **Proved, conditional: quantitative joint-jet transfer**
+
+Suppose finite-width and candidate limit jets are coupled:
+
+\[
+e_f=\|f_n-f\|_{L^2},\qquad
+e_v=\|v_n-v\|_{L^2},\qquad
+e_w=\|w_n-w\|_{L^2}.
+\]
+
+Assume the differentiation hypotheses above and finite indicated moments. Then
+
+\[
+\boxed{
+|\mathbb Ea_n-\mathbb Ea|
+\le
+\sqrt2\,e_v+\frac12\|v\|_{L^2}e_f,
+}
+\]
+
+and
+
+\[
+\boxed{
+\begin{aligned}
+|\mathbb Eb_n-\mathbb Eb|
+\le{}&
+\frac12e_v(\|v_n\|_{L^2}+\|v\|_{L^2})
++\sqrt2e_w\\
+&+e_f\left(
+\frac32\|v\|_{L^4}^2+\frac12\|w\|_{L^2}
+\right).
+\end{aligned}
+}
+\]
+
+**Proof.** Besides the earlier constants,
+
+\[
+\|H(f)-H(g)\|_{\rm op}\le\frac32\|f-g\|.
+\]
+
+Expand the gain difference. For Gauss–Newton use
+
+\[
+v_n^\top H_nv_n-v^\top Hv
+=(v_n-v)^\top H_n(v_n+v)+v^\top(H_n-H)v.
+\]
+
+For network curvature use
+
+\[
+r_n^\top(w_n-w)+(r_n-r)^\top w.
+\]
+
+Cauchy–Schwarz gives the bounds. \(\square\)
+
+Thus a proved \(C_jn^{-\rho}\) jet coupling gives the same rate for the requested quantities with explicit constants.
+
+This implication is fully proved. **The original hypotheses do not establish its premises.** A quantitative full-transformer theorem must additionally control derivative moments, Gaussian exposure and transpose reuse, singular Gram matrices, exact-L2 denominators, and sign discontinuities.
+
+### **Proved: the hierarchy object for SGD**
+
+Define
+
+\[
+K_h(x,z)=J_hf(x)J_hf(z)^\top,
+\]
+
+\[
+T_{h,kij}(x,z,z')
+=
+D_h^2f_k(x)
+[\nabla_hf_i(z),\nabla_hf_j(z')].
+\]
+
+For training weights \(w_s\),
+
+\[
+v(x)=\eta_h\sum_sw_sK_h(x,x_s)r_s,
+\]
+
+\[
+w_k(x)=\eta_h^2
+\sum_{s,t,i,j}w_sw_t r_{s,i}r_{t,j}
+T_{h,kij}(x,x_s,x_t).
+\]
+
+This is the exact tangent-kernel/network-Hessian contraction needed by curvature. The jet engine evaluates its contraction without constructing the entire tensor.
+
+### **Proved, conditional: a useful expected-curvature cancellation**
+
+Freeze residuals at \(r_0(Y)=\mathbf1/K-e_Y\), and assume an untied centred readout whose law is symmetric under \(R\mapsto-R\). For odd step maps, including SGD, sign and damped Adam, the expected network-curvature term is zero whenever integrable.
+
+**Proof.** Hidden directions change sign under \(R\mapsto-R\). Their second hidden variation is quadratic in the direction, while the final readout contributes one additional factor of \(R\). The resulting network second variation is odd. Symmetry makes its expectation zero. The proof also accommodates simultaneous readout and hidden updates. \(\square\)
+
+For the actual residuals, if \(w_n^0\) denotes the frozen-residual second jet,
+
+\[
+\boxed{
+|\mathbb E b_{{\rm NC},n}|
+\le
+\sqrt2\|w_n-w_n^0\|_{L^1}
++\frac12\|f_n\|_{L^2}\|w_n^0\|_{L^2}.
+}
+\]
+
+Using the cancellation without these approximation conditions is **heuristic**.
+
+---
+
+## 8. Fully proved readout limits
+
+### 8.1 **Proved: zero readout**
+
+For an untied zero-initialised readout, every hidden-only first-step gradient vanishes. Hence
+
+\[
+\boxed{a_h=b_h=0}
+\]
+
+for the MLPs, attention/delta \(W_o\), and other strictly hidden groups. Their \(\kappa_h\) is \(0/0\), undefined.
+
+The readout group remains nontrivial.
+
+Let its SGD factor be \(\lambda/m\), and define
+
+\[
+k(x,z)=\lim_{m\to\infty}\frac{h_m(x)^\top h_m(z)}m,
+\]
+
+\[
+e(x)=\frac{\mathbf1}{K}-\Pr(Y=\cdot\mid X=x),
+\qquad
+t(x)=\mathbb E_{X'}[k(x,X')e(X')].
+\]
+
+For \(B\) iid training examples,
+
+\[
+\boxed{
+A=\lambda\,\mathbb E[e(X)^\top t(X)],
+}
+\]
+
+\[
+\boxed{
+B_\infty=
+\frac{\lambda^2}{K}\left[
+\frac{1-1/K}{B}\mathbb E k(X,X')^2
++\frac{B-1}{B}\mathbb E\|t(X)\|^2
+\right].
+}
+\]
+
+Network curvature is zero because the logits are affine in the readout.
+
+If the features are iid random processes \(H_i\), with
+
+\[
+M_4=\mathbb E|H(X)|^4<\infty,
+\]
+
+then the stronger finite-width statements hold:
+
+\[
+\boxed{\mathbb E a_m=A\quad\text{exactly},}
+\]
+
+\[
+\boxed{
+0\le\mathbb E b_m-B_\infty
+\le\frac{\lambda^2(1-1/K)M_4}{Km}.
+}
+\]
+
+**Proof.** Conditional on data, the output tangent is an average of iid feature contributions. Its expectation is exact; its second moment differs from the squared mean by \(1/m\) times the single-feature variance. Jensen bounds that variance by \((1-1/K)M_4\). \(\square\)
+
+These same kernel formulas apply to another SGD group **conditionally** when its scaled group tangent kernel converges to \(k_h(x,z)I_K\), logits vanish, and expected network curvature vanishes. The note states explicit error bounds for that reduction.
+
+### 8.2 **Proved: uniform targets**
+
+For conditionally uniform held-out targets,
+
+\[
+|\mathbb E a_n|
+\le\frac12\|f_n\|_{L^2}\|f_n^{(1)}\|_{L^2}.
+\]
+
+With readout variance \(1/m^2\), \(\mathbb E\operatorname{ms}(h_n)\le M\), and \(\mathbb E\|f_n^{(1)}\|^2\le D\),
+
+\[
+|\mathbb E a_n|\le\frac12\sqrt{\frac{KMD}{m}}.
+\]
+
+Thus the claimed vanishing gain is valid under bounded effective output tangents. At zero logits it is exactly zero. Curvature can remain positive because the training labels introduce update noise.
+
+### 8.3 **Proved: zero and vanishing Gaussian readout differ for sign**
+
+Take one token, \(K=2\), \(B=2\), class-1 probability \(q\in(0,1)\), iid standard Gaussian features, and sign readout factor \(\lambda/m\). Put \(\mu=\sqrt{2/\pi}\). Then
+
+\[
+\boxed{
+A_{\rm zero}=A_{\rm Gaussian}
+=\lambda\mu(2q-1)^2,
+}
+\]
+
+but
+
+\[
+\boxed{
+B_{\rm zero}
+=[q^2+(1-q)^2]\lambda^2\mu^2,
+\qquad
+B_{\rm Gaussian}=\lambda^2\mu^2.
+}
+\]
+
+**Proof.** A balanced training batch has probability \(2q(1-q)\). At exact zero readout its gradient is zero. At Gaussian readout its gradient is proportional to \(p_1-\tfrac12\), whose magnitude vanishes but whose sign remains active almost surely. The balanced batch therefore contributes zero limiting mean gain but nonzero limiting curvature. Unbalanced batches give the stated remaining terms. \(\square\)
+
+The note goes further: it proves a general **readout sign rule that handles zero-gradient events** for iid features. On the event that the leading gradient vanishes, it retains the Gaussian fluctuation of \(\sqrt m f_m\). The resulting correction satisfies
+
+\[
+\boxed{
+A_{\rm Gaussian}=A_{\rm zero},\qquad
+B_{\rm Gaussian}=B_{\rm zero}
++\mathbb E[W^\top H_0W]\ge B_{\rm zero}.
+}
+\]
+
+The additional Gaussian environment has dimension at most
+\(\operatorname{rank}(C_{\rm train})(K-1)\). Its integral can be removed using
+
+\[
+\mathbb E[\operatorname{sign}G\,\operatorname{sign}G']
+=\frac2\pi\arcsin\rho,
+\]
+
+leaving a two-independent-feature-endpoint integral. No rate is asserted there without quantitative small-ball information.
+
+---
+
+## 9. Cross-architecture ratios
+
+### **Proved: the general identity**
+
+Whenever the quantities are finite and the denominators are nonzero,
+
+\[
+\boxed{
+\frac{\kappa_h^{(A)}}{\kappa_h^{(D)}}
+=
+\frac{B_AA_D}{A_AB_D}.
+}
+\]
+
+Only independently established multiplicative factors cancel. Sharing an MLP matrix does not make its incoming features or downstream adjoints equal.
+
+Even for a shared zero-initialised readout and deterministic input/class, if the final feature energies are \(q_A,q_D\),
+
+\[
+\kappa_X=\frac{\lambda q_X}{K},
+\qquad
+\frac{\kappa_A}{\kappa_D}=\frac{q_A}{q_D}.
+\]
+
+### **Proved: a matched-\(W_o\) ratio can diverge**
+
+Consider the fully specified last-block model
+
+\[
+h=x+\alpha W_oy,\qquad f=Rh,
+\]
+
+with independent Gaussian
+
+\[
+(W_o)_{ij}\sim N(0,\sigma_o^2/m),\qquad
+R_{ki}\sim N(0,m^{-2}),
+\]
+
+one token, deterministic target, no later norm, and SGD on \(W_o\) with factor \(\eta\).
+
+For attention, \(y=v\), with \(v_i\sim N(0,s^2)\). For delta,
+
+\[
+y=\operatorname{RMS}_\epsilon(\beta v\,k^\top q),
+\]
+
+with independent unit queries/keys and constant \(0<\beta<1\).
+
+Set \(Q=\|y\|^2/m\), \(A_R=mRR^\top\). Exactly,
+
+\[
+a=\eta\alpha^2Q\,r^\top A_Rr,
+\]
+
+\[
+b=\eta^2\alpha^4Q^2\,r^\top A_RH(f)A_Rr,
+\qquad b_{\rm NC}=0.
+\]
+
+The readout Gram tends to identity, giving
+
+\[
+\kappa
+\sim\frac{\eta\alpha^2}{K}\frac{\mathbb E Q^2}{\mathbb E Q}.
+\]
+
+For attention,
+
+\[
+\mathbb E Q=s^2,\qquad
+\mathbb E Q^2=s^4(1+2/m).
+\]
+
+For delta, using the exact one-dimensional law above and
+\(\tau=\beta^2s^2/(\epsilon m)\),
+
+\[
+0\le\tau-\mathbb EQ\le3\tau^2,
+\]
+
+\[
+0\le3\tau^2-\mathbb EQ^2\le30\tau^3.
+\]
+
+Therefore
+
+\[
+\boxed{
+\kappa_A\longrightarrow\frac{\eta\alpha^2s^2}{K},
+\qquad
+\kappa_D\sim\frac{3\eta\alpha^2\beta^2s^2}{K\epsilon m},
+}
+\]
+
+and
+
+\[
+\boxed{
+\frac{\kappa_A}{\kappa_D}
+\sim\frac{\epsilon m}{3\beta^2}.
+}
+\]
+
+The shared \(\eta,\alpha,s,K\) cancel; the branch-energy distribution does not.
+
+The note proves explicit **relative** error bounds, including the finite readout-Gram correction \(1+K/m\). Thus this conclusion does not divide an absolute \(O(m^{-1/2})\) error by delta’s \(O(m^{-2})\) curvature. At finite widths, the exact \(Q\) integral supplies the answer; the displayed asymptotic requires \(\tau\to0\).
+
+---
+
+## 10. Integral dimensions and deterministic quadrature
+
+### **Proved: local dimension bounds**
+
+Let \(P\) count all positions required by the joint computation.
+
+| Integral | Gaussian source dimension bound |
+|---|---:|
+| MLP pair moment \(\mathbb E[\phi(U_a)\phi(U_b)]\) | \(2\) |
+| Independent two-factor gated pair moment | \(4\), often factorisable |
+| Sign endpoint contraction for \(\phi(U)\) over \(P\) positions | \(P\) |
+| Two-factor gated endpoint contraction | \(2P\) |
+| Fixed-\(d\) attention forward kernel | \(2Pd\) |
+| Fixed-size delta head, including values and \(g\) gate sources per position | \(P(2d_k+d_v+g)\) |
+| Matched first-row delta energy | \(1\) |
+| Certified whole-program representation | Rank of its compiled Gaussian innovation covariance |
+
+Backward and second-jet integrals must include their additional sources. A fixed low-dimensional forward integral is not automatically the dimension of the full curvature calculation.
+
+### **Proved: explicit quadrature error**
+
+Suppose
+
+\[
+I=\mathbb E F(Z),\qquad Z\sim N(0,I_D),
+\]
+
+with known constants
+
+\[
+|F(z)|\le C(1+\|z\|^p),
+\qquad
+\operatorname{Lip}(F|_{[-R,R]^D})\le L_R.
+\]
+
+Partition the cube into boxes of side at most \(h\), and use midpoint values weighted by exact Gaussian box probabilities. Let the resulting sum be \(Q\). Then
+
+\[
+\boxed{
+|I-Q|
+\le
+\frac12L_R\sqrt D\,h
++
+C\sqrt{2\left(1+\prod_{j=0}^{p-1}(D+2j)\right)
+\min(1,2De^{-R^2/2})}.
+}
+\]
+
+The node count is at most \(\lceil2R/h\rceil^D\).
+
+**Proof.** The interior error is bounded by the Lipschitz constant times the maximum midpoint distance. For the exterior, use a Gaussian union tail bound, Cauchy–Schwarz, and
+
+\[
+\mathbb E\|Z\|^{2p}=\prod_{j=0}^{p-1}(D+2j).
+\]
+\(\square\)
+
+For sign, a margin bound permits smoothing with an explicit extra error. Without regularity constants or a declared treatment of atoms, there is no universal quadrature guarantee: a smooth bounded function can vanish at every finitely queried node while being nearly one elsewhere. The note proves this adversarial construction.
+
+---
+
+## 11. More optimiser steps
+
+### **Proved: several SGD steps with a common multiplier**
+
+For fixed batches and \(C^2\) losses near \(\theta_0\), let
+
+\[
+\theta_{j+1}(c)
+=\theta_j(c)-c\Lambda_j\nabla L_j(\theta_j(c)).
+\]
+
+Write \(g_j=\nabla L_j(\theta_0)\), \(H_j=\nabla^2L_j(\theta_0)\). Then
+
+\[
+\boxed{
+\theta_J'(0)=-\sum_{j<J}\Lambda_jg_j,
+}
+\]
+
+\[
+\boxed{
+\theta_J''(0)
+=2\sum_{j>i}\Lambda_jH_j\Lambda_i g_i.
+}
+\]
+
+**Proof.** All iterates at \(c=0\) equal \(\theta_0\). Differentiating the update gives
+
+\[
+A_{j+1}=A_j-\Lambda_jg_j,\qquad
+B_{j+1}=B_j-2\Lambda_jH_jA_j.
+\]
+
+Sum the recurrences. No third training-loss derivatives are needed. \(\square\)
+
+For one repeated batch and scalar \(\eta\),
+
+\[
+a_J=J\eta\,\nabla F^\top g,
+\]
+
+\[
+\boxed{
+b_J=
+J^2\eta^2g^\top\nabla^2F\,g
++
+J(J-1)\eta^2\nabla F^\top H_{\rm train}g.
+}
+\]
+
+For a memoryless \(C^1\) gradient transformation, replace \(g_j\) by \(\psi_j(g_j)\) and \(H_j\) by \(D\psi_j(g_j)H_j\). Stateful optimisers require their actual moment state.
+
+### **Proved: two sign steps can destroy curvature**
+
+Take the analytic logit
+
+\[
+f(r,w)=rw,\qquad (r_0,w_0)=(0,1),
+\]
+
+and target class 1. Two simultaneous sign steps of size \(c\) give
+
+\[
+(r_1,w_1)=(c,1),\qquad
+(r_2,w_2)=(2c,1+|c|).
+\]
+
+Thus
+
+\[
+f_2(c)=2c+2c|c|.
+\]
+
+For logistic loss,
+
+\[
+L(c)=\log2-c-c|c|+\frac12c^2+o(c^2),
+\]
+
+so
+
+\[
+\boxed{L''(0+)=-1,\qquad L''(0-)=3.}
+\]
+
+There is no classical curvature, despite an analytic network and loss.
+
+---
+
+The engine specification supported by these proofs is therefore: propagate the exact forward/adjoint/jet laws; compute \(A_h\), \(B_{\rm GN}\), and \(B_{\rm NC}\) separately; attach the Gaussian source dimension and integration certificate; and attach a quantitative width certificate before reporting an infinite-width result. Form \(\kappa_h\) only after verifying that its denominator exists and is nonzero.
+
+The missing general theorem is the quantitative convergence of that complete optimiser-induced joint law for a fully specified, repaired transformer class. It cannot follow from the original hypotheses, and the counterexamples above prove why.s

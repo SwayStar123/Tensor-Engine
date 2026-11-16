@@ -1,0 +1,1822 @@
+**I can prove a substantially stronger general-covariance positivity region, give an explicit correlated counterexample at condition number \(1000\), settle the Jacobian question, and give exact polar and EMA comparison theorems. I do not have a proof or a counterexample for the specified quintic under every independent-entry variance array, or every two-sided Kronecker covariance. That part must remain an unproved premise.**
+
+In particular, the general-covariance counterexample below **does not** settle the independent-entry question.
+
+Here is the status of the results:
+
+| Question | Result |
+|---|---|
+| Arbitrary independent entries; arbitrary two-sided Kronecker covariance | **Heuristic / unproved here.** No blanket “derive” rule is justified by this answer. |
+| Vector shapes; one-sided Kronecker covariance | **Proved positive**, for every covariance condition number and every \(\varepsilon\ge0\), with explicit lower bounds. |
+| Stronger neighborhood of isotropy | **Proved:** at \(\varepsilon=0\), \(\|\Sigma/v-I\|_F\le1/4\) suffices whenever \(2\le\min(m,n)\le1000\). |
+| General correlated covariance | **Proved counterexample:** a \(2\times2\) covariance with condition number \(1000\) has susceptibility of signature \((2,2)\). |
+| Covariance-dependent certificates | **Proved:** Gaussian score comparison, a spectral residual certificate, and explicit sampling confidence bounds. |
+| Polar comparison | **Proved**, including the singular-measure issue for square polar maps. |
+| Normalization and monotonicity | **Proved exact characterization**, with corrections for zero singular values and positive damping. |
+| Large damping | **Proved:** \(\varepsilon\ge310\sqrt{\mathbb E\|G\|_F^2}\) ensures positivity, even without Gaussianity. |
+| EMA | **Proved exact transfer formula.** At zero damping, EMA preserves the sign. |
+
+All results labeled **proved** below have their proofs included. The computer-assisted counterexample uses only exact integers and outward interval bounds; it is not a Monte Carlo result.
+
+---
+
+# 1. Notation and consequences of the supplied facts
+
+Write
+\[
+d=mn,\qquad h=\min(m,n),\qquad k=\max(m,n),
+\]
+\[
+c_0=\frac{17}{25},\qquad Q_0=\frac{121}{100},\qquad t_0=\frac1{500},
+\]
+and, for a matrix \(G\),
+\[
+R=\|G\|_F,\qquad L=R+\varepsilon.
+\]
+
+For a covariance \(\Sigma\succ0\), write
+\[
+S=\operatorname{tr}\Sigma,\qquad
+\lambda_-=\lambda_{\min}(\Sigma),\qquad
+\lambda_+=\lambda_{\max}(\Sigma).
+\]
+
+I use the supplied positivity, equivariance, band, descent, isotropic, and Stein facts as given.
+
+## Lemma 1 — A stronger pointwise matrix inequality
+
+**Proved.** For \(0\le t\le1\),
+\[
+q(t)\ge c_0t.
+\]
+Consequently,
+\[
+\boxed{
+\Phi(G)G^\top\succeq \frac{c_0}{R+\varepsilon}GG^\top,
+\qquad
+G^\top\Phi(G)\succeq \frac{c_0}{R+\varepsilon}G^\top G.
+}
+\tag{1.1}
+\]
+
+**Proof.** The supplied lower bound gives
+\[
+q(t)\ge \min\!\left((321/100)^5t,c_0\right).
+\]
+Both terms in this minimum are at least \(c_0t\) on \([0,1]\).
+
+In singular coordinates, the first matrix inequality compares the diagonal entries
+\[
+s_iq(s_i/L)\ge c_0s_i^2/L.
+\]
+The second is identical. ∎
+
+## Lemma 2 — A weighted denominator bound
+
+**Proved.** If \(W\ge0\), \(0<\mathbb EW<\infty\), and \(\mathbb E[WR^2]<\infty\), then
+\[
+\boxed{
+\mathbb E\frac{W}{R+\varepsilon}
+\ge
+\frac{\mathbb EW}
+{\sqrt{\mathbb E[WR^2]/\mathbb EW}+\varepsilon}.
+}
+\tag{1.2}
+\]
+
+**Proof.** Under the probability measure with density \(W/\mathbb EW\), Jensen and Cauchy–Schwarz give
+\[
+\mathbb E_W\frac1{R+\varepsilon}
+\ge\frac1{\mathbb E_WR+\varepsilon}
+\ge\frac1{\sqrt{\mathbb E_WR^2}+\varepsilon}.
+\]
+Multiply by \(\mathbb EW\). ∎
+
+---
+
+# 2. What is proved for independent entries and Kronecker covariance
+
+## 2.1 The two assertions in target 1 are not equivalent
+
+**Proved.** Arbitrary independent-entry covariance is a strictly broader family than Kronecker covariance.
+
+After diagonalizing the two Kronecker factors by row and column rotations, its variances have the separable form
+\[
+V_{ij}=a_i c_j.
+\]
+An arbitrary positive array need not have this form. For example,
+\[
+V=\begin{pmatrix}1&1\\1&2\end{pmatrix}
+\]
+is not separable, since \(V_{11}V_{22}\ne V_{12}V_{21}\).
+
+Thus proving the independent-entry theorem would prove the Kronecker theorem. The converse is not an equivalence supplied by equivariance.
+
+## 2.2 Vector shapes: every covariance is allowed
+
+**Proved.** If \(h=1\), then for every \(\Sigma\succ0\) and every \(\varepsilon\ge0\),
+\[
+\boxed{
+\lambda_{\min}(J_\Sigma)
+\ge
+\frac{c_0}{\sqrt{S+2\lambda_+}+\varepsilon}>0.
+}
+\tag{2.1}
+\]
+
+**Proof.** In a vector shape,
+\[
+\Phi(g)=q\!\left(\frac{R}{R+\varepsilon}\right)\frac gR.
+\]
+This map is equivariant under the entire orthogonal group of the vector space, so diagonalize \(\Sigma\). Write
+\[
+g_i=\sqrt{\lambda_i}Z_i,\qquad Z_i\overset{\mathrm{iid}}{\sim}N(0,1).
+\]
+Sign symmetry and Stein make \(J_\Sigma\) diagonal, with
+\[
+j_i
+=
+\mathbb E\left[
+Z_i^2\frac{q(R/(R+\varepsilon))}{R}
+\right]
+\ge c_0\mathbb E\frac{Z_i^2}{R+\varepsilon}.
+\]
+Furthermore,
+\[
+\mathbb EZ_i^2=1,\qquad
+\mathbb E[Z_i^2R^2]=S+2\lambda_i.
+\]
+Lemma 2 proves
+\[
+j_i\ge\frac{c_0}{\sqrt{S+2\lambda_i}+\varepsilon}.
+\]
+Taking the minimum proves (2.1). This proof also covers the scalar undamped sign map, whose ordinary derivative vanishes away from zero. ∎
+
+## 2.3 One-sided Kronecker covariance: arbitrary condition number
+
+**Proved.** Suppose
+\[
+G=A^{1/2}Z,\qquad Z\in\mathbb R^{m\times n}
+\]
+has iid standard Gaussian entries and \(A\succ0\). After diagonalizing \(A\), let its eigenvalues be \(v_1,\ldots,v_m\). Then
+\[
+J_\Sigma=\operatorname{diag}(j_1I_n,\ldots,j_mI_n)
+\]
+and
+\[
+\boxed{
+j_i\ge
+\frac{c_0}{\sqrt{S+2v_i}+\varepsilon}>0.
+}
+\tag{2.2}
+\]
+
+The transposed statement holds for \(G=ZC^{1/2}\).
+
+**Proof.** Right orthogonal invariance makes all coordinate covariances in a row equal. The supplied independent-entry diagonalization therefore gives the displayed form of \(J\).
+
+Set
+\[
+W_i=\sum_{j=1}^nG_{ij}^2,\qquad \mathbb EW_i=nv_i.
+\]
+By (1.1),
+\[
+nv_i j_i
+=\mathbb E\sum_jG_{ij}\Phi(G)_{ij}
+\ge c_0\mathbb E\frac{W_i}{R+\varepsilon}.
+\]
+Gaussian fourth moments give
+\[
+\mathbb E[W_iR^2]=nv_i(S+2v_i).
+\]
+Lemma 2 now proves (2.2). ∎
+
+In this family, an explicit covariance lower bound is
+\[
+\boxed{
+\min_{ij}\mathbb E[\Phi(G)_{ij}G_{ij}]
+\ge
+\frac{c_0V_{\min}}
+{\sqrt{S+2V_{\max}}+\varepsilon}.
+}
+\tag{2.3}
+\]
+
+For arbitrary independent-entry arrays, (1.1) still proves that every row sum and every column sum of these coordinate covariances is strictly positive. It does not prove positivity of each summand.
+
+## 2.4 A variance-ratio-uniform positive lower bound on \(V_{ij}j_{ij}\) is impossible
+
+**Proved.** At fixed nonzero rms, there cannot be a strictly positive lower bound on
+\[
+\min_{ij}V_{ij}j_{ij}
+\]
+that is uniform as the variance ratio tends to infinity.
+
+Indeed,
+\[
+|\Phi(G)_{ij}|\le Q_0
+\]
+implies
+\[
+\boxed{
+\left|\mathbb E[\Phi(G)_{ij}G_{ij}]\right|
+\le Q_0\sqrt{\frac{2V_{ij}}{\pi}}.
+}
+\tag{2.4}
+\]
+Keep the total variance fixed and let one entry variance tend to zero. Its coordinate covariance tends to zero by (2.4).
+
+This does **not** rule out a uniform lower bound for \(j_{ij}\) itself, or one proportional to \(V_{ij}\).
+
+## 2.5 What remains unresolved
+
+**Heuristic / unproved.** For the fixed five-step \(q\), the assertions
+\[
+\mathbb E[\Phi(G)_{ij}G_{ij}]>0
+\quad\text{for every positive variance array}
+\]
+and
+\[
+J_{A\otimes C}\succ0
+\quad\text{for every }A,C\succ0
+\]
+remain unproved here.
+
+No largest admissible variance ratio is determined. The sufficient ratio bounds below are not asserted to be sharp.
+
+---
+
+# 3. Exact Jacobian and the normalization obstruction
+
+This settles target 4, including its exceptions.
+
+Let \(f\) be a scalar \(C^1\) function and consider
+\[
+\Psi_\varepsilon(G)
+=
+U\operatorname{diag}(f(s_i/(R+\varepsilon)))V^\top.
+\]
+For rank-deficient matrices, assume additionally that \(f(0)=0\) and its odd extension is \(C^1\). These conditions hold for \(q\).
+
+By transposition, take \(m=h\le n\). At full rank, choose coordinates
+\[
+G=U[\operatorname{diag}(s)\ \ 0]V^\top.
+\]
+Define
+\[
+u_i=\frac{s_i}{R},\qquad
+\alpha=\frac{R}{R+\varepsilon},\qquad
+t_i=\alpha u_i,\qquad
+D=\operatorname{diag}(f'(t_i)).
+\]
+
+## Theorem 3 — Full block formula
+
+**Proved.** In singular coordinates, the symmetric Jacobian has the following mutually orthogonal blocks:
+
+| Perturbation subspace | Block or coefficient |
+|---|---|
+| Diagonal perturbations | \(\displaystyle \frac1L\left[D-\frac\alpha2(Duu^\top+uu^\top D)\right]\) |
+| \((E_{ij}+E_{ji})/\sqrt2\) | \(\displaystyle \frac1L\frac{f(t_i)-f(t_j)}{t_i-t_j}\) |
+| \((E_{ij}-E_{ji})/\sqrt2\) | \(\displaystyle \frac1L\frac{f(t_i)+f(t_j)}{t_i+t_j}\) |
+| Rectangular directions | \(\displaystyle \frac1L\frac{f(t_i)}{t_i}\) |
+
+Repeated arguments use continuous divided-difference values. In particular,
+\[
+\frac{f(t_i)-f(t_j)}{t_i-t_j}=f'(t_i)
+\quad\text{when }t_i=t_j.
+\]
+
+**Proof.** First omit normalization. Differentiating the SVD at distinct positive singular values gives coefficient \(f'(s_i)\) on diagonal perturbations.
+
+For an \(i,j\) pair, write the infinitesimal left and right rotations as skew matrices \(\Omega,\Xi\). Then
+\[
+H_{ij}=\Omega_{ij}s_j-s_i\Xi_{ij},\qquad
+H_{ji}=-\Omega_{ij}s_i+s_j\Xi_{ij}.
+\]
+Adding these equations gives the symmetric divided difference; subtracting gives the skew divided difference. A rectangular perturbation rotates a singular vector into the null space and gives \(f(s_i)/s_i\).
+
+Repeated and zero singular values follow without differentiating a chosen SVD. Use the symmetric dilation
+\[
+\mathcal A(X)=
+\begin{pmatrix}0&X\\X^\top&0\end{pmatrix}
+\]
+and the odd extension of \(f\). At the finitely many eigenvalues of \(\mathcal A(X)\), choose a polynomial matching both the function and its derivative. The residual is \(o(\|E\|)\) under a perturbation \(E\), because its value and derivative vanish at those eigenvalues and eigenvalues move by at most \(\|E\|_{\rm op}\). Thus the derivative equals the polynomial derivative. Differentiating a monomial produces the stated divided differences, including their continuous limits.
+
+Finally,
+\[
+D(G/L)[H]
+=
+\frac1L\bigl(H-\alpha u\langle u,H\rangle\bigr),
+\]
+where \(u=G/R\) as a matrix. Only the diagonal block has a nonzero inner product with \(u\). The chain rule gives the table. ∎
+
+## 3.1 Zero damping: exact PSD criterion
+
+Set \(\varepsilon=0\), so \(t=u\), and define
+\[
+\mu=t^\top Dt,\qquad w=Dt-\mu t.
+\]
+The diagonal symmetric block \(M\) satisfies
+\[
+RM=D-\frac12(Dtt^\top+tt^\top D),
+\]
+\[
+t^\top(RM)t=0,\qquad (RM)t=\frac12w.
+\tag{3.1}
+\]
+
+**Proved.** If \(w\ne0\), this block is indefinite.
+
+**Proof.** Put \(v=w/\|w\|\). Then \(v\perp t\), and the restriction to their span is
+\[
+\frac1R
+\begin{pmatrix}
+0&\|w\|/2\\
+\|w\|/2&v^\top Dv
+\end{pmatrix}.
+\]
+Its determinant is \(-\|w\|^2/(4R^2)<0\). Explicitly, its eigenvalues are
+\[
+\frac{v^\top Dv\pm
+\sqrt{(v^\top Dv)^2+\|w\|^2}}{2R}.
+\]
+One is positive and one negative. ∎
+
+Therefore:
+
+**Proved.** At full positive rank \(h\ge2\), the diagonal block is PSD exactly when
+\[
+\boxed{
+f'(t_1)=\cdots=f'(t_h)=a_*
+\quad\text{and}\quad a_*\ge0.
+}
+\tag{3.2}
+\]
+Then it equals
+\[
+\frac{a_*}{R}(I-tt^\top).
+\]
+
+At rank \(r<h\), the exact diagonal-block conditions are:
+
+- \(f'\) is constant on the **positive** singular values;
+- that common value is nonnegative if \(r\ge2\);
+- if \(r=1\), that common value is unrestricted;
+- \(f'(0)\ge0\) if zero singular values occur.
+
+The full symmetric Jacobian is PSD exactly when these diagonal conditions hold **and all applicable off-diagonal and rectangular coefficients in Theorem 3 are nonnegative**.
+
+This is an exact necessary-and-sufficient local criterion.
+
+### Two corrections to the proposed claim
+
+**Proved.**
+
+1. The formula in the question needs the positive factor \(1/R\). This does not affect its sign.
+2. “Indefinite whenever \(f'\) is not constant on \(\{t_i\}\)” needs the positive-support qualification.
+
+For example,
+\[
+f(t)=t^3,\qquad G=\operatorname{diag}(1,0)
+\]
+has \(f'(1)=3\ne0=f'(0)\), but its diagonal block is zero and both cross coefficients are \(1\). Its symmetric Jacobian is PSD.
+
+If \(f\) is nondecreasing and nonnegative, all the off-diagonal and rectangular coefficients are nonnegative. Nevertheless, unequal derivatives at two positive singular values force indefiniteness through (3.1).
+
+## 3.2 Positive damping: an exact scalar criterion
+
+**Proved.** Suppose \(\varepsilon>0\) and all active \(d_i=f'(t_i)\) are strictly positive. Define
+\[
+\mu=\sum_i u_i^2d_i,\qquad
+\nu=\sum_i\frac{u_i^2}{d_i}.
+\]
+Then the diagonal block is PSD exactly when
+\[
+\boxed{
+\alpha(1+\sqrt{\mu\nu})\le2.
+}
+\tag{3.3}
+\]
+
+**Proof.** Conjugate the diagonal block by \(D^{-1/2}\). Apart from the positive factor \(1/L\), this gives
+\[
+I-\frac\alpha2(vz^\top+zv^\top),
+\qquad
+v=D^{1/2}u,\quad z=D^{-1/2}u.
+\]
+Here
+\[
+v^\top z=1,\qquad \|v\|^2=\mu,\qquad \|z\|^2=\nu.
+\]
+The largest eigenvalue of \((vz^\top+zv^\top)/2\) is
+\[
+\frac{1+\sqrt{\mu\nu}}2.
+\]
+This proves (3.3). ∎
+
+For completeness, when \(\alpha<1\), PSD requires every \(d_i\ge0\), because the \(i\)-th diagonal entry is
+\[
+d_i(1-\alpha u_i^2).
+\]
+If an active \(d_i\) vanishes while another active derivative is positive, its row has a nonzero off-diagonal entry, contradicting PSD. Thus either all active derivatives vanish, or all are positive and (3.3) applies. Inactive derivatives need only be nonnegative.
+
+For the actual Muon map,
+\[
+D\Phi_\varepsilon(0)=\frac{a^5}{\varepsilon}I
+\qquad(\varepsilon>0).
+\]
+Hence there is an open neighborhood of zero with positive-definite symmetric Jacobian.
+
+So an unqualified assertion that there is “no monotone band” is false at positive damping.
+
+## 3.3 No open PSD region for undamped Muon at full rank \(h\ge2\)
+
+**Proved.** At \(\varepsilon=0\), the set of nonzero full-rank matrices with PSD symmetric Jacobian has empty interior when \(h\ge2\).
+
+**Proof.** On such an open set, (3.2) would require
+\[
+q'(t_1)=\cdots=q'(t_h)
+\]
+on an open portion of the positive unit sphere.
+
+For \(h\ge3\), hold \(t_2\) fixed and vary \(t_1\), compensating with \(t_3\). This makes \(q'\) constant on an interval, hence everywhere, contradicting the supplied positive and negative derivative values.
+
+For \(h=2\), write \(q'(t)=H(t^2)\), where \(H\) is a polynomial. The requirement would imply
+\[
+H(x)=H(1-x)
+\]
+on an interval and therefore identically. In particular \(q'(0)=q'(1)\).
+
+But \(q'(0)>0\), whereas \(q'(1)<0\). For an exact sign check, the successive iterates starting at \(1\) lie in
+\[
+1,\quad \frac{701}{1000},\quad
+(1.11,1.12),\quad(0.71,0.74),\quad(1.06,1.11).
+\]
+These intervals follow by rational substitution into \(p\). The two positive roots of \(p'\) lie in
+\[
+(0.554,0.555),\qquad(1.050,1.051).
+\]
+Thus the five factors in \(q'(1)\) have signs
+\[
+-,\ -,\ +,\ -,\ +,
+\]
+whose product is negative. ∎
+
+This empty-interior result does not exclude lower-dimensional PSD sets. In particular, every rank-one nonzero matrix has PSD symmetric Jacobian for this \(q\): the radial coefficient is zero, active-to-null coefficients equal \(q(1)>0\), and null coefficients equal \(q'(0)>0\).
+
+---
+
+# 4. Explicit derivative bounds and differentiation under expectation
+
+These constants will be used in the certificates.
+
+## Lemma 4 — A global derivative bound
+
+**Proved.** One may take
+\[
+\boxed{
+L_q=\left(\frac{43}{10}\right)^5
+=\frac{147008443}{100000}=1470.08443.
+}
+\tag{4.1}
+\]
+Then
+\[
+|q'(t)|\le L_q\quad (|t|\le1),
+\qquad
+\boxed{
+\|D\Phi_\varepsilon(G)\|_{\rm op}
+\le\frac{L_q}{R+\varepsilon}.
+}
+\tag{4.2}
+\]
+
+**Proof.** Put \(M=121/100\). Regarding \(p'\) as a quadratic in \(x^2\), its minimum is
+\[
+a-\frac{9b^2}{20c}
+=-\frac{6525559}{4063000}>-2,
+\]
+and its maximum on \([0,M]\) is bounded by its endpoint values,
+\[
+p'(0)=a<4.3,\qquad
+p'(M)=\frac{169790833503}{40000000000}<4.3.
+\]
+
+The positive critical points lie in the intervals stated above. The only interior maximum of \(p\) is at the first one. Since \(|p'|<5\),
+\[
+p(\text{first critical point})
+\le p(0.555)+5(0.001)
+<1.203+0.005<1.21.
+\]
+Also,
+\[
+p(M)=\frac{19556580653863}{20000000000000}<1.
+\]
+Together with the supplied positivity, this proves
+\[
+p([0,M])\subset[0,M].
+\]
+Oddness gives the corresponding statement on \([-M,M]\). The chain rule proves (4.1).
+
+Every divided difference of the odd \(q\) on \([-1,1]\) has absolute value at most \(L_q\). Theorem 3 therefore bounds the unnormalized spectral derivative by \(L_q\). The normalization derivative has norm at most \(1/(R+\varepsilon)\), proving (4.2). ∎
+
+## Lemma 5 — When \(J=\mathbb E D\Phi\) is valid
+
+**Proved.** If \(\varepsilon>0\), or if \(\varepsilon=0\) and \(d\ge2\), then
+\[
+\boxed{J_\Sigma=\mathbb E D\Phi_\varepsilon(G).}
+\tag{4.3}
+\]
+
+**Proof.** For positive damping, the derivative is globally bounded by \(L_q/\varepsilon\), and the map is \(C^1\), including at zero. Differentiate under expectation.
+
+For zero damping and \(d\ge2\), write \(G=\Sigma^{1/2}Z\). Then
+\[
+R\ge\sqrt{\lambda_-}\|Z\|,
+\]
+and
+\[
+\mathbb E\frac1R
+\le\frac1{\sqrt{\lambda_-}}\,
+\frac{\Gamma((d-1)/2)}
+{\sqrt2\,\Gamma(d/2)}<\infty.
+\]
+Thus (4.2) is integrable.
+
+Integrate by parts outside a ball of radius \(r\). The inner boundary term is bounded by
+\[
+Q_0\sqrt h\,
+\frac{2^{1-d/2}}{\Gamma(d/2)\sqrt{\det\Sigma}}\,
+r^{d-1},
+\]
+which tends to zero. The outer boundary vanishes by Gaussian decay. The resulting formula is exactly the supplied Stein identity. ∎
+
+For \(d=1,\varepsilon=0\), (4.3) using the ordinary derivative is false. The scalar result in §2 handles this case directly.
+
+---
+
+# 5. A much stronger covariance perturbation theorem
+
+This gives both the \(1/4\) theorem and positivity neighborhoods around highly anisotropic one-sided Kronecker laws.
+
+## Theorem 6 — Exact Gaussian score comparison
+
+**Proved.** Let \(\Omega,\Sigma\succ0\), and evaluate both laws using the **same physical damping** \(\varepsilon\). Put
+\[
+T=\Omega^{-1/2}\Sigma\Omega^{-1/2},
+\]
+and assume \(0\prec T\prec2I\). Define
+\[
+A_T=T(2I-T),\qquad z_T=\det(A_T)^{-1/2},
+\]
+\[
+D_{\Sigma,\Omega}
+=
+\Omega^{-1/2}\left[z_TA_T^{-1}-I\right]\Omega^{-1/2},
+\tag{5.1}
+\]
+and
+\[
+M_\Omega=\mathbb E_\Omega[\operatorname{vec}\Phi(G)
+\operatorname{vec}\Phi(G)^\top].
+\]
+Then
+\[
+\boxed{
+\|J_\Sigma-J_\Omega\|_{\rm op}
+\le
+\sqrt{\|M_\Omega\|_{\rm op}\,
+      \|D_{\Sigma,\Omega}\|_{\rm op}}.
+}
+\tag{5.2}
+\]
+More precisely, for every \(H\),
+\[
+\left|\langle H,(J_\Sigma-J_\Omega)H\rangle\right|
+\le
+\sqrt{\langle H,M_\Omega H\rangle
+      \langle H,D_{\Sigma,\Omega}H\rangle}.
+\tag{5.3}
+\]
+
+**Proof.** Let \(f=p_\Sigma/p_\Omega\), and set
+\[
+\Delta=f(G)\Sigma^{-1}G-\Omega^{-1}G.
+\]
+Stein gives
+\[
+J_\Sigma-J_\Omega=\mathbb E_\Omega[\Phi(G)\Delta^\top].
+\tag{5.4}
+\]
+
+Write \(G=\Omega^{1/2}Z\), with \(Z\sim N(0,I)\). The density ratio is
+\[
+f(\Omega^{1/2}Z)
+=(\det T)^{-1/2}
+\exp\!\left[-\frac12Z^\top(T^{-1}-I)Z\right].
+\]
+Direct Gaussian integration gives
+\[
+\mathbb E[fZZ^\top]=T,
+\]
+\[
+\mathbb E[f^2]=z_T,\qquad
+\mathbb E[f^2ZZ^\top]
+=z_T(2T^{-1}-I)^{-1}.
+\]
+The latter integral is finite precisely under \(T\prec2I\).
+
+Expanding \(\mathbb E\Delta\Delta^\top\) now gives (5.1). Cauchy–Schwarz applied to (5.4) proves (5.3), and its two-vector version proves (5.2). ∎
+
+A useful matrix version is: if \(\operatorname{sym}J_\Omega\succeq B\), then for every \(s>0\),
+\[
+\boxed{
+\operatorname{sym}J_\Sigma
+\succeq
+B-\frac12\left(sM_\Omega+s^{-1}D_{\Sigma,\Omega}\right).
+}
+\tag{5.5}
+\]
+This follows from \(2\sqrt{xy}\le sx+s^{-1}y\).
+
+If damping is specified as \(\varepsilon_0\sqrt{\operatorname{tr}\Sigma}\), use that same numerical damping when evaluating the anchor \(\Omega\).
+
+## Corollary 6.1 — Explicit Frobenius neighborhood
+
+**Proved.** Put
+\[
+\delta=\|T-I\|_F<1.
+\]
+Then
+\[
+\boxed{
+\|D_{\Sigma,\Omega}\|_{\rm op}
+\le
+\frac{(1-\delta^2)^{-3/2}-1}{\lambda_{\min}(\Omega)}.
+}
+\tag{5.6}
+\]
+
+**Proof.** If the eigenvalues of \(T-I\) are \(e_i\), then
+\[
+\sum_i e_i^2=\delta^2,\qquad A_T=I-(T-I)^2.
+\]
+The elementary product inequality
+\[
+\prod_i(1-x_i)\ge1-\sum_i x_i
+\]
+for nonnegative \(x_i\) with sum below one gives
+\[
+z_T\le(1-\delta^2)^{-1/2},
+\qquad
+A_T^{-1}\preceq(1-\delta^2)^{-1}I.
+\]
+Substitute into (5.1). ∎
+
+Thus, if
+\[
+\lambda_{\min}(\operatorname{sym}J_\Omega)\ge b>0,
+\qquad \|M_\Omega\|\le M,
+\]
+then positivity follows from
+\[
+\boxed{
+\delta^2<
+1-\left(1+\frac{\lambda_{\min}(\Omega)b^2}{M}\right)^{-2/3}.
+}
+\tag{5.7}
+\]
+
+## 5.1 A stronger isotropic anchor bound
+
+Define
+\[
+\gamma_d=\mathbb E\chi_d
+=\sqrt2\,\frac{\Gamma((d+1)/2)}{\Gamma(d/2)}.
+\]
+
+**Proved.** For \(\Omega=vI\) and \(\varepsilon=0\), valid bounds are
+\[
+\boxed{
+b_{\rm iso}
+=
+\frac{c_0}{\sqrt v}
+\max\left\{
+\frac{\gamma_d}{d},
+\frac1{\sqrt{m+n+1}}-\frac{h\,t_0\gamma_d}{d}
+\right\},
+}
+\tag{5.8}
+\]
+\[
+\boxed{
+\|M_\Omega\|\le\frac{Q_0^2h}{d}.
+}
+\tag{5.9}
+\]
+
+**Proof.** The first term in (5.8) follows from the supplied descent and isotropic results.
+
+For the second, the band gives
+\[
+\langle G,\Phi(G)\rangle
+\ge c_0\sum_{s_i/R\ge t_0}s_i
+\ge c_0\bigl(\|G\|_*-h t_0R\bigr).
+\tag{5.10}
+\]
+
+For nonnegative singular values, Hölder gives
+\[
+\sum_i s_i^2
+\le
+\left(\sum_i s_i\right)^{2/3}
+\left(\sum_i s_i^4\right)^{1/3}.
+\]
+Apply Hölder again after taking expectations:
+\[
+dv
+\le
+(\mathbb E\|G\|_*)^{2/3}
+\left(\mathbb E\operatorname{tr}((GG^\top)^2)\right)^{1/3}.
+\]
+The Gaussian fourth moment is
+\[
+\mathbb E\operatorname{tr}((GG^\top)^2)
+=d(m+n+1)v^2.
+\tag{5.11}
+\]
+Indeed, expanding
+\[
+\sum_{i,j=1}^m\sum_{a,b=1}^n
+\mathbb E[G_{ia}G_{ja}G_{jb}G_{ib}],
+\]
+the three Gaussian pairings contribute
+\[
+mn^2v^2,\qquad mnv^2,\qquad m^2nv^2.
+\]
+Therefore
+\[
+\mathbb E\|G\|_*
+\ge\frac{d\sqrt v}{\sqrt{m+n+1}}.
+\]
+Insert this and \(\mathbb ER=\sqrt v\,\gamma_d\) into (5.10), then divide by \(dv\).
+
+For (5.9), the same orthogonal irreducibility used in the supplied isotropic result makes \(M_\Omega\) scalar. Its trace is at most \(Q_0^2h\). ∎
+
+Combining these bounds with (5.7) gives the explicit condition
+\[
+\boxed{
+\left\|\frac{\Sigma}{v}-I\right\|_F^2
+<
+1-\left(
+1+\frac{dv\,b_{\rm iso}^2}{Q_0^2h}
+\right)^{-2/3}.
+}
+\tag{5.12}
+\]
+
+## Theorem 7 — A dimension-independent \(1/4\) radius in the requested range
+
+**Proved.** If
+\[
+2\le h=\min(m,n)\le1000,\qquad \varepsilon=0,
+\]
+then
+\[
+\boxed{
+\left\|\frac{\Sigma}{v}-I\right\|_F\le\frac14
+\quad\Longrightarrow\quad
+\operatorname{sym}J_\Sigma\succ0.
+}
+\tag{5.13}
+\]
+There is no restriction on the larger dimension.
+
+**Proof.** Since \(\gamma_d\le\sqrt d\), (5.8) gives
+\[
+\frac{b_{\rm iso}\sqrt{dv}}{Q_0\sqrt h}
+\ge
+\frac{68}{121}
+\left[
+\sqrt{\frac{k}{h+k+1}}-\frac{\sqrt h}{500}
+\right].
+\]
+For \(k\ge h\ge2\),
+\[
+\frac{k}{h+k+1}\ge\frac25.
+\]
+Since \(h\le1000\),
+\[
+\frac{b_{\rm iso}\sqrt{dv}}{Q_0\sqrt h}
+\ge
+\frac{68}{121}
+\left(\frac{\sqrt{10}}5-\frac{\sqrt{10}}{50}\right)
+=\frac{306\sqrt{10}}{3025}.
+\]
+Hence
+\[
+\frac{dv\,b_{\rm iso}^2}{Q_0^2h}
+\ge \frac{187272}{1830125}.
+\tag{5.14}
+\]
+
+At \(\delta=1/4\), the squared perturbation factor in (5.6) is
+\[
+(1-\delta^2)^{-3/2}-1
+=\left(\frac{16}{15}\right)^{3/2}-1.
+\]
+The exact strict comparison needed is
+\[
+\frac{187272}{1830125}>
+\left(\frac{16}{15}\right)^{3/2}-1.
+\]
+Squaring positive quantities reduces this to
+\[
+3375\cdot2017397^2-4096\cdot1830125^2
+=16912578680375>0.
+\]
+Thus the perturbation error is strictly below the anchor margin, even at \(\delta=1/4\). ∎
+
+This is substantially stronger than the supplied shrinking \(\tau_{m,n}\).
+
+A sufficient condition-number consequence is
+\[
+\boxed{
+\kappa(\Sigma)\le
+\frac{4\sqrt d+1}{4\sqrt d-1}.
+}
+\tag{5.15}
+\]
+To prove it, take \(v=(\lambda_++\lambda_-)/2\), so every eigenvalue of \(\Sigma/v-I\) has magnitude at most
+\[
+\frac{\kappa-1}{\kappa+1}.
+\]
+Then apply (5.13). This is a sufficient bound, not a largest possible ratio.
+
+## 5.2 Neighborhoods of arbitrarily anisotropic anchors
+
+**Proved.** For the one-sided anchor in §2.3,
+\[
+b=\frac{c_0}{\sqrt{\operatorname{tr}\Omega+2\lambda_{\max}(A)}+\varepsilon}
+\]
+is valid, and
+\[
+\boxed{\|M_\Omega\|\le Q_0^2/n.}
+\tag{5.16}
+\]
+
+**Proof of (5.16).** Row sign symmetry and right orthogonal invariance give
+\[
+M_\Omega=\operatorname{diag}(m_1I_n,\ldots,m_mI_n).
+\]
+Moreover,
+\[
+nm_i=\mathbb E\|\operatorname{row}_i(\Phi)\|^2
+\le Q_0^2.
+\]
+∎
+
+Substituting these explicit \(b,M\) into (5.7) proves positivity on open neighborhoods of one-sided anchors with arbitrarily large condition number.
+
+---
+
+# 6. A spectral residual certificate for general covariance
+
+This addresses the “bad rays” proposal while accounting for normalization-induced negative directions.
+
+Assume \(\varepsilon>0\), or \(\varepsilon=0,d\ge2\). Put
+\[
+u=G/R,\qquad \alpha=R/(R+\varepsilon),
+\qquad \Pi_\alpha=I-\alpha u\otimes u.
+\]
+Let \(T_G\) be the self-adjoint derivative of the **unnormalized** spectral map \(F_q\) at \(G/(R+\varepsilon)\). Its blocks are the divided differences in Theorem 3, without the normalization.
+
+For a chosen \(a_0\ge0\), define
+\[
+\ell_{a_0}(G)
+=
+\max\left\{
+0,\,
+-\lambda_{\min}
+\operatorname{sym}\bigl((T_G-a_0I)\Pi_\alpha\bigr)
+\right\}.
+\tag{6.1}
+\]
+
+## Theorem 8 — Explicit general-covariance certificate
+
+**Proved.**
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}J_\Sigma)
+\ge
+\frac{a_0}{\sqrt{S+2\lambda_+}+\varepsilon}
+-
+\mathbb E\frac{\ell_{a_0}(G)}{R+\varepsilon}.
+}
+\tag{6.2}
+\]
+
+Also,
+\[
+0\le\ell_{a_0}(G)\le L_q+a_0.
+\tag{6.3}
+\]
+
+**Proof.** Let \(N_\varepsilon(G)=G/(R+\varepsilon)\). Exactly,
+\[
+D\Phi=\frac1{R+\varepsilon}T_G\Pi_\alpha,
+\qquad
+DN_\varepsilon=\frac1{R+\varepsilon}\Pi_\alpha.
+\]
+By definition of \(\ell_{a_0}\),
+\[
+\operatorname{sym}D\Phi
+\succeq
+a_0DN_\varepsilon
+-\frac{\ell_{a_0}}{R+\varepsilon}I.
+\tag{6.4}
+\]
+
+The radial map \(N_\varepsilon\) is equivariant under all orthogonal transformations of \(\mathbb R^d\). In a covariance eigenbasis, its susceptibility has diagonal entries
+\[
+b_i=\mathbb E\frac{Z_i^2}{R+\varepsilon}
+\ge\frac1{\sqrt{S+2\lambda_i}+\varepsilon}
+\]
+by Lemma 2. Thus its minimum eigenvalue is at least the first denominator in (6.2).
+
+Take expectations in (6.4), using Lemma 5. Finally, \(\|T_G\|\le L_q\) and \(\|\Pi_\alpha\|\le1\), proving (6.3). ∎
+
+The scalar \(\ell_{a_0}\) can be evaluated from the singular values: it requires one \(h\times h\) diagonal block and scalar off-diagonal coefficients. It does not require an \(mn\times mn\) Jacobian.
+
+## 6.1 Why decreasing branches alone are insufficient
+
+**Proved.** At zero damping, write \(P=I-u\otimes u\), \(T=T_G\), and
+\[
+w=PTu.
+\]
+Then
+\[
+\boxed{
+R\,\operatorname{sym}D\Phi
+=
+PTP+\frac12(u\otimes w+w\otimes u).
+}
+\tag{6.5}
+\]
+In singular coordinates,
+\[
+\|w\|^2
+=
+\sum_i t_i^2\left(q'(t_i)-\sum_jt_j^2q'(t_j)\right)^2.
+\tag{6.6}
+\]
+
+**Proof.** In the decomposition \(\mathbb Ru\oplus u^\perp\), write
+\[
+T=\begin{pmatrix}\mu&w^\top\\w&A\end{pmatrix}.
+\]
+Then
+\[
+\operatorname{sym}(TP)
+=
+\begin{pmatrix}0&w^\top/2\\w/2&A\end{pmatrix},
+\]
+which is (6.5). Equation (6.6) is the diagonal expression for \(PTu\). ∎
+
+Thus a bad-ray definition based only on \(q'<0\) or decreasing divided differences omits the derivative-dispersion term \(w\). The residual (6.1) includes both effects.
+
+## 6.2 A literal bad-ray mass bound
+
+**Proved.** At \(\varepsilon=0,d\ge2\), let \(U=G/\|G\|\), and set
+\[
+\nu_d=\mathbb E\chi_d^{-1}
+=\frac{\Gamma((d-1)/2)}{\sqrt2\,\Gamma(d/2)}.
+\]
+Then
+\[
+\boxed{
+\mathbb E\frac{\ell_{a_0}(G)}R
+=
+\nu_d\,
+\mathbb E\!\left[
+\ell_{a_0}(U)\sqrt{U^\top\Sigma^{-1}U}
+\right].
+}
+\tag{6.7}
+\]
+
+**Proof.** Conditional on \(U=u\), the radial density is proportional to
+\[
+r^{d-1}\exp[-r^2u^\top\Sigma^{-1}u/2].
+\]
+Therefore
+\[
+R\mid U=u
+\overset d=
+\frac{\chi_d}{\sqrt{u^\top\Sigma^{-1}u}}.
+\]
+The residual is constant along rays at zero damping. Taking the conditional expectation proves (6.7). ∎
+
+Fix \(0\le\eta\le L_q+a_0\), and define
+\[
+\mathcal B_\eta=\{u:\ell_{a_0}(u)>\eta\},
+\qquad p_\eta=\Pr(U\in\mathcal B_\eta).
+\]
+Equations (6.2), (6.3), and (6.7) yield
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}J_\Sigma)
+\ge
+\frac{a_0}{\sqrt{S+2\lambda_+}}
+-
+\frac{\nu_d}{\sqrt{\lambda_-}}
+\left[\eta+(L_q+a_0-\eta)p_\eta\right].
+}
+\tag{6.8}
+\]
+
+This is an explicit positive baseline minus a weighted bad-ray contribution. Equation (6.7) is generally sharper than replacing the weight by \(1/\sqrt{\lambda_-}\).
+
+## 6.3 A proved sampling confidence certificate
+
+**Proved probabilistic statement.** Fix \(a_0\) before drawing samples.
+
+For \(\varepsilon>0\), sample
+\[
+Y=\frac{\ell_{a_0}(G)}{R+\varepsilon},
+\qquad 0\le Y\le B:=\frac{L_q+a_0}{\varepsilon}.
+\]
+For \(\varepsilon=0,d\ge2\), sample the radially integrated variable
+\[
+Y=\nu_d\ell_{a_0}(U)\sqrt{U^\top\Sigma^{-1}U},
+\qquad
+0\le Y\le B:=\frac{\nu_d(L_q+a_0)}{\sqrt{\lambda_-}}.
+\]
+In either case, for \(N\) iid samples and \(0<\zeta<1\), with probability at least \(1-\zeta\),
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}J_\Sigma)
+\ge
+\frac{a_0}{\sqrt{S+2\lambda_+}+\varepsilon}
+-\overline Y
+-B\sqrt{\frac{\log(1/\zeta)}{2N}}.
+}
+\tag{6.9}
+\]
+
+**Proof.** For a random variable in \([0,B]\), the centered log moment generating function is at most \(t^2B^2/8\). One proof bounds the exponential by its chord between \(0,B\), reducing to a Bernoulli variable; the second derivative of its centered log mgf is a tilted variance, at most \(B^2/4\). Integrating twice gives the bound. Independence and Chernoff optimization then yield
+\[
+\Pr(\mathbb EY-\overline Y>s)\le e^{-2Ns^2/B^2}.
+\]
+Use (6.2). ∎
+
+This is a confidence guarantee, not an unconditional numerical enclosure. For an absolute engine theorem, use analytically bounded expectations or certified quadrature. If selecting \(a_0\) from a finite grid using the same samples, apply a union bound over that grid.
+
+No method can promise modest cost for an arbitrary explicitly stored covariance on \(d\approx10^6\): that covariance itself has \(d^2\) entries. The certificates above are practical candidates when sampling, covariance actions, and any required precision actions have structured implementations.
+
+---
+
+# 7. A rigorous correlated counterexample at condition number \(1000\)
+
+## Theorem 9 — Explicit \(2\times2\) counterexample
+
+**Proved by exact integer interval certification.** At \(\varepsilon=0\), let
+\[
+H_0=\frac I{\sqrt2},\qquad
+H_1=\frac1{\sqrt2}\begin{pmatrix}1&0\\0&-1\end{pmatrix},
+\]
+\[
+H_2=\frac1{\sqrt2}\begin{pmatrix}0&1\\1&0\end{pmatrix},\qquad
+H_3=\frac1{\sqrt2}\begin{pmatrix}0&1\\-1&0\end{pmatrix},
+\]
+and
+\[
+G=XH_1+YH_2+\sqrt\delta(ZH_0+WH_3),
+\qquad \delta=\frac1{1000},
+\tag{7.1}
+\]
+with four independent standard Gaussians.
+
+Then \(J_\Sigma\) is symmetric and has two positive and two negative eigenvalues. Its negative eigenvalue obeys
+\[
+\boxed{-0.17172\le j_+\le-0.031784<0.}
+\tag{7.2}
+\]
+
+All decimal endpoints in (7.2) are exact rationals.
+
+The covariance in row-major coordinates is
+\[
+\boxed{
+\Sigma_\delta=\frac12
+\begin{pmatrix}
+1+\delta&0&0&\delta-1\\
+0&1+\delta&1-\delta&0\\
+0&1-\delta&1+\delta&0\\
+\delta-1&0&0&1+\delta
+\end{pmatrix}.
+}
+\tag{7.3}
+\]
+Its eigenvalues are \(1,1,\delta,\delta\), so its condition number is \(1000\). Every individual entry variance equals \((1+\delta)/2\).
+
+### Proof: reduction to one integral
+
+Let
+\[
+V_+=\operatorname{span}(H_0,H_3),\qquad
+V_-=\operatorname{span}(H_1,H_2),
+\]
+and write \(G=G_++G_-\). Put
+\[
+x=\|G_+\|=\sqrt\delta\,T,\qquad
+y=\|G_-\|=R,
+\]
+where \(T,R\) are independent \(\chi_2\) variables.
+
+Left and right plane rotations act as independent rotations on these two planes. They can therefore send \(G_+\) to \(xH_0\) and \(G_-\) to \(yH_1\). The resulting matrix is
+\[
+\operatorname{diag}\left(\frac{x+y}{\sqrt2},
+                         \frac{x-y}{\sqrt2}\right).
+\]
+Equivariance and oddness give
+\[
+\Phi(G)_+=f(x/y)\frac{G_+}{x},
+\]
+where
+\[
+f(z)=\frac1{\sqrt2}
+\left[
+q\!\left(\frac{z+1}{\sqrt{2(1+z^2)}}\right)
++
+q\!\left(\frac{z-1}{\sqrt{2(1+z^2)}}\right)
+\right].
+\tag{7.4}
+\]
+
+The independent uniform angles in \(V_+\) and \(V_-\) imply
+\[
+J_\Sigma=j_+\Pi_++j_-\Pi_-,
+\]
+and Stein gives
+\[
+j_+=\frac1{2\delta}\mathbb E[xf(x/y)]
+=\frac1{2\sqrt\delta}\mathbb E[Tf(\sqrt\delta\,T/R)].
+\tag{7.5}
+\]
+
+Using the joint Rayleigh density, substitute \(u=T/R\). The radial integral is
+\[
+\int_0^\infty r^4e^{-(1+u^2)r^2/2}\,dr
+=3\sqrt{\frac\pi2}(1+u^2)^{-5/2}.
+\]
+Then substitute \(u=t/\sqrt{1-t^2}\). Since
+\[
+\frac{u^2\,du}{(1+u^2)^{5/2}}=t^2\,dt,
+\]
+we obtain
+\[
+j_+=\frac{3\sqrt{\pi/2}}{2\sqrt\delta}I,
+\tag{7.6}
+\]
+where
+\[
+I=\int_0^1 t^2F(\psi(t))\,dt,
+\]
+\[
+\psi(t)=\arctan\frac{\sqrt\delta\,t}{\sqrt{1-t^2}},
+\]
+\[
+F(\psi)=\frac{
+q((\sin\psi+\cos\psi)/\sqrt2)
++
+q((\sin\psi-\cos\psi)/\sqrt2)}
+{\sqrt2}.
+\tag{7.7}
+\]
+
+### Proof: deterministic quadrature error
+
+From Lemma 4,
+\[
+|F|\le\sqrt2Q_0.
+\]
+Also
+\[
+|F'(\psi)|
+\le
+\frac{L_q}{2}
+\bigl(|\cos\psi-\sin\psi|+\cos\psi+\sin\psi\bigr)
+\le L_q.
+\]
+Since \(\psi\) increases from \(0\) to \(\pi/2\), the product variation inequality gives
+\[
+\operatorname{Var}_{[0,1]}(t^2F(\psi(t)))
+\le \sqrt2Q_0+\frac{\pi L_q}{2}<2312.
+\tag{7.8}
+\]
+The final inequality follows from
+\[
+\sqrt2<10/7,\qquad \pi<22/7;
+\]
+the resulting rational upper bound is smaller than \(2312\) by
+\[
+\frac{97127}{700000}.
+\]
+
+For a function of bounded variation, the midpoint rule with \(N\) equal bins satisfies
+\[
+\left|\int_0^1h(t)\,dt-\frac1N\sum_{i=0}^{N-1}
+h\!\left(\frac{2i+1}{2N}\right)\right|
+\le\frac{\operatorname{Var}(h)}{2N}.
+\tag{7.9}
+\]
+To prove this, compare the function with its midpoint value separately on each half-bin. Each integral is bounded by the half-bin length times its variation. Sum over all half-bins.
+
+For \(N=10^6\), the error in \(I\) is therefore below \(1156/10^6\).
+
+### Complete exact-integer certificate
+
+The following program was executed in full, including both final assertions. It uses only arbitrary-precision integers and integer square roots.
+
+An interval \((l,u)\) represents \([l/Q,u/Q]\). Every arithmetic operation rounds outward. The square-root rule is valid because
+\[
+\left\lfloor\sqrt{a/b}\right\rfloor
+=\operatorname{isqrt}(a//b).
+\]
+
+```python
+from math import isqrt
+
+Q, N = 10**16, 10**6
+
+def up(a, b):
+    return -((-a) // b)
+
+def add(x, y):
+    return (x[0] + y[0], x[1] + y[1])
+
+def neg(x):
+    return (-x[1], -x[0])
+
+def mul(x, y):
+    z = [a * b for a in x for b in y]
+    return (min(z) // Q, up(max(z), Q))
+
+def div(x, y):
+    assert y[0] > 0
+    z = [(Q * a, b) for a in x for b in y]
+    return (
+        min(a // b for a, b in z),
+        max(up(a, b) for a, b in z),
+    )
+
+def root(a, b):
+    r = isqrt(a // b)
+    return (r, r + (r * r * b < a))
+
+a = (6889 * Q // 2000,) * 2
+b = (-191 * Q // 40,) * 2
+c = (4063 * Q // 2000,) * 2
+
+def q(x):
+    for _ in range(5):
+        y = mul(x, x)
+        x = mul(x, add(a, mul(y, add(b, mul(c, y)))))
+    return x
+
+k = root(Q * Q, 1000)
+ir = root(Q * Q, 2)
+slo = shi = 0
+
+for i in range(N):
+    t = (2 * i + 1) * (Q // (2 * N))
+    tv = (t, t)
+
+    at = mul(k, tv)
+    bt = root(Q * Q - t * t, 1)
+    den = root(2 * (1000 * Q * Q - 999 * t * t), 1000)
+
+    xp = div(add(at, bt), den)
+    xm = div(add(at, neg(bt)), den)
+
+    f = mul(ir, add(q(xp), q(xm)))
+    w = mul(mul(tv, tv), f)
+
+    slo += w[0]
+    shi += w[1]
+
+assert slo == -17049044932901316156
+assert shi == -17049044791075114912
+```
+
+It proves that the exact midpoint sum satisfies
+\[
+I_N\in
+\frac{[-17049044932901316156,\,-17049044791075114912]}
+{10^{22}}
+\subset
+\frac{[-1706,-1704]}{10^6}.
+\]
+Combining with (7.9),
+\[
+I\in\frac{[-2862,-548]}{10^6}.
+\tag{7.10}
+\]
+
+At \(\delta=1/1000\), the positive prefactor \(C\) in (7.6) satisfies
+\[
+C^2=1125\pi,\qquad 58<C<60.
+\]
+Multiplication of these rigorous intervals gives (7.2).
+
+Finally, the supplied descent inequality gives
+\[
+2\delta j_++2j_-
+=\operatorname{tr}(\Sigma J)
+=\mathbb E\langle G,\Phi(G)\rangle>0.
+\]
+Hence \(j_->-\delta j_+>0\). This proves the signature claim. ∎
+
+### What this counterexample establishes—and does not establish
+
+**Proved.**
+
+- It is a correlated Gaussian counterexample with equal marginal variances.
+- It is not Kronecker: zero within-row and within-column covariances would force both Kronecker factors to be diagonal, contradicting the nonzero cross covariances in (7.3).
+- The one-sided covariance
+  \[
+  \operatorname{diag}(1,1,\delta,\delta)
+  \]
+  has exactly the same covariance eigenvalues and has positive susceptibility by §2.3.
+
+Therefore **even the full eigenvalue list of \(\Sigma\) cannot characterize positivity**. Its orientation relative to matrix geometry matters.
+
+---
+
+# 8. Exact polar comparison
+
+## Theorem 10 — Strict positivity of polar susceptibility
+
+**Proved.** For every \(\Sigma\succ0\),
+\[
+J_\Sigma^P\succ0.
+\]
+
+**Proof.** Let
+\[
+N(X)=\|X\|_*,
+\qquad
+F(\mu)=\mathbb EN(\mu+G).
+\]
+Gaussian convolution makes \(F\) smooth. The nuclear norm is \(\sqrt h\)-Lipschitz in Frobenius norm and has gradient \(P\) at full-rank matrices, a set of full Gaussian measure. Hence
+\[
+\nabla F(\mu)=\mathbb EP(\mu+G),
+\qquad J_\Sigma^P=\nabla^2F(0).
+\]
+
+Fix a Frobenius-unit \(H\), write \(X=Y+tH\) with \(Y\perp H\), and put
+\[
+f_Y(t)=N(Y+tH).
+\]
+This is convex. The inequalities
+\[
+|t|\|H\|_*-\|Y\|_*
+\le f_Y(t)
+\le |t|\|H\|_*+\|Y\|_*
+\]
+show that its derivative tends to \(\pm\|H\|_*\) at the two infinities. Its distributional second derivative \(\mu_Y\) is therefore a positive measure of total mass \(2\|H\|_*>0\).
+
+Distributional integration by parts gives
+\[
+\langle H,J_\Sigma^PH\rangle
+=
+\int_{H^\perp}\int_{\mathbb R}
+p_\Sigma(Y+tH)\,\mu_Y(dt)\,dY>0,
+\]
+because the Gaussian density is strictly positive everywhere. ∎
+
+**Proved caveat.** For square matrices, one generally cannot replace this by \(\mathbb E[DP(G)]\) using only the classical almost-everywhere derivative. There is a positive singular contribution on the rank-deficient set. The scalar sign map is the simplest instance.
+
+## 8.1 An explicit polar lower bound
+
+**Proved.**
+\[
+\boxed{
+J_\Sigma^P
+\succeq
+\frac{\lambda_-^{d/2}}{\sqrt{\det\Sigma}}\,
+\frac{\gamma_d}{d\sqrt{\lambda_-}}I.
+}
+\tag{8.1}
+\]
+
+**Proof.** Since \(\Sigma\succeq\lambda_-I\),
+\[
+p_\Sigma(x)\ge
+\frac{\lambda_-^{d/2}}{\sqrt{\det\Sigma}}\,
+p_{\lambda_-I}(x).
+\]
+Integrating this inequality against the positive directional Hessian measures from the preceding proof preserves the inequality.
+
+At isotropy, the polar susceptibility is \(j^PI\), and Stein gives
+\[
+d\lambda_-j^P
+=\mathbb E\|G\|_*
+\ge\mathbb E\|G\|_F
+=\sqrt{\lambda_-}\gamma_d.
+\]
+This proves (8.1). ∎
+
+The determinant factor can make this bound very small under anisotropy.
+
+## Theorem 11 — Value-based polar error bound
+
+**Proved.** Define
+\[
+\Delta(G)=\Phi(G)-P(G),\qquad
+M_\Delta=\mathbb E[\operatorname{vec}\Delta\,
+                         \operatorname{vec}\Delta^\top].
+\]
+Then
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}J^\Phi)
+\ge
+\lambda_{\min}(J^P)
+-\sqrt{\frac{\lambda_{\max}(M_\Delta)}{\lambda_-}}.
+}
+\tag{8.2}
+\]
+More precisely,
+\[
+|\langle H,(J^\Phi-J^P)H\rangle|
+\le
+\sqrt{\langle H,M_\Delta H\rangle
+      \langle H,\Sigma^{-1}H\rangle},
+\tag{8.3}
+\]
+and for every \(s>0\),
+\[
+\operatorname{sym}J^\Phi
+\succeq
+J^P-\frac12(sM_\Delta+s^{-1}\Sigma^{-1}).
+\tag{8.4}
+\]
+
+**Proof.** Subtract the two Stein formulas:
+\[
+J^\Phi-J^P
+=\mathbb E[\Delta(G)\otimes\Sigma^{-1}G].
+\]
+Apply Cauchy–Schwarz to the quadratic form. The second moment of the score in direction \(H\) is \(\langle H,\Sigma^{-1}H\rangle\). This proves (8.3), hence (8.2) and (8.4). ∎
+
+Let
+\[
+N_{\rm bad}(G)=\#\{i:s_i/(R+\varepsilon)<1/500\}.
+\]
+Then the supplied band gives the following exact explicit bound:
+
+**Proved.**
+\[
+\boxed{
+\operatorname{tr}M_\Delta
+\le
+\frac{64}{625}h+
+\frac{561}{625}\mathbb EN_{\rm bad}.
+}
+\tag{8.5}
+\]
+
+**Proof.** On the band, \((q-1)^2\le(8/25)^2=64/625\). Off the band, \(0\le q\le1.21\), so \((q-1)^2\le1\). Sum over singular values. ∎
+
+## 8.2 Is this route hopeless?
+
+The answer is **no as a conditional certificate, but yes as a proposed universal conclusion from the \(0.32\) deviation alone**.
+
+Here are precise statements.
+
+### A nonvacuous case
+
+**Proved.** At isotropy, \(M_\Delta\) is scalar, so the trace bound in (8.5) is divided by \(d\). Also, the nuclear-norm proof in §5 gives
+\[
+j^P\ge\frac1{\sqrt{v(m+n+1)}}.
+\]
+Thus
+\[
+\boxed{
+j^\Phi\ge\frac1{\sqrt v}
+\left[
+\frac1{\sqrt{m+n+1}}
+-
+\sqrt{\frac{(64/625)h+(561/625)\mathbb EN_{\rm bad}}d}
+\right].
+}
+\tag{8.6}
+\]
+
+For \(2\times2\) isotropic noise at zero damping,
+\[
+\mathbb EN_{\rm bad}
+=2t_0\sqrt{1-t_0^2}\le\frac1{250}.
+\tag{8.7}
+\]
+To prove this, normalize \(G\) to the uniform sphere \(S^3\). The orthogonal coordinate change
+\[
+(g_{11}+g_{22},\,g_{12}-g_{21},\,
+g_{11}-g_{22},\,g_{12}+g_{21})/\sqrt2
+\]
+shows that \(\det G/\|G\|_F^2\) is uniform on \([-1/2,1/2]\): it is one half the difference of two squared two-dimensional component norms, whose normalized ratio is uniform. The event that the smaller normalized singular value is below \(t_0\) is exactly
+\[
+\left|\frac{\det G}{\|G\|_F^2}\right|
+<t_0\sqrt{1-t_0^2}.
+\]
+This proves (8.7).
+
+Consequently,
+\[
+\boxed{
+j^\Phi\ge
+\frac1{\sqrt v}
+\left[
+\frac1{\sqrt5}
+-\sqrt{\frac{32561}{625000}}
+\right]>0.
+}
+\tag{8.8}
+\]
+The last inequality follows by squaring, since \(32561/625000<1/5\).
+
+Thus the polar comparison is not intrinsically vacuous, although this example is already covered by isotropy.
+
+### Why no uniform anisotropic conclusion follows
+
+**Proved.** In the counterexample family of §7, the polar eigenvalue on \(V_+\) is exactly
+\[
+\boxed{
+j_+^P(\delta)
+=
+\frac{\sqrt\pi}{2\sqrt\delta}
+\left[1-(1+\delta)^{-3/2}\right].
+}
+\tag{8.9}
+\]
+In particular,
+\[
+0<j_+^P(\delta)\le\frac{3\sqrt\pi}{4}\sqrt\delta,
+\tag{8.10}
+\]
+so the polar gap tends to zero.
+
+**Proof.** For this decomposition,
+\[
+2\det G=\|G_+\|^2-\|G_-\|^2.
+\]
+The \(2\times2\) identity
+\[
+\|G\|_*^2=\|G\|_F^2+2|\det G|
+\]
+therefore gives
+\[
+\|G\|_*=\sqrt2\max(\|G_+\|,\|G_-\|).
+\]
+Hence
+\[
+P(G)_+
+=
+\sqrt2\,\frac{G_+}{\|G_+\|}
+\mathbf1_{\{\|G_+\|>\|G_-\|\}}.
+\]
+Stein and angular averaging yield
+\[
+j_+^P
+=
+\frac1{\sqrt{2\delta}}
+\mathbb E\left[T(1-e^{-\delta T^2/2})\right].
+\]
+Direct integration of the \(\chi_2\) density gives (8.9). Finally,
+\[
+1-(1+\delta)^{-3/2}\le\frac32\delta,
+\]
+by integrating its derivative, proving (8.10). ∎
+
+This is a concrete reason that a bounded spectral value error need not preserve susceptibility positivity.
+
+The polar comparison is therefore an additional covariance-specific certificate. It does not prove the missing independent-entry theorem, and the crude replacement
+\[
+\lambda_{\max}(M_\Delta)\le\operatorname{tr}M_\Delta
+\]
+often loses too much dimension to be useful. I do not establish a region where the band-only polar bound uniformly improves the new covariance-anchor certificate.
+
+---
+
+# 9. A covariance-independent theorem at sufficiently large damping
+
+## Theorem 12 — Positivity for \(\varepsilon\ge310\,\mathrm{rms}\)
+
+**Proved.** Let \(G\) have any probability law such that
+\[
+0<S=\mathbb E\|G\|_F^2<\infty.
+\]
+Gaussianity is unnecessary. If
+\[
+\boxed{\varepsilon\ge310\sqrt S,}
+\tag{9.1}
+\]
+then the susceptibility of \(\Phi_\varepsilon\) has positive-definite symmetric part.
+
+More precisely, put
+\[
+A=a^5,\qquad
+D_0=3|b|\sum_{j=0}^4 5^{4-j}a^{3j}.
+\]
+Then
+\[
+A>484,\qquad D_0<46100000,
+\]
+and
+\[
+\boxed{
+\lambda_{\min}(\operatorname{sym}J)
+\ge
+\frac{A\varepsilon}{(\sqrt S+\varepsilon)^2}
+-\frac{D_0S}{\varepsilon^3}.
+}
+\tag{9.2}
+\]
+
+**Proof.** On \([0,M]\), \(M=121/100\),
+\[
+p(x)\le ax,\qquad
+|p'(x)-a|\le3|b|x^2,\qquad |p'(x)|\le5.
+\]
+The first two follow from
+\[
+cM^2<|b|,\qquad 5cM^2<6|b|;
+\]
+the third was established in Lemma 4.
+
+Let
+\[
+x_j=p^{\circ j}(t),\qquad
+e_j=(p^{\circ j})'(t)-a^j.
+\]
+Since \(x_j\le a^jt\),
+\[
+|e_{j+1}|
+\le5|e_j|+3|b|a^{3j}t^2.
+\]
+Iterating gives
+\[
+|q'(t)-A|\le D_0t^2.
+\tag{9.3}
+\]
+
+All constants can be bounded rationally:
+\[
+a^3<41,
+\]
+so
+\[
+D_0<
+\frac{573}{40}
+\left(625+125\cdot41+25\cdot41^2+5\cdot41^3+41^4\right)
+=46099869.825<46100000.
+\]
+
+Let \(F_{q-A\,{\rm id}}\) be the unnormalized spectral map. Its divided differences, by (9.3), are bounded by \(D_0\|X\|_{\rm op}^2\). Therefore
+\[
+\|DF_{q-A\,{\rm id}}(X)\|
+\le D_0\|X\|_{\rm op}^2.
+\]
+Composing with \(N_\varepsilon(G)=G/(R+\varepsilon)\),
+\[
+\|D\Phi_\varepsilon-A DN_\varepsilon\|
+\le\frac{D_0R^2}{(R+\varepsilon)^3}.
+\tag{9.4}
+\]
+Also,
+\[
+DN_\varepsilon(G)\succeq
+\frac{\varepsilon}{(R+\varepsilon)^2}I.
+\]
+The derivative is globally bounded for positive damping, so it may be averaged under any probability law. Jensen and \(\mathbb ER\le\sqrt S\) give
+\[
+\mathbb E\frac{\varepsilon}{(R+\varepsilon)^2}
+\ge\frac{\varepsilon}{(\sqrt S+\varepsilon)^2},
+\]
+while the expectation of the error in (9.4) is at most \(D_0S/\varepsilon^3\). This proves (9.2).
+
+Set \(e=\varepsilon/\sqrt S\). Positivity follows if
+\[
+\frac{Ae^4}{(e+1)^2}>D_0.
+\]
+The left side increases for \(e>0\), and
+\[
+484\cdot310^4-46100000\cdot311^2
+=11003540000>0.
+\]
+This proves (9.1). ∎
+
+This is a rigorous theorem for arbitrary anisotropy, but the damping level is far larger than the small-damping regime in the question.
+
+---
+
+# 10. Exact transfer to EMA momentum
+
+## Theorem 13 — EMA susceptibility
+
+**Proved.** Let
+\[
+\xi_s\overset{\mathrm{iid}}{\sim}N(\mu,\Sigma),\qquad
+m_0=0,
+\]
+\[
+m_t=(1-\beta)\sum_{j=0}^{t-1}\beta^j\xi_{t-j},
+\qquad 0\le\beta<1.
+\]
+Define
+\[
+c_t=1-\beta^t,\qquad
+v_t=\frac{1-\beta}{1+\beta}(1-\beta^{2t}).
+\]
+Then
+\[
+m_t\sim N(c_t\mu,v_t\Sigma),
+\]
+and its susceptibility with respect to the raw gradient mean is
+\[
+\boxed{
+\left.\frac{d}{d\mu}\mathbb E\Phi_\varepsilon(m_t)\right|_{\mu=0}
+=
+\frac{c_t}{\sqrt{v_t}}\,
+J_{\Sigma,\varepsilon/\sqrt{v_t}}.
+}
+\tag{10.1}
+\]
+
+**Proof.** Summing the deterministic mean coefficients gives \(c_t\). Independence gives covariance
+\[
+(1-\beta)^2\sum_{j=0}^{t-1}\beta^{2j}\Sigma
+=v_t\Sigma.
+\]
+Write
+\[
+m_t=c_t\mu+\sqrt{v_t}G.
+\]
+The supplied co-scaling identity gives
+\[
+\Phi_\varepsilon(c_t\mu+\sqrt{v_t}G)
+=
+\Phi_{\varepsilon/\sqrt{v_t}}
+\left(G+\frac{c_t}{\sqrt{v_t}}\mu\right).
+\]
+Differentiate at zero. ∎
+
+Consequences:
+
+- **Proved:** At zero damping, the symmetric susceptibility has exactly the same sign as \(J_{\Sigma,0}\).
+- **Proved:** The same holds if damping is co-scaled as \(\varepsilon_t=\sqrt{v_t}\varepsilon_{\rm base}\).
+- **Proved:** With fixed numerical damping, EMA changes the effective damping to \(\varepsilon/\sqrt{v_t}\); a sign-preservation claim then requires checking that changed damping.
+
+At stationarity,
+\[
+v_\infty=\frac{1-\beta}{1+\beta}.
+\]
+For \(\beta\le0.95=19/20\),
+\[
+v_\infty^{-1}\le39.
+\]
+Bias correction \(m_t/c_t\) gives covariance multiplier
+\[
+\frac{v_t}{c_t^2}
+=
+\frac{1-\beta}{1+\beta}
+\frac{1+\beta^t}{1-\beta^t}.
+\]
+
+Thus EMA does not repair the zero-damping counterexample. It multiplies its susceptibility by a positive scalar.
+
+---
+
+# 11. The resulting engine rule
+
+The following rule is justified by the proved results above.
+
+**Derive positivity** when one of these conditions holds:
+
+1. \(h=1\), using (2.1).
+2. The covariance is one-sided Kronecker, using (2.2).
+3. A certified anchor comparison (5.2), (5.5), or (5.7) has positive margin.
+4. At zero damping and \(2\le h\le1000\), the \(1/4\) condition (5.13) holds.
+5. The spectral residual certificate (6.2) has a rigorously positive margin.
+6. The polar comparison (8.2) or (8.4) has a rigorously positive margin.
+7. The damping condition (9.1) holds.
+
+**Refuse the positivity premise as false** when a certified negative quadratic form is found, as in §7.
+
+**Refuse to mark it proved** for an arbitrary independent-entry or two-sided Kronecker covariance that passes none of the proved certificates. The numerical conjecture for those families has not become a theorem here.
+
+Finally, positivity of susceptibility verifies the sign premise used by the scaling engine. It does not, by itself, establish the training-duration dependence in \(\mathrm{lr}\propto\sqrt{B/D}\); that dependence still rests on the engine’s other assumptions about gradient means, covariance scaling, and the training trajectory.

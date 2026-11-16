@@ -1,0 +1,1871 @@
+Yes. **§3.5 is the Gaussian conditioning trick used in Tensor Programs III.** In the published numbering, the matrix identity is Lemma K.9; its sequential use is in Appendix L.4.1, equations (51)–(54), which give the form \(g=\omega+\sigma\Pi_V^\perp z\). I derive that reduction below. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+**For §8.1, I need to make the scope precise:** it proves an error-transfer theorem conditional on a quantitative kernel approximation and control of network curvature. It does **not** prove those hypotheses, with a width rate, for every transformer in the original setting. I give the explicit transfer constants, an explicit sufficient curvature certificate, and the resulting width rates.
+
+Everything below is **proved under the stated hypotheses**. There are no heuristic or numerical steps.
+
+# 1. §3.5: exact two-sided conditioning and its sequential form
+
+## 1.1 Statement of the matrix conditioner
+
+**Proved — Gaussian matrix conditioning theorem.**
+
+Let \(p,m\ge1\), \(\sigma_W>0\), and
+\[
+W\in\mathbb R^{p\times m},
+\qquad
+W_{ij}\overset{\mathrm{iid}}{\sim}N(0,\sigma_W^2/m).
+\]
+
+Fix deterministic matrices
+\[
+X\in\mathbb R^{m\times r},\qquad Y\in\mathbb R^{p\times r},
+\]
+\[
+U\in\mathbb R^{p\times s},\qquad V\in\mathbb R^{m\times s}.
+\]
+
+Assume the observations are compatible: there exists a matrix \(W_*\) such that
+\[
+W_*X=Y,\qquad W_*^\top U=V.
+\]
+
+Write \(X^\dagger,U^\dagger\) for Moore–Penrose inverses, and define
+\[
+P_X=XX^\dagger,\qquad Q_X=I_m-P_X,
+\]
+\[
+P_U=UU^\dagger,\qquad Q_U=I_p-P_U.
+\]
+
+Then a version of the conditional distribution is
+\[
+\boxed{
+W\mid(WX=Y,\ W^\top U=V)
+\overset d=
+M+Q_U\widetilde WQ_X,
+}
+\tag{1}
+\]
+where
+\[
+\boxed{
+M=YX^\dagger+(U^\dagger)^\top V^\top Q_X,
+}
+\tag{2}
+\]
+and \(\widetilde W\) is an independent copy of \(W\).
+
+No full-rank assumption is needed. If \(X,U\) have full column rank, then
+\[
+X^\dagger=(X^\top X)^{-1}X^\top,
+\qquad
+(U^\dagger)^\top=U(U^\top U)^{-1},
+\]
+and (2) becomes exactly the formula previously stated.
+
+### Proof
+
+We work in the Euclidean space of \(p\times m\) matrices, with Frobenius inner product
+\[
+\langle A,B\rangle_F=\operatorname{tr}(A^\top B).
+\]
+
+**Step 1: identify the homogeneous constraint space.**
+
+Let
+\[
+\mathcal N=\{Z:ZX=0,\ Z^\top U=0\}.
+\]
+
+The first condition is equivalent to \(ZP_X=0\). Indeed,
+\[
+ZX=0\implies ZXX^\dagger=0,
+\]
+and conversely \(P_XX=X\).
+
+Likewise, \(Z^\top U=0\) is equivalent to \(P_UZ=0\). Therefore
+\[
+Z\in\mathcal N
+\quad\Longleftrightarrow\quad
+Z=Q_UZQ_X.
+\]
+
+The map
+\[
+\mathcal Q(Z)=Q_UZQ_X
+\]
+is idempotent. It is self-adjoint because
+\[
+\begin{aligned}
+\langle Q_UAQ_X,B\rangle_F
+&=\operatorname{tr}(Q_XA^\top Q_UB)\\
+&=\operatorname{tr}(A^\top Q_UBQ_X)\\
+&=\langle A,Q_UBQ_X\rangle_F.
+\end{aligned}
+\]
+Thus \(\mathcal Q\) is the orthogonal projection onto \(\mathcal N\).
+
+**Step 2: verify the proposed mean.**
+
+Compatibility implies
+\[
+Y=YX^\dagger X,\qquad
+V=VU^\dagger U,\qquad
+U^\top Y=V^\top X.
+\tag{3}
+\]
+
+For example,
+\[
+YX^\dagger X=W_*XX^\dagger X=W_*X=Y.
+\]
+The other identities follow similarly.
+
+Since \(Q_XX=0\),
+\[
+MX=YX^\dagger X=Y.
+\]
+
+Also \(U^\dagger U\) is symmetric, and the second identity in (3) gives
+\[
+U^\top(U^\dagger)^\top V^\top
+=(U^\dagger U)V^\top=V^\top.
+\]
+Consequently,
+\[
+\begin{aligned}
+U^\top M
+&=U^\top YX^\dagger+V^\top Q_X\\
+&=V^\top XX^\dagger+V^\top Q_X\\
+&=V^\top.
+\end{aligned}
+\]
+Thus \(M^\top U=V\).
+
+**Step 3: prove the minimum-norm property.**
+
+The Moore–Penrose identities give
+\[
+X^\dagger Q_X=0,\qquad Q_U(U^\dagger)^\top=0.
+\]
+Hence
+\[
+Q_UMQ_X=0,
+\]
+so \(M\in\mathcal N^\perp\).
+
+Every compatible matrix is uniquely \(M+Z\), with \(Z\in\mathcal N\). Therefore
+\[
+\|M+Z\|_F^2=\|M\|_F^2+\|Z\|_F^2.
+\]
+Thus \(M\) is the unique compatible matrix of minimum Frobenius norm.
+
+**Step 4: condition the isotropic Gaussian.**
+
+Put \(c_W=\sigma_W^2/m\). For every deterministic matrix \(A\),
+\[
+\mathbb E e^{i\langle A,W\rangle_F}
+=\exp\!\left(-\frac{c_W}{2}\|A\|_F^2\right).
+\]
+
+For deterministic \(A,B\), orthogonality of the ranges of \(\mathcal Q\) and \(I-\mathcal Q\) gives
+\[
+\begin{aligned}
+&\mathbb E
+e^{i\langle A,\mathcal QW\rangle_F
++i\langle B,(I-\mathcal Q)W\rangle_F}\\
+&\qquad=
+\exp\!\left(
+-\frac{c_W}{2}
+\bigl[\|\mathcal QA\|_F^2+\|(I-\mathcal Q)B\|_F^2\bigr]
+\right).
+\end{aligned}
+\]
+This factors into the two marginal characteristic functions. Hence
+\[
+\mathcal QW\quad\text{and}\quad(I-\mathcal Q)W
+\]
+are independent.
+
+The observations depend only on \((I-\mathcal Q)W\), because their linear map has kernel \(\mathcal N\). Conversely, the observations determine \((I-\mathcal Q)W\): it is the unique minimum-norm compatible matrix \(M\).
+
+Conditioning therefore fixes \((I-\mathcal Q)W=M\) and leaves the independent component \(\mathcal QW\) unchanged. Its law is \(Q_U\widetilde WQ_X\). This proves (1). ∎
+
+Conditioning here means a regular conditional distribution. It does not mean conditioning on a positive-probability event \(WX=Y\). The displayed formula supplies a version at every compatible observation.
+
+## 1.2 The next-query law
+
+**Proved — vector-query corollary.**
+
+For a known query \(h\in\mathbb R^m\), set
+\[
+\omega=Mh,\qquad
+\tau^2=\frac{\sigma_W^2}{m}\|Q_Xh\|^2.
+\]
+Then
+\[
+\boxed{
+Wh\mid\text{previous observations}
+\overset d=
+\omega+\tau Q_Uz,
+\qquad z\sim N(0,I_p).
+}
+\tag{4}
+\]
+
+### Proof
+
+By (1),
+\[
+Wh=Mh+Q_U\widetilde WQ_Xh
+\]
+in conditional distribution.
+
+Each coordinate of \(\widetilde WQ_Xh\) is a centered Gaussian with variance
+\[
+\frac{\sigma_W^2}{m}\sum_j(Q_Xh)_j^2=\tau^2.
+\]
+Different coordinates use different rows of \(\widetilde W\), so they are independent. Thus
+\[
+\widetilde WQ_Xh\overset d=\tau z,
+\]
+which proves (4).
+
+In particular,
+\[
+\operatorname{Cov}(Wh\mid\text{history})=\tau^2Q_U.
+\]
+If \(\tau=0\), the query is already determined; no division by \(\tau\) is required. ∎
+
+## 1.3 Why the formula remains valid for sequential TP queries
+
+The deterministic-query theorem alone does not justify substituting arbitrary weight-dependent \(X,U\). The relevant additional fact is the following.
+
+**Proved — sequential exposure theorem.**
+
+Start with finitely many independent Gaussian matrices and initial randomness independent of those matrices. At each stage, choose a matrix, an orientation, and a query vector measurably from the current history. Then reveal either \(Wh\) or \(W^\top u\).
+
+Conditional on the history, each matrix has the form (1), using all its accumulated forward and transpose observations. Their residual Gaussian matrices are conditionally independent.
+
+### Proof
+
+Induct on the number of queries. Initially, all constraint lists are empty, the means are zero, and both projections are identities.
+
+Suppose the assertion holds at the current stage. Conditional on that history, the selected matrix has law
+\[
+W=M+Q_U\widetilde WQ_X.
+\]
+
+For a new forward query \(g=Wh\), put
+\[
+a=Q_Xh,\qquad b=g-Mh.
+\]
+
+If \(a=0\), then \(g=Mh\), so the observation adds no information.
+
+If \(a\ne0\), define
+\[
+P_a=\frac{aa^\top}{\|a\|^2}.
+\]
+Because \(a\in\operatorname{range}(Q_X)\), \(P_a\) and \(Q_X-P_a\) are orthogonal projections onto orthogonal subspaces. The decomposition
+\[
+Q_U\widetilde WQ_X
+=
+Q_U\widetilde WP_a+
+Q_U\widetilde W(Q_X-P_a)
+\]
+therefore consists of independent Gaussian matrices.
+
+The first summand is determined by \(b\):
+\[
+Q_U\widetilde WP_a=\frac{ba^\top}{\|a\|^2}.
+\]
+The second is independent of \(b\). Thus the updated conditional law has
+\[
+\boxed{
+M_{\mathrm{new}}
+=M+\frac{ba^\top}{\|a\|^2},
+\qquad
+Q_{X,\mathrm{new}}
+=Q_X-\frac{aa^\top}{\|a\|^2},
+\qquad
+Q_{U,\mathrm{new}}=Q_U.
+}
+\tag{5}
+\]
+
+The mean increment satisfies the old homogeneous constraints. It is perpendicular to the new homogeneous space: if \(Z\) satisfies the new homogeneous constraints, then \(Za=0\), and
+\[
+\left\langle\frac{ba^\top}{\|a\|^2},Z\right\rangle_F
+=\frac{b^\top Za}{\|a\|^2}=0.
+\]
+The old mean is perpendicular to the old homogeneous space and hence to the new one. Thus the updated mean is again the unique minimum-norm compatible matrix.
+
+For a transpose query \(g=W^\top u\), put
+\[
+t=Q_Uu,\qquad d=g-M^\top u.
+\]
+If \(t=0\), no update is needed. Otherwise, the corresponding decomposition on the left gives
+\[
+\boxed{
+M_{\mathrm{new}}
+=M+\frac{td^\top}{\|t\|^2},
+\qquad
+Q_{U,\mathrm{new}}
+=Q_U-\frac{tt^\top}{\|t\|^2},
+\qquad
+Q_{X,\mathrm{new}}=Q_X.
+}
+\tag{6}
+\]
+
+Finally, conditioning on a response involving one member of a conditionally independent family leaves the other members’ conditional laws unchanged. This completes the induction. ∎
+
+For a tensor-program evaluation, each new matrix input is a function of earlier variables. Coordinatewise nonlinearities add no information beyond those variables. Thus conditioning on all earlier G-vars is precisely the sequential history to which this theorem applies.
+
+TP3 writes the accumulated constraints as
+\[
+X_{\mathrm{TP}}=A Y_{\mathrm{TP}},
+\qquad
+U_{\mathrm{TP}}=A^\top V_{\mathrm{TP}}.
+\]
+The correspondence with my notation is
+\[
+A=W,\quad
+Y_{\mathrm{TP}}=X,\quad X_{\mathrm{TP}}=Y,\quad
+V_{\mathrm{TP}}=U,\quad U_{\mathrm{TP}}=V.
+\]
+Therefore (4) becomes
+\[
+\boxed{
+g\overset d{=}_{\mathcal B}
+\omega+\tau\Pi_{V_{\mathrm{TP}}}^{\perp}z,
+\qquad
+\tau=\frac{\sigma_W}{\sqrt m}
+\|\Pi_{Y_{\mathrm{TP}}}^{\perp}h\|.
+}
+\]
+That is the requested reduction.
+
+## 1.4 The inverse constants used with the conditioner
+
+**Proved — inverse perturbation lemma.**
+
+Let \(G,G_n\) be real symmetric matrices. If
+\[
+G\succeq\lambda I,\qquad \lambda>0,\qquad
+\|G_n-G\|_{\mathrm{op}}\le\lambda/2,
+\]
+then
+\[
+\boxed{\|G_n^{-1}\|_{\mathrm{op}}\le2/\lambda}
+\]
+and
+\[
+\boxed{
+\|G_n^{-1}-G^{-1}\|_{\mathrm{op}}
+\le\frac{2}{\lambda^2}\|G_n-G\|_{\mathrm{op}}.
+}
+\]
+
+### Proof
+
+For every \(v\),
+\[
+\begin{aligned}
+v^\top G_nv
+&\ge v^\top Gv-\|G_n-G\|_{\mathrm{op}}\|v\|^2\\
+&\ge(\lambda/2)\|v\|^2.
+\end{aligned}
+\]
+Hence \(\|G_n^{-1}\|_{\mathrm{op}}\le2/\lambda\). Also
+\[
+G_n^{-1}-G^{-1}=G_n^{-1}(G-G_n)G^{-1},
+\]
+so submultiplicativity and \(\|G^{-1}\|_{\mathrm{op}}\le1/\lambda\) give the second bound. ∎
+
+This estimate requires the stated positive eigenvalue bound. The exact finite-width conditioner itself does not require it.
+
+# 2. §8.1: reduction of a hidden SGD group to kernel formulas
+
+## 2.1 Cross-entropy constants
+
+Use Euclidean vector norms and induced operator norms. Let
+\[
+u=\frac1K\mathbf1,\qquad c_K=1-\frac1K,
+\]
+and, for target class \(j\),
+\[
+r(f,j)=p(f)-e_j,\qquad
+H(f)=\operatorname{diag}p(f)-p(f)p(f)^\top.
+\]
+
+**Proved — cross-entropy bounds.**
+
+For all \(f,g\in\mathbb R^K\),
+\[
+\|r(f,j)\|\le\sqrt2,\qquad
+\|r(0,j)\|=\sqrt{c_K},
+\tag{7}
+\]
+\[
+\|H(f)\|_{\mathrm{op}}\le\frac12,
+\tag{8}
+\]
+\[
+\|p(f)-p(g)\|\le\frac12\|f-g\|,
+\tag{9}
+\]
+\[
+\|H(f)-H(g)\|_{\mathrm{op}}\le\frac32\|f-g\|.
+\tag{10}
+\]
+
+### Proof
+
+Since \(p\) is a probability vector,
+\[
+\|p-e_j\|^2=\|p\|^2+1-2p_j\le2.
+\]
+At \(p=u\), direct expansion gives \(1-1/K=c_K\).
+
+Differentiating softmax gives \(Dp(f)=H(f)\). For any vector \(v\),
+\[
+v^\top H(f)v
+=\sum_i p_iv_i^2-\left(\sum_i p_iv_i\right)^2\ge0.
+\]
+Moreover,
+\[
+\begin{aligned}
+v^\top H(f)v
+&=\sum_i p_i(1-p_i)v_i^2
+-2\sum_{i<j}p_ip_jv_iv_j\\
+&\le\sum_i p_i(1-p_i)v_i^2
++\sum_{i<j}p_ip_j(v_i^2+v_j^2)\\
+&=2\sum_i p_i(1-p_i)v_i^2\\
+&\le\frac12\|v\|^2,
+\end{aligned}
+\]
+using \(p_i(1-p_i)\le1/4\). This proves (8). Integrating \(Dp=H\) along the segment between \(f\) and \(g\) proves (9).
+
+For probability vectors \(p,q\), put \(\Delta=p-q\). Then
+\[
+H(p)-H(q)
+=\operatorname{diag}\Delta-\Delta p^\top-q\Delta^\top.
+\]
+The three terms have operator norms at most
+\[
+\|\Delta\|,\qquad \|\Delta\|\|p\|,\qquad \|q\|\|\Delta\|,
+\]
+respectively. Since \(\|p\|,\|q\|\le1\),
+\[
+\|H(p)-H(q)\|_{\mathrm{op}}\le3\|\Delta\|.
+\]
+Combining with (9) proves (10). ∎
+
+## 2.2 Hypotheses and exact finite-width identities
+
+Take \(B\) iid training examples
+\[
+Z_b=(X_b,Y_b),\qquad b=1,\dots,B,
+\]
+and an independent held example \(Z=(X,Y)\). Initialization is independent of the data. Here \(Y\) denotes a class index.
+
+For now, each example has one supervised \(K\)-dimensional readout. The sequence version is given below.
+
+Let \(f_n(x)\) be the initial logits, and let
+\[
+J_n(x)=J_hf_n(x)
+\]
+be the Jacobian with respect to the selected hidden group. Absorb the physical learning-rate factor into
+\[
+\boxed{
+\mathcal K_n(x,z)=\eta_{h,n}J_n(x)J_n(z)^\top.
+}
+\tag{11}
+\]
+
+The frozen SGD direction is
+\[
+d_n=\frac{\eta_{h,n}}B
+\sum_{b=1}^B J_n(X_b)^\top r_n(X_b,Y_b),
+\]
+where
+\[
+r_n(x,y)=p(f_n(x))-e_y.
+\]
+
+Assume the parameter path is \(C^2\) almost surely and that differentiation through the held expectation is justified. One sufficient, explicit hypothesis is: for some \(c_0>0\),
+\[
+\mathbb E\sup_{|c|\le c_0}
+\left(\|\partial_cf_n(c,X)\|^2+
+\|\partial_c^2f_n(c,X)\|\right)<\infty,
+\tag{12}
+\]
+together with finite expected initial loss. Equations (7)–(8) then dominate the first and second loss derivatives. This is an additional regularity hypothesis; a merely a.e. differentiable activation does not automatically provide it.
+
+Define the positive-direction jets
+\[
+V_n(x)=J_n(x)d_n,
+\qquad
+W_n(x)=D_h^2f_n(x)[d_n,d_n].
+\]
+Because the actual parameter path is \(\theta_h-cd_n\),
+\[
+f_n'(0,x)=-V_n(x),\qquad f_n''(0,x)=W_n(x).
+\]
+
+**Proved — exact loss-jet identities.**
+\[
+\boxed{
+V_n(x)=\frac1B\sum_{b=1}^B
+\mathcal K_n(x,X_b)r_n(X_b,Y_b),
+}
+\tag{13}
+\]
+\[
+\boxed{
+A_n:=\mathbb E a_n=\mathbb E[r_n(X,Y)^\top V_n(X)],
+}
+\tag{14}
+\]
+\[
+\boxed{
+B_n:=\mathbb E b_n
+=\mathbb E[V_n^\top H(f_n(X))V_n]+N_n,
+}
+\tag{15}
+\]
+where
+\[
+N_n=\mathbb E[r_n(X,Y)^\top W_n(X)].
+\]
+
+### Proof
+
+Equation (13) follows by substituting \(d_n\) and using (11). Equations (14)–(15) are the first and second chain rules for cross-entropy. The direction is frozen, so no derivative of \(d_n\) appears. ∎
+
+## 2.3 The quantitative certificate
+
+Let \(k(x,z)\) be a deterministic scalar kernel. All quantities below use the same initialization in both arguments of \(\mathcal K_n\). Define
+\[
+e_{\mathcal K,n}
+=
+\left(
+\mathbb E\|\mathcal K_n(X,X')-k(X,X')I_K\|_{\mathrm{op}}^2
+\right)^{1/2},
+\]
+\[
+e_{f,2,n}=(\mathbb E\|f_n(X)\|^2)^{1/2},
+\qquad
+e_{f,4,n}=(\mathbb E\|f_n(X)\|^4)^{1/4},
+\]
+and
+\[
+M_k=(\mathbb E|k(X,X')|^4)^{1/4}<\infty.
+\]
+
+Assume \(N_n\) exists and
+\[
+|N_n|\le e_{\mathrm{NC},n}.
+\tag{16}
+\]
+
+Set
+\[
+r_0(y)=u-e_y,
+\qquad
+V_0(x)=\frac1B\sum_{b=1}^Bk(x,X_b)r_0(Y_b),
+\]
+and
+\[
+\boxed{
+d_n^{\mathrm{err}}
+=\sqrt2\,e_{\mathcal K,n}
++\frac12M_ke_{f,4,n}.
+}
+\tag{17}
+\]
+
+The symbol \(d_n^{\mathrm{err}}\) is an error bound, distinct from the parameter direction \(d_n\).
+
+**Proved — tangent approximation.**
+\[
+\boxed{\|V_n-V_0\|_{L^2}\le d_n^{\mathrm{err}}.}
+\tag{18}
+\]
+Furthermore,
+\[
+\boxed{
+\|V_0\|_{L^2}\le\sqrt{c_K}M_k,
+\qquad
+\|V_0\|_{L^4}^2\le c_KM_k^2.
+}
+\tag{19}
+\]
+
+### Proof
+
+For each training summand,
+\[
+\mathcal K_nr_n-kr_0
+=(\mathcal K_n-kI_K)r_n+k(r_n-r_0).
+\]
+The first term has \(L^2\) norm at most
+\[
+\sqrt2\,e_{\mathcal K,n}
+\]
+by (7).
+
+For the second, (9) and Cauchy–Schwarz give
+\[
+\begin{aligned}
+\mathbb E[|k|^2\|r_n-r_0\|^2]
+&\le\frac14\mathbb E[|k|^2\|f_n(X')\|^2]\\
+&\le\frac14
+(\mathbb E|k|^4)^{1/2}
+(\mathbb E\|f_n(X')\|^4)^{1/2}\\
+&=\frac14M_k^2e_{f,4,n}^2.
+\end{aligned}
+\]
+Taking square roots and applying the triangle inequality in \(L^2\) to the batch average proves (18).
+
+For \(p=2,4\), convexity gives pointwise
+\[
+\left\|\frac1B\sum_b a_b\right\|^p
+\le\frac1B\sum_b\|a_b\|^p.
+\]
+Apply this to \(a_b=k(X,X_b)r_0(Y_b)\), whose norm is
+\(\sqrt{c_K}|k(X,X_b)|\). Since \(\|k\|_{L^2}\le M_k\), this proves (19). No independence between the summands is needed for these estimates. ∎
+
+## 2.4 Gain and curvature error bounds
+
+Define
+\[
+A_*=\mathbb E[r_0(Y)^\top V_0(X)],
+\qquad
+B_*=\frac1K\mathbb E\|V_0(X)\|^2.
+\]
+
+**Proved — quantitative hidden-SGD reduction.**
+\[
+\boxed{
+|A_n-A_*|
+\le
+\sqrt2\,d_n^{\mathrm{err}}
++\frac12\sqrt{c_K}M_ke_{f,2,n}.
+}
+\tag{20}
+\]
+\[
+\boxed{
+\begin{aligned}
+|B_n-B_*|
+\le{}&
+\sqrt{c_K}M_kd_n^{\mathrm{err}}
++\frac12(d_n^{\mathrm{err}})^2\\
+&+\frac32c_KM_k^2e_{f,2,n}
++e_{\mathrm{NC},n}.
+\end{aligned}
+}
+\tag{21}
+\]
+
+### Proof of the gain bound
+
+Expand
+\[
+\begin{aligned}
+A_n-A_*
+={}&\mathbb E[r_n^\top(V_n-V_0)]\\
+&+\mathbb E[(r_n-r_0)^\top V_0].
+\end{aligned}
+\]
+The first term has absolute value at most
+\[
+\sqrt2\,\|V_n-V_0\|_{L^2}
+\le\sqrt2\,d_n^{\mathrm{err}}.
+\]
+The second is at most
+\[
+\frac12e_{f,2,n}\|V_0\|_{L^2}
+\le\frac12\sqrt{c_K}M_ke_{f,2,n}.
+\]
+This proves (20).
+
+### Proof of the curvature bound
+
+Write \(H_n=H(f_n(X))\), \(H_0=H(0)\). Since each \(r_0(Y_b)\) has coordinate sum zero, so does \(V_0\). Therefore
+\[
+H_0V_0=\frac1KV_0.
+\]
+
+Using symmetry of \(H_n\),
+\[
+\begin{aligned}
+V_n^\top H_nV_n-V_0^\top H_0V_0
+={}&(V_n-V_0)^\top H_n(V_n+V_0)\\
+&+V_0^\top(H_n-H_0)V_0.
+\end{aligned}
+\]
+
+The expected absolute value of the first term is at most
+\[
+\frac12\|V_n-V_0\|_{L^2}
+\bigl(\|V_n\|_{L^2}+\|V_0\|_{L^2}\bigr).
+\]
+By (18)–(19),
+\[
+\|V_n\|_{L^2}
+\le\sqrt{c_K}M_k+d_n^{\mathrm{err}}.
+\]
+Thus the first term is bounded by
+\[
+\sqrt{c_K}M_kd_n^{\mathrm{err}}
++\frac12(d_n^{\mathrm{err}})^2.
+\]
+
+By (10), the second term is at most
+\[
+\begin{aligned}
+\frac32\mathbb E[\|f_n(X)\|\|V_0\|^2]
+&\le\frac32e_{f,2,n}\|V_0\|_{L^4}^2\\
+&\le\frac32c_KM_k^2e_{f,2,n}.
+\end{aligned}
+\]
+Adding (16) proves (21). ∎
+
+## 2.5 Explicit limiting kernel formulas
+
+Let
+\[
+\pi(x)=\Pr(Y=\cdot\mid X=x),\qquad e(x)=u-\pi(x),
+\]
+and
+\[
+t(x)=\mathbb E_{X'}[k(x,X')e(X')].
+\]
+
+**Proved — finite-batch kernel contractions.**
+\[
+\boxed{
+A_*=\mathbb E_{X,X'}
+[k(X,X')e(X)^\top e(X')].
+}
+\tag{22}
+\]
+\[
+\boxed{
+B_*=\frac1K\left[
+\frac{c_K}{B}\mathbb E k(X,X')^2
++\frac{B-1}{B}\mathbb E\|t(X)\|^2
+\right].
+}
+\tag{23}
+\]
+
+Equivalently,
+\[
+\mathbb E\|t(X)\|^2
+=
+\mathbb E[
+k(X,X')k(X,X'')e(X')^\top e(X'')
+].
+\]
+
+### Proof
+
+For gain, condition on all inputs. The held target and each training target belong to independent examples, and
+\[
+\mathbb E[r_0(Y)\mid X]=e(X).
+\]
+Averaging the \(B\) identical contributions gives (22).
+
+For curvature, expand
+\[
+\|V_0(X)\|^2
+=\frac1{B^2}\sum_{b,c}
+k(X,X_b)k(X,X_c)r_0(Y_b)^\top r_0(Y_c).
+\]
+There are \(B\) diagonal terms. Each has expected value
+\[
+c_K\mathbb E k(X,X')^2,
+\]
+because \(\|r_0(Y_b)\|^2=c_K\).
+
+There are \(B(B-1)\) off-diagonal terms. Conditional on \(X\), the two training examples are independent, so each contributes \(\|t(X)\|^2\) after expectation. Divide by \(B^2K\) to obtain (23). ∎
+
+For conditionally uniform targets, \(e(x)=0\). Therefore the same proof gives
+\[
+\boxed{
+A_*=0,\qquad
+B_*=\frac{K-1}{K^2B}\mathbb E k(X,X')^2.
+}
+\tag{24}
+\]
+
+### Sequence version
+
+**Proved.** For \(B\) iid sequences, with loss averaged over \(T\) positions, define
+\[
+U_t(X;Z')
+=\frac1T\sum_{s=1}^T
+k((X,t),(X',s))r_0(Y'_s),
+\qquad
+t_t(X)=\mathbb E_{Z'}U_t(X;Z').
+\]
+Let the expectation below also average the held position \(t\) uniformly. Then
+\[
+A_*=\mathbb E[r_0(Y_t)^\top t_t(X)],
+\]
+\[
+\boxed{
+B_*=\frac1K\left[
+\frac1B\mathbb E\|U_t(X;Z')\|^2
++\frac{B-1}{B}\mathbb E\|t_t(X)\|^2
+\right].
+}
+\tag{25}
+\]
+The proof is the same expansion over the \(B\) independent sequences. The first square retains all within-sequence position cross terms. Consequently, replacing \(B\) by \(BT\) in (23) is generally incorrect.
+
+## 2.6 An explicit sufficient bound on network curvature
+
+This supplies a concrete condition for \(e_{\mathrm{NC},n}\); it does not follow from the kernel approximation alone.
+
+**Proved — readout-parity curvature certificate.**
+
+Assume:
+
+- \(f_n(x)=R_nH_n(x)\), with an untied linear readout and zero output bias;
+- the joint law is invariant under \(R_n\mapsto-R_n\), keeping the data and all hidden parameters fixed;
+- \(h\) is strictly a hidden group;
+- \(\eta_{h,n}\) is deterministic.
+
+Define the bilinear tensor
+\[
+\mathscr T_n(x;x',x'')[a,b]
+=
+\eta_{h,n}^2D_h^2f_n(x)
+\left[J_n(x')^\top a,\ J_n(x'')^\top b\right],
+\]
+with norm
+\[
+\|\mathscr T_n\|_{\mathrm{bil}}
+=\sup_{\|a\|,\|b\|\le1}\|\mathscr T_n[a,b]\|.
+\]
+
+Let \(M_{\mathscr T,n}\) bound its \(L^2\) norm for both input patterns
+\[
+(X;X',X'')
+\quad\text{and}\quad
+(X;X',X'),
+\]
+where distinct primed inputs are independent data draws. The repeated-input pattern is necessary because the quadratic batch sum includes repeated training examples.
+
+Then
+\[
+\boxed{
+|N_n|
+\le D_KM_{\mathscr T,n}e_{f,2,n},
+\qquad
+D_K=1+\sqrt{\frac{c_K}{2}}+\frac{c_K}{2}
+\le\frac{3+\sqrt2}{2}.
+}
+\tag{26}
+\]
+
+### Proof
+
+Under \(R_n\mapsto-R_n\),
+\[
+f_n\mapsto-f_n,\qquad J_n\mapsto-J_n,\qquad
+D_h^2f_n\mapsto-D_h^2f_n.
+\]
+The two Jacobian factors contribute two minus signs, and the outer second derivative contributes one. Hence
+\[
+\mathscr T_n\mapsto-\mathscr T_n.
+\]
+
+The zero-logit residuals depend only on the labels. Therefore
+\[
+\mathbb E\left[
+r_0(Y)^\top
+\mathscr T_n(X;X_b,X_c)[r_0(Y_b),r_0(Y_c)]
+\right]=0.
+\tag{27}
+\]
+Integrability follows from the \(L^2\) tensor bound and bounded residuals.
+
+The actual \(N_n\) is the average over \(b,c\) of
+\[
+\mathbb E\left[
+r_n^\top\mathscr T_n[r_{n,b},r_{n,c}]
+\right].
+\]
+Subtract the expression in (27) and telescope:
+\[
+\begin{aligned}
+&r_n^\top\mathscr T_n[r_{n,b},r_{n,c}]
+-r_0^\top\mathscr T_n[r_{0,b},r_{0,c}]\\
+={}&(r_n-r_0)^\top\mathscr T_n[r_{n,b},r_{n,c}]\\
+&+r_0^\top\mathscr T_n[r_{n,b}-r_{0,b},r_{n,c}]\\
+&+r_0^\top\mathscr T_n[r_{0,b},r_{n,c}-r_{0,c}].
+\end{aligned}
+\]
+
+Use \(\|r_n-r_0\|\le\|f_n\|/2\), \(\|r_n\|\le\sqrt2\), and \(\|r_0\|=\sqrt{c_K}\).
+
+The three coefficients multiplying
+\(M_{\mathscr T,n}e_{f,2,n}\), after Cauchy–Schwarz, are respectively
+\[
+\frac12(\sqrt2)^2=1,
+\]
+\[
+\sqrt{c_K}\frac12\sqrt2=\sqrt{c_K/2},
+\]
+\[
+\sqrt{c_K}\sqrt{c_K}\frac12=c_K/2.
+\]
+The average over \(b,c\) has weights summing to one. Summing the three bounds proves (26). ∎
+
+Thus readout symmetry proves cancellation of the zero-logit surrogate. For the actual curvature, the sufficient condition is
+\[
+M_{\mathscr T,n}e_{f,2,n}\longrightarrow0.
+\]
+
+## 2.7 Explicit constants and rates in width
+
+**Proved — Gaussian \(\mu\)P logit moments.**
+
+Suppose the readout fan-in is \(m_n=rn\), and
+\[
+f_n(X)=R_nH_n(X),\qquad
+(R_n)_{ki}\overset{\mathrm{iid}}{\sim}
+N(0,\sigma_R^2/m_n^2),
+\]
+independently of \(H_n\). Put
+\[
+Q_n=\frac{\|H_n(X)\|^2}{m_n}.
+\]
+Then
+\[
+\boxed{
+e_{f,2,n}^2
+=\frac{\sigma_R^2K}{m_n}\mathbb E Q_n,
+}
+\tag{28}
+\]
+\[
+\boxed{
+e_{f,4,n}^4
+=\frac{\sigma_R^4K(K+2)}{m_n^2}\mathbb E Q_n^2.
+}
+\tag{29}
+\]
+
+### Proof
+
+Conditional on \(H_n\), the \(K\) logits are independent centered Gaussians with variance
+\[
+s_n^2=\frac{\sigma_R^2Q_n}{m_n}.
+\]
+Hence their squared norm has mean \(Ks_n^2\). Its fourth moment is
+\[
+s_n^4\left(3K+K(K-1)\right)
+=K(K+2)s_n^4.
+\]
+Here \(\mathbb EZ^4=3\) for a standard Gaussian follows from
+\[
+\mathbb EZ^{2j}=(2j-1)\mathbb EZ^{2j-2},
+\]
+obtained by integration by parts. Taking expectation proves both formulas. ∎
+
+If known constants \(\bar q_1,\bar q_2\) satisfy
+\[
+\mathbb E Q_n\le\bar q_1,\qquad
+\mathbb E Q_n^2\le\bar q_2,
+\]
+define
+\[
+F_2=\sigma_R\sqrt{\frac{K\bar q_1}{r}},
+\qquad
+F_4=\frac{\sigma_R}{\sqrt r}
+[K(K+2)\bar q_2]^{1/4}.
+\]
+Then
+\[
+e_{f,2,n}\le F_2n^{-1/2},
+\qquad
+e_{f,4,n}\le F_4n^{-1/2}.
+\tag{30}
+\]
+
+**Proved — conditional width-rate corollary.**
+
+Suppose, additionally,
+\[
+e_{\mathcal K,n}\le C_{\mathcal K}n^{-\rho},
+\qquad
+e_{\mathrm{NC},n}\le C_{\mathrm{NC}}n^{-\rho_{\mathrm{NC}}}.
+\]
+Set
+\[
+E_n=\sqrt2C_{\mathcal K}n^{-\rho}
++\frac12M_kF_4n^{-1/2}.
+\]
+Equations (20)–(21) give the fully explicit bounds
+\[
+\boxed{
+|A_n-A_*|
+\le\sqrt2E_n+\frac12\sqrt{c_K}M_kF_2n^{-1/2},
+}
+\tag{31}
+\]
+\[
+\boxed{
+\begin{aligned}
+|B_n-B_*|\le{}&
+\sqrt{c_K}M_kE_n+\frac12E_n^2\\
+&+\frac32c_KM_k^2F_2n^{-1/2}
++C_{\mathrm{NC}}n^{-\rho_{\mathrm{NC}}}.
+\end{aligned}
+}
+\tag{32}
+\]
+Their rates are respectively
+\[
+n^{-\min(\rho,1/2)}
+\quad\text{and}\quad
+n^{-\min(\rho,1/2,\rho_{\mathrm{NC}})}.
+\]
+
+In the particular conditional case
+\[
+e_{\mathcal K,n}\le C_{\mathcal K}n^{-1/2},
+\qquad
+M_{\mathscr T,n}\le C_{\mathscr T},
+\]
+define
+\[
+E_0=\sqrt2C_{\mathcal K}+\frac12M_kF_4.
+\]
+Then (26) permits
+\[
+C_{\mathrm{NC}}=D_KC_{\mathscr T}F_2,
+\qquad \rho_{\mathrm{NC}}=\frac12,
+\]
+and
+\[
+\boxed{
+|A_n-A_*|
+\le
+\left(\sqrt2E_0+\frac12\sqrt{c_K}M_kF_2\right)n^{-1/2},
+}
+\tag{33}
+\]
+\[
+\boxed{
+\begin{aligned}
+|B_n-B_*|\le{}&
+\left(
+\sqrt{c_K}M_kE_0
++\frac32c_KM_k^2F_2
++D_KC_{\mathscr T}F_2
+\right)n^{-1/2}\\
+&+\frac12E_0^2n^{-1}.
+\end{aligned}
+}
+\tag{34}
+\]
+
+These constants follow by direct substitution; none is hidden in an \(O(\cdot)\).
+
+**The unresolved input for a general transformer is a proved bound on \(e_{\mathcal K,n}\) and on the relevant higher tensor. §8.1 did not establish such bounds for all the softmax/norm/delta architectures.**
+
+For an exactly zero, untied readout, a strictly hidden group has \(J_hf_n=0\). Its first SGD direction is therefore zero, and \(A_n=B_n=0\) exactly.
+
+# 3. §9: relative errors, including the exact \(1+K/m\) factor
+
+This section concerns the specific matched-\(W_o\) construction. Its hypotheses are narrower than the general transformer setting.
+
+## 3.1 Model and exact derivatives
+
+Fix
+\[
+K\ge2,\quad m\ge1,\quad \eta>0,\quad \alpha>0,
+\]
+a deterministic input \(x\in\mathbb R^m\) with
+\[
+\|x\|^2/m=C_x,
+\]
+and a deterministic target class \(j\). Let
+\[
+h=x+\alpha W_oy,\qquad f=Rh,
+\]
+where
+\[
+(W_o)_{ab}\overset{\mathrm{iid}}{\sim}N(0,\sigma_o^2/m),
+\qquad
+R_{ka}\overset{\mathrm{iid}}{\sim}N(0,m^{-2}).
+\]
+Assume \(y,W_o,R\) are mutually independent. There is no later normalization.
+
+Only \(W_o\) is updated:
+\[
+W_o(c)=W_o-c\eta\nabla_{W_o}\ell(f,j),
+\]
+with the gradient frozen at initialization.
+
+Put
+\[
+Q=\frac{\|y\|^2}{m},\qquad q_p=\mathbb E Q^p,
+\]
+and assume \(q_1,q_2>0\), \(q_3<\infty\). Let
+\[
+G=mRR^\top,\qquad r=p(f)-e_j.
+\]
+
+**Proved — exact \(W_o\) formulas.**
+\[
+\boxed{
+a=\eta\alpha^2Q\,r^\top Gr,
+\qquad
+b=\eta^2\alpha^4Q^2r^\top GH(f)Gr.
+}
+\tag{35}
+\]
+
+### Proof
+
+A variation \(\Delta W_o\) changes the logits by
+\[
+\Delta f=\alpha R\Delta W_oy.
+\]
+Therefore
+\[
+\nabla_{W_o}\ell=\alpha R^\top r\,y^\top.
+\]
+The frozen step gives
+\[
+\begin{aligned}
+f'(0)
+&=-\eta\alpha R(\alpha R^\top r\,y^\top)y\\
+&=-\eta\alpha^2RR^\top r\,\|y\|^2\\
+&=-\eta\alpha^2QGr.
+\end{aligned}
+\]
+The logit path is affine in \(c\), so \(f''(0)=0\). Applying the loss chain rule proves (35). ∎
+
+Thus network curvature is exactly zero in this example. The finite \(q_2\) moment and Gaussian moments of \(G\) also make the squared logit direction integrable, so the global cross-entropy bounds justify differentiation under expectation.
+
+Write
+\[
+A_m=\mathbb E a,\qquad B_m=\mathbb E b.
+\]
+
+## 3.2 Gaussian Gram moments
+
+Let \(X=mR\). Then \(X\) has iid standard Gaussian entries and
+\[
+G=\frac1mXX^\top.
+\]
+
+**Proved — fourth Gaussian moment.**
+\[
+\mathbb E[X_aX_bX_cX_d]
+=
+\delta_{ab}\delta_{cd}
++\delta_{ac}\delta_{bd}
++\delta_{ad}\delta_{bc}.
+\tag{36}
+\]
+
+### Proof
+
+Gaussian integration by parts gives
+\[
+\mathbb E[X_aF(X)]=\mathbb E[\partial_aF(X)]
+\]
+for every polynomial \(F\). Apply it to \(F=X_bX_cX_d\), and use
+\(\mathbb E[X_iX_j]=\delta_{ij}\). ∎
+
+**Proved — Gram-entry second moment.**
+\[
+\mathbb EG_{ij}=\delta_{ij},
+\]
+\[
+\boxed{
+\mathbb E[G_{ij}G_{k\ell}]
+=
+\delta_{ij}\delta_{k\ell}
++\frac1m
+\left(\delta_{ik}\delta_{j\ell}
++\delta_{i\ell}\delta_{jk}\right).
+}
+\tag{37}
+\]
+
+### Proof
+
+Expand
+\[
+G_{ij}G_{k\ell}
+=\frac1{m^2}\sum_{a,b}
+X_{ia}X_{ja}X_{kb}X_{\ell b}.
+\]
+Equation (36) produces one term
+\(\delta_{ij}\delta_{k\ell}\) for all \(m^2\) pairs \((a,b)\), and two further pairings each requiring \(a=b\), hence each occurring \(m\) times. Division by \(m^2\) proves (37). ∎
+
+For every deterministic symmetric matrix \(J\), contracting indices in (37) gives
+\[
+\boxed{
+\mathbb E[GJG]
+=\left(1+\frac1m\right)J
++\frac{\operatorname{tr}J}{m}I.
+}
+\tag{38}
+\]
+Indeed, the \((i,j)\) entry is
+\[
+\sum_{k,\ell}J_{k\ell}\mathbb E[G_{ik}G_{\ell j}],
+\]
+and the three terms give \(J_{ij}\), \(J_{ji}/m\), and
+\(\delta_{ij}\operatorname{tr}(J)/m\).
+
+We use (38) with deterministic \(H_0\), not with the random \(H(f)\).
+
+## 3.3 Derivation of \(1+K/m\)
+
+Define
+\[
+r_0=u-e_j,\qquad
+H_0=\frac1KI-\frac1{K^2}\mathbf1\mathbf1^\top,
+\]
+\[
+v_K=\frac{K-1}{K},\qquad
+w_K=\frac{K-1}{K^2}.
+\]
+Then
+\[
+\|r_0\|^2=v_K,\qquad
+H_0r_0=r_0/K,\qquad
+r_0^\top H_0r_0=w_K,\qquad
+\operatorname{tr}H_0=v_K.
+\]
+
+**Proved — exact uniform-logit contractions.**
+\[
+\boxed{\mathbb E[r_0^\top Gr_0]=v_K,}
+\tag{39}
+\]
+\[
+\boxed{
+\mathbb E[r_0^\top GH_0Gr_0]
+=w_K\left(1+\frac Km\right).
+}
+\tag{40}
+\]
+
+### Proof
+
+Equation (39) follows from \(\mathbb EG=I\).
+
+By (38),
+\[
+\begin{aligned}
+\mathbb E[r_0^\top GH_0Gr_0]
+&=\left(1+\frac1m\right)w_K+\frac{v_K^2}{m}\\
+&=w_K+\frac{w_K+v_K^2}{m}.
+\end{aligned}
+\]
+Now
+\[
+w_K+v_K^2
+=\frac{K-1+(K-1)^2}{K^2}
+=\frac{K(K-1)}{K^2}
+=Kw_K.
+\]
+This proves (40). ∎
+
+The \(1+K/m\) factor is therefore an exact finite-width fourth-moment correction.
+
+## 3.4 Derivation of \(M_2\) and \(M_4\)
+
+**Proved — operator-moment bounds.**
+
+Define
+\[
+\boxed{
+M_2=K\left(1+\frac{K+1}{m}\right),
+}
+\tag{41}
+\]
+\[
+\boxed{
+M_4=
+K\left(K+\frac2m\right)
+\left(K+\frac4m\right)
+\left(K+\frac6m\right).
+}
+\tag{42}
+\]
+Then
+\[
+\mathbb E\|G\|_{\mathrm{op}}^2\le M_2,
+\qquad
+\mathbb E\|G\|_{\mathrm{op}}^4\le M_4.
+\]
+
+### Proof
+
+Since \(G\succeq0\),
+\[
+\|G\|_{\mathrm{op}}^2\le\operatorname{tr}(G^2).
+\]
+Taking \(J=I\) in (38) yields
+\[
+\mathbb EG^2=\left(1+\frac{K+1}{m}\right)I.
+\]
+Taking the trace proves (41).
+
+Also
+\[
+\|G\|_{\mathrm{op}}^4\le(\operatorname{tr}G)^4.
+\]
+Let
+\[
+Y=\sum_{i=1}^K\sum_{a=1}^mX_{ia}^2,\qquad \nu=Km.
+\]
+Then \(\operatorname{tr}G=Y/m\).
+
+For \(j\ge2\), Gaussian integration by parts gives
+\[
+\begin{aligned}
+\mathbb EY^j
+&=\sum_{a=1}^{\nu}\mathbb E[X_a^2Y^{j-1}]\\
+&=\sum_{a=1}^{\nu}
+\mathbb E\!\left[
+Y^{j-1}+2(j-1)X_a^2Y^{j-2}
+\right]\\
+&=(\nu+2j-2)\mathbb EY^{j-1}.
+\end{aligned}
+\]
+Since \(\mathbb EY=\nu\),
+\[
+\mathbb EY^4=\nu(\nu+2)(\nu+4)(\nu+6).
+\]
+Dividing by \(m^4\) gives (42). ∎
+
+## 3.5 Weighted logit moments
+
+**Proved — exact weighted moment.**
+
+For \(p=1,2\),
+\[
+\boxed{
+\mathbb E[Q^p\|f\|^2]
+=\frac Km
+\left(C_xq_p+\alpha^2\sigma_o^2q_{p+1}\right).
+}
+\tag{43}
+\]
+
+### Proof
+
+Conditional on \(y\), the coordinates of \(W_oy\) are independent centered Gaussians with variance
+\[
+\frac{\sigma_o^2}{m}\|y\|^2=\sigma_o^2Q.
+\]
+Hence
+\[
+\mathbb E_{W_o}[\|h\|^2\mid y]
+=mC_x+\alpha^2m\sigma_o^2Q.
+\]
+The cross term vanishes because \(W_oy\) is centered.
+
+Conditional on \(h\), each coordinate of \(Rh\) has variance \(\|h\|^2/m^2\). Thus
+\[
+\mathbb E_R[\|f\|^2\mid h]
+=\frac K{m^2}\|h\|^2.
+\]
+Multiply by \(Q^p\), take the two conditional expectations, and obtain (43). ∎
+
+## 3.6 Perturbation constants \(\sqrt2\) and \(3\)
+
+**Proved — contraction perturbation bounds.**
+
+For every positive semidefinite \(G\),
+\[
+\boxed{
+|r^\top Gr-r_0^\top Gr_0|
+\le\sqrt2\,\|G\|_{\mathrm{op}}\|f\|,
+}
+\tag{44}
+\]
+\[
+\boxed{
+|r^\top GH(f)Gr-r_0^\top GH_0Gr_0|
+\le3\,\|G\|_{\mathrm{op}}^2\|f\|.
+}
+\tag{45}
+\]
+
+### Proof
+
+For gain,
+\[
+r^\top Gr-r_0^\top Gr_0
+=(r-r_0)^\top G(r+r_0).
+\]
+By (7) and (9),
+\[
+\begin{aligned}
+|\cdot|
+&\le\|G\|\frac{\|f\|}{2}
+(\sqrt2+\sqrt{v_K})\\
+&\le\frac{\sqrt2+1}{2}\|G\|\|f\|\\
+&\le\sqrt2\,\|G\|\|f\|.
+\end{aligned}
+\]
+
+For curvature, split the difference as
+\[
+(r-r_0)^\top GH(f)G(r+r_0)
++r_0^\top G(H(f)-H_0)Gr_0.
+\]
+The first term is bounded by
+\[
+\frac{\sqrt2+1}{4}\|G\|^2\|f\|,
+\]
+using \(\|H(f)\|\le1/2\). The second is bounded by
+\[
+\frac32v_K\|G\|^2\|f\|
+\le\frac32\|G\|^2\|f\|.
+\]
+Since
+\[
+\frac{\sqrt2+1}{4}+\frac32
+=\frac{7+\sqrt2}{4}\le3,
+\]
+equation (45) follows. ∎
+
+The constants are conservative; sharpness is not needed for the relative-rate result.
+
+## 3.7 Full relative-error theorem
+
+Define
+\[
+\boxed{
+e_a=
+\sqrt{\frac{2M_2K}{m}
+\left(C_x+\alpha^2\sigma_o^2\frac{q_2}{q_1}\right)},
+}
+\tag{46}
+\]
+\[
+\boxed{
+e_b=
+3\sqrt{\frac{M_4K}{m}
+\left(C_x+\alpha^2\sigma_o^2\frac{q_3}{q_2}\right)}.
+}
+\tag{47}
+\]
+
+**Proved — relative gain and curvature estimates.**
+\[
+\boxed{
+\left|\frac{A_m}{\eta\alpha^2q_1}-v_K\right|
+\le e_a,
+}
+\tag{48}
+\]
+\[
+\boxed{
+\left|
+\frac{B_m}{\eta^2\alpha^4q_2}
+-w_K\left(1+\frac Km\right)
+\right|
+\le e_b.
+}
+\tag{49}
+\]
+
+### Proof of (48)
+
+The zero-logit proxy has expectation
+\[
+\eta\alpha^2\mathbb E[Qr_0^\top Gr_0]
+=\eta\alpha^2q_1v_K,
+\]
+because \(Q\) and \(G\) are independent.
+
+By (44), the absolute error is at most
+\[
+\eta\alpha^2\sqrt2\,
+\mathbb E[Q\|G\|\|f\|].
+\]
+Weighted Cauchy–Schwarz gives
+\[
+\mathbb E[Q\|G\|\|f\|]
+\le
+\sqrt{\mathbb E[Q\|G\|^2]}
+\sqrt{\mathbb E[Q\|f\|^2]}.
+\]
+The two squared factors satisfy
+\[
+\mathbb E[Q\|G\|^2]\le q_1M_2,
+\]
+\[
+\mathbb E[Q\|f\|^2]
+=\frac Km(C_xq_1+\alpha^2\sigma_o^2q_2).
+\]
+Their product, after taking the square root and multiplying by \(\sqrt2\), equals \(q_1e_a\). Divide by \(\eta\alpha^2q_1\).
+
+### Proof of (49)
+
+The proxy expectation is, by independence and (40),
+\[
+\eta^2\alpha^4q_2w_K(1+K/m).
+\]
+Equation (45) bounds the absolute error by
+\[
+3\eta^2\alpha^4
+\mathbb E[Q^2\|G\|^2\|f\|].
+\]
+Again,
+\[
+\mathbb E[Q^2\|G\|^2\|f\|]
+\le
+\sqrt{\mathbb E[Q^2\|G\|^4]}
+\sqrt{\mathbb E[Q^2\|f\|^2]}.
+\]
+The squared factors are bounded by
+\[
+q_2M_4,\qquad
+\frac Km(C_xq_2+\alpha^2\sigma_o^2q_3).
+\]
+Multiplication gives \(q_2e_b/3\). Divide by \(\eta^2\alpha^4q_2\). ∎
+
+This proof uses independence of \(Q\) and \(G\). It does not require independence of \(G\) and \(f\), which share the readout.
+
+## 3.8 The ratio error and an explicit width rate
+
+Put
+\[
+a_e=\frac{e_a}{v_K},
+\qquad
+b_e=\frac Km+\frac{e_b}{w_K}.
+\]
+
+**Proved — ratio bound.**
+
+If \(a_e<1\), then \(A_m>0\), and
+\[
+\boxed{
+\left|
+\frac{\kappa_m}
+{(\eta\alpha^2/K)(q_2/q_1)}-1
+\right|
+\le\frac{a_e+b_e}{1-a_e}.
+}
+\tag{50}
+\]
+
+### Proof
+
+Equations (48)–(49) permit
+\[
+A_m=\eta\alpha^2q_1v_K(1+\delta_a),
+\qquad |\delta_a|\le a_e,
+\]
+\[
+B_m=\eta^2\alpha^4q_2w_K(1+\delta_b),
+\qquad |\delta_b|\le b_e.
+\]
+Since \(w_K/v_K=1/K\),
+\[
+\frac{\kappa_m}{(\eta\alpha^2/K)(q_2/q_1)}
+=\frac{1+\delta_b}{1+\delta_a}.
+\]
+Therefore
+\[
+\left|\frac{1+\delta_b}{1+\delta_a}-1\right|
+=\frac{|\delta_b-\delta_a|}{|1+\delta_a|}
+\le\frac{a_e+b_e}{1-a_e}.
+\]
+∎
+
+One can also retain the finite-width correction in the reference ratio. The same proof gives
+\[
+\boxed{
+\left|
+\frac{\kappa_m}
+{(\eta\alpha^2/K)(q_2/q_1)(1+K/m)}-1
+\right|
+\le
+\frac{
+e_a/v_K+e_b/[w_K(1+K/m)]
+}{
+1-e_a/v_K
+}.
+}
+\tag{51}
+\]
+
+For an explicit power-rate statement, suppose
+\[
+q_2/q_1\le L_1,\qquad q_3/q_2\le L_2
+\]
+uniformly in \(m\). Since \(m\ge1\),
+\[
+M_2\le K(K+2),
+\]
+\[
+M_4\le K(K+2)(K+4)(K+6).
+\]
+Define
+\[
+C_a=
+\sqrt{2K^2(K+2)(C_x+\alpha^2\sigma_o^2L_1)},
+\]
+\[
+C_b=
+3\sqrt{
+K^2(K+2)(K+4)(K+6)
+(C_x+\alpha^2\sigma_o^2L_2)
+}.
+\]
+Then, **proved by substitution into (46)–(47)**,
+\[
+\boxed{e_a\le C_am^{-1/2},\qquad e_b\le C_bm^{-1/2}.}
+\tag{52}
+\]
+
+In particular, if
+\[
+m\ge4(C_a/v_K)^2,
+\]
+then \(a_e\le1/2\), and (50) gives
+\[
+\boxed{
+\left|
+\frac{\kappa_m}
+{(\eta\alpha^2/K)(q_2/q_1)}-1
+\right|
+\le
+2\left(\frac{C_a}{v_K}+\frac{C_b}{w_K}\right)m^{-1/2}
++\frac{2K}{m}.
+}
+\tag{53}
+\]
+For \(m=rn\), replace \(m^{-1/2}\) by \(r^{-1/2}n^{-1/2}\) and \(m^{-1}\) by \(r^{-1}n^{-1}\).
+
+## 3.9 Attention and delta energies, with all constants
+
+For the attention example at \(T=1\), let
+\[
+y=v,\qquad v_i\overset{\mathrm{iid}}{\sim}N(0,s^2).
+\]
+Then
+\[
+Q_A=\frac{s^2}{m}\chi_m^2.
+\]
+The radial moment recurrence proved in §3.4 gives
+\[
+\boxed{
+q_1^A=s^2,\qquad
+q_2^A=s^4(1+2/m),\qquad
+q_3^A=s^6(1+2/m)(1+4/m).
+}
+\tag{54}
+\]
+Thus
+\[
+q_2^A/q_1^A\le3s^2,\qquad
+q_3^A/q_2^A\le5s^2.
+\tag{55}
+\]
+
+For delta, assume
+\[
+y=\operatorname{RMS}_{\varepsilon}(\beta v\rho),
+\qquad
+\rho=k^\top q,
+\]
+where \(q,k\) are independent uniform unit vectors in \(\mathbb R^m\), \(v\) is independent of them, and \(0<\beta<1\) is constant. Set
+\[
+t_0=\frac{\beta^2s^2}{\varepsilon},
+\qquad
+\tau=\frac{t_0}{m}.
+\]
+
+**Proved — exact delta energy law.**
+\[
+\boxed{
+Q_D\overset d=\frac{\tau Z^2}{1+\tau Z^2},
+\qquad Z\sim N(0,1).
+}
+\tag{56}
+\]
+
+### Proof
+
+For \(m\ge2\), a standard Gaussian vector admits the polar representation \(RU\), with \(R\sim\chi_m\) independent of a uniform sphere vector \(U\). This follows by factoring its density in polar coordinates:
+\[
+e^{-r^2/2}r^{m-1}\,dr\,d\omega.
+\]
+
+Rotational invariance gives \(\rho\overset d=U_1\). Also \(\|v\|/s\sim\chi_m\), independently of \(\rho\). Hence
+\[
+(\|v\|/s)\rho\overset d=RU_1\sim N(0,1).
+\]
+Therefore the energy before RMS normalization satisfies
+\[
+\frac{\|\beta v\rho\|^2}{m}
+\overset d=\frac{\beta^2s^2}{m}Z^2.
+\]
+RMS normalization maps energy \(a\) to \(a/(a+\varepsilon)\), proving (56).
+
+For \(m=1\), \(\rho^2=1\), so the same squared identity follows directly from \(v/s\sim N(0,1)\). ∎
+
+**Proved — delta moment errors.**
+\[
+\boxed{0\le\tau-q_1^D\le3\tau^2,}
+\tag{57}
+\]
+\[
+\boxed{0\le3\tau^2-q_2^D\le30\tau^3.}
+\tag{58}
+\]
+
+### Proof
+
+For \(x\ge0\),
+\[
+0\le x-\frac{x}{1+x}
+=\frac{x^2}{1+x}\le x^2,
+\]
+and
+\[
+0\le x^2-\frac{x^2}{(1+x)^2}
+=x^3\frac{2+x}{(1+x)^2}\le2x^3.
+\]
+Substitute \(x=\tau Z^2\). Gaussian integration by parts gives
+\[
+\mathbb EZ^2=1,\qquad
+\mathbb EZ^4=3,\qquad
+\mathbb EZ^6=15.
+\]
+Thus the error constants are \(3\) and \(2\cdot15=30\). ∎
+
+Since \(0<Q_D<1\) almost surely,
+\[
+q_2^D/q_1^D\le1,\qquad q_3^D/q_2^D\le1.
+\tag{59}
+\]
+Consequently, the explicit \(m^{-1/2}\) relative bounds apply even though \(q_1^D\) and \(q_2^D\) vanish.
+
+For \(0<\tau\le1/6\), (57)–(58) also imply
+\[
+\boxed{
+\left|\frac{q_2^D}{3\tau q_1^D}-1\right|\le10\tau.
+}
+\tag{60}
+\]
+
+To verify the constant, the upper ratio is at most
+\[
+\frac1{1-3\tau},
+\]
+whose excess over one is
+\[
+\frac{3\tau}{1-3\tau}\le6\tau.
+\]
+When \(1-10\tau\ge0\), the lower ratio is at least \(1-10\tau\), using \(q_2^D\ge3\tau^2(1-10\tau)\) and \(q_1^D\le\tau\). When \(1-10\tau<0\), nonnegativity of the ratio supplies that same lower bound.
+
+In particular, (48)–(49), (57)–(58) give the following fully relative estimates:
+\[
+\boxed{
+\left|
+\frac{mA_D}{\eta\alpha^2t_0v_K}-1
+\right|
+\le3\tau+\frac{e_a^D}{v_K},
+}
+\tag{61}
+\]
+\[
+\boxed{
+\left|
+\frac{m^2B_D}{3\eta^2\alpha^4t_0^2w_K}-1
+\right|
+\le10\tau+\frac Km+\frac{e_b^D}{w_K}.
+}
+\tag{62}
+\]
+
+For example, (62) follows by factoring its normalized quantity as
+\[
+\frac{q_2^D}{3\tau^2}
+\frac{B_D}{\eta^2\alpha^4q_2^Dw_K}.
+\]
+The first factor belongs to \([0,1]\) and differs from one by at most \(10\tau\); the second differs from one by at most \(K/m+e_b^D/w_K\). Adding and subtracting the first factor proves the bound. Equation (61) is identical with \(q_1^D/\tau\).
+
+Therefore, **proved with the explicit errors above**,
+\[
+\kappa_A\longrightarrow\frac{\eta\alpha^2s^2}{K},
+\]
+\[
+\kappa_D\sim
+\frac{3\eta\alpha^2\beta^2s^2}{K\varepsilon m},
+\]
+\[
+\boxed{
+\frac{\kappa_A}{\kappa_D}
+\sim\frac{\varepsilon m}{3\beta^2}.
+}
+\tag{63}
+\]
+
+For completeness, an explicit relative bound for the last quotient can be written without any unspecified asymptotic constant. Let
+\[
+\Delta_X=\frac{a_e^X+b_e^X}{1-a_e^X},
+\qquad X\in\{A,D\},
+\]
+using (46)–(50) for each architecture. If
+\[
+a_e^A<1,\quad a_e^D<1,\quad
+10\tau<1,\quad \Delta_D<1,
+\]
+then
+\[
+\boxed{
+\left|
+\frac{\kappa_A/\kappa_D}{\varepsilon m/(3\beta^2)}-1
+\right|
+\le
+\frac{
+\frac2m+\left(1+\frac2m\right)\Delta_A
++10\tau+\Delta_D+10\tau\Delta_D
+}{
+(1-10\tau)(1-\Delta_D)
+}.
+}
+\tag{64}
+\]
+
+Indeed, the normalized quotient has the form
+\[
+\frac{(1+2/m)(1+\theta_A)}
+{(1+\zeta)(1+\theta_D)},
+\]
+where
+\[
+|\theta_A|\le\Delta_A,\quad
+|\theta_D|\le\Delta_D,\quad
+|\zeta|\le10\tau.
+\]
+Subtract one, expand the numerator, apply the triangle inequality, and bound the denominator below by \((1-10\tau)(1-\Delta_D)\). This yields (64).
+
+The errors in (61)–(64) control the vanishing delta quantities on their own scales. In particular, the argument never divides an absolute \(m^{-1/2}\) curvature error by a quantity of order \(m^{-2}\).

@@ -1,0 +1,2098 @@
+## 1. What is true, and what must be refused
+
+**Proved.** The proposed correction is valid for a **readout-only step with frozen features**, under the feature-limit hypotheses stated below. It is false for arbitrary hidden groups.
+
+The distinctions that matter are:
+
+| Question | Proved answer |
+|---|---|
+| Can a gradient be exactly zero with positive probability at finite width? | Yes. Structural zeros and exact cancellations can produce atoms. But a nondegenerate Gaussian **readout coordinate** has an exact zero gradient only when its feature is zero on every training loss row. |
+| Can the leading normalized gradient have an atom even though every finite-width gradient is nonzero almost surely? | Yes. This is precisely what happens in your balanced-batch example. |
+| Is the expected gain unchanged between Gaussian and zero readout for every group? | No. A single linear hidden group gives a counterexample. |
+| Must the expected curvature increase? | No. With hidden and readout groups updated together, it can decrease, even in a linear network. |
+| Is the extra Gaussian environment always bounded by \(\operatorname{rank}(C_{\rm train})(K-1)\)? | This bound holds for the readout correction. Hidden groups can require additional Gaussian derivative modes. |
+| Does positive normalized Adam damping remove the discontinuous correction? | Yes, when the two cases have the **same normalized leading gradient**. It does not make their hidden-group leading gradients equal. |
+| Does \(\varepsilon_A/s_m\to\varepsilon_*>0\) imply an \(O(1/m)\) error? | No. That assumption supplies no convergence rate. An \(O(1/m)\) result requires additional centering and quantitative hypotheses. |
+
+I give exact atom criteria, counterexamples, the valid readout theorem with a certified quadrature bound, damped-Adam formulas, and a decidable engine certificate.
+
+All mathematical results below are labelled **proved**. No heuristic approximation is used.
+
+---
+
+# 2. Conventions and the necessary normalization
+
+Let \(N\) be the number of training loss rows. Thus \(N=B\) when each sequence contributes one supervised prediction, and \(N=BT\) when every position contributes with equal weight. Assume:
+
+- \(N\ge 1\), \(K\ge 2\);
+- cross-entropy is averaged over these \(N\) rows;
+- data are independent of initialization;
+- \(\operatorname{sign}(0)=0\);
+- directions are computed once at initialization and then held fixed as \(c\) varies.
+
+Write
+\[
+u_K=\frac1K\mathbf 1,\qquad
+P=I_K-\frac1K\mathbf1\mathbf1^\top,\qquad
+H_0=\frac1K P.
+\]
+For training row \(i\),
+\[
+r^0_i=u_K-e_{y_i}.
+\]
+
+I use \(A=\mathbb E a\) and \(B_{\rm curv}=\mathbb E b\), with the expectation including initialization and training/held-out sampling. When comparing the two initializations, I write \(B_{\rm zero}\) and \(B_{\rm Gauss}\).
+
+### Lemma 2.1 — finite zeros and leading zeros are different  
+**Proved.**
+
+For a parameter coordinate \(e\), distinguish:
+
+\[
+\text{finite-width atom:}\qquad \Pr(g_{e,m}=0)>0,
+\]
+and, after declaring a positive scale \(s_{e,m}\),
+\[
+\text{leading atom:}\qquad
+\frac{g_{e,m}}{s_{e,m}}\Rightarrow G_e,
+\quad \Pr(G_e=0)>0.
+\]
+
+The latter does not imply the former.
+
+For both sign descent and damped Adam with \(\varepsilon_A>0\),
+\[
+u_{e,m}=0\quad\Longleftrightarrow\quad g_{e,m}=0
+\]
+at finite width.
+
+**Proof.** Both scalar update maps vanish exactly at zero. To see that leading and finite atoms differ, take \(g_m=Z/\sqrt m\) with \(Z\sim N(0,1)\) and use the unnormalized limit: \(g_m\to0\), although \(\Pr(g_m=0)=0\) for every \(m\). Your balanced-batch example is the same phenomenon at the relevant subleading scale. \(\square\)
+
+Consequently, an engine must declare \(s_{e,m}\). Raw hidden gradients often tend to zero everywhere, which by itself says nothing about their sign.
+
+---
+
+# 3. Exact criteria for atoms
+
+## 3.1 Finite-width readout gradients: an exact answer
+
+Let \(X\in\mathbb R^{N\times m}\) be the final training feature matrix, and
+\[
+f_{ik}=\sum_{j=1}^mR_{kj}X_{ij}.
+\]
+The readout gradient is
+\[
+g_{kj}=\frac1N\sum_{i=1}^N
+\left(p_{ik}-\mathbf1_{\{y_i=k\}}\right)X_{ij}.
+\]
+
+### Theorem 3.1 — Gaussian-readout exact-zero criterion  
+**Proved.**
+
+Suppose \(\lambda_R>0\), and the readout is untied and independent of the hidden features as in the question. Then
+\[
+\boxed{
+\Pr(g_{kj}=0)
+=
+\Pr(X_{1j}=\cdots=X_{Nj}=0).
+}
+\tag{3.1}
+\]
+
+Thus label balancing does **not** create a finite-width exact-zero atom for a nonzero feature column under a nondegenerate Gaussian readout.
+
+**Proof.** Condition on \(X\) and every readout entry except \(R_{kj}\). Differentiating,
+\[
+\frac{\partial g_{kj}}{\partial R_{kj}}
+=
+\frac1N\sum_i p_{ik}(1-p_{ik})X_{ij}^2.
+\]
+For finite logits and \(K\ge2\),
+\[
+0<p_{ik}<1.
+\]
+Therefore, if the feature column is nonzero, \(g_{kj}\) is strictly increasing in \(R_{kj}\), and has at most one zero. The conditional Gaussian law of \(R_{kj}\) assigns probability zero to that singleton.
+
+If the feature column is zero, the gradient is identically zero. Taking expectations proves (3.1). \(\square\)
+
+At \(R=0\), instead,
+\[
+\boxed{
+g_{kj}=\frac1N\sum_i r^0_{ik}X_{ij},
+}
+\tag{3.2}
+\]
+so balancing can create an exact atom.
+
+This completely resolves the finite-width readout question.
+
+---
+
+## 3.2 A general analytic criterion
+
+The following standard zero-set fact is useful for turning an identity test into an atom test. A primary reference is Mityagin’s *The Zero Set of a Real Analytic Function*; the proof needed here is included. [arxiv.org](https://arxiv.org/abs/1512.07276?utm_source=chatgpt.com)
+
+### Lemma 3.2 — analytic zero-set dichotomy  
+**Proved.**
+
+Let \(U\subseteq\mathbb R^d\) be connected and open. Let \(Z\) be supported on \(U\), with a density positive almost everywhere there. Let \(F:U\to\mathbb R\) be real analytic. Then
+\[
+\Pr(F(Z)=0)=
+\begin{cases}
+1,&F\equiv0,\\
+0,&F\not\equiv0.
+\end{cases}
+\tag{3.3}
+\]
+
+**Proof.**
+
+Let \(S\) be the set of points where all derivatives of \(F\) vanish. Continuity of derivatives makes \(S\) closed in \(U\). Analyticity makes it open: the Taylor series at such a point is zero on a neighborhood. Connectedness implies that \(S\) is either empty or all of \(U\).
+
+Suppose \(F\not\equiv0\). Then \(S=\varnothing\). At any zero \(x\) of \(F\), choose a nonzero derivative \(D^\alpha F(x)\) of minimal order. Its order is at least one. Choose \(i\) with \(\alpha_i>0\), and put \(\beta=\alpha-e_i\). Then
+\[
+D^\beta F(x)=0,\qquad
+\partial_iD^\beta F(x)\ne0.
+\]
+In a sufficiently small rectangular neighborhood, \(\partial_iD^\beta F\) has a fixed nonzero sign. On every line parallel to coordinate \(i\), \(D^\beta F\) therefore has at most one zero. Fubini’s theorem shows that its zero set in that rectangle has Lebesgue measure zero.
+
+A countable family of such rectangles, over the countably many \((\beta,i)\), covers the zero set of \(F\). Hence that zero set has Lebesgue measure zero. Absolute continuity proves (3.3). \(\square\)
+
+For a degenerate Gaussian, apply the lemma in coordinates on its affine support.
+
+For a piecewise analytic graph, apply it on each connected analytic cell. Cells on which the expression is identically zero contribute their full probabilities. Boundaries must either have probability zero or be treated as additional strata.
+
+---
+
+## 3.3 Leading readout atoms
+
+Condition on a complete training-data realization \(d\). Let the representative feature column have law
+\[
+V=(V_1,\ldots,V_N)^\top\sim\nu_d.
+\]
+Define
+\[
+r_k=(r^0_{1k},\ldots,r^0_{Nk})^\top,\qquad
+G_k(V)=\frac1N r_k^\top V,
+\]
+and the **uncentered** feature second-moment matrix
+\[
+C_d=\mathbb E_{\nu_d}[VV^\top].
+\]
+
+### Theorem 3.3 — general and analytic leading-atom criteria  
+**Proved.**
+
+Without an analyticity assumption,
+\[
+\boxed{
+\Pr(G_k=0\mid d)
+=
+\nu_d\{v:r_k^\top v=0\}.
+}
+\tag{3.4}
+\]
+
+If \(V=\Phi_d(Z)\) is analytic on a connected Gaussian support and has finite second moment, then
+\[
+\boxed{
+\Pr(G_k=0\mid d)
+=
+\mathbf1_{\{C_dr_k=0\}}.
+}
+\tag{3.5}
+\]
+
+For a finite data law,
+\[
+\boxed{
+\Pr(G_k=0)
+=
+\sum_d\Pr(d)\,\mathbf1_{\{C_dr_k=0\}}
+}
+\tag{3.6}
+\]
+under the analytic hypotheses.
+
+**Proof.** Equation (3.4) is the pushforward definition of probability. Also,
+\[
+r_k^\top C_dr_k=\mathbb E[(r_k^\top V)^2].
+\]
+This is zero exactly when \(r_k^\top V=0\) almost surely. For a positive-semidefinite matrix,
+\[
+r_k^\top C_dr_k=0\iff C_dr_k=0.
+\]
+Under analyticity, Lemma 3.2 says that a nonidentically-zero scalar expression has no zero atom. This proves (3.5), and conditioning on data proves (3.6). \(\square\)
+
+**Proved qualification.** Positive definiteness of \(C_d\) alone does not exclude atoms for arbitrary nonanalytic feature laws. A scalar ReLU feature has positive second moment and an atom at zero.
+
+---
+
+## 3.4 Repeated rows: exact count conditions
+
+Suppose the active training rows partition into classes \(s=1,\ldots,S\), with
+\[
+V_i=\Psi_s\quad\text{for }i\in s.
+\]
+Assume the class-feature vector \(\Psi\) satisfies the analytic hypotheses above, and
+\[
+\mathbb E[\Psi\Psi^\top]\succ0.
+\]
+Let \(n_s\) be the size of class \(s\), and \(n_{s,k}\) its number of class-\(k\) targets.
+
+### Corollary 3.4 — repeated-row balance criterion  
+**Proved.**
+
+For one readout class \(k\),
+\[
+\boxed{
+\Pr(G_k=0\mid d)=1
+\iff
+n_{s,k}=\frac{n_s}{K}
+\quad\text{for every active class }s.
+}
+\tag{3.7}
+\]
+
+All \(K\) readout-class gradients vanish exactly when
+\[
+\boxed{
+n_{s,k}=\frac{n_s}{K}
+\quad\text{for every }s,k.
+}
+\tag{3.8}
+\]
+
+**Proof.** Grouping identical rows,
+\[
+NG_k=\sum_s\left(\frac{n_s}{K}-n_{s,k}\right)\Psi_s.
+\]
+Positive definiteness of the class-feature second moment makes this expression identically zero exactly when all its coefficients vanish. \(\square\)
+
+If all \(N\) rows are active, these conditions require \(K\mid N\). For \(K>2\), cancellation of one output-class coordinate only requires that class’s count to be \(n_s/K\); cancellation of the whole output vector requires all class counts to be equal.
+
+For one identical row repeated \(B\) times, with iid targets of probabilities \(q_1,\ldots,q_K\), the corresponding probabilities are
+\[
+\boxed{
+\Pr(G_k=0)
+=
+\mathbf1_{\{K\mid B\}}
+\binom{B}{B/K}
+q_k^{B/K}(1-q_k)^{B-B/K},
+}
+\tag{3.9}
+\]
+and
+\[
+\boxed{
+\Pr(G_1=\cdots=G_K=0)
+=
+\mathbf1_{\{K\mid B\}}
+\frac{B!}{((B/K)!)^K}
+\prod_{k=1}^Kq_k^{B/K}.
+}
+\tag{3.10}
+\]
+
+These follow by counting the relevant label sequences.
+
+### Counterexample 3.5 — one balanced duplicate subset is insufficient  
+**Proved.**
+
+Take \(K=2,N=3\), features
+\[
+(V_1,V_2,V_3)=(X,X,Y),
+\]
+where \(X,Y\) are independent standard Gaussians, and targets \((1,2,1)\). Then
+\[
+G_1=\frac13\left(-\frac X2+\frac X2-\frac Y2\right)
+=-\frac Y6,
+\]
+so \(\Pr(G_1=0)=0\).
+
+Thus “some identical rows can balance” is a warning, not a sufficient atom certificate.
+
+### Counterexample 3.6 — repeats and balanced labels are not necessary  
+**Proved.**
+
+Take \(K=2,N=2\), features \((X,-X)\), and targets \((1,1)\). Then
+\[
+G_1=\frac12\left(-\frac X2+\frac X2\right)=0.
+\]
+
+The complete condition is a feature relation, captured by (3.4) or (3.5).
+
+---
+
+## 3.5 Hidden groups: a derivative-kernel criterion
+
+Let the final hidden features be \(X_{ij}(\theta)\). For a hidden parameter coordinate \(e\), write
+\[
+J^{(e)}_{ij}=\frac{\partial X_{ij}}{\partial\theta_e}.
+\]
+The readout is
+\[
+R=\frac{\lambda_R}{m}Z,
+\]
+with iid standard Gaussian entries in \(Z\).
+
+Define the uniform-residual surrogate
+\[
+\widetilde g_{e,m}
+=
+\frac{\lambda_R}{mN}
+\sum_{k,j}Z_{kj}\sum_i r^0_{ik}J^{(e)}_{ij}.
+\]
+For a declared gradient scale \(s_{e,m}>0\), define
+\[
+C_{e,m}
+=
+\frac{J^{(e)}(J^{(e)})^\top}{m^2s_{e,m}^2}.
+\]
+
+### Theorem 3.7 — hidden leading-atom criterion  
+**Proved.**
+
+Conditional on data and all hidden parameters,
+\[
+\frac{\widetilde g_{e,m}}{s_{e,m}}
+\sim N(0,Q_{e,m}),
+\]
+where
+\[
+Q_{e,m}
+=
+\frac{\lambda_R^2}{N^2}
+\sum_{k=1}^K r_k^\top C_{e,m}r_k.
+\tag{3.11}
+\]
+
+Suppose \(C_{e,m}\Rightarrow C_e\), with finite positive-semidefinite limit, and
+\[
+\frac{g_{e,m}-\widetilde g_{e,m}}{s_{e,m}}\to0
+\quad\text{in probability}.
+\tag{3.12}
+\]
+Then the leading gradient is a centered Gaussian mixture:
+\[
+G_e\overset d=\sqrt{Q_e}\,Z_0,
+\qquad
+Q_e=\frac{\lambda_R^2}{N^2}\sum_k r_k^\top C_er_k,
+\]
+where \(Z_0\sim N(0,1)\) is independent of \(Q_e\).
+
+For \(\lambda_R>0\),
+\[
+\boxed{
+\Pr(G_e=0)
+=
+\Pr(Q_e=0)
+=
+\Pr(C_er_k=0\text{ for every }k).
+}
+\tag{3.13}
+\]
+
+**Proof.** Conditional on hidden parameters, the surrogate is a linear combination of independent standard Gaussians. Summing squared coefficients gives (3.11).
+
+The mixture convergence follows from the representation
+\[
+\widetilde g_{e,m}/s_{e,m}\overset d=\sqrt{Q_{e,m}}Z_0
+\]
+and continuity of square root, followed by (3.12).
+
+A centered Gaussian has an atom at zero exactly when its variance is zero. Every term \(r_k^\top C_er_k\) is nonnegative, and each vanishes exactly when \(C_er_k=0\). This proves (3.13). \(\square\)
+
+### Lemma 3.8 — an explicit surrogate-error bound  
+**Proved.**
+
+With Frobenius norm \(\|\cdot\|_F\),
+\[
+\boxed{
+\mathbb E\left|
+\frac{g_{e,m}-\widetilde g_{e,m}}{s_{e,m}}
+\right|^2
+\le
+\frac{3K^2\lambda_R^4}
+{4N^2m^4s_{e,m}^2}
+\mathbb E\!\left[
+\|X\|_F^2\|J^{(e)}\|_F^2
+\right].
+}
+\tag{3.14}
+\]
+
+In particular, a declared bound
+\[
+\mathbb E[\|X\|_F^2\|J^{(e)}\|_F^2]
+\le M_{XJ}m^3s_{e,m}^2
+\]
+gives the explicit estimate
+\[
+\mathbb E\left|
+\frac{g_{e,m}-\widetilde g_{e,m}}{s_{e,m}}
+\right|^2
+\le
+\frac{3K^2\lambda_R^4M_{XJ}}{4N^2m}.
+\tag{3.15}
+\]
+
+**Proof.** The softmax Jacobian satisfies
+\[
+\|\operatorname{diag}(p)-pp^\top\|_{\rm op}\le\frac12.
+\tag{3.16}
+\]
+Indeed, its quadratic form is the variance of a variable taking values \(v_k\), which is at most
+\[
+\frac14(\max_kv_k-\min_kv_k)^2\le\frac12\|v\|_2^2.
+\]
+Therefore
+\[
+|g-\widetilde g|
+\le\frac1{2N}\|XR^\top\|_F\|J^{(e)}R^\top\|_F.
+\]
+For any centered Gaussian vector \(Y\),
+\[
+\mathbb E\|Y\|_2^4
+=(\operatorname{tr}\Sigma)^2+2\operatorname{tr}(\Sigma^2)
+\le3(\operatorname{tr}\Sigma)^2.
+\]
+Condition on \(X,J^{(e)}\), apply Cauchy–Schwarz, and use
+\[
+\mathbb E[\|XR^\top\|_F^2\mid X]
+=\frac{K\lambda_R^2}{m^2}\|X\|_F^2,
+\]
+with the analogous identity for \(J^{(e)}\). This proves (3.14). \(\square\)
+
+### Corollary 3.9 — backward times forward  
+**Proved.**
+
+If a leading layer-weight coordinate has the form
+\[
+G=\frac1N x^\top\delta,
+\]
+and, conditional on the hidden environment, \(x\) is fixed and
+\[
+\delta\sim N(0,S),
+\]
+then
+\[
+\boxed{\Pr(G=0)=\Pr(Sx=0).}
+\tag{3.17}
+\]
+
+For a single row, if \(G=FD\), where \(D\) conditionally has law \(N(0,v)\), then
+\[
+\boxed{\Pr(G=0)=\Pr(F=0\ \text{or}\ v=0).}
+\tag{3.18}
+\]
+
+Both follow by computing the conditional variance. No independence between \(F\) and the conditioning environment is required.
+
+---
+
+## 3.6 Structural zeros and zero readout
+
+### Proposition 3.10 — structural cases  
+**Proved.**
+
+1. **Exactly zero readout.** Every hidden gradient is exactly zero:
+   \[
+   g_e=\frac1N\sum_i r_i^\top R J^{(e)}_i=0.
+   \]
+   If only hidden parameters are updated, all logits remain zero, so \(A=B_{\rm curv}=0\).
+
+2. **Unused embedding entries.** A token embedding coordinate receives zero gradient whenever that token has no path to any active training loss. For \(N\) iid uniform tokens from a vocabulary of size \(V_{\rm tok}\), absence alone has probability
+   \[
+   (1-1/V_{\rm tok})^N.
+   \]
+
+3. **Masked rows.** A masked contribution is zero. A shared parameter’s complete gradient is zero only when all remaining contributions vanish or cancel.
+
+4. **Single-key causal attention.** A softmax over one allowed key is identically \(1\), so its query/key derivatives vanish. Other positions may still contribute to shared query/key parameters.
+
+5. **Zero-initialized branch.** For
+   \[
+   h=h_0+A\,v_\beta
+   \]
+   at \(A=0\), parameters occurring only in \(v_\beta\) have zero gradient. The gradient with respect to \(A\) need not vanish.
+
+6. **ReLU dead region.** With one nonzero input and a centered nondegenerate Gaussian preactivation, the incoming-weight gradient is zero on the negative-preactivation event, of probability \(1/2\).
+
+These statements follow directly by differentiating the indicated graph operations.
+
+**Proved qualification.** Hidden cancellation requires equality of **Jacobian rows**, not merely equality of forward values at one initialization.
+
+For example, let
+\[
+h_i=\theta x_i,\qquad \theta=0,\qquad (x_1,x_2)=(1,-1),
+\]
+with binary targets \((1,2)\). Both forward rows are zero, but their derivatives are \(1,-1\). Consequently
+\[
+g_\theta=\frac{R_2-R_1}{2},
+\]
+which is nonzero almost surely for a nondegenerate Gaussian readout.
+
+---
+
+# 4. The general sign-limit rule and the general curvature identity
+
+## 4.1 What replaces “take the sign of the leading gradient”
+
+### Lemma 4.1 — first nonzero coefficient rule  
+**Proved.**
+
+Let \(t_m\downarrow0\), and suppose on a common probability space
+\[
+\frac{g_m}{s_m}
+=
+G_0+t_mG_1+\cdots+t_m^qG_q+o(t_m^q)
+\]
+almost surely.
+
+On the event that the first nonzero coefficient is \(G_j\),
+\[
+\operatorname{sign}(g_m)\longrightarrow\operatorname{sign}(G_j).
+\tag{4.1}
+\]
+
+**Proof.** Divide by \(t_m^j\). Earlier coefficients vanish, the resulting expression tends to the nonzero number \(G_j\), and its sign eventually agrees with that number. \(\square\)
+
+On an event where every displayed coefficient is zero, no conclusion follows without further information. For example,
+\[
+g_m=e^{-m^2}>0
+\]
+has zero coefficients at every algebraic order in \(1/m\), but sign \(+1\).
+
+Thus an engine must distinguish:
+
+- a proven persistent zero;
+- a zero resolved by a nonzero higher-order coefficient;
+- an unresolved zero.
+
+---
+
+## 4.2 The exact any-group replacement
+
+Let the zero-readout and Gaussian-readout models have limiting held logit tangents and accelerations
+\[
+T_0,S_0,\qquad T_G,S_G.
+\]
+Set
+\[
+W=T_G-T_0,\qquad D=S_G-S_0.
+\]
+Assume the tangents have finite second moments, the accelerations finite first moments, and passage to the expected loss derivatives is justified.
+
+### Theorem 4.2 — universal correction identity  
+**Proved.**
+
+At the common uniform-probability limit,
+\[
+\boxed{
+A_G-A_0=-\mathbb E[r_0^\top W],
+}
+\tag{4.2}
+\]
+and
+\[
+\boxed{
+B_G-B_0
+=
+2\mathbb E[T_0^\top H_0W]
++\mathbb E[W^\top H_0W]
++\mathbb E[r_0^\top D].
+}
+\tag{4.3}
+\]
+
+**Proof.** Substitute \(T_G=T_0+W\) and \(S_G=S_0+D\) into the first- and second-derivative formulas and expand the quadratic form. \(\square\)
+
+Consequently, the proposed formula holds exactly when
+\[
+\mathbb E[r_0^\top W]=0
+\]
+and
+\[
+2\mathbb E[T_0^\top H_0W]+\mathbb E[r_0^\top D]=0.
+\]
+
+A useful sufficient condition is a sigma-field \(\mathcal F\) containing \(r_0,T_0,H_0\), such that
+\[
+\mathbb E[W\mid\mathcal F]=0,
+\qquad
+\mathbb E[r_0^\top D]=0.
+\tag{4.4}
+\]
+
+Conditional symmetry can prove the first condition. It does not automatically prove the second.
+
+### Corollary 4.3 — the full parameter Hessian is the general quadratic correction  
+**Proved.**
+
+Suppose two directions at the same leading initialization are
+\[
+U_0,\qquad U_0+Q,
+\]
+with \(\mathbb E[Q\mid\mathcal F]=0\), and all baseline coefficients are \(\mathcal F\)-measurable. Then the expected curvature increment is
+\[
+\mathbb E[Q^\top M Q],
+\tag{4.5}
+\]
+where \(M\) is the full held-loss parameter Hessian, including
+\[
+J_f^\top H_0J_f+\sum_k r_{0,k}\nabla^2f_k.
+\]
+
+**Proof.** Expand the quadratic form. Conditional centering removes the cross term. \(\square\)
+
+The matrix in (4.5) need not be positive semidefinite. For a readout-only step, the logits are affine in the updated parameters, and the residual-Hessian term vanishes.
+
+---
+
+# 5. Counterexamples to the any-group claim
+
+## 5.1 A single hidden group changes the expected gain
+
+### Theorem 5.1 — linear hidden-group counterexample  
+**Proved.**
+
+Take one input, \(K=2\), \(B=1\), and
+\[
+h_j=w_j,\qquad w_j\stackrel{\rm iid}{\sim}N(0,1),
+\]
+\[
+R_{kj}=\frac{\lambda_R}{m}Z_{kj}.
+\]
+Train only \(w\), with sign-descent coefficient \(\eta>0\). Training and held labels are iid, with class-1 probability \(q\).
+
+Then
+\[
+\boxed{
+A_G=\frac{\eta\lambda_R}{\sqrt\pi}(2q-1)^2,
+\qquad
+B_G=\frac{\eta^2\lambda_R^2}{\pi}.
+}
+\tag{5.1}
+\]
+At \(R=0\),
+\[
+\boxed{A_0=B_0=0.}
+\tag{5.2}
+\]
+
+**Proof.** Write labels as \(t,t'\in\{-1,1\}\), and the margin as \(d=f_1-f_2\). Put
+\[
+\Delta R_j=R_{1j}-R_{2j}.
+\]
+The binary loss derivative with respect to \(d\) has sign \(-t\) at every finite margin. Hence, exactly,
+\[
+\operatorname{sign}(g_{w_j})
+=-t\operatorname{sign}(\Delta R_j).
+\]
+Therefore
+\[
+\dot d_m
+=\eta t\sum_j|\Delta R_j|
+\longrightarrow
+\eta t\frac{2\lambda_R}{\sqrt\pi}.
+\]
+The strong law applies because \(m\Delta R_j/\lambda_R\sim N(0,2)\). The path is affine in \(w\), so \(\ddot d_m=0\).
+
+At zero margin, the held loss derivatives are \(-t'/2\) and \(1/4\). Thus
+\[
+A_G
+=\frac12\mathbb E[t'\dot d]
+=\frac{\eta\lambda_R}{\sqrt\pi}\mathbb E[t]\mathbb E[t'],
+\]
+giving (5.1), and
+\[
+B_G=\frac14\mathbb E[\dot d^2]
+=\frac{\eta^2\lambda_R^2}{\pi}.
+\]
+The Gaussian fourth moment bounds the fourth moments of \(\dot d_m\), so expectations converge.
+
+At zero readout, the hidden gradient is identically zero. \(\square\)
+
+This disproves the claimed unchanged gain for one ordinary hidden group.
+
+---
+
+## 5.2 Expected curvature can decrease
+
+### Theorem 5.2 — a linear-network negative increment  
+**Proved.**
+
+Consider iid training and held inputs taking values
+\[
+x=(2,1),\qquad y=(200,-300)
+\]
+with probabilities \(99/100\) and \(1/100\). These can be fixed encodings of two tokens. Labels are independent uniform binary labels, and \(B=1\).
+
+Let
+\[
+h_j(v)=w_j^\top v,\qquad
+w_j\stackrel{\rm iid}{\sim}N(0,I_2),
+\qquad
+R_{kj}=Z_{kj}/m.
+\]
+The hidden initialization has the stated fan-in form with fan-in \(2\) and \(\sigma^2=2\).
+
+Update both groups by sign descent, with coefficients
+\[
+\eta_R=\frac1m,\qquad \eta_H=\frac1{10}.
+\]
+
+Then
+\[
+\boxed{
+B_G-B_0<-\frac{207}{100\pi}<0.
+}
+\tag{5.3}
+\]
+
+**Proof.** Put
+\[
+\mu=\sqrt{\frac2\pi},\qquad a_*=\frac2{\sqrt\pi},
+\]
+\[
+\alpha(v,u)=\frac{v^\top u}{\|v\|_2},
+\qquad
+\beta(v,u)=u^\top\operatorname{sign}(v).
+\]
+For training input \(v\), held input \(u\), and training label \(t\), the exact finite-width sign identities and the strong law give
+\[
+\dot d_G
+=t\bigl(2\mu\alpha(v,u)+\eta_Ha_*\beta(v,u)\bigr),
+\]
+whereas
+\[
+\dot d_0=2t\mu\alpha(v,u).
+\]
+
+The mixed acceleration is
+\[
+\ddot d_m
+=
+\frac{4\eta_H\beta(v,u)}m
+\sum_j
+\operatorname{sign}(w_j^\top v)
+\operatorname{sign}(Z_{1j}-Z_{2j}).
+\]
+Its conditional second moment is
+\[
+\frac{16\eta_H^2\beta(v,u)^2}{m},
+\]
+so it vanishes in \(L^2\).
+
+Let
+\[
+S=\mathbb E[\alpha\beta],\qquad Q=\mathbb E[\beta^2].
+\]
+The four input pairs give
+
+| \((v,u)\) | \(\alpha(v,u)\) | \(\beta(v,u)\) |
+|---|---:|---:|
+| \((x,x)\) | \(\sqrt5\) | \(3\) |
+| \((x,y)\) | \(100/\sqrt5\) | \(-100\) |
+| \((y,x)\) | \(1/\sqrt{13}\) | \(1\) |
+| \((y,y)\) | \(100\sqrt{13}\) | \(500\) |
+
+Consequently,
+\[
+S=
+\frac{29403}{10000}\sqrt5-\frac{99}{\sqrt5}
++\frac{99}{10000\sqrt{13}}+5\sqrt{13},
+\]
+and
+\[
+Q=\frac{1328308}{10000}<133.
+\]
+Using
+\[
+\sqrt5<\frac94,\qquad 1<\sqrt{13}<4,
+\]
+gives
+\[
+S<
+\frac{264627}{40000}-44+\frac{99}{10000}+20
+=-\frac{694977}{40000}<-17.
+\]
+Since binary uniform-logit curvature is \(\dot d^2/4\),
+\[
+B_G-B_0
+=\frac1\pi\left(2\sqrt2\,\eta_HS+\eta_H^2Q\right)
+<
+\frac{-3.4\sqrt2+1.33}{\pi}
+<
+-\frac{207}{100\pi}.
+\]
+All required moments are finite because the input law is finite and the weights are Gaussian. \(\square\)
+
+Here the failure comes from the tangent cross term in (4.3); no residual-acceleration term survives.
+
+---
+
+# 6. The valid readout-only correction theorem
+
+The following hypotheses are explicit because an arbitrary architecture’s leading feature law alone is insufficient: a limiting tie can be perturbed by finite-width feature errors that dominate the readout fluctuation.
+
+Condition on realized training and held data. Assume the joint feature columns are iid with a fixed law:
+\[
+(V_j,H_j)\stackrel{\rm iid}{\sim}\nu,
+\]
+where \(V_j\in\mathbb R^N\) contains training features and \(H_j\in\mathbb R\) is one held-row feature. Assume
+\[
+\mathbb E[\|V\|_2^2+H^2]<\infty.
+\tag{6.1}
+\]
+Multiple held rows are handled by averaging the resulting formulas.
+
+Train only the readout, with coefficient \(\lambda/m\). Define
+\[
+a_k=\frac1N r_k,\qquad
+G_k(v)=a_k^\top v,\qquad
+C=\mathbb E[VV^\top].
+\]
+Let \(F\in\mathbb R^{N\times K}\) be centered Gaussian with
+\[
+\operatorname{Cov}(F_{ik},F_{j\ell})
+=\lambda_R^2C_{ij}\delta_{k\ell}.
+\tag{6.2}
+\]
+
+Define the baseline tangent
+\[
+T_{0,k}
+=-\lambda\,\mathbb E_\nu[H\operatorname{sign}(G_k(V))]
+\tag{6.3}
+\]
+and the additional tangent
+\[
+\boxed{
+W_k(F)
+=
+-\lambda\,
+\mathbb E_\nu\!\left[
+H\,\mathbf1_{\{G_k(V)=0\}}
+\operatorname{sign}\!\left(V^\top(FH_0)_{:k}\right)
+\right].
+}
+\tag{6.4}
+\]
+
+The feature expectation in (6.4) is over a fresh representative column; \(F\) is held fixed.
+
+### Theorem 6.1 — readout correction  
+**Proved.**
+
+At zero readout, the held tangent converges to \(T_0\). At every fixed \(\lambda_R>0\), it converges in law, with convergence of the necessary moments, to
+\[
+T_G=T_0+W(F).
+\tag{6.5}
+\]
+
+Moreover,
+\[
+\boxed{A_G=A_0,}
+\tag{6.6}
+\]
+and
+\[
+\boxed{
+B_G=B_0+\mathbb E[W(F)^\top H_0W(F)]\ge B_0.
+}
+\tag{6.7}
+\]
+
+The increment is zero exactly when
+\[
+PW(F)=0\quad\text{almost surely}.
+\tag{6.8}
+\]
+
+### Proof
+
+**Step 1: conditional Gaussian representation.**
+
+Let
+\[
+C_m=\frac1m\sum_{j=1}^mV_jV_j^\top.
+\]
+Conditional on the features,
+\[
+\sqrt m\,f_{\rm train}
+\overset d=\lambda_RC_m^{1/2}Z,
+\]
+where \(Z\) is an independent \(N\times K\) standard normal matrix.
+
+The strong law gives \(C_m\to C\). Coupling all widths with the same \(Z\) gives
+\[
+F_m:=\lambda_RC_m^{1/2}Z\to F:=\lambda_RC^{1/2}Z
+\]
+almost surely.
+
+**Step 2: an explicit residual expansion.**
+
+For softmax,
+\[
+\boxed{
+\|\operatorname{softmax}(z)-u_K-H_0z\|_2
+\le\frac12\|z\|_2^2.
+}
+\tag{6.9}
+\]
+To prove it, for any direction \(v\),
+\[
+D^2p_k(z)[v,v]
+=p_k\left((v_k-p^\top v)^2-\operatorname{Var}_p(v)\right).
+\]
+Therefore
+\[
+\|D^2p(z)[v,v]\|_2
+\le \|D^2p(z)[v,v]\|_1
+\le2\operatorname{Var}_p(v)
+\le\|v\|_2^2.
+\]
+Taylor’s integral remainder proves (6.9).
+
+Putting \(t_m=m^{-1/2}\), the readout gradient coefficient vector has the expansion
+\[
+a_{m,k}=a_k+t_m b_{m,k},
+\]
+where
+\[
+b_{m,k}\to\frac1N(FH_0)_{:k}.
+\tag{6.10}
+\]
+More explicitly,
+\[
+\left\|
+b_{m,k}-\frac1N(F_mH_0)_{:k}
+\right\|_2
+\le
+\frac{t_m}{2N}\|F_m\|_F^2.
+\tag{6.11}
+\]
+
+**Step 3: the first fluctuation resolves every nonzero feature tie.**
+
+Almost surely,
+\[
+V\in\operatorname{range}(C).
+\tag{6.12}
+\]
+Indeed, for every vector \(z\) in a basis of \(\ker C\),
+\[
+\mathbb E(z^\top V)^2=z^\top Cz=0.
+\]
+Thus \(V\) is orthogonal to \(\ker C\).
+
+Consequently, \(V\ne0\) implies
+\[
+V^\top CV>0
+\]
+almost surely. Conditional on such \(V\),
+\[
+\operatorname{Var}\!\left(V^\top(FH_0)_{:k}\right)
+=
+\frac{\lambda_R^2(K-1)}{K^3}V^\top CV>0.
+\tag{6.13}
+\]
+Hence on \(G_k(V)=0\), either:
+
+- \(V=0\), in which case the gradient remains exactly zero; or
+- the first readout fluctuation is nonzero almost surely.
+
+No higher-order sign resolution is needed in this theorem.
+
+**Step 4: convergence of the empirical signed averages.**
+
+Off the tie set, a sign disagreement can occur only when
+\[
+0<|a_k^\top V_j|
+\le \delta\|V_j\|_2
+\]
+once \(a_{m,k}\) is sufficiently close to \(a_k\).
+
+On the tie set, after dividing by \(t_m\), a disagreement can occur only when
+\[
+0<
+\left|V_j^\top(FH_0)_{:k}\right|
+\le\delta\|V_j\|_2,
+\]
+apart from the identically zero \(V_j=0\) case.
+
+Apply the strong law to these indicators weighted by \(|H_j|\), for a countable sequence \(\delta\downarrow0\). For the second family, condition on the independent \(Z\). Equation (6.13), Fubini’s theorem, and dominated convergence show that both disagreement averages tend to zero. This gives (6.5).
+
+**Step 5: convergence of expectations.**
+
+Every tangent coordinate satisfies
+\[
+|T_{m,k}|
+\le\lambda\frac1m\sum_j|H_j|.
+\tag{6.14}
+\]
+The right side converges in \(L^2\) because \(H\) has finite second moment. Its squares are uniformly integrable, so the coupled tangent convergence upgrades to \(L^2\).
+
+Held logits tend to zero in \(L^2\), since
+\[
+\mathbb E f_{{\rm held},k}^2
+=\frac{\lambda_R^2}{m}\mathbb E H^2.
+\]
+Softmax residuals and Hessians are bounded. The readout-only path has
+\[
+\ddot f=0
+\]
+exactly. These facts justify passage to the expected derivatives.
+
+**Step 6: symmetry.**
+
+Conditional on the data,
+\[
+W(-F)=-W(F),
+\]
+while \(F\overset d=-F\). Therefore
+\[
+\mathbb E[W\mid\text{data}]=0.
+\]
+This removes both the gain correction and the tangent cross term. Equation (6.7) follows from Theorem 4.2.
+
+Finally,
+\[
+W^\top H_0W=\frac1K\|PW\|_2^2,
+\]
+which proves (6.8). \(\square\)
+
+### Scope of the theorem
+
+**Proved extension.** Conditional iid features are allowed: condition additionally on any hidden environment independent of the readout, and apply the theorem there.
+
+The same proof also transfers to more general empirical feature limits if one proves convergence separately on the strata
+\[
+\{G_k(v)\ne0\},\qquad
+\{G_k(v)=0,\ v\ne0\},\qquad
+\{v=0\},
+\]
+with the required moment control. Preserving these strata is essential.
+
+For example, replacing identical training features \((Z,Z)\) by
+\[
+(Z,(1+m^{-1/4})Z)
+\]
+creates a deterministic leading-cancellation error larger than the \(m^{-1/2}\) readout fluctuation. Merely knowing the limiting feature law \((Z,Z)\) loses the relevant sign information.
+
+---
+
+## 6.2 The dimension bound
+
+### Corollary 6.2 — readout Gaussian dimension  
+**Proved.**
+
+Let \(r=\operatorname{rank}(C)\). Choose
+\[
+L\in\mathbb R^{N\times r},\quad LL^\top=C,
+\]
+and
+\[
+Q\in\mathbb R^{K\times(K-1)},\quad QQ^\top=P.
+\]
+Then
+\[
+FH_0\overset d=
+\frac{\lambda_R}{K}LZ_*Q^\top,
+\]
+where \(Z_*\) has \(r(K-1)\) independent standard normal entries.
+
+Thus the source Gaussian environment has dimension
+\[
+\boxed{d=r(K-1).}
+\tag{6.15}
+\]
+
+**Proof.** Both sides are centered Gaussian with covariance
+\[
+\lambda_R^2 C\otimes H_0^2
+=
+\frac{\lambda_R^2}{K^2}C\otimes P.
+\]
+Equality of Gaussian mean and covariance proves equality in law. \(\square\)
+
+**Proved qualification.** \(W\) itself is generally not Gaussian. It is a nonlinear function of this Gaussian environment.
+
+---
+
+## 6.3 Your known example
+
+**Proved; quoting the supplied result.** With one token, \(K=2\), \(B=2\), iid standard Gaussian features, class-1 probability \(q\), and readout step factor \(\lambda/m\), put \(\mu=\sqrt{2/\pi}\). Then
+\[
+\boxed{
+A_{\rm zero}=A_{\rm Gauss}
+=\lambda\mu(2q-1)^2,
+}
+\]
+\[
+\boxed{
+B_{\rm zero}
+=[q^2+(1-q)^2]\lambda^2\mu^2,
+\qquad
+B_{\rm Gauss}=\lambda^2\mu^2.
+}
+\]
+
+Here the balanced-batch probability is \(2q(1-q)\). On that event, \(T_0=0\), while \(W\) has the two values
+\[
+(-\lambda\mu,\lambda\mu),
+\qquad
+(\lambda\mu,-\lambda\mu)
+\]
+with equal probability. Therefore
+\[
+\mathbb E[W^\top H_0W]
+=2q(1-q)\lambda^2\mu^2.
+\]
+This also directly verifies the example from Theorem 6.1.
+
+**Numerical, quoted from the question:** the reported Monte Carlo values are \(0.369\) and \(0.637\). They are not used in any proof here.
+
+---
+
+# 7. Closed formulas and certified quadrature for the readout correction
+
+## 7.1 An exact arcsine formula
+
+Let \((V,H)\) and \((V',H')\) be independent draws from \(\nu\). When both denominators are positive, define
+\[
+\rho_{k\ell}(V,V')
+=
+\frac{P_{k\ell}}{1-1/K}
+\frac{V^\top CV'}
+{\sqrt{V^\top CV}\sqrt{(V')^\top CV'}}.
+\tag{7.1}
+\]
+Set the integrand below to zero if either denominator vanishes.
+
+### Theorem 7.1 — exact integrated correction  
+**Proved.**
+
+\[
+\boxed{
+\begin{aligned}
+\mathbb E_F[W^\top H_0W]
+={}&
+\frac{2\lambda^2}{\pi}
+\sum_{k,\ell}(H_0)_{k\ell}
+\mathbb E_{\nu\otimes\nu}\Big[
+HH'\,
+\mathbf1_{\{G_k(V)=0\}}
+\mathbf1_{\{G_\ell(V')=0\}}\\
+&\hspace{42mm}\times
+\arcsin\!\bigl(\rho_{k\ell}(V,V')\bigr)
+\Big].
+\end{aligned}
+}
+\tag{7.2}
+\]
+
+**Proof.** Expand the product defining \(W_kW_\ell\) and apply Fubini; absolute integrability follows from \(\mathbb E|H|<\infty\).
+
+The two signed linear forms in \(F\) are jointly Gaussian, with correlation (7.1). For standard jointly Gaussian \(X,Y\) of correlation \(\rho\),
+\[
+\mathbb E[\operatorname{sign}X\operatorname{sign}Y]
+=\frac2\pi\arcsin\rho.
+\tag{7.3}
+\]
+To prove (7.3), realize \(X,Y\) as projections of a two-dimensional isotropic Gaussian onto unit vectors separated by angle \(\arccos\rho\). Its angle is uniform. The signs differ with probability \(\arccos\rho/\pi\), so their product has expectation
+\[
+1-\frac{2\arccos\rho}{\pi}
+=\frac2\pi\arcsin\rho.
+\]
+The endpoint cases follow directly. Substitution proves (7.2). \(\square\)
+
+For a finite-support feature law, (7.2) is a finite closed sum.
+
+---
+
+## 7.2 Explicit Gaussian-feature node evaluations
+
+### Proposition 7.2 — jointly Gaussian features  
+**Proved.**
+
+Suppose \((V,H)\) is jointly centered Gaussian. Put
+\[
+c=\mathbb E[VH].
+\]
+Then
+\[
+T_{0,k}
+=
+-\lambda\mu
+\frac{c^\top a_k}{\sqrt{a_k^\top Ca_k}}
+\]
+when \(a_k^\top Ca_k>0\), and \(T_{0,k}=0\) otherwise.
+
+Writing \(z_k=(FH_0)_{:k}\),
+\[
+\boxed{
+W_k(F)
+=
+-\lambda\mu\,
+\mathbf1_{\{a_k^\top Ca_k=0\}}
+\frac{c^\top z_k}{\sqrt{z_k^\top Cz_k}},
+}
+\tag{7.4}
+\]
+with the ratio defined as zero when its denominator is zero.
+
+**Proof.** For any scalar centered Gaussian \(S\) jointly Gaussian with \(H\),
+\[
+\mathbb E[H\mid S]
+=\frac{\operatorname{Cov}(H,S)}{\operatorname{Var}(S)}S
+\]
+when the variance is positive. Therefore
+\[
+\mathbb E[H\operatorname{sign}S]
+=
+\mu\frac{\operatorname{Cov}(H,S)}
+{\sqrt{\operatorname{Var}(S)}}.
+\]
+Apply this with \(S=a_k^\top V\) and \(S=z_k^\top V\). A Gaussian \(a_k^\top V\) is either nondegenerate, with no zero atom, or identically zero. \(\square\)
+
+---
+
+## 7.3 A deterministic quadrature bound
+
+Use the \(d\) standard normal coordinates from (6.15), and write \(W=W(G)\), \(G\sim N(0,I_d)\). Let
+\[
+M=\mathbb E|H|.
+\]
+For \(d\ge1\), partition \([-L,L]^d\) into rectangular cells of side at most \(\delta\). Let \(g_c\) be a cell center, and let
+\[
+p_c=\prod_{i=1}^d
+[\Phi(u_{ci})-\Phi(\ell_{ci})]
+\]
+be its exact Gaussian probability. Define
+\[
+Q_{\rm grid}
+=\sum_c p_c\,W(g_c)^\top H_0W(g_c),
+\qquad
+r_{\rm cell}=\frac{\sqrt d\,\delta}{2}.
+\]
+
+### Theorem 7.3 — certified quadrature error  
+**Proved.**
+
+\[
+\boxed{
+\left|
+\mathbb E[W^\top H_0W]-Q_{\rm grid}
+\right|
+\le
+\lambda^2M^2
+\left[
+8\frac{K-1}{K}\sqrt{\frac2\pi}\,r_{\rm cell}
++
+2d\,e^{-L^2/2}
+\right].
+}
+\tag{7.5}
+\]
+
+**Proof.**
+
+For any nonzero linear form \(\ell^\top G\), its sign can differ from the sign at the center of its cell only if
+\[
+\frac{|\ell^\top G|}{\|\ell\|_2}\le r_{\rm cell}.
+\]
+The left side has the absolute standard-normal law, so that event has probability at most
+\[
+\sqrt{\frac2\pi}\,r_{\rm cell}.
+\]
+Using (6.4) and Fubini,
+\[
+\mathbb E\left[
+|W_k(G)-W_k(g_c)|\mathbf1_{\rm cube}
+\right]
+\le
+2\lambda M\sqrt{\frac2\pi}\,r_{\rm cell}.
+\]
+Also,
+\[
+|W_k|\le\lambda M,
+\qquad
+\sum_\ell|(H_0)_{k\ell}|
+=\frac{2(K-1)}{K^2}.
+\]
+Expanding the difference of the two quadratic forms gives the first term in (7.5).
+
+Finally,
+\[
+0\le W^\top H_0W\le\lambda^2M^2,
+\]
+and
+\[
+\Pr(G\notin[-L,L]^d)\le2d e^{-L^2/2}.
+\]
+This bounds the omitted tail. \(\square\)
+
+For \(d=0\), the correction is zero. For Gaussian features, (7.4) makes every node evaluation explicit. For a more general feature law, the engine also needs a certified procedure for the feature expectation in (6.4); the Gaussian quadrature bound alone does not supply one.
+
+---
+
+# 8. Why the dimension bound does not extend to hidden groups
+
+### Proposition 8.1 — additional hidden Gaussian modes  
+**Proved.**
+
+The centered training-logit fluctuation need not determine a hidden-group correction.
+
+Consider shared scalar gates
+\[
+h_j(\theta)=h_{0j}+\sum_{\ell=1}^p\theta_\ell a_{\ell j},
+\]
+with all \(h_{0j},a_{\ell j}\) iid \(N(0,1)\), and independent Gaussian scalar gates \(\theta_\ell\sim N(0,1)\). Take one repeated input, \(K=2\), and a balanced \(B=2\) training batch. Use readout \(R_{kj}=Z_{kj}/m\), and gate step coefficient \(\eta\sqrt m\).
+
+Conditional on \(\theta\), define the limiting Gaussian variables
+\[
+A_0=\lim\frac1{\sqrt m}\sum_j(Z_{1j}-Z_{2j})h_{0j},
+\]
+\[
+B_\ell=\lim\frac1{\sqrt m}\sum_j(Z_{1j}-Z_{2j})a_{\ell j}.
+\]
+They are independent \(N(0,2)\), and
+\[
+A=A_0+\theta^\top B
+\]
+is the training-margin fluctuation.
+
+The limiting held-margin tangent on the balanced event is
+\[
+\boxed{
+W=-\eta\,\operatorname{sign}(A)\sum_{\ell=1}^p|B_\ell|.
+}
+\tag{8.1}
+\]
+Yet the training feature kernel has rank \(1\).
+
+**Proof.** Conditional on \(h_0,a_1,\ldots,a_p\), the displayed finite-width projections are Gaussian, with covariance twice their empirical feature Gram matrix. The strong law makes that matrix converge to \(I_{p+1}\), proving the joint Gaussian limit.
+
+On a balanced batch,
+\[
+g_{\theta_\ell}
+=(\operatorname{sigmoid}(d)-1/2)\,\partial_{\theta_\ell}d.
+\]
+The first factor has the sign of \(d\). Hence its limiting sign is
+\[
+\operatorname{sign}(AB_\ell).
+\]
+Multiplying the gate direction by its margin derivative gives (8.1).
+
+Conditional on \(A,\theta\), the covariance of \(B\) is
+\[
+2\left(I_p-\frac{\theta\theta^\top}{1+\|\theta\|_2^2}\right).
+\tag{8.2}
+\]
+Its eigenvalues are \(2\), with multiplicity \(p-1\), and
+\[
+\frac{2}{1+\|\theta\|_2^2}>0.
+\]
+Thus the conditional law has full support, and \(\sum_\ell|B_\ell|\) is not constant under that law. Therefore \(W\) is not measurable with respect to \(A,\theta\).
+
+The \(p+1\) Gaussian projections \((A_0,B)\) have full-rank covariance, while the training-logit covariance has rank \(1\). \(\square\)
+
+This graph uses shared gates and a declared width-dependent step size; neither is excluded by the question. An engine imposing a narrower graph or learning-rate class can exclude this example, but must state that restriction.
+
+The meaningful dimension claim concerns sufficient **linear Gaussian projections of initialization**. Allowing arbitrary measurable re-encoding of a distribution into one scalar Gaussian would make such a dimension claim vacuous.
+
+---
+
+# 9. Damped Adam
+
+Write
+\[
+\phi_e(x)=\frac{x}{|x|+e},\qquad e>0.
+\]
+
+## 9.1 What damping guarantees
+
+### Lemma 9.1 — explicit continuity and Taylor bounds  
+**Proved.**
+
+For every \(e>0\),
+\[
+|\phi_e(x)|\le\min\{1,|x|/e\},
+\]
+\[
+|\phi_e(x)-\phi_e(y)|\le\frac{|x-y|}{e},
+\tag{9.1}
+\]
+and
+\[
+\boxed{
+|\phi_e(x+h)-\phi_e(x)-\phi_e'(x)h|
+\le\frac{h^2}{e^2}.
+}
+\tag{9.2}
+\]
+Also, if \(e_1,e_2\ge e_{\min}>0\),
+\[
+\boxed{
+|\phi_{e_1}(x)-\phi_{e_2}(x)|
+\le\frac{|e_1-e_2|}{4e_{\min}}.
+}
+\tag{9.3}
+\]
+
+**Proof.**
+\[
+\phi_e'(x)=\frac{e}{(|x|+e)^2}.
+\]
+This is bounded by \(1/e\), and is \(2/e^2\)-Lipschitz. Integrating gives (9.1)–(9.2). Finally,
+\[
+\left|\frac{\partial\phi_e(x)}{\partial e}\right|
+=\frac{|x|}{(|x|+e)^2}\le\frac1{4e},
+\]
+which proves (9.3). \(\square\)
+
+### Corollary 9.2 — no surviving subleading atom correction at positive normalized damping  
+**Proved.**
+
+If
+\[
+g_m/s_m=G+\Delta_m,\qquad \Delta_m\to0
+\]
+in probability, and
+\[
+e_m:=\varepsilon_A/s_m\to e>0,
+\]
+then
+\[
+u_m=\phi_{e_m}(G+\Delta_m)\to\phi_e(G)
+\]
+in probability. On \(\{G=0\}\), the limiting direction is zero.
+
+For \(e_m,e\ge e_{\min}>0\),
+\[
+\boxed{
+|u_m-\phi_e(G)|
+\le
+\frac{|\Delta_m|}{e_{\min}}
++
+\frac{|e_m-e|}{4e_{\min}}.
+}
+\tag{9.4}
+\]
+
+This removes the discontinuity that preserves an infinitesimal gradient’s sign.
+
+It does not identify two models whose normalized leading gradients \(G\) are different, as happens for hidden groups at Gaussian versus zero readout.
+
+---
+
+## 9.2 General formulas as functions of \(e\)
+
+For a finite parameter vector, let \(D\) contain the effective step coefficients, let \(J_f\) be the held logit Jacobian, and define
+\[
+\alpha=D J_f^\top r,
+\]
+\[
+M=D\left(
+J_f^\top HJ_f+\sum_k r_k\nabla_\theta^2f_k
+\right)D.
+\]
+Let \(G\) be the normalized training gradient and \(U_e=\phi_e(G)\) coordinatewise.
+
+### Theorem 9.3 — exact damped-Adam dependence  
+**Proved.**
+
+\[
+\boxed{
+A(e)=\mathbb E[\alpha^\top U_e],
+\qquad
+B_{\rm curv}(e)=\mathbb E[U_e^\top M U_e].
+}
+\tag{9.5}
+\]
+
+At leading order, use \(r_0,H_0\), provided the corresponding joint limit and uniform integrability have been proved.
+
+**Proof.** Along \(\theta(c)=\theta-cDU_e\),
+\[
+\dot f=-J_fDU_e,
+\]
+\[
+\ddot f_k=U_e^\top D(\nabla_\theta^2f_k)DU_e.
+\]
+Substitute into the loss derivative formulas. \(\square\)
+
+Under integrability sufficient for dominated convergence,
+\[
+\boxed{
+\lim_{e\downarrow0}A(e)
+=\mathbb E[\alpha^\top\operatorname{sign}(G)],
+}
+\tag{9.6}
+\]
+\[
+\boxed{
+\lim_{e\downarrow0}B_{\rm curv}(e)
+=\mathbb E[\operatorname{sign}(G)^\top
+M\operatorname{sign}(G)].
+}
+\tag{9.7}
+\]
+Here \(\operatorname{sign}(0)=0\); no subleading atom direction is restored by this iterated limit.
+
+For \(e\to\infty\), the following explicit bounds hold whenever their right sides are finite:
+\[
+\boxed{
+\left|A(e)-\frac{\mathbb E[\alpha^\top G]}e\right|
+\le
+\frac{\mathbb E[\|\alpha\|_2\|G\|_2^2]}{e^2},
+}
+\tag{9.8}
+\]
+\[
+\boxed{
+\left|B_{\rm curv}(e)
+-\frac{\mathbb E[G^\top MG]}{e^2}\right|
+\le
+\frac{2\mathbb E[\|M\|_{\rm op}\|G\|_2^3]}{e^3}.
+}
+\tag{9.9}
+\]
+
+**Proof.** Coordinatewise,
+\[
+\left|\phi_e(x)-\frac xe\right|\le\frac{x^2}{e^2}.
+\]
+Thus
+\[
+\|U_e-G/e\|_2\le\|G\|_2^2/e^2,\qquad
+\|U_e\|_2\le\|G\|_2/e.
+\]
+Apply Cauchy–Schwarz and expand the difference of quadratic forms. \(\square\)
+
+These are the general architecture-dependent functions of \(e\). There is no architecture-independent scalar formula.
+
+---
+
+## 9.3 Readout-only damping theorem
+
+### Corollary 9.4 — Gaussian and zero readout agree for fixed positive normalized damping  
+**Proved.**
+
+Under Theorem 6.1’s hypotheses, use the readout scale \(s_m=1\) and let \(\varepsilon_A\to e>0\). Define
+\[
+T_{e,k}
+=
+-\lambda\,\mathbb E_\nu[H\phi_e(G_k(V))].
+\tag{9.10}
+\]
+Then for both initializations,
+\[
+\boxed{
+A(e)=-\mathbb E[r_0^\top T_e],
+\qquad
+B_{\rm curv}(e)=\mathbb E[T_e^\top H_0T_e].
+}
+\tag{9.11}
+\]
+
+**Proof.** Replace the sign-disagreement argument in Theorem 6.1 by the Lipschitz bound (9.1). The subleading fluctuation tends to zero even on \(G_k=0\). Moment convergence follows from the same bound (6.14). The logit acceleration is zero. \(\square\)
+
+---
+
+# 10. Complete damped formulas for your example, including an \(O(1/m)\) theorem
+
+Use the one-token, \(K=2,B=2\) model from the question. Take \(s_m=1\), \(\varepsilon_A\to e>0\), and define
+\[
+\mu=\sqrt{2/\pi},
+\]
+\[
+F(t)
+=
+\mathbb E\frac{Z^2}{|Z|+t}
+=
+\mu\int_0^\infty
+\frac{x^2}{x+t}e^{-x^2/2}\,dx,
+\qquad Z\sim N(0,1).
+\tag{10.1}
+\]
+Let
+\[
+P_q=q^2+(1-q)^2,\qquad d_q=2q-1.
+\]
+
+### Theorem 10.1 — exact infinite-width damped formulas  
+**Proved.**
+
+\[
+\boxed{
+A_0(e)=A_G(e)=\lambda F(2e)d_q^2,
+}
+\tag{10.2}
+\]
+\[
+\boxed{
+B_0(e)=B_G(e)=P_q\lambda^2F(2e)^2.
+}
+\tag{10.3}
+\]
+
+**Proof.** At leading order, the class-1 residual averaged over the training batch is \(d\in\{-1/2,0,1/2\}\). The margin tangent is
+\[
+\dot d_{\rm logit}
+=-2\lambda\,\operatorname{sign}(d)F(2e)
+\]
+on an unbalanced batch, and zero on a balanced batch.
+
+The expectation of \(\operatorname{sign}(d)\) is \(1-2q\), and the held residual mean is \((1-2q)/2\). This proves (10.2).
+
+The probability of an unbalanced batch is \(P_q\), and binary uniform-logit curvature is one quarter of the squared margin tangent. This proves (10.3). \(\square\)
+
+### Proposition 10.2 — endpoint limits and explicit errors  
+**Proved.**
+
+For \(t\ge0\),
+\[
+0\le\mu-F(t)\le t.
+\tag{10.4}
+\]
+For \(t>0\),
+\[
+0\le\frac1t-F(t)\le\frac{2\mu}{t^2}.
+\tag{10.5}
+\]
+
+**Proof.**
+\[
+\mu-F(t)
+=t\,\mathbb E\frac{|Z|}{|Z|+t}\le t,
+\]
+and
+\[
+\frac1t-F(t)
+=
+\mathbb E\frac{|Z|^3}{t(|Z|+t)}
+\le\frac{\mathbb E|Z|^3}{t^2}
+=\frac{2\mu}{t^2}.
+\]
+\(\square\)
+
+Therefore
+\[
+\lim_{e\downarrow0}A(e)=\lambda\mu d_q^2,
+\]
+\[
+\boxed{
+\lim_{e\downarrow0}B(e)=P_q\lambda^2\mu^2.
+}
+\tag{10.6}
+\]
+This is the zero-readout sign curvature. It differs from the positive-Gaussian-readout sign curvature.
+
+For large \(e\),
+\[
+\left|A(e)-\frac{\lambda d_q^2}{2e}\right|
+\le\frac{\lambda\mu d_q^2}{2e^2},
+\tag{10.7}
+\]
+\[
+\left|B(e)-\frac{P_q\lambda^2}{4e^2}\right|
+\le\frac{P_q\lambda^2\mu}{2e^3}.
+\tag{10.8}
+\]
+
+### Proposition 10.3 — one-dimensional certified quadrature  
+**Proved.**
+
+For \(L>0\), integer \(n\ge1\), and \(x_j=(j+1/2)L/n\), define
+\[
+Q_{n,L}(t)
+=
+\mu\frac Ln
+\sum_{j=0}^{n-1}
+\frac{x_j^2}{x_j+t}e^{-x_j^2/2}.
+\]
+Then
+\[
+\boxed{
+|F(t)-Q_{n,L}(t)|
+\le
+\mu\left(e^{-L^2/2}+\frac{L^2}{2n}\right).
+}
+\tag{10.9}
+\]
+
+**Proof.** The tail is bounded by
+\[
+\int_L^\infty xe^{-x^2/2}\,dx=e^{-L^2/2}.
+\]
+For \(g_t(x)=x^2/(x+t)\),
+\[
+0\le g_t'(x)\le1,\qquad g_t(x)\le x.
+\]
+Hence
+\[
+|(g_t(x)e^{-x^2/2})'|
+\le(1+x^2)e^{-x^2/2}\le2.
+\]
+A midpoint rule on an interval of length \(h\) has error at most \(2h^2/4\). Summing gives (10.9). \(\square\)
+
+---
+
+## 10.1 A valid finite-width \(O(1/m)\) result
+
+Fix \(\varepsilon_A=e>0\) exactly. Let the Gaussian readout entry standard deviation be \(\lambda_R/m\). Denote exact finite-width expected derivatives by \(A_{G,m},B_{G,m}\) and \(A_{0,m},B_{0,m}\).
+
+### Theorem 10.4 — explicit finite-width comparison  
+**Proved.**
+
+\[
+\boxed{
+|A_{G,m}-A_{0,m}|
+\le
+\frac{\lambda\lambda_R^2}{4m}
+\left(\frac3e+\frac{4\mu}{e^2}\right),
+}
+\tag{10.10}
+\]
+\[
+\boxed{
+|B_{G,m}-B_{0,m}|
+\le
+\frac{\lambda^2\lambda_R^2}{4m}
+\left(6+\frac{45}{2e^2}\right).
+}
+\tag{10.11}
+\]
+
+Also,
+\[
+A_{0,m}=\lambda F(2e)d_q^2
+\]
+exactly, and, with \(V=Z^2/(|Z|+2e)\),
+\[
+\boxed{
+B_{0,m}
+=
+P_q\lambda^2
+\left[
+F(2e)^2+\frac{\operatorname{Var}(V)}m
+\right].
+}
+\tag{10.12}
+\]
+Since \(V^2\le Z^2\), the final variance term is at most \(P_q\lambda^2/m\).
+
+**Proof.** Put
+\[
+M_j=\frac1m\sum_i|Z_i|^j,
+\qquad
+Q(d)=\frac1m\sum_i\frac{dZ_i^2}{|d||Z_i|+e}.
+\]
+Then
+\[
+|Q|\le M_1,\qquad
+|Q'|\le M_2/e,\qquad
+\operatorname{Lip}(Q')\le2M_3/e^2.
+\tag{10.13}
+\]
+
+Let \(p\) be the initial class-1 probability and \(v=p-1/2\). Conditional on the features, the initial margin is centered Gaussian with variance
+\[
+2\lambda_R^2M_2/m.
+\]
+Symmetry and the \(1/4\)-Lipschitz property of sigmoid give
+\[
+\mathbb E[v\mid Z]=0,\qquad
+\mathbb E[v^2\mid Z]\le\frac{\lambda_R^2M_2}{8m}.
+\tag{10.14}
+\]
+
+For a training class-1 fraction \(\tau\), put \(d_0=1/2-\tau\), \(h=1/2-q\). The gain is
+\[
+a_G=2\lambda(h+v)Q(d_0+v).
+\]
+Centering \(v\), Taylor’s theorem, \(|h|\le1/2\), and (10.13) imply
+\[
+|\mathbb E[a_G-a_0\mid Z,\tau]|
+\le
+2\lambda\left(\frac{M_3}{2e^2}+\frac{M_2}{e}\right)
+\mathbb E[v^2\mid Z].
+\]
+Now use
+\[
+\mathbb EM_2^2\le3,\qquad
+\mathbb E[M_2M_3]\le8\mu
+\]
+to obtain (10.10).
+
+For curvature,
+\[
+b_G=\lambda^2(1-4v^2)Q(d_0+v)^2,\qquad
+b_0=\lambda^2Q(d_0)^2.
+\]
+The derivative of \(Q^2\) is Lipschitz with constant
+\[
+\frac{2(M_2^2+2M_1M_3)}{e^2}.
+\]
+Thus
+\[
+|\mathbb E[b_G-b_0\mid Z,\tau]|
+\le
+\lambda^2\left[
+\frac{M_2^2+2M_1M_3}{e^2}+4M_1^2
+\right]\mathbb E[v^2\mid Z].
+\]
+Use
+\[
+\mathbb EM_2^3\le15,\quad
+\mathbb E[M_1M_2M_3]\le15,\quad
+\mathbb E[M_1^2M_2]\le3.
+\]
+These inequalities follow from Hölder applied to the empirical moments and the Gaussian moments
+\[
+\mathbb EZ^4=3,\quad
+\mathbb E|Z|^5=8\mu,\quad
+\mathbb EZ^6=15.
+\]
+Equation (10.11) follows.
+
+At zero readout, the unbalanced-batch response is the iid sample mean of \(V\); its second moment gives (10.12). \(\square\)
+
+---
+
+## 10.2 Why the stated assumptions do not imply that rate
+
+### Counterexample 10.5 — convergence of damping ratios has no prescribed rate  
+**Proved.**
+
+Even at zero readout, set
+\[
+\varepsilon_A=e+m^{-1/4},
+\qquad q\ne1/2.
+\]
+Then
+\[
+A_{0,m}
+=\lambda F(2e+2m^{-1/4})d_q^2,
+\]
+and, for every \(m\ge1\),
+\[
+\boxed{
+A(e)-A_{0,m}
+\ge
+\frac{2\lambda d_q^2\mu e^{-2}}
+{(2+2e)(4+2e)}m^{-1/4}.
+}
+\tag{10.15}
+\]
+
+**Proof.** Subtract the two integrands defining \(F\), and restrict the expectation to \(1\le|Z|\le2\). On that interval the numerator \(Z^2\ge1\), the denominator is at most \((2+2e)(4+2e)\), and
+\[
+\Pr(1\le|Z|\le2)\ge\mu e^{-2}.
+\]
+This gives (10.15). \(\square\)
+
+More generally, (9.1) gives errors proportional to \(\mathbb E|\Delta_m|\). To improve a typical \(m^{-1/2}\) perturbation to an \(m^{-1}\) **expected** error, one needs conditional centering of the first-order term and controlled second-order remainders, as in Theorem 10.4.
+
+---
+
+## 10.3 Damping does not equate hidden Gaussian and zero readout
+
+### Proposition 10.6 — damped hidden-group counterexample  
+**Proved.**
+
+In Theorem 5.1’s hidden model, take
+\[
+s_m=\lambda_R/m,\qquad
+\varepsilon_A=(\lambda_R/m)e.
+\]
+Then
+\[
+\boxed{
+A_G(e)
+=
+\frac{\eta\lambda_R}{\sqrt2}
+F(\sqrt2e)(2q-1)^2,
+}
+\tag{10.16}
+\]
+\[
+\boxed{
+B_G(e)
+=
+\frac{\eta^2\lambda_R^2}{2}F(\sqrt2e)^2,
+}
+\tag{10.17}
+\]
+while \(A_0(e)=B_0(e)=0\).
+
+**Proof.** Put \(X_j=Z_{1j}-Z_{2j}\sim N(0,2)\). The normalized hidden gradient tends to
+\[
+-\frac t2X_j.
+\]
+Therefore the margin tangent tends to
+\[
+\eta\lambda_Rt\,
+\mathbb E\frac{X^2}{|X|+2e}
+=
+\eta\lambda_Rt\sqrt2F(\sqrt2e).
+\]
+The binary loss calculation from Theorem 5.1 gives (10.16)–(10.17). Convergence follows from (9.1) and the strong law. \(\square\)
+
+For fixed \(\eta\), these expressions are continuous as the prefactor \(\lambda_R\downarrow0\). That is a different statement from saying that a fixed positive \(\lambda_R\), with entries of order \(1/m\), differs from exactly zero readout by \(O(1/m)\). The latter is false.
+
+---
+
+# 11. A stronger statement: all damping scales and all finite orders
+
+### Theorem 11.1 — damping versus the first nonzero gradient scale  
+**Proved.**
+
+Suppose, on a particular event,
+\[
+g_m/s_m=t_m^j G_j+o(t_m^j),
+\qquad G_j\ne0,
+\]
+where \(t_m\downarrow0\), and
+\[
+\frac{\varepsilon_A/s_m}{t_m^j}\to\kappa\in[0,\infty].
+\]
+Then
+\[
+\boxed{
+u_m\longrightarrow
+\begin{cases}
+\operatorname{sign}(G_j),&\kappa=0,\\[1mm]
+\dfrac{G_j}{|G_j|+\kappa},&0<\kappa<\infty,\\[3mm]
+0,&\kappa=\infty.
+\end{cases}
+}
+\tag{11.1}
+\]
+
+**Proof.** Divide the numerator and denominator of
+\[
+\frac{g_m/s_m}{|g_m/s_m|+\varepsilon_A/s_m}
+\]
+by \(t_m^j\), and take limits. \(\square\)
+
+For a first readout tie, \(t_m=m^{-1/2}\). Thus:
+
+- \(\varepsilon_A/s_m\ll m^{-1/2}\) preserves the sign correction;
+- \(\varepsilon_A/s_m\asymp m^{-1/2}\) gives a partially damped correction;
+- \(m^{-1/2}\ll\varepsilon_A/s_m\) suppresses it.
+
+This is the precise scale comparison behind the noncommuting limits.
+
+---
+
+# 12. A decidable engine condition
+
+## 12.1 A sound finite certificate
+
+### Theorem 12.1 — row-signature atom certificate  
+**Proved.**
+
+Assume:
+
+1. the declared data law has finite effectively enumerable support;
+2. positivity of each support probability is decidable;
+3. the graph can certify structural zero contributions and equality of row signatures.
+
+For readout class \(k\), use the forward feature row as the signature. For a hidden coordinate, use its final-feature Jacobian row as the signature.
+
+For each positive-probability data realization:
+
+1. remove structurally inactive contributions;
+2. partition the remaining rows by certified identical signatures;
+3. test
+   \[
+   \sum_{i\in s}r^0_{ik}=0
+   \]
+   in every active signature class.
+
+For a hidden coordinate, require this test for every \(k\).
+
+If the test succeeds, that realization contributes its entire probability to a leading-gradient atom.
+
+**Proof.** Factor the common signature out of each class’s gradient sum. Every remaining coefficient is zero. All tests are finite rational equalities because \(r^0_{ik}\in\{1/K,1/K-1\}\). \(\square\)
+
+Failure of this certificate means **unknown**, unless a separate nondegeneracy certificate is available. It does not imply absence of atoms.
+
+---
+
+## 12.2 An exact decidable restricted class
+
+### Theorem 12.2 — polynomial/rational graph decision procedure  
+**Proved.**
+
+Suppose each conditional leading coordinate has a finite representation
+\[
+G_e(Z)=\frac{P_e(Z)}{Q_e(Z)},
+\]
+where:
+
+- \(Z\) is a nondegenerate finite-dimensional Gaussian;
+- \(P_e,Q_e\) are polynomials with rational or effectively represented real-algebraic coefficients;
+- \(Q_e\) is certified nonzero everywhere.
+
+Then the zero-atom question is decidable: expand \(P_e\) and test whether every coefficient is zero.
+
+**Proof.** A zero numerator gives an identically zero coordinate. Otherwise it is a nonzero analytic function, whose zero set has probability zero by Lemma 3.2. Coefficient equality is decidable in the stated fields. Enumerate the finite data support. \(\square\)
+
+For general analytic primitives, a certified point \(z_*\) with
+\[
+G_e(z_*)\ne0
+\]
+is a no-atom certificate on that connected analytic component. An unverified floating-point evaluation is insufficient.
+
+---
+
+## 12.3 Why a universal exact decider is impossible without representation restrictions
+
+### Proposition 12.3 — unrestricted computable data laws obstruct decidability  
+**Proved.**
+
+There is no exact universal atom decider for arbitrary computable real probabilities.
+
+**Proof.** Given a machine \(M\), define
+\[
+p_M=
+\begin{cases}
+2^{-t},&M\text{ first halts at step }t,\\
+0,&M\text{ never halts}.
+\end{cases}
+\]
+This is uniformly computable as a real: simulation through \(n\) steps determines it to error at most \(2^{-n}\).
+
+Use a two-token data law whose first token has probability \(p_M\). Give that token identically zero features, and the other token a nondegenerate Gaussian feature. For a nonzero Gaussian readout, Theorem 3.1 says that the exact zero-gradient atom has probability \(p_M\).
+
+Deciding whether that atom has positive probability would decide whether \(M\) halts. The halting problem has no algorithmic decider, so neither does this unrestricted atom problem. \(\square\)
+
+---
+
+# 13. The resulting derive-or-refuse rule
+
+**Proved engine rule.**
+
+For each group, the engine should require:
+
+1. **A declared gradient scale** \(s_{h,m}\).
+2. **An atom certificate or a no-atom certificate** for the normalized leading gradient.
+3. **A joint limit for the step and the held logit derivatives**, sufficient to evaluate both \(\dot f\) and \(\ddot f\).
+4. **Moment bounds** justifying expected gain and curvature.
+5. For any claimed finite-width rate, **quantitative remainder and damping-rate bounds**.
+
+Then:
+
+- **No leading atoms:** apply the continuous-mapping argument to sign at the nonzero leading gradient, with the required integrability.
+- **Readout-only structural cancellation atoms:** Theorem 6.1 applies once its feature-limit hypotheses are verified. Retain the centered training-logit Gaussian, of dimension \(\operatorname{rank}(C)(K-1)\), and use (6.4)–(6.7).
+- **Hidden-group atoms:** retain the necessary joint Gaussian derivative projections or higher-order gradient coefficients. The training-logit fluctuation alone is not a sufficient general rule.
+- **Positive normalized damping:** apply \(\phi_{\varepsilon_*}\) to the normalized leading gradient. Subleading sign corrections disappear, but different leading hidden-gradient laws remain different.
+- **Unresolved ties or missing joint derivative limits:** refuse the claimed simplification. In particular, do not silently replace the actual sign limit by \(\operatorname{sign}(G_0)\) on \(\{G_0=0\}\).
+
+The universal curvature identity is (4.3). The nonnegative extra term in your example is its readout-only specialization, justified by conditional centering and an affine logit path.

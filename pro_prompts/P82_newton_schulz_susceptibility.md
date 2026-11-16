@@ -1,0 +1,28 @@
+I need the sign of the mean linear response ("susceptibility") of a fixed matrix map — the Newton–Schulz quintic used by the Muon optimizer — under anisotropic Gaussian noise. A scaling engine derives Muon's batch-size and training-duration learning-rate rule (lr ∝ √(B/D)) only where this susceptibility is positive definite; today it rests on a stated premise. It will be formalised in Lean 4 + Mathlib.
+
+Give complete results with full proofs. Label every claim **proved**, **heuristic** or **numerical**, with explicit hypotheses and constants. If a target is false, give the counterexample (exact or with rigorous enclosures) and the strongest true replacement.
+
+## Setting
+- Coefficients (a, b, c) = (3.4445, −4.7750, 2.0315) (exact decimals), K = 5 steps, damping ε ≥ 0.
+- The map Φ = Φ_ε : ℝ^{m×n} → ℝ^{m×n}. For G ≠ 0 (or ε > 0): X₀ = G/(‖G‖_F + ε); if m > n run the iteration on Gᵀ and transpose back; X_{k+1} = a X_k + (b S_k + c S_k²) X_k with S_k = X_k X_kᵀ; Φ(G) = X_K.
+- Equivalently, with G = U diag(s) Vᵀ (thin SVD), Φ(G) = U diag(q(t_i)) Vᵀ where t_i = s_i/(‖G‖_F + ε) ∈ [0, 1] and q = p^{∘5}, p(t) = a t + b t³ + c t⁵.
+- Susceptibility at law G ~ N(0, Σ) on ℝ^{mn} (Σ ≻ 0): J_Σ = d/dμ E[Φ(μ + G)] at μ = 0, a linear map on ℝ^{m×n}. By Gaussian integration by parts J_Σ = E[Φ(G) ⊗ G] Σ^{−1}, i.e. ⟨H′, J_Σ H⟩ = E[⟨H′, Φ(G)⟩ ⟨Σ^{−1}G, H⟩]. "Positive" means the symmetric part of J_Σ is positive definite (equivalently, for the uses below, ⟨H, J_Σ H⟩ > 0 for H ≠ 0).
+
+## Take as given (proved; quote, do not re-derive)
+- p(t) > 0 for t > 0 (a + b t² + c t⁴ has no real root); Φ is odd (Φ(−G) = −Φ(G)), equivariant (Φ(Q₁GQ₂) = Q₁Φ(G)Q₂ for orthogonal Q₁, Q₂) and 0-homogeneous with ε co-scaled (Φ_{cε}(cG) = Φ_ε(G), c > 0).
+- Band: for t ∈ [1/500, 1], q(t) ∈ [17/25, 121/100]; on [0, 121/100], q(t) ≥ min((321/100)^5 t, 17/25) and q(t) ≤ 121/100. Hence ‖Φ(G)‖_op ≤ 121/100 for every G.
+- q is not monotone: q′(1/160) < 0 (exact rational arithmetic); q′(1/2) = −5.44; q′(0) = a⁵ ≈ 486.
+- Pointwise descent: ⟨G, Φ(G)⟩ ≥ (17/25) ‖G‖_F² / (‖G‖_F + ε) for every G.
+- Isotropic case: for Σ = vI, J = jI (Schur: the action of O(m)×O(n) on ℝ^{m×n} is absolutely irreducible) with mn·j·v = E⟨G, Φ(G)⟩ ≥ (17/25) E[‖G‖²/(‖G‖+ε)] > 0.
+- Near-isotropic: at ε = 0, J_Σ ≻ 0 whenever ‖Σ/λ_min(Σ) − I‖_F < τ_{m,n} = 1.36/(√6 · 1.21 · √min(m,n) · √(mn+1)) (τ_{2,2} = 0.145).
+- Counterexample (2×2): Σ_δ = ½ vec(I)vec(I)ᵀ + δI. At δ = 0 the eigenvalue L(ε₀) of J on the traceless-symmetric direction (ε = ε₀ √(tr Σ)) has rigorous enclosures [0.7998, 0.8143] at ε₀ = 10⁻³, [−2.6273, −2.6153] at 10⁻⁴, [−6.0865, −6.0606] at 10⁻⁵, so J_{Σ_δ} is indefinite for small δ > 0; Monte Carlo puts the sign change at condition number κ(Σ) ≈ 10⁴. General mechanism: for Σ → vec(A)vec(A)ᵀ (rank one) and ε₀ → 0, J on A^⊥ behaves like 2φ(0) ln(1/ε₀) · DΦ(Â)|_{A^⊥} (Â = A/‖A‖_F), so negativity appears iff the spectral Jacobian at Â has a negative entry on A^⊥ (some q′(â_i) < 0 on a diagonal direction ⊥ A, or a divided difference (q(â_i) − q(â_j))/(â_i − â_j) < 0). A rank-one A gives none.
+- Independent-entry Σ (G_ij independent, Var G_ij = V_ij > 0; this includes every Kronecker Σ = A ⊗ C after rotating rows by A's and columns by C's eigenvectors, by equivariance): sign-flip invariance makes J diagonal in the E_ij basis with j_ij = E[Φ(G)_ij G_ij]/V_ij. Numerically every j_ij > 0 over 24 shapes 2×2 … 4×4 (smallest 0.511 ± 0.025 in rms units at V = (1, 0.1)⊗(1, 0.1); weakest significance 7.7 SE at 2×2 with diagonal 1 and off-diagonal 10⁻⁴). In the degenerate 2×2 limit V = [[1, δ],[δ, s²]], δ → 0, ε = 0: j₁₂ → E[(x₁q(x₁) − x₂q(x₂))/((x₁² − x₂²)‖g‖)] ∈ [0.8413, 3.1430] for s ∈ [0.01, 1].
+
+## Targets
+1. **Independent entries / Kronecker.** Prove E[Φ(G)_ij G_ij] > 0 for every m, n ≥ 1, every ε ≥ 0 and every array of variances V_ij > 0 (equivalently J_{A⊗C} ≻ 0 for all A, C ≻ 0), ideally with an explicit lower bound on min_ij V_ij j_ij in terms of (m, n, ε/rms, max V/min V), uniform in the variance ratio if true. If false, give a counterexample with rigorous enclosures and the largest variance ratio (as a function of m, n, ε₀) below which positivity holds.
+2. **A checkable sufficient condition for general Σ** far stronger than τ_{m,n} (which shrinks like (mn)^{−3/4}·min^{−1/2}): e.g. in terms of how much of Σ's mass lies near matrix rays whose normalised spectrum meets a decreasing branch of q, or a bound of the form λ_min(sym J_Σ) ≥ c₁ E[...] − c₂ (mass near bad rays) with explicit constants, computable from Σ (or from samples of G) at moderate cost for m, n up to ~10³.
+3. **Exact polar comparison.** With P the exact polar factor (U Vᵀ, monotone; J_Σ^P ≻ 0 for Σ ≻ 0), bound λ_min(sym J_Σ^Φ) from below by λ_min(sym J_Σ^P) minus a deviation term from q − 1 on the band, and say whether this ever beats targets 1–2 (the band deviation |q − 1| ≤ 8/25 is not small, so say plainly if this route is hopeless).
+4. **A Frobenius-normalised map with an increasing spectral map is not monotone (check this claim).** For a spectral map Ψ(G) = U diag(r(t_i)) Vᵀ, t = s/‖s‖₂, r increasing and smooth, show the symmetric part of DΨ restricted to diagonal directions is diag(r′(t))(I − t tᵀ) symmetrised, hence indefinite whenever r′ is not constant on {t_i}; so no "monotone band" exists for Φ. State exactly when the full Jacobian (with off-diagonal blocks (r(t_i) ∓ r(t_j))/(t_i ∓ t_j)) is positive semidefinite.
+
+
+If you settle these, go further: the strongest general theorem you can prove (any Σ ≻ 0, or the exact characterisation of the Σ where J_Σ fails to be positive), and a version for momentum-averaged gradients (EMA of iid Gaussian gradients with coefficient β, β up to 0.95), since the engine applies Φ to the momentum buffer.
