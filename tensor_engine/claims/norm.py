@@ -9,7 +9,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 from __future__ import annotations
 
 from ..assumptions import NORM_EPS_DOMINANCE
-from .core import F, Claim, claim_exports
+from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`, `Ops/NormResidual.lean`)
@@ -325,6 +325,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
 
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
     name="normalized_residual_backward",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step)",
     statement=("The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what "
                "torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by "

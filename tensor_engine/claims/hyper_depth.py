@@ -53,6 +53,7 @@ SINKHORN_STACK_SUP = Claim(
 
 SINKHORN_STACK_CONSENSUS = Claim(
     name="sinkhorn_stack_consensus",
+    conditional_on=("the feedback operator's norm bound (not from the Sinkhorn Jacobian)",),
     used_by="nothing reads it",
     statement=("Executed stack, bounded logits |Z| <= H with 4 exp(8 H) eps <= 1, iters >= 2: every column sum of "
                "Ops.sinkhorn is within delta = 4 exp(8 H) eps of one (proved from SINKHORN_EXECUTED's pre-final "

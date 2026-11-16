@@ -22,7 +22,7 @@ Lean: statement generated into `formal/TensorEngine/Generated/Lipschitz.lean`; p
 `formal/TensorEngine/Proofs/Lipschitz.lean`."""
 from __future__ import annotations
 
-from .core import claim_exports
+from .core import Bounds, claim_exports
 from .step_constants import ConstClaim
 
 AREA = "Lipschitz"
@@ -42,6 +42,7 @@ def _compose(terms):
 
 LIPSCHITZ_COMPOSITION = ConstClaim(
     name="lipschitz_composition",
+    bounds=Bounds.UPPER,
     used_by="lipschitz.certify (every op's output bound from its inputs' bounds over the perturbation sources)",
     statement=("Composition of l1-combined Lipschitz bounds in any pseudometric spaces. An op f of inputs x = (x_i)_i "
                "satisfies dist(f x, f x') <= sum_i L_i dist(x_i, x'_i) for x, x' in a set S (L_i >= 0). Its inputs are "
@@ -172,6 +173,8 @@ _BLOCKS = "(∀ n, ∀ i ∈ s n, 0 ≤ c n i)"
 
 RESIDUAL_PRODUCT = ConstClaim(
     name="lipschitz_residual_product",
+    conditional_on=("the blocks' constants summing to O(1) (total exponent 0)",),
+    bounds=Bounds.UPPER,
     used_by=("lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors 1 + c_l, from the "
              "block count's exponent d > 0 and the per-block exponent, read as exact and uniform over blocks)"),
     statement=("Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= "
@@ -222,6 +225,7 @@ _SOLUTION = _solution("x0")
 
 STACK_RECURRENCE = ConstClaim(
     name="lipschitz_stack_recurrence",
+    bounds=Bounds.EXACT,
     used_by=("lipschitz_growth._stack_growths (a stream's magnitude, and its constants in each source, after L blocks, "
              "from one block's affine bound)"),
     statement=("Linear recurrences with nonnegative coefficients. If x_(l+1) <= a_l x_l + b_l (a_l >= 0), then x_L <= "

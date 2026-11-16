@@ -6,8 +6,9 @@ import math
 
 import numpy as np
 
-from .. import provenance, rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, Stated
+from .. import measurable, provenance, rulelang, rules
+from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
+                           TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -16,9 +17,38 @@ from ..overlap import Carry, Role
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes)
+                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
+                   unknown_value)
 from . import softmax
 from .softmax import ScoreClasses
+
+
+def _coherent(op, assumptions) -> bool:
+    return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions))
+
+
+def _distinct_sources(facts, op) -> bool:
+    """Whether the operands' rows share no random source beyond their common upstream (else
+    `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): every op reached from one operand only whose weight is unknown at
+    init (`unknown_value`: drawn, traced or pretrained) uses a random draw its input is independent of
+    (`measurable.independent_of_weight`) and the other operand is independent of too (through a stream, say)."""
+    sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
+    common = sides[0].keys() & sides[1].keys()
+    return all(measurable.independent_of_weight(facts, u) and facts.independent(op.inputs[1 - i], u.param.name)
+               for i, side in enumerate(sides) for key, u in side.items()
+               if key not in common and u.param is not None and unknown_value(u) is not None)
+
+
+def _producers(tensor: Tensor):
+    """The ops ``tensor`` is computed from (its producer chain, without stream writes), each once."""
+    pending, seen = [tensor], set()
+    while pending:
+        t = pending.pop()
+        if id(t) in seen or t.producer is None:
+            continue
+        seen.add(id(t))
+        yield t.producer
+        pending.extend(t.producer.inputs)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -107,6 +137,14 @@ class Contract(Primitive):
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
+
+    def stated(self, op, assumptions=None):
+        if _coherent(op, assumptions):
+            return super().stated(op, assumptions)
+        return super().stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
+
+    def certificates(self, op):
+        return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

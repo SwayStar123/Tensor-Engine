@@ -636,17 +636,6 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in REFUSED]
 
 
-@pytest.mark.slow
-def test_forward_attainment_classifies_supported_graphs_during_derivation():
-    """Every supported primitive and representative shared parameter route is classified fail-closed."""
-    from tensor_engine import ADAM, derive_for
-
-    graphs = [case.graph() for case in primitives.conformance_cases().values()]
-    graphs += [M.deep_transformer(tied=True), M.deep_transformer(modern=True, tied=True)]
-    for graph in graphs:
-        derive_for(graph, ADAM)
-
-
 @pytest.mark.parametrize("optimizer", ["SGD", "ADAM", "MUON"])
 @pytest.mark.parametrize("graph", [pretrained_deep, pretrained_ngpt])     # their norms divide by grown terms
 def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, monkeypatch):

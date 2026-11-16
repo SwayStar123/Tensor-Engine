@@ -28,7 +28,7 @@ from math import gcd, lcm, prod
 from typing import Iterable, Mapping
 
 from .assumptions import ParamIssue, Stated
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 from .graph import Graph, Op
 from .lp import rref
 from .onset import invariant_params
@@ -248,7 +248,7 @@ def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: di
         if (r.sigma is None) != (other.sigma is None) or (r.mu is None) != (other.mu is None):
             return NoPlacement(f"{name}: zero init or frozen in one derivation only", True)
         shifts = {a - b for a, b in ((r.sigma, other.sigma), (r.mu, other.mu)) if a is not None}
-        if len(shifts) > 1 or not all(isinstance(m, Mono) for m in shifts):
+        if len(shifts) > 1 or not all(is_mono(m) for m in shifts):
             return NoPlacement(f"{name}: its init and change move apart", True)
         difference[name] = shifts.pop() if shifts else ONE
         moved = moved_rule(free_rules[name], difference[name], optimizer, r)

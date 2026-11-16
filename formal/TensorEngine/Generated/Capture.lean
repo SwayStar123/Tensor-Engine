@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- The executed Muon direction satisfies the stated lower Gram bound and upper operator bound; a row-wise input-frame gap yields the stated aggregate capture bound.
     Used by: capture.certificates (rule A: the own-input and dictionary capture bounds and kappa_in <= upper^2); calculus.ORTHOGONAL_INPUT_CAPTURE.
-    Read by (generated): capture._capture. -/
+    Mentioned, not read, by (generated): capture._capture. -/
 def capture_frame_identity : Prop :=
   ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ), 0 ≤ eps →
     (∀ u : Fin n → ℝ,
@@ -22,7 +22,7 @@ def capture_frame_identity : Prop :=
 
 /-- The executed Muon direction has the stated positive inner-product lower bound.
     Used by: capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents).
-    Read by (generated): capture.certificates. -/
+    Mentioned, not read, by (generated): capture.certificates. -/
 def capture_descent_identity : Prop :=
   ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps →
     ((17 : ℝ) / 25) * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
@@ -30,7 +30,7 @@ def capture_descent_identity : Prop :=
 
 /-- The shared `Ops.linearWeightVjp` for one executed plain linear op splits exactly into its position-mean term and centred remainder.
     Used by: capture.certificates (rule B: decomposition of the single-use plain linear weight VJP identified by pairing.FIRST_STEP_DESCENT into its position-mean term and centred remainder).
-    Read by (generated): capture._capture. -/
+    Mentioned, not read, by (generated): capture._capture. -/
 def linear_mean_decomposition_identity : Prop :=
   ∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
     Ops.linearWeightVjp k y x i l =
@@ -39,7 +39,7 @@ def linear_mean_decomposition_identity : Prop :=
 
 /-- Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails run from a zero state, if each old gradient's projection is at most q_s times the input drift accumulated since step s, the projected filtered gradient is at most max q · max d times a closed form that equals sum_k k |h_k| when the tails' terms past the taps share a sign and bounds it otherwise. Subtracting a first-step term e_T G_0, e another such filter, adds e's closed form (e = 0: the bound alone).
     Used by: capture._persistence (the persistence obligation's constant for the executed filter normalised to unit DC gain, with its first-step term `Transform.zero_state_term`).
-    Read by (generated): capture._persistence. -/
+    Mentioned, not read, by (generated): capture._persistence. -/
 def momentum_ledger_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n L' n' T : ℕ) (f f' : ℕ → ℝ) (c r : Fin n → ℝ)
       (c' r' : Fin n' → ℝ) (qmax dmax : ℝ) (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),
@@ -54,7 +54,7 @@ def momentum_ledger_identity : Prop :=
           (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
             ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2)) * qmax * dmax
 
-/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only; the engine's composition also passes through reshape, scale, add and bias ops, which it does not cover.
+/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only; the engine's composition also passes through reshape, scale, offset, add and bias ops, which it does not cover.
     Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``.
     Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
 def key_position_null_identity : Prop :=
@@ -99,7 +99,7 @@ def depth_cone_identity : Prop :=
 
 /-- For every nonzero matrix and nonnegative damping, the executed five-step shared Muon direction descends on the sum of use-site gradients -G and 2G but ascends at the first use.
     Used by: capture.certificates (why the depth-tied shared-update obligation remains undetermined).
-    Read by (generated): capture.certificates. -/
+    Mentioned, not read, by (generated): capture.certificates. -/
 def tied_coherence_identity : Prop :=
   ∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ), 0 ≤ eps → G ≠ 0 →
     let u := Ops.orthogonalise 5 eps G

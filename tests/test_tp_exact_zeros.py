@@ -6,17 +6,19 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
+from tensor_engine.errors import LimitRefusal
+from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series, Term
-from tensor_engine.tp.series import WINDOW
+from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
-from .tp_checks import limit_vs_finite
+from .tp_checks import limit_vs_finite, norm_on_tape, series_at
 
 
 
@@ -25,6 +27,56 @@ def _norm(kind: str, eps: float):
     d = g.dim("d")
     g.norm(g.input("x", d, encoding="dense"), "y", gain=False, kind=kind, eps=eps)
     return g, d, g.ops[-1]
+
+
+@pytest.mark.parametrize("direction", [-1, 0, 1])
+def test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps(direction):
+    graph = Graph()
+    d = graph.dim("d")
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    base = torch.tensor([[[1., 0.]]], dtype=torch.float64)
+    correction = torch.tensor([[[float(direction), 0.5 if direction else 0.]]], dtype=torch.float64)
+    value = Series.of(base) + Series.of(correction, Fraction(-1, 2))
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, base.shape)
+    seed = torch.tensor([[[0.7, -0.4]]], dtype=torch.float64)
+    tape.backward([(out, Series.of(seed))])
+    errors = []
+    for ratio in (16384, 65536):
+        expected, back = torch.func.vjp(lambda a: torch.nn.functional.normalize(a, dim=-1, eps=1.0),
+                                        series_at(value, ratio))
+        actual, gradient = series_at(out.value, ratio), series_at(x.cotangent(), ratio)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=3e-6)
+        torch.testing.assert_close(gradient, back(seed)[0], rtol=0, atol=3e-6)
+        errors.append(float((gradient - back(seed)[0]).abs().max()))
+    if direction == 1:
+        assert errors[1] < errors[0] / 4
+    if direction == 0:
+        # Persistent equality is clamped (clamp_min passes no gradient at its threshold): the gradient is seed / eps.
+        torch.testing.assert_close(series_at(x.cotangent(), 16), seed)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_l2_clamp_tie_reads_products_below_the_series_window(side):
+    graph = Graph()
+    d = graph.dim("d")
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    base = torch.tensor([[[1., 0.]]], dtype=torch.float64)
+    tangent = torch.tensor([[[0., 1.]]], dtype=torch.float64)
+    second = torch.tensor([[[-0.5, float(side)]]], dtype=torch.float64)
+    # The r^-1 energy cancels; 2 * side * r^-3/2 decides the branch, below the input window.
+    value = Series.of(base) + Series.of(tangent, Fraction(-1, 2)) + Series.of(second, -1)
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, base.shape)
+    seed = base.clone()
+    tape.backward([(out, Series.of(seed))])
+    for ratio in (262144, 1048576):
+        expected, back = torch.func.vjp(lambda a: torch.nn.functional.normalize(a, dim=-1, eps=1.0),
+                                        series_at(value, ratio))
+        torch.testing.assert_close(series_at(out.value, ratio), expected, rtol=0, atol=1e-7)
+        torch.testing.assert_close(series_at(x.cotangent(), ratio), back(seed)[0], rtol=0, atol=1e-7)
+    if side == 1:
+        assert x.cotangent().coef(0) is None
+    else:
+        torch.testing.assert_close(x.cotangent().coef(0), seed)
 
 
 def _random(shape, seed):
@@ -45,6 +97,40 @@ def test_radial_share_is_the_executed_norms_radial_derivative(kind, eps):
         assert float(radial.abs().max()) < 1e-13                 # the executed map's rounding, not a moment
     else:
         torch.testing.assert_close(radial, share * (f * g).sum(-1, keepdim=True), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_grouped_radial_moments_preserve_a_small_epsilon_gate_gradient(kind):
+    from tensor_engine import torch_ops
+
+    graph = Graph()
+    d = graph.dim("d")
+    source = graph.input("x", d, encoding="dense")
+    over = Reduction.of(graph, (d,), "norm", ((2,), 3), groups=2)
+    graph.norm(source, "norm", gain=False, over=over, kind=kind, eps=1e-12)
+    op, axes = graph.ops[-1], ("B", "P", d)
+    a = torch.ones(1, 1, 6, dtype=torch.float64) if kind == "rms" else torch.tensor(
+        [[[1., 0., -1., 2., -1., -1.]]], dtype=torch.float64)
+    seed = torch.tensor([[[1., 3., 2., -2., 5., 4.]]], dtype=torch.float64)
+    tape = Tape(Layout(graph, {"d": 6}, 1))
+    v = Node(Series.of(a), axes, a.shape, "values")
+    w = Node(Series.of(torch.tensor(1.3, dtype=torch.float64)), (), (), "gate")
+    x = tape.bilinear(torch.mul, v, w, axes, weighted=1)
+    out = tape.smooth(lambda z: of(op).run(op, [z], None, None), [x], [0], axes, odd=True,
+                      radial=(lambda z: radial_share(op, z, 1e-12), (2,), (2, 2)))
+    tape.backward([(out, Series.of(seed))])
+    grouped = (1.3 * a).unflatten(2, (2, 3))
+    if kind == "layer":
+        grouped = grouped - grouped.mean(-1, keepdim=True)
+    share = 1e-12 / (grouped.square().mean(-1, keepdim=True) + 1e-12)
+    moment = (series_at(out.value, 1).unflatten(2, (2, 3)) * seed.unflatten(2, (2, 3))).sum(-1, keepdim=True)
+    expected = (share * moment).sum() / 1.3
+    actual = series_at(w.cotangent(), 1)
+    assert abs(float(actual)) > 1e-13
+    torch.testing.assert_close(actual, expected, rtol=1e-12, atol=0)
+    _, back = torch.func.vjp(lambda weight: torch_ops.norm(weight * a, (2,), eps=1e-12, kind=kind, split=(2, 2)),
+                            torch.tensor(1.3, dtype=torch.float64))
+    torch.testing.assert_close(actual, back(seed)[0], rtol=0, atol=5e-15)
 
 
 def _orders(shape, seed, exponents):
@@ -80,7 +166,11 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     leading = Tape(layout)
     plain = leading.smooth(normalise, [x], [0], axes, odd=True)
     (gx,) = leading.entries[-1].vjp(g)
-    assert plain.value.terms.keys() == out.value.terms.keys()
+    assert plain.value.floor.order == Fraction(-1, 2)     # the third order of the r^-1/6 correction: a second-order expansion's
+    decided = {e for e in plain.value.terms if e > plain.value.floor.order}      # below it: incomplete coefficients
+    assert decided == {e for e in out.value.terms if e > plain.value.floor.order}
+    for e in decided:
+        torch.testing.assert_close(plain.value.terms[e].coef, out.value.terms[e].coef, rtol=1e-10, atol=1e-12)
     expected = {e for e in radial.terms if e >= radial.lead - WINDOW}
     represented = {a + b for a in gx.terms for b in x.value.terms}
     assert expected <= represented
@@ -175,7 +265,7 @@ def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
     base = torch.tensor(0.3, dtype=torch.float64)
     tangent = torch.tensor(0.2, dtype=torch.float64)
     x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
-    with pytest.raises(NotImplementedError, match=(
+    with pytest.raises(LimitRefusal, match=(
             r"exact Taylor degree 50 for window 1 and gap 1/50 exceeds the directional-JVP budget degree 12 "
             r"with 1 corrections \(cost is exponential in the degree\)")):
         smooth(torch.sigmoid, [x], [None], all_orders=True)
@@ -214,7 +304,7 @@ MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
 @pytest.mark.parametrize("optimizer, lr", [(SGD, 0.1), (ADAM, 0.02)], ids=["sgd", "adam"])
 def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optimizer, lr):
     """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights
-    A, and the gates that make them, get exactly no gradient and no update at any step, read from the closed-form
+    A, and the gates that make them, get exactly no gradient and no update at the first step, read from the closed-form
     radial moment (never sampled: no null test on A's sums), while the normaliser's input carries three orders whose
     coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there)."""
     graph = _mhc(0.0)
@@ -226,10 +316,15 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
     assert sorted(read.terms) == [-1, Fraction(-1, 2), 0]
     top, lower = (read.terms[e].coef.flatten() for e in (0, Fraction(-1, 2)))
     assert float(torch.dot(top, lower).abs() / (top.norm() * lower.norm())) < 0.9
-    for step, (grads, updates) in enumerate(zip(trace.grads, trace.updates)):
-        assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre")), step
-        assert updates["S_pre__0"] is None and updates["W_pre__0"] is None, step
-        assert ("S_pre", 1) in grads and updates["S_pre__1"] is not None, step
+    grads, updates = trace.grads[0], trace.updates[0]
+    assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre"))
+    assert updates["S_pre__0"] is None and updates["W_pre__0"] is None
+    assert ("S_pre", 1) in grads and updates["S_pre__1"] is not None
+    # a step carries its gradient's floor into the copies, identical only above it: their zero (which `onset.block_null`
+    # derives) is copy exchangeability, which the TP limit cannot prove (not a parity fact): undetermined, refused
+    for name in ("A", "S_pre", "W_pre"):
+        assert trace.grads[1][(name, 0)].undetermined
+        assert f"{name}@0 (gradient): {UNDETERMINED}" in trace.refused[("grad", 1, (name, 0))]
     tested = {name for _, name, _ in trace.resolution.floors}
     assert "A@0" not in tested and "A@1" in tested
 
@@ -237,7 +332,7 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
 @pytest.mark.slow
 def test_the_first_read_gate_gradient_is_the_eps_term():
     """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
-    network computes (three seeds, width ratio 32), at the first and the second step."""
+    network computes (three seeds, width ratio 32), at the first step."""
     tokens, targets = _tokens()
     graph = conformance_graph()
     for op in graph.ops:
@@ -245,9 +340,15 @@ def test_the_first_read_gate_gradient_is_the_eps_term():
             op.attrs["eps"] = 1e-2
     cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
                           gradients=True, ratios=(32,))
-    for key in [(t, (f"grad {name}", 0)) for t in (0, 1) for name in ("A", "S_pre")]:
+    for key in [(0, (f"grad {name}", layer)) for name in ("A", "S_pre") for layer in (0, 1)]:
         row = cmp.rows[key]
         assert row["lim"][32] > 0 and abs(row["fin"][32] / row["lim"][32] - 1) < cmp.tolerance(key), key
+    # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): each gate's gradient
+    # is undetermined, refused and not compared
+    for name in ("A", "S_pre"):
+        for layer in (0, 1):
+            assert (1, (f"grad {name}", layer)) not in cmp.rows
+            assert f"{name}@{layer} (gradient): {UNDETERMINED}" in cmp.refusals
 
 
 def _gated(eps: float) -> Graph:

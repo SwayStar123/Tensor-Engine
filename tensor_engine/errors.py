@@ -26,6 +26,10 @@ class BoundedCopySum(DerivationError):
         self.params = params
 
 
+class LimitRefusal(Exception):
+    """The TP limit deliberately refuses a graph, op or optimizer it cannot reach (a bug raises another error)."""
+
+
 class FrontendError(RuntimeError):
     """A model the frontend cannot turn into an engine graph."""
 

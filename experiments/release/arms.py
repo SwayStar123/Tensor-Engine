@@ -240,6 +240,7 @@ def _engine_key(cfg):
         cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
+        cfg.reference.get("trace_seqs", TRACE_BATCH),
     )
 
 
@@ -247,14 +248,14 @@ def _engine(cfg):
     return _cached_engine(_engine_key(cfg), cfg.gauge)
 
 
-TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
+TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose reference names its run's (`design.DESIGN`)
 
 
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _ = key
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _, sequences = key
     axes = dict(axes_items)
-    example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
+    example = lambda model: (torch.randint(0, vocab, (sequences, seq)),)
     if arch == "llama":
         builder = lambda width, depth: Llama(
             width, depth, vocab, seq, head_dim, qk_norm

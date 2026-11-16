@@ -15,7 +15,7 @@ from typing import Mapping
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
 from .copies import computed, exact_axes
 from .errors import DerivationError
-from .exponents import ONE, Mono, Scale, mono_max, mono_min
+from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
 from .primitives import of
@@ -138,7 +138,7 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
 
 
 def _mono(value, what: str) -> Mono:
-    if not isinstance(value, Mono):
+    if not is_mono(value):
         raise ValueError(f"lambda is undetermined: {what} is {value}, not one power law")
     return value
 

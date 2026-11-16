@@ -76,7 +76,8 @@ def check_records(records, seeds, optimizers, only_axes=None):
                 assert s.reason is not None or s.name in r["op_kinds"]
         if "width" in r["axes"]:
             assert sorted(t["optimizer"] for t in r["tp"]) == sorted(derived)
-            assert all(t["status"] in {"ran", "skipped", "not_applicable", "rejected", "crashed"} for t in r["tp"])
+            assert all(t["status"] in {"ran", "timed_out", "worker_lost", "not_applicable", "rejected", "crashed"}
+                       for t in r["tp"])
 
 
 def test_sweep_accounts_for_every_recipe(swept):
@@ -357,11 +358,18 @@ def test_an_unbuildable_recipe_is_recorded_unbuilt(monkeypatch):
     assert record["status"] == "unbuilt" and record["axes"] == []
 
 
-def test_the_tp_cost_cap_is_loud_without_sigalrm(monkeypatch):
-    monkeypatch.delattr(run.signal, "SIGALRM")
+def test_the_tp_cost_cap_records_an_execution_timeout(monkeypatch):
     recipe = random_recipe(random.Random(30))
-    with pytest.raises(BaseException, match="SIGALRM"):
-        run.tp_entry(recipe, build(recipe), ADAM, {})
+    graph = build(recipe)
+
+    def timed_out(fn, args, seconds):
+        assert fn is run._single_thread_call and args == (run._tp_entry, (recipe, graph, ADAM, {}))
+        assert seconds == run.TP_SECONDS
+        raise run.Overtime("synthetic deadline")
+
+    monkeypatch.setattr(run, "timed_call", timed_out)
+    assert run.tp_entry(recipe, graph, ADAM, {}) == {
+        "optimizer": "adam", "status": "timed_out", "reason": "synthetic deadline"}
 
 
 @pytest.mark.slow

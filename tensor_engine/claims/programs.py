@@ -1630,6 +1630,7 @@ _JUMP = ("φ': either Lipschitz (tanh, sigmoid, gelu, silu), or bounded, measura
 
 TRAINING_BATCH_SGD_LIMIT = Claim(
     name="training_batch_sgd_limit",
+    conditional_on=("no atom at 0 of later steps' limit pre-activations",),
     used_by=("validation (tests/test_programs_training.py): Tensor Programs IV for T μP SGD steps on a fixed batch of "
              "the one-hidden-layer network, relu included; backs the engine's width exponent 0 for the feature and "
              "output change after any fixed number of batch steps"),
@@ -1689,6 +1690,7 @@ TRAINING_BATCH_SGD_LIMIT = Claim(
 
 TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
     name="training_adam_multistep_limit",
+    conditional_on=("no atom at 0 of later steps' limit pre-activations",),
     used_by=("validation (tests/test_programs_training.py): the μP limit of T Adam steps (bias-corrected EMA "
              "moments) on a fixed batch of the one-hidden-layer network, relu included; backs the engine's Adam rules "
              "(lr Θ(1) and ε ∝ 1/n on the input weights) beyond the first step"),

@@ -22,7 +22,7 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
@@ -39,6 +39,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 NONCANCEL_CORRELATED = Claim(
     name="noncancel_correlated",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (add / bias / offset forward, residual and attend sums: a sum attains each summand's term "
              "when the summands do not cancel)"),
     statement=("Sums of nonnegatively correlated terms do not cancel. For X, Y in L^2 (any joint law) whose "
@@ -389,6 +390,7 @@ SOFTMAX_SPREAD_LOWER = Claim(
 
 ATTEND_NOISE_LOWER = Claim(
     name="attend_noise_lower",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k in L^2, pairwise uncorrelated, mean zero, second moment s^2) with fixed weights p: "
@@ -469,6 +471,7 @@ CONTRACT_SELF_LOWER = Claim(
 
 LERP_LOWER = Claim(
     name="lerp_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not)",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: "
                "E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` "
@@ -496,6 +499,7 @@ LERP_LOWER = Claim(
 
 OFFSET_LOWER = Claim(
     name="offset_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1)",
     statement=("The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X "
                "after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= "

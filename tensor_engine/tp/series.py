@@ -7,7 +7,7 @@ width). Fixed-size tensors use the same representation without a particle axis; 
 can remain random, as with a Gaussian readout.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
-``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
+``WINDOW`` below each coordinate's own leading order, and recorded below it as the unknown floor (enough to see a change that is up to r^-1 smaller than its
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
@@ -33,7 +33,7 @@ import itertools
 import math
 import threading
 from collections.abc import Set
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 
@@ -41,6 +41,7 @@ import torch
 
 WINDOW = Fraction(1)
 ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
+UNDETERMINED = "no decided order: none above its floor, below which orders were pruned (undetermined)"
 # Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
 # merges into mixed parity where they differ (conservative: a moment it no longer proves zero is sampled and null-tested,
 # `tape.Tape._split_null`). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses what one
@@ -52,6 +53,7 @@ DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many e
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
 
+from ..errors import LimitRefusal  # noqa: E402
 from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
 from ..bitmask import Registry  # noqa: E402
 
@@ -242,13 +244,88 @@ class Term:
         return f"Term(rms={rms:.4g}, shape={tuple(self.coef.shape)}, parity={self.parity})"
 
 
+def highest(*orders) -> Fraction | None:
+    """The largest of the ``orders`` given (None: none)."""
+    given = [order for order in orders if order is not None]
+    return max(given) if given else None
+
+
+@dataclass(frozen=True)
+class Floor:
+    """The unknown part of a series: nonzero contributions lost to a window, at orders at or below ``order``, each of
+    a parity ``parity`` bounds (`par_merge`), on the coordinates ``support`` marks (a mask broadcasting to the
+    coefficients; None: every one)."""
+    order: Fraction
+    parity: Parity = Parity()
+    support: torch.Tensor | None = field(default=None, compare=False)
+
+    def shifted(self, e, parity=None) -> "Floor":
+        """At ``e`` more orders, of ``parity`` (default its own), on every coordinate (another op's unknown part)."""
+        return Floor(self.order + Fraction(e), self.parity if parity is None else Parity.of(parity))
+
+    def mapped(self, fn, shapes=(), dtype=torch.float64) -> "Floor | None":
+        """Through the linear map ``fn`` of the coefficients (of ``shapes``, ``dtype``): on the coordinates it carries the
+        support to (None: none). Positive random weights on the support keep a cancellation from hiding one
+        (probability zero)."""
+        if self.support is None:
+            return self
+        shape = torch.broadcast_shapes(self.support.shape, *shapes)
+        weights = 1 + torch.rand(shape, generator=torch.Generator().manual_seed(0), dtype=dtype)
+        support = fn(self.support.expand(shape) * weights) != 0
+        return replace(self, support=support) if bool(support.any()) else None
+
+
+def merged(*floors: Floor | None) -> Floor | None:
+    """The union of unknown parts: the highest order, the merged parity (two parts' orders overlap below it), on the
+    union of their supports."""
+    given = [f for f in floors if f is not None]
+    if not given:
+        return None
+    supports = [f.support for f in given]
+    support = None if any(s is None for s in supports) else functools.reduce(torch.logical_or, supports)
+    return Floor(max(f.order for f in given), functools.reduce(par_merge, (f.parity for f in given)), support)
+
+
+def floor_of(terms: dict, support: torch.Tensor | None = None) -> Floor | None:
+    """The floor of dropping ``terms`` (order -> `Term`), nonzero on ``support`` (None: anywhere)."""
+    if not terms:
+        return None
+    return Floor(max(terms), functools.reduce(par_merge, (p for t in terms.values() for _, p, _ in t.parts())),
+                 support)
+
+
+def product_floor(*xs: "Series", shift=0) -> Floor | None:
+    """The floor of a product of ``xs`` (orders add, plus ``shift``; parities multiply): each factor's floor times the
+    others' tops and parities (`Series.parity`)."""
+    tops = [x.top for x in xs]
+    if None in tops:
+        return None
+    floors = []
+    for i, x in enumerate(xs):
+        if x.floor is not None:
+            others = functools.reduce(par_mul, (y.parity for j, y in enumerate(xs) if j != i), Parity())
+            floors.append(x.floor.shifted(sum(tops) - tops[i] + Fraction(shift), par_mul(x.floor.parity, others)))
+    return merged(*floors)
+
+
+def moment_floor(floor: Floor | None, moment, collapse=None) -> Floor | None:
+    """``floor`` through a particle sum (``moment(parity)``: (coefficient, power, CLT), `tape.Layout.sum_of`): its
+    power, and a CLT's (or an unrepresented one's) parity ``collapse``-d (default even), as `bilinear` does a term's."""
+    if floor is None:
+        return None
+    coef, power, clt = moment(floor.parity)
+    return floor.shifted(power, (collapse or (lambda parity: {}))(floor.parity) if clt or coef == 0 else None)
+
+
 class Series:
-    """``sum_e r^e coef_e`` with exact exponents e; a missing order is exactly zero."""
+    """``sum_e r^e coef_e`` with exact exponents e; a missing order above the ``floor`` (`Floor`, None: nothing was
+    pruned), or off its support, is exactly zero."""
 
-    __slots__ = ("terms",)
+    __slots__ = ("terms", "floor")
 
-    def __init__(self, terms: dict | None = None):
+    def __init__(self, terms: dict | None = None, floor: Floor | None = None):
         self.terms: dict[Fraction, Term] = dict(terms or {})
+        self.floor = floor
 
     @staticmethod
     def of(coef: torch.Tensor, exp=0, parity: dict | None = None, origin=Origin.ALGEBRAIC, *,
@@ -258,18 +335,43 @@ class Series:
 
     @property
     def lead(self) -> Fraction | None:
-        return max(self.terms) if self.terms else None
+        """The decided leading order: the highest term above the floor, or nonzero off its support (None: exactly zero
+        or `undetermined`)."""
+        above = [e for e, t in self.terms.items() if self.decided(e, t)]
+        return max(above) if above else None
+
+    def decided(self, e, t: Term) -> bool:
+        """Whether the order ``e`` (term ``t``) is complete somewhere: above the floor, or nonzero off its support."""
+        floor = self.floor
+        return floor is None or e > floor.order or floor.support is not None and bool(
+            torch.logical_and(t.coef != 0, ~floor.support).any())
+
+    @property
+    def top(self) -> Fraction | None:
+        """The highest order the series may hold (None: exactly zero)."""
+        return highest(self.lead, None if self.floor is None else self.floor.order)
+
+    @property
+    def parity(self) -> Parity:
+        """A parity of every part, the unknown one included: their merge."""
+        parities = [p for t in self.terms.values() for _, p, _ in t.parts()]
+        parities += [] if self.floor is None else [self.floor.parity]
+        return functools.reduce(par_merge, parities) if parities else Parity()
 
     @property
     def is_zero(self) -> bool:
-        return not self.terms
+        """No decided order: exactly zero unless `undetermined`."""
+        return self.lead is None
+
+    @property
+    def undetermined(self) -> bool:
+        """No decided lead above the floor: not a decided zero, nor (a floor on some coordinates above every decided
+        order) a whole-series order; its decided coordinates still read alone (`map`)."""
+        return self.floor is not None and (self.lead is None or self.lead <= self.floor.order)
 
     def coef(self, e) -> torch.Tensor | None:
         t = self.terms.get(Fraction(e))
         return None if t is None else t.coef
-
-    def leading(self) -> "Series":
-        return Series({self.lead: self.terms[self.lead]}) if self.terms else Series()
 
     def items(self):
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
@@ -291,13 +393,13 @@ class Series:
             self.terms[e] = Term.of(existing + list(parts), combined)
 
     def __add__(self, other: "Series") -> "Series":
-        out = Series(self.terms)
+        out = Series(self.terms, merged(self.floor, other.floor))
         for e, t in other.terms.items():
             out.add_parts(e, t.parts(), t.origin)
         return out.prune()
 
     def __neg__(self) -> "Series":
-        return Series({e: t.mapped(lambda c: -c) for e, t in self.terms.items()})
+        return Series({e: t.mapped(lambda c: -c) for e, t in self.terms.items()}, self.floor)
 
     def __sub__(self, other: "Series") -> "Series":
         return self + (-other)
@@ -307,44 +409,77 @@ class Series:
         e = Fraction(e)
         if c == 0:
             return Series()
-        return Series({k + e: t.mapped(lambda x: x * c) for k, t in self.terms.items()})
+        return Series({k + e: t.mapped(lambda x: x * c) for k, t in self.terms.items()},
+                      None if self.floor is None else replace(self.floor, order=self.floor.order + e))
 
     def times(self, s: "Scalar") -> "Series":
         return self.scale(s.coef, s.exp)
 
     def map(self, fn) -> "Series":
         """Apply a linear map to every order (parity unchanged)."""
-        return Series({e: t.mapped(fn) for e, t in self.terms.items()}).prune()
+        dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
+        return Series({e: t.mapped(fn) for e, t in self.terms.items()},
+                      self.floor and self.floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)).prune()
+
+    def floored(self, floor: Floor | None) -> "Series":
+        """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
+        no term is decided, when they merge into it."""
+        self.floor = merged(self.floor, floor)
+        if self.floor is not None and self.lead is None and self.terms:
+            self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
+        return self
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop exactly-zero orders and orders more than ``window`` below the leading one (and, in an order that is a
-        sum of parts, the parts that are exactly zero)."""
-        terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
-        for e, t in terms.items():
-            if t.comps:
-                live = [(c, p, d) for c, p, d in t.comps if bool(c.any())]
-                if len(live) < len(t.comps):
-                    terms[e] = Term.of(live, t.origin)
-        if terms:
-            top = max(terms)
-            terms = {e: t for e, t in terms.items() if e >= top - window}
+        """Drop zero parts and, per coordinate, every order more than ``window`` below that coordinate's own leading
+        order, into the floor (an order stays only where some coordinate keeps it: disjoint rows can first appear at
+        different orders); an undetermined series keeps no term (`floored`)."""
+        self.terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
+        self.floored(None)
+        terms = self.terms
+        orders = sorted(terms, reverse=True)
+        if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+            return self
+        first = None
+        for i, e in enumerate(orders):
+            nonzero = terms[e].coef != 0
+            first = torch.where(nonzero, i, len(orders)) if first is None else torch.where(
+                (first == len(orders)) & nonzero, i, first)
+        cut, support = {}, torch.zeros_like(first, dtype=torch.bool)
+        for j, e in enumerate(orders):
+            keep = torch.zeros_like(first, dtype=torch.bool)
+            for i in range(j + 1):
+                if orders[i] - e <= window:
+                    keep = keep | (first == i)
+            t = terms[e]
+            if bool(((t.coef != 0) & ~keep).any()):
+                cut[e], support = t, support | ((t.coef != 0) & ~keep)
+                terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
+            if not bool(terms[e].coef.any()):
+                del terms[e]
         self.terms = terms
-        return self
+        return self.floored(floor_of(cut, support))
+
+    @staticmethod
+    def _live(t: "Term") -> "Term":
+        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
+        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
         series the result was computed from; lower orders can be orders of magnitude larger): what an exact cancellation (a
         derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant gradients) leaves as
-        rounding error, which a sign-like update (Adam) would otherwise normalise to O(1)."""
+        rounding error, which a sign-like update (Adam) would otherwise normalise to O(1). Not a pruning: the floor stays."""
         self.terms = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) > rtol * reference}
         return self
 
     def rms(self) -> dict[Fraction, float]:
-        """RMS of each order's coefficient (over particles and all entries)."""
+        """RMS of each kept order's coefficient (over particles and all entries); raw: incomplete orders included."""
         return {e: t.coef.double().pow(2).mean().sqrt().item() for e, t in self.items()}
 
     def value_rms(self, r: float) -> float:
-        """RMS of the series evaluated at width ratio r (all kept orders)."""
+        """RMS of the series evaluated at width ratio r (all kept orders); an undetermined one has none."""
+        if self.undetermined:
+            raise LimitRefusal(f"the series' value: {UNDETERMINED}")
         total = None
         for e, t in self.terms.items():
             x = t.coef.double() * float(r) ** float(e)
@@ -352,10 +487,10 @@ class Series:
         return 0.0 if total is None else total.pow(2).mean().sqrt().item()
 
     def detach(self) -> "Series":
-        return Series({e: t.mapped(lambda c: c.detach()) for e, t in self.terms.items()})
+        return Series({e: t.mapped(lambda c: c.detach()) for e, t in self.terms.items()}, self.floor)
 
     def __repr__(self) -> str:
-        parts = [f"r^{e}: {t}" for e, t in self.items()]
+        parts = [f"r^{e}: {t}" for e, t in self.items()] + ([] if self.floor is None else [f"floor r^{self.floor.order}"])
         return "Series(" + ("; ".join(parts) if parts else "0") + ")"
 
 
@@ -375,14 +510,14 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
-             collapse=None, nonzero=None, dropped=None, unrepresented=None) -> Series:
+             collapse=None, nonzero=None, dropped=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over width-growing dims, ``moment(parity)`` the (coefficient, power of r, CLT) of a pair's
     particle sum (`tape.Layout.sum_of`). A CLT pair vanishes in the LLN limit; with ``fluctuations`` it is kept as its
     CLT-order particle contraction (``nonzero(sum, sum of squares)`` masks roundoff of an exact zero), else dropped
-    (``dropped()``). A pair of coefficient 0 (odd only under sources summed out before) is not represented:
-    ``unrepresented(order)`` gets its CLT's order if it is nonzero.
+    (``dropped()``). A pair of coefficient 0 (odd only under sources summed out before) is not represented: a nonzero
+    one is an unknown part at its CLT's order (the floor, of the collapsed parity).
 
     The contraction is one sample shared by every use, so cross-input correlations are kept; for a fresh Gaussian
     readout it is conditionally Gaussian with the empirical Gram as covariance (converging with the particles; finite
@@ -390,10 +525,11 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     coordinates sees it as a constant factor, so its parity there is even (``collapse``, default ``{}``; a growing
     output keeps its own axes' sources, `tape.Layout.collapsed`); this assumes the later integrand odd under its source
     for every value of the global (p33 Lemma 2, eq. (5)). Only odd pairs get a fluctuation: for others it is a relative
-    r^-1/2 correction to a nonzero LLN term (not represented)."""
-    out = Series()
+    r^-1/2 correction to a nonzero LLN term (not represented). The floor sums as a term of its parity does."""
     shift = Fraction(shift)
     collapse = collapse or (lambda parity: {})
+    floor = product_floor(a, b, shift=shift)
+    out = Series(floor=floor if moment is None else moment_floor(floor, moment, collapse))
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if moment is None:
@@ -410,8 +546,8 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     parity = par_mul(pa, pb)
                     coef, power, clt = moment(parity)
                     if coef == 0:
-                        if unrepresented is not None and bool(fn(ca, cb).any()):
-                            unrepresented(ea + eb + shift + power)
+                        if bool((nonzero_at := fn(ca, cb) != 0).any()):
+                            out.floored(Floor(ea + eb + shift + power, Parity.of(collapse(parity)), nonzero_at))
                         continue
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
@@ -439,9 +575,46 @@ class Saturated(RuntimeError):
         self.refused = refused
 
 
+def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: torch.Tensor):
+    """(clamped slices, one unclamped mask per input-leading order, tied slices, undetermined slices): the squared norm
+    minus eps^2 decides at its highest order that is not rounding of the terms it sums. A slice tied through every order
+    (||x|| == eps to rounding, or a zero input at eps = 0) is undecided: it reads as clamped, unless eps = 0 (no value
+    then). One tied through every order above the squared norm's floor (`product_floor`) is undetermined: its unknown part
+    decides; it reads as clamped."""
+    if eps < 0:
+        raise ValueError(f"an L2 clamp at a negative epsilon ({eps})")
+    squared, size = {}, {}
+    for ea, ta in x.terms.items():
+        for eb, tb in x.terms.items():
+            e = ea + eb + factor.exp
+            squared[e] = squared.get(e, 0) + factor.coef * square_sum(ta.coef * tb.coef)
+            size[e] = size.get(e, 0) + abs(factor.coef) * square_sum((ta.coef * tb.coef).abs())
+    zero = torch.zeros_like(square_sum(like))
+    squared[Fraction(0)] = squared.get(Fraction(0), zero) - eps ** 2
+    size[Fraction(0)] = size.get(Fraction(0), zero) + eps ** 2
+    tied = torch.ones_like(zero, dtype=torch.bool)
+    above = torch.zeros_like(tied)
+    floor = product_floor(x, x, shift=factor.exp)
+    for e, coefficient in sorted(squared.items(), reverse=True):
+        if floor is not None and e <= floor.order:
+            break
+        noise = coefficient.abs() <= ROUNDING * size[e]
+        above |= tied & ~noise & (coefficient > 0)
+        tied &= noise
+    remaining, branches = above.clone(), []
+    for _, term in x.items():
+        support = square_sum(term.coef.square()) != 0
+        mask = remaining & support
+        if bool(mask.any()):
+            branches.append(mask)
+        remaining &= ~support
+    undetermined = int(tied.sum()) if floor is not None else 0
+    return ~above, branches, int(tied.sum()) - undetermined, undetermined
+
+
 def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | None]]:
-    """Expansion point of each input: its leading order if the map is homogeneous in it (degree d),
-    else order 0 (the input must not grow)."""
+    """Expansion point of each input: its leading order (an undetermined one's floor) if the map is homogeneous in it
+    (degree d), else order 0 (the input must not grow)."""
     out = []
     for x, d in zip(xs, degrees):
         if d is None:
@@ -449,9 +622,45 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
                 raise Saturated(f"input grows like r^{x.lead}")
             b = Fraction(0)
         else:
-            b = x.lead if x.lead is not None else Fraction(0)
+            b = x.top if x.top is not None else Fraction(0)
         out.append((b, x.terms.get(b)))
     return out
+
+
+def smooth_order(xs: list[Series], degrees: list, shift=0) -> Fraction:
+    """The order a smooth map of ``xs`` expands at (`smooth`): ``shift`` plus each homogeneous input's degree times its
+    base point."""
+    return Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(base_points(xs, degrees), degrees) if d is not None),
+                                 Fraction(0))
+
+
+def smooth_parity(xs: list[Series], roles: list) -> Parity:
+    """A parity of every order of a smooth map of ``xs`` (`smooth`'s ``roles``), its unknown part's included: the
+    product of a linear input's parity (`Series.parity`) and a nonlinear one's generic parity (any degree of it)."""
+    out = Parity()
+    for x, role in zip(xs, roles):
+        if role != "independent":
+            out = par_mul(out, x.parity if role == "linear" else par_generic(x.parity))
+    return out
+
+
+def linear_floor(floor: Floor | None, xs: list[Series], degrees: list, roles: list, shift=0) -> Floor | None:
+    """The floor that a cotangent's unknown part ``floor`` gives a smooth map linear in it (its last input; ``degrees`` and
+    ``roles`` as in `smooth`, for ``xs`` and it): at the map's order, of its parity bound."""
+    if floor is None:
+        return None
+    unknown = Series(floor=floor)
+    return Floor(smooth_order(xs + [unknown], degrees, shift), smooth_parity(xs + [unknown], roles))
+
+
+def _second_order_omitted(corrections, roles, window) -> list:
+    """The relative orders a second-order expansion omits: its pairs below ``window`` and every third-order product
+    (higher ones are lower), but none repeating a linear input."""
+    options = {(d, i) for d, i, *_ in corrections}
+    return [sum(d for d, _ in combo) for degree in (2, 3)
+            for combo in itertools.combinations_with_replacement(options, degree)
+            if not any(roles[i] == "linear" and [j for _, j in combo].count(i) > 1 for _, i in combo)
+            and (degree == 3 or sum(d for d, _ in combo) < -window)]
 
 
 def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree, name):
@@ -564,7 +773,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
-    out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
+    out_e = smooth_order(xs, degrees, shift)
     pars = [t.parity if t is not None else {} for _, t in bases]
     active = [True] * len(xs) if active is None else active
     base_dependencies = Families().union(
@@ -595,12 +804,16 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         return out
 
     corrections = []          # (relative order, input index, tangent, parity, dependencies, provenance)
+    floors = []               # where each input's pruned orders (its floor, its orders below the window) enter
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
         if roles[i] == "independent":
             continue
         for e, t in x.terms.items():
             if e < b and e - b >= -window:
                 corrections.extend((e - b, i, c, p, d, t.origin) for c, p, d in t.parts())
+        lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
+        if lost is not None:
+            floors.append(out_e + lost - b)
     max_degree = None
     gap = None
     if all_orders and corrections:
@@ -617,17 +830,22 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         powers = [int(-delta / gap) for delta, *_ in corrections]
         budget = max_degree = int(window / gap)
         varying = {i for _, i, *_ in corrections}
+        reach = None            # the largest power a polynomial's combinations reach (None: unbounded)
         if all(degrees[i] is not None and degrees[i] > 0 for i in varying):
             input_powers = {i: max(p for p, (_, j, *_) in zip(powers, corrections) if j == i) for i in varying}
-            max_degree = min(max_degree, sum(max(0, int(degrees[i])) * input_powers[i] for i in varying))
-
+            reach = sum(max(0, int(degrees[i])) * input_powers[i] for i in varying)
+            max_degree = min(max_degree, reach)
+        if reach is None or reach > budget:     # the combinations beyond the window
+            floors.append(out_e - (budget + 1) * gap)
+    elif corrections:
+        floors.extend(out_e + d for d in _second_order_omitted(corrections, roles, window))
     operation = name or getattr(fn, "__name__", "smooth map")
-    out = Series()
+    out = Series(floor=Floor(max(floors), smooth_parity(xs, roles)) if floors else None)
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
         if max_degree > DIRECTIONAL_JVP_DEGREE:
-            raise NotImplementedError(
+            raise LimitRefusal(
                 f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
                 f"the directional-JVP budget degree {DIRECTIONAL_JVP_DEGREE} with {len(corrections)} corrections "
                 f"(cost is exponential in the degree)"

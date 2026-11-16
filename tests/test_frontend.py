@@ -6020,6 +6020,91 @@ def test_export_fallback_loads_width_dependent_buffers():
     assert LOADED_TABLE_ENTRIES in derive(traced.graph).stated
 
 
+@pytest.mark.parametrize("consumer", ["offset", "scale"])
+@pytest.mark.parametrize("declared", ["matching", "mismatching"])
+def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer, declared):
+    """A table buffer (an added growing buffer, or eval batch-norm running variance) carries its declared family on
+    its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not."""
+    from tensor_engine import BufferFamily
+
+    high = 2.0 if declared == "matching" else 2.5
+    family = BufferFamily("linspace profile",
+                          lambda op, ctx: torch.linspace(1.0, high, ctx.size(op.inputs[0].dims[-1])))
+
+    class Tabled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            if consumer == "offset":
+                self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+                self.tensor_engine_buffer_families = {"table": family}
+            else:
+                self.norm = nn.BatchNorm1d(width).eval()
+                self.norm.running_var.copy_(torch.linspace(1.0, 2.0, width))
+                self.tensor_engine_buffer_families = {"norm.running_var": family}
+
+        def forward(self, x):
+            y = self.proj(x)
+            return y + self.table if consumer == "offset" else self.norm(y.transpose(1, 2)).transpose(1, 2)
+
+    example = lambda _: (torch.randn(2, 3, 4),)  # noqa: E731
+    if declared == "mismatching":
+        with pytest.raises(FrontendError, match="differs from its declared family"):
+            trace(Tabled, example, (8, 16), {"x": "BTF"})
+        return
+    traced = trace(Tabled, example, (8, 16), {"x": "BTF"})
+    ops = [op for op in traced.graph.ops if op.kind == consumer and "buffer" in op.attrs]
+    assert ops and all(op.attrs["buffer_family"] is family for op in ops)
+
+
+def _tabled(families):
+    from tensor_engine import BufferFamily
+
+    class Tabled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+            self.register_buffer("unread", torch.ones(width))
+            high = 2.0     # a closure variable, so every build's sampler is a distinct function
+            built = BufferFamily("linspace profile",
+                                 lambda op, ctx: torch.linspace(1.0, high, ctx.size(op.inputs[0].dims[-1])))
+            self.tensor_engine_buffer_families = {key: built for key in families}
+
+        def forward(self, x):
+            return self.proj(x) + self.table
+
+    return Tabled
+
+
+@pytest.mark.parametrize("keys,message", [(["table", "ghost"], r"\['ghost'\] are not module buffers"),
+                                          (["table", "unread"], r"\['unread'\] are read by no traced op")])
+def test_declared_family_keys_must_be_read_module_buffers(keys, message):
+    with pytest.raises(FrontendError, match=message):
+        trace(_tabled(keys), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+
+
+def test_family_built_per_build_is_accepted_when_it_reproduces_every_buffer():
+    traced = trace(_tabled(["table"]), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert any("buffer_family" in op.attrs for op in traced.graph.ops)
+
+
+def test_family_that_cannot_sample_its_op_is_a_frontend_error():
+    from tensor_engine import AlibiSlopes, BufferFamily, RotaryFrequencies
+
+    for family in (BufferFamily("needs an absent dim", lambda op, ctx: ctx.size(op.attrs["over"])),
+                   RotaryFrequencies(), AlibiSlopes(("x", 1))):
+        Tabled = _tabled([])
+        original = Tabled.__init__
+
+        def declared(self, width, original=original, family=family):
+            original(self, width)
+            self.tensor_engine_buffer_families = {"table": family}
+        Tabled.__init__ = declared
+        with pytest.raises(FrontendError, match="buffer 'table': its declared family cannot sample this op"):
+            trace(Tabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+
+
 def test_unsupported_tensor_tuple_producer_is_explicit():
     class Maximum(nn.Module):
         def __init__(self, width):

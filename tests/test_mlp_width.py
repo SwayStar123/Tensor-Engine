@@ -8,6 +8,7 @@ from tensor_engine.rules import ParamScales
 from . import references as ref
 from tensor_engine.model_zoo.models import mlp
 
+# Paper role labels; parameter_roles cannot supply them (W_out is "position:hidden" in a stream-free mlp).
 ROLE_OF = {"W_in": "input", "W_h1": "hidden", "W_out": "output", "b_in": "bias", "b_h1": "bias"}
 
 
@@ -20,14 +21,14 @@ def engine_values():
         "unit": parameterize(d, ADAM, UnitInit()),
     }
     values = {}
-    for param, role in ROLE_OF.items():
-        values[(role, "init_std")] = tables["adam"][param].init_std
-        values[(role, "adam_lr")] = tables["adam"][param].lr
-        values[(role, "adam_eps")] = tables["adam"][param].eps
-        values[(role, "sgd_lr")] = tables["sgd"][param].lr
-        values[(role, "muon_lr")] = tables["muon"][param].lr
-        values[(role, "multiplier")] = tables["unit"][param].multiplier
-        values[(role, "unit_adam_lr")] = tables["unit"][param].lr
+    for param in ROLE_OF:
+        values[(param, "init_std")] = tables["adam"][param].init_std
+        values[(param, "adam_lr")] = tables["adam"][param].lr
+        values[(param, "adam_eps")] = tables["adam"][param].eps
+        values[(param, "sgd_lr")] = tables["sgd"][param].lr
+        values[(param, "muon_lr")] = tables["muon"][param].lr
+        values[(param, "multiplier")] = tables["unit"][param].multiplier
+        values[(param, "unit_adam_lr")] = tables["unit"][param].lr
     return values, tables
 
 
@@ -35,10 +36,11 @@ def compare(name, claims):
     values, _ = engine_values()
     for (role, quantity), claimed in claims.items():
         key = (name, role, quantity)
-        if key in ref.KNOWN_DISAGREEMENTS:
-            assert values[(role, quantity)] != claimed, f"{key} now agrees; remove it from KNOWN_DISAGREEMENTS"
-            continue
-        assert values[(role, quantity)] == claimed, f"{name} {role} {quantity}: engine {values[(role, quantity)]}, paper {claimed}"
+        for param in (p for p, r in ROLE_OF.items() if r == role):
+            if key in ref.KNOWN_DISAGREEMENTS:
+                assert values[(param, quantity)] != claimed, f"{key} now agrees for {param}; remove it from KNOWN_DISAGREEMENTS"
+            else:
+                assert values[(param, quantity)] == claimed, f"{name} {param} {quantity}: engine {values[(param, quantity)]}, paper {claimed}"
 
 
 def test_derivation_is_clean():

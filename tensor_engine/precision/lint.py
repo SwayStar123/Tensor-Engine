@@ -19,7 +19,7 @@ from functools import cache
 from itertools import combinations
 
 from ..claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
-from ..exponents import Mono, Scale
+from ..exponents import Scale, is_mono
 from ..findings import Finding, nearest_params
 from ..formats import FP32, Format
 from ..parameterization import Gauge, MultiplierFree
@@ -86,7 +86,7 @@ Ray = tuple[str, ...]     # axes growing together at one rate
 def _rays(scale: Scale) -> dict[Ray, Fraction]:
     """The power along each axis alone (`Envelope.get`) and, for a piecewise scale, along each set of axes growing
     together whose power is no sum of two parts' (max(L1^-1, L2^-1): 0 along either depth alone, -1 along both)."""
-    if isinstance(scale, Mono):
+    if is_mono(scale):
         return {(axis,): power for axis, power in scale.powers}
     axes = sorted(scale.axes)
     power = cache(lambda ray: scale.at(dict.fromkeys(ray, Fraction(1))))
@@ -113,7 +113,7 @@ def _along(exponent: Scale, sign: int, keep=lambda ray: True) -> str:
 
 def _sizes(pointer: str, *scales: Scale) -> str:
     """The fix's pointer to the call that sizes a crossing, which needs one power law."""
-    return f"sizes: {pointer}" if all(isinstance(s, Mono) for s in scales) else PIECEWISE
+    return f"sizes: {pointer}" if all(is_mono(s) for s in scales) else PIECEWISE
 
 
 def _unchecked(analysis: str, params, why: Undetermined | Open,
@@ -222,7 +222,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             if where:
                 toward.append(f"toward {end} {where}")
         bound = ", ".join(f"2^{size:.1f} along {_label(ray)}" for ray, size in reach.items())
-        if not isinstance(entries, Mono):     # unit piece constants: along a ray the slope is its power from the base
+        if not is_mono(entries):              # unit piece constants: along a ray the slope is its power from the base
             bound += " (piecewise: with unequal piece constants these powers hold only past the kink)"
         when = ", ".join(r.value for r in Regime if r in regimes)
         sizes = _sizes("`precision.range.crossings` with base RMS values", entries)
@@ -280,7 +280,7 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream, r
         flat = [g for g in named if max(powers[g]) == min(powers[g])]
         loose = [g for g in named if max(powers[g]) != min(powers[g])]
         if flat:
-            piecewise = not all(isinstance(t.rms, Mono) for t in members if t.param in flat)
+            piecewise = not all(is_mono(t.rms) for t in members if t.param in flat)
             fix = (f"per-group loss scales{'' if piecewise else ' (`precision.range.loss_scale(group=...)`)'} keep "
                    f"{', '.join(flat)} open"
                    + (f", not {', '.join(loose)} (their own powers spread: per-tensor scales)" if loose else "")

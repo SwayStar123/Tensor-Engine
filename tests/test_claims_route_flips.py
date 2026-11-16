@@ -8,7 +8,9 @@ normalised, float64, so it is the restricted softmax gate over the selection).
 (d) `route_flip_rms`: per flip token, the executed route's vector flip part within the scale^2 Gram/span bracket, which
     is vacuous with one feature; the batch RMS within the bracket times sqrt(flip fraction);
 (e) `route_flip`: its exponent reading and scaling template, its terms upper readings, the unnormalised flip identity,
-    and the crossing bound on the executed selection.
+    and the crossing bound on the executed selection;
+(f) `route_two_scale`: the executed selection of a + delta (b + R) is the lexicographic winner of (a, b) once the
+    margins clear the stated thresholds.
 """
 from __future__ import annotations
 
@@ -70,7 +72,8 @@ def test_lean_templates_fill_and_name_the_executed_op():
 
 def test_area_and_claim_names():
     assert AREA == "RouteFlips"
-    assert [c.name for c in CLAIMS] == ["route_change_split", "route_flip_rms", "route_flip_probability", "route_flip"]
+    assert [c.name for c in CLAIMS] == ["route_change_split", "route_flip_rms", "route_flip_probability", "route_flip",
+                                    "route_two_scale"]
     assert all(not c.terms for c in CLAIMS if c is not ROUTE_FLIP)
 
 
@@ -263,3 +266,23 @@ def test_unnormalised_flip_is_the_swapped_members_and_a_flip_crosses_the_cutoff_
             flips += 1
             assert float(ranked[k - 1] - ranked[k]) / 2 <= float(u.abs().max())
     assert 0 < flips < 200
+
+
+# ----- (f) route_two_scale ------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", range(20))
+def test_two_scale_selection_is_the_lexicographic_winner(seed):
+    g = torch.Generator().manual_seed(seed)
+    n, k, delta, B, u = 9, 4, 0.05, 1.0, 0.05
+    a = torch.randint(0, 3, (n,), generator=g).to(DT)                      # coarse ties
+    b = (torch.randperm(n, generator=g).to(DT) / (n - 1) - 0.5) * 2 * B    # distinct fine field in [-B, B]
+    R = u * (2 * torch.rand(n, generator=g, dtype=DT) - 1)
+    order = sorted(range(n), key=lambda e: (-a[e].item(), -b[e].item()))
+    S = sorted(order[:k])
+    gaps = [(a[e] - a[f]).item() for e in S for f in range(n) if f not in S and a[e] > a[f]]
+    fine = [(b[e] - b[f]).item() for e in S for f in range(n) if f not in S and a[e] == a[f]]
+    assert min(gaps, default=math.inf) > 2 * delta * (B + u) and min(fine, default=math.inf) > 2 * u
+    s = a + delta * (b + R)
+    assert top(s, k) == S
+    assert torch.allclose(torch_ops.route(torch.exp(s), torch.eye(n, dtype=DT), k, normalize=True),
+                          routed(s, torch.eye(n, dtype=DT), S), rtol=1e-14, atol=1e-15)

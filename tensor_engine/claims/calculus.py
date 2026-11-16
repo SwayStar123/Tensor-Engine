@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Calculus.lean`; p
 `formal/TensorEngine/Proofs/Calculus.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, claim_exports  # noqa: F401
+from .core import Bounds, F, Claim, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
@@ -71,6 +71,7 @@ _DELTA, _LO, _HI, _GROWTH = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo"
 
 SPECTRAL_ENTRY_SCALE = Claim(
     name="spectral_entry_scale",
+    bounds=Bounds.LOWER,
     used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the "
              "rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), "
              "dual.Dual.entry (singular values `dual_step`'s), "
@@ -140,6 +141,8 @@ SPECTRAL_ENTRY_SCALE = Claim(
 
 DUAL_STEP = Claim(
     name="dual_step",
+    conditional_on=("a norm that is the max over independent blocks",),
+    bounds=Bounds.UPPER,
     used_by=("dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the "
              "singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale)"),
     statement=("A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U "
@@ -462,6 +465,7 @@ GRAM_EIGENVALUE = Claim(
 
 KRONECKER_RANK_ONE = Claim(
     name="kronecker_rank_one",
+    conditional_on=("rank-one Kronecker statistics (one example per step)",),
     used_by="calculus.Kronecker.entry (rank one: Q(G) = lambda^-(e_left + e_right) G, lambda = ||G||_F^2)",
     statement=("For a rank-one G = a b^T (a, b nonzero) with lambda = ||G||_F^2 = sum_ij G_ij^2, and ANY functions f, "
                "h of the eigenvalues (the matrix function is Mathlib's continuous functional calculus `cfc` of the "
@@ -522,6 +526,7 @@ KRONECKER_SINGULAR_MAP = Claim(
 
 ADAM_STEP_BOUND = Claim(
     name="adam_step_bound",
+    bounds=Bounds.EXACT,
     used_by="calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0)",
     statement=("The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised "
                "EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 < b2 < 1, eps >= 0) "
@@ -870,6 +875,7 @@ ROTATED_RANK_ONE = Claim(
 
 ROTATED_DAMPING = Claim(
     name="rotated_damping",
+    conditional_on=("the step-1 reading holding at later steps (EMA statistics, stale bases)", "the spread reduction"),
     used_by=("calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' "
              "fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate)"),
     statement=("SOAP's first step as executed (`Rotated.execute` at t = 1: zero-initialised "

@@ -53,6 +53,7 @@ _MODEL = ("Model (`AdamPositions`): n input coordinates, K positions, R independ
 
 POSITIONS_STEIN = Claim(
     name="positions_stein",
+    conditional_on=("jointly Gaussian inputs",),
     used_by=("`positions_sign_action` and `positions_step_bound` (the coherent part of a step on a summed gradient); "
              "generalises `sign_stein_identity` from the pair (c X + R) to any jointly Gaussian pair"),
     statement=("Stein's identity for linear functionals of standard Gaussians. Z_1..Z_R independent N(0, 1), a, b ∈ ℝ^R "

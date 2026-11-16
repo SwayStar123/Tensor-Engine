@@ -50,11 +50,14 @@ import torch.nn.functional as F
 from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
+from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
-from ..exponents import Envelope
+from ..errors import LimitRefusal
+from ..exponents import is_envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
+from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..provenance import source
@@ -64,8 +67,8 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, Families, Origin, Saturated, Scalar, Series, Term, par_generic, par_merge, par_mul,
-                     smooth as series_smooth, sum_origin)
+from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged, par_generic,
+                     par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
@@ -83,9 +86,9 @@ def to_scalar(m, ratios: dict) -> Scalar:
     """A rule (Mono or Envelope) at width ratio r as c * r^e, other axes at their ratios. An envelope
     keeps the term that dominates as r -> infinity."""
     if isinstance(m, Undetermined):
-        raise ValueError(f"coefficient is undetermined: {m.reason}")
+        raise LimitRefusal(f"coefficient is undetermined: {m.reason}")
     at = AxisRatios({**ratios, "width": 1.0})
-    groups = m.groups if isinstance(m, Envelope) else ((m,),)
+    groups = m.groups if is_envelope(m) else ((m,),)
     e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)
     return Scalar(c, e)
 
@@ -96,7 +99,7 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     have an update rule in the limit (`Transform.limit_rule`)."""
     manifold = optimizer.manifold_for(param, geometry)
     if manifold is not None:
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"limit of {optimizer.name}: parameter {param.name!r} uses the unsupported "
             f"{manifold.description}")
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
@@ -116,7 +119,7 @@ def _takes(transform: Transform | None, setting: str) -> bool:
 def mark_init(value: Series, init: Series | None) -> Series:
     """``value`` with each order holding apart the part that is the same random variable as at init (a new series:
     an output's series may be shared, e.g. a detached parameter's)."""
-    out = Series(value.terms)
+    out = Series(value.terms, value.floor)
     if init is None:
         return out
     for e, t in value.terms.items():
@@ -129,7 +132,7 @@ def mark_init(value: Series, init: Series | None) -> Series:
 
 def with_init(init: Series, moves: Series) -> Series:
     """Combine initialization and unpruned updates before choosing the retained window."""
-    out = Series(moves.terms)
+    out = Series(moves.terms, merged(init.floor, moves.floor))
     for e, t0 in init.terms.items():
         tm = moves.terms.get(e)
         out.terms[e] = t0 if tm is None else _with_init_parts(t0, tm.parts(), sum_origin(t0.origin, tm.origin))
@@ -168,8 +171,8 @@ class Trace:
     fluctuations: dict = field(default_factory=dict)
     issues: list = field(default_factory=list)     # stated approximations the run rests on (`LimitModel.issue`)
     refusals: list = field(default_factory=list)   # what the limit could not determine (`Tape.refuse`)
-    refused: dict = field(default_factory=dict)    # ("value" / "grad", t, key) or ("update", t, param key): the refusals
-                                                   # it reads, where any (`Node.refused`)
+    refused: dict = field(default_factory=dict)    # ("value" / "grad" / "delta", t, key) or ("update", t, param key): the
+                                                   # refusals it reads, where any (`Node.refused`)
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     saturation: str = ""                           # why (`Saturated`)
@@ -237,6 +240,9 @@ class GrownMatrix:
         if self.gauss is not None:
             skew = Fraction(self.grow_out - self.grow_in, 2)
             hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
+            if x.floor is not None:
+                out.floor = x.floor.shifted(self.scale.exp + max(hat_shift, dot_shift),
+                                            self.gauss.unknown_parity(x.floor.parity, transpose))
             for e, t in x.terms.items():
                 parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
                 for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
@@ -246,7 +252,7 @@ class GrownMatrix:
                         out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
             applied = u.apply(x, transpose)
-            self.sampled |= not applied.prune().is_zero
+            self.sampled |= applied.prune().top is not None
             out = out + applied
         saturated = saturated or self.gauss is not None and self.gauss.side_fill(transpose, ("regression",)) >= 1
         self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
@@ -319,7 +325,9 @@ class LimitModel:
     `docs/findings_log.md`); untested, an update sum that parity cannot prove zero keeps its sampled mean;
     ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the mean-field network,
     every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
-    (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's)."""
+    (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
+    ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
+    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -327,10 +335,10 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False):
+                 test_updates: bool = False, buffers: dict | None = None):
         if any(p.ball is not None for p in graph.params.values()):
-            raise NotImplementedError("a parameter with a norm ball: the limit does not execute the forward-time "
-                                      "renormalisation")
+            raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
+                               "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
@@ -339,6 +347,8 @@ class LimitModel:
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
         self.base_depth = dict(base_depth or {})
         self.dtype, self.sample = dtype, sample
+        self.buffers = dict(buffers or {})
+        self._buffer_values: dict = {}
         self.gen = torch.Generator().manual_seed(seed)
         self.betas = betas
         self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
@@ -371,7 +381,7 @@ class LimitModel:
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
                                base_residuals=self._base_residuals, base_std={}, training=training,
-                               runtime_size=self._runtime_size, ratios=self.shape.ratios)
+                               runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
@@ -394,6 +404,7 @@ class LimitModel:
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
         self.moves: dict[str, Series] = {}      # unpruned: initialization may cancel the leading updates
         self.noise_refused: dict = {}           # the last `noise`'s refusals per tensor
+        self.update_refused: dict = {}          # the last `step`'s undetermined explicit updates' refusals
 
     # ----- setup ----------------------------------------------------------------------------
     def blocks_of(self, stream: str) -> int:
@@ -517,11 +528,13 @@ class LimitModel:
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
         self._runtime_shapes = {}
+        self.drawn = set()      # the keys a fresh draw (`Primitive.noise_channel`) reaches in this pass
+        self._buffer_values = {}
         for t in self.graph.tensors.values():
             if t.producer is not None:
                 continue
             if any(self.layout.grows(d) for d in t.dims):
-                raise NotImplementedError(f"input {t.name!r} has a width-growing dim")
+                raise LimitRefusal(f"input {t.name!r} has a width-growing dim")
             if t.name in given:
                 x = given[t.name]
             else:
@@ -570,6 +583,66 @@ class LimitModel:
         return self._runtime_shapes[name][axis]
 
     # ----- what a primitive's `limit` uses ---------------------------------------------------------------
+    def buffer(self, name: str, op: Op | None = None):
+        """Resolve a fixed array or a declared family at this program's ordered virtual coordinates."""
+        family = None if op is None else self.declared_family(op)
+        value = self.buffers.get(name) if family is None else family
+        if value is None:
+            raise LimitRefusal(f"buffer {name!r}: supply a fixed array or a declared width family")
+        if isinstance(value, BufferFamily):
+            if op is None:
+                raise ValueError(f"buffer {name!r}: its width family needs the consuming op")
+            self.issue(f"{name}: assumed joint buffer law: {value.law}")
+            value = value.sample(op, self.ctx)
+        return torch.as_tensor(value, dtype=self.dtype)
+
+    def context(self, op: Op):
+        if "buffer" not in op.attrs:
+            return self.ctx
+        resolved = self._buffer_values
+
+        def buffer(name):
+            key = (id(op), name)
+            if key not in resolved:
+                resolved[key] = self.buffer(name, op)
+            return resolved[key]
+        return dataclasses.replace(self.ctx, buffer=buffer)
+
+    def declared_family(self, op: Op) -> BufferFamily | None:
+        """The width family of ``op``'s buffer: the caller's, else the one its graph recorded."""
+        if "buffer" not in op.attrs:
+            return None
+        value = self.buffers.get(op.attrs["buffer"], op.attrs.get("buffer_family"))
+        return value if isinstance(value, BufferFamily) else None
+
+    def check_table(self, op: Op, table: torch.Tensor, axes: tuple, shape: tuple) -> None:
+        """``table`` against the ``shape`` of its input ``axes``. A fixed array may broadcast across growing
+        coordinates but cannot prescribe their width law; a declared family must hold one value per coordinate
+        of every growing axis it covers and match every other axis or be 1 there."""
+        if table.ndim > len(axes):
+            raise ValueError(f"{op.kind} {op.output.name}: table rank {table.ndim} exceeds input rank {len(axes)}")
+        family = self.declared_family(op)
+        if family is not None and table.ndim == 0:
+            raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} is a scalar, not one value "
+                             "per coordinate")
+        aligned = tuple(zip(axes[len(axes) - table.ndim:], shape[len(shape) - table.ndim:], table.shape))
+        def grows(axis):
+            return isinstance(axis, Dim) and self.layout.grows(axis)
+
+        mismatched = [(axis, extent, size) for axis, extent, size in aligned
+                      if size != extent and (size != 1 or grows(axis) and family is not None)]
+        if family is not None and mismatched:
+            raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} has shape "
+                             f"{tuple(table.shape)}, not the input's {tuple(shape[len(shape) - table.ndim:])}")
+        if family is None:
+            name = op.attrs.get("buffer", op.attrs.get("table", "frequencies"))
+            if any(grows(axis) and size != 1 for axis, _, size in aligned):
+                raise LimitRefusal(f"{op.kind} {op.output.name}: buffer/table {name!r} "
+                                   "along a growing axis needs a declared joint width family")
+            for axis, extent, size in mismatched:
+                raise ValueError(f"{op.kind} {op.output.name}: buffer/table {name!r} has size {size} on axis "
+                                 f"{axis}, not its extent {extent} or 1")
+
     @property
     def at_init(self) -> bool:
         """Whether this forward pass is at init (step 0), where fluctuations are recorded."""
@@ -585,11 +658,11 @@ class LimitModel:
         if parameter_map is None:
             return value
         if self.is_grown(value):
-            raise NotImplementedError(f"parameter map on grown parameter {op.param.name!r}")
+            raise LimitRefusal(f"parameter map on grown parameter {op.param.name!r}")
         axes = self._mapped_axes(op, value.axes)
         if self.layout._names(value.axes) - self.layout._names(axes):
-            raise NotImplementedError(f"parameter_map_coordinate_provenance: {op.param.name!r} drops growing storage "
-                                      "axes without a certificate distinguishing selection from summation")
+            raise LimitRefusal(f"parameter_map_coordinate_provenance: {op.param.name!r} drops growing storage "
+                               "axes without a certificate distinguishing selection from summation")
         fn = parameter_map.apply
         degree, odd = symmetry(fn, value.shape, self.dtype)
         return self.tape.smooth(fn, [value], [degree], axes, odd=odd,
@@ -602,7 +675,7 @@ class LimitModel:
         if not parameter_map.storage_shape:
             return stored
         if None in parameter_map.axes:
-            raise NotImplementedError(f"parameter map of {op.param.name!r} merges storage axes")
+            raise LimitRefusal(f"parameter map of {op.param.name!r} merges storage axes")
         return tuple(stored[axis] for axis in parameter_map.axes)
 
     def _param_key(self, op: Op, layer: int) -> str:
@@ -620,6 +693,7 @@ class LimitModel:
         if isinstance(tensor_or_dims, Tensor):
             layout = tensor_or_dims.physical_layout
             if layout is not None:
+                layout = expanded(layout)
                 canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
                              and layout[2:] == tensor_or_dims.dims)
                 if canonical:
@@ -648,37 +722,41 @@ class LimitModel:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
         self.validate_axes(x, op.inputs[0], op, name)
         if axes is None and op.inputs[0].physical_layout is not None and op.output.physical_layout is None:
-            raise ValueError(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
+            raise LimitRefusal(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
                   expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = (),
-                  data: tuple = ()) -> Node:
-        """The single checked path for fixed maps, including maps of internal tape nodes (``data``: `Tape.linear_map`)."""
+                  data: tuple = (), selection: Series | None = None) -> Node:
+        """The single checked path for fixed maps, including maps of internal tape nodes (``data``, ``selection``:
+        `Tape.linear_map`)."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, data=data)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, data=data, selection=selection)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
         fn(*inputs) without a parameter, fn(input, w) with one."""
         run = of(op).run
+        ctx = self.context(op)
         if op.param is None:
-            return lambda *xs: run(op, list(xs), None, self.ctx)
-        return lambda x, w: run(op, [x], w, self.ctx)
+            return lambda *xs: run(op, list(xs), None, ctx)
+        return lambda x, w: run(op, [x], w, ctx)
 
-    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None) -> Node:
+    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None,
+               all_orders: bool = False) -> Node:
         """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's."""
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
-        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial)
+        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
+                                all_orders=all_orders)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
         if not primitive.executed:
-            raise NotImplementedError(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
+            raise LimitRefusal(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
         xs = [values[self._key(t, layer, block)] for t in op.inputs]
         for tensor, node in zip(op.inputs, xs):
             if tensor.physical_layout is not None:
@@ -687,11 +765,11 @@ class LimitModel:
                                    and node.axes != ("B", "P", *tensor.dims)
                                    for tensor, node in zip(op.inputs, xs))
         if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
-            raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
-                             f"{op.output.name!r} is unverified")
+            raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
+                               f"{op.output.name!r} is unverified")
         if not primitive.limit_masked and any(x.mask is not None for x in xs):
-            raise NotImplementedError(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
-                                      "op's limit does not read the mask")
+            raise LimitRefusal(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
+                               "op's limit does not read the mask")
         try:
             out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
         except Saturated as e:
@@ -710,6 +788,8 @@ class LimitModel:
         elif self._on_init_batch():
             out.value = mark_init(out.value, self.init_values.get(key))
         values[key] = out
+        if primitive.noise_channel(op) is not None or any(self._key(t, layer, block) in self.drawn for t in op.inputs):
+            self.drawn.add(key)
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
         """An op linear in a tensor whose LLN limit is zero at init carries its fluctuation
@@ -765,7 +845,7 @@ class LimitModel:
                     for _, pb, _ in tb.parts():
                         _, shift, clt = self.layout.sum_of(par_mul(pa, pb), summed, ())     # kept moves no CLT
                         if clt and shift != independent:
-                            raise NotImplementedError(
+                            raise LimitRefusal(
                                 f"an init fluctuation coherent along some of the summed dims {sorted(map(str, summed))}:"
                                 " its RMS is not the independent-coordinates estimate")
                 e = ea + eb + independent
@@ -799,11 +879,10 @@ class LimitModel:
         node = Node(value, axes, out_shape, name)
         w.uses.append((node, x))
         node.set_noise(self._grown_noise(x, w.sampled, name))
-        x_lead = cols.leading()
 
         def vjp(g: Series):
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
-            w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
+            w.pairs.append((cols, g_cols) if transpose else (g_cols, cols))
             if w.gauss is not None:
                 w.applied |= node.grad_refused
             back = w.act(g_cols, not transpose)
@@ -832,10 +911,10 @@ class LimitModel:
             out[:, g] = c.T
             return out
 
-        value, x_leads, sampled = Series(), [], False
+        value, xs_cols, sampled = Series(), [], False
         for g, member in enumerate(w.members):
             cols = x.value.map(lambda c, g=g: columns(c, g))
-            x_leads.append(cols.leading())
+            xs_cols.append(cols)
             if member.gauss is not None:
                 member.applied |= x.refused
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
@@ -850,7 +929,7 @@ class LimitModel:
             back = Series()
             for g, member in enumerate(w.members):
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
-                member.pairs.append((g_cols, x_leads[g]))
+                member.pairs.append((g_cols, xs_cols[g]))
                 if member.gauss is not None:
                     member.applied |= node.grad_refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
@@ -865,7 +944,7 @@ class LimitModel:
                  loss_grads: dict[str, torch.Tensor] | None = None) -> None:
         """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
         its full logits series (`series.smooth`, ``all_orders``), so the logits' fluctuations reach the backward; a
-        window whose exact Taylor degree exceeds `series.DIRECTIONAL_JVP_DEGREE` raises NotImplementedError. Explicit
+        window whose exact Taylor degree exceeds `series.DIRECTIONAL_JVP_DEGREE` raises LimitRefusal. Explicit
         ``loss_grads`` (fixed cotangents per loss input, the same at every step) replace the cross-entropy seed;
         otherwise a loss input is the cross-entropy over its classes against ``targets`` (the first positions if it has
         fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary objective
@@ -902,7 +981,7 @@ class LimitModel:
                                               name=f"{t.name} loss gradient")))
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
-            raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
+            raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
         self.tape.backward(seeds)
 
     @staticmethod
@@ -917,7 +996,7 @@ class LimitModel:
                             weights: torch.Tensor | None, counts: set):
         """The cross-entropy gradient of loss input ``t`` as a function of its logits (see `backward`)."""
         if len(t.dims) != 1 or t.dims[0] not in node.axes:
-            raise NotImplementedError(f"cross-entropy over {t.name!r} requires one traced class axis")
+            raise LimitRefusal(f"cross-entropy over {t.name!r} requires one traced class axis")
         class_axis = node.axes.index(t.dims[0])
         classes = base.shape[class_axis]
         expected = base.movedim(class_axis, -1).shape[:-1]
@@ -971,7 +1050,7 @@ class LimitModel:
 
     def step(self, t: int) -> dict:
         """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change}."""
-        sizes = {}
+        sizes, self.update_refused = {}, {}
         for key, p in self.params.items():
             if self.hyper[key.rsplit("__", 1)[0]].transform is None:
                 if self.is_grown(p):
@@ -990,15 +1069,21 @@ class LimitModel:
         name = key.rsplit("__", 1)[0]
         h, st = self.hyper[name], self.state[key]
         g = node.cotangent() or Series()
-        node.refused |= node.grad_refused       # its value and state read its gradients from now on
+        # its value and state read its gradients from now on; an undetermined one's floor reaches the update (`explicit_step`)
+        node.refused |= node.grad_refused - {node.undetermined}
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
-        moves = Series(self.moves.get(key, Series()).terms)
+        moved = self.moves.get(key, Series())
+        moves = Series(moved.terms, merged(moved.floor, delta.floor))
         for e, term in delta.terms.items():
             moves.add_parts(e, term.parts(), term.origin)
         self.moves[key] = moves
         node.value = with_init(self.param_init[key], self.moves[key])
-        if not self.moves[key].is_zero:          # its gradient's sampled moments are not tracked
+        if delta.undetermined:
+            self.update_refused[key] = self.tape.refusal(f"{key} (update {t}): {UNDETERMINED}")
+        if node.value.undetermined:
+            node.refused |= self.tape.refusal(f"{key}: {UNDETERMINED}")
+        if self.moves[key].top is not None:          # its gradient's sampled moments are not tracked
             node.set_noise(lambda: Unknown(f"{key} (updated)"))
         if delta.is_zero:
             return None
@@ -1013,9 +1098,13 @@ class LimitModel:
         first = dict(self.forward(tokens, step=step, inputs=inputs))
         second = dict(self.forward(tokens, step=step, inputs=inputs))
         self.tape.clear()
-        self.noise_refused = {k: first[k].refused | second[k].refused for k in first
-                              if first[k].refused | second[k].refused}
-        return {k: (first[k].value - second[k].value).scale(2 ** -0.5) for k in first}
+        # a tensor no fresh draw reaches is the same random variable in both passes
+        noise = {k: (first[k].value - second[k].value).scale(2 ** -0.5) if k in self.drawn else Series() for k in first}
+        undetermined = {k: self.tape.refusal(f"{k[0]}@{k[1]} (noise): {UNDETERMINED}") for k in first
+                        if noise[k].undetermined}
+        self.noise_refused = {k: first[k].refused | second[k].refused | undetermined.get(k, frozenset()) for k in first
+                              if first[k].refused | second[k].refused or k in undetermined}
+        return noise
 
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None,
@@ -1032,6 +1121,10 @@ class LimitModel:
                 trace.saturated, trace.saturation, trace.saturation_refused = t, f"step {t}: {e}", e.refused
                 break
             trace.values.append({k: v.value for k, v in values.items()})
+            if t:
+                trace.refused.update({("delta", t, k): self.tape.refusal(f"{k[0]}@{k[1]} (change {t}): {UNDETERMINED}")
+                                      for k, v in values.items()
+                                      if k in trace.values[t - 1] and (v.value - trace.values[t - 1][k]).undetermined})
             trace.masks.append({k: v.mask for k, v in values.items() if v.mask is not None})
             trace.refused.update({("value", t, k): v.refused for k, v in values.items() if v.refused})
             if t == steps:
@@ -1040,7 +1133,8 @@ class LimitModel:
             trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
             trace.refused.update({("grad", t, k): v.grad_refused for k, v in values.items() if v.grad_refused})
             trace.updates.append(self.step(t + 1))
-            trace.refused.update({("update", t + 1, k): p.refused for k, p in self.params.items() if p.refused})
+            trace.refused.update({("update", t + 1, k): p.refused | self.update_refused.get(k, frozenset())
+                                  for k, p in self.params.items() if p.refused or k in self.update_refused})
             for v in values.values():
                 v.clear()
         self.tape.clear()

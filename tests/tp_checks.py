@@ -47,11 +47,11 @@ def assert_decided(rows) -> None:
     assert kinds & {"agree", "real", "onset"} and "refused" not in kinds, kinds
 
 
-def assert_matches(cmp, ratio, names=None, at_least=3, slack: float = 0.0, refusals=()):
+def assert_matches(cmp, ratio, names=None, at_least=3, slack: float = 0.0, floor: float = 1e-3, refusals=()):
     """No converged tensor differs from the limit by more than its sampling tolerance (+ ``slack``); enough tensors
     were compared."""
-    assert len(cmp.errors(ratio, names)) >= at_least, "too few converged tensors compared"
-    assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names)
+    assert len(cmp.errors(ratio, names, floor)) >= at_least, "too few converged tensors compared"
+    assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names, floor)
             if abs(err) > tol + slack] == []
     assert cmp.issues == []
     assert [i for i in cmp.refusals if not any(s in i for s in refusals)] == []
@@ -88,13 +88,40 @@ def series_at(series, r: float) -> torch.Tensor | None:
     return total
 
 
+def norm_on_tape(graph, base, value, shape, *, virtual=1, weight=None, resolution=None):
+    """Execute the norm primitive on supplied coordinate series, with the real tape and model helpers."""
+    from functools import partial
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    op = graph.ops[-1]
+    layout = Layout(graph, base, virtual)
+    model = SimpleNamespace(layout=layout, tape=Tape(layout, resolution=resolution), dtype=torch.float64,
+                            ctx=SimpleNamespace(dtype=torch.float64), eps_moments={}, held=set(), _symmetry={})
+    model.refuse = model.tape.refuse
+    model.act_axes = partial(LimitModel.act_axes, model)
+    model.smooth = partial(LimitModel.smooth, model)
+    axes = model.act_axes(op.output)
+    x = Node.leaf(value, axes, shape, "x")
+    gain = None if weight is None else Node(Series.of(weight), op.param.shape, tuple(weight.shape), "gain")
+    model.param = lambda op, layer: gain
+    out = of(op).limit(op, model, [x], 0, op.output.name)
+    return x, out, gain, model.tape
+
+
 def converged(series, r: float) -> bool:
+    """Every kept lower order, and the unknown part (`Series.floor`), is at most `CONVERGED` of the lead at ``r``; the
+    unknown part's coefficient is assumed of the lead's size (a convergence heuristic, not derived)."""
     if series.is_zero:
         return False
     lead = series.lead
     top = series.terms[lead].coef.double().pow(2).mean().sqrt().item()
-    return all(t.coef.double().pow(2).mean().sqrt().item() * float(r) ** float(e - lead) <= CONVERGED * top
-               for e, t in series.terms.items() if e != lead)
+    floor = [] if series.floor is None else [(series.floor.order, top)]
+    return all(rms * float(r) ** float(e - lead) <= CONVERGED * top
+               for e, rms in [(e, t.coef.double().pow(2).mean().sqrt().item()) for e, t in series.terms.items()
+                              if e != lead] + floor)
 
 
 def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[float, int]:

@@ -219,6 +219,51 @@ class _CoherentCtx(_Ctx):
         self.assumptions = rules.Assumptions(init_coherent=coherent)
 
 
+@pytest.mark.parametrize("n", [2, 4, 7])
+def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
+    """For scalar input 1, x_i = w_i sum(w) is even, but the reused contraction has RMS Theta(n**(3/2))."""
+    from collections import Counter
+    from itertools import product
+    from math import prod
+
+    from tensor_engine import claim_readers, provenance
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.primitives import of
+    from tools import formalization_map as fm
+
+    graph = Graph()
+    one, width = graph.dim("one", base_size=1), graph.dim("width", base_size=n, width=1)
+    w = graph.linear(graph.input("constant", one, encoding="dense"), width, "W")
+    total = graph.feature_reduce(w, width, (), "total", "sum", (-1,), False)
+    copied = graph.expand(total, (width,), "copied", new=(0,))
+    x = graph.mul(w, copied, "x")
+    y = graph.linear(x, one, "reread", shared=w.producer.param.name, parameter_transpose=True)
+    graph.loss(y)
+    for tensor in (w, total, copied, x, y):
+        assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
+    reading = next(c for c in provenance.init_coherence(graph) if c.op == y.name)
+    assert not reading.coherent
+    with claims_used() as used:
+        rules.forward(y.producer, [X], rules.ParamScales(ONE, None), _CoherentCtx(()))
+    assert LINEAR_INIT_FORWARD in used and LINEAR_INIT_COHERENT not in used
+
+    # Independent Gaussian coordinates: expand the polynomials and integrate each monomial exactly.
+    def moment(indices):
+        return prod({2: 1, 4: 3, 6: 15}.get(power, 0) for power in Counter(indices).values())
+
+    input_ms = sum(moment((0, 0, a, b)) for a, b in product(range(n), repeat=2))
+    output_ms = sum(moment((a, b, c, c, d, d)) for a, b, c, d in product(range(n), repeat=4))
+    assert input_ms == n + 2
+    assert output_ms == n * (n + 2) * (n + 4)
+    independent_ms = n * input_ms
+    assert output_ms == (n + 4) * independent_ms
+    assert {RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT} <= set(of(y.producer).stated(y.producer))
+    assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= set(fm.conditions(LINEAR_INIT_FORWARD))
+    assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear",
+                             claim_readers.readers()[LINEAR_INIT_FORWARD.name], total=frozenset()) == fm.CONDITIONAL
+
+
 # needs rule integration
 def test_coherent_init_claim_drives_the_rule(monkeypatch):
     op = next(op for op in _linear_ops() if read_fans(op)[0] != Mono())

@@ -13,7 +13,7 @@ from . import lineage, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
                           with_held)
 from .calculus import ManifoldPer, RowBlocks
-from .exponents import ONE, Envelope, Mono
+from .exponents import ONE, Envelope, Mono, is_mono
 from .graph import Graph, Op, Tensor
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
@@ -157,8 +157,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             why = _accepted(steps, name, {reader: transform.entry(g, fan_in, rows) - transform.entry(largest, fan_in,
                                                                                                     fan_out)
                                           for reader, (g, rows) in by_reader.items()})
-        elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED) and not all(isinstance(g, Mono)
-                                                                                    for g in gradients):
+        elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED) and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray or read by a share that needs plain exponents"
         elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED):
             g_fused = damped_at = _axiswise(max, *gradients)
@@ -293,7 +292,7 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
 
 def _axiswise(pick, *monos: Mono) -> Mono:
     """``pick`` (min or max) of ``monos`` axis by axis: the scale the per-axis solves read."""
-    if not all(isinstance(m, Mono) for m in monos):
+    if not all(is_mono(m) for m in monos):
         raise TypeError(f"axis-wise {pick.__name__} of envelopes {monos}: compare them before (`row_block_steps`)")
     return Mono.from_dict({axis: pick(m.get(axis) for m in monos) for axis in set().union(*(m.axes for m in monos))})
 
@@ -336,7 +335,7 @@ def _spanned(transform, g_fused, r, blocks: dict[str, tuple[Mono | Envelope, Mon
     if g_fused is None or not top or len({blocks[reader] for reader in top}) > 1:
         return "no one slice is the largest in G^T G along every axis"
     fan_in, (g_top, rows) = r.geometry.read_fan_in, blocks[top[0]]
-    if not isinstance(g_top, Mono):     # its ratios subtract its exponent from the others' envelopes
+    if not is_mono(g_top):              # its ratios subtract its exponent from the others' envelopes
         return f"the largest's gradient {g_top} is an envelope (not derived)"
     fused, lead = transform.entry(g_fused, fan_in, r.param.fan_out), transform.entry(g_top, fan_in, rows)
     bounds = "; ".join(f"{reader} moves by its rule times {lead + g - g_top - fused} to "

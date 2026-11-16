@@ -40,7 +40,7 @@ from .assumptions import CHECKS, NORM_EPS_DOMINANCE, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .onset import gradient_tracked, onset
 from .param_geometry import ParamGeometry
@@ -538,7 +538,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     def size_of(axis):
         if isinstance(axis, str) and axis == "batch":
             return batch
-        if isinstance(axis, Mono) and axis == graph.seq:
+        if is_mono(axis) and axis == graph.seq:
             return seq
         if isinstance(axis, Dim):
             return axis.base_size

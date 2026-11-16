@@ -101,9 +101,12 @@ def git_commit():
         return None
 
 
+NO_EDITS = hashlib.sha256(b"").hexdigest()    # `git_edits` of a checkout without uncommitted edits
+
+
 def git_edits():
-    """A hash of the checkout's uncommitted edits to tracked files (`git diff HEAD`; the empty diff's hash where there
-    are none), None where git cannot tell."""
+    """A hash of the checkout's uncommitted edits to tracked files (`git diff HEAD`; NO_EDITS where there are none),
+    None where git cannot tell."""
     try:
         return hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD", "--binary"])).hexdigest()
     except (OSError, subprocess.CalledProcessError):

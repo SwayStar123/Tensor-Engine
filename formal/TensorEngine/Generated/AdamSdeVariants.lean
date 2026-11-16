@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- At gradients g_j = f + s ξ_j and eps = e s (s > 0, constant β1, β2, β3 ∈ [0, 1), α ≥ 0), the executed AdEMAMix step at t + 1 ≤ K, Adam(β1, β2) + α (1 − β3^(t+1)) Adam(β3, β2) (the uncorrected slow EMA over the shared v̂), equals Σ_k a_tk (f/s + ξ_{k+1}) / (√(Σ_k c_tk (f/s + ξ_{k+1})²) + e) with a = the bias-corrected β1 row plus α (1 − β3) β3^(t−k), c the β2 row: a, c ≥ 0, Σ_k a_tk = 1 + α (1 − β3^(t+1)), Σ_k c_tk = 1, and for β2 > 0 c_tk = 0 ⇒ a_tk = 0.
     Used by: AdEMAMix.centring_claims and response_claims, read by sde.schedule; ties the AdamSde claims to AdEMAMix's executed step (no warmup), whose Python execution tests/test_adam_sde_variants.py checks against Ops.adamUpdate's (Elementwise) at betas (β1, β2) and (β3, β2).
-    Read by (generated): filter_transforms.AdEMAMix.centring_claims. -/
+    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.centring_claims. -/
 def adam_sde_mixture_tie_identity : Prop :=
   ∀ (K : ℕ) (b1 b2 b3 α f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 ≤ b3 → b3 < 1 →
     0 ≤ α → 0 < s →
@@ -25,7 +25,7 @@ def adam_sde_mixture_tie_identity : Prop :=
 
 /-- For iid N(0, 1) innovations, a ≥ 0, c ≥ 0 with Σ c = 1 and e > 0, J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + e)] satisfies Σ_k a_k / (√(1 + 2 c_k) + e) ≤ J ≤ A / e, |J − A/(1 + e)| ≤ A √6 ρ / (e (1 + e)) (A = Σ a, ρ = √(Σ c²)), and J ≤ √(2/π) Σ_k a_k / √c_k when c_k = 0 ⇒ a_k = 0.
     Used by: AdEMAMix.response_claims, read by sde.schedule; adam_sde_susceptibility_bounds for numerator rows of any sum A = Σ a (AdEMAMix: 1 + α (1 − β3^t)).
-    Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
+    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scaled_susceptibility_bounds_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
@@ -38,7 +38,7 @@ def adam_sde_scaled_susceptibility_bounds_identity : Prop :=
 
 /-- For iid N(0, 1) innovations, c ≥ 0 with Σ c = 1, c_k = 0 ⇒ a_k = 0, A = Σ a > 0 and e > 0: |E u(r) − J r| ≤ (A + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (u is A times the unit-sum step of a/A, whose Λ is Λ/A).
     Used by: AdEMAMix.response_claims, read by sde.schedule; adam_sde_linear_response for numerator rows of any positive sum A (steps 1, 2 of adam_sde_mixture_linear_response).
-    Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
+    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scaled_linear_response_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
@@ -51,7 +51,7 @@ def adam_sde_scaled_linear_response_identity : Prop :=
 
 /-- For K rows over n innovations with sums A_t = Σ_k a_tk: Σ_k W_k = Σ_t A_t (W_k = Σ_t a_tk), so (Σ_t A_t)² ≤ n Σ_k W_k² by Cauchy–Schwarz, and K² ≤ n Σ_k W_k² when every A_t ≥ 1.
     Used by: AdEMAMix.response_claims, read by sde.schedule; Var M_K ≥ K for rows summing to at least 1 (AdEMAMix), and (Σ_t A_t)² / n for any row sums A_t (the general form: AdamW's decay weights would be a case, read by no transform).
-    Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
+    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scaled_var_m_lower_identity : Prop :=
   ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ),
     ∑ k, ∑ t, a t k = ∑ t, ∑ k, a t k ∧ (∑ t, ∑ k, a t k) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2 ∧
@@ -59,7 +59,7 @@ def adam_sde_scaled_var_m_lower_identity : Prop :=
 
 /-- For AdEMAMix's rows at any step t + 1 (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, iid N(0, 1) innovations): |E u(r) − J r| ≤ (1 + α) L r² for every r, with L = max((1 + 2√(2 K_V))/e², 3/e, (1 + 2√(2/β_min))/e²), K_V = 3 exp(1/β_min)/β_min². For t + 1 ≥ 3 this is adam_sde_ema_linear_response's E[1/V] ≤ K_V (the β2 row only) in adam_sde_linear_response_uniform for the unit-sum row a/A, times A = 1 + α (1 − β3^(t+1)) ≤ 1 + α; at steps 1, 2 adam_sde_scaled_linear_response with Λ ≤ (1 + α) √(2/β2) (Minkowski over the fast and slow rows; their β2 weights are ≥ β2/2). No window: the β1² < β2 and β3² < β2 of Λ_t (adam_sde_ema_lambda) are not needed.
     Used by: AdEMAMix.response_claims, read by sde.schedule; the e-dependent remainder of AdEMAMix's response, uniform in t, K, β1 and β3 and linear in 1 + α (β2 ≥ β_min > 0): the β2 row alone sets the denominator; adam_sde_mixture_efree is the e-free form.
-    Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
+    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_mixture_linear_response_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 b3 α bmin e : ℝ) (t : Fin K),
@@ -77,7 +77,7 @@ def adam_sde_mixture_linear_response_identity : Prop :=
 
 /-- For AdEMAMix's rows (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, iid N(0, 1) innovations) and K₁ = 3 exp(1/β_min)/β_min², K₃ = (7 exp(1/β_min)/β_min⁶)³/15 as in adam_sde_ema_linear_response_efree: J ≤ (1 + α) √(3K₁) at every step t + 1 ≥ 3 and |E u(r) − J r| ≤ (1 + α) (K₁ + 2√(2K₃)) r² for |r| ≤ 1 at every step t + 1 ≥ 7, with no power of e. The row a/A, A = 1 + α (1 − β3^(t+1)) ≤ 1 + α, has unit sum and the denominator is Adam's own β2 row, so adam_sde_linear_response_efree applies with adam_sde_ema_neg_moment at p = 1, 3; J and the remainder scale with A. Steps 1–6 and |r| > 1 keep the 1/e² remainder of adam_sde_mixture_linear_response.
     Used by: AdEMAMix.response_claims, read by sde.schedule; the e-free J and r² remainder of AdEMAMix's response (adam_sde_mixture_linear_response keeps the 1/e² factor), linear in 1 + α.
-    Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
+    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_mixture_efree_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),
@@ -98,7 +98,7 @@ def adam_sde_mixture_efree_identity : Prop :=
 
 /-- For AdEMAMix's rows (constants as in adam_sde_mixture_efree) and every window of K steps at r = 0: S_K ∈ L² and √Var S_K ≤ (1 + α) ((3K₂)^{1/4} √(6K) + 8/β_min^{3/2}), K₂ = (5 exp(1/β_min)/β_min⁴)²/3, (1 + α) times adam_sde_ema_integrated_covariance_efree's bound, so Var S_K = O(K) at every e. adam_sde_integrated_covariance_efree (no unit-sum hypothesis on a) with t₀ = 4 and adam_sde_ema_neg_moment at p = 2 for the β2 rows; its Σ_k W_k² term is ≤ (1 + α)² 6K and its early-step term ≤ (1 + α) 8/β_min^{3/2}, both by Minkowski over the fast and slow rows (the row weight β_t = α (1 − β3^(t+1)) ≤ α) from the fast rows' column sums and early sums.
     Used by: AdEMAMix.response_claims, read by sde.schedule; the e-free diffusion upper bound of AdEMAMix's integrated covariance at r = 0 (adam_sde_integrated_covariance keeps the 1/e² factor), linear in 1 + α.
-    Read by (generated): filter_transforms.AdEMAMix.response_claims. -/
+    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_mixture_covariance_efree_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),

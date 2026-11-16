@@ -11,7 +11,8 @@ assumption it verifies, and through which bridge. Derived mechanically:
 A declaration's lines count for the best bridge among the roots that reach it, in this order:
 
 1. ``rule``: a claim read by the engine's derivation code (`rules`, the primitives, the calculus transforms, `sde`,
-   `solve`, `constants`, ...): claims -> rule, single-source.
+   `solve`, `constants`, ...): claims -> rule, single-source. Read means computed from (`claim_readers`): an exponent,
+   coefficient, constant or evaluation of the claim, or a decision on its facts; naming it is not reading it.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `newton_schulz`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
@@ -24,21 +25,48 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
    `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
    the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
-6. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
+6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
+   Lean's verdict on a root's statement) while its reading is exact; one whose ``terms_kind`` declares that side
+   ("bound", "lower": the rules read it as that bound) keeps its bridge.
+7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
+   undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
+   witness.
+8. ``undeclared``: would take an engine bridge, but declares no ``bounds`` and its Lean statements do not show it
+   total (below).
+9. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
-7. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
-   numeric test).
-8. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
-   rule model.
-9. ``research``: a claim nothing reads or cites.
-10. ``unreached``: declarations no root uses.
+10. ``serves demoted``: a claim whose proof, via use, serves only demoted (one-sided, conditional, undeclared) roots.
+11. ``unresolved``: a claim engine code reads into a store the static reader loses (`claim_readers.unresolved`):
+    neither credited nor a mention.
+12. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
+13. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (prose, at best a numeric test).
+14. ``extra``: an area's extra theorems that no claim uses and whose statements are not about the rule model.
+15. ``research``: a claim nothing reads or cites.
+16. ``unreached``: declarations no root uses.
+
+A claim without declared ``bounds`` is ``undeclared``, outside the engine bridges, unless Lean finds it *total*
+(`not_total`, from the dump's `hypothesis` / `conclusion` lines): no theorem of the claim assumes anything of its
+inputs, and each concludes only equations, equivalences or derivatives (`EXACT_HEADS`). Total means no input is
+restricted, not that the conclusion pins the engine's reading (Lean's junk values, `x / 0`, make some equations hold
+by default). A hypothesis is a `Prop` binder, a binder bundling a
+proof (`Subtype`, a project structure with a `Prop` field, a library type outside the proof-free `domainTypes`, a class
+on a term), or an index binder (`i : Fin n`, `i : ι`) the conclusions never use (it only assumes an index exists). An equation of predicates or sets, or an equivalence
+with a side that is not itself total, is no exact conclusion. The one allowed hypothesis is, in the scaling theorem, a
+closed lower bound (`0 < N`) on the scale (the first binder of its first telescope) when the conclusions use it only
+as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is read as
+exact. An exact claim, declared or total, qualifies only when every attainment premise linked through
+``consequence``, ``regime`` or ``identity_under`` is discharged.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
 use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
 such a root, or decomposes, through the theorems of its own area it applies (seen through its area's definitions,
-such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`).
+such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`). A claim taking an engine
+bridge any of these ways is ``undeclared``, ``conditional`` or ``one-sided`` instead when it is so (`_demoted`); Lean
+files such roots, and every model root whose conclusion is one-sided, under those groups, never the rule model's. Demotion is per root:
+a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
-Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
+Run: ``python -m tools.formalization_map --write`` (runs Lean twice: the statement lines, which decide the total
+claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
 certificate proofs) is reported in its own column, never in the headline's hand-written volume.
 """
@@ -65,13 +93,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
+from tensor_engine.claims.core import TERMS_BOUNDS, History
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
-ORDER = ("rule", "executor", "rule model", "ops", "certificate", "TP", "cited", "extra", "research", "unreached")
+ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "conditional", "undeclared", "TP",
+         "serves demoted", "unresolved", "named", "cited", "extra", "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
     ("tools.solver_certificates",
@@ -83,7 +113,15 @@ MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run 
 MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
+CONDITIONAL, ONE_SIDED, UNDECLARED, SERVES_DEMOTED = "conditional", "one-sided", "undeclared", "serves demoted"
+UNRESOLVED = "unresolved"
+UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "TensorEngine.Rules.UpperSum",
+                    "TensorEngine.Rules.Actions.OpBound", "TensorEngine.Rules.Trained.OpBound",
+                    "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
+                    "TensorEngine.Rules.TrainedDeep.SubBound")      # one-sided scale predicates (Lean's verdict)
+LOWER_PREDICATES = ("TensorEngine.Rules.Lower",)
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
+DEMOTED = (ONE_SIDED, CONDITIONAL, UNDECLARED)   # would verify the engine, but is demoted (`_demoted`)
 EXECUTOR_MODULES = ("torch_optim", "torch_model", "torch_ops", "torch_bridge",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
@@ -100,8 +138,14 @@ BRIDGE_TEXT = {
     "rule model": "Lean rule model (and theorems whose statements are about it) + differential test against `rules.py`",
     "ops": "executable ops + differential test against `torch_ops.py`",
     "certificate": "generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound)",
+    "one-sided": "would verify the engine, but concludes only an upper or lower bound",
+    "conditional": "would verify the engine, but rests on hypotheses training breaks or a degenerate witness",
+    "undeclared": "would verify the engine, but has no declared bounds",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
-    "cited": "cited in `used_by` only (no code reads it; at best a numeric test)",
+    "serves demoted": "its proof serves only demoted engine roots (one-sided, conditional or undeclared)",
+    "unresolved": "engine code reads it into a store the static reader loses: no credit, not a mention",
+    "named": "engine code names it, computes nothing from it",
+    "cited": "cited in `used_by` only (at best a numeric test)",
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
     "research": "none (research)",
     "unreached": "none (no root uses it)",
@@ -121,6 +165,9 @@ INTENTIONAL_RULE_GAPS = {
     "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
     "Wrapper": "the forwarding base: it computes no exponent of its own",
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
+    "AdEMAMix": ("forwards its inner Adam step's exponents; the slow EMA's share is stated "
+                 "(`ADEMAMIX_SLOW_BOUND`); its SDE response claims are named for the duration rule, which computes "
+                 "nothing from them"),
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
                 "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
@@ -409,7 +456,7 @@ ASSUMPTION_DISPOSITIONS = {
                                "alpha = 1/2 weight decay"),
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
-    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law",
+    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands, and dense data as sign-symmetric (an odd map of it keeps mean zero); a property of the data law",
     "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
@@ -574,6 +621,8 @@ ASSUMPTION_DISPOSITIONS = {
                            "addendum), on p25's vanishing ray with N - k >= 2; #177's reviews found graphs keeping "
                            "the cutoff after one step (sigmoid with fixed values, shared softmax denominator, "
                            "bias after raw scores with an auxiliary loss on them, raw scores with that loss)"),
+    "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8 (unverified) and its "
+                            "hypotheses where never-selected rows stay at init; stated beside boundary avoidance"),
     "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
                                 "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
@@ -627,6 +676,15 @@ ASSUMPTION_DISPOSITIONS = {
                                           "through what they share"),
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
+    "random forward independence": "conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products",
+    "multiplier scale bounds": ("conditional modelling assumption — positive lower and finite upper bounds on "
+                                 "squared multipliers at their declared scale, uniform over entries and sizes; "
+                                 "a multiplier's RMS alone gives no attained product scale"),
+    "contraction forward product law": ("conditional modelling assumption — contraction rows have independent "
+                                        "sources given their common input; derived where the operands' own weights "
+                                        "are random draws independent of their inputs and of the other operand"),
+    "contraction forward moments": ("conditional modelling assumption — conditional isotropy, trace, integrability "
+                                    "and uniform positive two-sided moment bounds are unproved from marginal RMS"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "undrawn init read as a draw": ("conditional modelling approximation — a constant or kept init is read with the "
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
@@ -771,7 +829,7 @@ ASSUMPTION_DISPOSITIONS = {
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
-    "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) are proved for a centred symmetric input law; a biased or skewed pre-activation is outside them",
+    "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
     "uniform ids": "conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
 }
@@ -784,6 +842,13 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
+    "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
+    "SinkhornSensitivity": "the copy rule only checks the claim's fact; the claim is an upper bound (one-sided)",
+    "ResidualLimit": "residual-stack limit research; the theorems that used its lemmas conclude upper bounds",
+    "RatesGeneral": "`min_width` only names the window claim (it writes the formula out); the rest is research",
+    "AdamSde": "the duration rule names the response claims (`response_claims`) but computes nothing from them",
+    "AdamSdeLimit": "the duration rule names the limit claims but computes nothing from them",
+    "AdamSdeVariants": "the duration rule names AdEMAMix's response claims but computes nothing from them",
     "FilterKernels": "finite-level facts for sde.BETA_CLOCK_KEPT / FILTERED_RMS (P47); cited by assumptions, not read by a rule",
     "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
     "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
@@ -869,32 +934,55 @@ def _top(label: str) -> str:
     return label.split(".")[0]
 
 
-def claim_category(claim, area: str, readers: tuple[str, ...]) -> str:
+def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[str, ...] = (), *,
+                   total: frozenset[str]) -> str:
+    """Who computes from the claim (``readers``) or only names it (``mentions``); an engine bridge of a conditional
+    claim is `CONDITIONAL`, and undeclared bounds earn engine credit only for a claim Lean finds ``total``
+    (`total_claims`)."""
     tops = {_top(r) for r in readers}
     executor = tops & set(EXECUTOR_MODULES)
     validation = tops & set(VALIDATION_MODULES)
     if tops - executor - validation:
-        return "rule"
+        return _demoted(claim, "rule", total)
     if executor:
-        return "executor"
+        return _demoted(claim, "executor", total)
     if validation:
         return "TP"
+    if claim_readers.unresolved().get(claim.name):
+        return UNRESOLVED
+    if mentions:
+        return "named"
     if _cites_live_code(claim.used_by):
         return "cited"
     return "research"
 
 
-def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None) \
-        -> tuple[str, bool]:
+def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
+    if bridge not in ENGINE:
+        return bridge
+    if claim.bounds is None and claim.name not in total:
+        return UNDECLARED
+    if conditions(claim):
+        return CONDITIONAL
+    if claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds:
+        return ONE_SIDED            # read as exact (its terms_kind declares no side), proved on one side only
+    return bridge
+
+
+def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
+                 mentions: tuple[str, ...] = (), *, total: frozenset[str]) -> tuple[str, bool]:
     """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
     statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
-    better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation."""
-    category = claim_category(claim, area, readers)
+    better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation.
+    An undeclared, conditional or one-sided claim never takes an engine bridge (`_demoted`)."""
+    category = claim_category(claim, area, readers, mentions, total=total)
     if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
                                                                  for t in claim.theorems()):
-        category = MODEL_BRIDGE
+        category = _demoted(claim, MODEL_BRIDGE, total)
     used = None if uses is None else use_category(claim, area, category, uses)
-    return (used, True) if used else (category, False)
+    if used is None or _demoted(claim, used, total) == category:
+        return category, False
+    return _demoted(claim, used, total), True
 
 
 def _cites_live_code(used_by: str) -> bool:
@@ -956,13 +1044,15 @@ def certificate_modules() -> set[str]:
             for generator, _ in CERTIFICATE_BRIDGES for name in _certified_names(generator)}
 
 
-def roots() -> list[tuple[str, str, str]]:
-    """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
-    readers = claim_readers.readers()
+def roots(total: frozenset[str]) -> list[tuple[str, str, str]]:
+    """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules.
+    ``total``: the claims Lean finds total (`total_claims`)."""
+    readers, mentions = claim_readers.readers(), claim_readers.mentions()
     out = []
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
-            category = claim_category(claim, area, readers.get(claim.name, ()))
+            category = claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()),
+                                      total=total)
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
@@ -970,7 +1060,20 @@ def roots() -> list[tuple[str, str, str]]:
     return out
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
+def demoted_roots(total: frozenset[str]) -> dict[str, str]:
+    """Theorem -> its disposition outside the engine bridges, including undeclared bounds."""
+    return {f"TensorEngine.{t}": _demoted(c, MODEL_BRIDGE, total) for c in CLAIMS.values()
+            if _demoted(c, MODEL_BRIDGE, total) != MODEL_BRIDGE for t in c.theorems()}
+
+
+def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
+    """The claims some theorem of which Lean finds one-sided (`one-sided-root`) but that do not declare it."""
+    return [c.name for c in CLAIMS.values() if not c.one_sided
+            and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
+
+
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
+    """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
         raise SystemExit("lake not found: the map needs the built formal/ tree")
@@ -978,6 +1081,8 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
     others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
+             "demote": "" if total is None else "".join(f"{root} {group}\n"
+                                                         for root, group in demoted_roots(total).items()),
              "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
              + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
     paths = {}
@@ -989,7 +1094,10 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
             paths[key] = f.name
         env = dict(os.environ, TE_ROOTS=paths["roots"], TE_OUT=str(out), TE_AREAS=paths["areas"],
                    TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
-                   TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
+                   TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"), TE_DEMOTE=paths["demote"],
+                   TE_UPPER=" ".join(UPPER_PREDICATES), TE_LOWER=" ".join(LOWER_PREDICATES),
+                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS),
+                   **({"TE_STATEMENTS_ONLY": "1"} if total is None else {}))
         proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
                               capture_output=True, text=True, encoding="utf-8")
     finally:
@@ -999,7 +1107,11 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
         raise SystemExit(proc.stdout[-4000:] + proc.stderr[-4000:])
 
 
-ROOT_LINES = ("model-root ", "requested-root ", "theorem ", "apply ")
+ROOT_LINES = ("model-root ", "one-sided-root ", "requested-root ", "theorem ", "apply ", "hypothesis ", "conclusion ")
+EXACT_HEADS = ("Eq", "Iff", "HasDerivAt")       # conclusions that pin their subject (a derivative is unique)
+HYPOTHESIS_TEXT = {"input": "a hypothesis on an input",
+                   "bundle": "a binder carrying or assuming a proof (a restricting type, a class on a term, an unused index)",
+                   "base": "a lower bound on a variable outside the scaling reading"}
 
 
 def read_deps(path: Path) -> list[tuple[str, int, int, list[str]]]:
@@ -1018,10 +1130,55 @@ def read_model_roots(path: Path) -> set[str]:
             if line.startswith("model-root ")}
 
 
+def read_one_sided_roots(path: Path) -> set[str]:
+    """The theorem roots whose conclusion Lean finds one-sided (the dump's `one-sided-root <name>` lines)."""
+    return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("one-sided-root ")}
+
+
 def read_requested_roots(path: Path) -> set[str]:
     """The explicitly requested declaration roots confirmed present by the dumper."""
     return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
             if line.startswith("requested-root ")}
+
+
+def read_statements(path: Path) -> dict[str, tuple[list[tuple[str, str]], list[str]]]:
+    """Requested root -> (its hypotheses as (kind, text), its conclusions' heads): the dump's `hypothesis` and
+    `conclusion` lines."""
+    out = {root: ([], []) for root in read_requested_roots(path)}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("hypothesis "):
+            _, root, kind, text = line.split(" ", 3)
+            out[root][0].append((kind, text))
+        elif line.startswith("conclusion "):
+            _, root, head = line.split()
+            out[root][1].append(head)
+    return out
+
+
+def not_total(claim, statements) -> tuple[str, str] | None:
+    """Why Lean's statements do not show the claim exact on every input, as (reason, the hypothesis or conclusion
+    head), or None when they do: the first of its theorems that assumes something of an input (every hypothesis, but
+    a `base` one of the scaling reading, which is stated of the scale) or concludes something other than
+    `EXACT_HEADS`. A theorem the dump lacks, or lists without a conclusion, is a stale dump."""
+    for theorem in claim.theorems():
+        if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
+            raise ValueError(f"{theorem}: not in the dump (a stale dump)")
+        hypotheses, conclusions = shape
+        if not conclusions:
+            raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
+        for kind, text in hypotheses:
+            if kind != "base" or theorem != claim.scaling_theorem:
+                return HYPOTHESIS_TEXT[kind], text
+        for head in conclusions:
+            if head not in EXACT_HEADS:
+                return "a conclusion that is no equation, equivalence or derivative", head
+    return None
+
+
+def total_claims(statements) -> frozenset[str]:
+    """The claims without declared ``bounds`` that Lean's statements show exact on every input (`not_total`)."""
+    return frozenset(c.name for c in CLAIMS.values() if c.bounds is None and not_total(c, statements) is None)
 
 
 class Uses(NamedTuple):
@@ -1050,9 +1207,10 @@ def use_category(claim, area: str, category: str, uses: Uses, generated=None) ->
     what it uses) counts for the best of them. Any other counts for the worst credit of the theorems of the claim's
     area its proof applies, looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several
     layers, or in a definition: the dump sees through the area's definitions to the theorems their values apply);
-    one applying none counts for nothing, so every piece of the proof must be used. Shared infrastructure
-    (exponent algebra, op bridges) lies outside the area and carries no credit. Only generated modules take the
-    certificate bridge (`line_categories`)."""
+    one applying none counts for nothing, so every piece of the proof must be used. Only when both give nothing does
+    a theorem used by demoted roots count for `SERVES_DEMOTED`. Shared infrastructure (exponent algebra, op bridges)
+    lies outside the area and carries no credit. Only generated modules take the certificate bridge
+    (`line_categories`)."""
     generated = is_generated if generated is None else generated
     rank = ORDER.index
     memo: dict[str, str | None] = {}
@@ -1060,13 +1218,18 @@ def use_category(claim, area: str, category: str, uses: Uses, generated=None) ->
     def credit(name: str) -> str | None:
         if name not in memo:
             module, _, groups = uses.theorems[name]
-            better = [g for g in _bridged(groups, module, generated) if g in ENGINE and rank(g) < rank(category)]
+            bridged = _bridged(groups, module, generated)
+            better = [g for g in bridged if g in ENGINE and rank(g) < rank(category)]
+            applied = [] if better else [credit(t) for t in uses.applies.get(name, ())
+                                         if uses.areas.get(uses.theorems[t][0]) == area]
             if better:
                 memo[name] = min(better, key=rank)
+            elif applied and None not in applied:
+                memo[name] = max(applied, key=rank)
+            elif any(g in DEMOTED for g in bridged) and rank(SERVES_DEMOTED) < rank(category):
+                memo[name] = SERVES_DEMOTED
             else:
-                applied = [credit(t) for t in uses.applies.get(name, ())
-                           if uses.areas.get(uses.theorems[t][0]) == area]
-                memo[name] = None if not applied or None in applied else max(applied, key=rank)
+                memo[name] = None
         return memo[name]
 
     theorems = [f"TensorEngine.{t}" for t in claim.theorems()]
@@ -1155,15 +1318,21 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
 # ------------------------------------------------------------------------------------------------ report
 
 def report(deps_file: Path | None = None) -> str:
-    root_list = roots()
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(root_list, deps_file)
+        run_lean(roots(frozenset()), deps_file, None)
+        found = total_claims(read_statements(deps_file))
+        run_lean(roots(found), deps_file, found)
+    statements = read_statements(deps_file)
+    by_statement = total_claims(statements)
+    root_list = roots(by_statement)
     deps = read_deps(deps_file)
     model_roots = read_model_roots(deps_file)
+    if mismatched := sidedness_mismatches(read_one_sided_roots(deps_file)):
+        raise SystemExit(f"Lean finds these claims' conclusions one-sided; declare `bounds`: {mismatched}")
     lines = line_categories(deps)
     areas = file_areas()
-    readers = claim_readers.readers()
+    readers, mentions = claim_readers.readers(), claim_readers.mentions()
 
     table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     generated: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -1180,25 +1349,28 @@ def report(deps_file: Path | None = None) -> str:
     single_source = sum(v[c] for v in table.values() for c in ("rule", "executor"))
     rule_model = sum(v["rule model"] for v in table.values())
     engine = sum(v[c] for v in table.values() for c in ENGINE)
+    demoted = {c: sum(v[c] for v in table.values()) for c in (ONE_SIDED, CONDITIONAL, UNDECLARED)}
     with_tp = engine + sum(v["TP"] for v in table.values())
     generated_total = sum(sum(v.values()) for v in generated.values())
     generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
     uses = read_uses(deps_file, areas)
-    credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses)
+    credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses, mentions.get(c.name, ()),
+                                    total=by_statement)
                for area, module in AREAS.items() for c in module.CLAIMS}
 
     def bridge(area, c):
         return credits[c.name][0]
 
-    def read(area, c):          # read by the engine itself, not credited via a use
-        return claim_category(c, area, readers.get(c.name, ())) in ("rule", "executor")
+    def read(area, c):          # computed from by the engine itself (conditional or not), not credited via a use
+        return bool({_top(r) for r in readers.get(c.name, ())} - set(VALIDATION_MODULES))
 
     read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS if read(area, c)]
+    credited = [c for c in read_claims if credits[c.name][0] in ("rule", "executor")]
     out = ["**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
-           f"- **single-source (claims the engine reads): {100 * single_source / total:.0f}%** "
-           f"({single_source} of {total} lines); **claim-count share: {100 * len(read_claims) / len(claims):.0f}%** "
-           f"({len(read_claims)} of {len(claims)} claims).",
+           f"- **single-source (claims the engine computes from, credited): {100 * single_source / total:.0f}%** "
+           f"({single_source} of {total} lines); **claims: {len(credited)} credited of the {len(read_claims)} the "
+           f"engine computes from** ({len(claims)} in all).",
            f"- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a "
            f"differential test (sampled, not proved): "
            f"{100 * rule_model / total:.0f}%** ({rule_model} of {total} lines).",
@@ -1206,7 +1378,9 @@ def report(deps_file: Path | None = None) -> str:
            f"roots, not a fraction of engine behavior proved. The five engine-related bridges total "
            f"{100 * engine / total:.0f}%; {100 * with_tp / total:.0f}% including TP. Generated Lean is not counted "
            f"in those hand-written shares: {generated_total} lines, of which {generated_certificates} are "
-           f"verified by a certificate bridge.", ""]
+           f"verified by a certificate bridge.",
+           *(f"- **{c} (demoted from the engine bridges): {100 * n / total:.0f}%** ({n} of {total} lines; "
+             f"{sum(credits[x.name][0] == c for x in claims)} claims)." for c, n in demoted.items()), ""]
 
     out += ["### Volume by bridge", "", "| bridge | lines | share | what ties it to the engine |", "|---|---:|---:|---|"]
     for c in ORDER:
@@ -1216,10 +1390,12 @@ def report(deps_file: Path | None = None) -> str:
 
     out += ["### Per area", "",
             "Lines are the lines hand-written declarations span (their doc comments included; file headers, section comments and imports excluded); a line counts for the best "
-            "bridge of the roots that use it. Claims: read by the engine (rule or executor) / total. Readers: the "
-            "engine modules whose code names one of the area's claims.", "",
-            "| area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |",
-            "|---|---:|---:|---|---:|---|---:|"]
+            "bridge of the roots that use it. One-sided, conditional, undeclared: the lines only such roots reach. Claims: "
+            "computed from by the engine (demoted included) / total. Readers: the engine modules whose code computes "
+            "from one of the area's claims.", "",
+            "| area | lines | verifies engine | one-sided | conditional | undeclared | main bridge | claims read | readers | "
+            "generated lines (bridged) |",
+            "|---|---:|---:|---:|---:|---:|---|---:|---|---:|"]
     for area in sorted(table, key=lambda a: -sum(table[a].values())):
         counts = table[area]
         n = sum(counts.values())
@@ -1232,7 +1408,9 @@ def report(deps_file: Path | None = None) -> str:
             reader_text = ", ".join(tops) if tops else "-"
         else:
             claims_read, reader_text = "-", "-"
-        out.append(f"| {area} | {n} | {100 * eng / n:.0f}% | {main} | {claims_read} | {reader_text} | "
+        out.append(f"| {area} | {n} | {100 * eng / n:.0f}% | {100 * counts[ONE_SIDED] / n:.0f}% | "
+                   f"{100 * counts[CONDITIONAL] / n:.0f}% | {100 * counts[UNDECLARED] / n:.0f}% | {main} | "
+                   f"{claims_read} | {reader_text} | "
                    f"{sum(generated[area].values())} ({generated[area]['certificate']}) |")
     out.append("")
 
@@ -1241,7 +1419,8 @@ def report(deps_file: Path | None = None) -> str:
             "category (who reads it, or its statement) is worse, but every theorem of the claim is used by roots of "
             "that bridge (other than itself), or decomposes, through the theorems of its area its proof applies "
             "(through its area's definitions too), into theorems that are; so it verifies part of those roots' engine "
-            "computation. `cited` and `research` claims are proved but nothing in the engine executes them.", ""]
+            "computation. Nothing in the engine computes from `named`, `cited` and `research` claims; `one-sided`, "
+            "`conditional` and `undeclared` ones are demoted from an engine bridge.", ""]
     by_cat: dict[str, list[str]] = defaultdict(list)
     for area, module in AREAS.items():
         for c in module.CLAIMS:
@@ -1252,9 +1431,33 @@ def report(deps_file: Path | None = None) -> str:
             via = sum(n.endswith("*(via use)*") for n in by_cat[c])
             out.append(f"- **{c}** ({len(by_cat[c])}{f', {via} via use' if via else ''}): " + ", ".join(by_cat[c]))
     out.append("")
+    out += totality_section(statements, by_statement, credits)
     out += model_statement_section(root_list, model_roots)
     out += flags(bridge)
     return "\n".join(out) + "\n"
+
+
+def totality_section(statements, total: frozenset[str], credits) -> list[str]:
+    """The claims without declared ``bounds``: those Lean finds total, and why each `undeclared` one is not."""
+    area_of = {c.name: area for area, module in AREAS.items() for c in module.CLAIMS}
+    out = ["### Claims without declared bounds", "",
+           "Such a claim is read as exact, so it can take an engine bridge, only when Lean finds it total: no theorem "
+           "of the claim restricts an input (a `Prop` or proof-bundling binder, a restricting library type, a class "
+           "on a term, an unused index binder) and each concludes only " + ", ".join(f"`{h}`" for h in EXACT_HEADS)
+           + ", not an equation of predicates or an equivalence with a non-total side. Total means no restricted "
+           "input, not that the conclusion pins the engine's reading (junk values such as `x / 0` make some equations "
+           "hold by default). In the scaling theorem a closed lower bound "
+           "(`0 < N`) on the scale, its first binder, is allowed when the conclusions use it only as the base of real "
+           "powers. Read from the statement, through `∧` and the project definitions at its head; what that does not "
+           "decide (an `∃`, a `let`, an opaque predicate) leaves the claim `undeclared`.", "",
+           f"- **total** ({len(total)}): " + ", ".join(f"`{area_of[n]}.{n}`" for n in area_of if n in total)]
+    reasons: dict[str, list[str]] = defaultdict(list)
+    for name, area in area_of.items():
+        if credits[name][0] == UNDECLARED:
+            reason, detail = not_total(CLAIMS[name], statements)
+            reasons[reason].append(f"`{area}.{name}` (`{detail if len(detail) <= 60 else detail[:59] + '…'}`)")
+    out += [f"- **`undeclared` for {reason}** ({len(found)}): " + ", ".join(found) for reason, found in reasons.items()]
+    return out + [""]
 
 
 def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
@@ -1332,9 +1535,9 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
 
 
 class _StatedCalls(ast.NodeVisitor):
-    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases), and the labels of the
-    calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or class constant
-    it is assigned to."""
+    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases), and the labels
+    of the calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or class
+    constant it is assigned to."""
 
     def __init__(self, label: str, constants: dict[str, str]):
         self.scope, self.constants, self.in_function = [label], constants, False
@@ -1366,7 +1569,7 @@ class _StatedCalls(ast.NodeVisitor):
 
     visit_AnnAssign = visit_Assign
 
-    def _links(self, node) -> tuple[str, ...]:
+    def _links(self, node, key: str) -> tuple[str, ...]:
         """A literal claim tuple, or one the call computes, read from `COMPUTED_LINKS` at its site."""
         try:
             return tuple(ast.literal_eval(node))
@@ -1380,9 +1583,10 @@ class _StatedCalls(ast.NodeVisitor):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
             keywords = {k.arg: k.value for k in node.keywords}
             name = node.args[0] if node.args else keywords["name"]
-            links = [self._links(keywords[k]) if k in keywords else () for k in ("consequence", "special_cases")]
             names = _literal_names(name, self.constants)
             if names:
+                links = (self._links(keywords[k], k) if k in keywords else ()
+                         for k in ("consequence", "special_cases"))
                 self.calls.append((names, ".".join(self.scope), *links))
             else:
                 self.computed.append(".".join(self.scope))
@@ -1394,8 +1598,7 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants and class
     ``assumes`` holding one (`held_stateds`). And the sites of the calls whose name is computed."""
     package = ROOT / "tensor_engine"
-    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": []})
-    computed = []
+    computed, calls = [], []
     for path in sorted(package.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         constants = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
@@ -1404,17 +1607,60 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
         visitor = _StatedCalls(".".join(path.relative_to(package).with_suffix("").parts), constants)
         visitor.visit(tree)
         computed += visitor.computed
-        for names, site, consequence, special in visitor.calls:
-            for name in names:
-                sites[name]["sites"].append(site)
-                sites[name]["consequence"] += consequence
-                sites[name]["special_cases"] += special
+        calls += visitor.calls
+    sites = _sites(calls)
     for name, holders in held_stateds().items():
-        sites[name]["sites"] += holders
+        sites.setdefault(name, {"sites": [], "consequence": [], "special_cases": []})["sites"] += holders
     for info in sites.values():
-        for key in info:
+        info["sites"] = list(dict.fromkeys(info["sites"]))
+    return sites, computed
+
+
+def _sites(calls) -> dict[str, dict]:
+    """Stated name -> its sites, consequence and special cases."""
+    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": []})
+    for names, site, consequence, special in calls:
+        for name in names:
+            sites[name]["sites"].append(site)
+            sites[name]["consequence"] += consequence
+            sites[name]["special_cases"] += special
+    for info in sites.values():
+        for key in ("consequence", "special_cases"):
             info[key] = list(dict.fromkeys(info[key]))
-    return dict(sites), computed
+    return dict(sites)
+
+
+def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, ...]]:
+    """Claim -> the `Stated`s it rests on: those naming it in ``consequence``, and its own ``regime`` /
+    ``identity_under``. None is discharged: a `Stated`'s evidence (`Stated.rung`) is at best claims it references,
+    whose setting is not checked to cover the use; a check is empirical and an irreducible input a user's fact.
+    Per claim, not per read: a premise some use states makes the claim conditional, even where other uses decide it
+    (`Decided` DERIVED, recorded on the derivation, e.g. vanishing Z-dot on a weight independent of its input)."""
+    out: dict[str, list[str]] = {claim.name: [] for claim in claims}
+    for name, info in sites.items():
+        for claim in info["consequence"]:
+            out[claim].append(name)
+    for claim in claims:
+        out[claim.name] += [s.name for s in (claim.regime, claim.identity_under) if s is not None]
+    return {name: tuple(dict.fromkeys(found)) for name, found in out.items()}
+
+
+@cache
+def stated_conditions() -> dict[str, tuple[str, ...]]:
+    """`_stated_conditions` of the engine's Stateds (`stated_sites`) and claims."""
+    return _stated_conditions(stated_sites()[0], CLAIMS.values())
+
+
+def conditions(claim) -> tuple[str, ...]:
+    """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
+    draw-independent witness history, and `stated_conditions`."""
+    degenerate = (f"a {claim.witness.value} witness history",) if claim.witness in (
+        History.ZERO, History.DRAW_INDEPENDENT) else ()
+    return tuple(dict.fromkeys(claim.conditional_on + degenerate + stated_conditions().get(claim.name, ())))
+
+
+def claim_conditions() -> dict[str, tuple[str, ...]]:
+    return {name: conditions(claim) for name, claim in CLAIMS.items()}
 
 
 DECIDERS = ("Decided", "decide")     # the calls that record a decided obligation
@@ -1487,8 +1733,8 @@ def decided_only() -> frozenset[str]:
 
 
 def rule_gaps() -> dict[str, str]:
-    """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no
-    claim."""
+    """Primitive kind or transform name -> its label, for every primitive / transform none of whose functions or rule
+    language computes from a claim (a claim it only lists in ``claims`` does not count)."""
     from tensor_engine import calculus
     from tensor_engine.primitives import PRIMITIVES
     labels = {label for found in claim_readers.readers().values() for label in found}
@@ -1503,13 +1749,24 @@ def rule_gaps() -> dict[str, str]:
     for kind, primitive in sorted(PRIMITIVES.items()):
         cls = type(primitive)
         prefix = cls.__module__.removeprefix("tensor_engine.")
-        if not reads(prefix, cls, True) and not getattr(cls, "claims", ()):
+        if not reads(prefix, cls, True):
             out[kind] = f"primitive `{kind}` ({prefix})"
     for cls in calculus._TRANSFORMS:
         prefix = cls.__module__.removeprefix("tensor_engine.")
         if not reads(prefix, cls, False):
             out[cls.__name__] = f"transform `{cls.__name__}` ({prefix})"
     return out
+
+
+def uncredited_area_reason(area: str, categories: list[str]) -> str:
+    """An audited research disposition, or the explicit fail-closed reason for demoted engine bridges."""
+    if area in RESEARCH_AREA_REASONS:
+        return RESEARCH_AREA_REASONS[area]
+    demoted = [c for c in (*DEMOTED, SERVES_DEMOTED, UNRESOLVED) if c in categories]
+    if not demoted:
+        raise ValueError(f"{area}: no audited reason for an area with no engine bridge")
+    return "engine bridges demoted: " + "; ".join(f"{c}: {BRIDGE_TEXT[c]}" for c in demoted) + \
+        "; remaining claims have no engine bridge"
 
 
 def flags(bridge) -> list[str]:
@@ -1562,7 +1819,7 @@ def flags(bridge) -> list[str]:
         cats = [bridge(area, c) for c in module.CLAIMS]
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
-            out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {RESEARCH_AREA_REASONS[area]}")
+            out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {uncredited_area_reason(area, cats)}")
     out.append("")
     return out
 
@@ -1577,6 +1834,8 @@ def main():
         print(text)
         return
     doc = DOC.read_text(encoding="utf-8")
+    doc = re.sub(r"^The generated figures below are current as of .+\.$",
+                 "The generated figures below come from the source used to run the generator.", doc, flags=re.M)
     head, rest = doc.split(BEGIN, 1)
     _, tail = rest.split(END, 1)
     DOC.write_text(head + BEGIN + "\n\n" + text + "\n" + END + tail, encoding="utf-8", newline="\n")
