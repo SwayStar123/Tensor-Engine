@@ -140,3 +140,17 @@ def test_the_quintic_claims_hold_for_the_executed_coefficients_in_exact_arithmet
     assert all(products(1 / Fraction(h))[1] < 0 for h in (2, 4, 1 / QUINTIC_DECREASING_AT ** 2))
     k0 = 3 * -b / a * sum(a ** (2 * j) for j in range(NEWTON_SCHULZ_STEPS))
     assert k0 < 90000 and 301 ** 4 - 90000 * 302 ** 2 == 181201
+
+
+@pytest.mark.parametrize("beta, table", [(0.95, (32.90445, 8.11555, 3.85402)), (0.5, (1.71429, 1.01302, 1.00037))])
+def test_the_engine_s_nesterov_lag_sums_give_the_hermite_multipliers(beta, table):
+    """`nesterov_hermite_multiplier` against `Momentum.NESTEROV.filter`'s own taps: lag sums sum_j h_j h_(j+l) = v r_1
+    beta^(l-1), and A_q = 1 + 2 sum_l r_l^q for q = 1, 3, 5."""
+    from tensor_engine.calculus import Momentum
+    filter_ = Momentum.NESTEROV.filter(beta)
+    taps = np.array([filter_(k) for k in range(6000)])
+    v = filter_.power_sum(2)
+    r = np.array([(taps[:-lag] * taps[lag:]).sum() / v for lag in range(1, 400)])
+    assert r[1:] / r[:-1] == pytest.approx(beta, rel=1e-9)
+    for q, expected in zip((1, 3, 5), table):
+        assert 1 + 2 * (r ** q).sum() == pytest.approx(expected, abs=5e-6)
