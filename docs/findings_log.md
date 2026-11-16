@@ -149,6 +149,10 @@ counts, or a count not derived. Gradients through a pool's logits are centred pe
 T / r blocks is noise, P_eff^-1/2 above the coherent reading (biases +0.5 to +0.7, logit weights +0.3).
 Open: the logit weights' +1/2 is approached from below at the case's sizes (undeclared); pooled-KV attention's W_z
 reads -1, measures -0.21 (as on master).
+Traced inputs' layouts now name each position axis by its recorded extent (`frontend.input_layout`; dense and
+embedded ids, BTF as TBF), and `counts.layout_lead` drops the example axis wherever it sits: a BTF input read the
+graph's default seq = 1 against its downstream layouts' seq. Open: an `arange` position-index input keeps the
+default count (its sum with the token stream is not derived, `USE_POSITIONS`).
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 

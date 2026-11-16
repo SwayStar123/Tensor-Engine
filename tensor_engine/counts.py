@@ -176,15 +176,15 @@ def scale_grows(scale: tuple[Mono, ...] | None) -> bool:
 
 def layout_lead(t) -> tuple | None:
     """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
-    producer's input's): remove one leading example axis and each feature dim
+    producer's input's): remove its example axis (leading, or wherever its layout places it, TBF) and each feature dim
     (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
     None where it does not place every feature dim. Batch leaves inside position arithmetic remain counts."""
     layout = layout_of(t)
     if layout is None:
         return None
     lead = list(layout)
-    if lead and lead[0] == "batch":
-        del lead[0]
+    if "batch" in lead:
+        lead.remove("batch")
     for dim in t.dims:
         if dim not in lead:
             return None

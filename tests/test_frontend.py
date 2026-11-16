@@ -3068,6 +3068,50 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
         _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
 
 
+@pytest.mark.parametrize("layout", ["BTF", "TBF"])
+def test_an_input_layout_reads_its_positions_at_their_recorded_extent(layout):
+    """A dense input's layout names its position axis by its recorded extent (`Graph.position_extents`), in the
+    executor's layout too: its position count, and a per-position loss's, grow as seq (not the graph's default seq)."""
+    from tensor_engine.counts import Positions, position_counts
+
+    class PerPosition(nn.Module):
+        def __init__(self, seq):
+            super().__init__()
+            self.seq, self.up = seq, nn.Linear(4, 3, bias=False)
+
+        def forward(self, x):
+            return self.up(x).sum(-1)
+
+    def example(m):
+        x = torch.randn(2, m.seq, 4)
+        return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
+    traced = trace(PerPosition, example, None, {"x": layout}, axes={"seq": (8, 16)})
+    x = traced.graph.tensors["x"]
+    assert x.layout[layout.index("T")] == ("input", "x", layout.index("T"))
+    counts = position_counts(traced.graph)
+    assert counts["x"] == counts[traced.graph.loss_inputs[0].name] == Positions(None, Mono.of(seq=1))
+
+
+def test_an_embedded_input_reads_its_positions_at_their_recorded_extent():
+    """An embedding's ids input names its position axis by its recorded extent, so its lookup and the loss agree."""
+    from tensor_engine.counts import Positions, position_counts
+
+    class Embedded(nn.Module):
+        def __init__(self, seq):
+            super().__init__()
+            self.seq, self.emb, self.out = seq, nn.Embedding(32, 4), nn.Linear(4, 3)
+
+        def forward(self, idx):
+            return self.out(self.emb(idx)).sum(-1)
+
+    traced = trace(Embedded, lambda m: (torch.randint(0, 32, (2, m.seq)),), None, {"idx": "BT"},
+                   axes={"seq": (8, 16)})
+    counts = position_counts(traced.graph)
+    assert traced.graph.tensors["emb_ids"].layout[1] == ("input", "emb_ids", 1)
+    assert counts["emb_ids"] == counts["emb.weight"] == counts[traced.graph.loss_inputs[0].name] \
+        == Positions(None, Mono.of(seq=1))
+
+
 @pytest.mark.parametrize(("dim", "size"), [(1, Mono.of()), (2, Mono.of(position=1))])
 def test_l2_materializes_a_position_axis_among_several(dim, size):
     """An inserted size-1 axis and the real position axis are both position axes: each is reduced where it is stored."""
