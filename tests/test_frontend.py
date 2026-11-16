@@ -3092,24 +3092,30 @@ def test_an_input_layout_reads_its_positions_at_their_recorded_extent(layout):
     assert counts["x"] == counts[traced.graph.loss_inputs[0].name] == Positions(None, Mono.of(seq=1))
 
 
-def test_an_embedded_input_reads_its_positions_at_their_recorded_extent():
-    """An embedding's ids input names its position axis by its recorded extent, so its lookup and the loss agree."""
+def test_embedded_inputs_read_their_positions_at_their_recorded_extent():
+    """Token, segment and arange position ids name their position axes by their recorded extent, one entry for one
+    extent: the token and segment lookups' sum keeps their layout, and every use's count is the loss's."""
     from tensor_engine.counts import Positions, position_counts
+    from tensor_engine.solve import mean_shares
 
     class Embedded(nn.Module):
         def __init__(self, seq):
             super().__init__()
-            self.seq, self.emb, self.out = seq, nn.Embedding(32, 4), nn.Linear(4, 3)
+            self.seq, self.tok, self.seg, self.pos = seq, nn.Embedding(32, 4), nn.Embedding(2, 4), nn.Embedding(64, 4)
+            self.out = nn.Linear(4, 3)
 
-        def forward(self, idx):
-            return self.out(self.emb(idx)).sum(-1)
+        def forward(self, idx, segment):
+            return self.out(self.tok(idx) + self.seg(segment) + self.pos(torch.arange(idx.shape[1]))).sum(-1)
 
-    traced = trace(Embedded, lambda m: (torch.randint(0, 32, (2, m.seq)),), None, {"idx": "BT"},
-                   axes={"seq": (8, 16)})
-    counts = position_counts(traced.graph)
-    assert traced.graph.tensors["emb_ids"].layout[1] == ("input", "emb_ids", 1)
-    assert counts["emb_ids"] == counts["emb.weight"] == counts[traced.graph.loss_inputs[0].name] \
-        == Positions(None, Mono.of(seq=1))
+    traced = trace(Embedded, lambda m: (torch.randint(0, 32, (2, m.seq)), torch.randint(0, 2, (2, m.seq))), None,
+                   {"idx": "BT", "segment": "BT"}, axes={"seq": (8, 16)})
+    g = traced.graph
+    assert g.tensors["tok_ids"].layout[1] == g.tensors["seg_ids"].layout[1] == g.tensors["pos_ids"].layout[0]
+    assert g.tensors["add"].layout == ("batch", g.tensors["tok_ids"].layout[1], *g.tensors["add"].dims)
+    counts = position_counts(g)
+    assert {counts[name] for name in ("tok_ids", "seg_ids", "pos_ids", g.loss_inputs[0].name)} == {
+        Positions(None, Mono.of(seq=1))}
+    assert set(mean_shares(g).values()) == {Mono()}
 
 
 @pytest.mark.parametrize(("dim", "size"), [(1, Mono.of()), (2, Mono.of(position=1))])

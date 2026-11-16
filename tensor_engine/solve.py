@@ -94,7 +94,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         swept, sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .grades import rescaled
-from .counts import POSITION_FREE, CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
+from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -3367,16 +3367,17 @@ def mean_shares(graph: Graph) -> dict[str, Mono | None]:
     input is its own mean over its positions (its O(1) seed, `_backward`), so the step's gradient is the mean over the
     use's positions (`rules.param_activation`) times this, e.g. r before an r-fold pool. None (`USE_POSITIONS`) where
     not derived: a count not derived; losses it reaches at different counts (the share then differs by path); a
-    pairwise use (N_q N_k entries, not its queries' count); a position-free use where a position-free tensor is
-    broadcast over positions (its per-use gradient is then per broadcast position). Once per derivation
+    pairwise use (N_q N_k entries, not its queries' count); a use at a count some op broadcasts over another (its
+    per-use gradient is then per broadcast position). Once per derivation
     (`rule_memo.once`)."""
     return rule_memo.once(("mean shares", graph), graph, lambda: _mean_shares(graph))
 
 
 def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
     counts = position_counts(graph)
-    broadcasts = any(POSITION_FREE in ins and set(ins) - {POSITION_FREE}
-                     for op in graph.ops if (ins := [counts[x.name] for x in op.inputs]))
+    # counts some op broadcasts over another (its output's differs): a use there is per broadcast position
+    broadcast = {c for op in graph.ops if len(ins := {counts[x.name] for x in op.inputs}) > 1
+                 for c in ins if c != counts[op.output.name]}
     upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
     shares = {}
     for op in graph.ops:
@@ -3385,7 +3386,7 @@ def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
         losses = {absolute(counts[t.name]) for t in graph.loss_inputs if op.output in upstream[t]}
         use = counts[op.output.name]
         known = (len(losses) == 1 and None not in losses and use is not None
-                 and not pairwise_contractions(op.output) and not (broadcasts and use == POSITION_FREE))
+                 and not pairwise_contractions(op.output) and use not in broadcast)
         loss, use = (losses.pop(), absolute(use)) if known else (None, None)
         shares[op.output.name] = use.scale - loss.scale if known and use.source == loss.source else None
     return shares
