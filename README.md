@@ -536,6 +536,8 @@ python -m pytest                                                                
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
+python tools/affected_tests.py                     # task PRs: prints the commands for the files the diff can affect
+python tools/affected_tests.py build --upload      # merge trains, on master: the map it selects from (~1.5 h)
 # refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
@@ -559,7 +561,13 @@ configuration and skip under `reduced`. `--changed-since REF` (`tools/test_selec
 import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
 substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
-modules together, and conftest reaches the corpus builder).
+modules together, and conftest reaches the corpus builder). `tools/affected_tests.py` selects from what each test file
+did when run: `build` runs every file's fast tier in its own process under `tools/test_trace.py` (the code objects run,
+the paths read, probed or listed, the modules looked up, anything it cannot see) and keeps the map per master commit,
+shared through the R2 store; a task PR runs the files whose recorded dependencies its diff touches (an edit selects
+the files that ran a code object whose own source changed), plus its touched test files in full. Configuration,
+requirements, goldens, generated files, a changed environment or a stale map select the full fast tier; the module
+docstring lists the rules.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts instead. A clean project build takes hours; the module cache on a

@@ -1,77 +1,52 @@
 """The affected-test selection (`tools/affected_tests.py`) and the recorder behind its map (`tools/test_trace.py`)."""
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from tools.affected_tests import STARTER, assemble, changed_scopes, full_reason, merged, module_names, select
+from tools import affected_tests
+from tools.affected_tests import assemble, changed_scopes, full_reason, machine, module_names, plan, save, scoped_change, select
 
 TRACE = Path(__file__).resolve().parents[1] / "tools" / "test_trace.py"
 
 
-def make_map(tests: dict) -> dict:
-    """A map from {file: [(context, {kind: [entries]}, seconds)]}, the entries interned."""
+def make_map(tests: dict, commit: str = "c", environment: dict | None = None) -> dict:
+    """A map from {file: (seconds, {kind: [entries]})}, the entries interned."""
     strings: list[str] = []
-    return {"strings": strings,
-            "tests": {f: [[c, {k: [_intern(strings, e) for e in v] for k, v in kinds.items()}, s] for c, kinds, s in contexts]
-                      for f, contexts in tests.items()}}
-
-
-def _intern(strings: list, entry: str) -> int:
-    if entry not in strings:
-        strings.append(entry)
-    return strings.index(entry)
-
-
-def test_modified_py_selects_the_suffix_from_its_first_hit():
-    data = make_map({"tests/test_a.py": [("", {"code": ["m.py::f"]}, 1.0), ("tests/test_a.py::z", {}, 1.0),
-                                         ("tests/test_a.py::a", {"code": ["n.py::f"]}, 2.0),
-                                         ("tests/test_a.py::b", {"open": ["m.py"]}, 4.0),
-                                         ("tests/test_a.py::c", {}, 8.0)]})
-    assert select(data, {"n.py": "M"}, {}, set()) == (["tests/test_a.py::a", "tests/test_a.py::b", "tests/test_a.py::c"], 14.0, 16.0)
-    assert select(data, {"m.py": "M"}, {}, set()) == (["tests/test_a.py"], 16.0, 16.0)
-    data["tests"]["tests/test_a.py"][0][1] = {}
-    assert select(data, {"m.py": "M"}, {}, set()) == (["tests/test_a.py::b", "tests/test_a.py::c"], 12.0, 16.0)
-
-
-def test_hit_in_the_first_node_selects_the_whole_file():
-    data = make_map({"tests/test_a.py": [("", {}, 1.0), ("tests/test_a.py::a", {"open": ["d.txt"]}, 2.0),
-                                         ("tests/test_a.py::b", {}, 4.0)]})
-    assert select(data, {"d.txt": "M"}, {}, set()) == (["tests/test_a.py"], 6.0, 7.0)
-
-
-def test_unaffected_file_is_not_selected():
-    data = make_map({"tests/test_a.py": [("", {"code": ["m.py"]}, 1.0), ("tests/test_a.py::a", {}, 2.0)]})
-    assert select(data, {"other.py": "M"}, {}, set()) == ([], 0.0, 3.0)
+    for _, kinds in tests.values():
+        strings += [e for v in kinds.values() for e in v if e not in strings]
+    return {"version": 3, "commit": commit, "seconds": 0, "strings": strings,
+            "environment": environment or {**machine(), "distributions": {}},
+            "tests": {f: {"seconds": s, "records": {k: [strings.index(e) for e in v] for k, v in kinds.items()}}
+                      for f, (s, kinds) in tests.items()}}
 
 
 UNIVERSE = [("code", "pkg/foo.py::f"), ("code", "pkg/__init__.py::<module>")] \
     + [(kind, entry) for kind in ("open", "probe") for entry in ("pkg/foo.py", "pkg/__init__.py", "d.txt")] \
     + [("list", entry) for entry in ("pkg", ".", "other")] \
     + [("import", entry) for entry in ("pkg.foo", "foo", "pkg", "bar")]
-ADDED = {("probe", "pkg/foo.py"), ("list", "pkg"), ("list", "."), ("import", "pkg.foo"), ("import", "foo")}
+FOO = {("code", "pkg/foo.py::f"), ("open", "pkg/foo.py"), ("probe", "pkg/foo.py"), ("list", "pkg"), ("list", "."),
+       ("import", "pkg.foo"), ("import", "foo")}
 
 
 @pytest.mark.parametrize("path, status, hit", [
     ("pkg/foo.py", "M", {("code", "pkg/foo.py::f"), ("open", "pkg/foo.py")}),
     ("d.txt", "M", {("open", "d.txt")}),
-    ("pkg/foo.py", "A", ADDED),
-    ("pkg/__init__.py", "A", {("probe", "pkg/__init__.py"), ("list", "pkg"), ("list", "."), ("import", "pkg")}),
-    ("d.txt", "A", {("probe", "d.txt"), ("list", ".")}),
-    ("pkg/foo.py", "D", ADDED | {("code", "pkg/foo.py::f"), ("open", "pkg/foo.py")}),
+    ("pkg/foo.py", "A", FOO),
+    ("pkg/__init__.py", "A", {("code", "pkg/__init__.py::<module>"), ("open", "pkg/__init__.py"),
+                              ("probe", "pkg/__init__.py"), ("list", "pkg"), ("list", "."), ("import", "pkg")}),
+    ("d.txt", "A", {("open", "d.txt"), ("probe", "d.txt"), ("list", ".")}),
+    ("pkg/foo.py", "D", FOO),
 ])
 def test_records_a_change_hits(path, status, hit):
     """One file per record, so the selected files name exactly the records the change hits."""
-    data = make_map({f"tests/test_{i}.py": [("", {}, 1.0), (f"{i}::a", {}, 1.0), (f"{i}::b", {kind: [entry]}, 1.0),
-                                            (f"{i}::c", {}, 1.0)]
-                     for i, (kind, entry) in enumerate(UNIVERSE)})
-    selected = select(data, {path: status}, {}, set())[0]
-    assert {UNIVERSE[int(n.split("::")[0])] for n in selected} == hit
-    assert len(selected) == 2 * len(hit)
+    data = make_map({f"tests/test_{i}.py": (1.0, {kind: [entry]}) for i, (kind, entry) in enumerate(UNIVERSE)})
+    selected, chosen, total = select(data, {path: status}, {}, set())
+    assert {UNIVERSE[int(n[len("tests/test_"):-len(".py")])] for n in selected} == hit
+    assert (len(selected), chosen, total) == (len(hit), float(len(hit)), float(len(UNIVERSE)))
 
 
 def test_module_names():
@@ -79,63 +54,55 @@ def test_module_names():
     assert module_names("pkg/__init__.py") == {"pkg"}
 
 
-def test_opaque_context_is_selected_by_any_change():
-    data = make_map({"tests/test_a.py": [("", {}, 1.0), ("tests/test_a.py::a", {"opaque": ["runs true"]}, 2.0),
-                                         ("tests/test_a.py::b", {}, 4.0)],
-                     "tests/test_b.py": [("", {"opaque": ["1 root reports"]}, 8.0)]})
-    assert select(data, {"unnamed.txt": "A"}, {}, set()) == (["tests/test_a.py", "tests/test_b.py"], 14.0, 15.0)
-    data["tests"]["tests/test_a.py"][0][1] = {"code": ["x.py::f"]}
-    assert select(data, {"unnamed.txt": "M"}, {}, set()) == (["tests/test_a.py", "tests/test_b.py"], 14.0, 15.0)
-
-
-def test_changed_test_file_is_left_out_of_the_selection():
-    data = make_map({"tests/test_a.py": [("", {"code": ["m.py::f"]}, 1.0)],
-                     "tests/test_b.py": [("", {"code": ["m.py::f"]}, 2.0)]})
-    changed = {"m.py": "M", "tests/test_a.py": "M"}
-    assert select(data, changed, {}, {"tests/test_a.py"}) == (["tests/test_b.py"], 2.0, 3.0)
-
-
-def test_changed_test_file_outside_touched_is_selected_whole_even_without_a_map_entry():
-    data = make_map({"tests/test_a.py": [("", {"code": ["m.py::f"]}, 1.0), ("tests/test_a.py::a", {}, 2.0)]})
-    assert select(data, {"tests/test_a.py": "M"}, {}, set()) == (["tests/test_a.py"], 3.0, 3.0)
-    assert select(data, {"tests/test_new.py": "A", "tests/test_z.py": "M"}, {}, {"tests/test_z.py"}) == \
-        (["tests/test_new.py"], 0.0, 3.0)
-    assert select(data, {"tests/test_new.py": "A", "tests/test_a.py": "M"}, {}, set()) == \
-        (["tests/test_a.py", "tests/test_new.py"], 3.0, 3.0)
-
-
-def test_deleted_test_file_is_not_selected():
-    data = make_map({"tests/test_a.py": [("", {}, 1.0)]})
-    assert select(data, {"tests/test_old.py": "D"}, {}, set()) == ([], 0.0, 1.0)
-
-
 def scoped_map() -> dict:
-    return make_map({"tests/test_f.py": [("", {"code": ["m.py::f"]}, 1.0)],
-                     "tests/test_g.py": [("", {"code": ["m.py::g"]}, 2.0)]})
+    return make_map({"tests/test_f.py": (1.0, {"code": ["m.py::f"]}), "tests/test_g.py": (2.0, {"code": ["m.py::g"]}),
+                     "tests/test_o.py": (4.0, {"open": ["m.py"]})})
 
 
-def test_modified_py_hits_only_its_changed_scopes():
-    data = scoped_map()
-    assert select(data, {"m.py": "M"}, {"m.py": {"f"}}, set()) == (["tests/test_f.py"], 1.0, 3.0)
-    assert select(data, {"m.py": "M"}, {"m.py": {"g"}}, set()) == (["tests/test_g.py"], 2.0, 3.0)
-    assert select(data, {"m.py": "M"}, {"m.py": {"h"}}, set()) == ([], 0.0, 3.0)
-    assert select(data, {"m.py": "M"}, {"m.py": set()}, set()) == ([], 0.0, 3.0)
-
-
-def test_modified_py_without_scopes_hits_every_code_object():
-    both = (["tests/test_f.py", "tests/test_g.py"], 3.0, 3.0)
-    assert select(scoped_map(), {"m.py": "M"}, {}, set()) == both
-    assert select(scoped_map(), {"m.py": "M"}, {"m.py": None}, set()) == both
+@pytest.mark.parametrize("scoped, expected", [
+    ({}, (["tests/test_f.py", "tests/test_g.py", "tests/test_o.py"], 7.0)),
+    ({"m.py": None}, (["tests/test_f.py", "tests/test_g.py", "tests/test_o.py"], 7.0)),
+    ({"m.py": {"f"}}, (["tests/test_f.py", "tests/test_o.py"], 5.0)),
+    ({"m.py": {"g", "h"}}, (["tests/test_g.py", "tests/test_o.py"], 6.0)),
+    ({"m.py": {"h"}}, (["tests/test_o.py"], 4.0)),
+    ({"m.py": set()}, (["tests/test_o.py"], 4.0)),
+], ids=["unscoped", "none", "f", "g and unknown", "unknown", "empty"])
+def test_modified_py_hits_only_its_changed_scopes_and_every_open(scoped, expected):
+    selected, chosen, total = select(scoped_map(), {"m.py": "M"}, scoped, set())
+    assert ((selected, chosen), total) == (expected, 7.0)
 
 
 def test_deleted_py_hits_every_code_object_whatever_the_scopes():
-    both = (["tests/test_f.py", "tests/test_g.py"], 3.0, 3.0)
-    assert select(scoped_map(), {"m.py": "D"}, {"m.py": set()}, set()) == both
+    assert select(scoped_map(), {"m.py": "D"}, {"m.py": set()}, set()) == \
+        (["tests/test_f.py", "tests/test_g.py", "tests/test_o.py"], 7.0, 7.0)
 
 
-def test_open_stays_per_path_under_scopes():
-    data = make_map({"tests/test_a.py": [("", {"open": ["m.py"]}, 1.0)]})
-    assert select(data, {"m.py": "M"}, {"m.py": set()}, set()) == (["tests/test_a.py"], 1.0, 1.0)
+def test_opaque_file_is_selected_by_any_change():
+    data = make_map({"tests/test_a.py": (2.0, {"opaque": ["runs true"], "code": ["x.py::f"]}),
+                     "tests/test_b.py": (8.0, {"opaque": ["1 processes ended without their report"]}),
+                     "tests/test_c.py": (1.0, {"code": ["y.py::f"]})})
+    assert select(data, {"unnamed.txt": "A"}, {}, set()) == (["tests/test_a.py", "tests/test_b.py"], 10.0, 11.0)
+    assert select(data, {"unnamed.txt": "M"}, {}, {"tests/test_a.py"}) == (["tests/test_b.py"], 8.0, 11.0)
+
+
+def test_unaffected_file_is_not_selected():
+    data = make_map({"tests/test_a.py": (3.0, {"code": ["m.py::f"]})})
+    assert select(data, {"other.py": "M"}, {}, set()) == ([], 0.0, 3.0)
+
+
+def test_touched_files_are_left_out_and_other_changed_test_files_are_selected():
+    data = make_map({"tests/test_a.py": (1.0, {"code": ["m.py::f"]}), "tests/test_b.py": (2.0, {"code": ["m.py::f"]})})
+    assert select(data, {"m.py": "M", "tests/test_a.py": "M"}, {}, {"tests/test_a.py"}) == (["tests/test_b.py"], 2.0, 3.0)
+    assert select(data, {"tests/test_b.py": "M"}, {}, set()) == (["tests/test_b.py"], 2.0, 3.0)
+    assert select(data, {"tests/test_new.py": "A", "tests/test_z.py": "M"}, {}, {"tests/test_z.py"}) == \
+        (["tests/test_new.py"], 0.0, 3.0)
+    assert select(data, {"tests/test_new.py": "A", "tests/test_a.py": "M"}, {}, set()) == \
+        (["tests/test_a.py", "tests/test_new.py"], 1.0, 3.0)
+
+
+def test_deleted_test_file_is_not_selected():
+    data = make_map({"tests/test_a.py": (1.0, {})})
+    assert select(data, {"tests/test_old.py": "D"}, {}, set()) == ([], 0.0, 1.0)
 
 
 SRC = """\
@@ -178,154 +145,304 @@ class C:
 ], ids=["method body", "docstring", "default", "decorator", "nested body", "nested header", "inserted statement",
         "moved down", "comment", "lambda", "class attribute"])
 def test_changed_scopes_names_exactly_the_code_objects_whose_own_source_changed(old, new, expected):
-    assert changed_scopes(SRC, SRC.replace(old, new)) == expected
+    assert changed_scopes(SRC.encode(), SRC.replace(old, new).encode()) == expected
 
 
 def test_changed_scopes_of_an_unparsable_version_is_none():
-    assert changed_scopes(SRC, SRC + "def (:\n") is None
-    assert changed_scopes("def (:\n", SRC) is None
+    assert changed_scopes(SRC.encode(), (SRC + "def (:\n").encode()) is None
+    assert changed_scopes(b"def (:\n", SRC.encode()) is None
 
 
 def test_changed_scopes_of_an_added_or_removed_function_and_file():
-    assert changed_scopes("X = 1\n", "X = 1\n\n\ndef h():\n    return 1\n") == {"<module>", "h"}
-    assert changed_scopes("X = 1\n\n\ndef f():\n    return 1\n", "X = 1\n") == {"<module>", "f"}
-    assert changed_scopes(None, "def f():\n    return 1\n") == {"<module>", "f"}
-    assert changed_scopes("def f():\n    return 1\n", None) == {"<module>", "f"}
+    assert changed_scopes(b"X = 1\n", b"X = 1\n\n\ndef h():\n    return 1\n") == {"<module>", "h"}
+    assert changed_scopes(b"X = 1\n\n\ndef f():\n    return 1\n", b"X = 1\n") == {"<module>", "f"}
+    assert changed_scopes(None, b"def f():\n    return 1\n") == {"<module>", "f"}
+    assert changed_scopes(b"def f():\n    return 1\n", None) == {"<module>", "f"}
 
 
-def test_merged_deleted_wins_and_added_is_kept():
-    assert merged({"a": "M", "b": "A", "c": "D", "d": "A"}, {"a": "D", "c": "M", "d": "M", "e": "M"}) == \
-        {"a": "D", "b": "A", "c": "D", "d": "A", "e": "M"}
+def test_scoped_change_is_the_union_over_later_sides_and_none_if_any_is_none():
+    one, two, three = (f"def f():\n    return 1\n\n\ndef g():\n    return {a}\n".replace("1\n\n", f"{b}\n\n", 1).encode()
+                       for a, b in ((1, 1), (1, 2), (2, 2)))
+    assert scoped_change([one, two, three]) == {"f", "g"}
+    assert scoped_change([one, one]) == set()
+    assert scoped_change([one, two, b"def (:\n"]) is None
+    assert scoped_change([one, None]) == {"<module>", "f", "g"}
 
 
-@pytest.mark.parametrize("path", ["conftest.py", "tests/conftest.py", "a/b/conftest.py", "pyproject.toml", "requirements.txt",
-                                  "requirements-dev.txt", "tests/golden/x/y.json", "formal/TensorEngine/Generated/A.lean",
-                                  "formal/TensorEngine/Rules/Gen.lean"])
-def test_full_tier_paths(path):
-    assert full_reason(path) is not None
+@pytest.mark.parametrize("path", ["conftest.py", "tests/conftest.py", "pyproject.toml", "setup.py", "setup.cfg",
+                                  "pytest.ini", "tox.ini", "MANIFEST.in", "requirements.txt", "requirements-dev.txt"])
+def test_full_reason_of_configuration_and_requirements(path):
+    assert full_reason(path, [b"x = 1\n", b"x = 2\n"]) == "configuration or requirements"
 
 
-@pytest.mark.parametrize("path", ["tensor_engine/x.py", "docs/todo.md", "formal/TensorEngine/Rules/Other.lean",
-                                  "tests/test_x.py", "requirements.md"])
-def test_other_paths_select_by_the_map(path):
-    assert full_reason(path) is None
+def test_full_reason_of_goldens():
+    assert full_reason("tests/golden/x/y.json", [b"{}", b"[]"]) == "goldens"
 
 
-def report(out: Path, name: str, spawn: str, records: dict, seconds: dict | None = None) -> None:
-    (out / f"{name}.json").write_text(json.dumps({"spawn": spawn, "records": records, "seconds": seconds or {}}))
+@pytest.mark.parametrize("sides", [
+    [b"-- Generated by tool\n", b"theorem t\n"], [None, b"-- DO NOT EDIT\n"], [b"-- do not edit\n", None],
+    [b"x" * 200 + b"generated by", b"y"],
+])
+def test_full_reason_of_a_generated_header_on_either_side(sides):
+    assert full_reason("formal/TensorEngine/Generated/A.lean", sides) == "a generated file"
 
 
-def test_assemble_merges_a_child_into_its_context(tmp_path):
-    report(tmp_path, "root-1", "root", {"": {"code": ["a.py"], "spawn": ["root.1.0"]}, "t1": {"open": ["x"]}}, {"t1": 1.5})
-    report(tmp_path, "root.1.0-2", "root.1.0", {"": {"code": ["b.py", "a.py"]}, "t1": {"probe": ["y"]}})
-    assert assemble(tmp_path) == ([("", {"code": ["a.py", "b.py"]}, 0.0), ("t1", {"open": ["x"], "probe": ["y"]}, 1.5)], [])
+@pytest.mark.parametrize("path, sides", [
+    ("formal/TensorEngine/Rules/Other.lean", [b"theorem t : 1 = 1 := rfl\n", b"theorem t : 2 = 2 := rfl\n"]),
+    ("formal/TensorEngine/Generated/A.lean", [b"theorem t\n", None]),
+    ("tests/test_x.py", [None, b"def test_x():\n    pass\n"]),
+    ("requirements.md", [b"# generate by hand\n" + b" " * 300 + b"generated by", b"b"]),
+    ("docs/todo.md", [None, None]),
+])
+def test_full_reason_is_none_for_other_files(path, sides):
+    assert full_reason(path, sides) is None
 
 
-def test_assemble_marks_a_child_without_report_opaque(tmp_path):
-    report(tmp_path, "root-1", "root", {"": {}, "t1": {"spawn": ["root.1.0"]}})
-    assert assemble(tmp_path) == ([("", {}, 0.0), ("t1", {"opaque": ["a python child wrote no report"]}, 0.0)], [])
+def write_report(out: Path, pid: int, records: dict) -> None:
+    (out / f"{pid}.json").write_text(json.dumps(records))
 
 
-@pytest.mark.parametrize("roots", [0, 2])
-def test_assemble_without_a_unique_root_is_one_opaque_context(tmp_path, roots):
-    for i in range(roots):
-        report(tmp_path, f"root-{i}", "root", {"": {"code": ["a.py"]}})
-    report(tmp_path, "root.1.0-9", "root.1.0", {"": {}})
-    note = f"{roots} root reports"
-    assert assemble(tmp_path) == ([("", {"opaque": [note]}, 0.0)], [note])
+def test_assemble_merges_the_reports_of_a_files_processes(tmp_path):
+    write_report(tmp_path, 1, {"code": ["a.py::f"], "open": ["x"]})
+    write_report(tmp_path, 2, {"code": ["b.py::f", "a.py::f"], "probe": ["y"]})
+    for pid in (1, 2):
+        (tmp_path / f"{pid}.start").touch()
+    assert assemble(tmp_path, 0) == {"code": {"a.py::f", "b.py::f"}, "open": {"x"}, "probe": {"y"}}
 
 
-# the recorder, end to end: a real process started with the starter line (no .pth)
+@pytest.mark.parametrize("starts, note", [(1, "1 processes ended without their report"),
+                                          (2, "2 processes ended without their report")])
+def test_assemble_marks_processes_without_a_report_opaque(tmp_path, starts, note):
+    write_report(tmp_path, 1, {"open": ["x"]})
+    (tmp_path / "1.start").touch()
+    for pid in range(10, 10 + starts):
+        (tmp_path / f"{pid}.start").touch()
+    assert assemble(tmp_path, 0) == {"open": {"x"}, "opaque": {note}}
+
+
+@pytest.mark.parametrize("status, opaque", [(0, None), (1, None), (5, None), (2, "pytest exit status 2"),
+                                            (-9, "pytest exit status -9"), (None, "pytest exit status None")])
+def test_assemble_marks_an_exit_status_pytest_does_not_use_for_results_opaque(tmp_path, status, opaque):
+    write_report(tmp_path, 1, {"open": ["x"]})
+    (tmp_path / "1.start").touch()
+    assert assemble(tmp_path, status) == {"open": {"x"}, **({"opaque": {opaque}} if opaque else {})}
+
+
+# the recorder, end to end: a real process started with the recorder (no .pth)
+
+BOOT = ("import importlib.util, os, sys, subprocess\n"
+        "spec = importlib.util.spec_from_file_location('test_trace', os.environ['TE_TRACE_MODULE'])\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "module.start()\n"
+        "root = os.environ['TE_TRACE_ROOT']\n"
+        "sys.path.insert(0, root)\n")
+MOD = """\
+import importlib
+import os
+
+ROOT = os.environ['TE_TRACE_ROOT']
+
+
+class C:
+    def m(self):
+        return 1
+
+
+def f():
+    return 1
+
+
+def read():
+    return open(ROOT + '/data.txt').read()
+
+
+def probe():
+    return os.path.exists(ROOT + '/missing')
+
+
+def listing():
+    return os.listdir(ROOT)
+
+
+def lookup():
+    try:
+        importlib.import_module('absent')
+    except ModuleNotFoundError:
+        pass
+
+
+def relative():
+    os.chdir(ROOT + '/sub')
+    return open('inner.txt').read()
+"""
+
 
 @pytest.fixture
 def repo(tmp_path):
     root = tmp_path / "repo"
     (root / "sub").mkdir(parents=True)
-    (root / "mod.py").write_text("def f():\n    return 1\n")
+    (root / "mod.py").write_text(MOD)
     (root / "later.py").write_text("def g():\n    return 2\n")
     (root / "data.txt").write_text("data")
-    (root / "more.txt").write_text("more")
+    (root / "sub" / "inner.txt").write_text("inner")
     (tmp_path / "out").mkdir()
     return root
 
 
-def trace(repo: Path, script: str) -> tuple[Path, dict]:
-    """Run ``script`` under the recorder; the out directory and the root process' report."""
+def trace(repo: Path, script: str) -> Path:
+    """Run ``script`` in a process under the recorder; its out directory."""
     out = repo.parent / "out"
-    env = {**os.environ, "TE_TRACE_OUT": str(out), "TE_TRACE_SPAWN": "root", "TE_TRACE_CONTEXT": "",
-           "TE_TRACE_MODULE": str(TRACE), "TE_TRACE_ROOT": str(repo.resolve())}
-    # -S: no site, so no starter of an enclosing map build; through sh, so that build's recorder leaves env alone
-    code = STARTER + "import os, sys, subprocess\nR = sys.modules['tools.test_trace'].RECORDER\nroot = os.environ['TE_TRACE_ROOT']\n"
-    subprocess.run(["sh", "-c", 'exec "$@"', "sh", sys.executable, "-S", "-c", code + script], env=env, check=True)
-    reports = [json.loads(p.read_text()) for p in out.glob("root-*.json")]
-    assert len(reports) == 1
-    return out, reports[0]
+    env = {**os.environ, "TE_TRACE_OUT": str(out), "TE_TRACE_MODULE": str(TRACE), "TE_TRACE_ROOT": str(repo.resolve())}
+    # -S: no site, so no .pth of an enclosing map build; through sh, so that build's recorder leaves the call alone
+    subprocess.run(["sh", "-c", 'exec "$@"', "sh", sys.executable, "-S", "-c", BOOT + script], env=env, check=True)
+    return out
 
 
-def test_recorder_records_each_context_once(repo):
-    _, rep = trace(repo, """
-sys.path.insert(0, root)
+def only_report(out: Path) -> dict:
+    [path] = out.glob("*.json")
+    assert (out / f"{path.stem}.start").exists()
+    return json.loads(path.read_text())
+
+
+def test_recorder_records_code_opens_probes_listings_and_lookups(repo):
+    records = only_report(trace(repo, """
 import mod
 mod.f()
-open(root + '/data.txt').read()
-open(root + '/data.txt').read()
-os.path.exists(root + '/missing')
-os.listdir(root + '/sub')
-R.switch('t1')
+mod.C().m()
+mod.read()
+mod.probe()
+mod.listing()
+mod.lookup()
 import later
 later.g()
-open(root + '/data.txt').read()
-open(root + '/more.txt').read()
-os.path.exists(root + '/missing')
-os.listdir(root + '/sub')
-""")
-    records = rep["records"]
-    assert list(records) == ["", "t1"]
-    assert records[""]["code"] == ["mod.py::<module>", "mod.py::f"]
-    assert records[""]["open"] == ["mod.py", "data.txt"]
-    assert records[""]["probe"] == ["missing"]
-    assert records[""]["list"] == ["sub"]
-    assert "mod" in records[""]["import"] and "later" not in records[""]["import"]
-    assert records["t1"]["code"] == ["later.py::<module>", "later.py::g"]
-    assert records["t1"]["open"] == ["later.py", "more.txt"]
-    assert records["t1"]["import"] == ["later"]
-    assert set(records["t1"]) == {"code", "open", "import"}
+mod.relative()
+"""))
+    assert records["code"] == ["later.py::<module>", "later.py::g", "mod.py::<module>", "mod.py::C",
+                               "mod.py::C.m", "mod.py::f", "mod.py::listing", "mod.py::lookup", "mod.py::probe",
+                               "mod.py::read", "mod.py::relative"]
+    assert records["open"] == ["data.txt", "sub/inner.txt"]
+    assert records["probe"] == ["missing"]
+    assert records["list"] == ["."]
+    assert {"mod", "later", "absent"} <= set(records["import"])
+    assert "opaque" not in records
 
 
-def test_traced_python_child_reports_under_the_parents_context(repo):
-    child = STARTER + "open(os.environ['TE_TRACE_ROOT'] + '/data.txt').read()\n"
-    out, rep = trace(repo, f"R.switch('t1')\nsubprocess.run([sys.executable, '-S', '-c', {child!r}], env=os.environ, check=True)\n")
-    [spawn] = rep["records"]["t1"]["spawn"]
-    assert re.fullmatch(r"root\.\d+\.0", spawn)
-    [path] = out.glob(f"{spawn}-*.json")
-    assert json.loads(path.read_text())["records"] == {"t1": {"open": ["data.txt"]}}
-    contexts, problems = assemble(out)
-    assert problems == []
-    assert [c for c, _, _ in contexts] == ["", "t1"]
-    assert contexts[1][1]["open"] == ["data.txt"]
-    assert all("opaque" not in kinds for _, kinds, _ in contexts)
+@pytest.mark.parametrize("child, note", [
+    ("subprocess.run([sys.executable, '-c', 'pass'], env={k: v for k, v in os.environ.items() if k != 'TE_TRACE_OUT'})",
+     "a python child without the trace"),
+    ("subprocess.run([sys.executable, '-S', '-c', 'pass'], env=os.environ)", "a python child without the trace"),
+    ("subprocess.run(['true'])", "runs true"),
+    ("subprocess.run(['uname'], capture_output=True)", None),
+])
+def test_recorder_marks_what_it_cannot_see_opaque(repo, child, note):
+    records = only_report(trace(repo, child + "\n"))
+    assert records.get("opaque") == ([note] if note else None)
 
 
-def test_python_child_without_the_recorder_makes_its_context_opaque(repo):
-    out, rep = trace(repo, "R.switch('t1')\n"
-                     "env = {k: v for k, v in os.environ.items() if k != 'TE_TRACE_OUT'}\n"
-                     "subprocess.run([sys.executable, '-S', '-c', 'pass'], env=env, check=True)\n")
-    assert len(rep["records"]["t1"]["spawn"]) == 1
-    contexts, problems = assemble(out)
-    assert problems == []
-    assert contexts[1][1]["opaque"] == ["a python child wrote no report"]
-    assert "opaque" not in contexts[0][1]
+def test_a_traced_python_child_writes_its_own_report(repo):
+    child = BOOT + "import mod\nmod.read()\n"
+    # -S as in `trace`, so the parent notes the child as untraced; the child's own recorder still reports
+    out = trace(repo, f"subprocess.run([sys.executable, '-S', '-c', {child!r}], env=os.environ, check=True)\n")
+    reports = {p.stem: json.loads(p.read_text()) for p in out.glob("*.json")}
+    assert {p.stem for p in out.glob("*.start")} == set(reports) and len(reports) == 2
+    [parent] = [r for r in reports.values() if "open" not in r]
+    [kid] = [r for r in reports.values() if "open" in r]
+    assert kid["open"] == ["data.txt"]
+    assert kid["code"] == ["mod.py::<module>", "mod.py::C", "mod.py::read"]
+    assert "opaque" not in kid
+    assert parent["opaque"] == ["a python child without the trace"]
+    assert assemble(out, 0)["open"] == {"data.txt"}
 
 
-def test_other_programs_are_opaque_unless_blind(repo):
-    _, rep = trace(repo, """
-for program in ('uname', 'ldconfig'):
-    try:
-        subprocess.run([program, '--version'], capture_output=True)
-    except FileNotFoundError:
-        pass
-R.switch('t1')
-subprocess.run(['true'], check=True)
-""")
-    assert "opaque" not in rep["records"][""]
-    assert rep["records"]["t1"]["opaque"] == ["runs true"]
+# plan, end to end in a temporary git repository
+
+M_PY = "X = 1\n\n\ndef f():\n    return 1\n\n\ndef g():\n    return 2\n"
+MAP = {"tests/test_f.py": (1.5, {"code": ["m.py::<module>", "m.py::f"]}),
+       "tests/test_g.py": (2.5, {"code": ["m.py::<module>", "m.py::g"]})}
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def commit(root: Path, files: dict[str, str]) -> str:
+    for path, text in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "c")
+    return git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A git repository with a map at its first commit; (root, that commit)."""
+    root = tmp_path / "project"
+    root.mkdir()
+    git(root, "init", "-q")
+    first = commit(root, {"m.py": M_PY, "tests/test_f.py": "", "tests/test_g.py": "", "tests/test_claims_a.py": "",
+                          "tests/test_lean_differential_a.py": "", "formal/Basic.lean": "theorem t : 1 = 1 := rfl\n"})
+    monkeypatch.setattr(affected_tests, "ROOT", root)
+    monkeypatch.setattr(affected_tests, "LOCAL", tmp_path / "maps")
+    monkeypatch.setattr(affected_tests, "remote_commits", lambda: [])
+    save(make_map(MAP, first))
+    return root, first
+
+
+def test_plan_selects_exactly_the_files_that_ran_the_edited_function(project):
+    root, first = project
+    head = commit(root, {"m.py": M_PY.replace("return 1", "return 10")})
+    assert plan(first, head, None, 50) == {"selected": ["tests/test_f.py"], "touched": [], "lean": False, "reasons": [],
+                                           "seconds": (1.5, 4.0), "map": first, "distance": 0}
+
+
+def test_plan_of_a_configuration_change_is_the_full_tier_with_its_reason(project):
+    root, first = project
+    head = commit(root, {"conftest.py": "x = 1\n"})
+    assert plan(first, head, None, 50) == {"selected": None, "touched": [], "lean": False,
+                                           "reasons": ["conftest.py (configuration or requirements)"]}
+
+
+def test_plan_of_a_far_map_is_the_full_tier(project):
+    root, first = project
+    commit(root, {"a.txt": "1"})
+    base = commit(root, {"a.txt": "2"})
+    assert plan(base, base, None, 1)["reasons"] == [f"the map {first[:12]} is 2 commits from the base (limit 1)"]
+    assert plan(base, base, None, 2)["distance"] == 2
+
+
+def test_plan_of_an_unrelated_map_is_the_full_tier(project, tmp_path):
+    root, first = project
+    orphan = git(root, "commit-tree", "HEAD^{tree}", "-m", "x")
+    path = save(make_map(MAP, orphan))
+    assert plan(first, first, path, 50) == {"selected": None, "touched": [], "lean": False,
+                                            "reasons": [f"the map {orphan[:12]} is unrelated to the base"]}
+    (path.parent / f"{first}.json.gz").unlink()
+    path.rename(path.parent / "x.json.gz")
+    assert plan(first, first, None, 50)["reasons"] == ["no map at a commit related to the base"]
+
+
+def test_plan_of_an_environment_other_than_the_maps_is_the_full_tier(project):
+    root, first = project
+    save(make_map(MAP, first, {**machine(), "python": "0.0.0", "distributions": {}}))
+    assert plan(first, first, None, 50)["reasons"] == \
+        [f"the environment differs from the map's (python 0.0.0 -> {machine()['python']})"]
+
+
+def test_plan_of_a_change_under_formal_adds_the_lean_tests(project):
+    root, first = project
+    head = commit(root, {"formal/Basic.lean": "theorem t : 2 = 2 := rfl\n"})
+    assert plan(first, head, None, 50) == {
+        "selected": [], "touched": ["tests/test_claims_a.py", "tests/test_lean_differential_a.py"], "lean": True,
+        "reasons": [], "seconds": (0.0, 4.0), "map": first, "distance": 0}
+
+
+def test_plan_counts_the_changes_between_the_map_and_the_base(project):
+    root, first = project
+    base = commit(root, {"m.py": M_PY.replace("return 2", "return 20")})
+    head = commit(root, {"docs/x.md": "note\n"})
+    assert plan(base, base, None, 50)["selected"] == ["tests/test_g.py"]
+    assert plan(base, head, None, 50) == {"selected": ["tests/test_g.py"], "touched": [], "lean": False, "reasons": [],
+                                          "seconds": (2.5, 4.0), "map": first, "distance": 1}

@@ -178,7 +178,7 @@ def _wrap(function, recorder: Recorder):
 
 def start() -> None:
     """Start recording this process, when a map build asks (``TE_TRACE_OUT``)."""
-    if "TE_TRACE_OUT" not in os.environ:
+    if "TE_TRACE_OUT" not in os.environ or sys.monitoring.get_tool(TOOL) == "test_trace":     # another copy runs
         return
     recorder = Recorder(Path(os.environ["TE_TRACE_OUT"]))
     recorder.file("start").touch()

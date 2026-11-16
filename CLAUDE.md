@@ -151,7 +151,9 @@ paper's rule from memory.
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
-- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README).
+- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README). PRs run what
+  `python tools/affected_tests.py` prints (the fast-tier tests the diff can affect, plus touched test files with slow);
+  merge trains run the full tier, then rebuild the map (`python tools/affected_tests.py build --upload`) on master.
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.

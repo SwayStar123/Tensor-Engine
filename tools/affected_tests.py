@@ -364,11 +364,13 @@ def select(data: dict, changed: dict[str, str], scoped: dict[str, set[str] | Non
            touched: set[str]) -> tuple[list[str], float, float]:
     """The fast-tier test files to run, the seconds they took in the map's build and the build's total. The ``touched``
     files run in full elsewhere; any other changed or new test file is selected (the map does not describe it)."""
-    keys = wanted(changed, scoped, data["strings"])
+    keys = {}
+    for kind, i in wanted(changed, scoped, data["strings"]):
+        keys.setdefault(kind, set()).add(i)
     selected = {p for p, status in changed.items() if is_test(p) and status != "D"} - touched
     for file, entry in data["tests"].items():
         if file not in touched and ("opaque" in entry["records"] or any(
-                (kind, i) in keys for kind, ids in entry["records"].items() for i in ids)):
+                not keys.get(kind, set()).isdisjoint(ids) for kind, ids in entry["records"].items())):
             selected.add(file)
     seconds = {file: entry["seconds"] for file, entry in data["tests"].items()}
     return sorted(selected), sum(seconds.get(f, 0.0) for f in selected), sum(seconds.values())
