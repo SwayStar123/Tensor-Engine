@@ -1,0 +1,65 @@
+PASS  (23) int K^2, int K: 1033.25963633512, 1.75411603861406
+PASS  (24) int K log K: 10.5022379694623 vs 10.5022379694623
+PASS  (25) int s^2 K^2: 0.000264938368291056
+PASS  (31) int q*(|x|^-3) = 21/2: 10.5
+PASS  (32) h=0.01: 0.628318530717959
+PASS  (32) h=3.0: 10.8827961854053
+PASS  (13)-(14) sign and size eta=0.5: max |e0|/(3eta^2/w^2) 1.0, |e2|/.. 1.0, sign violations []
+PASS  (15) eta=0.5: max |e_j'|/(6eta^2/w^3) 1.0, 1.0
+PASS  (13)-(14) sign and size eta=2.0: max |e0|/(3eta^2/w^2) 1.0, |e2|/.. 1.0, sign violations []
+PASS  (15) eta=2.0: max |e_j'|/(6eta^2/w^3) 1.0, 1.0
+PASS  (17): 0.0462499832281615
+PASS  (12) Gaussian averaging, case A: max |MC - formula| / SE = 1.82
+PASS  (12) Gaussian averaging, case B: max |MC - formula| / SE = 0.60
+PASS  (12) Gaussian averaging, case C: max |MC - formula| / SE = 1.08
+PASS  (12) Gaussian averaging, case D: max |MC - formula| / SE = 0.75
+PASS  (12) Gaussian averaging, case E: max |MC - formula| / SE = 0.50
+PASS  (8) |J_a| <= 21 C_a / 2, case A: J_a = 1.66164523616, bound 69.632
+PASS  (34) envelopes case A: max |R_a|/(C_a q*) 0.1102, max t|R_a'|/L_a 0.005483
+PASS  (5) |Q - S| bound case A: max |Q-S|/bound 0.0316
+PASS  (11) |Q - S - eps^1/3 term| bound case A: max ratio 0.01072
+PASS  (3) order of Q - S case A: slope 1e-8..1e-12 0.3401 (pred 1/3)
+PASS  (10) eps^1/3 coefficient case A: (Q-S)/(-p0 J_a eps^1/3/sqrt u) = 1.33039 at 1e-4, 1.01868 at 1e-12
+PASS  (10)-(11) remainder order case A: slope 0.4976 (pred 1/2); remainder at 1e-12 -3.961e-6
+PASS  (80) certificate case A: max LHS/RHS 0.9997
+PASS  (8) |J_a| <= 21 C_a / 2, case B: J_a = 15.3015472287, bound 269.561
+PASS  (34) envelopes case B: max |R_a|/(C_a q*) 0.07846, max t|R_a'|/L_a 0.01007
+PASS  (5) |Q - S| bound case B: max |Q-S|/bound 0.05608
+PASS  (11) |Q - S - eps^1/3 term| bound case B: max ratio 0.00924
+PASS  (3) order of Q - S case B: slope 1e-8..1e-12 0.3286 (pred 1/3)
+PASS  (10) eps^1/3 coefficient case B: (Q-S)/(-p0 J_a eps^1/3/sqrt u) = 0.763216 at 1e-4, 0.987961 at 1e-12
+PASS  (10)-(11) remainder order case B: slope 0.4981 (pred 1/2); remainder at 1e-12 2.351e-5
+PASS  (80) certificate case B: max LHS/RHS 0.9992
+PASS  (8) |J_a| <= 21 C_a / 2, case C: J_a = 2.6129105061, bound 31.5
+PASS  (34) envelopes case C: max |R_a|/(C_a q*) 0.2435, max t|R_a'|/L_a 0.007873
+PASS  (5) |Q - S| bound case C: max |Q-S|/bound 0.08986
+PASS  (11) |Q - S - eps^1/3 term| bound case C: max ratio 0.008955
+PASS  (3) order of Q - S case C: slope 1e-8..1e-12 0.3355 (pred 1/3)
+PASS  (10) eps^1/3 coefficient case C: (Q-S)/(-p0 J_a eps^1/3/sqrt u) = 1.09472 at 1e-4, 1.00587 at 1e-12
+PASS  (10)-(11) remainder order case C: slope 0.4974 (pred 1/2); remainder at 1e-12 -1.956e-6
+PASS  (80) certificate case C: max LHS/RHS 0.9999
+PASS  (42) closed J_a at b = 0: 2.61291050610347 vs 2.61291050610347
+PASS  (8) |J_a| <= 21 C_a / 2, case D: J_a = 8.11536373885, bound 241.347
+PASS  (34) envelopes case D: max |R_a|/(C_a q*) 0.06681, max t|R_a'|/L_a 0.004104
+PASS  (5) |Q - S| bound case D: max |Q-S|/bound 0.03403
+PASS  (11) |Q - S - eps^1/3 term| bound case D: max ratio 0.001276
+PASS  (3) order of Q - S case D: slope 1e-8..1e-12 0.3339 (pred 1/3)
+PASS  (10) eps^1/3 coefficient case D: (Q-S)/(-p0 J_a eps^1/3/sqrt u) = 1.00644 at 1e-4, 1.00184 at 1e-12
+PASS  (10)-(11) remainder order case D: slope 0.4867 (pred 1/2); remainder at 1e-12 -1.91e-6
+PASS  (80) certificate case D: max LHS/RHS 0.9994
+PASS  (45) J_a > 86/135 and J_0 - J_a <= 94/135: J_a 8.115363739, J_0 8.295473772, J_0 - J_a 0.18011
+PASS  (8) |J_a| <= 21 C_a / 2, case E: J_a = 5.63123860616, bound 69.632
+PASS  (34) envelopes case E: max |R_a|/(C_a q*) 0.1102, max t|R_a'|/L_a 0.01828
+PASS  (5) |Q - S| bound case E: max |Q-S|/bound 0.08032
+PASS  (11) |Q - S - eps^1/3 term| bound case E: max ratio 0.01279
+PASS  (3) order of Q - S case E: slope 1e-8..1e-12 0.3308 (pred 1/3)
+PASS  (10) eps^1/3 coefficient case E: (Q-S)/(-p0 J_a eps^1/3/sqrt u) = 0.864878 at 1e-4, 0.993423 at 1e-12
+PASS  (10)-(11) remainder order case E: slope 0.4982 (pred 1/2); remainder at 1e-12 4.727e-6
+PASS  (80) certificate case E: max LHS/RHS 0.9997
+PASS  (12) full MC case A eps=0.001: MC 41.530608 +- 0.034576, quadrature 41.574471
+PASS  (12) full MC case A eps=0.0001: MC 142.380479 +- 0.211135, quadrature 142.206451
+PASS  (12) full MC case B eps=0.001: MC 38.517666 +- 0.032868, quadrature 38.527277
+PASS  (12) full MC case B eps=0.0001: MC 137.933752 +- 0.206545, quadrature 138.035897
+PASS  (12) full MC case E eps=0.001: MC 41.298562 +- 0.034510, quadrature 41.299774
+PASS  (12) full MC case E eps=0.0001: MC 142.091744 +- 0.211051, quadrature 142.048898
+0 FAIL

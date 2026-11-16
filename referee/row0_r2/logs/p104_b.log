@@ -1,0 +1,11 @@
+PASS  (4.7)-(4.8) bound, kappa=0.2, U fixed: max |B - B0 - lead|/bound 0.07427; (B - B0)/lead ['0.735855', '0.857584', '0.923002', '0.95834', '0.977456']
+PASS  (4.7)-(4.8) bound, kappa=0.2, U nu=1: max |B - B0 - lead|/bound 0.06704; (B - B0)/lead ['0.796456', '0.918556', '0.96756']
+PASS  (4.9)-(4.11) bound, kappa=0.3333, U fixed: max |B - B0 - lead|/bound 0.006841; (B - B0)/lead ['0.975436', '0.98521', '0.989216', '0.991428', '0.992866']
+PASS  (4.9)-(4.11) bound, kappa=0.3333, U nu=1: max |B - B0 - lead|/bound 0.09145; (B - B0)/lead ['0.748688', '0.829685', '0.872056']
+PASS  (4.16)-(4.17) bound, kappa=0.6, U fixed: max |B - B0 - lead|/bound 0.07514; (B - B0)/lead ['0.866848', '0.961019', '0.988673', '0.996706', '0.99904']
+PASS  (4.16)-(4.17) bound, kappa=0.6, U nu=1: max |B - B0 - lead|/bound 0.079; (B - B0)/lead ['0.869015', '0.973789', '0.995299']
+PASS  (4.16)-(4.17) bound, kappa=1.0, U fixed: max |B - B0 - lead|/bound 0.04735; (B - B0)/lead ['0.971369', '0.996301', '0.999387', '0.99988', '0.999975']
+PASS  (4.16)-(4.17) bound, kappa=1.0, U nu=1: max |B - B0 - lead|/bound 0.04773; (B - B0)/lead ['0.953213', '0.99505', '0.999501']
+PASS  (5.7) Adam independent: eps^1/3 with 4 p0 m E[1{B<0}|a/B|^1/3]: (B - B0)/lead ['0.994988', '0.999628', '0.999965'] (sign descent with this b has order eps^0.2)
+PASS  (5.5) E|b + Z|^-r bound: max ratio 0.8306
+0 FAIL

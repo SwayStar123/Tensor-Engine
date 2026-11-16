@@ -1,0 +1,38 @@
+PASS  float64 D0/D2 against mpmath: max |err| min(1, w^2) 2.28e-14; max |err| at w >= 0.9 1.11e-16; raw max 2.53e-11
+PASS  (57) Gaussian tensor decomposition (MC): max |MC - formula|/SE over entries 2.88
+PASS  (53) |J_sigma| <= 21 C_l / 2, l' = (0.3, 0.5, -0.8): |J+| 3.28826, |J-| 4.09465, bound 204.432
+PASS  (58) envelope |R_sigma| <= C_l q*, l' = (0.3, 0.5, -0.8): max ratio 0.0287
+      l' = (0.3, 0.5, -0.8) eps=1e-04: |Q-S| 7.985e-02, |Q-S-next| 4.313e-02, P-part of (Q - lead) -0.98931649
+      l' = (0.3, 0.5, -0.8) eps=1e-05: |Q-S| 3.758e-02, |Q-S-next| 1.412e-02, P-part of (Q - lead) -1.01368868
+      l' = (0.3, 0.5, -0.8) eps=1e-06: |Q-S| 1.864e-02, |Q-S-next| 4.560e-03, P-part of (Q - lead) -1.02668688
+      l' = (0.3, 0.5, -0.8) eps=1e-07: |Q-S| 9.184e-03, |Q-S-next| 1.461e-03, P-part of (Q - lead) -1.03322561
+      l' = (0.3, 0.5, -0.8) eps=1e-08: |Q-S| 4.434e-03, |Q-S-next| 4.658e-04, P-part of (Q - lead) -1.03640955
+      l' = (0.3, 0.5, -0.8) eps=1e-09: |Q-S| 2.113e-03, |Q-S-next| 1.481e-04, P-part of (Q - lead) -1.03793151
+      l' = (0.3, 0.5, -0.8) eps=1e-10: |Q-S| 9.982e-04, |Q-S-next| 4.699e-05, P-part of (Q - lead) -1.03865118
+      l' = (0.3, 0.5, -0.8) eps=1e-11: |Q-S| 4.689e-04, |Q-S-next| 1.488e-05, P-part of (Q - lead) -1.03898924
+      l' = (0.3, 0.5, -0.8) eps=1e-12: |Q-S| 2.194e-04, |Q-S-next| 4.691e-06, P-part of (Q - lead) -1.03914739
+PASS  (50) |Q - S| bound, l' = (0.3, 0.5, -0.8): max ratio 0.0106
+PASS  (56) |Q - S - eps^1/3 term| bound, l' = (0.3, 0.5, -0.8): max ratio 0.0063
+PASS  (48)/(50) order of Q - S, l' = (0.3, 0.5, -0.8): slope 1e-8..1e-12 0.3265
+PASS  (55)-(56) remainder order, l' = (0.3, 0.5, -0.8): slope 0.4992
+PASS  (48) longitudinal constant, no log, l' = (0.3, 0.5, -0.8): P-part at 1e-12 -1.039147 vs -4 c tau eta p0 m1/(lambda sqrt u) = -1.039285
+PASS  (53) |J_sigma| <= 21 C_l / 2, l' = 0: |J+| 1.86372, |J-| 1.86372, bound 27.285
+PASS  (75) closed J_sigma at l' = 0: max entry error 4.44e-16; J+ = [[-0.20708055, 1.03540275, 1.03540275], [1.03540275, 1.34602358, -0.51770138], [1.03540275, -0.51770138, 1.34602358]]
+PASS  (58) envelope |R_sigma| <= C_l q*, l' = 0: max ratio 0.2150
+      l' = 0 eps=1e-04: |Q-S| 9.556e-02, |Q-S-next| 1.360e-02, P-part of (Q - lead) -0.99453709
+/home/user/r2/referee/row0_r2/p103_matrix.py:38: RuntimeWarning: overflow encountered in power
+  return sum((-1) ** k * (k + 1) * MU[k + 2 + shift] / d ** (k + 2) for k in range(40))
+      l' = 0 eps=1e-05: |Q-S| 4.360e-02, |Q-S-next| 4.146e-03, P-part of (Q - lead) -1.01635015
+      l' = 0 eps=1e-06: |Q-S| 1.988e-02, |Q-S-next| 1.266e-03, P-part of (Q - lead) -1.02798135
+      l' = 0 eps=1e-07: |Q-S| 9.090e-03, |Q-S-next| 3.892e-04, P-part of (Q - lead) -1.03384004
+      l' = 0 eps=1e-08: |Q-S| 4.172e-03, |Q-S-next| 1.205e-04, P-part of (Q - lead) -1.03669775
+      l' = 0 eps=1e-09: |Q-S| 1.921e-03, |Q-S-next| 3.753e-05, P-part of (Q - lead) -1.03806593
+      l' = 0 eps=1e-10: |Q-S| 8.864e-04, |Q-S-next| 1.174e-05, P-part of (Q - lead) -1.03871371
+      l' = 0 eps=1e-11: |Q-S| 4.098e-04, |Q-S-next| 3.686e-06, P-part of (Q - lead) -1.03901829
+      l' = 0 eps=1e-12: |Q-S| 1.896e-04, |Q-S-next| 1.160e-06, P-part of (Q - lead) -1.03916088
+PASS  (50) |Q - S| bound, l' = 0: max ratio 0.0739
+PASS  (56) |Q - S - eps^1/3 term| bound, l' = 0: max ratio 0.0056
+PASS  (48)/(50) order of Q - S, l' = 0: slope 1e-8..1e-12 0.3356
+PASS  (55)-(56) remainder order, l' = 0: slope 0.5041
+PASS  (48) longitudinal constant, no log, l' = 0: P-part at 1e-12 -1.039161 vs -4 c tau eta p0 m1/(lambda sqrt u) = -1.039285
+0 FAIL

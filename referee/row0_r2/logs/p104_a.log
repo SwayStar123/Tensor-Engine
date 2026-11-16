@@ -1,0 +1,38 @@
+PASS  (8.3) coincident identity, b = -1, a ~ t^0.5: direct -0.587262468606768 vs identity -0.587262468606768
+PASS  (2.10)/(2.9) remainder bound, gamma=0.3: max |mu - mu0 - lead| / bound 0.1761
+PASS  order, gamma=0.3: slope 1e-8..1e-12 0.1492 (pred 0.15)
+      gamma=0.3: (mu - mu0)/lead at 1e-4 0.9468656, at 1e-12 0.9982455
+PASS  (2.10)/(2.9) remainder bound, gamma=0.5: max |mu - mu0 - lead| / bound 0.3644
+PASS  order, gamma=0.5: slope 1e-8..1e-12 0.2422 (pred 0.25)
+      gamma=0.5: (mu - mu0)/lead at 1e-4 0.7319501, at 1e-12 0.9427927
+PASS  (2.14)/(2.13) remainder bound, gamma=0.6667: max |mu - mu0 - lead| / bound 0.7838
+PASS  order, gamma=0.6667: slope 1e-8..1e-12 0.3000 (pred 0.3333 minus the log)
+      gamma=0.6667: (mu - mu0)/lead at 1e-4 1.767029, at 1e-12 1.259086
+PASS  (2.14) critical log coefficient: (mu - mu0 - lead)/eps^1/3 bounded: (mu - mu0 - lead)/eps^1/3 over 1e-7..1e-12: ['-6.0872', '-6.08938', '-6.09026', '-6.09063', '-6.0908', '-6.09088']
+PASS  (2.17)/(2.16) remainder bound, gamma=0.8: max |mu - mu0 - lead| / bound 0.4016
+PASS  order, gamma=0.8: slope 1e-8..1e-12 0.3237 (pred 0.3333)
+      gamma=0.8: (mu - mu0)/lead at 1e-4 0.6828803, at 1e-12 0.9088906
+PASS  (2.17)/(2.16) remainder bound, gamma=1.0: max |mu - mu0 - lead| / bound 0.02901
+PASS  order, gamma=1.0: slope 1e-8..1e-12 0.3333 (pred 0.3333)
+      gamma=1.0: (mu - mu0)/lead at 1e-4 0.9824549, at 1e-12 0.9999749
+PASS  (6.3) with (2.9)/(2.13): c_C = E|b|^gamma, gamma=0.5: max |mu - mu0 - lead|/bound 0.1124; (mu - mu0)/lead ['0.823272', '0.879702', '0.918052', '0.94417']
+PASS  (6.3) with (2.9)/(2.13): c_C = E|b|^gamma, gamma=0.6667: max |mu - mu0 - lead|/bound 0.4265; (mu - mu0)/lead ['1.53162', '1.39926', '1.31947', '1.26624']
+PASS  (7.1) log-Cesaro bound: max |T - Cesaro|/bound 0.8087
+PASS  (7.5) no limiting critical coefficient: max |ratio - formula| log(1/delta) 1.444; T/(d^(2/3) log 1/d) vs (1/3)[1 + (sin log L - cos log L)/8]: [(10, '0.428737', '0.373407'), (30, '0.330024', '0.314651'), (100, '0.27904', '0.274494'), (300, '0.305387', '0.303579'), (1000, '0.37072', '0.370093'), (3000, '0.391272', '0.391071')]
+PASS  (7.2) exact order-1 example: 0.877057681977216
+PASS  (7.3) Pareto ratio tail: eps^(kappa/2), (2.10) coefficient within (2.9): max |R|/bound 0.2351; ratio ['0.883728', '0.953699', '0.981566']
+      (7.3) log tail eps=0.0001: mu0 - mu = 0.664059, lower bound 0.356796
+      (7.3) log tail eps=1.0e-8: mu0 - mu = 0.26088, lower bound 0.19588
+      (7.3) log tail eps=1.0e-12: mu0 - mu = 0.15894, lower bound 0.134994
+PASS  (7.3) no polynomial rate (lower bound): holds at 1e-4, 1e-8, 1e-12
+PASS  (8.1) square amplitude: remainder O(eps^1/3): (mu - mu0 - lead)/eps^1/3 = 7.66473, 7.65744
+PASS  (3.9) mass remainder nu=1.0: max |A_eps - A_0 - D_nu eps^(nu-1/2)| / (A_nu Omega_5/2 eps^3/4) = 0.2199
+      nu=1.0: D_nu = -24.489796; remainder slope 0.950 (bound 3/4); remainder/D_nu eps^beta at 1e-12 -2.801e-5
+PASS  (3.9) no log at nu = 1: remainder after 2 lambda Q_2 sqrt(eps) is o(sqrt eps): remainder slope 0.950; 2 lambda Q_2 = -24.48979592
+PASS  (3.9) mass remainder nu=0.75: max |A_eps - A_0 - D_nu eps^(nu-1/2)| / (A_nu Omega_5/2 eps^3/4) = 0.2008
+      nu=0.75: D_nu = -12.384949; remainder slope 0.942 (bound 3/4); remainder/D_nu eps^beta at 1e-12 -3.598e-8
+PASS  (3.9) mass remainder nu=0.6: max |A_eps - A_0 - D_nu eps^(nu-1/2)| / (A_nu Omega_5/2 eps^3/4) = 0.2331
+      nu=0.6: D_nu = -16.522132; remainder slope 0.929 (bound 3/4); remainder/D_nu eps^beta at 1e-12 -4.206e-10
+PASS  (3.9) mass remainder nu=0.8333: max |A_eps - A_0 - D_nu eps^(nu-1/2)| / (A_nu Omega_5/2 eps^3/4) = 0.1974
+      nu=0.8333: D_nu = -13.947478; remainder slope 0.946 (bound 3/4); remainder/D_nu eps^beta at 1e-12 -3.542e-7
+0 FAIL
