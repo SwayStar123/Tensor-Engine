@@ -282,11 +282,11 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
 
 
 def _kept(op) -> tuple[int, ...]:
-    """``op``'s value-preserving inputs, none at a stream start: its value at a block is the input plus the earlier
-    blocks' writes (`GraphModel` feeds the block outputs back)."""
+    """``op``'s value-preserving inputs, none at a stream start (its value at a block is the input plus the earlier
+    blocks' writes: `GraphModel` feeds the block outputs back) or at an op unit scaling rescales (`unit_constant`)."""
     from . import of
     primitive = of(op)
-    return () if primitive.stream_role == "start" else primitive.value_preserving_inputs(op)
+    return () if primitive.stream_role == "start" or primitive.unit_constant else primitive.value_preserving_inputs(op)
 
 
 def _upstream(tensor: Tensor, fact):

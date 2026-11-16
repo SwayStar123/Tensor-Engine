@@ -2362,6 +2362,7 @@ PREMISE_CASES = {
     "no write strength": ({}, True),
     "detached key": (dict(key_map=lambda g, k: g.stop_gradient(k, "kc")), True),
     "aliased key": (dict(key_map=lambda g, k: g.reshape(k, k.dims, "alias")), True),
+    "identity-act key": (dict(key_map=lambda g, k: g.act(k, "identity", "kid")), False),   # rescaled by unit scaling
     "sigmoid": (dict(beta=SIGMOID), False), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
     "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False),
     "softplus": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "softplus", "sp")), False),
