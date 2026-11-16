@@ -30,6 +30,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   done; G1, G6 and G10 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G5a, G7–G9 (math
   refereed, P67–P76), G1 and G6 remainders, G10's random initial scalars, a.s. / complete and Õ(n^-1/2) (P73–P74),
   the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
+  One clipping proof: once #270 and this land, derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
+  `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
