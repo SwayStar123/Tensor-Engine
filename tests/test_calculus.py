@@ -30,17 +30,19 @@ MATRICES = ("W_in", "W_h1", "W_out")
 def test_chains_give_the_classic_closed_forms():
     """The rules the hand-written SGD / Adam / Muon classes encoded, now derived by chains (muP gauge,
     multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
-    with Adam for vectors; Lion as Adam with no eps anywhere."""
+    with Adam for vectors; Lion as Adam with no eps anywhere. grad is the one each coefficient is sized at: SGD's
+    the run's peak (`ParamResult.grad_peak`), eps the run's smallest reading (`ParamResult.eps_gradient`)."""
     for graph in (mlp(), deep_transformer()):
         for opt in (SGD, ADAM, MUON, LION):
             d = derive_for(graph, opt, init_independent_of=("depth",))
             rules = parameterize(d, opt)
             for name, r in d.params.items():
                 fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
-                lr = {"sgd": r.mu - r.grad, "adam": r.mu, "lion": r.mu,
+                peak, small = r.grad if r.grad_peak is None else r.grad_peak, r.eps_gradient or r.grad
+                lr = {"sgd": r.mu - peak, "adam": r.mu, "lion": r.mu,
                       "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
-                eps = {"sgd": None, "adam": r.grad, "lion": None,
-                       "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
+                eps = {"sgd": None, "adam": small, "lion": None,
+                       "muon": small + (fi + fo) / 2 if matrix else small}[opt.name]
                 assert rules[name].lr == lr, (opt.name, name)
                 assert rules[name].eps == eps, (opt.name, name)
 
