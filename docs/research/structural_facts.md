@@ -1,6 +1,6 @@
 # Structural facts from executable definitions (O13 design memo)
 
-Status: design, 2026-11-15; phase 2 implemented (`tensor_engine/structural.py`).
+Status: design, 2026-11-15; phase 2 implemented (`tensor_engine/structural.py`): every `demand` rule deleted.
 
 ## Problem
 
@@ -120,7 +120,9 @@ points: a witness that it is not identically zero) or *open*. Liveness reads *ca
 - **Facts at other shapes.** Patterns set by index arithmetic (masks, windows, kernels, pads, rope pairs, groups,
   `top` ∝ N^a) change with size; a fact is derived at the shape it ran at. Agreement at two shapes certifies nothing.
 - **Ops without an executable definition** (`run` raises: a loaded table): open.
-- **Non-generic points**: upstream invariants the leaves do not carry (probabilities summing to 1).
+- **Non-generic points**: upstream invariants the leaves do not carry (probabilities summing to 1; positive router
+  scores, under which a constant-zero member is never selected: its score entry reads live, though no parameter
+  verdict changes, since a fixed entry passes no gradient upstream).
 
 ## Soundness
 

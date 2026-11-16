@@ -116,7 +116,7 @@ def _covers(op) -> list[dict[str, frozenset | None]]:
 def _demand(step: Step, out: torch.Tensor) -> tuple[list, torch.Tensor | None]:
     """Which entries of each input and of the parameter some demanded entry of the output (``out``) depends on: those
     whose gradient the executed definition does not prove zero (`structural.gradients`; an open entry is demanded).
-    A definition reading a varying value in Python demands every entry; a primitive's `Primitive.demand` refines it."""
+    A definition reading a varying value in Python demands every entry."""
     try:
         ins, w = structural.gradients(step.run, list(zip(step.shapes, step.constants)),
                                       None if step.w_shape is None else (step.w_shape, None), out, step.same)
@@ -124,10 +124,7 @@ def _demand(step: Step, out: torch.Tensor) -> tuple[list, torch.Tensor | None]:
     except structural.ValueDependent:
         ins = [torch.ones(shape, dtype=torch.bool) for shape in step.shapes]
         w = None if step.w_shape is None else torch.ones(step.w_shape, dtype=torch.bool)
-    refined = of(step.op).demand(step.op, step, out)
-    if refined is None:
-        return ins, w
-    return [a & b for a, b in zip(ins, refined[0])], None if w is None else w & refined[1]
+    return ins, w
 
 
 def ranges(indices: list[int]) -> str:

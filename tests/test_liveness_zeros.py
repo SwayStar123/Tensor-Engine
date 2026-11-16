@@ -108,15 +108,16 @@ def test_zero_through_op(name):
     check(graph, 0, exact, sizes=sizes, seq=SEQ)
 
 
-def test_single_score_route_weights_are_constant():
-    """The router of `single_score` is dead by structure (a cancellation, s / s = 1: autograd leaves its rounding)."""
+def test_single_score_route_weights_are_a_cancellation_read_live():
+    """The router of `single_score` reaches the loss only through s / s = 1: its gradient is a cancellation, which
+    autograd leaves as a rounding residue (a full-size step under a scale-invariant update), so it is live, not dead."""
     graph, sizes = zero_into(single_score)
     model, inputs = generic_model(graph, 0, sizes=sizes, seq=SEQ)
     roots = random_roots(model, inputs, 0)
     live = liveness(model, inputs=inputs, roots=roots)
     _, grads = autograd_support(model, inputs, roots, 0)
     (router,) = [key for key in live.params if key.startswith("W_router")]
-    assert router in live.dead and grads[router].abs().max() <= rounding(model, inputs, roots, 0, grads)
+    assert live.params[router].all() and grads[router].abs().max() <= rounding(model, inputs, roots, 0, grads)
 
 
 @pytest.mark.parametrize("rank", [1, 2])

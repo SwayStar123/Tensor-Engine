@@ -369,11 +369,12 @@ def block_loss_graph():
 
 
 def unrouted_graph():
-    """Routing over four experts whose last score is the constant zero: that expert's weight is zero."""
+    """Routing over four experts whose last score is the constant zero: that expert's weight is zero whenever it is
+    routed (its router logits of either sign, so it sometimes is)."""
     g = Graph()
     h, d = dense(g)
     live, one, experts, top = g.dim("live"), g.dim("one"), g.dim("experts", base_size=4), g.dim("top", base_size=2)
-    scores = g.concat([g.act(g.linear(h, live, "W_router"), "sigmoid"),
+    scores = g.concat([g.linear(h, live, "W_router"),
                        g.zero(g.linear(h, one, "W_dummy"), "silent")], (experts,), "scores")
     values = g.grouped(h, experts, d, "W_experts")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), g.dim("out"), "W_out"))

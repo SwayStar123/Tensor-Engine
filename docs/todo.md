@@ -73,11 +73,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     derivation golden per model; push after every commit. ccpool: resume a stalled task from its branch (28 % of tasks
     stalled or stopped).
   - **O13 Derive primitive facts from executable definitions** (`docs/research/structural_facts.md`). Done: phase 2
-    (`structural`: index-level gradient zero support; 35 of 37 `demand` rules deleted;
+    (`structural`: index-level gradient zero support; all 37 `demand` rules and the hook deleted;
     `validate.dense_gradient_support`: checked on 170 of 175 golden models, 1545 of 1765 pairs; hdit does not execute,
-    a buffer table). Open: route's and cumprod's `demand` refinements (a value and its weight
-    gathered by one selection; a composite backward); phase 3, an op-local probe for the symbolic readers
-    (`backward_zero`, `gradient_support`, `forward_zero`, `constants`, `changes`).
+    a buffer table). Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
+    `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
     max-min-plus systems on the certified atlas terminates exactly.

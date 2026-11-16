@@ -544,22 +544,6 @@ class Route(Primitive):
         return zero_unless(terms.any(lead), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def demand(self, op, step, out):
-        # out = c sum over the selected members of w_e v_e (`torch_ops.route`): a value and its weight are gathered by
-        # one selection, a correlation `structural` does not carry. A value is read where its score is not an exact zero;
-        # normalised weights over a single score not an exact zero are the constant 1 (scores after the router's
-        # activation are positive, so that score is always selected)
-        scores, values = step.nonzero(0), step.nonzero(1)
-        lead = scores.dim() - 1
-        flat = values.reshape(*values.shape[:lead + 1], -1)
-        row = out.reshape(*out.shape[:lead], -1)
-        read_values = row.unsqueeze(lead) & scores.unsqueeze(-1)
-        read_scores = (row.unsqueeze(lead) & flat).any(-1)
-        if op.attrs["normalize"]:
-            several = (scores.sum(-1, keepdim=True) > 1) & (executed_k(op, step.ctx) > 1)
-            read_scores = read_scores.any(-1, keepdim=True) & scores & several
-        return [read_scores, read_values.reshape(values.shape)], None
-
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx))
