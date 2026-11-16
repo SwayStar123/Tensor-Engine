@@ -529,10 +529,10 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
     clean = orders(d, SGD)
     recurrence = onset_module._recurrence
 
-    def refusing(derivation, optimizer, damping, reading, aligned):
+    def refusing(derivation, optimizer, damping, reading, peak, aligned):
         if not aligned:
             raise refusal("refused")
-        return recurrence(derivation, optimizer, damping, reading, aligned)
+        return recurrence(derivation, optimizer, damping, reading, peak, aligned)
     monkeypatch.setattr(onset_module, "_recurrence", refusing)
     ahead = orders(derive_for(mlp(), SGD), SGD)
     assert ahead.update == clean.update and TRAINED_ALIGNMENT.refused_by(refusal("refused")) in ahead.stated
@@ -559,8 +559,9 @@ def test_orders_are_memoised_on_what_they_read():
     or another damping, reads anew."""
     d = derive_for(mlp(), SGD)
     ahead = orders(d, SGD)
-    assert len(d.orders_memo) == 1 and orders(d, SGD) is ahead
-    assert orders(d, SGD, damping=False) is not ahead
+    assert orders(d, SGD) is ahead and orders(d, SGD, damping=False) is ahead     # SGD damps nothing: one recurrence
+    assert {id(out) for _, out in d.orders_memo.values()} == {id(ahead)}
+    assert orders(d, SGD, peak={}) is not ahead                 # sized otherwise: read anew
     moved = replace(d, scales={**d.scales})
     assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update
 
@@ -581,24 +582,26 @@ def _keys_joined_from_a_zero_part() -> Graph:
     return g
 
 
-# SGD's steps sized by the init-scale peak (`ParamResult.grad_init`), the stream forced to its start's change: that
-# reading's stream gradient does not settle, so the derivation is unsettled and the recurrence refuses on the same reading
-_FORCED_START = (lambda: derive_for(readout_into_stack(), SGD, Assumptions(grown_starts=("mid",))), SGD)
+def test_a_forced_start_sized_at_the_recurrences_peak_settles():
+    """SGD with the stream forced to its start's change: sized at the init-scale reading (every parameter at its grown
+    part, a state at no one time) its stream gradient did not settle, so the derivation was unsettled and the
+    recurrence refused that state; sized at the recurrence's peak (`onset.peak_gradients`) it settles, every step
+    derived."""
+    d = derive_for(readout_into_stack(), SGD, Assumptions(grown_starts=("mid",)))
+    assert d.settled and not d.issues
+    out = orders(d, SGD)
+    assert out.converged and out.lower is not None
+    assert all(r.grad_peak is not None for r in d.params.values() if r.mu is not None)
 
 
-@pytest.mark.parametrize("case, settled, refusal, match", [
-    (_FORCED_START, False, InvalidState, "invalid training state"),
-    ((lambda: derive_for(_keys_joined_from_a_zero_part(), ADAM), ADAM), True, NoLimit, "forward vanishes")])
-def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(case, settled, refusal, match):
-    """Where onset's recurrence refuses a state (one passed through from an unsettled derivation's init-scale reading;
-    a forward with no limit as a zero-init part vanishes, on a settled one), no order is shown attained at a fixed
-    step: every trained parameter states that refusal, with its message, not the training-built alignment. No settled
-    zoo derivation whose recurrence raises `InvalidState` is known."""
-    derived, optimizer = case
-    d = derived()
-    assert d.settled == settled
-    with pytest.raises(refusal, match=match) as refused:
-        orders(d, optimizer)
+def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined():
+    """Where onset's recurrence refuses a state (a forward with no limit as a zero-init part vanishes), no order is
+    shown attained at a fixed step: every trained parameter states that refusal, with its message, not the
+    training-built alignment. No settled zoo derivation whose recurrence raises `InvalidState` is known."""
+    d = derive_for(_keys_joined_from_a_zero_part(), ADAM)
+    assert d.settled
+    with pytest.raises(NoLimit, match="forward vanishes") as refused:
+        orders(d, ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     stated = REFUSED_RECURRENCE.refused_by(refused.value)
     assert str(refused.value) in stated.statement
@@ -630,12 +633,12 @@ def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compar
     d = derive_for(mlp(2), ADAM)
     real = onset._recurrence
 
-    def recurrence(derivation, optimizer, damping, reading, aligned):
+    def recurrence(derivation, optimizer, damping, reading, peak, aligned):
         if not aligned:
             raise refusal
-        return real(derivation, optimizer, damping, reading, aligned)
+        return real(derivation, optimizer, damping, reading, peak, aligned)
     monkeypatch.setattr(onset, "_recurrence", recurrence)
-    out = onset._orders(d, ADAM, True, None)
+    out = onset._orders(d, ADAM, True, None, {})
     assert out.trained_alignment and TRAINED_ALIGNMENT.refused_by(refusal) in out.stated
     assert str(refusal) in out.stated[-1].statement and TRAINED_ALIGNMENT not in out.stated
     assert out.trained_alignment["update"] == {n for n, v in out.update[-1].items() if v is not None}

@@ -1,7 +1,7 @@
 """The closed forms of `formal/TensorEngine/Soundness/Statement.lean` (`order`, `xstarQ`, `gradExpQ`), as Lean prints
 them, against the engine's derivation of `model_zoo.models.mlp(k, act, biases=False)` and `solve._objective_order`
 (over the zero-initialised parameters the derivation reports). `gradExpQ` is the gradient exponent the SGD lr reads
-(`grad_peak`), the Adam ε reads (`grad`) and the init-scale gradient has (`grad_init`). Layer 0 is W_in, 1 .. k-1 the
+(`grad_peak`), the Adam ε reads (`grad`) and the step-1 gradient has (`onset.orders`). Layer 0 is W_in, 1 .. k-1 the
 hidden weights W_h1 .., k is W_out."""
 from fractions import Fraction
 
@@ -9,6 +9,7 @@ import pytest
 
 import tensor_engine as te
 from tensor_engine.exponents import Mono
+from tensor_engine.onset import orders
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.solve import _objective_order
 from tests.lean_runner import failure, lean_file, requires_lean
@@ -66,8 +67,5 @@ def test_closed_forms_are_the_engines(printed, k, act, opt):
         assert scale == exponent(x), (name, kind, x, scale)
     for name, g in zip(names, printed["grad", k], strict=True):
         r = d.params[name]
-        assert r.grad == r.grad_peak == exponent(g), (name, g, r.grad, r.grad_peak)
-        if opt is te.ADAM:
-            assert r.grad_init is None, (name, r.grad_init)
-        else:
-            assert r.grad_init == exponent(g), (name, g, r.grad_init)
+        assert r.grad == opt.step_gradient(r) == orders(d, opt).at("grad", name, 1) == exponent(g), (name, g, r)
+        assert (r.grad_peak is None) == (opt is te.ADAM), (name, r.grad_peak)

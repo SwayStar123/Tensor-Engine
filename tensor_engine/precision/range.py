@@ -23,7 +23,8 @@ from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
-from ..solve import Derivation
+from ..onset import orders
+from ..solve import Derivation, DerivationError
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
 
 READOUT_ENTRIES = Stated(
@@ -177,8 +178,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
 
     Activations: at init, plus a trained row where training changes the scale (`Derivation.trained`). Backward
     tensors: the derivation's (training) scale. Weights: at init (a zero init is an `Undetermined` row) and trained
-    (`ParamScales.trained`). Gradients and v: trained, plus init where the init gradient
-    differs (`ParamResult.grad_init`, e.g. behind a normaliser). Updates: mu, with the schedule's step RMS
+    (`ParamScales.trained`). Gradients and v: trained, plus init where the step-1 gradient differs (`onset.orders`,
+    e.g. behind a normaliser; undetermined where the recurrence refuses). Updates: mu, with the schedule's step RMS
     (`ScheduleExponents.update`) along batch and tokens; an undetermined schedule leaves those axes open
     (`Stored.open`). Frozen parameters have no gradient, update or v."""
     stated = [GAUSSIAN_ENTRIES, READOUT_ENTRIES]
@@ -198,6 +199,10 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, producers.get(name),
                               assumes=loss))
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
+    try:
+        first = orders(d, optimizer).grad[0]
+    except DerivationError as error:
+        first = Undetermined(f"the step-1 gradient is not derived: onset's recurrence refused ({error})")
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
@@ -221,8 +226,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         moments = (*moments, *dense)
         stated += dense
         grads = {Regime.TRAINED: r.grad}
-        if r.grad_init is not None and r.grad_init != r.grad:
-            grads[Regime.INIT] = r.grad_init
+        if isinstance(first, Undetermined) or first.get(name) is not None and first[name] != r.grad:
+            grads[Regime.INIT] = first if isinstance(first, Undetermined) else first[name]
         statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         eps = None
         if not isinstance(statistics, str) and any(s.damped for s in statistics):

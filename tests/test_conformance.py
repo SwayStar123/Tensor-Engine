@@ -35,6 +35,7 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
+from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
@@ -1140,9 +1141,9 @@ def position_mean_loss() -> Graph:
 
 @pytest.mark.parametrize("scale", ["training", "init"])
 def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
-    """The row share is the mean loss's, whichever reading sums the B uses at position t: the init-scale gradient
-    (`grad_init`, the CLT reading) carries the same 1 / T, and so does its measured slope along the sequence (the review
-    measured exactly -1)."""
+    """The row share is the mean loss's, whichever reading sums the B uses at position t: the step-1 gradient (onset's,
+    the CLT reading) carries the same 1 / T, and so does its measured slope along the sequence (the review measured
+    exactly -1)."""
     g = position_mean_loss()
     d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
     share = -g.dims["ctx"].size
@@ -1150,7 +1151,7 @@ def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
     expected = d.grad["pos_embed"] + d.forward["positions"] + use.factor + share
     assert d.params["pos_embed"].grad == expected
     if scale == "training":
-        assert d.params["pos_embed"].grad_init == expected
+        assert orders(d, SGD).at("grad", "pos_embed", 1) == expected
     checks = {(c.quantity, c.name): c for c in conformance(
         g, SGD, "seq", ratios=(1, 4, 16), base={"d": 32, "out": 32, "ctx": 8}, seq=8, batch=4, seeds=3,
         positions=Mono.of(seq=1), gradient_scale=scale)}

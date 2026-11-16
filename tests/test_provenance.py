@@ -854,13 +854,14 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         nonlocal calls
         calls += 1
         change, tensor_grad, grads = real_state(derived, scales, assumptions, forward)
-        if calls > 2:
+        if calls > 1:       # past the start's training state
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
                 grads[param] = update - derivation.scales[param].mu + training[param].max(at_init[param])
         return change, tensor_grad, grads
 
     monkeypatch.setattr(module, "state", deficient_state)
+    derivation.orders_memo.clear()      # derive read the real recurrence
     result = module.orders(derivation, SGD, damping=False)
 
     assert result.first("update", "W_h1") is None
@@ -1110,7 +1111,9 @@ def test_orders_follow_structural_onset_past_sixteen_steps():
     assert len(o.update) > 18
 
 
-def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
+def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
+    """A recurrence whose orders still rise at the round limit (each step halves the deficit: a fractional slope,
+    converging only geometrically) is cut there: not converged, its changing orders at no fixed step."""
     d = derive_for(mlp(depth=2, biases=False), SGD)
     real_state = onset_module.state
     training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
@@ -1122,7 +1125,7 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
         change, tensor_grad, grads = real_state(derivation, scales, assumptions, forward)
-        if calls <= 2:
+        if calls == 1:       # the start's training state
             return change, tensor_grad, grads
         for p in training:
             grown = scales[p].grown
@@ -1132,9 +1135,11 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         return change, tensor_grad, grads
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
-    with pytest.raises(RuntimeError, match="max-plus recurrence did not reach a fixed point within") as error:
-        onset_module.orders(d, SGD, damping=False)
-    assert "changing quantities: update W_" in str(error.value)
+    d.orders_memo.clear()       # derive read the real recurrence
+    out = onset_module.orders(d, SGD, damping=False)
+    assert not out.converged and out.fixed_point() is None
+    assert all(out.first("update", p) is None for p in training)
+    assert len(out.update) > 3 and out.update[-1] != out.update[-2]
 
 
 def test_orders_skip_parameters_the_loss_ignores():

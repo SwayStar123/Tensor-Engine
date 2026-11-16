@@ -314,7 +314,7 @@ def test_lint_refuses_the_entire_group_with_an_unproved_range_law(monkeypatch, l
 
 
 def normed_graph() -> Graph:
-    """W_r between two norms over its fixed output dim: its input is n^-1/2 at init (`ParamResult.grad_init`)."""
+    """W_r between two norms over its fixed output dim: its input is n^-1/2 at init (onset's step 1)."""
     g = Graph()
     vocab, d_model, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d_model, "embed")

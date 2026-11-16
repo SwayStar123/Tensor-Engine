@@ -9,9 +9,8 @@ from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, step_damping)
 from tensor_engine.solve import UNSETTLED_SHARES, evaluate_resolved
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
-from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
+from tensor_engine.model_zoo.models import deep_transformer, gpt, two_heads
 from tensor_engine.onset import _step_order, orders, untrained
 from tensor_engine.provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ
 from tensor_engine.param_geometry import param_geometry
@@ -19,7 +18,6 @@ from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_gra
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
-from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
 from .tp_models import attention_graph, mlp_zero_readout
 
 HALF = Mono.of(width=Fraction(1, 2))
@@ -53,9 +51,10 @@ def test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step(optimiz
 
 
 def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
-    """The reference is `Optimizer.step_gradient`: a normaliser makes W_r's init gradient (n^1/2) exceed its training
-    one (1); SGD's lr is sized by that peak, so W_r's and embed's delayed steps (a zero-init readout) fall n^1/2 short;
-    Shampoo's falling step (degree -1) is sized by the training gradient, so they are full."""
+    """The reference is `Optimizer.step_gradient`: behind a zero-init readout W_r has no step-1 gradient (nothing
+    retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
+    peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
+    training gradient, so they are full."""
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
@@ -63,7 +62,8 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
     for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
         r = _report(g, optimizer)
-        assert (r.retained["W_r"], r.training["W_r"]) == (HALF, ONE)
+        assert (r.retained["W_r"], r.training["W_r"]) == (None, ONE)
+        assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
         for p in ("embed", "W_r"):
             assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
 
@@ -121,7 +121,7 @@ def test_a_growing_damped_step_is_continuous_at_its_eps():
     mu, training, eps_at = Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=Fraction(-3, 2))
 
     def step(g, at):
-        return _step_order(optimizer, p, geometry, mu, g, training, training, at)
+        return _step_order(optimizer, p, geometry, mu, g, training, at)
     assert step(eps_at, eps_at) == step(eps_at, None)
     g = Mono.of(width=-2)
     assert step(g, eps_at) == step(eps_at, None) + (g - eps_at) * damped
@@ -378,15 +378,6 @@ def test_undamped_steps_reproduce_the_derivation():
     assert set(r.steps) == {name for name, p in d.params.items() if p.mu is not None}
     assert "b_q0" in r.steps and "b_k0" in untrained(d.source) and "b_k0" not in r.steps
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
-
-
-@pytest.mark.parametrize("optimizer", [ADAM, MUON, MUON_HIDDEN_ADAM_EDGES], ids=lambda o: o.name)
-def test_a_reading_at_no_one_time_that_does_not_settle_is_refused_with_its_reason(optimizer):
-    """The init-scale reading damping sizes its steps at does not settle here: refused, saying why."""
-    d = derive_for(readout_into_stack(final_norm=True), optimizer)
-    assert d.settled
-    with pytest.raises(DerivationError, match="a state at no one time.*residual stream gradients change by"):
-        damping(d, optimizer)
 
 
 def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds(monkeypatch):

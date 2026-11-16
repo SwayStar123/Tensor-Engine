@@ -107,8 +107,8 @@ def test_a_step_still_damped_rechecks_the_others_in_the_damped_recurrence(monkey
             result.params["W_v"].grad = None
         return result
 
-    def lowered(d, optimizer, damping=True, reading=None):
-        out = real_orders(d, optimizer, damping, reading)
+    def lowered(d, optimizer, damping=True, reading=None, peak=None):
+        out = real_orders(d, optimizer, damping, reading, peak)
         if not damping:
             return out
         grad = [dict(step) | {"W_q": step["W_q"] - Mono.of(width=1)} if step.get("W_q") is not None else step
@@ -125,10 +125,10 @@ def test_a_step_still_damped_rechecks_the_others_in_the_damped_recurrence(monkey
 def test_a_refused_recurrence_states_every_eps_step(monkeypatch, refused):
     real = onset.orders
 
-    def planted(d, optimizer, damping=True, reading=None):
+    def planted(d, optimizer, damping=True, reading=None, peak=None):
         if refused == "recurrence":
             raise InvalidState("planted refusal")
-        return replace(real(d, optimizer, damping, reading), unaligned_grad=None)
+        return replace(real(d, optimizer, damping, reading, peak), lower=None)
 
     monkeypatch.setattr(onset, "orders", planted)
     d = derive_for(mixer(False), ADAM)

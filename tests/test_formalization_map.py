@@ -725,7 +725,7 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it
 
 
-_DECIDED_ONLY = {"gradient-linear lr at the training gradient", "route crossing", "expert contrast",
+_DECIDED_ONLY = {"gradient-linear step onset", "route crossing", "expert contrast",
                  "crossed-fan inits held"}
 
 
