@@ -210,7 +210,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     bound, `tp.kernel` does). The two batches run as
     one (the step weighs the held-out rows 0): a held-out forward after the step would draw its new directions' fresh
     parts with a kink in c."""
-    (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
+    (tokens, targets, inputs), stepped = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
@@ -224,22 +224,22 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
                if group in (limit.behind(name) if params is None else params)]
     if through:
         raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
-    init = [x[held:].clone() for x in _logits(limit)]
+    init = [x[stepped:].clone() for x in _logits(limit)]
     if _uniform_targets(data) and _class_constant(init):
         raise _Refused(_NO_GRADIENT)
-    loss = mean_loss(limit.graph, init, targets[held:], tokens.shape[0] - held)
+    loss = mean_loss(limit.graph, init, targets[stepped:], tokens.shape[0] - stepped)
     weights = torch.zeros(tokens.shape[:2], dtype=torch.float64)
-    weights[:held] = 1 / weights[:held].numel()
+    weights[:stepped] = 1 / weights[:stepped].numel()
     limit.backward(targets, weights, release=True)
     before = {key: p.value for key, p in limit.params.items()
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
     if group in limit.sign_steps:
         if group not in atoms:
-            atoms[group] = law_atoms(limit, group, data, held, tokens.shape[1])
+            atoms[group] = law_atoms(limit, group, data, stepped, tokens.shape[1])
         if atoms[group][0]:
             raise _Refused(f"an undamped sign step: {atoms[group][0]}")
-    line = _Line(limit, before, (tokens, targets, inputs), held)
+    line = _Line(limit, before, (tokens, targets, inputs), stepped)
     return line, _flat(init), loss.item()
 
 

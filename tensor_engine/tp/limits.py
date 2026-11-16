@@ -321,9 +321,10 @@ class AdamEntrywise(LimitRule):
     def kernel_atoms(self, gradient, h, fluctuation):
         """Sign where eps sits below the gradient's order plus the logits' fluctuation's (P80 T11.1); from that order to
         the gradient's, "between": the step on an atom is the remainder's sign below eps's crossover width and damped to
-        the limit's 0 above it, a width the coefficients set (the executed eps puts it near 1e24 for the derived
-        rule), so neither reading is the finite width's without a bound; above the gradient's order the step is linear
-        (`kernel_scale`): None."""
+        the limit's 0 above it, a width the coefficients set (the executed eps puts it near 1e24 for the derived rule).
+        There `tp.kernel` reports the corrected (sign) value, and the bound it adds to the error
+        (`ATOM_READING_BOUND`, covering both readings) is what makes that sound. Above the gradient's order the step is
+        linear (`kernel_scale`): None."""
         order, eps, _ = _regime(gradient, h)
         if fluctuation is None or eps is not None and eps.exp > order:
             return None

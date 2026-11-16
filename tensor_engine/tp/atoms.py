@@ -469,12 +469,13 @@ class Atlas:
     def probability(self, role: Role) -> float | None:
         """An upper bound on the probability that a batch is an atom of the group, where its rows are i.i.d. (each
         row's class a function of its own token: per-token graphs): with p_c the classes' laws and q the targets', a
-        readout's class-k atom (every class holds n_c / K rows labelled k; union over k) and a hidden group's whole tie
-        (every k) by the exact generating function N! [x^N] prod_c g_c(x) over the batch's N rows, a hidden group's
-        partial atoms (one class balanced, union over classes) by its binomial count. None where the rows are not
-        i.i.d. or kink strata enter (no bound)."""
+        readout's class-k atom (every class holds n_c / K rows labelled k; union over k, one k at K = 2 where the two
+        balances coincide) and a hidden group's whole tie (every k) by the exact generating function N! [x^N] prod_c
+        g_c(x) over the batch's N rows, a hidden group's partial atoms (one class balanced, union over classes) by its
+        binomial count; in log space. None where the rows are not i.i.d., kink strata enter or a limit-only tie is
+        possible (no bound)."""
         v = self.view(role)
-        if v.kinked or not role.readout and self.finite.kinks:
+        if v.kinked or v.limit_only or not role.readout and self.finite.kinks:
             return None
         of_token: dict = {}
         for s, seq in enumerate(self.sequences):
@@ -486,37 +487,41 @@ class Atlas:
             law[c] += self.token_law[t]
         n, k, q = self.batch * self.seq_len, self.classes, self.target_law
         if role.readout:
-            return min(1.0, sum(_every_class(law, n, k, lambda m, j=j: _binomial(m, m // k, q[j]))
-                                for j in range(k) if q[j] > 0))
-        whole = _every_class(law, n, k, lambda m: _balanced(m, k, q))
+            sides = [j for j in range(k) if q[j] > 0][:1 if k == 2 else None]
+            return min(1.0, sum(_every_class(law, n, k, lambda m, j=j: _log_binomial(m, m // k, q[j])) for j in sides))
+        whole = _every_class(law, n, k, lambda m: _log_balanced(m, k, q))
         if not (role.one_hot or self.finite.kinks):
             return whole
-        return min(1.0, whole + sum(_binomial(n, m, p) * _balanced(m, k, q)
+        return min(1.0, whole + sum(math.exp(_log_binomial(n, m, p) + _log_balanced(m, k, q))
                                     for c, p in law.items() if c >= 0 for m in range(k, n + 1, k)))
 
 
-def _binomial(n: int, m: int, p: float) -> float:
-    return math.comb(n, m) * p ** m * (1 - p) ** (n - m)
+def _log(x: float) -> float:
+    return math.log(x) if x > 0 else -math.inf
 
 
-def _balanced(m: int, k: int, q) -> float:
-    """The probability that m rows' i.i.d. labels (law q) hold m / K of every class."""
-    return math.factorial(m) / math.factorial(m // k) ** k * math.prod(x ** (m // k) for x in q)
+def _log_binomial(n: int, m: int, p: float) -> float:
+    """log P(Binomial(n, p) = m)."""
+    return math.lgamma(n + 1) - math.lgamma(m + 1) - math.lgamma(n - m + 1) + m * _log(p) + (n - m) * _log(1 - p) \
+        if 0 < p < 1 else (0.0 if (p == 0 and m == 0) or (p == 1 and m == n) else -math.inf)
+
+
+def _log_balanced(m: int, k: int, q) -> float:
+    """log P(m rows' i.i.d. labels, law q, hold m / K of every class)."""
+    return math.lgamma(m + 1) - k * math.lgamma(m // k + 1) + (m // k) * sum(map(_log, q)) if m else 0.0
 
 
 def _every_class(law: Counter, n: int, k: int, labels) -> float:
-    """P(every nonzero class's count is a positive-or-zero multiple of K with ``labels(count)`` its label event, and
+    """P(every nonzero class's count is a multiple of K with ``labels(count)`` its label event's log probability, and
     some row nonzero) over n i.i.d. rows of class law ``law`` (-1: a zero row): N! [x^N] of the product of the classes'
-    exponential generating functions, less the all-zero batch."""
-    poly = np.zeros(n + 1)
-    poly[0] = 1.0
+    exponential generating functions, less the all-zero batch; coefficients in log space."""
+    poly = np.full(n + 1, -math.inf)
+    poly[0] = 0.0
     for c, p in law.items():
-        term = np.zeros(n + 1)
-        for m in range(n + 1):
-            if c < 0 or m % k == 0:
-                term[m] = p ** m / math.factorial(m) * (1.0 if c < 0 else labels(m))
-        poly = np.convolve(poly, term)[:n + 1]
-    return max(0.0, math.factorial(n) * poly[n] - law.get(-1, 0.0) ** n)
+        term = np.array([m * _log(p) - math.lgamma(m + 1) + (0.0 if c < 0 else labels(m))
+                         if c < 0 or m % k == 0 else -math.inf for m in range(n + 1)])
+        poly = np.array([np.logaddexp.reduce(poly[:t + 1] + term[t::-1]) for t in range(n + 1)])
+    return max(0.0, math.exp(math.lgamma(n + 1) + poly[n]) - law.get(-1, 0.0) ** n)
 
 
 def law_atoms(limit, h: str, data, batch: int, seq_len: int) -> tuple[str | None, str | None]:

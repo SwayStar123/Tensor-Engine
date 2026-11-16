@@ -396,7 +396,7 @@ class _Atoms:
         self.atlas: Atlas | Undecided | None = None
         self.uniform: frozenset = frozenset()
         self.verdicts: dict[str, _Verdict] = {}
-        self.errors: dict[str, list] = {}
+        self.errors: dict[str, tuple] = {}
 
     def _atlas(self, probe: _Probe) -> Atlas:
         if self.atlas is None:
@@ -418,7 +418,7 @@ class _Atoms:
         hyper = self.limit.hyper[h]
         regime = gradient.factors and hyper.transform.limit_rule().kernel_atoms(gradient, hyper, probe.fluctuation)
         self.verdicts[h] = _Verdict() if not regime else replace(self._judge(h, regime, probe), sign=True)
-        self.errors[h] = [0.0, 0.0]
+        self.errors[h] = ([], [])
         return self.verdicts[h]
 
     def _judge(self, h: str, regime: str, probe: _Probe) -> _Verdict:
@@ -446,10 +446,14 @@ class _Atoms:
         moves_a = bool(kinds.limit_only) or not role.readout and kinds.partial
         probability = 0.0 if self.enumerated else atlas.probability(role)
         if probability is None:
-            why = ("a sign step's atoms on a sampled law whose atom probability is not bounded (rows not i.i.d., or "
-                   "kink strata): their effect is not bounded")
+            why = ("a sign step's atoms on a sampled law whose atom probability is not bounded (rows not i.i.d., "
+                   "kink strata or a limit-only tie): their effect is not bounded")
             return _Verdict(why if moves_a else None, why)
-        return _Verdict(correct=correct, bound=True, moves_a=moves_a, probability=probability,
+        mixed = None if not moves_a else (
+            "a partial or limit-only tie's atom adds the mixed acceleration 2 E[r0^T Q(L, A)] to b, O(1) at "
+            "maximal-update rates and odd in R (sign_atoms_r2 W-5, P96 Thm 5), which sup |b| does not cover; no W-5 "
+            "certificate (Q = 0, a separable group, local-readout atom scores) is derived")
+        return _Verdict(b=mixed, correct=correct, bound=True, moves_a=moves_a, probability=probability,
                         stated=(*stated, ATOM_READING_BOUND))
 
     def _atom(self, h: str, probe: _Probe, verdict: _Verdict) -> bool:
@@ -475,7 +479,9 @@ class _Atoms:
         if share:
             hyper = self.limit.hyper[h]
             value, exp = hyper.transform.limit_rule().kernel_bound(gradient, hyper)
-            self.errors[h][0] += share * 2 * (float(value.v) + float(value.e)) if exp == 0 else 0.0
+            if exp is not None and exp > 0:
+                raise KernelRefused(f"its step's bound over sign patterns grows like r^{exp}")
+            self.errors[h][0].append(share * 2 * (float(value.v) + float(value.e)) if exp == 0 else 0.0)
 
     def check(self, h: str, gradient: Gradient, probe: _Probe, verdict: _Verdict, weight: float) -> Num | None:
         """A draw's readout correction to b (None: none) and its bound's share; refused where the law's exact zeros
@@ -499,14 +505,18 @@ class _Atoms:
                                 "numbering finds no atom on: a cancellation it does not explain")
         share = self._share(h, probe, verdict, weight)
         if share:
-            self.errors[h][1] += share * float(_sup_b(probe, h, hyper).v)
+            self.errors[h][1].append(share * float(_sup_b(probe, h, hyper).v))
         return _correction(probe, h, hyper, found) if verdict.correct and found else None
 
-    def error_a(self, h: str) -> float:
-        return self.errors.get(h, [0.0, 0.0])[0]
-
-    def error_b(self, h: str) -> float:
-        return self.errors.get(h, [0.0, 0.0])[1]
+    def error(self, h: str, i: int, draws: int) -> tuple[float, float]:
+        """(the bound added to a's (``i`` 0) or b's (1) error, its se over ``draws`` sampled draws: P E[sup] estimated
+        by the draws' mean, exact for an enumerated law; E[sup | atom] = E[sup], sup reading the held-out batch only,
+        drawn apart from the step's)."""
+        terms = self.errors.get(h, ([], []))[i]
+        if self.enumerated or len(terms) < 2:
+            return float(sum(terms)), 0.0
+        scaled = np.array(terms) * draws
+        return float(sum(terms)), float(scaled.std(ddof=1) * math.sqrt(len(terms)) / draws)
 
 
 def _sup_b(probe: _Probe, h: str, hyper) -> Num:
@@ -812,8 +822,13 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
                 refused[h] = verdict.a
                 del live[h]
                 continue
+            try:
+                signs.bound_a(h, gradient, replica, verdict, weight)
+            except KernelRefused as e:
+                refused[h] = str(e)
+                del live[h]
+                continue
             gains[h].append(gain)
-            signs.bound_a(h, gradient, replica, verdict, weight)
             if limit.hyper[h].transform.limit_rule().undamped_sign(limit.hyper[h],
                                                                    sum(f.exp for f, _ in gradient.factors)):
                 sign.add(h)
@@ -840,8 +855,9 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
         w = np.array([p for p, *_ in draws])
         values = [float(v.v) for v in gains[h]]
         mean, se = _mean(values, w, law)
-        gain = ExactGain(mean, tuple(values), tuple(w), float(w @ [float(v.e) for v in gains[h]]) + signs.error_a(h),
-                         se, (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, *((REPLICA_NORMAL_APPROXIMATION,) if se else ()),
+        bound, bound_se = signs.error(h, 0, len(draws))
+        gain = ExactGain(mean, tuple(values), tuple(w), float(w @ [float(v.e) for v in gains[h]]) + bound,
+                         math.hypot(se, bound_se), (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, *((REPLICA_NORMAL_APPROXIMATION,) if se else ()),
                               *signs.verdicts.get(h, _Verdict()).stated))
         if curvature and h in flat:
             gain = replace(gain, b=Undetermined(flat[h]))
@@ -849,8 +865,9 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
             b = [float(v.v) for v in curvatures[h]]
             mean, se = _mean(b, w, law)
             normal = (REPLICA_NORMAL_APPROXIMATION,) if se and REPLICA_NORMAL_APPROXIMATION not in gain.stated else ()
-            gain = replace(gain, b=mean, b_per_replica=tuple(b), b_se=se,
-                           b_error=float(w @ [float(v.e) for v in curvatures[h]]) + signs.error_b(h),
+            bound, bound_se = signs.error(h, 1, len(draws))
+            gain = replace(gain, b=mean, b_per_replica=tuple(b), b_se=math.hypot(se, bound_se),
+                           b_error=float(w @ [float(v.e) for v in curvatures[h]]) + bound,
                            stated=(*gain.stated, *normal, EXACT_B_NO_RATE, BP_LIKE_READOUT,
                                    TANGENT_UNIFORM_INTEGRABILITY, *((SIGN_ANTI_CONCENTRATION,) if h in sign else ())))
         found[h] = gain

@@ -245,18 +245,23 @@ def test_a_sign_steps_b_takes_its_atoms_not_its_structural_zeros(batch):
     classes. One sequence: tokens absent from it leave W_in's leading entries exactly zero (no live row: exact at every
     width, harmless) and no batch balances 8 classes over 4 rows, so every b is exact, resting on the atom statements.
     Two sequences: one token at all 8 rows labelled with each class cancels every entry exactly (`tp.atoms`); the
-    readout's b takes the correction, the hidden groups' atoms are read at their leading value with P sup |delta| in
-    their errors (`ATOM_READING_BOUND`, P bounded over i.i.d. rows by `Atlas.probability`)."""
+    readout's b takes the correction, W_h's whole tie is read at its leading value with P sup |delta b| in its error
+    (`ATOM_READING_BOUND`, P bounded over i.i.d. rows by `Atlas.probability`), W_in's partial tie (one-hot columns)
+    refuses b (its mixed acceleration, sign_atoms_r2 W-5)."""
     rules = parameterize(derive_for(linear_mlp(), ADAM), ADAM)
     low = {h: replace(rule, eps=rule.eps + Mono.of(width=-1)) for h, rule in rules.items()}
     probe = {**PROBE, "batch": batch}
     found = first_order_gains(_model(linear_mlp(), ADAM, MLP_BASE, rules=low), ADAM, **probe, replicas=2,
                               curvature=True)
     assert isinstance(found["W_out"].b, float) and EXACT_TIES in found["W_out"].stated, found["W_out"]
-    hidden = [found[h] for h in ("W_in", "W_h")]
-    assert all(isinstance(v.b, float) and EXACT_TIES in v.stated for v in hidden), found
-    assert all((ATOM_READING_BOUND in v.stated) == (batch == 2) for v in hidden), found
     assert ATOM_READING_BOUND not in found["W_out"].stated, found["W_out"]
+    if batch == 1:
+        assert all(isinstance(found[h].b, float) and EXACT_TIES in found[h].stated for h in ("W_in", "W_h")), found
+        assert all(ATOM_READING_BOUND not in v.stated for v in found.values()), found
+    else:   # W_h: a whole tie, bounded; W_in's one-hot columns: a partial tie, whose mixed acceleration refuses b
+        assert isinstance(found["W_h"].b, float) and ATOM_READING_BOUND in found["W_h"].stated, found["W_h"]
+        assert found["W_h"].b_error > 0, found["W_h"]
+        assert isinstance(found["W_in"].b, Undetermined) and "W-5" in found["W_in"].b.reason, found["W_in"]
 
 
 def _softcapped() -> Graph:

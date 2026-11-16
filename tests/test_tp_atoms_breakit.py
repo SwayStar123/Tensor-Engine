@@ -52,5 +52,5 @@ def test_eps_between_the_atom_remainder_and_the_gradient_order_is_not_read_as_th
     if isinstance(found.b, Undetermined):
         return
     run = kappa.executed(_model(shift, M / WIDTH), ADAM, "W_out", **PROBE, seeds=range(SEEDS))
-    band = float(stats.t.ppf(1 - kappa.TAIL, SEEDS - 1)) * run.b_se + abs(found.b) / math.sqrt(M)
+    band = float(stats.t.ppf(1 - kappa.TAIL, SEEDS - 1)) * run.b_se + abs(found.b) / math.sqrt(M) + found.b_error
     assert abs(run.b - found.b) <= band, (found.b / WIDTH ** 2, run.b / WIDTH ** 2, band / WIDTH ** 2)

@@ -160,7 +160,7 @@ def test_the_batch_search_matches_brute_force(fn, vocab, classes, batch, seq_len
 def test_the_atom_probability_bound_holds(vocab, classes, batch):
     """`Atlas.probability` against the exact probability over every ordered batch of (token, label) rows: the
     readout's union over classes k at least the probability of an atom on some k (and equal to the sum of the per-k
-    probabilities it adds up); W_in's whole-group tie plus its one-hot columns at least the probability of either."""
+    probabilities it adds up; at K = 2 to the one k it reads); W_in's whole-group tie plus its one-hot columns at least the probability of either."""
     graph, base = _mlp("tanh", bias=True), {"in": vocab, "hidden": WIDTH, "out": classes}
     limit = _limit(graph, base)
     tokens = tuple(w / sum(range(1, vocab + 1)) for w in range(1, vocab + 1))
@@ -179,8 +179,9 @@ def test_the_atom_probability_bound_holds(vocab, classes, batch):
             Fraction(sum(t == s for t, _ in rows), classes) == sum(t == s and y == k for t, y in rows)
             for k in range(classes)) for s in range(vocab))
         hidden += pr * (all(zero) or column)
-    assert atlas.probability(out) >= any_k - 1e-12 and math.isclose(atlas.probability(out), min(1.0, sum(per_k)),
-                                                                     rel_tol=1e-9, abs_tol=1e-15)
+    union = any_k if classes == 2 else min(1.0, sum(per_k))      # K = 2: the two classes' balances coincide
+    assert atlas.probability(out) >= any_k - 1e-12
+    assert math.isclose(atlas.probability(out), union, rel_tol=1e-9, abs_tol=1e-15)
     assert atlas.probability(inner) >= hidden - 1e-12
 
 
@@ -214,8 +215,8 @@ def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_t
     """K = 2, B = 2, one token: a balanced step batch (Pr 0.42) cancels W_out's leading gradient exactly. With the
     correction (P80 (7.2), one class: E[sign c_k sign c_l] = 2/pi arcsin(-1)) its b on an atom replica equals the
     no-atom one, lambda^2 mu^2 at every batch (P80 §6.3: 0.6366 lambda^2; the leading model's 0 there would give
-    0.3692); W_in (one-hot input: its column's rows cancel) is read at its leading value with P sup |delta b| in its
-    error (`ATOM_READING_BOUND`). Stated: exact ties, atomic independence, the finite data law."""
+    0.3692); W_in (one-hot input: its column's rows cancel, a partial tie) has its a read with P 2 sup |a| in its
+    error and its b refused (the mixed acceleration). Stated: exact ties, atomic independence, the finite data law."""
     model, probe, found = _known(2)
     out, hidden = found["W_out"], found["W_in"]
     atoms = _atom_replicas(model, probe, 32)
@@ -224,8 +225,9 @@ def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_t
     b = np.array(out.b_per_replica)
     assert np.allclose(b, b[0], rtol=1e-12, atol=0), b
     assert math.isclose(b[0] / (WIDTH ** 2), 2 / math.pi, rel_tol=1e-9), b[0]
-    # its one column: a partial atom, read at its leading value with its bound in the errors (the law enumerated)
-    assert isinstance(hidden.b, float) and ATOM_READING_BOUND in hidden.stated and hidden.b_error > 0, hidden
+    # its one column: a partial atom; a read with its bound in the error, b refused (the mixed acceleration, W-5)
+    assert ATOM_READING_BOUND in hidden.stated and hidden.error > 0, hidden
+    assert isinstance(hidden.b, Undetermined) and "W-5" in hidden.b.reason, hidden
 
 
 @pytest.mark.parametrize("shift", [-1, 0])
@@ -387,3 +389,43 @@ def test_a_balanced_batch_reads_as_an_exact_zero_at_many_classes(classes):
         gradient = _gradient(replica.recursion, replica.backward(replica.residual[replica.step:]), "W_out", classes)
         hyper = limit.hyper["W_out"]
         assert hyper.transform.limit_rule().kernel_zeros(gradient, hyper).all() == zero
+
+
+def test_the_bound_covers_the_limit_reading_between_the_orders():
+    """The known example with eps at the gradient's order (the derived rule: "between"): the kernel reports the
+    corrected b, lambda^2 mu^2 on every batch; the limit's reading (sign(0) = 0 on the atoms) is (1 - Pr atom) of it,
+    Pr atom = 2 q (1 - q) over the enumerated law; b's error covers the gap."""
+    _, probe, _ = _known(2)
+    found = first_order_gains(_sign_model(_mlp(), KNOWN, shift=0), ADAM, **probe, replicas=8, groups={"W_out"},
+                              curvature=True)["W_out"]
+    q = probe["data"].targets[0]
+    gap = found.b * 2 * q * (1 - q)
+    assert ATOM_READING_BOUND in found.stated and found.b_error >= gap * (1 - 1e-9), (found.b, found.b_error, gap)
+
+
+def test_the_atom_probability_stays_finite_at_large_batches():
+    """N = 200 rows (N! overflows a float): the bound in log space equals the exact one-class balance,
+    C(200, 100) q^100 (1 - q)^100."""
+    limit = _limit(_mlp(), KNOWN)
+    atlas = Atlas(limit, DataLaw(tokens=(1.0,), targets=(0.7, 0.3)), 200, 1, 2, frozenset())
+    exact = math.exp(math.lgamma(201) - 2 * math.lgamma(101) + 100 * math.log(0.7 * 0.3))
+    assert math.isclose(atlas.probability(Role.of(limit, "W_out")), exact, rel_tol=1e-9)
+
+
+@pytest.mark.slow
+def test_a_hidden_whole_tie_is_covered_by_its_bound():
+    """A trained hidden bias b (x = W_in e + b, one token, K = 2, B = 2, pure sign): its leading gradient R^T sum_i r_i
+    cancels on a balanced batch (a whole tie, Pr 0.42); the kernel reads it at its leading value with P sup |delta b|
+    in b's error. The executed b at width 1024 (256 seeds) lies within b +- (b_error + z se + |b| / sqrt m); the
+    leading value alone (its bound dropped) does not."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.bias(g.linear(g.input("x", d_in), n, "W_in"), "b", zero_init=False), d_out, "W_out"))
+    _, probe, _ = _known(2)
+    found = first_order_gains(_sign_model(g, KNOWN), ADAM, **probe, replicas=8, groups={"b"}, curvature=True)["b"]
+    assert ATOM_READING_BOUND in found.stated and found.b_error > 0, found
+    run = kappa.executed(_sign_model(g, KNOWN, M / WIDTH), ADAM, "b", **probe, seeds=range(SEEDS))
+    noise = float(stats.t.ppf(1 - kappa.TAIL, SEEDS - 1)) * run.b_se + abs(found.b) / math.sqrt(M)
+    assert abs(run.b - found.b) <= found.b_error + noise, (found.b, found.b_error, run.b)
+    assert abs(run.b - found.b) > noise, (found.b, run.b)
+

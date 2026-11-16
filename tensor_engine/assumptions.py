@@ -685,7 +685,8 @@ ATOM_READING_BOUND = Stated(
     "one: corrected), with P sup |delta b| added to b's error and, where it may move a (partial or limit-only ties), "
     "P 2 sup |a| to a's: sup from |sign| <= 1 (`LimitRule.kernel_bound`) and the held-out curvature's largest "
     "eigenvalue; P the atom draws' exact weight over an enumerated law, else `tp.atoms.Atlas.probability`'s bound "
-    "times the sampled draws' mean of sup (an estimate of E[sup | atom] by E[sup]).",
+    "times the sampled draws' mean of sup (E[sup | atom] = E[sup]: sup reads the held-out batch alone; its se joins "
+    "the reported se). b on partial and limit-only ties is refused (their mixed acceleration, sign_atoms_r2 W-5).",
 )
 
 MAXIMAL_UPDATE_STEP = Stated(
