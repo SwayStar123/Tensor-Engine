@@ -26,9 +26,9 @@ lemma class_residual_dot {K : ℕ} (hK : 0 < K) (c d : Fin K) :
     one_mul, mul_one, huu]
   by_cases hcd : c = d
   · subst d
-    simp only [Pi.single_apply, eq_self_iff_true, ite_true]
+    simp only [Pi.sub_apply, Pi.single_apply, eq_self_iff_true, ite_true]
     ring
-  · simp only [Pi.single_apply, if_neg hcd, if_neg (Ne.symm hcd)]
+  · simp only [Pi.sub_apply, Pi.single_apply, if_neg hcd, if_neg (Ne.symm hcd)]
     ring
 
 lemma class_label_moments {K : ℕ} {π : Fin K → ℝ} (hπ : ∑ c, π c = 1) (t : ℝ) :
@@ -147,7 +147,9 @@ theorem iid_label_integration :
         = lam ^ 2 / K * ∑ a, ∑ i, ∑ j, v a * q i * q j * k a i * k a j *
             (if i = j then 1 - (K : ℝ)⁻¹ else ∑ c, π c ^ 2 - (K : ℝ)⁻¹) := by
   intro K NH NT π hK _ hπ u r0 H0 P
-  obtain ⟨hr, _, _, _, hab⟩ := limit_readout_class_identities hK
+  have hr : ∀ c d : Fin K, r0 c ⬝ᵥ r0 d =
+      (if c = d then 1 else 0) - (K : ℝ)⁻¹ := class_residual_dot hK
+  obtain ⟨_, _, _, _, hab⟩ := limit_readout_class_identities hK
   obtain ⟨hmean, hdiag⟩ := class_label_moments hπ (K : ℝ)⁻¹
   refine ⟨?_, ?_⟩
   · simpa only [hr, eq_self_iff_true, ite_true] using And.intro hmean hdiag
@@ -156,7 +158,7 @@ theorem iid_label_integration :
         -(∑ a, v a * (r0 (yH a) ⬝ᵥ fdot yT a))
           = lam * ∑ a, ∑ i, v a * q i * k a i *
               ((if yH a = yT i then 1 else 0) - (K : ℝ)⁻¹) :=
-      fun yH yT => (hab lam k q v yH yT).1
+      fun yH yT => (hab lam k q v yH yT).1.symm
     have hb : ∀ yT : Fin NT → Fin K,
         ∑ a, v a * (fdot yT a ⬝ᵥ Matrix.mulVec H0 (fdot yT a))
           = lam ^ 2 / K * ∑ a, ∑ i, ∑ j, v a * q i * q j * k a i * k a j *

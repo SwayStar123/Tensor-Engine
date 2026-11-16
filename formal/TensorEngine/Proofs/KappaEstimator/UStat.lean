@@ -49,7 +49,8 @@ private lemma ustat_integral_dot {Ω : Type*} [MeasureSpace Ω] {V D : ℕ}
       (∫ ω, F r ω i) = ∫ ω, F p0 ω i :=
     ((hid r p0).comp (measurable_pi_apply i)).integral_eq
   change (∫ ω, ∑ i, F p ω i * F q ω i) = _
-  rw [integral_finsetSum _ fun i _ => (hL2 p i).integrable_mul (hL2 q i)]
+  rw [integral_finsetSum Finset.univ (f := fun i ω => F p ω i * F q ω i)
+    (fun i _ => (hL2 p i).integrable_mul (hL2 q i))]
   apply Finset.sum_congr rfl
   intro i hi
   have hcoord : IndepFun (fun ω => F p ω i) (fun ω => F q ω i) :=
@@ -70,6 +71,7 @@ theorem ustat_unbiased :
   · intro V D x C
     rw [ustat_offDiagonal_sum]
     simp only [Matrix.mulVec_sum, sum_dotProduct, dotProduct_sum]
+    rw [Finset.sum_comm]
   · intro Ω _ _ V D F hV hL2 hind hid p0
     have hVreal : (2 : ℝ) ≤ (V : ℝ) := Nat.ofNat_le_cast.mpr hV
     have hden : (V : ℝ) * (V - 1) ≠ 0 :=
@@ -77,7 +79,8 @@ theorem ustat_unbiased :
     have hint (p q : Fin V) :
         Integrable (fun ω => if p = q then (0 : ℝ) else F p ω ⬝ᵥ F q ω) := by
       by_cases hpq : p = q
-      · simpa only [if_pos hpq] using (integrable_zero Ω ℝ (volume : Measure Ω))
+      · simp only [if_pos hpq]
+        exact integrable_const (0 : ℝ)
       · simpa only [if_neg hpq] using ustat_integrable_dot F hL2 p q
     have hpair (p q : Fin V) :
         (∫ ω, if p = q then (0 : ℝ) else F p ω ⬝ᵥ F q ω)

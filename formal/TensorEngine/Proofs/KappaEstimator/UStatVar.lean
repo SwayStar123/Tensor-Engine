@@ -327,10 +327,12 @@ lemma ustat_integral_triple_of_unique {V D : ℕ} (e : Fin V → Ω → Fin D �
   let A : Finset (Fin V) := {a, b}
   let a' : A := ⟨a, by simp [A]⟩
   let b' : A := ⟨b, by simp [A]⟩
+  have ha' : Measurable (fun x : A → Fin D → ℝ => x a' j) :=
+    (measurable_pi_apply j).comp (measurable_pi_apply a')
+  have hb' : Measurable (fun x : A → Fin D → ℝ => x b' k) :=
+    (measurable_pi_apply k).comp (measurable_pi_apply b')
   exact ustat_integral_singleton_mul e he hind hmean t A (by simp [A, hta, htb]) i
-    (fun x => x a' j * x b' k)
-    (((measurable_pi_apply j).comp (measurable_pi_apply a')).mul
-      ((measurable_pi_apply k).comp (measurable_pi_apply b')))
+    (fun x => x a' j * x b' k) (ha'.mul hb')
 
 lemma ustat_integral_quad_of_unique {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
@@ -342,11 +344,14 @@ lemma ustat_integral_quad_of_unique {V D : ℕ} (e : Fin V → Ω → Fin D → 
   let a' : A := ⟨a, by simp [A]⟩
   let b' : A := ⟨b, by simp [A]⟩
   let c' : A := ⟨c, by simp [A]⟩
+  have ha' : Measurable (fun x : A → Fin D → ℝ => x a' j) :=
+    (measurable_pi_apply j).comp (measurable_pi_apply a')
+  have hb' : Measurable (fun x : A → Fin D → ℝ => x b' k) :=
+    (measurable_pi_apply k).comp (measurable_pi_apply b')
+  have hc' : Measurable (fun x : A → Fin D → ℝ => x c' l) :=
+    (measurable_pi_apply l).comp (measurable_pi_apply c')
   exact ustat_integral_singleton_mul e he hind hmean t A (by simp [A, hta, htb, htc]) i
-    (fun x => x a' j * x b' k * x c' l)
-    ((((measurable_pi_apply j).comp (measurable_pi_apply a')).mul
-      ((measurable_pi_apply k).comp (measurable_pi_apply b'))).mul
-      ((measurable_pi_apply l).comp (measurable_pi_apply c')))
+    (fun x => x a' j * x b' k * x c' l) ((ha'.mul hb').mul hc')
 
 lemma ustat_integral_linear_kernel {V D : ℕ} (e : Fin V → Ω → Fin D → ℝ)
     (he : ∀ p i, MemLp (fun ω => e p ω i) 2) (hind : iIndepFun e)
@@ -377,7 +382,7 @@ lemma ustat_integral_linear_kernel {V D : ℕ} (e : Fin V → Ω → Fin D → �
           funext ω
           ring
         _ = 0 := ustat_integral_triple_of_unique e he hind hmean p r q
-          hrp.symm hpq j i j
+          (fun h => hrp h.symm) hpq j i j
   calc
     _ = (∫ ω, e r ω i * (e p ω j * e q ω j)) * μ i := by
       rw [← integral_mul_const]
@@ -438,9 +443,16 @@ lemma ustat_integral_sq_add (X Y : Ω → ℝ) (hX : MemLp X 2) (hY : MemLp Y 2)
     intro ω
     ring
   simp_rw [hexpand]
-  rw [integral_add ((hX.integrable_sq.const_mul _).add
-      ((hX.integrable_mul hY).const_mul _)) (hY.integrable_sq.const_mul _),
-    integral_add (hX.integrable_sq.const_mul _) ((hX.integrable_mul hY).const_mul _)]
+  have hXX : Integrable (fun ω => a ^ 2 * X ω ^ 2) :=
+    hX.integrable_sq.const_mul (a ^ 2)
+  have hXY : Integrable (fun ω => (2 * a * b) * (X ω * Y ω)) :=
+    (hX.integrable_mul hY).const_mul (2 * a * b)
+  have hYY : Integrable (fun ω => b ^ 2 * Y ω ^ 2) :=
+    hY.integrable_sq.const_mul (b ^ 2)
+  rw [integral_add
+      (f := fun ω => a ^ 2 * X ω ^ 2 + (2 * a * b) * (X ω * Y ω))
+      (hXX.add hXY) hYY,
+    integral_add hXX hXY]
   simp only [integral_const_mul]
 
 end Moments
@@ -493,7 +505,8 @@ theorem ustat_variance :
   have hK : ∀ a, MemLp (K a) 2 := by
     intro a
     by_cases ha : a.1 = a.2
-    · simpa only [K, if_pos ha] using (memLp_const (0 : ℝ) : MemLp (fun _ : Ω => 0) 2)
+    · simpa only [K, if_pos ha] using
+        (memLp_const (0 : ℝ) : MemLp (fun _ : Ω => (0 : ℝ)) 2)
     · simpa only [K, if_neg ha] using ustat_kernel_memLp e he hinde a.1 a.2 ha
   have hX : MemLp X 2 := memLp_finsetSum _ (fun p hp => hH p)
   have hY : MemLp Y 2 := memLp_finsetSum _ (fun a ha => hK a)
@@ -530,12 +543,13 @@ theorem ustat_variance :
       by_cases hba : b = a
       · subst b
         have hswap : a ≠ (a.2, a.1) := fun h => ha (congrArg Prod.fst h)
-        simp only [K, if_neg ha, if_pos rfl, if_neg hswap, add_zero]
+        simp only [if_neg ha, if_neg hswap, if_true, add_zero]
         simpa only [pow_two] using hsq a.1 a.2 ha
       · by_cases hbs : b = (a.2, a.1)
         · subst b
           have hswap : (a.2, a.1) ≠ a := fun h => ha (congrArg Prod.fst h).symm
-          simp only [K, if_neg ha, if_neg ha.symm, if_neg hswap, if_pos rfl, zero_add]
+          have harev : a.2 ≠ a.1 := fun h => ha h.symm
+          simp only [if_neg harev, if_neg hswap, if_true, zero_add]
           have hcomm : ∀ ω, e a.2 ω ⬝ᵥ e a.1 ω = e a.1 ω ⬝ᵥ e a.2 ω :=
             fun ω => dotProduct_comm _ _
           simp_rw [hcomm]

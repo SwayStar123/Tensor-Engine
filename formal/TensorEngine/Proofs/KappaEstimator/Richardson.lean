@@ -77,7 +77,8 @@ theorem richardson_step_bound :
   have hw : Summable (fun j => x j * (1 / 4 : ℝ) ^ (j + 1)) := by
     apply ((summable_geometric_of_lt_one hr0 hr1).mul_left |x 0|).of_norm_bounded
     intro j
-    rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg (by norm_num) (j + 1))]
+    rw [Real.norm_eq_abs, abs_mul,
+      abs_of_nonneg (pow_nonneg (by norm_num : (0 : ℝ) ≤ 1 / 4) (j + 1))]
     calc
       |x j| * (1 / 4 : ℝ) ^ (j + 1) ≤ |x j| * 1 :=
         mul_le_mul_of_nonneg_left (pow_le_one₀ (by norm_num) (by norm_num)) (abs_nonneg _)
@@ -95,7 +96,7 @@ theorem richardson_step_bound :
     change ((κ + ∑' j, x j * (1 / 4 : ℝ) ^ (j + 1)) - (κ + ∑' j, x j)) / 3 = _
     calc
       _ = ((∑' j, x j * (1 / 4 : ℝ) ^ (j + 1)) - ∑' j, x j) / 3 := by ring
-      _ = (∑' j, x j * (1 / 4 : ℝ) ^ (j + 1) - x j) / 3 := by rw [hw.tsum_sub hs]
+      _ = (∑' j, (x j * (1 / 4 : ℝ) ^ (j + 1) - x j)) / 3 := by rw [hw.tsum_sub hs]
       _ = ∑' j, f j := by
         rw [← tsum_div_const]
         apply tsum_congr
@@ -106,7 +107,7 @@ theorem richardson_step_bound :
     change (4 * (κ + ∑' j, x j * (1 / 4 : ℝ) ^ (j + 1)) - (κ + ∑' j, x j)) / 3 - κ = _
     calc
       _ = (4 * (∑' j, x j * (1 / 4 : ℝ) ^ (j + 1)) - ∑' j, x j) / 3 := by ring
-      _ = (∑' j, 4 * (x j * (1 / 4 : ℝ) ^ (j + 1)) - x j) / 3 := by
+      _ = (∑' j, (4 * (x j * (1 / 4 : ℝ) ^ (j + 1)) - x j)) / 3 := by
         rw [(hw.mul_left 4).tsum_sub hs, tsum_mul_left]
       _ = ∑' j, g j := by
         rw [← tsum_div_const]
@@ -123,7 +124,7 @@ theorem richardson_step_bound :
     rw [hrem, hg.tsum_eq_zero_add, hg0, zero_add]
   have hlower : |x 0| * (1 / 4 - q / 3) ≤ |T| := by
     have hcancel : T + -(∑' j, f (j + 1)) = -x 0 / 4 := by linarith [hhead]
-    have htriangle := abs_add T (-(∑' j, f (j + 1)))
+    have htriangle := abs_add_le T (-(∑' j, f (j + 1)))
     simp only [hcancel, abs_div, abs_neg, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 4)] at htriangle
     nlinarith only [htriangle, hftail]
   have hupper : |rem| ≤ |x 0| * q / 3 := by
