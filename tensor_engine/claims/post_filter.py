@@ -323,9 +323,78 @@ QUINTIC_ITERATE_BOUND = Claim(
 """,
 )
 
+QUINTIC_H_DERIV_RATIONAL = Claim(
+    name="quintic_h_deriv_rational",
+    used_by=("newton_schulz.QUINTIC_MONOTONICITY (the exact numbers behind the refuted premise text: the equal-arm "
+             "limit h'(1/2) < 0 of the quintic's cross-corner derivative); no rule computes from it"),
+    statement=("For q = p^5 and r > 0, with x_0 = r, x_(k+1) = x_k (3.4445 - 4.7750 x_k + 2.0315 x_k^2)^2 (x_k = "
+               "p^k(sqrt r)^2), q(sqrt r) = sqrt(r) U(r) and q'(sqrt r) = V(r), U and V the products over k < 5 of "
+               "3.4445 - 4.7750 x_k + 2.0315 x_k^2 and of 3.4445 + 3 (-4.7750) x_k + 5 (2.0315) x_k^2, and h(s) = "
+               "sqrt(s) q(sqrt s) has h'(r) = (U(r) + V(r)) / 2 = (q(sqrt r) / sqrt r + q'(sqrt r)) / 2. At r = 1/2 "
+               "(t = 1/sqrt 2) this is in (-0.156672, -0.156670), exact rational arithmetic (P91 (47))."),
+    terms=(),
+    lean_identity="""
+let p : ℝ → ℝ := fun t => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5
+let x : ℝ → ℕ → ℝ := fun r k =>
+  (fun s : ℝ => s * (3.4445 + -4.7750 * s + 2.0315 * s ^ 2) ^ 2)^[k] r
+let U : ℝ → ℝ := fun r => ∏ k ∈ Finset.range 5, (3.4445 + -4.7750 * x r k + 2.0315 * x r k ^ 2)
+let V : ℝ → ℝ := fun r => ∏ k ∈ Finset.range 5, (3.4445 + 3 * -4.7750 * x r k + 5 * 2.0315 * x r k ^ 2)
+let h : ℝ → ℝ := fun s => Real.sqrt s * p^[5] (Real.sqrt s)
+(∀ r : ℝ, 0 < r → p^[5] (Real.sqrt r) = Real.sqrt r * U r ∧ HasDerivAt (p^[5]) (V r) (Real.sqrt r) ∧
+  HasDerivAt h ((U r + V r) / 2) r) ∧
+-156672 / 10 ^ 6 < (U (1 / 2) + V (1 / 2)) / 2 ∧ (U (1 / 2) + V (1 / 2)) / 2 < -156670 / 10 ^ 6
+""",
+)
+
+NS_UNIVERSAL_DAMPING = Claim(
+    name="ns_universal_damping_301",
+    used_by=("validate.mean_susceptibility (the proof shortcut at eps >= 301 sigma: its scalar core) and "
+             "newton_schulz.QUINTIC_MONOTONICITY (its premise text: a law-free positivity rule); the law-level "
+             "conclusion is not proved here"),
+    statement=("For q = p^5, A = 3.4445^5 and K0 = (3 (4.775) / 3.4445) sum_(j<5) 3.4445^(2j) (K0 < 90000): at every "
+               "t in [-1, 1] q is differentiable with |q'(t) - A| <= A K0 t^2 (P92 (9.4)); 301^4 - 90000 * 302^2 = "
+               "181201 > 0; and K0 / e^3 < e / (1 + e)^2 for every e >= 301. Not proved: the matrix consequence "
+               "(P92 (9.5)-(9.8), sym J >= (A/sigma)(e0/(1+e0)^2 - K0/e0^3) I for any centred law), which needs the "
+               "singular-value derivative of Phi (`one_svd_sym_derivative`)."),
+    terms=(),
+    lean_identity="""
+let p : ℝ → ℝ := fun t => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5
+let K0 : ℝ := 3 * 4.775 / 3.4445 * ∑ j ∈ Finset.range 5, 3.4445 ^ (2 * j)
+(∀ t : ℝ, |t| ≤ 1 → ∃ d : ℝ, HasDerivAt (p^[5]) d t ∧ |d - 3.4445 ^ 5| ≤ 3.4445 ^ 5 * K0 * t ^ 2) ∧
+K0 < 90000 ∧ (301 : ℝ) ^ 4 - 90000 * 302 ^ 2 = 181201 ∧ ∀ e : ℝ, 301 ≤ e → K0 / e ^ 3 < e / (1 + e) ^ 2
+""",
+)
+
+ONE_SVD_DIAG_DERIVATIVE = Claim(
+    name="one_svd_diag_derivative",
+    used_by=("validate.mean_susceptibility (the singular-value-polynomial derivative T its Jacobian reading applies, "
+             "on the diagonal case of P93 (2)); no rule computes from it"),
+    statement=("For any odd polynomial q(x) = sum_(j<N) c_j x^(2j+1) (the executed quintic's five-step map is one), "
+               "Psi(X) = sum_j c_j X (X^T X)^j and a diagonal square X = diag(t): along the line X + tau H the entry "
+               "(i, k) of Psi has derivative q[t_i, t_k] (H_ik + H_ki) / 2 + q[t_i, -t_k] (H_ik - H_ki) / 2 at tau = 0, "
+               "q[x, y] = sum_j c_j sum_(l <= 2j) x^l y^(2j-l), which is (q(x) - q(y)) / (x - y) for x != y and "
+               "q'(x) for x = y (P93 (2) restricted to a square diagonal point). Not proved: general X by the SVD's "
+               "orthogonal equivariance, the rectangular rows (I - U U^T) H V diag(q(t) / t), and Theorem 1's "
+               "sym D Phi = (T - (v u^T + u v^T) / 2) / s (the normalisation's chain rule and the self-adjointness "
+               "of T)."),
+    terms=(),
+    lean_identity="""
+∀ (n N : ℕ) (c : ℕ → ℝ) (t : Fin n → ℝ) (H : Matrix (Fin n) (Fin n) ℝ),
+  let Ψ : Matrix (Fin n) (Fin n) ℝ → Matrix (Fin n) (Fin n) ℝ := fun X =>
+    ∑ j ∈ Finset.range N, c j • (X * (Matrix.transpose X * X) ^ j)
+  let q : ℝ → ℝ := fun x => ∑ j ∈ Finset.range N, c j * x ^ (2 * j + 1)
+  let dd : ℝ → ℝ → ℝ := fun x y =>
+    ∑ j ∈ Finset.range N, c j * ∑ l ∈ Finset.range (2 * j + 1), x ^ l * y ^ (2 * j - l)
+  (∀ x y : ℝ, x ≠ y → dd x y = (q x - q y) / (x - y)) ∧ (∀ x : ℝ, HasDerivAt q (dd x x) x) ∧
+  ∀ i k : Fin n, HasDerivAt (fun τ : ℝ => Ψ (Matrix.diagonal t + τ • H) i k)
+    (dd (t i) (t k) * ((H i k + H k i) / 2) + dd (t i) (-t k) * ((H i k - H k i) / 2)) 0
+""",
+)
+
 CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE, MUON_ODD, MUON_SCALE,
           MUON_ZERO_MEAN, MUON_DESCENT_MEAN, MUON_SUSCEPTIBILITY_TRACE, QUINTIC_DERIV_RATIONAL, QUINTIC_GE_LINEAR,
           DIAG_BLOCK_PSD, LINEAR_FILTER_SUSCEPTIBILITY, NESTEROV_FILTER_CONSTANTS, AFFINE_DRIFT_FILTER,
-          QUINTIC_ITERATE_BOUND)
+          QUINTIC_ITERATE_BOUND, QUINTIC_H_DERIV_RATIONAL, NS_UNIVERSAL_DAMPING,
+          ONE_SVD_DIAG_DERIVATIVE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

@@ -5,7 +5,7 @@ import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Comp
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.SpecialFunctions.Sqrt
 
 namespace TensorEngine.PostFilter
 
@@ -96,5 +96,53 @@ lemma quintic_iterate_bound {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 5 / 4) (k : ℕ
     calc quintic (quintic^[k] t) ≤ 3.4445 * quintic^[k] t := quintic_le_linear a0 a1
       _ ≤ 3.4445 * (3.4445 ^ k * t) := by gcongr
       _ = 3.4445 ^ (k + 1) * t := by ring
+
+/-- p(t) / t as a polynomial in t². -/
+noncomputable def quinticMul (s : ℝ) : ℝ := 3.4445 + -4.7750 * s + 2.0315 * s ^ 2
+
+lemma quintic_eq_mul (t : ℝ) : quintic t = t * quinticMul (t ^ 2) := by
+  unfold quintic quinticMul
+  ring
+
+lemma quinticSq_eq (s : ℝ) : quinticSq s = s * quinticMul s ^ 2 := rfl
+
+/-- p^k(t) = t ∏ p(y_j) / y_j, the factors polynomials in the iterated squares. -/
+lemma quintic_iterate_eq_mul (k : ℕ) (t : ℝ) :
+    quintic^[k] t = t * ∏ j ∈ Finset.range k, quinticMul (quinticSq^[j] (t ^ 2)) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [Function.iterate_succ_apply', quintic_eq_mul, Finset.prod_range_succ, ← quintic_iterate_sq, ih]
+    ring
+
+lemma hasDerivAt_quintic_five_sqrt (r : ℝ) (hr : 0 < r) :
+    HasDerivAt (quintic^[5]) (∏ j ∈ Finset.range 5, quinticSlope (quinticSq^[j] r)) (Real.sqrt r) := by
+  have := hasDerivAt_quintic_iterate 5 (Real.sqrt r)
+  simpa only [quintic_iterate_sq, Real.sq_sqrt hr.le] using this
+
+/-- h(s) = √s q(√s) has h'(r) = (q(√r)/√r + q'(√r)) / 2, both in exact polynomial form. -/
+lemma hasDerivAt_quintic_h (r : ℝ) (hr : 0 < r) :
+    HasDerivAt (fun s => Real.sqrt s * quintic^[5] (Real.sqrt s))
+      ((∏ j ∈ Finset.range 5, quinticMul (quinticSq^[j] r)
+        + ∏ j ∈ Finset.range 5, quinticSlope (quinticSq^[j] r)) / 2) r := by
+  have hs := Real.hasDerivAt_sqrt hr.ne'
+  have hq := (hasDerivAt_quintic_five_sqrt r hr).comp r hs
+  have := hs.mul hq
+  refine this.congr_deriv ?_
+  have hpos : 0 < Real.sqrt r := Real.sqrt_pos.2 hr
+  have h5 := quintic_iterate_eq_mul 5 (Real.sqrt r)
+  rw [Real.sq_sqrt hr.le] at h5
+  simp only [Function.comp]
+  rw [h5]
+  field_simp
+
+lemma quintic_h_neg :
+    -156672 / 10 ^ 6 < (∏ j ∈ Finset.range 5, quinticMul (quinticSq^[j] (1 / 2 : ℝ))
+        + ∏ j ∈ Finset.range 5, quinticSlope (quinticSq^[j] (1 / 2 : ℝ))) / 2 ∧
+      (∏ j ∈ Finset.range 5, quinticMul (quinticSq^[j] (1 / 2 : ℝ))
+        + ∏ j ∈ Finset.range 5, quinticSlope (quinticSq^[j] (1 / 2 : ℝ))) / 2 < -156670 / 10 ^ 6 := by
+  simp only [Finset.prod_range_succ, Finset.prod_range_zero, Function.iterate_succ, Function.iterate_zero,
+    Function.comp, id, quinticSlope, quinticMul, quinticSq]
+  constructor <;> norm_num
 
 end TensorEngine.PostFilter
