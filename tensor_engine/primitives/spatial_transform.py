@@ -9,7 +9,7 @@ from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
-                   rescaled, same_axes)
+                   rescaled, same_axes, keyless)
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -24,6 +24,9 @@ class SpatialTransform(Gather, Primitive):
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "maps a recorded spatial layout")
 
     def output_layout(self, op):
         shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())

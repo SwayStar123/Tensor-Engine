@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..errors import DerivationError, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
-from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
+from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes, keyless
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -120,6 +120,9 @@ class SpatialPool(Reshape):
     kind = "spatial_pool"
     tp_layout_transform = True
     builders = ("spatial_pool",)
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "pools a recorded spatial layout")
 
     def axis_links(self, op):
         return same_axes(op, [0])

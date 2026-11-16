@@ -22,7 +22,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std)
+                   passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std, keyless)
 from .route import support_stated
 from ..errors import DerivationError, UnsupportedMeasurementError
 
@@ -190,6 +190,10 @@ class Linear(Primitive):
     affine = True
     output_factor = True
     applies_matrix = True
+
+    def key_axis(self, op, held):
+        # a convolution's kernel slides along the positions
+        return keyless(op, held, "convolves along the positions") if "kernel" in op.attrs else any(held)
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view

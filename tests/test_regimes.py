@@ -255,8 +255,9 @@ def test_only_enforced_reads_are_desiderata():
 
 def _softmax_graph() -> Graph:
     g = Graph()
-    fixed, width = g.dim("fixed"), g.dim("width", width=1)
-    scores = g.linear(g.input("x", fixed), width, "W_in")
+    fixed, width, channel = g.dim("fixed"), g.dim("width", width=1), g.dim("channel")
+    x = g.input("x", fixed)
+    scores = g.contract(g.linear(x, (width, channel), "W_in"), g.linear(x, (width, channel), "W_key"), channel, "scores")
     g.loss(g.linear(g.softmax(scores, "weights", mask="none"), fixed, "W_out"))
     return g
 

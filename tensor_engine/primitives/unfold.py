@@ -6,7 +6,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
-from .base import Dependence, PositionMap, Primitive, Sums, passes
+from .base import Dependence, PositionMap, Primitive, Sums, passes, keyless
 from .reshape import Reshape, _linked
 from .spatial_pool import _pair
 
@@ -28,6 +28,9 @@ class Unfold(Reshape):
     lineage = Primitive.lineage             # taps gather channels across positions: spread, not a regrouping
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "unfolds a recorded spatial or position layout")
 
     def position_map(self, op):
         # not Reshape's True for a regrouping: windows over positions

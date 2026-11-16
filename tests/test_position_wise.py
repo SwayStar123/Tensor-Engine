@@ -225,5 +225,6 @@ def test_pair_values_of_mix_are_not_position_wise():
     """Keyed pair values come from other positions' keys; slot permutation of given tensors cannot show that."""
     g = Graph()
     n = g.dim("n", base_size=2)
-    mixed = g.mix(_dense(g, "w", n), _dense(g, "v", n), n, "mixed", keys=Mono.of(keys=1))
+    values = g.contract(_dense(g, "q", n, n), _dense(g, "k", n, n), n, "values")       # keyed (n,) scores
+    mixed = g.mix(_dense(g, "w", n), values, n, "mixed", keys=Mono.of(keys=1))
     assert of(mixed.producer).position_map(mixed.producer).rows is None

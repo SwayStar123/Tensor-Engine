@@ -187,20 +187,17 @@ def test_a_parameter_map_that_is_not_uniform_at_init_is_a_derivation_error():
         Gain().predict(op, [(1.0, 0.0)], ctx)
 
 
-def test_a_score_bias_on_scores_that_are_not_pairwise_is_a_limit_refusal():
+def test_a_score_bias_on_scores_that_are_not_pairwise_is_refused_when_built():
     from tensor_engine.graph import Graph
     g = Graph()
     d, hd, heads = g.dim("d", width=1), g.dim("head_dim"), g.dim("heads", width=1)
-    feats, classes, rows = g.dim("feats"), g.dim("classes"), g.dim("rows", base_size=2)
+    feats, rows = g.dim("feats"), g.dim("rows", base_size=2)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
     project = lambda name: g.linear(h, (heads, hd), name)       # noqa: E731
     scores = g.contract(project("W_q"), project("W_k"), over=hd, name="scores")
     attended = g.attend(g.softmax(scores, "probs"), project("W_v"), "attn")      # (B, P, heads, head_dim): no keys
-    g.loss(g.linear(g.reshape(g.score_bias(attended, "sb", rows, [[0, 1, 0, 1]] * 4), (d,), "merge"), classes, "W_o"))
-    base = {"feats": 8, "d": 8, "classes": 8, "rows": 2, "heads": 2, "head_dim": 4}
-    reference = limit_reference(derive_for(g, ADAM), base, base_depth={}, **LIMIT)
-    (refused,) = [o for o in reference.out_of_reach if o.category == "run refusal"]
-    assert refused.kind == "LimitRefusal" and "score_bias needs pairwise (B, P, K) scores" in refused.reason
+    with pytest.raises(ValueError, match="score_bias: attn has no key axis"):
+        g.score_bias(attended, "sb", rows, [[0, 1, 0, 1]] * 4)
 
 
 def test_a_stacked_optimizer_state_has_no_adam_metric():

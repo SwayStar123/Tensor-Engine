@@ -1,4 +1,4 @@
-"""Key axes (`base.holds_keys`): the ops that read (query, key) pairs refuse a tensor with none, and an op keeping its
+"""Key axes (`Tensor.keyed`, `Primitive.key_axis`): the ops that read (query, key) pairs refuse a tensor with none, and an op keeping its
 inputs' layout broadcasts one without over the keys, except into a stream: there the rules and the executor would
 read different axes."""
 import pytest
@@ -84,7 +84,7 @@ def _stream_block(attended: bool):
 def test_residual_refuses_a_branch_with_a_key_axis():
     """The executor added (batch, queries, keys, c, d) scores to the (batch, positions, c, d) stream and crashed."""
     g, h, branch = _stream_block(attended=False)
-    with pytest.raises(ValueError, match="branch W_b has a key axis the stream stream has not"):
+    with pytest.raises(ValueError, match=r"residual of \['W_b'\]: they have a key axis"):
         g.residual(h, branch, "res")
 
 
@@ -125,3 +125,38 @@ def test_keymask_of_pair_scores_executes():
     (probs,) = rec["probs"]
     assert probs.shape == (2, 5, 5, BASE["heads"])
     assert torch.equal(probs[:, 4, :3], torch.zeros(2, 3, BASE["heads"], dtype=probs.dtype))   # outside the window
+
+
+def _scores(g):
+    """Keyed (heads,) scores of a contraction, and the keyless (heads, d) features they come from."""
+    h, d = _features(g)
+    return g.contract(h, g.linear(h, h.dims, "W_k"), d, "scores"), h
+
+
+@pytest.mark.parametrize("build", [
+    lambda g, s, h: g.stream(s, "stream", depth=Mono.of(depth=1)),
+    lambda g, s, h: g.rope(s, "rope", s.dims[0]),
+    lambda g, s, h: g.shortconv(s, g.dim("kernel", base_size=2), "conv"),
+    lambda g, s, h: g.contract(s, s, s.dims, "again"),
+    lambda g, s, h: g.concat([s, g.linear(h, s.dims, "W_s")], s.dims, "joined", along="positions"),
+    lambda g, s, h: g.mix(s, g.linear(h, s.dims + h.dims[1:], "W_v"), s.dims, "mixed")],
+    ids=["stream", "rope", "shortconv", "contract", "concat", "mix"])
+def test_ops_reading_positions_refuse_a_key_axis(build):
+    """Their executors read axis 2 of a keyed input as a feature (or the positions of only some inputs)."""
+    g = Graph()
+    s, h = _scores(g)
+    with pytest.raises(ValueError, match="key axis"):
+        build(g, s, h)
+
+
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_a_reduction_over_the_keys_is_read_keyless_unless_kept(keepdim):
+    """`position_reduce` of a keyed tensor drops the axis it sums from the executed rank unless it keeps it at extent
+    1; attend sums the keys away."""
+    g = Graph()
+    s, h = _scores(g)
+    s.layout = ("batch", g.seq, g.seq, *s.dims)
+    reduced = g.position_reduce(s, "summed", axes=(2,), keepdim=keepdim, operation="sum")
+    assert reduced.keyed is keepdim
+    weights = g.softmax(s, "probs", mask="none")
+    assert not g.attend(weights, g.linear(h, h.dims, "W_v"), "attn").keyed
