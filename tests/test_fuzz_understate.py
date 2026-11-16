@@ -21,8 +21,7 @@ from tests.test_fuzz_gate import RATIOS, SEEDS as LAST_LOOK, slope, synthetic
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-# The held-out and pipeline tests let at most `gate.admitted` runs fire: a band at its stated rate passes with
-# probability 0.9 or more, one firing at 0.30 with less than 0.05 (tests/test_fuzz_gate.py).
+# The held-out and pipeline tests let at most `gate.admitted` runs fire.
 SEEDS = (13, 29)        # two small `arch` recipes (13 and 11 steps), a few seconds each
 OPS_SEEDS = (44,)       # a small `ops` recipe with 4 screened candidates at the calibrated band
 
@@ -527,9 +526,8 @@ def test_a_centred_norms_mean_over_its_own_axis_is_float32_rounding_and_unobserv
 
 def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
     """The null: the mlp conformance run (no exact zero) and ops seed 175 keep every measured quantity."""
-    for recipe in (random_ops_recipe(random.Random(175)),):
-        stats, rounded = _rounded(recipe)
-        assert rounded == stats
+    stats, rounded = _rounded(random_ops_recipe(random.Random(175)))
+    assert rounded == stats
     mlp = mutants.config("mlp", "adam")
     stats = mlp.trusted_slopes()
     kwargs = {k: v for k, v in mlp.kwargs.items() if k != "gradient_scale"}
@@ -618,7 +616,8 @@ def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_i
     assert KNOWN_FAST and standing(understate.confirmed(*master), KNOWN_FAST) == (set(), set())
     planted = hunted_records(tmp_path / "planted", (175,), "ops", plant="copy_axis_clt")
     found = controls.detected(planted, master)
-    where = next(c for c in controls.CONTROLS if c.name == "copy_axis_clt").pattern(build(random_ops_recipe(random.Random(175))))
+    control = next(c for c in controls.CONTROLS if c.name == "copy_axis_clt")
+    where = control.pattern(build(random_ops_recipe(random.Random(175))))
     assert found and all(name in where for _, _, name, *_ in found), found
 
 

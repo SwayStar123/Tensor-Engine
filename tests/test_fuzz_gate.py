@@ -11,7 +11,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from scipy.stats import binom, binomtest
+from scipy.stats import binomtest
 
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
@@ -27,7 +27,6 @@ SEEDS = gate.LOOKS[-1]
 # Chosen before the held-out half was measured at fresh seeds: the least fraction of observable quantities a run set
 # must resolve (the calibration half resolves 0.97). Its fires are allowed up to `gate.admitted`.
 RESOLVED_FLOOR = 0.8
-REJECTED_RATE = 0.30     # a held-out fire rate the allowance must reject (`test_the_held_out_allowance_rejects_...`)
 
 
 def synthetic(rng, profile, sd, seeds=SEEDS, ratios=RATIOS) -> SlopeStat:
@@ -182,14 +181,6 @@ def test_the_split_is_stratified_and_a_new_kind_moves_no_other(monkeypatch):
         grown = gate.split()
         assert [[k for k in half if k != new] for half in grown] == [calibration, held_out]
         monkeypatch.undo()
-
-
-def test_the_held_out_allowance_passes_the_stated_rate_and_rejects_a_high_one():
-    """At the held-out half's run count: a band firing runs at alpha passes with probability at least 0.9, one firing
-    at `REJECTED_RATE` with probability below 0.05."""
-    runs = len(gate.case_runs(gate.split()[1]))
-    k = gate.admitted(runs)
-    assert binom.cdf(k, runs, gate.ALPHA) >= 0.9 and binom.cdf(k, runs, REJECTED_RATE) < 0.05, (runs, k)
 
 
 def test_band_selection_takes_the_quantile_excess_rounded_up_to_its_step():

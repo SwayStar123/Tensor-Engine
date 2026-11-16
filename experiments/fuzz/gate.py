@@ -225,19 +225,19 @@ def rounded(stats: list[SlopeStat], graph_factory: Callable, optimizer, axis: st
     graph, d = judged(graph_factory(), optimizer, base, base_depth, **measure_kwargs)
     wide = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
+    exact = {}
     try:
-        exact = {step: validate.measure(graph, optimizer, axis, tuple(ratios), **{
-            **measure_kwargs, "base": base, "base_depth": base_depth, "seeds": ROUNDOFF_SEEDS,
-            "seed_offset": seed_offset, "step": step, "derivation": d})[2] for step in steps}
+        for step in steps:
+            _, _, exact[step], _ = validate.measure(graph, optimizer, axis, tuple(ratios), **{
+                **measure_kwargs, "base": base, "base_depth": base_depth, "seeds": ROUNDOFF_SEEDS,
+                "seed_offset": seed_offset, "step": step, "derivation": d})
     finally:
         torch.set_default_dtype(wide)
 
     def floored(s: SlopeStat) -> str | None:
         power = validate._POWER.get(s.quantity, 1)
         for i, ratio in enumerate(s.ratios):
-            if (found := exact[s.step][ratio].get((s.quantity, s.name))) is None:
-                continue
-            low = float(np.mean(found))
+            low = float(np.mean(exact[s.step][ratio][s.quantity, s.name]))
             high = float(np.mean([v[i] for v in s.values[:ROUNDOFF_SEEDS]]))
             if low < ROUNDOFF ** power * high:
                 return (f"float32 rounding of an exact zero: {high:.1e} in float32, {low:.1e} in float64 at "
@@ -399,7 +399,8 @@ def rates(fired: Mapping[str, bool]) -> dict[str, tuple[int, int, tuple[float, f
 
 def admitted(runs: int, alpha: float = ALPHA, level: float = 0.9) -> int:
     """The most of ``runs`` held-out runs a test lets fire: the ``level`` quantile of Binomial(runs, alpha), so a band
-    at its stated rate passes with probability at least ``level``."""
+    at its stated rate passes with probability at least ``level`` (at 20 runs: 2 fires, passing a band firing at 0.30
+    with probability 0.035)."""
     return int(binom.ppf(level, runs, alpha))
 
 
