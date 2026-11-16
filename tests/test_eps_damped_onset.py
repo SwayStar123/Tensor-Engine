@@ -1,5 +1,6 @@
 """`EPS_DAMPED_ONSET`: a damped step's eps sized at the smallest reading of its run (`solve.size_eps`), so nothing is
 stated, and its fallback where a reading is refused, does not settle or is exactly zero."""
+import copy
 from dataclasses import replace
 
 import pytest
@@ -202,3 +203,15 @@ def test_a_derivation_without_an_optimizer_has_its_eps_sized_by_parameterize():
     stepped = derive(transformer(), optimizer=ADAM)
     eps_gradients = [{n: r.eps_gradient for n, r in d.params.items()} for d in (stepped, sized)]
     assert eps_gradients[0] == eps_gradients[1] and stated(stepped) == stated(sized)
+
+
+def test_a_copied_derivation_keeps_the_sizes_of_its_own_optimizer():
+    """An optimizer is its descriptor, not its object: a deep copy of a derivation sized for Adam (its optimizer copied
+    with it) is Adam's, so its eps sizes and row steps are kept, not re-read; another optimizer's sizing still differs."""
+    d = derive_for(transformer(), ADAM)
+    copied = copy.deepcopy(d)
+    assert copied.eps_sized is not ADAM and copied.eps_sized == ADAM == copy.deepcopy(ADAM) != SHAMPOO2
+    assert solve.eps_sized_for(copied, ADAM) is copied and solve.eps_mismatch(copied, ADAM) is None
+    assert parts.row_steps_mismatch(copied, ADAM) is None
+    assert parameterize(copied, copy.deepcopy(ADAM)) == parameterize(d, ADAM)
+    assert solve.eps_mismatch(copied, SHAMPOO2) is not None

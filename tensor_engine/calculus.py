@@ -77,6 +77,13 @@ class Optimizer:
     """
     name = "optimizer"
 
+    def __eq__(self, other) -> bool:
+        """The same descriptor: its type and settings (a copy is the optimizer it copies)."""
+        return type(other) is type(self) and vars(other) == vars(self)
+
+    def __hash__(self) -> int:
+        return hash((type(self), self.name))
+
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform this parameter's updates run."""
         raise NotImplementedError

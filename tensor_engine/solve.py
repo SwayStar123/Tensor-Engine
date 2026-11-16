@@ -3043,7 +3043,7 @@ def _size_all_eps(d: Derivation, optimizer) -> None:
 def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     """``d`` with its eps sized for ``optimizer`` (`size_eps`): ``d`` where they are, else a copy sized from its
     gradients (no size or damped onset of another optimizer kept)."""
-    if d.eps_sized is optimizer:
+    if d.eps_sized == optimizer:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
@@ -3056,7 +3056,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
 def eps_mismatch(d: Derivation, optimizer) -> str | None:
     """Why ``d``'s eps, sized for another optimizer (`Derivation.eps_sized`), are not ``optimizer``'s: they differ from
     its sizing of the same gradients (`eps_sized_for`). None where none is sized: `parameterize` sizes them."""
-    if d.eps_sized is None or d.eps_sized is optimizer:
+    if d.eps_sized is None or d.eps_sized == optimizer:
         return None
     fresh, names = eps_sized_for(d, optimizer), eps_params(d, optimizer)
     differ = [name for name in sorted(names) if d.params[name].eps_gradient != fresh.params[name].eps_gradient]

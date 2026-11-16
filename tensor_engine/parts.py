@@ -176,7 +176,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
 
 def row_steps_mismatch(d, optimizer) -> str | None:
     """Why ``d``'s row-block steps (`Derivation.row_steps`) are not ``optimizer``'s, if they differ."""
-    if d.row_steps is not None and d.row_steps[0] is optimizer:
+    if d.row_steps is not None and d.row_steps[0] == optimizer:
         return None
     with scoped(zero_set(d)):
         steps = row_block_steps(d, optimizer)
