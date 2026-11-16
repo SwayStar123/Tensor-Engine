@@ -2747,9 +2747,9 @@ def _contract_head(readout=False):
 def test_a_loss_without_a_first_step_law_is_refused():
     """A pairwise loss input's cross-entropy runs over the keys (not derived); one class has an identically zero
     gradient."""
-    for graph, base, error, match in [(_contract_head(), {"in": 8, "head": 16}, NotImplementedError,
+    for graph, base, error, match in [(_contract_head(), {"in": 8, "head": 16}, DerivationError,
                                        r"pairwise \(query, key\) loss input t: its cross-entropy over the keys"),
-                                      (_contract_head(readout=True), {"in": 8, "head": 16, "out": 1}, ValueError,
+                                      (_contract_head(readout=True), {"in": 8, "head": 16, "out": 1}, DerivationError,
                                        r"loss input .*: cross-entropy over one class has an identically zero gradient")]:
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
         model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))

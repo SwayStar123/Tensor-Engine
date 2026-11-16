@@ -1238,12 +1238,12 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise DerivationError("first-step coefficients of a graph with several loss inputs")
     (t,) = graph.loss_inputs
     if pairwise_contractions(t):
-        raise NotImplementedError(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
-                                  "cross-entropy over the keys has no derived gradient law")
+        raise DerivationError(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
+                              "cross-entropy over the keys has no derived gradient law")
     classes = ctx.numel(t.dims)
     if classes == 1:
-        raise ValueError(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
-                         "identically zero gradient, so there is no first step")
+        raise DerivationError(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
+                              "identically zero gradient, so there is no first step")
     raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
     logits = stats[state[t]]
     sc.loss_rows = batch * (seq_len if logits.positions is None else logits.positions)
