@@ -1,5 +1,5 @@
-"""Gate 2.1's registered looks (`plan.LOOKS`, `plan.SPENDING`, `plan.SCHEDULE`, `plan.futile`) and the evaluated seed designs
-(`seed_design`: the looks simulated through the shipped path, the Clopper–Pearson bound, the generated block)."""
+"""Gate 2.1's registered looks (`plan.LOOKS`, `plan.SPENDING`, `plan.SCHEDULE`, `plan.futile`) and the evaluated seed
+designs (`seed_design`: the looks simulated through the shipped path, the Clopper–Pearson bound, the generated block)."""
 from fractions import Fraction
 import hashlib
 import json
@@ -12,7 +12,7 @@ import pytest
 from experiments import coupled_optimum, sequential
 from experiments.demos import plan, power, predictions, seed_design
 
-REPS = 3    # null draws (drift −τ) of the cubic law on which the futility stop ends some cell early
+REPS = 3    # draws of the cubic law at drift 1.5τ, f = 0.5, on which the futility stop ends some cell early
 
 
 def test_compared_seeds_are_mups_three_and_a_gated_arms_first_look_before_any_run():
@@ -34,10 +34,13 @@ def test_schedule_spends_the_registered_cumulative_shares_at_the_looks():
     assert seed_design.DESIGNS == ("registered", "no-futility") and seed_design.FUTILE["registered"] is plan.futile
 
 
-@pytest.mark.parametrize("bounds, futile", [([0.01, 0.3], True), ([-0.3, -0.01], True), ([-0.01, 0.3], False),
-                                            ([0.0, 0.3], False), ("no optimum", False), (None, False)])
-def test_futile_is_bounds_that_exclude_drift_zero(bounds, futile):
-    assert plan.futile(bounds) is futile
+@pytest.mark.parametrize("bounds, expected, futile", [
+    ([plan.TAU, 0.3], "none", True), ([-0.3, -plan.TAU], "none", True), ([0.01, 0.3], "none", False),
+    ([-0.3, -0.01], "none", False), ([0.0, 0.3], "falls", True), ([-0.01, 0.3], "falls", False),
+    ([-0.3, 0.0], "rises", True), ([-0.3, 0.01], "rises", False), ("no optimum", "none", False)])
+def test_futile_is_bounds_that_exclude_every_passing_drift(bounds, expected, futile):
+    """"none" passes inside ±τ, "falls" below 0 and "rises" above 0 (the bounds in θ's own orientation)."""
+    assert plan.futile(bounds, expected) is futile
 
 
 def _replayed(job, decide):
@@ -75,8 +78,8 @@ def test_simulate_reproduces_the_shipped_looks_draw_by_draw_and_flags_the_null()
 
 def test_simulate_runs_each_design_with_its_own_futility_stop():
     """"registered" and "no-futility" replay `power.sequential` with and without `plan.futile`, draw by draw; on these
-    null draws the futility stop ends some cell early, so a design run with the other's stop is caught."""
-    job = lambda design: ("cubic", 1.0, -plan.TAU, design, REPS, 7)
+    draws beyond τ the futility stop ends some cell early, so a design run with the other's stop is caught."""
+    job = lambda design: ("cubic", 0.5, 1.5 * plan.TAU, design, REPS, 7)
     runs = {design: [(passed, n) for passed, n, _ in seed_design.simulate(job(design))[1]]
             for design in seed_design.DESIGNS}
     assert runs == {design: _replayed(job(design), _sequential(seed_design.FUTILE[design]))
@@ -152,42 +155,48 @@ def test_upper_is_the_one_sided_clopper_pearson_bound():
     assert seed_design.upper(0, 300) < seed_design.upper(1, 300) < seed_design.upper(2, 300)
 
 
-def test_summarise_reads_power_at_zero_and_the_conditional_size_at_tau():
-    """Drift-0 draws give power and seeds per f; at ±τ only draws whose estimand is in the null count for the size, and
-    draws decided without the test (estimand None) are counted apart."""
+def test_summarise_reads_power_at_zero_and_inside_and_the_conditional_size_at_tau():
+    """Drift-0 draws give power and seeds per f, INSIDE's draws the same; at ±τ only draws whose estimand is in the null
+    count for the size, and draws decided without the test (estimand None) are counted apart."""
+    inside = (seed_design.INSIDE[0], seed_design.INSIDE[1] * plan.TAU)
     draws = {(0.5, 0.0): [(True, 8, False), (False, 40, False)], (1.0, 0.0): [(True, 16, True)] * 2,
+             inside: [(True, 24, False), (False, 40, False), (False, 40, False), (True, 16, False)],
              (1.0, plan.TAU): [(True, 8, True), (False, 40, True), (True, 24, False)],
              (1.0, -plan.TAU): [(False, 40, True), (False, 8, None), (False, 8, None)]}
     found = seed_design.summarise(draws)
     assert found["f=0.5"] == {"power": 0.5, "seeds": 24.0} and found["f=1.0"] == {"power": 1.0, "seeds": 16.0}
+    assert found["inside"] == {"power": 0.5, "seeds": 30.0}
     assert found["null"] == {"size": 1 / 3, "bound": seed_design.upper(1, 3), "draws": 3, "untested": 2,
                              "unconditional": 1 / 3, "seeds": 128 / 6}
 
 
 def test_render_writes_one_row_per_design_and_its_ranges_between_its_markers():
-    """One table row per design, then per design the range over the laws of power and seeds at each f and the largest
-    size and bound (the first law differs from the others in the "registered" design)."""
+    """One table row per design, then per design the range over the laws of power and seeds at each f and inside ±τ,
+    and the largest size and bound (the first law differs from the others in the "registered" design)."""
     cell = {"f=0.5": {"power": 0.987, "seeds": 9.04}, "f=1.0": {"power": 0.5, "seeds": 30.0},
+            "inside": {"power": 0.7, "seeds": 33.0},
             "null": {"size": 0.0123, "bound": 0.0456, "draws": 280, "untested": 4, "unconditional": 0.0111,
                      "seeds": 39.96}}
     other = {"f=0.5": {"power": 1.0, "seeds": 8.0}, "f=1.0": {"power": 0.9, "seeds": 12.0},
+             "inside": {"power": 0.6, "seeds": 36.0},
              "null": {"size": 0.03, "bound": 0.07, "draws": 290, "untested": 0, "unconditional": 0.02, "seeds": 20.0}}
     first, *rest = power.LAWS
     data = {"reps": 10, "seed": 3, "results": {"registered": {first: other, **dict.fromkeys(rest, cell)},
                                                "no-futility": dict.fromkeys(power.LAWS, cell)}}
     lines = seed_design.render(data).split("\n")
     assert lines[0] == seed_design.BLOCK[0] and lines[-1] == seed_design.BLOCK[1] and lines[-2] == ""
-    assert lines[2].startswith("10 draws per law and drift, seed 3.")
+    assert lines[2].startswith("10 draws per law and drift, seed 3.") and "the same at drift 0.6τ (f = 0.5)" in lines[2]
     assert lines[4:6] == ["| design | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 1) + "|"]
-    shown = "0.99 / 9.0 ; 0.50 / 30.0 ; 0.012 [0.046] (0.011; 4) / 40.0"
-    assert lines[6:8] == [f"| registered | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
-                                                        *[shown] * len(rest)])} |",
+    shown = "0.99 / 9.0 ; 0.50 / 30.0 ; 0.70 / 33.0 ; 0.012 [0.046] (0.011; 4) / 40.0"
+    first_cell = "1.00 / 8.0 ; 0.90 / 12.0 ; 0.60 / 36.0 ; 0.030 [0.070] (0.020; 0) / 20.0"
+    assert lines[6:8] == [f"| registered | {' | '.join([first_cell, *[shown] * len(rest)])} |",
                           f"| no-futility | {' | '.join([shown] * len(power.LAWS))} |"]
     assert lines[8:-2] == [
         "", "Ranges over the laws:", "",
-        "- registered: power 0.50–0.90 at f = 1, 0.99–1.00 at f = 0.5; seeds 12.0–30.0 / 8.0–9.0; size ≤ 0.030 "
-        "[bound ≤ 0.070]",
-        "- no-futility: power 0.50–0.50 at f = 1, 0.99–0.99 at f = 0.5; seeds 30.0–30.0 / 9.0–9.0; size ≤ 0.012 [bound ≤ 0.046]"]
+        "- registered: power 0.50–0.90 at f = 1, 0.99–1.00 at f = 0.5; seeds 12.0–30.0 / 8.0–9.0; at 0.6τ power "
+        "0.60–0.70, seeds 33.0–36.0; size ≤ 0.030 [bound ≤ 0.070]",
+        "- no-futility: power 0.50–0.50 at f = 1, 0.99–0.99 at f = 0.5; seeds 30.0–30.0 / 9.0–9.0; at 0.6τ power "
+        "0.70–0.70, seeds 33.0–33.0; size ≤ 0.012 [bound ≤ 0.046]"]
 
 
 def test_seed_designs_block_is_current():

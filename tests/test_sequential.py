@@ -43,25 +43,70 @@ def test_t_levels_spend_the_level_between_bonferroni_and_the_cumulative_share():
 
 
 def test_nested_t_crosses_its_boundaries_at_the_spent_level():
-    """Nested Gaussian seeds (any mean ≤ 0 and σ: pivotal at 0, here σ = 3): the t on each look's seeds crosses its
-    `t_levels` boundary by look k at level × spent[k] within 4 Monte Carlo standard errors (2 × 10⁶ draws), and never
-    above it by more."""
+    """Nested standard Gaussian seeds (the t is pivotal at mean 0): the t on each look's seeds crosses its `t_levels` boundary by
+    look k at level × spent[k] within 4 Monte Carlo standard errors (2 × 10⁶ draws)."""
     level, draws = 0.05, 2_000_000
-    seeds = np.array(REGISTERED.seeds)
-    block = np.diff(seeds, prepend=0)
-    cuts = np.array([stats.t.isf(a, n - 1) for a, n in zip(sequential.t_levels(level, REGISTERED), seeds)])
-    rng = np.random.default_rng(17)
-    crossed = np.zeros(len(seeds))
-    for _ in range(4):
-        sums = 3 * rng.standard_normal((draws // 4, len(seeds))) * np.sqrt(block)
-        within = 9 * rng.chisquare(block - 1, (draws // 4, len(seeds)))
-        total = np.cumsum(sums, axis=1)
-        spread = np.cumsum(within, axis=1) + np.cumsum(sums**2 / block, axis=1) - total**2 / seeds
-        t = total / np.sqrt(seeds * spread / (seeds - 1))
-        crossed += (np.cumsum(t > cuts, axis=1) > 0).sum(axis=0)
+    crossed = sum((np.cumsum(cross, axis=1) > 0).sum(axis=0)
+                  for cross in _nested_t(sequential.t_levels(level, REGISTERED), draws, np.random.default_rng(17)))
     rate = crossed / draws
     target = level * np.array([float(share) for share in REGISTERED.spent])
     assert np.all(np.abs(rate - target) < 4 * np.sqrt(target * (1 - target) / draws))
+
+
+def _nested_t(levels, draws, rng, chunk=1_000_000):
+    """Per chunk of ``draws`` nested Gaussian seeds at REGISTERED's looks, whether each look's t crosses its boundary at
+    ``levels`` (draws × looks), from the sufficient statistics: block sums and within-block sums of squares."""
+    seeds = np.array(REGISTERED.seeds)
+    block = np.diff(seeds, prepend=0)
+    cuts = np.array([stats.t.isf(a, n - 1) for a, n in zip(levels, seeds)])
+    for _ in range(draws // chunk):
+        sums = rng.standard_normal((chunk, len(seeds))) * np.sqrt(block)
+        total = np.cumsum(sums, axis=1)
+        spread = (np.cumsum(rng.chisquare(block - 1, (chunk, len(seeds))), axis=1)
+                  + np.cumsum(sums**2 / block, axis=1) - total**2 / seeds)
+        yield total / np.sqrt(seeds * spread / (seeds - 1)) > cuts
+
+
+def test_nested_t_crosses_its_boundaries_at_a_shipped_tiny_level():
+    """At level 5 × 10⁻⁴ (a gap test's), 2 × 10⁷ draws, with the exact marginals as control variates: P(some look ≤ k
+    crosses) = Σ_{j ≤ k} P(t_j crosses) − E[crossing looks − 1 if any], estimated through the overlap alone; it is
+    level × spent[k] within 4 standard errors."""
+    level, draws = 5e-4, 20_000_000
+    levels = sequential.t_levels(level, REGISTERED)
+    seeds = np.array(REGISTERED.seeds)
+    marginal = np.cumsum([stats.t.sf(stats.t.isf(a, n - 1), n - 1) for a, n in zip(levels, seeds)])
+    excess, squares = np.zeros(len(seeds)), np.zeros(len(seeds))
+    for crossed in _nested_t(levels, draws, np.random.default_rng(29)):
+        extra = np.cumsum(crossed, axis=1) - (np.cumsum(crossed, axis=1) > 0)
+        excess += extra.sum(axis=0)
+        squares += (extra**2).sum(axis=0)
+    mean = excess / draws
+    error = np.sqrt((squares / draws - mean**2) / draws)
+    target = level * np.array([float(share) for share in REGISTERED.spent])
+    assert np.all(np.abs(marginal - mean - target) < 4 * error + 1e-12)
+    assert np.all(error[1:] < 0.01 * target[1:])    # the control variates make the check sharp
+
+
+@pytest.mark.parametrize("level", [0.05, 0.0015])
+def test_finer_bins_cross_less_so_half_the_bins_bound_the_error_from_above(level):
+    """At the boundaries `t_levels` chose, the recursion's cumulative crossing on BINS bins is below BINS // 2's at
+    every look after the first (the charge `t_levels` adds is their distance), and within 2 × 10⁻³ of it relatively."""
+    seeds = REGISTERED.seeds
+    tops = [sequential.cosine(stats.t.isf(a, n - 1), n) for a, n in zip(sequential.t_levels(level, REGISTERED), seeds)]
+    found = {}
+    for bins in (sequential.BINS, sequential.BINS // 2):
+        state, crossed = sequential._start(tops[0], seeds[0], bins), []
+        for k in range(1, len(seeds)):
+            crossed.append(sequential._crossing(state, seeds[k - 1], seeds[k] - seeds[k - 1], tops[k]))
+            state = sequential._step(state, seeds[k - 1], seeds[k] - seeds[k - 1], tops[k], bins)
+        found[bins] = np.cumsum(crossed)
+    fine, coarse = found[sequential.BINS], found[sequential.BINS // 2]
+    assert np.all(fine < coarse) and np.all(coarse - fine < 2e-3 * fine)
+
+
+def test_exceed_refuses_a_one_seed_look():
+    with pytest.raises(ValueError, match="at least 2 seeds"):
+        sequential.exceed(0.5, 0.2, 8, 1)
 
 
 def _enumerated(looks, counts):

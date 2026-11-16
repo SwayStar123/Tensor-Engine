@@ -296,6 +296,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adam_mini-deep_modern]",
+    "test_sequential.py::test_nested_t_crosses_its_boundaries_at_a_shipped_tiny_level",
+    "test_sequential.py::test_t_levels_spend_the_level_between_bonferroni_and_the_cumulative_share",
     "test_shard.py::test_shards_partition_the_collection_into_whole_files",
     "test_spread_attention.py::test_shipped_sgd_k_eff_drops_at_the_third_update",
     "test_spread_attention.py::test_step3_update_is_resolved_in_the_shipped_training",

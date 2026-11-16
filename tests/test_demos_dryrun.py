@@ -210,7 +210,7 @@ def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first
     """dense's optimum at -9, the hybrids' own at -8: kda's fixed there stops at the first look, gdn's drifting 3τ per
     doubling continues to the second (without the futility stop); X lists each hybrid's Engine at -9, every width, on
     the first look's 8 seeds (`plan.fixed_seeds`) whatever look the hybrid's gate is at, and nothing else."""
-    monkeypatch.setattr(plan, "futile", lambda bounds: False)
+    monkeypatch.setattr(plan, "futile", lambda bounds, expected: False)
     rows = (_curves(plan.SOURCE, "engine", _fixed(-9.0)) + _curves("kda", "engine", _fixed(-8.0))
             + _curves("gdn", "engine", _drifting(3 * plan.TAU, at=-8.0)))
     assert len(plan.compared(rows, "gdn", "engine")) == plan.LOOKS[1] and len(plan.compared(rows, "kda", "engine")) == 8
@@ -358,9 +358,9 @@ def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermi
 def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls(one_variant, predicting,
                                                                                       monkeypatch):
     """A drift of a quarter octave per doubling (3τ) fails the Engine's "none" and passes SP's predicted direction at
-    the first look: the "rises" path (the test on the negated lr axis) and "falls". The Engine's bounds and SP's in its
-    wrong direction exclude drift 0 at the first look: `plan.futile` stops them there, FAIL; without the futility stop
-    (on every look's seeds) they run to the last."""
+    the first look: the "rises" path (the test on the negated lr axis) and "falls". At the first look the Engine's
+    bounds lie beyond τ and SP's in its wrong direction exclude every drift it passes at: `plan.futile` stops them there,
+    FAIL; without the futility stop (on every look's seeds) they run to the last."""
     curves = lambda slope: [row for arm in ("engine", "sp")
                             for row in _curves("dense", arm, _drifting(slope), seeds=plan.COMPARED)]
     rows = curves(0.25)
@@ -374,7 +374,7 @@ def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or
     assert found["dense", "engine"][1] == "FAIL" and found["dense", "sp"][:2] == ("falls", "PASS")
     found = _verdicts(predicting, rows, "rises")
     assert found["dense", "sp"][:2] == ("rises", "FAIL") and plan.look(rows, "dense", "sp") == plan.LOOKS[0]
-    monkeypatch.setattr(plan, "futile", lambda bounds: False)
+    monkeypatch.setattr(plan, "futile", lambda bounds, expected: False)
     assert plan.look(rows, "dense", "sp") == plan.LOOKS[-1] == plan.look(rows, "dense", "engine")
 
 
@@ -384,7 +384,7 @@ def test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_l
     more runs. SP's optimum drifting τ per doubling (its prediction fixed) fails every look (without the futility stop):
     W2 lists each next look's new seeds (10..17 first) once the look before is in, until the last."""
     predicting("none")
-    monkeypatch.setattr(plan, "futile", lambda bounds: False)
+    monkeypatch.setattr(plan, "futile", lambda bounds, expected: False)
     assert "W2" in plan.EXTENDING
     rows = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _drifting(plan.TAU))
     assert plan.stops(rows, "dense", "engine", plan.LOOKS[0])
@@ -403,7 +403,7 @@ def test_a_missing_run_of_the_current_look_keeps_the_look(one_variant, predictin
     without one run of seed 12 the second look's gate is Pending, naming that run, and the cell stays at the second
     look."""
     predicting("none")
-    monkeypatch.setattr(plan, "futile", lambda bounds: False)
+    monkeypatch.setattr(plan, "futile", lambda bounds, expected: False)
     rows = _curves("dense", "sp", _drifting(plan.TAU), seeds=plan.COMPARED[:plan.LOOKS[1]])
     rows += _curves("dense", "engine", _fixed(-9.0))
     assert plan.look(rows, "dense", "sp") == plan.LOOKS[2]

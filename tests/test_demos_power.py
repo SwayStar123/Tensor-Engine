@@ -69,14 +69,15 @@ def test_decide_passes_a_fixed_optimum_and_fails_one_drifting_three_tau():
 
 def test_sequential_stops_at_the_first_look_on_a_clean_fixed_optimum_and_fails_every_look_at_tau(monkeypatch):
     """A noiseless fixed optimum passes at look 8; an optimum drifting ±τ per doubling (the null's edge) with noise sd
-    0.02 passes no look: its bounds exclude drift 0 at look 8 (`plan.futile` stops it there), and without the futility
-    stop it spends every compared seed."""
+    0.02 passes no look and spends every compared seed (its bounds reach into ±τ: not `plan.futile`); one drifting 3τ
+    has bounds beyond τ at look 8, where the futility stop ends it, and without the stop it runs to the last look."""
     assert power.sequential(LAW, "engine", _quadratic())[:2] == (True, plan.LOOKS[0])
-    for futile, last in ((plan.futile, plan.LOOKS[0]), (lambda bounds: False, plan.LOOKS[-1])):
+    for drift in (plan.TAU, -plan.TAU):
+        passed, n, blocks = power.sequential(LAW, "engine", _quadratic(drift=drift, noise=0.02))
+        assert (passed, n) == (False, plan.LOOKS[-1]) and None not in blocks
+    for futile, last in ((plan.futile, plan.LOOKS[0]), (lambda bounds, expected: False, plan.LOOKS[-1])):
         monkeypatch.setattr(plan, "futile", futile)
-        for drift in (plan.TAU, -plan.TAU):
-            passed, n, blocks = power.sequential(LAW, "engine", _quadratic(drift=drift, noise=0.02))
-            assert (passed, n) == (False, last) and None not in blocks
+        assert power.sequential(LAW, "engine", _quadratic(drift=3 * plan.TAU, noise=0.02))[:2] == (False, last)
 
 
 def test_runs_leaves_no_block_where_seed_one_is_beyond_its_grid():
