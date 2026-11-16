@@ -15,7 +15,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Outer
 
-open Limits (PseudoLipschitz)
+open Limits (PLn PseudoLipschitz)
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n))
 
@@ -75,7 +75,7 @@ lemma LawConv.momA (hR : LawConv μ R Φ) (q : ℕ) :
 variable {E : Type*} [SeminormedAddCommGroup E] {Q : E × (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 
 /-- Lipschitz in the parameter on a ball, with weight (1 + ‖z‖)^(p+1). -/
-lemma PLn.lip_param (hQ : PLn Q L p) {ρ : ℝ} {v t : E} (hv : ‖v‖ ≤ ρ) (ht : ‖t‖ ≤ ρ) (z : Fin k → ℝ) :
+lemma _root_.TensorEngine.Limits.PLn.lip_param (hQ : PLn Q L p) {ρ : ℝ} {v t : E} (hv : ‖v‖ ≤ ρ) (ht : ‖t‖ ≤ ρ) (z : Fin k → ℝ) :
     |Q (v, z) - Q (t, z)| ≤ |L| * (2 + 2 * ρ) ^ p * ‖v - t‖ * (1 + ‖z‖) ^ (p + 1) := by
   have h := hQ.abs (v, z) (t, z)
   have hd : ‖(v, z) - (t, z)‖ = ‖v - t‖ := by simp [Prod.norm_def]
@@ -104,7 +104,7 @@ lemma avg_sub_le_mul {n : ℕ} (f g : Fin n → ℝ) {c : ℝ} (w : Fin n → �
     (Nat.cast_nonneg n)
 
 /-- A section z ↦ Q(t, z) is pseudo-Lipschitz. -/
-lemma PLn.section (hQ : PLn Q L p) (t : E) : PseudoLipschitz (fun z => Q (t, z)) (|L| * (1 + 2 * ‖t‖) ^ p) p :=
+lemma _root_.TensorEngine.Limits.PLn.section (hQ : PLn Q L p) (t : E) : PseudoLipschitz (fun z => Q (t, z)) (|L| * (1 + 2 * ‖t‖) ^ p) p :=
   fun z z' => by
     have h := hQ.abs (t, z) (t, z')
     have hd : ‖(t, z) - (t, z')‖ = ‖z - z'‖ := by simp [Prod.norm_def]
@@ -119,7 +119,9 @@ lemma PLn.section (hQ : PLn Q L p) (t : E) : PseudoLipschitz (fun z => Q (t, z))
     rw [hd] at h
     calc |Q (t, z) - Q (t, z')| ≤ |L| * (1 + ‖(t, z)‖ + ‖(t, z')‖) ^ p * ‖z - z'‖ := h
       _ ≤ |L| * ((1 + 2 * ‖t‖) * (1 + ‖z‖ + ‖z'‖)) ^ p * ‖z - z'‖ := by gcongr
-      _ = |L| * (1 + 2 * ‖t‖) ^ p * (1 + ‖z‖ + ‖z'‖) ^ p * ‖z - z'‖ := by rw [mul_pow]; ring
+      _ = |L| * (1 + 2 * ‖t‖) ^ p * (1 + ‖z‖ + ‖z'‖) ^ p * ‖z - z'‖ := by
+          rw [mul_pow]
+          ring
 
 /-! ### The uniform single-row law of large numbers -/
 
@@ -235,7 +237,7 @@ lemma one_add_norm_pi_le {X : Type*} [SeminormedAddCommGroup X] {r : ℕ} (w : F
   nlinarith [norm_nonneg (w l)]
 
 /-- Growth of a kernel, split into the parameter and the summed rows. -/
-lemma PLn.growth_split {r : ℕ} {q : E × (Fin r → Fin k → ℝ) → ℝ} (hq : PLn q L p) (v : E)
+lemma _root_.TensorEngine.Limits.PLn.growth_split {r : ℕ} {q : E × (Fin r → Fin k → ℝ) → ℝ} (hq : PLn q L p) (v : E)
     (w : Fin r → Fin k → ℝ) :
     |q (v, w)| ≤ (|q 0| + |L|) * (1 + ‖v‖) ^ (p + 1) * ∏ l, (1 + ‖w l‖) ^ (p + 1) := by
   refine (hq.growth _).trans ?_

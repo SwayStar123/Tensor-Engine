@@ -6,7 +6,7 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.VardimPL.Bridge
-import TensorEngine.Proofs.VardimReal.UniformMoments
+import TensorEngine.Proofs.VardimPL.LipMoments
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal
@@ -62,8 +62,9 @@ lemma col_eq (Y : GenX.InMap) {n : ℕ} (W : Seed mat tr n) (k : ℕ) :
 
 lemma measurable_col {Y : GenX.InMap} (hY : GenX.Meas Y) {n : ℕ} (k : ℕ) (i : Fin n) :
     Measurable fun W : Seed mat tr n => col mat tr Y n W k i :=
-  (measurable_pi_apply _).comp ((measurable_pi_apply i).comp ((measurable_gvarsT (mat := mat) (tr := tr) hY (k + 1)).comp
-    (ProgramsModes.toIdx_measurableEmbedding mat tr 0 (fun _ _ => 0) n).measurable))
+  (measurable_pi_apply _).comp ((measurable_pi_apply i).comp
+    ((measurable_gvarsT (mat := mat) (tr := tr) hY (k + 1)).comp
+      (ProgramsModes.toIdx_measurableEmbedding mat tr 0 (fun _ _ => 0) n).measurable))
 
 /-- The sum of the column gaps of two stage-k arrays is the sum of the G-var gaps. -/
 lemma sum_stage_gap (Y Y' : GenX.InMap) {n k : ℕ} (W W' : Seed mat tr n) :
@@ -78,12 +79,6 @@ lemma sum_stage_gap (Y Y' : GenX.InMap) {n k : ℕ} (W W' : Seed mat tr n) :
   rfl
 
 variable {Y : GenX.InMap} {T : ℕ} {ℓ β : ℝ}
-
-/-- A pointwise bound is an `L^p` bound under a probability measure. -/
-lemma eLpNorm_le_of_forall_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-    {g : Ω → ℝ} {c : ℝ} (p : ℝ≥0∞) (hg : Measurable g) (h : ∀ ω, ‖g ω‖ ≤ c) :
-    eLpNorm g p P ≤ ENNReal.ofReal c := by
-  simpa using eLpNorm_le_of_ae_bound (μ := P) (p := p) hg.aestronglyMeasurable (Filter.Eventually.of_forall h)
 
 lemma inv_sqrt_mul_le (n : ℕ) {β : ℝ} (hβ : 0 ≤ β) : 1 / Real.sqrt n * (β * Real.sqrt n) ≤ β := by
   rcases Nat.eq_zero_or_pos n with rfl | hn

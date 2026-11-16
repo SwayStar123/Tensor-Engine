@@ -223,7 +223,8 @@ lemma xin_self (X : GenX.InMap) {n k : ℕ} (G : Fin n → Fin k → ℝ) : GenX
 
 /-- G-var k is the executed op on input k. -/
 lemma gvarsT_last (X : GenX.InMap) {n k : ℕ} (Ws : Idx M n → ℝ) :
-    (fun i => GenX.gvarsT mat tr X n (k + 1) Ws i (Fin.last k)) = act mat tr Ws k (X k (GenX.gvarsT mat tr X n k Ws)) := by
+    (fun i => GenX.gvarsT mat tr X n (k + 1) Ws i (Fin.last k))
+      = act mat tr Ws k (X k (GenX.gvarsT mat tr X n k Ws)) := by
   funext i
   simp only [GenX.gvarsT, Fin.snoc_last, xin_self, act]
 

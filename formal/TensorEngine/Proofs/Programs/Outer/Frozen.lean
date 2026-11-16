@@ -36,8 +36,8 @@ theorem frozen_good (hψ : KernPL r ψ) {K k : ℕ} (hk : k ≤ K) :
   have hJ : GenX.JointPL (phiFz mat tr σ r ψ K) :=
     jointPL_phiH (pl_trunc fun a _ => frz_pl r ψ hψ K a)
   have h0 : GenX.JointPL psi0 := fun a => ⟨0, 0, fun u u' => by simp [psi0]⟩
-  have h := GenX.good_frozen_of_jointPL mat tr σ (φ := phiFz mat tr σ r ψ K) (ψ := psi0) h0
-    (by rw [phiFrozen_phiFz]; exact hJ) hk
+  rw [← phiFrozen_phiFz] at hJ
+  have h := GenX.good_frozen_of_jointPL mat tr σ (φ := phiFz mat tr σ r ψ K) (ψ := psi0) h0 hJ hk
   rw [phiFrozen_phiFz, zG_phiFz hk] at h
   exact h
 

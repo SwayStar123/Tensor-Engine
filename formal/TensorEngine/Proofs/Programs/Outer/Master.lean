@@ -103,7 +103,9 @@ lemma rows_close {K c : ℕ}
   · have e1 : ∀ n Ws α, frRows mat tr σ r ψ K c n Ws α (Fin.castAdd c d) = frG mat tr σ r ψ K n c Ws α d :=
       fun n Ws α => by simp only [frRows, rowF, Fin.append_left]
     have e2 : ∀ n Ws α, exRows mat tr σ r ψ c n Ws α (Fin.castAdd c d) = exG mat tr σ r ψ n c Ws α d :=
-      fun n Ws α => by simp only [exRows, row, Fin.append_left]; rfl
+      fun n Ws α => by
+        simp only [exRows, row, Fin.append_left]
+        rfl
     simpa only [e1, e2] using hcol d
   · have e1 : ∀ n Ws α, frRows mat tr σ r ψ K c n Ws α (Fin.natAdd c d)
         = frz mat tr σ r ψ K d (frG mat tr σ r ψ K n d Ws α) := fun n Ws α => by

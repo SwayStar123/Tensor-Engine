@@ -14,6 +14,7 @@ noncomputable section
 namespace TensorEngine.Programs.Outer
 
 open ClipMom (vn vn_nonneg)
+open Limits (PLn)
 
 variable {r : ℕ → ℕ} {ψ : Kern r} {n a : ℕ}
 

@@ -1,8 +1,9 @@
 /- NE⊗OR⊤ programs, clipping (P71 (4.4) for outer nonlinearities): the K-clipped kernel ψ^K reads every argument
-   clipped to [-K, K] (`clipK`). It is Lipschitz with constant |L| (1 + 2K)^p and bounded by (|ψ 0| + |L|)(1 + K)^(p+1),
+   clipped to [-K, K] (`clipK`, by `StableDeg.clip`). It is Lipschitz with constant |L| (1 + 2K)^p and bounded by (|ψ 0| + |L|)(1 + K)^(p+1),
    and it differs from ψ by |L| (1 + 2‖x‖)^(p+1+s) / K^s for every s (`clipK_lip`, `clipK_abs_le`, `clipK_defect`). -/
 import TensorEngine.Proofs.Programs.Outer.Kernel
 import TensorEngine.Proofs.Programs.Outer.Lang
+import TensorEngine.Proofs.StableDegree.Clip
 
 open Finset
 
@@ -10,56 +11,37 @@ noncomputable section
 
 namespace TensorEngine.Programs.Outer
 
-open Limits (clip)
-/-- Coordinatewise clipping of a vector. -/
-def clipV (K : ℝ) {m : ℕ} (u : Fin m → ℝ) : Fin m → ℝ := fun i => clip K (u i)
+open Limits (PLn)
+open StableDeg (clip)
 
 /-- Coordinatewise clipping of the joint argument (outer row, summed rows) of kernel b. -/
 def clipJ (K : ℝ) {m r : ℕ} (x : (Fin m → ℝ) × (Fin r → Fin m → ℝ)) : (Fin m → ℝ) × (Fin r → Fin m → ℝ) :=
-  (clipV K x.1, fun l => clipV K (x.2 l))
+  (clip K x.1, fun l => clip K (x.2 l))
 
 /-- The K-clipped kernels. -/
-def clipK {r : ℕ → ℕ} (K : ℝ) (ψ : Kern r) : Kern r := fun b u w => ψ b (clipV K u) fun l => clipV K (w l)
+def clipK {r : ℕ → ℕ} (K : ℝ) (ψ : Kern r) : Kern r := fun b u w => ψ b (clip K u) fun l => clip K (w l)
 
 section ClipNorms
 
 variable {K : ℝ} {m r : ℕ}
 
-lemma norm_clipV_sub (u v : Fin m → ℝ) : ‖clipV K u - clipV K v‖ ≤ ‖u - v‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => by
-    simpa [clipV, Real.norm_eq_abs] using (Limits.clip_lipschitz K (u i) (v i)).trans (by
-      simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - v) i)
-
-lemma norm_clipV_le (hK : 0 ≤ K) (u : Fin m → ℝ) : ‖clipV K u‖ ≤ K := Limits.norm_clip_le hK u
-
-lemma norm_sub_clipV (hK : 0 ≤ K) (u : Fin m → ℝ) : ‖u - clipV K u‖ ≤ ‖u‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => by
-    simpa [clipV, Real.norm_eq_abs] using (Limits.abs_sub_clip_le K (u i) hK).trans (by
-      simpa [Real.norm_eq_abs] using norm_le_pi_norm u i)
-
-lemma clipV_of_norm_le {u : Fin m → ℝ} (h : ‖u‖ ≤ K) : clipV K u = u :=
-  funext fun i => Limits.clip_of_abs_le (by
-    have := norm_le_pi_norm u i
-    rw [Real.norm_eq_abs] at this
-    exact this.trans h)
-
 lemma norm_clipJ_sub (x y : (Fin m → ℝ) × (Fin r → Fin m → ℝ)) : ‖clipJ K x - clipJ K y‖ ≤ ‖x - y‖ := by
   simp only [clipJ, Prod.norm_def, Prod.fst_sub, Prod.snd_sub]
-  refine max_le_max (norm_clipV_sub _ _) ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun l => ?_)
-  exact (norm_clipV_sub _ _).trans (norm_le_pi_norm (x.2 - y.2) l)
+  refine max_le_max (StableDeg.clip_sub_le _ _ _) ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun l => ?_)
+  exact (StableDeg.clip_sub_le _ _ _).trans (norm_le_pi_norm (x.2 - y.2) l)
 
 lemma norm_clipJ_le (hK : 0 ≤ K) (x : (Fin m → ℝ) × (Fin r → Fin m → ℝ)) : ‖clipJ K x‖ ≤ K := by
   simp only [clipJ, Prod.norm_def]
-  exact max_le (norm_clipV_le hK _) ((pi_norm_le_iff_of_nonneg hK).2 fun l => norm_clipV_le hK _)
+  exact max_le (Limits.norm_clip_le hK _) ((pi_norm_le_iff_of_nonneg hK).2 fun l => Limits.norm_clip_le hK _)
 
 lemma norm_sub_clipJ (hK : 0 ≤ K) (x : (Fin m → ℝ) × (Fin r → Fin m → ℝ)) : ‖x - clipJ K x‖ ≤ ‖x‖ := by
   simp only [clipJ, Prod.norm_def, Prod.fst_sub, Prod.snd_sub]
-  refine max_le_max (norm_sub_clipV hK _) ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun l => ?_)
-  exact (norm_sub_clipV hK _).trans (norm_le_pi_norm x.2 l)
+  refine max_le_max (StableDeg.norm_sub_clip_le _ hK _) ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun l => ?_)
+  exact (StableDeg.norm_sub_clip_le _ hK _).trans (norm_le_pi_norm x.2 l)
 
 lemma clipJ_of_norm_le {x : (Fin m → ℝ) × (Fin r → Fin m → ℝ)} (h : ‖x‖ ≤ K) : clipJ K x = x := by
   rw [Prod.norm_def] at h
-  refine Prod.ext (clipV_of_norm_le (le_of_max_le_left h)) (funext fun l => clipV_of_norm_le ?_)
+  refine Prod.ext (StableDeg.clip_eq_self _ (le_of_max_le_left h)) (funext fun l => StableDeg.clip_eq_self _ ?_)
   exact (norm_le_pi_norm x.2 l).trans (le_of_max_le_right h)
 
 end ClipNorms

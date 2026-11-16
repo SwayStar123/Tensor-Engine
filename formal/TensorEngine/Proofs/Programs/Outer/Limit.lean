@@ -17,7 +17,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Outer
 
-open Limits (PseudoLipschitz)
+open Limits (PLn PseudoLipschitz)
 
 /-- Every kernel is pseudo-Lipschitz jointly in (outer row, summed rows). -/
 def KernPL (r : ℕ → ℕ) (ψ : Kern r) : Prop :=

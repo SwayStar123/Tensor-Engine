@@ -12,6 +12,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Outer
 
+open Limits (PLn)
+
 variable {r : ℕ → ℕ} {ψ : Kern r} {n : ℕ}
 
 /-- A register is bounded by its row and the row moments. -/
@@ -48,14 +50,6 @@ lemma norm_row_succ_le {a c : ℕ} (G : Fin n → Fin a → ℝ) (h : c + 1 ≤ 
     · rw [Real.norm_eq_abs]
       exact le_add_of_nonneg_left (by positivity)
 
-lemma one_add_pow_le (x : ℝ) (hx : 0 ≤ x) (q : ℕ) : (1 + x) ^ q ≤ 2 ^ q * (1 + x ^ q) := by
-  rcases le_total x 1 with h | h
-  · calc (1 + x) ^ q ≤ 2 ^ q := pow_le_pow_left₀ (by linarith) (by linarith) q
-      _ ≤ 2 ^ q * (1 + x ^ q) := le_mul_of_one_le_right (by positivity) (by linarith [pow_nonneg hx q])
-  · calc (1 + x) ^ q ≤ (2 * x) ^ q := pow_le_pow_left₀ (by linarith) (by linarith) q
-      _ = 2 ^ q * x ^ q := mul_pow _ _ _
-      _ ≤ 2 ^ q * (1 + x ^ q) := by gcongr; linarith
-
 variable {M : ℕ}
 
 /-- Bounded moments of an array bound its moment averages. -/
@@ -65,7 +59,8 @@ lemma tight_momA {k : ℕ} {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fi
     (by positivity : (0 : ℝ) ≤ 2 ^ q))
   unfold momA
   calc (∑ i, (1 + ‖G n Ws i‖) ^ q) / n ≤ (∑ i, 2 ^ q * (1 + ‖G n Ws i‖ ^ q)) / n :=
-        div_le_div_of_nonneg_right (sum_le_sum fun i _ => one_add_pow_le _ (norm_nonneg _) q) (Nat.cast_nonneg n)
+        div_le_div_of_nonneg_right (sum_le_sum fun i _ => by simpa only [abs_norm] using Limits.one_add_pow_le _ (norm_nonneg _) q)
+          (Nat.cast_nonneg n)
     _ = 2 ^ q * ((∑ _i : Fin n, (1 : ℝ)) / n + (∑ i, ‖G n Ws i‖ ^ q) / n) := by
         rw [← mul_sum, sum_add_distrib, mul_div_assoc, add_div]
     _ ≤ 2 ^ q * (1 + (∑ i, ‖G n Ws i‖ ^ q) / n) := by
@@ -82,7 +77,8 @@ lemma momBdd_of_tight {k : ℕ} {G : (n : ℕ) → (Idx M n → ℝ) → Fin n �
 lemma momA_row_succ_le {a c : ℕ} {L : ℝ} {p : ℕ}
     (hc : PLn (fun q : (Fin (c + c) → ℝ) × (Fin (r c) → Fin (c + c) → ℝ) => ψ c q.1 q.2) L p)
     (G : Fin n → Fin a → ℝ) (h : c + 1 ≤ a) (q : ℕ) :
-    momA q (row r ψ G (c + 1) h) ≤ (1 + (|ψ c 0 0| + |L|) * momA (p + 1) (row r ψ G c (Nat.le_of_succ_le h)) ^ r c) ^ q *
+    momA q (row r ψ G (c + 1) h)
+      ≤ (1 + (|ψ c 0 0| + |L|) * momA (p + 1) (row r ψ G c (Nat.le_of_succ_le h)) ^ r c) ^ q *
       (momA (2 * q) G + momA (2 * q * (p + 1)) (row r ψ G c (Nat.le_of_succ_le h))) := by
   set C := |ψ c 0 0| + |L|
   set m := C * momA (p + 1) (row r ψ G c (Nat.le_of_succ_le h)) ^ r c

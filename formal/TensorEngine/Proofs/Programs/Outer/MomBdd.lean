@@ -48,7 +48,8 @@ lemma momA_le_cols {n a : ℕ} (hn : 1 ≤ n) (m : ℕ) (G : Fin n → Fin a →
   have hS : 0 ≤ ∑ b, (∑ i, |G i b| ^ (2 * (m + 1))) / n := sum_nonneg fun _ _ => by positivity
   unfold momA
   calc (∑ i, (1 + ‖G i‖) ^ m) / n ≤ (∑ i, 2 ^ m * (1 + ‖G i‖ ^ m)) / n :=
-        div_le_div_of_nonneg_right (sum_le_sum fun i _ => one_add_pow_le _ (norm_nonneg _) m) hn0.le
+        div_le_div_of_nonneg_right (sum_le_sum fun i _ => by simpa only [abs_norm] using Limits.one_add_pow_le _ (norm_nonneg _) m)
+          hn0.le
     _ = 2 ^ m * (1 + (∑ i, ‖G i‖ ^ m) / n) := by
         rw [← mul_sum, sum_add_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one,
           mul_div_assoc, add_div, div_self hn0.ne']
