@@ -208,22 +208,41 @@ private theorem lintegral_empMoment_step (P : FeedbackPLProgram S T L p)
       mul_comm (clipErr _ _ _ _ _ _ _ _), mul_div_mul_left _ _ (pow_ne_zero _ hK0)]
 
 /-- Strong induction over instructions: each one has width-uniform tables of every order, for its vector and its
-    scalar. -/
-private theorem exists_moment_tables (P : FeedbackPLProgram S T L p)
-    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) :
-    ∀ k < T, ∃ Mv Ms : ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ q : ℕ,
-      (0 ≤ Mv q ∧ ∫⁻ W, ENNReal.ofReal (empMoment S N W k q) ∂law S N ≤ ENNReal.ofReal (Mv q)) ∧
-        (0 ≤ Ms q ∧ ∫⁻ W, ENNReal.ofReal (|outMoment S N W k| ^ q) ∂law S N ≤ ENNReal.ofReal (Ms q)) := by
+    scalar, depending on the program only through its matrix count, constants and bias bound. -/
+private theorem exists_moment_tables (J : ℕ) :
+    ∀ k < T, ∃ Mv Ms : ℕ → ℝ, ∀ S' : Spec C, S'.M = J → FeedbackPLProgram S' T L p →
+      (∀ k < T, |S'.σ k * S'.φ k 0 0| ≤ B ∧ |S'.ψ k 0 0| ≤ B) → ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ q : ℕ,
+      (0 ≤ Mv q ∧ ∫⁻ W, ENNReal.ofReal (empMoment S' N W k q) ∂law S' N ≤ ENNReal.ofReal (Mv q)) ∧
+        (0 ≤ Ms q ∧ ∫⁻ W, ENNReal.ofReal (|outMoment S' N W k| ^ q) ∂law S' N ≤ ENNReal.ofReal (Ms q)) := by
   intro k
   induction k using Nat.strong_induction_on with
   | _ k ih =>
     intro hk
     choose! Mo Ms hM using fun j (hj : j < k) => ih j hj (by omega)
-    exact ⟨plMoment R (S.M + 1) B L p Mo Ms k, scalarMoment B L p Mo Ms k, fun N ν hB q =>
-      ⟨lintegral_empMoment_step P hb hk hB (fun j hj r => (hM j hj N ν hB r).1.2)
-          (fun j hj r => (hM j hj N ν hB r).2.2) q,
-        lintegral_outMoment_step P hb hk hB (fun j hj r => (hM j hj N ν hB r).1.2)
-          (fun j hj r => (hM j hj N ν hB r).2.2) q⟩⟩
+    refine ⟨plMoment R (J + 1) B L p Mo Ms k, scalarMoment B L p Mo Ms k, fun S' hJ P hb N ν hB q => ?_⟩
+    subst hJ
+    exact ⟨lintegral_empMoment_step P hb hk hB (fun j hj r => (hM j hj S' rfl P hb N ν hB r).1.2)
+        (fun j hj r => (hM j hj S' rfl P hb N ν hB r).2.2) q,
+      lintegral_outMoment_step P hb hk hB (fun j hj r => (hM j hj S' rfl P hb N ν hB r).1.2)
+        (fun j hj r => (hM j hj S' rfl P hb N ν hB r).2.2) q⟩
+
+/-- P71 Proposition 9 uniformly over a family: tables bounding every instruction's empirical moments and every
+    scalar's absolute moments, over every balanced profile, for every program with matrix count J, joint
+    pseudo-Lipschitz constants (L, p) and biases at most B. -/
+theorem uniform_moments_family (J : ℕ) :
+    ∃ Mv Ms : ℕ → ℕ → ℝ, ∀ S' : Spec C, S'.M = J → FeedbackPLProgram S' T L p →
+      (∀ k < T, |S'.σ k * S'.φ k 0 0| ≤ B ∧ |S'.ψ k 0 0| ≤ B) → ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν →
+      ∀ k < T, ∀ q : ℕ,
+        (Integrable (fun W => empMoment S' N W k q) (law S' N) ∧ ∫ W, empMoment S' N W k q ∂law S' N ≤ Mv k q) ∧
+        Integrable (fun W => |outMoment S' N W k| ^ q) (law S' N) ∧
+          ∫ W, |outMoment S' N W k| ^ q ∂law S' N ≤ Ms k q := by
+  choose! Mv Ms hM using exists_moment_tables (T := T) (L := L) (B := B) (R := R) (p := p) (C := C) J
+  refine ⟨Mv, Ms, fun S' hJ P hb N ν hB k hk q => ?_⟩
+  obtain ⟨⟨h0, h⟩, h0', h'⟩ := hM k hk S' hJ P hb N ν hB q
+  exact ⟨integrable_integral_le (measurable_empMoment_of N (fun _ hj => P.continuous_input hj)
+      (fun _ hb => P.continuous_moment hb) hk q) (fun W => empMoment_nonneg N W k q) h0 h,
+    integrable_integral_le ((continuous_outMoment_of N (fun _ hj => P.continuous_input hj)
+      (fun _ hb => P.continuous_moment hb) hk).abs.pow q).measurable (fun W => by positivity) h0' h'⟩
 
 omit [DecidableEq C] in
 /-- The biases `|σ_k φ_k(0, 0)|`, `|ψ_k(0, 0)|`, `k < T`, are at most their sum. -/
@@ -241,11 +260,8 @@ theorem uniform_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : �
     (P : FeedbackPLProgram S T L p) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℕ,
       Integrable (fun W => empMoment S N W k q) (law S N) ∧ ∫ W, empMoment S N W k q ∂law S N ≤ M k q := by
-  choose! Mv Ms hM using exists_moment_tables (R := R) P (bias_le S T)
-  refine ⟨Mv, fun N ν hB k hk q => ?_⟩
-  obtain ⟨⟨h0, h⟩, -⟩ := hM k hk N ν hB q
-  exact integrable_integral_le (measurable_empMoment_of N (fun _ hj => P.continuous_input hj)
-    (fun _ hb => P.continuous_moment hb) hk q) (fun W => empMoment_nonneg N W k q) h0 h
+  obtain ⟨Mv, _, hM⟩ := uniform_moments_family (C := C) (T := T) (L := L) (B := _) (R := R) (p := p) S.M
+  exact ⟨Mv, fun N ν hB k hk q => (hM S rfl P (bias_le S T) N ν hB k hk q).1⟩
 
 /-- P71 Proposition 9 (1.2): the scalar moments' absolute moments of every natural order are integrable and bounded
     uniformly over all balanced profiles. -/
@@ -254,11 +270,8 @@ theorem uniform_scalar_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) 
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ b < T, ∀ q : ℕ,
       Integrable (fun W => |outMoment S N W b| ^ q) (law S N) ∧
         ∫ W, |outMoment S N W b| ^ q ∂law S N ≤ M b q := by
-  choose! Mv Ms hM using exists_moment_tables (R := R) P (bias_le S T)
-  refine ⟨Ms, fun N ν hB b hb q => ?_⟩
-  obtain ⟨-, h0, h⟩ := hM b hb N ν hB q
-  exact integrable_integral_le ((continuous_outMoment_of N (fun _ hj => P.continuous_input hj)
-    (fun _ hb => P.continuous_moment hb) hb).abs.pow q).measurable (fun W => by positivity) h0 h
+  obtain ⟨_, Ms, hM⟩ := uniform_moments_family (C := C) (T := T) (L := L) (B := _) (R := R) (p := p) S.M
+  exact ⟨Ms, fun N ν hB b hb q => (hM S rfl P (bias_le S T) N ν hB b hb q).2⟩
 
 /-- Relabelling the seed within each class relabels every executed vector within its class. -/
 theorem outVec_permute {C : Type} [DecidableEq C] (S : Spec C) {N : C → ℕ} (π : CoordinatePerm N)

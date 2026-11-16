@@ -113,7 +113,28 @@ theorem integral_empMoment (n : ℕ) {K : ℕ} (k : Fin K) (q : ℕ) :
     hT.integral_comp (toIdx_measurableEmbedding _ n)
       (fun Ws => colMom mat tr σ φ ψ n K Ws k q)⟩
 
+variable (mat tr σ φ ψ) in
+/-- The VarDim scalar moment μ_b is the program's moment m_b at stage b, in law. -/
+theorem integral_outMoment (n b q : ℕ) :
+    (Integrable (fun W => |outMoment (sqSpec mat tr σ φ ψ) (wd n) W b| ^ q) (law (sqSpec mat tr σ φ ψ) (wd n)) ↔
+      Integrable (fun Ws => |momF ψ (gvarsT mat tr (xM σ φ ψ) n b Ws) b| ^ q) (matsLaw M n)) ∧
+    ∫ W, |outMoment (sqSpec mat tr σ φ ψ) (wd n) W b| ^ q ∂law (sqSpec mat tr σ φ ψ) (wd n) =
+      ∫ Ws, |momF ψ (gvarsT mat tr (xM σ φ ψ) n b Ws) b| ^ q ∂matsLaw M n := by
+  have he : (fun W => |outMoment (sqSpec mat tr σ φ ψ) (wd n) W b| ^ q) =
+      (fun Ws => |momF ψ (gvarsT mat tr (xM σ φ ψ) n b Ws) b| ^ q) ∘ toIdx (sqSpec mat tr σ φ ψ) n := by
+    funext W
+    simp only [outMoment, Function.comp_apply]
+    rw [moments_eq mat tr σ φ ψ n _ _ fun t i => execute_eq mat tr σ φ ψ n W b t i]
+    rfl
+  have hT : MeasurePreserving (toIdx (sqSpec mat tr σ φ ψ) n) (law (sqSpec mat tr σ φ ψ) (wd n)) (matsLaw M n) :=
+    toIdx_measurePreserving _ n
+  rw [he]
+  exact ⟨hT.integrable_comp_emb (toIdx_measurableEmbedding _ n),
+    hT.integral_comp (toIdx_measurableEmbedding _ n)
+      (fun Ws => |momF ψ (gvarsT mat tr (xM σ φ ψ) n b Ws) b| ^ q)⟩
+
 #print axioms execute_eq
 #print axioms integral_empMoment
+#print axioms integral_outMoment
 
 end TensorEngine.VardimReal
