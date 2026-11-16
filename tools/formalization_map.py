@@ -394,8 +394,8 @@ ASSUMPTION_DISPOSITIONS = {
     "structured step": "conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`",
     "mean-field sum": "approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py",
     "aligned routed product": ("conditional modelling approximation — the weights' and values' changes' product over "
-                               "the members is summed aligned, an upper bound that measures above sqrt(k) below "
-                               "k ~ D / c, c not derived"),
+                               "the members is summed aligned, an upper bound; their cross-correlation is not "
+                               "derived (its c is fitted, pending derivation)"),
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
