@@ -55,7 +55,8 @@ class Crossover:
     `calculus.RankReading.bounds`), a sum's whose leading term falls to the dropped one (a norm's eps,
     `solve._eps_crossovers`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
     chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`: its law is exact, so ``power`` is
-    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown; inf: saturated, the ratio is past the largest float);
+    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown; inf:
+    saturated, past the largest float);
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's: the
     lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ
     in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
@@ -143,7 +144,7 @@ class Crossover:
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
-        at = ("unknown" if self.crossover is None else f"inf (past the float range)x the base {self.axis}"
+        at = ("unknown" if self.crossover is None else f"inf (past the float range) times the base {self.axis}"
               if self.crossover == math.inf else f"{self.crossover:.4g}x the base {self.axis}"
               if not self.unit or self.crossover == 0
               else f"~1e{round(math.log10(self.crossover))}x the base {self.axis}")    # a unit reading: its magnitude
@@ -344,7 +345,7 @@ def _h_upper(draws: Decimal, y: Decimal) -> Decimal:
 
 
 def _ratio(u: float | Decimal) -> float:
-    """A float at most e^u (inf only where e^u exceeds the largest float)."""
+    """e^u rounded down to a float; inf where e^u exceeds the largest float."""
     bound = exp_bounds(Decimal(u)).lo
     ratio = float(bound)
     return ratio if ratio == math.inf or Decimal(ratio) <= bound else math.nextafter(ratio, 0)

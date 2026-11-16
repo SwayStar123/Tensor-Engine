@@ -602,7 +602,7 @@ def test_a_coverage_search_exhausting_its_steps_is_undetermined(monkeypatch):
 
 def test_a_crossover_past_the_float_range_saturates_to_inf():
     """The sign law at n = N with a fan-in exponent so small that its gap puts the crossover past the float range (a
-    damped share iterate's exponents): the ratio is finite (e^(K / gap)) but past the largest float, so it saturates to inf rather than overflowing."""
+    damped share iterate's exponents): the ratio is finite (e^(K / gap)) but past the largest float: it saturates to inf, not an overflow."""
     def at(power):
         fan_in = Mono.of(width=power)
         counts = (BaseCount("positions", "uses", Mono(), 200, bound=True), BaseCount("fan_in", "fan-in", fan_in, 64))
@@ -613,10 +613,10 @@ def test_a_crossover_past_the_float_range_saturates_to_inf():
     finite, tiny = at(1), at(Fraction(1, 65536))
     exponent = mp.log(finite.crossover) * float(finite.leading - finite.dropped) / float(tiny.leading - tiny.dropped)
     assert mp.exp(exponent) > mp.mpf(1.7976931348623157e308)
-    assert tiny.crossover == math.inf and "inf (past the float range)x the base width" in str(tiny)
+    assert tiny.crossover == math.inf and "inf (past the float range) times the base width" in str(tiny)
 
 
-@pytest.mark.parametrize("ratio, printed", [(0.0, "at 0x the base width"), (math.inf, "at inf (past the float range)x the base width")])
+@pytest.mark.parametrize("ratio, printed", [(0.0, "at 0x the base width"), (math.inf, "at inf (past the float range) times the base width")])
 def test_a_unit_reading_prints_a_zero_or_infinite_crossover_as_is(ratio, printed):
     """A unit reading prints its crossover's magnitude (~1eKx), which 0 and inf do not have: they print as they are."""
     reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]

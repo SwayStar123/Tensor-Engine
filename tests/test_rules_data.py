@@ -948,3 +948,13 @@ def test_an_infinite_crossover_survives_strict_json():
     entry = next(e for e in data["crossovers"] if (e["quantity"], e["name"]) == key)
     assert {c["crossover"] for c in entry["crossovers"]} == {"inf"}
     assert load_rules(data).crossovers == derivation.crossovers
+
+
+def test_a_malformed_crossover_ratio_is_rejected():
+    from tests.test_crossovers import head
+    derivation = derive_for(head(), ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
+                                              base_sizes={"width": 32})))
+    data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
+    with pytest.raises(ValueError, match="malformed ratio"):
+        load_rules(data)
