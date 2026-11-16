@@ -1,4 +1,7 @@
 # Done
+- **O6 batch 3 (2026-11-16).** 51 → 58 of 181: `spectral_entry_scale`, `bounded_decay_forward`,
+  `stochastic_rounding_variance` exact (their Lean already pinned the reading); the four min-width rates read as the
+  bounds they are. `sinkhorn_step_derivative` (Σy ≤ 1 for eps > 0) is conditional on `BOUNDED_LOGITS`.
 - **O6 batch 2 (2026-11-16).** 47 → 51 of 181: reshape split by the op's index map into bijections
   (`reshape_forward`, exact), injective selections (`reshape_backward_scatter`) and repeat-capable selections
   (`select_*`, under stated premises); k-ary `concat_forward` (Θ of the largest share); total `step_first_order_gain`.
