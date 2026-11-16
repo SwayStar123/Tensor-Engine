@@ -2,7 +2,7 @@
 - **Random initial scalars (task 136, G1, 2026-11-16).** `netsor_moment_random_scalars`: for jointly pseudo-Lipschitz
   programs reading scalars θ_n with any dependence on the matrices, tight θ_n ⇒ bounded moments, θ_n → θ̊ in probability
   ⇒ every degree and every moment converge to the program at θ̊ (P67 Thm 2). Open: the a.s. conclusion on the given
-  space (P68 R2), A3(1).
+  space (P68 R2), initial vectors together with random scalars, A3(1).
 - **TP4 Thm 7.4 without rank stability (task 136, G7 + G8, 2026-11-16).** For jointly pseudo-Lipschitz NETSOR⊤+
   programs without initial scalars (Gaussian initial vectors included, `netsor_initial_vectors`): bounded moments of every order (P71 Prop 9, moment feedback in the VarDim clipping proof), so every degree
   in probability (`netsor_moment_master_joint_pl`), and O(n⁻²) bad events, a.s. under every coupling, for G-var,
