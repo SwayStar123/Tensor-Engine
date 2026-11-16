@@ -1,0 +1,6 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+fd mup D=16 rho=+0.04649 +- 0.00253 (k-1)rho=+0.0465 +- 0.0025 wd2=1.557 vd2=616.8
+fd mup D=32 rho=+0.03601 +- 0.00214 (k-1)rho=+0.0360 +- 0.0021 wd2=1.759 vd2=1137
+fd mup D=64 rho=+0.03284 +- 0.00195 (k-1)rho=+0.0328 +- 0.0020 wd2=2.127 vd2=2197
+fd mup D=128 rho=+0.02605 +- 0.00180 (k-1)rho=+0.0261 +- 0.0018 wd2=2.782 vd2=4286
