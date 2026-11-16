@@ -15,22 +15,15 @@ P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`)
 
 The fitted c ≈ 1/16 was a D = 2, finite-η slope. No coefficient moves. Regression: `tests/test_routed_product_rho.py`.
 
-The r* disagreement is resolved for the quadrature. Against it stood the referee's Monte Carlo of (56), 0.0221 ± 0.0002,
-and an extrapolation of the simulated ρ₀(k) over k = 32…2048, 0.0238 ± 0.0007:
-- **The quadrature is right.** Its per-x conditional moments match Monte Carlo at six x, and an 8·10⁸-sample Monte
-  Carlo gives 0.021442 ± 0.000077.
-- **The referee's Monte Carlo** was three seeds of 4000 x-draws. Its denominator's heavy x tail gives each seed sd
-  0.00069; 40 seeds of the same function give 0.02141 ± 0.00011.
-- **(56) and the simulation are right.** The test's model is P78's, and a (54) sampler matches it (0.0318 against
-  0.0321 ± 0.0014 at k = 32). Holding 𝒜 and ℬ exact and sampling only the j terms, ρ₀(k) − r* = 0.00385 / 0.00201 /
-  0.00103 / 0.00052 at k = 512 / 2048 / 8192 / 32768.
-- **The approach is k^-½ only from k ≈ 512.** √k·E[jO₁C₁] rises from 3.8 to 7.3 over k = 8…512, then holds. So a
-  c₀ + c₁k^-½ fit over k = 32…2048 is biased: over 120 replays it gives 0.0225 ± 0.0009. The seeds were also shared
-  across k, and the delta-method error is understated: 0.00114 quoted at k = 128 against a replicate sd of 0.00177.
-
-P78 (60)'s bound |ρ₀(k) − r*| ≤ (δ_n + r*δ_d)/(ℬ − δ_d) is vacuous at reachable k. δ_d ≥ ℬ up to k ≈ 6000, the bound
-is 0.60 at k = 8192, and it falls below r* only past k ≈ 1.6·10⁵. The test therefore checks only r* > 0 and a count
-growing faster than √k.
+The quadrature's r* = 0.021477 stands; reproducer `experiments/routed_rstar.py`:
+- **Monte Carlo agrees.** 8·10⁸ samples give 0.021442 ± 0.000077. The referee's 0.0221 ± 0.0002 came from three seeds
+  of 4000 x-draws, but each such seed has sd 0.00069 (heavy x tail).
+- **ρ₀(k) reaches r* at k^-½, but only from k ≈ 512.** Sampling only the j terms, ρ₀ − r* = 0.00385 / 0.00201 /
+  0.00103 / 0.00052 at k = 512 … 32768. So a c₀ + c₁k^-½ fit over k = 32…2048 is biased: it gives 0.0225 ± 0.0009 over
+  120 replays, consistent with the 0.0238 ± 0.0007 extrapolation (its seeds were shared across k and its errors
+  understated).
+- **P78 (60)'s bound is vacuous at reachable k.** δ_d ≥ ℬ up to k ≈ 6000, and the bound falls below r* only past
+  k ≈ 1.6·10⁵. The test checks r* > 0 and a count growing faster than √k.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

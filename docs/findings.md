@@ -346,7 +346,7 @@ before they are relied on.
   correlate across members by ρ, derived in three regimes at one position (P106, P107, P117): gain k attained with a
   trained stream as members grow and under μP rates at fixed k as D, F → ∞ with F/D fixed (ρ → K/(K+J)·T_V > 0);
   √k with a frozen stream as members grow (count → 1 + C) and with equal steps at fixed F (ρ = c(F)/D); neither under
-  normalised scores (ρ < 0 possible); c₁ has either sign. Derived for one sign or first Adam step, η → 0. The fitted
+  normalised scores (ρ < 0 possible); c₁ has either sign. Derived for one sign step, η → 0. The fitted
   1/16 is retracted; aligned ρ = 1 stays the upper bound (2026-11-12, 2026-11-15, 2026-11-16).
 - The training-reading routed change along g (−0.46, recorded −0.32) is the members' √k term below a base-constant
   crossover with the weights' term, which itself is below its aligned reading (alignment unattained on random labels);

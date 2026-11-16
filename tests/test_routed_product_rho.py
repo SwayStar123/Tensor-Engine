@@ -72,10 +72,11 @@ def _rho(cfg, seeds, start):
 def _calibration(null_cfg, seeds, start, replicates=20):
     """The factor on `_rho`'s standard error at an operating point, from replicates of its exact null (rho_0 = 0 at
     every size): the z-scores' root mean square at its upper 95% bound (heavy-tailed draws make the delta method
-    understate it). Their mean is within 3 standard errors of 0: the ratio has no bias."""
+    understate it; Gaussian z assumed), at least 1. Their mean is within 3 standard errors of 0: the ratio has no
+    bias."""
     z = np.array([mean / error for mean, error in (_rho(null_cfg, seeds, start + i) for i in range(replicates))])
     assert abs(z.mean()) < 3 * z.std(ddof=1) / math.sqrt(replicates), z
-    return math.sqrt((z * z).sum() / stats.chi2.ppf(0.05, replicates))
+    return max(1.0, math.sqrt((z * z).sum() / stats.chi2.ppf(0.05, replicates)))
 
 
 def _model(D, V, P, k, kappa, F_, frozen_E=False, sig=None, rates=None):
@@ -128,10 +129,10 @@ def test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k():
     1 + rho_0 (k - 1) grows as k, faster than sqrt(k): count(4k) > 2 count(k) beyond 3 calibrated standard errors from
     k = 128 to 2048 (calibrated on the frozen stream: rho_0 = 0 exactly at D = P = 1, P117 (68)). No finite-k
     tolerance: P78 (60)'s bound is vacuous at every k run here (delta_d >= B to k ~ 6000; below r* only past k ~ 1.6e5),
-    and the approach is k^-1/2 only from k ~ 512 (findings 2026-11-16)."""
+    and the approach is k^-1/2 only from k ~ 512 (findings 2026-11-16, `experiments/routed_rstar.py`)."""
     r_star = _r_star()
     assert abs(r_star - _r_star(step=2e-3, radius=12.0)) < 1e-7, r_star        # step and radius converged
-    assert abs(r_star - 0.0214773) < 1e-6, r_star     # 8e8-sample Monte Carlo of (56): 0.021442 +- 0.000077
+    assert abs(r_star - 0.0214773) < 1e-6, r_star     # Monte Carlo of (56): 0.021442 +- 0.000077 (routed_rstar mc)
     ks, seeds = (128, 512, 2048), 4000
     count = {}
     for k in ks:
@@ -165,12 +166,15 @@ def _plateau(V, k, N, gamma, b, samples=2_000_000, batch=200_000):
     """P117 Theorem 4A (eq. 18-23), P = 1, frozen stream, F / D = gamma, rates r_0 / D, 1 / D, 1 / D, b / F (router, G,
     U, B): rho -> K / (K + J) T_V. K, J by quadrature, T_V by Monte Carlo over the top-k scores, the value signs and
     the softmax residual."""
-    silu = lambda q: q * expit(q)
-    dsilu = lambda q: expit(q) * (1 + q * (1 - expit(q)))
-    q_a = _gauss(lambda q: silu(q) ** 2)
+    def silu(q):
+        return q * expit(q)
+
+    def dsilu(q):
+        return expit(q) * (1 + q * (1 - expit(q)))
+    q_a = _gauss(lambda q: silu(q) ** 2)                                    # (18) at sigma = 1, a_G = a_U = 1
     l1 = HALF_NORMAL * _gauss(lambda q: abs(dsilu(q))) + 1 / math.sqrt(2 * math.pi)
     l2 = _gauss(lambda q: dsilu(q) ** 2) + q_a + 2 * HALF_NORMAL * _gauss(lambda q: abs(dsilu(q) * silu(q)))
-    a = 1 / math.pi
+    a = 1 / math.pi                                                         # A = E|psi(q) u| = sigma^2 / pi
     big_k = ((b * a) ** 2 + 2 * b * a * math.sqrt(gamma) * HALF_NORMAL ** 3 * l1
              + gamma * HALF_NORMAL ** 4 * l1 ** 2)
     big_j = HALF_NORMAL ** 2 * l2
@@ -221,14 +225,15 @@ def _block(D, F_, V, rule):
 
 
 @pytest.mark.slow
-def test_mup_rho_holds_its_level_where_equal_steps_fall_as_one_over_d():
-    """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2) under the engine's Adam rates (`_engine_rules`) and under
-    equal steps: rho_0 -> K / (K + J) T_V at F / D = gamma, with B's step b = 1 (the engine's) or gamma (equal). At
-    fixed F = 8 from D = 32 to 128 equal steps fall as 1 / D (c(F) / D, P106), while the engine's rates hold rho at
-    Theta(1) (-> A^2 / (A^2 + J) T_V as gamma -> 0). Every run is within 3 calibrated standard errors of its gamma's
-    limit (F = 8 is finite: the theorem's F -> inf is the approximation), equal steps fall, and the engine's rates fall
-    by less than 1 / D. Standard errors calibrated on V = 2 (T_2 = 0, P117 (24)) at a tenth of the seeds (smaller
-    samples skew more: conservative)."""
+def test_mup_rates_keep_rho_where_equal_steps_lose_it_at_fixed_f():
+    """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2), one sign step (Adam's first as eps -> 0) at the engine's
+    Adam rates (`_engine_rules`; W's rate does not enter X, P117 Thm 2) and at equal steps: rho_0 -> K / (K + J) T_V
+    at F / D = gamma, with B's step b = 1 (the engine's) or gamma (equal). At fixed F = 8 from D = 32 to 128 the
+    limit falls about as 1 / D for equal steps (c(F) / D, P106) and stays Theta(1) for the engine's rates
+    (-> A^2 / (A^2 + J) T_V as gamma -> 0). Every run is within 3 calibrated standard errors of its gamma's limit
+    (F = 8 is finite: the theorem's F -> inf is an approximation with no derived bound on its bias); equal steps fall,
+    and the engine's rates fall by less than 1 / D. Standard errors calibrated on V = 2 (T_2 = 0, P117 (24)) at a
+    tenth of the seeds (smaller samples skew more: assumed conservative)."""
     rho, start = {}, 100
     for D, seeds in ((32, 80000), (128, 40000)):
         gamma = 8 / D

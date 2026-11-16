@@ -2657,7 +2657,8 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
 
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
-    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation derived)
+    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation derived in
+    regimes)
     is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a
     normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
     frozen. Its statement carries the derived regimes' qualifiers (P106, P107, P117): the optimizer step, eta -> 0,
@@ -2668,8 +2669,9 @@ def test_aligned_routed_product_is_stated_where_the_product_is_read():
         graph = moe_block(shared_act=None, normalize=normalize)
         graph.freeze(*frozen)
         return ALIGNED_ROUTED_PRODUCT in derive_for(graph, ADAM).stated
-    clauses = ("Under SGD or any other update only this bound is derived", "After one sign or first Adam step",
-               "selection held, eta -> 0", "attained at fixed k by muP rates", "C in [-1, D T - 1]",
+    clauses = ("Under SGD or any other update only this bound is derived", "After one sign step",
+               "fixed-eps Adam on raw scores is not derived", "selection held, eta -> 0", "at fixed k by muP rates",
+               "C in [-1, D T - 1]",
                "c(F) = F c_1 + O(1), count 1 + O(k F / D)", "two experts give rho < 0 exactly",
                "rho -> 0 once k eps >> 1, no rate", "finite eta is not controlled")
     assert [clause for clause in clauses if clause not in ALIGNED_ROUTED_PRODUCT.statement] == []
