@@ -481,13 +481,6 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
                             f"key/value heads, got {query} and {key}")
 
 
-
-def input_layout(axes) -> tuple:
-    """A graph input's layout from its traced axes: each position axis at its recorded extent
-    (`Graph.position_extents`, an ("input", name, axis) entry), so its counts read that extent."""
-    return tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else axis.runtime_position
-                 for axis in axes)
-
 class _Recorder(fx.Interpreter):
     """Runs a module keeping every node's output, its in-place writes (``meta["writes"]``, `fx_ops.overwritten`) and
     the tables a ``max_norm`` lookup renormalises (restored by `restore`)."""
@@ -2995,6 +2988,18 @@ class _Builder:
         except FrontendError:
             return sizes[0], None
 
+    def extent_entry(self, name: str, k: int) -> tuple:
+        """Graph input ``name``'s axis ``k`` as a layout entry naming its recorded extent: the first input axis
+        recording the same power law (`Graph.position_extents`), so inputs of one extent share their layouts."""
+        recorded = self.g.position_extents[(name, k)]
+        same = (key for key, extent in self.g.position_extents.items() if extent == recorded and extent[1] is not None)
+        return ("input", *next(same, (name, k)))
+
+    def input_layout(self, t: Tensor, axes) -> tuple:
+        """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent."""
+        return tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
+                     else self.extent_entry(t.name, k) for k, axis in enumerate(axes))
+
     def axes_of(self, node) -> list[Axis] | None:
         """The axes of the traced value an FX node holds, if it holds one."""
         shaped = self.values.get(node.name) if isinstance(node, fx.Node) else None
@@ -3061,7 +3066,7 @@ class _Builder:
         replacements = {axis.runtime_position: ("input", graph_input.name, k)
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
         for k, axis in enumerate(axes):
-            if axis.runtime_position is not None:
+            if axis.role == "pos":
                 self.g.position_extents[(graph_input.name, k)] = self.extent(self.sizes(source, k))
 
         def rewrite(value):
@@ -4111,7 +4116,7 @@ class _Builder:
             return Value(None, axes, "feature_map")    # a per-sample scalar (a diffusion timestep), read as features
         value = Value(self.g.input(n.name, self.feat_dims(axes), encoding=DENSE), axes)
         if roles != ["batch", "feat"]:
-            value.tensor.layout = input_layout(axes)
+            value.tensor.layout = self.input_layout(value.tensor, axes)
             if not self.standard_layout(value):
                 value.physical_axes = [axis.role for axis in axes]
         return value
@@ -4148,7 +4153,7 @@ class _Builder:
         ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
         self.traced.integer_inputs[ids.name] = self.ids_source(n.args[0], x)
         axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
-        ids.layout = input_layout(axes + [Axis("feat", vocab)])
+        ids.layout = self.input_layout(ids, axes + [Axis("feat", vocab)])
         out = self.dim(*self.sizes(n, -1))
         name = f"{path}.weight"
         storage = self.parameter_storage_shape(name)
@@ -4804,7 +4809,7 @@ class _Builder:
         encoded = self.g.input(n.name + "_ids", vocab, encoding=ids.encoding)
         self.traced.integer_inputs[encoded.name] = self.ids_source(ids_node, ids)
         axes = self.rebase_position_lineage(ids.axes, encoded, ids_node)
-        encoded.layout = input_layout(axes + [Axis("feat", vocab)])
+        encoded.layout = self.input_layout(encoded, axes + [Axis("feat", vocab)])
         out = self.dim(*(shape[1] for shape in shapes))
         parameter_map = weight.parameter_map or ParameterMap(
             0.0, 1.0, lambda value: value, (), False, self.parameter_storage_shape(weight.param), (0, 1))
@@ -5539,7 +5544,7 @@ class _Builder:
         # the table's position count, as every other input records its own (a hand-built graph's default is a guess)
         self.g.position_extents[(ids.name, 1)] = self.extent(tuple(
             math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source)))
-        ids.layout = ("batch", ("input", ids.name, 1), *ids.dims)
+        ids.layout = ("batch", self.extent_entry(ids.name, 1), *ids.dims)
         feats = self.feat_dims(like.axes)
         feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
         counts = self.use_counts(n.name, feature_axis=feature_axes)

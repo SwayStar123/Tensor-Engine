@@ -237,10 +237,10 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
     for op in graph.ops:
         derived = of(op).position_count(op, [counts[x.name] for x in op.inputs])
         recorded = None if pairwise_contractions(op.output) else _layout_positions(op.output, analysis)
-        if derived is not None and recorded is not None and absolute(derived).source is None \
-                and absolute(derived) != absolute(recorded):
-            raise ValueError(f"{op.output.name}: its {op.kind} rule's position count {derived.scale} is not its "
-                             f"recorded layout's {absolute(recorded).scale} (an engine bug)")
+        rule, layout = absolute(derived), absolute(recorded)
+        if rule is not None and layout is not None and rule.source is None and rule != layout:
+            raise ValueError(f"{op.output.name}: its {op.kind} rule's position count {rule.scale} is not its "
+                             f"recorded layout's {layout.scale} (an engine bug)")
         counts[op.output.name] = derived or recorded
     return counts
 
