@@ -65,6 +65,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - The engine's executed table (D ≤ 32 < V = 64, η = 0.1) is in no derived regime.
     - C at the engine's φ (P107 evaluates φ = id only).
     - The k-limit of μP ρ (T_V falls with k at fixed V).
+    - μP ρ at fixed F as D → ∞ (4A needs F → ∞).
     - Adam with raw routing (saturation scales do not cancel, P117 §8).
     - Record the training row's two causes (findings 2026-11-15: the members' √k term's base-constant crossover, the
       weights' unattained alignment) as undetermined, so the gate stops flagging it.

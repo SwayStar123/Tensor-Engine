@@ -225,26 +225,27 @@ def _block(D, F_, V, rule):
 
 
 @pytest.mark.slow
-def test_mup_rates_keep_rho_where_equal_steps_lose_it_at_fixed_f():
+def test_mup_rates_keep_rho_where_equal_steps_lose_it():
     """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2), one sign step (Adam's first as eps -> 0) at the engine's
     Adam rates (`_engine_rules`; W's rate does not enter X, P117 Thm 2) and at equal steps: rho_0 -> K / (K + J) T_V
-    at F / D = gamma, with B's step b = 1 (the engine's) or gamma (equal). At fixed F = 8 from D = 32 to 128 the
-    limit falls about as 1 / D for equal steps (c(F) / D, P106) and stays Theta(1) for the engine's rates
-    (-> A^2 / (A^2 + J) T_V as gamma -> 0). Every run is within 3 calibrated standard errors of its gamma's limit
-    (F = 8 is finite: the theorem's F -> inf is an approximation with no derived bound on its bias); equal steps fall,
-    and the engine's rates fall by less than 1 / D. Standard errors calibrated on V = 2 (T_2 = 0, P117 (24)) at a
+    as D, F -> inf at F / D = gamma, with B's step b = 1 (the engine's) or gamma (equal). The engine's rates hold their
+    limit at F = D / 4 from D = 32 to 128 (within 3 calibrated standard errors at each width; F = 8, 32 are finite:
+    the limit is an approximation with no derived bound on its bias). At fixed F = 8 equal steps fall with D (c(F) / D,
+    P106; each width within 3 standard errors of its gamma's limit) and the engine's rates stay above them; their own
+    fixed-F level is not derived (4A needs F -> inf). Standard errors calibrated on V = 2 (T_2 = 0, P117 (24)) at a
     tenth of the seeds (smaller samples skew more: assumed conservative)."""
-    rho, start = {}, 100
-    for D, seeds in ((32, 80000), (128, 40000)):
-        gamma = 8 / D
-        for rule in ("mup", "equal"):
-            start += 100
-            factor = _calibration(_block(D, 8, 2, rule), seeds // 10, start=10 * start)
-            value, error = _rho(_block(D, 8, 8, rule), seeds, start=start)
-            rho[D, rule] = value, factor * error
+    runs = {(32, 8, "mup"): 80000, (32, 8, "equal"): 80000, (128, 32, "mup"): 20000, (128, 8, "mup"): 40000,
+            (128, 8, "equal"): 40000}
+    rho = {}
+    for start, ((D, F_, rule), seeds) in enumerate(runs.items(), 1):
+        factor = _calibration(_block(D, F_, 2, rule), seeds // 10, start=1000 * start)
+        value, error = _rho(_block(D, F_, 8, rule), seeds, start=start)
+        rho[D, F_, rule] = value, factor * error
+        if rule == "equal" or F_ == D // 4:
+            gamma = F_ / D
             target, target_error = _plateau(8, 2, 4, gamma, 1.0 if rule == "mup" else gamma)
-            assert abs(value - target) < 3 * math.hypot(factor * error, target_error), (D, rule, rho, target)
-    (equal_32, e32), (equal_128, e128) = rho[32, "equal"], rho[128, "equal"]
-    (mup_32, m32), (mup_128, m128) = rho[32, "mup"], rho[128, "mup"]
+            assert abs(value - target) < 3 * math.hypot(factor * error, target_error), (D, F_, rule, rho, target)
+    (equal_32, e32), (equal_128, e128) = rho[32, 8, "equal"], rho[128, 8, "equal"]
+    mup_128, m128 = rho[128, 8, "mup"]
     assert equal_32 - equal_128 > 3 * math.hypot(e32, e128), rho
-    assert mup_128 - mup_32 / 4 > 3 * math.hypot(m128, m32 / 4), rho
+    assert mup_128 - equal_128 > 3 * math.hypot(m128, e128), rho

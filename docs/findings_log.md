@@ -11,7 +11,8 @@ P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`)
 - **Frozen stream, k → ∞:** count → 1 + C, C ∈ [−1, DT − 1] (P107).
 - **Wide, fixed k:** under μP rates with F/D fixed, ρ → K/(K+J)·T_V > 0 (P117 4A/4B). Equal steps give c(F)/D,
   c(F) = F c₁ + O(1) (P106), with c₁ of either sign (< 0 at A = V = P = 2). c(F)/D holds only for equal steps at fixed
-  F. At F = D equal steps match μP (P117 Thm 2).
+  F. At F = D equal steps match μP (P117 Thm 2). μP at fixed F is not derived (4A needs F → ∞): at F = 8, D = 128
+  two runs give 0.0106 and 0.0139 (± 0.0016) against 4A's γ = 1/16 limit 0.0149; equal steps give 0.002.
 
 The fitted c ≈ 1/16 was a D = 2, finite-η slope. No coefficient moves. Regression: `tests/test_routed_product_rho.py`.
 

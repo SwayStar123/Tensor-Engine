@@ -15,6 +15,7 @@ from scipy.special import expit
 from scipy.stats import norm
 
 A, B = 0.0955775, 4.4501671           # `_r_star`'s numerator and denominator (step 1e-3, radius 9)
+assert abs(A / B - 0.0214773) < 1e-6        # the test's pin on `_r_star`
 
 
 def terms(x, r, g, u, b):
