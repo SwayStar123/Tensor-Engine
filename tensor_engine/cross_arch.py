@@ -26,7 +26,7 @@ from .param_geometry import param_geometry
 from .parameterization import Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
 from .sde import Exposure, Undetermined
-from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, first_steps, ratio
+from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, Unbounded, first_steps, ratio
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
 FORWARD_COEFFICIENTS = ("init_std", "multiplier")
@@ -384,9 +384,9 @@ def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtua
 
 def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> tuple:
     """(kappa_g / kappa_h, its standard error, its interval), paired over the replicas the two models share
-    (`tp.kappa.ratio`), or why undetermined."""
+    (`tp.kappa.ratio`, which pairs a kappa `Unbounded` by its own bound too), or why undetermined."""
     for side, x in (("source", source), ("target", target)):
-        if isinstance(x, Undetermined):
+        if isinstance(x, Undetermined) and not isinstance(x, Unbounded):
             return Undetermined(f"{side} kappa: {x.reason}"), None, None
     paired = ratio(source, target)
     if isinstance(paired, Undetermined):

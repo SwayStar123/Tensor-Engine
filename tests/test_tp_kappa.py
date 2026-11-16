@@ -91,15 +91,31 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
 
 
 def test_identical_models_give_ratio_one_for_every_group():
-    """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1 with no Monte Carlo
-    spread, its interval only each side's step term wide."""
+    """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1, with no Monte Carlo
+    spread and no step term."""
     part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
                              replicas=REPLICAS)
     for name, group in part.groups.items():
         (match,) = group.matches
-        step = match.first_step.step_bound / (match.first_step.kappa - match.first_step.error)
         assert match.ratio == 1 and match.ratio_se == 0, name
-        assert match.ratio_bounds == pytest.approx(((1 - step) / (1 + step), (1 + step) / (1 - step))), name
+        assert match.ratio_bounds == pytest.approx((1, 1), abs=1e-12), name
+
+
+def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
+    """Replicas whose particle bias swamps each kappa (b at V twice b at 2V) but cancels in the ratio: each side is
+    `Unbounded`, the paired ratio of the target scaled by 2 is 1/2 with an interval inside (0.4, 0.6); a ratio whose
+    own particle bias reaches it (negative control: only the source's V replicas shifted) is undetermined."""
+    gen = torch.Generator().manual_seed(0)
+    two_v = 1 + 0.05 * torch.randn(32, 4, generator=gen, dtype=torch.float64)
+    x = torch.cat((two_v * torch.tensor([1, 2, 1, 2], dtype=torch.float64), two_v), 1)
+    found = FirstStep(1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, (), 0.0,
+                      tuple(range(32)), 8, x, torch.zeros(32, 3, dtype=torch.float64))
+    source = kappa.Unbounded("own bound", found)
+    target = kappa.Unbounded("own bound", replace(found, replicas=x * torch.tensor([1, 2, 1, 2] * 2)))
+    paired = kappa.ratio(source, target)
+    assert paired.value == pytest.approx(0.5) and 0.4 < paired.bounds[0] <= 0.5 <= paired.bounds[1] < 0.6, paired
+    shifted = replace(found, replicas=x * torch.tensor([1, 4, 1, 4, 1, 1, 1, 1], dtype=torch.float64))
+    assert isinstance(kappa.ratio(kappa.Unbounded("own bound", shifted), target), Undetermined)
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

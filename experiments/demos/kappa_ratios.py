@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from experiments.demos import architecture_part
 from tensor_engine import ADAM
 from tensor_engine.sde import Undetermined
-from tensor_engine.tp.kappa import first_steps, ratio
+from tensor_engine.tp.kappa import FirstStep, Unbounded, first_steps, ratio
 from tests.test_demos_dryrun import tiny
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "kappa_ratios"
@@ -35,6 +35,8 @@ def groups(model, cfg) -> list[str]:
 
 
 def _row(found) -> dict:
+    if isinstance(found, Unbounded):
+        return {"why": found.reason, "kappa": found.estimate.kappa, "error": found.estimate.error}
     if isinstance(found, Undetermined):
         return {"why": found.reason}
     return {"kappa": found.kappa, "error": found.error, "se": found.se, "particle_bias": found.bias}
@@ -72,7 +74,7 @@ def table(variant: str, dense: dict, hybrid: dict) -> dict:
         row = {variant: _row(found)}
         if name in dense:
             row["dense"] = _row(dense[name])
-            if not isinstance(dense[name], Undetermined) and not isinstance(found, Undetermined):
+            if all(isinstance(x, (FirstStep, Unbounded)) for x in (dense[name], found)):
                 paired = ratio(dense[name], found)
                 row["ratio"] = ({"why": paired.reason} if isinstance(paired, Undetermined) else
                                 {"value": paired.value, "se": paired.se, "bounds": list(paired.bounds)})

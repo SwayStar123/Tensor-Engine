@@ -181,9 +181,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   law (median over the particles) is not is a tail draw, not refused. Validated on token embedding → delta rule →
   norm → readout: $W_v$'s limit κ 13.1 ± 5.9 against executed 11.8 ± 0.9 / 12.1 ± 0.6 (width 1 / 4), unmoved by the
   norm's $\epsilon$ from $10^{-12}$ to $10^{-3}$; $W_q$'s executed κ 1250 ± 1180 at $10^{-12}$, 13 ± 52 at
-  $10^{-3}$ (refused). The rest keep κ. Ratios are paired over the shared replicas (`tp.kappa.ratio`): the ratio's
-  own se, its own $|R_V-R_{2V}|$ with paired se, its $O(1/R)$ bias, then each side's step term
-  $s=$ step bound$/(\kappa-$error$)$ as $[(R-e)(1-s_g)/(1+s_h),(R+e)(1+s_g)/(1-s_h)]$; `tp.kappa.executed` runs the
+  $10^{-3}$ (refused). The rest keep κ. Ratios are paired over the shared replicas (`tp.kappa.ratio`) and bounded as κ
+  is, on $R$ itself: its se, its own $|R_V-R_{2V}|$ with paired se, its $O(1/R)$ bias, the $h^2$ term of $R_h$ with
+  its remainder; a side whose κ its own bound refuses (`Unbounded`, its estimate kept) still pairs; `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$

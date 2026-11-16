@@ -84,7 +84,7 @@ class FirstStep:
     ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa_(h/2) - kappa_h) / 3, the h^2
     term the extrapolation removed; ``ratio_bias`` the ratios' O(1/R) delta-method bias; ``error`` the bound (module
     docstring); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`);
-    ``step_bound`` the step term of ``error``; ``seeds`` the replica seeds and ``virtual`` V, ``replicas`` per replica
+    ``seeds`` the replica seeds and ``virtual`` V, ``replicas`` per replica
     (rows, in seed order) a and b at h and h / 2 at V then at 2V, ``controls`` its control variates (`_controls`): what
     `ratio` pairs across models."""
     kappa: float
@@ -98,7 +98,6 @@ class FirstStep:
     error: float
     stated: tuple[Stated, ...]
     reach: float
-    step_bound: float
     seeds: tuple[int, ...]
     virtual: int
     replicas: torch.Tensor
@@ -436,16 +435,23 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     step_error, psi_step, _ = _delta(lambda m: _step(m[4:]), y)
     z = _quantile(replicas)
     se, bias_se, step_se = _se(psi), _se(psi_bias), _se(psi_step)
-    step_bound = _step_bound(abs(step_error) + z * step_se, reach)
-    error = z * se + abs(bias) + z * bias_se + abs(ratio_bias) + step_bound
-    if error >= kappa:
-        raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
-                       f"{bias:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, ratio bias "
-                       f"{ratio_bias:.2g}, step error {step_error:.3g} +- {step_se:.2g})")
+    error = z * se + abs(bias) + z * bias_se + abs(ratio_bias) + _step_bound(abs(step_error) + z * step_se, reach)
     a = (4 * y[:, 6] - y[:, 4]) / 3
     stated = tuple(dict.fromkeys((*stated, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS)))
-    return FirstStep(kappa, se, a.mean().item(), _se(a), ((4 * y[:, 7] - y[:, 5]) / 3).mean().item(), bias,
-                     step_error, ratio_bias, error, stated, reach, step_bound, seeds, virtual, x, c)
+    found = FirstStep(kappa, se, a.mean().item(), _se(a), ((4 * y[:, 7] - y[:, 5]) / 3).mean().item(), bias,
+                      step_error, ratio_bias, error, stated, reach, seeds, virtual, x, c)
+    if error < kappa:
+        return found
+    return Unbounded(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
+                     f"{bias:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, ratio bias "
+                     f"{ratio_bias:.2g}, step error {step_error:.3g} +- {step_se:.2g})", found)
+
+
+@dataclass(frozen=True)
+class Unbounded(Undetermined):
+    """kappa undetermined by its own bound; ``estimate`` its `FirstStep` (``error`` >= ``kappa``), whose replicas a
+    paired `ratio` may still bound."""
+    estimate: FirstStep
 
 
 @dataclass(frozen=True)
@@ -457,15 +463,16 @@ class Ratio:
     bounds: tuple[float, float]
 
 
-def ratio(source: FirstStep, target: FirstStep) -> Ratio | Undetermined:
+def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio | Undetermined:
     """kappa_source / kappa_target on the replicas the two first steps share (the same seeds and V: common random
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
     do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
-    (`_adjusted`). The bound pairs every Monte Carlo term on the ratio itself: its t-quantile se, its particle bias
-    |R_V - R_2V| (`KAPPA_PARTICLE_BIAS` for R) with its paired se, and its O(1/R) delta-method bias; then each side's
-    step term s (`FirstStep.step_bound`, relative to that side's lower bound kappa - error) widens it to
-    [(R - e) (1 - s_source) / (1 + s_target), (R + e) (1 + s_source) / (1 - s_target)]. Undetermined where a paired
-    stencil mean is not positive."""
+    (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias
+    |R_V - R_2V| (`KAPPA_PARTICLE_BIAS` for R) with its paired se, its O(1/R) delta-method bias, and the h^2 term
+    the extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
+    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). So a side whose own kappa is `Unbounded` still
+    pairs. Undetermined where a paired stencil mean is not positive or the bound reaches the ratio."""
+    source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
                          f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")
@@ -477,21 +484,28 @@ def ratio(source: FirstStep, target: FirstStep) -> Ratio | Undetermined:
 
     def at(m, v):       # R at V (v = 0) or 2V (v = 4)
         return _richardson(m[v:v + 4]) / _richardson(m[8 + v:12 + v])
+    def step(m, v):     # R's (R_(h/2) - R_h) / 3 at 2V
+        return (m[v + 3] / m[v + 2] / (m[v + 11] / m[v + 10]) - m[v + 1] / m[v] / (m[v + 9] / m[v + 8])) / 3
     value, psi, second = _delta(lambda m: at(m, 4), y)
     bias, psi_bias, _ = _delta(lambda m: at(m, 0) - at(m, 4), y)
+    step_error, psi_step, _ = _delta(lambda m: step(m, 4), y)
     z = _quantile(len(y))
-    spread = z * _se(psi) + abs(bias) + z * _se(psi_bias) + abs(second)
-    s_source, s_target = (s.step_bound / (s.kappa - s.error) for s in (source, target))
-    low = max(0.0, (value - spread) * (1 - s_source) / (1 + s_target))
-    high = (value + spread) * (1 + s_source) / (1 - s_target) if s_target < 1 else math.inf
-    return Ratio(value, _se(psi), (low, high))
+    try:
+        steps = _step_bound(abs(step_error) + z * _se(psi_step), max(source.reach, target.reach))
+    except _Refused as e:
+        return Undetermined(f"paired: {e}")
+    error = z * _se(psi) + abs(bias) + z * _se(psi_bias) + abs(second) + steps
+    if error >= value:
+        return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (particle "
+                            f"bias {bias:.3g} +- {_se(psi_bias):.2g})")
+    return Ratio(value, _se(psi), (value - error, value + error))
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
-    rendered for ``optimizer``, or why it is undetermined. Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
+    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
     times the rule's (in the limit: vanishing, held or dominating by its width exponent against the gradient's).
     ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init
     logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same at V and 2V),
