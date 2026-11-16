@@ -9,12 +9,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format_table, parameterize
+from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format_table, parameterize, structural
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.lipschitz import Measured, const
 from tensor_engine.primitives import of
-from tensor_engine.liveness import _demand
 from tensor_engine.primitives.dependence import Step
 from tests.test_frontend_reach import _check_at
 
@@ -429,8 +428,8 @@ def test_a_table_maps_its_axis_and_reads_its_support():
     assert (out[:, 0] == 0).all() and out[:, 1].isnan().all()
     demanded = torch.zeros(2, 2, 4, dtype=torch.bool)
     demanded[:, 1] = True
-    (reads,), _ = _demand(step, demanded)
-    assert reads[:, [0, 2]].all() and not reads[:, 1].any()
+    (reads,), _ = structural.gradients(step.run, [((2, 3, 4), None)], None, demanded)
+    assert reads.nonzero[:, [0, 2]].all() and reads.zero[:, 1].all()
 
 
 def test_a_table_bounds_entries_by_its_largest_row_mass():

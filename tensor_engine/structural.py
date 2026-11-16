@@ -4,27 +4,37 @@ An abstract interpreter (docs/research/structural_facts.md): the executor's per-
 parameter as used) and its autograd backward execute on float64 tensors at a generic point while a dispatch mode
 interprets every ATen call in the domain *fixed / varies* per entry. A fixed entry is the executed float at every point
 of the probe's region (the leaves' fixed entries held, the others free). The knowledge is one table of ATen op classes
-(`_rule`), shared by every primitive. A queried entry is *zero* (fixed at 0: proved, given the table), *nonzero* (fixed
-and nonzero, or a witness: at some generic point its value exceeds `MARGIN` times the largest magnitude the computation
-reached, far above the rounding residue a cancellation leaves) or open (neither, never read as either). A zero of
-a product with a fixed zero is exact in IEEE arithmetic while every value is finite (`assumptions.ZERO_PRODUCTS`); one
-through a result fixed by a cancellation (x / x) is the derivative's, which the executed backward may leave as a
-rounding residue (`assumptions.EXACT_CANCELLATION`).
+(`_rule`), shared by every primitive. A queried entry is *zero* (fixed at 0: proved, given the table), *cancelled*
+(fixed at 0 only because a result a value-number cancellation fixed, x - x or x / x, passes no gradient: the
+derivative's zero, which autograd's backward may leave as a rounding residue, `assumptions.EXACT_CANCELLATION`),
+*nonzero* (fixed and nonzero, or a witness: at some generic point its value exceeds `MARGIN` times the largest magnitude
+the computation reached, far above the rounding residue a cancellation leaves) or open (none of these, never read as
+either). A zero of a product with a fixed zero is exact in IEEE arithmetic while every value is finite
+(`assumptions.ZERO_PRODUCTS`).
+
+Autograd's backward is read as the forward's derivative only where autograd connects them: a result with no autograd
+path back to an operand that requires grad (`detach`, `.data`, a view under `no_grad`) gets its own value number, and
+the output of a custom `autograd.Function` (its backward any function) varies everywhere. Where ATen's backward is a
+composite that branches on values (cumprod's), the interpreter runs the same derivative written in table ops
+(`DERIVATIVES`). Entries gathered by a varying index stay tied to it (`_tie`), so a scatter by the same index (a
+gather's backward) sends nothing to a member they are exactly 0 at (a routed value whose weight is fixed at 0).
 """
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch.overrides import TorchFunctionMode
 from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_flatten, tree_map
 
-MARGIN = 1e-8       # a witness's least |value| over the computation's largest magnitude (float64 rounding: 2^-52)
+MARGIN = 1e-8       # a witness's least |value| over the computation's largest magnitude; a cancellation's float64
+# residue sits below 1e-15 of it at probe sizes (`test_the_witness_margin_sits_far_above_a_cancellation_residue`)
 SEEDS = 16          # generic points tried for a witness: a piecewise map (a ReLU's gate) is zero on part of the space
 
 aten = torch.ops.aten
+MARKS = ("lost", "cut")     # `_Interpreter`'s marks of fixed entries
 
 # Python-level reads of a tensor's values: a branch on one follows a single point, not the function
 ESCAPES = {torch.Tensor.tolist, torch.Tensor.numpy, torch.Tensor.item, torch.Tensor.__bool__, torch.Tensor.__int__,
@@ -38,18 +48,15 @@ class ValueDependent(Exception):
 
 @dataclass(frozen=True)
 class Verdict:
-    """Per entry of one queried tensor: ``zero`` (proved), ``nonzero`` (witnessed); neither: open."""
+    """Per entry of one queried tensor: ``zero`` (proved), ``cancelled`` (proved by a cancellation), ``nonzero``
+    (witnessed); none: open."""
     zero: torch.Tensor
+    cancelled: torch.Tensor
     nonzero: torch.Tensor
 
     @property
     def open(self) -> torch.Tensor:
-        return ~(self.zero | self.nonzero)
-
-
-def _key(t: torch.Tensor) -> tuple:
-    """A tensor's identity as storage and geometry (an autograd-saved copy of a tracked tensor shares it)."""
-    return t.untyped_storage().data_ptr(), t.storage_offset(), tuple(t.shape), t.stride(), t.dtype
+        return ~(self.zero | self.cancelled | self.nonzero)
 
 
 def _bytes(t: torch.Tensor) -> torch.Tensor:
@@ -59,33 +66,74 @@ def _bytes(t: torch.Tensor) -> torch.Tensor:
     return start.unsqueeze(-1) * size + torch.arange(size)
 
 
+@dataclass(frozen=True)
+class _Tie:
+    """A tensor's entries tied to entries of a varying index (``base``: its id, ``size`` entries): entry e to index
+    entry ``at[e]``, and exactly 0 while that index entry selects a member m with ``zero[at[e], m]`` (None: none)."""
+    base: int
+    at: torch.Tensor
+    zero: torch.Tensor | None
+    size: int
+    storage: int
+
+
 class _Interpreter(TorchDispatchMode):
     """Carries `varies` per byte of every storage the definition writes (`_rule`), so views and writes through them
-    stay exact, holding every tensor so no storage is reused. A storage never seen existed before the leaves (a buffer,
-    a table the definition closes over) and every value read leaving the dispatcher is refused (`_Guard`), so it is a
-    constant: fixed. ``numbers``: value numbers; two tensors of one number are equal entry by entry."""
+    stay exact, holding every tensor so no storage is reused and no id is reused. Beside it, two marks of fixed entries
+    (`MARKS`): ``lost``, fixed through a cancellation (exact in floats: x - x is 0), and ``cut``, fixed through a cut
+    of a lost entry (`_Guard`: the derivative's zero, which autograd's backward may leave as a residue). A storage
+    never seen existed before the leaves (a buffer, a table the definition closes over) and every value read leaving
+    the dispatcher is refused (`_Guard`), so it is a constant: fixed. ``numbers``: per tensor
+    id, its value number and storage; two tensors of one number are equal entry by entry. ``ties``: per tensor id, how
+    its entries tie to a varying index (`_tie`). ``widened``: the mark `mask` reads as varying (the rules then say
+    which fixed results rest on it)."""
 
     def __init__(self):
         super().__init__()
         self.storages: dict[int, torch.Tensor] = {}
+        self.marks: dict[str, dict[int, torch.Tensor]] = {mark: {} for mark in MARKS}
         self.held: list[torch.Tensor] = []
-        self.numbers: dict[tuple, int] = {}
+        self.numbers: dict[int, tuple[int, int]] = {}
+        self.ties: dict[int, _Tie] = {}
         self.fresh = itertools.count(-1, -1)    # computed values' numbers (the leaves' are their indices)
         self.scale = 0.0        # the largest finite magnitude any computed value reached
+        self.widened: str | None = None
 
-    def mask(self, t: torch.Tensor) -> torch.Tensor:
-        found = self.storages.get(t.untyped_storage().data_ptr())
+    def _read(self, table: dict, t: torch.Tensor) -> torch.Tensor:
+        found = table.get(t.untyped_storage().data_ptr())
         if found is None or not t.numel():
             return torch.zeros(t.shape, dtype=torch.bool)
         return found[_bytes(t)].any(-1)
 
-    def set(self, t: torch.Tensor, varies: torch.Tensor) -> None:
+    def mask(self, t: torch.Tensor) -> torch.Tensor:
+        varies = self._read(self.storages, t)
+        return varies | self.marked(self.widened, t) if self.widened else varies
+
+    def marked(self, mark: str, t: torch.Tensor) -> torch.Tensor:
+        return self._read(self.marks[mark], t)
+
+    def set(self, t: torch.Tensor, varies: torch.Tensor, **marks: torch.Tensor) -> None:
         if not t.numel():
             return
         storage = t.untyped_storage()
-        found = self.storages.setdefault(storage.data_ptr(), torch.zeros(storage.nbytes(), dtype=torch.bool))
-        found[_bytes(t)] = varies.expand(t.shape).unsqueeze(-1)
+        for table, value in ((self.storages, varies), *((self.marks[m], marks.get(m)) for m in MARKS)):
+            found = table.setdefault(storage.data_ptr(), torch.zeros(storage.nbytes(), dtype=torch.bool))
+            found[_bytes(t)] = False if value is None else value.expand(t.shape).unsqueeze(-1)
         self.held.append(t)
+
+    def number(self, t) -> int | None:
+        found = self.numbers.get(id(t)) if isinstance(t, torch.Tensor) else None
+        return None if found is None else found[0]
+
+    def name(self, t: torch.Tensor, number: int | None = None) -> None:
+        """Give ``t`` the value number ``number`` (None: a fresh one)."""
+        self.numbers[id(t)] = (next(self.fresh) if number is None else number, t.untyped_storage().data_ptr())
+        self.held.append(t)
+
+    def opaque(self, t: torch.Tensor) -> None:
+        """``t`` varies everywhere and has its own value number."""
+        self.set(t, torch.ones(t.shape, dtype=torch.bool))
+        self.name(t)
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
@@ -94,34 +142,49 @@ class _Interpreter(TorchDispatchMode):
         if varying and (func is aten._local_scalar_dense.default or _shaped(self, func, operands)):
             raise ValueDependent(f"{func} reads a varying value")
         before = list(args)
-        for i, (a, arg) in enumerate(zip(args, func._schema.arguments)):
+        for i, arg in enumerate(func._schema.arguments):    # writes: in place, or to an ``out=`` keyword
+            a = args[i] if i < len(args) else kwargs.get(arg.name)
             if isinstance(a, torch.Tensor) and arg.alias_info is not None and arg.alias_info.is_write:
                 if i == 0:                      # an in-place op: its rule reads the operand it overwrites
                     before[0] = a.clone()
-                    self.set(before[0], self.mask(a))
+                    self.set(before[0], self.mask(a), **{m: self.marked(m, a) for m in MARKS})
                 ptr = a.untyped_storage().data_ptr()    # every view of the written storage loses its value number
-                self.numbers = {key: n for key, n in self.numbers.items() if key[0] != ptr}
+                self.numbers = {key: n for key, n in self.numbers.items() if n[1] != ptr}
+                self.ties = {key: t for key, t in self.ties.items() if t.storage != ptr}
         out = func(*args, **kwargs)
         if varying and any(not isinstance(o, torch.Tensor) for o in tree_flatten(out)[0] if o is not None):
             raise ValueDependent(f"{func} returns a Python value of a varying tensor")
-        if torch.Tag.nondeterministic_seeded in func.tags:
-            masks = _every(out, True)
-        elif not varying or (func in (aten.sub.Tensor, aten.div.Tensor) and kwargs.get("alpha", 1) == 1
-                             and _same(self, *before[:2])):
-            masks = _every(out, False)          # x - x = 0 and x / x = 1 for finite nonzero x
+        seeded = torch.Tag.nondeterministic_seeded in func.tags
+        cancels = (func in (aten.sub.Tensor, aten.div.Tensor) and kwargs.get("alpha", 1) == 1
+                   and _same(self, *before[:2]))        # x - x = 0 and x / x = 1 for finite nonzero x
+        if seeded or cancels or not varying:
+            masks = _every(out, seeded)
         else:
             masks = _rule(self, func, before, kwargs, out)
-        for o, m in zip(tree_flatten(out)[0], tree_flatten(masks)[0]):
+        marks = {}
+        for mark in MARKS:                      # the fixed entries that vary once the marked operand entries do
+            if mark == "lost" and cancels:
+                marks[mark] = _every(out, True)
+            elif not seeded and any(self.marked(mark, t).any() for t in operands):
+                self.widened = mark
+                try:
+                    wide = _rule(self, func, before, kwargs, out)
+                finally:
+                    self.widened = None
+                marks[mark] = tree_map(lambda w, m: w & ~m if isinstance(w, torch.Tensor) else w, wide, masks)
+        for i, o in enumerate(tree_flatten(out)[0]):
             if isinstance(o, torch.Tensor):
-                self.set(o, m)
+                self.set(o, tree_flatten(masks)[0][i], **{m: tree_flatten(v)[0][i] for m, v in marks.items()})
                 finite = o.detach()[o.detach().isfinite()] if o.is_floating_point() else o.new_zeros(0)
                 if finite.numel():
                     self.scale = max(self.scale, float(finite.abs().max()))
         for o in tree_flatten(out)[0]:
             if isinstance(o, torch.Tensor):     # a fresh value, or an exact copy's
-                copy = (func.overloadpacket in COPIES and o.shape == before[0].shape and o.dtype == before[0].dtype
-                        and _key(before[0]) in self.numbers)
-                self.numbers[_key(o)] = self.numbers[_key(before[0])] if copy else next(self.fresh)
+                copy = (func.overloadpacket in COPIES and o.shape == before[0].shape and o.dtype == before[0].dtype)
+                self.name(o, self.number(before[0]) if copy else None)
+                tie = _tie(self, func, before, kwargs, o) if o is out else _base(self, o)
+                if tie is not None:
+                    self.ties[id(o)] = tie
         return out
 
 
@@ -135,34 +198,84 @@ def _shaped(ip: _Interpreter, func, operands: list) -> bool:
 
 
 class _Guard(TorchFunctionMode):
-    """Refuses a Python read of a varying value (`ESCAPES`): those leave the dispatcher, so `_Interpreter` never sees
-    them. With ``cut``, a result's fixed entries pass no gradient back: constant on the region, they have zero
-    derivative in every varying leaf entry (`gradients` reads the varying entries' gradients from that pass only)."""
+    """The autograd layer. Refuses a Python read of a varying value (`ESCAPES`): those leave the dispatcher, so
+    `_Interpreter` never sees them. Gives a result with no autograd path back to an operand that requires grad its own
+    value number, and makes a custom `autograd.Function`'s output opaque when it is read (`custom`). With ``cut``, a
+    result's fixed entries pass no gradient back: constant on the region, they have zero derivative in every varying
+    leaf entry (`gradients` reads the varying entries' gradients from that pass only); one fixed through a cancellation
+    passes a cut-marked zero."""
 
     def __init__(self, ip: _Interpreter, cut: bool):
         super().__init__()
         self.ip, self.cut = ip, cut
+        self.seen: set[int] = set()
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
-        if func in ESCAPES and any(isinstance(a, torch.Tensor) and self.ip.mask(a).any()
-                                   for a in tree_flatten((args, kwargs or {}))[0]):
+        operands = [a for a in tree_flatten((args, kwargs or {}))[0] if isinstance(a, torch.Tensor)]
+        for a in operands:
+            self.custom(a)
+        if func in ESCAPES and any(self.ip.mask(a).any() for a in operands):
             raise ValueDependent(f"{getattr(func, '__name__', func)} reads a varying value")
-        out = func(*args, **(kwargs or {}))
-        if self.cut:
-            for o in tree_flatten(out)[0]:
-                if isinstance(o, torch.Tensor) and o.requires_grad and o.grad_fn is not None:
-                    keep = self.ip.mask(o)
-                    if not keep.all():
-                        o.register_hook(lambda g, keep=keep.to(o.dtype): g * keep)
+        if func in DERIVATIVES and not kwargs and torch.is_grad_enabled() and args[0].requires_grad:
+            out = DERIVATIVES[func].apply(*args)
+        else:
+            out = func(*args, **(kwargs or {}))
+        tracked = any(a.requires_grad for a in operands)
+        for o in tree_flatten(out)[0]:
+            if not isinstance(o, torch.Tensor):
+                continue
+            if tracked and o.grad_fn is None and not any(o is a for a in operands):
+                self.ip.name(o)         # autograd has no path back to the operands (a view under no_grad included)
+            if self.cut and o.requires_grad and o.grad_fn is not None:
+                keep = self.ip.mask(o)
+                if not keep.all():
+                    factor = keep.to(o.dtype)
+                    self.ip.set(factor, torch.zeros(o.shape, dtype=torch.bool), cut=self.ip.marked("lost", o) & ~keep)
+                    o.register_hook(lambda g, factor=factor: g * factor)
         return out
+
+    def custom(self, t: torch.Tensor) -> None:
+        """A custom `autograd.Function`'s output varies everywhere: its backward need not be its derivative."""
+        if (id(t) not in self.seen and isinstance(t.grad_fn, torch.autograd.function.BackwardCFunction)
+                and type(t.grad_fn) not in SUPPLIED):
+            self.seen.add(id(t))
+            self.ip.opaque(t)
+
+
+class _Cumprod(torch.autograd.Function):
+    """cumprod with its derivative written without division: d out_j / d x_i = E_i R_ij for j >= i, E the exclusive
+    prefix product and R_ij the product over (i, j]. ATen's backward branches on the input's zeros (a value read the
+    domain does not follow); this one's zeros follow the forward rule's (past a fixed zero, E is fixed at 0)."""
+
+    @staticmethod
+    def forward(ctx, x, dim):
+        ctx.save_for_backward(x)
+        ctx.dim = dim
+        return x.cumprod(dim)
+
+    @staticmethod
+    def backward(ctx, g):
+        x, = ctx.saved_tensors
+        x, g = x.movedim(ctx.dim, -1), g.movedim(ctx.dim, -1)
+        n = x.shape[-1]
+        exclusive = torch.cat([torch.ones_like(x[..., :1]), x[..., :-1]], -1).cumprod(-1)
+        at = torch.arange(n)
+        between = torch.where(at > at[:, None], x.unsqueeze(-2), 1.0).cumprod(-1)     # [..., i, j]: over (i, j]
+        reached = (at >= at[:, None]).to(x.dtype)
+        return (exclusive * (g.unsqueeze(-2) * between * reached).sum(-1)).movedim(-1, ctx.dim), None
+
+
+# derivatives the interpreter supplies where ATen's backward is a composite that branches on values (same derivative)
+DERIVATIVES = {torch.cumprod: _Cumprod, torch.Tensor.cumprod: _Cumprod}
+SUPPLIED = {f._backward_cls for f in DERIVATIVES.values()}
 
 
 def _same(ip: _Interpreter, a, b) -> bool:
     """Whether ``a`` and ``b`` are tensors of one value number."""
     if not (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor) and a.shape == b.shape):
         return False
-    number = ip.numbers.get(_key(a))
-    return number is not None and number == ip.numbers.get(_key(b))
+    number = ip.number(a)
+    return number is not None and number == ip.number(b)
 
 
 def _indicator(ip: _Interpreter, a):
@@ -206,7 +319,7 @@ TRANSPORT = {aten.view, aten._unsafe_view, aten.reshape, aten.permute, aten.tran
              aten.reflection_pad2d_backward, aten.replication_pad1d_backward, aten.replication_pad2d_backward}
 LOGICAL = {aten.bitwise_and: True, aten.logical_and: True, aten.bitwise_or: False, aten.logical_or: False}   # an and?
 # each output entry equal to its operand's (the value number passes when the shape does)
-COPIES = {aten.clone, aten.alias, aten.detach, aten._to_copy, aten.view, aten._unsafe_view, aten.reshape, aten.expand,
+COPIES = {aten.clone, aten.alias, aten._to_copy, aten.view, aten._unsafe_view, aten.reshape, aten.expand,
           aten.sum, aten.mean}
 # each output a sum of products of one entry per floating operand it reads
 MULTILINEAR = {aten.mul, aten.mm, aten.bmm, aten.matmul, aten.dot, aten.mv, aten.convolution_backward}
@@ -299,6 +412,55 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
     return _every(out, True)
 
 
+# each output entry one operand entry, rearranged (the tie's ``at`` rearranged alike) or kept in place
+REARRANGED = {aten.view, aten._unsafe_view, aten.reshape, aten.permute, aten.transpose, aten.t, aten.expand,
+              aten.squeeze, aten.unsqueeze, aten.slice, aten.select}
+KEPT = {aten.clone, aten.alias, aten.detach, aten._to_copy}
+
+
+def _tie(ip: _Interpreter, func, args, kwargs, out: torch.Tensor) -> _Tie | None:
+    """``out``'s tie to a varying index. A gather by a tied index ties each entry to its index entry, exactly 0 where it
+    selects a member fixed at 0; a rearrangement keeps the tie; a product keeps a factor's (a finite factor times 0),
+    a quotient its numerator's, a sum one constant along the summed dims. A varying index is its own base (`_base`)."""
+    packet = func.overloadpacket
+    ties = [ip.ties.get(id(a)) if isinstance(a, torch.Tensor) else None for a in args]
+    first, ptr = ties[0] if ties else None, out.untyped_storage().data_ptr()
+    if first is not None and packet in REARRANGED:
+        return replace(first, at=func(first.at, *args[1:], **kwargs), storage=ptr)
+    if first is not None and packet in KEPT and out.shape == args[0].shape:
+        return replace(first, storage=ptr)
+    if packet in (aten.mul, aten.div):
+        found = [t for t in ties[:1 if packet is aten.div else 2] if t is not None and t.zero is not None]
+        if found:
+            tie, zero = found[0], found[0].zero
+            for other in found[1:]:
+                if other.base == tie.base and torch.equal(other.at.expand(out.shape), tie.at.expand(out.shape)):
+                    zero = zero | other.zero
+            return _Tie(tie.base, tie.at.expand(out.shape), zero, tie.size, ptr)
+    if first is not None and first.zero is not None and packet is aten.sum:
+        dims = _arg(func, args, kwargs, "dim")
+        dims = tuple(range(first.at.dim())) if not dims else (dims,) if isinstance(dims, int) else tuple(dims)
+        if (first.at.amin(dims, keepdim=True) == first.at.amax(dims, keepdim=True)).all():
+            return _Tie(first.base, first.at.amax(dims, keepdim=bool(_arg(func, args, kwargs, "keepdim"))),
+                        first.zero, first.size, ptr)
+    if packet is aten.gather and ties[2] is not None and ip.mask(args[2]).any():
+        src, dim, index, tie = args[0], args[1], args[2], ties[2]
+        fixed = (~_nonzero(ip, src)).to(torch.uint8)
+        zero = torch.stack([torch.ones(tie.size, dtype=torch.uint8).scatter_reduce(
+            0, tie.at.flatten(), fixed.gather(dim, torch.full_like(index, m)).flatten(), "amin")
+            for m in range(src.shape[dim])], -1).bool()
+        return _Tie(tie.base, tie.at, zero, tie.size, ptr)
+    return _base(ip, out)
+
+
+def _base(ip: _Interpreter, out) -> _Tie | None:
+    """A varying integer tensor (an index a selection made) ties each entry to itself."""
+    index = isinstance(out, torch.Tensor) and not out.is_floating_point() and out.dtype != torch.bool
+    if not index or not ip.mask(out).any():
+        return None
+    return _Tie(id(out), torch.arange(out.numel()).view(out.shape), None, out.numel(), out.untyped_storage().data_ptr())
+
+
 def _arg(func, args, kwargs, name: str):
     """The argument ``name`` of a call by its schema (None: absent or defaulted to None)."""
     for i, arg in enumerate(func._schema.arguments):
@@ -347,8 +509,14 @@ def _moved(ip: _Interpreter, func, packet, args, kwargs, out):
     varies = _every(out, False)
     lifted = [_nonzero(ip, a).to(torch.float64) if isinstance(a, torch.Tensor) and a.is_floating_point() else a
               for a in args]
+    # a scatter of entries tied to its own index: an entry sends nothing to a member it is exactly 0 at
+    tie, by = (ip.ties.get(id(args[3])), ip.ties.get(id(args[at]))) if packet is aten.scatter_add else (None, None)
+    tied = (tie is not None and tie.zero is not None and by is not None and tie.base == by.base
+            and tie.at.shape == by.at.shape and torch.equal(tie.at, by.at))
     for v in range(values(args)):
         lifted[at] = torch.where(ip.mask(args[at]), v, args[at])
+        if tied:
+            lifted[3] = (_nonzero(ip, args[3]) & ~tie.zero[tie.at, lifted[at]]).to(torch.float64)
         varies = _union(varies, _set(func(*lifted, **kwargs)))
     return varies
 
@@ -399,12 +567,12 @@ def generic(shape, fixed: torch.Tensor | None, seed: int) -> tuple[torch.Tensor,
 def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j: False
               ) -> tuple[list[Verdict], Verdict | None]:
     """The VJP of ``run`` (inputs, parameter -> output) at generic points: per input and for the parameter, which
-    gradient entries are zero and which nonzero. ``inputs``: per input (shape, structural constants: float64, NaN where
-    it varies; None: varies everywhere); ``param``: (shape, constants) or None; ``demanded``: the output entries whose
-    gradient is read (the cotangent varies there and is fixed at 0 elsewhere); ``same(i, j)``: inputs i and j are one
-    executed tensor (equal leaves, one value number). A varying leaf entry's gradient is read from a pass where fixed
-    results pass none back (`_Guard`); a fixed entry's, and every one where two leaves are equal (a result constant on
-    that thinner region may still move with one leaf alone), from a plain one."""
+    gradient entries are zero, cancelled and nonzero. ``inputs``: per input (shape, structural constants: float64, NaN
+    where it varies; None: varies everywhere); ``param``: (shape, constants) or None; ``demanded``: the output entries
+    whose gradient is read (the cotangent varies there and is fixed at 0 elsewhere); ``same(i, j)``: inputs i and j are
+    one executed tensor (equal leaves, one value number). A varying leaf entry's gradient is read from a pass where
+    fixed results pass none back (`_Guard`); a fixed entry's, and every one where two leaves are equal (a result
+    constant on that thinner region may still move with one leaf alone), from a plain one."""
     specs = [*inputs, *([param] if param is not None else [])]
     numbers = [next(j for j in range(i + 1) if j == i or same(j, i)) for i in range(len(inputs))]
     varies = [generic(shape, fixed, 0)[1] for shape, fixed in specs]
@@ -414,15 +582,19 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
         point = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, not related)
         if not related and not all(v.all() for v in varies):
             plain = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, False)
-            point = [Verdict(torch.where(v, a.zero, b.zero), torch.where(v, a.nonzero, b.nonzero))
+            point = [Verdict(*(torch.where(v, x, y) for x, y in zip(_fields(a), _fields(b))))
                      for v, a, b in zip(varies, point, plain)]
-        found = point if found is None else [Verdict(a.zero | b.zero, a.nonzero | b.nonzero)
+        found = point if found is None else [Verdict(*(x | y for x, y in zip(_fields(a), _fields(b))))
                                              for a, b in zip(found, point)]
         if not any(v.open.any() for v in found):
             break
-    if any((v.zero & v.nonzero).any() for v in found):
-        raise AssertionError("structural: an entry both proved zero and witnessed nonzero (an unsound table rule)")
+    if any(((v.zero | v.cancelled) & v.nonzero).any() | (v.zero & v.cancelled).any() for v in found):
+        raise AssertionError("structural: an entry given two verdicts (an unsound table rule)")
     return found[:len(inputs)], found[len(inputs)] if param is not None else None
+
+
+def _fields(v: Verdict) -> tuple:
+    return v.zero, v.cancelled, v.nonzero
 
 
 def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.Tensor, seed: int,
@@ -433,11 +605,12 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
         value, varies = generic(shape, fixed, seed + (numbers[k] if k < len(numbers) else k))
         leaves.append(value.requires_grad_())
         ip.set(leaves[-1], varies)
-        if k < len(numbers):
-            ip.numbers[_key(leaves[-1])] = numbers[k]
+        ip.name(leaves[-1], numbers[k] if k < len(numbers) else None)
     n_inputs = len(numbers)
-    with _Guard(ip, cut), ip:
+    guard = _Guard(ip, cut)
+    with guard, ip:
         out = run(leaves[:n_inputs], leaves[n_inputs] if has_param else None)
+        guard.custom(out)
         live = demanded.expand(out.shape)
         g, g_varies = generic(out.shape, torch.where(live, float("nan"), 0.0), seed + 101)
         ip.set(g, g_varies)
@@ -446,11 +619,12 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
                  else [None] * len(leaves))
     found = []
     for grad, leaf in zip(grads, leaves):
+        none = torch.zeros(leaf.shape, dtype=torch.bool)
         if grad is None:            # no autograd path: an exact zero
-            found.append(Verdict(torch.ones(leaf.shape, dtype=torch.bool), torch.zeros(leaf.shape, dtype=torch.bool)))
+            found.append(Verdict(~none, none, none))
             continue
-        varies, value = ip.mask(grad), grad.detach()
+        varies, cut, value = ip.mask(grad), ip.marked("cut", grad), grad.detach()
         fixed = ~varies & (value == 0)
         witnessed = varies & value.isfinite() & (value.abs() > MARGIN * ip.scale)
-        found.append(Verdict(fixed, (~varies & value.isfinite() & (value != 0)) | witnessed))
+        found.append(Verdict(fixed & ~cut, fixed & cut, (~varies & value.isfinite() & (value != 0)) | witnessed))
     return found

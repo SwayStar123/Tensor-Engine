@@ -13,19 +13,20 @@ def _point(shape, fixed, seed):
     return structural.generic(shape, fixed, seed)[0].requires_grad_()
 
 
-def _zeros_hold(fn, specs, demanded, points=8, same=lambda i, j: False):
+def _zeros_hold(fn, specs, demanded, points=8, same=lambda i, j: False, param=None):
     """Every gradient entry `gradients` proves zero is an exact 0.0 at fresh generic points (the leaves' fixed entries
-    held, the cotangent fixed at 0 off ``demanded``)."""
-    ins, w = structural.gradients(fn, specs, None, demanded, same)
+    held, the cotangent fixed at 0 off ``demanded``), the parameter's (``param``: its spec) included."""
+    ins, w = structural.gradients(fn, specs, param, demanded, same)
     for seed in range(points):
         xs = [_point(shape, fixed, 7919 * (seed + 1) + (0 if same(0, k) else k)) for k, (shape, fixed) in enumerate(specs)]
-        out = fn(xs, None)
+        p = None if param is None else _point(*param, 7919 * (seed + 1) + len(specs))
+        out = fn(xs, p)
         g = torch.randn(out.shape, dtype=torch.float64) * demanded
-        grads = torch.autograd.grad(out, xs, g, allow_unused=True)
-        for grad, verdict in zip(grads, ins):
+        grads = torch.autograd.grad(out, [*xs, *([p] if p is not None else [])], g, allow_unused=True)
+        for grad, verdict in zip(grads, [*ins, *([w] if w is not None else [])]):
             if grad is not None:
                 assert (grad[verdict.zero] == 0).all()
-    return ins
+    return ins if param is None else (ins, w)
 
 
 def _with_zeros(shape, where):
@@ -93,12 +94,56 @@ def test_no_unsound_zero(name):
     _zeros_hold(fn, specs, demanded, points=40, same=same)
 
 
+def test_a_parameter_gradient_is_derived():
+    # x (3, 4) with feature 1 an exact zero, and w (4, 2) with entry (2, 0) an exact zero: row 1 of w gets no gradient,
+    # and x's gradient keeps every entry (each reads a row of w with a varying entry)
+    specs = [((3, 4), _with_zeros((3, 4), (slice(None), 1)))]
+    ins, w = _zeros_hold(lambda xs, w: xs[0] @ w, specs, torch.ones(3, 2, dtype=torch.bool),
+                         param=((4, 2), _with_zeros((4, 2), (2, 0))))
+    assert w.zero[1].all() and w.nonzero[[0, 2, 3]].all() and ins[0].nonzero.all()
+
+
+class _Doubled(torch.autograd.Function):
+    """The identity whose backward doubles: autograd's gradient is not the forward's derivative."""
+    @staticmethod
+    def forward(ctx, x):
+        return x.clone()
+
+    @staticmethod
+    def backward(ctx, g):
+        return 2 * g
+
+
+def _no_grad_view(xs, w):
+    with torch.no_grad():
+        view = xs[0].view(-1)
+    return xs[0] - view
+
+
+DETACHED = {    # each constant in value, yet autograd's gradient is nonzero everywhere
+    "difference with its detached copy": lambda xs, w: xs[0] - xs[0].detach(),
+    "ratio to its detached copy": lambda xs, w: xs[0] / xs[0].detach(),
+    "difference with its data": lambda xs, w: xs[0] - xs[0].data,
+    "difference with a view under no_grad": _no_grad_view,
+    "custom function whose backward doubles": lambda xs, w: xs[0] - _Doubled.apply(xs[0]),
+    "straight-through estimator": lambda xs, w: xs[0] + (xs[0].round() - xs[0]).detach(),
+}
+
+
+@pytest.mark.parametrize("name", DETACHED)
+def test_autograd_gradient_not_the_forward_derivative_is_witnessed(name):
+    ins = _zeros_hold(DETACHED[name], [((4,), None)], torch.ones(4, dtype=torch.bool))
+    assert ins[0].nonzero.all()
+
+
 def test_an_exact_copy_cancels_and_an_algebraic_cancellation_stays_open():
     # one routed member normalised: s / sum(s) divides a value by its exact copy (a sum over one entry), the constant 1,
-    # so the scores get no gradient; two members do get one
+    # so the scores' gradient is a cancelled zero (the executed backward leaves a residue), never a proved one; two
+    # members do get one
     routed = lambda k: structural.gradients(lambda xs, w: torch_ops.route(xs[0], xs[1], k=k),
                                             [((3, 4), None), ((3, 4, 2), None)], None, torch.ones(3, 2, dtype=torch.bool))
-    assert routed(1)[0][0].zero.all() and routed(2)[0][0].nonzero.any()
+    one = routed(1)[0][0]
+    assert one.cancelled.all() and not one.zero.any() and routed(2)[0][0].nonzero.any()
     # a softmax ignores a shift of its row: zero by algebra, not structure, and its rounding residue is no witness
     (_, shift), _ = structural.gradients(lambda xs, w: torch.softmax(xs[0] + xs[1], -1), [((5,), None), ((1,), None)],
                                          None, torch.ones(5, dtype=torch.bool))
@@ -111,7 +156,7 @@ def test_equal_operands_share_a_value_number():
     _, step = structural.gradients(run, [spec, spec], ((4,), None), torch.ones(2, 4, dtype=torch.bool),
                                    same=lambda i, j: True)
     _, moved = structural.gradients(run, [spec, spec], ((4,), None), torch.ones(2, 4, dtype=torch.bool))
-    assert step.zero.all() and moved.nonzero.all()
+    assert step.zero.all() and moved.nonzero.all()      # end - start of one tensor: 0 in floats
 
 
 def test_seeded_randomness_is_never_fixed():
@@ -141,3 +186,24 @@ def test_a_selection_index_reads_every_candidate():
     ins, _ = structural.gradients(lambda xs, w: keymask(xs[0], "topk", count=2, selector=xs[1]),
                                   [((2, 5, 5), None), ((2, 5, 5), None)], None, torch.ones(2, 5, 5, dtype=torch.bool))
     assert ins[0].nonzero.all() and ins[1].zero.all()     # the selector gets no gradient through the selection
+
+
+def test_the_witness_margin_sits_far_above_a_cancellation_residue():
+    # the null: the executed gradient of an exact cancellation, a rounding residue (one routed member normalised, a
+    # softmax's row shift), over the largest magnitude the computation reached, at probe sizes; a witness needs MARGIN
+    worst = 0.0
+    for seed in range(50):
+        gen = torch.Generator().manual_seed(seed)
+        s = torch.randn(64, 16, dtype=torch.float64, generator=gen).requires_grad_()
+        v = torch.randn(64, 16, 8, dtype=torch.float64, generator=gen)
+        out = torch_ops.route(s, v, k=1)
+        g = torch.randn(out.shape, dtype=torch.float64, generator=gen)
+        residue, = torch.autograd.grad(out, s, g)
+        worst = max(worst, float(residue.abs().max()) / max(float(t.detach().abs().max()) for t in (s, v, out, g)))
+        x = torch.randn(64, 32, dtype=torch.float64, generator=gen)
+        shift = torch.zeros(64, 1, dtype=torch.float64, requires_grad=True)
+        p = torch.softmax(x + shift, -1)
+        g = torch.randn(p.shape, dtype=torch.float64, generator=gen)
+        residue, = torch.autograd.grad(p, shift, g)
+        worst = max(worst, float(residue.abs().max()) / max(float(t.detach().abs().max()) for t in (x, p, g)))
+    assert 0 < worst < structural.MARGIN / 1e4
