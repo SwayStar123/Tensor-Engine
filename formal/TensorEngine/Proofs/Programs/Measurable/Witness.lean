@@ -36,9 +36,6 @@ lemma measurable_phiW (k : ℕ) : Measurable (phiW k) := by
   · simp only [h, ↓reduceDIte]
     exact measurable_const
 
-lemma abs_ite_le (P : Prop) [Decidable P] : |(if P then (1 : ℝ) else 0)| ≤ 1 * (1 + 0) ^ 0 := by
-  split_ifs <;> simp
-
 /-- **The witness meets Theorem A's hypotheses and lies outside the pseudo-Lipschitz class.** -/
 theorem witness_hyps : (∀ k, Measurable (phiW k)) ∧ (∀ k, PolyBounded (phiW k)) ∧ Measurable psiW ∧
     PolyBounded psiW ∧ (¬ ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (phiW 1) L p) ∧ ¬ Continuous psiW := by

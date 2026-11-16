@@ -10,6 +10,7 @@
 import Mathlib.Probability.Moments.SubGaussian
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.InnerProductSpace.PiL2
+import TensorEngine.Proofs.Limits.Clip
 
 open MeasureTheory ProbabilityTheory Real
 open scoped NNReal
@@ -17,6 +18,8 @@ open scoped NNReal
 noncomputable section
 
 namespace TensorEngine.Programs.Measurable
+
+open TensorEngine.Limits (clip abs_clip_le clip_of_abs_le abs_sub_clip_le)
 
 variable {n : ℕ}
 
@@ -32,29 +35,14 @@ def concN (M η : ℝ) : ℕ := max 1 ⌈(2 * M / η) ^ ((4 : ℝ) / 11)⌉₊
 /-- The concentration constant (4.3): 𝒢(M, η) = N_G² + M + 2(64/η²)⁴. -/
 def concG (M η : ℝ) : ℝ := (concN M η : ℝ) ^ 2 + M + 2 * (64 / η ^ 2) ^ 4
 
-/-- Clipping to [−B, B]. -/
-def clip (B y : ℝ) : ℝ := max (-B) (min B y)
-
-lemma abs_clip_le {B : ℝ} (hB : 0 ≤ B) (y : ℝ) : |clip B y| ≤ B :=
-  abs_le.mpr ⟨le_max_left _ _, max_le (by linarith) (min_le_left _ _)⟩
-
-lemma clip_eq {B y : ℝ} (hy : |y| ≤ B) : clip B y = y := by
-  obtain ⟨h1, h2⟩ := abs_le.mp hy
-  simp [clip, min_eq_right h2, max_eq_right h1]
-
 /-- The clipping error is at most |y|¹²/B¹¹. -/
 lemma abs_clip_sub_le {B : ℝ} (hB : 0 < B) (y : ℝ) : |clip B y - y| ≤ |y| ^ 12 / B ^ 11 := by
   rcases le_or_gt |y| B with hy | hy
-  · rw [clip_eq hy, sub_self, abs_zero]
+  · rw [clip_of_abs_le hy, sub_self, abs_zero]
     positivity
   · have h1 : |clip B y - y| ≤ |y| := by
-      rcases lt_abs.mp hy with h | h
-      · rw [clip, min_eq_left h.le, max_eq_right (by linarith), abs_of_neg (by linarith),
-          abs_of_pos (by linarith)]
-        linarith
-      · rw [clip, min_eq_right (by linarith), max_eq_left (by linarith), abs_of_pos (by linarith),
-          abs_of_neg (by linarith)]
-        linarith
+      rw [abs_sub_comm]
+      exact abs_sub_clip_le B y hB.le
     have h2 : |y| ≤ |y| ^ 12 / B ^ 11 := by
       rw [le_div_iff₀ (by positivity), show |y| ^ 12 = |y| * |y| ^ 11 by ring]
       exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hB.le hy.le 11) (abs_nonneg y)
@@ -77,12 +65,6 @@ variable {μ : Measure (EuclideanSpace ℝ (Fin n))} [IsProbabilityMeasure μ]
 
 lemma measurable_coord (i : Fin n) : Measurable fun T : EuclideanSpace ℝ (Fin n) => T i :=
   (EuclideanSpace.proj (𝕜 := ℝ) i).continuous.measurable
-
-omit [IsProbabilityMeasure μ] in
-/-- A test of one coordinate integrates against its standard Gaussian marginal. -/
-lemma integral_coord (hmarg : ∀ i, μ.map (fun T => T i) = gaussianReal 0 1) (i : Fin n) {g : ℝ → ℝ}
-    (hg : Measurable g) : ∫ T, g (T i) ∂μ = ∫ x, g x ∂gaussianReal 0 1 := by
-  rw [← hmarg i, integral_map (measurable_coord i).aemeasurable hg.aestronglyMeasurable]
 
 /-- With (4.5), an average of centred tests bounded by B is sub-Gaussian with variance proxy 2B²/n. -/
 lemma hasSubgaussianMGF_avg (hμ : ProdIneq μ) (hn : 0 < n) {B : ℝ} (hB : 0 ≤ B) {g : Fin n → ℝ → ℝ}
@@ -275,7 +257,7 @@ theorem concentration_of_prodIneq (hμ : ProdIneq μ) (hmarg : ∀ i, μ.map (fu
     · exact Or.inl (Or.inl hc)
     push Not at hc
     have hsplit : (n : ℝ)⁻¹ * ∑ i, (f i (T i) - m i) = S T + (n : ℝ)⁻¹ * ∑ i, (v i - m i) := by
-      simp only [S, ← mul_add, ← Finset.sum_add_distrib, g, clip_eq (hc _)]
+      simp only [S, ← mul_add, ← Finset.sum_add_distrib, g, clip_of_abs_le (hc _)]
       congr 1
       exact Finset.sum_congr rfl fun i _ => by ring
     simp only [Set.mem_ofPred_eq, hsplit] at hT

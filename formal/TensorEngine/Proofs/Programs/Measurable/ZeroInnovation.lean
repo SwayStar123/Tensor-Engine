@@ -1,10 +1,10 @@
 /- Exact zero relations and the zero-innovation branch (P76 §5.3; gap G5a).
 
    Restricted absolute continuity (5.2) of the rows on an event A makes every finite family of μ-null Borel
-   relations hold at every row on A almost surely ((5.7), `relations_hold_on_event`), and pushes forward along a
-   measurable map ((5.9), `restricted_ac_map`). When the input is a combination of earlier same-class inputs
-   (x = X c_* at every row, as on A minus the relation-failure event when q_* = 0), the new resampled G-var is
-   exactly Y c_* ((5.8), `resGen_zero_innovation`); `zero_innovation_exact_on_event` combines the two. -/
+   relations hold at every row on A almost surely ((5.7), `relations_hold_on_event`). When the input is a
+   combination of earlier same-class inputs (x = X c_* at every row, as on A minus the relation-failure event when
+   q_* = 0), the new resampled G-var is exactly Y c_* ((5.8), `resGen_zero_innovation`);
+   `zero_innovation_exact_on_event` combines the two. -/
 import TensorEngine.Proofs.Programs.Measurable.BasisEvent
 import Mathlib.Probability.Moments.Basic
 
@@ -18,8 +18,7 @@ open TensorEngine.Programs
 
 section Measure
 
-variable {Ω α β ι κ : Type*} [MeasurableSpace Ω] [MeasurableSpace α] [MeasurableSpace β]
-  {P : Measure Ω}
+variable {Ω α ι κ : Type*} [MeasurableSpace Ω] [MeasurableSpace α] {P : Measure Ω}
 
 /-- Restricted absolute continuity (5.2): every ν-null Borel set is hit by no row on A, almost surely. -/
 def RestrictedAC (P : Measure Ω) (ν : Measure α) (A : Set Ω) (u : ι → Ω → α) : Prop :=
@@ -36,19 +35,6 @@ theorem relations_hold_on_event [Fintype ι] [Fintype κ] {ν : Measure α} {A :
   rw [hset, measure_iUnion_null_iff]
   exact fun i => measure_iUnion_null_iff.2 fun l =>
     hac _ ((hρm l) (MeasurableSet.singleton 0).compl) (ae_iff.1 (hρ l)) i
-
-/-- Restricted absolute continuity pushes forward: if the rows on A' ⊆ A are L of the rows on A, it holds for
-    ν.map L. -/
-theorem restricted_ac_map {ν : Measure α} {A A' : Set Ω} {u : ι → Ω → α} {u' : ι → Ω → β}
-    (hac : RestrictedAC P ν A u) {L : α → β} (hL : Measurable L) (hA : A' ⊆ A)
-    (hu : ∀ i, ∀ ω ∈ A', u' i ω = L (u i ω)) : RestrictedAC P (ν.map L) A' u' := by
-  intro B hB hν i
-  rw [Measure.map_apply hL hB] at hν
-  refine measure_mono_null ?_ (hac _ (hL hB) hν i)
-  intro ω hω
-  refine ⟨hA hω.1, ?_⟩
-  rw [Set.mem_preimage, Set.mem_preimage, ← hu i ω hω.1]
-  exact hω.2
 
 end Measure
 
