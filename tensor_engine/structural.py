@@ -90,7 +90,7 @@ def _entry(table: dict, t: torch.Tensor, create: bool) -> list | None:
         if not create:
             return None
         found = table[storage.data_ptr()] = [size, torch.zeros(storage.nbytes() // size, dtype=torch.bool)]
-    if found[0] % size:
+    if size % found[0]:                 # a cell must divide every element size the storage is read with
         found[:] = [math.gcd(found[0], size), found[1].repeat_interleave(found[0] // math.gcd(found[0], size))]
     return found
 
@@ -110,14 +110,14 @@ class _Tie:
 
 class _Interpreter(TorchDispatchMode):
     """Carries `varies` per storage cell (an element, or a byte where a storage is read as two dtypes) of every storage
-    the definition writes (`_rule`), so views and writes through them stay exact, holding every tensor so no storage is reused and no id is reused. Beside it, two marks of fixed entries
-    (`MARKS`): ``lost``, fixed through a cancellation (exact in floats: x - x is 0), and ``cut``, fixed through a cut
-    of a lost entry (`_Guard`: the derivative's zero, which autograd's backward may leave as a residue). A storage
-    never seen existed before the leaves (a buffer, a table the definition closes over) and every value read leaving
-    the dispatcher is refused (`_Guard`), so it is a constant: fixed. ``numbers``: per tensor id, its value number and
-    storage; two tensors of one number are equal entry by entry. ``ties``: per tensor id, how its entries tie to a
-    varying index (`_tie`). ``widened``: the mark `mask` reads as varying (the rules then say which fixed results rest
-    on it)."""
+    the definition writes (`_rule`), so views and writes through them stay exact, holding every tensor so no storage
+    is reused and no id is reused. Beside it, two marks of fixed entries (`MARKS`): ``lost``, fixed through a
+    cancellation (exact in floats: x - x is 0), and ``cut``, fixed through a cut of a lost entry (`_Guard`: the
+    derivative's zero, which autograd's backward may leave as a residue). A storage never seen existed before the
+    leaves (a buffer, a table the definition closes over) and every value read leaving the dispatcher is refused
+    (`_Guard`), so it is a constant: fixed. ``numbers``: per tensor id, its value number and storage; two tensors of
+    one number are equal entry by entry. ``ties``: per tensor id, how its entries tie to a varying index (`_tie`).
+    ``widened``: the mark `mask` reads as varying (the rules then say which fixed results rest on it)."""
 
     def __init__(self):
         super().__init__()

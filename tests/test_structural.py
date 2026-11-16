@@ -409,3 +409,13 @@ def test_a_routed_score_whose_value_row_is_zero_gets_no_gradient():
 def test_a_gradient_autograd_does_not_take_is_refused(fn):
     with pytest.raises(structural.Refused):
         structural.gradients(lambda xs, w: fn(xs[0]), [((3,), None)], None, torch.ones(3, dtype=torch.bool))
+
+
+@pytest.mark.parametrize("dtype, step", [(torch.int32, 2), (torch.uint8, 8)])
+def test_a_storage_read_through_a_smaller_dtype_keeps_its_varying_entries(dtype, step):
+    # a float64's bits read as an index: the index varies, so the value read is refused, not proved fixed
+    def run(xs, w):
+        index = (xs[0].detach().view(dtype)[::step].long().abs() % 3)
+        return xs[0][index] * 2
+    with pytest.raises(structural.ValueDependent):
+        structural.gradients(run, [((4,), None)], None, torch.ones(4, dtype=torch.bool))
