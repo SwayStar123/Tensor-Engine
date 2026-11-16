@@ -214,16 +214,17 @@ def test_the_real_default_sources_include_the_known_modules_the_corpus_reads():
     assert "tests/conftest.py" not in names
 
 
-def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch):
-    """conftest hashes the sources once, at configure, in the controller (or a serial run), never taking an inherited
-    key; the workers and the build processes they start inherit it and read it instead of hashing again."""
-    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.source_key()
-    monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "stale")      # a controller hashes the sources, whatever it inherited
+def test_a_run_drops_an_inherited_source_key_and_fixes_its_own_at_first_use(monkeypatch):
+    """conftest never takes an inherited key: a serial run hashes the sources at their first use (an xdist controller
+    at configure), and the processes started afterwards inherit the key and read it instead of hashing again."""
+    monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "stale")
     disk_cache.source_key.cache_clear()
     monkeypatch.setenv("PYTEST_ADDOPTS", "")
     assert pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", __file__,
                         "-k", "no_such_test"]) == pytest.ExitCode.NO_TESTS_COLLECTED
-    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.build_key(disk_cache.default_sources())
+    assert "DISK_CACHE_SOURCE_KEY" not in os.environ
+    assert disk_cache.source_key() == disk_cache.build_key(disk_cache.default_sources())
+    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.source_key()
     monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "fixed")
     read = subprocess.run([sys.executable, "-c", "from tests import disk_cache; print(disk_cache.source_key())"],
                           cwd=disk_cache.REPO, env=child_env(), capture_output=True, text=True, check=True)

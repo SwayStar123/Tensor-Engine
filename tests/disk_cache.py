@@ -55,9 +55,13 @@ def default_sources() -> list[Path]:  # test-select: read as the cache key, not 
 
 @functools.cache
 def source_key() -> str:
-    """`default_sources`' key, or ``DISK_CACHE_SOURCE_KEY``: conftest fixes it once per run, so a file edited or a
-    package installed while the run goes on cannot give its workers different keys (and the corpus two builds)."""
-    return os.environ.get("DISK_CACHE_SOURCE_KEY") or build_key(default_sources())
+    """``DISK_CACHE_SOURCE_KEY``, else `default_sources`' key, which then becomes it: one key per run (conftest hashes
+    it at configure under xdist, else its first use does), so a file edited or a package installed while the run goes
+    on cannot give its processes different keys (and the corpus two builds). Hashed only where an entry is used, a
+    run that reads none does not read the sources."""
+    key = os.environ.get("DISK_CACHE_SOURCE_KEY") or build_key(default_sources())
+    os.environ["DISK_CACHE_SOURCE_KEY"] = key
+    return key
 
 
 def _read(path: Path) -> memoryview | None:

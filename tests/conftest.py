@@ -487,8 +487,11 @@ def pytest_configure(config):
     shard = config.getoption("shard")
     if shard is not None:
         parse_shard(shard)
-    if not hasattr(config, "workerinput"):      # hashed here, never inherited; the workers and their builds read it
-        os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
+    if not hasattr(config, "workerinput"):      # never inherited; hashed here when xdist workers will read it
+        os.environ.pop("DISK_CACHE_SOURCE_KEY", None)
+        disk_cache.source_key.cache_clear()
+        if config.pluginmanager.hasplugin("xdist") and config.getoption("numprocesses"):
+            disk_cache.source_key()
     prebuild.guard()
     config.pluginmanager.register(UnsureFiles(), "unsure files")
     if not config.option.collectonly:

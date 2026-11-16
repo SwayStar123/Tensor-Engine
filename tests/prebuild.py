@@ -101,6 +101,7 @@ class Prebuild:
             return
         root = cache_root(self.config)
         root.mkdir(parents=True, exist_ok=True)
+        disk_cache.source_key()     # the builds and the run's readers share one key
         log, path = tempfile.mkstemp(prefix="prebuild-", suffix=".log", dir=root)
         self.log = Path(path)
         script = "import importlib, tests.prebuild_watchdog\n" + "".join(
