@@ -16,9 +16,9 @@ import json
 import math
 import sys
 from dataclasses import replace
+from pathlib import Path
 
 import torch
-from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -27,6 +27,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import REPLICAS, VIRTUAL, executed, first_steps
+from tensor_engine.errors import KernelRefused
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 from tests.test_tp_kappa import PROBE, _model
 
@@ -93,12 +94,13 @@ def _at_width(model: GraphModel, width: int) -> GraphModel:
 
 
 def _particle_a(model, optimizer, h: str, probe: dict, replicas: int, virtual: int):
-    """The particle a beside kappa's verdict: per replica, `kappa._run`'s h-Richardson a at ``virtual`` and twice it
-    (same seeds and batches), extrapolated in 1 / V (2 a_2V - a_V); its mean and standard error, or the refusal."""
+    """The particle a beside kappa's verdict: per replica, `kappa._run`'s h-Richardson a at V/2, V, 2V (same seeds and
+    batches) less `kappa._particle_bias`, as `kappa._group` extrapolates kappa; its mean and standard error, or the
+    estimator's refusal."""
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     widths, step = [], None
     try:
-        for v in (virtual, 2 * virtual):
+        for v in (virtual // 2, virtual, 2 * virtual):
             runs = []
             for r in range(replicas):
                 gen = torch.Generator().manual_seed(r)
@@ -108,9 +110,9 @@ def _particle_a(model, optimizer, h: str, probe: dict, replicas: int, virtual: i
                 step = runs[0].step
             (a0, _), (a1, _) = kappa._differences(runs, 0), kappa._differences(runs, 1)
             widths.append((4 * a1 - a0) / 3)
-    except Exception as e:      # the estimator's own refusal of this group, reported as such
+    except (kappa._Refused, KernelRefused) as e:
         return {"refused": str(e)}
-    a = 2 * widths[1] - widths[0]
+    a = widths[2] - kappa._particle_bias(widths)
     return {"a": float(a.mean()), "se": float(a.std(unbiased=True) / math.sqrt(len(a)))}
 
 
@@ -121,7 +123,7 @@ def table(case: str, replicas: int, virtual: int, width: int, seeds: int) -> dic
     wide = _at_width(model, width) if width else None
     rows = {}
     for h, found in exact.items():
-        row = {"exact": {"a": found.a, "error": found.error + found.se} if isinstance(found, ExactGain)
+        row = {"exact": {"a": found.a, "error": found.error, "se": found.se} if isinstance(found, ExactGain)
                else {"refused": found.reason}}
         if isinstance(particle[h], Undetermined):
             row["particle"] = {**_particle_a(model, optimizer, h, probe, replicas, virtual),
@@ -143,7 +145,8 @@ def _cell(entry: dict | None, err: str = "se") -> str:
         return "-"
     if "refused" in entry:
         return f"refused: {entry['refused']}"
-    return f"{entry['a']:.4g} ± {entry[err]:.2g}"
+    se = f" (data se {entry['se']:.2g})" if err == "error" and entry.get("se") else ""
+    return f"{entry['a']:.4g} ± {entry[err]:.2g}{se}"
 
 
 def markdown(result: dict) -> str:

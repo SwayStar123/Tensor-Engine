@@ -10,6 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph
+from tensor_engine.assumptions import IN_BATCH_SCORES
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -179,6 +180,17 @@ def test_an_op_coupling_the_batchs_examples_refuses_the_kernel(coupled):
     for found in (first_order_gains(model, SGD, **PROBE, replicas=1), row_kernels(model, SGD, **PROBE, replicas=1)):
         assert found and all(("bn couple the batch's examples" in getattr(v, "reason", "")) == coupled
                              for v in found.values()), found
+
+
+def test_in_batch_scores_refuse_the_kernel():
+    """The frontend's in-batch scores (`IN_BATCH_SCORES`) fold the batch into one sequence's positions without a
+    `Reduction`: the exact a and the row kernel are refused for every group (the per-example graph above is the
+    control)."""
+    g = _batch_norm(False)
+    g.stated.append(IN_BATCH_SCORES)
+    model = _model(g, SGD, MLP_BASE)
+    for found in (first_order_gains(model, SGD, **PROBE, replicas=1), row_kernels(model, SGD, **PROBE, replicas=1)):
+        assert found and all("in-batch scores" in getattr(v, "reason", "") for v in found.values()), found
 
 
 def _zero_into_norm() -> Graph:
