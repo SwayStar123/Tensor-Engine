@@ -18,7 +18,8 @@ origin/master) to the working tree, against the map nearest the base (the diff f
 
 Files run one process each in the build and are selected whole, so state one test leaves for the next of its file
 (caches, fixtures, random state) is covered; a run that shares processes across files (``--dist loadfile``) is covered
-as long as no test's outcome depends on another file having run first.
+as long as no test's outcome depends on another file having run first. A file's records are the paths its run took:
+control flow that varies between runs (thread timing, deadlines, hash order) can take one the build did not see.
 """
 import argparse
 import ast
@@ -27,6 +28,7 @@ import contextlib
 import copy
 import gzip
 import importlib.metadata
+import importlib.util
 import json
 import os
 import platform
@@ -62,42 +64,52 @@ def git(*args: str) -> str:
 
 
 def test_files() -> list[str]:
-    return sorted(git("ls-files", "tests/test_*.py").splitlines())
+    return sorted(git("ls-files", ":(glob)tests/test_*.py").splitlines())
 
 
 # building
 
-def run_file(file: str, work: Path) -> tuple[int | None, float]:
-    """Run one test file's fast tier under the trace; (exit status, None on a timeout; seconds)."""
+def run_file(file: str, work: Path) -> tuple[int | None, float, int]:
+    """Run one test file's fast tier under the trace; (exit status, None on a timeout; seconds; its pid)."""
     out = work / "trace" / file.replace("/", "__")
     out.mkdir(parents=True)
     (work / "base").mkdir(exist_ok=True)
     env = {**os.environ, "TE_TRACE_OUT": str(out), "TE_TRACE_ROOT": str(ROOT),
            "TE_TRACE_MODULE": str(work / "test_trace.py"), "OMP_NUM_THREADS": "1"}
-    env.pop("DISK_CACHE_ROOT", None)    # each file builds its own shared entries, under its own trace
+    for name in ("DISK_CACHE_ROOT", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):  # own shared entries; the whole file
+        env.pop(name, None)
     start = time.monotonic()
-    with open(out / "pytest.log", "wb") as log:
+    with open(out / "pytest.log", "wb") as log, subprocess.Popen(
+            [sys.executable, "-m", "pytest", file, "-m", FAST, "--replicas", "reduced", "-p", "no:cacheprovider",
+             "-q", "--basetemp", str(work / "base" / out.name)],
+            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT) as process:
         try:
-            status = subprocess.run([sys.executable, "-m", "pytest", file, "-m", FAST, "--replicas", "reduced",
-                                     "-p", "no:cacheprovider", "-q", "--basetemp", str(work / "base" / out.name)],
-                                    cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                    timeout=TIMEOUT).returncode
+            status = process.wait(TIMEOUT)
         except subprocess.TimeoutExpired:
+            process.kill()
             status = None
-    return status, time.monotonic() - start
+    return status, time.monotonic() - start, process.pid
 
 
-def assemble(out: Path, status: int | None) -> dict[str, set[str]]:
-    """One file's records, its processes merged; "opaque" says why the trace cannot account for it."""
+def assemble(out: Path, status: int | None, pid: int) -> dict[str, set[str]]:
+    """One file's records, its processes merged (pytest's is ``pid``); "opaque" says why the trace cannot account
+    for it."""
     records: dict[str, set[str]] = {}
     for report in out.glob("*.json"):
         for kind, entries in json.loads(report.read_text()).items():
             records.setdefault(kind, set()).update(entries)
+    opaque = records.setdefault("opaque", set())
     lost = {p.stem for p in out.glob("*.start")} - {p.stem for p in out.glob("*.json")}
     if lost:
-        records.setdefault("opaque", set()).add(f"{len(lost)} processes ended without their report")
-    if status not in (0, 1, 5):     # 1: a test failed; 5: every test deselected
-        records.setdefault("opaque", set()).add(f"pytest exit status {status}")
+        opaque.add(f"{len(lost)} processes ended without their report")
+    if not any(out.glob(f"{pid}-*.json")):
+        opaque.add("the pytest process left no report")
+    if records.pop("spawn", set()) - {p.read_text() for p in out.glob("*.start")}:
+        opaque.add("a python child expected to report never started")
+    if status not in (0, 5):        # 5: every test deselected; a failed test stops short of what its pass runs
+        opaque.add(f"pytest exit status {status}")
+    if not opaque:
+        del records["opaque"]
     return records
 
 
@@ -106,12 +118,16 @@ def tracing(work: Path):
     """Every python process started meanwhile with ``TE_TRACE_OUT`` set runs under a copy of `tools.test_trace`
     (a ``.pth`` file, which a child's own ``PYTHONPATH`` cannot drop)."""
     shutil.copy(ROOT / "tools" / "test_trace.py", work / "test_trace.py")
-    starter = Path(sysconfig.get_path("purelib")) / "te_test_trace.pth"
+    starter = Path(sysconfig.get_path("purelib")) / f"te_test_trace_{os.getpid()}.pth"     # one per build
     starter.write_text(STARTER)
     try:
         yield
     finally:
         starter.unlink()
+
+
+def plugins() -> list[str]:
+    return sorted(e.name for e in importlib.metadata.entry_points(group="pytest11"))
 
 
 def machine() -> dict:
@@ -125,19 +141,30 @@ def installed(distribution: str) -> str | None:
         return None
 
 
+def findable(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def environment(modules: set[str]) -> dict:
-    """What the records rest on beyond the repository: `machine` and the versions of the distributions providing the
-    top-level packages of ``modules``."""
+    """What the records rest on beyond the repository: `machine`, the pytest plugins, the versions of the distributions
+    providing the top-level packages of ``modules`` and those of them no installed module provides (an installed one
+    would take paths the build did not)."""
     owners = importlib.metadata.packages_distributions()
-    distributions = {d for name in modules for d in owners.get(name.partition(".")[0], ())}
-    return {**machine(), "distributions": {d: installed(d) for d in sorted(distributions)}}
+    tops = {name.partition(".")[0] for name in modules}
+    distributions = {d for name in tops for d in owners.get(name, ())}
+    return {**machine(), "plugins": plugins(), "distributions": {d: installed(d) for d in sorted(distributions)},
+            "absent": sorted(name for name in tops if not findable(name))}
 
 
 def drift(recorded: dict) -> list[str]:
     """How this environment differs from the ``recorded`` one."""
-    now = machine()
+    now = {**machine(), "plugins": plugins()}
     return ([f"{k} {recorded[k]} -> {v}" for k, v in now.items() if recorded[k] != v]
-            + [f"{d} {v} -> {installed(d)}" for d, v in recorded["distributions"].items() if installed(d) != v])
+            + [f"{d} {v} -> {installed(d)}" for d, v in recorded["distributions"].items() if installed(d) != v]
+            + [f"{name} now installed" for name in recorded["absent"] if findable(name)])
 
 
 def build(jobs: int, work: Path) -> dict:
@@ -157,8 +184,8 @@ def build(jobs: int, work: Path) -> dict:
     with tracing(work), concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         results = dict(zip(files, pool.map(one, files)))
     strings, tests, modules = {}, {}, set()
-    for file, (status, seconds) in results.items():
-        records = assemble(work / "trace" / file.replace("/", "__"), status)
+    for file, (status, seconds, pid) in results.items():
+        records = assemble(work / "trace" / file.replace("/", "__"), status, pid)
         modules |= records.get("import", set())
         tests[file] = {"seconds": round(seconds, 1),
                        "records": {k: sorted(strings.setdefault(e, len(strings)) for e in v) for k, v in records.items()}}
@@ -180,13 +207,15 @@ def save(data: dict) -> Path:
 
 
 def load(path: Path) -> dict | None:
-    """The map at ``path``; None (and the file removed) when it is unreadable or of another version."""
+    """The map at ``path``; None when it is unreadable or of another version (and then removed, if it is a local copy
+    of a shared one)."""
     try:
         data = json.loads(gzip.decompress(path.read_bytes()))
     except (OSError, EOFError, ValueError):
         data = None
     if data is None or data.get("version") != VERSION:
-        path.unlink(missing_ok=True)
+        if path.parent == LOCAL:
+            path.unlink(missing_ok=True)
         return None
     return data
 
@@ -247,10 +276,13 @@ def nearest_map(base: str, map_path: Path | None) -> tuple[dict | None, int | No
 def changes(base: str, head: str | None) -> dict[str, str]:
     """path -> A, M or D between ``base`` and ``head`` (default: the working tree, untracked files added); any status
     but an addition or a deletion (a type change, a conflict) counts as M."""
-    fields = git("diff", "-z", "--name-status", "--no-renames", base, *([head] if head else [])).split("\0")
+    def paths(*args):
+        out = subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+        return out.split("\0")[:-1]
+    fields = paths("diff", "-z", "--name-status", "--no-renames", base, *([head] if head else []))
     found = {path: status if status in ("A", "D") else "M" for status, path in zip(fields[::2], fields[1::2])}
     if head is None:
-        found |= {p: "A" for p in git("ls-files", "-z", "--others", "--exclude-standard").split("\0") if p}
+        found |= {p: "A" for p in paths("ls-files", "-z", "--others", "--exclude-standard")}
     return found
 
 
@@ -324,17 +356,45 @@ class Headers(ast.NodeTransformer):
     def header(self, node):
         self.visit_scope(node, self.prefix + node.name)
         docstring = node.body[:1] if ast.get_docstring(node, clean=False) is not None else []
-        return type(node)(**{**{f: getattr(node, f) for f in node._fields}, "body": docstring})
+        kind = [ast.Expr(ast.Constant("generator"))] if generator(node) else []    # what calling it returns
+        return type(node)(**{**{f: getattr(node, f) for f in node._fields}, "body": docstring + kind})
 
     visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = header
 
 
+def generator(node) -> bool:
+    """Whether a def's body yields, its nested scopes left out."""
+    stack = list(node.body) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
+    while stack:
+        child = stack.pop()
+        if isinstance(child, (ast.Yield, ast.YieldFrom)):
+            return True
+        if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(child))
+    return False
+
+
+def compiled(source: bytes) -> set[str] | None:
+    """The qualnames of the code objects ``source`` compiles to, None if it does not compile."""
+    try:
+        stack, found = [compile(source, "<source>", "exec")], set()
+    except (SyntaxError, ValueError):
+        return None
+    while stack:
+        code = stack.pop()
+        found.add(code.co_qualname)
+        stack.extend(c for c in code.co_consts if hasattr(c, "co_qualname"))
+    return found
+
+
 def changed_scopes(old: bytes | None, new: bytes | None) -> set[str] | None:
     """The qualnames whose own source differs between two versions of a file (None: absent); None: any (one does not
-    parse)."""
-    before, after = scopes(old or b""), scopes(new or b"")
-    if before is None or after is None:
+    parse, or names a scope by a qualname its compiled code does not have, as a def declared global does)."""
+    sides = [(scopes(source or b""), compiled(source or b"")) for source in (old, new)]
+    if any(found is None or names is None or not {q for q in found if q != "<module>"} <= names
+           for found, names in sides):
         return None
+    (before, _), (after, _) = sides
     return {q for q in before.keys() | after.keys() if before.get(q) != after.get(q)}
 
 
@@ -352,9 +412,9 @@ def wanted(changed: dict[str, str], scoped: dict[str, set[str] | None], strings:
         names = scoped.get(path) if status == "M" else None
         found |= {("code", i) for i in code.get(path, ())} if names is None else \
             {("code", ids[key]) for name in names if (key := f"{path}::{name}") in ids}
-        keys = {("open", path)}
+        keys = {("open", path), ("probe", path)}
         if status in ("A", "D"):
-            keys |= {("probe", path), *(("list", p.as_posix()) for p in PurePosixPath(path).parents)}
+            keys |= {("list", p.as_posix()) for p in PurePosixPath(path).parents}
             keys |= {("import", name) for name in module_names(path)} if path.endswith(".py") else set()
         found |= {(kind, ids[entry]) for kind, entry in keys if entry in ids}
     return found
@@ -404,8 +464,9 @@ def plan(base: str, head: str | None, map_path: Path | None, max_distance: int) 
                         if distance is not None else f"the map {data['commit'][:12]} is unrelated to the base")
         elif data["commit"] != git("rev-parse", base):  # what differs from base to head differs from the map
             changed, revs = merged(changes(data["commit"], base), changes(data["commit"], head)), [base, head]
-        full += [f"the environment differs from the map's ({', '.join(found)})"] if (found := drift(
-            data["environment"])) else []
+        if found := drift(data["environment"]):
+            pins = " ".join(f"{d}=={v}" for d, v in data["environment"]["distributions"].items() if v)
+            full.append(f"the environment differs from the map's ({', '.join(found)}; pip install {pins})")
     sides = {path: [show(rev, path) for rev in (data["commit"] if data else base, *revs)] for path in changed}
     full += sorted({f"{path} ({reason})" for path in changed if (reason := full_reason(path, sides[path]))})
     lean = any(p.startswith("formal/") for p in changed)
@@ -416,6 +477,7 @@ def plan(base: str, head: str | None, map_path: Path | None, max_distance: int) 
         return {"selected": None, "touched": touched, "lean": lean, "reasons": full}
     scoped = {path: scoped_change(sides[path]) for path in changed if changed[path] == "M" and path.endswith(".py")}
     selected, chosen, total = select(data, changed, scoped, set(touched))
+    selected = [f for f in selected if show(head, f) is not None]     # a deleted test file has nothing to run
     return {"selected": selected, "touched": touched, "lean": lean, "reasons": [], "seconds": (chosen, total),
             "map": data["commit"], "distance": distance}
 
@@ -442,7 +504,7 @@ def main() -> None:
         if args.upload:
             upload(path)
         return
-    base = args.base or git("merge-base", "HEAD", "origin/master")
+    base = args.base or git("merge-base", args.head or "HEAD", "origin/master")
     result = plan(base, args.head, args.map, args.max_distance)
     pytest = "python -m pytest"
     if result["selected"] is None:

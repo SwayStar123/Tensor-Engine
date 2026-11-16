@@ -1,13 +1,15 @@
 """What a process of a map build depends on (`tools/affected_tests.py`): the code objects of repository files that run
-(``file::qualname``), the repository paths opened, probed (stat) or listed, the modules looked up (failed lookups
-included) and what the trace cannot see (a non-python program, a python child that will not trace itself, bytecode
-built at run time). A ``.pth`` file the build installs starts it in every python process with ``TE_TRACE_OUT`` set,
-from a copy outside the repository. A process leaves a start marker and, at exit, its report: a marker without a report
-is a process the build cannot account for."""
+(``file::qualname``; those torch's dynamo traces without running, where it reads them), the repository paths opened,
+probed (stat) or listed, the modules looked up (failed lookups included) and what the trace cannot see (a non-python
+program, a python child that will not trace itself). A ``.pth`` file the build installs starts it in every python
+process with ``TE_TRACE_OUT`` set, from a copy outside the repository. A process leaves a start marker and, at exit,
+its report: a marker without a report, or a python child expected to report that left no marker, is a process the
+build cannot account for."""
 import atexit
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 from pathlib import Path
@@ -21,6 +23,8 @@ SKIPPED = (".git", "__pycache__", ".pytest_cache")
 UNTRACED = {"os.system": "a shell", "os.exec": "exec", "os.posix_spawn": "posix_spawn", "os.spawn": "spawn",
             "os.startfile": "startfile", "pty.spawn": "a pty"}
 IMPORT_SYSTEM = "<frozen importlib._bootstrap_external>"
+RUNNER = (f"{os.sep}_pytest{os.sep}", f"{os.sep}pluggy{os.sep}", f"{os.sep}importlib{os.sep}metadata{os.sep}")
+SOURCE_READERS = ("linecache.py", "tokenize.py")    # cache what repository code later reads (`inspect.getsource`)
 DYNAMO = "torch._dynamo.symbolic_convert"   # its `InstructionTranslatorBase` reads each code object dynamo traces
 
 
@@ -29,6 +33,7 @@ class Recorder:
 
     def __init__(self, out: Path):
         self.out = out
+        self.name = f"{os.getpid()}-{secrets.token_hex(4)}"
         self.records: dict[str, set[str]] = {}
         self.paths: dict[tuple[str, str], str | None] = {}
         self.local = threading.local()      # `busy`: an event raised while this thread records one is the recorder's
@@ -75,11 +80,11 @@ class Recorder:
             writing = mode is not None and mode.startswith(("w", "a", "x")) and "+" not in mode
             source = caller == IMPORT_SYSTEM and back is not None and back.f_code.co_name == "get_code"
             if not writing and not source and not (mode is None and flags & os.O_ACCMODE == os.O_WRONLY) and \
-                    (rel := self.relative(path)) is not None and self.from_repository(frame):
+                    (rel := self.relative(path)) is not None and not self.runner_only(frame):
                 self.note("open", rel)      # a module's source (`source`): its code objects stand for it
         elif event in ("os.listdir", "os.scandir"):
             if caller != IMPORT_SYSTEM and (rel := self.relative(args[0] or ".")) is not None and \
-                    self.from_repository(frame):
+                    not self.runner_only(frame):
                 self.note("list", rel)
         elif event == "import":
             self.note("import", args[0])
@@ -93,6 +98,8 @@ class Recorder:
             self.note("opaque", UNTRACED[event])
 
     def popen(self, executable, argv, env) -> None:
+        """A python child is expected to report (``TE_TRACE_EXPECT``, left in this process' environment when it passes
+        its own: an unexpected child inheriting it reports too); any other program is opaque."""
         argv = [argv] if isinstance(argv, (str, bytes, os.PathLike)) else list(argv)
         program = os.fsdecode(executable or argv[0])
         name = os.path.basename(program)
@@ -102,24 +109,33 @@ class Recorder:
         elif "TE_TRACE_OUT" not in (os.environ if env is None else env) or \
                 any(NO_SITE.fullmatch(os.fsdecode(a)) for a in argv[1:]):
             self.note("opaque", "a python child without the trace")     # no environment for it, or no site (-S)
+        else:
+            expect = secrets.token_hex(8)
+            (os.environ if env is None else env)["TE_TRACE_EXPECT"] = expect
+            self.note("spawn", expect)
 
     def probe(self, path) -> None:
         if not getattr(self.local, "busy", False) and (rel := self.relative(path)) is not None and \
-                self.from_repository(sys._getframe(2)):     # probed <- self.probe <- the caller
+                not self.runner_only(sys._getframe(2)):     # probed <- self.probe <- the caller
             self.note("probe", rel)
 
-    def from_repository(self, frame) -> bool:
-        """Whether repository code is on the stack: a path only the test runner reads (collecting the files it was
-        given, discovering plugins) is a configuration file, a module or a test file, each covered by its own rule."""
+    def runner_only(self, frame) -> bool:
+        """Whether only the test runner reads: pytest or plugin discovery on the stack, no repository code and no
+        source cache. What it reads alone (the files it collects, configuration, plugins) has its own rules."""
+        if frame is not None and frame.f_code.co_filename.endswith(SOURCE_READERS):
+            return False
+        runner = False
         while frame is not None:
-            if os.path.isabs(frame.f_code.co_filename) and self.relative(frame.f_code.co_filename) is not None:
-                return True
+            file = frame.f_code.co_filename
+            if os.path.isabs(file) and self.relative(file) is not None:
+                return False
+            runner |= any(part in file for part in RUNNER)
             frame = frame.f_back
-        return False
+        return runner
 
     def find_spec(self, name, path=None, target=None):
-        """As the first `sys.meta_path` finder: every module lookup, `importlib`'s included; finds only `DYNAMO`, the
-        next finders' spec, to patch it once loaded."""
+        """As a `sys.meta_path` finder ahead of the import system's: every module lookup, `importlib`'s included;
+        finds only `DYNAMO`, the next finders' spec, to patch it once loaded."""
         self.note("import", name)
         if name != DYNAMO:
             return None
@@ -150,15 +166,21 @@ class Recorder:
         translator.__init__ = traced
 
     def file(self, suffix: str) -> Path:
-        return self.out / f"{os.getpid()}.{suffix}"
+        return self.out / f"{self.name}.{suffix}"
+
+    def begin(self) -> None:
+        """The start marker, holding the expectation this process meets (if its parent set one)."""
+        self.file("start").write_text(os.environ.pop("TE_TRACE_EXPECT", ""))
 
     def forked(self) -> None:
         """In a forked child: record afresh, and write the report from multiprocessing's exit (its `os._exit` skips
-        `atexit`; a child that ends otherwise leaves its marker alone)."""
-        self.records = {}
-        self.file("start").touch()
+        `atexit`; it clears finalizers before its after-fork hooks run); a child that ends otherwise leaves its
+        marker alone."""
+        self.name, self.records = f"{os.getpid()}-{secrets.token_hex(4)}", {}
+        self.begin()
         import multiprocessing.util
-        multiprocessing.util.Finalize(None, self.write, exitpriority=100)
+        multiprocessing.util.register_after_fork(
+            self, lambda recorder: multiprocessing.util.Finalize(None, recorder.write, exitpriority=100))
 
     def write(self) -> None:
         self.local.busy = True
@@ -181,12 +203,14 @@ def start() -> None:
     if "TE_TRACE_OUT" not in os.environ or sys.monitoring.get_tool(TOOL) == "test_trace":     # another copy runs
         return
     recorder = Recorder(Path(os.environ["TE_TRACE_OUT"]))
-    recorder.file("start").touch()
+    recorder.begin()
     sys.monitoring.use_tool_id(TOOL, "test_trace")
     sys.monitoring.register_callback(TOOL, sys.monitoring.events.PY_START, recorder.started)
     sys.monitoring.set_events(TOOL, sys.monitoring.events.PY_START)
     sys.addaudithook(recorder.audit)
     sys.meta_path.insert(0, recorder)
+    if DYNAMO in sys.modules:
+        recorder.read_by_dynamo(sys.modules[DYNAMO].InstructionTranslatorBase)
     for name in ("stat", "lstat", "access"):
         setattr(os, name, _wrap(getattr(os, name), recorder))
     os.register_at_fork(after_in_child=recorder.forked)

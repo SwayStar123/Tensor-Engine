@@ -490,7 +490,7 @@ def pytest_configure(config):
     if not hasattr(config, "workerinput"):      # never inherited; hashed here when xdist workers will read it
         os.environ.pop("DISK_CACHE_SOURCE_KEY", None)
         disk_cache.source_key.cache_clear()
-        if config.pluginmanager.hasplugin("xdist") and config.getoption("numprocesses"):
+        if config.pluginmanager.hasplugin("xdist") and (config.getoption("numprocesses") or config.getoption("tx")):
             disk_cache.source_key()
     prebuild.guard()
     config.pluginmanager.register(UnsureFiles(), "unsure files")
