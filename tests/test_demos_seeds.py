@@ -118,6 +118,7 @@ def test_summarise_refuses_a_null_with_no_draw_in_it():
     zero = [(True, 8, False)]
     with pytest.raises(ValueError, match="no null draw"):
         seed_design.summarise({(0.5, 0.0): zero, (1.0, 0.0): zero, (1.0, plan.TAU): [(False, 8, None)],
+                               (seed_design.INSIDE[0], seed_design.INSIDE[1] * plan.TAU): zero,
                                (1.0, -plan.TAU): [(True, 8, False)]})
 
 
