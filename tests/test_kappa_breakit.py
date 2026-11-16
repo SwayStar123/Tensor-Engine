@@ -88,6 +88,11 @@ DERIVED = {"gated": None, "gated_sum": None, "gated_reshape": None, "delta_act":
            "delta_reshape": 1}
 
 
+def _refused_by_on(limit) -> bool:
+    """Whether the normaliser "on" refused the gradient through its input (`norm._tail_guard`)."""
+    return any(why.startswith("on@0: ") for whys in limit.backward_refused.values() for why in whys)
+
+
 @pytest.mark.parametrize("variant, kind, clamp", CASES, ids=[f"{v}-{k}{'-clamp' if c else ''}" for v, k, c in CASES])
 def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser(variant, kind, clamp):
     """`NORMALISER_TAIL` (a bounded input density near 0 over the 8 entries) fails here: the input is a scalar score
@@ -99,7 +104,7 @@ def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_
     assert k + 3 * se <= 4, (k, se)
     assert Orders(None).of(graph.tensors[name], 8) == DERIVED[variant]
     limit = limit_of(graph)
-    assert "on" in limit.backward_refused, (limit.backward_refused, [s.name for _, s in limit.stated])
+    assert _refused_by_on(limit), (limit.backward_refused, [s.name for _, s in limit.stated])
 
 
 def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
@@ -143,4 +148,4 @@ def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     assert Orders(limit.ctx).of(y, 8) == 4
     tokens, _, inputs = data(positions=4, dense=8)
     limit.forward(tokens, inputs=inputs)
-    assert "on" in limit.backward_refused
+    assert _refused_by_on(limit)
