@@ -187,7 +187,7 @@ def test_every_inventory_assumption_reads_the_rung_its_evidence_earns():
                                            REPRESENTABLE_SECOND_MOMENT, Decision)
     from tensor_engine.calculus import Elementwise
     from tensor_engine.primitives.norm import Norm
-    from tensor_engine.sde import FILTERED_DOMINANCE, schedule
+    from tensor_engine.sde import schedule
     stateds = _inventory_stateds()
     assert set(Norm.assumes) <= set(stateds)
     scheduled = schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95), eps=1e-8)
@@ -196,9 +196,7 @@ def test_every_inventory_assumption_reads_the_rung_its_evidence_earns():
     assert {rungs[s] for s in (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, MOVING_BETA_STEP_BOUND,
                                REPRESENTABLE_SECOND_MOMENT)} == {Rung.STATED}
     assert MOVING_BETA_STEP_BOUND not in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT in scheduled.assumes
-    # the filtered state's dominance, read at the given betas, is recorded beside the bound
-    assert [(o.name, o.outcome) for o in scheduled.decided] == [(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED),
-                                                                (FILTERED_DOMINANCE, Decision.DERIVED)]
+    assert [(o.name, o.outcome) for o in scheduled.decided] == [(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED)]
 
 
 def test_the_check_registry_is_validate_s_checks():

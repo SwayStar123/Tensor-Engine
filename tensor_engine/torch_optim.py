@@ -32,6 +32,7 @@ import torch
 from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
+from .sde import filter_mismatch
 from .tangent import steepest
 
 
@@ -81,7 +82,9 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
-    rendered coefficient; default None keeps each transform's setting.
+    rendered coefficient; default None keeps each transform's setting. A group whose rule read its filtered state's
+    dominance on a momentum filter (``dominance_read``, `torch_bridge.param_groups`) is refused where the transform it
+    runs, momentum included, executes another (`sde.filter_mismatch`).
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -119,6 +122,10 @@ class EngineOptimizer(torch.optim.Optimizer):
         group = self.param_groups[-1]
         self._validate_constraint(group)
         group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
+        if "dominance_read" in group:      # the filter the rule's dominance read was made on (`torch_bridge`)
+            records, base_betas = group["dominance_read"]
+            if why := filter_mismatch(records, group["transform"], base_betas):
+                raise ValueError(f"param group {group.get('name', '')!r}: {why}")
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
