@@ -75,6 +75,11 @@ def _inserts_constant(env):
     return inserts_constant(env.op.attrs["transform"])
 
 
+def _repeats_entries(env):
+    from ..primitives.reshape import repeats_entries
+    return repeats_entries(env.op)
+
+
 def _subgaussian_input(env):
     from ..primitives.act import subgaussian_read
     return subgaussian_read(env.op)
@@ -213,6 +218,8 @@ FLAGS: dict[str, Callable] = {
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
     # reshape: a selection of entries (`Reshape.slice`: a slice or gather), not a bijection
     "selects_entries": lambda env: bool(env.op.attrs.get("slice")),
+    # reshape: a selection that may take an entry twice (`reshape.repeats_entries`)
+    "repeats_entries": _repeats_entries,
     # residual: the stream is normalised (nGPT)
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "erase": lambda env: bool(env.op.attrs.get("erase")),

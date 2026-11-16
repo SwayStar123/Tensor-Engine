@@ -352,6 +352,18 @@ def _grouped_softmax() -> Graph:
 
 
 GRAPHS.append(_grouped_softmax)
+
+
+def _repeated_gather() -> Graph:
+    """A gather repeating a position (`reshape.repeats_entries`): its backward reads `select_backward_scatter`."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
+    g.loss(g.linear(g.slice(h, (width,), "repeated", position_index=(1, [0, 0, 2])), g.dim("out"), "W_out"))
+    return g
+
+
+GRAPHS.append(_repeated_gather)
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its

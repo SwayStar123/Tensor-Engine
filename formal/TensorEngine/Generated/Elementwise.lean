@@ -670,7 +670,7 @@ def lerp_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δb)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δb) ^ 2 ∧
     (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δa)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δa) ^ 2
 
-/-- A reshape or permutation of the features as executed (`Ops.reindex sigma x`: entry i is x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)`) is a bijection sigma, so the mean square is exactly the input's: [x]. Bijective by construction: `Reshape.reshape` checks the sizes and that an order is a permutation. Selections read `select_forward`. The same identity applies to a change dx. Deterministic.
+/-- A reshape or permutation of the entries as executed (`Ops.reindex sigma x`: entry i is x[sigma i]) is a bijection sigma, so the mean square is exactly the input's: [x]. The bijection is the executed torch reshape / permute of all entries (`Reshape.run`: a feature regroup, an axis order, a traced physical_shape over batch x positions x features); `Reshape.reshape` checks only the exponents (equal sizes) and that an order is a permutation. Selections read `select_forward`. The same identity applies to a change dx. Deterministic.
     Used by: rules.forward / rules.delta (a reshape or permutation, `Reshape` without `slice`: [x] / [dx]).
     Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta. -/
 def reshape_forward_identity : Prop :=
@@ -682,8 +682,8 @@ def reshape_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The backward of an injective selection of m output entries from n input entries scatters each output gradient into its selected input and is zero elsewhere. Consequently n times the input gradient mean square equals m times the output-gradient mean square. If m and n scale with exponents output_size and input_size, its RMS exponent is g + (output_size - input_size) / 2. Read for bijections (`reshape_forward`), m = n: exponent g; selections read `select_backward_scatter`.
-    Used by: rules.backward (a reshape or permutation: scatter the output gradient into the input).
+/-- The backward of an injective selection of m output entries from n input entries scatters each output gradient into its selected input and is zero elsewhere. Consequently n times the input gradient mean square equals m times the output-gradient mean square. If m and n scale with exponents output_size and input_size, its RMS exponent is g + (output_size - input_size) / 2. Read for bijections (`reshape_forward`, m = n: exponent g) and for selections taking each entry at most once (a range, an integer, a mask, distinct indices, an unbind: `reshape.repeats_entries`); a gather that may repeat an index reads `select_backward_scatter`.
+    Used by: rules.backward (a reshape, a permutation or an injective selection: scatter the output gradient into the input).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def reshape_backward_scatter_identity : Prop :=
   ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ), Function.Injective σ →
@@ -695,7 +695,7 @@ def reshape_backward_scatter_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
-/-- A selection of entries as executed (`Ops.reindex sigma x` for any sigma: entry i is x[sigma i]) has m ms(out) = sum_j c_j x_j^2, c_j the number of times entry j is selected (0 or 1 for a slice, any count for a gather with repeats). The rules read [x], the selected entries' mean square the whole's: the selection does not decide that (a slice holding all the energy has a larger scale, one holding none a smaller), so the reading is conditional on it. Deterministic.
+/-- A selection of entries as executed (`Ops.reindex sigma x` for any sigma: entry i is x[sigma i]) has m ms(out) = sum_j c_j x_j^2, c_j the number of times entry j is selected (0 or 1 for a slice, any count for a gather with repeats). The rules read [x]: the selected entries' mean square is of the whole input's order. The selection does not decide that (a slice holding all the energy has a larger scale, one holding none a smaller): the reading rests on the stated premise (`reshape.REPRESENTATIVE_SELECTION`). Deterministic.
     Used by: rules.forward / rules.delta (a selection, `Reshape` with `slice`: a feature slice, an index select, a position gather) and the concat backward (each part's slice of g): [x] / [dx].
     Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def select_forward_identity : Prop :=
@@ -708,7 +708,7 @@ def select_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = m ms(dy), which holds when no entry is selected twice (`reshape_backward_scatter`); a gather with repeated indices adds its copies' gradients, which can add up or cancel, so the reading is conditional on that.
+/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)): read for a gather that may repeat an index, whose copies' gradients add; with a fixed index table each entry is taken a bounded number of times, so it holds when there is no cancellation among a repeated index's copies, the stated premise (`reshape.NONCANCELLING_COPIES`). Selections taking each entry at most once read `reshape_backward_scatter`.
     Used by: rules.backward (a selection: scatter-add the output gradient into the input).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def select_backward_scatter_identity : Prop :=
@@ -721,7 +721,7 @@ def select_backward_scatter_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
-/-- The concatenation of k feature vectors as executed (`Ops.concat2` = torch.cat of two; `Ops.concatParts` nests it for k) has mean square ms(cat) = sum_i n_i ms_i / sum_i n_i, the size-weighted mean (exact). With D = max_i n_i (the rule's total: the largest part's size) and the shares n_i ms_i / D, ms(cat) lies between the largest share / k and k times it: Theta(max of the shares) for a fixed number of parts. In exponents (n_i = N^size_i, D = N^total; the rule refuses parts growing along different axes): the output's scale is exactly max_i(a_i + (size_i - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
+/-- The concatenation of k feature vectors as executed (`Ops.concat2` = torch.cat of two; `Ops.concatParts` nests it for k) has mean square ms(cat) = sum_i n_i ms_i / sum_i n_i, the size-weighted mean (an identity). With D = max_i n_i (the rule's total: the largest part's size) and the shares n_i ms_i / D, ms(cat) lies between the largest share / k and k times it: Theta(max of the shares) for a fixed number of parts. In exponents (n_i = N^size_i, D = N^total; the rule refuses parts growing along different axes): the output's scale is Theta(N^max_i(a_i + (size_i - total) / 2)), the exponent exact, its constant within [1/k, k] of the largest term's (D / sum_i n_i in [1/k, 1]). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
     Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward.
     Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def concat_forward_identity : Prop :=

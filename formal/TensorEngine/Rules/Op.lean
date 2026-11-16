@@ -93,6 +93,7 @@ structure OpInfo where
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")
   selectsEntries : Bool := false     -- reshape: attrs.get("slice") (a selection, not a bijection)
+  repeatsEntries : Bool := false     -- reshape: `reshape.repeats_entries` (a selection may take an entry twice)
   copyAxis : String := ""            -- attrs["copy_axis"].name: the dim an op records as its copy axis ("": none)
   copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
   fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)

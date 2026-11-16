@@ -9,6 +9,7 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
+from ..assumptions import Stated
 from ..capture import Law
 from ..errors import LimitRefusal
 from ..exponents import ONE
@@ -22,7 +23,37 @@ from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence,
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
-SELECTS = Flag("selects_entries")
+SELECTION, REPEATS = Flag("selects_entries"), Flag("repeats_entries")
+
+REPRESENTATIVE_SELECTION = Stated(
+    "representative selection",
+    "a selection's kept entries have a mean square of the whole input's order (claims.SELECT_FORWARD): not a slice or "
+    "gather holding a vanishing or a dominant share of the input's energy",
+    consequence=("select_forward",))
+NONCANCELLING_COPIES = Stated(
+    "noncancelling repeated copies",
+    "a gather taking an entry several times (a fixed index table, so a bounded number of times): no cancellation "
+    "among a repeated index's copies, whose gradients its backward adds (claims.SELECT_BACKWARD_SCATTER)",
+    consequence=("select_backward_scatter",))
+
+
+def repeats_entries(op) -> bool:
+    """Whether a selection may take an input entry twice: its index map unrecorded, or a position index list not
+    provably distinct (a range, an integer, a mask, a feature select and an unbind take each entry at most once)."""
+    attrs = op.attrs
+    if not attrs.get("slice"):
+        return False
+    if "position_index" in attrs:
+        index = attrs["position_index"]
+        selector = index[1] if isinstance(index, tuple) else index
+        if isinstance(selector, (Integral, slice)):
+            return False
+        entries = np.asarray(selector)
+        if entries.dtype == bool:
+            return False
+        return not (entries.ndim == 1 and np.issubdtype(entries.dtype, np.integer)
+                    and len(set(entries.tolist())) == len(entries) and ((entries >= 0).all() or (entries < 0).all()))
+    return not {"select", "physical_index"} & set(attrs)
 
 
 def _positions_kept(before, after) -> bool:
@@ -226,14 +257,18 @@ class Reshape(Gather, Primitive):
     # the backward scatters the output gradient (adds it, at a repeated index)
     rule_set = rulelang.RuleSet(
         "reshape",
-        forward=If(SELECTS, claim("SELECT_FORWARD", x=X), claim("RESHAPE_FORWARD", x=X)),
-        delta=If(SELECTS, present("SELECT_FORWARD", x=DX), present("RESHAPE_FORWARD", x=DX)),
+        forward=If(SELECTION, claim("SELECT_FORWARD", x=X), claim("RESHAPE_FORWARD", x=X)),
+        delta=If(SELECTION, present("SELECT_FORWARD", x=DX), present("RESHAPE_FORWARD", x=DX)),
         backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
-                     If(SELECTS, claim("SELECT_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                     If(REPEATS, claim("SELECT_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
                         claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE)),
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
+
+    def stated(self, op, assumptions=None):
+        selection = (REPRESENTATIVE_SELECTION,) if op.attrs.get("slice") else ()
+        return super().stated(op, assumptions) + selection + ((NONCANCELLING_COPIES,) if repeats_entries(op) else ())
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

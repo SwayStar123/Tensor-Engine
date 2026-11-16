@@ -1198,10 +1198,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
-    # a selection: exact under the claims' conditional premise (kept entries alike; no index taken twice)
-    ('reshape', 'forward', 'select_forward', 0, 'x0'): 'exact',
-    ('reshape', 'delta', 'select_forward', 0, 'dx0'): 'exact',
-    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact',
+    ('reshape', 'forward', 'select_forward', 0, 'x0'): 'exact: given representative selection',
+    ('reshape', 'delta', 'select_forward', 0, 'dx0'): 'exact: given representative selection',
+    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact: given noncancelling repeated copies',
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',

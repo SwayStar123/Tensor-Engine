@@ -191,6 +191,44 @@ def test_feature_selection_first_step_is_rejected(operation):
         Reshape().first_step(op, [Stat(1.0)], (1.0, 0.0), None)
 
 
+_SELECTIONS = {"unbind": lambda m, x: x.unbind(-1)[0], "feature slice": lambda m, x: x[..., :1],
+               "split": lambda m, x: x.split(1, -1)[0], "positions": lambda m, x: x[:, [0, 2], :],
+               "repeated positions": lambda m, x: x[:, [0, 0, 2], :], "gather": lambda m, x: x[:, m.distinct],
+               "repeated gather": lambda m, x: x[:, m.repeated]}
+
+
+@pytest.mark.parametrize("operation", _SELECTIONS)
+def test_a_traced_selection_reads_the_scatter_its_index_map_decides(operation):
+    """Every traced selection reads `select_forward` under its stated premise; its backward reads the injective
+    scatter unless its index map may repeat an entry (a gather with a repeated index), which states that the copies'
+    gradients do not cancel."""
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.primitives.reshape import NONCANCELLING_COPIES, REPRESENTATIVE_SELECTION
+
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.register_buffer("distinct", torch.tensor([0, 2]))
+            self.register_buffer("repeated", torch.tensor([0, 0, 2]))
+
+        def forward(self, x):
+            return _SELECTIONS[operation](self, x)
+
+    traced = trace(Selection, lambda _: (torch.ones(2, 4, 3),), (8, 16), {"x": "BTF"})
+    op, = (op for op in traced.graph.ops if op.attrs.get("slice"))
+    x = op.inputs[0].size
+    with claims_used() as forward:
+        rules.forward(op, [x], None, None)
+    with claims_used() as backward:
+        rules.backward(op, [x], op.output.size, None, None, Assumptions())
+    repeats = operation.startswith("repeated")
+    assert [c.name for c in forward] == ["select_forward"]
+    assert [c.name for c in backward] == ["select_backward_scatter" if repeats else "reshape_backward_scatter"]
+    assert of(op).stated(op)[-1 - repeats:] == (REPRESENTATIVE_SELECTION,) + (NONCANCELLING_COPIES,) * repeats
+
+
 @pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
 def test_position_index_first_step_matches_the_executed_step(positions):
     """A traced position selection read out directly (repeated indices accumulate): the loss reads the selected

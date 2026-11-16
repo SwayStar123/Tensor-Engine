@@ -694,7 +694,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def reshape : RuleSet where
   forward := (.ite (.flag .selectsEntries) (.claim Claims.SELECT_FORWARD (.cons "x" (.input 0) .nil) false) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false))
   delta := (.ite (.flag .selectsEntries) (.claim Claims.SELECT_FORWARD (.cons "x" (.change 0) .nil) true) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true))
-  backward := .inputs [(.ite (.le (.var .outputSize) (.var .inputSize)) (.ite (.flag .selectsEntries) (.claim Claims.SELECT_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false)) (.fail "{name}: the scatter backward needs an injective selection, but the output outgrows the input"))]
+  backward := .inputs [(.ite (.le (.var .outputSize) (.var .inputSize)) (.ite (.flag .repeatsEntries) (.claim Claims.SELECT_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false)) (.fail "{name}: the scatter backward needs an injective selection, but the output outgrows the input"))]
   paramActivation := none
 
 /-- `residual` -/

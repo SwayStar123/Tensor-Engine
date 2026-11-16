@@ -140,7 +140,7 @@ theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (xin : E
   swap
   · simp [backward, hk, hin, hle, nth, need] at h
     cases h
-  cases hse : op.selectsEntries <;>
+  cases hse : op.repeatsEntries <;>
     simp [backward, hk, hin, hle, hse, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER,
       SELECT_BACKWARD_SCATTER] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>

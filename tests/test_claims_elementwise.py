@@ -550,6 +550,29 @@ def test_structural_claims_drive_the_rule(monkeypatch):
         G + selection.output.size - selection.inputs[0].size / 2]
 
 
+def test_reshape_refuses_an_order_that_is_not_a_permutation():
+    graph = Graph()
+    x = graph.input("x", graph.dim("a"))
+    graph.reshape(x, x.dims, "kept", order=(0,))
+    with pytest.raises(ValueError, match="order \\(0, 0\\) is not a permutation"):
+        graph.reshape(x, x.dims, "doubled", order=(0, 0))
+
+
+@pytest.mark.parametrize("selector, repeats", [
+    (None, True), (0, False), (slice(0, 2), False), ([0, 2], False), ([-1, -3], False), ([True, False, True], False),
+    ([0, 0, 2], True), ([2, -1], True), ([[0, 1]], True)])
+def test_a_selection_repeats_entries_unless_its_index_map_is_injective(selector, repeats):
+    """`reshape.repeats_entries`: an unrecorded map, a repeated index, or indices of mixed signs (which can name one
+    position twice) may repeat; a range, an integer, a mask and distinct indices of one sign cannot."""
+    from tensor_engine.primitives.reshape import repeats_entries
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"))
+    index = None if selector is None else (1, selector)
+    assert repeats_entries(graph.slice(x, x.dims, "selected", position_index=index).producer) is repeats
+    assert not repeats_entries(graph.slice(x, x.dims, "range", {0: (Fraction(0), Fraction(1, 2))}).producer)
+    assert not repeats_entries(graph.reshape(x, x.dims, "regroup").producer)
+
+
 def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
     graph = Graph()
     source = graph.input("source", graph.dim("source_width"))
