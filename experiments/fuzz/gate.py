@@ -139,8 +139,8 @@ def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradie
     _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
         **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d})
     data, rejected = _clean(graph, data)
-    checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
-                                                                 executed, step=step)}
+    checks = {(c.quantity, c.name): c for c in validate._checks(d, rules, axis, ratios, data, gradient_scale, executed,
+                                                                 step=step)}
     compared = {key for key, c in checks.items() if c.undetermined is None}
     values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
     skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)

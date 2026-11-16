@@ -38,7 +38,7 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .primitives.base import Moments, weight_std
+from .primitives.base import Moments, holds_keys, weight_std
 from .provenance import correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
@@ -126,6 +126,7 @@ class GraphModel(torch.nn.Module):
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
         shape.validate(graph)
+        self.keyed = {t for t in graph.tensors.values() if holds_keys(t)}
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
 
@@ -541,6 +542,10 @@ class GraphModel(torch.nn.Module):
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
+        if of(op).layout_preserving and op.output in self.keyed:
+            # an input stored (batch, positions, *dims), with no key axis: the same at every key
+            xs = [x.unsqueeze(2) if t not in self.keyed and x.dim() == 2 + len(t.dims) else x
+                  for t, x in zip(op.inputs, xs)]
         if op.param is not None and applies_ball(op):
             renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
         out = self.execute(op, xs, layer)

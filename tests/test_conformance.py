@@ -2248,3 +2248,20 @@ def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
     """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
         _check(0.0).seeds_needed(1e-300, 0.05)
+
+
+def test_a_parameter_no_loss_reaches_has_no_check():
+    """A dead branch's parameter has no derived rule and is not executed: the checks read the graph the derivation
+    steps, at the init gradient reading too (given the built graph, `_checks` re-evaluated a derivation holding it and
+    raised for its missing scales)."""
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W1")
+    g.linear(h, d, "W_dead")
+    g.loss(g.linear(h, out, "W_o"))
+    ratios = (1, 2, 4)
+    derivation, rules, data, executed = validate.measure(g, ADAM, "width", ratios, {"d": 16, "out": 8}, {}, seeds=3)
+    assert "parameter W_dead does not reach the loss" in derivation.issues
+    checks = validate._checks(derivation, rules, "width", ratios, data, "init", executed, step=1)
+    assert measured(checks) == expected_quantities(derivation.graph)
+    assert not any("W_dead" in c.name for c in checks)

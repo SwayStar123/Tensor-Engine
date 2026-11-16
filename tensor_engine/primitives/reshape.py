@@ -229,6 +229,13 @@ class Reshape(Gather, Primitive):
                           "the input")),))
     claims = rule_set.claims()
 
+    def key_axis(self, op, held):
+        # an integer position index on the query or key axis removes it (`run`)
+        if not held[0] or "position_index" not in op.attrs:
+            return held[0]
+        axis, index = op.attrs["position_index"]
+        return not (_is_integer(index) and axis % (3 + len(op.inputs[0].dims)) in (1, 2))
+
     def local_along(self, op, dim, index):
         x = op.inputs[0]
         if op.attrs.get("physical_identity") or "order" in op.attrs:
