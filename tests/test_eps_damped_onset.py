@@ -155,11 +155,13 @@ def test_damping_reads_the_damped_recurrence_where_an_eps_is_above_a_reading():
 
 
 def test_an_eps_below_the_trained_gradient_is_stated_exactly_where_sized_below_it():
-    """An eps sized below the trained gradient on some ray falls relative to it in training (its share n^(e_min -
-    e_trained)): stated on exactly those parameters (`EPS_BELOW_TRAINED_GRADIENT`), nowhere else."""
+    """Here the init-scale reading is the run's smallest (the softmax score's gradient below the trained one at W_q,
+    W_k): an eps sized there falls relative to the trained gradient in training (its share n^(e_min - e_trained)),
+    stated on exactly those parameters (`EPS_BELOW_TRAINED_GRADIENT`), nowhere else."""
     d = derive_for(attention_graph(scale_heads=False), ADAM)
-    lowered = {n for n, r in d.params.items() if r.eps_gradient is not None and not r.grad.le(r.eps_gradient)}
-    assert lowered and lowered != {n for n, r in d.params.items() if r.eps_gradient is not None}
+    at_init = solve._at_other_scale(d)
+    lowered = {n for n, r in d.params.items() if not r.grad.le(at_init.params[n].grad)}
+    assert lowered and lowered != set(d.params)
     assert {n for n, s in d.param_stated.items() if EPS_BELOW_TRAINED_GRADIENT in s} == lowered
 
 

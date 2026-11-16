@@ -2980,7 +2980,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     sizes = {}
     for name in names:
         r = d.params[name]
-        # the init scale's too: a state at no one time, not the recurrence's (an extra reading only lowers eps)
+        # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
         readings = [r.grad, other.params[name].grad if name in other.params else None]
         per_entry = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
         # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);

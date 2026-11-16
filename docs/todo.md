@@ -12,9 +12,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
   Task 133 opens:
-  - KDA's f_up (and the hourglass's): a standalone init-scale derivation reads n^-5/4, the init reading at the
-    trained derivation's scales (what ε sizing reads) n^-3/2, step 1's and the unaligned fixed point's: which is right
-    is open (findings 2026-11-15).
   - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
     gradients instead (derive, don't state).
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
@@ -58,6 +55,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     attainment step (P59, sent); `attainment step undetermined` stays on 125 lists. The Lean transformer / attention Adam
     claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
     it, uncovered (a limit with ε → 0 relative to the gradient for those groups).
+    Shampoo's executed ε/Q on KDA's matrices reads −0.47..+0.82 against tr(L)/rank(L), unexplained (findings 2026-11-16).
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
