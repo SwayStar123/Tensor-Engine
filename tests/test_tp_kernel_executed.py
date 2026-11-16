@@ -1,5 +1,6 @@
 """`tp.kernel`'s exact first-order gain a against the executed first step (`kappa.executed`: `GraphModel` +
-`EngineOptimizer`, float64) at finite width, for the cases of `test_tp_kernel`.
+`EngineOptimizer`, float64) at finite width, for the cases of `test_tp_kernel`, an attention head
+(`test_tp_kernel_attention`) and a split / merge meeting its source (`test_tp_kernel_maps`).
 
 The check is fit-free and has the finite-width term's rate from theory. At init the first-order gain of one draw
 fluctuates at O(1/sqrt n) around its limit with mean zero, so its seed average has bias c/n (the first correction to a
@@ -20,35 +21,46 @@ import numpy as np
 import pytest
 from scipy import stats
 
+from tensor_engine import SGD
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 
 from .test_tp_kappa import MLP_BASE, PROBE, _model
-from .test_tp_kernel import CASES
+from .test_tp_kernel import CASES as KERNEL_CASES
+from .test_tp_kernel_attention import BASE as HEAD_BASE, head
+from .test_tp_kernel_maps import _base, _split_merge_residual
 
 WIDTH = 256         # the smaller executed width; 4 WIDTH the larger
 SEEDS, BLOCK = 64, 4
 BLOCKS = SEEDS // BLOCK
 Z = float(stats.t.ppf(1 - kappa.TAIL, BLOCKS - 1))
 
+# name -> (build, optimizer, base shape, the groups the kernel derives (None: all))
+CASES = {**{name: (build, optimizer, MLP_BASE, None) for name, (build, optimizer) in KERNEL_CASES.items()},
+         "attention-sgd": (head, SGD, HEAD_BASE, {"embed", "W_v", "W_o", "ln_f", "unembed"}),
+         "split-tanh-merge-residual-sgd": (lambda: _split_merge_residual(False), SGD,
+                                           _base(_split_merge_residual(False)), None)}
 
-def _executed_blocks(build, optimizer, group: str, width: int) -> np.ndarray:
+
+def _executed_blocks(build, optimizer, group: str, width: int, base: dict = MLP_BASE) -> np.ndarray:
     """`kappa.executed`'s a per block of BLOCK consecutive seeds, at ``width`` for the growing dimensions."""
-    model = _model(build(), optimizer, MLP_BASE, width / MLP_BASE["hidden"])
+    model = _model(build(), optimizer, base, width / base["hidden"])
     return np.array([kappa.executed(model, optimizer, group, **PROBE, seeds=range(i, i + BLOCK)).a
                      for i in range(0, SEEDS, BLOCK)])
 
 
 @lru_cache(maxsize=None)
 def _case(name: str) -> tuple:
-    build, optimizer = CASES[name]
-    exact = first_order_gains(_model(build(), optimizer, MLP_BASE), optimizer, **PROBE, replicas=SEEDS)
+    build, optimizer, base, groups = CASES[name]
+    exact = first_order_gains(_model(build(), optimizer, base), optimizer, **PROBE, replicas=SEEDS)
+    assert {h for h, v in exact.items() if isinstance(v, ExactGain)} == (groups or set(exact)), exact
     out = {}
     for h, found in exact.items():
-        assert isinstance(found, ExactGain), (h, found)
+        if not isinstance(found, ExactGain):
+            continue
         blocks = np.array(found.per_replica).reshape(BLOCKS, BLOCK).mean(axis=1)
-        out[h] = (found, _executed_blocks(build, optimizer, h, WIDTH) - blocks,
-                  _executed_blocks(build, optimizer, h, 4 * WIDTH) - blocks)
+        out[h] = (found, _executed_blocks(build, optimizer, h, WIDTH, base) - blocks,
+                  _executed_blocks(build, optimizer, h, 4 * WIDTH, base) - blocks)
     return out
 
 
@@ -63,7 +75,8 @@ def _extrapolated(small: np.ndarray, large: np.ndarray) -> np.ndarray:
     return (4 * large - small) / 3
 
 
-CASE_PARAMS = [pytest.param(n, marks=pytest.mark.slow) if n == "normed-sgd" else n for n in CASES]
+CASE_PARAMS = [pytest.param(n, marks=pytest.mark.slow) if n in ("normed-sgd", "split-tanh-merge-residual-sgd") else n
+               for n in CASES]
 
 
 @pytest.mark.parametrize("name", CASE_PARAMS)

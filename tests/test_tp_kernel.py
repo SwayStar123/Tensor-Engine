@@ -168,8 +168,10 @@ def test_a_split_carries_independent_copies_of_the_law():
     distinct copies are independent (their pair moment the product of the means: sigmoid's are not zero)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "sigmoid", name="h"), d_out, "W_out"))
-    model = _model(g, SGD, MLP_BASE)
+    m, copy = g.dim("split", width=1), g.dim("copy")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "sigmoid", name="h")
+    g.loss(g.linear(g.reshape(g.reshape(h, (m, copy), "split"), (n,), "merge"), d_out, "W_out"))
+    model = _model(g, SGD, {**MLP_BASE, "split": 2, "copy": 8})
     limit = LimitModel(model.graph, model.derivation, model.rules, SGD, dict(model.shape.base), {},
                        dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS, virtual=1)
     tokens, _, _ = kappa.probe(model.graph, model.shape.base, 2, 2, PROBE["data"], torch.Generator().manual_seed(0))
@@ -178,15 +180,13 @@ def test_a_split_carries_independent_copies_of_the_law():
     kernel.forward({x.name: Law.constant(torch.nn.functional.one_hot(tokens, MLP_BASE["in"]).double().numpy(),
                                          limit.act_axes(x))})
     h = kernel.values[("h", 0)]
-    out = next(d for d in limit.graph.dims.values() if d.name == "out")
-    split = kernel.split(h, (*h.axes, out), MLP_BASE["out"])
+    split = kernel.split(h, limit.act_axes(limit.graph.tensors["split"]), 8)
     pair = kernel.expect(split, split).v.reshape(*split.sizes, *split.sizes)
     same = kernel.expect(h, h).v.reshape(*h.sizes, *h.sizes)
     mean = kernel.expect(h, h.ones(), diagonal=True).v.reshape(h.sizes)
-    for k in range(MLP_BASE["out"]):
+    for k in range(8):
         assert np.allclose(pair[..., k, :, :, k], same, rtol=0, atol=1e-12)
-        assert np.allclose(pair[..., k, :, :, (k + 1) % MLP_BASE["out"]], np.multiply.outer(mean, mean), rtol=0,
-                           atol=1e-12)
+        assert np.allclose(pair[..., k, :, :, (k + 1) % 8], np.multiply.outer(mean, mean), rtol=0, atol=1e-12)
 
 
 def _eps_norm(eps: float) -> Graph:
