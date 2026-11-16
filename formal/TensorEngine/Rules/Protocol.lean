@@ -88,6 +88,7 @@
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
+     idr (independent_draws: the output names of the uses whose weight is a draw independent of their input),
      vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
      (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
@@ -215,6 +216,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let acrossOverlaps ← if ao == "-" then pure [] else (ao.splitOn "|").mapM parseOverlap
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
+  let idr := str f "idr" "-"
+  let independentDraws := if idr == "-" then [] else idr.splitOn "|"
   let cc := str f "cc" "_"
   let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
   let bm := str f "bm" "-"
@@ -227,7 +230,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, acrossOverlaps, depthTied,
-           copyCommon,
+           independentDraws, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -284,7 +287,7 @@ def flagOf : String → Except String Flag
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "selectsEntries" => pure .selectsEntries
-  | "repeatsEntries" => pure .repeatsEntries
+  | "repeatsEntries" => pure .repeatsEntries | "independentDraw" => pure .independentDraw
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String

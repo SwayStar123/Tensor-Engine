@@ -8,6 +8,8 @@ namespace TensorEngine
 
 #print axioms linear_init_forward_identity_holds
 #print axioms linear_init_forward_scaling_holds
+#print axioms linear_independent_input_identity_holds
+#print axioms linear_independent_input_scaling_holds
 #print axioms linear_init_coherent_identity_holds
 #print axioms linear_init_coherent_scaling_holds
 #print axioms linear_zero_init_grown_identity_holds

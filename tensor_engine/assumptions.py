@@ -539,16 +539,16 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     "The exact init moment of W x requires the weight row to be independent of its input vector (or the joint "
     "second products to factorise). A noncoherent contraction proves neither this independence nor CLT-sized "
     "fluctuations: even functions of a reused weight can retain dependence. Decided at a use whose W is a random "
-    "draw x does not depend on (`measurable.independent_of_weight`).",
-    consequence=("linear_init_forward",),
+    "draw x does not depend on (`measurable.independent_of_weight`), where the rule reads `linear_init_forward`.",
+    consequence=("linear_independent_input",),
 )
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
     "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on "
-    "(`measurable.independent_of_weight`): there the reading is exact.",
-    consequence=("linear_init_forward",),
+    "(`measurable.independent_of_weight`): there the reading is exact (`linear_init_forward`).",
+    consequence=("linear_independent_input",),
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
@@ -1743,6 +1743,10 @@ class Assumptions:
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
+    independent_draws: output names of the uses whose weight is a random draw their input is independent of
+        (`measurable.independent_of_weight`): their init forward reads claims.LINEAR_INIT_FORWARD, whose hypotheses
+        hold there by construction; the other uses read LINEAR_INDEPENDENT_INPUT under the stated premises. A fact
+        of the graph, not a choice: None (default) is derived by `derive`; a tuple may leave uses out, never add one.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -1767,6 +1771,7 @@ class Assumptions:
     coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    independent_draws: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     sinkhorn_defect_decay: Mono = field(default=Mono(), metadata=UNNAMED)

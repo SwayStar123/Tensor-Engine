@@ -23,6 +23,7 @@ from tensor_engine.claims import (LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMI
                                   NETSOR_MASTER_THEOREM)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.linear import read_fans
+from tensor_engine.solve import resolve_assumptions
 from tests.patching import patch_claim
 from tests.quadrature import gauss_avg
 
@@ -112,14 +113,18 @@ class _Ctx:
 def test_claim_coefficients_drive_the_linear_forward_rule(monkeypatch):
     """The composed reading is the engine's: changing linear_init_forward's fan_in coefficient changes the
     rule's output for a hidden layer (the GP claim shares that object, so its Lean reading changes with it)."""
-    op = _hidden_linears(mlp(depth=2))[1]
+    graph = mlp(depth=2)
+    op = _hidden_linears(graph)[1]
     n = Mono.of(width=1)
     p = rules.ParamScales(-(n / 2), None)
-    assert rules.forward(op, [Mono()], p, _Ctx()) == [Mono()]
+    ctx = _Ctx()
+    ctx.assumptions = resolve_assumptions(graph, rules.Assumptions())   # a fresh draw: `linear_init_forward` is read
+    assert op.output.name in ctx.assumptions.independent_draws
+    assert rules.forward(op, [Mono()], p, ctx) == [Mono()]
     patch_claim(monkeypatch, rules, "LINEAR_INIT_FORWARD",
                              _with_terms(LINEAR_INIT_FORWARD, ((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)),
                                                                 ("factor", F(1))),)))
-    assert rules.forward(op, [Mono()], p, _Ctx()) == [n / 2]
+    assert rules.forward(op, [Mono()], p, ctx) == [n / 2]
 
 
 # ----- numerics: the executed ops, float64 on CPU ----------------------------------------------------------

@@ -169,8 +169,8 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
 
 
 @pytest.mark.parametrize("python_name,area,premise,bounds", [
-    ("LINEAR_INIT_FORWARD", "Linear", "random forward independence", Bounds.EXACT),
-    ("LINEAR_INIT_FORWARD", "Linear", "vanishing Z-dot", Bounds.EXACT),
+    ("LINEAR_INDEPENDENT_INPUT", "Linear", "random forward independence", Bounds.EXACT),
+    ("LINEAR_INDEPENDENT_INPUT", "Linear", "vanishing Z-dot", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward product law", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward moments", Bounds.EXACT),
     ("GAIN_FORWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),
@@ -205,8 +205,8 @@ def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
 
 def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_total(monkeypatch):
     from dataclasses import replace
-    from tensor_engine.claims import LINEAR_INIT_FORWARD
-    claim = replace(LINEAR_INIT_FORWARD, bounds=None)
+    from tensor_engine.claims import LINEAR_INDEPENDENT_INPUT
+    claim = replace(LINEAR_INDEPENDENT_INPUT, bounds=None)
     assert claim.bounds is None and not claim.one_sided
     for bridge in fm.ENGINE:
         assert fm._demoted(claim, bridge, NO_TOTAL) == fm.UNDECLARED

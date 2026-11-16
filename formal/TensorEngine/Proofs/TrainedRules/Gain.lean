@@ -37,7 +37,7 @@ theorem propagationGain_ge {fi fo pg : Exp} {s : Option Exp} (h : propagationGai
     unfold propagationGain at h
     have h' := congrFun h {}
     simp only [pure, StateT.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq, and_true] at h'
-    have e : (LINEAR_INIT_FORWARD.coef 0 "fan_in") = 1 / 2 := by rfl
+    have e : (LINEAR_INDEPENDENT_INPUT.coef 0 "fan_in") = 1 / 2 := by rfl
     simp only [e] at h'
     subst h'
     refine ⟨fun x => le_rfl, fun t ht => (by cases ht), fun _ => rfl⟩

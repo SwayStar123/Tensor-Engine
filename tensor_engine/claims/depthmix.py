@@ -169,10 +169,10 @@ ATTAINS_ENTRIES = {
        for role in ('gain+gain+mu+x0', 'gain+gain+grown+x0', 'emit prop_grown: gain+gain+grown+x0')},
     **{('depth_read', 'delta', claim, term, role): _RANDOM_QUERY
        for claim, term in (('equicorrelated_sum', 0), ('equicorrelated_sum', 1),
-                           ('linear_init_forward', 0), ('propagation_split', 0))
+                           ('linear_independent_input', 0), ('propagation_split', 0))
        for role in ('gain+gain+sigma+x0', 'emit prop: gain+gain+sigma+x0')},
     **{('depth_read', 'delta', claim, 0, role): _RANDOM_QUERY
-       for claim in ('linear_init_forward', 'propagation_split')
+       for claim in ('linear_independent_input', 'propagation_split')
        for role in ('gain+sigma+x1', 'emit prop: gain+sigma+x1')},
     # the weights' change, a factor of the query's update terms: read at its bound
     **{('depth_read', 'delta', 'depthmix_spread_weights', 0, role):

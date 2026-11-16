@@ -486,7 +486,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 def _grouped_entries() -> dict:
     """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
     from .positivity import ATTAINS, GROUPED_EMITTED
-    keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"), ("param_activation", "passthrough", 0, "factor+x0"),
+    keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"),
+            ("forward", "linear_independent_input", 0, "factor+sigma+x0"),
+            ("param_activation", "passthrough", 0, "factor+x0"),
             ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
             ("backward", "linear_backward_aligned", 0, "in0: factor+g+grown")]
     keys += [("backward", c, i, "in0: factor+g+gain+grown") for c, i in (
@@ -499,7 +501,7 @@ def _grouped_entries() -> dict:
     # a zero-init member's forward is its grown part alone
     keys += [("forward", c, i, "factor+gain+grown+x0") for c, i in updates + (("linear_zero_init_grown", 0),)]
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
-        keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
+        keys += [("delta", c, i, role) for c, i in (("linear_independent_input", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]
     emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                for role, terms in GROUPED_EMITTED.items() for c, i in terms}

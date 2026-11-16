@@ -262,6 +262,12 @@ def independent_of_weight(facts: Facts, op: Op) -> bool:
     return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
 
 
+def independent_draws(graph: Graph) -> tuple[str, ...]:
+    """The output names of the parameter uses `independent_of_weight` decides (`Assumptions.independent_draws`)."""
+    facts = analyse(graph)
+    return tuple(op.output.name for op in graph.ops if op.param is not None and independent_of_weight(facts, op))
+
+
 def symmetric_input(facts: Facts, op: Op) -> bool:
     """The op's input is symmetric entry by entry (`Facts.symmetric`)."""
     return facts.symmetric(op.inputs[0])

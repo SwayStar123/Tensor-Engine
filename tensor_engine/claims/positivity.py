@@ -1024,6 +1024,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
+    ('linear', 'forward', 'linear_independent_input', 0, 'factor+sigma+x0'): 'exact',
     # a lookup's fan-in of one (linear_lookup: a one-hot x = e_J through W, W + dW and a rank-one dW, exactly); a
     # one-hot graph input has no change and no gradient consumer, so the lookup covers no term reading one
     **{('linear', direction, 'linear_lookup', 0, role): 'exact' for direction, role in (
@@ -1075,10 +1076,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'delta', 'independent_update_action', 0, 'factor+gain+mu+x0'):
         ("upper_only: own update dW x (the step acting on the layer's input): "
          + _OWN),
-    ('linear', 'delta', 'linear_init_forward', 0, 'dx0+factor+gain+sigma'):
+    ('linear', 'delta', 'linear_independent_input', 0, 'dx0+factor+gain+sigma'):
         ('upper_only: W_random @ dx with dx independent of W (no part built through W^T) is exact only'
          ' under that independence, which training breaks (an assumption)'),
-    ('linear', 'delta', 'linear_init_forward', 0, 'emit local: dx0+factor+gain+sigma'):
+    ('linear', 'delta', 'linear_independent_input', 0, 'emit local: dx0+factor+gain+sigma'):
         ('upper_only: W_random @ dx with dx independent of W (no part built through W^T) is exact only'
          ' under that independence, which training breaks (an assumption)'),
     ('linear', 'delta', 'sign_update_coherence', 0, 'dx0+factor+gain+grown'):
@@ -1327,7 +1328,7 @@ _UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_upda
 LINEAR_EMITTED = {
     "emit shared: dx0+factor+gain+grown": _UPDATES + (("sign_update_coherence", 1),),
     "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0),),
-    "emit prop: dx0+factor+gain+sigma": (("linear_init_forward", 0), ("propagation_split", 0),
+    "emit prop: dx0+factor+gain+sigma": (("linear_independent_input", 0), ("propagation_split", 0),
                                          ("propagation_split", 1)),
 }
 GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),

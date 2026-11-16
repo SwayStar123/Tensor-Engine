@@ -208,8 +208,9 @@ def _ablations(derivation: Derivation):
     member_key = {"init_coherent": lambda tensor: tensor.name, "across_overlaps": lambda pair: pair[0]}
     for item in fields(assumptions):
         name = item.name
-        # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary
-        if name in ("desiderata", "held_selection", "route_margin_exponent"):
+        # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary;
+        # the independent draws are a fact of the graph, which only names a claim (equal exponents)
+        if name in ("desiderata", "held_selection", "route_margin_exponent", "independent_draws"):
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):

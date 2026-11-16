@@ -6,7 +6,7 @@
     (`sign_rank_one_action`);
 (b) the claims' exponent readings equal what the current rules compute (`rules.propagation_gain`, `update_gains`);
 (c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_SPLIT``
-    and ``rules.LINEAR_INIT_FORWARD``);
+    and ``rules.LINEAR_INDEPENDENT_INPUT``);
 (d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
     exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
 """
@@ -18,7 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono, Propagation, rules, torch_ops
-from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_FORWARD,
+from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM, LINEAR_INDEPENDENT_INPUT,
                                   PROPAGATION_SPLIT, PROPAGATION_ZDOT, SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER,
                                   SIGN_RANK_ONE_ACTION, SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
@@ -173,10 +173,10 @@ def test_transpose_reuse_claim_matches_propagation_gain(fi, fo):
     claimed = mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE))
     # the whole change built (share 0): the attained reading of `transpose_reuse_action`, the operator-norm bound
     assert rules.propagation_gain(fi, fo, ONE) == claimed
-    # nothing built: the CLT term alone, = the init lemma's fan_in coefficient
+    # nothing built: the CLT term alone, = the init lemma's fan_in coefficient (the change read as independent of W)
     (clt,) = TRANSPOSE_REUSE_ACTION.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE)[1:]
     assert rules.propagation_gain(fi, fo, None) == clt
-    assert clt == fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
+    assert clt == fi * LINEAR_INDEPENDENT_INPUT.coef(0, "fan_in")
     # with the full reading (sigma, dx, factor)
     sigma, dx, k = Mono.of(width=F(-1, 2)), Mono.of(depth=F(-1, 3)), Mono.of(width=-1)
     full = mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k))
@@ -197,7 +197,7 @@ def test_split_is_max_of_clt_gain_on_the_change_and_coherent_gain_on_the_built_p
     assert PROPAGATION_SPLIT.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k, share=share) == [
         sigma + fi - fo / 2 + dx + k + share, sigma + fi / 2 + dx + k]
     # a built part no larger than the change can only lower the gain, to the CLT term at the least
-    assert (fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")).le(rules.propagation_gain(fi, fo, share))
+    assert (fi * LINEAR_INDEPENDENT_INPUT.coef(0, "fan_in")).le(rules.propagation_gain(fi, fo, share))
     assert rules.propagation_gain(fi, fo, share).le(rules.propagation_gain(fi, fo, ONE))
 
 
@@ -299,11 +299,11 @@ def test_propagation_gain_reads_the_split_and_not_its_fixed_ratio_special_case()
             assert mono_max([coherent, fi / 2]) == fi / 2 == rules.propagation_gain(fi, fi, share)
 
 
-def test_independent_propagation_uses_init_claim(monkeypatch):
+def test_independent_propagation_uses_the_stated_independence_claim(monkeypatch):
     n = Mono.of(width=2)
-    changed = _with_terms(LINEAR_INIT_FORWARD, ((("sigma", F(1)), ("fan_in", F(1, 3)), ("x", F(1)),
-                                                 ("factor", F(1))),))
-    patch_claim(monkeypatch, rules, "LINEAR_INIT_FORWARD", changed)
+    changed = _with_terms(LINEAR_INDEPENDENT_INPUT, ((("sigma", F(1)), ("fan_in", F(1, 3)), ("x", F(1)),
+                                                      ("factor", F(1))),))
+    patch_claim(monkeypatch, rules, "LINEAR_INDEPENDENT_INPUT", changed)
     assert rules.propagation_gain(n, n, None) == n / 3
 
 

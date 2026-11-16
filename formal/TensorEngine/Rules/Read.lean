@@ -62,6 +62,9 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option RankSetting) := do
 /-- `op.output.name in (a.init_coherent or ())`. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
 
+/-- `op.output.name in (a.independent_draws or ())`: the use's weight is a draw independent of its input. -/
+def independentDraw (op : OpInfo) (a : Assumptions) : Bool := a.independentDraws.contains op.outputName
+
 /-- `rules.average_coherence`: aligned where the op's average is read coherent (`Assumptions.coherent_averages`), else
     `otherwise`. -/
 def averageCoherence (op : OpInfo) (a : Assumptions) (otherwise : String) : String :=

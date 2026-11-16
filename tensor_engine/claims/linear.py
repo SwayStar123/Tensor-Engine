@@ -12,11 +12,29 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathl
                                  "TensorEngine.Ops")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
+# W x on an input independent of W (`linear_init_forward`, `linear_independent_input`)
+_INDEPENDENT_IDENTITY = PROBABILITY + """
+  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
+  (∀ j, MemLp (W i j) 2) →
+  (∀ j, MemLp (x j) 2) →
+  (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
+  (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+  IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) →
+  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
+    = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
+"""
+_INDEPENDENT_SCALING = """
+∀ (N f σ ξ κ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
+    = (N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
+"""
+
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
     bounds=Bounds.EXACT,
-    used_by=("rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot "
-             "stated; selecting the noncoherent branch does not discharge either premise"),
+    used_by=("rules.forward (linear, random init) where the weight is a random draw its input is independent of "
+             "(`Flag(\"independent_draw\")`, `measurable.independent_of_weight`): every hypothesis holds by "
+             "construction there; elsewhere `linear_independent_input` under the stated premises"),
     statement=("A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the "
                "fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise "
                "uncorrelated with mean zero, or more generally orthogonal, E[W_ij W_ij'] = 0 for j != j', with "
@@ -29,21 +47,24 @@ LINEAR_INIT_FORWARD = Claim(
                "n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is "
                "sigma + f/2 + x + factor."),
     terms=((("sigma", F(1)), ("fan_in", F(1, 2)), ("x", F(1)), ("factor", F(1))),),
-    lean_identity=PROBABILITY + """
-  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
-  (∀ j, MemLp (W i j) 2) →
-  (∀ j, MemLp (x j) 2) →
-  (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
-  (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-  IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) →
-  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
-    = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
-""",
-    lean_scaling="""
-∀ (N f σ ξ κ : ℝ), 0 < N →
-  (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
-    = (N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
-""",
+    lean_identity=_INDEPENDENT_IDENTITY,
+    lean_scaling=_INDEPENDENT_SCALING,
+)
+
+LINEAR_INDEPENDENT_INPUT = Claim(
+    name="linear_independent_input",
+    bounds=Bounds.EXACT,
+    used_by=("rules.forward (linear, random init) where the input is not decided independent of the weight (a shared "
+             "or tied weight, an undrawn init, or an unknown dependence: `Flag(\"independent_draw\")` false), and "
+             "`rules.propagation_gain` (the CLT action of the init weight on a change with no part built through W^T): "
+             "the input read as independent of W, which the stated premises carry (training breaks it for a change)"),
+    statement=("`linear_init_forward`'s identity, read where its hypothesis that the row vector (W_ij)_j is independent "
+               "of the input vector is an assumption, not a fact of the construction: E[y_i^2] = k^2 s^2 sum_j "
+               "E[x_j^2] for orthogonal L^2 entries of second moment s^2 and an L^2 input independent of the row. "
+               "Exponent sigma + f/2 + x + factor."),
+    terms=LINEAR_INIT_FORWARD.terms,
+    lean_identity=_INDEPENDENT_IDENTITY,
+    lean_scaling=_INDEPENDENT_SCALING,
 )
 
 
@@ -57,9 +78,9 @@ LINEAR_INIT_COHERENT = Claim(
     used_by=("rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' "
              "own row, e.g. a tied unembedding acting on a stream holding its token's embedding; "
              "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own "
-             "component's scale `solve._own_scales` derives, beside the remainder's CLT sum (`linear_init_forward`, "
-             "`solve._forward`); where no own rule derives it, at the input's full scale, an overestimate "
-             "`solve.evaluate` reports"),
+             "component's scale `solve._own_scales` derives, beside the remainder's CLT sum "
+             "(`linear_independent_input`, `solve._forward`); where no own rule derives it, at the input's full "
+             "scale, an overestimate `solve.evaluate` reports"),
     statement=("A random linear map at init whose input contains the weights' own row, as executed (`Ops.linear`: "
                "y_i = (sum_j W_ij x_j) * k with the fused factor k). Model: x_j = c W_ij + z_j, the row's own "
                "component with a deterministic coefficient c plus a remainder z. Hypotheses (exactly what the proof "
@@ -69,13 +90,13 @@ LINEAR_INIT_COHERENT = Claim(
                "vector (z_j)_j. Then exactly: E[y_i] = k c n s^2 (the coherent mean, a law-of-large-numbers sum: "
                "E[W_ij x_j] = c s^2 for every j) and E[y_i^2] = k^2 (c^2 (n m4 + n (n - 1) s^4) + s^2 sum_j E[z_j^2]): "
                "the squared mean k^2 c^2 n^2 s^4, the fluctuation of sum_j W_ij^2 (k^2 c^2 n (m4 - s^4)), and the "
-               "CLT noise of the remainder (k^2 s^2 sum_j E[z_j^2], `linear_init_forward`). Exponent reading: with "
-               "n = N^f, s = N^sigma, k = N^factor and the own component of RMS c s = N^x (its scale along the "
+               "CLT noise of the remainder (k^2 s^2 sum_j E[z_j^2], `linear_independent_input`). Exponent reading: "
+               "with n = N^f, s = N^sigma, k = N^factor and the own component of RMS c s = N^x (its scale along the "
                "graph, `solve._own_scales`; the input's full scale, an upper bound, where no own rule derives it), "
                "the mean is N^(sigma + f + x + factor). It dominates the sum-of-squares fluctuation "
                "sigma + f/2 + x + factor (m4 = O(s^4), e.g. 3 s^4 for Gaussian weights) since f >= 0, so the rule "
-               "keeps the one term; the remainder's CLT term (`linear_init_forward` at the input's scale) is read "
-               "beside it (`solve._forward`). The decomposition is exact for a tied head reading its own embedding "
+               "keeps the one term; the remainder's CLT term (`linear_independent_input` at the input's scale) is "
+               "read beside it (`solve._forward`). The decomposition is exact for a tied head reading its own embedding "
                "(c = 1, z = the other parts of the stream); with a norm in between, c is the norm's 1/RMS, "
                "deterministic only in the wide limit, and the branches added to the stream are independent of the row only in the "
                "wide limit (Tensor Programs: a fresh Gaussian matrix's output): approximations."),
@@ -351,8 +372,8 @@ LINEAR_ZERO_INIT_GROWN = Claim(
 """,
 )
 
-CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS,
-          LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED)
+CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INDEPENDENT_INPUT, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP,
+          LINEAR_LOOKUP_ROWS, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED)
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)

@@ -10,8 +10,9 @@ import pytest
 
 from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
-                                  LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
-                                   LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
+                                  LINEAR_BACKWARD_RANDOM, LINEAR_INDEPENDENT_INPUT, LINEAR_INIT_COHERENT,
+                                  LINEAR_INIT_FORWARD, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN,
+                                  SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
@@ -226,10 +227,10 @@ def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
     from itertools import product
     from math import prod
 
-    from tensor_engine import claim_readers, provenance
+    from tensor_engine import claim_readers, measurable, provenance
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.primitives import of
+    from tensor_engine.solve import resolve_assumptions
     from tools import formalization_map as fm
 
     graph = Graph()
@@ -244,9 +245,13 @@ def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
         assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
     reading = next(c for c in provenance.init_coherence(graph) if c.op == y.name)
     assert not reading.coherent
+    resolved = resolve_assumptions(graph, rules.Assumptions())
+    assert w.name in resolved.independent_draws and y.name not in resolved.independent_draws
+    ctx = _CoherentCtx(())
+    ctx.assumptions = resolved
     with claims_used() as used:
-        rules.forward(y.producer, [X], rules.ParamScales(ONE, None), _CoherentCtx(()))
-    assert LINEAR_INIT_FORWARD in used and LINEAR_INIT_COHERENT not in used
+        rules.forward(y.producer, [X], rules.ParamScales(ONE, None), ctx)
+    assert LINEAR_INDEPENDENT_INPUT in used and LINEAR_INIT_FORWARD not in used and LINEAR_INIT_COHERENT not in used
 
     # Independent Gaussian coordinates: expand the polynomials and integrate each monomial exactly.
     def moment(indices):
@@ -258,10 +263,11 @@ def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
     assert output_ms == n * (n + 2) * (n + 4)
     independent_ms = n * input_ms
     assert output_ms == (n + 4) * independent_ms
-    assert {RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT} <= set(of(y.producer).stated(y.producer))
-    assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= set(fm.conditions(LINEAR_INIT_FORWARD))
-    assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear",
-                             claim_readers.readers()[LINEAR_INIT_FORWARD.name], total=frozenset()) == fm.CONDITIONAL
+    facts = measurable.analyse(graph)
+    assert {RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT} <= set(measurable.stated(y.producer, facts))
+    assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= set(fm.conditions(LINEAR_INDEPENDENT_INPUT))
+    assert fm.claim_category(LINEAR_INDEPENDENT_INPUT, "Linear", claim_readers.readers()[LINEAR_INDEPENDENT_INPUT.name],
+                             total=frozenset()) == fm.CONDITIONAL
 
 
 # needs rule integration
@@ -290,6 +296,40 @@ def test_tied_head_is_derived_coherent():
     assert untied.assumptions.init_coherent == ()
     assert untied.forward["unembed"] == Mono.of(width=F(-1, 2))
 
+
+
+@pytest.mark.parametrize("tied_depth", [False, True])
+def test_init_forward_claim_follows_the_decided_premises(tied_depth):
+    """A use whose weight is a fresh draw its input is independent of reads `linear_init_forward` (its premises
+    decided); a depth-tied block reads its weights again downstream of their own outputs: `linear_independent_input`,
+    the premises stated. Same exponent either way."""
+    from tensor_engine import derive, measurable
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.model_zoo.models import deep_transformer
+    from tensor_engine.solve import resolve_assumptions
+    graph = deep_transformer(tied_depth=tied_depth)
+    a = derive(graph).assumptions
+    facts = measurable.analyse(graph)
+    premises, seen = {RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT}, set()
+    for op in graph.ops:
+        if op.kind != "linear" or rules.init_coherent(op, a):
+            continue
+        ctx = _CoherentCtx(())
+        ctx.assumptions = a
+        with claims_used() as used:
+            (out,) = rules.forward(op, [X], rules.ParamScales(SIGMA, None), ctx)
+        decided = op.output.name in a.independent_draws
+        assert (LINEAR_INIT_FORWARD in used, LINEAR_INDEPENDENT_INPUT in used) == (decided, not decided)
+        assert out == LINEAR_INIT_FORWARD.exponent(sigma=SIGMA, fan_in=read_fans(op)[0], x=X, factor=K)[0]
+        assert premises & set(measurable.stated(op, facts, a)) == (set() if decided else premises)
+        seen.add(decided)
+    assert seen == ({True, False} if tied_depth else {True})
+    undecided = sorted({op.output.name for op in graph.ops if op.param is not None} - set(a.independent_draws))
+    if undecided:       # the decision is the graph's: a supplied tuple may drop a use, never add one
+        with pytest.raises(DerivationError, match="independent_draws"):
+            resolve_assumptions(graph, rules.Assumptions(independent_draws=tuple(undecided[:1])))
 
 
 def test_evaluate_resolves_init_coherence_like_derive():

@@ -15,7 +15,8 @@ Per-op constant readings (each the limit coefficient c of a mean square c N^e, e
 of a coordinate where it is known, and the claims and assumptions it rests on):
 
 * one-hot input over d entries: ms = 1/d, E|x| = 1/d (exact);
-* linear, random init (not a coherent output, `Assumptions.init_coherent`: no reading there): ms(Wx) = s^2 N^(2 sigma) fan_in ms(x) (`linear_init_forward`), with the executed init std s =
+* linear, random init (not a coherent output, `Assumptions.init_coherent`: no reading there): ms(Wx) = s^2 N^(2 sigma) fan_in ms(x) (`linear_init_forward`;
+  `linear_independent_input` where the input is not decided independent of W), with the executed init std s =
   std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `torch_ops.weight_std`); coordinates
   Gaussian (exact for a fixed input, in the width limit otherwise: assumption `gp_limit`), E|y| = sqrt(2 ms / pi);
 * zero-init bias: the identity at init; relu of a Gaussian: ms / 2, E|y| = sqrt(ms / pi) (`act_relu_forward`);
@@ -953,6 +954,12 @@ def _unsupported_norm(op: Op) -> str | None:
     return None if op.attrs["over"].axes is None else f"a norm over executed axes {op.attrs['over']}"
 
 
+def _independent_reading(op: Op, cfg: Config) -> str:
+    """The claim the linear forward rule reads at ``op`` (`Assumptions.independent_draws`)."""
+    decided = op.output.name in (cfg.d.assumptions.independent_draws or ())
+    return "linear_init_forward" if decided else "linear_independent_input"
+
+
 def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
     from ..rules import init_coherent
     stream_hi = stream_hi or {}
@@ -973,7 +980,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         exact_law = x.law in ("one_hot", "deterministic")
         cites, assumptions = _merge(x)
         return _reading(gain * x.ms, None if x.ms_hi is None else gain * x.ms_hi, "gaussian",
-                        cites + ("linear_init_forward",),
+                        cites + (_independent_reading(op, cfg),),
                         assumptions + (() if exact_law else ("gp_limit",)), exact=x.exact)
     if k == "bias":
         if cfg.d.params[p].sigma is not None:

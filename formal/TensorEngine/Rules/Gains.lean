@@ -4,6 +4,7 @@ import TensorEngine.Rules.Claims.AlignedUpdateAction
 import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction
 import TensorEngine.Rules.Claims.IndependentUpdateAction
+import TensorEngine.Rules.Claims.LinearIndependentInput
 import TensorEngine.Rules.Claims.LinearInitForward
 import TensorEngine.Rules.Claims.PropagationSplit
 import TensorEngine.Rules.Claims.SignUpdateCoherence
@@ -14,6 +15,15 @@ import TensorEngine.Rules.Parse
 namespace TensorEngine.Rules
 
 open Claims
+
+/-- claims.LINEAR_INDEPENDENT_INPUT reads as claims.LINEAR_INIT_FORWARD (the same terms): the linear forward rule's
+    `independent_draw` arms agree, so a proof about one reads the other. -/
+@[simp high] theorem linearIndependentInput_exponent (σ f x k : Exp) :
+    LINEAR_INDEPENDENT_INPUT.exponent [("sigma", σ), ("fan_in", f), ("x", x), ("factor", k)]
+      = LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", f), ("x", x), ("factor", k)] := by
+  first
+  | simp [Claim.exponent, Claim.termValue, LINEAR_INDEPENDENT_INPUT, LINEAR_INIT_FORWARD]
+  | rfl
 
 /-- `exponents.mono_max` of a nonempty list (Python's `mono_max` of an empty one is `None`). -/
 def maxOf (terms : List Exp) : RuleM Exp := need (Exp.maxList terms) "a term (max of an empty list)"
@@ -64,11 +74,11 @@ def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank 
   sumGains fi how positions
 
 /-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input, relative to the change:
-    max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or the CLT gain alone (claims.LINEAR_INIT_FORWARD)
-    when no part of the change is built through W^T (`none`). -/
+    max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or the CLT gain alone
+    (claims.LINEAR_INDEPENDENT_INPUT) when no part of the change is built through W^T (`none`). -/
 def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
   match share with
-  | none => return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
+  | none => return fi.smul (LINEAR_INDEPENDENT_INPUT.coef 0 "fan_in")
   | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                                    ("factor", Exp.one), ("share", t)])
 
@@ -92,7 +102,7 @@ def propagationGainPart (fi fo : Exp) (share : Option Exp) (part : String) : Rul
   match share with
   | none =>
     if part == "built" then throw "no part of the change is built through W^T (share None)"
-    return [fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")]
+    return [fi.smul (LINEAR_INDEPENDENT_INPUT.coef 0 "fan_in")]
   | some t =>
     let terms ← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                            ("factor", Exp.one), ("share", t)]

@@ -51,6 +51,13 @@ theorem linear_init_forward_identity_holds : linear_init_forward_identity := by
   intro Ω _ _ m n k s W x i hW hx horth hvar hind
   exact linear_init_forward_pairwise m n k s W x i hW hx horth hvar (indepFun_pair_products (W i) x hind)
 
+/-- `linear_init_forward`'s identity, read where the input's independence is a stated premise. -/
+theorem linear_independent_input_identity_holds : linear_independent_input_identity :=
+  linear_init_forward_identity_holds
+
+theorem linear_independent_input_scaling_holds : linear_independent_input_scaling :=
+  linear_init_forward_scaling_holds
+
 /-- The round-1 statement (fixed input, independent mean-zero entries) as a corollary. -/
 theorem linear_init_forward_independent {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → ℝ) (i : Fin m)

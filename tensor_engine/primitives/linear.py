@@ -83,7 +83,9 @@ FORWARD = If(Absent(SIGMA),
              claim("LINEAR_ZERO_INIT_GROWN", grown=GROWN, gain=GAINS, x=X, factor=K),
              # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
              If(Flag("init_coherent"), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
-                claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
+                # the CLT sum: exact for a fresh draw its input is independent of, else under the stated premises
+                If(Flag("independent_draw"), claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
+                   claim("LINEAR_INDEPENDENT_INPUT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K))))
 
 SHARE = Var("share")
 # the change channels' parts (`rules.Channel`): an update's coherent action and its own fluctuation (a sign update's,

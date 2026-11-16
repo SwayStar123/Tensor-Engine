@@ -36,7 +36,7 @@ from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATO
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
-                     LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
+                     LINEAR_INDEPENDENT_INPUT, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
@@ -77,7 +77,7 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     of its own for it.
 
     A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight (CLT,
-    nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises
+    nothing built through any W^T, `Propagation(default=None)`: LINEAR_INDEPENDENT_INPUT's hypothesis) and the noises
     of different blocks are independent (depth sums are random sums, `depth_coherence`). A per-coordinate mask
     (``NOISE``) is also independent of every grown part and every other activation, so every update structure and
     activation contraction is read as independent: even a sum aligned with the signal adds the noise incoherently
@@ -375,7 +375,7 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
     if share is None:
         if part == "built":
             raise ValueError("no part of the change is built through W^T (share None)")
-        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
+        return fi * LINEAR_INDEPENDENT_INPUT.coef(0, "fan_in")    # the change read as independent of W (an assumption)
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
 
@@ -592,7 +592,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
-                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT")
+                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INDEPENDENT_INPUT", "PROPAGATION_SPLIT")
 
 
 def bind_claims(names) -> None:

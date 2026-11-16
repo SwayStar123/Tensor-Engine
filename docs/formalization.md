@@ -79,7 +79,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 ## L2 — sums (behind every rule)
 - [x] Sum of mean + independent noise: E[(Σ(m+ξ_j))²] = K²m² + Ks² (`sum_gains`, `init_gain`)
 - [x] Weaken independence to pairwise uncorrelated (round 2): `sum_of_mean_plus_noise`, `linear_init_forward` (random x;
-  W's row uncorrelated, independent of x), `linear_backward_random`, `attend_mean_plus_noise`, `contract_init_forward`,
+  W's row uncorrelated, independent of x; read where `measurable.independent_of_weight` decides that, else
+  `linear_independent_input` under the stated premises), `linear_backward_random`, `attend_mean_plus_noise`, `contract_init_forward`,
   contract / attend backward; elementwise `add_forward`, `lerp_forward` (only ∫XY = 0), `broadcast_backward_sum`,
   `gain_param_gradient`, `residual_forward` (pairwise orthogonal, per-term second moments; equal-moment and round-1
   independent forms kept as corollaries `*_independent` / `*_of_indep` / `*_equal_moments`). `mul_forward` keeps

@@ -595,7 +595,8 @@ theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest 
 
 /-- A linear op at init (random part, no weight reuse) is read by its generated rule
     from the hypotheses of the hand-written per-op theorem (`forward_linear_init_sound`): claims.LINEAR_INIT_FORWARD on
-    the real quantities, its weight's and multiplier's scales, the fan-in an exact size. -/
+    the real quantities, its weight's and multiplier's scales, the fan-in an exact size. Both `independentDraw` arms
+    (LINEAR_INIT_FORWARD, LINEAR_INDEPENDENT_INPUT) read the same terms. -/
 theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
     (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (qx qy s2 kk n : ℝ → ℝ) (hx : Upper A r qx x) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
@@ -608,37 +609,50 @@ theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
   have e2 : Q "fan_in" = fun N => n N ^ 2 := by simp [Q]
   have e3 : Q "x" = qx := by simp [Q]
   have e4 : Q "factor" = kk := by simp [Q]
-  refine Reads.iteFalse ?_ (Reads.iteFalse ?_ (Reads.claim Q ?_ ?_ (fun h => by simp at h) (fun h => by simp at h) 1 ?_))
+  have hclaim : ∀ c : Claim, c.terms = LINEAR_INIT_FORWARD.terms →
+      Reads A r { op, xs := x :: rest, p := some ⟨some σ, μ, g⟩, ctx }
+        (.claim c (.cons "sigma" (.var .sigma) (.cons "fan_in" Gen.linearFanIn (.cons "x" (.input 0)
+          (.cons "factor" (.var .factor) .nil)))) false) qy := by
+    intro c hc
+    refine Reads.claim Q ?_ ?_ (fun h => by simp at h) (fun h => by simp at h) 1 ?_
+    · intro nm N hN
+      simp only [Q]
+      split_ifs
+      · exact h0.1 N hN
+      · exact sq_nonneg _
+      · exact h0.2.1 N hN
+      · exact h0.2.2 N hN
+    · intro s vals s' h nv hnv
+      simp [evalArgs, eval, Env.var, need, nth, hf] at h
+      obtain ⟨rfl, -⟩ := h
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hnv
+      rcases hnv with rfl | rfl | rfl | rfl <;>
+      · refine Or.inr ⟨_, rfl, fun t ht p hp hpn => ?_⟩
+        simp only [hc, LINEAR_INIT_FORWARD, List.mem_singleton] at ht
+        subst ht
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+        rcases hp with rfl | rfl | rfl | rfl <;> simp [e1, e2, e3, e4] at hpn ⊢
+        all_goals first | exact hs2 | exact upper_count hn | exact hx | exact hkk
+    · intro N hN
+      have hn0 : 0 ≤ n N := count_nonneg hn N hN
+      simp [claimSum, termProd, hc, LINEAR_INIT_FORWARD, Q, hid N hN]
+      rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
+      norm_num
+      linarith
+  refine Reads.iteFalse ?_ (Reads.iteFalse ?_ ?_)
   · intro s v s' h
     simp [holds, eval, Env.var, need] at h
     exact (Prod.mk.inj (ok_pure_inj h)).1.symm
   · intro s v s' h
     simp [holds, Env.flag, hcoh] at h
     exact (Prod.mk.inj (ok_pure_inj h)).1.symm
-  · intro nm N hN
-    simp only [Q]
-    split_ifs
-    · exact h0.1 N hN
-    · exact sq_nonneg _
-    · exact h0.2.1 N hN
-    · exact h0.2.2 N hN
-  · intro s vals s' h nv hnv
-    simp [evalArgs, eval, Env.var, need, nth, hf] at h
-    obtain ⟨rfl, -⟩ := h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hnv
-    rcases hnv with rfl | rfl | rfl | rfl <;>
-    · refine Or.inr ⟨_, rfl, fun t ht p hp hpn => ?_⟩
-      simp only [LINEAR_INIT_FORWARD, List.mem_singleton] at ht
-      subst ht
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-      rcases hp with rfl | rfl | rfl | rfl <;> simp [e1, e2, e3, e4] at hpn ⊢
-      all_goals first | exact hs2 | exact upper_count hn | exact hx | exact hkk
-  · intro N hN
-    have hn0 : 0 ≤ n N := count_nonneg hn N hN
-    simp [claimSum, termProd, LINEAR_INIT_FORWARD, Q, hid N hN]
-    rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
-    norm_num
-    linarith
+  cases hd : independentDraw op ctx.assumptions
+  · refine Reads.iteFalse (fun s v s' h => ?_) (hclaim LINEAR_INDEPENDENT_INPUT rfl)
+    simp [holds, Env.flag, hd] at h
+    exact (Prod.mk.inj (ok_pure_inj h)).1.symm
+  · refine Reads.iteTrue (fun s v s' h => ?_) (hclaim LINEAR_INIT_FORWARD rfl)
+    simp [holds, Env.flag, hd] at h
+    exact (Prod.mk.inj (ok_pure_inj h)).1.symm
 
 /-- **`GenFwdHyp` for every activation, given its claim's reading.** An act op without a pretrained grown part is
     read by its generated rule from `act_forward_reads`' hypotheses (`hid`), which concern the real quantities only. -/

@@ -4226,7 +4226,8 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
     ``copy_common`` None -> the sums over copies whose gradients have a common part
-    (`provenance.copy_common`)."""
+    (`provenance.copy_common`); ``independent_draws`` None -> the uses whose weight is a random draw independent of
+    their input (`measurable.independent_draws`; a given tuple naming another use refuses)."""
 
     from . import roles
     decay = assumptions.sinkhorn_defect_decay
@@ -4240,6 +4241,12 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
+    decided = measurable.independent_draws(graph)
+    if assumptions.independent_draws is None:
+        assumptions = replace(assumptions, independent_draws=decided)
+    elif undecided := sorted(set(assumptions.independent_draws) - set(decided)):
+        raise DerivationError(f"independent_draws names uses whose weight the graph does not decide independent of "
+                              f"their input (`measurable.independent_of_weight`): {undecided}")
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)

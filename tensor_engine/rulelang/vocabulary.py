@@ -212,6 +212,8 @@ FLAGS: dict[str, Callable] = {
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model
     "factor_unknown": lambda env: not is_mono(env.factor()),
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
+    # the use's weight is a random draw its input is independent of (`Assumptions.independent_draws`)
+    "independent_draw": lambda env: env.op.output.name in (env.a.independent_draws or ()),
     "coherent_average": lambda env: rules.average_coherence(env.op, env.a, Coherence.INDEPENDENT) == Coherence.ALIGNED,
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
