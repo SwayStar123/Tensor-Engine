@@ -20,7 +20,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Solver.FixedPoint",)
 
 LP_CERTIFICATE = Claim(
     name="lp_certificate",
-    used_by=("not yet consumed by the engine; solve._solve_axis (each lexicographic step of each axis / ray solve), certified per derivation by "
+    used_by=("not yet consumed by the engine; would be read by solve._solve_axis (each lexicographic step of each axis / ray solve), certified per derivation by "
              "claims.solver_certificates"),
     statement=("Weak LP duality, as an executable check (`Solver.check`, exact `Rat` arithmetic): if a point x* "
                "satisfies every row form_r . x <= b_r, and for each step k (target t_k, fixed set = the pins and "
@@ -42,7 +42,7 @@ LP_CERTIFICATE = Claim(
 
 ENVELOPE_CERTIFICATE = Claim(
     name="envelope_certificate",
-    used_by="not yet consumed by the engine; solve._couplings / solve._envelope (sampled rules that are a min or max of power laws where axes couple)",
+    used_by="not yet consumed by the engine; would be read by solve._couplings / solve._envelope (sampled rules that are a min or max of power laws where axes couple)",
     statement=("An envelope rule (`Solver.EnvelopeRule`: min or max of `pieces`, exponents per axis) reproduces "
                "certified solves: if every uniqueness certificate passes `Solver.uniqueOk` (so each solve's point is "
                "lexicographically maximal over its feasible set S, the rows and the desiderata, `uniqueness_certificate`) "
@@ -64,7 +64,7 @@ ENVELOPE_CERTIFICATE = Claim(
 
 UNIQUENESS_CERTIFICATE = Claim(
     name="uniqueness_certificate",
-    used_by=("not yet consumed by the engine; uniqueness.analyse (determined objectives, gauges, trade-offs and face bounds of each lexicographic "
+    used_by=("not yet consumed by the engine; would be read by uniqueness.analyse (determined objectives, gauges, trade-offs and face bounds of each lexicographic "
              "solve), certified per derivation by claims.solver_certificates"),
     statement=("What `Solver.uniqueOk` (exact `Rat` arithmetic) certifies about one lexicographic solve u.lp, whose "
                "pins are fixed throughout and whose engine point is x*, over the feasible set S: the rows, and the "

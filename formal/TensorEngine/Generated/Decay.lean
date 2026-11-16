@@ -55,7 +55,7 @@ def decay_coherence_certificate_identity : Prop :=
     Tendsto μ atTop (𝓝 (η / (2 * (1 - a)))))
 
 /-- (a) With a constant radial share c, the balance R^2 = a^2 R^2 - 2 a eta c R U + eta^2 U^2 (R >= 0, 0 < a < 1) has R = r_perp (sqrt(1 + z^2) - z), r_perp = eta U / sqrt(1 - a^2), z = a c / sqrt(1 - a^2). (b) At a target radius r0 with q = eta U / r0 in (0, 1) and |c| <= 1, a balances iff a = q c +- sqrt(1 - q^2 (1 - c^2)); the - branch has a < 0, and the + branch has nonnegative decay (a <= 1) iff c <= q / 2: a dominant positive share has no nonnegative-decay repair.
-    Used by: not yet consumed by the engine; assumptions.DECAY_EQUILIBRIUM (what a nonzero radial share c does to the radius and to the decay that would restore it; calculus.Optimizer.weight_decay reads K_a = Theta(1), i.e. c_eff = O(sqrt(1 - a))). -/
+    Used by: not yet consumed by the engine; would be read by assumptions.DECAY_EQUILIBRIUM (what a nonzero radial share c does to the radius and to the decay that would restore it; calculus.Optimizer.weight_decay reads K_a = Theta(1), i.e. c_eff = O(sqrt(1 - a))). -/
 def decay_radius_branches_identity : Prop :=
   (∀ (a η U c R : ℝ), 0 < a → a < 1 → 0 < η → 0 < U → 0 ≤ R →
     R ^ 2 = a ^ 2 * R ^ 2 - 2 * a * η * c * R * U + η ^ 2 * U ^ 2 →

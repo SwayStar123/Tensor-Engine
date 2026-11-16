@@ -150,7 +150,7 @@ SIGN_TAIL_DOMINATION = Claim(
 
 PROJECTED_FORM = Claim(
     name="projected_form",
-    used_by=("not yet consumed by the engine; `assumptions.GAUSSIAN_GATE_SEEDS` (the statistic whose Hotelling law it states) and `two_cone_level`'s "
+    used_by=("`assumptions.GAUSSIAN_GATE_SEEDS` (the statistic whose Hotelling law it states) and `two_cone_level`'s "
              "hypothesis"),
     statement=("p37 (28)'s statistic in closed form: with Sinv symmetric positive semidefinite and mu' Sinv mu > 0, "
                "inf_t (z - t mu)' Sinv (z - t mu) = z' Sinv z - (mu' Sinv z)^2 / (mu' Sinv mu), the Hotelling form of "

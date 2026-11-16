@@ -103,7 +103,7 @@ _PW2 = "Ops.causalSoftmaxRow q s'"
 
 SOFTMAX_SCORE_COMPARISON = Claim(
     name="softmax_score_comparison",
-    used_by=("assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE (P49: transfer of the limit's spread / concentration to the "
+    used_by=("not yet consumed by the engine; would be read by assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE (P49: transfer of the limit's spread / concentration to the "
              "executed row under a raw-score error r; P49 Lemma 3, (79)-(81))"),
     statement=("Executed causal row q, K = q + 1 unmasked keys, P and P' the weights of scores s and s', K_eff = 1 / "
                "sum_k P_k^2, P_max the largest weight. If |s_j - s'_j| <= r (r >= 0) on every unmasked j, then for "
@@ -131,7 +131,7 @@ _OUT = "∑ k, if k ≤ q ∧ k ∉ A then Ops.causalSoftmaxRow q s k else 0"
 
 SOFTMAX_CONCENTRATION = Claim(
     name="softmax_concentration",
-    used_by=("assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE (P49: a set A of unmasked keys holding mass m_A forces K_eff "
+    used_by=("not yet consumed by the engine; would be read by assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE (P49: a set A of unmasked keys holding mass m_A forces K_eff "
              "<= |A| / m_A^2 and P_max >= 1 / K_eff; the mass outside A is bounded by the scores' gap to a top key; P49 "
              "Lemma 3's finite core)"),
     statement=("Executed causal row q, P its weights, K_eff = 1 / sum_k P_k^2. (1) For a set A of unmasked keys with "

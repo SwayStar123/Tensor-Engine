@@ -545,6 +545,7 @@ class Transform:
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
     keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
+    moment_of_squares = False       # every running second-moment statistic sums single gradient entries' squares
     second_moment_sized = False     # a running second moment sets the step size
     # its real update formula is the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
     # a fixed positive constant (including dtype.tiny) and picks no solver-dependent basis. False unless declared:
@@ -866,6 +867,7 @@ class Wrapper(Transform):
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     keeps_second_moment = _inner("keeps_second_moment")
+    moment_of_squares = _inner("moment_of_squares")
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damped_quantities = _inner("damped_quantities")
@@ -1328,6 +1330,10 @@ class Elementwise(Transform):
     @property
     def keeps_second_moment(self):
         return self.damped
+
+    @property
+    def moment_of_squares(self):
+        return self.damped      # every `SecondMoment` estimator: an entry's, a row's, a column's or a block's squares
 
     def second_moment_statistics(self, geometry):
         return self.moment.statistics(geometry, damped=self.power == 2) if self.damped else ()
@@ -2819,6 +2825,10 @@ class Grafted(Transform):
     def second_moment_bias_corrected(self):
         return all(part.second_moment_bias_corrected for part in (self.norm, self.direction)
                    if part.keeps_second_moment)
+
+    @property
+    def moment_of_squares(self):
+        return all(part.moment_of_squares for part in (self.norm, self.direction) if part.keeps_second_moment)
 
     @property
     def uncorrected_damped_moment(self):

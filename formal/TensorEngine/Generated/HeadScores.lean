@@ -5,7 +5,7 @@ import TensorEngine.Proofs.HeadScores.Shares
 namespace TensorEngine
 
 /-- Executed causal row q (`Ops.causalSoftmaxRow`), any scores: unmasked weights satisfy P_k = P_j e^(s_k - s_j), so P_k <= e^-(s_j - s_k) and a row of score range R has smallest weight <= e^-R (the lower bound e^-R / K is `causalSoftmaxRow_spread`; tied keys: `softmax_repeated_key_spread`). A tied group G has weight 1 / |G| attained as its score c -> infinity. Not covered: the probabilistic maxima over heads (ln H / sqrt d at init, the trained powers).
-    Used by: assumptions.HEAD_AVERAGED_SCORES (the smallest weight over heads at init H^(-beta_p + o_P(1)): no per-head softmax constant is uniform) and the causal softmax's spread reading (`softmax_uniform_init`, assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE). -/
+    Used by: not yet consumed by the engine; would be read by assumptions.HEAD_AVERAGED_SCORES (the smallest weight over heads at init H^(-beta_p + o_P(1)): no per-head softmax constant is uniform) and the causal softmax's spread reading (`softmax_uniform_init`, assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE). -/
 def head_softmax_extremes_identity : Prop :=
   (∀ {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (j k : Fin T), j ≤ q → k ≤ q →
       Ops.causalSoftmaxRow q s k = Ops.causalSoftmaxRow q s j * Real.exp (s k - s j)) ∧

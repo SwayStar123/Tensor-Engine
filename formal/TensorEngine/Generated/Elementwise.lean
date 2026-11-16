@@ -304,7 +304,7 @@ def act_lipschitz_scaling : Prop :=
     (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
 /-- The executed backward maps of the activations act_backward bounds (identity's `id`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, `Ops.reluVjp`, `Ops.sinVjp`, `Ops.geluTanhVjp`, `Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`, `Ops.absVjp` (dy sgn(x), torch's sgn 0 = 0), `Ops.leakyReluVjp s`; what torch autograd of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products of the executed activations: for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). Off the kinks only, where torch's subgradient choice is not a derivative: relu, abs and leaky ReLU need x_i != 0, relu6 x_i not in {0, 6}, hardswish and hardsigmoid x_i not in {-3, 3}, bounded_decay exp(-5 sigmoid(x_i)) != 1 - 2^-24 (its float32 cap). hardsigmoid's executed slope is ATen's float32 fl32(1/6) = (1 + 2^-25) / 6, so its backward is the VJP times 1 + 2^-25 (the derivative is 67108864 / 67108866 times it). Deterministic. No exponent reading.
-    Used by: not yet consumed by the engine; rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations routed to act_backward, off their kinks). -/
+    Used by: not yet consumed by the engine; would be read by rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations routed to act_backward, off their kinks). -/
 def act_backward_adjoint_identity : Prop :=
   ∀ (n : ℕ) (dy x v : Fin n → ℝ),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.tanhAct (x i + t * v i))
@@ -386,7 +386,7 @@ def mul_forward_scaling : Prop :=
     (N ^ α) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * α + (1 : ℝ) * β)) ^ 2
 
 /-- The backward map of the product as executed (`Ops.mulElem dy other`: the gradient w.r.t. a is dy * b, w.r.t. b is dy * a; what torch autograd of `a * b` computes, checked by tests/test_lean_differential_elementwise.py) is the vector-Jacobian product: the derivative at t = 0 of t -> sum_i dy_i (a_i + t v_i) b_i is sum_i (dy_i b_i) v_i, and likewise in b. Deterministic. No exponent reading.
-    Used by: not yet consumed by the engine; rules.backward (mul: the executed backward is the vector-Jacobian product of Ops.mulElem). -/
+    Used by: not yet consumed by the engine; would be read by rules.backward (mul: the executed backward is the vector-Jacobian product of Ops.mulElem). -/
 def mul_backward_adjoint_identity : Prop :=
   ∀ (n : ℕ) (dy a b v w : Fin n → ℝ),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.mulElem (a i + t * v i) (b i))
@@ -527,7 +527,7 @@ def gain_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δ)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δ) ^ 2
 
 /-- The backward maps of the ops that use one parameter (or feature) in K places, as executed: a bias vector b added to K rows (`Ops.biasVjpB dy j = sum_c dy_cj`), a gain vector w multiplying K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) and a feature repeated K times (`Ops.expandVjp dy j = sum_c dy_jc`, the backward of `Ops.expandCopies` = torch.repeat_interleave) are the vector-Jacobian products (checked against torch autograd by tests/test_lean_differential_elementwise.py): the derivative at t = 0 of t -> <dy, op(.. + t u)> is <vjp, u> (HasDerivAt). So the gradient of a broadcast parameter is the SUM over its copies (`broadcast_backward_sum` for the size of that sum). Deterministic. No exponent reading.
-    Used by: not yet consumed by the engine; rules.param_activation (bias, gain) and rules.backward (expand): gradients of broadcast / copied things. -/
+    Used by: not yet consumed by the engine; would be read by rules.param_activation (bias, gain) and rules.backward (expand): gradients of broadcast / copied things. -/
 def broadcast_backward_adjoint_identity : Prop :=
   (∀ (K n : ℕ) (dy x : Fin K → Fin n → ℝ) (b w u : Fin n → ℝ),
     HasDerivAt (fun t : ℝ => ∑ c, ∑ j, dy c j * Ops.biasAdd (x c j) (b j + t * u j))

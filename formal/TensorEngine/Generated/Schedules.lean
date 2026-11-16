@@ -17,7 +17,7 @@ def sde_steps_scaling : Prop :=
   ∀ (N b d : ℝ), 0 < N → N ^ d / N ^ b = N ^ ((1 : ℝ) * d + (-1 : ℝ) * b)
 
 /-- Model assumption of the SDE-matching principle: the minibatch gradient is the mean of n = B per-sample gradients whose noise parts xi_j are independent (as a family), mean zero, with the same second moment s^2 (each in L^2). Then E[(mean_j xi_j)^2] = s^2 / n exactly, so the per-step noise scale is sqrt(s^2 / n) = |s| n^(-1/2) (exponent -1/2 in the batch axis). Correlated samples (e.g. packed documents), non-identical per-sample variance scale across the compared batch sizes, or finite-population effects break the premise; the engine reads only the exponent.
-    Used by: not yet consumed by the engine; sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2). -/
+    Used by: not yet consumed by the engine; would be read by sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2). -/
 def sde_gradient_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), 0 < n →

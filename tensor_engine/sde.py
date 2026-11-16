@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -991,23 +991,19 @@ def dominance_record(filt: Filter) -> Decided:
                    f"the filtered state's mean-to-noise factor read on the momentum filter {filt}")
 
 
-def filter_mismatch(decided, transform: Transform, betas: tuple[float, float]) -> str | None:
+def filter_mismatch(read_on: Sequence[str], transform: Transform, betas: Sequence[float]) -> str | None:
     """Why the executed ``transform``'s momentum filter at base ``betas`` (or symbolic betas, for a read over every
-    beta) is not the one a dominance record in ``decided`` was read on (None: it is, or no record): its betas and every
-    setting the filter reads (e.g. Muon's momentum) bind the read."""
-    records = [o for o in decided if o.name == FILTERED_DOMINANCE]
-    if not records:
-        return None
+    beta) is not the one each dominance record's reason in ``read_on`` was read on (None: it is, or none): its betas
+    and every setting the filter reads (e.g. Muon's momentum) bind the read."""
     executed = []
     for at in (tuple(betas), Gaps.betas()):
         try:
-            executed.append(dominance_record(transform.momentum_filter(at)))
+            executed.append(dominance_record(transform.momentum_filter(at)).reason)
         except (NotImplementedError, NotEvaluated):
             continue
-    if all(record in executed for record in records):
-        return None
-    return (f"its filtered-state dominance was read on another filter ({records[0].reason}) than {transform} "
-            f"executes at base betas {tuple(betas)}")
+    missing = [reason for reason in read_on if reason not in executed]
+    return None if not missing else (f"its filtered-state dominance was read on another filter ({missing[0]}) than "
+                                     f"{transform} executes at base betas {tuple(betas)}")
 
 
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
