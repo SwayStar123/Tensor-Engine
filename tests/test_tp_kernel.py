@@ -56,7 +56,8 @@ def _particles(model, optimizer, group: str) -> tuple[torch.Tensor, torch.Tensor
             gen = torch.Generator().manual_seed(r)
             batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
                        for _ in range(2)]
-            runs.append(kappa._run(model, group, rules, optimizer, PROBE["betas"], v, r, PROBE["data"], batches, step))
+            runs.append(kappa._run(model, group, rules, optimizer, PROBE["betas"], v, r, PROBE["data"], batches, step,
+                                   {}))
             step = runs[0].step
         (a0, _), (a1, _) = kappa._differences(runs, 0), kappa._differences(runs, 1)
         out.append((4 * a1 - a0) / 3)

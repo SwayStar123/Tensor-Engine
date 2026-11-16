@@ -12,7 +12,7 @@ import torch
 from scipy import stats
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import READOUT_CURVATURE_FREE
+from tensor_engine.assumptions import EXACT_TIES, READOUT_CURVATURE_FREE
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
@@ -47,7 +47,7 @@ def _particles(name: str, group: str, virtual: int) -> torch.Tensor:
         batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
                    for _ in range(2)]
         line, f0, loss = kappa._stepped(model, group, rules, optimizer, PROBE["betas"], virtual, r, PROBE["data"],
-                                        *batches)
+                                        *batches, {})
         step = kappa._pilot(line, f0) if step is None else step
         run = kappa._replica(line, f0, loss, step)
         cs = (step, step / 2)
@@ -191,23 +191,25 @@ def test_the_exact_b_is_the_width_limit_of_the_executed_b():
     assert abs((extrapolated - 0.2 * b).mean()) > band
 
 
-def test_a_sign_step_on_a_gradient_zero_with_positive_probability_refuses_b():
-    """The linear MLP under Adam with eps one width order below each gradient's (the sign regime) on a step batch of one
-    sequence: tokens absent from it leave W_in's leading gradient entries exactly zero (V = 0 given the rest), where
-    sign reads their lower orders, so W_in's b is refused while its a stays exact; W_h's and W_out's b stay exact, and
-    the derived eps (at the gradient's order: psi continuous) keeps W_in's b."""
+@pytest.mark.parametrize("batch", [1, 2])
+def test_a_sign_steps_b_takes_its_atoms_not_its_structural_zeros(batch):
+    """The linear MLP under Adam with eps one width order below each gradient's (the sign regime), 4 positions, 8
+    classes. One sequence: tokens absent from it leave W_in's leading entries exactly zero (no live row: exact at every
+    width, harmless) and no batch balances 8 classes over 4 rows, so every b is exact, resting on the atom statements.
+    Two sequences: one token at all 8 rows labelled with each class cancels every entry exactly (`tp.atoms`), so the
+    hidden groups' b is refused (a whole-group tie) and W_out's takes the readout correction; every a stays exact."""
     rules = parameterize(derive_for(linear_mlp(), ADAM), ADAM)
     low = {h: replace(rule, eps=rule.eps + Mono.of(width=-1)) for h, rule in rules.items()}
-    probe = {**PROBE, "batch": 1}
+    probe = {**PROBE, "batch": batch}
     found = first_order_gains(_model(linear_mlp(), ADAM, MLP_BASE, rules=low), ADAM, **probe, replicas=2,
                               curvature=True)
     assert all(isinstance(v, ExactGain) for v in found.values()), found
-    assert isinstance(found["W_in"].b, Undetermined), found["W_in"]
-    assert "Adam's sign step (eps below the gradient's order) on 4 of 8 gradient entries" in found["W_in"].b.reason
-    assert all(isinstance(found[h].b, float) for h in ("W_h", "W_out")), found
-    derived = first_order_gains(_model(linear_mlp(), ADAM, MLP_BASE, rules=rules), ADAM, **probe, replicas=2,
-                                curvature=True)
-    assert isinstance(derived["W_in"].b, float), derived["W_in"]
+    assert isinstance(found["W_out"].b, float) and EXACT_TIES in found["W_out"].stated, found["W_out"]
+    for h in ("W_in", "W_h"):
+        if batch == 1:
+            assert isinstance(found[h].b, float) and EXACT_TIES in found[h].stated, found[h]
+        else:
+            assert "whole-group tie" in found[h].b.reason, found[h]
 
 
 def _softcapped() -> Graph:

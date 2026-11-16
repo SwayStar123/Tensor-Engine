@@ -536,6 +536,7 @@ class Recursion:
         self.records: dict[str, list] = {}       # the last backward's: parameter -> per use its factors or refusal
         self.values: dict[tuple, Law | KernelRefused] = {}
         self.ran: list = []                       # (op, layer, block) in forward order
+        self.dropped: dict[tuple, Fraction] = {}  # (tensor, layer) -> the order of its CLT fluctuation dropped below r^0
 
     # ----- conventions ------------------------------------------------------------------------------------------------
     def size(self, axis) -> int:

@@ -18,6 +18,8 @@ from ..errors import KernelRefused
 from .series import Families, Scalar, Series, par_merge, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
+ROUNDING = 1e-12        # a sum within this share of its terms' sizes is a cancellation to float64 rounding
+
 
 def _filtered(history: list[Series], filt) -> Series:
     """sum_k h_k g_{t-k} over a parameter's gradient history (oldest first)."""
@@ -69,14 +71,21 @@ class LimitRule:
         `Hyper`; exponent None: exactly zero. Linear in the held-out rows' gradient (`kernel.Gradient.at`)."""
         raise KernelRefused(f"{type(self).__name__}: no exact first-order gain")
 
-    def kernel_jump(self, gradient, h) -> str | None:
-        """Why the first step's b is not read off the gradient's leading law (the update jumps where the leading
-        gradient entry is zero with positive probability, its lower orders deciding it there), else None."""
+    def kernel_atoms(self, order: Fraction, h, fluctuation: Fraction | None) -> str | None:
+        """How its first step reads a leading gradient entry (of exponent ``order``) that the rows cancel exactly (an
+        atom, `tp.atoms`) while the logits fluctuate at r^``fluctuation`` (None: they do not): "sign" where it reads
+        that fluctuation's sign (an O(1) change the limit drops), "boundary" where its damping is of that size, None
+        where it reads 0 as the limit does."""
         return None
 
-    def undamped_sign(self, h, order: Fraction) -> bool:
-        """Whether its first step on a gradient of leading exponent ``order`` is the sign of that order's coefficient, 0
-        where it is 0 (`program.LimitModel._sign_check`)."""
+    def kernel_zeros(self, gradient, h) -> np.ndarray | None:
+        """Per gradient entry, whether its leading coefficient is zero within its error on step rows that are not all
+        zero (None: the law does not say)."""
+        return None
+
+    def undamped_sign(self, h, order: Fraction | None) -> bool:
+        """Whether its first step on a gradient of leading exponent ``order`` (None: exactly zero, its order unknown) is
+        the sign of that order's coefficient, 0 where it is 0 (`program.LimitModel._sign_check`)."""
         return False
 
 
@@ -258,9 +267,10 @@ class AdamEntrywise(LimitRule):
         return out.prune()
 
     def undamped_sign(self, h, order):
-        """Its damping below the gradient's order (`updates.AdamRunning`): its first step m / sqrt(v) the sign."""
+        """Its damping below the gradient's order (`updates.AdamRunning`): its first step m / sqrt(v) the sign; on a
+        gradient exactly zero only without damping at all."""
         eps = _stored_eps(h)
-        return eps is None or eps.exp < order
+        return eps is None or order is not None and eps.exp < order
 
     def kernel_gain(self, gradient, h):
         """The first step psi(G) = G / (|G| + eps) entrywise, eps the effective damping at its order (`_stored_eps`;
@@ -288,31 +298,32 @@ class AdamEntrywise(LimitRule):
                                 f"{gradient.dimension}")
         return value * scale, exp + order + particles
 
-    def kernel_jump(self, gradient, h):
-        """The sign step (eps below the gradient's order) on entries whose leading gradient Y is zero with positive
-        probability: there sign reads Y's lower orders, which the law does not carry, and b's E psi(Y)^2 moves at O(1).
-        The kernel's factor functions are analytic (`activations.Activation.strip`), so Y is zero with positive
-        probability only where its law is degenerate: one Gaussian factor given the rest with V = 0, every factor
-        deterministic with Y = 0 (two Gaussian factors with V = 0 a.s. are refused for a, `expectation.sign_gain`)."""
-        if not gradient.factors:
+    def kernel_atoms(self, order, h, fluctuation):
+        """Sign where eps sits below the gradient's order plus the logits' fluctuation's (P80 T11.1: above it the step
+        on an atom is eps-damped to the limit's 0, at it a third law)."""
+        eps = _stored_eps(h)
+        if fluctuation is None:
             return None
-        order, eps, damp = _regime(gradient, h)
-        if damp or eps is not None and eps.exp > order:
-            return None
+        cut = order + fluctuation
+        return "sign" if eps is None or eps.exp < cut else "boundary" if eps.exp == cut else None
+
+    def kernel_zeros(self, gradient, h):
+        """Y's variance V given the rest (one Gaussian factor) or Y itself (every factor deterministic) zero (to
+        rounding, `_flushed`), on entries whose step rows' deterministic part is not all zero; two Gaussian factors
+        never (V = 0 a.s. refuses a, `expectation.sign_gain`)."""
         kinds = [gradient.kind(i) for i in range(len(gradient.factors))]
+        if kinds == ["gaussian", "gaussian"]:
+            return np.zeros(1, bool)
         if kinds.count("gaussian") == 1 and kinds.count("constant") == len(kinds) - 1:
-            _, size, _, _ = _given_rest(gradient, kinds.index("gaussian"))      # Y's variance V per entry
-        elif kinds.count("constant") == len(kinds):
-            size = _sums(gradient)[1].map(np.abs)
+            g = kinds.index("gaussian")
+            _, size, _, _ = _given_rest(gradient, g)
+            q = _deterministic(gradient, skip=g)[0]
+        elif kinds and kinds.count("constant") == len(kinds):
+            size, q = _sums(gradient)[1].map(np.abs), _deterministic(gradient)[0]
         else:
             return None
-        zero = int((size.v <= size.e).sum())
-        if not zero:
-            return None
-        return (f"Adam's sign step (eps below the gradient's order) on {zero} of {size.v.size} gradient entries whose "
-                "leading coefficient is zero with positive probability: sign reads their lower orders there, which the "
-                "law does not carry, so b (through E psi^2) is not determined")
-
+        live = np.ones(size.v.shape, bool) if q is None else np.abs(q.v[gradient.step]).sum(0) > 0
+        return (size.v == 0) & live
 
 def _regime(gradient, h) -> tuple:
     """(the gradient's order, the effective eps, the damping at that order: 0 below it)."""
@@ -352,7 +363,8 @@ def _psi_mean(v, damp: float):
 
 def _given_rest(gradient, g: int) -> tuple:
     """One Gaussian factor (covariance Pi over rows), the rest deterministic (q per row and entry): per entry
-    C = q_H^T Pi q_S and V = q_S^T Pi q_S, the particles' sizes' product and count."""
+    C = q_H^T Pi q_S and V = q_S^T Pi q_S (0 where its rows cancel to rounding, `_flushed`), the particles' sizes'
+    product and count."""
     from .law import Num
     pi, base = gradient.cov(g)
     q, b, particles = _deterministic(gradient, skip=g)
@@ -361,7 +373,14 @@ def _given_rest(gradient, g: int) -> tuple:
     held, step = q.map(lambda x: x * gradient.held[:, None]), q.map(lambda x: x * gradient.step[:, None])
     c = (held.T @ pi @ step).map(np.diagonal)
     v = (step.T @ pi @ step).map(np.diagonal)
-    return c, v, base * b, particles + 1
+    return c, _flushed(v, np.diagonal(np.abs(step.v).T @ np.abs(pi.v) @ np.abs(step.v)), 2), base * b, particles + 1
+
+
+def _flushed(x, scale: np.ndarray, degree: int):
+    """``x`` with the entries within float64 rounding of a cancellation of terms of total size ``scale`` (``degree``:
+    x's degree in them) set to exactly 0: the rows cancel there or not, which `tp.atoms` decides."""
+    from .law import Num
+    return Num(np.where(np.abs(x.v) <= ROUNDING ** degree * scale, 0.0, x.v), x.e)
 
 
 def _closed(gradient, g: int, damp: float) -> tuple:
@@ -374,7 +393,8 @@ def _sums(gradient) -> tuple:
     """Every factor deterministic: X and Y per entry (the held-out and step rows' sums), the particles' sizes'
     product and count."""
     q, base, particles = _deterministic(gradient)
-    return q.map(lambda a: a[gradient.held].sum(0)), q.map(lambda a: a[gradient.step].sum(0)), base, particles
+    y = _flushed(q.map(lambda a: a[gradient.step].sum(0)), np.abs(q.v[gradient.step]).sum(0), 1)
+    return q.map(lambda a: a[gradient.held].sum(0)), y, base, particles
 
 
 def _explicit(gradient, damp: float) -> tuple:

@@ -12,19 +12,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+import itertools
 import math
 
 import numpy as np
 import torch
 
 from .. import torch_ops
-from ..assumptions import KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, READOUT_CURVATURE_FREE, DataLaw, Stated
+from ..assumptions import (ATOMIC_INDEPENDENCE, EXACT_TIES, FINITE_DATA_LAW, KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR,
+                           MAXIMAL_UPDATE_STEP, READOUT_CURVATURE_FREE, DataLaw, Stated)
 from ..errors import KernelRefused, LimitUnsupported
 from ..parameterization import Status
 from ..primitives.linear import executes_plain_linear
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
 from .kappa import REPLICAS, _NO_GRADIENT, _class_constant, _uniform_targets, probe, unrun
+from .atoms import Atlas, Role, Undecided
 from .law import Law, Num, Recursion
 from .program import LimitModel
 
@@ -58,18 +61,22 @@ class ExactGain:
 class _Probe:
     """One replica's forward on the step and held-out batches (``step`` step batch elements first), the loss input's
     ``key`` and ``axes``, its r^0 softmax ``p`` and residual seed (p - y) w (w the batch mean's weight) per (batch
-    element, position, class)."""
+    element, position, class); the step batch's ``tokens`` and ``targets``, and the logits' order ``fluctuation``: their
+    law's, or that of the readout's fluctuation the law dropped below r^0 (None: exactly zero)."""
     recursion: Recursion
     key: tuple
     axes: tuple
     p: np.ndarray
     residual: np.ndarray
     step: int
+    tokens: np.ndarray
+    targets: np.ndarray
+    fluctuation: Fraction | None
 
-    def backward(self, held: np.ndarray) -> dict[str, list]:
-        """The parameters' gradient factors (`Recursion.backward`) from the step rows' residual seed, which defines the
-        step, and the held-out rows' seed ``held``."""
-        seed = np.concatenate((self.residual[:self.step], held))
+    def backward(self, held: np.ndarray, step: np.ndarray | None = None) -> dict[str, list]:
+        """The parameters' gradient factors (`Recursion.backward`) from the step rows' seed (``step``, default the
+        residual's), which defines the step, and the held-out rows' seed ``held``."""
+        seed = np.concatenate((self.residual[:self.step] if step is None else step, held))
         return self.recursion.backward({self.key: Law.constant(seed, self.axes)})
 
 
@@ -107,7 +114,8 @@ def _replica(limit: LimitModel, batches, data: DataLaw) -> _Probe:
         raise KernelRefused(_NO_GRADIENT)
     p = torch.softmax(torch.from_numpy(f0), -1).numpy()
     residual = (p - np.eye(p.shape[-1])[targets.numpy()]) / (step * tokens.shape[1])
-    return _Probe(recursion, key, law.axes, p, residual, step)
+    return _Probe(recursion, key, law.axes, p, residual, step, tokens[:step].numpy(), targets[:step].numpy(),
+                  recursion.dropped.get(key) if law.exp is None else law.exp)
 
 
 def _gradient(recursion: Recursion, records: dict, name: str, step: int) -> Gradient:
@@ -254,22 +262,24 @@ def _readout(limit: LimitModel) -> str | None:
             "logits): the curvature of what lies between them along the step is not derived")
 
 
-def _tangents(probe: _Probe, hyper: dict) -> dict[str, Num | KernelRefused]:
+def _tangents(probe: _Probe, hyper: dict, step: np.ndarray | None = None,
+              classes=None) -> dict[str, Num | KernelRefused]:
     """Each group's (``hyper``: name -> `Hyper`) fdot: the first-order change of each held-out row's logits along its
-    step at r^0, (held-out batch element, position, class). One backward per (position, class) seeds that class's
+    step at r^0 (the step from the step rows' seed ``step``, default the residual), (held-out batch element, position,
+    class; ``classes``: those read, default all, the rest 0). One backward per (position, class) seeds that class's
     one-hot at that position of every held-out element; batch elements never mix, so a's contraction restricted to one
     element's held-out rows (`Gradient.at`) is minus its fdot (a = lr <G_H, psi(G_S)>, fdot = -lr <J, psi(G_S)>).
     Below r^0: 0; above: refused (the logits grow)."""
     held = probe.p[probe.step:]
-    elements, positions, classes = held.shape
+    elements, positions, _ = held.shape
     values = {h: np.zeros(held.shape) for h in hyper}
     errors = {h: np.zeros(held.shape) for h in hyper}
     out: dict[str, Num | KernelRefused] = {}
     for j in range(positions):
-        for k in range(classes):
+        for k in range(held.shape[2]) if classes is None else classes:
             seed = np.zeros(held.shape)
             seed[:, j, k] = 1.0
-            records = probe.backward(seed)
+            records = probe.backward(seed, step)
             for h in (h for h in hyper if h not in out):
                 try:
                     gradient = _gradient(probe.recursion, records, h, probe.step)
@@ -293,6 +303,130 @@ def _curvature(probe: _Probe, fdot: Num) -> Num:
     return ((fdot * fdot * p).map(lambda x: x.sum(-1)) + -(mean * mean)).map(np.sum) * weight
 
 
+# ----- sign atoms (`tp.atoms`) -----------------------------------------------------------------------------------------
+
+@dataclass
+class _Verdict:
+    """A group's sign-atom verdict over the data law: why a or b is refused (None: not), ``correct``: b takes the
+    readout correction per atom replica (`_correction`), ``pooled``: zeros cannot move it at leading order, and what
+    the verdict rests on."""
+    a: str | None = None
+    b: str | None = None
+    correct: bool = False
+    pooled: bool = False
+    stated: tuple = ()
+
+
+class _Atoms:
+    """The run's sign-atom verdicts (`tp.atoms`): its `Atlas` built once, on the first group in the sign regime."""
+
+    def __init__(self, limit: LimitModel, data: DataLaw, batch: int, seq_len: int):
+        self.limit, self.data, self.batch, self.seq_len = limit, data, batch, seq_len
+        self.atlas: Atlas | Undecided | None = None
+        self.verdicts: dict[str, _Verdict] = {}
+
+    def _atlas(self, probe: _Probe) -> Atlas:
+        if self.atlas is None:
+            uniform = frozenset((op.output.name, layer) for op, layer, block in probe.recursion.ran
+                                if op.kind == "softmax" and _vanishes(probe.recursion.values[
+                                    self.limit._key(op.inputs[0], layer, block)]))
+            try:
+                self.atlas = Atlas(self.limit, self.data, self.batch, self.seq_len, probe.p.shape[-1], uniform)
+            except Undecided as e:
+                self.atlas = e
+        if isinstance(self.atlas, Undecided):
+            raise self.atlas
+        return self.atlas
+
+    def verdict(self, h: str, gradient: Gradient, probe: _Probe) -> _Verdict:
+        """Group ``h``'s verdict, from its first replica's gradient order (`LimitRule.kernel_atoms`)."""
+        if h in self.verdicts:
+            return self.verdicts[h]
+        hyper = self.limit.hyper[h]
+        order = sum((gradient.exp(i) for i in range(len(gradient.factors))), Fraction(0))
+        regime = gradient.factors and hyper.transform.limit_rule().kernel_atoms(order, hyper, probe.fluctuation)
+        self.verdicts[h] = _Verdict() if not regime else self._judge(h, regime, probe)
+        return self.verdicts[h]
+
+    def _judge(self, h: str, regime: str, probe: _Probe) -> _Verdict:
+        stated = (EXACT_TIES, ATOMIC_INDEPENDENCE, FINITE_DATA_LAW)
+        if not np.all(probe.p == 1 / probe.p.shape[-1]):
+            why = "a sign step at a non-uniform r^0 prediction: its atoms are not decided"
+            return _Verdict(why, why)
+        role = Role.of(self.limit.graph, self.limit.layout, h)
+        if not role.readout and role.pooled:
+            return _Verdict(pooled=True, stated=(*stated, MAXIMAL_UPDATE_STEP))
+        try:
+            kinds = self._atlas(probe).kinds(role)
+        except Undecided as e:
+            why = f"a sign step whose exact-zero atoms are not decided: {e}"
+            return _Verdict(why, why)
+        if kinds.limit_only:
+            return _Verdict(kinds.limit_only, kinds.limit_only)
+        if regime == "boundary" and (kinds.readout or kinds.whole or kinds.partial):
+            return _Verdict(b="eps of the logits' fluctuation's size on a batch whose leading gradient cancels "
+                              "exactly: the step there is a third law (P80 T11.1), not derived")
+        if not role.readout:
+            if kinds.whole:
+                return _Verdict(b="a hidden group's leading gradient cancels exactly on a positive-probability batch "
+                                  "(a whole-group tie): its O(1) curvature term E[W^T H0 W] (P87) is not derived")
+            if kinds.partial:
+                return _Verdict(b="a hidden group's leading gradient cancels exactly on some coordinates of a "
+                                  "positive-probability batch (one-hot columns or kink strata): not derived (P96)")
+            return _Verdict(stated=stated)
+        if kinds.spread:
+            return _Verdict(b="the readout's leading gradient cancels exactly over two or more signature classes of a "
+                              "positive-probability batch (or kink strata): E[W^T H0 W] over that environment is not "
+                              "evaluated")
+        return _Verdict(correct=kinds.readout, stated=stated)
+
+    def check(self, h: str, gradient: Gradient, probe: _Probe, verdict: _Verdict) -> Num | None:
+        """A replica's readout correction to b (None: none), refused where the law's exact zeros and the value
+        numbering's atoms on its step batch disagree."""
+        if verdict.pooled:
+            return None
+        hyper = self.limit.hyper[h]
+        zeros = hyper.transform.limit_rule().kernel_zeros(gradient, hyper)
+        if zeros is None:
+            raise KernelRefused("a sign step whose gradient's law does not show its exact zeros")
+        found = set(np.flatnonzero(zeros).tolist())
+        atoms, classes = self._atlas(probe).batch_atoms(probe.tokens, probe.targets) if verdict.correct else (set(), 0)
+        if found != atoms or atoms and classes != 1:
+            raise KernelRefused(f"the leading gradient is zero on entries {sorted(found)}, the value numbering's atoms "
+                                f"on the step batch are {sorted(atoms)} over {classes} classes: a cancellation it does "
+                                "not explain")
+        return _correction(probe, h, hyper, atoms) if atoms else None
+
+
+def _vanishes(law) -> bool:
+    return not isinstance(law, KernelRefused) and (law.exp is None or law.exp < 0)
+
+
+def _correction(probe: _Probe, h: str, hyper, atoms: set) -> Num:
+    """The readout's E_F[W^T H W] on a step batch whose leading class-k entries (``atoms``) its one signature class
+    cancels (P80 T6.1, (7.2)): there the step reads sign(c_k), c = H0 F the class's common logit fluctuation (F ~ N(0,
+    I_K) up to scale, an iid centred readout), times tau_k, the tangent of a step seeded by class k's one-hot on every
+    step row; E[sign c_k sign c_l] = (2 / pi) arcsin(-1 / (K - 1)) for k != l (corr(c_k, c_l) of H0^2); the cross
+    terms with the other classes' leading tangent vanish (E sign c_k = 0)."""
+    p = probe.p[probe.step:]
+    classes = p.shape[-1]
+    tau = {}
+    for k in atoms:
+        seed = np.zeros(probe.residual[:probe.step].shape)
+        seed[..., k] = 1.0
+        fdot = _tangents(probe, {h: hyper}, seed, [k])[h]
+        if isinstance(fdot, KernelRefused):
+            raise fdot
+        tau[k] = fdot.map(lambda x: x[..., k])
+    total = None
+    cross = 2 / math.pi * math.asin(-1 / (classes - 1))
+    for k, l in itertools.product(atoms, atoms):
+        h_kl = p[..., k] * (k == l) - p[..., k] * p[..., l]
+        term = (tau[k] * tau[l] * Num.of(h_kl)).map(np.sum) * (1.0 if k == l else cross)
+        total = term if total is None else total + term
+    return total * (1 / (p.shape[0] * p.shape[1]))
+
+
 # ----- the entry point -------------------------------------------------------------------------------------------------
 
 def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
@@ -300,8 +434,9 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
                       curvature: bool = False) -> dict[str, ExactGain | Undetermined]:
     """Every stepped group's (of ``groups``, default all) exact a of a `torch_model.GraphModel` rendered for
     ``optimizer``, over the replica draws of `kappa.first_steps` (seeds ``seed`` onwards, its probe batches), or why it
-    is undetermined; with ``curvature`` also its exact b (`ExactGain.b`): refused where fdot is, where the update jumps
-    on the gradient's zero set (`LimitRule.kernel_jump`) or where the loss input is not a readout's output."""
+    is undetermined; with ``curvature`` also its exact b (`ExactGain.b`): refused where fdot is or where the loss input
+    is not a readout's output. A sign step's exact-zero atoms over the data law (`_Atoms`): limit-only ties refuse a and
+    b; a readout's single-class exact ties add their correction to b per atom replica; other atoms refuse b."""
     if replicas < 1:
         raise ValueError("at least one replica")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
@@ -320,6 +455,8 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
     curvatures: dict[str, list] = {h: [] for h in groups}
     refused: dict[str, str] = {}
     flat: dict[str, str] = {}       # why b is not determined (a may be)
+    signs = _Atoms(limit, data, batch, seq_len)
+    corrections: dict[str, Num | None] = {}
     for r in range(seed, seed + replicas):
         gen = torch.Generator().manual_seed(r)
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
@@ -338,13 +475,19 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
             try:
                 gradient = _gradient(replica.recursion, records, h, batch)
                 gains[h].append(_gain(gradient, limit.hyper[h]))
+                verdict = signs.verdict(h, gradient, replica)
+                if verdict.a:
+                    raise KernelRefused(verdict.a)
             except KernelRefused as e:
                 refused[h] = str(e)
                 continue
-            jump = curvature and h not in flat and limit.hyper[h].transform.limit_rule().kernel_jump(
-                gradient, limit.hyper[h])
-            if jump:
-                flat[h] = jump
+            if curvature and h not in flat:
+                try:
+                    if verdict.b:
+                        raise KernelRefused(verdict.b)
+                    corrections[h] = signs.check(h, gradient, replica, verdict)
+                except KernelRefused as e:
+                    flat[h] = str(e)
         if not curvature:
             continue
         for h, fdot in _tangents(replica, {h: limit.hyper[h] for h in groups
@@ -352,7 +495,8 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
             if isinstance(fdot, KernelRefused):
                 flat[h] = str(fdot)
             else:
-                curvatures[h].append(_curvature(replica, fdot))
+                b = _curvature(replica, fdot)
+                curvatures[h].append(b if corrections.get(h) is None else b + corrections[h])
     found = {}
     for h in groups:
         if h in refused:
@@ -360,7 +504,7 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
             continue
         values = [float(v.v) for v in gains[h]]
         gain = ExactGain(float(np.mean(values)), tuple(values), float(np.mean([float(v.e) for v in gains[h]])),
-                         (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR))
+                         (KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, *signs.verdicts.get(h, _Verdict()).stated))
         if curvature and h in flat:
             gain = replace(gain, b=Undetermined(flat[h]))
         elif curvature:

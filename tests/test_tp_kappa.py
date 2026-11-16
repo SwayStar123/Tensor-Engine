@@ -568,25 +568,34 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
 
 
 
-def _sign_mlp(fn: str, eps: float | None) -> LimitModel:
+def _sign_mlp(fn: str, eps: float | None, zero_readout: bool = False) -> LimitModel:
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), fn, name="h0"), d_out, "W_out"))
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), fn, name="h0"), d_out, "W_out",
+                    zero_init=zero_readout))
     d = derive_for(g, ADAM)
     return LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, virtual=8, sample=32,
                       seed=0, base_eps=eps)
 
 
-@pytest.mark.parametrize("fn, eps, refused", [("relu", None, True), ("relu", 1e-8, False), ("tanh", None, False)])
-def test_an_undamped_sign_step_behind_a_plateau_is_refused(fn, eps, refused):
-    """Adam undamped in the limit (no eps) is sign descent: behind relu (`Activation.plateau`) W_in's leading gradient
-    entries are exactly 0 with positive probability, their finite-width sign set by dropped orders (E b moves at O(1)):
-    refused for W_in only. Controls: eps at the gradient's order (continuous at 0), and tanh (no plateau)."""
+SIGN_ATOM = ("an undamped sign step on a gradient whose leading-order entries are exactly zero (its rows cancel its "
+             "leading gradient exactly): their sign is read from orders the limit drops")
+
+
+@pytest.mark.parametrize("fn, eps, balanced, zero_readout, refused", [
+    ("relu", None, True, False, ["W_in__0", "W_out__0"]), ("tanh", None, True, False, ["W_in__0", "W_out__0"]),
+    ("relu", None, False, False, []), ("relu", 1e-8, True, False, []), ("relu", None, True, True, [])])
+def test_an_undamped_sign_step_on_a_batch_its_rows_cancel_is_refused(fn, eps, balanced, zero_readout, refused):
+    """Adam undamped in the limit (no eps) is sign descent: one token at 8 positions labelled with each of the 8
+    classes cancels every leading gradient entry exactly (r_0 = 1/K - e_y summed over equal rows), whose finite-width
+    sign the readout's fluctuation sets (E b moves at O(1), `tp.atoms`): refused for both groups, behind relu or tanh
+    alike. Controls: a random batch behind relu (its dead units' zeros cancel nothing: no refusal, the plateau alone is
+    harmless), eps at the gradient's order, and a zero-init readout (the logits exactly 0)."""
     tokens, targets, _ = data(positions=4, vocab=8)
-    issues = _sign_mlp(fn, eps).train(tokens, targets, 1).issues
-    assert issues == (["W_in__0: an undamped sign step on a gradient whose leading-order entries are exactly zero "
-                       "with positive probability (h0@0: relu' is 0 on an interval its Gaussian input reaches): their "
-                       "sign is read from orders the limit drops"] if refused else [])
+    if balanced:
+        tokens, targets = torch.zeros(1, 8, dtype=torch.long), torch.arange(8).reshape(1, 8)
+    issues = _sign_mlp(fn, eps, zero_readout).train(tokens, targets, 1).issues
+    assert issues == [f"{key}: {SIGN_ATOM}" for key in refused]
 
 
 @pytest.mark.parametrize("eps, lower, refused", [(None, 1.0, True), (None, 0.0, False), (1e-8, 1.0, False)])
@@ -597,6 +606,6 @@ def test_an_undamped_sign_step_on_a_zero_leading_entry_with_a_lower_order_is_ref
     model._sign_check("W_out__0", [[(Fraction(0), torch.tensor([[1.0], [0.0]])),
                                     (Fraction(-1, 2), torch.tensor([[0.0], [lower]]))]])
     assert model.issues == (["W_out__0: an undamped sign step on a gradient whose leading-order entries are exactly "
-                             "zero with positive probability (a gradient factor's coordinate is exactly zero at the "
-                             "leading order, not at a lower one): their sign is read from orders the limit drops"]
+                             "zero (a gradient factor's coordinate is exactly zero at the leading order, not at a lower "
+                             "one): their sign is read from orders the limit drops"]
                             if refused else [])

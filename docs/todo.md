@@ -22,6 +22,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
+  - Sign atoms (`tp.atoms`; P80, P87–P90): derived only for a readout's one-class exact ties under Gaussian features.
+    Open: multi-class environments (E[W^T H0 W] over rank d ≥ 2: a 2d-angle integral), hidden whole-group ties (P87
+    w(F), `LOCAL_AVERAGING`), partial / kink-stratum hidden atoms (P96), limit-only ties (P89: uniform attention at
+    init derivable, "E a unchanged" a conjecture, P115), eps at the fluctuation's size (P80 T11.1), the first-order
+    term (a1 only on fully tied events, alpha_bd on partial ties, P90 W-3), a rate (small-ball condition), a fully
+    cancelled gradient under damped Adam in `LimitModel.train` (its order unknown), primitives without
+    `value_number` (rope, delta rule, keymask, pools refuse), token-dependent label laws (`DataLaw` lacks them).
   - κ comes from the TP limit (`tp.kappa`, held-out, bounded). Open: the bound is dominated by the particle bias
     (V ≥ 64 and ≥ 32 replicas needed; the proxy's vocab and sequence need a large box), so arm (d)'s export is not
     regenerated; paired replicas across the two models would shrink a ratio's scatter.

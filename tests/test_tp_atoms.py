@@ -1,0 +1,253 @@
+"""`tp.atoms`: sign-descent atoms at a Gaussian readout (P80, P87, P88). The value numbering's identities against the
+executed model, the declared parities against the executed activations, the batch search against brute force over
+ordered batches and labels, and the kernel's and particle estimator's verdicts: the known example (one token, K = 2,
+B = 2) derived with the readout correction and checked against the executed first step at width 1024, a no-atom
+control, K = 3, refusals for hidden ties and limit-only ties."""
+import itertools
+import math
+from dataclasses import replace
+from fractions import Fraction
+from functools import lru_cache
+
+import numpy as np
+import pytest
+import torch
+from scipy import stats
+
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine.activations import ACTIVATIONS, torch_functions
+from tensor_engine.assumptions import ATOMIC_INDEPENDENCE, EXACT_TIES, FINITE_DATA_LAW, DataLaw
+from tensor_engine.sde import Undetermined
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.tp import kappa
+from tensor_engine.tp.atoms import Atlas, Numbering, Role, combine
+from tensor_engine.tp.kappa import first_steps
+from tensor_engine.tp.kernel import ExactGain, first_order_gains
+from tensor_engine.tp.program import LimitModel
+from tensor_engine.validate import _ratios_of
+
+WIDTH = 16
+
+
+def _mlp(fn: str | None = None, bias: bool = False) -> Graph:
+    """One-hot tokens through W_in (and ``fn`` of it plus a bias), then a Gaussian readout W_out."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    h = g.bias(h, "b") if bias else h
+    g.loss(g.linear(h if fn is None else g.act(h, fn, name="h0"), d_out, "W_out"))
+    return g
+
+
+def _head(normed: bool) -> Graph:
+    """One causal attention head over the growing width (μP scores: uniform in the limit), then a readout: of the head
+    alone, or of a residual stream after a final RMSNorm."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), n, "embed")
+    s = g.contract(g.linear(h, n, "W_q"), g.linear(h, n, "W_k"), over=n, name="scores", scale=None,
+                   free_axes=("width",))
+    o = g.linear(g.attend(g.softmax(s, "probs"), g.linear(h, n, "W_v"), "attn"), n, "W_o")
+    g.loss(g.linear(g.norm(g.add(h, o, "res"), "ln_f") if normed else o, d_out, "unembed"))
+    return g
+
+
+def _sign_model(graph: Graph, base: dict, width: float = 1.0) -> GraphModel:
+    """Adam with eps one width order below each gradient's: a pure sign step."""
+    d = derive_for(graph, ADAM)
+    low = {h: replace(r, eps=r.eps + Mono.of(width=-1)) for h, r in parameterize(d, ADAM).items()}
+    return GraphModel(graph, d, low, Shape(base, _ratios_of({"width": width}), {}))
+
+
+def _limit(graph: Graph, base: dict) -> LimitModel:
+    d = derive_for(graph, ADAM)
+    return LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, virtual=1, sample=1)
+
+
+# ----- the value numbering ---------------------------------------------------------------------------------------------
+
+def test_the_numbering_folds_the_declared_parities_and_homogeneity():
+    """tanh(-a) = -tanh(a), silu(-a) = silu(a) - a, relu(2a) = 2 relu(a), relu(-a) = relu(a) - a; sigmoid (no
+    declared parity) keeps -a as its own argument."""
+    vn = Numbering(None, np.zeros((1, 1), dtype=np.int64))
+    a = vn.unit(("a",))
+    minus, twice = combine((-1, a)), combine((2, a))
+
+    def act(fn, s):
+        return vn.nonlinear(("act", fn), s, fn)
+    assert act("tanh", minus) == combine((-1, act("tanh", a)))
+    assert act("silu", minus) == combine((1, act("silu", a)), (-1, a))
+    assert act("relu", twice) == combine((2, act("relu", a)))
+    assert act("relu", minus) == combine((1, act("relu", a)), (-1, a))
+    assert act("sigmoid", minus) not in (act("sigmoid", a), combine((-1, act("sigmoid", a))))
+
+
+@pytest.mark.parametrize("fn", sorted(name for name, a in ACTIVATIONS.items() if a.odd_part_linear or a.odd))
+def test_the_declared_parities_hold_for_the_executed_activation(fn):
+    """phi(t) - phi(-t) = t (``odd_part_linear``) or phi(-t) = -phi(t) (``odd``) on the executed float64 function;
+    tanh's odd part is not the identity (a control the check can fail)."""
+    t = torch.linspace(-6, 6, 1201, dtype=torch.float64)
+    phi = torch_functions()[fn]
+    target = t if ACTIVATIONS[fn].odd_part_linear else 2 * phi(t)
+    assert torch.allclose(phi(t) - phi(-t), target, rtol=0, atol=1e-12), fn
+    assert not torch.allclose(torch.tanh(t) - torch.tanh(-t), t, atol=1e-3)
+
+
+@pytest.mark.parametrize("normed", [True, False])
+def test_equal_value_numbers_are_equal_rows_of_the_executed_model(normed):
+    """Every sequence of 3 tokens over 2 under one causal head at width 64: rows of one finite-level class have equal
+    executed logits (the multiset gcd: AAA at positions 1, 2 is A at 0), rows of distinct classes differ. Without the
+    stream the limit level merges classes the executed rows keep apart (AB and BA at position 1: limit-only)."""
+    graph, base = _head(normed), {"in": 2, "hidden": WIDTH, "out": 2}
+    atlas = Atlas(_limit(graph, base), DataLaw(targets=(0.6, 0.4)), 2, 3, 2, frozenset({("probs", 0)}))
+    torch.manual_seed(0)
+    net = GraphModel(graph, derive_for(graph, ADAM), parameterize(derive_for(graph, ADAM), ADAM),
+                     Shape(base, _ratios_of({"width": 4.0}), {})).double()
+    logits = net(torch.tensor(atlas.sequences))[0][0].detach().numpy().reshape(-1, 2)
+    cls = atlas.cls.reshape(-1)
+    assert len(set(cls)) < len(cls)        # ties exist
+    for i, j in itertools.combinations(range(len(cls)), 2):
+        gap = np.abs(logits[i] - logits[j]).max()
+        assert gap <= 1e-12 if cls[i] == cls[j] else gap > 1e-6, (i, j, cls[i], cls[j], gap)
+    assert (atlas.limit_only is None) == normed
+
+
+# ----- the batch search against brute force ----------------------------------------------------------------------------
+
+def _brute(atlas: Atlas, readout: bool) -> tuple[bool, bool]:
+    """(some batch makes an atom, one over two or more classes) by every multiset of sequences and every labelling:
+    sum_i (1/K - [y_i = k]) sig_i == 0 exactly for some k (readout) or every k (hidden)."""
+    k_, found, spread = atlas.classes, False, False
+    for batch in itertools.combinations_with_replacement(range(len(atlas.sequences)), atlas.batch):
+        rows = [atlas.rows[s][p] for s in batch for p in range(atlas.rows.shape[1]) if atlas.rows[s][p]]
+        for labels in itertools.product(range(k_), repeat=len(rows)):
+            zero = [not combine(*((Fraction(1, k_) - (y == k), s) for s, y in zip(rows, labels))) for k in range(k_)]
+            if rows and (any(zero) if readout else all(zero)):
+                found = True
+                spread |= len(set(rows)) > 1
+    return found, spread
+
+
+@pytest.mark.parametrize("fn, vocab, classes, batch, seq_len", [
+    (None, 1, 2, 2, 1), (None, 1, 2, 3, 1), ("tanh", 2, 2, 4, 1), ("tanh", 2, 3, 3, 1), ("silu", 2, 2, 2, 2),
+    ("tanh", 3, 2, 3, 1)])
+def test_the_batch_search_matches_brute_force(fn, vocab, classes, batch, seq_len):
+    """`Atlas.kinds`' readout atoms (and over two or more classes) and hidden whole-group ties equal the brute-force
+    enumeration of every batch and labelling on the same signatures."""
+    graph = _mlp(fn, bias=fn is not None)
+    base = {"in": vocab, "hidden": WIDTH, "out": classes}
+    limit = _limit(graph, base)
+    atlas = Atlas(limit, DataLaw(targets=(1 / classes,) * classes), batch, seq_len, classes, frozenset())
+    readout = atlas.kinds(Role.of(limit.graph, limit.layout, "W_out"))
+    hidden = atlas.kinds(Role(readout=False, pooled=False, one_hot=False))
+    assert (readout.readout, readout.spread) == _brute(atlas, True)
+    assert hidden.whole == _brute(atlas, False)[0]
+
+
+# ----- the kernel's and the particle estimator's verdicts --------------------------------------------------------------
+
+KNOWN = {"in": 1, "hidden": WIDTH, "out": 2}
+
+
+@lru_cache(maxsize=None)
+def _known(batch: int, classes: int = 2, replicas: int = 32) -> tuple:
+    """The one-token example (Gaussian features, P80 §6.3) under a pure sign step: the model, its probe, the kernel's
+    gains."""
+    targets = {2: (0.7, 0.3), 3: (0.5, 0.3, 0.2)}[classes]
+    model = _sign_model(_mlp(), {**KNOWN, "out": classes})
+    probe = dict(betas=DEFAULT_BETAS, batch=batch, seq_len=1, data=DataLaw(tokens=(1.0,), targets=targets))
+    return model, probe, first_order_gains(model, ADAM, **probe, replicas=replicas, curvature=True)
+
+
+def _atom_replicas(model, probe, replicas: int) -> list[bool]:
+    """Per replica, whether its step batch is a readout atom (its labels balanced over the classes)."""
+    out = []
+    for r in range(replicas):
+        gen = torch.Generator().manual_seed(r)
+        _, targets, _ = kappa.probe(model.graph, model.shape.base, probe["batch"], 1, probe["data"], gen)
+        counts = np.bincount(targets.reshape(-1).numpy(), minlength=model.shape.base["out"])
+        out.append(any(probe["batch"] == len(counts) * c for c in counts))
+    return out
+
+
+def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_tie():
+    """K = 2, B = 2, one token: a balanced step batch (Pr 0.42) cancels W_out's leading gradient exactly. With the
+    correction (P80 (7.2), one class: E[sign c_k sign c_l] = 2/pi arcsin(-1)) its b on an atom replica equals the
+    no-atom one, lambda^2 mu^2 at every batch (P80 §6.3: 0.6366 lambda^2; the leading model's 0 there would give
+    0.3692); W_in's whole-group tie is refused; its a unchanged. Stated: exact ties, atomic independence, the finite
+    data law."""
+    model, probe, found = _known(2)
+    out, hidden = found["W_out"], found["W_in"]
+    atoms = _atom_replicas(model, probe, 32)
+    assert any(atoms) and not all(atoms)
+    assert isinstance(out.b, float) and {EXACT_TIES, ATOMIC_INDEPENDENCE, FINITE_DATA_LAW} <= set(out.stated)
+    b = np.array(out.b_per_replica)
+    assert np.allclose(b, b[0], rtol=1e-12, atol=0), b
+    assert math.isclose(b[0] / (WIDTH ** 2), 2 / math.pi, rel_tol=1e-9), b[0]
+    assert isinstance(hidden, ExactGain) and isinstance(hidden.b, Undetermined)
+    assert "whole-group tie" in hidden.b.reason
+
+
+def test_the_particle_estimator_refuses_the_known_example():
+    """`kappa.first_steps` carries no correction: its W_out on the known example is refused for the atom (PR #250
+    returned kappa 50.7, b 103 against the executed 162)."""
+    model, probe, _ = _known(2)
+    (found,) = first_steps(model, ADAM, **probe, replicas=4, seed=1, groups={"W_out"}).values()
+    assert isinstance(found, Undetermined) and "sign atom" in found.reason, found
+
+
+def test_no_atom_no_correction():
+    """K = 2, B = 3, one token: no batch balances (3 is odd), so b is derived without a correction (the same
+    lambda^2 mu^2: sign(c) at every batch), resting on the atom statements."""
+    model, probe, found = _known(3)
+    out = found["W_out"]
+    assert isinstance(out.b, float) and EXACT_TIES in out.stated
+    assert math.isclose(out.b / WIDTH ** 2, 2 / math.pi, rel_tol=1e-9)
+    assert isinstance(found["W_in"].b, float)       # no hidden tie either
+
+
+def test_three_classes_one_token():
+    """K = 3, B = 3, q = (.5, .3, .2): every class entry is an atom or a nonzero sign; the correction's
+    E[sign c_k sign c_l] = 2/pi arcsin(-1/2) = -1/3 gives b = (8/9) lambda^2 mu^2 on every replica (sum over H0:
+    3 * 2/9 + 6 * 1/9 * 1/3)."""
+    _, _, found = _known(3, classes=3)
+    b = np.array(found["W_out"].b_per_replica)
+    assert np.allclose(b / WIDTH ** 2, 8 / 9 * 2 / math.pi, rtol=1e-9, atol=0), b
+
+
+def test_a_limit_only_tie_refuses_a_and_b():
+    """A causal head read alone: AB and BA at position 1 tie only in the limit (uniform attention), whose sign the
+    theory does not give (P89): the readout's a and b refused. Through a residual stream and a final norm the rows
+    stay apart: not refused for it."""
+    base, probe = {"in": 2, "hidden": WIDTH, "out": 2}, dict(betas=DEFAULT_BETAS, batch=2, seq_len=2,
+                                                            data=DataLaw(targets=(0.6, 0.4)))
+    bare = first_order_gains(_sign_model(_head(False), base), ADAM, **probe, replicas=2, groups={"unembed"},
+                             curvature=True)["unembed"]
+    assert isinstance(bare, Undetermined) and "P89" in bare.reason, bare
+    kept = first_order_gains(_sign_model(_head(True), base), ADAM, **probe, replicas=2, groups={"unembed"},
+                             curvature=True)["unembed"]
+    assert isinstance(kept, ExactGain) and (not isinstance(kept.b, Undetermined) or "P89" not in kept.b.reason)
+
+
+# ----- against the executed first step ---------------------------------------------------------------------------------
+
+SEEDS, BLOCK, M = 256, 8, 1024
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("batch, classes", [(2, 2), (3, 2), (3, 3)])
+def test_the_derived_b_is_the_executed_b_at_width_1024(batch, classes):
+    """The executed pure sign step (GraphModel + EngineOptimizer at width 1024, 256 seeds): its E b within z standard
+    errors plus the referee's a-priori allowance |B| / sqrt(m) (P80; Gaussian features meet P90's small-ball
+    condition) of the kernel's b; the leading model's (sign(0) = 0 on the atoms: b times 1 - Pr(atom)) excluded where atoms exist."""
+    model, probe, found = _known(batch, classes)
+    b = found["W_out"].b
+    wide = _sign_model(_mlp(), {**KNOWN, "out": classes}, M / WIDTH)
+    runs = [kappa.executed(wide, ADAM, "W_out", **probe, seeds=range(i, i + BLOCK)).b for i in range(0, SEEDS, BLOCK)]
+    d = np.array(runs) - b
+    band = float(stats.t.ppf(1 - kappa.TAIL, len(d) - 1)) * d.std(ddof=1) / math.sqrt(len(d)) + abs(b) / math.sqrt(M)
+    assert abs(d.mean()) <= band, (b, d.mean(), band)
+    atom = {(2, 2): 2 * 0.7 * 0.3, (3, 2): 0.0, (3, 3): 6 * 0.5 * 0.3 * 0.2}[(batch, classes)]
+    if atom:
+        assert abs(np.mean(runs) - (1 - atom) * b) > band
