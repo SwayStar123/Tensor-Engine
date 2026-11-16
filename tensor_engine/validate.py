@@ -1541,12 +1541,12 @@ class ShippedModel:
         return None if self.inputs_are_data else law_free(self.derivation.graph, op)
 
     def assumes(self) -> dict[str, tuple[Stated, ...]]:
-        """Each stepped parameter's batch / duration assumptions under ``training`` (`sde.parameter_schedules`); none
-        without it."""
+        """Each stepped parameter's batch / duration assumptions under ``training`` (`sde.parameter_schedules`, at the
+        groups' `DEFAULT_BETAS`); none without it."""
         if self.training is None:
             return {}
         return {name: s.assumes for name, s in
-                parameter_schedules(self.derivation, self.optimizer, self.training).items()}
+                parameter_schedules(self.derivation, self.optimizer, self.training, base_betas=DEFAULT_BETAS).items()}
 
     def minibatch_gradients(self, seed: int, batches: int, eps: float) -> tuple[list[dict], dict] | str:
         """The optimizer's param groups (`torch_model.param_groups`, base lr 1, ``eps``, `DEFAULT_BETAS`) of the base

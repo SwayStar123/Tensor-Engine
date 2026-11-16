@@ -326,7 +326,8 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
-                training: TrainingScale | None, decay_radius: DecayRadius | str) -> tuple[dict, dict]:
+                training: TrainingScale | None, decay_radius: DecayRadius | str,
+                base_betas: tuple[float, float] | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -346,7 +347,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, base_betas=base_betas)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -364,8 +365,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,
-                 include_provenance: bool = False) -> dict:
-    """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted."""
+                 include_provenance: bool = False, base_betas: tuple[float, float] | None = None) -> dict:
+    """Rules must match the rendering options (``base_betas``: `parameterize`'s). Provenance re-derives each
+    alternative; O(1) constants are omitted."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
@@ -373,7 +375,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, base_betas=base_betas)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -382,7 +384,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius)
+            derivation, rules, optimizer, gauge, training, decay_radius, base_betas)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}

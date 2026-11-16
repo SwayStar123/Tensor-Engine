@@ -354,12 +354,17 @@ def test_derived_groups_execute_the_papers_step(chain, betas, model):
 def test_slow_ema_runs_on_the_first_moment_clock(memory):
     """`ADEMAMIX_CLOCK`: the duration rules are Adam's in every memory class, and the executed beta3 keeps
     (1 - beta3) / (1 - beta1) = 1 / memory however the rules rescale beta1 (so 1 - beta3 has 1 - beta1's exponent)."""
-    from tensor_engine.sde import TrainingScale, schedule
-    scale = TrainingScale.weak_force()
-    for transform in (AdEMAMix(Elementwise(memory_class=memory)), Corrected(Elementwise(memory_class=memory))):
-        got, adam = schedule(transform, scale), schedule(Elementwise(memory_class=memory), scale)
+    from dataclasses import replace
+    from tensor_engine.sde import TrainingScale, _filter_constant, _rule_data, schedule
+    adam, betas = Elementwise(memory_class=memory), (0.9, 0.99)
+    transforms = (AdEMAMix(adam), Corrected(adam))
+    # every filtered state noise dominated at the base betas: A/sigma 1/2 over the largest filter factor
+    factor = max(_filter_constant(_rule_data(t), betas)[1] for t in (adam, *transforms))
+    scale = replace(TrainingScale.weak_force(), mean_noise_ratio=1 / (2 * factor))
+    for transform in transforms:
+        got, adam_rule = schedule(transform, scale, betas=betas), schedule(adam, scale, betas=betas)
         fields = ("steps", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
-        assert [getattr(got, f) for f in fields] == [getattr(adam, f) for f in fields]
+        assert [getattr(got, f) for f in fields] == [getattr(adam_rule, f) for f in fields]
     for beta1 in (0.5, 0.9, 0.99, 0.999):
         _, beta3 = AdEMAMix(memory=400.0).mixture(10, beta1)
         assert (1 - beta3) / (1 - beta1) == pytest.approx(1 / 400.0, rel=1e-9)

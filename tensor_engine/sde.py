@@ -71,10 +71,12 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
 
 
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
-                        parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
+                        parameter_scales: Mapping[str, Mono] | None = None, *,
+                        base_betas: tuple[float, float] | None = None) -> dict[str, ScheduleExponents]:
     """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
-    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
-    `BATCH_COUPLED_STATISTICS` where the derivation states it."""
+    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``);
+    ``base_betas``: the param groups' (`schedule`'s ``betas``); each carries `BATCH_COUPLED_STATISTICS` where the
+    derivation states it."""
     if IN_BATCH_SCORES in d.stated:
         raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
@@ -93,7 +95,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, exposure=exposures[name],
+            scheduled = schedule(data, group, betas=base_betas, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except ValueError as error:
             raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
@@ -972,6 +974,16 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
+FILTERED_DOMINANCE = "filtered-state dominance"
+
+
+def dominance_record(betas: tuple[float, float]) -> Decided:
+    """`schedule`'s read of a filtered state's dominance at its filter's factor at base ``betas`` (`_filter_constant`),
+    which `torch_bridge.param_groups` requires its base betas to match."""
+    return Decided(FILTERED_DOMINANCE, Decision.DERIVED,
+                   f"the filtered state's mean-to-noise factor read at base betas {betas[0]}, {betas[1]}")
+
+
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
     `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
@@ -1116,7 +1128,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             biased_drift = "finite skew-induced stationary drift"
     # a fixed filter's state the mean dominates (base ratio times the filter's factor): its readout is linearised at the
     # mean (`FIXED_MEAN_DOMINATED_RESPONSE`), no susceptibility certificate
-    factor = _filter_constant(data, betas)
+    free = _filter_constant(data, None)
+    factor = free if betas is None else _filter_constant(data, betas)
+    if factor != free:      # the read rests on these betas
+        decided.append(dominance_record(betas))
     first_state, mean_dominated = b, False
     if memory is MemoryClass.FIXED and not declared_response and scale.stationary_response is None and not moment_error:
         first_state, moment_error = _filter_rms(scale, beta1, step_noise, Mono(), factor)

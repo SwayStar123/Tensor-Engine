@@ -165,7 +165,8 @@ def refusal(d: Derivation, optimizer: Optimizer,
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, *,
+                 base_betas: tuple[float, float] | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
     Args:
@@ -175,6 +176,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         training: Optional SDE-matching batch/duration factors for lr, eps, weight decay,
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
+        base_betas: The param groups' base betas, at which ``training``'s schedules read their filters (None: not
+            given, so a decision that needs them is refused); a rule decided at them records it.
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
@@ -200,7 +203,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
     schedules = {} if training is None else parameter_schedules(
-        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()},
+        base_betas=base_betas)
     descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}
     premises = coefficient_premises(d)
     unruled = [name for name in d.unstepped if name not in d.params]

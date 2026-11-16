@@ -18,7 +18,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
 from tensor_engine.parameterization import Status
-from tensor_engine.sde import ISO_HORIZON, TrainingScale
+from tensor_engine.sde import ISO_HORIZON, TrainingScale, _filter_constant, _rule_data, dominance_record
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 
@@ -317,6 +317,25 @@ def test_innovation_laws_reach_the_exported_assumptions():
         assert loaded.rules["W_h1"].assumes == rules["W_h1"].assumes
         exported[law] = data["parameters"]["W_h1"]
     assert exported["gaussian"]["entries"] == exported["sign_symmetric"]["entries"] == exported[None]["entries"]
+
+
+def test_a_dominance_decided_at_base_betas_is_exported_and_binds_the_groups():
+    """Given base betas, fixed Adam's filter factor is read at them: noise dominated after it, the rule derives,
+    records the betas (exported and loaded), and param groups at other base betas are refused."""
+    optimizer, betas = Chain(Elementwise(memory_class="fixed")), (0.5, 0.5)
+    derivation = derive_for(mlp(biases=False), optimizer)
+    factor, _ = _filter_constant(_rule_data(optimizer.transform), betas)
+    training = replace(_base_point(), mean_noise_ratio=1 / (2 * factor))
+    rules = parameterize(derivation, optimizer, training=training, base_betas=betas)
+    rule = rules["W_h1"]
+    assert rule.response_source == "derived" and dominance_record(betas) in rule.decided
+    data = export_rules(derivation, rules, optimizer=optimizer, training=training, base_betas=betas,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].decided == rule.decided
+    weight, ratios = {"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"width": 1, "batch": 1, "tokens": 1}
+    assert param_groups(weight, {"W_h1": rule}, ratios, 1e-3, 1e-8, base_betas=betas)[0]["betas"] == betas
+    with pytest.raises(ValueError, match="dominance was decided at other betas"):
+        param_groups(weight, {"W_h1": rule}, ratios, 1e-3, 1e-8, base_betas=(0.9, 0.99))
 
 
 def _exported_rests_on(optimizer, law):

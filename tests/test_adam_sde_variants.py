@@ -1,13 +1,21 @@
 """The AdamSde claims beyond per-entry Adam (`claims/adam_sde_variants.py`): the executed AdEMAMix and Adam-mini steps
 are the claims' row forms (the ties to the shipped code), and the claims reach `sde.schedule` through the transforms'
 declared data only."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import torch
 
 from tensor_engine.calculus import Elementwise, StepForm
 from tensor_engine.filter_transforms import AdEMAMix
-from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.sde import TrainingScale, _filter_constant, _rule_data, schedule
+
+
+def _noise_side(transform, betas) -> TrainingScale:
+    """The weak force with ``transform``'s filtered state noise dominated at ``betas``: A/sigma 1/2 over its factor."""
+    factor, _ = _filter_constant(_rule_data(transform), betas)
+    return replace(TrainingScale.weak_force(), mean_noise_ratio=1 / (2 * factor))
 
 B1, B2, EPS = 0.9, 0.99, 1e-3
 
@@ -87,8 +95,8 @@ def test_ademamix_window_is_a_second_moment_with_memory():
 
 def test_ademamix_response_is_derived_wherever_the_second_moment_has_memory():
     transform = AdEMAMix(Elementwise(memory_class="fixed"), memory=10.0)
-    inside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.98))     # beta3^2 > beta2: no longer a limit
-    outside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.0))
+    inside = schedule(transform, _noise_side(transform, (0.9, 0.98)), betas=(0.9, 0.98))   # beta3^2 > beta2: no limit
+    outside = schedule(transform, _noise_side(transform, (0.9, 0.0)), betas=(0.9, 0.0))
     assert inside.response_source == "derived"
     assert any("adam_sde_mixture_linear_response" in s.statement for s in inside.assumes)
     assert outside.response_source == "transform_declared"
@@ -97,7 +105,8 @@ def test_ademamix_response_is_derived_wherever_the_second_moment_has_memory():
 
 
 def test_adam_mini_offset_is_certified_by_the_centring_claim():
-    exps = schedule(Elementwise(moment="rows", memory_class="fixed"), TrainingScale.weak_force(), betas=(0.9, 0.99))
+    mini = Elementwise(moment="rows", memory_class="fixed")
+    exps = schedule(mini, _noise_side(mini, (0.9, 0.99)), betas=(0.9, 0.99))
     assert exps.offset_certificate_status.value == "passed"
     assert exps.response_source == "transform_declared"
     assert any("adam_sde_centring" in s.statement for s in exps.assumes)

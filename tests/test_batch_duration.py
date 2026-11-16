@@ -592,7 +592,8 @@ def test_gaussian_innovations_are_the_default_law():
 def test_default_gaussian_innovations_derive_the_fixed_adam_response_without_moving_an_exponent(scale, exposure):
     stated = schedule(FIXED_ADAM, with_innovations(scale, None), exposure=exposure, betas=NOISE_BETAS)
     default = schedule(FIXED_ADAM, scale, exposure=exposure, betas=NOISE_BETAS)
-    symmetric = schedule(FIXED_ADAM, with_innovations(scale, Innovations.SIGN_SYMMETRIC), exposure=exposure, betas=NOISE_BETAS)
+    symmetric = schedule(FIXED_ADAM, with_innovations(scale, Innovations.SIGN_SYMMETRIC), exposure=exposure,
+                         betas=NOISE_BETAS)
     gaussian = schedule(FIXED_ADAM, with_innovations(scale, Innovations.GAUSSIAN), exposure=exposure, betas=NOISE_BETAS)
     assert not any(isinstance(value, Undetermined) for value in exponents(stated)[1:5])
     assert exponents(default) == exponents(gaussian) == exponents(symmetric) == exponents(stated)
@@ -727,7 +728,8 @@ def test_a_fixed_epsilon_keeps_the_stated_response_and_certifies_the_offset():
 @pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
 def test_sign_symmetric_innovations_certify_the_offset_but_keep_the_response_stated(scale, exposure):
     stated = schedule(FIXED_ADAM, with_innovations(scale, None), exposure=exposure, betas=NOISE_BETAS)
-    symmetric = schedule(FIXED_ADAM, with_innovations(scale, Innovations.SIGN_SYMMETRIC), exposure=exposure, betas=NOISE_BETAS)
+    symmetric = schedule(FIXED_ADAM, with_innovations(scale, Innovations.SIGN_SYMMETRIC), exposure=exposure,
+                         betas=NOISE_BETAS)
     assert exponents(symmetric) == exponents(stated)
     assert symmetric.offset_certificate_status.value == "passed"
     assert symmetric.response_source == "transform_declared"

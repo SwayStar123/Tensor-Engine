@@ -14,7 +14,8 @@ from scipy import integrate, special, stats
 from tensor_engine import LION
 from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FIXED_MEMORY_RESPONSE,
-                               OPTIMUM_TRANSFER, H, HYBRID_LIMIT, Innovations, TrainingScale, Undetermined, schedule)
+                               OPTIMUM_TRANSFER, H, HYBRID_LIMIT, Innovations, TrainingScale, Undetermined,
+                               _filter_constant, _rule_data, schedule)
 
 FIXED_ADAM = Elementwise(memory_class="fixed")
 WEAK = TrainingScale.weak_force()
@@ -93,7 +94,10 @@ def test_the_executed_sign_response_has_no_susceptibility_without_a_density_at_z
         # signs and the dyadic path weights are exact: only the sum over paths rounds, one unit roundoff per path
         assert float(_executed_mean(LION.transform, x, weights, betas, 0.0, r)) == pytest.approx(
             response(r), rel=0, abs=len(weights) * 2 ** -53)
-    refused = schedule(LION.transform, replace(WEAK, innovations=Innovations.SIGN_SYMMETRIC), betas=(0.9, 0.99))
+    # A/sigma 1/2 over Lion's filter factor at (0.9, 0.99): its state noise dominated, where the certificate is read
+    factor, _ = _filter_constant(_rule_data(LION.transform), (0.9, 0.99))
+    noise_side = replace(WEAK, innovations=Innovations.SIGN_SYMMETRIC, mean_noise_ratio=1 / (2 * factor))
+    refused = schedule(LION.transform, noise_side, betas=(0.9, 0.99))
     assert isinstance(refused.lr, Undetermined) and "needs Gaussian innovations" in refused.lr.reason
 
 
