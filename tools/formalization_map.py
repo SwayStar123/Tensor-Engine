@@ -288,7 +288,11 @@ ASSUMPTION_DISPOSITIONS = {
                            "the dropped-term ratio within its radius, to the order the widths identify; the path Gram "
                            "matrix is not derived (gpt-6-pro P18, unverified)"),
     "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
-    "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
+    "diluted reads do not saturate": ("conditional modelling assumption, not proved — a sum read CLT only because an "
+                                      "operand reads the shared source through a fixed number of growing sums takes "
+                                      "the functions between those sums and the product as neither saturating nor "
+                                      "cancelling (relative derivative O(1))"),
+    "aligned head change":"conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the builds' sampling noise (a slow drift of "
                             "a small table passes); three builds do not determine its entry law",

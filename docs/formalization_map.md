@@ -55,12 +55,12 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine computes from, credited): 0%** (1441 of 343100 lines); **claims: 28 credited of the 179 the engine computes from** (1101 in all).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 7%** (25416 of 343100 lines).
+- **single-source (claims the engine computes from, credited): 0%** (1441 of 343154 lines); **claims: 28 credited of the 179 the engine computes from** (1101 in all).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 7%** (25476 of 343154 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 8%; 8% including TP. Generated Lean is not counted in those hand-written shares: 40411 lines, of which 20235 are verified by a certificate bridge.
-- **one-sided (demoted from the engine bridges): 4%** (15020 of 343100 lines; 37 claims).
-- **conditional (demoted from the engine bridges): 3%** (9320 of 343100 lines; 64 claims).
-- **undeclared (demoted from the engine bridges): 5%** (15603 of 343100 lines; 157 claims).
+- **one-sided (demoted from the engine bridges): 4%** (15014 of 343154 lines; 37 claims).
+- **conditional (demoted from the engine bridges): 3%** (9320 of 343154 lines; 64 claims).
+- **undeclared (demoted from the engine bridges): 5%** (15603 of 343154 lines; 157 claims).
 
 ### Volume by bridge
 
@@ -68,10 +68,10 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 1441 | 0.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 25416 | 7.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 25476 | 7.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 164 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
-| one-sided | 15020 | 4.4% | would verify the engine, but concludes only an upper or lower bound |
+| one-sided | 15014 | 4.4% | would verify the engine, but concludes only an upper or lower bound |
 | conditional | 9320 | 2.7% | would verify the engine, but rests on hypotheses training breaks or a degenerate witness |
 | undeclared | 15603 | 4.5% | would verify the engine, but has no declared bounds |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -92,8 +92,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Programs | 50473 | 0% | 0% | 0% | 0% | cited | 0 / 37 | - | 838 (0) |
 | LrTransfer | 31655 | 0% | 0% | 0% | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | 0% | 0% | 0% | extra | 0 / 44 | - | 623 (0) |
-| - | 25118 | 26% | 0% | 0% | 32% | research | - | - | 619 (0) |
-| RuleCheck | 16719 | 69% | 18% | 2% | 0% | rule model | 0 / 8 | - | 76 (0) |
+| - | 25131 | 26% | 0% | 0% | 31% | research | - | - | 619 (0) |
+| RuleCheck | 16752 | 69% | 18% | 2% | 0% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11835 | 0% | 0% | 0% | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8576 | 0% | 0% | 0% | 0% | extra | 0 / 35 | - | 458 (0) |
 | BlockDepthTwo | 8122 | 0% | 0% | 0% | 0% | cited | 0 / 8 | - | 106 (0) |
@@ -133,7 +133,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AttnBall | 1913 | 0% | 0% | 0% | 0% | research | 0 / 24 | - | 252 (0) |
 | shared: ProgramsModes, Vardim, VardimPL, VardimUniform | 1791 | 0% | 0% | 0% | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 0% | 0% | 0% | 0% | named | 0 / 3 | - | 59 (0) |
-| RuleModel | 1594 | 99% | 0% | 0% | 0% | rule model | - | - | 983 (0) |
+| RuleModel | 1602 | 100% | 0% | 0% | 0% | rule model | - | - | 983 (0) |
 | Limits | 1413 | 3% | 36% | 0% | 0% | one-sided | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 0% | 10% | 10% | 61% | undeclared | 17 / 18 | calculus, dual, max_norm | 493 (0) |
 | Coefficients | 1370 | 0% | 0% | 0% | 0% | cited | 0 / 17 | - | 989 (873) |
@@ -253,7 +253,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 | area | claim theorems about the model | extra theorems about the model |
 |---|---:|---:|
-| RuleCheck | 7 / 8 | 306 / 426 |
+| RuleCheck | 7 / 8 | 307 / 427 |
 | UpdateActions | 1 / 13 | 5 / 25 |
 | TrainedRules | 10 / 20 | 8 / 47 |
 | RuleBundles | 0 / 14 | 2 / 24 |
@@ -262,7 +262,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-480 of 3341 theorem roots.
+481 of 3342 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -341,7 +341,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - readout coherence — conditional modelling assumption — a readout's coherent init gain is attained only while its coherence coefficient stays away from zero; for one sample, one use per matrix and sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, `calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; batches, reused matrices and later steps are not covered; special case proved: `Soundness.soundness_stage1` (research). At `assumptions.readout_coherence`
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 
-*(c) Explicit assumption, nothing proved* (234):
+*(c) Explicit assumption, nothing proved* (235):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -401,6 +401,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - depth residual-support share — conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived; `claims.CAPTURE_DESCENT` proves only the per-block descent it is combined with. At `capture.DEPTH_RESIDUAL_SHARE`
 - depth-tied blocks — conditional modelling assumption — tied layers' inputs are read as near-identical, so their sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical is not derived. At `solve._tied_stated`
 - diffuse input law — conditional modelling assumption — the population input covariance off its structural frames need not be spread. At `capture.DIFFUSE_LAW`
+- diluted reads do not saturate — conditional modelling assumption, not proved — a sum read CLT only because an operand reads the shared source through a fixed number of growing sums takes the functions between those sums and the product as neither saturating nor cancelling (relative derivative O(1)). At `provenance.DILUTED_READS`, `solve.DILUTED_READS`
 - displacement read at the parameter's data — conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not. At `sde.DISPLACEMENT_READING`
 - dominant weight part — conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts. At `precision.stagnation.DOMINANT_PART`, `precision.lint.DOMINANT_PART`
 - drawn first step — approximation, no error bound — the executed step on one fixed-seed draw of the gradient's law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP). At `step_constants.DRAWN_STEP`
