@@ -173,18 +173,19 @@ def test_the_executed_jets_are_even_and_odd_in_the_readout(psi):
 @pytest.mark.parametrize("psi", [lambda g: g, torch.sign], ids=["sgd", "sign"])
 def test_a_gaussian_readouts_curvature_part_averages_to_zero(psi):
     """Independent N(0, s^2) readouts (s the init's entry scale), the hidden weights fixed: the held-out residual's
-    contraction with W, a different residual from the step's, averages to 0 within 4 standard errors over 96 draws; its
-    contraction with T, the control, does not."""
+    contraction with W, a different residual from the step's, averages to 0 within 4 standard errors over 96 draws;
+    the control, the step residual's contraction with T (minus the gain, even in R), does not."""
+    torch.manual_seed(0)
     model = _model(mlp(), SGD, {"in": 4, "hidden": 16, "out": 3}).double()
     base = {k: v.detach().clone() for k, v in model.named_parameters()}
-    held = _residual(HELD_TARGETS, 3)
+    held, step = _residual(HELD_TARGETS, 3), _residual(STEP_TARGETS, 3)
     gen = torch.Generator().manual_seed(0)
     scale = base["params.W_out__0"].std()
     draws = []
     for _ in range(96):
         readout = scale * torch.randn(base["params.W_out__0"].shape, generator=gen, dtype=torch.float64)
         T, W = _jets(model, {**base, "params.W_out__0": readout}, psi, TOKENS, STEP_TARGETS)
-        draws.append(((held * W).sum().item(), (held * T).sum().item()))
+        draws.append(((held * W).sum().item(), (step * T).sum().item()))
     w, t = np.array(draws).T
     assert abs(w.mean()) < 4 * w.std(ddof=1) / np.sqrt(len(w)), (w.mean(), w.std())
     assert abs(t.mean()) > 4 * t.std(ddof=1) / np.sqrt(len(t)), (t.mean(), t.std())
