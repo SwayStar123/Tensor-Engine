@@ -99,7 +99,7 @@ def test_a_structurally_zero_backward_is_refuted_exactly_there():
     third = FUSED_SIZES["fused"] // 3
     assert found.margins["b_qkv"] == (1 - third / FUSED_SIZES["fused"],)
     assert found.failures["b_qkv"].startswith(f"{third} of {FUSED_SIZES['fused']} required coordinates")
-    assert f"liveness proves {third} coordinates dead" in found.failures["b_qkv"]
+    assert f"liveness proves {third} of {FUSED_SIZES['fused']} coordinates dead" in found.failures["b_qkv"]
     assert "is invariant to its changes" in found.failures["b_qkv"]
 
 

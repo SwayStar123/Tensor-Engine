@@ -1,23 +1,12 @@
-"""Structural facts read off an op's executable definition, not declared per primitive.
+"""Structural facts read off an op's executable definition, not declared per primitive (design:
+docs/research/structural_facts.md).
 
-An abstract interpreter (docs/research/structural_facts.md): the executor's per-op closure (`Primitive.run` on the
-parameter as used) and its autograd backward execute on float64 tensors at a generic point while a dispatch mode
-interprets every ATen call in the domain *fixed / varies* per entry. A fixed entry is the executed float at every point
-of the probe's region (the leaves' fixed entries held, the others free). The knowledge is one table of ATen op classes
-(`_rule`), shared by every primitive. A queried entry is *zero* (fixed at 0: proved, given the table), *cancelled*
-(fixed at 0 only because a result a value-number cancellation fixed, x - x or x / x, passes no gradient: the
-derivative's zero, which autograd's backward may leave as a rounding residue, `assumptions.EXACT_CANCELLATION`),
-*nonzero* (fixed and nonzero, or a witness: at some generic point its value exceeds `MARGIN` times the largest magnitude
-the computation reached, far above the rounding residue a cancellation leaves) or open (none of these, never read as
-either). A zero of a product with a fixed zero is exact in IEEE arithmetic while every value is finite
-(`assumptions.ZERO_PRODUCTS`).
-
-Autograd's backward is read as the forward's derivative only where autograd connects them: a result with no autograd
-path back to an operand that requires grad (`detach`, `.data`, a view under `no_grad`) gets its own value number, and
-the output of a custom `autograd.Function` (its backward any function) varies everywhere. Where ATen's backward is a
-composite that branches on values (cumprod's), the interpreter runs the same derivative written in table ops
-(`DERIVATIVES`). Entries gathered by a varying index stay tied to it (`_tie`), so a scatter by the same index (a
-gather's backward) sends nothing to a member they are exactly 0 at (a routed value whose weight is fixed at 0).
+The executor's per-op closure and its autograd backward run on float64 tensors at generic points while a dispatch mode
+interprets every ATen call in the domain *fixed / varies* per entry (`_rule`: one table of ATen op classes) and a
+function mode stands for autograd (`_Guard`). A queried gradient entry is *zero* (proved, given the table; exact in IEEE
+while every value is finite, `assumptions.ZERO_PRODUCTS`), *cancelled* (zero only because a result a cancellation
+fixed passes no gradient: the derivative's zero, which autograd may leave as a residue, `EXACT_CANCELLATION`),
+*nonzero* (a witness above `MARGIN`) or open.
 """
 from __future__ import annotations
 
@@ -83,10 +72,10 @@ class _Interpreter(TorchDispatchMode):
     (`MARKS`): ``lost``, fixed through a cancellation (exact in floats: x - x is 0), and ``cut``, fixed through a cut
     of a lost entry (`_Guard`: the derivative's zero, which autograd's backward may leave as a residue). A storage
     never seen existed before the leaves (a buffer, a table the definition closes over) and every value read leaving
-    the dispatcher is refused (`_Guard`), so it is a constant: fixed. ``numbers``: per tensor
-    id, its value number and storage; two tensors of one number are equal entry by entry. ``ties``: per tensor id, how
-    its entries tie to a varying index (`_tie`). ``widened``: the mark `mask` reads as varying (the rules then say
-    which fixed results rest on it)."""
+    the dispatcher is refused (`_Guard`), so it is a constant: fixed. ``numbers``: per tensor id, its value number and
+    storage; two tensors of one number are equal entry by entry. ``ties``: per tensor id, how its entries tie to a
+    varying index (`_tie`). ``widened``: the mark `mask` reads as varying (the rules then say which fixed results rest
+    on it)."""
 
     def __init__(self):
         super().__init__()
@@ -336,7 +325,8 @@ MULTILINEAR = {aten.mul, aten.mm, aten.bmm, aten.matmul, aten.dot, aten.mv, aten
 INDEXED = {aten.gather: (2, lambda a: a[0].shape[a[1]]), aten.scatter_add: (2, lambda a: a[0].shape[a[1]]),
            aten.index_select: (2, lambda a: a[0].shape[a[1]]),
            aten.embedding: (1, lambda a: a[0].shape[0]), aten.embedding_dense_backward: (1, lambda a: a[2])}
-REDUCTIONS = {aten.max, aten.min, aten.amax, aten.amin, aten.logsumexp, aten.prod, aten.var, aten.std, aten.norm, aten.linalg_vector_norm}
+REDUCTIONS = {aten.max, aten.min, aten.amax, aten.amin, aten.logsumexp, aten.prod, aten.var, aten.std, aten.norm,
+              aten.linalg_vector_norm}
 SELECTIONS = {aten.topk, aten.sort, aten.kthvalue, aten.argsort}
 # elementwise maps ATen does not tag pointwise
 POINTWISE = {aten.hardswish, aten.log_sigmoid_forward}
@@ -366,7 +356,8 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
         lifted = tree_map(lambda a: _indicator(ip, a), list(args))
         if packet is aten.constant_pad_nd and len(lifted) > 2:
             lifted[2] = 0.0             # the padding is a constant
-        return _set(func(*lifted, **{k: _indicator(ip, v) for k, v in kwargs.items()}))
+        # on 0/1 indicators every coefficient must be positive: a scale (index_add's alpha) keeps or drops a source
+        return _set(func(*lifted, **{k: 1 if k == "alpha" else _indicator(ip, v) for k, v in kwargs.items()}))
     if packet in MULTILINEAR:
         return _multilinear(ip, func, args, kwargs)
     if packet is aten.convolution:      # multilinear in (input, weight), plus the bias
@@ -381,16 +372,19 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
         a, b = args[0], args[1]
         b_varies = ip.mask(b) if isinstance(b, torch.Tensor) else torch.zeros((), dtype=torch.bool)
         return (ip.mask(a) | (_nonzero(ip, a) & b_varies)).expand(out.shape)
-    if packet in (aten.where, aten.masked_fill):    # a fixed condition selects; a varying one between two equal constants
+    if packet in (aten.where, aten.masked_fill):    # a fixed condition selects; a varying one, between equal constants
         cond, a, b = (args[0], args[1], args[2]) if packet is aten.where else (args[1], args[2], args[0])
-        pick = lambda v: ip.mask(v) if isinstance(v, torch.Tensor) else torch.zeros((), dtype=torch.bool)
+
+        def pick(v):
+            return ip.mask(v) if isinstance(v, torch.Tensor) else torch.zeros((), dtype=torch.bool)
         equal = ~pick(a) & ~pick(b) & (torch.as_tensor(a) == torch.as_tensor(b))
         return (torch.where(cond, pick(a), pick(b)) | (ip.mask(cond) & ~equal)).expand(out.shape)
     if packet is aten._softmax:
         return _softmax(ip, args[0], args[1])
     if packet is aten._softmax_backward_data:
         return _softmax_backward(ip, args[0], args[1], args[2])
-    if packet in POINTWISE_VJPS or (torch.Tag.pointwise in func.tags and func.__name__.split(".")[0].endswith("_backward")
+    if packet in POINTWISE_VJPS or (torch.Tag.pointwise in func.tags
+                                    and func.__name__.split(".")[0].endswith("_backward")
                                     and func._schema.arguments[0].name == "grad_output"):
         # a pointwise VJP: grad_output times a coefficient, exact where the other operands are fixed
         rest = torch.zeros(out.shape, dtype=torch.bool)
@@ -558,7 +552,8 @@ def _softmax(ip: _Interpreter, x: torch.Tensor, dim: int) -> torch.Tensor:
 def _softmax_backward(ip: _Interpreter, g: torch.Tensor, p: torch.Tensor, dim: int) -> torch.Tensor:
     """p_k g_k - p_k sum_j g_j p_j: 0 where p is fixed at 0, and on a row whose p is a fixed one-hot (g_k - g_k)."""
     p_varies = ip.mask(p)
-    one_hot = ~p_varies.any(dim, keepdim=True) & ((p != 0).sum(dim, keepdim=True) == 1) & (p.sum(dim, keepdim=True) == 1)
+    one_hot = (~p_varies.any(dim, keepdim=True) & ((p != 0).sum(dim, keepdim=True) == 1)
+               & (p.sum(dim, keepdim=True) == 1))
     term = ip.mask(g) | (p_varies & _nonzero(ip, g))      # g_k p_k varies, given p_k not fixed at 0
     return _nonzero(ip, p) & ~one_hot & (term | (term & _nonzero(ip, p)).any(dim, keepdim=True))
 

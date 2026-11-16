@@ -2099,17 +2099,17 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
 
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init: per parameter stating it, the coordinates of its stored
-    copies witnessed nonzero at some seed (`_support`) must cover the required ones; its one margin is the share
-    covered. Law-free: a witness stands against a structural zero under every input law; a seed whose dense inputs
-    hold exact zeros (`_zero_inputs`) is read only where they are declared data, a zero there being possibly the
-    data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A coordinate zero at every seed it was read is refuted where
-    chance cannot explain it: under the null that every coordinate is zero at a seed independently at one common rate,
-    plugged in as known (`_zero_rate` of the witnessed ones; the model's pooled rate where a parameter has none), the
-    chance of as many such coordinates (`_chance_tail`) is below `ERROR_RATE` split over the parameters; otherwise the
-    parameter is partial, naming the seeds that decide (`_deciding`). A refutation needs a proof: liveness (the derived
-    demand, or its invariance pass) shows coordinates dead (`model.live`); zeros at every seed beyond chance that no
-    proof backs leave the parameter partial. A parameter whose gradient the graph zeroes at init (a zero-initialised
-    read on its way to the loss, `onset`) is unmeasured."""
+    copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
+    a structural zero under every input law; a seed whose dense inputs hold exact zeros (`_zero_inputs`) is read only
+    where they are declared data, a zero there being possibly the data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A
+    refutation needs a proof: liveness (the derived demand, or its invariance pass) shows coordinates dead on the same
+    build (`model.live`), which refutes whatever the seeds showed, its margin the share not proved dead. Coordinates
+    zero at every seed with no proof are partial: within chance under the null that every coordinate is zero at a seed
+    independently at one common rate, plugged in as known (`_zero_rate` of the witnessed ones; the model's pooled rate
+    where a parameter has none), the chance of as many (`_chance_tail`) at least `ERROR_RATE` split over the
+    parameters, naming the seeds that decide (`_deciding`); beyond chance, an init's, the data's or a cancellation's
+    zero the graph does not make. A parameter whose gradient the graph zeroes at init (a zero-initialised read on its
+    way to the loss, `onset`) is unmeasured."""
     from .torch_ops import ENCODINGS
     d = model.derivation
     stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
@@ -2148,12 +2148,23 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     pooled = _zero_rate(*(torch.cat([f[k] for f in flat.values()]) for k in (0, 1))) if flat else None
     level = ERROR_RATE / max(len(flat), 1)
     margins, partial, failures = {}, {}, {}
-    live = model.live() if any(((r > 0) & (z == r)).any() for r, z in flat.values()) else None
+    live = model.live() if flat else None
     for name, (reads, zeros) in flat.items():
         required, missing = int((reads > 0).sum()), int(((reads > 0) & (zeros == reads)).sum())
         rate = _zero_rate(reads, zeros)
         rate = pooled if rate is None else rate
-        if not required:
+        seen = None
+        if missing:
+            label, at = next((label, at) for label, (r, z) in counts[name].items()
+                             if len(at := ((r > 0) & (z == r)).nonzero()))
+            seen = (f"{missing} of {required} required coordinates zero at every seed (first: {label} at "
+                    f"{tuple(at[0].tolist())}), on {model.inputs_read}"
+                    + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
+        proof = _proof(live, name)
+        if proof is not None:       # a proof refutes whatever the seeds showed
+            margins[name] = (1 - proof[0],)
+            failures[name] = proof[1] if seen is None else f"{seen}; {proof[1]}"
+        elif not required:
             unmeasured[name] = "no required coordinate executed"
         elif missing and rate is None:
             unmeasured[name] = "no coordinate on the model is witnessed nonzero: no rate of chance zeros to read"
@@ -2162,34 +2173,27 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
             partial[name] = (f"{missing} of {required} required coordinates zero at every seed, within chance: zeros "
                              f"at {rate:.3g} per seed give as many with chance {chance:.3g}; "
                              + _deciding(required, missing, rate, level, int(reads.max())))
-        elif not missing:
+        elif missing:               # no proof from the graph: the init's zeros, the data's or a cancellation's
             margins[name] = (1.0,)
+            partial[name] = f"{seen}; not proved dead ({live if isinstance(live, str) else 'liveness'})"
         else:
-            label, at = next((label, at) for label, (r, z) in counts[name].items()
-                             if len(at := ((r > 0) & (z == r)).nonzero()))
-            seen = (f"{missing} of {required} required coordinates zero at every seed (first: {label} at "
-                    f"{tuple(at[0].tolist())}), on {model.inputs_read}"
-                    + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
-            proof = _proof(live, name)
-            if proof is None:       # no proof from the graph: the init's zeros, the data's or a cancellation's
-                margins[name] = (1.0,)
-                partial[name] = f"{seen}; not proved dead ({live if isinstance(live, str) else 'liveness'})"
-            else:
-                margins[name] = (1 - missing / required,)
-                failures[name] = f"{seen}; {proof}"
+            margins[name] = (1.0,)
     return CheckReading(margins, unmeasured, partial, failures)
 
 
-def _proof(live: Liveness | str, name: str) -> str | None:
-    """Which coordinates of parameter ``name``'s copies ``live`` proves dead, and why; None: none."""
+def _proof(live: Liveness | str, name: str) -> tuple[float, str] | None:
+    """The share of parameter ``name``'s coordinates (over its copies) ``live`` proves dead, and which and why; None:
+    none."""
     if isinstance(live, str):
         return None
-    dead = {key: int((~mask).sum()) for key, mask in live.params.items() if key.rsplit("__", 1)[0] == name}
+    masks = {key: mask for key, mask in live.params.items() if key.rsplit("__", 1)[0] == name}
+    dead = {key: int((~mask).sum()) for key, mask in masks.items()}
     if not any(dead.values()):
         return None
     key = next(key for key, count in dead.items() if count)
-    return (f"liveness proves {sum(dead.values())} coordinates dead ({key}: "
-            + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")")
+    total = sum(mask.numel() for mask in masks.values())
+    return sum(dead.values()) / total, (f"liveness proves {sum(dead.values())} of {total} coordinates dead ({key}: "
+                                        + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")")
 
 
 dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]

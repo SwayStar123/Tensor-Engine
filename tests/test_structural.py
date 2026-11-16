@@ -18,7 +18,8 @@ def _zeros_hold(fn, specs, demanded, points=8, same=lambda i, j: False, param=No
     held, the cotangent fixed at 0 off ``demanded``), the parameter's (``param``: its spec) included."""
     ins, w = structural.gradients(fn, specs, param, demanded, same)
     for seed in range(points):
-        xs = [_point(shape, fixed, 7919 * (seed + 1) + (0 if same(0, k) else k)) for k, (shape, fixed) in enumerate(specs)]
+        xs = [_point(shape, fixed, 7919 * (seed + 1) + (0 if same(0, k) else k))
+              for k, (shape, fixed) in enumerate(specs)]
         p = None if param is None else _point(*param, 7919 * (seed + 1) + len(specs))
         out = fn(xs, p)
         g = torch.randn(out.shape, dtype=torch.float64) * demanded
@@ -80,6 +81,8 @@ HARD = {    # each once read unsound or crashed: their zeros must hold, and they
     "kthvalue": (lambda xs, w: torch.kthvalue(xs[0], 2, 1).values, [((2, 5), None)]),
     "max over a dim": (lambda xs, w: xs[0].max(1).values, [((2, 5), None)]),
     "var over a dim": (lambda xs, w: torch.var(xs[0], 1, keepdim=False), [((2, 5), None)]),
+    "index_add with a negative scale": (lambda xs, w: xs[0].index_add(0, torch.arange(4), xs[1], alpha=-1),
+                                        [((4, 3), None), ((4, 3), None)]),
 }
 
 
@@ -140,8 +143,9 @@ def test_an_exact_copy_cancels_and_an_algebraic_cancellation_stays_open():
     # one routed member normalised: s / sum(s) divides a value by its exact copy (a sum over one entry), the constant 1,
     # so the scores' gradient is a cancelled zero (the executed backward leaves a residue), never a proved one; two
     # members do get one
-    routed = lambda k: structural.gradients(lambda xs, w: torch_ops.route(xs[0], xs[1], k=k),
-                                            [((3, 4), None), ((3, 4, 2), None)], None, torch.ones(3, 2, dtype=torch.bool))
+    def routed(k):
+        return structural.gradients(lambda xs, w: torch_ops.route(xs[0], xs[1], k=k),
+                                    [((3, 4), None), ((3, 4, 2), None)], None, torch.ones(3, 2, dtype=torch.bool))
     one = routed(1)[0][0]
     assert one.cancelled.all() and not one.zero.any() and routed(2)[0][0].nonzero.any()
     # a softmax ignores a shift of its row: zero by algebra, not structure, and its rounding residue is no witness

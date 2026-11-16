@@ -423,7 +423,8 @@ def test_a_table_maps_its_axis_and_reads_its_support():
     # an input that is an exact zero at position 1 leaves output row 0 an exact zero; output row 1 reads positions 0, 2
     constants = torch.full((2, 3, 4), float("nan"), dtype=torch.float64)
     constants[:, 1] = 0.0
-    step = Step(op, ctx, [(2, 3, 4)], (2, 2, 4), None, [constants], lambda xs, w: primitive.run(op, xs, w, ctx), (None,))
+    step = Step(op, ctx, [(2, 3, 4)], (2, 2, 4), None, [constants], lambda xs, w: primitive.run(op, xs, w, ctx),
+                (None,))
     out = primitive.constants(op, step)
     assert (out[:, 0] == 0).all() and out[:, 1].isnan().all()
     demanded = torch.zeros(2, 2, 4, dtype=torch.bool)

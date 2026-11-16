@@ -12,9 +12,9 @@ Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry.
 
 A parameter entry is also dead (up to rounding) when the loss is invariant to its changes: the same pass carries, per
-invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand (`_demand`) at the output
-kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`). Floats: an
-index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`)."""
+invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand (`_demand`)
+at the output kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`).
+Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace

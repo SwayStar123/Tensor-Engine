@@ -80,7 +80,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     zero support and copy carrying are declared by hand. One abstract interpreter over each primitive's executable
     definition (the `Ops` / `torch_ops` it is differentially checked against) derives them. Done: phase 2
     (`structural`: index-level gradient zero support; all 37 `demand` rules and the hook deleted; a dense-support
-    refutation needs a liveness proof). Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
+    refutation needs a liveness proof). Given up with the hand rules: a constant-zero member of a positive router is
+    never selected (positivity is not derived: its score entry reads live, no parameter changes), and a single
+    normalised score's router is live (s / s = 1 leaves a residue a scale-invariant step makes full-size).
+    Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone

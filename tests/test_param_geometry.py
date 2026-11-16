@@ -85,33 +85,32 @@ HEADS = {"gain": (lambda g, h: g.gain(h, "G", dims=h.dims), "G"), "norm": (lambd
          "linear": (lambda g, h: g.linear(h, g.dim("m", width=1, base_size=32), "W"), "W")}
 
 
-@pytest.mark.parametrize("zero", [True, False], ids=["zero-part", "dense-control"])
-@pytest.mark.parametrize("head", list(HEADS))
-def test_full_gradient_support_states_its_dense_premise_unless_liveness_proves_a_zero(head, zero):
-    """Behind a concat with a zero part the executed backward reaches the head parameter's cat coordinates through the
-    16 tanh entries only; with a tanh part instead (the dense control) through all 80. The primitive declares full
-    support either way; liveness proves the zero part's coordinates dead at the base build (`proved_dead`), so there
-    the parameter has no support and states no `DENSE_GRADIENT_SUPPORT` (its readers refuse), while the control states
-    it (on the parameter's statements, so its rule's assumptions) and its check on the model confirms it."""
-    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
-    from tensor_engine.validate import ShippedModel, dense_gradient_support
+def _reached(graph, name: str) -> list[bool]:
+    """Per cat coordinate, whether the executed backward reaches the head parameter ``name`` there."""
     from tensor_engine.liveness import executed
-    from tensor_engine.precision.range import Kind, stored_tensors
-
-    build, name = HEADS[head]
-    graph = _concat(build, zero)
     model, inputs = executed(graph, {dim: d.base_size for dim, d in graph.dims.items()})
     (out,) = model(None, inputs=inputs)[0]
     out.square().sum().backward()
     gradient = model.params[f"{name}__0"].grad
-    reached = (gradient != 0).reshape(-1, 80).any(0) if gradient.dim() > 1 else gradient != 0    # per cat coordinate
-    assert reached.tolist() == [True] * 16 + [not zero] * 64
+    return ((gradient != 0).reshape(-1, 80).any(0) if gradient.dim() > 1 else gradient != 0).tolist()
+
+
+@pytest.mark.parametrize("head", list(HEADS))
+def test_full_gradient_support_states_its_dense_premise(head):
+    """Behind a concat of two tanh parts (16 and 64 entries) the executed backward reaches all 80 of the head
+    parameter's cat coordinates: its primitive's full support stands and it states `DENSE_GRADIENT_SUPPORT` (on the
+    parameter's statements, so its rule's assumptions), which its check on the model confirms."""
+    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
+    from tensor_engine.validate import ShippedModel, dense_gradient_support
+    from tensor_engine.precision.range import Kind, stored_tensors
+
+    build, name = HEADS[head]
+    graph = _concat(build, zero=False)
+    assert _reached(graph, name) == [True] * 80
     d = derive_for(graph, ADAM)
-    assert d.params[name].geometry.gradient_support == (None if zero else "full")
-    assert (DENSE_GRADIENT_SUPPORT in d.param_stated[name]) is not zero
-    assert (DENSE_GRADIENT_SUPPORT in parameterize(d, ADAM)[name].assumes) is not zero
-    if zero:
-        return
+    assert d.params[name].geometry.gradient_support == "full"
+    assert DENSE_GRADIENT_SUPPORT in d.param_stated[name]
+    assert DENSE_GRADIENT_SUPPORT in parameterize(d, ADAM)[name].assumes
     rows, stated = stored_tensors(d, ADAM)
     assert DENSE_GRADIENT_SUPPORT in stated
     assert dense_gradient_support(ShippedModel(d, ADAM)).confirmed
@@ -119,6 +118,22 @@ def test_full_gradient_support_states_its_dense_premise_unless_liveness_proves_a
     assert {t.kind for t in read} == {Kind.GRADIENT, Kind.SECOND_MOMENT}         # Adam keeps v
     assert all(DENSE_GRADIENT_SUPPORT in t.assumes for t in read)
     assert DENSE_GRADIENT_SUPPORT in exponents(d, ADAM)[name].assumes          # compounding's flush and eps onsets
+
+
+@pytest.mark.parametrize("head", list(HEADS))
+def test_no_dense_premise_where_liveness_proves_a_zero(head):
+    """Behind a concat with a zero part the executed backward reaches only the 16 tanh coordinates. The primitive still
+    declares full support, but liveness proves the zero part's coordinates dead at the base build (`proved_dead`), so
+    the parameter has no support and states no `DENSE_GRADIENT_SUPPORT` (its readers refuse)."""
+    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
+
+    build, name = HEADS[head]
+    graph = _concat(build, zero=True)
+    assert _reached(graph, name) == [True] * 16 + [False] * 64
+    d = derive_for(graph, ADAM)
+    assert d.params[name].geometry.gradient_support is None
+    assert DENSE_GRADIENT_SUPPORT not in d.param_stated[name]
+    assert DENSE_GRADIENT_SUPPORT not in parameterize(d, ADAM)[name].assumes
 
 
 def test_a_lookups_column_support_states_the_dense_premise():
