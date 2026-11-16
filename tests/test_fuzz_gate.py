@@ -199,11 +199,11 @@ def test_rates_cluster_by_kind():
     assert r["runs"][2] == gate.clopper_pearson(2, 3)
 
 
-
 def test_the_held_out_allowance_rejects_a_rate_far_above_alpha():
     """At the held-out half's run count, a band firing runs at 0.30 passes `gate.admitted` with probability < 0.05."""
     runs = len(gate.case_runs(gate.split()[1]))
     assert binom.cdf(gate.admitted(runs), runs, 0.30) < 0.05, (runs, gate.admitted(runs))
+
 
 # ----- planted mutants are recovered at their footprint ---------------------------------------------------------------
 
