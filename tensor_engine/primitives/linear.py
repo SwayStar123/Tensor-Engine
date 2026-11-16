@@ -7,7 +7,6 @@ from fractions import Fraction
 from functools import reduce
 
 import numpy as np
-import torch
 
 from .. import lineage, provenance, rulelang, rules
 from ..errors import FirstStepRefused, KernelRefused
@@ -734,6 +733,7 @@ def _kernel_init(op, model, name: str) -> tuple | None:
 def _relabels(op, model) -> bool:
     """Whether the op's parameter map (none: trivially) takes the stored entries one-to-one onto the matrix it applies
     (a transpose, e.g. an embedding table's), so that matrix is an i.i.d. draw like the storage."""
+    import torch
     mapped = op.attrs.get("parameter_map")
     if mapped is None:
         return True
