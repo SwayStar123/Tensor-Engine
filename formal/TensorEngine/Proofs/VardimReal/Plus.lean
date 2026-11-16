@@ -6,6 +6,7 @@
    LayerNorm (u_j - μ_a) g(μ_b) for bounded Lipschitz g (`inputFeedback_scale`, `inputFeedback_centre_scale`;
    g = 1 / √(max μ 0 + ε), ε > 0, by `invSqrt_abs_le`, `invSqrt_lipschitz`), u_j², (u_j - μ_a)² and Σ u_j²
    (`momentFeedback_coord_sq`, `momentFeedback_centred_sq`, `momentFeedback_sum_sq`). -/
+import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.VardimReal.Identified
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -210,6 +211,57 @@ theorem momentFeedback_sum_sq : MomentFeedback (fun _ u : Fin k → ℝ => ∑ j
 
 end FeedbackClass
 
+/-- A `MomentFeedback` map is jointly pseudo-Lipschitz of degree 1, constant `2 L k (1 + 2k)`. -/
+theorem MomentFeedback.toPL {k : ℕ} {g : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} (h : MomentFeedback g L)
+    (hL : 0 ≤ L) : Limits.PseudoLipschitz (fun v : Fin (k + k) → ℝ =>
+      g (fun b => v (Fin.castAdd k b)) (fun c => v (Fin.natAdd k c))) (2 * L * k * (1 + 2 * k)) 1 := fun v v' => by
+  have hs : ∀ (e : Fin k → Fin (k + k)) (w : Fin (k + k) → ℝ), ∑ j, |w (e j)| ≤ k * ‖w‖ := fun e w => by
+    simpa using Limits.sum_abs_comp_le e w 0
+  have h1 := hs (Fin.castAdd k) v
+  have h2 := hs (Fin.castAdd k) v'
+  have h3 := hs (Fin.natAdd k) v
+  have h4 := hs (Fin.natAdd k) v'
+  have h5 := Limits.sum_abs_comp_le (Fin.castAdd k) v v'
+  have h6 := Limits.sum_abs_comp_le (Fin.natAdd k) v v'
+  have hk : (0 : ℝ) ≤ k := Nat.cast_nonneg k
+  have hw : 1 + ∑ t, |v (Fin.castAdd k t)| + ∑ t, |v' (Fin.castAdd k t)| + ∑ j, |v (Fin.natAdd k j)| +
+      ∑ j, |v' (Fin.natAdd k j)| ≤ (1 + 2 * k) * (1 + ‖v‖ + ‖v'‖) := by
+    nlinarith [norm_nonneg v, norm_nonneg v', mul_nonneg hk (norm_nonneg v), mul_nonneg hk (norm_nonneg v')]
+  have hd : 0 ≤ ∑ t, |v (Fin.castAdd k t) - v' (Fin.castAdd k t)| + ∑ j, |v (Fin.natAdd k j) - v' (Fin.natAdd k j)| :=
+    by positivity
+  calc _ ≤ _ := h _ _ _ _
+    _ ≤ L * ((1 + 2 * k) * (1 + ‖v‖ + ‖v'‖)) * (2 * k * ‖v - v'‖) := by
+      gcongr
+      linarith
+    _ = _ := by ring
+
+/-- An `InputFeedback` map is a `MomentFeedback` map with the same constant. -/
+theorem InputFeedback.momentFeedback {k : ℕ} {f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} (h : InputFeedback f L)
+    (hL : 0 ≤ L) : MomentFeedback f L := fun μ μ' u v => by
+  have h1 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b)
+  have h2 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ' b)
+  have h3 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j)
+  have h4 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
+  have hd := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
+  have hm := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b - μ' b)
+  refine (h μ μ' u v).trans ?_
+  nlinarith [mul_nonneg hL (mul_nonneg (add_nonneg h3 h4) hd), mul_nonneg hL (mul_nonneg h3 hm),
+    mul_nonneg hL (mul_nonneg (add_nonneg (add_nonneg h1 h2) h4) hd)]
+
+omit [DecidableEq C] in
+variable {S} in
+/-- The ℓ¹ feedback class is jointly pseudo-Lipschitz of degree 1, constant `2 L T (1 + 2T)`. -/
+theorem FeedbackProgram.toPL {T : ℕ} {L : ℝ} (J : FeedbackProgram S T L) :
+    FeedbackPLProgram S T (2 * L * T * (1 + 2 * T)) 1 := by
+  have hL := J.L_nonneg
+  have hmono : ∀ k < T, |2 * L * k * (1 + 2 * k)| ≤ 2 * L * T * (1 + 2 * T) := fun k hk => by
+    have hk : (k : ℝ) ≤ T := by exact_mod_cast hk.le
+    rw [abs_of_nonneg (by positivity)]
+    gcongr
+  exact ⟨by positivity, fun k hk => Limits.PseudoLipschitz.mono
+      (((J.input k hk).momentFeedback hL).toPL hL) (hmono k hk) le_rfl,
+    fun b hb => Limits.PseudoLipschitz.mono ((J.moment b hb).toPL hL) (hmono b hb) le_rfl⟩
+
 /-- The limit scalars: α_b = E ψ_b(α_{<b}; Z) under the real-ratio recursion of the program frozen at α_{<b}. -/
 def Spec.alpha (ρ : C → ℝ) (b : ℕ) : ℝ :=
   (S.freeze fun t => if t < b then Spec.alpha ρ t else 0).realLimit ρ (S.momentClass b)
@@ -219,69 +271,7 @@ decreasing_by
   all_goals simp_wf
   all_goals omega
 
-/-- The frozen execution up to b reads α only below b. -/
-theorem execute_freeze_congr (n : C → ℕ) (W : WIdx S n → ℝ) {α β : ℕ → ℝ} {b : ℕ}
-    (h : ∀ t < b, α t = β t) : ∀ k ≤ b, execute (S.freeze α) n W k = execute (S.freeze β) n W k := by
-  intro k hk
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    have hφ : (fun t : Fin k => α t) = fun t : Fin k => β t := funext fun t => h t (by omega)
-    simp only [execute, ih (by omega)]
-    congr 1
-    simp only [next, input, Spec.freeze, hφ]
-    rfl
-
-section Gap
-
-variable (n : C → ℕ) (W : WIdx S n → ℝ) (α : ℕ → ℝ)
-
-/-- Fluctuation of the frozen moment b around α_b. -/
-def frozenGap (b : ℕ) : ℝ :=
-  |empiricalAverage S n (execute (S.freeze α) n W b) (S.momentClass b) (S.ψ b fun t => α t) - α b|
-
-variable {S n}
-
-/-- The vector gap is the executed matrix applied to the input gap. -/
-theorem next_gap {k : ℕ} {K : ℝ} (hK0 : 0 ≤ K)
-    (hK : ∀ v, ‖linearE (factor S n (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖)
-    (G H : Fin k → ℕ → ℝ) :
-    ‖(WithLp.toLp 2 fun i : Fin (n (S.outputClass k)) => next S n W G i - next (S.freeze α) n W H i)‖ ≤
-      K * ‖(WithLp.toLp 2 fun i : Fin (n (S.inputClass k)) => input S n G i - input (S.freeze α) n H i)‖ := by
-  convert oriented_operator_bound S W k (fun i => input S n G i - input (S.freeze α) n H i) hK0 hK using 3
-  ext i
-  generalize (i : ℕ) = j
-  clear i
-  dsimp only [next, Spec.freeze]
-  by_cases ht : S.tr k
-  all_goals simp only [ht, Programs.eg, Bool.false_eq_true, ite_true, ite_false]
-  all_goals split_ifs
-  all_goals simp [mul_sub, sub_mul, sum_sub_distrib]
-  all_goals rfl
-
-end Gap
-
-omit [DecidableEq C] in
-/-- Widths with n_c(m) / m → ρ_c > 0 grow and have eventually bounded ratios. -/
-theorem widths_of_ratio [Fintype C] {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) {n : ℕ → C → ℕ}
-    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
-    (∀ c, Tendsto (fun m => n m c) atTop atTop) ∧
-      ∀ᶠ m in atTop, ∀ c d, (n m c : ℝ) / n m d ≤ ∑ c, ∑ d, (ρ c / ρ d + 1) := by
-  have hnn : ∀ c d, 0 ≤ ρ c / ρ d + 1 := fun c d => add_nonneg (div_pos (hρ c) (hρ d)).le zero_le_one
-  refine ⟨fun c => tendsto_natCast_atTop_iff.1 (Tendsto.num tendsto_natCast_atTop_atTop (hρ c) (hn c)),
-    eventually_all.2 fun c => eventually_all.2 fun d => ?_⟩
-  have hr : Tendsto (fun m => (n m c : ℝ) / n m d) atTop (𝓝 (ρ c / ρ d)) :=
-    ((hn c).div (hn d) (hρ d).ne').congr' ((eventually_gt_atTop 0).mono fun m hm =>
-      div_div_div_cancel_right₀ (Nat.cast_pos.2 hm).ne' _ _)
-  have hle : ρ c / ρ d + 1 ≤ ∑ c, ∑ d, (ρ c / ρ d + 1) :=
-    (single_le_sum (fun d _ => hnn c d) (mem_univ d)).trans
-      (single_le_sum (fun c _ => sum_nonneg fun d _ => hnn c d) (mem_univ c))
-  filter_upwards [hr.eventually (gt_mem_nhds (lt_add_one _))] with m hm
-  exact hm.le.trans hle
-
-#print axioms execute_freeze_congr
-#print axioms widths_of_ratio
-#print axioms next_gap
+#print axioms FeedbackProgram.toPL
 #print axioms InputFeedback.mono
 #print axioms MomentFeedback.mono
 #print axioms InputFeedback.const_mul

@@ -5,6 +5,7 @@
    empirical moments of the scalar and vector gaps. -/
 import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.VardimPL.Moments
+import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.VardimReal.Plus
 
 open MeasureTheory Finset
@@ -12,25 +13,6 @@ open MeasureTheory Finset
 noncomputable section
 
 namespace TensorEngine.VardimReal
-
-/-- The sup norm of a joint argument is at most the sum of the parts' sup norms. -/
-theorem norm_append_le {a : ℕ} (μ u : Fin a → ℝ) : ‖(Fin.append μ u : Fin (a + a) → ℝ)‖ ≤ ‖μ‖ + ‖u‖ := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
-  induction i using Fin.addCases with
-  | left b =>
-    rw [Fin.append_left]
-    exact (norm_le_pi_norm μ b).trans (le_add_of_nonneg_right (norm_nonneg u))
-  | right c =>
-    rw [Fin.append_right]
-    exact (norm_le_pi_norm u c).trans (le_add_of_nonneg_left (norm_nonneg μ))
-
-/-- Joint arguments subtract part by part. -/
-theorem append_sub_append {a : ℕ} (μ μ' u u' : Fin a → ℝ) :
-    (Fin.append μ u : Fin (a + a) → ℝ) - Fin.append μ' u' = Fin.append (μ - μ') (u - u') := by
-  funext i
-  induction i using Fin.addCases with
-  | left b => simp only [Pi.sub_apply, Fin.append_left]
-  | right c => simp only [Pi.sub_apply, Fin.append_right]
 
 /-- A pseudo-Lipschitz map of the history part of a joint argument is jointly pseudo-Lipschitz. -/
 theorem pseudoLipschitz_comp_natAdd {a : ℕ} {g : (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ}
@@ -50,13 +32,13 @@ theorem pseudoLipschitz_freeze {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ
       f (fun b => v (Fin.castAdd a b)) (fun c => v (Fin.natAdd a c))) L p) (hL : 0 ≤ L) (μ : Fin a → ℝ) :
     Limits.PseudoLipschitz (f μ) (L * (1 + 2 * ∑ b, |μ b|) ^ p) p := fun u v => by
   have h := hf (Fin.append μ u) (Fin.append μ v)
-  simp only [Fin.append_left, Fin.append_right, append_sub_append, sub_self] at h
+  simp only [Fin.append_left, Fin.append_right, Programs.NoRank.append_sub, sub_self] at h
   have hd : ‖(Fin.append 0 (u - v) : Fin (a + a) → ℝ)‖ ≤ ‖u - v‖ :=
-    (norm_append_le 0 (u - v)).trans_eq (by rw [norm_zero, zero_add])
+    (Programs.norm_append_le (0 : Fin a → ℝ) (u - v)).trans_eq (by rw [norm_zero, zero_add])
   have hμ := Limits.pi_norm_le_sum_abs μ
   have hw : 1 + ‖(Fin.append μ u : Fin (a + a) → ℝ)‖ + ‖(Fin.append μ v : Fin (a + a) → ℝ)‖ ≤
       (1 + 2 * ∑ b, |μ b|) * (1 + ‖u‖ + ‖v‖) := by
-    nlinarith [norm_append_le μ u, norm_append_le μ v, norm_nonneg u, norm_nonneg v, norm_nonneg μ,
+    nlinarith [Programs.norm_append_le μ u, Programs.norm_append_le μ v, norm_nonneg u, norm_nonneg v, norm_nonneg μ,
       mul_nonneg (norm_nonneg μ) (add_nonneg (norm_nonneg u) (norm_nonneg v))]
   calc |f μ u - f μ v| ≤ _ := h
     _ ≤ L * ((1 + 2 * ∑ b, |μ b|) * (1 + ‖u‖ + ‖v‖)) ^ p * ‖u - v‖ := by gcongr
@@ -66,9 +48,8 @@ theorem pseudoLipschitz_freeze {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ
 
 /-- Two averages differ by at most the average absolute gap. -/
 theorem abs_avg_sub_avg_le {N : ℕ} (u v : Fin N → ℝ) :
-    |(∑ i, u i) / N - (∑ i, v i) / N| ≤ (∑ i, |u i - v i| ^ 1) / N := by
+    |(∑ i, u i) / N - (∑ i, v i) / N| ≤ (∑ i, |u i - v i|) / N := by
   rw [← sub_div, ← sum_sub_distrib, abs_div, Nat.abs_cast]
-  simp only [pow_one]
   exact div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) (Nat.cast_nonneg _)
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
@@ -81,7 +62,10 @@ omit [DecidableEq C] in
 theorem FeedbackPLProgram.freeze_pl (P : FeedbackPLProgram S T L p) (α : ℕ → ℝ) :
     PLProgram (S.freeze α) T (freezeConst L p T α) p := by
   have hL := P.L_nonneg
-  refine ⟨by unfold freezeConst; positivity, fun _ _ _ _ _ => rfl, fun k hk => ?_⟩
+  have hF : 0 ≤ freezeConst L p T α := by
+    unfold freezeConst
+    positivity
+  refine ⟨hF, fun _ _ _ _ _ => rfl, fun k hk => ?_⟩
   have hs : ∑ b : Fin k, |α b| ≤ ∑ b ∈ range T, |α b| := by
     rw [Fin.sum_univ_eq_sum_range (fun b => |α b|) k]
     exact sum_le_sum_of_subset_of_nonneg (range_subset_range.2 hk.le) fun _ _ _ => abs_nonneg _
@@ -102,55 +86,6 @@ theorem FeedbackPLProgram.freeze (P : FeedbackPLProgram S T L p) (α : ℕ → �
     Limits.PseudoLipschitz.mono (P.moment_pl b hb) ?_ le_rfl⟩
   rw [abs_of_nonneg P.L_nonneg]
   exact le_mul_of_one_le_right P.L_nonneg h1
-
-/-- A `MomentFeedback` map is jointly pseudo-Lipschitz of degree 1, constant `2 L k (1 + 2k)`. -/
-theorem MomentFeedback.toPL {k : ℕ} {g : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} (h : MomentFeedback g L)
-    (hL : 0 ≤ L) : Limits.PseudoLipschitz (fun v : Fin (k + k) → ℝ =>
-      g (fun b => v (Fin.castAdd k b)) (fun c => v (Fin.natAdd k c))) (2 * L * k * (1 + 2 * k)) 1 := fun v v' => by
-  have hs : ∀ (e : Fin k → Fin (k + k)) (w : Fin (k + k) → ℝ), ∑ j, |w (e j)| ≤ k * ‖w‖ := fun e w => by
-    simpa using Limits.sum_abs_comp_le e w 0
-  have h1 := hs (Fin.castAdd k) v
-  have h2 := hs (Fin.castAdd k) v'
-  have h3 := hs (Fin.natAdd k) v
-  have h4 := hs (Fin.natAdd k) v'
-  have h5 := Limits.sum_abs_comp_le (Fin.castAdd k) v v'
-  have h6 := Limits.sum_abs_comp_le (Fin.natAdd k) v v'
-  have hk : (0 : ℝ) ≤ k := Nat.cast_nonneg k
-  have hw : 1 + ∑ t, |v (Fin.castAdd k t)| + ∑ t, |v' (Fin.castAdd k t)| + ∑ j, |v (Fin.natAdd k j)| +
-      ∑ j, |v' (Fin.natAdd k j)| ≤ (1 + 2 * k) * (1 + ‖v‖ + ‖v'‖) := by
-    nlinarith [norm_nonneg v, norm_nonneg v', mul_nonneg hk (norm_nonneg v), mul_nonneg hk (norm_nonneg v')]
-  have hd : 0 ≤ ∑ t, |v (Fin.castAdd k t) - v' (Fin.castAdd k t)| + ∑ j, |v (Fin.natAdd k j) - v' (Fin.natAdd k j)| :=
-    by positivity
-  calc _ ≤ _ := h _ _ _ _
-    _ ≤ L * ((1 + 2 * k) * (1 + ‖v‖ + ‖v'‖)) * (2 * k * ‖v - v'‖) := by
-      gcongr
-      linarith
-    _ = _ := by ring
-
-/-- An `InputFeedback` map is a `MomentFeedback` map with the same constant. -/
-theorem InputFeedback.momentFeedback {k : ℕ} {f : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} (h : InputFeedback f L)
-    (hL : 0 ≤ L) : MomentFeedback f L := fun μ μ' u v => by
-  have h1 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b)
-  have h2 := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ' b)
-  have h3 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j)
-  have h4 := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (v j)
-  have hd := sum_nonneg fun j (_ : j ∈ univ) => abs_nonneg (u j - v j)
-  have hm := sum_nonneg fun b (_ : b ∈ univ) => abs_nonneg (μ b - μ' b)
-  refine (h μ μ' u v).trans ?_
-  nlinarith [mul_nonneg hL (mul_nonneg (add_nonneg h3 h4) hd), mul_nonneg hL (mul_nonneg h3 hm),
-    mul_nonneg hL (mul_nonneg (add_nonneg (add_nonneg h1 h2) h4) hd)]
-
-omit [DecidableEq C] in
-/-- The ℓ¹ feedback class is jointly pseudo-Lipschitz of degree 1, constant `2 L T (1 + 2T)`. -/
-theorem FeedbackProgram.toPL (J : FeedbackProgram S T L) : FeedbackPLProgram S T (2 * L * T * (1 + 2 * T)) 1 := by
-  have hL := J.L_nonneg
-  have hmono : ∀ k < T, |2 * L * k * (1 + 2 * k)| ≤ 2 * L * T * (1 + 2 * T) := fun k hk => by
-    have hk : (k : ℝ) ≤ T := by exact_mod_cast hk.le
-    rw [abs_of_nonneg (by positivity)]
-    gcongr
-  exact ⟨by positivity, fun k hk => Limits.PseudoLipschitz.mono
-      (((J.input k hk).momentFeedback hL).toPL hL) (hmono k hk) le_rfl,
-    fun b hb => Limits.PseudoLipschitz.mono ((J.moment b hb).toPL hL) (hmono b hb) le_rfl⟩
 
 /-- P71 Lemma 11 on one class, with Cauchy–Schwarz in place of Hölder: the squared empirical `q`-th moment of a jointly
     pseudo-Lipschitz map's gap is at most `L^{2q}` times the empirical `2pq`-th moment of the growth weight times
@@ -291,7 +226,7 @@ theorem rowGap_sq_le {j : ℕ} {f : (Fin j → ℝ) → (Fin j → ℝ) → ℝ}
     have hpt : ∀ i, ‖(Fin.append μ (h i) : Fin (j + j) → ℝ) - Fin.append a (h' i)‖ ^ (2 * q) ≤
         ((j + j : ℕ) : ℝ) ^ (2 * q - 1) *
           (∑ b, |μ b - a b| ^ (2 * q) + ∑ l, |h i l - h' i l| ^ (2 * q)) := fun i => by
-      rw [append_sub_append]
+      rw [Programs.NoRank.append_sub]
       have hJ := pow_sum_le_card_mul_sum_pow (s := univ)
         (f := fun v => |(Fin.append (μ - a) (h i - h' i) : Fin (j + j) → ℝ) v|) (fun _ _ => abs_nonneg _)
         (2 * q - 1)
@@ -322,7 +257,6 @@ theorem rowGap_sq_le {j : ℕ} {f : (Fin j → ℝ) → (Fin j → ℝ) → ℝ}
 #print axioms pseudoLipschitz_freeze
 #print axioms FeedbackPLProgram.freeze_pl
 #print axioms FeedbackPLProgram.freeze
-#print axioms FeedbackProgram.toPL
 #print axioms avg_transfer_sq_le
 #print axioms history_gap_moment
 #print axioms rowGap_sq_le

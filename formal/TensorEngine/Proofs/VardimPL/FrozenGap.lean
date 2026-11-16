@@ -42,6 +42,72 @@ theorem cvp_zero_of_sq_le_mul {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m
     exact pow_le_pow_left₀ hε.le hw 2
   nlinarith [abs_nonneg B]
 
+section Freeze
+
+variable {C : Type} [DecidableEq C] (S : Spec C)
+
+/-- The frozen execution up to b reads α only below b. -/
+theorem execute_freeze_congr (n : C → ℕ) (W : WIdx S n → ℝ) {α β : ℕ → ℝ} {b : ℕ}
+    (h : ∀ t < b, α t = β t) : ∀ k ≤ b, execute (S.freeze α) n W k = execute (S.freeze β) n W k := by
+  intro k hk
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    have hφ : (fun t : Fin k => α t) = fun t : Fin k => β t := funext fun t => h t (by omega)
+    simp only [execute, ih (by omega)]
+    congr 1
+    simp only [next, input, Spec.freeze, hφ]
+    rfl
+
+section Gap
+
+variable (n : C → ℕ) (W : WIdx S n → ℝ) (α : ℕ → ℝ)
+
+/-- Fluctuation of the frozen moment b around α_b. -/
+def frozenGap (b : ℕ) : ℝ :=
+  |empiricalAverage S n (execute (S.freeze α) n W b) (S.momentClass b) (S.ψ b fun t => α t) - α b|
+
+variable {S n}
+
+/-- The vector gap is the executed matrix applied to the input gap. -/
+theorem next_gap {k : ℕ} {K : ℝ} (hK0 : 0 ≤ K)
+    (hK : ∀ v, ‖linearE (factor S n (S.mat k)) (matrix S W (S.mat k)) v‖ ≤ K * ‖v‖)
+    (G H : Fin k → ℕ → ℝ) :
+    ‖(WithLp.toLp 2 fun i : Fin (n (S.outputClass k)) => next S n W G i - next (S.freeze α) n W H i)‖ ≤
+      K * ‖(WithLp.toLp 2 fun i : Fin (n (S.inputClass k)) => input S n G i - input (S.freeze α) n H i)‖ := by
+  convert oriented_operator_bound S W k (fun i => input S n G i - input (S.freeze α) n H i) hK0 hK using 3
+  ext i
+  generalize (i : ℕ) = j
+  clear i
+  dsimp only [next, Spec.freeze]
+  by_cases ht : S.tr k
+  all_goals simp only [ht, Programs.eg, Bool.false_eq_true, ite_true, ite_false]
+  all_goals split_ifs
+  all_goals simp [mul_sub, sub_mul, sum_sub_distrib]
+  all_goals rfl
+
+end Gap
+
+omit [DecidableEq C] in
+/-- Widths with n_c(m) / m → ρ_c > 0 grow and have eventually bounded ratios. -/
+theorem widths_of_ratio [Fintype C] {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) {n : ℕ → C → ℕ}
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
+    (∀ c, Tendsto (fun m => n m c) atTop atTop) ∧
+      ∀ᶠ m in atTop, ∀ c d, (n m c : ℝ) / n m d ≤ ∑ c, ∑ d, (ρ c / ρ d + 1) := by
+  have hnn : ∀ c d, 0 ≤ ρ c / ρ d + 1 := fun c d => add_nonneg (div_pos (hρ c) (hρ d)).le zero_le_one
+  refine ⟨fun c => tendsto_natCast_atTop_iff.1 (Tendsto.num tendsto_natCast_atTop_atTop (hρ c) (hn c)),
+    eventually_all.2 fun c => eventually_all.2 fun d => ?_⟩
+  have hr : Tendsto (fun m => (n m c : ℝ) / n m d) atTop (𝓝 (ρ c / ρ d)) :=
+    ((hn c).div (hn d) (hρ d).ne').congr' ((eventually_gt_atTop 0).mono fun m hm =>
+      div_div_div_cancel_right₀ (Nat.cast_pos.2 hm).ne' _ _)
+  have hle : ρ c / ρ d + 1 ≤ ∑ c, ∑ d, (ρ c / ρ d + 1) :=
+    (single_le_sum (fun d _ => hnn c d) (mem_univ d)).trans
+      (single_le_sum (fun c _ => sum_nonneg fun d _ => hnn c d) (mem_univ c))
+  filter_upwards [hr.eventually (gt_mem_nhds (lt_add_one _))] with m hm
+  exact hm.le.trans hle
+
+end Freeze
+
 variable {C : Type} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} {R : ℝ} {n : ℕ → C → ℕ}
 
 /-- Width-uniform expectation bounds give boundedness in probability along eventually balanced widths. -/
@@ -117,8 +183,9 @@ theorem rowGap_cvp {j : ℕ} (hj : j ≤ T)
   have hq0 : 2 * q ≠ 0 := by omega
   have hY := (((P.tight_defectBudget hB hj c r).add ((P.freeze α).tight_defectBudget hB hj c r)).const_mul
     (a := ((j + j : ℕ) : ℝ) ^ (2 * q - 1)) (by positivity)).const_mul
-    (a := Lf ^ (2 * q) * (1 + ∑ b : Fin j, |α b|) ^ (2 * pf * q)) (mul_nonneg (by rw [pow_mul]; positivity)
-      (by positivity))
+    (a := Lf ^ (2 * q) * (1 + ∑ b : Fin j, |α b|) ^ (2 * pf * q)) (by
+      rw [pow_mul]
+      positivity)
   have h1 : CvP (fun m => law S (n m)) (fun m W => ∑ b : Fin j, |outMoment S (n m) W b - α b| ^ (2 * q)) 0 := by
     have h := CvP.finset_sum univ fun (b : Fin j) _ => (hmom b b.isLt).comp (fun x => |x - α b| ^ (2 * q))
       (by fun_prop)
@@ -241,7 +308,9 @@ private theorem outMoment_cvp_step {b : ℕ} (hb : b < T)
       simp only [empiricalAverage, c]
       ring
     rw [he]
-    exact (abs_add_le _ _).trans (add_le_add (abs_avg_sub_avg_le _ _) le_rfl)
+    refine (abs_add_le _ _).trans (add_le_add ((abs_avg_sub_avg_le _ _).trans_eq ?_) le_rfl)
+    simp only [rowGap, pow_one]
+    rfl
   exact ((hd.add (CvP.const (α b))).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
 
 /-- **P71 Proposition 12.** Along widths `n_c(m) / m → ρ_c > 0`, a jointly pseudo-Lipschitz feedback program and the
@@ -264,6 +333,9 @@ theorem executed_frozen_gap_tendsto :
     exact ⟨gapMoment_cvp_step P ρ hρ hn hk hgap hmom, outMoment_cvp_step P ρ hρ hn hk hgap hmom⟩
 
 #print axioms cvp_zero_of_sq_le_mul
+#print axioms execute_freeze_congr
+#print axioms next_gap
+#print axioms widths_of_ratio
 #print axioms FeedbackPLProgram.tight_defectBudget
 #print axioms frozenGap_cvp_pl
 #print axioms rowGap_cvp

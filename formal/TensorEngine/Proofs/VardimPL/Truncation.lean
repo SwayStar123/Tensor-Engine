@@ -161,17 +161,23 @@ private theorem abs_sub_le_majorant {ψ : (Fin T → ℝ) → ℝ} (hψ : Limits
 
 /-! ### Integration -/
 
-private theorem continuous_history (P : PLProgram S T L p) (c : C) (i : ℕ) :
-    Continuous fun W : WIdx S N → ℝ => history S c (execute S N W T) i := by
-  refine continuous_pi fun j => ?_
-  by_cases hc : S.outputClass j = c
-  · simpa [history, hc] using continuous_execute S N P.momentFree (fun k hk => (P.pl k hk).continuous) T le_rfl j i
-  · simpa [history, hc] using continuous_const
+variable {S} in
+/-- With jointly pseudo-Lipschitz feedback, a class average of a continuous test is continuous in the weights. -/
+theorem FeedbackPLProgram.continuous_empiricalAverage (P : FeedbackPLProgram S T L p) (N : C → ℕ)
+    {f : (Fin T → ℝ) → ℝ} (hf : Continuous f) (c : C) :
+    Continuous fun W : WIdx S N → ℝ => empiricalAverage S N (execute S N W T) c f :=
+  (continuous_finsetSum _ fun i _ => hf.comp (continuous_pi fun t => by
+    unfold history
+    split_ifs
+    · exact continuous_execute_feedback S N (fun _ hj => P.continuous_input hj)
+        (fun _ hb => P.continuous_moment hb) T le_rfl t i
+    · exact continuous_const)).div_const _
 
 /-- A class average of a continuous test is continuous in the weights. -/
 theorem continuous_empiricalAverage (P : PLProgram S T L p) {f : (Fin T → ℝ) → ℝ} (hf : Continuous f) (c : C) :
     Continuous fun W : WIdx S N → ℝ => empiricalAverage S N (execute S N W T) c f :=
-  (continuous_finsetSum (univ : Finset (Fin (N c))) fun i _ => hf.comp (continuous_history S P c i)).div_const _
+  (P.dropMoments.continuous_empiricalAverage N hf c).congr fun W =>
+    congrArg (fun H => empiricalAverage S N H c f) (execute_dropMoments S P.momentFree N W le_rfl)
 
 private theorem continuous_clipGap (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) {k : ℕ} (hk : k < T) :
     Continuous fun W : WIdx S N → ℝ => clipGap S N K W k := by

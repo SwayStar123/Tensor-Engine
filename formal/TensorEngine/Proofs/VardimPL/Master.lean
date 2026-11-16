@@ -264,6 +264,45 @@ theorem eventually_balanced {C : Type} [Fintype C] {ρ : C → ℝ} (hρ : ∀ c
     rw [show 4 * b / a * (m * a / 2) = 2 * b * m by field_simp; ring]
     nlinarith [hbu c]
 
+/-- p7c (9.8) for a class average: convergence in probability, continuity in the weights and empirical moments
+    bounded uniformly over balanced profiles give `Lʳ` convergence, `r ∈ ℕ≥1`. -/
+theorem empiricalAverage_lr {C : Type} [DecidableEq C] [Fintype C] (S : Spec C) {T : ℕ} {c : C}
+    {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) {ρ : C → ℝ}
+    (hρ : ∀ c, 0 < ρ c) {n : ℕ → C → ℕ} (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) {ℓ : ℝ}
+    (hcvp : CvP (fun m => law S (n m)) (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) ℓ)
+    (hc : ∀ N, Continuous fun W : WIdx S N → ℝ => empiricalAverage S N (execute S N W T) c ψ)
+    (hM : ∀ R : ℝ, ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℕ,
+      Integrable (fun W => empMoment S N W k q) (law S N) ∧ ∫ W, empMoment S N W k q ∂law S N ≤ M k q)
+    {r : ℕ} (hr : 1 ≤ r) :
+    (∀ᶠ m in atTop, Integrable (fun W => |empiricalAverage S (n m) (execute S (n m) W T) c ψ - ℓ| ^ r)
+      (law S (n m))) ∧
+      Tendsto (fun m => ∫ W, |empiricalAverage S (n m) (execute S (n m) W T) c ψ - ℓ| ^ r ∂law S (n m)) atTop
+        (𝓝 0) := by
+  obtain ⟨R, hR⟩ := eventually_balanced hρ hn
+  obtain ⟨M, hM⟩ := hM R
+  obtain ⟨q, hq⟩ : ∃ q, 2 * r = q + 1 := ⟨2 * r - 1, by omega⟩
+  set e := pψ * (q + 1) + q + 1
+  set G := (|ψ 0 - ℓ| + |Lψ|) ^ (q + 1) * ((T : ℝ) + 1) ^ (pψ * (q + 1) + q)
+  have hG : 0 ≤ G := by positivity
+  refine tendsto_integral_pow_of_cvp hcvp (fun m => (hc (n m)).measurable) hr
+    (Mb := G * (1 + ∑ j : Fin T, M j e)) ?_
+  rw [hq]
+  filter_upwards [hR] with m ⟨ν, hBm⟩
+  have hmom (j : Fin T) := hM (n m) ν hBm j j.isLt e
+  have hI : Integrable (fun W => G * (1 + ∑ j : Fin T, empMoment S (n m) W j e)) (law S (n m)) :=
+    ((integrable_const 1).add (integrable_finsetSum _ fun j _ => (hmom j).1)).const_mul _
+  have hle (W : WIdx S (n m) → ℝ) := pow_abs_empiricalAverage_sub_le S hψ ℓ (hBm.pos c) q W
+  have hi : Integrable (fun W => |empiricalAverage S (n m) (execute S (n m) W T) c ψ - ℓ| ^ (q + 1))
+      (law S (n m)) :=
+    hI.mono' (((hc (n m)).sub continuous_const).abs.pow _).aestronglyMeasurable (ae_of_all _ fun W => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      exact hle W)
+  refine ⟨hi, (integral_mono hi hI hle).trans ?_⟩
+  rw [integral_const_mul, integral_add (integrable_const 1) (integrable_finsetSum _ fun j _ => (hmom j).1),
+    integral_finsetSum _ fun j _ => (hmom j).1, integral_const, probReal_univ, one_smul]
+  gcongr with j
+  exact (hmom j).2
+
 /-! ### Clipped programs and tests (p7c §§5, 9) -/
 
 /-- Clipping the arguments at a level `K ≥ 0` keeps the pseudo-Lipschitz data. -/
@@ -340,32 +379,9 @@ theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S :
     simp only [e] at h
     exact h
   have hcvp := cvp_of_l1_truncation htr hK fun K hK1 => limit_clip_bias htr hK hℓ hK1
-  refine ⟨hcvp, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ, fun r hr => ?_⟩
-  obtain ⟨M, hM⟩ := uniform_moments_pl (R := R) S P
-  set ℓ := S.realLimit ρ c ψ
-  obtain ⟨q, hq⟩ : ∃ q, 2 * r = q + 1 := ⟨2 * r - 1, by omega⟩
-  set e := pψ * (q + 1) + q + 1
-  set G := (|ψ 0 - ℓ| + |Lψ|) ^ (q + 1) * ((T : ℝ) + 1) ^ (pψ * (q + 1) + q)
-  have hG : 0 ≤ G := by positivity
-  refine tendsto_integral_pow_of_cvp hcvp (fun m => (continuous_empiricalAverage S P hψ.continuous c).measurable)
-    hr (Mb := G * (1 + ∑ j : Fin T, M j e)) ?_
-  rw [hq]
-  filter_upwards [hR] with m ⟨ν, hBm⟩
-  have hmom (j : Fin T) := hM (n m) ν hBm j j.isLt e
-  have hI : Integrable (fun W => G * (1 + ∑ j : Fin T, empMoment S (n m) W j e)) (law S (n m)) :=
-    ((integrable_const 1).add (integrable_finsetSum _ fun j _ => (hmom j).1)).const_mul _
-  have hle (W : WIdx S (n m) → ℝ) := pow_abs_empiricalAverage_sub_le S hψ ℓ (hBm.pos c) q W
-  have hi : Integrable (fun W => |empiricalAverage S (n m) (execute S (n m) W T) c ψ - ℓ| ^ (q + 1))
-      (law S (n m)) :=
-    hI.mono' (((continuous_empiricalAverage S P hψ.continuous c).sub continuous_const).abs.pow _).aestronglyMeasurable
-      (ae_of_all _ fun W => by
-        rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-        exact hle W)
-  refine ⟨hi, (integral_mono hi hI hle).trans ?_⟩
-  rw [integral_const_mul, integral_add (integrable_const 1) (integrable_finsetSum _ fun j _ => (hmom j).1),
-    integral_finsetSum _ fun j _ => (hmom j).1, integral_const, probReal_univ, one_smul]
-  gcongr with j
-  exact (hmom j).2
+  exact ⟨hcvp, S.realLimit_pl_continuousAt P c ψ hψ ρ hρ, fun r hr =>
+    empiricalAverage_lr S hψ hρ hn hcvp (fun _ => continuous_empiricalAverage S P hψ.continuous c)
+      (fun R => uniform_moments_pl (R := R) S P) hr⟩
 
 #print axioms deterministic_limits_l1_comparison
 #print axioms cvp_of_l1_truncation
@@ -376,6 +392,7 @@ theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S :
 #print axioms pseudoLipschitz_comp_clip
 #print axioms PLProgram.clip_pl
 #print axioms tendsto_comp_clip
+#print axioms empiricalAverage_lr
 #print axioms netsor_master_vardim_real_pl
 
 end TensorEngine.VardimReal
