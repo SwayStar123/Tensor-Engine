@@ -1182,7 +1182,7 @@ class ParamStep:
     # draw's, its response the mixed law's) and the draw's weight; the function-space readings average over them
     drawn: tuple[tuple[float, "ParamStep"], ...] = field(default=(), compare=False, repr=False)
     # its gain's relative randomized-QMC standard error over that latent (None: not over one)
-    quadrature_error: float | None = None
+    quadrature_error: float | None = field(default=None, compare=False)
 
     def over_draws(self, f: Callable[["ParamStep"], float]) -> float:
         """``f`` of the step, averaged over its latent's draws (`drawn`)."""

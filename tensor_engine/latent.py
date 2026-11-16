@@ -213,17 +213,21 @@ def _vanishing(op, cotangent: np.ndarray, jacobian: np.ndarray, unregularised: n
     """The input entries a cotangent's covariance S reaches only to rounding through ``jacobian`` (`along.rounded` of
     J^T S J against |J|^T |S| |J|: Sinkhorn's on copies), exactly 0. With an eps-free Jacobian J0 (the op's regulariser
     at 0): only entries J0 annihilates are read so; one it annihilates that J reaches beyond rounding carries a gradient
-    of eps alone (Sinkhorn's last column normalisation, O(eps)), whose law is not derived: refused."""
+    of eps alone (Sinkhorn's last column normalisation, O(eps)), whose law is not derived, and one J alone annihilates
+    is cancelled by eps: both refused, as is a Jacobian not finite at eps = 0."""
     from .primitives.base import UnsupportedFirstStepError
 
     def zero(j):
         return rounded(j.T @ cotangent @ j, np.abs(j).T @ np.abs(cotangent) @ np.abs(j), 2 * len(cotangent))
     if unregularised is None:
         return zero(jacobian)
+    if not np.all(np.isfinite(unregularised)):
+        raise UnsupportedFirstStepError(op.kind, op, "an op whose Jacobian at eps = 0 is not finite: whether its "
+                                        "gradient is carried by eps is not decided")
     free, real = zero(unregularised), zero(jacobian)
-    if np.any(free & ~real):
-        raise UnsupportedFirstStepError(op.kind, op, "a gradient carried by its eps alone (annihilated at eps = 0, "
-                                        "beyond rounding at its eps): its law is not derived")
+    if np.any(free != real):
+        raise UnsupportedFirstStepError(op.kind, op, "a gradient carried by its eps alone (annihilated at eps = 0 "
+                                        "and not at its eps, or the reverse): its law is not derived")
     return free
 
 
