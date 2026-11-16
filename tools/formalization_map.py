@@ -488,6 +488,9 @@ ASSUMPTION_DISPOSITIONS = {
                            "(a fixed-rank producer, P54) move the init energy either way"),
     "erasure channel coupling": ("conditional modelling approximation — an erasing scan's cross-channel coupling of a "
                                  "per-channel decay is read at its channel law's mean"),
+    "independent scan inputs": ("conditional modelling assumption — the delta rule's init moments read its inputs "
+                                "independent per position and its keys isotropic; a fixed-size shared source breaks "
+                                "both"),
     "norm statistic limit": ("conditional modelling approximation — a norm on a gate's chain is read at its LLN "
                              "width limit; its O(n0 / n) fluctuation, centring and eps are dropped"),
     "isotropic gate source": ("conditional modelling assumption — a gate chain's dense source is read isotropic and "

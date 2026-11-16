@@ -4,6 +4,7 @@ times prod_j chi^2_{n_j} / n_j over the maps' fan-ins, and `DeltaRule.predict` a
 that law. Checked against the executed scan: Kimi Delta Attention's fixed-rank bottleneck and a per-head decay of fixed
 fan-in, where the pooled reading misses, and a per-channel decay of growing fan-in, where it does not."""
 import math
+from dataclasses import replace
 
 import pytest
 import torch
@@ -65,13 +66,29 @@ def test_the_bottleneck_law_reads_both_maps_fan_ins():
     assert law.params == {"f_down", "f_up"} and law.act is g.tensors["decay"].producer
 
 
-@pytest.mark.parametrize("fan_ins", [(4,), (4, 8), (1, 64, 1024)])
+@pytest.mark.parametrize("fan_ins", [(4,), (4, 8), (1, 64, 1024), (2, 3, 4, 5, 8)])
 def test_the_law_is_a_product_of_independent_chi_squares(fan_ins):
-    """E[S] = 1 and E[S^2] = prod_j (1 + 2 / n_j): the Gauss rule is exact on polynomials of degree 2 per factor."""
+    """E[S] = 1 and E[S^2] = prod_j (1 + 2 / n_j), to the log grid's resolution (the Gauss rule in log S is exact on
+    its discretised law's polynomials, not on S's)."""
     ratio, weight = ChannelLaw(fan_ins=tuple((n,) for n in fan_ins)).scales(lambda dims: dims[0])
     assert float(weight.sum()) == pytest.approx(1, rel=1e-12)
-    assert float(weight @ ratio) == pytest.approx(1, rel=1e-12)
-    assert float(weight @ ratio ** 2) == pytest.approx(math.prod(1 + 2 / n for n in fan_ins), rel=1e-12)
+    assert float(weight @ ratio) == pytest.approx(1, rel=1e-8)
+    assert float(weight @ ratio ** 2) == pytest.approx(math.prod(1 + 2 / n for n in fan_ins), rel=1e-8)
+
+
+@pytest.mark.parametrize("fan_ins", [(8, 4), (2, 3, 4, 5, 8), (1, 1, 2, 2, 3, 4)])
+def test_the_gate_moment_over_many_fan_ins_meets_monte_carlo(fan_ins):
+    """The act's mean square averaged over the law's atoms (`DeltaRule.predict`'s per-channel g) against a sampled
+    product of chi-squares and Gaussians, within 4 standard errors."""
+    import numpy as np
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.constants import act_rms
+    ratio, weight = ChannelLaw(fan_ins=tuple((n,) for n in fan_ins)).scales(lambda dims: dims[0])
+    quadrature = sum(w * act_rms("bounded_decay", SCALE * math.sqrt(r)) ** 2 for r, w in zip(ratio, weight))
+    rng = np.random.default_rng(0)
+    draws = math.prod(rng.chisquare(n, 1_000_000) / n for n in fan_ins)
+    sample = ACTIVATIONS["bounded_decay"].numpy(SCALE * np.sqrt(draws) * rng.standard_normal(len(draws))) ** 2
+    assert abs(quadrature - sample.mean()) < 4 * sample.std() / math.sqrt(len(sample))
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 8])
@@ -116,10 +133,11 @@ def _measured(g, d, rules) -> list[float]:
 @pytest.mark.parametrize("erase", [True, False])
 @pytest.mark.parametrize("decay", ["bottleneck", "head", "wide", "sphere", "kda"])
 def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkeypatch, decay, erase):
-    """The executed mean square is the derived law's within its band; the pooled reading (every gate law dropped)
-    lies outside it exactly where the two readings differ by more than twice the band: a fixed fan-in on the chain
-    (KDA's rank, a per-head decay's fixed input, KDA behind a norm), not a growing one (the law concentrates) nor a
-    per-head decay behind a norm (the sphere projection's light tails offset its chi^2_n0 spread)."""
+    """The executed mean square is the derived law's within its band. Where the two readings differ by more than
+    twice the band the pooled one (every gate law dropped) then lies outside it (implied: |mean - pooled| >
+    |derived - pooled| - band); the readings differ so for a fixed fan-in on the chain (KDA's rank, a per-head decay's
+    fixed input, KDA behind a norm), not for a growing one (the law concentrates) nor a per-head decay behind a norm
+    (the sphere projection's light tails offset its chi^2_n0 spread)."""
     g = graph(decay, erase)
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
@@ -129,4 +147,36 @@ def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkey
     pooled = model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] ** 2
     mean, band = _mean_band(_measured(g, d, parameterize(d, ADAM)), 2)
     assert band < POWER_RESOLUTION * derived and abs(mean - derived) < band, (mean, derived, band)
-    assert (abs(mean - pooled) > band) == (abs(derived - pooled) > 2 * band), (mean, pooled, band)
+    separated = abs(derived - pooled) > 2 * band
+    assert separated == (decay in ("bottleneck", "head", "kda")), (derived, pooled, band)
+    assert not separated or abs(mean - pooled) > band, (mean, pooled, band)
+
+
+def test_a_derived_gate_law_outside_a_prediction_pass_refuses():
+    """The law reads its act's input moments from the pass (`ctx.moments`): called alone, `predict` refuses."""
+    g = graph("bottleneck")
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
+    op = g.tensors["o"].producer
+    moments = [(1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.5, 0.9), (0.3, 0.8)]
+    with pytest.raises(NotImplementedError, match="prediction pass"):
+        of(op).predict(op, moments, replace(model.ctx, seq_len=T))
+
+
+def test_the_growth_guard_is_the_coupled_steps_spectral_radius():
+    """`_grows` under the mean-field coupling agrees with the explicit step matrix's spectral radius, on random atoms
+    straddling 1, including cases the product of the atoms' maxima misreads."""
+    import numpy as np
+    rng = np.random.default_rng(0)
+    misread = 0
+    for _ in range(400):
+        atoms = int(rng.integers(1, 6))
+        wa = rng.dirichlet(np.ones(atoms))
+        sa, lam, coupling = rng.uniform(0.3, 1.1, atoms), rng.uniform(0.6, 1.0, 2), rng.uniform(0.0, 0.5, 2)
+        radius = max(abs(np.linalg.eigvals(np.diag(l * sa) + c * np.outer(np.ones(atoms), wa * sa))).max()
+                     for l, c in zip(lam, coupling))
+        if abs(radius - 1) < 1e-9:
+            continue
+        assert delta_rule._grows(lam, coupling, sa, wa, True) == (radius > 1)
+        misread += (sa.max() * (lam + coupling).max() > 1) != (radius > 1)
+    assert misread > 0

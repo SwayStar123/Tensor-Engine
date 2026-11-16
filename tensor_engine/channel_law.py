@@ -32,18 +32,24 @@ NORM_LIMIT = Stated(
     "the statistic's fluctuation about its limit (O(n0 / n) in the energy), LayerNorm's centring and eps (O(1 / n)), "
     "and the O(1 / n) correlation of two gates' laws through a widening map their chains share")
 
-NODES, ATOMS = 16, 1024        # Gauss nodes per chi-square factor, at most; atoms of the product, at most
+NODES, STEP, LOG_TAIL = 32, 0.01, 40.0   # Gauss nodes in log S; the log grid's step and tail span (`scales`)
 PANEL, GL_ORDER = 0.5, 8       # `sphere_moment`'s panel width in units of its feature scale, nodes per panel
 
 
 @dataclass(frozen=True)
 class ChannelLaw:
-    """``source``: the dense input's dims; ``fan_ins``: the chain's maps' summed dims (one chi^2 factor each);
-    ``params``: their parameters, ``grown`` those whose output grows, ``last`` the last one; ``narrowed``: a map with a
-    fixed output since the source or the last norm; ``sphere``: after a norm, the source dims n0 whose direction the
-    channels project (z_c = s_c sqrt(n0) u_1, u uniform on the sphere; None: Gaussian); ``act``: the elementwise op
-    applied after the chain (None: the chain's output itself)."""
+    """``source``, ``origin``: the dense input's dims and name; ``fan_ins``: the chain's maps' summed dims (one chi^2
+    factor each); ``params``: their parameters (no weight twice; independence from the other slots), of which another
+    slot may share only those in ``grown`` (output grows) other than ``last`` (the chain's last map), an O(1 / n)
+    correlation (`primitives.delta_rule.gate_laws`); ``narrowed``: a map with a fixed output on the chain, after which
+    no norm is derived (so none since the last norm either); ``sphere``: after a norm, the source dims n0 whose
+    direction the channels project (z_c = s_c sqrt(n0) u_1, u uniform on the sphere; None: Gaussian);
+    ``directional``: normed over a fixed statistic, a direction per group whose channel law is not derived (only
+    `primitives.delta_rule.independent_inputs` reads its chain); ``act``: the elementwise op applied after the chain
+    (None: the chain's output itself)."""
     source: tuple = ()
+    origin: str = ""
+    directional: bool = False
     fan_ins: tuple[tuple, ...] = ()
     params: frozenset[str] = frozenset()
     grown: frozenset[str] = frozenset()
@@ -53,39 +59,51 @@ class ChannelLaw:
     act: Op | None = None
 
     def mapped(self, op: Op) -> ChannelLaw | None:
-        return replace(self, act=op) if self.act is None else None
+        return replace(self, act=op) if self.act is None and not self.directional else None
 
     def through(self, op: Op, fan_in: tuple, out: tuple) -> ChannelLaw | None:
         """After a Gaussian map summing ``fan_in`` into ``out``; not derived once an act has run (the chain is no
         longer Gaussian) or for a weight already on the chain (its factors are then dependent)."""
         name = op.param.name
-        if self.act is not None or name in self.params:
+        if self.act is not None or self.directional or name in self.params:
             return None
         grows = growing(out)
         return replace(self, fan_ins=self.fan_ins + (fan_in,), params=self.params | {name}, last=name,
                        grown=self.grown | ({name} if grows else set()), narrowed=self.narrowed or not grows)
 
     def normed(self, over: tuple) -> ChannelLaw | None:
-        """After a norm over ``over``: where it grows and every map since the source (or the last norm) widens, its
-        statistic is the LLN limit std ||x|| (`NORM_LIMIT`), so the channels project the source's direction: the
-        first map (or the first norm) must read the whole source."""
+        """After a norm over ``over``: where it grows and every map on the chain widens, its statistic is the LLN limit
+        std ||x|| (`NORM_LIMIT`), so the channels project the source's direction: the first map (or the first norm)
+        must read the whole source. Over a fixed statistic it is a direction per group (``directional``)."""
         whole = self.sphere is not None or (self.fan_ins[0] if self.fan_ins else tuple(over)) == tuple(self.source)
-        if self.act is not None or self.narrowed or not growing(over) or not whole:
+        if self.act is not None or self.directional:
+            return None
+        if not growing(over):
+            return replace(self, directional=True)
+        if self.narrowed or not whole:
             return None
         return replace(self, sphere=self.source if self.sphere is None else self.sphere)
 
     def scales(self, numel):
-        """Atoms (variance ratio S, probability) of prod_j chi^2_{n_j} / n_j, ``numel`` sizing dims."""
+        """Atoms (variance ratio S, probability) of prod_j chi^2_{n_j} / n_j, ``numel`` sizing dims: the density of
+        log S, the convolution of each factor's on a grid fine against the narrowest, then NODES Gauss nodes in log S
+        (the moment functionals are smooth in it)."""
         import numpy as np
-        from .gaussian_quadrature import gamma_nodes
-        ratio, weight = np.ones(1), np.ones(1)
-        count = min(NODES, max(2, int(ATOMS ** (1 / max(1, len(self.fan_ins))))))
-        for dims in self.fan_ins:
-            n = numel(dims)
-            nodes, weights = gamma_nodes(count, n / 2)
-            ratio = np.multiply.outer(ratio, 2 * nodes / n).ravel()
-            weight = np.multiply.outer(weight, weights).ravel()
-        return ratio, weight
+        from scipy.special import gammaln
+        from .gaussian_quadrature import discrete_nodes
+        if not self.fan_ins:
+            return np.ones(1), np.ones(1)
+        shapes = [numel(dims) / 2 for dims in self.fan_ins]
+        step = min(STEP, STEP / math.sqrt(max(shapes)))
+        density, start = np.ones(1), 0.0
+        for k in shapes:          # log X, X ~ Gamma(k, 1 / k): density k^k e^(k y - k e^y) / Gamma(k)
+            low = -LOG_TAIL * (1 / k + 1 / (4 * math.sqrt(k)))     # the e^(k y) tail, and k^-1/2 widths
+            y = np.arange(low, math.log1p(LOG_TAIL / math.sqrt(k)), step)
+            density = np.convolve(density, np.exp(k * math.log(k) + k * y - k * np.exp(y) - gammaln(k)) * step)
+            start += low
+        y = start + step * np.arange(len(density))
+        nodes, weights = discrete_nodes(y, density / density.sum(), NODES)
+        return np.exp(nodes), weights
 
 
 def growing(dims: tuple) -> bool:
@@ -119,5 +137,5 @@ def channel_law(tensor: Tensor) -> ChannelLaw | None:
     from .primitives import of
     op = tensor.producer
     if op is None:
-        return ChannelLaw(source=tensor.dims) if tensor.encoding == DENSE else None
+        return ChannelLaw(source=tensor.dims, origin=tensor.name) if tensor.encoding == DENSE else None
     return of(op).channel_law(op, lambda: channel_law(op.inputs[0]))

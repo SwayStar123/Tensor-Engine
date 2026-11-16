@@ -9,12 +9,18 @@ def normal_nodes(count: int):
     return nodes, weights / weights.sum()
 
 
-def gamma_nodes(count: int, shape: float):
-    """Gauss nodes and probability weights of Gamma(shape, 1), from the generalised Laguerre Jacobi matrix (Golub-Welsch:
-    stable at large shapes, where the weights' closed form overflows)."""
+def discrete_nodes(points, probabilities, count: int):
+    """Gauss nodes and probability weights of ``count`` points for a discrete law (Stieltjes' recurrence on the
+    measure, then Golub-Welsch): exact on polynomials of degree < 2 count against it."""
     import numpy as np
 
-    i = np.arange(1, count)
-    off = np.sqrt(i * (i + shape - 1))
-    nodes, vectors = np.linalg.eigh(np.diag(2 * np.arange(count) + shape) + np.diag(off, 1) + np.diag(off, -1))
+    a, b = np.zeros(count), np.zeros(count)
+    previous, current = np.zeros_like(points), np.ones_like(points)
+    for i in range(count):
+        a[i] = probabilities @ (points * current ** 2)
+        following = (points - a[i]) * current - (b[i] if i else 0.0) * previous
+        if i + 1 < count:
+            b[i + 1] = np.sqrt(probabilities @ following ** 2)
+            previous, current = current, following / b[i + 1]
+    nodes, vectors = np.linalg.eigh(np.diag(a) + np.diag(b[1:], 1) + np.diag(b[1:], -1))
     return nodes, vectors[0] ** 2

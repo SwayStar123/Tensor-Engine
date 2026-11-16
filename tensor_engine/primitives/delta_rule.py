@@ -122,6 +122,14 @@ POOLED_GATE_ENERGY = Stated(
     "the pooled one by convexity (Jensen), and the pooled Gaussian reading of the channels' scale mixture moves g "
     "itself, so the constant can be off either way")
 
+INDEPENDENT_INPUTS = Stated(
+    "independent scan inputs",
+    "`DeltaRule.predict` reads q, k, v, the write strength and the decay independent at each position and the keys' "
+    "channels exchangeable (E[k k^T] isotropic); stated unless every slot reads its own dense source or one shared "
+    "only through maps of growing fan-in (`independent_inputs`). A fixed-size source or bottleneck leaves the keys "
+    "anisotropic of rank <= its size and the slots correlated at each position (`mixer(True)` keys from in = 2: "
+    "+2.9% energy, tests/test_channel_law_breakit.py)")
+
 CHANNEL_COUPLING = Stated(
     "erasure channel coupling",
     "with erasure a per-channel decay's channels couple through E[beta^2 (k^T M k) k k^T] (M = Diag(E[alpha_c^2] "
@@ -301,14 +309,30 @@ def gate_laws(op) -> dict:
         if slot in slots:
             law = channel_law(slots[slot])
             shared = law and _shared(op, slot, law)
-            out[slot] = None if law is None or shared - law.grown or law.last in shared else law
+            out[slot] = None if law is None or law.directional or shared - law.grown or law.last in shared else law
     return out
+
+
+def independent_inputs(op) -> bool:
+    """Whether the graph decides `INDEPENDENT_INPUTS`: every slot's `channel_law` chain derives (a direction per group
+    allowed), the keys' through maps of growing fan-in only, and slots sharing a dense source each through such maps."""
+    from ..channel_law import channel_law, growing
+    laws = dict(zip(op.attrs["slots"], (channel_law(t) for t in op.inputs)))
+    if None in laws.values():
+        return False
+
+    def wide(law):
+        return all(growing(dims) for dims in law.fan_ins)
+    origins = [law.origin for law in laws.values()]
+    shared = [law for law in laws.values() if origins.count(law.origin) > 1]
+    return wide(laws["k"]) and all(law.fan_ins and wide(law) for law in shared)
 
 
 def _atoms(law, moments, ctx):
     """A gate's channel atoms (probability, mean, mean square): its law's (`channel_law.ChannelLaw.scales`), the
-    act's moments at each scale (Gaussian, or the sphere projection after a norm) times the executed output's ratio to
-    the pooled act (an op scale); one pooled atom without a law."""
+    act's moments at each scale (Gaussian, or the sphere projection after a norm) around its input's pooled RMS (the
+    pass's `ctx.moments`), times the executed output's ratio to the pooled act (an op scale); one pooled atom without a
+    law."""
     import numpy as np
     from ..activations import ACTIVATIONS
     from ..channel_law import sphere_moment
@@ -324,11 +348,11 @@ def _atoms(law, moments, ctx):
     ratio, weight = law.scales(ctx.numel)
     if law.act is None:
         return weight, np.zeros_like(ratio), rms ** 2 * ratio
-    key = (law.act.output, "input")
-    if key not in ctx.notes:
-        raise NotImplementedError(f"{law.act.output.name}: a gate's per-channel law reads its act's input RMS, which "
-                                  "`Act.predict` records in a prediction pass (`GraphModel.predicted_rms`); none ran")
-    fn, pooled = executed(law.act), ctx.notes[key]
+    pre = law.act.inputs[0]
+    if ctx.moments is None or pre not in ctx.moments:
+        raise NotImplementedError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
+                                  "which only a prediction pass holds (`GraphModel.predicted_rms`)")
+    fn, pooled = executed(law.act), ctx.moments[pre][0]
     if rms == 0:
         return weight, np.zeros_like(ratio), np.zeros_like(ratio)
     factor = rms / act_rms(fn, pooled)
@@ -338,6 +362,20 @@ def _atoms(law, moments, ctx):
         return weight, factor * sphere_moment(f, scales, n, 1), factor ** 2 * sphere_moment(f, scales, n, 2)
     return (weight, factor * np.array([act_moment(fn, 1, x) for x in scales]),
             factor ** 2 * np.array([act_rms(fn, x) ** 2 for x in scales]))
+
+
+def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
+    """Whether the energy recursion's step has spectral radius > 1 at some write-strength atom: per decay atom
+    sa (lam + coupling) (a scalar decay's channels move together); under the mean-field coupling
+    Diag(lam sa) + coupling 1 (wa sa)^T, whose radius exceeds 1 iff max lam sa > 1, or = 1 with a coupling, or (below
+    1) the secular sum coupling sum_a wa sa / (1 - lam sa) > 1."""
+    import numpy as np
+    if not mean_field:
+        return bool(sa.max() * (lam + coupling).max() > 1)
+    d = np.outer(lam, sa)
+    top = d.max(axis=1)
+    secular = coupling * ((wa * sa) / np.where(top[:, None] < 1, 1 - d, 1.0)).sum(axis=1)  # rows below 1 only
+    return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
 def _upstream(tensor: Tensor, fact):
@@ -424,7 +462,7 @@ class DeltaRule(Primitive):
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
                 + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
-                + ((NORM_LIMIT,) if limit else ())
+                + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
                 + ((CHANNEL_COUPLING,) if coupled else ()))
 
     def sum_rule(self, op, d):
@@ -726,10 +764,11 @@ class DeltaRule(Primitive):
 
     def predict(self, op, xs, ctx):
         """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
-        channels exchangeable and sign-symmetric, ||k|| = K fixed; source correlations across positions are read as 0 (a
-        lower rho). Per channel c of a gate law atom (`gate_laws`, `channel_law`; else one pooled atom,
-        `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal: sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1)
-        + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2]; erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
+        channels exchangeable and sign-symmetric (independence and exchangeability: `INDEPENDENT_INPUTS`), ||k|| = K
+        fixed; source correlations across positions are read as 0 (a lower rho). Per channel c of a gate law atom
+        (`gate_laws`, `channel_law`; else one pooled atom, `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal:
+        sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1) + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2];
+        erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
         kap = E[beta^2] K^4 / (dk (dk + 2)) (else lam = 1, kap = 0), so one law gives g psi, psi = lam + dk kap, P54's
         gamma = rho^2 (1 - h / r) at r = dk for fixed gates. The sum over a head's channels is read at the law's mean
         (`CHANNEL_COUPLING`: exact for one law or a per-head decay). E[S_u | S_t] = (E[alpha_c] phi)^(u - t) S_t per
@@ -758,12 +797,11 @@ class DeltaRule(Primitive):
         kap = sb * key ** 2 / (dk * (dk + 2)) if op.attrs["erase"] else np.zeros_like(sb)
         lam = 1 - 2 * mb * key / dk + 2 * kap if op.attrs["erase"] else np.ones_like(sb)
         phi = 1 - mb * key / dk if op.attrs["erase"] else np.ones_like(sb)
-        growth = sa.max() * (lam + dk * kap).max()
-        if growth > 1:
-            raise NotImplementedError(f"{op.output.name}: E[alpha^2] psi = {growth:g} > 1, a state growing "
-                                      "geometrically with the sequence (no contraction), which the scan's rules do "
-                                      "not read")
         mean_field = "decay" in s and semantics.condition(CHANNEL_DECAY, op)
+        if _grows(lam, dk * kap, sa, wa, mean_field):
+            raise NotImplementedError(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
+                                      "for one law), a state growing geometrically with the sequence (no "
+                                      "contraction), which the scan's rules do not read")
         inject = (sb / beta ** 2 if beta > 0 else np.ones_like(sb))[:, None]
         carry = phi[:, None] * ma[None, :]
         weight = wb[:, None] * wa[None, :]

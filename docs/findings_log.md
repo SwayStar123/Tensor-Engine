@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins
+
+A break-it review found two errors in the gate channel law. A stream start is its input only at its first layer, but
+the base `channel_law` default passed every value-preserving input's law: a gate reading layer 1 of a stream with a
+rank-2 write was 3% (10 bands) off with nothing stated. Only rules whose output is their input at every instance
+(reshape, stop_gradient, identity acts, a zero-init bias) now pass it. The per-factor Gauss rule capped at 1024 atoms
+kept 2-4 nodes per factor at 5-6 fan-ins, 3-27% off Monte Carlo; 32 nodes on the convolved density of log S meet it
+within sampling. Also stated now: `independent scan inputs` (q, k, v and gates independent per position, keys
+isotropic) unless the graph decides it (`mixer(True)` keys from in = 2: +2.9%, 2 bands). The growth guard is the
+coupled step's spectral radius, and the gate's act input moments come from the prediction pass (`ctx.moments`).
+
 ## 2026-11-15 — A norm on a gate's chain passes its channel law as a sphere projection
 
 Over a growing statistic whose maps since a dense source of dim n0 widen, ||M x||^2 / n -> std^2 ||x||^2 (LLN), so

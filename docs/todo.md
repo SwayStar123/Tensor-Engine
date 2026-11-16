@@ -19,7 +19,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
     in the ε-dominated regime the step ∝ G is neither orthogonalised nor sign-like.
   - `DeltaRule.predict` derives a gate's channel law along Gaussian maps and norms from a dense input (`channel_law`);
-    a one-hot embedding or bias table on the chain (the traced LMs) leaves it pooled (`pooled gate energy`).
+    the traced LMs stay pooled (`pooled gate energy`): a one-hot embedding, a constant (-4) bias table and a traced
+    norm's constant gain sit on their gates' chains (a zero-init bias passes).
   - Fixed-rank keys' erasure horizon is r/h, not dk/h (measured), but it explains neither shortfall
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
@@ -49,7 +50,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master.
-  - **O5 Deferred root causes.** An embedding or bias table on a gate's chain leaves its channel law pooled (R1 above).
+  - **O5 Deferred root causes.** An embedding, constant bias table or traced constant gain on a gate's chain leaves its law pooled (R1 above).
   - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
     most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
