@@ -910,7 +910,7 @@ def test_a_bias_read_by_two_uses_makes_their_contraction_coherent():
     c = g.bias(g.linear(n, d, "C"), "c", zero_init=False, param_name="b")
     g.loss(g.contract(a, c, (d,), "s"))
     (found,) = init_coherence(g)
-    assert found.coherent and found.reason == "operands share b"
+    assert found.coherent == found.over and found.reason == "operands share b"
     a.producer.param.zero_init = True           # a zero b: the operands are odd under A and C
     (found,) = init_coherence(g)
     assert not found.coherent
@@ -959,7 +959,7 @@ def test_slices_of_a_reread_bias_are_read_coherently_as_a_bound():
         g = trace(lambda w: Net(w, random), lambda m: (torch.randn(4, 3, 8),), (16, 32), {"x": "BTF"},
                   check=False).graph
         scores = next(c for c in init_coherence(g) if c.op.endswith("scores"))
-        assert "attn.in_proj_bias" in reread_params(g) and scores.coherent == random
+        assert "attn.in_proj_bias" in reread_params(g) and (scores.coherent == scores.over) == random
 
 
 def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():

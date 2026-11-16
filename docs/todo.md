@@ -81,8 +81,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     max-min-plus systems on the certified atlas terminates exactly.
   - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
     refusal with a reason.
-  - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
-    constant" (145 lists) carried from the claims' Lean constants.
+  - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
+    propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
+    it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
+    of 5), residual_forward's base scales, the norm eps moment's base value.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
@@ -309,15 +311,29 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
 - **Copy-axis coherence, over-stated (findings 2026-11-12, 2026-11-13).** A partly correlated prefix axis; relu
-  means that cancel (`zero_mean`'s parity heuristic); rope spreads its whole input, so a fixed-head norm after it
-  (no longer hiding the spread) makes a sum over heads coherent (1 vs 0.5; no zoo model moves): rope needs a
-  pair-rotation piece. A sum over a copy axis and a CLT axis together (C√B; a
-  feature_reduce or a `contract` over both) reads coherent over both: it needs a per-axis verdict (each summed axis
-  coherent or CLT, the size the product of their counts' powers), not one bool per `Contraction`.
+  means that cancel (`zero_mean`'s parity heuristic). A contraction odd only under sources its operands' lineages
+  do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):
+  CLT by its Gaussian rows, which the lineage does not certify.
   - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
     source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
-    Cov(y_c, y_c') = Var b): it needs that convention replaced first.
+    Cov(y_c, y_c') = Var b): it needs that convention replaced first, or the guard `provenance.product_coherence`
+    now applies (an operand reading a shared source its parity omits is not read odd along that axis).
+  - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
+    fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
+    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: shifted overlapping slices (0 → ½, executed
+    0; a pair's terms need only one entry the other does not read) and operands scaled by an even copy (the read-once
+    guard takes any omitted source for a joint flip). xfail regressions in `tests/test_lineage.py`.
+  - A read through a fixed number of width sums (`lineage.diluted`) is still a same-coordinate meeting for
+    `correlated_operands`: `first · k` of a query read from an attention over k refuses its first-step constant
+    (correlation O(n^-1/2)). The dilution's non-saturating premise is stated (`DILUTED_READS`), not derived: the
+    primitives' `lipschitz` bounds are absolute, the premise needs relative ones.
+  - A partly coherent contract (`coherent_size < over`) has no AbsInt obligation: `Pre.contractCoherent` requires
+    `coherentSizeOf = over`, so its forward is checked by the rule model only.
+  - O16 rope break-it (pre-existing): a sum over the rotary axis itself reads coherent (+1 vs +0.49: each entry is
+    read at two coordinates, a fixed count); two uses of one tied weight over a fixed side contracted (`normed`
+    pieces read uncorrelated, but (V u)(V u') shares σ² u·u': 0 vs +0.47, under-stated); `distinct_uses` reads
+    z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
 - **rank='auto' reads a fixed R > 1 as rank one.** `read_rank` maps any R of exponent 0 to "one" (Orthogonal:
   ALIGNED), so a Muon router over 16 fixed positions per step reads aligned and escapes the unsplit-router refusal,
   as a declared rank one did (now refused, `check_rank_one`); Sign(M) already requires one exact term (`_one_term`).

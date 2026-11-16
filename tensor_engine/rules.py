@@ -27,6 +27,7 @@ no edit here).
 from __future__ import annotations
 
 import functools
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -40,7 +41,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
-from .graph import Op, Tensor
+from .graph import Op, Tensor, total_size
 from .param_geometry import is_lookup_input
 
 
@@ -142,9 +143,51 @@ def init_gain(size: Mono) -> Mono:
     return size * SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
 
 
+def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
+    """The names of the summed dims ``Assumptions.init_coherent`` reads this contraction coherent along at init."""
+    return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+
+
 def init_coherent(op: Op, assumptions: Assumptions) -> bool:
-    """Whether provenance marks this contraction's output tensor as coherent at initialization."""
-    return any(output.source is op.output.source for output in assumptions.init_coherent or ())
+    """Whether this contraction is read coherent at init along some summed dim."""
+    return bool(coherent_dims(op, assumptions))
+
+
+def summed_links(op: Op) -> tuple[tuple, ...]:
+    """The input and parameter axes (``("in", input, axis)``, ``("param", side, axis)``) of each coordinate ``op`` sums
+    over: each axis link (`Primitive.axis_links`) of them that joins no output axis, and each such axis no link names
+    (a convolution's kernel window) alone."""
+    sides = ("out_dims", "in_dims") if op.param else ()
+    slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
+             + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
+    links = primitives.of(op).axis_links(op)
+    inner = [tuple(end for end in link if end[0] in ("in", "param")) for link in links]
+    linked = {end for ends in inner for end in ends}
+    summed = tuple(ends for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link))
+    return summed + tuple((slot,) for slot in slots if slot not in linked)
+
+
+def slot_dim(op: Op, end: tuple):
+    """The dim of an input or parameter axis (`summed_links`)."""
+    return op.inputs[end[1]].dims[end[2]] if end[0] == "in" else getattr(op.param, end[1])[end[2]]
+
+
+def summed_dims(op: Op) -> tuple:
+    """The dims ``op`` sums over, one per summed coordinate (`summed_links`)."""
+    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op))
+
+
+def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
+    """The size of the summed dims this contraction is read coherent along at init (`coherent_dims`, which
+    `solve._check_coherent_tensors` checks against `summed_dims`): its terms add as an LLN sum over them and a CLT sum
+    over the rest. Reads only the names and the dims of the op's inputs and parameter, no layout attribute."""
+    sides = op.param.out_dims + op.param.in_dims if op.param else ()
+    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides)}
+    names = coherent_dims(op, assumptions)
+    unknown = sorted(set(names) - dims.keys())
+    if unknown:
+        raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands")
+    return total_size(tuple(dims[name] for name in names))
 
 
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:

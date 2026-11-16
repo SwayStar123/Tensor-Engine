@@ -17,7 +17,7 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
-from .provenance import across_overlaps, averages, memoized
+from .provenance import across_overlaps, averages, init_coherence, memoized
 from .crossover import BaseCount, Crossover
 from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, resolve_assumptions
 
@@ -197,15 +197,16 @@ def _ablations(derivation: Derivation):
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
     from .primitives import of
     structural_items = {
-        "init_coherent": tuple(graph.tensors.values()),
+        "init_coherent": tuple((graph.tensors[c.op], tuple(d.name for d in c.over)) for c in init_coherence(graph)),
         "coherent_averages": averages(graph),
         "across_overlaps": across_overlaps(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
     }
-    # a member's label key: init_coherent holds tensors, across_overlaps (op, Mono) pairs, the rest names
-    member_key = {"init_coherent": lambda tensor: tensor.name, "across_overlaps": lambda pair: pair[0]}
+    # a member's label key: init_coherent holds (tensor, dims) pairs (a member: coherent along every summed dim),
+    # across_overlaps (op, Mono) pairs, the rest names
+    member_key = {"init_coherent": lambda pair: pair[0].name, "across_overlaps": lambda pair: pair[0]}
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary;

@@ -54,7 +54,7 @@ from .claims.core import regimes_active
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, is_mono, mono_max
 from .bitmask import Registry
-from .graph import DENSE, Graph, Param, Tensor, along_scale
+from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -172,10 +172,10 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
-    random matrix (`Primitive.law`), or a sum over a growing dim read independent (a `Contraction` of the output: its
-    CLT fluctuation, whose parity is the deterministic limit's). The data's flips are not read (`mean_sources`)."""
-    records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
-    return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
+    random matrix (`Primitive.law`), or a sum over growing dims read CLT along one (a `Contraction` of the output: terms
+    sharing a nonzero mean would make every dim coherent). The data's flips are not read (`mean_sources`)."""
+    records = [c.clt for c in out.contractions if c.op == name and c.of_output]
+    return (out.law.get(name) == "gaussian" or bool(records) and all(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
@@ -195,16 +195,62 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
 
 
-def copies_along(operands, dims, out) -> frozenset:
-    """The sources every operand that reads them reads only as copies along one of feature ``dims``
-    (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
-    renames them."""
-    reads = [out.lineage[t.name] for t in operands]
-    copied = [frozenset().union(*(lineage.copied_along(read, t.dims.index(d)) for d in dims))
-              for t, read in zip(operands, reads)]
-    names = frozenset(name for name in frozenset().union(*copied)
-                      if all(name in c or name not in read for c, read in zip(copied, reads)))
-    return names | {APART + name for name in names}
+def repeated_dims(read: dict, t: Tensor, dims) -> dict[Dim, list[str]]:
+    """Per dim of ``dims`` (a sum's summed dims of ``t``), the sources ``read`` (``t``'s lineage, or one laid out as
+    ``t``) reads one entry of at two coordinates differing along it, whatever their other summed coordinates
+    (`lineage.repeated_along`)."""
+    axes = tuple(t.dims.index(d) for d in dims)
+    return {d: lineage.repeated_along(read, axis, d.base_size, axes) for d, axis in zip(dims, axes)}
+
+
+def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tuple[Dim, ...], dict, frozenset,
+                                                                             tuple[Dim, ...]]:
+    """Per summed dim of a sum of the ``operands``' products (``axes``: each dim's axis in the one layout of their
+    ``lineages``), whether it is read coherent: CLT only where the product (``parities``: the operands' `summed_parity`,
+    the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two terms differing
+    along the dim read one entry of. Dropped along a dim: the sources read one entry of at two such terms
+    (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they add
+    at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
+    Gaussian product reads its input only through its Gram); every key of an operand whose lineage reads such a shared
+    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns the
+    coherent dims, the shared sources per dim, the unread ones, and the dims read CLT only through a dilution
+    (`DILUTED_READS`)."""
+    read = lineage.merged(lineages)
+
+    def name(key):          # an `apart` key the lineage does not rename reads the source's entries
+        k = key.removesuffix(OWN)
+        return k if k in read else k.removeprefix(APART)
+    unread = frozenset(name(k) for p in parities for k in p if name(k) not in read)
+    silent = []
+    for t, read_t in zip(operands, lineages):
+        keys = {key.removesuffix(OWN) for key in out.parity[t.name]}
+        silent.append({k for k in read_t if k.removeprefix(APART) not in keys} - out.inputs)
+    free = tuple(axes.values())
+
+    def shared_along(terms, factors, d, axis):
+        """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
+        shared = frozenset(lineage.repeated_along(terms, axis, d.base_size, free))
+        dropped = shared | unread
+        kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
+                for p, quiet in zip(factors, silent)]
+        return shared, not odd_product(*kept)
+    extent = sum(d.size.get("width") for d in axes)
+    terms = lineage.undiluted(read, extent)
+
+    def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
+        kept = lineage.undiluted(read_t, extent)
+        partly = {n for n, pieces in kept.items() if pieces != read_t[n]}
+        held = {k: v for k, v in p.items() if name(k) in kept or name(k) not in read_t}
+        return {**held, **{k: 0 for n in partly for k in (n, n + OWN)}}
+    factors = parities if terms == read else [factored(p, read_t) for p, read_t in zip(parities, lineages)]
+    coherent, shared, diluted = [], {}, []
+    for d, axis in axes.items():
+        shared[d], along = shared_along(terms, factors, d, axis)
+        if along:
+            coherent.append(d)
+        elif terms != read and shared_along(read, parities, d, axis)[1]:
+            diluted.append(d)
+    return tuple(coherent), shared, unread, tuple(diluted)
 
 
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
@@ -239,23 +285,34 @@ def kind_of(p: Param) -> str:
 
 @dataclass
 class Contraction:
-    """A sum over a growing dim at init: a linear use summing over its growing side, or a contract."""
+    """A sum over growing dims at init (a linear use summing over its growing side, a contract, a feature reduction, a
+    mix), its verdict per summed dim: coherent (LLN, size n) or CLT (size sqrt(n)). A dim is read CLT only where any
+    two terms whose coordinates differ along it (whatever their other summed coordinates) are uncorrelated, and terms
+    sharing a nonzero mean make every dim coherent: Var(sum) <= s^2 prod_coherent n^2 prod_CLT n."""
     op: str                  # output tensor name
     kind: str                # the op kind ("linear", "contract")
-    coherent: bool           # E[...] can be nonzero (LLN); False: exactly zero (CLT fluctuation)
-    engine: bool             # what the engine's forward rule assumes by default: since round 2 the derived value
-                             # (Assumptions.init_coherent defaults to this analysis), or contract(a, a)
+    over: tuple[Dim, ...]    # the growing dims it sums over
+    coherent: tuple[Dim, ...]   # those read coherent (the others CLT): a nonempty one makes E[...] possibly nonzero
+    engine: tuple[Dim, ...]  # those the engine's forward rule reads coherent: the derived ones by default
+                             # (Assumptions.init_coherent), or every one of contract(a, a)
     reason: str
     self_contraction: bool = False   # contract(a, a): the engine reads its diagonal whatever init_coherent says
     lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
+    diluted: tuple[Dim, ...] = ()    # dims read CLT only through a diluted read (`product_coherence`, `DILUTED_READS`)
+
+    @property
+    def clt(self) -> tuple[Dim, ...]:
+        """The summed dims read CLT."""
+        return tuple(d for d in self.over if d not in self.coherent)
 
     def __str__(self) -> str:
-        tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
-        eng = "coherent" if self.engine else "independent"
-        flag = "" if self.coherent == self.engine else "   <-- engine assumes " + eng
-        return f"{self.op:14s} {self.kind:8s} {tag:18s} {self.reason}{flag}"
+        def verdict(coherent):
+            return ("coherent (LLN)" if not set(self.over) - set(coherent) else "independent (CLT)" if not coherent
+                    else "coherent along " + ", ".join(d.name for d in coherent) + ", else CLT")
+        flag = "" if set(self.coherent) == set(self.engine) else "   <-- engine assumes " + verdict(self.engine)
+        return f"{self.op:14s} {self.kind:8s} {verdict(self.coherent):18s} {self.reason}{flag}"
 
 
 @dataclass
@@ -482,8 +539,8 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
         law = of(op).law(op, [out.law.get(t.name) for t in op.inputs], sweep)
         if law is not None and layers_parity is None:          # a stream also holds its other layers' writes
             out.law[op.output.name] = law
-        lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
-                                              layers_lineage])
+        lin[op.output.name] = lineage.merged([of(op).lineage(op, summed_reads(op, [lin[t.name] for t in op.inputs]),
+                                                             sweep), layers_lineage])
         # ``zero`` also holds derive's init overrides, which `differs_at_init` (graph-level zero_init only) misses
         random_param = op.param is not None and op.param.name not in zero and differs_at_init(op)
         if (not layers_lineage and not random_param and all(t.name in deterministic for t in op.inputs)
@@ -491,6 +548,30 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
             deterministic.add(op.output.name)
     out.deterministic = frozenset(deterministic)
     return out
+
+
+def summed_reads(op, ins: list[dict]) -> list[dict]:
+    """``ins`` (``op``'s inputs' lineages) as its output reads them where it sums over growing dims into no growing dim:
+    the sources an input holding every such summed axis reads at distinct entries along them (`lineage.repeated_along`,
+    its inputs of one layout together) are read only through that fixed number of sums (`lineage.diluted`)."""
+    from . import rules
+    from .primitives import of
+    from .primitives.base import Sums
+    if of(op).sums is Sums.NONE:            # no sum (its axis links may not even be derivable: a reshape's layout)
+        return ins
+    links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
+    if not links or grows(op.output.dims):
+        return ins
+    extent = sum(rules.slot_dim(op, ends[0]).size.get("width") for ends in links)
+    held = {i: tuple(next((end[2] for end in ends if end[:2] == ("in", i)), None) for ends in links)
+            for i in range(len(ins))}
+    summing = {i: (op.inputs[i].dims, axes) for i, axes in held.items() if None not in axes}
+    repeated = set()
+    for dims, axes in set(summing.values()):
+        read = lineage.merged(ins[i] for i, layout in summing.items() if layout == (dims, axes))
+        repeated.update(name for axis in axes
+                        for name in lineage.repeated_along(read, axis, dims[axis].base_size, axes))
+    return [lineage.diluted(l, l.keys() - repeated, extent) if i in summing else l for i, l in enumerate(ins)]
 
 
 def _symmetric(t: Tensor) -> bool:
@@ -594,9 +675,23 @@ def apart(a: Tensor, b: Tensor, pb: dict, out: InitProvenance) -> dict:
     at each coordinate, flipping the entries of it that ``a`` reads is an init symmetry that fixes ``b`` (the rows of a
     packed projection), so a moment of the two is odd where ``a`` or ``b`` is odd in that source. A pretrained
     weight's rows are not independent: it is never renamed."""
-    la, lb = out.lineage[a.name], out.lineage[b.name]
-    distinct = (la.keys() & lb.keys()) - set(met_sources(a, b, la, lb)) - out.pretrained
+    distinct = _apart_sources(a, b, out)
     return {(APART + k if k.removesuffix(OWN) in distinct else k): v for k, v in pb.items()}
+
+
+def _apart_sources(a: Tensor, b: Tensor, out: InitProvenance) -> set[str]:
+    """The random sources ``a`` and ``b`` both read but never at one coordinate (`apart`)."""
+    la, lb = out.lineage[a.name], out.lineage[b.name]
+    return (la.keys() & lb.keys()) - set(met_sources(a, b, la, lb)) - out.pretrained
+
+
+def apart_read(a: Tensor, b: Tensor, out: InitProvenance) -> dict:
+    """``b``'s lineage with the sources `apart` renames in its parity renamed alike where ``a`` and ``b`` read disjoint
+    entries of them (`lineage.read_overlap`): a flip of the entries one reads then never touches the other's."""
+    la, lb = out.lineage[a.name], out.lineage[b.name]
+    disjoint = {k for k in _apart_sources(a, b, out)
+                if not any(lineage.read_overlap(p, q) for p in la[k] for q in lb[k])}
+    return {APART + k if k in disjoint else k: pieces for k, pieces in lb.items()}
 
 
 NONCANCELLING = Stated(
@@ -625,6 +720,13 @@ COHERENT_AVERAGE = Stated(
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
     consequence=("weighted_sum_coherent",))
 
+
+DILUTED_READS = Stated(
+    "diluted reads do not saturate",
+    "contractions read CLT along dims whose terms meet only through a source one operand reads through a fixed number "
+    "of sums over n growing terms (`lineage.diluted`): one source entry moves those sums by O(n^-1/2) relative, and "
+    "every function of them on the way to the product likewise only where those functions neither saturate nor cancel "
+    "(a relative derivative O(1)); not derived from the graph")
 
 GIVEN_INPUT = Stated(
     "operands read given their shared input",
@@ -701,6 +803,10 @@ class Correlated:
         raise NotImplementedError(self.refusal(what))
 
 
+def _dim_names(dims) -> str:
+    return ", ".join(d.name for d in dims)
+
+
 def _names(sources) -> str:
     return ", ".join(map(repr, sources))
 
@@ -729,7 +835,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     found, stated, given, rotated, gram = [], [], [], [], []
     for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
-        coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
+        coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
+                    for i in c.operands}
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
@@ -830,8 +937,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if repeated:
                 record(f"reads the entries of {t.name} over its stream's layers as independent at init, but every "
                        f"layer writes {_names(repeated)}", repeated)
-    found += [Correlated(c.op, c.kind, f"reads its sum as a CLT sum, but it is coherent at init ({c.reason})",
-                         derived=True) for c in prov.contractions if c.coherent]
+    found += [Correlated(c.op, c.kind, ("reads its sum as a CLT sum, but it is coherent at init" if not c.clt else
+                                        f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
+                                        f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)
+              for c in prov.contractions if c.coherent]
     if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
@@ -873,17 +982,19 @@ def stated_for(stated: Stated, labels) -> Stated:
     return replace(stated, statement=f"{', '.join(dict.fromkeys(labels))}: {stated.statement}")
 
 
-def coherence_disagreements(graph: Graph, init_coherent: tuple[Tensor, ...] | None = None) -> list[Contraction]:
-    """Growing contractions whose derived init coherence differs from the engine's tensor override."""
+def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = None
+                             ) -> list[Contraction]:
+    """Growing contractions whose derived init coherence differs from the engine's per-dim override."""
     from .assumptions import Assumptions
-    from .rules import init_coherent as selected_coherence
+    from .rules import coherent_dims
 
     assumptions = Assumptions(init_coherent=init_coherent)
     out = []
     for c in init_coherence(graph):
-        op = graph.tensors[c.op].producer
-        engine = c.engine if init_coherent is None else selected_coherence(op, assumptions) or c.self_contraction
-        if c.coherent != engine:
+        named = coherent_dims(graph.tensors[c.op].producer, assumptions)
+        engine = c.engine if init_coherent is None else c.over if c.self_contraction else tuple(
+            d for d in c.over if d.name in named)
+        if set(c.coherent) != set(engine):
             out.append(replace(c, engine=engine))
     return out
 

@@ -824,8 +824,9 @@ class Primitive:
         return ins[0] if isinstance(self, Gather) and len(set(ins)) == 1 and len(parts) == 1 else None
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
-        """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):
-        a carried input of the output's dims hands its pieces on, any other input is spread over the output."""
+        """The output's source lineage (`lineage`) from the inputs' (as `provenance.summed_reads` hands them; ``sweep``:
+        `provenance.init_provenance`'s state): a carried input of the output's dims hands its pieces on, any other input
+        is spread over the output."""
         carried = self.carried(op)
         return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
                               else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))

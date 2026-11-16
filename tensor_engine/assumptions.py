@@ -1748,11 +1748,14 @@ class Assumptions:
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
-    init_coherent: output tensors of the growing contractions (a linear use summing over a growing side, or
-        a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
-        carries the other's random source (weight reuse: a tied head reading its own embedding, shared
-        query / key projections). They sum like a law of large numbers instead of the CLT. None (default):
-        derived from the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
+    init_coherent: per growing contraction coherent at init along some summed dim (a linear use summing over a growing
+        side, a ``contract``, a feature reduction, a mix), its output tensor and the names of those dims: terms
+        differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be nonzero
+        because an operand carries the other's random source (weight reuse: a tied head reading its own embedding,
+        shared query / key projections), which makes every dim coherent. Its terms sum like a law of large numbers
+        over those dims and like the CLT over the rest. None (default): derived from the graph's structure by
+        `derive` (`provenance.init_coherence`); a tuple overrides it, naming dims the op sums over (`rules.summed_dims`)
+        and, for a linear use or a delta rule (one verdict), every growing one.
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
@@ -1782,7 +1785,7 @@ class Assumptions:
     capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
-    init_coherent: tuple[Tensor, ...] | None = field(default=None, metadata={"names": "random"})
+    init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
     coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
@@ -1816,8 +1819,13 @@ class Assumptions:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
         if not is_mono(self.sinkhorn_defect_decay) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
-        for name in ("across_overlaps", "broadcast_means"):     # one entry per output (Python and Lean read alike)
-            names = [output for output, _ in getattr(self, name) or ()]
+        if self.init_coherent is not None:
+            entries = tuple((output, tuple(dims)) for output, dims in self.init_coherent)
+            if any(not dims or not all(isinstance(d, str) for d in dims) for _, dims in entries):
+                raise ValueError("init_coherent entries name an output tensor and a nonempty tuple of dim names")
+            put("init_coherent", entries)
+        for name in ("across_overlaps", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
+            names = [getattr(output, "name", output) for output, _ in getattr(self, name) or ()]
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:
                 raise ValueError(f"duplicate {name} outputs {duplicates}")
@@ -1859,9 +1867,9 @@ class NamedField(NamedTuple):
 def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).
-    Entries are names, (name, value) pairs or tensors (`entry_name`); `solve._without_pruned`, `parts._aliased` and
-    `Assumptions.held_for` all walk it; a field declaring neither or both raises (the declaration is read, never
-    the annotation)."""
+    Entries are names, tensors or (name or tensor, value) pairs (`entry_name`); `solve._without_pruned`,
+    `parts._aliased` and `Assumptions.held_for` all walk it; a field declaring neither or both raises (the declaration
+    is read, never the annotation)."""
     found = []
     owner = cls or Assumptions
     for f in fields(owner):
@@ -1878,7 +1886,8 @@ def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[Na
 
 
 def entry_name(entry) -> str:
-    return entry if isinstance(entry, str) else entry[0] if isinstance(entry, tuple) else entry.name
+    named = entry[0] if isinstance(entry, tuple) else entry
+    return named if isinstance(named, str) else named.name
 
 
 def held(owner, path: tuple[str, ...]):

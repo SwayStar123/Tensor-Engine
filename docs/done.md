@@ -1,4 +1,22 @@
 # Done
+- **Dilution from the sum, not the primitive (O16 fix, 2026-11-16).** Every op summing over growing dims into no growing
+  dim dilutes its reads (`provenance.summed_reads`), not through a fixed-size norm; `DILUTED_READS` only where the
+  engine's own `init_coherent` reading rests on it.
+- **Diluted reads stated; coherent size reads no layout (O16 fix, 2026-11-15).** A dim read CLT only through a
+  diluted read states its non-saturating premise (`DILUTED_READS`); `rules.coherent_size` reads only the validated
+  names (`solve._check_coherent_tensors` checks them against `rules.summed_dims`), no attribute the protocol omits.
+- **Per-dim product test (O16 review, 2026-11-15).** A contract's or mix's dim reads CLT only under a source no two
+  terms differing along it share (`provenance.product_coherence`): repeats of a growing frame, read-once biases'
+  joint flips and mixes of shared sources no longer under-state; supplied `init_coherent` dims are checked.
+- **Rope pair rotation (O16, 2026-11-15).** `Rope.lineage` reads each entry and its pair i ± d/2 (`lineage.paired`),
+  not a spread: a fixed-head norm after rope over independent heads sums CLT (0.5, executed 0.5; was 1).
+- **Crossover constants from Lean (O16, 2026-11-15).** A claim template's `{t<i>}` is its term constant, so a Lean
+  statement fixing them reads them from `Claim.term_constants`; routed_effective_positions (E M = 1 + n q) carries (1, 1)
+  and its crossovers are upper bounds. Its 20 lists still state "unit crossover constant" through other crossovers.
+- **Per-axis coherence (O16, 2026-11-15).** A sum's init verdict is per summed dim (`Contraction.coherent`, the dims
+  read LLN; `Assumptions.init_coherent` per output), its size coherent part × √(CLT part): a feature_reduce, contract
+  or mix over a copy axis and a CLT axis reads C√B, executed. A contract through a weight applied along a copy axis no
+  longer under-states (0 → ½). Rule model and protocol carry `coherentSize`; Lean: `contract_coherent_forward_reads`.
 - **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
   train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
   never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
