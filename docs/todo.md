@@ -78,10 +78,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     definition (the `Ops` / `torch_ops` it is differentially checked against) derives them.
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
-    max-min-plus systems on the certified atlas terminates exactly. Measured 2026-11-16: the derivation golden's 7553
-    stream fixed points settle within 6 passes (no cap binds); its 6 refusals are jumps of the least fixed point
-    (a slope-1 piece whose constant changes sign under a cap), which no exact solver turns into an envelope; DeepSeek's
-    6 are the 32-monomial cap inside the elimination.
+    max-min-plus systems on the certified atlas terminates exactly.
   - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
     refusal with a reason.
   - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
@@ -241,9 +238,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
   verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`
   accepting an envelope whose one piece moves would be. test_damping_regime's DeepSeek case is 816 s against task
-  115's 10 min (derivation ~265 s, damping's evaluations ~540 s). Its 130 exact solves (~240 s) repeat 41 stream states
-  but only 16 full inputs (scales, deviations, assumptions differ), 14 of them across `rule_memo` scopes: a memo
-  skipped 2 (O14, 2026-11-16).
+  115's 10 min (derivation ~265 s, damping's evaluations ~540 s; 98 exact solves over 33 distinct states: a memo would
+  cut them).
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
