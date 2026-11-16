@@ -16,6 +16,7 @@ from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, Traini
                            parameterize, rules as R, solve, torch_ops, validate)
 from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
                                        GradientScale, NotMaximal)
+from tensor_engine.errors import DerivationError
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
@@ -1520,6 +1521,6 @@ def test_concat_dim_must_carry_the_parts_leading_order():
                for name, axes in (("h", {"width": 1}), ("c", {"heads": 1}), ("k", {})))
     with pytest.raises(ValueError, match=r"cat scales as 1, but the sum of the parts' extents \(n, 1\) as n"):
         g.concat([h, k], (g.dim("cat"),), "y")
-    with pytest.raises(ValueError, match=r"no part dominates the size \(n, heads\)"):
+    with pytest.raises(DerivationError, match=r"no part dominates the size \(n, heads\)"):
         g.concat([h, c], (g.dim("cat2", width=1),), "z")
     assert g.concat([h, k], (g.dim("cat3", width=1),), "w").producer.attrs["axis"].name == "cat3"

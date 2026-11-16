@@ -10,7 +10,7 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
@@ -58,7 +58,7 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
     for r in readers:
         try:
             groups = of(r).axis_links(r)
-        except NotImplementedError:
+        except DerivationError:
             return False
         linked = [slot for i, t in enumerate(r.inputs) if t is op.output
                   for group in groups if ("in", i, joined) in group for slot in group]
@@ -143,7 +143,7 @@ class Concat(Gather, Primitive):
                        and all(i == axis or x.dims[i] == dims[i] for i in range(len(dims)))
                        and x.dims[axis] != dims[axis] for x in xs)]
         if len(axes) != 1:
-            raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
+            raise DerivationError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
         # the joined extent is the parts' sum, whose leading order the axis must carry
         axis, parts = dims[axes[0]], [x.dims[axes[0]].size for x in xs]
         if axis.size != (lead := leading(parts, f"concat {name}")):
@@ -151,7 +151,7 @@ class Concat(Gather, Primitive):
                              f"({', '.join(map(str, parts))}) as {lead}")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):

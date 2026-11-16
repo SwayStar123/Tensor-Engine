@@ -24,7 +24,7 @@ import numpy as np
 from .. import provenance, rulelang
 from ..errors import FirstStepRefused
 from ..assumptions import Stated
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -67,9 +67,9 @@ class FeatureSoftmax(Primitive):
     def position_map(self, op):
         return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains
-        return coupled_examples(op) if "groups" in op.attrs else super().stated(op, assumptions)
+        return coupled_examples(op) if "groups" in op.attrs else super().own_stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
@@ -82,10 +82,10 @@ class FeatureSoftmax(Primitive):
                              f"{x.dims[-1] if x.dims else 'absent'}")
         layout = x.physical_layout
         if layout is not None and layout[-1] != over:
-            raise ValueError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
+            raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
-            raise ValueError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
+            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
                              f"{joint[1]} its logits are computed from, is not validated (its weights' change and "
                              "Tensor Programs limit depart from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)

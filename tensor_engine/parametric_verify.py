@@ -6,6 +6,7 @@ from fractions import Fraction
 from dataclasses import replace
 from itertools import product
 
+from .errors import DerivationError
 from .exponents import Envelope, Mono, normal
 from .lp import combination
 from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
@@ -38,10 +39,10 @@ def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: i
     for certificate in atlas.regions:
         primal = certificate_primal(certificate)
         if primal is None:
-            raise ValueError(f"{family.names[variable]} has no finite regional map")
+            raise DerivationError(f"{family.names[variable]} has no finite regional map")
         form = primal[variable]
         if form[0]:
-            raise ValueError(f"{family.names[variable]} has a non-homogeneous regional map")
+            raise DerivationError(f"{family.names[variable]} has a non-homogeneous regional map")
         selected.append((certificate.region, form))
     forms = tuple(dict.fromkeys(form for _, form in selected))
     groups = []
@@ -49,7 +50,7 @@ def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: i
         group = tuple(form for form in forms if region_implies_nonnegative(
             region, _affine_difference(form, chosen)))
         if chosen not in group:
-            raise ValueError(f"{family.names[variable]} has an unrepresentable regional map")
+            raise DerivationError(f"{family.names[variable]} has an unrepresentable regional map")
         groups.append(tuple(Mono.from_dict(dict(zip(family.parameters, form[1]))) for form in group))
     envelope = Envelope(tuple(groups))
     for region, chosen in selected:
@@ -58,7 +59,7 @@ def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: i
                     -chosen[0],
                     tuple(a - term.get(name) for a, name in zip(chosen[1], family.parameters)),
             )) for term in group):
-                raise ValueError(f"{family.names[variable]} jumps across a regional hyperplane")
+                raise DerivationError(f"{family.names[variable]} jumps across a regional hyperplane")
     # a region's group can be dominated by another region's on every ray: drop it (exact, `exponents.normal`)
     return normal(envelope.groups)
 

@@ -158,9 +158,13 @@ class State(Expression):
 
 @dataclass(frozen=True)
 class Norm(Expression):
-    """A size of ``of`` (a norm, an RMS, |x| entrywise, the root of a running mean of its square): its grade."""
+    """A size of ``of`` (a norm, an RMS, |x| entrywise, the root of a running mean of its square): its grade.
+    ``whole``: a size over the whole tensor that sets the step's size, so each entry's step reads every entry
+    (`rescaled`); not one over an entry or a row, nor one whose quotient the step does not read (Newton-Schulz's
+    ||M||_F)."""
     of: Expression
     name: str
+    whole: bool = False
 
     def _nodes(self):
         yield self
@@ -173,10 +177,10 @@ class Norm(Expression):
         if _among(self, damped):
             return CONSTANT
         inner = self.of._without(damped)
-        return self if inner is self.of else Norm(inner, self.name)
+        return self if inner is self.of else Norm(inner, self.name, self.whole)
 
     def _rebuilt(self, rebuild):
-        return Norm(rebuild(self.of), self.name)
+        return Norm(rebuild(self.of), self.name, self.whole)
 
     def __str__(self):
         return self.name
@@ -274,6 +278,12 @@ class Homogeneity:
 
 CONSTANT = Product(())    # grade 0: a constant
 MARK = State("marked", Grade(first=1))     # the node `Expression.powers_of` reads
+
+
+def rescaled(step: Expression) -> bool:
+    """Whether a step's record reads a size of the whole tensor (`Norm.whole`): a normalised sphere step, a measured
+    RMS match, a graft."""
+    return any(isinstance(node, Norm) and node.whole for node in step._nodes())
 
 
 def _among(node: Expression, nodes) -> bool:

@@ -11,6 +11,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sphere, SpectralBall, Stiefel,
                            derive_for, parameterize)
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
@@ -93,7 +94,7 @@ def test_stiefel_stacked_members_are_constrained_separately():
 def test_stiefel_refuses_weight_decay_and_a_zero_init():
     with pytest.raises(ValueError, match="radius replaces decay"):
         EngineOptimizer([_group(_param(4, 3), "stiefel", weight_decay=0.1)])
-    with pytest.raises(ValueError, match="nonzero init"):
+    with pytest.raises(UnsupportedMeasurementError, match="nonzero init"):
         EngineOptimizer([_group(torch.nn.Parameter(torch.zeros(4, 3, **DOUBLE)), "stiefel")])
 
 

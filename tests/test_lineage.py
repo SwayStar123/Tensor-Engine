@@ -12,11 +12,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, validate
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
-from tensor_engine.provenance import (GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
+from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
                                       UNCORRELATED_COORDINATES, correlated_operands, noncancelling)
 from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
@@ -210,14 +211,21 @@ def test_coordinates_a_fixed_size_statistic_couples_are_correlated():
                               "'inp.weight' within one group a fixed-size statistic couples"]
 
 
-def test_rope_spreads_each_entry_over_its_pair():
-    """A rotated entry reads its pair's: x + rope(x) reads one source entry at the same coordinates."""
+def test_rope_reads_each_entry_and_its_pair():
+    """A rotated entry reads its own and its pair's (i +- d/2): x + rope(x) reads one source entry at the same
+    coordinates, and each half of rope(x) meets the other half of x."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     g.loss(g.linear(g.add(x, g.rope(x, "rot", over=d), "sum"), vocab, "head"))
     assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("sum", "add", "embed", "rot", "embed")]
+    read = provenance.init_provenance(g).lineage
+    half = Fraction(1, 2)
+    first, second = {0: (Fraction(0), half)}, {0: (half, Fraction(1))}
+    assert [any(lineage.meet(p, q) for p in lineage.sliced(read["rot"], a)["embed"]
+                for q in lineage.sliced(read["embed"], b)["embed"])
+            for a, b in ((first, second), (second, first))] == [True, True]
 
 
 def test_a_top_k_selector_read_from_its_own_scores_is_correlated():
@@ -246,13 +254,13 @@ def test_a_correlated_product_derives_exponents_and_rejects_its_constants():
     assert derivation.forward["mul"] == derivation.forward["inp.weight"]          # a product of Theta(1) factors
     model = _model(traced, derivation)
     message = _correlated("mul", "mul", "inp.weight", "rms_norm", "inp.weight")
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.unit_op_scales(4)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == message + ": its first-step constant has no rule for correlated operands"
 
@@ -338,7 +346,7 @@ def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, 
     assert rho_c == pytest.approx(_gaussian_pair(f, 1.3, 0.4, kinks + (0.0,)), rel=1e-5)
     measured = _measured_rms(model)[op][0]
     assert abs(measured / rms - 1) < 0.1, (measured, rms)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
@@ -412,7 +420,7 @@ def test_operands_sharing_a_source_not_as_a_scalar_function_of_a_zero_mean_tenso
     (found,) = correlated_operands(traced.graph)[0]
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == str(found) + ": its init moment has no rule for correlated operands"
 
@@ -427,7 +435,7 @@ def test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects():
     assert set(found) == {"mul", "add_3"} and set(model.scalar_maps) == {"mul"}
     rms, _ = model.scalar_maps["mul"].moments((1.0, 0.0), model.ctx, lambda o: 1.0)
     assert rms == pytest.approx(math.sqrt(3 + 6 * 0.3025 ** 2 + 0.3025 ** 4), rel=1e-12)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == str(found["add_3"]) + ": its init moment has no rule for correlated operands"
 
@@ -460,7 +468,7 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
         model(None, inputs=draw_inputs(model, 256, 8))
     ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
     assert ms["sum"] == pytest.approx(ms["attended"] + ms["attended2"], rel=0.01)     # no cross moment
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
@@ -478,7 +486,7 @@ def test_a_coherent_contraction_derives_its_exponents_and_rejects_its_constants(
     assert found.derived and str(found).startswith("scaled_dot_product_attention_scores: contract reads its sum as a "
                                                    "CLT sum, but it is coherent at init")
     assert not any(s.name == NONCANCELLING.name for s in derivation.stated)
-    with pytest.raises(NotImplementedError, match=r"^scaled_dot_product_attention_scores: .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^scaled_dot_product_attention_scores: .* init moment has no rule"):
         _model(traced, derivation).predicted_rms(4)
 
 
@@ -553,7 +561,7 @@ def test_a_depth_tied_stream_carries_the_tied_weights_parity():
     base, ratios = {"vocab": 16, "d": 32, "d_ff": 64}, {"width": 1.0, "depth": 1.0}
     message = str(found) + ": its init moment has no rule for correlated operands"
     for unit in (False, True):
-        with pytest.raises(NotImplementedError) as error:
+        with pytest.raises(DerivationError) as error:
             GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, ratios, {"stream": 4}), unit=unit,
                        seq_len=4).predicted_rms(4)
         assert str(error.value) == message
@@ -582,7 +590,7 @@ def test_a_fixed_side_matrix_after_its_transpose_carries_what_was_fed_to_it():
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                        Shape({"vocab": 32, "d": 64, "k": 8}, {"width": 1.0, "depth": 1.0}, {"stream": 4}))
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(2)
     assert str(error.value) == str(found) + ": its init moment has no rule for correlated operands"
 
@@ -590,7 +598,8 @@ def test_a_fixed_side_matrix_after_its_transpose_carries_what_was_fed_to_it():
 def test_a_tied_readout_of_the_stream_written_back_through_its_transpose_is_coherent():
     """The stream holds the tied W_r's transpose writes, so W_r's sum over it is coherent (LLN): z is Theta(1)."""
     from tensor_engine.exponents import Mono
-    coherence = {tied: {c.op: c.coherent for c in provenance.init_coherence(_readout(tied))} for tied in (False, True)}
+    coherence = {tied: {c.op: c.coherent == c.over for c in provenance.init_coherence(_readout(tied))}
+                 for tied in (False, True)}
     assert coherence == {False: {"W_r": False, "head": False}, True: {"W_r": True, "head": False}}
     assert derive_for(_readout(True), ADAM).forward["z"] == Mono()
 
@@ -665,7 +674,7 @@ def test_a_stream_still_changing_at_the_sweep_budget_only_refuses(monkeypatch):
     derivation = derive_for(graph, ADAM)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"vocab": 16, "d": 64, "head": 1, "tail": 63}, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    with pytest.raises(NotImplementedError, match=r"^branch: mul .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^branch: mul .* init moment has no rule"):
         model.predicted_rms(2)
     halves = _rolled_stream(64, halves=True)
     message = r"^lineage of stream stream does not settle within 16 sweeps: sources W_e undetermined, which scores's"
@@ -850,7 +859,7 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
         graph = _trace(lambda m, x: F.scaled_dot_product_attention(m.a(x * x), m.b(x * x), m.b(x)), frozen,
                        **options).graph
         (contraction,) = [c for c in provenance.init_coherence(graph) if c.kind == "contract"]
-        return contraction.coherent, contraction.reason
+        return contraction.coherent == contraction.over, contraction.reason
     assert not scores()[0]
     assert scores(pretrained=True) == (True, "operands read pretrained a.weight, pretrained b.weight")
 
@@ -901,7 +910,7 @@ def test_queries_and_keys_of_one_projection_over_a_fixed_head_dim_are_correlated
     traced = _trace(body)
     (found,) = correlated_operands(traced.graph)[0]
     assert str(found).startswith("scaled_dot_product_attention_scores: contract reads ") and not found.derived
-    with pytest.raises(NotImplementedError, match=r"^scaled_dot_product_attention_scores: .* init moment"):
+    with pytest.raises(DerivationError, match=r"^scaled_dot_product_attention_scores: .* init moment"):
         _model(traced, derive_for(traced.graph, ADAM)).predicted_rms(4)
 
 
@@ -931,7 +940,7 @@ def test_an_average_of_correlated_operands_over_a_growing_count_is_coherent():
     (record,) = [c for c in correlated_operands(growing.graph)[0] if c.op == "scaled_dot_product_attention"]
     assert str(record) == (_correlated("scaled_dot_product_attention", "attend", "scaled_dot_product_attention_probs",
                                        "b.weight", "b.weight") + _coherent("length"))
-    with pytest.raises(NotImplementedError, match=r"^scaled_dot_product_attention: .*: its init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^scaled_dot_product_attention: .*: its init moment has no rule"):
         _model(growing, derivation, length=1).predicted_rms(4)
     found = correlated_operands(traced((1, 1)).graph)[0]
     assert noncancelling(found) in derive_for(traced((1, 1)).graph, ADAM).stated
@@ -968,9 +977,10 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
         return scores
     packed = contraction(lambda m, x: m.packed(x).chunk(2, -1))
     assert not packed.coherent and "other entries of packed.weight" in packed.reason
-    assert contraction(lambda m, x: (m.a(x), m.a(x))).coherent
+    same = contraction(lambda m, x: (m.a(x), m.a(x)))
+    assert same.coherent == same.over
     frozen_packed = contraction(lambda m, x: m.packed(x).chunk(2, -1), _frozen_packed, pretrained=True)
-    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, pretrained packed.weight"
+    assert frozen_packed.coherent == frozen_packed.over and frozen_packed.reason == "operands share inp.weight, pretrained packed.weight"
 
 
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
@@ -1047,7 +1057,7 @@ def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
         subject = "weights and values"
     g.freeze("A", "B", pretrained=True)
     (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == kind]
-    assert contraction.coherent
+    assert contraction.coherent == contraction.over
     assert contraction.reason == f"{subject} share embed; {subject} read pretrained A, pretrained B"
 
 
@@ -1078,7 +1088,7 @@ def test_a_feature_softmax_over_repeated_logits_rejects_its_init_moment():
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                        Shape({"feats": 8, "d": 16, "classes": 4, "experts": 4, "half": 2}, {"width": 4.0}, {}))
-    with pytest.raises(NotImplementedError, match=r"^probs: feature_softmax .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^probs: feature_softmax .* init moment has no rule"):
         model.predicted_rms(4)
 
 
@@ -1187,7 +1197,7 @@ def test_a_sum_of_correlated_entries_over_a_fixed_dim_rejects_its_init_moment(re
     traced = _reduced(reduce, (lambda width: width) if "expand" in message else _quarter)
     (found,) = correlated_operands(traced.graph)[0]
     assert (found.kind, found.reason) == ("feature_reduce", message)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         _model(traced, derive_for(traced.graph, ADAM)).predicted_rms(8)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
 
@@ -1215,7 +1225,7 @@ def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbe
     small, model = _rms_at(traced, derivation, 64)
     large, _ = _rms_at(traced, derivation, 1024)
     assert abs(large["mean"][0] / small["mean"][0] - 1) < 0.05
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
 
@@ -1235,7 +1245,7 @@ def test_a_contraction_over_a_growing_dim_reads_its_operands_as_independent_per_
     assert str(found["scores"]) == _correlated("scores", "contract", "W_a", "b", "W_a")
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape({"vocab": 32, "d": 64}, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found['scores']}: its init moment has no rule for correlated operands"
 
@@ -1262,7 +1272,7 @@ def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
     measured, model = _rms_at(dense, derive_for(dense.graph, ADAM), 256)
     ratio = measured["mul"][0] ** 2 / (measured["u.weight"][0] * measured["v.weight"][0]) ** 2
     assert abs(ratio - 1.4) < 0.05
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
     lookup = _two_maps(lambda width: nn.Embedding(VOCAB, width), "BT", lambda: torch.randint(0, VOCAB, (2, 4)))
@@ -1304,7 +1314,7 @@ def test_a_scalar_function_of_a_tensor_not_gaussian_at_init_rejects(body, source
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert set(found) == {"mul"} and model.scalar_maps == {}
     assert provenance.init_provenance(traced.graph).law.get(source) != "gaussian"
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found['mul']}: its init moment has no rule for correlated operands"
 
@@ -1322,7 +1332,7 @@ def test_a_scalar_function_of_a_fixed_fan_in_projection_rejects():
     traced = trace(Model, lambda _: (torch.randn(2, 4, 5),), (8, 16), {"x": "BTF"})
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError, match=r"^mul: mul reads relu and relu_1 .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^mul: mul reads relu and relu_1 .* init moment has no rule"):
         model.predicted_rms(8)
 
 
@@ -1375,7 +1385,7 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     from fractions import Fraction
     g = _over_prefix(source, weight, consumer)
     (verdict,) = [c for c in provenance.init_coherence(g) if c.op == "summed"]
-    assert verdict.coherent == coherent
+    assert verdict.coherent == (verdict.over if coherent else ())
     derivation = derive_for(g, ADAM)
     count = g.dims["c"].size.get("width")
     exponent = (derivation.forward["summed"] - derivation.forward["W"]).get("width")
@@ -1383,14 +1393,15 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     assert abs(_growth(g, derivation, "summed", "W", {"a": 4, "b": 32}) / 8 ** float(exponent) - 1) < 0.15
 
 
-def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None) -> float:
-    """The executed growth of rms(out) / rms(ref) from width ratio 2 to 16 (base c = 16), its square averaged over 4
-    draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters filled with a
-    value (a "const" init law, which the executor does not draw)."""
+def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None, draws: int = 4,
+            ratios: tuple = (2, 16)) -> float:
+    """The executed growth of rms(out) / rms(ref) between the width ``ratios`` (base c = 16), its square averaged over
+    ``draws`` draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters
+    filled with a value (a "const" init law, which the executor does not draw)."""
     growth = []
-    for ratio in (2, 16):
+    for ratio in ratios:
         squares = []
-        for seed in range(4):
+        for seed in range(draws):
             torch.manual_seed(seed)
             model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                                Shape({"vocab": 256, "d": 16, "c": 16, **sizes}, {"width": ratio}, {})).double()
@@ -1520,7 +1531,7 @@ def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
     (found,) = correlated_operands(same.graph)[0]
     assert "'packed.weight'" in str(found) and correlated_operands(apart.graph)[0] == []
     (same_rms, model), (apart_rms, apart_model) = measured(same), measured(apart)
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(DerivationError):
         model.predicted_rms(8)
     apart_model.predicted_rms(8)
     assert abs(same_rms / apart_rms / factor - 1) < 0.1
@@ -1548,6 +1559,34 @@ def _rotated_normed_copies(g, x, c):
     u = g.expand(g.linear(x, h, "W_u"), (c, h), "u", new=(0,))
     normed = g.norm(g.rope(u, "ru", over=h), "n", gain=False, over=(h,))
     rows = g.linear(normed, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
+def _rotated_normed_heads(g, x, c):
+    """`_rotated_normed_copies` on independent heads (a map to (c, h)): a rotated entry reads only its pair within its
+    head, so the sum over c is a CLT sum."""
+    h, b = g.dim("h"), g.dim("b", width=1)
+    normed = g.norm(g.rope(g.linear(x, (c, h), "W_u"), "ru", over=h), "n", gain=False, over=(h,))
+    rows = g.linear(normed, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
+def _rotated_self(g, x, c):
+    """S[a] = sum_c rope(k)[a, c]^2 (rotated over c): the rotation keeps |k[a]|, coherent."""
+    a = g.dim("a", width=1)
+    k = g.linear(x, (a, c), "W_k")
+    rot = g.rope(k, "rk", over=c)
+    return g.contract(rot, rot, over=(c,), name="summed"), k.name
+
+
+def _tied_scaled_heads(g, x, c):
+    """t = (W z) (W (s z)) on (c, h) (W tied over a growing e, s a random scalar copied along e), one V along c over
+    the fixed h: V t_c has the mean s sigma^2 |z|^2 sum_h V[b, h] at every c, so its sum over c is coherent."""
+    h, b, one, e = g.dim("h"), g.dim("b", width=1), g.dim("one", base_size=1), g.dim("e", width=1)
+    z = g.linear(x, e, "W_e")
+    s = g.expand(g.linear(x, one, "W_s"), (e,), "s", new=())
+    t = g.mul(g.linear(z, (c, h), "W_t"), g.linear(g.mul(z, s, "sz"), (c, h), "t2", shared="W_t"), "t")
+    rows = g.linear(t, b, "W", over=(h,))
     return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
 
 
@@ -1591,14 +1630,15 @@ def _copied_and_repeated(g, x, c):
 
 
 @pytest.mark.parametrize("build, coherent", [
-    (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True), (_broadcast_bias, True),
+    (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True),
+    (_rotated_normed_heads, False), (_rotated_self, True), (_tied_scaled_heads, True), (_broadcast_bias, True),
     (_scaled_self, True), (_scaled_pair, False), (_repeated_self, True),
     (_copied_and_repeated, True)])
 def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
-    rotated or not, a broadcast random bias, a copied or repeated scale of a self product, one copied and one
-    repeated) is coherent; copied scales of independent operands leave a CLT sum: the derived growth of rms(summed) /
-    rms(reference) is the executed one."""
+    rotated or not, a rotated self product, two uses of one tied weight multiplied, a broadcast random bias, a copied
+    or repeated scale of a self product, one copied and one repeated) is coherent; independent rotated heads through a fixed-head norm or copied scales of
+    independent operands leave a CLT sum: the derived growth of rms(summed) / rms(reference) is the executed one."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
@@ -1606,10 +1646,345 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     g.loss(g.linear(summed, vocab, "head"))
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
-    growth = _growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "h": 4, "one": 1})
+    growth = _growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1})
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent == coherent
+    assert verdict.coherent == (verdict.over if coherent else ())
+
+
+def _over_two(op: str, source: str):
+    """A sum over the growing c and b together of terms t (with a fixed h), by ``op``: "feature_reduce" sums t,
+    "contract" t times a second tensor built alike from its own weights, "mix" sigmoid weights w[c, b, h] times t[c, b],
+    "linear" a weight W[o, (c, b)] times t (o fixed). ``source``: t is a map of the tokens copied along c ("copy_c"),
+    one map to (h, a) copied along c and then one W over a ("prefix": W's rows along b, copies along c), a map to h
+    copied along c and b ("copies"), a map to all of t's dims ("centred") or its relu ("shared_mean")."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h"), g.dim("o")
+    c, b, a = (g.dim(name, width=1) for name in "cba")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    dims = (c, b) if op == "mix" else (h, c, b)
+
+    def term(name):
+        if source == "copy_c":
+            return g.expand(g.linear(x, tuple(k for k in dims if k is not c), f"W_{name}"), dims, name,
+                            new=(dims.index(c),))
+        if source == "prefix":
+            u = g.expand(g.linear(x, (h, a), f"U_{name}"), (h, c, a), f"u_{name}", new=(1,))
+            return g.linear(u, b, name, over=(a,))
+        if source == "copies":
+            return g.expand(g.linear(x, h, f"W_{name}"), dims, name, new=(1, 2))
+        if source == "shared_mean":
+            return g.act(g.linear(x, dims, f"W_{name}"), "relu", name=name)
+        return g.linear(x, dims, name)
+    t = term("t")
+    if op == "feature_reduce":
+        out = g.feature_reduce(t, (c, b), (h,), "summed", "sum", (3, 4), False)
+    elif op == "contract":
+        out = g.contract(t, term("s"), over=(c, b), name="summed")
+    elif op == "mix":
+        out = g.mix(g.act(g.linear(g.input("other", vocab), (c, b, h), "W_w"), "sigmoid", name="w"), t, (c, b),
+                    "summed")
+    else:
+        out = g.linear(t, o, "summed", over=(c, b))
+    g.loss(g.linear(out, vocab, "head"))
+    return g
+
+
+# the summed dims a sum's terms correlate along: c alone where they copy one entry along it and read distinct ones
+# along b, both where they copy along both or share a nonzero mean, none where they read distinct entries; a linear's
+# weight entries are independent, so its terms correlate only through a shared mean, none here
+_COHERENT = {"copy_c": "c", "prefix": "c", "copies": "cb", "centred": "", "shared_mean": "cb"}
+_TWO_AXES = ([("feature_reduce", source) for source in _COHERENT] + [("contract", source) for source in _COHERENT]
+             + [("mix", source) for source in ("copy_c", "centred", "shared_mean")]
+             + [("linear", source) for source in ("copy_c", "copies", "shared_mean")])
+
+
+@pytest.mark.parametrize("op, source", _TWO_AXES)
+def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_alone(op, source):
+    """A sum over c and b together whose terms copy one entry along c but read distinct entries along b is C sqrt(B)
+    (exponent 3/2 at c, b ~ width), not the C B of one verdict for the whole sum: the per-dim verdict reads c coherent
+    and b CLT. Controls: terms copied along both (C B) or sharing a nonzero mean (a relu's: every dim coherent), terms
+    reading distinct entries (sqrt(C B)); a linear's independent weight entries leave its sum CLT along both whatever
+    its input. The derived growth of rms(summed) / rms(t) is the executed one (a sum over C B terms of few draws: 8
+    of them)."""
+    g = _over_two(op, source)
+    coherent = "" if op == "linear" else _COHERENT[source]
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert [d.name for d in verdict.over] == ["c", "b"] and "".join(d.name for d in verdict.coherent) == coherent
+    derivation = derive_for(g, ADAM)
+    assert dict((t.name, dims) for t, dims in derivation.assumptions.init_coherent).get("summed", ()) == tuple(coherent)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    growth = _growth(g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16}, draws=8)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+
+def test_a_contract_of_maps_plus_a_bias_broadcast_along_c_is_coherent_along_c():
+    """t = W_t x + beta_t[b], s = W_s x + beta_s[b] (random biases broadcast along c), contracted over (c, b): the
+    biases' part C sum_b beta_t beta_s is C sqrt(B), coherent along c. A bias read once is recorded odd under W by a joint
+    flip with it (`Bias.init_parity`), so dropping the biases (copies along c) must not leave the product odd under W
+    alone. The derived growth of rms(summed) / rms(t) bounds the executed one (its CLT part crosses over below the
+    asymptote 1/2; 32 draws: the coherent part is one scalar per draw)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    t, s = (g.bias(g.linear(x, (h, c, b), f"W_{name}"), name, dims=(b,), zero_init=False) for name in "ts")
+    g.loss(g.linear(g.contract(t, s, over=(c, b), name="summed"), vocab, "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert [d.name for d in verdict.coherent] == ["c"]
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    assert _growth(g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=32) / 8 ** float(exponent) < 1.15
+
+
+def test_a_mix_of_a_map_with_its_product_by_a_copy_along_b_is_coherent_along_b():
+    """Weights T[c, b] and values T[c, b] R[c, h] (R copied along b): sum_c R_ch sum_b T_cb^2 is sqrt(C) B. The terms
+    share T, so E[w_i x_i w_j x_j] is not E[w_i w_j] E[x_i x_j]: terms differing along b (same c) correlate through
+    T^2 R^2 though the weights alone do not. The per-dim verdict reads b coherent, c CLT: the derived growth of
+    rms(summed) / rms(v) is the executed one."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    t = g.linear(x, (c, b), "T")
+    r = g.expand(g.linear(x, (c, h), "R"), (c, b, h), "r", new=(1,))
+    v = g.mul(g.expand(t, (c, b, h), "t3", new=(2,)), r, "v")
+    g.loss(g.linear(g.mix(t, v, (c, b), "summed"), vocab, "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert [d.name for d in verdict.coherent] == ["b"]
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["v"]).get("width")
+    growth = _growth(g, derivation, "summed", "v", {"c": 16, "b": 16, "h": 2}, draws=8)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+def _attention_rereading_its_key(reread: bool):
+    """first = softmax(q . k) source; with ``reread``, first . k scores a second attention over the same source."""
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q, self.k = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 5, bias=False)
+
+        def forward(self, x, source):
+            key = self.k(source).transpose(-2, -1)
+            first = torch.softmax(self.q(x) @ key, dim=-1) @ source
+            return self.head(torch.softmax(first @ key, dim=-1) @ source if reread else first)
+
+    return trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
+                                           torch.randn(2, 3, model.q.in_features)),
+                 (8, 16), {"x": "BTF", "source": "BTF"})
+
+
+def test_a_query_read_through_attention_scores_over_the_key_is_a_clt_sum_with_it():
+    """first = softmax(q . k) source reads k only through scores summed over the width (`lineage.diluted`): one entry
+    of k moves it by O(n^-1/2), so first . k stays a CLT sum (odd under k), as executed: the derived growth of
+    rms(first . k) / rms(first) is the executed one (width 32 -> 512: its O(1) coherent part crosses over below)."""
+    traced = _attention_rereading_its_key(True)
+    (verdict,) = [r for r in provenance.init_coherence(traced.graph) if r.op == "matmul_2"]
+    assert verdict.coherent == ()
+    derivation = derive_for(traced.graph, ADAM)
+    exponent = (derivation.forward["matmul_2"] - derivation.forward["matmul_1"]).get("width")
+    growth = _growth(traced.graph, derivation, "matmul_2", "matmul_1", traced.base_sizes, draws=8, ratios=(4, 64))
+    assert abs(growth / 16 ** float(exponent) - 1) < 0.15
+
+
+def test_a_score_summed_by_a_feature_reduce_dilutes_its_reads_as_a_contract_does():
+    """s = sum_a q_a k_a per position as a feature_reduce of q * k reads k as a contract over the width does (one entry
+    moves s by O(n^-1/2), `lineage.diluted`), so (s source) . k is a CLT sum as executed: the derived growth of
+    rms((s source) . k) / rms(s source) is the executed one (width 32 -> 512), whichever primitive sums the score."""
+    class Scaled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q, self.k = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 5, bias=False)
+
+        def forward(self, source):
+            key = self.k(source)
+            first = (self.q(source) * key).sum(-1, keepdim=True) * source
+            return self.head(torch.softmax(first @ key.transpose(-2, -1), dim=-1) @ source)
+
+    traced = trace(Scaled, lambda model: (torch.randn(2, 3, model.q.in_features),), (8, 16), {"source": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    exponent = (derivation.forward["matmul"] - derivation.forward["mul_1"]).get("width")
+    growth = _growth(traced.graph, derivation, "matmul", "mul_1", traced.base_sizes, draws=8, ratios=(4, 64))
+    assert abs(growth / 16 ** float(exponent) - 1) < 0.15
+
+
+def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
+    """first . k reads CLT only through the dilution of k (`Contraction.diluted`), whose non-saturating premise is
+    stated for it alone (`DILUTED_READS`); not where a supplied `init_coherent` names it coherent or where nothing is
+    read through a dilution (no second attention)."""
+    from tensor_engine.assumptions import Assumptions
+
+    def labels(graph, assumptions=None):
+        stated = derive_for(graph, ADAM, assumptions=assumptions or Assumptions()).stated
+        return [s.statement.split(":")[0] for s in stated if s.name == DILUTED_READS.name]
+    graph = _attention_rereading_its_key(True).graph
+    (verdict,) = [r for r in provenance.init_coherence(graph) if r.op == "matmul_2"]
+    (dim,) = verdict.diluted
+    assert labels(graph) == [f"matmul_2 along {dim.name}"]
+    assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul_2"], (dim.name,)),))) == []
+    plain = _attention_rereading_its_key(False).graph
+    assert all(not r.diluted for r in provenance.init_coherence(plain)) and labels(plain) == []
+
+
+def test_a_mix_read_clt_only_through_a_diluted_read_states_it():
+    """s[h] = sum_d q[d, h] (K e)[d] (a mix into no growing dim) reads K and Q diluted, so the mix of w[d, h] =
+    x[d] s[h] with k = K x over d is a CLT sum, s[h] (x . K x), odd under Q only through the dilution (`DILUTED_READS`
+    stated for it): the derived growth of rms(out) / rms(w) is the executed one (width 64 -> 1024)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("h")
+    x, e = g.input("x", d, encoding="dense"), g.act(g.input("z", d, encoding="dense"), "relu", name="e")
+    k = g.linear(x, d, "K")
+    s = g.mix(g.linear(e, (d, h), "Q"), g.linear(e, d, "K_e", shared="K"), d, "s")
+    w = g.mul(g.expand(x, (d, h), "x2", new=(1,)), g.expand(s, (d, h), "s2", new=(0,)), "w")
+    g.loss(g.linear(g.mix(w, k, d, "out"), g.dim("logits"), "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "out"]
+    assert verdict.coherent == () and [dim.name for dim in verdict.diluted] == ["d"]
+    derivation = derive_for(g, ADAM)
+    assert [s.statement.split(":")[0] for s in derivation.stated if s.name == DILUTED_READS.name] == ["out along d"]
+    exponent = (derivation.forward["out"] - derivation.forward["w"]).get("width")
+    growth = _growth(g, derivation, "out", "w", {"h": 2, "logits": 4}, draws=8, ratios=(4, 64))
+    assert abs(growth / 16 ** float(exponent) - 1) < 0.15
+
+
+def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
+    """a, b: maps to k ~ width^1/2 entries each repeated n / k times along n ~ width (repeat_interleave), contracted
+    over n: sum_j (n / k) u_j v_j is n / sqrt(k), not the CLT sqrt(n) (each term correlates with the n / k terms of its
+    repeat; a repeat of any frame axis shares its entries along the axis, `lineage.repeated_along`); the derived
+    growth of rms(summed) / rms(a) bounds the executed one (width 4 -> 64, k 8 -> 32: integer repeats)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    k, n = g.dim("k", width=Fraction(1, 2)), g.dim("n", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    a, b = (g.expand(g.linear(x, (h, k), f"W_{name}"), (h, n), name, new=()) for name in "ab")
+    g.loss(g.linear(g.contract(a, b, over=(n,), name="summed"), vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["a"]).get("width")
+    growth = _growth(g, derivation, "summed", "a", {"k": 4, "n": 16, "h": 2}, draws=8, ratios=(4, 64))
+    assert growth / 16 ** float(exponent) < 1.15
+
+
+@pytest.mark.parametrize("dims", [("h",), ("c", "c")])
+def test_a_supplied_init_coherent_names_distinct_summed_dims(dims):
+    """`Assumptions.init_coherent` names dims the contraction sums over, each once: a kept dim (h) or a repeated one
+    would enter the coherent size (`rules.coherent_size`) as a count the sum does not have."""
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.errors import DerivationError
+    g = _over_two("contract", "centred")
+    with pytest.raises((DerivationError, ValueError)):
+        derive_for(g, ADAM, assumptions=Assumptions(init_coherent=((g.tensors["summed"], dims),)))
+
+
+def test_a_partly_coherent_contract_states_the_premises_of_its_clt_part():
+    """A contract read coherent along c and CLT along b reads its b sum as uncorrelated terms of operands read given
+    their shared input, which the parity shows only in mean, as a fully CLT contract does (`CONTRACT_FORWARD_MOMENTS`,
+    `GIVEN_INPUT`; `Contract.stated` and `correlated_operands` drop them for any coherent dim); a partly coherent mix
+    states its counterpart (`ORTHOGONAL_TERMS`)."""
+    from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS
+    from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
+    assert ORTHOGONAL_TERMS in derive_for(_over_two("mix", "copy_c"), ADAM).stated
+    for case in ("centred", "copy_c"):
+        stated = derive_for(_over_two("contract", case), ADAM).stated
+        assert CONTRACT_FORWARD_MOMENTS in stated
+        assert any(s.name == GIVEN_INPUT.name and s.statement.startswith("summed ") for s in stated)     # its ops
+
+
+def _biased_pair(t_bias: str, s_bias: str):
+    """t = W_t x + beta_t, s = W_s x + beta_s on (h, c, b), contracted over (c, b); a bias's dims are the letters of
+    ``*_bias`` ("" none, "0" a zero-init one over b)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+
+    def term(name, kind):
+        if not kind:
+            return g.linear(x, (h, c, b), name)
+        y = g.linear(x, (h, c, b), f"W_{name}")
+        dims = (b,) if kind == "0" else tuple({"c": c, "b": b}[k] for k in kind)
+        return g.bias(y, name, dims=dims, zero_init=kind == "0")
+    g.loss(g.linear(g.contract(term("t", t_bias), term("s", s_bias), over=(c, b), name="summed"), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("t_bias, s_bias", [("b", ""), ("b", "cb"), ("cb", "cb"), ("0", "0")])
+def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bias):
+    """The read-once guard (`provenance.product_coherence`) turns only the operand reading the copied bias generic: the
+    other's oddness under its own weight keeps both dims CLT, as executed (sum_b beta_b sum_c s_cb is CLT along c); a
+    bias over every summed dim or a zero-init one shares nothing. The derived growth of rms(summed) / rms(t) is the
+    executed one (32 draws: the biases' part is a few scalars per draw)."""
+    g = _biased_pair(t_bias, s_bias)
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert verdict.coherent == ()
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    growth = _growth(g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=32)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+@pytest.mark.xfail(strict=True, reason="pre-existing under-statement: `Linear.lineage` lays one weight's entries as "
+                                       "distinct along an axis its input carries (todo O16 axes review)")
+def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
+    """y = W x_c, s = U x_c (W, U over the fixed h, applied at every c of x[o, c, h]), contracted over (c, b):
+    sum_{h, h'} W_bh U_bh' sum_c x_ch x_ch' ~ C sum_h W_bh U_bh, coherent along c (E[T_c T_c'] = E[(x_c . x_c')^2]
+    sigma^4 > 0, though each map's entries along c are uncorrelated). The derived growth of rms(summed) / rms(y) must
+    bound the executed one (derived 0, executed 0.45)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h"), g.dim("o")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    xx = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (o, c, h), "X")
+    y, s = (g.linear(xx, b, name, over=(h,)) for name in "ys")
+    g.loss(g.linear(g.contract(y, s, over=(c, b), name="summed"), vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["y"]).get("width")
+    growth = _growth(g, derivation, "summed", "y", {"c": 16, "b": 16, "h": 2, "o": 2}, draws=8)
+    assert growth / 8 ** float(exponent) < 1.15
+
+
+def _shifted_slices(g, vocab, x):
+    """sum_i y_i y_{i + n/4} of y = W x: rows read at two coordinates, every pair of terms still apart in one row."""
+    n, m, h = g.dim("n", width=1, base_size=16), g.dim("m", width=1, base_size=12), g.dim("h")
+    y = g.linear(x, n, "W")
+    a, s = (g.expand(g.slice(y, (m,), f"{name}0", select={0: span}), (h, m), name, new=(0,))
+            for name, span in (("t", (Fraction(0), Fraction(3, 4))), ("s", (Fraction(1, 4), Fraction(1)))))
+    return g.contract(a, s, over=(m,), name="summed")
+
+
+def _even_scaled(g, vocab, x):
+    """(W_t x) r^2 . (W_s x) r^2 over (c, b), r = R x copied along c: each operand even in R."""
+    h, c, b = g.dim("h"), g.dim("c", width=1), g.dim("b", width=1)
+    r = g.expand(g.linear(x, (h, b), "R"), (h, c, b), "r", new=(1,))
+    r2 = g.mul(r, r, "r2")
+    t, s = (g.mul(g.linear(x, (h, c, b), f"W_{name}"), r2, name) for name in "ts")
+    return g.contract(t, s, over=(c, b), name="summed")
+
+
+@pytest.mark.xfail(strict=True, reason="over-statement of `provenance.product_coherence`: no two terms may share a "
+                                       "source entry, and its read-once guard takes an even factor for a joint flip")
+@pytest.mark.parametrize("build", [_shifted_slices, _even_scaled])
+def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
+    """Shifted overlapping slices of one map (terms i and i + n/4 share row i + n/4, but row i flips the first alone)
+    and operands scaled by an even copy (a flip of W_t alone flips t) are CLT sums, as executed: the derived growth of
+    rms(summed) / rms(t) is the executed one (derived 1/2, executed 0 and -0.35)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d")
+    summed = build(g, vocab, g.linear(g.input("tokens", vocab), d, "embed"))
+    g.loss(g.linear(summed, vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    growth = _growth(g, derivation, "summed", "t", {"n": 16, "m": 12, "c": 16, "b": 16, "h": 2}, draws=8)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 
 def _data_map(case: str):
@@ -1640,7 +2015,7 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     O(1): the derived exponent of rms(summed) / rms(y) is the executed one."""
     g, ref = _data_map(case)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent == coherent
+    assert verdict.coherent == (verdict.over if coherent else ())
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
     assert exponent == (0 if coherent else Fraction(-1, 2))
@@ -1660,7 +2035,7 @@ def test_a_mean_over_an_input_of_no_declared_symmetry_is_coherent(origin):
     y = g.act(g.input("z", (c, b), encoding="dense", origin=origin), "tanh", name="y")
     g.loss(g.linear(g.feature_reduce(y, (c,), (b,), "summed", "mean", (2,), False), o, "head"))
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent
+    assert verdict.coherent == verdict.over
     derivation = derive_for(g, ADAM)
     assert (derivation.forward["summed"] - derivation.forward["y"]).get("width") == 0
     assert INDEPENDENT_DATA not in derivation.stated
@@ -1679,7 +2054,7 @@ def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
     out = g.mix(w, g.expand(x, (n, d), "copies", new=(0,)), n, "sum")
     g.loss(g.linear(out, vocab, "head"))
     (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == "mix"]
-    assert contraction.coherent and contraction.reason == "terms read embed at several coordinates"
+    assert contraction.coherent == contraction.over and contraction.reason == "terms read embed at several coordinates"
     derivation = derive_for(g, ADAM)
     assert derivation.forward["sum"] == derivation.forward["embed"] + Mono.of(width=1)
     rms = []
@@ -1728,7 +2103,7 @@ def test_a_fixed_size_input_s_norm_and_a_position_mixture_reach_through_growing_
     assert _found(traced) == [message]
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
 
@@ -1809,7 +2184,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
                                                                                           derivation.stated]
     model = GraphModel(_recurrence(), derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "d": 8, "heads": 1, "dk": 4, "hv": 4, "out": 3}, {"seq": 1.0}, {}))
-    with pytest.raises(NotImplementedError, match=r"^o: delta_rule .*cross moment, is a statistic of the data and init "
+    with pytest.raises(DerivationError, match=r"^o: delta_rule .*cross moment, is a statistic of the data and init "
                                                   r"laws: its init moment has no rule for correlated operands$"):
         model.predicted_rms(8)
 
@@ -1854,7 +2229,7 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
         check = _conformance(_weighted_read(kind, shared=shared), axis, base, "read", **kwargs)
         assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
     model = GraphModel(_weighted_read(kind), derivation, parameterize(derivation, ADAM), Shape(base, {axis: 1.0}, {}))
-    with pytest.raises(NotImplementedError, match=r"^read: .*: its init moment has no rule for correlated operands$"):
+    with pytest.raises(DerivationError, match=r"^read: .*: its init moment has no rule for correlated operands$"):
         model.predicted_rms(16)
 
 
@@ -1994,7 +2369,7 @@ def test_a_scalar_function_of_a_normalised_position_mixture_is_no_gaussian():
     traced = _on_width_input(body)
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError, match=r"^mul: mul reads relu_\d and relu_\d .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^mul: mul reads relu_\d and relu_\d .* init moment has no rule"):
         model.predicted_rms(8)
 
 
@@ -2011,6 +2386,20 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     derivation = derive_for(graph, ADAM)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "hidden": 64, "code": 4}, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
+
+
+def test_a_diluted_clt_reading_the_user_did_not_change_keeps_its_premise():
+    """A supplied `init_coherent` that only adds another contraction (matmul) leaves matmul_2's entry the engine's
+    derivation (CLT along the width through the dilution of k): its premise (`DILUTED_READS`) is still stated."""
+    from tensor_engine.assumptions import Assumptions
+    graph = _attention_rereading_its_key(True).graph
+    (verdict,) = [r for r in provenance.init_coherence(graph) if r.op == "matmul_2"]
+    (dim,) = verdict.diluted
+    derived = tuple((graph.tensors[c.op], tuple(d.name for d in c.coherent))
+                    for c in provenance.init_coherence(graph) if c.coherent)
+    supplied = Assumptions(init_coherent=derived + ((graph.tensors["matmul"], (dim.name,)),))
+    stated = derive_for(graph, ADAM, assumptions=supplied).stated
+    assert [s.statement.split(":")[0] for s in stated if s.name == DILUTED_READS.name] == [f"matmul_2 along {dim.name}"]

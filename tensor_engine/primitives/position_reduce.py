@@ -7,7 +7,7 @@ from typing import Literal, get_args
 from ..errors import FirstStepRefused
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -96,7 +96,8 @@ class PositionReduce(Primitive):
         if any(power < 0 for dim in reduced if is_mono(dim) for _, power in dim.powers):
             raise ValueError(f"{name}: growing dimensions must have positive powers")
         if any(dim in x.dims for dim in reduced):
-            raise ValueError(f"{name}: position_reduce feature-axis reduction is not represented in output dimensions")
+            raise DerivationError(f"{name}: position_reduce feature-axis reduction is not represented in output "
+                                  "dimensions")
         normalized = tuple(axis % len(input_shape) for axis in axes)
         if any(not is_mono(input_shape[axis]) for axis in normalized):
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}; "
@@ -105,7 +106,7 @@ class PositionReduce(Primitive):
         parameters = graph._upstream_trainable_parameters((x,)) if size.powers else ()
         if parameters:
             joined = ", ".join(parameters)
-            raise ValueError(
+            raise DerivationError(
                 f"{name}: growing position reduction has reachable upstream trainable parameters {joined}; "
                 "parameter-gradient position counts are not represented"
             )
@@ -190,9 +191,9 @@ class PositionReduce(Primitive):
         if op.attrs["operation"] == "table":
             rows = op.attrs.get("rows_extent")      # a runtime extent the model sizes its output rows by
             if rows is not None and count_value(rows, runtime_leaf(ctx)) != len(op.attrs["table"]):
-                raise ValueError(f"{op.output.name}: the model's output rows follow a runtime extent of "
-                                 f"{count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
-                                 f"{len(op.attrs['table'])} rows (the traced count)")
+                raise UnsupportedMeasurementError(f"{op.output.name}: the model's output rows follow a runtime extent "
+                                                  f"of {count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
+                                                  f"{len(op.attrs['table'])} rows (the traced count)")
             return _tabled(op, xs[0]) * ctx.factor(op)
         x, axes = xs[0], op.attrs["reduce_axes"]
         count = math.prod(x.shape[axis] for axis in axes)
@@ -217,9 +218,11 @@ def _checked_table(name, table, axes):
     entries = [entry for row in rows for entry in row]
     if len(axes) != 1 or not rows or len({len(row) for row in rows}) != 1:
         raise ValueError(f"{name}: a position table maps one axis by a rectangular table")
-    if not all(math.isfinite(entry) and entry >= 0 for entry in entries) or not any(entries):
-        raise ValueError(f"{name}: a position table needs finite nonnegative entries, not all zero (a signed row may "
-                         "cancel a change coherent across its positions, which no rule reads)")
+    if not all(map(math.isfinite, entries)) or not any(entries):
+        raise ValueError(f"{name}: a position table needs finite entries, not all zero")
+    if min(entries) < 0:
+        raise DerivationError(f"{name}: a position table needs nonnegative entries (a signed row may cancel a change "
+                              "coherent across its positions, which no rule reads)")
     return rows
 
 
@@ -262,6 +265,6 @@ def fixed_reduction_dims(x, axes, name, input_shape=None, allow_growing=False):
         if not (isinstance(size, int) or is_mono(size)):
             raise ValueError(f"{name}: unverified reduction dimension {dim} on axis {axis}")
         if is_mono(size) and size.powers and not allow_growing:
-            raise ValueError(f"{name}: requires a fixed pooled count; growing dimension {dim} on axis {axis}")
+            raise DerivationError(f"{name}: requires a fixed pooled count; growing dimension {dim} on axis {axis}")
         reduced.append(dim)
     return tuple(reduced)

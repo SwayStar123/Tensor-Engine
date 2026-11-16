@@ -129,7 +129,7 @@ def routed_effective_positions_identity : Prop :=
     (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
     (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
     Pairwise (fun i j => IndepFun (B i) (B j)) →
-    ∫ ω, (1 + ∑ i, B i ω) = 1 + n * q ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
+    ∫ ω, (1 + ∑ i, B i ω) = (1 : ℝ) * 1 + (1 : ℝ) * (n * q) ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
   (∀ (n : ℕ) (q : ℝ), 0 ≤ q → q ≤ 1 →
     max 1 (((n : ℝ) + 1) * q) ≤ 1 + n * q ∧ 1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 

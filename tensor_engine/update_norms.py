@@ -144,7 +144,7 @@ class UnitRMS(Wrapper):
     def output(self):
         # gamma / rho: a shape constant, or the step's own RMS
         inner = self.inner.output
-        return inner / Norm(inner, "RMS(Q)") if self.by == "actual" else inner
+        return inner / Norm(inner, "RMS(Q)", whole=True) if self.by == "actual" else inner
 
     @property
     def centred_response(self):
@@ -204,8 +204,8 @@ class UnitRMS(Wrapper):
     def _shape_rms(self, rows, cols):
         rho = self.inner.full_rank_rms(rows, cols)
         if rho is None:
-            raise NotImplementedError(f"transform {self.name}: by='shape' needs an inner whose full-rank update RMS "
-                                      "the shape fixes")
+            raise DerivationError(f"transform {self.name}: by='shape' needs an inner whose full-rank update RMS "
+                                  "the shape fixes")
         return rho
 
     def full_rank_rms(self, rows, cols):
@@ -621,12 +621,12 @@ class PostSecondMoment(Wrapper):
             from .capture import BETAS
             tails = len(self.inner.momentum_filter(BETAS).tails)
             if tails > 1:
-                raise ValueError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
-                                 f"inner's filter, which has {tails}")
+                raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
+                                      f"inner's filter, which has {tails}")
         if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
                 and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
-            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
-                             "division of a flat update below full rank is not derived")
+            raise DerivationError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
+                                  "division of a flat update below full rank is not derived")
 
     @property
     def name(self):
@@ -771,8 +771,8 @@ class PostSecondMoment(Wrapper):
             return self.beta
         filt = self.inner.momentum_filter(betas)
         if len(filt.tails) > 1:
-            raise ValueError(f"transform {self.name}: a shared beta needs at most one geometric tail in the inner's "
-                             f"filter, which has {len(filt.tails)}")
+            raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
+                                  f"inner's filter, which has {len(filt.tails)}")
         return filt.slowest
 
     def unit_ball(self):

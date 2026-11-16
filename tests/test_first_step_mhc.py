@@ -583,8 +583,8 @@ def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case,
     assert _misses(case, name, _predict(case, name, batch, seq), params, batch, seq) != []
 
 
-def test_an_activation_marks_an_atom_at_its_declared_zero_set():
-    """relu is 0 on a half-line (`Activation.zero_set`): its Gaussian mass 1/2 joins an input atom's; other
+def test_an_activation_marks_an_atom_at_its_zero_pieces():
+    """relu is 0 on a half-line (`Activation.zero_pieces`): its Gaussian mass 1/2 joins an input atom's; other
     activations move an input atom to f(its value), an atom known to sit at 0 to the floor f(0)^2 (one at an unknown
     constant, e.g. a linear map of a shifted atom, to floor 0); no activation clears per-use factors (`Stat.gated`
     inherited)."""
@@ -605,11 +605,12 @@ def test_an_activation_marks_an_atom_at_its_declared_zero_set():
 
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
-def test_a_declared_zero_set_is_where_the_executed_activation_is_zero(fn):
-    """On [-5, 5] (no float64 underflow to 0 there) the executed activation is 0 inside its declared zero interval and
-    nowhere else but at most one point (a root, or the interval's closed end)."""
+def test_the_zero_pieces_are_where_the_executed_activation_is_zero(fn):
+    """On [-5, 5] (no float64 underflow to 0 there) the executed activation is 0 inside its zero pieces and nowhere
+    else but at most one point (a root, or a piece's closed end)."""
     x = torch.linspace(-5, 5, 10001, dtype=torch.float64)
     zero = act(x, fn) == 0
-    lo, hi = ACTIVATIONS[fn].zero_set or (0.0, 0.0)
-    inside = (x > lo) & (x < hi)
+    inside = torch.zeros_like(x, dtype=torch.bool)
+    for lo, hi in ACTIVATIONS[fn].zero_pieces:
+        inside |= (x > lo) & (x < hi)
     assert bool(zero[inside].all()) and int(zero[~inside].sum()) <= 1

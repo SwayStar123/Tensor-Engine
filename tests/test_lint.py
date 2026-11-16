@@ -25,7 +25,7 @@ from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _present, aligned_gain
 from tensor_engine import solve
-from tensor_engine.errors import CaseSplitLimitError
+from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.solve import evaluate
 from tests.cached import copied
 from tests.patching import patch_depth_coherence
@@ -791,7 +791,7 @@ def test_a_parameter_with_two_exposures_raises():
     tied = g.linear(x, experts, "router_dense", shared="router")
     g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
                  "out"))
-    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         lint(g, sizes=EXPERT_SIZES)
 
 

@@ -48,6 +48,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
+from tensor_engine.primitives.linear import summed_side
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -261,7 +262,9 @@ def rule_keys(ops) -> dict:
                 resolved[id(graph)] = graph, [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
         assumptions = list(resolved[id(graph)][1])
         if op.kind in ("linear", "mix"):
-            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+            over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
+            every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
+            assumptions.append(resolve_assumptions(graph, every))
         calls = set()                                   # variants that collapse to one call run once
         for a in assumptions:
             for params in _param_variants(op):

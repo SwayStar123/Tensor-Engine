@@ -43,6 +43,15 @@ from .provenance import correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
+from .errors import DerivationError
+
+
+class MissingBaseDepth(KeyError):
+    """A stream the caller gave no base block count for (``base_depth``)."""
+
+    def __init__(self, stream: str):
+        super().__init__(stream)
+        self.stream = stream
 
 
 class AxisRatios(dict):
@@ -71,7 +80,12 @@ class Shape:
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
         start = graph.tensors[stream].producer
         depth = of(start).stream_depth(start)
-        return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
+        return max(1, round(self.base_blocks(stream) * depth.value(self.ratios)))
+
+    def base_blocks(self, stream: str) -> int:
+        if stream not in self.base_depth:
+            raise MissingBaseDepth(stream)
+        return self.base_depth[stream]
 
 
 class _Params(torch.nn.ParameterDict):
@@ -230,7 +244,7 @@ class GraphModel(torch.nn.Module):
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
-        return self.blocks[stream].residuals * self.shape.base_depth[stream]
+        return self.blocks[stream].residuals * self.shape.base_blocks(stream)
 
     # ----- init-time scale theory ---------------------------------------------------------------
     @cached_property
@@ -306,13 +320,13 @@ class GraphModel(torch.nn.Module):
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             if op.output.name in self.unpredicted:
-                raise NotImplementedError(self.unpredicted[op.output.name])
+                raise DerivationError(self.unpredicted[op.output.name])
             row = self.own_rows.get(op.output.name)
             scalar = self.scalar_maps.get(op.output.name)
             if row is not None:
                 if unit_inputs:
-                    raise NotImplementedError(f"{op.output.name}: its init moment reads its input's own component "
-                                              "(`own_rows`), which unit inputs do not carry")
+                    raise DerivationError(f"{op.output.name}: its init moment reads its input's own component "
+                                          "(`own_rows`), which unit inputs do not carry")
                 c = own.get(op.inputs[0], {}).get(row.source, 0.0)
                 y = row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx)
             elif scalar is None or not self._dependent(op):
@@ -431,7 +445,7 @@ class GraphModel(torch.nn.Module):
         rule = self.rules.get(op.param.name)
         if rule is None:
             if op.param.trainable:
-                raise ValueError(f"missing rule for trainable parameter {op.param.name!r}")
+                raise DerivationError(f"missing rule for trainable parameter {op.param.name!r}")
             multiplier = 1.0
         else:
             multiplier = rule.multiplier.value(self.shape.ratios)
@@ -521,17 +535,17 @@ class GraphModel(torch.nn.Module):
             w = w.detach()
         return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
 
+    def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
+        """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
+        w = None if op.param is None else self.used_parameter(op, layer)
+        out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+        return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
+
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
-        w = None
-        if op.param is not None:
-            if applies_ball(op):
-                renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
-            w = self.used_parameter(op, layer)
-        ctx = replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer))
-        out = of(op).run(op, xs, w, ctx)
-        if (op, layer) in self.op_scale:
-            out = out * self.op_scale[(op, layer)]
+        if op.param is not None and applies_ball(op):
+            renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
+        out = self.execute(op, xs, layer)
         if (op.output.name, layer) in self.probes:
             out = out + self.probes[op.output.name, layer]
         values[op.output] = out

@@ -432,7 +432,7 @@ class LimitModel:
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
-        return self.blocks[stream].residuals * self.base_depth[stream]
+        return self.blocks[stream].residuals * self.shape.base_blocks(stream)
 
     def _init(self, op: Op, key: str):
         p, h, init = op.param, self.hyper[op.param.name], self.init[op.param.name]

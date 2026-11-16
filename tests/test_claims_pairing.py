@@ -16,6 +16,7 @@ from tensor_engine.claims import (ADAM_FIRST_STEP_PAIRING, AREAS, BATCH_GRADIENT
                                   GRAFTED_PAIRING, KRONECKER_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
                                   NEWTON_SCHULZ_BAND, ORTHOGONAL_PAIRING, ROTATED_PAIRING, SGD_PAIRING,
                                   SIGN_PAIRING, ZERO_GRADIENT_FIXED_POINT)
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import Kronecker, transform_named
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.calculus import executed_transforms
@@ -298,7 +299,7 @@ def test_weight_relative_kinds_refuse_the_two_zero_layers(kind):
     W2 = torch.zeros(3, 6, dtype=DT, requires_grad=True)
     _zero_layers_backward(W1, W2, 1)
     for W in (W1, W2):
-        with pytest.raises(ValueError, match="zero weight at its first step"):
+        with pytest.raises(UnsupportedMeasurementError, match="zero weight at its first step"):
             transform_named(kind).execute(W.grad, {}, 1, BETAS, 1e-8, weight=W)
 
 
