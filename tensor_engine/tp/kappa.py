@@ -16,7 +16,7 @@ a normaliser row's complex zero; a kink or top-k crossed on entries the limit do
 beyond float64 rounding (`program.MOVED_TOL`) refuses.
 
 `FirstStep.error` bounds kappa: t-quantile standard errors; the 2V value's particle bias read off V / 2, V and 2V
-(`_particle_bias`, under `KAPPA_PARTICLE_BIAS`; refused at K / N >= 1 on V / 2) with its standard error paired over
+(`_particle_bias`, under `KAPPA_PARTICLE_BIAS`) with its standard error paired over
 the same replicas; the ratios' O(1/R) bias (`_stencil`, combined as kappa); and the h^2 term the extrapolation removed
 (`FirstStep.step_error`) with its paired standard error, widened by its remainder (`_step_bound`, under
 `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at ratio rho^2 per order, rho the
@@ -43,7 +43,7 @@ from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_init
 from .reference import _where, has_limit_rule
 from .series import Saturated
-from .tape import Layout, Node
+from .tape import Node
 from .updates import take_unreached
 
 REPLICAS = 8        # replicas per virtual width
@@ -345,23 +345,6 @@ def _step_bound(term: float, reach: float) -> float:
     return 3 * term / (3 - 4 * q)
 
 
-def _particle_ratio(graph, base: dict, virtual: int) -> float:
-    """x = K / N (`KAPPA_PARTICLE_BIAS`): a loss input's classes over the particles at ``virtual`` of the growing dims
-    its readout sums (the first op upstream of it whose inputs carry a growing dim its output lacks), over which the
-    readout Gram m R R^T is a particle average; the largest over loss inputs, 0 without such a sum. `_group` refuses
-    at x >= 1 on V / 2: there the readout's Wishart term alone (the K-linear part of kappa's K-affine 1/N coefficients,
-    P86; exactly 1 + K / N on E b, P77b (40)) moves E b by x >= 1, so the series in 1/N is no expansion."""
-    ratios = [0.0]
-    for logits in graph.loss_inputs:
-        t = logits
-        while t.producer is not None and not (
-                summed := {d for x in t.producer.inputs for d in x.dims if Layout.grows(d)} - set(t.dims)):
-            t = t.producer.inputs[0]
-        if t.producer is not None:
-            ratios.append(base[logits.dims[-1].name] / math.prod(round(base[d.name] * virtual) for d in summed))
-    return max(ratios)
-
-
 def _particle_bias(kappas: list):
     """The 2V value's particle bias from kappa at V/2, V, 2V (`KAPPA_PARTICLE_BIAS`): with kappa_N = kappa (1 + c1 / N
     + c2 / N^2 + c3 / N^3 + ...), (8 kappa_2V - 6 kappa_V + kappa_(V/2)) / 3 cancels c1 and c2, so kappa_2V minus it,
@@ -371,11 +354,6 @@ def _particle_bias(kappas: list):
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
-    x = _particle_ratio(model.graph, model.shape.base, virtual // 2)
-    if x >= 1:
-        raise _Refused(f"too few particles for the readout Gram: K / N = {x:.3g} >= 1 at virtual {virtual // 2} (the "
-                       "readout's Wishart term alone moves E b by K / N there: no expansion in 1 / N, "
-                       "KAPPA_PARTICLE_BIAS)")
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     estimates, step = [], None
     for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired

@@ -582,11 +582,11 @@ KAPPA_STEP_EXPANSION = Stated(
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's times 1 + c1 / V + c2 / V^2 + ..., each c_j "
-    "affine in K, the readout's classes (P86: its K-linear part is the readout Gram's Wishart term, exactly 1 + K / N "
-    "on E b, P77b (40)), so K / V sets the bias's size; the three-width estimate off V / 2, V and 2V cancels c1 and "
-    "c2, and its remainder, kappa c3 / V^3, is taken below its reported error. Refused at K / N >= 1 on V / 2. The "
-    "remainder's size is not derived.",
+    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's times 1 + c1 / V + c2 / V^2 + c3 / V^3 + ..., "
+    "a series in 1 / V whose c_j are affine in K, the readout's classes, with no K^2 terms (P86 section 3.3); no K / V "
+    "cutoff is necessary or sufficient for it. The three-width estimate off V / 2, V and 2V cancels c1 and c2; its "
+    "remainder, kappa |c3| / V^3, is assumed below the reported error. Not derived: a large K shows as a wide error, "
+    "refused once the error reaches kappa.",
 )
 
 KERNEL_FIRST_ORDER_ERROR = Stated(

@@ -84,8 +84,8 @@ KERNEL_BATCH_CONTRACTIONS = Claim(
 GRAM_GJG_MOMENT = Claim(
     name="gram_gjg_moment",
     used_by=("assumptions.KAPPA_PARTICLE_BIAS (a readout second moment formed as a V-particle Gram average carries "
-             "exactly the relative factor 1 + K/V in E b, so its O(1/V) bias has expansion parameter K/V; P77b (37), "
-             "(38), (39), (40); its polarised form covers E b's cross terms at B >= 2)"),
+             "exactly the relative factor 1 + K/V in E b: the K-linear part of its 1/V coefficient; P77b (37), (38), "
+             "(39), (40); its polarised form covers E b's cross terms at B >= 2)"),
     statement=("G = (1/m) sum_a v_a v_a^T for m >= 1 independent columns v_a, each of K independent N(0, 1) "
                "coordinates (the Gram's fourth moment by Isserlis, proved here, not assumed): E G = I; E G_ij G_kl = "
                "d_ij d_kl + (1/m)(d_ik d_jl + d_il d_jk); for every symmetric J, E[G J G] = (1 + 1/m) J + (tr J / m) I; "

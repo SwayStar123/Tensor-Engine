@@ -588,18 +588,15 @@ def test_the_three_width_particle_bias_catches_what_the_two_width_difference_und
     assert abs(k[1] - k[2]) < 0.9 * abs(k[2] - 1) <= abs(kappa._particle_bias(k)), k
 
 
-@pytest.mark.parametrize("classes, refused", [(32, True), (8, False)])
-def test_a_readout_with_classes_not_far_below_its_particles_is_refused(classes, refused):
-    """The tanh MLP at base hidden 1, so the readout sums N = V / 2 = 32 particles at the smallest width (default V):
-    K = 32 classes make the readout Gram's exact Wishart term (1 + K / N on E b, P77b (40)) no expansion in 1/N, so the
-    hidden group W_h (its b passes through the Gram) refuses for it before running; the control, K = 8 (K / N = 1/4),
-    runs."""
-    base = {**MLP_BASE, "hidden": 1, "out": classes}
-    found = first_steps(_model(mlp(), SGD, base), SGD, **{**PROBE, "data": DataLaw.zipf(classes)}, replicas=2,
+def test_a_readout_with_as_many_classes_as_particles_is_judged_by_its_error_alone():
+    """The tanh MLP at base hidden 1, K = 32 classes over N = V / 2 = 32 particles: no K / N cutoff
+    (`KAPPA_PARTICLE_BIAS`: a series in 1/N with K-affine coefficients, which no K / N threshold decides); W_h runs at
+    all three widths and is refused only through its error bound, particle bias included, reaching kappa."""
+    base = {**MLP_BASE, "hidden": 1, "out": 32}
+    found = first_steps(_model(mlp(), SGD, base), SGD, **{**PROBE, "data": DataLaw.zipf(32)}, replicas=2,
                         groups={"W_h"})["W_h"]
-    reason = found.reason if isinstance(found, Undetermined) else ""
-    assert ("too few particles for the readout Gram: K / N = 1 >= 1 at virtual 32" in reason) == refused, found
-
+    assert isinstance(found, Undetermined) and "is within its error bound" in found.reason, found
+    assert "particle bias" in found.reason and "from virtual 32 to 128" in found.reason, found
 
 
 def _sign_mlp(fn: str, eps: float | None) -> LimitModel:
