@@ -83,3 +83,10 @@ def test_conditions_report_the_correction_outside_the_linear_regime(square8):
     assert "an upper estimate" in nonlinear.stated.statement
     assert induced.stated.statement.startswith("Diagnostic")
 
+
+
+def test_without_a_base_shape_only_the_lag_is_evaluated():
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 4), ("tokens", 2048, 8192)),
+                             mean_noise_ratio=RATIO * math.sqrt(2048))
+    lag, nonlinear = response_conditions(MUON.transform.momentum_filter(None), None, training)
+    assert lag.holds and nonlinear.holds is None and "not evaluated" in nonlinear.stated.statement

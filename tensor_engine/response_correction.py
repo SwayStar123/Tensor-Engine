@@ -55,68 +55,96 @@ class ResponseCondition:
     holds: bool | None
 
 
-def response_conditions(filter_: Filter, cubic: CubicResponse, training, theta: float = LAG_TOLERANCE,
+def _corners(training) -> list[tuple[float, float, float]]:
+    """(D, per-sample per-entry A / sigma, shortest run D / B_max) at each corner of ``training``'s ranges with
+    B = B_max."""
+    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
+    gap, top = training.mean_gradient - training.token_noise, ranges["batch"][1]
+    out = []
+    for point in itertools.product(*(ranges[a] for a in sorted(ranges))):
+        corner = dict(zip(sorted(ranges), point))
+        if corner["batch"] == top:
+            out.append((corner["tokens"], training.mean_noise_ratio * gap.value({**corner, "batch": 1.0}),
+                        corner["tokens"] / top))
+    return out
+
+
+def _lag(filter_: Filter, corners, batches, theta: float) -> ResponseCondition:
+    rows, holds = [], True
+    for tokens, ratio, shortest in corners:
+        needed = duration_steps(filter_, ratio, batches, theta)
+        holds &= bool(shortest >= needed)
+        rows.append(f"D = {tokens:g}: A / sigma {ratio:.3g}, K* = {needed} (K* (1 - beta) = "
+                    f"{needed * (1 - filter_.slowest):.3g}), shortest run {shortest:g}")
+    return ResponseCondition(Stated(
+        "linear-response duration",
+        "The √(B/D) exponent's lag and startup part, the exact linear-response fixed_tokens slope of the declared "
+        f"filter over B in [{batches[0]:g}, {batches[1]:g}] (`linear_lag.slope_lin`), is within {theta:g} of 1/2 for "
+        f"runs of at least K* steps at B_max: {'; '.join(rows)}.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds)
+
+
+def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, batches, theta: float,
+                  tau: float | None) -> ResponseCondition:
+    low, top = batches
+    kappa = cubic.kappa_extreme if tau is None else cubic.kappa(tau)
+    where = "its extreme over tau in [1/h, 1]" if tau is None else f"at the mean gradient's tau = {tau:.4g}"
+    factors = (1.0, math.sqrt(top / low), top / low)
+    rows, holds, worst = [], True, 0.0
+    for tokens, ratio, shortest in corners:
+        z0 = contraction(filter_, ratio * math.sqrt(top), round(shortest))
+        amplitude = filter_.amplification ** 2 * cubic.size * ratio ** 2 * top
+        level = abs(kappa) * amplitude / z0
+        holds &= bool(level <= theta)
+        shift = exponent_shift(first_order(amplitude / factors[-1], z0, kappa, cubic.nu, cubic.size), factors)
+        worst = max(worst, shift, key=abs)
+        order = "first order" if abs(kappa) * amplitude <= VALIDITY else "an upper estimate, kappa A_max > 0.3"
+        rows.append(f"D = {tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, |kappa| A_max / z0 = {level:.3g}, "
+                    f"Delta_1 = {shift:+.3f} over B in [{low:g}, {top:g}] ({order})")
+    reading = (f"√(B/D) to {theta:g}" if holds else
+               f"√(B/D) times the derived correction, exponent shift Delta_1 = {worst:+.3f} (shipped as 0)")
+    return ResponseCondition(Stated(
+        "initial-SNR nonlinearity",
+        f"The readout stays linear at the run's filtered initial SNR^2 A = rho^2 d r^2 B (r the per-sample, per-entry "
+        f"A / sigma): |kappa| A_max / z0 <= {theta:g} at the largest B/D, kappa = {kappa:.4g} {where} at the base "
+        f"shape {cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "
+        f"Reading: {reading}.", entails=(FIRST_ORDER_CORRECTION,)), holds)
+
+
+def _self_induced(filter_: Filter, cubic: CubicResponse, corners, top: float) -> ResponseCondition:
+    window = min(cubic.window(t) for t in cubic.purity_range)
+    rows, holds = [], True
+    for tokens, ratio, shortest in corners:
+        y0, steps = ratio * math.sqrt(top), round(shortest)
+        snr = math.sqrt(stationary_snr(filter_, gain(filter_, y0, steps)))
+        holds &= bool(snr <= window)
+        rows.append(f"D = {tokens:g}: {snr:.3g}")
+    return ResponseCondition(Stated(
+        "self-induced filtered SNR",
+        "Diagnostic: the iterate's stationary self-induced filtered SNR sqrt(R) at the optimum's per-step gain "
+        "(`linear_lag.stationary_snr`, P101's closed form for Nesterov) against the readout's rank-one-bounded 10% "
+        f"window {window:.3g} at {cubic.m}x{cubic.n}: {'; '.join(rows)}. It decays like log K / K, so it carries no "
+        "duration-independent correction.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds)
+
+
+def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, theta: float = LAG_TOLERANCE,
                         tau: float | None = None) -> tuple[ResponseCondition, ...]:
     """(a) the lag / startup duration, (b) the initial-SNR nonlinearity with Delta_1 and (c) the self-induced SNR
-    (a diagnostic) of the readout ``cubic`` behind ``filter_`` at ``training`` (an `sde.TrainingScale`). At each corner
-    of its ranges with B = B_max, the per-sample, per-entry A / sigma r (``mean_noise_ratio`` along A over the
-    per-sample noise) gives ||H x0||^2 / sigma^2 = d r^2 B (d the shape's entries, sigma per entry). ``tau``: the mean
-    gradient's purity where it is read (`validate`); None: kappa's structural extreme."""
+    (a diagnostic) of the readout ``cubic`` (at the base shape; None: not given, so (b) and (c) are not evaluated)
+    behind ``filter_`` at ``training`` (an `sde.TrainingScale`), read at each corner of its ranges with B = B_max.
+    ``tau``: the mean gradient's purity where it is read (`validate`); None: kappa's structural extreme."""
     ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
     gap = training.mean_gradient - training.token_noise
     if (training.mean_noise_ratio is None or not {"batch", "tokens"} | (gap.axes - {"batch"}) <= set(ranges)
             or ranges["batch"][0] == ranges["batch"][1]):
-        missing = Stated("linear-response duration", "The √(B/D) rule's conditions are not evaluated: they need the "
-                         "base A / sigma, a batch range (the fixed_tokens slope moves B) and ranges for tokens and "
-                         "every axis A / sigma moves along.")
-        return (ResponseCondition(missing, None),)
-    (low, top), rho2 = ranges["batch"], filter_.amplification ** 2
-    kappa = cubic.kappa_extreme if tau is None else cubic.kappa(tau)
-    where = "the extreme over tau in [1/h, 1]" if tau is None else f"at the mean gradient's tau = {tau:.4g}"
-    factors = (1.0, math.sqrt(top / low), top / low)
-    lags, nonlinear, induced = [], [], []
-    lag_holds, linear_holds, induced_holds, worst = True, True, True, None
-    for point in itertools.product(*(ranges[a] for a in sorted(ranges))):
-        corner = dict(zip(sorted(ranges), point))
-        if corner["batch"] != top:
-            continue
-        ratio = training.mean_noise_ratio * gap.value({**corner, "batch": 1.0})
-        shortest = corner["tokens"] / top
-        needed = duration_steps(filter_, ratio, (low, top), theta)
-        lag_holds &= shortest >= needed
-        lags.append(f"D = {corner['tokens']:g}: A / sigma {ratio:.3g}, K* = {needed} (K* (1 - beta) = "
-                    f"{needed * (1 - filter_.slowest):.3g}), shortest run {shortest:g}")
-        y0, steps = ratio * math.sqrt(top), round(shortest)
-        z0, amplitude = contraction(filter_, y0, steps), rho2 * cubic.size * ratio ** 2 * top
-        level = abs(kappa) * amplitude / z0
-        linear_holds &= level <= theta
-        delta1 = first_order(amplitude / factors[-1], z0, kappa, cubic.nu, cubic.size)
-        shift = exponent_shift(delta1, factors)
-        estimate = "first order" if abs(kappa) * amplitude <= VALIDITY else "an upper estimate (kappa A_max > 0.3)"
-        nonlinear.append(f"D = {corner['tokens']:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, |kappa| A_max / z0 = "
-                         f"{level:.3g}, Delta_1 = {shift:+.3f} over B in [{low:g}, {top:g}] ({estimate})")
-        worst = shift if worst is None or abs(shift) > abs(worst) else worst
-        snr = math.sqrt(stationary_snr(filter_, gain(filter_, y0, steps)))
-        window = min(cubic.window(t) for t in cubic.purity_range)
-        induced_holds &= snr <= window
-        induced.append(f"D = {corner['tokens']:g}: {snr:.3g}")
-    shape = f"{cubic.m}x{cubic.n}"
-    lag = Stated("linear-response duration",
-                 "The √(B/D) exponent's lag and startup part, the exact linear-response fixed_tokens slope of the "
-                 f"declared filter over B in [{low:g}, {top:g}] (`linear_lag.slope_lin`), is within {theta:g} of "
-                 f"1/2 for runs of at least K* steps at B_max: {'; '.join(lags)}.", entails=(LINEAR_RESPONSE_QUADRATIC,))
-    reading = (f"√(B/D) holds to {theta:g}" if linear_holds else
-               f"√(B/D) times the derived correction, exponent shift Delta_1 = {worst:+.3f} (shipped as 0)")
-    snr_stated = Stated("initial-SNR nonlinearity",
-                        f"The readout's response stays linear at the run's filtered initial SNR, |kappa| A_max / z0 <= "
-                        f"{theta:g} at the largest B/D (kappa = {kappa:.4g}, {where} at the base "
-                        f"shape {shape}, numerical with standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(nonlinear)}. "
-                        f"Reading: {reading}.", entails=(FIRST_ORDER_CORRECTION,))
-    induced_stated = Stated("self-induced filtered SNR",
-                            "Diagnostic: the iterate's stationary self-induced filtered SNR sqrt(R) at the optimum's "
-                            "per-step gain (`linear_lag.stationary_snr`, P101's closed form for Nesterov) against the "
-                            f"readout's rank-one-bounded 10% window {window:.3g} at {shape}: {'; '.join(induced)}. It "
-                            "decays like log K / K, so it carries no duration-independent correction.",
-                            entails=(LINEAR_RESPONSE_QUADRATIC,))
-    return (ResponseCondition(lag, bool(lag_holds)), ResponseCondition(snr_stated, bool(linear_holds)),
-            ResponseCondition(induced_stated, bool(induced_holds)))
+        return (ResponseCondition(Stated(
+            "linear-response duration", "The √(B/D) rule's conditions are not evaluated: they need the base A / "
+            "sigma, a batch range (the fixed_tokens slope moves B) and ranges for tokens and every axis A / sigma "
+            "moves along."), None),)
+    corners, batches = _corners(training), ranges["batch"]
+    lag = _lag(filter_, corners, batches, theta)
+    if cubic is None:
+        return lag, ResponseCondition(Stated(
+            "initial-SNR nonlinearity", "The readout's initial-SNR nonlinearity and its first-order correction are "
+            "not evaluated: the base shape, which sets its cubic coefficient (`cubic_response`), is not given."), None)
+    return lag, _nonlinearity(filter_, cubic, corners, batches, theta, tau), _self_induced(filter_, cubic, corners,
+                                                                                         batches[1])
