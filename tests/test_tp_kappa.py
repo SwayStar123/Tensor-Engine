@@ -92,12 +92,12 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
 
 def test_identical_models_give_ratio_one_for_every_group():
     """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1, with no Monte Carlo
-    spread and no step term."""
+    spread and no step term (to rounding)."""
     part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
                              replicas=REPLICAS)
     for name, group in part.groups.items():
         (match,) = group.matches
-        assert match.ratio == 1 and match.ratio_se == 0, name
+        assert match.ratio == pytest.approx(1, abs=1e-12) and match.ratio_se == pytest.approx(0, abs=1e-12), name
         assert match.ratio_bounds == pytest.approx((1, 1), abs=1e-12), name
 
 
@@ -690,7 +690,7 @@ def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounde
 def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():
     """A gain over a fixed dim read through a growing hidden layer: each of its gradient entries is a particle average,
     whose sign has a V^-1/2 bias. Flagged and refused under Adam (before any run), not under SGD (linear) nor for
-    W_in (a growing dim), nor where no dim grows (nothing sampled)."""
+    W_in (a growing dim), nor where no growing dim lies on its way to the loss (its entries not averaged)."""
     def graph(width: int) -> Graph:
         g = Graph()
         d_in = g.dim("in")

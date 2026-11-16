@@ -18,7 +18,7 @@ from tensor_engine.model_zoo.models import (gated_residual, gpt, multi_stream, p
 from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role_writes, shares, stream_sides
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.tp.kappa import FirstStep, first_steps, ratio
+from tensor_engine.tp.kappa import FirstStep, Unbounded, first_steps, ratio
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
@@ -624,7 +624,8 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
         (match,) = group.matches
         assert (group.first_step, match.name) == (expected, name)
         assert match.first_step == source[name]
-        side, why = ("source", source[name]) if isinstance(source[name], Undetermined) else ("target", expected)
+        refused = isinstance(source[name], Undetermined) and not isinstance(source[name], Unbounded)
+        side, why = ("source", source[name]) if refused else ("target", expected)
         assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"{side} kappa: {why.reason}"),
                                                                      None, None)
 

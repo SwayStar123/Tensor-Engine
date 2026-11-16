@@ -32,7 +32,7 @@ from __future__ import annotations
 import gc
 import math
 from itertools import product
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import torch
 from scipy import stats
@@ -104,8 +104,8 @@ class FirstStep:
     reach: float
     seeds: tuple[int, ...]
     virtual: int
-    replicas: torch.Tensor
-    controls: torch.Tensor
+    replicas: torch.Tensor = field(compare=False)     # their summaries above compare
+    controls: torch.Tensor = field(compare=False)
 
 
 def _sizes(graph, base: dict) -> tuple[int, int]:
@@ -450,13 +450,23 @@ def _readout_ratio(model, virtual: int) -> float:
 
 
 def _averaged(model, group: str, optimizer) -> bool:
-    """Whether ``group``'s step is not linear in its gradient while none of its dims grows in a model where some do:
-    its gradient entries are then particle averages, and a nonlinear map of them (a sign's V^-1/2 term) is not the
-    power series in 1/V the particle bias reads."""
-    param = model.graph.params[group]
-    if any(Layout.grows(d) for d in param.shape) or not any(Layout.grows(d) for d in model.graph.dims.values()):
+    """Whether ``group``'s step is not linear in its gradient while none of its dims grows but a tensor on its way to
+    the loss has one: its gradient entries are then particle averages (contractions over that dim), and a nonlinear
+    map of them (a sign's V^-1/2 term) is not the power series in 1/V the particle bias reads."""
+    graph, param = model.graph, model.graph.params[group]
+    if any(Layout.grows(d) for d in param.shape):
         return False
-    return not transform_of(optimizer, param, param_geometry(model.graph)[group]).linear
+    reached = [op.output for op in graph.ops if op.param is param]
+    seen = set()
+    while reached:
+        t = reached.pop()
+        if t.name in seen:
+            continue
+        seen.add(t.name)
+        if any(Layout.grows(d) for d in t.dims):
+            return not transform_of(optimizer, param, param_geometry(graph)[group]).linear
+        reached += [op.output for op in graph.ops if t in op.inputs]
+    return False
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
