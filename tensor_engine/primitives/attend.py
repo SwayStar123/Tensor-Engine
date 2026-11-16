@@ -197,7 +197,7 @@ class Attend(Primitive):
         # of no derived logits are read at their own scale
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
-                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True)
+                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):

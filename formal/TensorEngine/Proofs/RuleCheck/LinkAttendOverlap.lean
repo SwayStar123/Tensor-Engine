@@ -29,7 +29,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
     `σv² (m + λP)` to the rule's terms, `λP`'s `1/T` part to the noise term `n qw σv²`. -/
 theorem fwdHyp_attend_overlap_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff e : Exp}
     (hkeys : op.keys = some kx) {p : Option ParamScales} {ctx : Ctx}
-    (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
+    (hcoh : averagedCoherent op ctx.assumptions = true)
     (heff : acrossEffectiveCount op ctx.assumptions kx = pure eff)
     (hao : acrossOverlapOf op ctx.assumptions = some e) {rest : List (ℝ → ℝ)} (T nh m d : ℝ → ℕ)
     (hm : ∀ N, 0 < m N) (hd : ∀ N, 0 < d N)

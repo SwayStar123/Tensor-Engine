@@ -67,7 +67,8 @@ ATTEND_COHERENT_BOUND = Claim(
     name="attend_coherent_bound",
     used_by=("rules.delta (attend: the aligned gain T^2 of the sum over the keys) and rules.forward (attend: the "
              "weights' scale ms(P) >= 1/T^2); the attend forward of an average read coherent "
-             "(`Assumptions.coherent_averages`, the mean term at K_eff = 1; `fwdHyp_attend_coherent_of_claim`; the pool "
+             "(`Assumptions.init_coherent`, its averaged count, the mean term at K_eff = 1; "
+             "`fwdHyp_attend_coherent_of_claim`; the pool "
              "forward has no link); "
              "`AttendClaims` (its change channels)"),
     statement=("Attention as executed (`Ops.attend`: z_j = sum_k a_k b_kj), deterministic, EVERY draw, no hypothesis "

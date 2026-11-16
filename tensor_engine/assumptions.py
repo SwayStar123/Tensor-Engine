@@ -1830,18 +1830,18 @@ class Assumptions:
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
-    init_coherent: per growing contraction coherent at init along some summed dim (a linear use summing over a growing
-        side, a ``contract``, a feature reduction, a mix), its output tensor and the names of those dims: terms
-        differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be nonzero
-        because an operand carries the other's random source (weight reuse: a tied head reading its own embedding,
-        shared query / key projections), which makes every dim coherent. Its terms sum like a law of large numbers
-        over those dims and like the CLT over the rest. None (default): derived from the graph's structure by
-        `derive` (`provenance.init_coherence`); a tuple overrides it, naming dims the op sums over (`rules.summed_dims`)
-        and, for a linear use or a delta rule (one verdict), every growing one.
-    coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
-        pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
-        (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
-        (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
+    init_coherent: per op read coherent at init along some dim, its output tensor and those dims' names. A summed dim
+        (of a linear use summing over a growing side, a ``contract``, a feature reduction, a mix, a delta rule's keys;
+        or a summed count, `Primitive.count_dims`: a position reduction's positions): terms differing along it may
+        correlate (one source entry read along it, a copy, a shared mean) or E[w x] (E[a b]) can be nonzero because an
+        operand carries the other's random source (weight reuse: a tied head reading its own embedding, shared query /
+        key projections), which makes every dim coherent; its terms sum like a law of large numbers over those dims
+        and like the CLT over the rest. An averaged count (`graph.AVERAGED`: attention's keys, a pool's block, a delta
+        rule's memory, a route's top k, a depth read's stack): the average over a growing count is read as a coherent
+        (LLN) sum, its Cauchy-Schwarz bound (`provenance.COHERENT_AVERAGE`). None (default): derived from the graph's
+        structure by `derive` (`provenance.coherent_reads`); a tuple overrides it, naming dims of
+        `rules.coherence_dims` and, for a linear use or a delta rule's keys (one verdict), every growing summed one (an
+        averaged count of a meeting average it leaves out refuses).
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
@@ -1868,7 +1868,6 @@ class Assumptions:
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
-    coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})

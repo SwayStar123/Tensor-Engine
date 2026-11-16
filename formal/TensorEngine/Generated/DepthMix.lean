@@ -53,7 +53,7 @@ def depthmix_spread_weights_scaling : Prop :=
   ∀ (N l k : ℝ), 0 < N → N ^ l / N ^ k = N ^ ((1 : ℝ) * l + (-1 : ℝ) * k)
 
 /-- For weights alpha_s >= 0 with sum_s alpha_s <= 1 and vectors x_s in R^d (pathwise, any weights and vectors): ||sum_s alpha_s x_s||^2 <= sum_s alpha_s ||x_s||^2 (Cauchy-Schwarz with the weights), so if every ||x_s||^2 <= D then ||sum_s alpha_s x_s||^2 <= D: a convex combination is no larger than its largest part. Tight when the parts agree (coherent), loose by up to n^-1/2 for n uncorrelated parts with deterministic weights (`depthmix_mean`). Exponent reading with every part of scale N^x (per position; for random weights, a bound on every part at each position): the combination's scale is at most x.
-    Used by: the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the sources, or a zero one over sources that meet (`Assumptions.coherent_averages`): the read is no larger than its largest source.
+    Used by: the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the sources, or a zero one over sources that meet (`Assumptions.init_coherent`, its averaged count): the read is no larger than its largest source.
     Read by (generated): primitives.depth_read.DepthRead.rule_set.forward. -/
 def depthmix_convex_bound_identity : Prop :=
   ∀ (n d : ℕ) (α : Fin n → ℝ) (x : Fin n → Fin d → ℝ) (D : ℝ),

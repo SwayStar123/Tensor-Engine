@@ -25,6 +25,7 @@ from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.graph import AVERAGED
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
@@ -34,7 +35,7 @@ from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
 from tensor_engine.primitives.delta_rule import (CHANNEL_DECAY_ENERGY, TRAINED_MEMORY, DeltaRule, conformance_graph,
                                                   effective_memory)
-from tensor_engine.rules import aligned_gain
+from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
@@ -749,12 +750,15 @@ MEMORY_SIZES = 0.1
 
 def _memory_read_checks(graph):
     """The read's slope along T over the values' (forward o over W_v, per seed) against the engine's under its default
-    CLT reading (a lower bound: coherence only adds) and under the aligned one (`Assumptions.coherent_averages`, an
-    upper bound: the triangle inequality)."""
+    CLT reading (a lower bound: coherence only adds) and under the aligned one (`Assumptions.init_coherent`'s averaged
+    count, an upper bound: the triangle inequality)."""
     kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
     ratios = SEQUENCE_KWARGS["ratios"]
     d, _, data, _ = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS, **kwargs)
-    aligned = derive_for(graph, ADAM, Assumptions(coherent_averages=("o",)))
+    derived = {t.name: (t, dims) for t, dims in resolve_assumptions(graph, Assumptions()).init_coherent}
+    t, dims = derived.get("o", (graph.tensors["o"], ()))
+    derived["o"] = (t, dims + (AVERAGED,))
+    aligned = derive_for(graph, ADAM, Assumptions(init_coherent=tuple(derived.values())))
     read = [[o / v for o, v in zip(data[r][("forward", "o")], data[r][("forward", "W_v")])] for r in ratios]
 
     def engine(derivation):
@@ -796,7 +800,7 @@ def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
     assert str(correlated_operands(graph)[0][0]).startswith(
         "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
         "averaged over a count growing along seq: read as a coherent (LLN) sum")
-    assert derive_for(graph, ADAM).assumptions.coherent_averages == ("o",)
+    assert coherent_average_names(derive_for(graph, ADAM).assumptions) == ("o",)
 
 
 def _scan_gradient_ratios(signs, T=16, d=32):
@@ -1606,7 +1610,7 @@ def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue(same):
     o = grown.delta_rule(q, k, grown.linear(x, (heads, dv), "W_v"), None, None, "o", erase=False)
     grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"))
     fixed, growing = derive_for(graph, ADAM), derive_for(grown, ADAM)
-    assert fixed.assumptions.coherent_averages == growing.assumptions.coherent_averages == ("o",)
+    assert coherent_average_names(fixed.assumptions) == coherent_average_names(growing.assumptions) == ("o",)
     assert fixed.issues == []
     assert [i for i in growing.issues if "across its growing count" in i] == [_issue("k and W_v")] + (
         [_issue("k")] if same else [])
@@ -1725,7 +1729,7 @@ def test_a_zero_init_map_of_the_keys_input_does_not_meet_them():
     """Values reading the keys' input only through a zero-init map read nothing of it at init: no record, CLT."""
     from tensor_engine.provenance import correlated_operands
     graph = _across_graph("zero")
-    assert correlated_operands(graph)[0] == [] and derive_for(graph, ADAM).assumptions.coherent_averages == ()
+    assert correlated_operands(graph)[0] == [] and coherent_average_names(derive_for(graph, ADAM).assumptions) == ()
 
 
 def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
@@ -1733,7 +1737,7 @@ def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
     resting on the stated kernel assumption (`provenance.GRAM_ACROSS_POSITIONS`)."""
     from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
     d = derive_for(_across_graph("mlp"), ADAM)
-    assert d.assumptions.coherent_averages == ("o",) and d.issues == []
+    assert coherent_average_names(d.assumptions) == ("o",) and d.issues == []
     assert [s.statement for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [
         f"o: {GRAM_ACROSS_POSITIONS.statement}"]
 
@@ -1762,7 +1766,7 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_valu
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
     memory = effective_memory(graph.seq, Mono.of(), False, False)
-    assert d.assumptions.coherent_averages == (() if own_values else ("o",))
+    assert coherent_average_names(d.assumptions) == (() if own_values else ("o",))
     assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "independent" if own_values else "aligned")
 
 

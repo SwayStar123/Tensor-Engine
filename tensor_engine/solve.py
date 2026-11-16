@@ -95,7 +95,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
-from .graph import Graph, Op, Param, Tensor, along_scale, total_size
+from .graph import AVERAGED, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
@@ -108,9 +108,10 @@ from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
-from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray, averages,
+from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray,
                          gradient_premises, backward_regimes, broadcast_parameter_means, built_ceilings, capped_share,
-                         coherent_averages, contractions, copy_common, correlated_operands, damp_propagation,
+                         coherent_averages, coherent_reads, contractions, copy_common, correlated_operands,
+                         damp_propagation,
                          derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          score_readers, share_owners, stated_for, grows)
 from .rules import Assumptions, Channel, ParamScales
@@ -4234,13 +4235,10 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 
 def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses assumptions naming an op the graph does not have."""
-    for field, known, what in (("coherent_averages", averages(graph), "average of this graph (`Dependence.averaged`)"),
-                               ("across_overlaps", score_readers(graph),
-                                "average of this graph reading its score-value covariance (`RuleSet.reads_logits`)")):
-        unknown = sorted({entry if isinstance(entry, str) else entry[0] for entry in getattr(assumptions, field) or ()}
-                         - set(known))
-        if unknown:
-            raise DerivationError(f"{field} names no {what}: {unknown}")
+    unknown = sorted({name for name, _ in assumptions.across_overlaps or ()} - set(score_readers(graph)))
+    if unknown:
+        raise DerivationError("across_overlaps names no average of this graph reading its score-value covariance "
+                              f"(`RuleSet.reads_logits`): {unknown}")
     unknown_means = sorted(dict(assumptions.broadcast_means or ()).keys()
                            - dict(broadcast_parameter_means(graph)).keys())
     if unknown_means:
@@ -4278,10 +4276,9 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
-    ``init_coherent`` None -> the growing contractions coherent at init and the dims they are coherent along
-    (`provenance.init_coherence`);
-    ``coherent_averages`` None -> the averages over a growing count whose operands meet
-    (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
+    ``init_coherent`` None -> the growing contractions coherent at init, the dims they are coherent along, and the
+    averaged counts of the averages over a growing count whose operands meet (`provenance.coherent_reads`;
+    `_check_averages` refuses a given tuple leaving one of those out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
     ``copy_common`` None -> the sums over copies whose gradients have a common part
     (`provenance.copy_common`)."""
@@ -4298,15 +4295,18 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
-    if assumptions.coherent_averages is None:
-        assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
+    if assumptions.init_coherent is None:
+        assumptions = replace(assumptions, init_coherent=coherent_reads(graph))
+    else:
+        _check_coherent_tensors(graph, assumptions)
     _check_assumed_names(graph, assumptions)
+    coherent = set(rules.coherent_average_names(assumptions))
     if assumptions.across_overlaps is None:
-        coherent = set(assumptions.coherent_averages)
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
         assumptions = replace(assumptions, across_overlaps=derived)
-    elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - set(assumptions.coherent_averages)):
-        raise DerivationError(f"across_overlaps names averages not read coherent (`coherent_averages`): {ignored}")
+    elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - coherent):
+        raise DerivationError("across_overlaps names averages not read coherent along their averaged count "
+                              f"(`init_coherent`): {ignored}")
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():
@@ -4320,20 +4320,14 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
         assumptions = replace(assumptions, broadcast_means=means)
-    if assumptions.init_coherent is None:
-        contractions = init_coherence(graph)
-        assumptions = replace(assumptions, init_coherent=tuple(
-            (graph.tensors[c.op], tuple(d.name for d in c.coherent)) for c in contractions if c.coherent))
-    else:
-        _check_coherent_tensors(graph, assumptions)
     return assumptions
 
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer does not sum over
-    (`rules.summed_dims`; `rules.coherent_size` trusts the names) or more often than it does, or only part of the
-    growing summed dims of a contraction whose rules read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear
-    map, a delta rule's scores)."""
+    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer neither sums nor
+    averages over (`rules.coherence_dims`; `rules.coherent_size` trusts the names) or more often than it does, or only
+    part of the growing summed dims of a contraction whose rules read its verdict as one (not `rulelang.COHERENT_SIZE`:
+    a linear map, a delta rule's scores)."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
     for output, dims in assumptions.init_coherent or ():
@@ -4344,15 +4338,16 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
         summed_dims = rules.summed_dims(op)
-        summed = Counter(d.name for d in summed_dims)
-        if Counter(dims) - summed:
-            raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum over, or "
-                                  f"more often than it does ({sorted(summed.elements())})")
+        named = Counter(d.name for d in rules.coherence_dims(op))
+        if Counter(dims) - named:
+            raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
+                                  f"average over, or more often than it does ({sorted(named.elements())})")
         rule_set = primitives.of(op).rule_set
         uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
                                               for n in rulelang.walk(rule_set.forward))
         growing = sorted(d.name for d in summed_dims if grows((d,)))
-        if uniform and Counter(growing) - Counter(dims):
+        summed_named = [name for name in dims if name != AVERAGED]
+        if uniform and summed_named and Counter(growing) - Counter(summed_named):
             raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "
                                   f"growing summed dim ({growing}) alike, not along {list(dims)} alone")
 
@@ -6612,14 +6607,15 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses resolved ``assumptions`` whose `coherent_averages` leave out an average over a growing count whose
-    operands meet at init: the rules would read independent terms, which have no exponent rule there. Derivations and
-    `evaluate` check it on their own graph (not on the solver's projections along a ray, `Graph.along`)."""
-    left_out = sorted(set(coherent_averages(graph)) - set(assumptions.coherent_averages))
+    """Refuses resolved ``assumptions`` whose `init_coherent` leaves out the averaged count of an average over a growing
+    count whose operands meet at init: the rules would read independent terms, which have no exponent rule there.
+    Derivations and `evaluate` check it on their own graph (not on the solver's projections along a ray,
+    `Graph.along`)."""
+    left_out = sorted(set(coherent_averages(graph)) - set(rules.coherent_average_names(assumptions)))
     if left_out:
-        raise DerivationError(f"coherent_averages leaves out {left_out}, averages over a growing count whose operands "
-                              "meet at init: their independent reading has no exponent rule (leave coherent_averages "
-                              "None to derive the coherent one)")
+        raise DerivationError(f"init_coherent leaves out the averaged count of {left_out}, averages over a growing "
+                              "count whose operands meet at init: their independent reading has no exponent rule "
+                              "(leave init_coherent None to derive the coherent one)")
 
 
 def _grown_starts_stated(a: Assumptions) -> tuple:
@@ -6691,7 +6687,7 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
 def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
     """`DILUTED_READS` for the contractions read CLT along a dim only a diluted read leaves CLT, where their
     ``init_coherent`` entry is the derived one (a supplied entry other than it is the user's reading)."""
-    supplied = {output.source: frozenset(dims) for output, dims in assumptions.init_coherent}
+    supplied = {output.source: frozenset(dims) - {AVERAGED} for output, dims in assumptions.init_coherent}
     labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in init_coherence(graph)
               if c.diluted and supplied.get(graph.tensors[c.op].source, frozenset()) == {d.name for d in c.coherent}]
     return (stated_for(DILUTED_READS, labels),) if labels else ()
@@ -6705,7 +6701,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     facts = measurable.analyse(graph)
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1],
-              *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
+              *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = _growing_updates(graph)
@@ -7335,10 +7331,13 @@ def _remainder(op: Op, xs: list, p: ParamScales | None, ctx) -> list:
 
 
 def _incoherent(a: Assumptions, op: Op) -> Assumptions:
-    """``a`` without ``op`` among the outputs coherent at init, once per rule-memo scope."""
+    """``a`` without ``op``'s summed dims among those coherent at init (its averaged count kept), once per rule-memo
+    scope."""
     same = rule_memo.token(a)
+    kept = ((t, dims if t.source is not op.output.source else tuple(d for d in dims if d == AVERAGED))
+            for t, dims in a.init_coherent)
     return rule_memo.once(("incoherent", id(same), op), same, lambda: replace(
-        a, init_coherent=tuple(entry for entry in a.init_coherent if entry[0].source is not op.output.source)))
+        a, init_coherent=tuple((t, dims) for t, dims in kept if dims)))
 
 
 def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

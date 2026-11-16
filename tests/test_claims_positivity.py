@@ -333,7 +333,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
-          # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.coherent_averages`)
+          # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.init_coherent`)
           _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
@@ -669,7 +669,7 @@ def op_signature(op) -> tuple:
 
 def distinct_ops(ops) -> list:
     """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
-    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `coherent_averages` changes its rule's
+    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's
     terms), in order."""
     first, resolved = {}, {}
     for op, graph in ops:
