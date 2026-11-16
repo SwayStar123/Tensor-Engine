@@ -10,6 +10,7 @@ def statedTable : List (String × List String) :=
    ("contract", ["product change moments"]),
    ("delta_rule", ["uncorrelated scores", "effective memory", "first-order change", "integrable normalised read"]),
    ("depth_read", ["uncorrelated depth sources", "query update as a readout", "norm eps dominance"]),
+   ("depth_stack", ["depth stack early reads"]),
    ("dropout", ["fresh masks", "mask-independent gradient"]),
    ("feature_reduce", ["feature-reduction trained-change coherence"]),
    ("feature_softmax", ["spread feature softmax"]),

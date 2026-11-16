@@ -789,12 +789,14 @@ class Primitive:
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
 
-    def keeps_history(self, op: Op) -> bool:
-        """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
-        later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once
-        per layer). An op of the block reading such a stream reads every earlier block's entry, so the gradient it
-        sends to the stream sums over the later blocks (`solve._repeated_reads`)."""
-        return False
+    def earliest_gradient(self, op: Op, g, reads: list) -> object:
+        """For a stream-starting op whose stream keeps what every block writes as a separate entry that every later
+        block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
+        sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
+        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block, the gradient it
+        sends per copy with the gain terms of its sum over the blocks; `solve._backward` reports every gradient at it.
+        None: a stream each block adds into (a residual stream, read once per layer)."""
+        return None
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""

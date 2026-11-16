@@ -7608,7 +7608,9 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     * every stream op's output stands for the stream at a typical layer, so it carries the stream's single gradient
       (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
-      update passing the stream's gradient on to the tensor it writes)."""
+      update passing the stream's gradient on to the tensor it writes). A stream whose start keeps every block's
+      writes (a depth stack) has no single gradient: its earliest entries' (`Primitive.earliest_gradient`) is read
+      in one more sweep, so every tensor carries the largest over the entries it writes (the first block's)."""
     from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
@@ -7616,8 +7618,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     growth = None
     ignored = loss_ignored(graph)
     for _ in range(MAX_STREAM_ITERATIONS):
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
-                                         symmetry)
+        grad, centered, reads = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
+                                                symmetry)
         updated: dict = {}
         for op, stream in stream_of.items():
             values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
@@ -7626,7 +7628,10 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                 if kept:
                     updated[key] = mono_max(kept)
         if updated == streams:
-            return grad, centered
+            earliest = _earliest(streams, reads)
+            if earliest == streams:
+                return grad, centered
+            return _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, earliest, ignored, seeds, symmetry)[:2]
         # the same growth in two successive sweeps: a block whose backward gain exceeds 1 (observed, not proved)
         step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
         if step is not None and step == growth:
@@ -7642,8 +7647,10 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
                     ignored: frozenset[str], seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None):
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
-    tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none."""
+    tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none. Also returns, by history stream
+    start, what each of its reads sends it per copy with its sum's gains (`_earliest`)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
+    reads: dict[Op, list] = {}                   # history stream start -> (gradient per copy, gains) of its reads
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
@@ -7685,8 +7692,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
                 continue
-            gains = repeated.get((id(op), i))
+            gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
+            if start is not None:
+                reads.setdefault(start, []).append((gx, gains))
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
@@ -7696,33 +7705,56 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             for a in axes(t):
                 found = parts.get((t, a), [])
                 centered[(t, a)] = mono_max(found) if found else None
-    return grad, centered
+    return grad, centered, reads
 
 
-def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]:
+def keeps_history(start: Op) -> bool:
+    """Whether the stream ``start`` starts keeps every block's writes as entries (`Primitive.earliest_gradient`)."""
+    return primitives.of(start).earliest_gradient(start, ONE, []) is not None
+
+
+def _earliest(streams: dict, reads: dict) -> dict:
+    """``streams`` with each history stream's gradient at its earliest entries' (`Primitive.earliest_gradient`, from its
+    reads per copy ``reads``), its centered parts at least that gradient (an upper bound: raising a part by the total's
+    raise can under-state a part the reads dominate where another term sets the typical total)."""
+    out = dict(streams)
+    for start, found in reads.items():
+        typical = streams.get(start.output.name)
+        if typical is None:
+            continue
+        earliest = primitives.of(start).earliest_gradient(start, typical, found)
+        for key, value in streams.items():
+            if isinstance(key, tuple) and key[0] == start.output.name:
+                out[key] = mono_max([value, earliest])
+        out[start.output.name] = earliest
+    return out
+
+
+def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple[list, Op | None]]:
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
-    once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
-    multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
-    (``gradient_scale`` "init": each block's own random weights), else read coherently: the grown parts carry the
-    stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`). Any other stream tensor is
-    left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
+    (`keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start (else
+    None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
+    sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
+    signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
+    the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`).
+    Any other stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per
+    layer."""
     from .roles import blocks
     how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
-    out: dict[tuple[int, int], list] = {}
+    out: dict[tuple[int, int], tuple[list, Op | None]] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
         gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
-        history = primitives.of(start).keeps_history(start)
+        history = keeps_history(start)
         inside = {op.output for op in block.ops}
         for op in block.ops:
             for i, t in enumerate(op.inputs):
                 if t.producer is not None and _in_stream(t.producer):
                     if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
                         continue
-                elif t in inside:
-                    continue
-                out[(id(op), i)] = gains
+                    out[(id(op), i)] = (gains, start)
+                elif t not in inside:
+                    out[(id(op), i)] = (gains, None)
     return out

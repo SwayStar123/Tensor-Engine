@@ -13,14 +13,16 @@ Theory (the stream's single scale per tensor, as for a residual stream):
   written, the only place its change channels are known: the first entry contributes 1/n of its change here, a block's
   sum its change summed over the n blocks with each channel's depth coherence, times 1/n (`depth_push`, as a residual
   sums its branches). An entry's own change (at most one block's) is that of the written tensor, checked there;
-* gradient: that of an entry. Every entry is read by every later read of the stack (`keeps_history`): the gradient a
+* gradient: that of an entry. Every entry is read by every later read of the stack (`earliest_gradient`): the gradient a
   read of the representative block sends to the stack sums over its copies in the later blocks
-  (`solve._repeated_reads`), and what is written into the stack (x here, a block's sum at `depth_push`) gets it.
+  (`solve._repeated_reads`). The early entries (x, the first blocks' sums) are read by nearly every block, the early
+  reads weighing them most: every gradient is read at theirs, the largest (`earliest_gradient`, `EARLY_READS`).
 """
 from __future__ import annotations
 
 from .. import rulelang
-from ..exponents import ONE, Mono
+from ..assumptions import Stated
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X, Attr, Expr, Need, Sum, Term, claim
@@ -34,6 +36,16 @@ def uniform_weight(sources: Expr) -> Term:
 
 
 UNIFORM_WEIGHT = uniform_weight(Need(Attr("depth"), "attrs[depth]"))
+
+EARLY_READS = Stated(
+    "depth stack early reads",
+    "an entry's gradient at init is H_s^2 = A^2 + sum_{l>s} share_l^2 H_l^2 (linear in training), share_l read as the "
+    "representative read's at l sources: at share l^-1/2 (l^-1 in training: zero queries, a norm after each read, "
+    "entries at one scale; in training an upper bound, `DEPTH_COHERENCE`) H_s ~ H_L (L/s)^(c/2), read at c = 1 "
+    "(c > 1, e.g. GELU's K <= 1.07, adds L^((c-1)/2)); "
+    "at l^-1 or less H_s ~ H_L; in between over-stated. Every gradient is read at the earliest entries' with the "
+    "representative forward, over-stating the reads' own (block 1's read mixes one source) and a depth-tied "
+    "parameter's sum over its copies")
 
 
 def stack_start(t: Tensor):
@@ -53,6 +65,7 @@ class DepthStack(Gather, Primitive):
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
+    assumes = (EARLY_READS,)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -81,15 +94,16 @@ class DepthStack(Gather, Primitive):
         forward=X,
         # the first entry is one of the n entries of the stack's uniform mixture (claims.depthmix_uniform_weights)
         delta=Sum(DX, UNIFORM_WEIGHT),
-        backward=(G,),                      # the first entry's gradient: the stack's
+        backward=(G,),                      # the first entry's gradient: the stack's, at its earliest entries
         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
 
     def stream_depth(self, op):
         return op.attrs["depth"]
 
-    def keeps_history(self, op):
-        return True                         # every entry is read by every later read of the stack
+    def earliest_gradient(self, op, g, reads):
+        """`EARLY_READS`: the per-copy gradient times the sum's gain squared, at least ``g``."""
+        return mono_max([g] + [gx + gain + gain for gx, gains in reads for gain in gains])
 
     def carried(self, op):
         return op.inputs
