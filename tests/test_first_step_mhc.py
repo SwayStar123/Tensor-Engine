@@ -26,6 +26,7 @@ from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine import latent as latent_module
+from tensor_engine.primitives import mix as mix_module
 from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, Latent, mixed_law
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
@@ -33,7 +34,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
 from tensor_engine.step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, GradientLaw, PointMass, Stat, StepContext,
-                                          dense_columns, step_constants)
+                                          dense_columns, shared_root, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Uses
@@ -259,6 +260,7 @@ CASES = {
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
     "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
+    "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
     "written_shared": (lambda: _written_shared(3.0), {**BASE, "n": 16}, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
@@ -279,19 +281,19 @@ def _predict(case, name, batch=BATCH, seq=SEQ):
 
 
 @functools.lru_cache(maxsize=None)
-def _measured(case, name, batch=BATCH, seq=SEQ):
+def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
     optimizer = OPTIMIZERS[name]
     model, derivation = _model(case, optimizer)
     _, base, depth = CASES[case]
     runs = [measure_first_step(model.graph, optimizer, base, {"width": 1}, batch=batch, seq=seq, seed=seed,
                                derivation=derivation, base_depth=depth)
-            for seed in hashed_seeds(SEEDS, SEED_BLOCK)]
+            for seed in hashed_seeds(seeds, SEED_BLOCK)]
     return {key: np.array([run.gain[key] for run in runs]) for key in runs[0].gain}
 
 
-def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ):
+def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS):
     """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one."""
-    measured = _measured(case, name, batch, seq)
+    measured = _measured(case, name, batch, seq, seeds)
     total = sum(gains.mean() for gains in measured.values())
     misses = []
     for key, gains in measured.items():
@@ -684,6 +686,56 @@ def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget_o
     except FirstStepRefused:
         return
     assert _misses("written_shared", name, predicted, {"W_post", "S_post"}, 8, 16) == []
+
+
+def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
+    """Break-it round 2: `written_shared` under Adam at 1024 seeds (relative SE 1.1%): W_post / S_post 1.18x of measured,
+    outside 15% + 2 SE (at 48 seeds 1.14x passes on its SE); 1.10x at 2 x 4, 1.23x at 8 x 64. Nested over the engine's
+    own draws (32 per-use draws per common draw), E sqrt(m) of the shared part is 0.83 of sqrt(E m) where the two-level
+    Gamma match reads 0.89 (7.5%). The rest follows the cotangent's coherence across uses (effective uses 351 of 128):
+    with the written value read from the unshifted embedding (same gate share, per-use cotangent) W_post is 1.03x."""
+    predicted = _predict("written_shared", "adam", 8, 16)
+    assert _misses("written_shared", "adam", predicted, {"W_post", "S_post"}, 8, 16, 1024) == []
+
+
+def test_the_two_level_gamma_match_reads_a_shared_sigmoid_gate_scale():
+    """`shared_root` against Monte Carlo of its own model, w_u = m v_u: m the squared derivative of sigmoid(4 z),
+    z ~ N(0, 1), shared by every use (`written_shared`'s sharpened gate), v_u = (x g)^2 of Gaussian x, g i.i.d. per
+    use, 128 uses. The statement's measured Gamma error is 3.4% (a two-point scale); this law's is 13.6% (4.7% at
+    sharpness 2)."""
+    rng = np.random.default_rng(0)
+    k = 128
+    s = torch.sigmoid(torch.tensor(4.0 * rng.standard_normal(100000))).numpy()
+    m = (s * (1 - s)) ** 2
+    m = m / m.mean()
+    w = m[:, None] * (rng.standard_normal((len(m), k)) * rng.standard_normal((len(m), k))) ** 2
+    sampled = float(np.sqrt(w.sum(1)).mean())
+    assert shared_root(k, float((w ** 2).mean()) - 1.0, float(m.var())) == pytest.approx(sampled, rel=0.04)
+
+
+def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch):
+    """`mix.mixed_stream` mixes the fluctuations' use correlations of its weights and values (`along.fluctuation`). On
+    `multi_stream` a gate value conditioned on the latent (`latent.valued`) carries its source's use correlation (1/64,
+    token collisions) beside its entries' mean ratio (~0.9997, sigmoid values near 0.5), so (u - m^2) / (1 - m^2)
+    reaches -1500; at vocab 2 the mix exceeds 1 by 0.30 and `_correlation` raises."""
+    seen, original = [], mix_module.fluctuation
+
+    def recorded(u, mean):
+        out = original(u, mean)
+        seen.append(float(np.max(np.abs(out))))
+        return out
+    monkeypatch.setattr(mix_module, "fluctuation", recorded)
+    _predict("multi_stream", "adam")
+    assert seen and max(seen) <= 1.0 + 1e-12
+
+
+def test_a_vocabulary_of_two_derives_or_refuses_the_mhc_stack():
+    """Token collisions make every use share half its embedding: the stack derives or refuses (`FirstStepRefused`,
+    `UnsupportedFirstStepError`); it raised `ValueError` (mixed use correlation 1.30) from the rounding guard."""
+    try:
+        _predict("multi_stream_vocab2", "adam")
+    except (FirstStepRefused, UnsupportedFirstStepError):
+        return
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
