@@ -1984,7 +1984,7 @@ def test_a_drawn_bias_with_an_unlinked_stored_axis_after_a_linked_one_is_refused
     g.score_bias(scores, "table", rows, ((0, 1), (1, 0)), dims=(heads,), zero_init=False)
     monkeypatch.setattr(ScoreBias, "axis_links",
                         lambda self, op: same_axes(op, [0]) + [[("param", "out_dims", 0), ("in", 0, 3)]])
-    with pytest.raises(ValueError, match="the unlinked ones must lead"):
+    with pytest.raises(DerivationError, match="the unlinked ones must lead"):
         init_provenance(g)
 
 
