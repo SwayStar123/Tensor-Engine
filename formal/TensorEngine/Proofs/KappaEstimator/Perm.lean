@@ -1,8 +1,6 @@
 /- class_perm_cancellation (P87 Theorem 2): permutation-fixed vectors are class-constant and orthogonal to every residual. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Probability.IdentDistrib
-import Mathlib.Algebra.BigOperators.Pi
 
 open MeasureTheory ProbabilityTheory
 

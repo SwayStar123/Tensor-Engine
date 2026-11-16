@@ -7,8 +7,7 @@ from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "KappaEstimator"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "Mathlib.Analysis.Matrix.MeasurableSpace",
-                                 "Mathlib.Probability.IdentDistrib")
+                                 "Mathlib.Analysis.Matrix.MeasurableSpace")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

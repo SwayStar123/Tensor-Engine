@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/KappaEstimator.lean. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Probability.IdentDistrib
 open MeasureTheory
 open ProbabilityTheory
 
