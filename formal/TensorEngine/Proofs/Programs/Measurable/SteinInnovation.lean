@@ -119,7 +119,8 @@ theorem stein_innovation_law
   have hnorm : ⟪Rh, Rh⟫ = ⟪R, R⟫ := by
     have h1 : ⟪Rh, Rh⟫ = ⟪Rh, Zh⟫ := by
       rw [show Rh = Zh - ∑ j ∈ SX, c j • Yh j from rfl, inner_sub_right (Zh - _), real_inner_comm
-        (∑ j ∈ SX, c j • Yh j), inner_comb_eq_zero SX c Yh fun i hi => (real_inner_comm _ _).trans (hRhY i hi), sub_zero]
+        (∑ j ∈ SX, c j • Yh j), inner_comb_eq_zero SX c Yh fun i hi => (real_inner_comm _ _).trans (hRhY i hi),
+        sub_zero]
     have h2 : ⟪R, R⟫ = ⟪R, x⟫ := by
       rw [show R = x - ∑ j ∈ SX, c j • X j from rfl, inner_sub_right (x - _), real_inner_comm
         (∑ j ∈ SX, c j • X j), hRX, sub_zero]
