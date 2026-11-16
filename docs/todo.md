@@ -37,6 +37,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     which un-refuses the transverse groups at one position (sign, Adam, SGD off coincidence; SGD on coincidence
     diverges); it needs the law of s (spherical only for isotropic q, k: silu-then-normalise is not); (2) positions
     1..3 (order 2..4) have no row theory, so with more than one position q, k and an erasing beta stay refused.
+    (3) The gate's coincident guard (d_v <= 3 refused, P85 (9.2)) may be conservative: executed W_beta under SGD at
+    d_v = 1 gives a = 0.067, 0.021, 0.0039 at eps = 1e-2, 1e-4, 1e-6 (review of #289), no divergence; kept as refereed.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.

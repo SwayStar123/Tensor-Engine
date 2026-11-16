@@ -71,6 +71,7 @@ FIXTURES = {     # E4: eps -> reference
     "T": {1e-6: 2.53782658966140424, 1e-10: 2.55232174669121132},
 }
 PAIR = ((LAW, U), (SECOND, U2), (1.0, -0.6))
+_P0 = tuple(float(law.p0.lo + law.p0.hi) / 2 for law in (LAW, SECOND))
 
 
 @pytest.mark.parametrize("eps", [1e-6, 1e-10])
@@ -93,7 +94,7 @@ def _f_sign(eps, a, b):
     """P85 (3.1): sign(b) + 2 sign(a) Pr(|s| < R_eps), R_eps where a K = -b (betainc)."""
     if a * b > 0:
         return math.copysign(1.0, b)
-    radius = row0.switch(eps, U, -b / a) or 0.0
+    radius = (row0.switch(eps, U, -b / a) or (0.0,))[0]      # its enclosure is within an ulp
     with mp.workdps(30):
         mass = mp.betainc(0.5, 3.5, 0, min(radius / LAW.beta, 1) ** 2, regularized=True)
     return math.copysign(1.0, b) + 2 * math.copysign(1.0, a) * float(mass)
@@ -127,14 +128,14 @@ def _gamma_hat():
     """Gamma = -2 p0 E[sign(a) |b / a|^(2/3) 1{ab < 0}] / sqrt(u) of the gain (P104 (2.15)) for a ~ N(0, 1), b ~
     N(0, sigma_b^2) independent, per unit sigma_b^(2/3): E|Z|^(2/3) E|Z|^(-2/3) / 2."""
     moment = lambda q: 2 ** (q / 2) * math.gamma((q + 1) / 2) / math.sqrt(math.pi)  # noqa: E731
-    return -2 * LAW.p0 / math.sqrt(U) * moment(2 / 3) * moment(-2 / 3) / 2
+    return -2 * _P0[0] / math.sqrt(U) * moment(2 / 3) * moment(-2 / 3) / 2
 
 
 def test_the_limit_is_not_the_value():
     """The eps -> 0 limit mu_0 = 2 p0 / sqrt(u) misses mu_eps by the derivation's Gamma eps^(1/3) (at the fixture,
     sigma_b = 0.8: 4.2% at 1e-4, 0.87% at 1e-6); at sigma_b where the prediction exceeds 1% at eps = 1e-7, the measured
     miss does too, far outside the quadrature's bound."""
-    mu0 = 2 * LAW.p0 / math.sqrt(U)
+    mu0 = 2 * _P0[0] / math.sqrt(U)
     for eps in (1e-4, 1e-6, 1e-8):
         value, bound = _atan_gain(eps, 0.8)
         predicted = abs(_gamma_hat()) * 0.8 ** (2 / 3) * eps ** (1 / 3)
@@ -151,7 +152,7 @@ def test_the_sign_pair_resolves_its_eps_coefficient_and_refuses_without_the_sqrt
     error in B with an uncertified rule) leaves a piece the certified rule cannot bound: refused, never silent."""
     third = 1 / 3
     a1, a2 = PAIR[2]
-    A = 2 * LAW.p0 * SECOND.p0 / math.sqrt(U * U2) * ((abs(a1) / abs(a2)) ** third - (abs(a2) / abs(a1)) ** third)
+    A = 2 * _P0[0] * _P0[1] / math.sqrt(U * U2) * ((abs(a1) / abs(a2)) ** third - (abs(a2) / abs(a1)) ** third)
     eps = 1e-10
     value, bound = row0.pair(*PAIR, eps, limit=True)
     b = (value - A * eps * math.log(1 / eps)) / eps
@@ -174,3 +175,20 @@ def test_sigma_v_in_place_of_a_random_u_overstates_the_coincident_sgd_coefficien
     expected = 1 / value_moment(dv, 0.5)
     assert abs(plugged / random / expected - 1) < 2e-3, (plugged / random, expected)
     assert 0.03 < expected - 1 < 0.034
+
+
+def test_equal_channels_leave_the_pair_at_its_limit():
+    """|a_1| = |a_2| on one law (r = 1): t = u s_1^2, the sqrt kink at s_1 = 0, graded there; F_eps = F_0 exactly
+    (P105 (3.1))."""
+    value, bound = row0.pair((LAW, U), (LAW, U), (1.0, -1.0), 1e-6, limit=True)
+    assert abs(value) <= bound <= 1e-14, (value, bound)
+
+
+def test_p0_encloses_the_gamma_ratio_at_large_dk():
+    """p(0) = Gamma(d/2) / (sqrt pi Gamma((d - 1) / 2) beta), against mpmath at 80 digits (lgamma / exp in float64 carry
+    tens of ulps there)."""
+    for dk in (8, 64, 128, 4096):
+        with mp.workdps(80):
+            exact = mp.gamma(mp.mpf(dk) / 2) / (mp.sqrt(mp.pi) * mp.gamma(mp.mpf(dk - 1) / 2) * mp.mpf(0.7))
+        p0 = Angle(dk, 0.7).p0
+        assert mp.mpf(float(p0.lo)) <= exact <= mp.mpf(float(p0.hi)), dk

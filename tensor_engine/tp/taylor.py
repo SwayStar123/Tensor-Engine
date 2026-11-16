@@ -225,7 +225,9 @@ class Jet:
         return out
 
     def power(self, r: float) -> Jet:
-        """f^r for f_0 > 0: p_k = sum_(j=1..k) (r j - (k - j)) f_j p_(k-j) / (k f_0)."""
+        """f^r for f_0 > 0 (r = 0: exactly 1): p_k = sum_(j=1..k) (r j - (k - j)) f_j p_(k-j) / (k f_0)."""
+        if r == 0:
+            return self.const(1.0)
         p = [self[0].power(r)]
         inv0 = self[0].recip()
         for k in range(1, self.n + 1):
@@ -273,11 +275,13 @@ def _stack(items) -> Jet:
 @dataclass(frozen=True)
 class Segment:
     """int_l^r f, ``f`` a function of the variable's `Jet` (vectorised over pieces); ``singular``: whether f fails to
-    be analytic at the left and right ends (a kink, an algebraic edge), where the pieces are graded toward it."""
+    be analytic at the left and right ends (a kink, an algebraic edge), where the pieces are graded toward it;
+    ``sliver``: bounded as a whole by its width times sup |f| (f an enclosure there, e.g. across an enclosed switch)."""
     f: object
     l: float
     r: float
     singular: tuple[bool, bool] = (False, False)
+    sliver: bool = False
 
 
 def _graded(seg: Segment, floor: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -285,6 +289,8 @@ def _graded(seg: Segment, floor: float) -> tuple[np.ndarray, np.ndarray, np.ndar
     (GRADE^j of the distance to the far end or the midpoint), down to a sliver of width ``floor`` relative to the
     segment's scale (below which float64 no longer separates the pieces)."""
     l, r = seg.l, seg.r
+    if seg.sliver:
+        return np.array([l]), np.array([r]), np.array([True])
     left, right = seg.singular
     mid = (l + r) / 2 if left and right else (r if left else l)
     width = floor * max(abs(l), abs(r), r - l)
@@ -354,9 +360,11 @@ def integrate(segments, rel: float = 1e-12, floor: float = 2.0 ** -40, rounds: i
             break       # within rel, or halving no longer halves the bound (rounding-limited)
         previous = total
         share = rel * abs(mid) / (2 * sum(len(x[0]) for x in state)) if math.isfinite(total) else math.inf
-        for seg, item in zip(segments, state):
+        splits = [~item[2] & ~(item[5] + (item[4] - item[3]) / 2 <= share) for item in state]
+        if not any(split.any() for split in splits):
+            break       # every piece over its share is a sliver: halving cannot help
+        for seg, item, split in zip(segments, state, splits):
             lo, hi, flag, vlo, vhi, rem = item
-            split = ~flag & ~(rem + (vhi - vlo) / 2 <= share)
             if np.any(split & (hi - lo <= floor * np.maximum(np.abs(lo), np.abs(hi)))):
                 raise KernelRefused("certified quadrature: an integrand stays unbounded on a piece narrower than "
                                     f"{floor:g} of its scale (a singular point no breakpoint grades)")

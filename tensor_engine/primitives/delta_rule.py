@@ -331,6 +331,10 @@ class DeltaRule(Primitive):
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 
+    def first_row_inputs(self, op):
+        # o_0 = beta_0 (q_0 . k_0) v_0 from the empty state: the decay does not enter
+        return tuple(i for i, slot in enumerate(op.attrs["slots"]) if slot != "decay")
+
     def degenerate_rows(self, op, orders, threshold, positions):
         """o_t = sum_(s <= t) beta_s (q_t . Phi(t, s) k_s) v_s vanishes with order min(t + 1, d_k, d_v)
         (`DELTA_RULE_ROWS`): its positions up to the last t of order at most ``threshold`` may be degenerate. Position 0
@@ -351,7 +355,8 @@ class DeltaRule(Primitive):
         def positive(slot):       # a per-head input that never vanishes: its relative change is bounded
             x = op.inputs[slots.index(slot)] if slot in slots else None
             return x is not None and len(x.dims) == lead and orders.of(x, 1) == math.inf
-        if last == 0:
+        shared = op.inputs[slots.index("q")] is op.inputs[slots.index("k")]     # s = beta |k|^2: no sign to flip
+        if last == 0 and not shared:
             roles = {"q": Row("transverse", value=dv), "k": Row("transverse", value=dv), "v": radial,
                      "beta": Row("gate", value=dv) if positive("beta") else Row("open"), "decay": Row("absent")}
         else:

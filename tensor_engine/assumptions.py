@@ -1467,9 +1467,10 @@ DELTA_RULE_ROWS = Stated(
 ROW0_REGULAR_JOINT = Stated(
     "row-0 regular joint law",
     "the delta rule's position-0 scores on a held-out row and a step row, (s_held, s_train), have a bounded Lipschitz "
-    "joint density with no mass on the diagonal unless the rows coincide (a shared token): the gate's held-out gain is "
-    "then exactly 0 off coincidence (an odd integrand against an even law, P85 (9.1)) and Theta(sqrt(eps)) on it "
-    "(P85 (9.2)-(9.3)), not checked from the particles.")
+    "joint density with no mass on the diagonal unless the rows coincide (a shared token), and each score's law is "
+    "even given the head's other variables (q's sign independent of beta, of v and of the gradient factors; q and k "
+    "distinct tensors, which is checked): the gate's held-out gain is then exactly 0 off coincidence (an odd integrand "
+    "against an even law, P85 (9.1)) and Theta(sqrt(eps)) on it (P85 (9.2)-(9.3)); not checked from the particles.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",

@@ -45,11 +45,14 @@ class Angle:
             raise ValueError(f"d_k = {self.dk}: the law of s is unbounded at its edge (bounded for d_k >= 3)")
 
     @property
-    def p0(self) -> float:
-        return math.exp(math.lgamma(self.dk / 2) - math.lgamma((self.dk - 1) / 2)) / (math.sqrt(math.pi) * self.beta)
+    def p0(self) -> Iv:
+        """p(0) enclosed: mpmath at 50 digits (its error far below the float64 rounding the enclosure widens by)."""
+        with mp.workdps(50):
+            value = mp.gamma(mp.mpf(self.dk) / 2) / (mp.sqrt(mp.pi) * mp.gamma(mp.mpf(self.dk - 1) / 2) * self.beta)
+            return real(float(value), 1)
 
     def density(self, s: Jet) -> Jet:
-        return (1 - s * s * (Iv(self.beta) * self.beta).recip()).power((self.dk - 3) / 2) * real(self.p0)
+        return (1 - s * s * (Iv(self.beta) * self.beta).recip()).power((self.dk - 3) / 2) * self.p0
 
     def mass(self, x: Jet) -> Jet:
         """Pr(|s| < x) for 0 <= x <= beta: X^2 = (s / beta)^2 ~ Beta(1/2, (dk - 1) / 2); its slope 2 p."""
@@ -64,11 +67,14 @@ def kernel(s: Jet, eps: float, u: float) -> Jet:
     return (s * s * u + eps).power(-1.5) * eps
 
 
-def switch(eps: float, u: float, k: float) -> float | None:
-    """The s >= 0 where K(s) = k (None if K never reaches k): eps + u s^2 = (eps / k)^(2/3)."""
+def switch(eps: float, u: float, k: float) -> tuple[float, float] | None:
+    """An enclosure [lo, hi] of the s >= 0 where K(s) = k (None if K never reaches k), by interval arithmetic on
+    eps + u s^2 = (eps / k)^(2/3)."""
     if not 0 < k <= eps ** -0.5:
         return None
-    return math.sqrt(max((eps / k) ** (2 / 3) - eps, 0.0) / u)
+    x = ((Iv(eps) / k).power(2 / 3) - eps) / u
+    root = Iv(np.maximum(x.lo, 0.0), x.hi).sqrt()
+    return float(root.lo), float(root.hi)
 
 
 def _scales(eps: float, u: float, top: float) -> list[float]:
@@ -91,18 +97,22 @@ def _row(law: Angle, eps: float, u: float, power: int, a: float, b: float, step:
     """2 int_0^beta p K^power psi(b + a K)^(1 or 2) ds, with breakpoints at the kernel scales and the switch (P85
     (3.4))."""
     cut = switch(eps, u, -b / a) if a and b and step != "id" else None
-    points = sorted({0.0, law.beta, *_scales(eps, u, law.beta), *([cut] if cut is not None else [])})
+    if cut is not None and not cut[0] < law.beta:
+        cut = None          # the switch lies past the support: one sign on all of it
+    edges = [] if cut is None else [cut[0], min(cut[1], law.beta)]
+    points = sorted({0.0, law.beta, *_scales(eps, u, law.beta), *edges})
+
+    def f(s, sign):
+        kk = kernel(s, eps, u)
+        psi = s.const(Iv(-1.0, 1.0)) if sign is None else _psi(kk * a + b, step, sign, eta)
+        return law.density(s) * kk.ipow(power) * (psi * psi if squared else psi) * 2.0
     segments = []
     for lo, hi in zip(points[:-1], points[1:]):
         mid = (lo + hi) / 2
         k = eps / (eps + u * mid * mid) ** 1.5
-        sign = 1.0 if b + a * k > 0 else -1.0
-
-        def f(s, sign=sign):
-            kk = kernel(s, eps, u)
-            psi = _psi(kk * a + b, step, sign, eta)
-            return law.density(s) * kk.ipow(power) * (psi * psi if squared else psi) * 2.0
-        segments.append(Segment(f, lo, hi, (False, hi == law.beta)))
+        inside = cut is not None and lo == edges[0]       # the switch's enclosure: |psi| <= 1 on it
+        sign = None if inside else 1.0 if b + a * k > 0 else -1.0
+        segments.append(Segment(lambda s, sign=sign: f(s, sign), lo, hi, (False, hi == law.beta), sliver=inside))
     return integrate(segments, rel)
 
 
@@ -132,7 +142,7 @@ def pair(first: tuple[Angle, float], second: tuple[Angle, float], a: tuple[float
     if a[0] * a[1] > 0:
         raise ValueError("same-sign channels: the sign is sign(a_1) everywhere")
     r = (abs(a[1]) / abs(a[0])) ** (2 / 3)     # for breakpoints; the integrand reads its enclosure ``ratio``
-    ratio = (Iv(abs(a[1])) / abs(a[0])).power(2 / 3)
+    ratio = Iv(1.0) if r == 1 else (Iv(abs(a[1])) / abs(a[0])).power(2 / 3)
     edge = u2 * law2.beta ** 2
 
     def at(x: float, e: float) -> float:       # t at u_1 s_1^2 = x
@@ -140,6 +150,8 @@ def pair(first: tuple[Angle, float], second: tuple[Angle, float], a: tuple[float
 
     singular = set(_kinks(law1, u1, edge, r, eps)) | (set(_kinks(law1, u1, edge, r, 0.0)) if limit else set())
     singular.add(law1.beta)
+    if r == 1:          # t = u_1 s_1^2: its sqrt kink sits at s_1 = 0
+        singular.add(0.0)
     points = sorted({0.0, law1.beta, *_scales(eps, u1, law1.beta), *singular})
 
     def flipped(s: Jet, e: float, regime: str) -> Jet:
@@ -149,7 +161,7 @@ def pair(first: tuple[Angle, float], second: tuple[Angle, float], a: tuple[float
             return s.const(1.0)
         if e == 0:      # sqrt(r u_1) s, analytic through s = 0
             return law2.mass(s * (ratio * u1 / Iv(u2)).sqrt())
-        return law2.mass(((s * s * u1 + e) * ratio - e).sqrt() * Iv(u2).sqrt().recip())
+        return law2.mass((s * s * (ratio * u1) + (ratio - 1) * e).sqrt() * Iv(u2).sqrt().recip())
 
     def regime(x: float, e: float) -> str:
         t = at(x, e)

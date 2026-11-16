@@ -685,6 +685,10 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
+    def first_row_inputs(self, op: Op) -> tuple[int, ...]:
+        """Input slots the output's first position reads (`LimitModel.coincident_rows`); default all."""
+        return tuple(range(len(op.inputs)))
+
     def degenerate_rows(self, op: Op, orders, threshold: float, positions: int) -> tuple[Row, ...] | None:
         """Per input slot, its `Row` on the output's positions (of ``positions``) whose vanishing order may be at most
         ``threshold`` (``orders``: `norm.Orders`); None: not derived (the gradient through them is refused)."""
