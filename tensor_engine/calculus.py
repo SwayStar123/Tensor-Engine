@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
-from .errors import FirstStepRefused
+from .errors import FirstStepRefused, LimitUnsupported
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
                           Stated, Structure)
@@ -645,7 +645,7 @@ class Transform:
 
     def limit_rule(self):
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
-        raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
+        raise LimitUnsupported(f"limit of transform {self}: no update rule in the limit")
 
     def action_ratio(self, law, betas) -> float:
         """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
@@ -1359,7 +1359,7 @@ class Elementwise(Transform):
 
     def limit_rule(self):
         if not (self.damped and self.plain_step):
-            raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
+            raise LimitUnsupported(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph
+from tensor_engine import ADAM, LION, MUON, SGD, Graph
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
@@ -231,3 +231,23 @@ def test_a_detached_use_refuses_its_parameters_group():
     assert all(isinstance(found[h], ExactGain) for h in ("W_in", "W_out")), found
     attached = first_order_gains(_model(_shared_hidden(False), SGD, MLP_BASE), SGD, **PROBE, replicas=1)
     assert isinstance(attached["W_h"], ExactGain), attached["W_h"]
+
+
+def _mlp_growing(power) -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=power), g.dim("out")
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h"), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("graph, optimizer, reason", [
+    (mlp, LION, "limit of transform Elementwise(power=1, damped=False"),
+    (lambda: _mlp_growing(2), SGD, "dim hidden grows like width^2; only fixed or linear dims are supported"),
+], ids=["lion", "width-squared"])
+def test_what_the_limit_has_no_rule_for_is_undetermined_with_its_reason(graph, optimizer, reason):
+    """No limit rule (an optimizer without one, a dim growing other than linearly): every group Undetermined with the
+    reason, nothing raised; the same graph under SGD at linear growth is exact."""
+    for h, why in _refusals(graph(), optimizer).items():
+        assert why.startswith("the limit has no rule for this model: ") and reason in why, (h, why)
+    control = first_order_gains(_model(_mlp_growing(1), SGD, MLP_BASE), SGD, **PROBE, replicas=1)
+    assert all(isinstance(v, ExactGain) for v in control.values()), control

@@ -51,6 +51,7 @@ from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..calculus import Transform, with_settings
 from ..exponents import Envelope
+from ..errors import LimitUnsupported
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -93,7 +94,7 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     have an update rule in the limit (`Transform.limit_rule`)."""
     manifold = optimizer.manifold_for(param, geometry)
     if manifold is not None:
-        raise NotImplementedError(
+        raise LimitUnsupported(
             f"limit of {optimizer.name}: parameter {param.name!r} uses the unsupported "
             f"{manifold.description}")
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)

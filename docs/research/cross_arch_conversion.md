@@ -191,7 +191,8 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     - **Activation** $\phi(G)$; $\times\phi'(G)$. Non-Gaussian input: refused (pair law not its covariance).
     - **Mul / add / scale**: products and sums of terms.
     - **Norm over a growing axis** (RMS, Layer, L2, clamp): $x/\sqrt{m+\epsilon}$ per row, $\epsilon$ kept at $m$'s
-      order, dropped above, alone below; backward $g/\sqrt{m+\epsilon}$ minus its projections. Refused: $m=0$ (R1);
+      order, dropped above, alone below; backward $g/\sqrt{m+\epsilon}$ minus its projections; rows where $m$ cancels
+      zero if $\epsilon$ is of at least $m$'s order (their lower orders below it), else refused. Refused: $m=0$ (R1);
       backward with $m$ below $\epsilon$'s order; $\epsilon$-dominated at the base shape above it; a binding clamp.
     - **Norm over a fixed axis** (QK-norm, $\ell_2$ over $d_k$): refused, joint laws of $2d$ and more entries.
     - **Fixed linear maps** (RoPE, short conv, reshape, expand): Gaussian image; a non-Gaussian input refused (a mix of

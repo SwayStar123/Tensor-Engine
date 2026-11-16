@@ -29,5 +29,9 @@ class FirstStepRefused(NotImplementedError):
     """A graph, op, parameter use or transform the first-step constants (`step_constants`) do not compose."""
 
 
+class LimitUnsupported(NotImplementedError):
+    """A dim, transform or manifold the Tensor Programs limit (`tp.program.LimitModel`) has no rule for."""
+
+
 class KernelRefused(NotImplementedError):
     """An op or transform whose exact first-order gain at init (`tp.kernel`) is not derived, with the reason."""

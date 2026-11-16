@@ -16,7 +16,7 @@ import torch
 
 from .. import torch_ops
 from ..assumptions import KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, DataLaw, Stated
-from ..errors import KernelRefused
+from ..errors import KernelRefused, LimitUnsupported
 from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
@@ -202,9 +202,12 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
     why = unrun(model)
     if why:
         return {h: Undetermined(f"the limit does not run this model: {why}") for h in groups}
-    limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, dict(model.shape.base),
-                       dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
-                       betas=betas, virtual=1, sample=1, seed=seed)
+    try:
+        limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, dict(model.shape.base),
+                           dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
+                           betas=betas, virtual=1, sample=1, seed=seed)
+    except LimitUnsupported as e:
+        return {h: Undetermined(f"the limit has no rule for this model: {e}") for h in groups}
     gains: dict[str, list] = {h: [] for h in groups}
     refused: dict[str, str] = {}
     for r in range(seed, seed + replicas):
