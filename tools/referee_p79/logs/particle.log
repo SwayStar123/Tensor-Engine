@@ -1,0 +1,15 @@
+PASS  (3.13)-(3.14) RMS energy eps=1.0: V^2 (E F - F(1) - c1/V) -> c2 = 0.12500: [0.12515, 0.12508, 0.12504, 0.12502]
+PASS  (3.13)-(3.14) RMS energy eps=0.25: V^2 (E F - F(1) - c1/V) -> c2 = -0.16384: [-0.16318, -0.16351, -0.16368, -0.16376]
+PASS  (3.13)-(3.14) RMS energy eps=2.0: V^2 (E F - F(1) - c1/V) -> c2 = 0.09877: [0.0986, 0.09868, 0.09872, 0.09874]
+PASS  (3.13) remainder bound V=4: |rho| 1.97e-06
+PASS  (3.13) remainder bound V=16: |rho| 9.77e-06
+PASS  (3.13) remainder bound V=64: |rho| 2.15e-07
+PASS  (3.21) kappa_V = c/K + c/V, V=2 (f''=0 identically): MC 0.58387 +- 0.00050 vs 0.58333
+PASS  (3.21) kappa_V = c/K + c/V, V=4 (f''=0 identically): MC 0.40816 +- 0.00024 vs 0.40833
+PASS  (3.21) kappa_V = c/K + c/V, V=8 (f''=0 identically): MC 0.32095 +- 0.00013 vs 0.32083
+PASS  (3.15)-(3.16) ratio remainder within bound (2000 random instances): max |r|/bound 0.926
+PASS  (3.19) E[1/mean(Z^2)] = V/(V-2), V=3: 3.000000
+PASS  (3.19) E[1/mean(Z^2)] = V/(V-2), V=5: 1.666667
+PASS  (3.19) E[1/mean(Z^2)] = V/(V-2), V=10: 1.250000
+
+0 FAIL: []

@@ -1,0 +1,34 @@
+p_S(0) = 2.697965, Lipschitz 10.7867, u = 1.3
+PASS  Lemma 5 p_S(0) = c_d E[1/beta]: MC 2.6842 +- 0.0056, formula 2.6980; E 1/beta 2.648721 vs (2.44) 2.648721
+PASS  Lemma 2 (2.7) eps=0.001: error -3.123e-01 <= bound 1.334e+00
+PASS  Lemma 3 (2.8) eps=0.001: I2 8.646103e+01 lead 8.815477e+01 |diff| 1.69e+00 <= 2.52e+00
+PASS  Lemma 2 (2.7) eps=0.0001: error -6.514e-02 <= bound 1.802e-01
+PASS  Lemma 3 (2.8) eps=0.0001: I2 2.780580e+02 lead 2.787699e+02 |diff| 7.12e-01 <= 7.97e-01
+PASS  Lemma 2 (2.7) eps=1e-05: error -1.076e-02 <= bound 2.269e-02
+PASS  Lemma 3 (2.8) eps=1e-05: I2 8.813013e+02 lead 8.815477e+02 |diff| 2.46e-01 <= 2.52e-01
+PASS  Lemma 2 (2.7) eps=1e-06: error -1.534e-03 <= bound 2.736e-03
+PASS  Lemma 3 (2.8) eps=1e-06: I2 2.787619e+03 lead 2.787699e+03 |diff| 7.94e-02 <= 7.97e-02
+PASS  Lemma 2 (2.7) eps=1e-07: error -1.999e-04 <= bound 3.203e-04
+PASS  Lemma 3 (2.8) eps=1e-07: I2 8.815452e+03 lead 8.815477e+03 |diff| 2.52e-02 <= 2.52e-02
+PASS  H1 rate: I1 - 2p(0)/sqrt u = (p''(0)/(2u^1.5)) eps log(1/eps) + O(eps): (err - A eps log)/eps: 1089.6564 1217.7843 1260.3010 1270.1906 1271.9433
+PASS  (2.3) d_s Y = v K_{eps,U}(s): max rel err 2.6e-06
+PASS  random-U coefficient E[(L.v)^2 U^-1/2] = sigma E chi_m / sqrt m (not sigma): MC 0.9702 +- 0.0019, exact 0.9693, sigma_v-form 1.0000 (overstates by 3.17%)
+PASS  (2.5) E U^-1/2: MC 1.1073 vs 1.1078
+PASS  coincident SGD (2.18): MC [-28.856  57.923 -28.746] vs [-28.82   57.641 -28.82 ] (max |z| 1.4)
+PASS  coincident sign (2.19): MC [-1.442  2.888 -1.432] vs [-1.44  2.88 -1.44] (max |z| 1.3)
+PASS  independent SGD (2.25): MC [-6.466 13.016 -6.513] vs [-6.513 13.026 -6.513] (max |z| 0.8)
+PASS  independent sign (2.26): MC [-1.442  2.888 -1.432] vs [-1.44  2.88 -1.44] (max |z| 1.3)
+PASS  (2.34)-(2.35) coincident Adam defect eps=0.0001: defect 1.22219e-01, lead 1.43491e-01, |diff| 2.13e-02 <= bound 3.77e-02; defect/(eps log 1/eps) = 132.7
+PASS  (2.34)-(2.35) coincident Adam defect eps=1e-06: defect 3.02311e-02, lead 3.09143e-02, |diff| 6.83e-04 <= bound 1.75e-03; defect/(eps log 1/eps) = 2188.2
+PASS  (2.34)-(2.35) coincident Adam defect eps=1e-08: defect 6.64318e-03, lead 6.66028e-03, |diff| 1.71e-05 <= bound 8.13e-05; defect/(eps log 1/eps) = 36063.7
+PASS  (2.39)-(2.40) non-coincident isolated Adam ~ eps^(1/3), eps=0.0001: value 1.08891e+00, lead 1.31591e+00, ratio 0.8275, |diff| 2.27e-01 <= bound 3.99e-01
+PASS  (2.39)-(2.40) non-coincident isolated Adam ~ eps^(1/3), eps=1e-06: value 2.76626e-01, lead 2.83504e-01, ratio 0.9757, |diff| 6.88e-03 <= bound 1.64e-02
+PASS  (2.39)-(2.40) non-coincident isolated Adam ~ eps^(1/3), eps=1e-08: value 6.09244e-02, lead 6.10791e-02, ratio 0.9975, |diff| 1.55e-04 <= bound 7.53e-04
+PASS  sign + background, coincident: error slope in eps is 1/3 (not ~1): errors ['3.402e-03', '1.578e-02', '7.276e-02', '3.272e-01'], slope 0.333
+PASS  sign + background, non-coincident: error slope in eps is 1/3 (not ~1): errors ['2.022e-02', '9.375e-02', '4.315e-01', '1.857e+00'], slope 0.333
+PASS  (2.47) 1 - E Q = J(a): MC 0.16634 +- 0.00018, J(a) 0.16653
+PASS  (2.48) 0 <= J - sqrt(pi/2) a + a^2 <= (1/2) sqrt(pi/2) a^3: J - lead 1.922e-03, cap 2.076e-03; H4 lead sqrt(pi eps d/2)/(beta sigma_v) = 0.1868
+PASS  (2.13)-(2.14) gate row eps=0.0001: 7.032412e-03 vs 7.147945e-03
+PASS  (2.13)-(2.14) gate row eps=1e-06: 7.146219e-04 vs 7.147945e-04
+
+0 FAIL: []

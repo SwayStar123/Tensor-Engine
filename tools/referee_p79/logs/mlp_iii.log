@@ -1,0 +1,34 @@
+target (iii): frozen-residual particle program (the engine's r^0 logits), SGD, RMSNorm on
+  V=2: E a 1.690821+-0.002604  E b 19.604359+-0.256777  cross-fit 1.211655+-0.039932  (A 1.605413, B 1.288675)
+  V=3: E a 1.698497+-0.001613  E b 8.417289+-0.066760  cross-fit 1.285987+-0.015891  (A 1.605413, B 1.288675)
+  V=4: E a 1.690345+-0.001208  E b 5.301155+-0.029517  cross-fit 1.414415+-0.007172  (A 1.605413, B 1.288675)
+  V=6: E a 1.669195+-0.000858  E b 3.329719+-0.011190  cross-fit 1.439486+-0.003433  (A 1.605413, B 1.288675)
+  V=8: E a 1.656643+-0.000698  E b 2.643119+-0.006250  cross-fit 1.427204+-0.002099  (A 1.605413, B 1.288675)
+  V=12: E a 1.638503+-0.000758  E b 2.087492+-0.005001  cross-fit 1.390323+-0.001800  (A 1.605413, B 1.288675)
+  V=16: E a 1.632487+-0.000641  E b 1.868057+-0.003693  cross-fit 1.372523+-0.001362  (A 1.605413, B 1.288675)
+  V=24: E a 1.623345+-0.000510  E b 1.657321+-0.002589  cross-fit 1.345317+-0.000978  (A 1.605413, B 1.288675)
+  V=32: E a 1.619386+-0.000617  E b 1.559361+-0.002957  cross-fit 1.332159+-0.001130  (A 1.605413, B 1.288675)
+  V=48: E a 1.614859+-0.000498  E b 1.463629+-0.002259  cross-fit 1.318437+-0.000872  (A 1.605413, B 1.288675)
+  V=64: E a 1.611594+-0.000428  E b 1.418423+-0.001886  cross-fit 1.309252+-0.000733  (A 1.605413, B 1.288675)
+  V>=8 kappa_V fit degree 1: kappa_inf 0.77584 +- 0.00105 (true 0.80271), coef [6.1519], chi2 412.5 on 5 dof
+  V>=8 kappa_V fit degree 2: kappa_inf 0.80677 +- 0.00187 (true 0.80271), coef [ 4.5075 14.2044], chi2 9.3 on 4 dof
+  V>=8 kappa_V fit degree 3: kappa_inf 0.79769 +- 0.00385 (true 0.80271), coef [ 5.2214  0.2262 72.2701], chi2 2.0 on 3 dof
+  V>=2 kappa_V fit degree 1: kappa_inf 0.74958 +- 0.00097 (true 0.80271), coef [6.997], chi2 8179.3 on 9 dof
+  V>=2 kappa_V fit degree 2: kappa_inf 0.83161 +- 0.00136 (true 0.80271), coef [ 3.2154 24.7688], chi2 820.8 on 8 dof
+  V>=2 kappa_V fit degree 3: kappa_inf 0.79779 +- 0.00180 (true 0.80271), coef [ 5.183   1.7473 60.925 ], chi2 5.9 on 7 dof
+  kappa_V fit degree 1: coef [0.74958 6.99698] +- [0.00097 0.02121], chi2 8179.3 on 9 dof (kappa_inf 0.80271)
+  kappa_V fit degree 2: coef [ 0.83161  3.21538 24.76877] +- [0.00136 0.04892 0.28874], chi2 820.8 on 8 dof (kappa_inf 0.80271)
+  kappa_V fit degree 3: coef [ 0.79779  5.18296  1.74731 60.92502] +- [1.8000e-03 8.4520e-02 8.5661e-01 2.1343e+00], chi2 5.9 on 7 dof (kappa_inf 0.80271)
+PASS  (iii) the RMS-normalised particle program has a 1/V^2 term in kappa_V (V = 2..64): c2 24.7688 +- 0.2887, affine chi2 8179.3 / 9
+  cross-fit V*(E - B): ['4:0.5030+-0.0287', '6:0.9049+-0.0206', '8:1.1082+-0.0168', '12:1.2198+-0.0216', '16:1.3416+-0.0218', '24:1.3594+-0.0235', '32:1.3915+-0.0362', '48:1.4285+-0.0419', '64:1.3169+-0.0469']
+PASS  (iii) cross-fitting the whole RMS-normalised program is NOT unbiased (bias ~ 1/V): every V >= 4 rejects zero bias at 4 sd
+PASS  (3.1)/(3.5)/(3.6) i.i.d. particles V=2: plain = B + d/V, U-stat and split unbiased: z plain -1.01, U -1.05, split -1.05 (d/V = 2.7380, B 1.2887)
+PASS  (3.1)/(3.5)/(3.6) i.i.d. particles V=4: plain = B + d/V, U-stat and split unbiased: z plain -1.84, U -1.88, split -1.83 (d/V = 1.3690, B 1.2887)
+PASS  (3.1)/(3.5)/(3.6) i.i.d. particles V=8: plain = B + d/V, U-stat and split unbiased: z plain 1.70, U 1.10, split 0.47 (d/V = 0.6845, B 1.2887)
+realised-residual NC vs GN self-term (SGD, frozen train residual so the step is the frozen one):
+  V=16: V(E GN - B) 8.6639, V E NC -5.6975 +- 0.0744, frozen-H V(E GN - B) 9.2448
+  V=64: V(E GN - B) 7.8689, V E NC -5.0388 +- 0.1103, frozen-H V(E GN - B) 8.3253
+  V=256: V(E GN - B) 7.6066, V E NC -5.3605 +- 0.4623, frozen-H V(E GN - B) 8.0463
+PASS  (3.22)-(3.24) no automatic cancellation: V E b_NC != -V(E b_GN - B): V=256: GN self 7.6066, NC -5.3605
+
+0 FAIL: []
