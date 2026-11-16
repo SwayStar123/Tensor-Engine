@@ -228,25 +228,18 @@ private theorem outMoment_cvp_step {b : ℕ} (hb : b < T)
   set c := S.momentClass b
   have hZ := (rowGap_cvp P ρ hρ hn hb.le hgap hmom (P.moment_pl b hb) c le_rfl).add
     (frozenGap_cvp_pl P ρ hρ hn hb)
-  have hpos : ∀ᶠ m in atTop, ∀ c, 0 < n m c :=
-    eventually_all.2 fun c => ((widths_of_ratio hρ hn).1 c).eventually_gt_atTop 0
   have hd : CvP (fun m => law S (n m)) (fun m W => outMoment S (n m) W b - α b) 0 := by
     refine cvp_zero_of_le_on (G := fun _ => Set.univ) (hZ.congr_lim (add_zero 0)) (by simp)
-      (hpos.mono fun m hm W _ => ?_)
-    have hn' : (0 : ℝ) < n m c := by exact_mod_cast hm c
-    set u := fun i : Fin (n m c) => S.ψ b (fun a => outMoment S (n m) W a) (history S c (execute S (n m) W b) i)
-    set v := fun i : Fin (n m c) => S.ψ b (fun a => α a) (history S c (execute (S.freeze α) (n m) W b) i)
-    have he : outMoment S (n m) W b - α b = (∑ i, (u i - v i)) / n m c +
+      (Eventually.of_forall fun m W _ => ?_)
+    have he : outMoment S (n m) W b - α b = ((∑ i : Fin (n m c), S.ψ b (fun a => outMoment S (n m) W a)
+        (history S c (execute S (n m) W b) i)) / n m c - (∑ i : Fin (n m c), S.ψ b (fun a => α a)
+          (history S c (execute (S.freeze α) (n m) W b) i)) / n m c) +
         (empiricalAverage S (n m) (execute (S.freeze α) (n m) W b) c (S.ψ b fun t => α t) - α b) := by
-      rw [outMoment_eq, sum_sub_distrib, sub_div]
-      simp only [empiricalAverage, u, v, c]
+      rw [outMoment_eq]
+      simp only [empiricalAverage, c]
       ring
-    have h1 : |(∑ i, (u i - v i)) / n m c| ≤ rowGap S (n m) W α b c (S.ψ b) 1 := by
-      rw [abs_div, abs_of_pos hn']
-      simp only [rowGap, pow_one]
-      exact div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) hn'.le
     rw [he]
-    exact (abs_add_le _ _).trans (add_le_add h1 le_rfl)
+    exact (abs_add_le _ _).trans (add_le_add (abs_avg_sub_avg_le _ _) le_rfl)
   exact ((hd.add (CvP.const (α b))).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
 
 /-- **P71 Proposition 12.** Along widths `n_c(m) / m → ρ_c > 0`, a jointly pseudo-Lipschitz feedback program and the

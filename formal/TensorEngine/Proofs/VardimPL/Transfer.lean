@@ -64,6 +64,13 @@ theorem pseudoLipschitz_freeze {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ
       rw [mul_pow]
       ring
 
+/-- Two averages differ by at most the average absolute gap. -/
+theorem abs_avg_sub_avg_le {N : ℕ} (u v : Fin N → ℝ) :
+    |(∑ i, u i) / N - (∑ i, v i) / N| ≤ (∑ i, |u i - v i| ^ 1) / N := by
+  rw [← sub_div, ← sum_sub_distrib, abs_div, Nat.abs_cast]
+  simp only [pow_one]
+  exact div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) (Nat.cast_nonneg _)
+
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
 
 /-- The constant of the program frozen at `α`: `L (1 + 2 Σ_{b<T} |α_b|)^p`. -/
@@ -269,5 +276,6 @@ theorem rowGap_sq_le {j : ℕ} {f : (Fin j → ℝ) → (Fin j → ℝ) → ℝ}
 #print axioms avg_transfer_sq_le
 #print axioms history_gap_moment
 #print axioms rowGap_sq_le
+#print axioms abs_avg_sub_avg_le
 
 end TensorEngine.VardimReal
