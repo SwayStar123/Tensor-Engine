@@ -108,19 +108,31 @@ lemma integral_abs_pow_mul_exp_sq (j : ℕ) :
 /-- M_j(a, β) = E|N|^j e^{a|N|^β}. -/
 def subquadM (j : ℕ) (a β : ℝ) : ℝ := ∫ x, |x| ^ j * exp (a * |x| ^ β) ∂gaussianReal 0 1
 
-/-- P76 (6.4): M_j(a, β) ≤ e^{Y_β(a)} 2^{(j+1)/2} 2^{j/2}Γ((j+1)/2)/√π for a ≥ 0, 0 < β < 2. -/
-theorem subquadM_le (j : ℕ) {a β : ℝ} (ha : 0 ≤ a) (hβ0 : 0 < β) (hβ2 : β < 2) :
-    subquadM j a β ≤ exp (youngY β a) *
-      (2 ^ (((j : ℝ) + 1) / 2) * (2 ^ ((j : ℝ) / 2) * Gamma (((j : ℝ) + 1) / 2) / √π)) := by
-  rw [← integral_abs_pow_mul_exp_sq, ← integral_const_mul]
-  refine integral_mono_of_nonneg (Eventually.of_forall fun x => by positivity)
-    ((integrable_abs_pow_mul_exp_sq j).const_mul _) (Eventually.of_forall fun x => ?_)
+/-- |x|^j e^{a|x|^β} ≤ e^{Y_β(a)} |x|^j e^{x²/4}, by (6.3). -/
+lemma abs_pow_mul_exp_rpow_le (j : ℕ) {a β : ℝ} (ha : 0 ≤ a) (hβ0 : 0 < β) (hβ2 : β < 2) (x : ℝ) :
+    |x| ^ j * exp (a * |x| ^ β) ≤ exp (youngY β a) * (|x| ^ j * exp (x ^ 2 / 4)) := by
   have h := mul_rpow_le_youngY hβ0 hβ2 ha (abs_nonneg x)
   rw [sq_abs] at h
   calc |x| ^ j * exp (a * |x| ^ β) ≤ |x| ^ j * exp (x ^ 2 / 4 + youngY β a) := by gcongr
     _ = exp (youngY β a) * (|x| ^ j * exp (x ^ 2 / 4)) := by
         rw [exp_add]
         ring
+
+lemma integrable_subquad (j : ℕ) {a β : ℝ} (ha : 0 ≤ a) (hβ0 : 0 < β) (hβ2 : β < 2) :
+    Integrable (fun x : ℝ => |x| ^ j * exp (a * |x| ^ β)) (gaussianReal 0 1) :=
+  Integrable.mono' ((integrable_abs_pow_mul_exp_sq j).const_mul _) (by fun_prop)
+    (Eventually.of_forall fun x => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      exact abs_pow_mul_exp_rpow_le j ha hβ0 hβ2 x)
+
+/-- P76 (6.4): M_j(a, β) ≤ e^{Y_β(a)} 2^{(j+1)/2} 2^{j/2}Γ((j+1)/2)/√π for a ≥ 0, 0 < β < 2. -/
+theorem subquadM_le (j : ℕ) {a β : ℝ} (ha : 0 ≤ a) (hβ0 : 0 < β) (hβ2 : β < 2) :
+    subquadM j a β ≤ exp (youngY β a) *
+      (2 ^ (((j : ℝ) + 1) / 2) * (2 ^ ((j : ℝ) / 2) * Gamma (((j : ℝ) + 1) / 2) / √π)) := by
+  rw [← integral_abs_pow_mul_exp_sq, ← integral_const_mul]
+  exact integral_mono_of_nonneg (Eventually.of_forall fun x => by positivity)
+    ((integrable_abs_pow_mul_exp_sq j).const_mul _)
+    (Eventually.of_forall (abs_pow_mul_exp_rpow_le j ha hβ0 hβ2))
 
 lemma integral_exp_sq_div_four : ∫ x, exp (x ^ 2 / 4) ∂gaussianReal 0 1 = √2 := by
   have h := integral_abs_pow_mul_exp_sq 0
