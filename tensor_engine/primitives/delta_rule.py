@@ -341,6 +341,20 @@ def _atoms(law, moments, ctx):
             factor ** 2 * np.array([act_rms(fn, x) ** 2 for x in scales]))
 
 
+def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
+    """Whether the energy recursion's step has spectral radius > 1 at some write-strength atom: per decay atom
+    sa (lam + coupling) (a scalar decay's channels move together); under the mean-field coupling
+    Diag(lam sa) + coupling 1 (wa sa)^T, whose radius exceeds 1 iff max lam sa > 1, or = 1 with a coupling, or (below
+    1) the secular sum coupling sum_a wa sa / (1 - lam sa) > 1."""
+    import numpy as np
+    if not mean_field:
+        return bool(sa.max() * (lam + coupling).max() > 1)
+    d = np.outer(lam, sa)
+    top = d.max(axis=1)
+    secular = coupling * ((wa * sa) / np.where(top[:, None] < 1, 1 - d, 1.0)).sum(axis=1)  # rows below 1 only
+    return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
+
+
 def _upstream(tensor: Tensor, fact):
     """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
     from . import of
@@ -759,12 +773,11 @@ class DeltaRule(Primitive):
         kap = sb * key ** 2 / (dk * (dk + 2)) if op.attrs["erase"] else np.zeros_like(sb)
         lam = 1 - 2 * mb * key / dk + 2 * kap if op.attrs["erase"] else np.ones_like(sb)
         phi = 1 - mb * key / dk if op.attrs["erase"] else np.ones_like(sb)
-        growth = sa.max() * (lam + dk * kap).max()
-        if growth > 1:
-            raise NotImplementedError(f"{op.output.name}: E[alpha^2] psi = {growth:g} > 1, a state growing "
-                                      "geometrically with the sequence (no contraction), which the scan's rules do "
-                                      "not read")
         mean_field = "decay" in s and semantics.condition(CHANNEL_DECAY, op)
+        if _grows(lam, dk * kap, sa, wa, mean_field):
+            raise NotImplementedError(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
+                                      "for one law), a state growing geometrically with the sequence (no "
+                                      "contraction), which the scan's rules do not read")
         inject = (sb / beta ** 2 if beta > 0 else np.ones_like(sb))[:, None]
         carry = phi[:, None] * ma[None, :]
         weight = wb[:, None] * wa[None, :]

@@ -142,3 +142,22 @@ def test_a_derived_gate_law_outside_a_prediction_pass_refuses():
     moments = [(1.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.5, 0.9), (0.3, 0.8)]
     with pytest.raises(NotImplementedError, match="prediction pass"):
         of(op).predict(op, moments, replace(model.ctx, seq_len=T))
+
+
+def test_the_growth_guard_is_the_coupled_steps_spectral_radius():
+    """`_grows` under the mean-field coupling agrees with the explicit step matrix's spectral radius, on random atoms
+    straddling 1, including cases the product of the atoms' maxima misreads."""
+    import numpy as np
+    rng = np.random.default_rng(0)
+    misread = 0
+    for _ in range(400):
+        atoms = int(rng.integers(1, 6))
+        wa = rng.dirichlet(np.ones(atoms))
+        sa, lam, coupling = rng.uniform(0.3, 1.1, atoms), rng.uniform(0.6, 1.0, 2), rng.uniform(0.0, 0.5, 2)
+        radius = max(abs(np.linalg.eigvals(np.diag(l * sa) + c * np.outer(np.ones(atoms), wa * sa))).max()
+                     for l, c in zip(lam, coupling))
+        if abs(radius - 1) < 1e-9:
+            continue
+        assert delta_rule._grows(lam, coupling, sa, wa, True) == (radius > 1)
+        misread += (sa.max() * (lam + coupling).max() > 1) != (radius > 1)
+    assert misread > 0
