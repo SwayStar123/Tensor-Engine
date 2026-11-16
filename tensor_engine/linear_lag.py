@@ -28,7 +28,8 @@ LINEAR_RESPONSE_QUADRATIC = Stated(
     "declared filter (v_t its power sum to step t, state zero at init), the lr optimal per batch (`linear_lag`). The "
     "deterministic-mean premise of the readout's response theorems is false there: the filtered true gradient "
     "h x_{t-j} carries the iterate's own noise, correlated with the noise in the same filter window (P94 referee G3); "
-    "the recursion keeps that part exactly, the nonlinear readout's response to it is not derived.")
+    "the recursion keeps that part exactly, and the filter's lag behind a drifting mean (claim affine_drift_filter: "
+    "tau = beta^2 / (1 - beta) for Nesterov) with it; the nonlinear readout's response to them is not derived.")
 SLOPE_TOLERANCE = 0.02      # an lr exponent's allowed deviation from 1/2 (a stated tolerance, not derived)
 RUNG = 2 ** 0.25            # the duration ladder's ratio
 REACH = 128                 # the ladder's top, in filter memories 1 / (1 - slowest)
@@ -47,9 +48,14 @@ class _Realisation:
     a0: float
 
 
+def numeric(filter_) -> bool:
+    """Whether ``filter_`` is a `Filter` with float coefficients (not symbolic betas), which the recursion needs."""
+    return isinstance(filter_, Filter) and all(isinstance(x, float) for x in filter_.taps + sum(filter_.tails, ()))
+
+
 def _realise(filter_: Filter) -> _Realisation:
     taps, tails = filter_.taps, filter_.tails
-    if not all(isinstance(x, float) for x in taps + sum(tails, ())):
+    if not numeric(filter_):
         raise TypeError(f"filter {filter_}: the recursion needs float coefficients")
     nt, nd = len(tails), len(taps) - 1
     half = nt + nd                               # one block of buffers (on g, then on y)

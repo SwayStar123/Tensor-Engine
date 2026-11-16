@@ -166,7 +166,7 @@ def nesterov_filter_constants_identity : Prop :=
   ρ2 (1 / 2) = 12 / 7 ∧ ρ2 (19 / 20) = 156000 / 4741 ∧ ρ2 (19 / 20) / ρ2 (1 / 2) = 91000 / 4741
 
 /-- For any taps w and gradient means mu - j d (j steps back), sum_(j<=T) w_j (mu - j d) = (sum w_j) mu - (sum j w_j) d. For the Nesterov taps this is c_T mu - l_T d (closed forms of `nesterov_filter_constants`), and in the limit (1 / (1 - beta)) mu - (beta^2 / (1 - beta)^2) d, a lag tau = l_1 / c = beta^2 / (1 - beta).
-    Used by: not yet consumed by the engine; the lag tau = l_1 / c of a linearly drifting gradient mean would be read by the drift term of the Delta_1 response correction (`response_correction`) or by a drift reading of the mean-susceptibility check of `validate`. -/
+    Used by: linear_lag.LINEAR_RESPONSE_QUADRATIC (the exact recursion carries the lag tau = l_1 / c of a drifting gradient mean that this claim gives in closed form; no engine function computes tau). -/
 def affine_drift_filter_identity : Prop :=
   (∀ (T : ℕ) (w : ℕ → ℝ) (μ d : ℝ), ∑ j ∈ Finset.range (T + 1), w j * (μ - j * d)
       = (∑ j ∈ Finset.range (T + 1), w j) * μ - (∑ j ∈ Finset.range (T + 1), (j : ℝ) * w j) * d) ∧
@@ -219,7 +219,7 @@ def one_svd_diag_derivative_identity : Prop :=
       (dd (t i) (t k) * ((H i k + H k i) / 2) + dd (t i) (-t k) * ((H i k - H k i) / 2)) 0
 
 /-- For the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1) (0 <= beta < 1), v = sum w^2 = (1 + beta)^2 + beta^4 / (1 - beta^2) and the lag sums sum_j w_j w_(j+l+1) = v r_1 beta^l, r_1 = ((1 + beta) beta^2 + beta^5 / (1 - beta^2)) / v, so the standardised lag correlations are r_(l+1) = r_1 beta^l; their q-th power sums are r_1^q / (1 - beta^q) (q >= 1), hence A_q = 1 + 2 r_1^q / (1 - beta^q) and A_1 = c^2 / v with c = 1 / (1 - beta). A_1, A_3, A_5 = 32.90445, 8.11555, 3.85402 at beta = 19/20 and 1.71429, 1.01302, 1.00037 at 1/2 (within 5e-6). The Hermite expansion of the nonlinear map (P116 (39)) that makes A_q the multiplier of the q-th chaos is not part of this claim.
-    Used by: verified against `calculus.Momentum.filter`'s Nesterov taps by tests/test_claims_post_filter.py (their lag sums are v r_1 beta^l and A_q = 1 + 2 sum_l r_l^q reproduces the referee's table); no engine function computes A_q yet: the Delta_1 correction of `response_correction` would read it from the declared filter. -/
+    Used by: response_correction.FIRST_ORDER_CORRECTION (A = A_1 ||H x0||^2 / sigma^2, read by response_correction._nonlinearity with A_1 = c^2 / v through `Filter.amplification`; A_q for q > 1 is read nowhere); verified against `calculus.Momentum.filter`'s Nesterov taps by tests/test_claims_post_filter.py. -/
 def nesterov_hermite_multiplier_identity : Prop :=
   (∀ β : ℝ, 0 ≤ β → β < 1 →
     let w : ℕ → ℝ := fun j => if j = 0 then 1 + β else β ^ (j + 1)

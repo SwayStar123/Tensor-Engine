@@ -212,6 +212,12 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
         "netsor_reuse_master_theorem", "netsor_general_resample_law", "trained_gaussian_event",
         "trained_attention_gaussian_event", "residual_init_limit", "prenorm_init_limit")},
     ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
+    ("affine_drift_filter", "linear response on the frozen isotropic quadratic"): "an identity of the filter's taps; "
+                                                                                 "'not derived' is the readout's "
+                                                                                 "nonlinear response, not its hypothesis",
+    ("nesterov_hermite_multiplier", "first-order nonlinear slope correction"): "an identity of the Nesterov taps; "
+                                                                             "'not derived' is the correction's second "
+                                                                             "order, not its hypothesis",
     ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "
                                                           "claim",
     ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",

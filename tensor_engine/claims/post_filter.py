@@ -289,9 +289,8 @@ let ρ2 : ℝ → ℝ := fun β => (1 / (1 - β)) ^ 2 / ((1 + 2 * β - 2 * β ^ 
 
 AFFINE_DRIFT_FILTER = Claim(
     name="affine_drift_filter",
-    used_by=("not yet consumed by the engine; the lag tau = l_1 / c of a linearly drifting gradient mean would be read "
-             "by the drift term of the Delta_1 response correction (`response_correction`) or by a drift reading of "
-             "the mean-susceptibility check of `validate`"),
+    used_by=("linear_lag.LINEAR_RESPONSE_QUADRATIC (the exact recursion carries the lag tau = l_1 / c of a drifting "
+             "gradient mean that this claim gives in closed form; no engine function computes tau)"),
     statement=("For any taps w and gradient means mu - j d (j steps back), sum_(j<=T) w_j (mu - j d) = "
                "(sum w_j) mu - (sum j w_j) d. For the Nesterov taps this is c_T mu - l_T d (closed forms of "
                "`nesterov_filter_constants`), and in the limit (1 / (1 - beta)) mu - (beta^2 / (1 - beta)^2) d, a lag "
@@ -394,10 +393,10 @@ ONE_SVD_DIAG_DERIVATIVE = Claim(
 
 NESTEROV_HERMITE_MULTIPLIER = Claim(
     name="nesterov_hermite_multiplier",
-    used_by=("verified against `calculus.Momentum.filter`'s Nesterov taps by tests/test_claims_post_filter.py (their "
-             "lag sums are v r_1 beta^l and A_q = 1 + 2 sum_l r_l^q reproduces the referee's table); no engine "
-             "function computes A_q yet: the Delta_1 correction of `response_correction` would read it from the "
-             "declared filter"),
+    used_by=("response_correction.FIRST_ORDER_CORRECTION (A = A_1 ||H x0||^2 / sigma^2, read by "
+             "response_correction._nonlinearity with A_1 = c^2 / v through `Filter.amplification`; A_q for q > 1 is "
+             "read nowhere); verified against `calculus.Momentum.filter`'s Nesterov taps by "
+             "tests/test_claims_post_filter.py"),
     statement=("For the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1) (0 <= beta < 1), v = sum w^2 = (1 + beta)^2 + "
                "beta^4 / (1 - beta^2) and the lag sums sum_j w_j w_(j+l+1) = v r_1 beta^l, r_1 = ((1 + beta) beta^2 + "
                "beta^5 / (1 - beta^2)) / v, so the standardised lag correlations are r_(l+1) = r_1 beta^l; their "

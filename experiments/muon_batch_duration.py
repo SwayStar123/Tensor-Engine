@@ -6,8 +6,8 @@ c_D ~ D^-1/2 at a fixed |W0 - W*|) the derived rule predicts the law of the fina
 |W_T - W*|^2 / |W0 - W*|^2 to be the same at every (B, D). Statistic per scale: z of the mean and of the log spread of
 the log final loss against the base point, its null the base point rerun on independent seed streams. Controls: lr
 ~ B/D, constant lr, the derived lr on a fixed curvature (off the iso-horizon family the engine refuses), and the
-derived lr times (B/D)^(+-0.1) (`MUTANTS`): the statistic must resolve the exponent to `RESOLUTION`. The base lr sits
-below the optimum, where the final loss reads the lr to first order (at the optimum it is flat in it).
+derived lr times (B/D)^(+-0.1) (`MUTANTS`): the statistic must resolve the exponent to `RESOLUTION`. The base lr is
+derived `OCTAVES_BELOW` octaves under the linear surrogate's optimum (`Setup.lr0_log2`).
 
 Two setups (`SETUPS`, by momentum): 0.5, and the MUON preset's 0.95 at K0 = 2048 base steps, inside the rule's
 linear-response conditions at its offset's direction (`response_correction.response_conditions`).
@@ -32,11 +32,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments.fuzz.quadratic import Condition, Quadratic, losses, render
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain, Orthogonal
+from tensor_engine.cubic_response import cubic_response
+from tensor_engine.linear_lag import optimum
+from tensor_engine.newton_schulz import newton_schulz_polynomial
 from tensor_engine.sde import ScheduleExponents, TrainingScale, schedule
 
-SEEDS = 32                                  # stacked seeds per run
+SEEDS = 64                                  # stacked seeds per run (32 left the +0.1 mutant at |z| 4.2)
+OCTAVES_BELOW = 2                           # the base lr under the linear surrogate's optimum (`Setup.lr0_log2`)
 THRESHOLD = 4.0                             # |z| above which a scale breaks invariance (chosen before any run)
-NULL_PAIRS = 8                              # independent base-vs-base pairs calibrating the statistic
+NULL_PAIRS = 16                             # independent base-vs-base pairs calibrating the statistic
 CONTROLS = {"lr ~ B/D": Mono.of(batch=1, tokens=-1), "constant lr": Mono()}
 RESOLUTION = Fraction(1, 10)                # the exponent error on B/D the statistic must resolve (`MUTANTS` break)
 MUTANTS = {f"rule (B/D)^{sign * RESOLUTION:+}": Mono.of(batch=sign * RESOLUTION, tokens=-sign * RESOLUTION)
@@ -46,13 +50,12 @@ ARMS = ("rule", *CONTROLS, *MUTANTS, "fixed curvature")
 
 @dataclass(frozen=True)
 class Setup:
-    """A fixed-memory Muon run family: ``quad`` (curvature ~ D^-1/2, the iso-horizon family), its ``base`` point,
-    the ``scales`` (B, D) over the base, and the base lr 2^``lr0_log2``."""
+    """A fixed-memory Muon run family: ``quad`` (curvature ~ D^-1/2, the iso-horizon family), its ``base`` point and
+    the ``scales`` (B, D) over the base."""
     momentum: float
     quad: Quadratic
     base: Condition
     scales: tuple[tuple[Fraction, Fraction], ...]
-    lr0_log2: int
 
     @property
     def chain(self) -> Chain:
@@ -82,6 +85,20 @@ class Setup:
         """The engine's derivation at this family's own TrainingScale."""
         return schedule(self.chain.transform, self.training)
 
+    @functools.cached_property
+    def lr0_log2(self) -> float:
+        """The base lr's multiplier, `OCTAVES_BELOW` octaves under the exact linear surrogate's optimum at the base
+        point (`linear_lag.optimum`), where the final loss reads the lr to first order (at the optimum it is flat in
+        it): the surrogate's per-step gain eta is lr j h sqrt(B), j the quintic's linear gain (`cubic_response`), h
+        the curvature, per-step noise B^-1/2."""
+        base = self.base
+        filter_ = self.chain.transform.momentum_filter(None)
+        eta = optimum(filter_, self.quad.ratio * math.sqrt(base.batch), base.steps)
+        j = cubic_response(newton_schulz_polynomial, self.quad.n, self.quad.n).j
+        h = float(self.quad.curvature(1.0).flatten()[0])
+        rendered = render(self.chain, self.quad, base, base, self.training).group["lr"]
+        return eta - OCTAVES_BELOW - math.log2(j * h * math.sqrt(base.batch) * rendered)
+
     def filtered_ratio(self) -> float:
         """The largest filtered A/sigma the engine reads (`TrainingScale._dominant`): the stated ratio along A over the
         step noise B^-1/2 at each corner of the family's (B, D) box, times the executed filter's
@@ -104,14 +121,12 @@ def _filtered_at(setup: Setup, target: float) -> Setup:
 SETUPS = {
     # 8 x 8, isotropic curvature ~ D^-1/2, Gaussian noise; the base at the box's largest B and smallest D, so every
     # corner runs >= 64 steps, inside the rule's response conditions (`response_correction`); D at fixed B, then B at
-    # fixed D, D/B x16; filtered A/sigma 0.2 at the box's largest corner; base lr 2^-5, two octaves below the earlier
-    # family's 2^-3, where the mutants break (|z| >= 7.5 on seed set 0, rule 1.4)
+    # fixed D, D/B x16; filtered A/sigma 0.2 at the box's largest corner
     0.5: _filtered_at(Setup(0.5, Quadratic(), Condition(16, 64), ((1, 4), (1, 16), (Fraction(1, 4), 1),
-                                                                  (Fraction(1, 16), 1)), -5), 0.2),
+                                                                  (Fraction(1, 16), 1))), 0.2),
     # mean-to-noise per sample 0.025: noise-dominated after the filter at every point (`filtered_ratio`); D at fixed
-    # B, then B at fixed D, D/B x4; base lr 2^-9, two octaves below the break-it grid's held-out optimum at K0 = 2048
-    # (2^-6.8), where the mutants break (|z| >= 5.8 on seed set 0, rule 2.0)
-    0.95: Setup(0.95, Quadratic(ratio=0.025), Condition(4, 2048), ((1, 4), (Fraction(1, 4), 1)), -9),
+    # B, then B at fixed D, D/B x4
+    0.95: Setup(0.95, Quadratic(ratio=0.025), Condition(4, 2048), ((1, 4), (Fraction(1, 4), 1))),
 }
 
 
