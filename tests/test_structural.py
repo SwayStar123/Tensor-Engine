@@ -251,3 +251,57 @@ def test_a_tie_survives_an_expanded_index_flattened():
         index = xs[0].argmax(1, keepdim=True).expand(3, 2).reshape(6)
         return xs[1].reshape(-1)[:6] * index
     _zeros_hold(run, [((3, 4), None), ((3, 4), None)], torch.ones(6, dtype=torch.bool))
+
+
+def _fixed_holds(fn, specs, points=6):
+    """Every output entry the table calls fixed (one forward under the interpreter) keeps its value when the varying
+    entries of the operands are redrawn."""
+    ip = structural._Interpreter()
+    leaves = []
+    for k, (shape, fixed) in enumerate(specs):
+        value, varies = structural.generic(shape, fixed, k)
+        ip.set(value, varies)
+        ip.name(value)
+        leaves.append(value)
+    with ip:
+        out = fn(*leaves)
+        fixed = ~ip.mask(out)
+    for seed in range(1, points + 1):
+        moved = fn(*[structural.generic(shape, f, 100 * seed + k)[0] for k, (shape, f) in enumerate(specs)])
+        assert torch.equal(moved[fixed], out[fixed].detach())
+    return fixed
+
+
+def _mostly_zero(shape, keep):
+    fixed = torch.zeros(shape, dtype=torch.float64)
+    fixed.view(-1)[keep] = float("nan")
+    return fixed
+
+
+A, B = ((3, 4), _mostly_zero((3, 4), [0, 5])), ((4, 2), _mostly_zero((4, 2), [1, 2, 7]))   # row 2, columns 2, 3 fixed
+TABLE = {   # one op per table entry kind, on operands with fixed zeros: every entry the rule calls fixed must hold
+    "view": (lambda a: a.view(4, 3), [A]), "permute": (lambda a: a.t(), [A]), "cat": (lambda a: torch.cat([a, a]), [A]),
+    "gather": (lambda a: a.gather(1, torch.tensor([[0], [2], [3]])), [A]), "sum": (lambda a: a.sum(1), [A]),
+    "cumsum": (lambda a: a.cumsum(1), [A]), "pad": (lambda a: F.pad(a, (1, 1)), [A]), "flip": (lambda a: a.flip(0), [A]),
+    "scatter_add": (lambda a: torch.zeros(3, 5, dtype=torch.float64).scatter_add(1, torch.tensor([[0, 1, 1, 4]] * 3),
+                                                                                 a), [A]),
+    "index_add": (lambda a: torch.zeros(4, 4, dtype=torch.float64).index_add(0, torch.tensor([3, 3, 0]), a,
+                                                                             alpha=-2), [A]),
+    "avg_pool": (lambda a: F.avg_pool1d(a[None], 2), [A]),
+    "mm": (lambda a, b: a @ b, [A, B]), "mul": (lambda a: a * a.flip(1), [A]),
+    "conv": (lambda a: F.conv1d(a[None], torch.ones(2, 3, 2, dtype=torch.float64)), [A]),
+    "div": (lambda a: a / a.exp(), [A]), "where": (lambda a: torch.where(a.abs() > 9, a, 0.0), [A]),
+    "masked_fill": (lambda a: a.masked_fill(torch.arange(4) < 2, 0.0), [A]),
+    "relu": (lambda a: F.relu(a), [A]), "exp": (lambda a: a.exp(), [A]),
+    "softmax": (lambda a: torch.softmax(a.masked_fill(torch.arange(4) > 0, float("-inf")), 1), [A]),
+    "cumprod": (lambda a: a.cumprod(1), [A]), "amax": (lambda a: a.amax(1), [A]),
+    "topk": (lambda a: a.topk(2, 1).values, [A]), "max_pool": (lambda a: F.max_pool1d(a[None], 2), [A]),
+    "zeros_like": (lambda a: torch.zeros_like(a) * a.sum(), [A]),
+}
+
+
+@pytest.mark.parametrize("name", TABLE)
+def test_every_entry_the_table_calls_fixed_keeps_its_value(name):
+    fn, specs = TABLE[name]
+    fixed = _fixed_holds(fn, specs)
+    assert fixed.any(), "the op fixes no entry: it tests nothing"

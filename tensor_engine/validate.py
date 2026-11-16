@@ -2162,8 +2162,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
                     + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
         proof = _proof(live, name)
         if proof is not None and proof[0] > missing and name not in lookups:
-            raise AssertionError(f"{name}: liveness proves dead coordinates the seeds witnessed nonzero ({proof[2]}): "
-                                 "an unsound table rule")
+            raise AssertionError(f"{name}: the seeds witness nonzero coordinates liveness proves dead ({proof[2]})")
         if proof is not None:       # a proof refutes whatever the seeds showed
             margins[name] = (1 - proof[0] / proof[1],)
             failures[name] = proof[2] if seen is None else f"{seen}; {proof[2]}"

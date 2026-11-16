@@ -26,8 +26,13 @@ SEEDS = 16          # generic points tried for a witness: a piecewise map (a ReL
 aten = torch.ops.aten
 MARKS = ("lost", "cut")     # `_Interpreter`'s marks of fixed entries
 
-# fresh memory of any value: it varies, as a seeded draw does
-UNINITIALISED = {aten.empty, aten.empty_like, aten.empty_strided, aten.new_empty, aten.new_empty_strided}
+# writes an ATen schema does not declare (its alias annotations name every other one)
+UNDECLARED_WRITES = {aten.native_batch_norm: ("running_mean", "running_var"),
+                     aten.cudnn_batch_norm: ("running_mean", "running_var"),
+                     aten.miopen_batch_norm: ("running_mean", "running_var")}
+# fresh memory of any value (a growing resize, another storage set): it varies, as a seeded draw does
+UNINITIALISED = {aten.empty, aten.empty_like, aten.empty_strided, aten.empty_permuted, aten.new_empty,
+                 aten.new_empty_strided, aten.resize_, aten.set_}
 # Python-level reads of a tensor's values: a branch on one follows a single point, not the function (values leaving
 # through any other channel, e.g. raw memory, are outside the interpreter: an executable definition reads them by
 # torch calls only)
@@ -37,8 +42,21 @@ ESCAPES = {torch.Tensor.tolist, torch.Tensor.numpy, torch.Tensor.item, torch.Ten
            torch.Tensor.__format__, torch.Tensor.__reduce_ex__, torch.Tensor.__deepcopy__, torch.Tensor.__dlpack__}
 
 
-class ValueDependent(Exception):
+class Refused(Exception):
+    """The definition is not one the interpreter reads: a reader then takes every entry as live."""
+
+
+class ValueDependent(Refused):
     """The definition reads a varying value in Python, or makes a shape of one: no single run is the function."""
+
+
+def _storage(t: torch.Tensor):
+    """``t``'s storage; refused for a tensor without one of its own (sparse, nested, a functorch wrapper): no byte to
+    mark."""
+    try:
+        return t.untyped_storage()
+    except (NotImplementedError, RuntimeError) as error:
+        raise Refused(f"a tensor without a storage: {error}") from None
 
 
 @dataclass(frozen=True)
@@ -57,7 +75,7 @@ class Verdict:
 def _bytes(t: torch.Tensor) -> torch.Tensor:
     """The storage byte offsets of each entry of ``t`` (shape (*t.shape, element size))."""
     size = t.element_size()
-    start = torch.arange(t.untyped_storage().nbytes() // size).as_strided(t.shape, t.stride(), t.storage_offset())
+    start = torch.arange(_storage(t).nbytes() // size).as_strided(t.shape, t.stride(), t.storage_offset())
     return start.unsqueeze(-1) * size + torch.arange(size)
 
 
@@ -100,7 +118,7 @@ class _Interpreter(TorchDispatchMode):
         self.coarsest = torch.finfo(torch.float64).eps   # the coarsest rounding of a varying computed value
 
     def _read(self, table: dict, t: torch.Tensor) -> torch.Tensor:
-        found = table.get(t.untyped_storage().data_ptr())
+        found = table.get(_storage(t).data_ptr())
         if found is None or not t.numel():
             return torch.zeros(t.shape, dtype=torch.bool)
         return found[_bytes(t)].any(-1)
@@ -115,14 +133,14 @@ class _Interpreter(TorchDispatchMode):
     def set(self, t: torch.Tensor, varies: torch.Tensor, **marks: torch.Tensor) -> None:
         if not t.numel():
             return
-        storage, at = t.untyped_storage(), _bytes(t)
+        storage, at = _storage(t), _bytes(t)
         for table, value in ((self.storages, varies), *((self.marks[m], marks.get(m)) for m in MARKS)):
             unmarked = value is None or not value.any()
             if table is not self.storages and unmarked and storage.data_ptr() not in table:
                 continue                # a mark table holds only storages some mark reached
             found = table.setdefault(storage.data_ptr(), torch.zeros(storage.nbytes(), dtype=torch.bool))
             found[at] = False if value is None else value.expand(t.shape).unsqueeze(-1)
-        self.held += [t, t.untyped_storage()]      # a storage outlives a later set_ of its tensor
+        self.held += [t, _storage(t)]      # a storage outlives a later set_ of its tensor
 
     def number(self, t) -> int | None:
         found = self.numbers.get(id(t)) if isinstance(t, torch.Tensor) else None
@@ -130,8 +148,8 @@ class _Interpreter(TorchDispatchMode):
 
     def name(self, t: torch.Tensor, number: int | None = None) -> None:
         """Give ``t`` the value number ``number`` (None: a fresh one)."""
-        self.numbers[id(t)] = (next(self.fresh) if number is None else number, t.untyped_storage().data_ptr())
-        self.held += [t, t.untyped_storage()]      # a storage outlives a later set_ of its tensor
+        self.numbers[id(t)] = (next(self.fresh) if number is None else number, _storage(t).data_ptr())
+        self.held += [t, _storage(t)]      # a storage outlives a later set_ of its tensor
 
     def opaque(self, t: torch.Tensor) -> None:
         """``t`` varies everywhere and has its own value number."""
@@ -144,19 +162,24 @@ class _Interpreter(TorchDispatchMode):
         varying = any(self.mask(t).any() for t in operands)
         if varying and (func is aten._local_scalar_dense.default or _shaped(self, func, operands)):
             raise ValueDependent(f"{func} reads a varying value")
-        before, unrecorded = list(args), []
-        for i, arg in enumerate(func._schema.arguments):    # writes: in place, or to an ``out=`` keyword
-            a = args[i] if i < len(args) else kwargs.get(arg.name)
-            if isinstance(a, torch.Tensor) and arg.alias_info is not None and arg.alias_info.is_write:
-                if i == 0:                      # an in-place op: its rule reads the operand it overwrites
+        before, unrecorded, written = list(args), [], []
+        for i, arg in enumerate(func._schema.arguments):    # declared writes: in place, or to an ``out=`` keyword
+            value = args[i] if i < len(args) else kwargs.get(arg.name)
+            for a in [t for t in tree_flatten(value)[0] if isinstance(t, torch.Tensor)]:
+                if arg.alias_info is None or not arg.alias_info.is_write:
+                    continue
+                written.append(a)
+                if i == 0 and value is a:      # an in-place op: its rule reads the operand it overwrites
                     before[0] = a.clone()
                     self.set(before[0], self.mask(a), **{m: self.marked(m, a) for m in MARKS})
-                ptr = a.untyped_storage().data_ptr()    # every view of the written storage loses its value number
+                ptr = _storage(a).data_ptr()    # every view of the written storage loses its value number
                 if ptr in self.tracked and (not torch.is_grad_enabled() or not a.requires_grad):
                     unrecorded.append(a)        # autograd's graph keeps the values this write replaces
                 self.numbers = {key: n for key, n in self.numbers.items() if n[1] != ptr}
                 self.ties = {key: t for key, t in self.ties.items() if ptr not in (t.storage, t.origin)}
         out = func(*args, **kwargs)
+        written += [a for name in UNDECLARED_WRITES.get(func.overloadpacket, ())
+                    if isinstance(a := _arg(func, args, kwargs, name), torch.Tensor)]
         if varying and any(not isinstance(o, torch.Tensor) for o in tree_flatten(out)[0] if o is not None):
             raise ValueDependent(f"{func} returns a Python value of a varying tensor")
         seeded = torch.Tag.nondeterministic_seeded in func.tags or func.overloadpacket in UNINITIALISED
@@ -192,6 +215,10 @@ class _Interpreter(TorchDispatchMode):
                 tie = _tie(self, func, before, kwargs, o) if o is out else _base(self, o)
                 if tie is not None:
                     self.ties[id(o)] = tie
+        outs = [o for o in tree_flatten(out)[0] if isinstance(o, torch.Tensor)]
+        for a in written:               # a write the op does not return (running statistics, a foreach list): any value
+            if not any(a is o for o in outs):
+                self.opaque(a)
         for a in unrecorded:            # a write autograd does not record: the forward's values leave its graph
             self.opaque(a)
         return out
@@ -254,7 +281,7 @@ class _Guard(TorchFunctionMode):
             if tracked and o.grad_fn is None and not any(o is a for a in operands):
                 self.ip.name(o)         # autograd has no path back to the operands (a view under no_grad included)
             if o.requires_grad:
-                self.ip.tracked.add(o.untyped_storage().data_ptr())
+                self.ip.tracked.add(_storage(o).data_ptr())
             if self.cut and o.requires_grad and o.grad_fn is not None:
                 keep = self.ip.mask(o)
                 if not keep.all():
@@ -471,7 +498,7 @@ def _tie(ip: _Interpreter, func, args, kwargs, out: torch.Tensor) -> _Tie | None
     a quotient its numerator's, a sum one constant along the summed dims. A varying index is its own base (`_base`)."""
     packet = func.overloadpacket
     ties = [ip.ties.get(id(a)) if isinstance(a, torch.Tensor) else None for a in args]
-    first, ptr = ties[0] if ties else None, out.untyped_storage().data_ptr()
+    first, ptr = ties[0] if ties else None, _storage(out).data_ptr()
     if first is not None and packet in REARRANGED:
         # a view indexes row-major whatever the strides: the contiguous ``at`` takes it as the operand did
         return replace(first, at=func(first.at.contiguous(), *args[1:], **kwargs), storage=ptr)
@@ -506,7 +533,7 @@ def _base(ip: _Interpreter, out) -> _Tie | None:
     index = isinstance(out, torch.Tensor) and not out.is_floating_point() and out.dtype != torch.bool
     if not index or not ip.mask(out).any():
         return None
-    ptr = out.untyped_storage().data_ptr()
+    ptr = _storage(out).data_ptr()
     return _Tie(next(ip.bases), torch.arange(out.numel()).view(out.shape), None, out.numel(), ptr, ptr)
 
 
@@ -656,7 +683,7 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
         leaves.append(value.requires_grad_())
         ip.set(leaves[-1], varies)
         ip.name(leaves[-1], numbers[k] if k < len(numbers) else None)
-        ip.tracked.add(leaves[-1].untyped_storage().data_ptr())
+        ip.tracked.add(_storage(leaves[-1]).data_ptr())
     n_inputs = len(numbers)
     guard = _Guard(ip, cut)
     with guard, ip:

@@ -128,8 +128,9 @@ points: a witness that it is not identically zero) or *open*. Liveness reads *ca
 
 ## Soundness
 
-- A *zero* is a proof given the table. Each class names the algebraic property it uses; a test perturbs the varying
-  entries of random operands and requires every entry a rule calls fixed to keep its value, per listed op.
+- A *zero* is a proof given the table. Each class names the algebraic property it uses; a test redraws the varying
+  entries of operands holding fixed zeros and requires every entry a rule calls fixed to keep its value, one op per
+  table entry (`tests/test_structural.py`, `TABLE`).
 - A *nonzero* shows the function is not identically zero on the region. Approximations: the margin (calibrated: a
   cancellation's float64 residue stays below 10⁻¹⁵ of the largest magnitude at probe sizes, `tests/test_structural.py`)
   and the finite seeds (they only leave entries open).

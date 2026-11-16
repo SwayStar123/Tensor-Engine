@@ -19,6 +19,7 @@ verdict of one op's definition (`structural`: x / x) is read live, conservativel
 of the whole loss, so its entries are dead up to rounding, which `lint` reports as a cancellation (`Cut.cancels`)."""
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, replace
 from typing import Mapping
 
@@ -33,6 +34,7 @@ from .primitives import of
 from .primitives.base import ALL, ANY
 from .primitives.dependence import Step, varying
 from .torch_model import GraphModel, Shape
+from .torch_ops import selection_chooser
 
 LOSS_READS_ALL = Stated(
     "loss reads every output entry",
@@ -126,12 +128,12 @@ def _covers(op) -> list[dict[str, frozenset | None]]:
 def _demand(step: Step, out: torch.Tensor) -> tuple[list, torch.Tensor | None]:
     """Which entries of each input and of the parameter some demanded entry of the output (``out``) depends on: those
     whose gradient the executed definition does not prove zero (`structural.gradients`; an open entry is demanded).
-    A definition reading a varying value in Python demands every entry."""
+    A definition the interpreter refuses (`structural.Refused`: a varying value read in Python) demands every entry."""
     try:
         ins, w = structural.gradients(step.run, list(zip(step.shapes, step.constants)),
                                       None if step.w_shape is None else (step.w_shape, None), out, step.same)
         ins, w = [~v.zero for v in ins], None if w is None else ~w.zero
-    except structural.ValueDependent:
+    except structural.Refused:
         ins = [torch.ones(shape, dtype=torch.bool) for shape in step.shapes]
         w = None if step.w_shape is None else torch.ones(step.w_shape, dtype=torch.bool)
     return ins, w
@@ -163,6 +165,16 @@ def _viewed(op, w):
     return w if view is None or view.value_changing else view.apply(w)
 
 
+def _isolated(fn):
+    """An analysis: it draws from its own random state and holds none of the caller's top-k selections."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with torch.random.fork_rng(), selection_chooser(None):
+            return fn(*args, **kwargs)
+    return run
+
+
+@_isolated
 def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None = None) -> Liveness:
     """Run ``model`` (a `GraphModel`) forward once on ``tokens`` / ``inputs`` and sweep its demand backward from
     ``roots`` (tensor name -> its demanded entries at every instance, e.g. a loss inside a repeated block at each
@@ -310,6 +322,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     return Liveness(tensors, visible, dims, reasons, invariant, relies)
 
 
+@_isolated
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
              seq: int | None = None):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every
