@@ -77,8 +77,8 @@ def test_the_label_integrated_contractions_are_the_exact_a_and_b(name):
 
 @pytest.mark.parametrize("name", ["mlp", "normed"])
 def test_a_transposed_kernel_or_a_dropped_cross_term_misses(name):
-    """Negative controls on every group: k^T (held-out and step rows swapped: the held-out batch repeats one sequence,
-    the step batch does not) and B without its i != j term both miss E[b]."""
+    """Negative controls on every group: k^T (held-out and step rows swapped: the held-out batch is every sequence at
+    its probability, the step batch a multiset at 1/B each) and B without its i != j term both miss E[b]."""
     gains, rows, pi = _case(name)
     for h, found in gains.items():
         assert not _hits(found, rows[h], pi, transpose=True)[1], h

@@ -1855,7 +1855,8 @@ checks each against the shipped path:
   eps above the gradient); Adam's ψ(G) gains are not batch means of one-draw tangents.
 - [x] `gram_gjg_moment`: for G = (1/m) Σ v vᵀ, v ~ N(0, I_K) (Isserlis proved, `StepConstants.isserlis_four`):
   E G J G = (1 + 1/m) J + tr(J) I / m, and E r'ᵀ G H0 G r = (1 + K/m) r'ᵀ H0 r for r ⊥ 1 (exact at the uniform logits
-  only): `KAPPA_PARTICLE_BIAS`'s O(1/V) is in K/V.
+  only): the K-linear part of `KAPPA_PARTICLE_BIAS`'s 1/V coefficient (the series is in 1/V, coefficients affine in
+  K; no K/V cutoff).
 - [x] `softmax_hessian_lipschitz`: ‖H‖ ≤ ½, softmax ½-Lipschitz (mean value theorem), ‖H(f) − H(g)‖ ≤ 3‖p − q‖ ≤
   (3/2)‖f − g‖, ‖H0‖ = 1/K for K ≥ 2: the error of b's H0 forms.
 - [x] `psd_null_iff`, `balanced_signature_gradient_zero`: rᵀV = 0 a.s. iff E V Vᵀ r = 0; a signature-balanced batch's
