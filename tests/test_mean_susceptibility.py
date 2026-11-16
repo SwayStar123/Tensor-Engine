@@ -5,9 +5,11 @@ step at its stationary filtered state with P93's one-SVD operator (equal to auto
 confirms by proof above the singular-value map's universal damping, refutes laws whose J is indefinite only along a
 few directions at every size (Muon and the Adam edge), rank-2 laws (sampled and ray-read) and the quaternion subspace,
 reports rank and damping flags without gating on them and a search that does not cover the space as partial, does not
-refute the isotropic law, and its estimator (`susceptibility`) fires on the findings' 2x2 counterexample law and on
-P91's independent-entry and separable counterexamples (slow) and matches the exact isotropic j within its standard
-error."""
+refute the isotropic law, and its estimator (`susceptibility`) fires on the corrected 2x2 counterexample (the
+traceless symmetric plane) and on P91's independent-entry and separable counterexamples (slow) and matches the exact
+isotropic j within its standard error. Its per-entry check (`per_entry`) certifies the isotropic 64 x 64 law, refutes
+the 64 x 64 cross law (slow; a cheaper run reads it negative undecided), reads the separable profile at 64 x 64
+positive, decides a declared law and reports one on estimated factors."""
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -25,8 +27,9 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (RITZ_TOL, Law, ShippedModel, UserModule, _fitted, _operator, _paired, _ritz,
-                                    _searched, _space, _symmetric, executed_step, mean_susceptibility, susceptibility)
+from tensor_engine.validate import (RITZ_TOL, Kronecker, Law, ShippedModel, UserModule, _fitted, _operator, _paired,
+                                    _ritz, _searched, _space, _symmetric, executed_step, mean_susceptibility,
+                                    per_entry, susceptibility)
 from tests.derivation_grid import GRAPHS, MLP_BASE, OPTIMIZERS
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -280,13 +283,12 @@ def test_a_rank_two_law_is_refuted(delta, ray):
     """A random rank-2 law + delta^2 I on the 4x4 W_h1 (P82, refereed, N1: J on the plane's normal space tends to
     E[1/chi_2] times the circle's ray average, negative): its fit finds the two spikes, read by sampling at a floor
     rms 1e-3 of theirs and by the ray estimator at 1e-5 (below `RAY_FLOOR`), the numerical least value negative on
-    both halves of every seed either way. Ray-read, every decided seed refutes; sampled, the fresh draws' pathwise
+    every seed either way (its halves, heavy-tailed, may straddle zero). Ray-read, every decided seed refutes; sampled, the fresh draws' pathwise
     quotients are heavy-tailed (infinite variance in the rank-2 limit, P93 (16)), so a seed may read positive or
     undecided, and one refutes."""
     found = mean_susceptibility(_drawn(4, _rank_two(4, 1), delta))
     assert "W_h1" in found.refuted and (not ray or all(margin <= -1 for margin in found.margins["W_h1"]))
-    assert all(s.law.startswith("ray rank 2" if ray else "2 spikes") and max(s.halves) < 0
-               for s in found.spectra["W_h1"])
+    assert all(s.law.startswith("ray rank 2" if ray else "2 spikes") and s.least < 0 for s in found.spectra["W_h1"])
 
 
 def _quaternion() -> torch.Tensor:
@@ -385,19 +387,32 @@ def test_isotropic_law_is_not_refuted_and_a_zero_force_is_dropped():
     assert all(math.isfinite(m) for margins in found.margins.values() for m in margins)
 
 
-def test_estimator_fires_on_the_counterexample_law():
-    """Sigma = vec(I) vec(I)^T / 2 + delta I on 2x2 at small delta and eps: the traceless symmetric direction's q is
-    significantly negative (findings 2026-10-31); the isotropic law at the same relative eps reads it positive."""
-    probe = {"traceless symmetric": torch.tensor([[1.0, 0.0], [0.0, -1.0]], dtype=torch.float64)}
-    identity = torch.eye(2, dtype=torch.float64).reshape(4, 1) / math.sqrt(2)
-    laws = {"counterexample": torch.cat([identity, 1e-3 * torch.eye(4, dtype=torch.float64)], 1),   # delta = 1e-6
-            "isotropic": torch.eye(4, dtype=torch.float64)}
-    (counterexample,), (isotropic,) = (
-        susceptibility(_muon_step(factor, (2, 2))[0], Law(factor), probe, draws=20000,
-                       generator=torch.Generator().manual_seed(0))
-        for factor in laws.values())
-    assert counterexample.z < -3
-    assert isotropic.z > 3
+def _two_by_two(plane: torch.Tensor) -> Law:
+    """Sigma = P / 2 + delta P_perp on 2x2 at condition number 1000 (delta = 1 / 1998), P the projector onto the span of
+    ``plane``'s orthonormal columns (vec, row-major)."""
+    return Law(plane / math.sqrt(2), 1 / 1998)
+
+
+def test_estimator_fires_on_the_two_by_two_counterexample():
+    """P82 Thm 9's law, corrected (round-2 Muon referee): half the projector onto the traceless symmetric matrices plus
+    delta on the rest, condition number 1000, has sym J negative off the plane (-0.145 rms): the antisymmetric
+    direction reads significantly negative. The row-one plane at the same spectrum reads every direction positive, and
+    the misstated law vec(I) vec(I)^T / 2 + delta I none significantly negative (+1.08 at its least)."""
+    probes = {"identity": torch.eye(2), "antisymmetric": torch.tensor([[0.0, 1.0], [-1.0, 0.0]]),
+              "diagonal": torch.diag(torch.tensor([1.0, -1.0])), "off-diagonal": torch.tensor([[0.0, 1.0], [1.0, 0.0]])}
+    probes = {k: h.double() for k, h in probes.items()}
+    planes = {"traceless symmetric": torch.stack([probes["diagonal"], probes["off-diagonal"]]),
+              "row one": torch.stack([torch.tensor([[1.0, 0.0], [0.0, 0.0]]), torch.tensor([[0.0, 1.0], [0.0, 0.0]])]),
+              "identity": torch.eye(2)[None]}
+    found = {}
+    for name, plane in planes.items():
+        law = _two_by_two(plane.double().flatten(1).T / plane.double().flatten(1).norm(dim=1))
+        step = _muon_step(torch.ones(1, 1, dtype=torch.float64) * law.rms, (2, 2))[0]
+        found[name] = {s.probe: s for s in susceptibility(step, law, probes, draws=200000,
+                                                          generator=torch.Generator().manual_seed(0))}
+    assert found["traceless symmetric"]["antisymmetric"].z < -3
+    assert all(s.z > 3 for s in found["row one"].values())
+    assert all(s.z > -3 for s in found["identity"].values())
 
 
 def test_estimator_is_calibrated_against_the_isotropic_null():
@@ -461,3 +476,63 @@ def test_the_separable_counterexample_reads_negative():
     a = torch.cat([torch.tensor([kappa]), torch.full((d,), 1 / d)]).double()
     c = torch.cat([torch.tensor([1.0]), torch.full((d,), 1 / (kappa * d))]).double()
     assert _corner(torch.outer(a, c).sqrt(), 400).z < -3
+
+
+def _per_entry(sd: torch.Tensor, draws: int):
+    """`per_entry` of the executed Muon step under the independent-entry law ``sd``."""
+    law = Kronecker(sd)
+    step, group = _muon_step(torch.ones(1, 1, dtype=sd.dtype) * law.rms, sd.shape)
+    bound = group["transform"].singular_value_rules().operator_bound
+    return per_entry(step, bound, law, draws=draws, generator=torch.Generator().manual_seed(0))
+
+
+def _cross(n: int, u: float = 0.2, v: float = 0.27, corner: float = 1e-4) -> torch.Tensor:
+    """The referee's independent-entry cross law (`cross_law.py`): row-0 arm of total variance u, column-0 arm v,
+    corner variance ``corner``, the bulk the rest; its corner j_00 rms is -1.20 at 64 x 64."""
+    variance = torch.full((n, n), (1 - u - v) / (n - 1) ** 2, dtype=torch.float64)
+    variance[0, 1:], variance[1:, 0], variance[0, 0] = u / (n - 1), v / (n - 1), corner
+    return variance.sqrt()
+
+
+def test_the_per_entry_check_certifies_the_isotropic_law():
+    """Isotropic 64 x 64: every j_ij certified positive at 10^4 draws (least about +5.4 rms), not at 10^3."""
+    certified, short = _per_entry(torch.ones(64, 64, dtype=torch.float64), 10000), _per_entry(
+        torch.ones(64, 64, dtype=torch.float64), 1000)
+    assert certified.margin >= 1 and 4.5 < certified.least < 6.5 and not certified.estimated
+    assert -1 < short.margin < 1
+
+
+def test_the_per_entry_check_reads_the_cross_law_negative():
+    """The 64 x 64 cross law at 4000 draws: its least entry is the corner, negative (about -1.2 rms), undecided."""
+    found = _per_entry(_cross(64), 4000)
+    assert found.entry == (0, 0) and found.least < -0.8 and -1 < found.margin < 1
+
+
+def test_the_per_entry_check_refutes_the_cross_law():
+    """The 64 x 64 cross law at 10^5 draws: refuted (the corner's upper bound below zero; about 90 s on one CPU)."""
+    found = _per_entry(_cross(64), 100000)
+    assert found.entry == (0, 0) and found.margin <= -1
+
+
+def test_the_separable_profile_reads_positive_at_64():
+    """P91's separable profile (kappa = 0.0376: rows (kappa, 1/d, ...), columns (1, 1/(kappa d), ...)) at 64 x 64,
+    negative at 1001 x 1001, reads every entry positive, the corner least (+2.55 rms, as the referee's central
+    differences), and is certified at 10^4 draws."""
+    d, kappa = 63, 0.0376
+    a = torch.cat([torch.tensor([kappa]), torch.full((d,), 1 / d)]).double()
+    c = torch.cat([torch.tensor([1.0]), torch.full((d,), 1 / (kappa * d))]).double()
+    found = _per_entry(torch.outer(a, c).sqrt(), 10000)
+    assert found.entry == (0, 0) and abs(found.least - 2.55) < 0.1 and found.margin >= 1
+
+
+def test_a_declared_law_is_decided_per_entry_and_estimated_factors_only_reported():
+    """A declared independent-entry law on the 8 x 8 W_h1 is decided by the per-entry check (no Lanczos spectrum read
+    there); on the shipped MLP, factors estimated from the batches (where they do not reject K-FAC) give a per-entry
+    reading marked estimated, while the probes still decide."""
+    declared = mean_susceptibility(_drawn(8, torch.eye(64, dtype=torch.float64)), seeds=1,
+                                   kronecker={"W_h1": Kronecker(torch.ones(8, 8, dtype=torch.float64))})
+    assert declared.margins["W_h1"][0] >= 1 and "W_h1" not in declared.spectra
+    assert [entry.estimated for entry in declared.entrywise["W_h1"]] == [False]
+    estimated = mean_susceptibility(_shipped("muon"), seeds=1)
+    assert estimated.entrywise and all(e.estimated for found in estimated.entrywise.values() for e in found)
+    assert set(estimated.spectra) == set(estimated.margins) and estimated.confirmed
