@@ -79,7 +79,6 @@ MAX_FACTORS = (SUPPORT_SPLITS + 1).bit_length() - 1
 # about three (the columns, their concatenation, the mapped generators), so ~200 MB; it admits six distinct reaches
 FAMILY_BYTES = 2 ** 26
 HOTELLING_BITS = (128, 512, 2048, 8192)    # `exact_hotelling`'s interval precisions, tried in turn
-CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
 ARMS = ("sp", "mup", "engine")
 LOG2_LR = {"sp": -10, "mup": -10, "engine": -8}    # PROTOCOL 1a.1: each arm's base lr
 ARCHS = tuple(WIDTHS)
@@ -597,50 +596,54 @@ def _endpoint(x, end):
     return mp.make_mpf(x._mpi_[end])
 
 
-def outer_section(fit):
-    """Generators (amplitude 1) of a mixed ``fit``'s certified outer wedge K⁺ ⊇ K: the numerical cross-section
-    (`cross_section`) widened on each side by `polar_support`'s certified bound on how far K's slopes pass it, c = M w
-    for w = (−high, 1) and (low, −1) giving c·f / f_W = M_W0 (slope − high) (M's amplitude column is e_W / v_W).
-    Data-free (map, family, ratios), cached; an undecided support search only widens K⁺."""
-    return _outer_section(json.dumps([fit["map"], fit["mix"], fit["ratios"], SUPPORT_SPLITS]))
+def family_slopes(fit):
+    """((lo⁺, decided), (hi⁺, decided)): certified bounds a lo⁺ ≤ min g and max g ≤ a hi⁺ (exact Fractions of floats)
+    on g(f) = M[:, 1]·f / f_W over a mixed ``fit``'s atoms, M ``fit["map"]`` with amplitude column a e_W (a > 0, else
+    ValueError): `polar_support` on c = M w for w = (−high, 1) and (low, −1) (the numerical cross-section,
+    `cross_section`) bounds c·f / f_W = a w0 + w1 g, widened outward; decided: that search's. Data-free (map, family,
+    ratios), cached."""
+    return _family_slopes(json.dumps([fit["map"], fit["mix"], fit["ratios"], SUPPORT_SPLITS]))
 
 
 @cache
-def _outer_section(key):
-    """`outer_section` on its fields as JSON."""
+def _family_slopes(key):
+    """`family_slopes` on its fields as JSON."""
     mapping, mix, ratios, _ = json.loads(key)
+    amplitude = Fraction(mapping[-1][0])
+    if any(len(row) != 2 for row in mapping) or amplitude <= 0 or any(row[0] for row in mapping[:-1]):
+        raise ValueError("a mixed fit's map needs two columns, the first a e_W with a > 0")
     fit = {"map": mapping, "mix": mix, "ratios": ratios}
     low, high = cross_section(cone_generators(fit, mapping))
-    amplitude = Fraction(mapping[-1][0])
-    excess = [max(polar_support([sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in mapping],
-                                fit, 0, math.inf)[0], 0) / amplitude for w in ((-high, 1.0), (low, -1.0))]
-    ends = [-_float_above(excess[1] - Fraction(float(low))), _float_above(Fraction(float(high)) + excess[0])]
-    return np.array([[1.0, 1.0], ends])
+    above, below = (polar_support([sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in mapping],
+                                  fit, 0, math.inf) for w in ((-high, 1.0), (low, -1.0)))
+    return ((Fraction(-_float_above(max(below[0], 0) / amplitude - Fraction(float(low)))), below[1]),
+            (Fraction(_float_above(Fraction(float(high)) + max(above[0], 0) / amplitude)), above[1]))
 
 
-def polar(c, fit, budget, limit):
-    """(``c`` (Fractions per width) with its last width lowered by `polar_support`'s bound where positive: c·f ≤ 0 on
-    every atom, so c is polar to K (`claims.POLAR_SHIFT`; still in M's span: M's amplitude column is e_W / v_W);
-    whether the support search decided)."""
-    bound, decided = polar_support(c, fit, budget, limit)
-    return [*c[:-1], c[-1] - max(bound, 0)], decided
+def outer_section(fit):
+    """Generators (amplitude 1) of a mixed ``fit``'s certified outer wedge K⁺ ⊇ K: slopes [lo⁺, hi⁺]
+    (`family_slopes`); an undecided support search only widens K⁺."""
+    (low, _), (high, _) = family_slopes(fit)
+    return np.array([[1.0, 1.0], [float(low), float(high)]])
 
 
-def certified_distance(fit, samples, direction, sign, target):
-    """(an exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z, whether it is decided:
-    `polar`'s). c = `polar` of M w
-    (exact; M ``fit["map"]`` as its floats) is M w' with w'ᵀm ≤ 0 on K, so by Mahalanobis Cauchy–Schwarz d² ≥
-    mean(c·x)² / var(c·x) over the seeds' x = sign y (``samples``, Fractions) where the mean is positive; else 0
-    (`claims.CERTIFIED_DISTANCE`, `claims.TWO_CONE_LEVEL`).
-    `polar` may spend CERTIFY_SHARE of the shift h_max that would bring the bound to ``target`` (floats: a guide) and
-    gives up past h_max; 0 where the unshifted bound misses ``target``."""
+def polar_direction(fit, direction):
+    """(c − s e_W polar to K, whether decided) for c = M w (exact; M ``fit["map"]`` as its floats, w ``direction``):
+    c·f / f_W = a w0 + w1 g ≤ s = a max(w0 + w1 (hi⁺ if w1 > 0 else lo⁺), 0) on K (`family_slopes`: one data-free
+    certificate for every draw, decided where the end used is), so the shifted c is polar (`claims.POLAR_SHIFT`) and
+    in M's span."""
     w = [Fraction(float(x)) for x in direction]
     c = [sum(Fraction(m) * x for m, x in zip(row, w)) for row in fit["map"]]
-    most = _shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"], dtype=float), sign, target)
-    if most is None:
-        return Fraction(0), True
-    shifted, decided = polar(c, fit, CERTIFY_SHARE * most, most)
-    return directional(shifted, samples, sign), decided
+    end, decided = family_slopes(fit)[w[1] > 0]
+    shift = Fraction(fit["map"][-1][0]) * max(w[0] + w[1] * end, 0)
+    return [*c[:-1], c[-1] - shift], decided or not w[1]
+
+
+def certified_distance(fit, samples, direction, sign):
+    """(an exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z, whether it is decided):
+    `directional` of `polar_direction` (`claims.CERTIFIED_DISTANCE`, `claims.TWO_CONE_LEVEL`)."""
+    c, decided = polar_direction(fit, direction)
+    return directional(c, samples, sign), decided
 
 
 def directional(c, samples, sign=1):
@@ -651,29 +654,6 @@ def directional(c, samples, sign=1):
     n, total = len(xs), sum(xs)
     spread = sum(x * x for x in xs) - total * total / n
     return total * total * (n - 1) / (n * n * spread) if total > 0 and spread > 0 else Fraction(0)
-
-
-def _shift_room(c, ys, sign, target):
-    """The largest h ≥ 0 (by bisection, floats) at which x = sign (c − h e_W)·y keeps a positive mean and mean(x)² /
-    var(x) above ``target``; None where h = 0 does not."""
-    x, top = sign * ys @ c, sign * ys[:, -1]
-
-    def reaches(h):
-        shifted = x - h * top
-        return shifted.mean() > 0 and shifted.mean() ** 2 > target * shifted.var(ddof=1)
-
-    if not reaches(0.0):
-        return None
-    high, ceiling = 1.0, 1e15 * np.abs(c).max()     # past the ceiling: any shift the support needs is affordable
-    while reaches(high):
-        if high > ceiling:
-            return high
-        high *= 2
-    low = 0.0
-    for _ in range(60):
-        mid = (low + high) / 2
-        low, high = (mid, high) if reaches(mid) else (low, mid)
-    return low
 
 
 def certified_threshold(level, p, seeds):
@@ -828,7 +808,7 @@ def lack_of_fit(fit, level):
     covariance is well conditioned (else the screen is skipped): so a failure, a certificate run out included, needs
     K's T± past the threshold, level ≤ α (Theorem 9) up to the screen's rounding and a skipped screen; else each
     side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified
-    lower bound", their smaller); no certified rejection passes where each certificate decided (`polar_support`) and
+    lower bound", their smaller); no certified rejection passes where each certificate decided (`family_slopes`) and
     is undetermined where one ran out undecided."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
@@ -851,15 +831,15 @@ def lack_of_fit(fit, level):
     bounds = []
     for sign, w in zip((1, -1), ws):
         undecided = False
-        for direction in (-np.eye(len(cov))[0], *([] if w is None else [w])):     # −e₀ first: no support search
-            bound, decided = certified_distance(fit, samples, direction, sign, float(target) / n)
+        for direction in (-np.eye(len(cov))[0], *([] if w is None else [w])):     # −e₀ first: shift 0
+            bound, decided = certified_distance(fit, samples, direction, sign)
             if n * bound > target:
                 bounds.append(n * bound)
                 break
             undecided |= not decided
         else:
             if undecided:
-                reading = "undetermined: a certificate's support search ran out (`polar_support`)"
+                reading = "undetermined: a certificate's support search ran out (`family_slopes`)"
             elif ws[0] is None:
                 reading = "no certified rejection (an ill-conditioned covariance skips the float screen)"
             else:
