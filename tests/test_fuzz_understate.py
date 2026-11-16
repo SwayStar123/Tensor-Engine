@@ -238,7 +238,7 @@ def test_an_unbuilt_recipe_is_counted_once_in_the_summary():
 @pytest.fixture(scope="module")
 def hunted(tmp_path_factory):
     out = tmp_path_factory.mktemp("understate")
-    understate.hunt(SEEDS, out, generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=4)
+    understate.hunt(SEEDS, out, generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=4, isolate=True)
     return out, understate.hunt_config(("arch",), (OPTIMIZERS["adam"],), ("width",))
 
 
@@ -260,8 +260,7 @@ def test_a_hunt_writes_consistent_records_and_resumes(hunted):
 
 
 def test_every_candidate_is_confirmed_on_the_wide_window_under_its_own_key(tmp_path):
-    understate.hunt(OPS_SEEDS, tmp_path, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2,
-                    isolate=False)
+    understate.hunt(OPS_SEEDS, tmp_path, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2)
     records = understate.read_lines(tmp_path / understate.SEEDS_FILE)
     confirmations = understate.read_lines(tmp_path / understate.CONFIRMS_FILE)
     candidates = {(r["seed"], f.key) for r in records for e in r["runs"] for f in understate.candidates(e)}
@@ -322,8 +321,7 @@ def stub_measurements(monkeypatch, seen=None):
 def test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds(tmp_path, monkeypatch):
     seen = []
     stub_measurements(monkeypatch, seen)
-    understate.hunt(SEEDS, tmp_path, generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=30,
-                    isolate=False)
+    understate.hunt(SEEDS, tmp_path, generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=30)
     records = understate.read_lines(tmp_path / understate.SEEDS_FILE)
     confirmations = understate.read_lines(tmp_path / understate.CONFIRMS_FILE)
     assert [len(c["confirmations"]) for c in confirmations] == [1, 1] and understate.candidate_count(records) == 2
@@ -379,7 +377,7 @@ def test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored(tmp_path, 
     monkeypatch.setattr(understate, "screen", screen)
     monkeypatch.setattr(understate, "confirm_stats", confirm_stats)
     understate.hunt(SEEDS, tmp_path / "probe", generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=10,
-                    plant="probe", isolate=False)
+                    plant="probe")
     lines = [len(understate.read_lines(tmp_path / "probe" / f)) for f in
              (understate.SEEDS_FILE, understate.CONFIRMS_FILE, understate.REPRODUCERS_FILE)]
     assert lines == [2, 2, 1] and Probe.entries == sum(lines) and not active
@@ -393,7 +391,7 @@ def test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored(tmp_path, 
     monkeypatch.setattr(understate, "screen", screen_in_real_plant)
     monkeypatch.setattr(understate, "confirm_stats", inner_confirm)
     understate.hunt(SEEDS[:1], tmp_path / "real", generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=3,
-                    plant="copy_axis_clt", isolate=False)
+                    plant="copy_axis_clt")
     assert seen_planted and all(seen_planted) and provenance.correlated_along is original
 
 
@@ -449,7 +447,8 @@ def test_a_lost_worker_is_that_tasks_record_and_the_others_complete():
 
 
 def test_a_hunt_records_a_task_over_its_deadline_and_summarises_it(tmp_path):
-    understate.hunt(OPS_SEEDS, tmp_path, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), seconds=0.01)
+    understate.hunt(OPS_SEEDS, tmp_path, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), isolate=True,
+                    seconds=0.01)
     (record,) = understate.read_lines(tmp_path / understate.SEEDS_FILE)
     assert record["status"] == "timed_out" and record["seed"] == OPS_SEEDS[0] and record["runs"] == []
     s = understate.summary([record], [], [])
@@ -460,8 +459,9 @@ def test_a_hunt_records_a_task_over_its_deadline_and_summarises_it(tmp_path):
 def test_a_hunt_through_disposable_workers_matches_its_in_process_records(tmp_path):
     """Seed 12 (`ops`, one candidate): the isolated hunt's seed record is the in-process one."""
     inner = tmp_path / "in"
-    understate.hunt((12,), tmp_path / "iso", generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2)
-    understate.hunt((12,), inner, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2, isolate=False)
+    understate.hunt((12,), tmp_path / "iso", generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2,
+                    isolate=True)
+    understate.hunt((12,), inner, generators=("ops",), optimizers=(OPTIMIZERS["adam"],), budget=2)
     (a,), (b,) = (understate.read_lines(d / understate.SEEDS_FILE) for d in (tmp_path / "iso", inner))
     assert {**a, "seconds": 0} == {**b, "seconds": 0}
 

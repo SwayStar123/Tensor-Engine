@@ -434,12 +434,12 @@ def isolated(fn, tasks: list, head: Callable, workers: int, seconds: float = TAS
 
 def hunt(seeds, out: Path, *, generators: Sequence[str] = ("arch", "ops"),
          optimizers=tuple(OPTIMIZERS[n] for n in ("adam", "sgd")), axes: Sequence[str] = ("width",), workers: int = 1,
-         budget: int = run.SHRINK_BUDGET, plant: str | None = None, isolate: bool = True,
+         budget: int = run.SHRINK_BUDGET, plant: str | None = None, isolate: bool = False,
          seconds: float = TASK_SECONDS) -> None:
     """Screen the seeds not yet in ``out``, confirm every screened candidate, minimise one recipe per confirmed group
     (each stage resumable, one JSON line per task); with ``plant`` (a `controls.CONTROLS` name) every stage runs under
-    it. With ``isolate`` each task runs in a disposable process with a deadline of ``seconds`` (`isolated`); a lost
-    or timed-out task is recorded, not retried."""
+    it. With ``isolate`` (the CLI's default) each task runs in a disposable process with a deadline of ``seconds``
+    (`isolated`); a lost or timed-out task is recorded, not retried."""
     def run_tasks(fn, tasks, head):
         return isolated(fn, tasks, head, workers, seconds) if isolate else run._map(fn, tasks, workers)
 
