@@ -45,13 +45,14 @@ ROUND_NEAREST_STALL = Claim(
 
 STOCHASTIC_ROUNDING_VARIANCE = Claim(
     name="stochastic_rounding_variance",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("precision.rounding.sr_variance and rounding_variance (the exact variance), "
              "precision.rounding.RoundingNoise.variance and crossings (the bound)"),
     statement=("Stochastic rounding of x as `rounding.stochastic_round` computes it: a = floor(|x| / h) h and "
                "b = a + h for h the spacing at |x| (`rounding.neighbours`), then sign(x) b when U < (|x| - a) / h "
                "and sign(x) a otherwise, for an exactly uniform draw U (P(U < c) = c on [0, 1]; the executed "
-               "float64 `torch.rand` is uniform on a 2^-53 grid, so its up-probability is off by less than 2^-53). "
+               "float64 `torch.rand` is uniform on a 2^-53 grid, so its up-probability is off by less than 2^-53; "
+               "the uniform law is the definition of SR, not a modelling assumption). "
                "Every outcome is a grid point, a <= |x| < b with no grid magnitude strictly between, and SR is "
                "unbiased with variance (|x| - a)(b - |x|). For normal x (|x| >= 2^emin) and any grid point w, "
                "u|x| < b - a <= 2u|x| and the variance is at most linear u|x||x - w| and at most square u^2 |x|^2 "

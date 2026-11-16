@@ -84,7 +84,8 @@ def predicted_power(dk, theta, rho, T):
     g = Graph()
     heads, d_k, d_v = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
     q, k, v = (g.input(name, (heads, dim)) for name, dim in (("q", d_k), ("k", d_k), ("v", d_v)))
-    out = g.delta_rule(q, k, v, g.input("a", (heads,)), g.input("b", (heads,)), "o", erase=True)
+    beta = g.act(g.input("b", (heads,)), "sigmoid", "beta")
+    out = g.delta_rule(q, k, v, g.input("a", (heads,)), beta, "o", erase=True)
     ctx = SimpleNamespace(numel=lambda dims: dk, seq_len=T)
     stats = {"q": (1.0, 0.0), "k": (dk ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (theta, 1.0), "decay": (rho, 1.0)}
     rms, _ = DeltaRule().predict(out.producer, [stats[s] for s in out.producer.attrs["slots"]], ctx)

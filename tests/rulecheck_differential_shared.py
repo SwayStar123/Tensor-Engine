@@ -408,7 +408,7 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
     q = g.input("q", (heads, key), encoding="dense")
     k = q if same_qk else g.input("k", (heads, key), encoding="dense")
     v = g.input("v", (heads, value), encoding="dense")
-    beta = g.input("beta", heads, encoding="dense") if beta else None
+    beta = g.act(g.input("beta_raw", heads, encoding="dense"), "sigmoid", "beta") if beta else None
     gate = None
     if decay != "absent":
         dims = heads if decay == "scalar" else (heads, key)

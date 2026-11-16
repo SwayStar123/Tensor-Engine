@@ -79,7 +79,7 @@ def weighted_sum_vjp_scaling : Prop :=
   ∀ (N κ a γ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ γ) ^ 2) = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * a + (1 : ℝ) * κ)) ^ 2
 
-/-- One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt); eps = 0 gives y_i (w_i - m), m = sum_k y_k w_k. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
+/-- One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt), i.e. y_i (w_i - m) with m = sum_k y_k w_k. For weights y_k >= 0 summing to at most 1 (the step's sum is 1 - eps / (sum_k x_k + eps)) with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= (sum_k y_k) sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
     Used by: the sinkhorn primitive's backward and change rules (derivative ~ v / n).
     Read by (generated): primitives.sinkhorn.Sinkhorn.rule_set.delta, primitives.sinkhorn.Sinkhorn.rule_set.backward. -/
 def sinkhorn_step_derivative_identity : Prop :=
@@ -88,7 +88,7 @@ def sinkhorn_step_derivative_identity : Prop :=
       HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
         ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
     ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
-      (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k = 1 →
+      (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k ≤ 1 →
       ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
         ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2)
 
