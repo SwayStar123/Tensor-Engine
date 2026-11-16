@@ -2148,7 +2148,8 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     pooled = _zero_rate(*(torch.cat([f[k] for f in flat.values()]) for k in (0, 1))) if flat else None
     level = ERROR_RATE / max(len(flat), 1)
     margins, partial, failures = {}, {}, {}
-    live = model.live() if flat else None
+    # a proof of a coordinate the seeds witnessed would contradict them: only zeros at every seed need one
+    live = model.live() if any(((r > 0) & (z == r)).any() for r, z in flat.values()) else None
     for name, (reads, zeros) in flat.items():
         required, missing = int((reads > 0).sum()), int(((reads > 0) & (zeros == reads)).sum())
         rate = _zero_rate(reads, zeros)
@@ -2194,10 +2195,10 @@ def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, look
                for label in shared for reads, zeros in [counts[label]])
 
 
-def _proof(live: Liveness | str, name: str) -> tuple[int, int, str] | None:
+def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | None:
     """How many of parameter ``name``'s coordinates (over its copies) ``live`` proves dead, of how many, and which and
-    why; None: none."""
-    if isinstance(live, str):
+    why; None: none (or no liveness run: ``live`` None or why not)."""
+    if not isinstance(live, Liveness):
         return None
     masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == name}
     dead = {key: int(mask.sum()) for key, mask in masks.items()}
