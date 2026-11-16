@@ -188,9 +188,12 @@ class Slices:
         self.derived: dict = {}     # its pointwise maps (`_pointwise`): one weight each, bounded by the program's maps
 
     def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
-        """``x`` (``value``'s shape) reduced over each slice."""
-        flat = self.index.expand(self.value.shape).reshape(-1)
-        return x.new_zeros(self.count).scatter_reduce(0, flat, x.reshape(-1), reduce)
+        """``x`` (``value``'s shape) reduced over each slice: first over the dims ``index`` broadcasts along (no copy of
+        the index at ``value``'s size; exact: ``reduce`` is "amax" or an integer "sum")."""
+        spread = tuple(k for k, n in enumerate(self.index.shape) if n == 1 and x.shape[k] > 1)
+        if spread:
+            x = x.amax(spread, keepdim=True) if reduce == "amax" else x.sum(spread, keepdim=True)
+        return x.new_zeros(self.count).scatter_reduce(0, self.index.expand(x.shape).reshape(-1), x.reshape(-1), reduce)
 
     @functools.cached_property
     def peaks(self) -> torch.Tensor:
@@ -200,7 +203,7 @@ class Slices:
     @functools.cached_property
     def live(self) -> torch.Tensor:
         """Whether each slice has a nonzero entry."""
-        return self.per_slice((self.value != 0).long(), "sum") > 0
+        return self.per_slice((self.value != 0).to(torch.uint8), "amax") > 0
 
     @functools.cached_property
     def totals(self) -> torch.Tensor:
@@ -245,7 +248,10 @@ class SliceView(torch.Tensor):
         return view
 
     def dense(self) -> torch.Tensor:
+        """The entries as a tensor; the slices' own value when ``ids`` are all of them (x * 1 is x: no copy)."""
         index = self.slices.index
+        if len(self.ids) == self.slices.count:
+            return self.slices.value
         if len(self.ids) == 1:
             mask = index == self.ids[0]
         else:
