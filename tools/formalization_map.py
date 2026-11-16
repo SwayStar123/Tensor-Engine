@@ -646,6 +646,10 @@ ASSUMPTION_DISPOSITIONS = {
                                  "under P53's memory-sum classification hypotheses"),
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
+    "representative selection": ("conditional modelling assumption, not proved: a slice or gather's kept entries "
+                                 "can hold a vanishing or a dominant share of the input's energy"),
+    "noncancelling repeated copies": ("conditional modelling assumption, not proved: a repeated index's copies' "
+                                      "gradients can cancel in the scatter-add"),
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
                                           "through what they share"),
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "

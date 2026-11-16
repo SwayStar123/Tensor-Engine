@@ -447,6 +447,20 @@ def upstream_tails_graph() -> Graph:
     return g
 
 
+def selections_graph() -> Graph:
+    """Selections of every index-map kind `reshape.repeats_entries` decides: an integer, a range (also unpaired with
+    its axis), distinct and repeated indices, and a mask."""
+    g = Graph()
+    width, out = g.dim("width", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
+    index = {"one": (1, 0), "range": (1, slice(0, 2)), "strided": slice(None, None, 2), "distinct": (1, [0, 2]),
+             "repeated": (1, [0, 0, 2]), "mask": (1, [True, False, True, False])}
+    parts = [g.slice(h, (width,), name, position_index=selector) for name, selector in index.items()]
+    for k, part in enumerate(parts):
+        g.loss(g.linear(part, out, f"W_{k}"))
+    return g
+
+
 def _tie_blocks(g: Graph) -> Graph:
     """``g`` with every block parameter shared across depth (`Graph.tie_depth`)."""
     g.tie_depth(*{op.param.name for block in roles.blocks(g).values() for op in block.ops if op.param is not None})
@@ -504,6 +518,7 @@ GRAPHS = {
     "copy_sum_trainable": lambda: M.copy_sum(),
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,
+    "selections": selections_graph,
     "zero_init_tied": zero_init_tied_graph,
     "act_ranges": range_graph,
     "l2_norm_gain": l2_norm_gain_graph,
