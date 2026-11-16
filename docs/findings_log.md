@@ -16,6 +16,16 @@ stopping only once the bounds exclude all of ±τ bounds that cost by the level 
 simulated cell (it ends cells only well beyond τ), so the null still runs to 40 seeds. A stop on the bounds' centre
 outside ±τ loses most of the power at f = 1 (pilot). PROTOCOL "Seeds".
 
+The other O3 routes cut nothing. Common random numbers are already maximal: a seed fixes the data order across lr,
+width, arm and architecture, and the arms share their N(0,1) init draws (corr 1.000 per tensor); gates 2.1 and 1a.1
+compare no arms. Control variates with exactly known means (init role norms; the toy's window surprisal and token
+fractions), β fitted on 24 held-out seeds, raise the variance of every gate 2.1 statistic on 32 tested toy seeds
+(ratio 1.05–3.1; in-sample R² ≈ 5% above its noise value). Gate 1a.1 under #238 (CPU planning pilot at seeds 3·10⁶, not
+the registered selector): Llama 7 + 14 expected seeds (cap 74) against master's 46 + 66, bound by module_conformance;
+exact t boundaries at #238's spending change no look there. #238 removes DeepSeek's 55 920-seed pilot structurally (no
+region to resolve), but its selector stays refused while DeepSeek's SP is `Unsettled`, and its design certificate ran
+past 4 h on CPU without finishing.
+
 ## 2026-11-13 — Gate 2.1's seeds: weighted-Bonferroni looks beat a blinded pilot; shape-reading estimators fail the double well
 
 Task 131 (`experiments/demos/seed_design.py`, the demos' width design, the release's calibration laws, noise × f). At f
