@@ -1,0 +1,75 @@
+PASS  (2.1) omega d=2: quad 1.27323954474 vs 1.27323954474
+PASS  (2.1) omega d=3: quad 1.0 vs 1.0
+PASS  (2.1) omega d=4: quad 2.0 vs 2.0
+PASS  (2.1) omega d=5: quad 3.0 vs 3.0
+PASS  (2.1) omega d=8: quad 6.0 vs 6.0
+PASS  (2.1) omega d=16: quad 14.0 vs 14.0
+PASS  (2.2) concentration bound: max Pr / bound = 1.0
+PASS  (2.3) sup s^2 K: ratio 0.9999999994
+PASS  (2.3) replacement d=2: |err| 2.3417e-6 <= 0.00076934
+PASS  (2.3) replacement d=3: |err| 9.8347e-7 <= 0.00060424
+PASS  (2.3) replacement d=8: |err| 3.9562e-5 <= 0.0036254
+PASS  (3.3) indep remainder bound d=8 a=1.5 b=-0.4: max |R|/bound 0.05693
+PASS  (3.9) coinc remainder bound d=8 a=1.5 b=-0.4: max |R|/bound 0.009527
+PASS  (3.2) J_i coefficient d=8 a=1.5 b=-0.4: measured/predicted 0.9837544 (1e-4), 0.99990317 (1e-10)
+PASS  (3.8) J_c coefficient d=8 a=1.5 b=-0.4: measured/predicted 0.99278031 (1e-4), 1.0000422 (1e-10)
+PASS  indep remainder order d=8 a=1.5 b=-0.4: slope 0.7007 (h^2 -> 2/3)
+      coinc remainder slope d=8 a=1.5 b=-0.4: 0.6836
+PASS  (3.3) indep remainder bound d=8 a=-0.3 b=2.0: max |R|/bound 0.3387
+PASS  (3.9) coinc remainder bound d=8 a=-0.3 b=2.0: max |R|/bound 0.1536
+PASS  (3.2) J_i coefficient d=8 a=-0.3 b=2.0: measured/predicted 0.91349632 (1e-4), 0.99917751 (1e-10)
+PASS  (3.8) J_c coefficient d=8 a=-0.3 b=2.0: measured/predicted 1.0385303 (1e-4), 1.0004102 (1e-10)
+PASS  indep remainder order d=8 a=-0.3 b=2.0: slope 0.6698 (h^2 -> 2/3)
+      coinc remainder slope d=8 a=-0.3 b=2.0: 0.6622
+PASS  (3.3) indep remainder bound d=8 a=0.8 b=0.5: max |R|/bound 0.0
+PASS  (3.9) coinc remainder bound d=8 a=0.8 b=0.5: max |R|/bound 0.1087
+PASS  (3.3) indep remainder bound d=2 a=1.5 b=-0.4: max |R|/bound 0.04802
+PASS  (3.9) coinc remainder bound d=2 a=1.5 b=-0.4: max |R|/bound 0.01647
+PASS  (3.2) J_i coefficient d=2 a=1.5 b=-0.4: measured/predicted 0.99166466 (1e-4), 0.99990398 (1e-10)
+PASS  (3.8) J_c coefficient d=2 a=1.5 b=-0.4: measured/predicted 1.0085794 (1e-4), 1.0000494 (1e-10)
+PASS  indep remainder order d=2 a=1.5 b=-0.4: slope 0.6578 (h^2 -> 2/3)
+      coinc remainder slope d=2 a=1.5 b=-0.4: 0.7065
+PASS  (3.3) indep remainder bound d=2 a=-0.3 b=2.0: max |R|/bound 0.3792
+PASS  (3.9) coinc remainder bound d=2 a=-0.3 b=2.0: max |R|/bound 0.2076
+PASS  (3.2) J_i coefficient d=2 a=-0.3 b=2.0: measured/predicted 0.91422545 (1e-4), 0.99917761 (1e-10)
+PASS  (3.8) J_c coefficient d=2 a=-0.3 b=2.0: measured/predicted 1.0463025 (1e-4), 1.0004116 (1e-10)
+PASS  indep remainder order d=2 a=-0.3 b=2.0: slope 0.6693 (h^2 -> 2/3)
+      coinc remainder slope d=2 a=-0.3 b=2.0: 0.6741
+PASS  (3.3) indep remainder bound d=2 a=0.8 b=0.5: max |R|/bound 0.0
+PASS  (3.9) coinc remainder bound d=2 a=0.8 b=0.5: max |R|/bound 0.03471
+PASS  (3.12) t=-2.3: E sign(t+N) by direct density quad -0.821428571428571 vs -0.821428571428571
+PASS  (3.12) t=0.1: E sign(t+N) by direct density quad 0.166666666666667 vs 0.166666666666667
+PASS  (3.12) t=0.9: E sign(t+N) by direct density quad 0.642857142857143 vs 0.642857142857143
+PASS  (3.16) q=0.3333: 0.959742339615 vs 0.959742339615
+PASS  (3.17) q=0.3333: sup 1.5235 <= 3.1498
+PASS  (3.16) q=0.8333: 2.93859877075 vs 2.93859877075
+PASS  (3.17) q=0.8333: sup 9.32945 <= 12.4726
+PASS  (3.19) a=0.7: J_i 2.37282468089 vs 2.3728246809; J_c -1.69487477207 vs -1.69487477207
+PASS  (3.19) a=-2.0: J_i -3.3669988617 vs -3.36699886171; J_c 0.841749715426 vs 0.841749715428
+PASS  (3.13)-(3.15) a=0.7 b=-0.3: J_c (3.14) -2.0811468643 (3.15) -2.0811468643 E_N J_c -2.0811468643; J_i (3.13) 2.81106623626 E_N 2.81106623627
+PASS  (3.13)-(3.15) a=-2.0 b=1.1: J_c (3.14) 1.54247280125 (3.15) 1.54247280125 E_N J_c 1.54247280125; J_i (3.13) -3.59421596904 E_N -3.59421596905
+PASS  damped indep coefficient d=8 a=1.5 b=-0.4: measured/predicted at 1e-10: 0.99985667; remainder slope 0.714
+PASS  damped coinc (3.18) bound d=8 a=1.5 b=-0.4: max |R|/bound 0.001051; remainder slope 0.575; coefficient measured/predicted at 1e-10 0.99994389
+PASS  damped indep coefficient d=8 a=-0.3 b=0.0: measured/predicted at 1e-10: 0.99966954; remainder slope 0.693
+PASS  damped coinc (3.18) bound d=8 a=-0.3 b=0.0: max |R|/bound 0.01226; remainder slope 0.659; coefficient measured/predicted at 1e-10 0.99967493
+PASS  damped indep coefficient d=8 a=0.8 b=0.5: measured/predicted at 1e-10: 0.9997259; remainder slope 0.701
+PASS  damped coinc (3.18) bound d=8 a=0.8 b=0.5: max |R|/bound 0.00172; remainder slope 0.521; coefficient measured/predicted at 1e-10 0.99973896
+PASS  damped indep coefficient d=3 a=1.5 b=-0.4: measured/predicted at 1e-10: 0.99985975; remainder slope 0.671
+PASS  damped coinc (3.18) bound d=3 a=1.5 b=-0.4: max |R|/bound 0.004157; remainder slope 0.677; coefficient measured/predicted at 1e-10 0.99994306
+PASS  damped indep coefficient d=3 a=-0.3 b=0.0: measured/predicted at 1e-10: 0.99967316; remainder slope 0.672
+PASS  damped coinc (3.18) bound d=3 a=-0.3 b=0.0: max |R|/bound 0.01533; remainder slope 0.670; coefficient measured/predicted at 1e-10 0.99967326
+PASS  damped indep coefficient d=3 a=0.8 b=0.5: measured/predicted at 1e-10: 0.99973023; remainder slope 0.673
+PASS  damped coinc (3.18) bound d=3 a=0.8 b=0.5: max |R|/bound 0.009225; remainder slope 0.667; coefficient measured/predicted at 1e-10 0.99973047
+PASS  (4.2) multichannel bound d=8 a=(1.5,-0.9) b=-0.4: max |R|/bound 0.01293; R slope 0.664
+PASS  (4.2) multichannel bound d=8 a=(1.5,2.0) b=-0.4: max |R|/bound 0.01647; R slope 0.680
+PASS  (4.2) multichannel bound d=3 a=(1.5,-0.9) b=-0.4: max |R|/bound 0.007445; R slope 0.665
+PASS  (4.2) multichannel bound d=3 a=(1.5,2.0) b=-0.4: max |R|/bound 0.008147; R slope 0.666
+PASS  (4.15) coincident multichannel bound a=(1.5,-0.9) b=-0.4: max |R|/bound 0.4858
+PASS  (4.15) second channel's effect is O(sqrt eps) a=(1.5,-0.9) b=-0.4: slope of (m=2 minus m=1) 0.488
+PASS  (4.15) coincident multichannel bound a=(-0.6,1.2) b=0.3: max |R|/bound 0.5793
+PASS  (4.15) second channel's effect is O(sqrt eps) a=(-0.6,1.2) b=0.3: slope of (m=2 minus m=1) 0.491
+PASS  (6.1)-(6.2) u/v=2.17: max |R|/bound 0.03383; coefficient measured/predicted at 1e-10 0.999873
+PASS  (6.1)-(6.2) u/v=0.333: max |R|/bound 0.03291; coefficient measured/predicted at 1e-10 1.00013
+PASS  no-background sign limit a=(1.5,-0.9): limit -0.2721028 (table: 0); F_eps - limit 0.001842 (1e-4) .. 4.59e-9 (1e-10), slope 0.935
+PASS  no-background sign limit a=(-0.4,2.0): limit 0.61904075 (table: 0); F_eps - limit 0.004954 (1e-4) .. 1.399e-8 (1e-10), slope 0.926
+0 FAIL
