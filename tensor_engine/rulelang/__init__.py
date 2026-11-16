@@ -418,9 +418,11 @@ def present_(e: Expr) -> Cond:
 
 
 def pick(e: Expr, also: Cond | None = None) -> If:
-    """Of a sum's coherent (training) and independent (CLT) terms, the one the gradient scale picks; ``also``: a
-    further condition for the coherent one (a sum over copies: `copy_common`)."""
-    return If(TRAINING if also is None else And(also, TRAINING), Term(e, 0), Term(e, 1))
+    """Of a sum's coherent and independent (CLT) terms: the coherent one where the sum is coherent at init
+    (`INIT_COHERENT`: identical copies, or an upper bound) or the gradient scale is training's (``also``: a further
+    condition there, a sum over copies: `copy_common`)."""
+    trained = TRAINING if also is None else And(also, TRAINING)
+    return If(Or(INIT_COHERENT, trained), Term(e, 0), Term(e, 1))
 
 
 def broadcast_pick(e: Expr) -> If:

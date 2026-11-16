@@ -75,8 +75,9 @@ class Expand(Gather, Primitive):
         return lineage.copied(ins[0], sources, frozenset(j for j, i in enumerate(sources) if i is not None) - linked)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
-    # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
+    # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where it is
+    # read so at init (`Assumptions.init_coherent`: identical copies, or an upper bound, `provenance.CopySum.bound`) or
+    # their gradients have a common part at training scale, else a CLT sum of mean-zero copies
     rule_set = rulelang.RuleSet(
         "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
         backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")),

@@ -18,6 +18,8 @@ from enum import IntEnum
 from fractions import Fraction
 from itertools import combinations
 
+from .exponents import ONE
+
 
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
 
@@ -291,6 +293,16 @@ def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int
         return (not p.own and p.coupled != Coupling.NORMED or p.coupled == Coupling.CENTRED or copy) and spans(p)
     return sorted(name for name, pieces in lineage.items()
                   if any(map(shared, pieces)) or any(overlap(p, q) for p, q in combinations(pieces, 2)))
+
+
+def copied_along(lineage: dict, axis: int) -> frozenset:
+    """The sources a tensor reads only as copies along feature ``axis``: every piece own, one entry at all its
+    coordinates along it, or a repeat of a fixed-size frame axis (a fixed number of entries each read at a growing
+    number of coordinates along a growing ``axis``)."""
+    def copies(p):
+        f = _frame_axis(p, axis)
+        return p.own and (f is None or axis in p.repeats and p.frame.dims[f].size == ONE)
+    return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:

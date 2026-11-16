@@ -363,12 +363,14 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
-    mean applies at every gradient scale.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``bound`` marks a
+    graph-derived mean read at its largest order (an upper bound); a user-supplied one is exact and applies at every
+    gradient scale.
     """
     exponent: Mono | None
     statistic: str | None = None
     training_only: bool = False
+    bound: bool = False
 
 
 def attained_divisors(names) -> Stated:
@@ -1797,8 +1799,9 @@ class Assumptions:
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
-        coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
-        (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
+        coherently (copies), the rest as a CLT sum (copies / 2). At init copies a random weight separates are mean zero
+        (``gradient_scale`` init; identical or bounded ones are read coherent there through ``init_coherent``). None
+        (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     grown_starts: output names of the residual streams whose start changes per step by more than its init scale (a
         readout's output): their zero-init writes are bounded over depth against max(init, the start's change)
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
@@ -1812,7 +1815,8 @@ class Assumptions:
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
         maximum), the exponents gamma only through `Sinkhorn._source_constant`.
     broadcast_means: per-use overrides for broadcast parameter-gradient means. Missing uses derive exact zeros from
-        loss invariances and otherwise state a Theta(1) loss/data mean (`provenance.broadcast_parameter_means`).
+        loss invariances, a Theta(1) mean from identical copies, and otherwise state a Theta(1) loss/data mean
+        (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has trained scale Theta(1)) and "non_lazy" (no computed tensor outside a
         residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
@@ -1827,9 +1831,11 @@ class Assumptions:
         differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be nonzero
         because an operand carries the other's random source (weight reuse: a tied head reading its own embedding,
         shared query / key projections), which makes every dim coherent. Its terms sum like a law of large numbers
-        over those dims and like the CLT over the rest. None (default): derived from the graph's structure by
-        `derive` (`provenance.init_coherence`); a tuple overrides it, naming dims the op sums over (`rules.summed_dims`)
-        and, for a linear use or a delta rule (one verdict), every growing one.
+        over those dims and like the CLT over the rest. Also each backward sum over copies (an ``expand``'s) read
+        coherent at init: identical copies, or an upper bound (`provenance.CopySum`), with its copy dims. None
+        (default): derived from the graph's structure by `derive` (`provenance.coherent_at_init`); a tuple overrides
+        it, naming dims the op sums over (`rules.summed_dims`, or its copy dims) and, for a linear use or a delta rule
+        (one verdict), every growing one.
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`

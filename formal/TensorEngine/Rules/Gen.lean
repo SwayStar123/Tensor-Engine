@@ -587,7 +587,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def expand : RuleSet where
   forward := (.claim Claims.EXPAND_FORWARD (.cons "x" (.input 0) .nil) false)
   delta := (.claim Claims.EXPAND_FORWARD (.cons "x" (.change 0) .nil) true)
-  backward := .inputs [(.ite (.and (.flag .copyCommon) (.strIn (.var .gradientScale) ["training"])) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 0 none) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 1 none))]
+  backward := .inputs [(.ite (.or (.flag .initCoherent) (.and (.flag .copyCommon) (.strIn (.var .gradientScale) ["training"]))) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 0 none) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 1 none))]
   paramActivation := none
 
 /-- `feature_reduce` -/

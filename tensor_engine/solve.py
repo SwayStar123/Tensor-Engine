@@ -111,7 +111,8 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray, averages,
                          gradient_premises, backward_regimes, broadcast_parameter_means, built_ceilings, capped_share,
-                         coherent_averages, contractions, copy_common, correlated_operands, damp_propagation,
+                         coherent_at_init, coherent_averages, coherent_copies_stated, contractions, copy_common, copy_sums,
+                         correlated_operands, damp_propagation,
                          derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          score_readers, share_owners, stated_for, grows)
 from .rules import Assumptions, Channel, ParamScales
@@ -3390,7 +3391,7 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         if (not op.has_copies or mean is None or mean.statistic is None
                 or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
             continue
-        built = mean.training_only and mean.exponent is not None
+        built = mean.bound and mean.exponent is not None
         value = ("exactly zero" if mean.exponent is None else f"at most O({mean.exponent})" if built
                  else f"Theta({mean.exponent})")
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
@@ -4258,8 +4259,8 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
-    ``init_coherent`` None -> the growing contractions coherent at init and the dims they are coherent along
-    (`provenance.init_coherence`);
+    ``init_coherent`` None -> the growing contractions coherent at init and the dims they are coherent along, and the
+    sums over copies read coherent at init (`provenance.coherent_at_init`);
     ``coherent_averages`` None -> the averages over a growing count whose operands meet
     (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
@@ -4295,15 +4296,13 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
             if mean.statistic is None:
                 default = f"user-supplied broadcast mean at {name}"
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
-            mean = replace(mean, training_only=False)
+            mean = replace(mean, training_only=False, bound=False)
         inferred_means[name] = mean
     means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
         assumptions = replace(assumptions, broadcast_means=means)
     if assumptions.init_coherent is None:
-        contractions = init_coherence(graph)
-        assumptions = replace(assumptions, init_coherent=tuple(
-            (graph.tensors[c.op], tuple(d.name for d in c.coherent)) for c in contractions if c.coherent))
+        assumptions = replace(assumptions, init_coherent=coherent_at_init(graph))
     else:
         _check_coherent_tensors(graph, assumptions)
     return assumptions
@@ -4311,11 +4310,13 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer does not sum over
-    (`rules.summed_dims`; `rules.coherent_size` trusts the names) or more often than it does, or only part of the
+    (`rules.summed_dims`, or its backward over copies: `provenance.copy_sums`; `rules.coherent_size` trusts the
+    names) or more often than it does, or only part of the
     growing summed dims of a contraction whose rules read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear
     map, a delta rule's scores)."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
+    copied = {c.site: c.over for c in copy_sums(graph)}
     for output, dims in assumptions.init_coherent or ():
         if not isinstance(output, Tensor) or output.source not in outputs:
             name = getattr(output, "name", repr(output))
@@ -4324,7 +4325,7 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
         summed_dims = rules.summed_dims(op)
-        summed = Counter(d.name for d in summed_dims)
+        summed = Counter(d.name for d in summed_dims) + Counter(copied.get(output.name, ()))
         if Counter(dims) - summed:
             raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum over, or "
                                   f"more often than it does ({sorted(summed.elements())})")
@@ -6309,7 +6310,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    numeric_scales=ctx.numeric_records,
                    stated=_stated(graph, assumptions, change, ctx.required) + ctx.regimes
                    + _tied_stated(graph, assumptions)
-                   + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
+                   + _copies_stated(graph, assumptions) + _grown_starts_stated(assumptions)
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -6559,9 +6560,12 @@ def _copy_stated(site: str) -> Stated:
                   f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}")
 
 
-def _copies_stated(a: Assumptions) -> tuple:
-    """`_copy_stated` for each sum over copies the derivation reads as coherent (never silently)."""
-    return tuple(_copy_stated(site) for site in a.copy_common or ())
+def _copies_stated(graph: Graph, a: Assumptions) -> tuple:
+    """`_copy_stated` for each sum over copies the derivation reads as coherent in training, and
+    `provenance.coherent_copies_stated` for each it reads coherent at init as an upper bound (never silently)."""
+    coherent = {t.name for t, _ in a.init_coherent or ()}
+    return tuple(_copy_stated(site) for site in a.copy_common or ()) + tuple(
+        coherent_copies_stated(c) for c in copy_sums(graph) if c.bound and c.site in coherent)
 
 
 def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
