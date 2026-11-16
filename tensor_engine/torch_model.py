@@ -41,7 +41,7 @@ from .primitives import of
 from .primitives.base import Moments, weight_std
 from .provenance import correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation
+from .solve import Derivation, forward_scales
 from .torch_bridge import param_groups as bridge_param_groups
 
 
@@ -454,7 +454,6 @@ class GraphModel(torch.nn.Module):
         """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
         if self.derivation is None:
             return None
-        from .solve import forward_scales
         d = self.derivation
         scales = {}
         for name, s in d.scales.items():

@@ -1,10 +1,10 @@
-"""attend's softmax weights gate the next norm's statistic (`Stat.gated`) exactly where order-1 weight fluctuations are
-shared along a growing value axis (`attend._shared_weight_noise`): read from the logits' init scale under the model's
-rules (`GraphModel.forward_scale`), the value dims past the weights' and the key count. Checked against the executed
-attention output's row mean square over inits: under muP it concentrates with heads growing (an independent factor per
-head), with head_dim growing (1/d scores vanish) and with the keys growing along head_dim at Theta(1) scores
-(~1/keys); 1/sqrt(head_dim) scores at standard q / k init with head_dim growing at fixed keys (the negative control)
-keep a Theta(1) relative spread."""
+"""attend's softmax weights gate the next norm's statistic (`Stat.gated`) exactly where the output's per-head factor
+p^T G p keeps a Theta(1) spread over inits: order-1 weight fluctuations shared along a growing value axis (read from
+the logits' init scale under the model's rules, `GraphModel.forward_scale`), or a values' Gram G that is a fixed-size
+random draw (`Stat.random_gram`: an ALBERT-style fixed-size embedding, even with mu-P's vanishing logits). Checked
+against the executed attention output's row mean square over inits: under mu-P it concentrates with heads growing (an
+independent factor per head) and with head_dim growing (1/d scores vanish); 1/sqrt(head_dim) scores at standard q / k
+init with head_dim growing (the negative control) and the fixed-size bottleneck keep a Theta(1) relative spread."""
 from dataclasses import replace
 from fractions import Fraction
 from functools import lru_cache
@@ -14,8 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
-from tensor_engine.graph import total_size
-from tensor_engine.primitives.base import UnsupportedFirstStepError, weights_logits
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -25,20 +24,29 @@ from tests.step_constants_cases import hashed_seeds
 
 SEED_BLOCK = 17                     # `hashed_seeds` block of this file
 HALF = Mono.of(width=Fraction(-1, 2))
-BASE = {"vocab": 512, "d_model": 8, "heads": 2, "head_dim": 4, "kv": 1}
+BASE = {"vocab": 512, "d_model": 8, "heads": 2, "head_dim": 4, "kv": 1, "m": 4}
 SEQ, SEEDS, WIDTHS = 8, 200, (8.0, 64.0)
-# regime -> (the dim growing with width, a fixed score scale (None: derived), standard q / k init, keys grow with width)
-REGIMES = {"heads": ("heads", None, False, False), "head_dim": ("head_dim", None, False, False),
-           "control": ("head_dim", HALF, True, False)}
-KEYS = ("head_dim", HALF, True, True)       # keys growing with head_dim at order-1 scores: refused before the gate
+# regime -> (the dim growing with width, a fixed score scale (None: derived), standard q / k init, keys grow with width,
+# a fixed-size embedding of m entries normalised and mapped up to d_model)
+REGIMES = {"heads": ("heads", None, False, False, False), "head_dim": ("head_dim", None, False, False, False),
+           "control": ("head_dim", HALF, True, False, False),
+           "bottleneck_heads": ("heads", None, False, False, True),
+           "bottleneck_head_dim": ("head_dim", None, False, False, True)}
+# whether the executed statistic concentrates (pinned from `test_the_executed_statistic_concentrates_as_pinned`)
+CONCENTRATES = {"heads": True, "head_dim": True, "control": False, "bottleneck_heads": False,
+                "bottleneck_head_dim": False}
+KEYS = ("head_dim", HALF, True, True, False)    # keys growing with head_dim at order-1 scores: refused before the gate
 
 
-def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, copied_qk: bool = False) -> Graph:
+def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, bottleneck: bool,
+          copied_qk: bool = False) -> Graph:
     g = Graph(seq=Mono.of(width=1) if keys_grow else Mono())
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = ((g.dim("heads", width=1), g.dim("head_dim")) if grow == "heads"
                        else (g.dim("heads"), g.dim("head_dim", width=1)))
-    h = g.linear(g.input("tokens", vocab), d, "embed")
+    tokens = g.input("tokens", vocab)
+    h = (g.linear(g.norm(g.linear(tokens, g.dim("m"), "embed"), "ln_e", gain=False), d, "up") if bottleneck
+         else g.linear(tokens, d, "embed"))
     a = g.norm(h, "ln")
     v = g.linear(a, (heads, head_dim), "W_v")
     if copied_qk:       # one shared q / k head copied onto every head: the weights are shared, not independent per head
@@ -56,8 +64,8 @@ def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, copi
 
 @lru_cache(maxsize=None)
 def derived(regime: str, final_norm: bool):
-    grow, scale, standard, keys_grow = (REGIMES | {"keys": KEYS})[regime]
-    graph = block(grow, scale, final_norm, keys_grow)
+    grow, scale, standard, keys_grow, bottleneck = (REGIMES | {"keys": KEYS})[regime]
+    graph = block(grow, scale, final_norm, keys_grow, bottleneck)
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM)
     if standard:        # q, k at 1/sqrt(fan_in): the derivation's smaller init would make the scores vanish
@@ -79,16 +87,6 @@ def sequence(regime: str, width: float) -> int:
     return round(SEQ * width) if (REGIMES | {"keys": KEYS})[regime][3] else SEQ
 
 
-def predicted_verdict(regime: str) -> bool:
-    """Gated where, along some growing value axis, the derived logits' scale does not vanish."""
-    m = model(regime, 1.0)
-    attend = next(op for op in m.graph.ops if op.kind == "attend")
-    probs, values = attend.inputs
-    scale = m.forward_scale(weights_logits(probs).name)
-    axes = [a for a, p in total_size(values.dims[len(probs.dims):]).powers if p > 0]
-    return any(scale.get(a) >= 0 for a in axes)
-
-
 def executed_cv(regime: str, width: float) -> np.ndarray:
     """Per query position, the coefficient of variation over inits of the attention output's row mean square."""
     tokens = torch.arange(sequence(regime, width)).reshape(1, -1)
@@ -103,8 +101,8 @@ def executed_cv(regime: str, width: float) -> np.ndarray:
 
 
 @pytest.mark.parametrize("regime", REGIMES)
-def test_the_gate_verdict_follows_the_derived_logits_scale_and_the_key_growth(regime):
-    assert verdict(regime) is predicted_verdict(regime)
+def test_the_weights_gate_exactly_where_the_executed_statistic_does_not_concentrate(regime):
+    assert verdict(regime) is not CONCENTRATES[regime]
 
 
 @pytest.mark.parametrize("regime", REGIMES)
@@ -123,7 +121,7 @@ def test_a_growing_key_count_at_order_one_scores_is_refused_before_the_gate():
 
 
 def test_heads_sharing_one_copied_query_and_key_gate_though_heads_grow():
-    graph = block("heads", None, True, False, copied_qk=True)
+    graph = block("heads", None, True, False, False, copied_qk=True)
     d = derive_for(graph, ADAM)
     m = GraphModel(graph, d, parameterize(d, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {})).double()
     with pytest.raises(UnsupportedFirstStepError, match="Stat.gated"):
@@ -132,9 +130,8 @@ def test_heads_sharing_one_copied_query_and_key_gate_though_heads_grow():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("regime", REGIMES)
-def test_the_verdict_matches_whether_the_executed_statistic_concentrates(regime):
+def test_the_executed_statistic_concentrates_as_pinned(regime):
     # positions >= 1 (the first query sees one key: its weight is 1). Concentration shrinks the CV like 1/sqrt(8) = 0.35
-    # from width 8 to 64; a CV over 200 seeds has a relative standard error of about 1/20. Measured: heads 0.233 ->
-    # 0.080, head_dim 0.242 -> 0.084, control 0.330 -> 0.268 (0.598 at width 1: the values' own chi^2 part concentrates)
+    # from width 8 to 64; a CV over 200 seeds has a relative standard error of about 1/20 (measured: `findings_log.md`)
     small, large = (executed_cv(regime, w)[1:].mean() for w in WIDTHS)
-    assert large / small > 0.6 if verdict(regime) else large / small < 0.45, (small, large)
+    assert large / small < 0.45 if CONCENTRATES[regime] else large / small > 0.6, (small, large)

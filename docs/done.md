@@ -1,10 +1,6 @@
 # Done
-- **attend gates its weights by derived exponents (O2(b), 2026-11-15).** `Stat.gated` is set exactly where order-1
-  weight fluctuations are shared along a growing value axis: the value dims past the weights' grow along an axis the
-  logits' init scale (`GraphModel.forward_scale`, `solve.forward_scales` under the model's rules) does not vanish
-  along. Executed (200 seeds, width 8 → 64): the output's row mean-square CV falls 0.23 → 0.08 under μP with heads or
-  head_dim growing (ungated; GPTs do not refuse) and stays 0.33 → 0.27 with 1/√d scores at standard q / k init and
-  head_dim growing (gated; the next norm refuses). `tests/test_attend_gate.py`.
+- **attend gates its weights where p^T G p stays random (O2(b), 2026-11-15)**: shared score noise along a growing value
+  axis or a fixed-size random Gram (`Stat.random_gram`); `tests/test_attend_gate.py`.
 - **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
   layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
   and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with

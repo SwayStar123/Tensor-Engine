@@ -642,9 +642,13 @@ class Linear(Primitive):
         atoms = [a for a in (None if x.atom is None else replace(x.atom, mass=x.atom.mass ** fan_in), x.row_atom)
                  if a is not None]
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
+        # a nonzero draw onto fixed-size outputs: their inner products across positions sum a fixed number of random
+        # terms, whatever the input (`Stat.random_gram`; a random input's carries over)
+        drawn_gram = drawn(p) and y[0] > 0 and not total_size(op.output.dims).powers
         return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
-                        gated=True if per_use else None, atom=None, row_atom=row_atom)
+                        gated=True if per_use else None, atom=None, row_atom=row_atom,
+                        random_gram=True if drawn_gram else None)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

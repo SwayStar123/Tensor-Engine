@@ -293,16 +293,19 @@ class Attend(Primitive):
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
                 positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale), profile=g.profile))
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
-                        gated=True if _shared_weight_noise(op, sc.ctx, score_rms) else None)
+                        gated=True if xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms) else None)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
 
 def _shared_weight_noise(op, ctx, score_rms) -> bool:
-    """`Stat.gated` unless the output's per-head factor p^T G p concentrates: heads independent (a copied q / k / v
-    gates upstream), or logits vanishing along each growing value axis. A growing key count never reaches here: correlated
-    p and v over growing keys are refused earlier. No derived logit scale reads gated."""
+    """Whether the output's per-head factor p^T G p keeps weight noise shared along a growing value axis (a random
+    Gram G, `Stat.random_gram`, gates in the caller whatever p). Heads are independent (a copied q / k / v gates
+    upstream); otherwise gated unless the logits' init scale (`GraphModel.forward_scale`; none read: gated) vanishes
+    along each growing value axis. Zero logits at init (the executed ``score_rms``) are read first and stay ungated.
+    The logits' RMS stands for their noise: Theta(1) deterministic logits (ALiBi, positional) gate too, conservatively.
+    A growing key count never reaches here: correlated p and v over growing keys are refused earlier."""
     probs, values = op.inputs
     grows = [axis for axis, power in total_size(values.dims[len(probs.dims):]).powers if power > 0]
     if not grows or not np.any(np.asarray(score_rms) > 0):

@@ -166,6 +166,9 @@ class Stat:
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance in the width limit
     gated: bool = False
+    # forward tensors only: its inner products across positions are a function of a fixed-size random draw (a random
+    # fixed-size tensor varying per use, or one read through it), so they keep a Theta(1) spread over inits at any width
+    random_gram: bool = False
     atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
@@ -726,6 +729,7 @@ class StepRule:
     structured: bool = False
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
+    random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
@@ -1456,6 +1460,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                                 positions=positions, score_classes=classes, along=along,
                                 gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
+                                random_gram=(any(x.random_gram for x in xs) if rule.random_gram is None
+                                             else rule.random_gram),
                                 row=rule.row, **atoms))
         stats.append(stat)
         rules_.append(rule)

@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-15 — attend's weights are per-use factors only where order-1 scores share a growing value axis
+## 2026-11-15 — attend gates where its weights' noise or the values' Gram stays random
 
 O2(b). One weight row multiplies every value coordinate of its head, so the output's row mean square per head is
 p^T G p ms(v), a per-use factor. It concentrates when heads grow on fixed value dims (independent factors averaged) or
@@ -16,6 +16,13 @@ A growing key count (seq ∝ head_dim) at Θ(1) scores would concentrate p^T G p
 shipped first step also refuses growing correlated p, v first (self-attention's both read the tokens), so the guard
 has no key branch. Copied q / k over growing heads gate (`Expand`, tested). A model
 whose rules fail a forward requirement reads no logit scale and gates.
+
+Break-it counterexample: an ALBERT-style embedding (vocab → m = 4 → LayerNorm without gain → up to d_model) under μP
+passed the guard, yet G is the fixed-size random Gram of the embedding rows (v_i·v_j/d → u_i·u_j), which no width
+averages: CV at width ratio 1, 4, 16, 64 was 0.75, 0.57, 0.60, 0.62 (head_dim growing) and 0.75, 0.41, 0.29, 0.27
+(heads growing), while a norm on the output was accepted. Fix: a nonzero random draw onto fixed-size outputs (`linear`)
+sets `Stat.random_gram`, carried by every op reading it, and attend gates on random-Gram values whatever its logits.
+Conservative where the fixed-size draw vanishes (a μP router's logits). Embeddings of growing width stay ungated.
 
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
