@@ -269,8 +269,8 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in its bound is the removed h^2 term times 3 / (3 - 4 q),
-    q = rho^2 / (1 - rho^2)."""
+    it is admissible, and the step term in its bound is the removed h^2 term times 4 q / (3 - 4 q),
+    q = rho^2 / (1 - rho^2): the extrapolation's remainder alone."""
     seen = []
 
     def spy(term, reach):
@@ -284,8 +284,15 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     ((term, reach, bound),) = seen
     q = reach ** 2 / (1 - reach ** 2)
     assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-    assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+    assert math.isclose(bound, 4 * q * term / (3 - 4 * q)) and bound > 0
     assert found.error >= bound
+
+
+@pytest.mark.parametrize("reach", [0.66, 0.9, 1.0, 1.5])
+def test_a_reach_at_or_past_rho_squared_three_sevenths_refuses_the_step_bound(reach):
+    """rho^2 >= 3/7 refuses, including rho >= 1 (where q = rho^2 / (1 - rho^2) is negative or undefined)."""
+    with pytest.raises(kappa._Refused, match="at rho\\^2 >= 3/7"):
+        kappa._step_bound(1.0, reach)
 
 
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
@@ -588,18 +595,15 @@ def test_the_three_width_particle_bias_catches_what_the_two_width_difference_und
     assert abs(k[1] - k[2]) < 0.9 * abs(k[2] - 1) <= abs(kappa._particle_bias(k)), k
 
 
-@pytest.mark.parametrize("classes, refused", [(32, True), (8, False)])
-def test_a_readout_with_classes_not_far_below_its_particles_is_refused(classes, refused):
-    """The tanh MLP at base hidden 1, so the readout sums N = V / 2 = 32 particles at the smallest width (default V):
-    K = 32 classes make the readout Gram's exact Wishart term (1 + K / N on E b, P77b (40)) no expansion in 1/N, so the
-    hidden group W_h (its b passes through the Gram) refuses for it before running; the control, K = 8 (K / N = 1/4),
-    runs."""
-    base = {**MLP_BASE, "hidden": 1, "out": classes}
-    found = first_steps(_model(mlp(), SGD, base), SGD, **{**PROBE, "data": DataLaw.zipf(classes)}, replicas=2,
+def test_a_readout_with_as_many_classes_as_particles_is_judged_by_its_error_alone():
+    """The tanh MLP at base hidden 1, K = 32 classes over N = V / 2 = 32 particles: no K / N cutoff
+    (`KAPPA_PARTICLE_BIAS`: a series in 1/N with K-affine coefficients, which no K / N threshold decides); W_h runs at
+    all three widths and is refused only through its error bound, particle bias included, reaching kappa."""
+    base = {**MLP_BASE, "hidden": 1, "out": 32}
+    found = first_steps(_model(mlp(), SGD, base), SGD, **{**PROBE, "data": DataLaw.zipf(32)}, replicas=2,
                         groups={"W_h"})["W_h"]
-    reason = found.reason if isinstance(found, Undetermined) else ""
-    assert ("too few particles for the readout Gram: K / N = 1 >= 1 at virtual 32" in reason) == refused, found
-
+    assert isinstance(found, Undetermined) and "is within its error bound" in found.reason, found
+    assert "particle bias" in found.reason and "from virtual 32 to 128" in found.reason, found
 
 
 def _sign_mlp(fn: str, eps: float | None) -> LimitModel:

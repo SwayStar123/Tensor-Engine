@@ -53,7 +53,7 @@ def kernel_batch_contractions_identity : Prop :=
             + ((B : ℝ) - 1) / B * ∑ ω, μ ω * ((T : ℝ)⁻¹ * ∑ t, tt ω t ⬝ᵥ tt ω t)))
 
 /-- G = (1/m) sum_a v_a v_a^T for m >= 1 independent columns v_a, each of K independent N(0, 1) coordinates (the Gram's fourth moment by Isserlis, proved here, not assumed): E G = I; E G_ij G_kl = d_ij d_kl + (1/m)(d_ik d_jl + d_il d_jk); for every symmetric J, E[G J G] = (1 + 1/m) J + (tr J / m) I; and at the uniform logits (r0 = u - e_y, H0 = diag u - u u^T, K >= 1) E r0^T G r0 = 1 - 1/K, E r0^T G H0 G r0 = ((K - 1)/K^2)(1 + K/m), and for all r orthogonal to 1 and any r', E r'^T G H0 G r = (1 + K/m) r'^T H0 r. The factor 1 + K/m is exact only at the uniform logits (H = H0) with identity-covariance Gaussian particles.
-    Used by: assumptions.KAPPA_PARTICLE_BIAS (a readout second moment formed as a V-particle Gram average carries exactly the relative factor 1 + K/V in E b, so its O(1/V) bias has expansion parameter K/V; P77b (37), (38), (39), (40); its polarised form covers E b's cross terms at B >= 2). -/
+    Used by: assumptions.KAPPA_PARTICLE_BIAS (a readout second moment formed as a V-particle Gram average carries exactly the relative factor 1 + K/V in E b: the K-linear part of its 1/V coefficient; P77b (37), (38), (39), (40); its polarised form covers E b's cross terms at B >= 2). -/
 def gram_gjg_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (K m : ℕ) (v : Fin m → Fin K → Ω → ℝ),
     0 < m → (∀ a, iIndepFun (v a)) → (∀ a i, HasLaw (v a i) (gaussianReal 0 1)) →

@@ -5,7 +5,8 @@ linear maps and Gaussian-init biases on one-hot inputs, so k is the LLN covarian
 model's own rules (`GraphModel.weight_std`, `multiplier`, the group's lr), not off `tp.kernel`. The engine enumerates
 the expectation over the declared finite `DataLaw` (`kernel._law_batches`), so the comparison is exact: the tolerance
 is the kernel's own error bound plus float rounding. Also: an enumerated law's a is deterministic, a sampled one
-reports its se, and kappa refuses an a inside its se band."""
+reports its se under a stated normal approximation, kappa carries the quotient's error and refuses an a inside its se
+band."""
 import itertools
 import math
 from dataclasses import replace
@@ -15,7 +16,7 @@ import pytest
 from scipy import stats
 
 from tensor_engine import SGD, Graph
-from tensor_engine.assumptions import DataLaw
+from tensor_engine.assumptions import REPLICA_NORMAL_APPROXIMATION, DataLaw
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
@@ -179,16 +180,19 @@ def test_the_sequence_form_averages_per_sequence():
 
 
 def test_an_enumerated_laws_a_is_deterministic_and_a_sampled_one_reports_its_se(chain_gains):
-    """The enumerated law gives the same a and b from any seed, with se 0; sampled (``law_cap`` 0) at 16 replicas it
-    reports se > 0, finite, and holds the exact a within its error bound plus t se."""
+    """The enumerated law gives the same a and b from any seed, with se 0 and no normal approximation stated; sampled
+    (``law_cap`` 0) at 16 replicas it reports se > 0, finite, states `REPLICA_NORMAL_APPROXIMATION` once, and holds
+    the exact a within its error bound plus t se."""
     model, found = chain_gains
     again = _enumerated(model, DATA, 1, seed=7)
     for h, gain in found.items():
         assert (again[h].a, again[h].b, again[h].se) == (gain.a, gain.b, 0.0), h
+        assert REPLICA_NORMAL_APPROXIMATION not in gain.stated, h
     sampled = _enumerated(model, DATA, 1, law_cap=0, replicas=16)
     t = float(stats.t.ppf(1 - kappa.TAIL, 15))
     for h, gain in sampled.items():
         assert 0 < gain.se < math.inf and 0 < gain.b_se < math.inf, (h, gain.se)
+        assert gain.stated.count(REPLICA_NORMAL_APPROXIMATION) == 1, (h, gain.stated)
         assert abs(gain.a - found[h].a) <= gain.error + found[h].error + t * gain.se, (h, gain.a, found[h].a)
 
 
@@ -200,6 +204,21 @@ def test_kappa_refuses_an_a_inside_its_data_sampling_band(chain_gains):
     t = float(stats.t.ppf(1 - kappa.TAIL, 15))
     inside = replace(gain, a=gain.error + 0.5 * t * gain.se)
     assert isinstance(inside.kappa, Undetermined) and "data-sampling se" in inside.kappa.reason, inside.kappa
-    assert replace(inside, se=0.0).kappa == inside.b / inside.a
+    assert replace(inside, se=0.0).kappa.value == inside.b / inside.a
     single = _enumerated(model, DATA, 1, law_cap=0, replicas=1)["W_out"]
     assert single.se == math.inf and isinstance(single.kappa, Undetermined), single
+
+
+def test_kappa_carries_the_quotients_error(chain_gains):
+    """kappa = b / a with error (dB + |b / a| dA) / (a - dA), dA = error + t se, dB = b_error + t b_se: every ratio of
+    an a within dA and a b within dB lies inside it (the farthest corner attains it); the control without dA's term
+    misses that corner. The enumerated W_out given se a / 20 and b_se b / 20, as if sampled."""
+    _, found = chain_gains
+    exact = found["W_out"]
+    gain = replace(exact, se=exact.a / 20, b_se=exact.b / 20)
+    t = float(stats.t.ppf(1 - kappa.TAIL, len(gain.per_replica) - 1))
+    da, db = gain.error + t * gain.se, gain.b_error + t * gain.b_se
+    found = gain.kappa
+    corners = [abs((gain.b + i * db) / (gain.a + j * da) - found.value) for i in (-1, 1) for j in (-1, 1)]
+    assert found.value == gain.b / gain.a and max(corners) <= found.error * (1 + ROUNDING), (corners, found)
+    assert max(corners) > db / (gain.a - da), corners

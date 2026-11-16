@@ -149,13 +149,13 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
   at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), the $2V$ value's particle
   bias $(6\kappa_V-\kappa_{V/2}-5\kappa_{2V})/3$ (exact through $c_2$ in $\kappa_V=\kappa[1+c_1/V+c_2/V^2+\dots]$,
-  $c_j$ affine in $K$; remainder $-\kappa c_3/V^3$, stated: `KAPPA_PARTICLE_BIAS`; refused at $K/N\ge1$ on $V/2$)
+  $c_j$ affine in $K$, no $K^2$ terms; remainder $-\kappa c_3/V^3$, stated: `KAPPA_PARTICLE_BIAS`)
   with its paired $t$-quantile SE ($|\kappa_V-\kappa_{2V}|$ ties the bias at leading order, so bounds it only by
   the sign of $c_1c_2$: P86), the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
   (its own noise uncovered), and
-  $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
-  $3/(3-4q)$, $q=\rho^2/(1-\rho^2)$ with $\rho$ the stencil's largest: if $|k_jh^{2j}|\le\rho^{2j-2}|k_1h^2|$ in
+  the extrapolation's remainder, at most $4q|T|/(3-4q)$ from $T=\tfrac13(\kappa_{h/2}-\kappa_h)$ (the $h^2$ term
+  removed, bounded by its paired $t$-quantile SE), $q=\rho^2/(1-\rho^2)$ with $\rho$ the stencil's largest: if $|k_jh^{2j}|\le\rho^{2j-2}|k_1h^2|$ in
   $\kappa_h=\kappa+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),
   $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$
   and Richardson leaves at most $|k_1h^2|\,q/3$; refused at $\rho^2\ge3/7$. No Chebyshev step: coverage is per term,
@@ -196,9 +196,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   Z^{Wx}]$ is odd in the readout, independent of the forward (a readout read forward: refused). Exponents in $r$ ride
   each coefficient; $a_h$ is the $r^0$ term.
   The data expectation is exact where the declared finite `DataLaw`'s probe batches enumerate (step batch a multiset
-  of (sequence, label) cells, multinomial weights; held-out batch one cell; `_law_batches`, up to `LAW_CAP`); else
-  sampled over $R$ draws with its se (`ExactGain.se`: sampling over the data law, not particles), and $\kappa$
-  refused unless $a>\text{error}+t_{R-1}\,\text{se}$.
+  of (sequence, label) cells, multinomial weights; held-out batch every cell, weighted by its probability;
+  `_law_batches`, up to `LAW_CAP`; `row_kernels` enumerates tokens only); else sampled over $R$ draws with its se
+  (`ExactGain.se`, stated: `REPLICA_NORMAL_APPROXIMATION`). $\kappa$ (`ExactGain.kappa`) carries the quotient bound
+  $(\delta_B+|\kappa|\delta_A)/(a-\delta_A)$, $\delta=\text{error}+t_{R-1}\,\text{se}$, refused at $\delta_A\ge a$.
+  An op coupling the batch's examples refuses the kernel.
   - *Expectations.* Arguments split into independent blocks; identity factors by Isserlis; rank $\le2$ by the
     trapezoid rule, error $2M/(e^{2\pi a/h}-1)$ plus tails from each factor's declared strip. Rank $>2$ or no strip:
     refused (dimension stated). One backend for every nonlinear expectation.
@@ -252,39 +254,16 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   - *Demos*: both tiny models put heads on the growing axis at $d_{\rm head}=8$, so dense's QK-norm and GDN's $\ell_2$
     over $d_k$ refuse every group; exact values need a cubature in dimension $\ge8(P+2)$.
 - *Exact $b_h$* (`first_order_gains(curvature=True)`): $\mathring b=\mathbb E\sum_{h\in H}w_h\dot f(h)^\top
-  H(h)\dot f(h)\ge0$, $\dot f$ the kernel tangent of the actual step ($a$'s contraction with the held-out seed $e_k$;
-  $a=-\sum_hw_h(p-y)^\top\dot f$), $H=\mathrm{diag}\,p-pp^\top$ at the $r^0$ logits. Derived under stated assumptions,
-  no rate (`EXACT_B_NO_RATE`):
-  - the network curvature $\langle\nabla_fL,\ddot f\rangle$ is dropped: zero in the limit for an untied, centred,
-    sign-symmetric Gaussian readout never read forward ($T$ is $R$-even, $W$ $R$-odd, so $\mathbb E[r_0^\top W]=0$;
-    P79 Thm 1, P114 §7.1, `BP_LIKE_READOUT`), an $O(1/n)$ error at finite width, the order of the Gauss–Newton
-    part's own deviation (P83);
-  - tangent and second jet uniformly integrable ($L^{2+\delta}$, $L^{1+\delta}$; `TANGENT_UNIFORM_INTEGRABILITY`):
-    L2 normalisation over $d_k$ under coincident SGD has $T\propto\|q\|^{-2}$, fine only for $d_k>4+2\delta$ ($M_4$:
-    $d_k>8$); the kernel refuses every fixed-axis normaliser, `tp.kappa` $d\le8$ there (`NORMALISER_TAIL`);
-  - sign groups: no $r^0$ zero-gradient atom (Adam's sign step on entries zero with positive probability: refused)
-    and anti-concentration (`SIGN_ANTI_CONCENTRATION`);
-  - rate: $|\kappa_n-\kappa|=O(n^{-1/2})$ proved only for SGD hidden matrices of a final-normed residual MLP /
-    SwiGLU with a BP-like readout and Gaussian embeddings (P83, P114's $M_4$); $O(1/n)$ there ($\approx12\,b$, tanh)
-    is numerical. Attention, GDN, embedding / first matrix: numerical only, attention $W_o$'s $1/n$ coefficient
-    $\sim100\,b$ (head fluctuation, P114 R1), so its $\mathring b$ is the limit, not a width-$n$ value. Sign / Adam:
-    conditional, damping error separate. No $c_1$ is universal;
-  - refused where $\dot f$ is and after a curved map past the readout.
-  Closed-form checks: P77b's kernel contractions (22)–(23) and their per-sequence form (25), exact over a finite
-  `DataLaw` (`tests/test_tp_kernel_contractions.py`; hidden groups on the kernel premise). A $V$-particle readout
-  Gram biases $\mathbb Eb$ by exactly $1+K/N$ (P77b (40)): `tp.kappa`'s particle-bias coefficients are affine in $K$
-  (P86). The executed model's own deviation from the limit: $\kappa_m=\kappa_\infty[1+(K-\varphi_1/K)/m+c_2/m^2]$
-  (P84, matched-$W_o$ model).
-- *Row kernel* (`row_kernels`, for an estimator that integrates the targets: P115's limit readout). At $r^0$ an untied
-  Gaussian readout's backward is an image of the seeds' class Gram, so $a$ is linear in $r_c^\top r_d$: one backward
-  per position pair with a unit seed gives the class-free $k_{ai}$ (held-out × step rows, with its bound), and
-  $\dot f_a=-\lambda\sum_iq_ik_{ai}r_{y_i}$, $a=\lambda\sum_av_a\sum_iq_ik_{ai}r_{y_a}^\top r_{y_i}$,
-  $r_c=1/K-e_c$ (λ `LimitRule.kernel_scale`). Integrated over i.i.d. targets $\pi$:
+  H(h)\dot f(h)$, $\dot f$ the kernel tangent of the actual step, $H=\mathrm{diag}\,p-pp^\top$ at the $r^0$ logits;
+  the network curvature is dropped (P79 Thm 1, P114 §7.1). Premises and rate: `EXACT_B_NO_RATE`, `BP_LIKE_READOUT`,
+  `TANGENT_UNIFORM_INTEGRABILITY`, `SIGN_ANTI_CONCENTRATION`. Checks: P77b (22)–(23), (25)
+  (`tests/test_tp_kernel_contractions.py`). Finite width: P77b (40), P86 (particle bias affine in $K$), P84
+  ($\kappa_m=\kappa_\infty[1+(K-\varphi_1/K)/m+c_2/m^2]$).
+- *Row kernel* (`row_kernels`, P115's limit readout): $\dot f_a=-\lambda\sum_iq_ik_{ai}r_{y_i}$,
+  $a=\lambda\sum_av_a\sum_iq_ik_{ai}r_{y_a}^\top r_{y_i}$, $r_c=1/K-e_c$; over i.i.d. targets $\pi$,
   $A=\lambda(\|\pi\|^2-\frac1K)\sum_av_a\sum_iq_ik_{ai}$,
-  $B=\frac{\lambda^2}K\sum_av_a[(1-\frac1K)\sum_iq_i^2k_{ai}^2+(\|\pi\|^2-\frac1K)\sum_{i\ne j}q_iq_jk_{ai}k_{aj}]$,
-  equal to $\mathbb E a$, $\mathbb E b$ (`tests/test_tp_kernel_rows.py`). Each normaliser's per-row statistic and
-  scale ride along (`Primitive.kernel_statistics`). Refused for a step not linear in the gradient (the hidden law then
-  reads the targets' equality pattern: sample them) and where $a$ or the readout checks refuse.
+  $B=\frac{\lambda^2}K\sum_av_a[(1-\frac1K)\sum_iq_i^2k_{ai}^2+(\|\pi\|^2-\frac1K)\sum_{i\ne j}q_iq_jk_{ai}k_{aj}]$
+  (`tests/test_tp_kernel_rows.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s
