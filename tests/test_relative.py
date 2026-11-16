@@ -9,7 +9,7 @@ import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
@@ -66,7 +66,7 @@ def test_execution_needs_a_nonzero_weight():
     g = torch.randn(3, 3)
     with pytest.raises(ValueError, match="needs the weight"):
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8)
-    with pytest.raises(ValueError, match="zero weight"):
+    with pytest.raises(UnsupportedMeasurementError, match="zero weight"):
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8, weight=torch.zeros(3, 3))
     with pytest.raises(ValueError, match="incompatible memory classes"):
         Relative(Elementwise())         # a trust ratio normalises after Adam's filter: its memory must be declared fixed
