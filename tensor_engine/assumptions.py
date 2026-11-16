@@ -640,10 +640,10 @@ EXACT_B_NO_RATE = Stated(
     "Gaussian embeddings, one SGD step from init at the muP lr: |kappa_n - kappa| = O(n^-1/2) (P83's premises, P114's "
     "M4 and transfer theorem); O(1/n) there, coefficient about 12 b for tanh and 8 b for SiLU, is numerical. "
     "Attention, GDN, the embedding or first matrix under SGD: numerical only (n = 64 to 512), with 1/n coefficients "
-    "of ~100 b for attention W_o from per-head kernel fluctuation (P114 R1, conjectured), so for W_o and head-internal "
-    "groups this b is the limit, not a width-n value. Sign and damped Adam: conditional only, the damping error a "
-    "term separate from the width's. Tied embeddings: none. No 1/n coefficient is universal or carries across "
-    "architectures.",
+    "of ~100 b for attention W_o (measured, n = 128 to 512; mechanism conjectured: per-head kernel fluctuation, "
+    "P114 R1), so for W_o and head-internal groups this b is the limit, not a width-n value. Sign and damped Adam: "
+    "conditional only, the damping error a term separate from the width's. Tied embeddings: none. No 1/n coefficient "
+    "is universal or carries across architectures.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
