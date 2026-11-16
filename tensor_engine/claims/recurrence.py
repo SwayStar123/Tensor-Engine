@@ -99,7 +99,7 @@ DELTA_RULE_UNROLL = Claim(
 
 DELTA_RULE_CONTRACTION = Claim(
     name="delta_rule_contraction",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the "
              "transition a contraction; without it the state can grow exponentially along k)"),
     statement=("The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha "
@@ -112,7 +112,9 @@ DELTA_RULE_CONTRACTION = Claim(
                "by construction; with erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and "
                "the state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key "
                "channels of entry scale N^k: beta + 2 k + size; the rule requires it <= 0 (O(1)) for an erasing "
-               "delta rule."),
+               "delta rule: necessary by the identity, sufficient under the premise 0 <= e beta, e beta ||k||^2 <= 2, "
+               "derived from the graph for a gainless unit-L2 key and beta in [0, 2] (`delta_rule.contracting`), "
+               "else stated (`erasure within its contraction`)."),
     terms=((("beta", F(1)), ("k", F(2)), ("size", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (e β amax : ℝ) (α k x : Fin n → ℝ),

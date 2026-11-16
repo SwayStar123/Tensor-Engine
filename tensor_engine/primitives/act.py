@@ -244,6 +244,14 @@ class Act(Primitive):
             return POSITIVE
         return NONNEGATIVE if a.nonnegative else None
 
+    def entry_range(self, op, ranges):
+        # |phi(x)| <= cap (`Activation.magnitude`) whatever its input, within [0, cap] if nonnegative
+        a = ACTIVATIONS[executed(op)]
+        cap = None if a.magnitude is None else a.magnitude[2]
+        if cap is None or op.has_factor:
+            return super().entry_range(op, ranges)
+        return (0.0 if a.nonnegative else -cap, cap)
+
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry); |phi(x)| <= a + b |x|
         # keeps the input's tail; an on-range phi keeps only a bounded range (exp of a sub-Gaussian entry is

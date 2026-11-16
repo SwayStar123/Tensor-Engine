@@ -32,8 +32,8 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Decided,
+                           Decision, JointLaw, Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -43,8 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
-                   rescaled)
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, entry_range,
+                   gradient_formed, rescaled)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -128,6 +128,13 @@ INTEGRABLE_READ = Stated(
     "position's gradient is 7-9 times the others'; tests/test_tp_primitives.py::"
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
     "(SGD) sized from the bulk then over-steps those heads")
+
+CONTRACTION_PREMISE = Stated(
+    "erasure within its contraction",
+    "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
+    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: the graph derives it only for a key "
+    "L2-normalised without a gain over its feature axis and a write strength in [0, 2] (`contracting`)",
+    consequence=("delta_rule_contraction",))
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
@@ -311,6 +318,31 @@ def _contraction_certificate(tensor: Tensor):
     return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
+def _unit_key(k: Tensor) -> bool:
+    """Whether ``k``'s last axis holds exactly the normalised axes of a gainless L2 norm (`Primitive.unit_l2_over`),
+    followed up exact value-preserving maps (`_held`): ||k||^2 <= 1 per row (claims.L2_NORM_OUTPUT, eps >= 0)."""
+    from . import of
+    held = _held(k)
+    if held is None or held[0].producer is None:
+        return False
+    root, coords, _ = held
+    unit = of(root.producer).unit_l2_over(root.producer)
+    axes = range(len(root.dims) - len(unit or ()), len(root.dims))
+    return bool(unit) and coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes))
+
+
+def contracting(op) -> bool:
+    """Whether the graph derives an erasing delta rule's contraction premise at every step
+    (claims.DELTA_RULE_CONTRACTION): a unit key (`_unit_key`), a write strength (if any) in [0, 2] (`entry_range`)."""
+    slots = op.attrs["slots"]
+    if not _unit_key(op.inputs[slots.index("k")]):
+        return False
+    if "beta" not in slots:
+        return True
+    found = entry_range(op.inputs[slots.index("beta")])
+    return found is not None and 0 <= found[0] and found[1] <= 2
+
+
 def _state(op, step):
     """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
     which held one before t."""
@@ -350,7 +382,14 @@ class DeltaRule(Primitive):
         channels = decay and semantics.condition(CHANNEL_DECAY, op)
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
-                + ((CHANNEL_DECAY_ENERGY,) if channels else ()))
+                + ((CHANNEL_DECAY_ENERGY,) if channels else ())
+                + ((CONTRACTION_PREMISE,) if op.attrs["erase"] and not contracting(op) else ()))
+
+    def decided(self, op, assumptions=None):
+        if not (op.attrs["erase"] and contracting(op)):
+            return ()
+        return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED, f"{op.output.name}: a gainless L2-normalised key "
+                        "and a write strength in [0, 2] at every step"),)
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
@@ -449,16 +488,10 @@ class DeltaRule(Primitive):
         # (claims.DELTA_RULE_SELF_READ). The unit root's gradient is the maps' transpose of do/dq + do/dk, which is radial
         # (nonzero), so the normalisation's pullback annihilates it and the gradient into the norm's input is zero; only
         # if the gradient passes back along both paths: a cut one (a detached q or k) leaves the other's nonzero term
-        from . import of
         k = op.inputs[1]
         q_held, k_held = _held(op.inputs[0]), _held(k)
         if not (op.attrs["erase"] and "beta" not in op.attrs["slots"] and None not in (q_held, k_held)
-                and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
-            return ()
-        root, held, _ = k_held
-        unit = None if root.producer is None else of(root.producer).unit_l2_over(root.producer)
-        axes = range(len(root.dims) - len(unit or ()), len(root.dims))
-        if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+                and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]) or not _unit_key(k):
             return ()
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 "theta = ||k||^2 = 1 (up to the norm's eps), so o_t = v_t and the read does not depend on the keys "

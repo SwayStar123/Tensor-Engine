@@ -32,8 +32,8 @@ from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import (CHANNEL_DECAY_ENERGY, TRAINED_MEMORY, DeltaRule, conformance_graph,
-                                                  effective_memory)
+from tensor_engine.primitives.delta_rule import (CHANNEL_DECAY_ENERGY, CONTRACTION_PREMISE, TRAINED_MEMORY, DeltaRule,
+                                                  conformance_graph, contracting, effective_memory)
 from tensor_engine.rules import aligned_gain
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
@@ -2321,3 +2321,73 @@ def test_biased_independent_values_do_not_satisfy_the_exported_state_cap(T):
     if T > 1:
         assert (v[:, 0, 0] * v[:, 1, 0]).mean().item() == 1
         assert out.square().mean().item() > 2 / 3
+
+
+def _premise_graph(key: str = "l2", beta=lambda g, b: b, key_map=lambda g, k: k):
+    """An erasing scan whose write strength is ``beta`` of a sigmoid (None: no write strength) and whose key is
+    ``key_map`` of a ``key`` norm (or a raw linear map) over dk."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.linear(h, (heads, dk), "W_k")
+    if key != "raw":
+        k = g.norm(k, "k", gain=key == "l2 gain", over=(dk,), kind="rms" if key == "rms" else "l2")
+    gate = None if beta is None else beta(g, g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta"))
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    o = g.delta_rule(q, key_map(g, k), g.linear(h, (heads, dv), "W_v"), None, gate, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    return o.producer
+
+
+def _times(c: float, name: str):
+    return lambda g, x: g.scale(x, ONE, name, base_factor=c)
+
+
+PREMISE_CASES = {
+    "sigmoid": ({}, True), "no write strength": (dict(beta=None), True),
+    "2 sigmoid": (dict(beta=_times(2.0, "b2")), True),
+    "detached": (dict(beta=lambda g, b: g.stop_gradient(b, "cut"), key_map=lambda g, k: g.stop_gradient(k, "kc")),
+                 True),
+    "aliased": (dict(beta=lambda g, b: g.reshape(b, b.dims, "alias")), True),
+    "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False), "negated": (dict(beta=_times(-1.0, "b2")), False),
+    "free scale": (dict(beta=lambda g, b: g.scale(b, None, "b2")), False),
+    "width scale": (dict(beta=lambda g, b: g.scale(b, Mono.from_dict({"width": -1}), "b2")), False),
+    "softplus": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "softplus", "sp")), False),
+    "relu": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "relu", "r")), False),
+    "tanh": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "tanh", "t")), False),
+    "sigmoid + sigmoid": (dict(beta=lambda g, b: g.add(b, b, "bb")), False),
+    "sigmoid * sigmoid": (dict(beta=lambda g, b: g.mul(b, b, "bb")), False),
+    "raw": (dict(beta=lambda g, b: b.producer.inputs[0]), False),
+    "gained key": (dict(key="l2 gain"), False), "rms key": (dict(key="rms"), False),
+    "raw key": (dict(key="raw"), False), "doubled key": (dict(key_map=_times(2.0, "k2")), False),
+    "key + key": (dict(key_map=lambda g, k: g.add(k, k, "kk")), False),
+}
+
+
+@pytest.mark.parametrize("case", PREMISE_CASES)
+def test_the_erasure_contraction_premise_is_derived_or_stated(case):
+    """claims.DELTA_RULE_CONTRACTION needs 0 <= beta and beta ||k||^2 <= 2 at every step: derived (`Decided`) for a
+    gainless unit-L2 key and a write strength in [0, 2] through exact value-preserving maps and constant multipliers,
+    else stated; never refused."""
+    kwargs, derived = PREMISE_CASES[case]
+    op = _premise_graph(**kwargs)
+    primitive = of(op)
+    assert contracting(op) is derived
+    assert (CONTRACTION_PREMISE in primitive.stated(op)) is not derived
+    assert [d.name for d in primitive.decided(op)] == ([CONTRACTION_PREMISE.name] if derived else [])
+
+
+@pytest.mark.parametrize("c, grows", [(2.5, True), (2.0, False)])
+def test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_ops(c, grows):
+    """Negative control just outside the derived premise: c sigmoid(z) at a saturating z with a unit key, through the
+    shipped act, l2 norm and scan: the state along k is multiplied by 1 - c beta each step, so it grows geometrically
+    for c = 2.5 (and the engine states the premise) and stays bounded at the derived edge c = 2."""
+    from tensor_engine import torch_ops
+    T, dk = 40, 4
+    raw = torch.randn(1, 1, 1, dk, dtype=DT).expand(1, T, 1, dk)
+    k = torch_ops.norm(raw, (-1,), kind="l2")
+    beta = c * torch_ops.act(torch.full((1, T, 1), 30.0, dtype=DT), "sigmoid")
+    v = torch.ones(1, T, 1, 1, dtype=DT)
+    read = delta_rule(k, k, v, beta=beta)[0, :, 0, 0].abs()
+    assert bool(read[-1] > 1e6) is grows and bool(read.max() <= c + 1e-9) is not grows
+    assert (CONTRACTION_PREMISE in of(op := _premise_graph(beta=_times(c, "b2"))).stated(op)) is grows
