@@ -66,9 +66,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     independent entries (pro prompt P94; P82 referee Q1), near-degenerate laws and the damping window (Q2), a
     certificate at scale (Q3), momentum beyond linear response (Q4); derive a one-sided Kronecker law where structure
     gives one; read HyperP's Adam-inner sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`), and Muon / sphere steps with
-    the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance). Finite K: the fast-state limit's O(1/((1 − μ)K))
-    correction is on paper, its lr constant not derived and the break-it grid too short (three K0) to confirm the
-    order; formalise it and run more K0 at A/σ well below the filter's dominance (findings 2026-11-15).
+    the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance). Finite K: the linear lag / startup
+    part is exact (`linear_lag`; wire `response_conditions` into `sde.schedule` after fixS); Δ_NL ≈ +0.07 at β = 0.95
+    does not decay with K and is unexplained (findings 2026-11-16). Out: pro prompts P99 (Δ_NL from mean and
+    covariance response), P100 (lag expansion), P101 (self-induced SNR), P102 (spectral cubic).
   - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
     shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
     (110), spread attention (100), declared P_eff (99).

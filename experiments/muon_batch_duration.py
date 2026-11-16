@@ -7,8 +7,8 @@ c_D ~ D^-1/2 at a fixed |W0 - W*|) the derived rule predicts the law of the fina
 the log final loss against the base point, its null the base point rerun on independent seed streams. Controls: lr
 ~ B/D, constant lr, and the derived lr on a fixed curvature (off the iso-horizon family the engine refuses).
 
-Two setups (`SETUPS`, by momentum): 0.5, and the MUON preset's 0.95 at K0 = 2048 base steps (its filter's memory
-1/(1 - mu) = 20 steps; the stationary-response limit's correction is O(1/((1 - mu) K)), findings 2026-11-15).
+Two setups (`SETUPS`, by momentum): 0.5, and the MUON preset's 0.95 at K0 = 2048 base steps, inside the rule's
+linear-response conditions (`linear_lag.response_conditions`: the lag / startup K* and the filtered-SNR window).
 
 Run: python -m experiments.muon_batch_duration [--seed-sets N] [--momentum MU]
 """

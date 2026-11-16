@@ -96,8 +96,10 @@ J ≻ 0 that `validate.mean_susceptibility` checks at the base shape (Lean: tr J
 is paper-only; proved on paper for vectors (derived for a fan of size 1) and one-sided Kronecker noise; two-sided
 Kronecker unproved; false at κ = 1000 and for generic rank-2 laws,
 [P82](findings_log.md#2026-11-16--refereed-p82-muons-susceptibility-is-proved-for-vectors-and-one-sided-kronecker-noise-not-for-k-fac));
-executed transfer holds at momentum 0.5 and 0.95 (K0 = 2048); the fast-state limit needs (1 − μ)K ≫ 1,
-its correction O(1/((1 − μ)K)), consistent with the MUON preset's 0.73 at K0 = 128; with the mean dominant only
+executed transfer holds at momentum 0.5 and 0.95 (K0 = 2048). √(B/D) is a linear-response reading: the MUON
+preset's 0.73 at K0 = 128 is the filter's exact linear lag (0.699, `linear_lag`), and past it Muon's slope stays
+≈ +0.07 above linear response at β = 0.95, A/σ 0.1, for every K tried (Δ_NL, measured, not derived,
+[log](findings_log.md#2026-11-16--δ_nl-a-nonlinear-excess-in-muons-bd-slope-at-β--095)). With the mean dominant only
 entrywise fixed readouts derive
 ([findings_log](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)).
 
@@ -616,6 +618,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Δ_NL: a nonlinear excess in Muon's √(B/D) slope at β = 0.95](findings_log.md#2026-11-16--δ_nl-a-nonlinear-excess-in-muons-bd-slope-at-β--095)
 - [Refereed P82: Muon's susceptibility is proved for vectors and one-sided Kronecker noise, not for K-FAC](findings_log.md#2026-11-16--refereed-p82-muons-susceptibility-is-proved-for-vectors-and-one-sided-kronecker-noise-not-for-k-fac)
 - [Fixed-memory Muon and HyperP derive their batch / duration rule under a checked susceptibility premise](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
