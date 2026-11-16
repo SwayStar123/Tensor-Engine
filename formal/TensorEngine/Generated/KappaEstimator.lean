@@ -38,7 +38,7 @@ def iid_label_integration_identity : Prop :=
     let u : Fin K → ℝ := fun _ => (K : ℝ)⁻¹
     let r0 : Fin K → Fin K → ℝ := fun y => u - Pi.single y 1
     let H0 : Matrix (Fin K) (Fin K) ℝ := Matrix.diagonal u - Matrix.vecMulVec u u
-    let P : (n : ℕ) → (Fin n → Fin K) → ℝ := fun n y => ∏ i, π (y i)
+    let P : (n : ℕ) → (Fin n → Fin K) → ℝ := fun _ y => ∏ i, π (y i)
     (∑ c, ∑ d, π c * π d * (r0 c ⬝ᵥ r0 d) = ∑ c, π c ^ 2 - (K : ℝ)⁻¹ ∧
       ∑ c, π c * (r0 c ⬝ᵥ r0 c) = 1 - (K : ℝ)⁻¹) ∧
     ∀ (lam : ℝ) (k : Matrix (Fin NH) (Fin NT) ℝ) (q : Fin NT → ℝ) (v : Fin NH → ℝ),
