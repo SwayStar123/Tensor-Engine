@@ -54,8 +54,8 @@ Mean-dominated fixed Adam at lr ∝ B/D: invariant to leading order (residual 0.
 transfer and the noise-dominated ones stop moving (no single lr transfers): the statement now says dominance must hold
 per entry. A tangent sphere step had been given the normalised step's premise; it is refused again. The check's first
 version confirmed a false premise (8x8 Σ = aaᵀ/2 + 10⁻⁶I, λ_min(sym J) = −22) by reading fixed probes, and refuted the
-isotropic 2x2 (J ≻ 0 on paper) for lack of power; it now probes the estimated minimiser (λ_min up to 256 entries, a 32-dim
-subspace above) and refutes only on a significantly negative probe (bad ray: margins −3.2 to −4.7; isotropic 2x2: undecided).
+isotropic 2x2 (J ≻ 0 on paper) for lack of power; it now probes the estimated minimiser (a whole-space block-Krylov search,
+confirming only when the Ritz pairs converge and the pilot's least Ritz value is positive) and refutes only on a significantly negative probe (bad ray: margins −3.2 to −4.7; isotropic 2x2: undecided).
 
 ## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
 
