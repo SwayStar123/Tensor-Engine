@@ -1847,17 +1847,20 @@ Primitive values remain numerical checks (`tests/test_tp_primitives.py`, `test_t
 - `Gain.run` aligned by dim (`primitives/gain.aligned`): `Ops.gainMul` states x_i * w_i elementwise, which the aligned layout realises; `primcheck` could include a leading-dim gain case.
 
 ## Exact first-step gain and curvature (`claims/kappa_kernel.py`, `Proofs/KappaKernel/`; P77b, P79, P80)
-Cited by `tp.kernel` / `tp.kappa` / `tp.program`, read by none (research area):
+Cited by `tp.kernel` / `tp.kappa` / `tp.program`, read by none (research area); `tests/test_claims_kappa_kernel.py`
+checks each against the shipped path:
 - [x] `kernel_batch_contractions`: over a finite example law, E of `tp.kernel`'s per-replica a and b (iid step and
   held-out batches, matrix kernel, any residual and curvature, 1/T per sequence) splits into one-draw and mean-tangent
-  terms; P77b (22), (23) and (25) at the uniform logits are corollaries.
+  terms; P77b (22), (23) (one held-out example) and (25) are corollaries. Bilinear kernel gains only (SGD, Adam with
+  eps above the gradient); Adam's ψ(G) gains are not batch means of one-draw tangents.
 - [x] `gram_gjg_moment`: for G = (1/m) Σ v vᵀ, v ~ N(0, I_K) (Isserlis proved, `StepConstants.isserlis_four`):
-  E G J G = (1 + 1/m) J + tr(J) I / m, and E r0ᵀ G H0 G r0 = w_K (1 + K/m): `KAPPA_PARTICLE_BIAS`'s O(1/V) is in K/V.
+  E G J G = (1 + 1/m) J + tr(J) I / m, and E r'ᵀ G H0 G r = (1 + K/m) r'ᵀ H0 r for r ⊥ 1 (exact at the uniform logits
+  only): `KAPPA_PARTICLE_BIAS`'s O(1/V) is in K/V.
 - [x] `softmax_hessian_lipschitz`: ‖H‖ ≤ ½, softmax ½-Lipschitz (mean value theorem), ‖H(f) − H(g)‖ ≤ 3‖p − q‖ ≤
-  (3/2)‖f − g‖, ‖H0‖ = 1/K (attained for K ≥ 2).
+  (3/2)‖f − g‖, ‖H0‖ = 1/K for K ≥ 2: the error of b's H0 forms.
 - [x] `psd_null_iff`, `balanced_signature_gradient_zero`: rᵀV = 0 a.s. iff E V Vᵀ r = 0; a signature-balanced batch's
-  readout gradient is zero, and with a positive definite signature moment only then (P80 (3.7), probability-one side;
-  the analytic no-atom dichotomy is not formalised).
+  readout gradient is zero, and with a positive definite moment on the active signatures only then (P80 (3.7),
+  probability-one side; the analytic no-atom dichotomy (3.5) is not formalised).
 
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the

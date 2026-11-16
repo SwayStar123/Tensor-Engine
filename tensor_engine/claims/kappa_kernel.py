@@ -21,17 +21,19 @@ _UNIFORM = """
 
 KERNEL_BATCH_CONTRACTIONS = Claim(
     name="kernel_batch_contractions",
-    used_by=("tp.kernel.first_order_gains (the expectation, over its replicas' iid step and held-out batches, of each "
-             "replica's exact a = sum over held-out x step rows of w_H w_S r_H^T K r_S and of `tp.kernel._curvature`'s "
-             "b = w_H sum fdot^T H fdot, w = 1 / (B T) per batch; P77b (22), (23), (25))"),
+    used_by=("tp.kernel.first_order_gains (for a group whose transform's kernel gain is `tp.limits._bilinear`: SGD, or "
+             "Adam with eps above the gradient's order; Adam's psi(G) gains `_closed` / `_sign` are not V = (1/B) sum U. "
+             "The expectation, over its replicas' iid step and held-out batches (B' = B there), of each replica's exact "
+             "a = sum over held-out x step rows of w_H w_S r_H^T K r_S and of `tp.kernel._curvature`'s b = w_H sum "
+             "fdot^T H fdot, w = 1 / (B T) per batch; P77b (22), (23), (25))"),
     statement=("Over a finite example law mu (sequences of T positions, K classes), a step batch of B >= 1 and an "
                "independent held-out batch of B' >= 1 iid examples, a deterministic matrix kernel K(w, t; w', s) (the "
                "limit's lr J J^T), any residual r(w', s) and any curvature H(w, t): with U(w, t; w') = (1/T) sum_s "
                "K(w, t; w', s) r(w', s), the tangent V = (1/B) sum_b U(w, t; z_b), the mean tangent tau(w, t) = "
                "E_w' U(w, t; w'), a = (1 / B' T) sum_(e, t) r^T V and b = (1 / B' T) sum_(e, t) V^T H V: (1) E a = "
                "E_w (1/T) sum_t r^T tau and E b = E_w (1/T) sum_t [(1/B) E_w' U^T H U + ((B - 1)/B) tau^T H tau] "
-               "(the within-sequence position cross terms stay in U, so B -> B T is not exact). (2) P77b (22), (23): "
-               "one row per example (x, y), y | x ~ pi(x), a scalar kernel k(x, x'), the uniform logits' residual "
+               "(the within-sequence position cross terms stay in U, so B -> B T is not exact). (2) P77b (22), (23), "
+               "one held-out example: one row per example (x, y), y | x ~ pi(x), a scalar kernel k(x, x'), the uniform logits' residual "
                "r0(y) = u - e_y and H0 = diag u - u u^T: A = E k(X, X') e(X)^T e(X') with e = u - pi, B_* = (1/K)[(c_K "
                "/ B) E k(X, X')^2 + ((B - 1)/B) E |t(X)|^2], c_K = 1 - 1/K, t(x) = E_x' k(x, x') e(x'), and E |t|^2 = "
                "E k(X, X') k(X, X'') e(X')^T e(X''). (3) P77b (25): sequences with targets Y(w, s), a scalar kernel "
@@ -82,12 +84,14 @@ GRAM_GJG_MOMENT = Claim(
     name="gram_gjg_moment",
     used_by=("assumptions.KAPPA_PARTICLE_BIAS (a readout second moment formed as a V-particle Gram average carries "
              "exactly the relative factor 1 + K/V in E b, so its O(1/V) bias has expansion parameter K/V; P77b (37), "
-             "(38), (39), (40))"),
+             "(38), (39), (40); its polarised form covers E b's cross terms at B >= 2)"),
     statement=("G = (1/m) sum_a v_a v_a^T for m >= 1 independent columns v_a, each of K independent N(0, 1) "
                "coordinates (the Gram's fourth moment by Isserlis, proved here, not assumed): E G = I; E G_ij G_kl = "
                "d_ij d_kl + (1/m)(d_ik d_jl + d_il d_jk); for every symmetric J, E[G J G] = (1 + 1/m) J + (tr J / m) I; "
-               "and at the uniform logits (r0 = u - e_y, H0 = diag u - u u^T, K >= 1) E r0^T G r0 = 1 - 1/K and "
-               "E r0^T G H0 G r0 = ((K - 1)/K^2)(1 + K/m)."),
+               "and at the uniform logits (r0 = u - e_y, H0 = diag u - u u^T, K >= 1) E r0^T G r0 = 1 - 1/K, "
+               "E r0^T G H0 G r0 = ((K - 1)/K^2)(1 + K/m), and for all r orthogonal to 1 and any r', E r'^T G H0 G r = "
+               "(1 + K/m) r'^T H0 r. The factor 1 + K/m is exact only at the uniform logits (H = H0) with "
+               "identity-covariance Gaussian particles."),
     terms=(),
     lean_identity="(" + PROBABILITY + """ (K m : ℕ) (v : Fin m → Fin K → Ω → ℝ),
   0 < m → (∀ a, iIndepFun (v a)) → (∀ a i, HasLaw (v a i) (gaussianReal 0 1)) →
@@ -99,21 +103,23 @@ GRAM_GJG_MOMENT = Claim(
       + (m : ℝ)⁻¹ * ((if i = k ∧ j = l then 1 else 0) + (if i = l ∧ j = k then 1 else 0))) ∧
   (∀ J : Matrix (Fin K) (Fin K) ℝ, J.IsSymm → ∀ i j,
       ∫ ω, (G ω * J * G ω) i j = (1 + (m : ℝ)⁻¹) * J i j + (m : ℝ)⁻¹ * J.trace * (if i = j then 1 else 0)) ∧
-  (0 < K → ∀ y : Fin K,""" + _UNIFORM.replace("\n  ", "\n    ") + """
-    ∫ ω, r0 y ⬝ᵥ Matrix.mulVec (G ω) (r0 y) = 1 - (K : ℝ)⁻¹ ∧
-      ∫ ω, r0 y ⬝ᵥ Matrix.mulVec (G ω * H0 * G ω) (r0 y) = ((K : ℝ) - 1) / (K : ℝ) ^ 2 * (1 + (K : ℝ) / m)))
+  (0 < K →""" + _UNIFORM.replace("\n  ", "\n    ") + """
+    (∀ y : Fin K, ∫ ω, r0 y ⬝ᵥ Matrix.mulVec (G ω) (r0 y) = 1 - (K : ℝ)⁻¹ ∧
+      ∫ ω, r0 y ⬝ᵥ Matrix.mulVec (G ω * H0 * G ω) (r0 y) = ((K : ℝ) - 1) / (K : ℝ) ^ 2 * (1 + (K : ℝ) / m)) ∧
+    ∀ r r' : Fin K → ℝ, ∑ i, r i = 0 →
+      ∫ ω, r' ⬝ᵥ Matrix.mulVec (G ω * H0 * G ω) r = (1 + (K : ℝ) / m) * (r' ⬝ᵥ Matrix.mulVec H0 r)))
 """,
 )
 
 SOFTMAX_HESSIAN_LIPSCHITZ = Claim(
     name="softmax_hessian_lipschitz",
-    used_by=("tp.kernel._curvature (its cross-entropy Hessian H = diag p - p p^T in b = w sum fdot^T H fdot, read at "
-             "the r^0 logits; replacing it by H0 at the uniform logits costs 3 |p - u| per |fdot|^2; P77b (8)-(10), "
+    used_by=("tp.kernel._curvature (bounds the error of the H0 forms: replacing its Hessian H(p) = diag p - p p^T by "
+             "H0 at the uniform logits moves fdot^T H fdot by at most 3 |p - u| |fdot|^2; P77b (8)-(10), "
              "P79 (1.9)-(1.11))"),
     statement=("Softmax p(f) on K classes, H(f) = diag p - p p^T (Euclidean norms, in squared form): 0 <= v^T H v <= "
                "|v|^2 / 2 and |H v| <= |v| / 2 (||H||_op <= 1/2); |p(f) - p(g)| <= |f - g| / 2; |(H(f) - H(g)) v| <= "
                "3 |p(f) - p(g)| |v| <= (3/2) |f - g| |v|. At zero logits H(0) = H0 = diag u - u u^T, |H0 v| <= |v| / K "
-               "with equality on a nonzero v for K >= 2 (||H0||_op = 1/K)."),
+               "with equality on a nonzero v, so ||H0||_op = 1/K for K >= 2 (H0 = 0 at K = 1)."),
     terms=(),
     lean_identity="""
 (∀ {K : ℕ} (f g v : Fin K → ℝ),
@@ -135,8 +141,10 @@ SOFTMAX_HESSIAN_LIPSCHITZ = Claim(
 
 PSD_NULL_IFF = Claim(
     name="psd_null_iff",
-    used_by=("tp.program.LimitModel._sign_check (its exact-zero test of a gradient's leading coordinate: a readout "
-             "gradient r^T V is zero almost surely iff C r = 0, C = E V V^T; P80 Theorem 3.3)"),
+    used_by=("tp.program.LimitModel._sign_check (only its almost-sure half: it never forms C, it flags a leading "
+             "coordinate that is zero on every sampled particle, a probability-one atom, and r^T V = 0 almost surely iff "
+             "C r = 0, C = E V V^T, is that event's criterion; the analytic dichotomy, P80 (3.5), no atom otherwise, is "
+             "not formalised; P80 Theorem 3.3)"),
     statement=("For a positive semidefinite C, r^T C r = 0 iff C r = 0. For square-integrable features V_1..V_N (any "
                "law) and their uncentred second moment C = E V V^T: C is positive semidefinite, E (r^T V)^2 = r^T C r, "
                "and r^T V = 0 almost surely iff C r = 0 (P80 (3.4) with probability one; the analytic dichotomy "
@@ -155,13 +163,15 @@ PSD_NULL_IFF = Claim(
 
 BALANCED_SIGNATURE_GRADIENT_ZERO = Claim(
     name="balanced_signature_gradient_zero",
-    used_by=("tp.program.LimitModel._sign_check (the atoms it refuses: rows sharing a feature signature whose "
-             "residuals cancel; `tp.reference.limit_data` avoids a balanced batch for this reason; P80 Corollary 3.4)"),
+    used_by=("tp.program.LimitModel.step (a readout's first step on rows whose signatures' residuals cancel is "
+             "exactly zero in the limit: the atom `tp.reference.limit_data` avoids by skewing its labels; P80 "
+             "Corollary 3.4)"),
     statement=("Rows i with feature signature sig(i) (V_i = Psi_sig(i)): (1) if every signature's residuals sum to "
                "zero, sum_i c_i Psi_sig(i) = 0 for every feature vector Psi; (2) for the uniform logits' residual "
                "c_i = 1/K - [y_i = k] that is n_(s,k) K = n_s for every signature s; (3) with square-integrable Psi "
                "whose second moment E Psi Psi^T is positive definite, the class-k readout gradient sum_i c_i "
-               "Psi_sig(i) is zero almost surely iff n_(s,k) K = n_s for every s (P80 (3.7), its probability-one side)."),
+               "Psi_sig(i) is zero almost surely iff n_(s,k) K = n_s for every s (P80 (3.7), its probability-one side). PD "
+               "is needed only on the active signatures: take S to index them."),
     terms=(),
     lean_identity="""
 (∀ {N S D : ℕ} (sig : Fin N → Fin S) (c : Fin N → ℝ) (Ψ : Fin S → Fin D → ℝ),
