@@ -8,8 +8,6 @@
    first summed row; the single-row case is a finite δ-net (`unif_lln`), the rest moment tails. With the outer row
    R_α as parameter the convergence holds in mean square over α (`ms_vstat`). -/
 import TensorEngine.Proofs.Programs.Outer.Kernel
-import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Proofs.Programs.Stability.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

@@ -8,7 +8,6 @@
    every frozen register is pseudo-Lipschitz (`frz_pl`), so the frozen program is a jointly pseudo-Lipschitz NETSOR⊤
    program. -/
 import TensorEngine.Proofs.Programs.General.X.Congr
-import TensorEngine.Proofs.Programs.General.X.MRowLoc
 import TensorEngine.Proofs.Programs.Outer.Kernel
 import TensorEngine.Proofs.Programs.Outer.Lang
 
