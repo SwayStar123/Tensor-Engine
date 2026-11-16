@@ -7,13 +7,14 @@ import math
 
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import ADAM, SGD, Graph
 from tensor_engine.assumptions import DELTA_RULE_ROWS, ROW0_REGULAR_JOINT
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import Orders
 from tensor_engine.torch_optim import DEFAULT_EPS
-from tensor_engine.tp.kappa import executed_stencils, probe, refused_through
+from tensor_engine.tp.kappa import TAIL, FirstStep, executed, executed_stencils, first_steps, probe, refused_through
 from tensor_engine.tp.program import LimitModel
 
 from .test_tp_kappa import PROBE, _model
@@ -60,9 +61,9 @@ def _outcome(limit: LimitModel) -> dict[str, str]:
 def test_one_position_rows_take_the_per_group_table():
     """At one position o_0 = s v_0: q and k are transverse, beta a gate, the decay absent, v radial of order d_v = 8.
     Adam (bounded), and SGD off coincidence: every transverse group is refused because its finite value is the
-    quadrature over s the particles do not run; v, the gate, the decay and the readout are not refused. SGD on coincident
-    token rows: the transverse groups diverge as eps^-1/2, v's order 8 is at most 8 (b reads the row twice); the gate's
-    E U^-3/2 is finite at d_v = 8."""
+    quadrature over s the particles do not run; v, the gate, the decay and the readout are not refused. SGD on
+    coincident token rows: the transverse groups diverge as eps^-1/2, v's order 8 is at most 8 (b reads the row twice);
+    the gate's E U^-3/2 is finite at d_v = 8."""
     for tokens, optimizer in ((False, ADAM), (True, ADAM), (False, SGD)):
         limit = _limit(tokens, optimizer)
         found = _outcome(limit)
@@ -101,8 +102,8 @@ def test_the_guards_on_dv_follow_the_moments_of_u(dv, sgd, adam):
 
 
 def test_a_gate_or_decay_that_can_vanish_is_not_read_as_radial():
-    """Break-it: a bare linear gate or decay vanishes on a hyperplane (its order is not infinite), so its relative change
-    is unbounded there and o_0 = beta_0 (q_0 . k_0) v_0 also vanishes with beta_0: no row theory, refused, at one
+    """Break-it: a bare linear gate or decay vanishes on a hyperplane (its order is not infinite), so its relative
+    change is unbounded there and o_0 = beta_0 (q_0 . k_0) v_0 also vanishes with beta_0: no row theory, refused, at one
     position (the gate) and at four (the decay)."""
     assert "no theory of these rows" in _outcome(_limit(False, ADAM, squash=False))["W_beta"]
     assert "no theory of these rows" in _outcome(_limit(False, ADAM, seq_len=4, squash=False))["W_decay"]
@@ -141,3 +142,17 @@ def test_the_coincident_sgd_query_step_diverges_as_eps_shrinks():
         (small, small_se), (large, large_se) = found[1e-2][i], found[1e-4][i]
         ratio, spread = large / small, 3 * math.hypot(small_se / small, large_se / large)
         assert low * math.exp(-spread) <= ratio <= high * math.exp(spread), (i, ratio, spread, found)
+
+
+@pytest.mark.slow
+def test_the_value_projection_read_through_position_0_agrees_with_the_executed_step():
+    """W_v, no longer refused at the output norm (radial, order 8 > 4, Adam): its width-limit kappa (64 replicas)
+    against the executed first step at width ratio 4 (64 seeds), within the limit's bound plus the executed z-quantile
+    standard error (`experiments/demos/kappa_check.py`'s gap <= 1)."""
+    data = {**PROBE, "seq_len": 1}
+    (found,) = first_steps(_model(gdn(True), ADAM, BASE), ADAM, **data, replicas=64, virtual=8,
+                           groups={"W_v"}).values()
+    assert isinstance(found, FirstStep), found
+    run = executed(_model(gdn(True), ADAM, BASE, width=4.0), ADAM, "W_v", **data, seeds=range(64))
+    z = float(stats.t.ppf(1 - TAIL, 63))
+    assert abs(run.kappa - found.kappa) <= found.error + z * run.se, (found, run)

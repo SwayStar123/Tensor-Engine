@@ -35,7 +35,8 @@ def _mp(fn):
 @dataclass(frozen=True)
 class Angle:
     """The law of s = beta q . k, q and k independent uniform on S^(dk - 1), at a fixed gate beta:
-    p(s) = c / beta (1 - s^2 / beta^2)^((dk - 3) / 2) on |s| < beta, c = Gamma(dk / 2) / (sqrt pi Gamma((dk - 1) / 2))."""
+    p(s) = c / beta (1 - s^2 / beta^2)^((dk - 3) / 2) on |s| < beta,
+    c = Gamma(dk / 2) / (sqrt pi Gamma((dk - 1) / 2))."""
     dk: int
     beta: float
 

@@ -187,7 +187,8 @@ class Jet:
     def __mul__(self, o):
         if not isinstance(o, Jet):     # a constant scales every coefficient
             o = iv(o)
-            return Jet(self.c * Iv(np.broadcast_to(o.lo, self.c.lo.shape[1:]), np.broadcast_to(o.hi, self.c.lo.shape[1:])))
+            shape = self.c.lo.shape[1:]
+            return Jet(self.c * Iv(np.broadcast_to(o.lo, shape), np.broadcast_to(o.hi, shape)))
         n = self.n
         prod = Iv(self.c.lo[:, None], self.c.hi[:, None]) * Iv(o.c.lo[None], o.c.hi[None])
         out = [_isum(prod[(np.arange(k + 1), k - np.arange(k + 1))], 0) for k in range(n + 1)]
@@ -206,10 +207,12 @@ class Jet:
         inv0 = self[0].recip()
         q = [inv0]
         for k in range(1, self.n + 1):
-            terms = Iv(np.stack([self[j].lo for j in range(1, k + 1)]), np.stack([self[j].hi for j in range(1, k + 1)])) \
-                * Iv(np.stack([q[k - j].lo for j in range(1, k + 1)]), np.stack([q[k - j].hi for j in range(1, k + 1)]))
-            q.append(-_isum(terms, 0) * inv0)
+            q.append(-_isum(self._head(k) * _rows(q[k - j] for j in range(1, k + 1)), 0) * inv0)
         return _stack(q)
+
+    def _head(self, k: int) -> Iv:
+        """Coefficients 1..k stacked."""
+        return self.c[1:k + 1]
 
     def ipow(self, m: int) -> Jet:
         out, base = self.const(1.0), self
@@ -228,8 +231,7 @@ class Jet:
         for k in range(1, self.n + 1):
             j = np.arange(1, k + 1, dtype=float).reshape((-1,) + (1,) * self.c.lo[0].ndim)
             w = Iv(r) * Iv(j) - Iv(k - j)
-            terms = Iv(np.stack([self[i].lo for i in range(1, k + 1)]), np.stack([self[i].hi for i in range(1, k + 1)])) \
-                * Iv(np.stack([p[k - i].lo for i in range(1, k + 1)]), np.stack([p[k - i].hi for i in range(1, k + 1)])) * w
+            terms = self._head(k) * _rows(p[k - i] for i in range(1, k + 1)) * w
             p.append(_isum(terms, 0) * inv0 * Iv(float(k)).recip())
         return _stack(p)
 
@@ -250,16 +252,22 @@ class Jet:
         return Jet(Iv(np.concatenate([value.lo[None], rest.lo]), np.concatenate([value.hi[None], rest.hi])))
 
     def solve(self, value: Iv, slope) -> Jet:
-        """g(f) where g' = G(f, g) (``slope(f, g)`` its jet), g(f_0) enclosed by ``value``: g_k = (G(f, g) f')_(k-1) / k,
-        order by order."""
+        """g(f) where g' = G(f, g) (``slope(f, g)`` its jet), g(f_0) enclosed by ``value``:
+        g_k = (G(f, g) f')_(k-1) / k, order by order."""
         g, d = [value], self.derivative()
         for k in range(1, self.n + 1):
             g.append((slope(Jet(self.c[:k]), _stack(g)) * Jet(d.c[:k]))[k - 1] * Iv(float(k)).recip())
         return _stack(g)
 
 
+def _rows(items) -> Iv:
+    """Intervals stacked along a new first axis."""
+    items = list(items)
+    return Iv(np.stack([x.lo for x in items]), np.stack([x.hi for x in items]))
+
+
 def _stack(items) -> Jet:
-    return Jet(Iv(np.stack([x.lo for x in items]), np.stack([x.hi for x in items])))
+    return Jet(_rows(items))
 
 
 @dataclass(frozen=True)
@@ -314,7 +322,7 @@ def _pieces(f, lo: np.ndarray, hi: np.ndarray, sliver: np.ndarray) -> tuple[Iv, 
         moments = (_ipow_rows(dr, ORDER + 1) - _ipow_rows(dl, ORDER + 1)) * Iv(k + 1).recip()
         value = _isum(coef.c * moments, 0)
         out_lo[taylor], out_hi[taylor] = value.lo, value.hi
-        span = (_ipow_rows(Iv(np.abs(dr.hi)), ORDER + 2)[ORDER + 1] + _ipow_rows(Iv(np.abs(dl.lo)), ORDER + 2)[ORDER + 1])
+        span = _ipow_rows(Iv(np.abs(dr.hi)), ORDER + 2)[ORDER + 1] + _ipow_rows(Iv(np.abs(dl.lo)), ORDER + 2)[ORDER + 1]
         rem[taylor] = _up(top * span.hi / (ORDER + 2), 2)
     return Iv(out_lo, out_hi), rem
 
