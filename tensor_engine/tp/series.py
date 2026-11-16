@@ -373,9 +373,8 @@ class Term:
         """Build a term from coefficient, parity, and dependency parts, at most ``bound`` of them."""
         merged: dict = {}
         for c, p, dependencies in parts:
-            key = Parity.of(p), Families.of(dependencies)
-            merged[key] = (_sum([merged[key][0], c]), *key) if key in merged else (c, *key)
-        comps = list(merged.values())
+            merged.setdefault((Parity.of(p), Families.of(dependencies)), []).append(c)
+        comps = [(_sum(cs), *key) for key, cs in merged.items()]     # one sum per key: a run of views adds once
         if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
             comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
         if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
