@@ -85,7 +85,7 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
             except _Parametric as error:
                 undecided.append(error)
         else:
-            raise undecided[0]
+            raise Unsolved(str(undecided[0]))
         del remaining[v]
         remaining = {w: substituted(scale, {v: closed}) for w, scale in remaining.items()}
         solved.append((v, closed))

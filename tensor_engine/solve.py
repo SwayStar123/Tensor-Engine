@@ -5708,9 +5708,9 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         """The sweep's results at the least fixed point (`_least_fixed_point` over every change), or the solve's
         derived divergence or jump or refusal. A cheaper solve of the changes that moved, the others held, filters
         first: its refusal refuses, its solution or derived outcome is discarded (the sweep's monotonicity in the
-        held changes is unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it is the least rests
-        on the certified extraction (`exponents.free` over rule-set rules) and `fixpoint`'s rules. Inside an enclosing
-        proof (`swept`) anything but a solution refuses that proof: a slice could solve."""
+        held changes is unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it
+        is the least rests on the certified extraction (`exponents.free` over rule-set rules) and `fixpoint`'s rules.
+        Inside an enclosing proof (`swept`) anything but a solution refuses that proof: a slice could solve."""
         old, current = _leaves(before), _leaves(streams)
         changes = {p for p, v in current.items() if v is not None}
         moving = {p for p in changes if old.get(p) != current[p]}
