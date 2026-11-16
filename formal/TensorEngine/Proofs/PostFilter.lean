@@ -9,6 +9,8 @@ import TensorEngine.Proofs.PostFilter.DiagBlock
 import TensorEngine.Proofs.PostFilter.GaussFilter
 import TensorEngine.Proofs.PostFilter.Nesterov
 import TensorEngine.Proofs.PostFilter.OneSvd
+import TensorEngine.Proofs.PostFilter.OuOptimum
+import TensorEngine.Proofs.PostFilter.SignAverage
 import TensorEngine.Proofs.PostFilter.QuinticDamping
 import TensorEngine.Proofs.Updates
 
@@ -503,5 +505,108 @@ theorem one_svd_diag_derivative_identity_holds : one_svd_diag_derivative_identit
   intro n N c t H Ψ q dd
   exact ⟨fun x y h => PostFilter.dd_quotient c N h, PostFilter.hasDerivAt_oddPoly c N,
     fun i k => PostFilter.psi_diag_deriv t H c N i k⟩
+
+theorem nesterov_hermite_multiplier_identity_holds : nesterov_hermite_multiplier_identity := by
+  unfold nesterov_hermite_multiplier_identity
+  constructor
+  · intro β h0 h1 w v r1
+    have hv := PostFilter.nesterov_v_pos h0 h1
+    have h1' : (1 : ℝ) - β ≠ 0 := sub_ne_zero.2 h1.ne'
+    have hb2 : (1 : ℝ) - β ^ 2 ≠ 0 := by nlinarith
+    have hvne : v ≠ 0 := hv.ne'
+    refine ⟨?_, fun l => ?_, fun q hq => ?_, ?_⟩
+    · have := PostFilter.hasSum_nesterov_v h0 h1
+      rwa [← PostFilter.nesterov_v_form h0 h1] at this
+    · have := PostFilter.hasSum_nesterov_lag h0 h1 l
+      have e : v * (r1 * β ^ l) = β ^ l * ((1 + β) * β ^ 2 + β ^ 5 / (1 - β ^ 2)) := by
+        rw [show r1 = ((1 + β) * β ^ 2 + β ^ 5 / (1 - β ^ 2)) / v from rfl]
+        field_simp
+      rw [e]
+      exact this
+    · have hq0 : β ^ q < 1 := pow_lt_one₀ h0 h1 (by omega)
+      have := (hasSum_geometric_of_lt_one (pow_nonneg h0 q) hq0).mul_left (r1 ^ q)
+      convert this using 1
+      · funext l
+        rw [mul_pow, ← pow_mul, ← pow_mul, mul_comm l q]
+      · rw [div_eq_mul_inv]
+    · have hb2p : 0 < 1 - β ^ 2 := by nlinarith
+      have hN : 1 + 2 * β - 2 * β ^ 3 ≠ 0 := by
+        have := mul_nonneg h0 hb2p.le
+        nlinarith
+      have hvf := PostFilter.nesterov_v_form h0 h1
+      simp only [r1, v, hvf]
+      field_simp
+      ring
+  · intro r1f A
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [A, r1f] <;> norm_num [abs_le]
+
+theorem self_induced_snr_closed_form_identity_holds : self_induced_snr_closed_form_identity := by
+  intro a b δ c k s l N K H D A B C0
+  have mat : ∀ (M₁ M₂ : Matrix (Fin 2) (Fin 2) ℝ), (∀ i j, M₁ i j = M₂ i j) → M₁ = M₂ := fun _ _ h => by
+    ext i j
+    exact h i j
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · apply mat
+    intro i j
+    fin_cases i <;> fin_cases j <;>
+      simp only [A, B, C0, K, H, δ, c, k, Matrix.mul_apply, Fin.sum_univ_two, Matrix.transpose_apply,
+        Matrix.sub_apply, Matrix.smul_apply, Matrix.vecMulVec_apply, Matrix.of_apply, Matrix.cons_val',
+        Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_fin_one, Matrix.empty_val',
+        smul_eq_mul, Fin.zero_eta, Fin.mk_one, Fin.isValue] <;> ring
+  · ext i
+    fin_cases i <;>
+      simp [A, B, D, δ, c, l, Matrix.mulVec, dotProduct, Fin.sum_univ_two, Matrix.sub_apply, Matrix.one_apply] <;> ring
+  · simp [A, D, δ, c, l, Matrix.det_fin_two]
+    ring
+  · simp [A, c, Matrix.det_fin_two, Matrix.trace_fin_two]
+    ring
+  · simp [A, H, c, k, Matrix.det_fin_two, Matrix.trace_fin_two]
+    ring
+  · simp [A, K, δ, c, Matrix.det_fin_two]
+    ring
+  · simp only [K, H, δ, c, k, N]
+    ring
+  · intro hs
+    simp only [c, N, s] at hs ⊢
+    field_simp
+    ring
+  · intro hs hD
+    field_simp
+    simp only [c, l, δ, s, D]
+    ring
+  · intro hs hN hK hH hD
+    field_simp
+    simp only [c, k, l, δ, s, N, K, H, D]
+    ring
+  · intro hb ha
+    subst hb
+    have h2 : (2 : ℝ) - a ≠ 0 := sub_ne_zero.2 (Ne.symm ha)
+    simp only [c, k, l, δ, s, N, K, H, D]
+    norm_num
+    field_simp
+    ring
+
+theorem ou_optimum_unique_identity_holds : ou_optimum_unique_identity := by
+  intro R hR F0 F1
+  refine ⟨?_, fun z => PostFilter.hasDerivAt_ouF hR z, fun z => PostFilter.hasDerivAt_ouF' z, ?_⟩
+  · obtain ⟨z, hz, hr⟩ := PostFilter.ou_root_exists hR
+    exact ⟨z, ⟨hz, hr⟩, fun y hy => PostFilter.ou_root_unique hy.2 hr⟩
+  · intro z0 _ h0
+    exact ⟨PostFilter.ou_second h0, fun z hz => PostFilter.ou_min hR h0 hz⟩
+
+theorem cubic_step_sign_average_identity_holds : cubic_step_sign_average_identity := by
+  intro m n M i j a b ε hb hε hR R G
+  have hsum : (∑ e : Fin m → Fin n → Bool, G e i j * ∑ l, ∑ k, G e i k * G e l k * G e l j) / 2 ^ (m * n)
+      = M i j ^ 2 * (∑ k, M i k ^ 2 + ∑ l, M l j ^ 2 - M i j ^ 2) := by
+    have := PostFilter.sum_cubic M i j
+    rw [div_eq_iff (by positivity)]
+    rw [mul_comm]
+    exact this
+  refine ⟨hsum, ?_, PostFilter.cubic_step_average M i j a b ε hb hε hR, fun u h0 h1 => ?_⟩
+  · have hR2 : R ^ 2 = ∑ p, ∑ q, M p q ^ 2 :=
+      Real.sq_sqrt (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _)
+    rw [hR2]
+    exact mul_le_mul_of_nonneg_left (PostFilter.row_col_le M i j) (sq_nonneg _)
+  · nlinarith [mul_nonneg h0 (sub_nonneg.2 h1)]
 
 end TensorEngine

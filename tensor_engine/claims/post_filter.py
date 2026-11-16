@@ -391,10 +391,136 @@ ONE_SVD_DIAG_DERIVATIVE = Claim(
 """,
 )
 
+NESTEROV_HERMITE_MULTIPLIER = Claim(
+    name="nesterov_hermite_multiplier",
+    used_by=("linear_filter.Filter.power_sum (the filter's v = sum h^2 and the lag sums sum_j h_j h_(j+l) of "
+             "`calculus.Momentum.filter`'s Nesterov taps, whose Hermite multipliers A_q give the long-run covariance "
+             "of the nonlinear readout); the correction of the batch rule that uses A_q is not in the engine yet"),
+    statement=("For the Nesterov taps w_0 = 1 + beta, w_j = beta^(j+1) (0 <= beta < 1), v = sum w^2 = (1 + beta)^2 + "
+               "beta^4 / (1 - beta^2) and the lag sums sum_j w_j w_(j+l+1) = v r_1 beta^l, r_1 = ((1 + beta) beta^2 + "
+               "beta^5 / (1 - beta^2)) / v, so the standardised lag correlations are r_(l+1) = r_1 beta^l; their "
+               "q-th power sums are r_1^q / (1 - beta^q) (q >= 1), hence A_q = 1 + 2 r_1^q / (1 - beta^q) and "
+               "A_1 = c^2 / v with c = 1 / (1 - beta). A_1, A_3, A_5 = 32.90445, 8.11555, 3.85402 at beta = 19/20 and "
+               "1.71429, 1.01302, 1.00037 at 1/2 (within 5e-6). The Hermite expansion of the nonlinear map (P116 "
+               "(39)) that makes A_q the multiplier of the q-th chaos is not part of this claim."),
+    terms=(),
+    lean_identity="""
+(∀ β : ℝ, 0 ≤ β → β < 1 →
+  let w : ℕ → ℝ := fun j => if j = 0 then 1 + β else β ^ (j + 1)
+  let v : ℝ := (1 + β) ^ 2 + β ^ 4 / (1 - β ^ 2)
+  let r1 : ℝ := ((1 + β) * β ^ 2 + β ^ 5 / (1 - β ^ 2)) / v
+  HasSum (fun j : ℕ => w j ^ 2) v ∧
+  (∀ l : ℕ, HasSum (fun j : ℕ => w j * w (j + l + 1)) (v * (r1 * β ^ l))) ∧
+  (∀ q : ℕ, 1 ≤ q → HasSum (fun l : ℕ => (r1 * β ^ l) ^ q) (r1 ^ q / (1 - β ^ q))) ∧
+  1 + 2 * r1 / (1 - β) = (1 / (1 - β)) ^ 2 / v) ∧
+let r1f : ℝ → ℝ := fun β => ((1 + β) * β ^ 2 + β ^ 5 / (1 - β ^ 2)) / ((1 + β) ^ 2 + β ^ 4 / (1 - β ^ 2))
+let A : ℝ → ℕ → ℝ := fun β q => 1 + 2 * r1f β ^ q / (1 - β ^ q)
+|A (19 / 20) 1 - 32.90445| ≤ 5 / 10 ^ 6 ∧ |A (19 / 20) 3 - 8.11555| ≤ 5 / 10 ^ 6 ∧
+|A (19 / 20) 5 - 3.85402| ≤ 5 / 10 ^ 6 ∧ |A (1 / 2) 1 - 1.71429| ≤ 5 / 10 ^ 6 ∧
+|A (1 / 2) 3 - 1.01302| ≤ 5 / 10 ^ 6 ∧ |A (1 / 2) 5 - 1.00037| ≤ 5 / 10 ^ 6
+""",
+)
+
+SELF_INDUCED_SNR_CLOSED_FORM = Claim(
+    name="self_induced_snr_closed_form",
+    used_by=("linear_lag.SnrPath (the stationary fluctuation part of the filtered-gradient signal-to-noise path: the "
+             "closed form R(a, b) it is compared with); no rule computes from it"),
+    statement=("The polynomial identities behind P101's stationary formulas, for the momentum recursion with "
+               "step a = eta h and momentum b, in the notation delta = 1 - b, c = 1 + b, k = 1 + 2b, s = 1 - b^2, "
+               "l = 1 + b - b^2, N = 1 + 2b - 2b^3, K = delta + a b, H = 2c - a k, D = delta^2 c + a b l: with "
+               "A = [[1 - a c, -a b^2], [1, b]] and B = (-a c, 1)^T, C0 = [[a (c + a b k), -a k], [-a k, 2]] solves "
+               "C0 - A C0 A^T = K H B B^T (the Lyapunov equation for C = C0 / (K H), P101 (17)-(18)); "
+               "(I - b A)(-a l, delta)^T = D B and det (I - b A) = D (P101 (19)); the stability factors "
+               "1 - tr A + det A = a, 1 + tr A + det A = H, 1 - det A = K; v = c^2 + b^4 / s = N / s; "
+               "L C0 L^T + c^2 K H = 2 (N + a b c k) for L = (c, b^2) ((21)); the covariance "
+               "b^2 ((-a c l + b^2 delta) / D - b^2 / s) = -a b^2 l^2 / (s D) ((22)); and, from those, "
+               "R = (Var(F + E) - v - 2 Cov(F, E)) / v = Q - 1 + 2 gamma, Q = 2 s (N + a b c k) / (N K H), gamma = "
+               "a b^2 l^2 / (N D) (P101 (8)), with R(a, 0) = a / (2 - a) (P101 (11)). Not included: the "
+               "correlation bound (60), the stationary-process interpretation of C (existence and uniqueness of the "
+               "stationary law)."),
+    terms=(),
+    lean_identity="""
+∀ a b : ℝ,
+  let δ := 1 - b
+  let c := 1 + b
+  let k := 1 + 2 * b
+  let s := 1 - b ^ 2
+  let l := 1 + b - b ^ 2
+  let N := 1 + 2 * b - 2 * b ^ 3
+  let K := δ + a * b
+  let H := 2 * c - a * k
+  let D := δ ^ 2 * c + a * b * l
+  let A : Matrix (Fin 2) (Fin 2) ℝ := Matrix.of ![![1 - a * c, -(a * b ^ 2)], ![1, b]]
+  let B : Fin 2 → ℝ := ![-(a * c), 1]
+  let C0 : Matrix (Fin 2) (Fin 2) ℝ := Matrix.of ![![a * (c + a * b * k), -(a * k)], ![-(a * k), 2]]
+  C0 - A * C0 * Matrix.transpose A = (K * H) • Matrix.vecMulVec B B ∧
+  Matrix.mulVec (1 - b • A) ![-(a * l), δ] = D • B ∧
+  Matrix.det (1 - b • A) = D ∧
+  1 - Matrix.trace A + Matrix.det A = a ∧ 1 + Matrix.trace A + Matrix.det A = H ∧ 1 - Matrix.det A = K ∧
+  c ^ 2 * (a * (c + a * b * k)) + 2 * c * b ^ 2 * (-(a * k)) + 2 * b ^ 4 + c ^ 2 * (K * H)
+    = 2 * (N + a * b * c * k) ∧
+  (s ≠ 0 → c ^ 2 + b ^ 4 / s = N / s) ∧
+  (s ≠ 0 → D ≠ 0 → b ^ 2 * ((-(a * c * l) + b ^ 2 * δ) / D - b ^ 2 / s) = -(a * b ^ 2 * l ^ 2) / (s * D)) ∧
+  (s ≠ 0 → N ≠ 0 → K ≠ 0 → H ≠ 0 → D ≠ 0 →
+    (2 * (N + a * b * c * k) / (K * H) - N / s - 2 * (-(a * b ^ 2 * l ^ 2) / (s * D))) / (N / s)
+      = 2 * s * (N + a * b * c * k) / (N * K * H) - 1 + 2 * (a * b ^ 2 * l ^ 2 / (N * D))) ∧
+  (b = 0 → a ≠ 2 → 2 * s * (N + a * b * c * k) / (N * K * H) - 1 + 2 * (a * b ^ 2 * l ^ 2 / (N * D)) = a / (2 - a))
+""",
+)
+
+OU_OPTIMUM_UNIQUE = Claim(
+    name="ou_optimum_unique",
+    used_by=("linear_lag.optimum (the learning-rate optimum its search finds: the linear-response objective "
+             "F0(z) = e^(-z) + (z / R)(1 - e^(-z)) has the single root of e^z + z - 1 = R as global minimiser); no "
+             "rule computes from it"),
+    statement=("For R > 0 and F0(z) = e^(-z) + (z / R)(1 - e^(-z)) (P99 (7)): F0'(z) = (1 - (R + 1 - z) e^(-z)) / R, "
+               "F0''(z) = (R + 2 - z) e^(-z) / R; e^z + z - 1 = R has exactly one positive root z0 (P99 (8)); at it "
+               "F0''(z0) = (1 + e^(-z0)) / R (P99 (9)) and z0 is the strict global minimiser of F0 on the reals. "
+               "The Ornstein-Uhlenbeck derivation of F0 from the SDE is not part of this claim."),
+    terms=(),
+    lean_identity="""
+∀ R : ℝ, 0 < R →
+  let F0 : ℝ → ℝ := fun z => Real.exp (-z) + z / R * (1 - Real.exp (-z))
+  let F1 : ℝ → ℝ := fun z => (1 - (R + 1 - z) * Real.exp (-z)) / R
+  (∃! z : ℝ, 0 < z ∧ Real.exp z + z - 1 = R) ∧ (∀ z : ℝ, HasDerivAt F0 (F1 z) z) ∧
+  (∀ z : ℝ, HasDerivAt F1 ((R + 2 - z) * Real.exp (-z) / R) z) ∧
+  ∀ z0 : ℝ, 0 < z0 → Real.exp z0 + z0 - 1 = R →
+    (R + 2 - z0) * Real.exp (-z0) / R = (1 + Real.exp (-z0)) / R ∧ ∀ z : ℝ, z ≠ z0 → F0 z0 < F0 z
+""",
+)
+
+CUBIC_STEP_SIGN_AVERAGE = Claim(
+    name="cubic_step_sign_average",
+    used_by=("newton_schulz.QUINTIC_MONOTONICITY (its premise text: one Newton-Schulz step on an independent-entry law "
+             "is positive, the five-step map is not shown to be); no rule computes from it"),
+    statement=("For G = (independent +-1 signs) o M, averaged over all 2^(mn) sign patterns (an independent-sign law "
+               "conditioned on the entry magnitudes M), the cubic step's (i, j) response E[G_ij (G G^T G)_ij] = "
+               "M_ij^2 (|row_i|^2 + |col_j|^2 - M_ij^2) <= M_ij^2 ||M||_F^2, and with Psi = a G / (R + eps) - b G G^T G / "
+               "(R + eps)^3, R = ||M||_F, b >= 0: E_signs[G_ij Psi_ij] >= (a - b) M_ij^2 / (R + eps) (P116 (10), "
+               "before the Gaussian tilt and Jensen steps, which are not proved here). With the scalar "
+               "3.4445 - 4.775 u + (3/4) 2.0315 u^2 >= 309/1600 on [0, 1] (the quintic coefficient of P116 (11)). Not "
+               "proved: the quintic step's own sign-average identity (a six-entry path sum), hence not (11)."),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (M : Fin m → Fin n → ℝ) (i : Fin m) (j : Fin n) (a b ε : ℝ), 0 ≤ b → 0 ≤ ε →
+  0 < Real.sqrt (∑ p, ∑ q, M p q ^ 2) + ε →
+  let R := Real.sqrt (∑ p, ∑ q, M p q ^ 2)
+  let G : (Fin m → Fin n → Bool) → Fin m → Fin n → ℝ := fun e p q => (if e p q then 1 else -1) * M p q
+  (∑ e, G e i j * ∑ l, ∑ k, G e i k * G e l k * G e l j) / 2 ^ (m * n)
+      = M i j ^ 2 * (∑ k, M i k ^ 2 + ∑ l, M l j ^ 2 - M i j ^ 2) ∧
+  M i j ^ 2 * (∑ k, M i k ^ 2 + ∑ l, M l j ^ 2 - M i j ^ 2) ≤ M i j ^ 2 * R ^ 2 ∧
+  (a - b) * M i j ^ 2 / (R + ε)
+      ≤ (∑ e, G e i j * (a * G e i j / (R + ε) - b * (∑ l, ∑ k, G e i k * G e l k * G e l j) / (R + ε) ^ 3))
+        / 2 ^ (m * n) ∧
+  ∀ u : ℝ, 0 ≤ u → u ≤ 1 → 309 / 1600 ≤ 3.4445 - 4.775 * u + 3 / 4 * 2.0315 * u ^ 2
+""",
+)
+
 CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE, MUON_ODD, MUON_SCALE,
           MUON_ZERO_MEAN, MUON_DESCENT_MEAN, MUON_SUSCEPTIBILITY_TRACE, QUINTIC_DERIV_RATIONAL, QUINTIC_GE_LINEAR,
           DIAG_BLOCK_PSD, LINEAR_FILTER_SUSCEPTIBILITY, NESTEROV_FILTER_CONSTANTS, AFFINE_DRIFT_FILTER,
           QUINTIC_ITERATE_BOUND, QUINTIC_H_DERIV_RATIONAL, NS_UNIVERSAL_DAMPING,
-          ONE_SVD_DIAG_DERIVATIVE)
+          ONE_SVD_DIAG_DERIVATIVE, NESTEROV_HERMITE_MULTIPLIER,
+          SELF_INDUCED_SNR_CLOSED_FORM, OU_OPTIMUM_UNIQUE, CUBIC_STEP_SIGN_AVERAGE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

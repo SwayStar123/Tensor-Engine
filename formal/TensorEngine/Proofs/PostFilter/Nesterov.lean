@@ -96,4 +96,38 @@ lemma hasSum_nesterov_l : HasSum (fun j : ℕ => (j : ℝ) * nesterovTap β j) (
 
 end Limits
 
+section Hermite
+
+variable {β : ℝ} (h0 : 0 ≤ β) (h1 : β < 1)
+include h0 h1
+
+lemma nesterov_v_form : (1 + β) ^ 2 + β ^ 4 / (1 - β ^ 2) = (1 + 2 * β - 2 * β ^ 3) / (1 - β ^ 2) := by
+  have : 1 - β ^ 2 ≠ 0 := by nlinarith
+  field_simp
+  ring
+
+lemma nesterov_v_pos : 0 < (1 + β) ^ 2 + β ^ 4 / (1 - β ^ 2) := by
+  have : 0 < 1 - β ^ 2 := by nlinarith
+  positivity
+
+/-- The lag-(ℓ+1) autocovariance of the taps, Σ_j w_j w_(j+ℓ+1) = β^ℓ ((1 + β) β² + β⁵ / (1 - β²)). -/
+lemma hasSum_nesterov_lag (ℓ : ℕ) :
+    HasSum (fun j : ℕ => nesterovTap β j * nesterovTap β (j + ℓ + 1))
+      (β ^ ℓ * ((1 + β) * β ^ 2 + β ^ 5 / (1 - β ^ 2))) := by
+  have hb2 : β ^ 2 < 1 := by nlinarith
+  have hg := (hasSum_geometric_of_lt_one (sq_nonneg β) hb2).mul_left (β ^ (ℓ + 5))
+  have hf : ∀ n : ℕ, nesterovTap β (n + 1) * nesterovTap β (n + 1 + ℓ + 1) = β ^ (ℓ + 5) * (β ^ 2) ^ n := by
+    intro n
+    simp only [nesterovTap, Nat.succ_ne_zero, ite_false, show n + 1 + ℓ + 1 ≠ 0 by omega]
+    ring
+  rw [← hasSum_nat_add_iff' 1]
+  simp only [hf]
+  simp only [Finset.sum_range_one, nesterovTap, ite_true, Nat.zero_add, show ℓ + 1 ≠ 0 by omega, ite_false]
+  convert hg using 1
+  have : 1 - β ^ 2 ≠ 0 := by nlinarith
+  field_simp
+  ring
+
+end Hermite
+
 end TensorEngine.PostFilter

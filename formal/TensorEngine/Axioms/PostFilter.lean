@@ -27,5 +27,9 @@ namespace TensorEngine
 #print axioms quintic_h_deriv_rational_identity_holds
 #print axioms ns_universal_damping_301_identity_holds
 #print axioms one_svd_diag_derivative_identity_holds
+#print axioms nesterov_hermite_multiplier_identity_holds
+#print axioms self_induced_snr_closed_form_identity_holds
+#print axioms ou_optimum_unique_identity_holds
+#print axioms cubic_step_sign_average_identity_holds
 
 end TensorEngine
