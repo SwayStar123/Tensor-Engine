@@ -281,12 +281,14 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
-def _kept(op) -> tuple[int, ...]:
+def _kept(op, unit_scaled: bool = False) -> tuple[int, ...]:
     """``op``'s value-preserving inputs, none at a stream start (its value at a block is the input plus the earlier
-    blocks' writes: `GraphModel` feeds the block outputs back) or at an op unit scaling rescales (`unit_constant`)."""
+    blocks' writes: `GraphModel` feeds the block outputs back); ``unit_scaled``: none at an op unit scaling rescales
+    (`unit_constant`), for a value read at its exact size."""
     from . import of
     primitive = of(op)
-    return () if primitive.stream_role == "start" or primitive.unit_constant else primitive.value_preserving_inputs(op)
+    stops = primitive.stream_role == "start" or unit_scaled and primitive.unit_constant
+    return () if stops else primitive.value_preserving_inputs(op)
 
 
 def _upstream(tensor: Tensor, fact):
@@ -304,13 +306,13 @@ def _upstream(tensor: Tensor, fact):
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
-    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules (`_kept`), the root
-    coordinate each of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and
-    whether the loss gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut);
-    None where a rule on the path has no exact map (not guessed)."""
+    """The tensor whose values ``tensor`` holds at their exact size, followed up value-preserving primitive rules
+    (`_kept`, not through a unit-scaled op), the root coordinate each of its feature coordinates holds (`coordinates`,
+    composed from the rules' exact index maps), and whether the loss gradient passes back along the path (each op's
+    `backward_zero`: an exact map's transpose, or cut); None where a rule on the path has no exact map (not guessed)."""
     from . import of
     path = []
-    while tensor.producer is not None and (kept := _kept(tensor.producer)):
+    while tensor.producer is not None and (kept := _kept(tensor.producer, unit_scaled=True)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
     held, passes = coordinates.source(tensor.name, tensor.dims), True
