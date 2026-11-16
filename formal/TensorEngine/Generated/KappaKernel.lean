@@ -142,7 +142,7 @@ def parity_t_even_w_odd_identity : Prop :=
     ∀ k, ∫ ω, Matrix.mulVec (R ω * A ω * (R ω).transpose * H) (Matrix.mulVec (R ω) (h ω)) k = 0)
 
 /-- (1) Quotient (P114 (6.3)): A_inf >= a_* > delta_A >= |A_n - A_inf| and |B_n - B_inf| <= delta_B give |B_n / A_n - B_inf / A_inf| <= (delta_B + |kappa_inf| delta_A) / (a_* - delta_A). (2) Transfer (P114 (6.1)-(6.2)), K >= 2: realised logits f with E|f|^2 <= K/n (a unit-gain final norm before a BP readout gives it; taken as a hypothesis here), realised residual r_n = p(f) - e_y, uniform-logit residual r0 = u - e_y, a coupling with E|T_n - T_inf|^2 <= e^2, E|T_n|^4 <= U^4, E|W_n|^2 <= M^2, E|W_n - W_n^0| <= d_n and E[r0^T W_n^0] = 0 (`parity_t_even_w_odd`), the integrands integrable: |E r_n^T T_n - E r0^T T_inf| <= sqrt 2 e + U sqrt K / (2 sqrt n) and |E T_n^T H(f) T_n + E r_n^T W_n - E T_inf^T H0 T_inf| <= U e + e^2 / 2 + (sqrt K / sqrt n)(3 U^2 / 2 + M / 2) + sqrt 2 d_n (A, B with the sign convention A = -E r^T T dropped: |A_n - A_inf| is the same). The constants are loose (P114's referee: by about sqrt n).
-    Used by: tp.kappa.FirstStep.error (it has no width term: this is the width-n transfer it omits, with explicit constants; and the quotient step `tp.kernel.ExactGain.kappa` takes, refusing E[a] within its error; P114 (6.1)-(6.3)). -/
+    Used by: tp.kappa.FirstStep (its error bound has no width term: this is the width-n transfer it omits, with explicit constants; and the quotient step `tp.kernel.ExactGain.kappa` takes, refusing E[a] within its error; P114 (6.1)-(6.3)). -/
 def transfer_explicit_identity : Prop :=
   (∀ {Ai Bi An Bn δA δB aS : ℝ}, aS ≤ Ai → |An - Ai| ≤ δA → |Bn - Bi| ≤ δB → δA < aS →
     |Bn / An - Bi / Ai| ≤ (δB + |Bi / Ai| * δA) / (aS - δA)) ∧

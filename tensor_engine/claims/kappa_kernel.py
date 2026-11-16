@@ -231,8 +231,8 @@ PARITY_T_EVEN_W_ODD = Claim(
 
 TRANSFER_EXPLICIT = Claim(
     name="transfer_explicit",
-    used_by=("tp.kappa.FirstStep.error (it has no width term: this is the width-n transfer it omits, with explicit "
-             "constants; and the quotient step `tp.kernel.ExactGain.kappa` takes, refusing E[a] within its error; "
+    used_by=("tp.kappa.FirstStep (its error bound has no width term: this is the width-n transfer it omits, with "
+             "explicit constants; and the quotient step `tp.kernel.ExactGain.kappa` takes, refusing E[a] within its error; "
              "P114 (6.1)-(6.3))"),
     statement=("(1) Quotient (P114 (6.3)): A_inf >= a_* > delta_A >= |A_n - A_inf| and |B_n - B_inf| <= delta_B give "
                "|B_n / A_n - B_inf / A_inf| <= (delta_B + |kappa_inf| delta_A) / (a_* - delta_A). (2) Transfer "
