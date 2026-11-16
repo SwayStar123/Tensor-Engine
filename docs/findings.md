@@ -18,8 +18,9 @@ remain unresolved at every count; 128 particles per unit is no supported boundar
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
-Formalisation credit counts only claims whose bounds are shown to cover the engine's reads (counts: [the generated
-map](formalization_map.md)), pending derived totality ([log](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
+Formalisation credit counts only claims shown to cover the engine's reads: declared exact, or found total by Lean
+from the statement. 28 of 179 read claims (17 before totality was derived); most undeclared read claims do assume
+something of their inputs ([log](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
@@ -388,8 +389,9 @@ before they are relied on.
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
   - **What the Lean verifies:** [the generated map](formalization_map.md) gives current claim categories and line shares.
-    Engine credit requires declared exact bounds and discharged premises; `undeclared`, `one-sided` and `conditional`
-    claims receive no engine credit. Noncoherent linear init still assumes weight-input independence and vanishing Z-dot.
+    Engine credit requires exact bounds (declared, or a statement Lean finds total) and discharged premises;
+    `undeclared`, `one-sided` and `conditional` claims receive no engine credit. Noncoherent linear init still
+    assumes weight-input independence and vanishing Z-dot.
     No engine `Stated` is proved yet, so every regime-read claim is conditional.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
@@ -608,6 +610,8 @@ before they are relied on.
 
 - [Coarsened built sweeps need a work bound](findings_log.md#2026-11-16--coarsened-built-sweeps-need-a-work-bound)
 - [Held inits under-read joint built shares](findings_log.md#2026-11-15--held-inits-under-read-joint-built-shares)
+- [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
+- [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
 - [The share certificate rests on a nested-share premise; the descent can return the largest fixed point](findings_log.md#2026-11-13--the-share-certificate-rests-on-a-nested-share-premise-the-descent-can-return-the-largest-fixed-point)

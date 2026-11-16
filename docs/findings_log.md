@@ -20,6 +20,37 @@ evaluated at the share itself on every ray: where a failed requirement rests on 
 dependency closure (`solve.rests_on`; the regression test's expert stack), `solve.under_read` pins the share at the
 bound; where none does (`moe_block`), it is kept, noted `Checked.KEPT`.
 
+## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
+
+The TP limit's series dropped orders below their window (and unrepresented CLTs, Taylor orders beyond the expansion)
+without a trace, so a later cancellation of the kept orders read as an exact zero against an executed nonzero. A series
+now carries a floor (`series.Floor`: the highest order that lost a contribution, with its parity), propagated by each
+op's exponent and parity rule; a series with no term above its floor is undetermined and refused. Master read mHC's `S_res@1`
+gradient at r^-3/2 with an incomplete coefficient (finite width: r^-1.43 from r = 8 to 128); it is now refused, as are
+the copy-exchangeability zeros the floor cannot prove (todo P0.5). `tests/test_tp_review_regressions.py`.
+Merged with the TP-gaps stack: the per-coordinate prune records its cut as a floor on the cut coordinates
+(`Floor.support`; a deeper coordinate stays decided alone), and unrepresented CLTs are floors where nonzero, replacing
+`Series.reaches` (2026-11-10 below): the SGD LoRA stack's trained tokens / stream gradients are decided again (their
+r^-3/2 coordinate lies above the r^-2 floor). A clamp branch or pool winner decided only at or below a floor is refused.
+
+## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
+
+The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
+credits an undeclared claim as exact when it is total: no binder restricts an input (a `Prop`, a `Subtype`, a project
+structure with a `Prop` field, a library type outside a proof-free list such as `ℝ≥0` or `ℝˣ`, a class on a term, an
+unused index `i : Fin n` or `i : ι`, which only assumes it is nonempty), and each conclusion is an equation, an equivalence whose
+sides are themselves total, or a derivative. Total means no restricted input, not that the conclusion pins the
+engine's reading. The one allowed hypothesis is the scaling reading's `0 < N` on its scale (the first binder of its
+first telescope), when `N` is only the base of real powers. Each restriction a review found is a fixture that was total under an earlier classifier (`ClassifierFixtures.lean`,
+`tests/test_formalization_map.py`).
+Measured: 29 undeclared claims are total (unchanged by those checks); 11 read by the engine take the `rule` bridge
+(`rope_rotation`, `add_backward`, `residual_backward`, `weighted_sum_vjp`, the two delta-rule backward claims,
+`route_backward_values`, and four `sde_*` identities that are exponent algebra only: `sde_transform_response`,
+`sde_fixed_matching`, `sde_decay_displacement`, `sde_step_rms`), so credit is 28 of 179 read claims (17 before). Four
+total claims rest on a `Stated` (conditional); `prenorm_prop_alpha` takes the rule model. The rest assume something of
+their inputs (probability measures, integrability, independence, positive counts, orthogonality). No coefficient
+changes.
+
 ## 2026-11-15 — A sum over a non-odd map of dense data is coherent
 
 `mean_sources` dropped graph inputs and data carried no parity, so a mean over a growing feature axis of relu(x), x·x,
