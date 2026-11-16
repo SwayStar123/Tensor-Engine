@@ -7447,17 +7447,26 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     return grad, centered, reads
 
 
+def keeps_history(start: Op) -> bool:
+    """Whether the stream ``start`` starts keeps every block's writes as entries (`Primitive.earliest_gradient`)."""
+    return primitives.of(start).earliest_gradient(start, ONE, []) is not None
+
+
 def _earliest(streams: dict, reads: dict) -> dict:
-    """``streams`` with each history stream's gradient, and its centered parts (bounded by it), at its earliest
-    entries' (`Primitive.earliest_gradient`, from its reads per copy ``reads``)."""
+    """``streams`` with each history stream's gradient at its earliest entries' (`Primitive.earliest_gradient`, from its
+    reads per copy ``reads``), its centered parts raised by the same factor (to the full gradient, an upper bound,
+    where either is an envelope)."""
     out = dict(streams)
     for start, found in reads.items():
-        name = start.output.name
-        if streams.get(name) is None:
+        typical = streams.get(start.output.name)
+        if typical is None:
             continue
-        earliest = primitives.of(start).earliest_gradient(start, streams[name], found)
-        out.update({key: mono_max([value, earliest]) for key, value in streams.items()
-                    if key == name or (isinstance(key, tuple) and key[0] == name)})
+        earliest = primitives.of(start).earliest_gradient(start, typical, found)
+        exact = is_mono(earliest) and is_mono(typical)
+        for key, value in streams.items():
+            if isinstance(key, tuple) and key[0] == start.output.name:
+                out[key] = value + earliest - typical if exact and is_mono(value) else earliest
+        out[start.output.name] = earliest
     return out
 
 
@@ -7465,7 +7474,7 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start (else
+    (`keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start (else
     None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
     sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
     signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
@@ -7478,7 +7487,7 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     for block in blocks(graph).values():
         start = block.stream.producer
         gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
-        history = primitives.of(start).keeps_history(start)
+        history = keeps_history(start)
         inside = {op.output for op in block.ops}
         for op in block.ops:
             for i, t in enumerate(op.inputs):

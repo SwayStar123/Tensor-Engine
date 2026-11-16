@@ -169,7 +169,7 @@ class DepthRead(Primitive):
                   Accumulation("logits", features, rules.init_gain(features)))
         weight = semantics.quantity(WEIGHT, op)
         term = weight + mono_max([d.trained(t.name) for t in op.inputs])
-        mean = (d.scales[op.param.name].sigma is None
+        mean = (op.param.zero_init
                 and rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT) == Coherence.INDEPENDENT)
         uncorrelated = (UNCORRELATED,) if mean else ()
         sums = (Accumulation("key mean square", features, aligned), logits,
@@ -191,7 +191,7 @@ class DepthRead(Primitive):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
-        random = () if op.param is None or op.param.zero_init else (RANDOM_QUERY,)
+        random = () if op.param.zero_init else (RANDOM_QUERY,)
         return super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,) + random + update
 
     def eps_moment(self, op, ins):
@@ -429,7 +429,8 @@ ATTNRES_BASE = (("vocab", 64), ("d_model", 32), ("heads", 2), ("head_dim", 16), 
 # the finite-size allowance (`validate.off`) of the transformer width check at the same settings: d_model 32-256 with a
 # fixed head count, where a pre-norm block's slopes still carry its subleading terms
 ATTNRES_SIZES = 0.3
-# the case's settings (`validate.conformance`'s keywords); 28 seeds: the power rule's need (~25) on block 1's head-norm gains
+# the case's settings (`validate.conformance`'s keywords); 28 seeds: the gate's power rule asked ~25 for the q_norm1 and
+# k_norm1 gains' gradients measured at their first layer (`validate.earliest_layer`)
 ATTNRES_KWARGS = (("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16),
                   ("seeds", 28), ("gradient_scale", "init"))
 

@@ -49,7 +49,7 @@ from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import scoped, zero_set
-from .solve import Derivation, derive_for, evaluate_resolved
+from .solve import Derivation, derive_for, evaluate_resolved, keeps_history
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -801,7 +801,7 @@ def earliest_layer(graph) -> frozenset[str]:
     out: set[str] = set()
     for block in roles.blocks(graph).values():
         start = block.stream.producer
-        if of(start).keeps_history(start):
+        if keeps_history(start):
             out |= {op.output.name for op in block.ops} | {op.param.name for op in block.ops if op.param is not None}
     return frozenset(out)
 

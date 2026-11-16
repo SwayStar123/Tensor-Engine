@@ -5,16 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-15 — A depth stack's gradients: every entry was read at the typical entry's
 
-Root cause of the 2026-11-06 engine error: `solve._repeated_reads` sums a representative read over L copies weighing an
-entry 1/L, so every entry, and every tensor writing one, got the typical entry's gradient. The read at block l weighs
-an entry 1/l: H_s^2 = A^2 + sum_{l>s} share_l^2 H_l^2, at share l^-1/2 (a norm after each zero-query read) H_s ~
-H_L (L/s)^(K/2). The engine now reads every gradient at the earliest entries' (`DepthStack.earliest_gradient`: per-copy
-gradient times the sum's gain squared, `EARLY_READS`): AttnRes's embedding and block 1's parameters L^0 at init,
-measured flat (8 seeds, 2-16 blocks); the training value is an upper bound (`DEPTH_COHERENCE`). Not derived, stated:
-pushed entries below the first (no norm after a read, a multiplier on the pushed sums: the read is max(x/n, e n^-1/2),
-the rules read x n^-1/2; `SMALLER_ENTRIES`) and random queries (convex-bound read, share constant set by the init;
-`RANDOM_QUERY`). Over-stated: the reads' own gradients and their queries' (block 1's read mixes one source).
-Pre-existing: at the training reading the typical entry measures -0.43 at step 3 against the engine's -1.
+`solve._repeated_reads` gave every entry the typical one's gradient, but the read at block l weighs an entry 1/l, so
+the early entries' grow as (L/s)^(K/2). Now every gradient is read at the earliest entries' (`EARLY_READS`): AttnRes's
+embedding and block 1's parameters L^0 at init, measured flat; training an upper bound. Stated, not derived: entries
+below the first (`SMALLER_ENTRIES`), random queries (`RANDOM_QUERY`). Pre-existing: at the training reading the
+typical entry measures -0.43 at step 3 against the engine's -1.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
