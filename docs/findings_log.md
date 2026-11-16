@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
+
+`validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
+`qkv.bias`: coordinates 8–15 of 24 (the key slice) are exactly zero at every seed, above the float rounding witness.
+A key bias adds q·b_k to every score of a row, which softmax removes, so its gradient is structurally zero for every
+input. The engine states dense support for the whole fused bias; its batch-law, range and onset reads count those
+coordinates as receiving signal. Not yet resolved in theory: per-slice gradient support of a fused parameter.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

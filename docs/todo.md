@@ -65,9 +65,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
     response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
     spectral law.
-  - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
-    shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
-    (110), spread attention (100), declared P_eff (99).
+  - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
+    ViT; findings 2026-11-16): derive gradient support per slice of a fused parameter. Data-gated checks (uniform ids,
+    spread attention, use-sum noncancellation) stay unmeasured until the user declares data (`inputs_are_data`).
   - **O12 Generated aggregates and pool waste.** 1094 master merges and 589 regenerations since 10-01; each map
     regeneration costs a Lean build. Generate aggregates once per train on master, outside PR diffs; shard the
     derivation golden per model; push after every commit. ccpool: resume a stalled task from its branch (28 % of tasks
