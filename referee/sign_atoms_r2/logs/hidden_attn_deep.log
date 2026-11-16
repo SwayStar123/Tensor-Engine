@@ -1,0 +1,17 @@
+
+== limit-only tie at depth: rows AB (1), BA (2), x = tanh(W1 h), h = attention output, step on W_V
+  limit (referee): E b = 0.02182 with the backward-field fluctuation, 0.02581 without; E a -> 0
+  m=128 E b: MC 0.02237 ± 0.00040  pred 0.02182  tol 0.00352  PASS
+    m=128 E a = +0.01355 ± 0.00015; sqrt(m) E a = +0.1533 ± 0.0017
+  m=128 conjecture Delta E a = 0: E a -> 0: +0.01355  PASS
+  m=512 E b: MC 0.02196 ± 0.00038  pred 0.02182  tol 0.00248  PASS
+    m=512 E a = +0.00679 ± 0.00007; sqrt(m) E a = +0.1536 ± 0.0015
+  m=512 conjecture Delta E a = 0: E a -> 0: +0.00679  PASS
+  m=1024 E b: MC 0.02132 ± 0.00037  pred 0.02182  tol 0.00218  PASS
+    m=1024 E a = +0.00474 ± 0.00005; sqrt(m) E a = +0.1518 ± 0.0015
+  m=1024 conjecture Delta E a = 0: E a -> 0: +0.00474  PASS
+  m=2048 E b: MC 0.02178 ± 0.00038  pred 0.02182  tol 0.00199  alt 0.02581 excluded=True  PASS
+    m=2048 E a = +0.00341 ± 0.00004; sqrt(m) E a = +0.1543 ± 0.0016
+  m=2048 conjecture Delta E a = 0: E a -> 0: +0.00341  PASS
+
+ALL CHECKS PASSED

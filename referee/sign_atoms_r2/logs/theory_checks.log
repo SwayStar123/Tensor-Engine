@@ -1,0 +1,67 @@
+
+== value numbering vs numerical equality (causal, no positions, residual, RMSNorm, tanh MLP)
+  layer 1 key multiset: 144 equal pairs, missed 36, false merges 0, e.g. A ~ AA  PASS
+  layer 1 normalised histogram: 144 equal pairs, missed 0, false merges 0  PASS
+  layer 2 key multiset: 18 equal pairs, missed 18, false merges 0, e.g. A ~ AA  PASS
+  layer 2 normalised histogram: 18 equal pairs, missed 0, false merges 0  PASS
+
+== P95 Thm 4/5: functional ranks of ridge features (v1, -v1, v2, -v2, v1+v2, -(v1+v2), 2 v1)
+  tanh rank: numerical rank 4 (predicted 4; sigma_min/sigma_max 1.7e-17)  PASS
+  silu rank: numerical rank 6 (predicted 6; sigma_min/sigma_max 1.2e-16)  PASS
+  gelu rank: numerical rank 6 (predicted 6; sigma_min/sigma_max 2.0e-16)  PASS
+  tanh addition identity (2.8): max residual 3.3e-16  PASS
+  tanh(u), tanh(v), tanh(u+v) linearly independent: rank 3  PASS
+
+== P113 (56): balanced-batch probability vs brute force; (Sec. 9) SUBSET-SUM reduction
+  S=2 K=2 B=4: (56) 0.054462210053 brute 0.054462210053  PASS
+  S=3 K=2 B=6: (56) 0.007132755196 brute 0.007132755196  PASS
+  S=2 K=3 B=6: (56) 0.000251074718 brute 0.000251074718  PASS
+  SUBSET-SUM: cancelling count vectors = subset-sum solutions: 2 vs 2  PASS
+  X3C (0/1 signatures): cancelling count vectors = exact covers: 3 vs 3  PASS
+
+== P113 (34): m Cov(l_ps, l_p's' | X) = sq^2 sk^2 C(p,p') C(s,s'); (31) kurtosis of Y_j
+  score covariance: max |emp - pred| 0.017 (scale 1.10)  PASS
+  (31) E Y^4 / (E Y^2)^2 = 9: 8.907  PASS
+
+== P113 (59): atom-stratum boundary term, one token, H ~ N(0,1), K=4, labels (1,1,2,3)
+  E[G2 delta(G1)]: -0.11511 vs -0.11516  PASS
+  alpha_bd = 0.0551, a1 = 0.3308: alpha 0.2757 + alpha_bd 0.0551 = 0.3308  PASS
+
+== P113 (65), (66), (71)
+  (65) density integrates to 1, bounded by 2: 1.0000000000  PASS
+/home/user/Tensor-Engine/referee/sign_atoms_r2/theory_checks.py:214: RuntimeWarning: divide by zero encountered in log
+  f = lambda x: 4 / 3 * (1 + 0.5 * np.sin(np.log(x)))  # noqa: E731
+/home/user/Tensor-Engine/referee/sign_atoms_r2/theory_checks.py:214: RuntimeWarning: invalid value encountered in sin
+  f = lambda x: 4 / 3 * (1 + 0.5 * np.sin(np.log(x)))  # noqa: E731
+/home/user/Tensor-Engine/referee/sign_atoms_r2/theory_checks.py:219: IntegrationWarning: The occurrence of roundoff error is detected, which prevents 
+  the requested tolerance from being achieved.  The error may be 
+  underestimated.
+  lhs = 2 * integrate.quad(lambda u: f(np.exp(-u)) * np.exp(-u), -math.log(t), np.inf, limit=400)[0]
+  (65) closed form: max rel err 0.0e+00  PASS
+  (66) E|Delta| = t, disagreement 2 sqrt(t): 0.01000, 0.2002  PASS
+    s=1e-01: P(|XY|<=s) = 2.178e-01 in [5.393e-02, 3.062e-01]
+    s=1e-02: P(|XY|<=s) = 3.642e-02 in [1.079e-02, 4.528e-02]
+    s=1e-04: P(|XY|<=s) = 6.574e-04 in [2.157e-04, 7.459e-04]
+    s=1e-06: P(|XY|<=s) = 9.506e-06 in [3.236e-06, 1.039e-05]
+  (71) product small-ball bounds:   PASS
+
+== P113 Sec. 12: particle estimator near zero margin
+  (79) V=100: V (a_V - a_inf) -> -h'(0): -0.49240 vs -0.49580  PASS
+  (79) V=1000: V (a_V - a_inf) -> -h'(0): -0.49546 vs -0.49580  PASS
+  (79) V=10000: V (a_V - a_inf) -> -h'(0): -0.49577 vs -0.49580  PASS
+  (81) V=100: sqrt(V)(1 - E u1 u2) -> 0.75326: 0.74995  PASS
+  (81) V=1000: sqrt(V)(1 - E u1 u2) -> 0.75326: 0.75293  PASS
+  (81) V=10000: sqrt(V)(1 - E u1 u2) -> 0.75326: 0.75323  PASS
+  (82) V=1e+02: exact = leading V^-3/4 term (remainder (83) below 1e-20): -9.065617e-03 vs lead -9.065617e-03  PASS
+  (82) V=1e+04: exact = leading V^-3/4 term (remainder (83) below 1e-20): -2.866800e-04 vs lead -2.866800e-04  PASS
+  (82) V=1e+06: exact = leading V^-3/4 term (remainder (83) below 1e-20): -9.065617e-06 vs lead -9.065617e-06  PASS
+    Rademacher V=1000: sqrt(V)(b_V - 1) = -0.7977
+    Rademacher V=1001: sqrt(V)(b_V - 1) = -0.0000
+    Rademacher V=10000: sqrt(V)(b_V - 1) = -0.7979
+    Rademacher V=10001: sqrt(V)(b_V - 1) = -0.0000
+  lattice: even V -> -sqrt(2/pi), odd V = 0:   PASS
+  (84) Edgeworth V=16: sqrt(V) E sign(mean) at z=0: -0.2647 vs -gamma phi(0)/3 = -0.2660  PASS
+  (84) Edgeworth V=64: sqrt(V) E sign(mean) at z=0: -0.2651 vs -gamma phi(0)/3 = -0.2660  PASS
+  (85)-(86) Richardson weights: remainder weight 0.6250  PASS
+
+ALL CHECKS PASSED

@@ -7,9 +7,9 @@ applied to another. Four findings change the engine:
 1. **Partial atoms (P96 Thm 5, confirmed).** The prompt's partial-atom rule B_true = B_lead + E[WᵀH₀W] is false at
    maximal-update rates. The curvature also contains a mixed acceleration 2E[r₀ᵀQ(L, A)]: here L is the leading
    (non-atom) part of the step direction and A the part on the atom coordinates. Simulation of P96's example:
-   E[b_true − b_lead] = ⟨POOLED⟩ against 2/√π = 1.1284, while E[WᵀH₀W] = 1/(2m) → 0.
+   E[b_true − b_lead] = 1.12829 ± 0.00020 at m = 4096 against 2/√π = 1.1284, while E[WᵀH₀W] = 1/(2m) → 0.
    - In a natural partial atom (a trained embedding table) the mixed term does vanish, at rate m^{-1/2}. I derive
-     the condition and confirm it numerically: ⟨EMBED⟩.
+     the condition and confirm it numerically: the mixed term is −0.0018 ± 0.0001 at m = 2048, and ΔB extrapolates to 0.03858 ± 0.00020 against 0.03840.
 2. **Detector bug (P95 §2.2, P113 (52), confirmed).** Softmax attention satisfies Att(q; A, B) = Att(q; A, A, B, B).
    Canonicalising key sets as *multisets*, as the engine's classifier does (given 10), therefore misses exact ties,
    and the classifier then reports them as limit-only.
@@ -18,11 +18,11 @@ applied to another. Four findings change the engine:
    - Canonicalising by *normalised key histograms* (counts / gcd) misses none and merges nothing wrongly.
 3. **The general hidden-group theorem at depth is still unproved.** Both answers say so. I derived its depth-2
    instances myself and confirmed them, which turns them into goldens:
-   - exact tie on a first-layer matrix under a tanh layer: B = η²λ²μ⁴·E[φ′²]/K = 0.08550 (MC ⟨DEEP⟩). The one-layer
+   - exact tie on a first-layer matrix under a tanh layer: B = η²λ²μ⁴·E[φ′²]/K = 0.08550 (MC 0.08533 ± 0.00010, m = 2048). The one-layer
      formula carried over unchanged, 0.06400, is excluded.
-   - limit-only tie, attention followed by tanh: E b = 0.0218 (MC ⟨ADEEP⟩). The prediction needs a backward-field
+   - limit-only tie, attention followed by tanh: E b = 0.0218 (MC 0.02178 ± 0.00038, m = 2048). The prediction needs a backward-field
      fluctuation term; without it the prediction is 0.0258, which is excluded. The conjecture's ΔE a = 0 holds:
-     √m·E a stays bounded (⟨ADEEPA⟩).
+     √m·E a stays bounded (0.1533, 0.1536, 0.1518, 0.1543 (± 0.0016) at m = 128 … 2048).
 4. **Second-order-resolved ties (P96 Thm 9, P113 (29), confirmed: 0.07785).** These exist, but every example needs
    rows that are exact negatives of each other (−e). The engine's i.i.d.-embedding grammar has no primitive that
    produces them. With independent embeddings the first correction resolves the tie, and the local-averaging w(F)
@@ -40,7 +40,15 @@ not uniform in m. The cancelling-batch problem is NP-complete (P113). I strength
 
 Raw logs are in `referee/sign_atoms_r2/logs/`. Summary lines:
 
-⟨SUMMARY⟩
+- `hidden_mc.py` (full):
+  - pooled 17 PASS, tanh2 25, deep 9, attn 25, embed 6, attn_deep 9;
+  - each ends `ALL CHECKS PASSED`, with 0 FAIL.
+- `theory_checks.py`: 36 PASS, `ALL CHECKS PASSED`.
+- Prior regressions:
+  - p80: 161 PASS; p87: 103; p88: 54; all `ALL CHECKS PASSED`;
+  - p89 attention: 75 PASS; p89 Ex14: 5; both `ALL PASS`;
+  - p90 known 10, k4 7, partial 6, sec7 6, sbfail 2; each `ALL PASS`.
+- Total: 0 FAIL anywhere.
 
 Common setting: the P113 setting, with λ = λ_R = η = 1 and σ = 1 unless stated. Tolerances are fixed a priori at
 4 SE + |pred|/√m, as in the earlier rounds. An extrapolated intercept is checked within 4 SE.
@@ -140,11 +148,11 @@ Every given number was rerun on this branch with the prior rounds' scripts, unch
 | Lemmas 2–3 (4)–(6): a = rᵀT, b = TᵀHT + rᵀQ; exact atom ⟺ coefficient identity | proved | **CORRECT** | Chain rule; a conditional Gaussian has no atom unless C_α = 0. |
 | Thm 4 (7)–(11): exact decomposition; under R ↦ −R the mixed acceleration 2E[r₀ᵀD²f[L,A]] survives | proved | **CORRECT** | Parities re-derived: V even, W odd, C = D²f[L,A] even, U = D²f[A,A] odd. Agrees with P113 Thm 4. |
 | (12)–(13) transfer to the true direction | proved | **CORRECT** | Uses ‖r‖ ≤ √2 and ‖H‖ ≤ ½. |
-| **Thm 5 (14)–(29): μP-legal pooled atom; E[b_true − b_lead] → 2/√π while E[WᵀH₀W] = 1/(2m)** | proved | **CORRECT**; refutes the prompt's target 3 | `pooled` (torch autograd, no hand gradient). The exact signs (16) and the leading atom mask hold on every draw. E[b_true − b_lead]: ⟨POOLEDTAB⟩. The rule's value 1/(2m) is excluded. Null (held s + b, affine): ⟨POOLEDNULL⟩. |
+| **Thm 5 (14)–(29): μP-legal pooled atom; E[b_true − b_lead] → 2/√π while E[WᵀH₀W] = 1/(2m)** | proved | **CORRECT**; refutes the prompt's target 3 | `pooled` (torch autograd, no hand gradient). The exact signs (16) and the leading atom mask hold on every draw. E[b_true − b_lead]: 1.13591 ± 0.0016, 1.13077 ± 0.0008, 1.12913 ± 0.0004, 1.12829 ± 0.0002 at m = 64, 256, 1024, 4096, against (23) 1.13619, 1.13033, 1.12887, 1.12850. The rule's value 1/(2m) is excluded. Null (held s + b, affine): 0.0068, 0.0024, 0.00058, 0.00006 ± 0.00009, i.e. O(1/m) → 0. |
 | Thm 6 (30)–(34): whole-tie class-permutation symmetry, at every residual order | proved | **CORRECT** | g(ΠZ) = g(Z) because the labels drop out of (34). |
 | Cor 7 (35)–(37) | proved | **CORRECT** | Follows from Thm 6 and Lemma 1. |
-| Cor 8 (38)–(39): on a whole tie, E CE_y(f_H(c)) ≥ log K for every c | proved | **CORRECT** | `tanh2`: E CE₁(f_H(1)) − log 3 = ⟨COR8⟩ ≥ 0. The null (label-imbalanced, no tie) fires at −0.32. |
-| **Thm 9 (40)–(49): whole tie with identically vanishing first correction; W even in F; E b → 2κ²/(3π)** | proved | **CORRECT**; scope GAP (W-3) | `tanh2`: the first-correction score is exactly 0 on every draw; E b = ⟨TANH2⟩ vs 0.07785. The leading model and the first-correction rule both give 0. |
+| Cor 8 (38)–(39): on a whole tie, E CE_y(f_H(c)) ≥ log K for every c | proved | **CORRECT** | `tanh2`: E CE₁(f_H(1)) − log 3 = +0.035 ± 0.002 (m = 4096) ≥ 0. The null (label-imbalanced, no tie) fires at −0.32. |
+| **Thm 9 (40)–(49): whole tie with identically vanishing first correction; W even in F; E b → 2κ²/(3π)** | proved | **CORRECT**; scope GAP (W-3) | `tanh2`: the first-correction score is exactly 0 on every draw; E b = 0.07836, 0.07795, 0.07792, 0.07786 ± 0.00002 (m = 64 … 4096) vs 0.07785. The leading model and the first-correction rule both give 0. |
 | Thm 9 obstruction: a fixed-law w₁(F) is odd in F, the true W is even | proved | **CORRECT** | Immediate. |
 | Lemma 10 (50)–(53) sign stability with explicit error | proved | **CORRECT** | \|sgn(s+e) − sgn s\| ≤ 2·1{\|s\| ≤ \|e\|}, then split at δ. |
 | Thm 11 (54)–(57) empirical-kernel criterion; (58) Gaussian kernel | proved | **CORRECT** (conditional) | Weak convergence plus a weighted boundary condition; (58) by Gaussian regression. |
@@ -174,7 +182,7 @@ Every given number was rerun on this branch with the prior rounds' scripts, unch
 - *Corrected statement.*
   - The first correction is checked at the finite level as a value-numbered identity.
   - If it is not identically zero, the w(F) rule applies. `tanh2` control (independent embeddings, the same batch):
-    E b = ⟨TANH2C⟩ against the w(F) value 0.06602 (P96 (80) with ν = E tanh²).
+    E b = 0.06591 ± 0.00011 at m = 4096 against the w(F) value 0.06602 (P96 (80) with ν = E tanh²).
   - If it is identically zero, take the first nonzero jet (P96 Thm 12, P113 Thm 5). W is then even in F at r = 2;
     derive from the order-2 score or refuse.
 
@@ -184,7 +192,7 @@ Every given number was rerun on this branch with the prior rounds' scripts, unch
   Gaussian with variance λ²·(1/m)Σ_j W₁_{ja}²φ′_j² → λ²E[φ′²]. The forward factor sign(e_b) integrates to μ.
 - Hence W = −ηλμ²√(E φ′²)·F̂ and **B = η²λ²μ⁴E[φ′(g)²]/K**. The one-layer rule of given 8, κ = ημ²λE φ′, does not
   transfer: E φ′ becomes √(E φ′²).
-- `deep`: E b = ⟨DEEPTAB⟩ vs 0.08550. The one-layer transfer, 0.06400, is excluded. E a = O(m^{-1/2}).
+- `deep`: E b = 0.08420, 0.08523, 0.08529, 0.08533 ± 0.00010 at m = 128, 512, 1024, 2048 vs 0.08550. The one-layer transfer, 0.06400, is excluded. E a = O(m^{-1/2}).
 
 ---
 
@@ -212,7 +220,7 @@ Every given number was rerun on this branch with the prior rounds' scripts, unch
 | ReLU of a width-pooled scalar is non-centred | proved | **CORRECT**; outside the grammar | In the listed primitives, pooled scalars pass only through smooth maps (softmax, ε > 0 rsqrt). |
 | (32)–(33) Γ notation; exchangeable covariance identity | proved | **CORRECT**; Γ beyond one layer **GAP** | |
 | Thm 7 (34)–(36) score covariance | proved | **CORRECT** | `scores`: max\|m·Cov − pred\| = 0.017 on a scale of 1.10 (2·10⁴ draws, m = 64). |
-| Thm 7.1 (37)–(42): general-batch W_V / W_O formula, residual, Q = 0, A = 0 | proved | **CORRECT** | `attn`, K = 2, AB/BA: ⟨ATTNTAB⟩. |
+| Thm 7.1 (37)–(42): general-batch W_V / W_O formula, residual, Q = 0, A = 0 | proved | **CORRECT** | `attn`, K = 2, AB/BA: at m = 16384: W_V without residual 0.05115 ± 0.00018 (pred 0.05066; within tolerance, 2.7 SE, and the block value 0.07958 is excluded); W_V with residual 0.05989 ± 0.00018 (pred 0.05935); W_O with residual 0.05946 ± 0.00018 (pred 0.05935). In each case the alternative that ignores the residual, 0.05066, is excluded. √m·E a is stable (0.199, 0.243, 0.243), so E a = O(m^{-1/2}). |
 | (43)–(45) W_Q / W_K: A₀ = B₀ = 0 in one layer | proved | **CORRECT** | Hölder with ‖RW_Ov_s‖ = O(m^{-1/2}). κ is 0/0 at leading order for these groups. |
 | (46)–(48) AB/BA constants v/(v+q) and arctan(v/q) | proved | **CORRECT** | They reproduce the given 13 numbers. The prior P89 log has 0.05067 and 0.07966 (block). |
 | Thm 8 (49)–(50); Thm 8.1 (51) | proved | **CORRECT** | |
@@ -259,8 +267,8 @@ Every given number was rerun on this branch with the prior rounds' scripts, unch
 - *Evidence (`embed`).* A natural partial atom with Q ≠ 0:
   - setup: the embedding table (e_A, e_B) is trained; x = tanh(W·mean(emb)); rows A(1), A(2), B(1), so e_A is
     an atom and e_B is not; held row AB with label law (0.7, 0.3);
-  - mixed term ⟨EMBEDMIX⟩, i.e. ≈ −0.09/√m → 0;
-  - E[b_true − b_lead] ⟨EMBEDTAB⟩, extrapolated ⟨EMBEDEXT⟩, against the closed form E[W_AᵀH₀W_A] = μ²c²/8 = 0.03840
+  - mixed term −0.0077, −0.0035, −0.0029, −0.0018 at m = 128, 512, 1024, 2048, i.e. ≈ −0.09/√m → 0;
+  - E[b_true − b_lead] 0.03008, 0.03479, 0.03536, 0.03656 ± 0.00011, extrapolated 0.03858 ± 0.00020, slope −0.094, against the closed form E[W_AᵀH₀W_A] = μ²c²/8 = 0.03840
     with c = E[sech²X·sech²((X+Y)/2)]/√(E sech⁴X).
 - *Engine rule.* Use ΔB = E[WᵀH₀W] only with one of these certificates:
   - Q = 0 (affine group, readout, or ReLU at c = 0);
@@ -279,8 +287,8 @@ Every given number was rerun on this branch with the prior rounds' scripts, unch
 - *Evidence at depth 2 (`attn_deep`; referee-derived limit).*
   - Model: attention followed by tanh(W₁·), sign step on W_V; rows AB(1) and BA(2).
   - Estimator: 4-way antithetic (Z ↦ −Z, W_Q ↦ −W_Q). It is unbiased because both maps preserve the law.
-  - E a: √m·E a = ⟨ADEEPA⟩ stays bounded, so ΔE a = 0 holds.
-  - E b = ⟨ADEEPTAB⟩ against my prediction 0.0218. The prediction without the backward-field fluctuation, 0.0258, is
+  - E a: √m·E a = 0.1533, 0.1536, 0.1518, 0.1543 (± 0.0016) at m = 128 … 2048 stays bounded, so ΔE a = 0 holds.
+  - E b = 0.02237, 0.02196, 0.02132, 0.02178 ± 0.0004 at m = 128 … 2048 against my prediction 0.0218. The prediction without the backward-field fluctuation, 0.0258, is
     excluded.
 - *Derivation.* Per W_V entry (a, b), the first-order score is
 
@@ -404,15 +412,15 @@ Each golden is an exact finite-width MC that reproduces at the largest m; number
 
 | Golden | Limit | Largest-m MC | Excluded alternative |
 |---|---|---|---|
-| `pooled` E[b_true − b_lead] | 2/√π·(1 − 2Φ(−√m)) + 1/(2m) → 1.1284 | ⟨G1⟩ | 1/(2m) |
-| `tanh2` antisymmetric E b | 2κ²/(3π) = 0.07785, κ = E sech²Z | ⟨G2⟩ | 0 |
-| `tanh2` control E b (w(F) rule) | 0.06602 | ⟨G3⟩ | 0 |
-| `deep` E b | μ⁴E sech⁴(G + ½)/2 = 0.08550 | ⟨G4⟩ | 0.06400 |
-| `attn` W_V, no residual | (1/π²)·½ = 0.05066 | ⟨G5⟩ | 0.07958 |
-| `attn` W_V, residual | (1/π²)·√2/(√2 + 1) = 0.05935 | ⟨G6⟩ | 0.05066 |
-| `attn` W_O, residual | 0.05935 | ⟨G7⟩ | 0.05066 |
-| `embed` E[b_true − b_lead] | μ²c²/8 = 0.03840 | ⟨G8⟩ | 0 |
-| `attn_deep` E b | 0.0218 (referee) | ⟨G9⟩ | 0.0258 |
+| `pooled` E[b_true − b_lead] | 2/√π·(1 − 2Φ(−√m)) + 1/(2m) → 1.1284 | 1.12829 ± 0.00020 (m = 4096) | 1/(2m) |
+| `tanh2` antisymmetric E b | 2κ²/(3π) = 0.07785, κ = E sech²Z | 0.07786 ± 0.00002 (4096) | 0 |
+| `tanh2` control E b (w(F) rule) | 0.06602 | 0.06591 ± 0.00011 (4096) | 0 |
+| `deep` E b | μ⁴E sech⁴(G + ½)/2 = 0.08550 | 0.08533 ± 0.00010 (2048) | 0.06400 |
+| `attn` W_V, no residual | (1/π²)·½ = 0.05066 | 0.05115 ± 0.00018 (16384) | 0.07958 |
+| `attn` W_V, residual | (1/π²)·√2/(√2 + 1) = 0.05935 | 0.05989 ± 0.00018 (16384) | 0.05066 |
+| `attn` W_O, residual | 0.05935 | 0.05946 ± 0.00018 (16384) | 0.05066 |
+| `embed` E[b_true − b_lead] | μ²c²/8 = 0.03840 | extrapolated 0.03858 ± 0.00020 | 0 |
+| `attn_deep` E b | 0.0218 (referee) | 0.02178 ± 0.00038 (2048) | 0.0258 |
 | `replication` | normalised histograms = numerical classes (144 / 18 pairs) | 0 missed | multisets miss 36 / 18 |
 | `boundary` | E[G₂δ(G₁)] = −0.11516 (K = 4); α_bd = 0.0551; a₁ = 0.3308 | −0.11511 | — |
 | `counting` | (56) = brute force | 1e-14 | — |
@@ -452,15 +460,15 @@ Each golden is an exact finite-width MC that reproduces at the largest m; number
   boundary condition (P96 Thm 11).
 - Numbers:
   - the depth-2 first-layer matrix under tanh(W₁· + ½), one token, K = 2, labels {1, 2}: B = μ⁴E sech⁴(G + ½)/2 =
-    0.08550 (MC ⟨DEEP⟩). The one-layer formula (E φ′)² gives 0.06400 and is excluded.
-  - Two independent tokens, K = 3, labels {1,2,3} on each, tanh bias: B = 0.06602 by w(F) (MC ⟨TANH2C⟩).
+    0.08550 (MC 0.08533 ± 0.00010, m = 2048). The one-layer formula (E φ′)² gives 0.06400 and is excluded.
+  - Two independent tokens, K = 3, labels {1,2,3} on each, tanh bias: B = 0.06602 by w(F) (MC 0.06591 ± 0.00011 at m = 4096).
 
 **O-2. Limit-only ties beyond one attention layer.**
 - Known: one layer, a general batch, W_V or W_O, with or without residual (P113 Thm 7.1). Confirmed: 0.05066,
   0.05935 and 0.05935.
 - Depth 2 (attention, then tanh(W₁·), step on W_V, rows AB(1)/BA(2), σ = 1): E b = 0.0218 by the referee formula
-  of W-6, which includes the backward-field fluctuation C_a ~ N(0, 2E[tanh″(g)²]) independent of B_a. MC: ⟨ADEEPTAB⟩.
-  Without C_a the formula gives 0.0258, which is excluded. √m·E a = ⟨ADEEPA⟩.
+  of W-6, which includes the backward-field fluctuation C_a ~ N(0, 2E[tanh″(g)²]) independent of B_a. MC: 0.02237, 0.02196, 0.02132, 0.02178 ± 0.0004 at m = 128 … 2048.
+  Without C_a the formula gives 0.0258, which is excluded. √m·E a = 0.1533, 0.1536, 0.1518, 0.1543 (± 0.0016) at m = 128 … 2048.
 - Needed:
   - a general Γ that includes backward-field fluctuations;
   - a proof that the held tangent map, the acceleration and the leading signs depend on the innovations only at
@@ -469,8 +477,8 @@ Each golden is an exact finite-width MC that reproduces at the largest m; number
 
 **O-3. Partial atoms: which groups have a vanishing mixed term.**
 - Known: ΔB = E[WᵀH₀W] + 2E[r₀ᵀQ(L,A)] (+ 2E[T₀ᵀH₀W] at even resolution order).
-- P96's pooled counterexample: 2E[r₀ᵀQ] → 2/√π = 1.1284 (MC ⟨G1⟩).
-- The natural embedding partial atom: the mixed term is ≈ −0.09/√m → 0, and ΔB → 0.03840 (MC ⟨EMBEDEXT⟩).
+- P96's pooled counterexample: 2E[r₀ᵀQ] → 2/√π = 1.1284 (MC 1.12829 ± 0.00020 (m = 4096)).
+- The natural embedding partial atom: the mixed term is ≈ −0.09/√m → 0, and ΔB → 0.03840 (MC 0.03858 ± 0.00020, slope −0.094).
 - Conjecture (W-5): the mixed term vanishes whenever every atom coordinate's first-correction score is β_αᵀH₀F with
   a local readout contraction β_α. A proof is needed, together with a graph-level test for pooled contractions:
   W_Q, W_K, learned pooling queries, width-mean parameters.

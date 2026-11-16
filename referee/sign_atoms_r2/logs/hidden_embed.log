@@ -5,3 +5,10 @@
     m=128 E[b_true - b_lead] = 0.03008 ± 0.00045
   m=512 mixed term 2E[r^T Q(L, A)] -> 0: MC -0.00353 ± 0.00021  pred 0.00000  tol 0.02293  PASS
     m=512 E[b_true - b_lead] = 0.03479 ± 0.00022
+  m=1024 mixed term 2E[r^T Q(L, A)] -> 0: MC -0.00293 ± 0.00015  pred 0.00000  tol 0.01621  PASS
+    m=1024 E[b_true - b_lead] = 0.03536 ± 0.00015
+  m=2048 mixed term 2E[r^T Q(L, A)] -> 0: MC -0.00180 ± 0.00010  pred 0.00000  tol 0.01146  PASS
+    m=2048 E[b_true - b_lead] = 0.03656 ± 0.00011
+  E[b_true - b_lead] -> E[W_A^T H0 W_A] (extrapolated): intercept 0.03858 ± 0.00020 (slope -0.094) vs pred 0.03840, alt 0.00000  PASS
+
+ALL CHECKS PASSED
