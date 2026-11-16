@@ -93,11 +93,19 @@ class FirstStep:
     reach: float
 
 
-def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
-    """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law below every id-encoded input's size,
-    standard normal dense inputs (`reference.limit_data`'s), targets from the targets' law over the smallest loss
-    input's classes."""
+def alphabets(graph, base: dict) -> tuple[int, int]:
+    """The probe's token alphabet (every id-encoded input's smallest size; 1 without one) and target classes (the
+    smallest loss input's)."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
+    return (min((base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
+            min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims))
+
+
+def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
+    """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law over `alphabets`' tokens, standard
+    normal dense inputs (`reference.limit_data`'s), targets from the targets' law over its classes."""
+    inputs = [t for t in graph.tensors.values() if t.producer is None]
+    size, classes = alphabets(graph, base)
 
     def draw(law, size: int, what: str) -> torch.Tensor:
         if law is None:
@@ -106,11 +114,10 @@ def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch
             raise ValueError(f"DataLaw.{what} has {len(law)} entries for {size} classes")
         return torch.multinomial(torch.tensor(law, dtype=torch.float64), batch * seq_len, True,
                                  generator=gen).reshape(batch, seq_len)
-    tokens = draw(data.tokens, min((base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids),
-                                   default=1), "tokens")
+    tokens = draw(data.tokens, size, "tokens")
     dense = {t.name: torch.randn(batch, seq_len, *(base[d.name] for d in t.dims), generator=gen, dtype=torch.float64)
              for t in inputs if ENCODINGS[t.encoding].build is None}
-    targets = draw(data.targets, min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims), "targets")
+    targets = draw(data.targets, classes, "targets")
     return tokens, targets, dense
 
 

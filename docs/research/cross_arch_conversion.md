@@ -195,6 +195,10 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $\hat Z^{W^\top g}$), distinct matrices and directions independent. $\dot Z=0$: $\mathbb E[\partial Z^g/\partial\hat
   Z^{Wx}]$ is odd in the readout, independent of the forward (a readout read forward: refused). Exponents in $r$ ride
   each coefficient; $a_h$ is the $r^0$ term.
+  The data expectation is exact where the declared finite `DataLaw`'s probe batches enumerate (step batch a multiset
+  of (sequence, label) cells, multinomial weights; held-out batch one cell; `_law_batches`, up to `LAW_CAP`); else
+  sampled over $R$ draws with its se (`ExactGain.se`: sampling over the data law, not particles), and $\kappa$
+  refused unless $a>\text{error}+t_{R-1}\,\text{se}$.
   - *Expectations.* Arguments split into independent blocks; identity factors by Isserlis; rank $\le2$ by the
     trapezoid rule, error $2M/(e^{2\pi a/h}-1)$ plus tails from each factor's declared strip. Rank $>2$ or no strip:
     refused (dimension stated). One backend for every nonlinear expectation.
