@@ -142,3 +142,27 @@ def test_scores_over_a_fixed_head_dim_are_refused_with_the_integral_dimension():
     assert (f"scores contracted over the fixed axes ['head_dim'] of each heads particle: a pair moment of its softmax "
             f"weights is an integral over the particle's (q, k) law of dimension 8 x (2 + the keys both rows see), up "
             f"to {8 * (2 * p + 2)} at {p} positions") in str(refusal.value)
+
+
+@pytest.mark.parametrize("drop", [Fraction(-1, 4), Fraction(-1, 2)], ids=["above-clt", "at-clt"])
+def test_an_operand_part_dropped_beside_its_leading_order_bounds_the_zero_lln_scores(drop):
+    """q = a + r^drop k (a independent of k): the sum keeps a and records the dropped part (`Law.below`). Under an
+    r^-3/4 factor the CLT order of q . k is r^-1/4, while the dropped part's LLN term n E[k k'] is at r^(drop + 1/4):
+    at drop -1/4 that is a nonzero r^0 score (the recursion's own value for that part alone), so the zero LLN part does
+    not make the scores zero and they are refused; at drop -1/2 it is below r^0 and the scores are zero."""
+    recursion = _recursion(head(scale=Mono.of(width=Fraction(-3, 4))), BASE)
+    op = recursion.limit.graph.tensors["scores"].producer
+    (n,) = op.attrs["over"]
+    shape = ("B", "P", n), (PROBE["batch"], PROBE["seq_len"]), n
+    a, k = _gaussian(*shape), _gaussian(*shape)
+    q = a + k.scale(1.0, drop)
+    assert q.exp == 0 and q.below == drop and len(q.terms) == len(a.terms), q
+    part = of(op).kernel(op, recursion, [k.scale(1.0, drop), k], 0, "scores@0")
+    assert part.exp == drop + Fraction(1, 4) and np.abs(part.values().v).max() > 0.5, part.exp
+    if drop + Fraction(1, 4) < 0:
+        assert of(op).kernel(op, recursion, [q, k], 0, "scores@0").exp is None
+        return
+    with pytest.raises(KernelRefused) as refusal:
+        of(op).kernel(op, recursion, [q, k], 0, "scores@0")
+    assert (f"its operands' parts below their leading order, at r^{drop} in their product, are not carried: their LLN "
+            "term, of order r^0, is not derived") in str(refusal.value)

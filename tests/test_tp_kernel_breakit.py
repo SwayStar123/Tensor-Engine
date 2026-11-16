@@ -2,15 +2,19 @@
 over-refused or crashed, each asserting which groups are exact and that they are within the executed first step's
 1/n-extrapolated band (as `test_tp_kernel_executed`) or, where stated, the particle estimate's (as `test_tp_kernel`)."""
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
+from scipy import integrate, special
 
 from tensor_engine import ADAM, SGD, Graph, Mono
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
+from tensor_engine.tp.law import IDENTITY, Family, Gauss, Law, Num, Term, activation
 
 from .test_tp_kappa import MLP_BASE, PROBE, _model
 from .test_tp_kernel import REPLICAS, _paired_miss, _particles
+from .test_tp_kernel_attention import _recursion
 from .test_tp_kernel_executed import BLOCK, BLOCKS, SEEDS, WIDTH, _executed_blocks, _extrapolated, _miss
 
 
@@ -104,3 +108,33 @@ def test_a_gradient_factor_off_its_particle_is_summed_over_it(optimizer):
     found = first_order_gains(_model(bias_on_a_split_axis(), optimizer, base), optimizer, **PROBE, replicas=2)
     assert isinstance(found["W_in"], ExactGain) and isinstance(found["W_out"], ExactGain), found
     assert "CLT sum is a random fixed tensor" in found["b"].reason, found["b"]
+
+
+def test_a_gradient_factor_off_its_particle_with_a_nonzero_mean_is_its_lln_sum():
+    """b's factor silu(G) over the split's particle m (rows of standard deviations 0.5 to 2): recorded as its sum over
+    m, n E[silu(sigma Z)] at r^1 (n m's base size), against an independent quadrature of that expectation; a sum
+    missing n, or one at sigma's variance read as its standard deviation, is outside the bound. (No supported graph
+    reaches this at init: there every gradient is a centred image of the loss residual, so its mean is zero.)"""
+    base = {**MLP_BASE, "split": 4, "copy": 4}
+    recursion = _recursion(bias_on_a_split_axis(), base)
+    op = next(op for op in recursion.limit.graph.ops if op.kind == "bias")
+    axes = recursion.axes(op.output)
+    grow, sizes = recursion.shaped(axes)
+    sigma = np.linspace(0.5, 2.0, int(np.prod(sizes)))
+    family = Family(grow)
+    family.extend(Num.of(np.diag(sigma ** 2)), Num.of(np.zeros((len(sigma), 0))))
+    law = Law(axes, sizes, grow, Fraction(0), (Term(Num.of(np.ones(len(sigma))),
+                                                    ((IDENTITY, Gauss.leaf(family, np.arange(len(sigma)))),)),))
+    recursion.record(op, 0, [(law.apply(activation("silu", "b"), "b"), tuple(op.param.shape))])
+    ((summed, _),) = recursion.records[op.param.name][0]
+    assert summed.grow is None and summed.exp == 1, summed
+
+    def mean(s):
+        return integrate.quad(lambda z: s * z * special.expit(s * z) * np.exp(-z * z / 2) / np.sqrt(2 * np.pi),
+                              -np.inf, np.inf, epsabs=1e-13)[0]
+    found, n = summed.values(), base["split"]
+    bound = found.e.reshape(-1) + 1e-9
+    right = n * np.array([mean(s) for s in sigma])
+    assert np.all(np.abs(found.v.reshape(-1) - right) <= bound), (found.v, right)
+    for wrong in (right / n, n * np.array([mean(s * s) for s in sigma])):
+        assert np.any(np.abs(found.v.reshape(-1) - wrong) > bound)
