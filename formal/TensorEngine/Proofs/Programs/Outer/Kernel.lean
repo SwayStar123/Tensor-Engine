@@ -1,14 +1,18 @@
 /- Outer kernels: pseudo-Lipschitz functions on any seminormed group (an outer kernel is one on (outer row, summed
    rows)), their growth and continuity, and the integrated kernel u ↦ ∫ f(u, W) dμ (P73 §2.1): pseudo-Lipschitz of
-   the same degree with constant |L| ∫ (1 + 2‖W‖)^p dμ. `Limits.PseudoLipschitz` is the case E = ℝ^k. The summed rows
-   of an order-r kernel are r iid N(0, I_b) rows (`gPi`), whose polynomial moments are finite. -/
+   the same degree with constant |L| ∫ (1 + 2‖W‖)^p dμ. `Limits.PseudoLipschitz` is the case E = ℝ^k. The order-r
+   integrated kernel `vlim Φ r q` integrates the r summed rows against iid copies of a limit row Φ(ξ), ξ ~ N(0, I_j),
+   one row at a time; it stays pseudo-Lipschitz in the parameters, of the same degree (`vlim_pl`). -/
 import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.StableDegree.Upgrade
 
 open MeasureTheory ProbabilityTheory Filter
 
 noncomputable section
 
 namespace TensorEngine.Programs.Outer
+
+open Limits (PseudoLipschitz)
 
 variable {E : Type*} [SeminormedAddCommGroup E]
 
@@ -114,28 +118,96 @@ lemma PLn.integral (hg : PLn g L p) (hW : AEStronglyMeasurable W μ)
     _ ≤ |L| * ((1 + ‖u‖ + ‖u'‖) * (1 + 2 * ‖W ω‖)) ^ p * ‖u - u'‖ := by gcongr
     _ = |L| * (1 + ‖u‖ + ‖u'‖) ^ p * ‖u - u'‖ * (1 + 2 * ‖W ω‖) ^ p := by rw [mul_pow]; ring
 
-/-! ### Summed Gaussian rows -/
+/-- Composition with a norm-nonincreasing additive map keeps pseudo-Lipschitz regularity. -/
+lemma PLn.comp_hom {F : Type*} [SeminormedAddCommGroup F] (hf : PLn f L p) (A : F →+ E) (hA : ∀ x, ‖A x‖ ≤ ‖x‖) :
+    PLn (fun x => f (A x)) |L| p := fun x y => by
+  refine (hf.abs (A x) (A y)).trans ?_
+  rw [← map_sub]
+  gcongr
+  · exact hA x
+  · exact hA y
+  · exact hA (x - y)
 
-/-- The law of r iid N(0, I_b) rows. -/
-def gPi (r b : ℕ) : Measure (Fin r → Fin b → ℝ) := Measure.pi fun _ => stdPi b
+/-! ### Row maps -/
 
-instance (r b : ℕ) : IsProbabilityMeasure (gPi r b) := by
-  unfold gPi
-  infer_instance
+/-- The coordinates of a vector map are pseudo-Lipschitz. -/
+def CoordPL {j k : ℕ} (Φ : (Fin j → ℝ) → Fin k → ℝ) : Prop :=
+  ∀ c, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => Φ ξ c) L p
 
-lemma integrable_one_add_norm_pow_gPi (r b q : ℕ) :
-    Integrable (fun ξ : Fin r → Fin b → ℝ => (1 + ‖ξ‖) ^ q) (gPi r b) := by
-  refine Integrable.mono' (Integrable.fintype_prod (f := fun _ (x : Fin b → ℝ) => (1 + ‖x‖) ^ q)
-    (μ := fun _ => stdPi b) fun _ => integrable_one_add_norm_pow_stdPi b q) (by fun_prop)
-    (Eventually.of_forall fun ξ => ?_)
-  rw [Real.norm_eq_abs, abs_of_nonneg (by positivity), Finset.prod_pow]
+lemma pl_coord {k : ℕ} (c : Fin k) : PseudoLipschitz (fun u : Fin k → ℝ => u c) 1 0 := fun u u' => by
+  simpa using norm_le_pi_norm (u - u') c
+
+variable {j k : ℕ} {Φ : (Fin j → ℝ) → Fin k → ℝ}
+
+/-- A row map with pseudo-Lipschitz coordinates is polynomially bounded. -/
+lemma CoordPL.growth (hΦ : CoordPL Φ) : ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ ξ, ‖Φ ξ‖ ≤ C * (1 + ‖ξ‖) ^ q := by
+  choose L p hpl using hΦ
+  refine ⟨∑ c, (|Φ 0 c| + |L c|), ∑ c, (p c + 1), by positivity, fun ξ => ?_⟩
+  have h1 : 1 ≤ 1 + ‖ξ‖ := by linarith [norm_nonneg ξ]
+  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun c => ?_
+  rw [Real.norm_eq_abs]
+  refine ((hpl c).growth ξ).trans ?_
+  gcongr
+  · exact Finset.single_le_sum (f := fun c => |Φ 0 c| + |L c|) (fun _ _ => by positivity) (Finset.mem_univ c)
+  · exact Finset.single_le_sum (f := fun c => p c + 1) (fun _ _ => Nat.zero_le _) (Finset.mem_univ c)
+
+lemma CoordPL.comp {i : ℕ} {Ψ : (Fin i → ℝ) → Fin j → ℝ} (hΦ : CoordPL Φ) (hΨ : CoordPL Ψ) :
+    CoordPL (fun ξ => Φ (Ψ ξ)) := fun c => by
+  obtain ⟨L, p, h⟩ := hΦ c
+  exact StableDeg.pl_comp_Z hΨ h
+
+lemma CoordPL.continuous (hΦ : CoordPL Φ) : Continuous Φ := StableDeg.continuous_Z hΦ
+
+/-- A row map with pseudo-Lipschitz coordinates has every polynomial moment under N(0, I_j). -/
+lemma CoordPL.integrable_pow (hΦ : CoordPL Φ) (q : ℕ) : Integrable (fun ξ => (1 + ‖Φ ξ‖) ^ q) (stdPi j) := by
+  obtain ⟨C, s, hC, hg⟩ := hΦ.growth
+  refine integrable_stdPi_of_growth (hΦ.continuous.norm.const_add 1 |>.pow q).aestronglyMeasurable
+    (C := (1 + C) ^ q) (r := s * q) fun ξ => ?_
+  have h1 : 1 ≤ (1 + ‖ξ‖) ^ s := one_le_pow₀ (by linarith [norm_nonneg ξ])
+  rw [abs_of_nonneg (by positivity), pow_mul, ← mul_pow]
   refine pow_le_pow_left₀ (by positivity) ?_ q
-  have hP : 1 ≤ ∏ l, (1 + ‖ξ l‖) := Finset.one_le_prod₀ fun l _ => by linarith [norm_nonneg (ξ l)]
-  suffices ‖ξ‖ ≤ ∏ l, (1 + ‖ξ l‖) - 1 by linarith
-  refine (pi_norm_le_iff_of_nonneg (by linarith)).2 fun l => ?_
-  rw [← Finset.mul_prod_erase _ _ (Finset.mem_univ l)]
-  have h1 : 1 ≤ ∏ i ∈ Finset.univ.erase l, (1 + ‖ξ i‖) :=
-    Finset.one_le_prod₀ fun i _ => by linarith [norm_nonneg (ξ i)]
-  nlinarith [norm_nonneg (ξ l)]
+  nlinarith [hg ξ]
+
+/-! ### The order-r integrated kernel -/
+
+/-- ∫ q(Φ(ξ₁), …, Φ(ξ_r)) dξ over r iid N(0, I_j) rows, integrated one row at a time. -/
+def vlim (Φ : (Fin j → ℝ) → Fin k → ℝ) : (r : ℕ) → ((Fin r → Fin k → ℝ) → ℝ) → ℝ
+  | 0, q => q Fin.elim0
+  | r + 1, q => ∫ ξ, vlim Φ r (fun w => q (Fin.cons (Φ ξ) w)) ∂(stdPi j)
+
+/-- Prepending a row: ((v, z), w) ↦ (v, (z, w)). -/
+def consHom (E X : Type*) [AddCommGroup E] [AddCommGroup X] (r : ℕ) :
+    (E × X) × (Fin r → X) →+ E × (Fin (r + 1) → X) where
+  toFun x := (x.1.1, Fin.cons x.1.2 x.2)
+  map_zero' := by
+    ext i
+    · rfl
+    · exact Fin.cases rfl (fun _ => rfl) i
+  map_add' x y := by
+    ext i
+    · rfl
+    · exact Fin.cases rfl (fun _ => rfl) i
+
+lemma norm_consHom {X : Type*} [SeminormedAddCommGroup X] {r : ℕ} (x : (E × X) × (Fin r → X)) :
+    ‖consHom E X r x‖ ≤ ‖x‖ := by
+  simp only [consHom, AddMonoidHom.coe_mk, ZeroHom.coe_mk, Prod.norm_def]
+  refine max_le (le_max_of_le_left (le_max_left _ _)) ((pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_)
+  refine Fin.cases ?_ (fun l => ?_) i
+  · simpa using le_max_of_le_left (le_max_right ‖x.1.1‖ ‖x.1.2‖)
+  · simp only [Fin.cons_succ]
+    exact le_max_of_le_right (norm_le_pi_norm x.2 l)
+
+/-- **The order-r integrated kernel is pseudo-Lipschitz in the parameters**, of the same degree. -/
+theorem vlim_pl (hΦ : CoordPL Φ) : ∀ (r : ℕ) {E : Type*} [SeminormedAddCommGroup E]
+    {q : E × (Fin r → Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}, PLn q L p →
+      ∃ L' : ℝ, PLn (fun v => vlim Φ r (fun w => q (v, w))) L' p
+  | 0, E, _, q, L, p, hq => ⟨L, fun v v' => by
+      have h := hq (v, Fin.elim0) (v', Fin.elim0)
+      simp only [Prod.norm_def, Prod.fst_sub, Prod.snd_sub] at h
+      have e : ∀ w : Fin 0 → Fin k → ℝ, ‖w‖ = 0 := fun w => by simp [Subsingleton.elim w 0]
+      simpa [vlim, e] using h⟩
+  | r + 1, E, _, q, L, p, hq => by
+      obtain ⟨L', h⟩ := vlim_pl hΦ r (hq.comp_hom (consHom E (Fin k → ℝ) r) norm_consHom)
+      exact ⟨_, h.integral hΦ.continuous.aestronglyMeasurable (hΦ.integrable_pow (p + 1))⟩
 
 end TensorEngine.Programs.Outer
