@@ -618,7 +618,7 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "(batch, positions, a shared or depth-tied weight's uses), their Z-dot parts are read as neither cancelling the "
     "summed CLT parts nor adding coherently past a constant, at init and at training gradient scale: "
     "`random backward independence` for the sum, which claims.TRANSPOSE_EVENT_PROGRAM does not give (it bounds each "
-    "vector; task 129, P51 Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
+    "vector, with probability >= 1 - delta and only at d_w >= 64 ln 9 (1 + rho) cap / eps^2 or more; task 129, P51 Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
 )
 
 TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
@@ -639,13 +639,13 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each "
     "transposed vector, with probability >= 1 - delta, within [1 - eps, 1 + rho + eps] of the CLT size (rho = "
     "fan_out / fan_in of the certified block, d_w its input width) only under claims.TRANSPOSE_EVENT_PROGRAM's "
-    "ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition d_w >= 64 ln 9 "
-    "(1 + rho) cap / eps^2 (cap: W0's matrix-vector uses per direction, batch x seq at least), unsatisfiable at "
-    "realistic widths; reading the engine's pass as such a program is not formalised. A fan ratio growing with width "
+    "ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition "
+    "d_w >= 64 (1 + rho) (cap ln 9 + ln(4 |Wc| / delta)) / eps^2 (|Wc| certified matrices; cap: W0's matrix-vector uses per direction, batch x seq "
+    "at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the engine's pass as such a program is not formalised. A fan ratio growing with width "
     "has only the operator-norm upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or "
-    "exceed 1 + rho (P51 6.1). At training gradient scale: `trained random backward independence`.",
+    "exceed 1 + rho (P51 6.1; measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_event_program"),
+                   "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -1653,9 +1653,10 @@ BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable. At "
     "init, in the width limit of a finite Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz "
     "nonlinearities, fixed length and fan ratios) whose output feeds a fixed set of matrices w each used forward "
-    "before transposed, the share is at most 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; a consumer's backward built "
-    "from its own forward output (a loss on W y) can make it Theta(1), not ~1/n (P39; Lean: the algebraic core)",
-    special_cases=("radial_share_bound",))
+    "before transposed, P39 (unverified; Lean proves only the algebraic core `radial_share_bound`, given "
+    "orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; "
+    "a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n "
+    "(measured: tests/test_transpose_bounds.py, width 512)")
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
     "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "

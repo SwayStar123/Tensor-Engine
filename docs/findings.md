@@ -14,12 +14,14 @@ Numeric error bounds, including unconditional activation Lipschitz multipliers, 
 Two particle counts cannot bound the particle-noise diagnostic's remainder or establish its seed law. Its flags
 remain unresolved at every count; 128 particles per unit is no supported boundary
 ([log](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)).
-A transposed use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's forward uses come first (its Z-dot term
-can exceed the CLT term for ρ > 1) and can cancel it out of order; a norm's output gradient at init can have a Θ(1)
-radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
-At finite width the ordered band holds per transposed vector, simultaneously, on GenX programs (Lean, P51 1A),
-only while every forward use of W0 precedes its transposed ones (never across steps; not with a tied embedding or
-checkpointing) and only at d_w ≥ 64 ln 9 (1 + ρ) cap / ε² (1.4·10¹⁰ (1 + ρ) at 10⁶ uses, ε = 0.1);
+In the width limit of a moment-free program (Lean `transpose_sandwich_limit`; no engine graph meets it), a transposed
+use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's forward uses come first; measured, its Z-dot term
+exceeds the CLT term for ρ > 1 and out of order cancels it; a norm's output gradient at init can have a Θ(1) radial
+share (measured), up to 1 − Π(1 + ρ_w)⁻¹ (P39, unformalised; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
+At finite width, with probability ≥ 1 − δ, the ordered band holds per transposed vector, simultaneously, on GenX
+programs (Lean, P51 1A), only while every forward use of W0 precedes its transposed ones (never across steps; not with
+a tied embedding or checkpointing) and only at d_w ≥ 64 (1 + ρ)(cap ln 9 + ln(4|Wc|/δ)) / ε² (over 1.4·10¹⁰ (1 + ρ)
+at 10⁶ uses, ε = 0.1);
 it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)).
 Every stored parameter gradient sums those vectors, so RBI stays stated everywhere until the sum lemma ([log](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)).
 

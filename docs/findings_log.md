@@ -456,7 +456,7 @@ fan-out, `gaussian backward law`.
 Task 123. Lean `event_program`: iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT` uses,
 inputs any measurable function of earlier outputs (norms, moments, the loss gradient), each certified source used
 forward first: every transposed vector has (1-eps) rho Q <= R <= (1+rho+eps) rho Q with probability >= 1-delta once
-u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes: the band bounds each vector's norm only. Sums of
+u >= cap, |Wc| 4 9^cap e^-u <= delta and u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes: the band bounds each vector's norm only. Sums of
 transposed vectors (copies by expand or mix, conv folds, two uses of one source meeting at a fan-in, a repeated gather)
 add their Z-dot parts (along W's input) coherently or cancel them (ratios ~ copies, ~ 1/n); a scalar gain's gradient
 <h, W^T g> reads the Z-dot direction (n, not n^1/2). Every stored parameter gradient also sums over batch/positions, so
@@ -511,7 +511,7 @@ moment reads and claims finite-width coverage of the loss end and norms.
 
 P39 (reconciled): under per-matrix ordering (every forward use of W0 before every transposed one) a transposed use has
 E Z² = ρQ + ρ²P, 0 ≤ P ≤ Q, so its mean square is within [1, 1 + ρ] of the CLT size (ρ = fan_out / fan_in); in any
-order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp. `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
+order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp per P39 (unverified). `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
 nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
 and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
 c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-width mean 1 + ρ − 1/n = 2.998 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2

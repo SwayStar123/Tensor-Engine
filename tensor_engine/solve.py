@@ -6776,9 +6776,9 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
 def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
     """`DILUTED_READS` for the contractions read CLT along a dim only a diluted read leaves CLT, where their
     ``init_coherent`` entry is the derived one (a supplied entry other than it is the user's reading)."""
-    supplied = {output.source: frozenset(dims) for output, dims in assumptions.init_coherent}
+    supplied = {output.source: Counter(dims) for output, dims in assumptions.init_coherent}
     labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in init_coherence(graph)
-              if c.diluted and supplied.get(graph.tensors[c.op].source, frozenset()) == {d.name for d in c.coherent}]
+              if c.diluted and supplied.get(graph.tensors[c.op].source, Counter()) == Counter(d.name for d in c.coherent)]
     return (stated_for(DILUTED_READS, labels),) if labels else ()
 
 

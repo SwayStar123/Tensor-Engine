@@ -1,7 +1,8 @@
 """Backward-chronology controls through float64 torch_ops and autograd: exact conditional chi-square nulls, a
 Laurent-Massart upper tail under the Gaussian CLT null, and independent bidiagonal-model calibration of tied and
-alternating statistics, at level ALPHA per check. Random backward independence stays stated: the Lean bounds hold per
-transposed vector, not for the sums every stored parameter gradient takes (task 129)."""
+alternating statistics, at level ALPHA per check. Random backward independence stays stated: the Lean bound (`event_program`)
+holds per transposed vector with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / eps^2 or more, and
+not for the sums every stored parameter gradient takes (task 129)."""
 from __future__ import annotations
 
 import math

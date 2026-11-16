@@ -1,12 +1,13 @@
 """The transposed-use bounds of P39 (`Proofs/TransposeBounds/`): Hilbert-space cores of the ordered sandwich, the
 unordered bounds and the radial share of a norm's output gradient (`Core.lean`), and the ordered sandwich for the
 limit row map of the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading (`Limit.lean`,
-`Width.lean`), which reaches no engine graph. The sandwich and the radial bounds are special cases of
-`RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share beyond the sample`; the unordered bounds are the
-triangle inequality, evidence for neither. No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's
-deterministic step, an abstract inequality not tied to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem
-1A on GenX programs (`Program.lean`, using the core's band arithmetic, not its split), research toward task 129's sum
-lemma (P51 Theorem 1B)."""
+`Width.lean`), which reaches no engine graph. The sandwich limit and the program bound are special cases of
+`RANDOM_BACKWARD_INDEPENDENCE`; the Hilbert-space sandwich and the radial bounds are algebraic cores whose tie to a
+network (the radial share's) is not formalised; the unordered bounds are the triangle inequality, evidence for neither.
+No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
+to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on GenX programs (`Program.lean`, using the
+core's band arithmetic, not its split; with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / eps^2,
+no realistic width), research toward task 129's sum lemma (P51 Theorem 1B)."""
 from __future__ import annotations
 
 import math
@@ -34,7 +35,8 @@ def _sandwich(_, rho, projected):
 
 TRANSPOSE_SANDWICH = Claim(
     name="transpose_sandwich",
-    used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its reading under per-matrix ordering); read by no rule",
+    used_by=("the algebraic core of RANDOM_BACKWARD_INDEPENDENCE's reading under per-matrix ordering; proves no "
+             "setting of it alone; read by no rule"),
     statement=("A transposed use whose matrix's forward uses all came first (P39, ordered sandwich), in a real inner "
                "product space (the width limit's L² over the limit row map's Gaussians): ξ_t the forward uses' "
                "Gaussians and dir_t their Gram-Schmidt directions (nonzero pivots), both orthonormal; X the use's "
@@ -183,8 +185,9 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
                "(1 + m_w / d_w)) for every certified w (0 < eps <= 1), then with probability >= 1 - delta, "
                "simultaneously over every transposed use of every certified source: (1 - eps) rho_w Q "
                "<= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w). Width "
-               "condition (Wc nonempty, d_w > 0, delta <= 1): d_w >= 64 (1 + rho_w) u / eps^2 >= 64 ln 9 (1 + "
-               "rho_w) cap / eps^2 ~ 140.6 (1 + rho_w) cap / eps^2: unsatisfiable at realistic widths (10^6 uses "
+               "condition (Wc nonempty, d_w > 0, delta <= 1): some u meets the hypotheses iff d_w >= 64 (1 + rho_w) "
+               "(cap ln 9 + ln(4 |Wc| / delta)) / eps^2 > 64 ln 9 (1 + rho_w) cap / eps^2 ~ 140.6 (1 + rho_w) cap "
+               "/ eps^2: unsatisfiable at realistic widths and use counts (10^6 uses "
                "at eps = 0.1 need d_w >= 1.4 10^10 (1 + rho_w)). Not formalised: integrating over the data and "
                "randomness independent of the matrices (Fubini), and reading the engine's pass as such a program. "
                "Proof: transpose_event_core's band arithmetic and condition (1.3), not its split. Witness "
@@ -252,13 +255,13 @@ TRANSPOSE_UNORDERED = Claim(
 
 RADIAL_SHARE_BOUND = Claim(
     name="radial_share_bound",
-    used_by=("the norm's `bounded radial share beyond the sample` (special case: at init under per-matrix ordering); "
-             "read by no rule"),
+    used_by=("the algebraic core of the norm's `bounded radial share beyond the sample` (that the width limit "
+             "supplies its orthogonalities is not formalised); read by no rule"),
     statement=("The radial share of a norm's output gradient (P39, Q3), share_y(z) = ⟨z, y⟩² / (‖z‖² ‖y‖²) "
                "(`TransposeBounds.share`, x/0 = 0), y the norm's output, z = Σ_j (H_j + D_j) the gradient at y "
                "summed over its consuming matrices j in the order of their first transposed use, H_j the Gaussian "
                "part of consumer j's transposed use, D_j its Z-dot term. (1) Step: a ⟂ y, x, d and ‖d‖² ≤ ρ ‖a‖², "
-               "ρ > 0, give share_y(x + d + a) ≤ (ρ + share_y(x)) / (1 + ρ). (2) Product: if each H_j is orthogonal "
+               "ρ > 0, give share_y(x + d + a) ≤ (ρ + share_y(x)) / (1 + ρ). (2) Product: if each ρ_j > 0, H_j is orthogonal "
                "to y, to D_j and to the earlier consumers' sum, and ‖D_j‖² ≤ ρ_j ‖H_j‖² (the ordered sandwich), "
                "then share ≤ 1 - Π_j (1 + ρ_j)^-1, so the norm's backward keeps at least Π_j (1 + ρ_j)^-1 of its "
                "bound (`rms_norm_backward`: one square consumer, 1/2). (3) Separated: H ⟂ y, D with ‖D‖² ≤ R ‖H‖² "
@@ -272,8 +275,10 @@ RADIAL_SHARE_BOUND = Claim(
                "reading (P39): a finite Gaussian-init Tensor Program of fixed length, a fixed consumer set at fixed "
                "aspect ratios, width limit; the executed cos^2(g, y) converges to the limit share only for positive "
                "limit energies E G^2 E Y^2 > 0 (the cosine's quotient). A consumer's backward built from its own "
-               "output can make the share Theta(1), but need not: a cubic loss on W y has the backward h^2, built from "
-               "its forward output, yet every relevant covariance E[xi X] is E[xi^3] = 0, so the share stays ~1/n."),
+               "output can make the share Theta(1) (measured), but need not: a cubic loss on W y has the backward h^2, "
+               "built from its forward output, yet every relevant covariance E[xi X] is E[xi^3] = 0, so the share "
+               "stays O(1/n) (hand bound 15 n^2 / ((n + 2) (n + 4) (n - 3)), measured at n = 512; "
+               "tests/test_transpose_bounds.py)."),
     terms=(),
     # the product bound over the consumers' ratios, or the separated bound R / (1 + R)
     evaluator=lambda _, ratios=None, R=None: (R / (1 + R) if R is not None

@@ -1841,6 +1841,24 @@ def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
     assert all(not r.diluted for r in provenance.init_coherence(plain)) and labels(plain) == []
 
 
+def test_a_supplied_reading_differs_from_a_diluted_verdict_by_how_often_it_names_a_repeated_dim(monkeypatch):
+    """A mix over (n, n) read coherent along one n axis and CLT (diluted) along the other: a supplied init_coherent
+    naming n twice is the user's reading (no `DILUTED_READS`), naming it once is the derived one (stated)."""
+    from tensor_engine import solve
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.graph import Graph
+
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    s = g.mix(*(g.linear(x, (n, n), w) for w in ("Wa", "Wb")), (n, n), "s")
+    g.loss(s)
+    verdict = provenance.Contraction("s", "mix", (n, n), (n,), (n,), "", diluted=(n,))
+    monkeypatch.setattr(solve, "init_coherence", lambda graph: [verdict])
+    assert solve._diluted_reads(g, Assumptions(init_coherent=((s, ("n", "n")),))) == ()
+    assert solve._diluted_reads(g, Assumptions(init_coherent=((s, ("n",)),)))
+
+
 def test_a_mix_read_clt_only_through_a_diluted_read_states_it():
     """s[h] = sum_d q[d, h] (K e)[d] (a mix into no growing dim) reads K and Q diluted, so the mix of w[d, h] =
     x[d] s[h] with k = K x over d is a CLT sum, s[h] (x . K x), odd under Q only through the dilution (`DILUTED_READS`

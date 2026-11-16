@@ -384,8 +384,8 @@ ASSUMPTION_DISPOSITIONS = {
     "random backward independence": ("conditional modelling assumption at init — the CLT size of W0^T g needs the "
         "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant. Lean "
         "bounds each vector of a program whose forward uses of W0 precede its transposed ones (never across steps, nor "
-        "with a tied embedding or checkpointing) at d_w >= 64 ln 9 (1 + rho) cap / eps^2 (P51 Theorem 1A), no "
-        "realistic width, which does not discharge it"),
+        "with a tied embedding or checkpointing), with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / "
+        "eps^2 or more (P51 Theorem 1A), no realistic width, which does not discharge it"),
     "summed backward noncancellation": ("conditional modelling assumption, not proved — the Z-dot parts of the W0^T g "
         "vectors a stored gradient sums (batch, positions, shared and depth-tied uses) neither cancel the summed CLT "
         "parts nor add coherently past a constant; stated with every random backward reading it sums (task 129's "
@@ -444,7 +444,7 @@ ASSUMPTION_DISPOSITIONS = {
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "checked at init on the sampled statistics of the base build (`validate.bounded_radial_share`) — what follows a norm may read only its output's magnitude",
-    "bounded radial share beyond the sample": "conditional modelling assumption — the radial component depends on the current input and update, along the scaling axes and in training; at init, ordered consumers, the width limit bounds it by 1 - prod_w (1 + rho_w)^-1, Theta(1) (P39, algebraic core in Lean)",
+    "bounded radial share beyond the sample": "conditional modelling assumption — the radial component depends on the current input and update, along the scaling axes and in training; at init, ordered consumers, P39 (unverified) bounds it in the width limit by 1 - prod_w (1 + rho_w)^-1, and it can be Theta(1) (measured); Lean has only the algebraic core",
     "bounded centred share": "conditional modelling assumption — a centred norm's backward annihilates the constant direction and shrinks the output's to its eps scale (layer_norm_backward); the cotangent's share there depends on the consumers and the current input, at init it is ~2/n for a pairwise uncorrelated cotangent (layer_norm_backward_lower_init)",
     "crossed-fan inits held": "decided, never stated (`Derivation.decided`) — bounded: a held crossed-fan init is an `assumptions.NotMaximal` below its joint stable bound (`solve._crossed_init_held`), failed where not below it",
     "grown update operator": "decided, never stated (`Derivation.decided`) — derived where a grown map's tested gain reaches the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) or its transform's history-wide operator bound is within it, failed where its gain is below the floor; otherwise stated per structure (the grown update operator: sign, independent, fractional coherence readings)",
@@ -947,7 +947,8 @@ RESEARCH_AREA_REASONS = {
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
     "TransposeBounds": ("Hilbert-space cores of the P39 ordered transposed-use and radial-share bounds, the ordered "
                         "sandwich for VardimReal's limit row map (which reaches no engine graph) and P51 Theorem 1A on "
-                        "GenX programs (per-vector bounds, research toward task 129's sum lemma), behind the stated "
+                        "GenX programs (per-vector bounds with probability >= 1 - delta at d_w >= 64 ln 9 (1 + rho) cap "
+                        "/ eps^2 or more, no realistic width; research toward task 129's sum lemma), behind the stated "
                         "random backward independence and bounded radial share beyond the sample; the unordered bounds "
                         "are the triangle inequality, evidence for neither; not a shipped rule"),
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "

@@ -82,7 +82,8 @@
   step in the TP limit; it is only stated (`eps-damped onset`, per parameter), and fixing ε sizing at its root is a
   follow-up task.
 - **P51 Theorem 1A in Lean; three unstated readings stated (task 123, PR #208).**
-  `event_program` bounds each ordered transposed vector of a GenX program: research toward task 129,
+  `event_program` bounds each ordered transposed vector of a GenX program with probability ≥ 1 − δ, only at
+  d_w ≥ 64 ln 9 (1 + ρ) cap / ε² or more (no realistic width): research toward task 129,
   since every stored parameter gradient sums those vectors and keeps RBI (the per-use guard is on
   `cl-208-chronology`). Trained reading split out; copy sums, fixed-fan-out backward products and Gaussian gradient
   laws now stated.
@@ -97,7 +98,7 @@
   descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
 - **P39 sandwich on VardimReal's limit map (task 121, 2026-11-10).** `transpose_sandwich_limit`: on
   `VardimReal.Spec.stage` a transposed use after its matrix's forward uses is H + r Σ⟨ξ, X⟩ dir with the sandwich's
-  hypotheses (zero pivots allowed); at finite width the executed energies stay in the band in probability; strict
+  hypotheses (zero pivots allowed); at finite width `VardimReal.execute`'s energies leave the band widened additively by any ε > 0 with probability → 0; strict
   witnesses at k = 1, 2, 3. Reaches no engine graph (moment-free, all classes growing); the engine route is task 123.
   P51 Theorem 1A's deterministic step (`transpose_event_core`), with a witness.
 - **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
