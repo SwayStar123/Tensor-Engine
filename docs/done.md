@@ -1,4 +1,10 @@
 # Done
+- **NE⊗OR⊤ master theorem in Lean (task 136 G10, 2026-11-16).** `nexort_language` (outer registers of every order as
+  a general NETSOR⊤ input map, exact resampling, NETSOR⊤⁺ embedded), `nexort_master` (`MomBdd` by P71's clipping for an
+  abstract input map; G-vars and registers close to the frozen program; `GenX.Good` of the ket rows at every degree;
+  KernPL only, any orientations and reuse, no rank hypothesis), `nexort_witness` (order-1 and order-2 kernels through
+  Wᵀ, frozen registers in (0, 1]). `Limits.PLn` is pseudo-Lipschitz on any seminormed group; the ℝ^k lemmas derive
+  from it.
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
