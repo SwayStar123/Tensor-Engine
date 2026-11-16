@@ -8,6 +8,7 @@ fixed curvature is not flagged there (its optimal lr also moves as the rule's al
 control lives in the trajectory statistic only."""
 import numpy as np
 import pytest
+from scipy.stats import chi2
 
 from experiments.fuzz import calibration, optimum
 from experiments.fuzz.quadratic import path_exponent, ratios, render
@@ -16,8 +17,8 @@ from tensor_engine.cubic_response import cubic_response, purity
 from tensor_engine.linear_lag import SLOPE_TOLERANCE
 from tensor_engine.newton_schulz import newton_schulz_polynomial
 from tensor_engine.response_correction import response_conditions
-from experiments.muon_batch_duration import (ARMS, CONTROLS, MUTANTS, RESOLUTION, SETUPS, THRESHOLD, breaks, family_z,
-                                            null_z)
+from experiments.muon_batch_duration import (ARMS, CONTROLS, MUTANTS, NULL_PAIRS, RESOLUTION, SETUPS, THRESHOLD,
+                                            breaks, family_z, null_z)
 
 MOMENTA = (0.5, pytest.param(0.95, marks=pytest.mark.slow))      # 0.95: K0 = 2048 base steps
 
@@ -62,10 +63,12 @@ def test_arm_sits_inside_the_rules_response_conditions(momentum):
 
 
 def _calibrated(setup, seed_set):
-    """The null's z stay under the threshold and its mean z^2 is that of a unit normal (within chi2_8 / 8's 0.2%)."""
+    """The null's z stay under the threshold and its mean z^2 is that of a unit normal (inside chi2_n / n's central
+    99.8%, n = `NULL_PAIRS`)."""
     null = np.array(null_z(setup, seed_set))
+    low, high = (chi2.ppf(q, NULL_PAIRS) / NULL_PAIRS for q in (0.001, 0.999))
     assert np.abs(null).max() <= THRESHOLD
-    assert np.all((1 / 8 <= (null ** 2).mean(0)) & ((null ** 2).mean(0) <= 4))
+    assert np.all((low <= (null ** 2).mean(0)) & ((null ** 2).mean(0) <= high))
 
 
 def _verdicts(setup, seed_set):
