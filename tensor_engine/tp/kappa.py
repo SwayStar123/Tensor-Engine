@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 import torch
 from scipy import stats
 
-from ..assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw, Stated
+from ..assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, NEGLIGIBLE_ATOMS, DataLaw, Stated
 from ..errors import DerivationError
 from ..init_law import InitLaw
 from ..parameterization import Status
@@ -229,8 +229,11 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     if group in limit.sign_steps:
         if group not in atoms:
             atoms[group] = law_atoms(limit, group, data, held, tokens.shape[1])
-        if atoms[group]:
-            raise _Refused(f"an undamped sign step: {atoms[group]}")
+        why, negligible = atoms[group]
+        if why:
+            raise _Refused(f"an undamped sign step: {why}")
+        if negligible:
+            limit.stated.append((group, NEGLIGIBLE_ATOMS))
     line = _Line(limit, before, (tokens, targets, inputs), held)
     return line, _flat(init), loss.item()
 

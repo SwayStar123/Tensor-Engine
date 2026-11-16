@@ -12,7 +12,7 @@ import torch
 from scipy import stats
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import EXACT_TIES, READOUT_CURVATURE_FREE
+from tensor_engine.assumptions import EXACT_TIES, NEGLIGIBLE_ATOMS, READOUT_CURVATURE_FREE
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
@@ -117,7 +117,7 @@ def test_a_is_minus_the_residual_weighted_tangent(name):
                for _ in range(2)]
     probe = _replica(limit, batches, PROBE["data"])
     residual = probe.residual[probe.step:]
-    for h, fdot in _tangents(probe, {h: limit.hyper[h] for h in exact}).items():
+    for h, fdot in _tangents(probe, {h: limit.hyper[h] for h, v in exact.items() if isinstance(v, ExactGain)}).items():
         a, error = exact[h].a, exact[h].error + float((np.abs(residual) * fdot.e).sum())
         assert abs(a + (residual * fdot.v).sum()) <= error + 1e-12 * abs(a), (h, a)
         assert abs(a + (residual[..., ::-1] * fdot.v).sum()) > error + 0.01 * abs(a), h
@@ -196,20 +196,21 @@ def test_a_sign_steps_b_takes_its_atoms_not_its_structural_zeros(batch):
     """The linear MLP under Adam with eps one width order below each gradient's (the sign regime), 4 positions, 8
     classes. One sequence: tokens absent from it leave W_in's leading entries exactly zero (no live row: exact at every
     width, harmless) and no batch balances 8 classes over 4 rows, so every b is exact, resting on the atom statements.
-    Two sequences: one token at all 8 rows labelled with each class cancels every entry exactly (`tp.atoms`), so the
-    hidden groups' b is refused (a whole-group tie) and W_out's takes the readout correction; every a stays exact."""
+    Two sequences: one token at all 8 rows labelled with each class cancels every entry exactly (`tp.atoms`); the
+    readout's b takes the correction, the hidden groups' atoms (probability below 1e-9, the exact bound of
+    `Atlas.probability`) are read as the limit's 0 (`NEGLIGIBLE_ATOMS`)."""
     rules = parameterize(derive_for(linear_mlp(), ADAM), ADAM)
     low = {h: replace(rule, eps=rule.eps + Mono.of(width=-1)) for h, rule in rules.items()}
     probe = {**PROBE, "batch": batch}
     found = first_order_gains(_model(linear_mlp(), ADAM, MLP_BASE, rules=low), ADAM, **probe, replicas=2,
                               curvature=True)
-    assert all(isinstance(v, ExactGain) for v in found.values()), found
     assert isinstance(found["W_out"].b, float) and EXACT_TIES in found["W_out"].stated, found["W_out"]
-    for h in ("W_in", "W_h"):
-        if batch == 1:
-            assert isinstance(found[h].b, float) and EXACT_TIES in found[h].stated, found[h]
-        else:
-            assert "whole-group tie" in found[h].b.reason, found[h]
+    if batch == 1:
+        assert all(isinstance(found[h].b, float) and EXACT_TIES in found[h].stated for h in ("W_in", "W_h")), found
+        assert all(NEGLIGIBLE_ATOMS not in v.stated for v in found.values()), found
+    else:   # the hidden groups' atoms need 8 rows of one token: probability below 1e-9; the readout's is not
+        assert all(isinstance(found[h].b, float) and NEGLIGIBLE_ATOMS in found[h].stated for h in ("W_in", "W_h"))
+        assert NEGLIGIBLE_ATOMS not in found["W_out"].stated, found["W_out"]
 
 
 def _softcapped() -> Graph:

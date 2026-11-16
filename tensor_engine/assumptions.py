@@ -629,6 +629,21 @@ FINITE_DATA_LAW = Stated(
     "within the targets' support (`tp.atoms.Atlas`).",
 )
 
+EPS_BELOW_REMAINDER = Stated(
+    "eps below remainder",
+    "Adam's eps at or above an atom remainder's order (the gradient's minus the logits' fluctuation's) but below "
+    "`tp.limits.FAR` of the gradient's size at the base shape: its crossover with the remainder lies near FAR^-2 base "
+    "widths, so at every stated width the step on an atom is the remainder's sign (the readout correction), not the "
+    "limit's 0. The base shape's coefficients stand for the stated widths'.",
+)
+
+NEGLIGIBLE_ATOMS = Stated(
+    "negligible atoms",
+    "Sign atoms of probability at most `tp.atoms.NEGLIGIBLE` (an exact generating-function bound over i.i.d. rows, "
+    "`tp.atoms.Atlas.probability`) are read as the limit's 0: they move E a and E b by at most that probability times "
+    "a batch's largest a or b under the step, taken as of the size of the reported values.",
+)
+
 MAXIMAL_UPDATE_STEP = Stated(
     "maximal update step",
     "A parameter group with no growing axis, stepped at its derived (maximal-update) rate, moves every intermediate "

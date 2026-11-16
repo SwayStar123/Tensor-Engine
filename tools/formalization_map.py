@@ -463,6 +463,8 @@ ASSUMPTION_DISPOSITIONS = {
     "exact ties": "limit-calculator assumption, not a derivation rule — `tp.atoms` reads a sign step's exact-zero atoms from the identities exact at every width (value numbering: linear expansion, attention multisets, declared parities), first step only",
     "atomic independence": "limit-calculator assumption, not proved — distinct value numbers satisfy no exact linear relation at finite width (P88 A1); a cancellation the kernel's law shows and the numbering does not explain refuses",
     "finite data law": "user input, stated — a sign step's atoms are decided over the declared DataLaw's batches (finite token law, targets independent of the tokens)",
+    "eps below remainder": "limit-calculator assumption, not a derivation rule — Adam's eps far below the gradient at the base shape reads an atom as its remainder's sign at every stated width (its crossover near FAR^-2 base widths)",
+    "negligible atoms": "limit-calculator approximation, not a derivation rule — sign atoms of probability at most 1e-9 (an exact bound over i.i.d. rows) are read as the limit's 0, their effect at most that probability times a batch's largest a or b",
     "maximal update step": "limit-calculator assumption, not proved — a group with no growing axis at its derived rate has an O(r^-1/2) first-step tangent, so its sign atoms move neither a nor b at r^0 (P87 referee, numerical)",
     "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
                               "over a fixed statistic whose input vanishes with order at most 4 (at most 8 for a "
@@ -774,7 +776,8 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
     "clamped norm law", "normaliser input tail", "kernel first-order error", "readout curvature free",
-    "exact ties", "atomic independence", "finite data law", "maximal update step",
+    "exact ties", "atomic independence", "finite data law", "maximal update step", "eps below remainder",
+    "negligible atoms",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 

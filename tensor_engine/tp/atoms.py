@@ -21,6 +21,7 @@ atoms some positive-probability batch makes; `Atlas.batch_atoms` reads one drawn
 from __future__ import annotations
 
 import itertools
+import math
 from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
@@ -37,10 +38,17 @@ STATES = 200_000        # batch residue states searched at most (beyond: undecid
 RANK = 512              # signature classes a rank test takes at most
 TOL = 1e-12             # a drawn batch's combination is zero within this share of its terms' sizes
 STRATA = 10             # kinked atoms or row classes a drawn batch's stratum search takes at most
+NEGLIGIBLE = 1e-9       # an atom probability at most this moves E a, E b by at most it times a batch's largest value
 
 
 class Undecided(KernelRefused):
     """Why the atoms of a graph or data law are not decided."""
+
+
+def negligible(probability: float | None) -> bool:
+    """Whether an atom probability bound is at most `NEGLIGIBLE` (`assumptions.NEGLIGIBLE_ATOMS`); None: no
+    bound."""
+    return probability is not None and probability <= NEGLIGIBLE
 
 
 def _readout(graph):
@@ -367,6 +375,7 @@ class Atlas:
         self.batch, self.classes = batch, classes
         targets = data.targets or (1 / classes,) * classes
         self.labels = sum(p > 0 for p in targets)
+        self.token_law, self.target_law, self.seq_len = law, targets, seq_len
         tokens = np.array(self.sequences, dtype=np.int64)
         self.rows, self.finite = readout_rows(limit, tokens)
         self.limit_rows, self.limit_numbering = readout_rows(limit, tokens, "limit", uniform)
@@ -464,19 +473,78 @@ class Atlas:
         return atoms, len(rows)
 
 
-def law_atoms(limit, h: str, data, batch: int, seq_len: int) -> str | None:
-    """Why some positive-probability batch of ``data`` makes a sign atom of group ``h``'s leading gradient (`Atlas`;
-    limit-only ties included) on ``limit``'s last forward, else None."""
+    def probability(self, role: Role) -> float | None:
+        """An upper bound on the probability that a batch is an atom of the group, where its rows are i.i.d. (each
+        row's class a function of its own token: per-token graphs): with p_c the classes' laws and q the targets', a
+        readout's class-k atom (every class holds n_c / K rows labelled k; union over k) and a hidden group's whole tie
+        (every k) by the exact generating function N! [x^N] prod_c g_c(x) over the batch's N rows, a hidden group's
+        partial atoms (one class balanced, union over classes) by its binomial count. None where the rows are not
+        i.i.d. or kink strata enter (no bound)."""
+        v = self.view(role)
+        if v.kinked or not role.readout and self.finite.kinks:
+            return None
+        of_token: dict = {}
+        for s, seq in enumerate(self.sequences):
+            for p, t in enumerate(seq):
+                if of_token.setdefault(t, v.cls[s][p]) != v.cls[s][p]:
+                    return None
+        law: Counter = Counter()
+        for t, c in of_token.items():
+            law[c] += self.token_law[t]
+        n, k, q = self.batch * self.seq_len, self.classes, self.target_law
+        if role.readout:
+            return min(1.0, sum(_every_class(law, n, k, lambda m, j=j: _binomial(m, m // k, q[j]))
+                                for j in range(k) if q[j] > 0))
+        whole = _every_class(law, n, k, lambda m: _balanced(m, k, q))
+        if not (role.one_hot or self.finite.kinks):
+            return whole
+        return min(1.0, whole + sum(_binomial(n, m, p) * _balanced(m, k, q)
+                                    for c, p in law.items() if c >= 0 for m in range(k, n + 1, k)))
+
+
+def _binomial(n: int, m: int, p: float) -> float:
+    return math.comb(n, m) * p ** m * (1 - p) ** (n - m)
+
+
+def _balanced(m: int, k: int, q) -> float:
+    """The probability that m rows' i.i.d. labels (law q) hold m / K of every class."""
+    return math.factorial(m) / math.factorial(m // k) ** k * math.prod(x ** (m // k) for x in q)
+
+
+def _every_class(law: Counter, n: int, k: int, labels) -> float:
+    """P(every nonzero class's count is a positive-or-zero multiple of K with ``labels(count)`` its label event, and
+    some row nonzero) over n i.i.d. rows of class law ``law`` (-1: a zero row): N! [x^N] of the product of the classes'
+    exponential generating functions, less the all-zero batch."""
+    poly = np.zeros(n + 1)
+    poly[0] = 1.0
+    for c, p in law.items():
+        term = np.zeros(n + 1)
+        for m in range(n + 1):
+            if c < 0 or m % k == 0:
+                term[m] = p ** m / math.factorial(m) * (1.0 if c < 0 else labels(m))
+        poly = np.convolve(poly, term)[:n + 1]
+    return max(0.0, math.factorial(n) * poly[n] - law.get(-1, 0.0) ** n)
+
+
+def law_atoms(limit, h: str, data, batch: int, seq_len: int) -> tuple[str | None, bool]:
+    """(why some positive-probability batch of ``data`` makes a sign atom of group ``h``'s leading gradient on
+    ``limit``'s last forward, `Atlas`, limit-only ties included, else None; whether atoms exist with a negligible
+    probability, `NEGLIGIBLE_ATOMS`)."""
     if not fluctuating(limit):
-        return None
+        return None, False
     classes = limit.layout.base[limit.graph.loss_inputs[0].dims[-1].name]
     try:
         role = Role.of(limit, h)
         if role.pooled and not role.readout:
-            return None
-        kinds = Atlas(limit, data, batch, seq_len, classes, limit.uniform()).kinds(role)
+            return None, False
+        atlas = Atlas(limit, data, batch, seq_len, classes, limit.uniform())
+        kinds = atlas.kinds(role)
     except Undecided as e:
-        return f"its sign atoms are not decided: {e}"
-    if kinds.limit_only or kinds.readout or kinds.whole or kinds.partial:
-        return kinds.limit_only or "some positive-probability batch cancels its leading gradient exactly (a sign atom)"
-    return None
+        return f"its sign atoms are not decided: {e}", False
+    if kinds.limit_only:
+        return kinds.limit_only, False
+    if not (kinds.readout or kinds.whole or kinds.partial):
+        return None, False
+    if negligible(atlas.probability(role)):
+        return None, True
+    return "some positive-probability batch cancels its leading gradient exactly (a sign atom)", False

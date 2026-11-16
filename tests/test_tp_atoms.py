@@ -56,10 +56,10 @@ def _head(normed: bool, layers: int = 1) -> Graph:
     return g
 
 
-def _sign_model(graph: Graph, base: dict, width: float = 1.0) -> GraphModel:
-    """Adam with eps one width order below each gradient's: a pure sign step."""
+def _sign_model(graph: Graph, base: dict, width: float = 1.0, shift: int = -1) -> GraphModel:
+    """Adam with eps ``shift`` width orders from each gradient's (default one below: a pure sign step)."""
     d = derive_for(graph, ADAM)
-    low = {h: replace(r, eps=r.eps + Mono.of(width=-1)) for h, r in parameterize(d, ADAM).items()}
+    low = {h: replace(r, eps=r.eps + Mono.of(width=shift)) for h, r in parameterize(d, ADAM).items()}
     return GraphModel(graph, d, low, Shape(base, _ratios_of({"width": width}), {}))
 
 
@@ -156,6 +156,34 @@ def test_the_batch_search_matches_brute_force(fn, vocab, classes, batch, seq_len
     assert hidden.whole == _brute(atlas, inner)[0]
 
 
+@pytest.mark.parametrize("vocab, classes, batch", [(1, 2, 2), (2, 2, 4), (2, 3, 3), (3, 2, 4)])
+def test_the_atom_probability_bound_holds(vocab, classes, batch):
+    """`Atlas.probability` against the exact probability over every ordered batch of (token, label) rows: the
+    readout's union over classes k at least the probability of an atom on some k (and equal to the sum of the per-k
+    probabilities it adds up); W_in's whole-group tie plus its one-hot columns at least the probability of either."""
+    graph, base = _mlp("tanh", bias=True), {"in": vocab, "hidden": WIDTH, "out": classes}
+    limit = _limit(graph, base)
+    tokens = tuple(w / sum(range(1, vocab + 1)) for w in range(1, vocab + 1))
+    labels = tuple(w / sum(range(1, classes + 1)) for w in range(classes, 0, -1))
+    atlas = Atlas(limit, DataLaw(tokens=tokens, targets=labels), batch, 1, classes, frozenset())
+    out, inner = Role.of(limit, "W_out"), Role.of(limit, "W_in")
+    any_k, per_k, hidden = 0.0, [0.0] * classes, 0.0
+    for cells in itertools.product(range(vocab * classes), repeat=batch):
+        pr = math.prod(tokens[c // classes] * labels[c % classes] for c in cells)
+        rows = [(c // classes, c % classes) for c in cells]
+        zero = [all(Fraction(sum(t == s for t, _ in rows), classes) == sum(t == s and y == k for t, y in rows)
+                    for s in range(vocab)) for k in range(classes)]
+        any_k += pr * any(zero)
+        per_k = [p + pr * z for p, z in zip(per_k, zero)]
+        column = any(0 < sum(t == s for t, _ in rows) and all(
+            Fraction(sum(t == s for t, _ in rows), classes) == sum(t == s and y == k for t, y in rows)
+            for k in range(classes)) for s in range(vocab))
+        hidden += pr * (all(zero) or column)
+    assert atlas.probability(out) >= any_k - 1e-12 and math.isclose(atlas.probability(out), min(1.0, sum(per_k)),
+                                                                     rel_tol=1e-9, abs_tol=1e-15)
+    assert atlas.probability(inner) >= hidden - 1e-12
+
+
 # ----- the kernel's and the particle estimator's verdicts --------------------------------------------------------------
 
 KNOWN = {"in": 1, "hidden": WIDTH, "out": 2}
@@ -186,8 +214,8 @@ def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_t
     """K = 2, B = 2, one token: a balanced step batch (Pr 0.42) cancels W_out's leading gradient exactly. With the
     correction (P80 (7.2), one class: E[sign c_k sign c_l] = 2/pi arcsin(-1)) its b on an atom replica equals the
     no-atom one, lambda^2 mu^2 at every batch (P80 §6.3: 0.6366 lambda^2; the leading model's 0 there would give
-    0.3692); W_in's whole-group tie is refused; its a unchanged. Stated: exact ties, atomic independence, the finite
-    data law."""
+    0.3692); W_in (one-hot input: its column's rows cancel) is refused. Stated: exact ties, atomic independence, the
+    finite data law."""
     model, probe, found = _known(2)
     out, hidden = found["W_out"], found["W_in"]
     atoms = _atom_replicas(model, probe, 32)
@@ -196,14 +224,17 @@ def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_t
     b = np.array(out.b_per_replica)
     assert np.allclose(b, b[0], rtol=1e-12, atol=0), b
     assert math.isclose(b[0] / (WIDTH ** 2), 2 / math.pi, rel_tol=1e-9), b[0]
-    assert isinstance(hidden, ExactGain) and isinstance(hidden.b, Undetermined)
-    assert "whole-group tie" in hidden.b.reason
+    assert isinstance(hidden, Undetermined) and "P96" in hidden.reason       # its one column: a partial atom
 
 
-def test_the_particle_estimator_refuses_the_known_example():
+@pytest.mark.parametrize("shift", [-1, 0])
+def test_the_particle_estimator_refuses_the_known_example(shift):
     """`kappa.first_steps` carries no correction: its W_out on the known example is refused for the atom (PR #250
-    returned kappa 50.7, b 103 against the executed 162)."""
-    model, probe, _ = _known(2)
+    returned kappa 50.7, b 103 against the executed 162), under a pure sign step and under the derived Adam rule
+    (eps at the gradient's order, its coefficient far below the gradient's: the atom reads the remainder's sign at
+    every stated width; break-it #284)."""
+    _, probe, _ = _known(2)
+    model = _sign_model(_mlp(), KNOWN, shift=shift)
     (found,) = first_steps(model, ADAM, **probe, replicas=4, seed=1, groups={"W_out"}).values()
     assert isinstance(found, Undetermined) and "sign atom" in found.reason, found
 

@@ -12,6 +12,7 @@ import torch
 from tensor_engine import ADAM, LION, MUON, SGD, Graph
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
+from tensor_engine.sde import Undetermined
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 from tensor_engine.tp.law import Law, Recursion
 from tensor_engine.tp.program import LimitModel
@@ -43,6 +44,9 @@ def normed() -> Graph:
 
 
 CASES = {"tanh-sgd": (mlp, SGD), "linear-adam": (linear_mlp, ADAM), "normed-sgd": (normed, SGD)}
+# groups a case refuses (with the reason's mark): Adam's derived eps is far below the gradient at the base shape, so
+# W_in's one-hot columns are sign atoms (one token at 8 rows labelled with every class, probability ~1e-4)
+REFUSED = {"linear-adam": {"W_in": "P96"}}
 
 
 def _particles(model, optimizer, group: str) -> tuple[torch.Tensor, torch.Tensor]:
@@ -69,7 +73,7 @@ def _case(name: str) -> tuple:
     build, optimizer = CASES[name]
     model = _model(build(), optimizer, MLP_BASE)
     exact = first_order_gains(model, optimizer, **PROBE, replicas=REPLICAS)
-    return exact, {h: _particles(model, optimizer, h) for h in exact}
+    return exact, {h: _particles(model, optimizer, h) for h, v in exact.items() if isinstance(v, ExactGain)}
 
 
 def _paired_miss(exact: ExactGain, at_v: torch.Tensor, at_2v: torch.Tensor) -> float:
@@ -86,6 +90,9 @@ def test_the_exact_gain_matches_the_particle_estimate(name):
     bias, and unpaired within Z of the particle mean's standard error (`FirstStep.a`, `FirstStep.a_se`)."""
     exact, particles = _case(name)
     for h, found in exact.items():
+        if h in REFUSED.get(name, {}):
+            assert isinstance(found, Undetermined) and REFUSED[name][h] in found.reason, (h, found)
+            continue
         assert isinstance(found, ExactGain), (h, found)
         at_v, at_2v = particles[h]
         assert _paired_miss(found, at_v, at_2v) <= 0, (h, found.a, at_2v.mean().item())

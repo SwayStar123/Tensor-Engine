@@ -20,7 +20,8 @@ import numpy as np
 import torch
 
 from .. import torch_ops
-from ..assumptions import (ATOMIC_INDEPENDENCE, EXACT_TIES, FINITE_DATA_LAW, KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR,
+from ..assumptions import (ATOMIC_INDEPENDENCE, EPS_BELOW_REMAINDER, EXACT_TIES, FINITE_DATA_LAW, KAPPA_AT_INIT,
+                           KERNEL_FIRST_ORDER_ERROR, NEGLIGIBLE_ATOMS,
                            MAXIMAL_UPDATE_STEP, READOUT_CURVATURE_FREE, DataLaw, Stated)
 from ..errors import KernelRefused, LimitUnsupported
 from ..parameterization import Status
@@ -29,7 +30,7 @@ from ..primitives.linear import executes_plain_linear
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
 from .kappa import REPLICAS, _NO_GRADIENT, _class_constant, _uniform_targets, probe, unrun
-from .atoms import Atlas, Role, Undecided, fluctuating
+from .atoms import Atlas, Role, Undecided, fluctuating, negligible
 from .law import Law, Num, Recursion
 from .limits import _bilinear
 from .program import LimitModel
@@ -359,13 +360,12 @@ class _Atoms:
         if h in self.verdicts:
             return self.verdicts[h]
         hyper = self.limit.hyper[h]
-        order = sum((gradient.exp(i) for i in range(len(gradient.factors))), Fraction(0))
-        regime = gradient.factors and hyper.transform.limit_rule().kernel_atoms(order, hyper, probe.fluctuation)
+        regime = gradient.factors and hyper.transform.limit_rule().kernel_atoms(gradient, hyper, probe.fluctuation)
         self.verdicts[h] = _Verdict() if not regime else replace(self._judge(h, regime, probe), sign=True)
         return self.verdicts[h]
 
     def _judge(self, h: str, regime: str, probe: _Probe) -> _Verdict:
-        stated = (EXACT_TIES, ATOMIC_INDEPENDENCE, FINITE_DATA_LAW)
+        stated = (EXACT_TIES, ATOMIC_INDEPENDENCE, FINITE_DATA_LAW, *((EPS_BELOW_REMAINDER,) if regime == "far" else ()))
         if not np.all(probe.p == 1 / probe.p.shape[-1]):
             why = "a sign step at a non-uniform r^0 prediction: its atoms are not decided"
             return _Verdict(why, why)
@@ -379,16 +379,21 @@ class _Atoms:
             return _Verdict(why, why)
         if kinds.limit_only:
             return _Verdict(kinds.limit_only, kinds.limit_only)
+        if (kinds.readout or kinds.whole or kinds.partial) and negligible(self._atlas(probe).probability(role)):
+            return _Verdict(stated=(*stated, NEGLIGIBLE_ATOMS))
         if regime == "boundary" and (kinds.readout or kinds.whole or kinds.partial):
-            return _Verdict(b="eps of the logits' fluctuation's size on a batch whose leading gradient cancels "
-                              "exactly: the step there is a third law (P80 T11.1), not derived")
+            return _Verdict(b="eps of the atom remainder's size on a batch whose leading gradient cancels exactly (by "
+                              "its order, P80 T11.1's third law; or by its coefficient at the base shape, between the "
+                              "remainder's sign and the limit's 0, T10.4's error growing as 1 / eps*^2): not derived")
         if not role.readout:
+            if kinds.partial:
+                why = ("a hidden group's leading gradient cancels exactly on some coordinates of a positive-probability "
+                       "batch (one-hot columns or kink strata): its mixed acceleration moves b, and a at even order "
+                       "(round 2, P96), not derived")
+                return _Verdict(why, why)
             if kinds.whole:
                 return _Verdict(b="a hidden group's leading gradient cancels exactly on a positive-probability batch "
                                   "(a whole-group tie): its O(1) curvature term E[W^T H0 W] (P87) is not derived")
-            if kinds.partial:
-                return _Verdict(b="a hidden group's leading gradient cancels exactly on some coordinates of a "
-                                  "positive-probability batch (one-hot columns or kink strata): not derived (P96)")
             return _Verdict(stated=stated)
         if kinds.spread:
             return _Verdict(b="the readout's leading gradient cancels exactly over two or more signature classes of a "
