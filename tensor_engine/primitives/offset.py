@@ -7,7 +7,7 @@ from fractions import Fraction
 from .. import provenance, rulelang
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import LimitRefusal
+from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
@@ -300,7 +300,7 @@ def _constant(op, like=None, ctx=None, whole=False):
             shape[op.attrs["buffer_axis"]] = value.numel()
             value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
-    raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+    raise UnsupportedMeasurementError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
 
 
 def runtime_leaf(ctx):

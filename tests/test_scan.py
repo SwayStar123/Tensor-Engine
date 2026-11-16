@@ -9,6 +9,7 @@ import torch
 from tensor_engine import Graph, Mono, rules
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims.positivity import attains
+from tensor_engine.errors import DerivationError
 from tensor_engine.primitives import of
 from tensor_engine.primitives.scan import PREFIX_PRODUCT_ROWS
 from tensor_engine.rules import Assumptions
@@ -109,20 +110,21 @@ def _graph(seq=Mono()):
     return graph, width, graph.input("x", graph.dim("in"), encoding="dense")
 
 
-@pytest.mark.parametrize(("seq", "fn", "axis", "match"), [
-    (Mono(), "sum", 2, "prefix: cumsum along the growing feature dim width: a readout's own init map"),
-    (Mono(), "prod", 2, "prefix: cumprod along the growing feature dim width: a product of a growing number"),
-    (T, "sum", 1, r"prefix: cumsum along positions growing like seq: its rows are maximally correlated \(rows q and "
-                  r"q' share min\(q, q'\) \+ 1 entries\)"),
-    (T, "prod", 1, "prefix: cumprod along positions growing like seq: a product of a growing number"),
-    (Mono(), "sum", 0, "prefix: scan along the batch axis mixes examples"),
-    (Mono(), "sum", 3, "prefix: scan axis 3 outside h's physical rank 3"),
+@pytest.mark.parametrize(("seq", "fn", "axis", "error", "match"), [
+    (Mono(), "sum", 2, DerivationError, "prefix: cumsum along the growing feature dim width: a readout's own init map"),
+    (Mono(), "prod", 2, DerivationError, "prefix: cumprod along the growing feature dim width: a product of a growing "
+                                         "number"),
+    (T, "sum", 1, DerivationError, r"prefix: cumsum along positions growing like seq: its rows are maximally "
+                                   r"correlated \(rows q and q' share min\(q, q'\) \+ 1 entries\)"),
+    (T, "prod", 1, DerivationError, "prefix: cumprod along positions growing like seq: a product of a growing number"),
+    (Mono(), "sum", 0, DerivationError, "prefix: scan along the batch axis mixes examples"),
+    (Mono(), "sum", 3, ValueError, "prefix: scan axis 3 outside h's physical rank 3"),
 ], ids=["growing_width", "growing_width_product", "growing_positions", "growing_positions_product", "batch",
         "rank"])
-def test_refused(seq, fn, axis, match):
+def test_refused(seq, fn, axis, error, match):
     """The scanned axis's extent is read from the input's physical layout, never from the caller."""
     graph, width, x = _graph(seq)
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(error, match=match):
         graph.scan(graph.linear(x, width, "h"), "prefix", fn, axis)
 
 

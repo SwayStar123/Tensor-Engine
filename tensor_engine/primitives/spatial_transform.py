@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
@@ -140,9 +140,9 @@ class SpatialTransform(Gather, Primitive):
                 pad = tuple(count_value(amount, runtime_leaf(ctx)) for amount in pad)
                 if op.attrs.get("crop") and any(not 0 <= -before <= size + after <= size for size, before, after
                                                 in zip(xs[0].shape[::-1], pad[::2], pad[1::2])):
-                    raise ValueError(f"{op.output.name}: at these runtime extents the slice's bounds leave the axis "
-                                     "or cross (start > stop), which Python clamps, wraps or empties and a crop would "
-                                     "pad or fail on")
+                    raise UnsupportedMeasurementError(f"{op.output.name}: at these runtime extents the slice's bounds "
+                                                      "leave the axis or cross (start > stop), which Python clamps, "
+                                                      "wraps or empties and a crop would pad or fail on")
             return F.pad(xs[0], pad, mode="constant", value=value)
         if transform[0] == "interpolate":
             return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
@@ -152,10 +152,10 @@ class SpatialTransform(Gather, Primitive):
         raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: spatial-transform moment statistics are not implemented")
+        raise DerivationError(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
+        raise DerivationError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Series     # tp imports torch, which primitives load lazily

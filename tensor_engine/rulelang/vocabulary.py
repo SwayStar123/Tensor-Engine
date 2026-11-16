@@ -11,6 +11,7 @@ from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, sequence_uses
+from ..errors import DerivationError
 
 
 def _param_part(part: str):
@@ -37,7 +38,7 @@ def _active_members(env):
     if over is None:
         return op.param.group
     if over not in op.param.group_dims:
-        raise NotImplementedError(f"{op.output.name}: routed over {over}, not over its group")
+        raise DerivationError(f"{op.output.name}: routed over {over}, not over its group")
     return op.attrs["support"]
 
 

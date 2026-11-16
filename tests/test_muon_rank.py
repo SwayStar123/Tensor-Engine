@@ -34,7 +34,7 @@ from tensor_engine.calculus import (LAG_LIFT, MUON, RANK_READING, Chain, Element
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH,
                                          newton_schulz_polynomial, orthogonal_saturated_branch, orthogonalise,
                                          spectrum_status)
@@ -102,7 +102,7 @@ def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
     x = graph.input("x", inp)
     first = graph.linear(x, out, "weight", uses=Mono.of(batch=1))
     graph.loss(graph.linear(first, inp, "tied", shared="weight", uses=Mono.of(seq=1)))
-    with pytest.raises(ValueError, match="parameter 'weight'.*hard use counts.*incomparable"):
+    with pytest.raises(DerivationError, match="parameter 'weight'.*hard use counts.*incomparable"):
         param_geometry(graph)
 
     geometry = param_geometry(with_base_counts(graph.along({"batch": F(1), "seq": F(1)}), {"in": 64, "out": 64}, 4))
@@ -118,7 +118,7 @@ def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
     assert Orthogonal(rank="auto").resolved(many).rank == "full"
     with pytest.raises(ValueError, match="rank 'auto' is unresolved"):     # unresolved: no regime claimed
         Orthogonal(rank="auto").cap
-    with pytest.raises(ValueError, match="unknown base"):
+    with pytest.raises(DerivationError, match="unknown base"):
         Orthogonal(rank="auto").resolved(param_geometry(M.deep_transformer())["W_o"])
     with pytest.raises(ValueError):
         Orthogonal(rank="best")
@@ -415,7 +415,7 @@ def test_linear_branch_refuses_shape_matched_rms():
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
     assert Orthogonal(branch="linear").full_rank_rms(64, 64) is None
     assert not UnitRMS(Orthogonal(branch="linear")).executable
-    with pytest.raises(NotImplementedError, match="no torch execution"):        # refused at execution
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):        # refused at execution
         UnitRMS(Orthogonal(branch="linear")).execute(g, {}, 1, None, 0.0)
     assert derive_for(dense_tanh_mlp(), Chain(UnitRMS(Orthogonal(branch="linear")))).params
     actual = UnitRMS(Orthogonal(branch="linear"), by="actual").execute(g, {}, 1, None, 0.0)
@@ -513,7 +513,7 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
         n: (r.mu, r.structure) for n, r in derive_for(graph, fixed).params.items()}
     for counted in (slow, Chain(Kronecker(rank=rank)), Chain(Rotated(rank=rank))):
         assert counted.transform.memory_class == "slow"
-        with pytest.raises(ValueError, match="counts a rank R under slow memory"):
+        with pytest.raises(DerivationError, match="counts a rank R under slow memory"):
             parameterize(d if counted is slow else derive_for(graph, counted), counted, training=TrainingScale())
     full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
     parameterize(derive_for(undeclared, full), full, training=TrainingScale())

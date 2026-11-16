@@ -80,6 +80,23 @@ shared mean, distinct entries) unchanged. Two findings on the way:
   coherent (an over-statement; its CLT comes from the Gaussian rows).
 - a linear's weight entries are independent: its terms correlate only through a shared mean, so its verdict is uniform
   (the premise that a linear over a copy in-dim is C√B is wrong: it is √(C B), executed).
+## 2026-11-16 — Coarsened built sweeps need a work bound
+
+With ratios read within a budget (`provenance._relative`), DeepSeek-V4.1's over-cap expert built sweeps ran (master
+refused them at the ratio): one normal-form search ran for hours, the others 0.3-2.7M steps before the cap, repeated at
+every iterate. Each built sweep now has a step budget (`BUILT_SEARCH_STEPS`; cached searches and `rule_memo` replays
+charge theirs), past which its use is refused as past the cap, and a refused ratio budget is not retried in the
+derivation (`built_ceilings`). On both replicas the routers' and expert inputs' sweeps are now read with ratios within 1
+monomial, nothing pinned, rules master's. V4.1 / Adam: hours to 463 s (master 383 s); V4 830 s to about 340 s.
+
+## 2026-11-15 — Held inits under-read joint built shares
+
+A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis product;
+fine-grained experts' shares (min(1, (n/g)^1/4)) are above it where n and g grow together. The returned rules are
+evaluated at the share itself on every ray: where a failed requirement rests on the use's change by the engine's
+dependency closure (`solve.rests_on`; the regression test's expert stack), `solve.under_read` pins the share at the
+bound; where none does (`moe_block`), it is kept, noted `Checked.KEPT`.
+
 ## 2026-11-15 — The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment
 
 Todo O9. **The −0.32 row.** `moe_block("sqrt_softplus", shared_act=None)` along g (Adam, training reading, step 51,
@@ -160,6 +177,52 @@ vector its Gaussian conditioned on; a selection's gradient reads its scores (`Ta
 `MAX_PARTS` in one order merge to mixed parity, so their cross-slice moments are sampled and null-tested, as any merge's;
 the bookkeeping holds one part per slice, memory slices x the init (1.7 GB at 1024; a real vocabulary is out of reach).
 `LimitModel(momentum=...)` that no transform takes (SGD: betas[0]) is refused instead of ignored.
+
+## 2026-11-13 — The share certificate rests on a nested-share premise; the descent can return the largest fixed point
+
+Task 132, gpt-6-pro P65 / P66 (refereed: `results/pro_answers/verify/`). The built sweep reads a built part passing
+its own use again at the same share, h + d - c, which is not monotone in the change c
+(test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it). So T(s) <= s, a
+fixed point included, certifies the system with those nested parts held at s: an upper bound of the true sizes only
+where the true nested share is at most s (stated `nested built share` on every derivation reading a share below 1,
+and in the pre-fixed verdict). Fixed points can fill an interval, and the descent from the whole change built returns its
+largest: where every contraction's input changes alike with nothing built and with the whole change built, the map
+is monotone between them at fixed scales and the ascent from nothing built reaches the least one, now taken first
+(`solve._derived_propagation`; with the parameterization re-derived per step the monotonicity is not proved). No
+budgeted reading of a ratio is canonical or monotone, and exact comparison of a compact dual form is coNP-complete:
+the greedy fold stays, `_floor` is the optimal monomial below a group and equals it on every axis ray, so a
+truncated ratio is exact on the axis rays a kept group leads on (noted).
+
+## 2026-11-12 — A built share is certified by T(s) <= s, not by the side the iteration starts from
+
+Task 132. c(s), b(s): the changes and built parts evaluated at shares s (both nondecreasing in s); T(s) = min(1,
+b(s) / c(s)). The system in absolute sizes reads a use's built size as min(c, b): W's action on a change is at most
+its coherent gain on the whole change (the operator-norm bound), which is what the clip at 1 states; b <= c itself is
+checked where the share is formed and stated where it fails (`BuiltPart.exceeds`). If T(s) <= s, then c(s) is
+also the least fixed point with the built sizes held at c(s) s, and min(c(s), b(s)) <= c(s) s: the sizes read are a
+pre-fixed point of that system, so (Knaster-Tarski) at least its least fixed point, the sizes reached from no change.
+The fixed-point test `_derived_propagation` already makes is that certificate, from either start. Shares are not
+order-preserving (a lower share is read against a smaller change), so T is not monotone: an iterate that is not a
+fixed point is not certified, no start is proved to reach the least fixed point (open, P65), and a stream led by its
+coherent built term has no finite fixed point in shares (c = max(c0, gain s c): the truth s = 1/gain reads c0).
+What refuses task 131's moe1 / moe4 is the scale cap, not the start (read off the code, not re-run): a capped use is
+pinned and the derivation at the bound is returned; the overflow is `through - grad`, a negated envelope gradient.
+It is now read at a sound upper bound (`provenance._relative`), stated `built shares bounded`. Shares that do not settle
+are read at the last iterate with T(s) <= s (`solve._implied_at_most`), not at the whole change; an iterate below the
+shares it implies is never accepted.
+
+## 2026-11-12 — A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it
+
+Task 132. A built-part evaluation scales every update by its share (<= 0), which can turn a block's gain on its stream
+from above 1 to one whose sign changes inside the cone: its least fixed point jumps (the whole change where the gain
+exceeds 1, less elsewhere), so no envelope is it and only continuous upper bounds exist. The per-axis product shipped
+before under-read it (`tests/test_propagation.py` jumping_stream: n^-5/16 at dd690b8; on the ray depth = width/2 the
+share that ray's own evaluation implies is 0). The built sweeps now read such a stream at a pre-fixed point
+(`fixpoint.bounded`: the undecided group's threshold, in a final solve only; where the solve is refused or outgrows
+the cap, the derivation's own streams, used only above the last iterate on a map checked monotone, its sweep checked
+below them): sound by Knaster–Tarski and monotonicity in shares, stated (`built shares bounded`), maximality
+unchecked. Not yet checked through the shipped ops (open). Task 131's Llama-MoE still caps in the upstream shares
+`through - grad` (negating an envelope gradient: 34 monomials).
 
 ## 2026-11-12 — Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count
 

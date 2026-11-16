@@ -23,6 +23,7 @@ from dataclasses import fields, replace
 from . import solve
 from .assumptions import Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
+from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
 from .graph import Graph
@@ -353,9 +354,9 @@ def _seeded(derivation, optimizer, rules) -> list[Finding]:
             when = _escape(escape_scaling(derivation, optimizer, left, right, rules, decayed=False))
             try:
                 when = _escape(escape_scaling(derivation, optimizer, left, right, rules))
-            except ValueError as error:
+            except DerivationError as error:
                 when = f"at base weight decay 0 {when}; under a nonzero one undetermined ({error})"
-        except ValueError as error:
+        except DerivationError as error:
             when = f"escape time undetermined ({error})"
         found.append(Finding("seeded", (left, right), f"a symmetric pair saddle along the copies {axis!r}: "
                              "exact arithmetic, or one permutation-equivariant summation order, never leaves it; "
