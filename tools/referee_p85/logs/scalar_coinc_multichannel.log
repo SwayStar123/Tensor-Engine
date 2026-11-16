@@ -1,0 +1,7 @@
+PASS  (4.15) coincident multichannel bound a=(1.5,-0.9) b=-0.4: max |R|/bound 0.4858
+PASS  (4.15) second channel's effect is O(sqrt eps) a=(1.5,-0.9) b=-0.4: slope of (m=2 minus m=1) 0.488
+PASS  (4.15) coincident multichannel bound a=(-0.6,1.2) b=0.3: max |R|/bound 0.5793
+PASS  (4.15) second channel's effect is O(sqrt eps) a=(-0.6,1.2) b=0.3: slope of (m=2 minus m=1) 0.491
+PASS  (6.1)-(6.2) u/v=2.17: max |R|/bound 0.03383; coefficient measured/predicted at 1e-10 0.999873
+PASS  (6.1)-(6.2) u/v=0.333: max |R|/bound 0.03291; coefficient measured/predicted at 1e-10 1.00013
+0 FAIL
