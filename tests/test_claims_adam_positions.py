@@ -333,13 +333,13 @@ def test_tested_use_probe_rejects_a_zero_gradient():
     ],
 )
 def test_tested_use_probe_rejects_nonfinite_inputs(update, values):
-    with pytest.raises(ValueError, match="requires finite updates and values"):
+    with pytest.raises(UnsupportedMeasurementError, match="requires finite updates and values"):
         action_noncancellation(update, values, 1)
 
 
 def test_tested_use_probe_rejects_nonfinite_reductions():
     finite = torch.finfo(torch.float64).max
-    with pytest.raises(ValueError, match="nonfinite reduction"):
+    with pytest.raises(UnsupportedMeasurementError, match="nonfinite reduction"):
         action_noncancellation(
             torch.full((1, 2), finite, dtype=torch.float64),
             torch.full((2,), finite, dtype=torch.float64),

@@ -103,3 +103,12 @@ def test_a_nan_loss_gradient_is_not_called_zero(monkeypatch):
     monkeypatch.setattr(validate, "_record_pass", nan_gradient)
     with pytest.raises(UnsupportedMeasurementError, match="loss gradient's norm measured nan"):
         validate.measure_first_step(dropout_mlp(), ADAM, BASE, {}, batch=4, seq=4, groups={"readout": ["W_out"]})
+
+
+def test_a_non_finite_rms_along_an_axis_is_a_typed_refusal(monkeypatch):
+    """`validate.conformance` reads each quantity's RMS across the ratios: a NaN one refuses (not a plain ValueError)."""
+    from tensor_engine.model_zoo.models import mlp
+    monkeypatch.setattr(validate, "_rms", lambda *args, **kwargs: math.nan)
+    with pytest.raises(UnsupportedMeasurementError, match="non-finite or negative RMS"):
+        validate.conformance(mlp(), ADAM, "width", ratios=(1, 2), base={"in": 8, "hidden": 8, "out": 8}, seeds=1,
+                             batch=2, seq=2)

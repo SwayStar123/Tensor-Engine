@@ -372,6 +372,11 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Form
     executor adds it as its own rounded term). Every condition holds below its threshold; one of several (flush with
     eps inside v) holds where all do: from the most restrictive onset, or only between two sizes (undetermined: no one
     onset)."""
+    if base.micro_batches < 1:
+        raise DerivationError(f"onsets: {base.micro_batches} micro-batches: 1 / M has no value (at least one is read)")
+    if not 0 < level < 1:
+        raise DerivationError(f"onsets: flush level {level} outside (0, 1): a fraction 0 flushes only at unbounded "
+                              "gradients, 1 only at zero gradient, so no gradient RMS sets it")
     _, edge = rise_band(1, 1, grid.unit_roundoff, Execution.TWO_STEP)
     conditions = {"stall": ((e.update, base.update, float(edge)),),
                   "quantise": ((e.update, base.update, float(2 * edge)),),

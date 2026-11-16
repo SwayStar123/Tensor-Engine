@@ -540,3 +540,14 @@ def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size():
     out = onsets(e, Base(update=0.0, micro_batches=4, one_minus_beta2=0.0, gradient_rms=0.0, eps=0.0), sizes, store,
                  level=0.5)
     assert all(onset is None for name, axes in out.items() if name != "accumulate" for onset in axes.values()), out
+
+
+@pytest.mark.parametrize("base, level, message", [
+    (Base(update=1e-2, micro_batches=0), 0.5, "0 micro-batches"),
+    (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 0.0, "flush level 0.0"),
+    (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 1.0, "flush level 1.0"),
+], ids=["no-micro-batches", "level-0", "level-1"])
+def test_onsets_refuse_the_inputs_that_have_no_value(base, level, message):
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.weak_force())["W_q0"]
+    with pytest.raises(DerivationError, match=message):
+        onsets(e, base, {"width": 64.0}, FORMAT_OF[torch.float16], level=level)

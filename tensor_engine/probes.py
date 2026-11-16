@@ -251,13 +251,13 @@ def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = 
     for index, gradient in enumerate(use_gradients):
         value = gradient.detach().double().reshape(-1)
         if not bool(torch.isfinite(value).all()):
-            raise ValueError(f"use gradient {index} contains non-finite values")
+            raise UnsupportedMeasurementError(f"use gradient {index} contains non-finite values")
         detached.append(value)
     uses = torch.stack(detached)
     total = uses.sum(0)
     w = total.square().sum()
     if not bool(torch.isfinite(total).all()) or not bool(torch.isfinite(w)):
-        raise ValueError("effective-positions probe has a non-finite total-gradient reduction")
+        raise UnsupportedMeasurementError("effective-positions probe has a non-finite total-gradient reduction")
     indices = range(len(uses)) if query is None else (query,)
     values = []
     for q in indices:
@@ -266,7 +266,7 @@ def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = 
         denominator = sqq * w
         reductions = torch.stack((sqq, gamma, denominator))
         if not bool(torch.isfinite(reductions).all()):
-            raise ValueError(f"use gradient {q} has a non-finite coherence reduction")
+            raise UnsupportedMeasurementError(f"use gradient {q} has a non-finite coherence reduction")
         value = denominator / gamma.square() if bool(gamma != 0) else denominator.new_tensor(torch.inf)
         values.append(value)
     aggregate = torch.stack(values).mean()
@@ -286,25 +286,25 @@ def _linear_coherence_terms(
     if len(x) == 0:
         raise ValueError("linear probe has no uses")
     sqq = x.square().mean(-1)[:, None]
-    _require_finite(sqq, "coherence denominator")
+    _finite(sqq, "coherence denominator")
     gradient = g.T @ x if gradient is None else gradient
-    _require_finite(gradient, "coherence gradient")
+    _finite(gradient, "coherence gradient")
     if gradient.shape != (g.shape[-1], x.shape[-1]):
         raise ValueError(f"linear probe gradient shape {tuple(gradient.shape)} does not match "
                          f"use coordinates {(g.shape[-1], x.shape[-1])}")
     gamma = x @ gradient.T / x.shape[1]
     w = gradient.square().sum(-1)[None, :] / x.shape[1]
     denominator = sqq * w
-    _require_finite(gamma, "coherence numerator")
-    _require_finite(w, "coherence denominator")
-    _require_finite(denominator, "coherence denominator")
+    _finite(gamma, "coherence numerator")
+    _finite(w, "coherence denominator")
+    _finite(denominator, "coherence denominator")
     zero = denominator == 0
     numerator = gamma.square()
-    _require_finite(numerator, "coherence numerator")
+    _finite(numerator, "coherence numerator")
     coherence = (numerator / denominator.masked_fill(zero, 1)).masked_fill(zero, 0)
-    _require_finite(coherence, "coherence")
+    _finite(coherence, "coherence")
     total = coherence.sum()
-    _require_finite(total, "coherence numerator")
+    _finite(total, "coherence numerator")
     return total, coherence.numel()
 
 
@@ -366,19 +366,14 @@ def linear_lookup_use(
     return _LookupUse(flat_ids, flat_signals, rows, ids.numel(), contribution)
 
 
-def _require_finite(value: Tensor, quantity: str) -> None:
-    if not bool(torch.isfinite(value).all()):
-        raise ValueError(f"linear probe {quantity} is non-finite")
-
-
 def _inverse_coherence(coherence: Tensor) -> Tensor:
-    _require_finite(coherence, "coherence")
+    _finite(coherence, "coherence")
     if bool(coherence < 0):
         raise ValueError("linear probe coherence is negative")
     if bool(coherence == 0):
         return coherence.new_tensor(torch.inf)
     inverse = coherence.reciprocal()
-    _require_finite(inverse, "inverse coherence")
+    _finite(inverse, "inverse coherence")
     return inverse
 
 
@@ -401,33 +396,33 @@ def _use_coherence_terms(
         result = (_linear_coherence_terms(values, signals, gradient),
                   _linear_coherence_terms(signals, values, gradient.T))
         for orientation, (numerator, _count) in zip(("forward", "backward"), result):
-            _require_finite(numerator, f"{quantity} {orientation} coherence numerator")
+            _finite(numerator, f"{quantity} {orientation} coherence numerator")
         return result
     ids, signals = use.ids, use.signals
     row_norms = gradient.square().sum(-1)
     signal_norms = signals.square().sum(-1)
-    _require_finite(row_norms, f"{quantity} backward coherence denominator")
-    _require_finite(signal_norms, f"{quantity} backward coherence denominator")
+    _finite(row_norms, f"{quantity} backward coherence denominator")
+    _finite(signal_norms, f"{quantity} backward coherence denominator")
     backward = gradient.new_zeros(())
     for signal, signal_norm in zip(signals, signal_norms):
         denominator = signal_norm * row_norms
         overlap = (gradient @ signal).square()
-        _require_finite(denominator, f"{quantity} backward coherence denominator")
-        _require_finite(overlap, f"{quantity} backward coherence numerator")
+        _finite(denominator, f"{quantity} backward coherence denominator")
+        _finite(overlap, f"{quantity} backward coherence numerator")
         term = (overlap / denominator.masked_fill(denominator == 0, 1)).masked_fill(
             denominator == 0, 0).sum()
-        _require_finite(term, f"{quantity} backward coherence")
+        _finite(term, f"{quantity} backward coherence")
         backward += term
-        _require_finite(backward, f"{quantity} backward coherence numerator")
+        _finite(backward, f"{quantity} backward coherence numerator")
     forward_gamma = gradient.T[:, ids].T / use.rows
     forward_denominator = gradient.T.square().mean(-1)[None, :] / use.rows
-    _require_finite(forward_gamma, f"{quantity} forward coherence numerator")
-    _require_finite(forward_denominator, f"{quantity} forward coherence denominator")
+    _finite(forward_gamma, f"{quantity} forward coherence numerator")
+    _finite(forward_denominator, f"{quantity} forward coherence denominator")
     forward = (forward_gamma.square() /
                forward_denominator.masked_fill(forward_denominator == 0, 1)).masked_fill(
                    forward_denominator == 0, 0).sum()
-    _require_finite(forward, f"{quantity} forward coherence numerator")
-    _require_finite(backward, f"{quantity} backward coherence numerator")
+    _finite(forward, f"{quantity} forward coherence numerator")
+    _finite(backward, f"{quantity} backward coherence numerator")
     return (forward, use.positions * signals.shape[-1]), (backward, use.positions * use.rows)
 
 
@@ -451,18 +446,19 @@ def linear_effective_positions(
             else:
                 values, signals = use
             if not bool(torch.isfinite(values).all()) or not bool(torch.isfinite(signals).all()):
-                raise ValueError(f"linear probe state {state_index} use {use_index} contains non-finite values")
+                raise UnsupportedMeasurementError(
+                    f"linear probe state {state_index} use {use_index} contains non-finite values")
             x = values.detach().double().reshape(-1, values.shape[-1])
             g = signals.detach().double().reshape(-1, signals.shape[-1])
             if x.shape[0] != g.shape[0]:
                 raise ValueError(f"linear probe use shapes differ: {tuple(values.shape)} and {tuple(signals.shape)}")
             contributions.append(_use_contribution(use))
-            _require_finite(contributions[-1], f"state {state_index} use {use_index} gradient")
+            _finite(contributions[-1], f"state {state_index} use {use_index} gradient")
             term = (x.square().sum(-1) if isinstance(use, _LookupUse)
                     else x.square().sum(-1) * g.square().sum(-1)).sum()
-            _require_finite(term, f"state {state_index} use {use_index} diagonal gradient energy")
+            _finite(term, f"state {state_index} use {use_index} diagonal gradient energy")
             diagonal_energy = term if diagonal_energy is None else diagonal_energy + term
-            _require_finite(diagonal_energy, f"state {state_index} diagonal gradient energy")
+            _finite(diagonal_energy, f"state {state_index} diagonal gradient energy")
         shapes = {tuple(item.shape) for item in contributions}
         if len(shapes) != 1:
             raise ValueError(f"linear probe state {state_index} gradient shapes differ: {sorted(shapes)}")
@@ -471,15 +467,15 @@ def linear_effective_positions(
         elif len(state) != expected_uses:
             raise ValueError("linear probe states have different numbers of uses")
         joint = torch.stack(contributions).sum(0)
-        _require_finite(joint, f"state {state_index} joint gradient")
+        _finite(joint, f"state {state_index} joint gradient")
         coherence_terms = [_use_coherence_terms(use, joint, f"state {state_index} use {use_index} joint")
                            for use_index, use in enumerate(state)]
         forward_terms = [terms[0] for terms in coherence_terms]
         backward_terms = [terms[1] for terms in coherence_terms]
         forward_coherence = sum(total for total, _ in forward_terms) / sum(count for _, count in forward_terms)
         backward_coherence = sum(total for total, _ in backward_terms) / sum(count for _, count in backward_terms)
-        _require_finite(forward_coherence, f"state {state_index} forward coherence")
-        _require_finite(backward_coherence, f"state {state_index} backward coherence")
+        _finite(forward_coherence, f"state {state_index} forward coherence")
+        _finite(backward_coherence, f"state {state_index} backward coherence")
         forwards.append(forward_coherence)
         backwards.append(backward_coherence)
         own_terms = [_use_coherence_terms(use, contribution, f"state {state_index} use {use_index}")
@@ -489,8 +485,8 @@ def linear_effective_positions(
         use_energy = tuple(item.square().sum() for item in contributions)
         energy = joint.square().sum()
         for use_index, value in enumerate(use_energy):
-            _require_finite(value, f"state {state_index} use {use_index} gradient energy")
-        _require_finite(energy, f"state {state_index} joint gradient energy")
+            _finite(value, f"state {state_index} use {use_index} gradient energy")
+        _finite(energy, f"state {state_index} joint gradient energy")
         energies.append(energy)
         diagonal_energies.append(diagonal_energy)
         individual_energies.append(use_energy)
@@ -501,17 +497,17 @@ def linear_effective_positions(
     use_energies = tuple(torch.stack([state[i] for state in individual_energies]).mean()
                          for i in range(expected_uses or 0))
     for use_index, value in enumerate(use_energies):
-        _require_finite(value, f"mean use {use_index} gradient energy")
+        _finite(value, f"mean use {use_index} gradient energy")
     energy = torch.stack(energies).mean()
     diagonal_energy = torch.stack(diagonal_energies).mean()
-    _require_finite(energy, "mean joint gradient energy")
-    _require_finite(diagonal_energy, "mean diagonal gradient energy")
+    _finite(energy, "mean joint gradient energy")
+    _finite(diagonal_energy, "mean diagonal gradient energy")
     if not bool(diagonal_energy > 0):
         raise UnsupportedMeasurementError("linear probe has zero gradient diagonal energy")
     gradient_coherence = energy / diagonal_energy
-    _require_finite(gradient_coherence, "gradient coherence")
+    _finite(gradient_coherence, "gradient coherence")
     cross_use = energy - torch.stack(use_energies).sum()
-    _require_finite(cross_use, "cross-use gradient energy")
+    _finite(cross_use, "cross-use gradient energy")
     return LinearEffectivePositions(
         _inverse_coherence(torch.stack(forwards).mean()),
         _inverse_coherence(torch.stack(backwards).mean()),
@@ -566,7 +562,7 @@ def optimizer_response_fraction(
             raise ValueError(f"optimizer-response state {index} history shape differs from its gradient")
         tensors = (*previous, gradient)
         if not all(bool(torch.isfinite(item).all()) for item in (*tensors, tested)):
-            raise ValueError(f"optimizer-response state {index} contains non-finite values")
+            raise UnsupportedMeasurementError(f"optimizer-response state {index} contains non-finite values")
         state = {}
         update = None
         for step, item in enumerate(tensors, 1):
@@ -577,7 +573,7 @@ def optimizer_response_fraction(
         action = (tested * update).mean(-1).square()
         scale = tested.square().mean(-1) * update.square().mean(-1)
         if not bool(torch.isfinite(action).all()) or not bool(torch.isfinite(scale).all()):
-            raise ValueError(f"optimizer-response state {index} has a non-finite reduction")
+            raise UnsupportedMeasurementError(f"optimizer-response state {index} has a non-finite reduction")
         if not bool(scale.sum() > 0):
             raise UnsupportedMeasurementError(f"optimizer-response state {index} has zero input or update energy")
         fractions.append(action.sum() / scale.sum())
@@ -598,7 +594,7 @@ def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positio
     matrix = update.detach().double().reshape(-1, update.shape[-1])
     tested = values.detach().double().reshape(-1, values.shape[-1])
     if not bool(torch.isfinite(matrix).all()) or not bool(torch.isfinite(tested).all()):
-        raise ValueError("tested-use action requires finite updates and values")
+        raise UnsupportedMeasurementError("tested-use action requires finite updates and values")
     positions = torch.as_tensor(effective_positions, dtype=torch.double, device=matrix.device)
     if positions.numel() != 1 or bool(torch.isnan(positions)) or not bool(positions >= 1):
         raise ValueError("tested-use effective positions must be at least one")
@@ -607,7 +603,7 @@ def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positio
     diluted_gain = torch.sqrt(fan_in + fan_in**2 / positions)
     prediction = matrix.square().mean().sqrt() * tested.square().mean().sqrt() * diluted_gain
     if not bool(torch.isfinite(action)) or not bool(torch.isfinite(prediction)):
-        raise ValueError("tested-use action has a nonfinite reduction")
+        raise UnsupportedMeasurementError("tested-use action has a nonfinite reduction")
     if not bool(prediction > 0):
         raise UnsupportedMeasurementError("tested-use action has a zero predicted scale")
     return action / prediction

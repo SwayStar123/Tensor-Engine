@@ -949,7 +949,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if len({len(v) for v in seeds}) != 1:
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
-            raise ValueError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
+            raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
         ys = [float(np.mean(v)) for v in seeds]
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
@@ -962,7 +962,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                               f"{seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1))
         if not math.isfinite(f.slope):
-            raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
+            raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
