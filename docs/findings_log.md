@@ -15,7 +15,7 @@ rules; gradient laws are mixed over the draws. Error: one standard error across 
 - Sharpened sigmoid gates (pre-activation x4): W_post 0.96 (SGD) / 1.00 (Adam) of measured, against 0.60 / 0.79 at mean.
 - First pass gave W_res1 0.66: a cotangent's diagonal spread was counted again at each executed op. Carried once, 1.08.
 - Found on the way: a mix's weights read a radial share lost along a shifted read as their own (`Stat.oblique`):
-  W_pre 2.6x (SGD) / 1.5x (Adam) on sigmoid copies shifted by -0.5. Now refused.
+  W_pre 2.5x (SGD) on sigmoid copies shifted by -0.5 (Adam 1.15x once the shared part is read). Now refused.
 - Still refused: factors that can cancel (`Primitive.noncancelling`: tanh, relu, linear or shifted gates, kv copies), a
   conservative guard on the conditioned statistic's inverse moments. `parallel_block` refuses there; with the guard off
   its contract refuses (attention on value-conditioned copied keys is not composed).

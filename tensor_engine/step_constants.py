@@ -355,11 +355,13 @@ def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: flo
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
-    """A convex combination of ``parts`` correlations clipped to [-1, 1]: only its rounding is absorbed (the total's
-    and the partial sums' errors grow with the parts, the weights' and products' once each: below 3 parts eps)."""
+    """A combination of ``parts`` use correlations, its rounding clipped to [-1, 1] (the total's and the partial sums'
+    errors grow with the parts, the weights' and products' once each: below 3 parts eps); beyond rounding the parts
+    are no correlations of one law, refused."""
     excess = float(np.max(np.abs(mixed), initial=0.0)) - 1.0
     if not excess <= 3 * parts * np.finfo(float).eps:     # also a NaN
-        raise ValueError(f"mixed use correlation exceeds 1 by {excess:.3g}: an input correlation is not one")
+        raise FirstStepRefused(f"a mixed use correlation exceeds 1 by {excess:.3g}: its parts' correlations are not "
+                               "of one law")
     return np.clip(mixed, -1.0, 1.0)
 
 
@@ -391,13 +393,6 @@ def gamma_root_var(k: float, nu: float) -> float:
         return chi_mean(k)
     shape = k / nu
     return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
-
-
-def shared_root(k: float, nu: float, shared: float) -> float:
-    """E sqrt(Sum_{u <= k} w_u) for unit-mean energies w of variance ``nu`` whose conditional mean m, given a part every
-    use shares, has variance ``shared``: Gamma-matched at both levels (`gamma_root_var`), E sqrt(m) times the root of k
-    i.i.d. energies of relative variance (1 + nu) / (1 + shared) - 1 given m."""
-    return gamma_root_var(1.0, shared) * gamma_root_var(k, max((1.0 + nu) / (1.0 + shared) - 1.0, 0.0))
 
 
 def varies(x: Stat) -> bool:
@@ -565,9 +560,11 @@ class GradientLaw:
     # value); 0: none modelled
     mean: float = 0.0
     mean_sd: float = 0.0
-    # the relative variance of the part of the per-use energies every use shares (a latent part common to the uses,
-    # `latent.mixed_law`); 0: none
-    shared_energy: float = 0.0
+    # E sqrt(Sum_u w_u) / sqrt(E w) of the uses' energies where integrated over a per-use latent (`latent.mixed_law`;
+    # None: Gamma-matched from the kurtoses), and that latent's weight on the uses' coherent excess,
+    # E_c E[s|c]^2 / E s^2 of the per-use amplitude s given the uses' common part c (1: none)
+    root: float | None = None
+    coherent: float = 1.0
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
 
@@ -661,10 +658,10 @@ def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
     Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
-    energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1, a part
-    shared by the uses split off by `shared_root`), whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
-    and sqrt(K) for a constant input; a lookup's inputs are the given counts and the roots carry the signals' law
-    (`sum_root`; claim `step_gain_gaussian`)."""
+    energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
+    whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
+    and sqrt(K) for a constant input, or the law's own root over a latent (`GradientLaw.root`); a lookup's inputs are
+    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
@@ -677,8 +674,8 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
-    return rows * law.cols * k * c * d.rms * x.rms * shared_root(law.effective_uses, d.kurt * x.kurt / 3.0 - 1.0,
-                                                                  law.shared_energy)
+    root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)) if law.root is None else law.root
+    return rows * law.cols * k * c * d.rms * x.rms * root
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -689,7 +686,8 @@ def expected_f2(law: GradientLaw) -> float:
 
 
 def _noise_f2(law: GradientLaw) -> float:
-    factor = 1.0 if law.x is None or law.uses == 0 else law.effective_uses / law.uses
+    # the uses' coherent excess over their count, weighted by a latent's amplitude product (`GradientLaw.coherent`)
+    factor = 1.0 if law.x is None or law.uses == 0 else 1.0 + (law.effective_uses / law.uses - 1.0) * law.coherent
     return factor * law.rows * law.multiplier ** 2 * law.delta_ms * sum(c.count * c.energy for c in law.columns)
 
 

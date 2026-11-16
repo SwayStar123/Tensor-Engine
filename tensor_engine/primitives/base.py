@@ -891,7 +891,9 @@ class Primitive:
         return None
 
     def noncancelling(self, op: Op) -> bool:
-        """Whether an axis-sum of the output has the entries' two-sided scale."""
+        """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
+        positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
+        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved)."""
         return False
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:

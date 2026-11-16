@@ -34,7 +34,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
 from tensor_engine.step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, GradientLaw, PointMass, Stat, StepContext,
-                                          dense_columns, shared_root, step_constants)
+                                          dense_columns, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Uses
@@ -647,40 +647,41 @@ def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale(monkeypatch):
 
 @pytest.mark.parametrize("shared", [False, True])
 def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
-    """Draw pairs of a two-point signal scale (0.5, 1.5), 8 uses of Gaussian signals and inputs: the mixed law's
-    E ||G||_F^2 is the draws' mean exactly; its sign gain matches Monte Carlo of the uses' process within the Gamma
-    match's error (independent draws per use: 0.2%; one draw shared by every use: 3.4%, measured)."""
-    k, size = 8, 4
+    """Draw groups (`latent.GROUP`) of a two-point signal scale (0.5, 1.5), 8 uses of Gaussian signals and inputs: the
+    mixed law's E ||G||_F^2 is the draws' mean exactly; its sign gain matches Monte Carlo of the uses' process, the
+    scale independent per use or shared by every use (one per group)."""
+    k, size, group = 8, 4, latent_module.GROUP
 
     def law(scale):
         x = Stat(1.0)
         return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(scale), k, True, x)
-    scales = (0.5, 1.5)
-    laws = [law(scale) for a in scales for b in scales for scale in ((a, a) if shared else (a, b))]
+    rng = np.random.default_rng(1)
+    draws = rng.choice((0.5, 1.5), size=(256, 1 if shared else group))
+    laws = [law(float(scale)) for row in draws for scale in np.broadcast_to(row, group)]
     mixed = mixed_law(laws)
-    rng = np.random.default_rng(0)
-    draws = rng.choice(scales, size=(400000, 1 if shared else k))
-    sampled = float(np.abs((draws * rng.standard_normal((400000, k)) * rng.standard_normal((400000, k))).sum(1)).mean())
+    sampled_scales = rng.choice((0.5, 1.5), size=(400000, 1 if shared else k))
+    sampled = float(np.abs((sampled_scales * rng.standard_normal((400000, k))
+                            * rng.standard_normal((400000, k))).sum(1)).mean())
     assert mixed.grad_f2() == pytest.approx(np.mean([law.grad_f2() for law in laws]), rel=1e-12)
-    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.04 if shared else 0.005)
+    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.02)
 
 
 def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch):
     """The quadrature doubles its points up to `MAX_POINTS`, then refuses a gain whose standard error stays above the
-    tolerance (here one no finite sample meets)."""
+    tolerance (here one no finite sample meets): refused after one doubling."""
     monkeypatch.setattr(latent_module, "TOLERANCE", 1e-9)
-    monkeypatch.setattr(latent_module, "MAX_POINTS", latent_module.POINTS)
-    with pytest.raises(FirstStepRefused, match="the latent quadrature's relative standard error .* exceeds 1e-09"):
+    monkeypatch.setattr(latent_module, "MAX_POINTS", 2 * latent_module.POINTS)
+    with pytest.raises(FirstStepRefused, match=rf"standard error .* at {latent_module.REPLICAS} x "
+                                               rf"{2 * latent_module.POINTS} draw groups exceeds 1e-09"):
         _predict("written_whole", "adam")
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget_or_refuse(name):
-    """Break-it of the latent reading (K uses read independent draws, cross-use terms at one shared draw): the gates'
-    inputs share the shift's direction, so their pre-activations share W_post (shift) at every use. Adam's W_post /
-    S_post were predicted 1.32x / 1.34x of measured (16 streams, 8 sequences of 16, these 48 seeds; 1.36x at 192 seeds
-    on 4 streams), where the at-mean reading gives 1.15x; the same gates over a centred or zero-mean input match. The
-    head misses at-mean as well (a normalised input of nonzero mean), so only the gates are compared."""
+    """The gates' inputs share the shift's direction, so their pre-activations share W_post (shift) at every use: read
+    as independent draws per use Adam's W_post was 1.32x of measured; with draws grouped by the shared part it is
+    1.02x (1024 seeds), 1.00x at 2 x 4, 1.04x at 8 x 64. The head misses at-mean as well (a normalised input of nonzero
+    mean), so only the gates are compared."""
     try:
         predicted = _predict("written_shared", name, 8, 16)
     except FirstStepRefused:
@@ -698,19 +699,22 @@ def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
     assert _misses("written_shared", "adam", predicted, {"W_post", "S_post"}, 8, 16, 1024) == []
 
 
-def test_the_two_level_gamma_match_reads_a_shared_sigmoid_gate_scale():
-    """`shared_root` against Monte Carlo of its own model, w_u = m v_u: m the squared derivative of sigmoid(4 z),
-    z ~ N(0, 1), shared by every use (`written_shared`'s sharpened gate), v_u = (x g)^2 of Gaussian x, g i.i.d. per
-    use, 128 uses. The statement's measured Gamma error is 3.4% (a two-point scale); this law's is 13.6% (4.7% at
-    sharpness 2)."""
-    rng = np.random.default_rng(0)
-    k = 128
-    s = torch.sigmoid(torch.tensor(4.0 * rng.standard_normal(100000))).numpy()
-    m = (s * (1 - s)) ** 2
-    m = m / m.mean()
-    w = m[:, None] * (rng.standard_normal((len(m), k)) * rng.standard_normal((len(m), k))) ** 2
-    sampled = float(np.sqrt(w.sum(1)).mean())
-    assert shared_root(k, float((w ** 2).mean()) - 1.0, float(m.var())) == pytest.approx(sampled, rel=0.04)
+def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
+    """The shared level is integrated over the draws, not Gamma-matched: a signal scale s = sigmoid'(4 z), z ~ N(0, 1)
+    shared by every use (`written_shared`'s sharpened gate), 128 uses of Gaussian signals and inputs, against Monte
+    Carlo of the uses' process (a two-level Gamma match was 13.6% high on this law)."""
+    k, size, group = 128, 2, latent_module.GROUP
+    s = torch.sigmoid(torch.tensor(4.0 * np.random.default_rng(0).standard_normal(4096))).numpy()
+    scale = s * (1 - s) / np.sqrt(np.mean((s * (1 - s)) ** 2))
+
+    def law(value):
+        x = Stat(1.0)
+        return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(value), k, True, x)
+    mixed = mixed_law([law(float(v)) for v in scale for _ in range(group)])
+    rng = np.random.default_rng(2)
+    sampled = float(np.mean(scale) * np.abs((rng.standard_normal((100000, k))
+                                             * rng.standard_normal((100000, k))).sum(1)).mean())
+    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.01)
 
 
 def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch):
