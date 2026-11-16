@@ -44,6 +44,13 @@ lemma gsL_of_nrm_zero {s : ℕ} (h : gsNrm c x s = 0) (t : ℕ) : gsL c x t s = 
   · rw [gsL_diag, h]
   · exact gsL_gt c x hts
 
+/-- Row j of L reads x_0, ..., x_j only. -/
+lemma gsL_congr {x' : ℕ → Fin n → ℝ} {j : ℕ} (hx : ∀ a ≤ j, x a = x' a) (s : ℕ) : gsL c x j s = gsL c x' j s := by
+  rcases lt_trichotomy s j with h | rfl | h
+  · rw [gsL_of_lt c x h, gsL_of_lt c x' h, (gs_congr c x j hx).2.2.2 s]
+  · rw [gsL_diag, gsL_diag, (gs_congr c x s hx).2.2.1]
+  · rw [gsL_gt c x h, gsL_gt c x' h]
+
 /-- x_t = Σ_{s ≤ t} L_ts e_s. -/
 lemma eq_sum_gsDir (t : ℕ) : x t = ∑ s ∈ range (t + 1), gsL c x t s • gsDir c x s := by
   have h : ∑ s ∈ range t, gsL c x t s • gsDir c x s = ∑ s ∈ range t, gsCoef c x t s • gsDir c x s :=
