@@ -477,18 +477,18 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
 
 def test_feature_reduction_init_mean_has_an_audited_generated_flag():
     """The coherent init reading's assumption is published in group (a): its audited disposition, the rule claim proving
-    its consequence (with that claim's bridge) and the constant that states it."""
+    its consequence (with its bridge: undeclared, no declared bounds) and the constant that states it."""
     from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES, INIT_MEAN_READING
 
     published = fm.DOC.read_text(encoding="utf-8").split("*(a) Explicit assumption, its consequence proved")[1]
     group_a = published.split("*(b) Explicit assumption, only a special case proved*")[0]
     (line,) = [line for line in group_a.splitlines() if line.startswith(f"- {ALIGNED_CHANGES.name} — ")]
     assert line == (f"- {ALIGNED_CHANGES.name} — {fm.ASSUMPTION_DISPOSITIONS[ALIGNED_CHANGES.name]}; consequence "
-                    "proved: `Sums.equicorrelated_sum` (rule). At `primitives.feature_reduce.ALIGNED_CHANGES`, "
+                    "proved: `Sums.equicorrelated_sum` (undeclared). At `primitives.feature_reduce.ALIGNED_CHANGES`, "
                     "`primitives.feature_reduce.FeatureReduce.assumes`")
     (line,) = [line for line in group_a.splitlines() if line.startswith(f"- {INIT_MEAN_READING.name} — ")]
     assert line == (f"- {INIT_MEAN_READING.name} — {fm.ASSUMPTION_DISPOSITIONS[INIT_MEAN_READING.name]}; consequence "
-                    "proved: `Sums.equicorrelated_sum` (rule). At `primitives.feature_reduce.INIT_MEAN_READING`")
+                    "proved: `Sums.equicorrelated_sum` (undeclared). At `primitives.feature_reduce.INIT_MEAN_READING`")
 
 
 def test_demoted_areas_report_the_missing_certification_without_name_exceptions():
