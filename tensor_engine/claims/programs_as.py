@@ -306,7 +306,8 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
                "general, TP2 [F:395-402]). "
                "Without any rank hypothesis `netsor_moment_master_stable_as` gives O(n⁻²) and a.s. for the "
                "`StableLipAt` class (degree-1 tests). Without a rank hypothesis at every test degree and for "
-               "every jointly pseudo-Lipschitz program (no `StableLipAt` class) see `netsor_moment_master_complete`. " + _RATE_PROOF),
+               "every jointly pseudo-Lipschitz program (a class incomparable with `StableLipAt`) see "
+               "`netsor_moment_master_complete`. " + _RATE_PROOF),
     terms=(),
     lean_identity=f"""
 {_HEAD}
@@ -396,10 +397,13 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
     used_by=("the NETSOR⊤+ master theorem for EVERY jointly pseudo-Lipschitz program with no rank, pivot or "
              "orientation hypothesis, with O(n⁻²) bad events and almost surely under every coupling, at every test "
              "degree, for G-var tests, H-var (moment and row) tests and moments: the a.s. form of "
-             "`netsor_moment_master_joint_pl`, strengthening `netsor_moment_master_stable_as` from the "
-             "`StableLipAt` class and degree 1 to all jointly pseudo-Lipschitz programs and all degrees"),
+             "`netsor_moment_master_joint_pl`, complementing `netsor_moment_master_stable_as`: the classes are "
+             "incomparable (`StableLipAt` admits divisions by a moment with nonzero limit, e.g. ε-free RMSNorm "
+             "when m* > 0, which joint pseudo-Lipschitz excludes; joint pseudo-Lipschitz admits g·g', which "
+             "`StableLipAt` excludes), and this holds at every test degree"),
     statement=("The program, test functions and limits of `netsor_moment_master_joint_pl`; φ, ψ jointly "
-               "pseudo-Lipschitz; NO rank, pivot or nondegeneracy hypothesis; deterministic (no) initial data. "
+               "pseudo-Lipschitz; NO rank, pivot or nondegeneracy hypothesis; no initial data (Gaussian initial "
+               "vectors: `netsor_initial_vectors`). "
                "(a) For every pseudo-Lipschitz f of any degree p, every h with (v ↦ h(v_<K, v_>=K)) pseudo-Lipschitz "
                "on Fin (K + K) → ℝ (a jointly pseudo-Lipschitz test of (moments, row), the H-var tests) and "
                "every moment m_b (b <= K), and every ε > 0, the bad event |average − limit| >= ε has probability "
@@ -413,9 +417,10 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "inequality in `DistMoment` / `Concentrate`, `ExecL2`), and the in-probability statement upgrades to "
                "bad events O(n⁻²) (`ProgramsAS.master_complete_of_momBdd`), hence a.s. under every coupling "
                "(`ProgramsAS.master_as_of_momBdd`). Not covered: random initial scalars θ → θ̊ a.s. (complete "
-               "convergence can fail there, P70 §4; a.s. on the given space is open), Gaussian initial vectors "
-               "with moments, A3(1) parameter-only moments, non-pseudo-Lipschitz classes. Gaussian weights, square "
-               "n x n matrices; the constant C is not explicit."),
+               "convergence can fail there, P70 §4; a.s. on the given space is open), A3(1) parameter-only "
+               "moments, non-pseudo-Lipschitz classes. Gaussian weights, square n x n matrices; the constant C is "
+               "non-effective (it depends on the threshold N_ε of the in-probability statement): the rate serves "
+               "summability, not a quantitative bound."),
     terms=(),
     lean_identity=f"""
 {_HEAD}
@@ -444,7 +449,8 @@ NETSOR_MOMENT_NORM_COMPLETE = Claim(
              "`netsor_moment_master_joint_pl`"),
     statement=("The program and limits of `netsor_moment_master_joint_pl` (sup norm on Fin K → ℝ); φ, ψ jointly "
                "pseudo-Lipschitz; no rank hypothesis. For every real q > 0 and ε > 0, P(|(1/n) Σ_i |g_i|^q − "
-               "E |Z|^q| >= ε) <= C/n² (n >= 1, C < ∞ depending on the program, q and ε). Proof (P68 (39)): "
+               "E |Z|^q| >= ε) <= C/n² (n >= 1, C < ∞ depending on the program, q and ε; non-effective, through the "
+               "threshold N_ε of the in-probability statement, so the rate serves summability). Proof (P68 (39)): "
                "`ProgramsAS.normRpow_complete`, which approximates |u|^q by pseudo-Lipschitz averages of "
                "`netsor_moment_master_complete` (a) and truncates by the bounded moments of "
                "`netsor_moment_master_joint_pl`."),
@@ -829,14 +835,19 @@ BLOCK_MASTER_RATE = Claim(
 """,
 )
 
-_IV_ENC = ("(Programs.IV.encMat mat d) (Programs.IV.encTr tr d) (Programs.IV.encSig σ d) "
-           "(Programs.IV.encPhi μ (CFC.sqrt S) φ) (Programs.IV.encPsi μ (CFC.sqrt S) ψ) (d + K)")
 _IV_G = "Programs.IV.gvarsV mat tr σ φ ψ n {0}.1 K {0}.2"
 _IV_AVG = "(∑ j, f (Fin.append ({0}.1 j) ({1} j))) / n"
 _IV_MOM = "Programs.IV.momV ψ {0}.1 ({1}) b"
 _IV_LIM = "∫ ξ, f (Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))"
 _IV_MLIM = "Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b"
 _IV_TEST = "∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →"
+_IV_HTEST = ("∀ (h : (Fin K → ℝ) → (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz "
+             "(fun w : Fin (K + (d + K)) → ℝ => h (fun b => w (Fin.castAdd (d + K) b)) (fun c => w (Fin.natAdd K c))) "
+             "L p →")
+_IV_HAVG = "(∑ j, h (fun c : Fin K => Programs.IV.momV ψ {0}.1 ({1}) c) (Fin.append ({0}.1 j) ({1} j))) / n"
+_IV_HLIM = ("∫ ξ, h (fun c : Fin K => Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K c) "
+            "(Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))")
+_IV_LAW = "Programs.IV.ivLaw M n μ S"
 
 
 def _iv(form: str, q: str) -> str:
@@ -846,18 +857,25 @@ def _iv(form: str, q: str) -> str:
 NETSOR_INITIAL_VECTORS = Claim(
     name="netsor_initial_vectors",
     used_by=("TP IV Setup 7.2's initial vectors (inputs, embeddings, biases with iid Gaussian rows of any mean and "
-             "covariance) in the master theorem: extends `netsor_moment_master_rate` to programs that read them"),
+             "covariance) in the master theorem: TP4 Thm 7.4 for jointly pseudo-Lipschitz programs that read them, "
+             "with no rank hypothesis, O(n⁻²) bad events and a.s. under every coupling (extends "
+             "`netsor_moment_master_complete`)"),
     statement=("NETSOR⊤+ with d initial vectors (`Programs.IV.gvarsV`): rows v_j iid N(μ, S) (Mathlib's "
                "`multivariateGaussian`; S positive semidefinite, otherwise Mathlib's junk value, the point mass at "
                "μ) independent of the M matrices (`IV.ivLaw`); inputs σ_k φ_k(m; v_j, g_j), moments ψ_b(m; v_j, "
                "g_j). (1) Exactly at every n: the encoding (d fresh matrices on the input 1, then v = μ + √S ξ "
                "inside φ, ψ) has G-vars (ξ, g), and (μ + √S ξ, first M matrices) has law `ivLaw`. (2) The limit row "
                "`IV.zV` (ξ ~ N(0, I)) has v = μ + √S ξ_(<d) and reads ξ_(<d) only through it "
-               "(TP IV Def 7.3). (3) φ, ψ jointly PL (`IV.JointPLV`), inputs moment-free or the ENCODING `RankStableI "
-               "I` (a hypothesis on the encoded program, not stated natively): PL test averages of (v_j, g_j) and "
-               "the moments have bad events in I; with I = `SummableRate`, a.s. under any coupling of law `ivLaw`. "
-               "Proof: `IV.gvarsT_enc`, `IV.map_encSplit` (orthonormal linear map), `IV.zV_congr`, "
-               "`netsor_moment_master_rate` for the encoding."),
+               "(TP IV Def 7.3). (3) φ, ψ jointly pseudo-Lipschitz in (moments, v, g) (`IV.JointPLV`), NO rank, "
+               "pivot or nondegeneracy hypothesis: for every pseudo-Lipschitz test f of (v_j, g_j), every h with "
+               "(moments, v_j, g_j) ↦ h jointly pseudo-Lipschitz, every moment m_b (b <= K) and ε > 0, the bad "
+               "event |average − limit| >= ε has probability <= C/n² (n >= 1; C < ∞ depends on the program, test "
+               "and ε and is non-effective), against E f(Z), E h(m*, Z) (m*_b = `IV.momLimV`) and m*_b; and the "
+               "three converge a.s. under any coupling of law `ivLaw`. Proof: `IV.gvarsT_enc`, `IV.map_encSplit` "
+               "(orthonormal linear map), `IV.zV_congr`; the encoding is jointly pseudo-Lipschitz "
+               "(`IV.jointPL_encPhi`), so `netsor_moment_master_complete` holds for it "
+               "(`ProgramsAS.iv_master_complete`), and its bad events are the program's (`ProgramsAS.cvI_ivLaw`, "
+               "`IV.avg_enc`, `IV.mom_enc`)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
@@ -876,18 +894,19 @@ NETSOR_INITIAL_VECTORS = Claim(
       = Matrix.mulVec (CFC.sqrt S) (fun l => ξ' (Fin.castAdd K l)) →
     Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ = Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ') ∧
   (Programs.IV.JointPLV φ → Programs.IV.JointPLV ψ →
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
-      (Programs.IV.MomentFreeV φ ∨ Rate.RankStableI I {_IV_ENC}) →
-      ({_IV_TEST} ∀ (ε : ℝ), 0 < ε →
-        I (fun n => Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_iv(_IV_AVG, "q")} - {_IV_LIM}|}})) ∧
+    (({_IV_TEST} ∀ (ε : ℝ), 0 < ε →
+        {_inv_sq_of(_IV_LAW, "q", f"ε ≤ |{_iv(_IV_AVG, 'q')} - {_IV_LIM}|")}) ∧
+      ({_IV_HTEST} ∀ (ε : ℝ), 0 < ε →
+        {_inv_sq_of(_IV_LAW, "q", f"ε ≤ |{_iv(_IV_HAVG, 'q')} - ({_IV_HLIM})|")}) ∧
       (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
-        I (fun n => Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_iv(_IV_MOM, "q")} - {_IV_MLIM}|}}))) ∧
-    ((Programs.IV.MomentFreeV φ ∨ Rate.RankStableI Rate.SummableRate {_IV_ENC}) →
-      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
+        {_inv_sq_of(_IV_LAW, "q", f"ε ≤ |{_iv(_IV_MOM, 'q')} - {_IV_MLIM}|")})) ∧
+    (∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
         (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
       (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
       ({_IV_TEST}
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_iv(_IV_AVG, "(q n ω)")}) Filter.atTop (nhds ({_IV_LIM}))) ∧
+      ({_IV_HTEST}
+        ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_iv(_IV_HAVG, "(q n ω)")}) Filter.atTop (nhds ({_IV_HLIM}))) ∧
       ∀ᵐ ω ∂P, ∀ b ≤ K,
         Filter.Tendsto (fun n => {_iv(_IV_MOM, "(q n ω)")}) Filter.atTop (nhds ({_IV_MLIM}))))
 """,

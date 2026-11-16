@@ -37,6 +37,11 @@ theorem netsor_moment_master_zdot_identity_holds : netsor_moment_master_zdot_ide
 theorem netsor_moment_rank_unstable_witness_identity_holds : netsor_moment_rank_unstable_witness_identity :=
   Programs.GenX.NoRankWitness.rank_unstable_witness
 
+theorem netsor_moment_joint_pl_witness_identity_holds : netsor_moment_joint_pl_witness_identity :=
+  open Programs.GenX.NoRankWitness in
+  ⟨jointPL_wPhi, jointPL_wPsi, not_rankStableOpp,
+    netsor_moment_master_joint_pl_identity_holds _ _ _ _ _ 4 jointPL_wPhi jointPL_wPsi⟩
+
 theorem netsor_moment_stable_all_degrees_identity_holds : netsor_moment_stable_all_degrees_identity :=
   ⟨fun mat tr X K hX hone hin => Programs.NoRank.momBdd_oneOrientation mat tr X hX K hone hin,
    fun mat tr σ φ ψ _K hφS hψS hB p => Programs.NoRank.stable_master_all_degrees mat tr σ φ ψ hφS hψS hB p,
