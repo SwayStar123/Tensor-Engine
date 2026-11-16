@@ -26,8 +26,8 @@ def limit_readout_class_identities_identity : Prop :=
     ∀ {NH NT : ℕ} (lam : ℝ) (k : Matrix (Fin NH) (Fin NT) ℝ) (q : Fin NT → ℝ) (v : Fin NH → ℝ)
         (yH : Fin NH → Fin K) (yT : Fin NT → Fin K),
       let fdot : Fin NH → Fin K → ℝ := fun a => -(lam • ∑ i, (q i * k a i) • r0 (yT i))
-      -(∑ a, v a * (r0 (yH a) ⬝ᵥ fdot a))
-          = lam * ∑ a, ∑ i, v a * q i * k a i * ((if yH a = yT i then 1 else 0) - (K : ℝ)⁻¹) ∧
+      lam * ∑ a, ∑ i, v a * q i * k a i * ((if yH a = yT i then 1 else 0) - (K : ℝ)⁻¹)
+          = -(∑ a, v a * (r0 (yH a) ⬝ᵥ fdot a)) ∧
         ∑ a, v a * (fdot a ⬝ᵥ Matrix.mulVec H0 (fdot a))
           = lam ^ 2 / K * ∑ a, ∑ i, ∑ j, v a * q i * q j * k a i * k a j *
               ((if yT i = yT j then 1 else 0) - (K : ℝ)⁻¹)
