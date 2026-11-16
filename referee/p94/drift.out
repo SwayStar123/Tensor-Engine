@@ -1,0 +1,6 @@
+PASS  (10.2) beta=0.95 T=400  max|direct - F(rho(mu - tau d))| = 4.53e-03, 5 se = 1.2e-02, tau_T = 18.050, drift effect (must exceed 5 se) = 2.03e-02
+INFO  first-order bias -rho tau J d vs exact difference (common G): relative mismatch 0.031, rho*|mu| = 0.459, rho*tau*|d| = 0.207
+PASS  (10.2) beta=0.95 T=30  max|direct - F(rho(mu - tau d))| = 6.07e-03, 5 se = 1.2e-02, tau_T = 10.374, drift effect (must exceed 5 se) = 1.91e-02
+INFO  first-order bias -rho tau J d vs exact difference (common G): relative mismatch 0.027, rho*|mu| = 0.376, rho*tau*|d| = 0.195
+PASS  (10.2) beta=0.5 T=60  max|direct - F(rho(mu - tau d))| = 4.58e-03, 5 se = 1.2e-02, tau_T = 0.500, drift effect (must exceed 5 se) = 1.64e-02
+INFO  first-order bias -rho tau J d vs exact difference (common G): relative mismatch 0.029, rho*|mu| = 0.393, rho*tau*|d| = 0.164

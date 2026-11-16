@@ -1,0 +1,48 @@
+
+== 8x8, generic direction (the run's offset law): d = 64, delta = 0.0, n = 100000
+j (Stein) = 0.26820   <C(u),u> = -0.00219 (Hermite)   ||C(u)|| = 0.00441   cubic ratio <C,u>/j = -0.00817
+a= 0.250 rho*s=0.0312  eff=1.0006+-0.0023  1+Ca^2/j=0.9995  rel.err=0.0146  bound(3.1)=0.207  bound/actual=14.2
+a= 0.500 rho*s=0.0625  eff=0.9991+-0.0017  1+Ca^2/j=0.9980  rel.err=0.0098  bound(3.1)=0.829  bound/actual=84.5
+a= 1.000 rho*s=0.1250  eff=0.9933+-0.0013  1+Ca^2/j=0.9918  rel.err=0.0109  bound(3.1)=3.32  bound/actual=305
+a= 1.500 rho*s=0.1875  eff=0.9825+-0.0010  1+Ca^2/j=0.9816  rel.err=0.0224  bound(3.1)=7.46  bound/actual=334
+a= 2.000 rho*s=0.2500  eff=0.9684+-0.0008  1+Ca^2/j=0.9673  rel.err=0.0388  bound(3.1)=13.3  bound/actual=342
+a= 3.000 rho*s=0.3750  eff=0.9322+-0.0006  1+Ca^2/j=0.9265  rel.err=0.0814  bound(3.1)=29.9  bound/actual=367
+a= 4.000 rho*s=0.5000  eff=0.8875+-0.0004  1+Ca^2/j=0.8693  rel.err=0.1327  bound(3.1)=53.1  bound/actual=400
+a= 6.000 rho*s=0.7500  eff=0.7873+-0.0003  1+Ca^2/j=0.7059  rel.err=0.2413  bound(3.1)=119  bound/actual=495
+10% efficiency loss at a = 3.720: rho*s = 0.4650; raw s at beta 0.5: 0.3552, at 0.95: 0.0811
+
+== 8x8, generic direction, delta = 0.3: d = 64, delta = 0.3, n = 100000
+j (Stein) = 0.26595   <C(u),u> = -0.00214 (Hermite)   ||C(u)|| = 0.00441   cubic ratio <C,u>/j = -0.00806
+a= 0.250 rho*s=0.0312  eff=1.0003+-0.0024  1+Ca^2/j=0.9995  rel.err=0.0147  bound(3.1)=0.209  bound/actual=14.2
+a= 0.500 rho*s=0.0625  eff=0.9988+-0.0017  1+Ca^2/j=0.9980  rel.err=0.0101  bound(3.1)=0.836  bound/actual=82.7
+a= 1.000 rho*s=0.1250  eff=0.9932+-0.0013  1+Ca^2/j=0.9919  rel.err=0.0112  bound(3.1)=3.35  bound/actual=298
+a= 1.500 rho*s=0.1875  eff=0.9825+-0.0010  1+Ca^2/j=0.9819  rel.err=0.0228  bound(3.1)=7.53  bound/actual=330
+a= 2.000 rho*s=0.2500  eff=0.9684+-0.0008  1+Ca^2/j=0.9678  rel.err=0.0395  bound(3.1)=13.4  bound/actual=339
+a= 3.000 rho*s=0.3750  eff=0.9322+-0.0006  1+Ca^2/j=0.9275  rel.err=0.0827  bound(3.1)=30.1  bound/actual=364
+a= 4.000 rho*s=0.5000  eff=0.8875+-0.0004  1+Ca^2/j=0.8711  rel.err=0.1346  bound(3.1)=53.5  bound/actual=398
+a= 6.000 rho*s=0.7500  eff=0.7876+-0.0003  1+Ca^2/j=0.7099  rel.err=0.2437  bound(3.1)=120  bound/actual=494
+10% efficiency loss at a = 3.721: rho*s = 0.4651; raw s at beta 0.5: 0.3552, at 0.95: 0.0811
+
+== 8x8, rank-one direction: d = 64, delta = 0.0, n = 100000
+j (Stein) = 0.26820   <C(u),u> = -0.01048 (Hermite)   ||C(u)|| = 0.01116   cubic ratio <C,u>/j = -0.03907
+a= 0.250 rho*s=0.0312  eff=1.0011+-0.0028  1+Ca^2/j=0.9976  rel.err=0.0104  bound(3.1)=0.207  bound/actual=19.9
+a= 0.500 rho*s=0.0625  eff=0.9895+-0.0021  1+Ca^2/j=0.9902  rel.err=0.0129  bound(3.1)=0.829  bound/actual=64.4
+a= 1.000 rho*s=0.1250  eff=0.9591+-0.0015  1+Ca^2/j=0.9609  rel.err=0.0411  bound(3.1)=3.32  bound/actual=80.6
+a= 1.500 rho*s=0.1875  eff=0.9151+-0.0011  1+Ca^2/j=0.9121  rel.err=0.0849  bound(3.1)=7.46  bound/actual=87.9
+a= 2.000 rho*s=0.2500  eff=0.8640+-0.0008  1+Ca^2/j=0.8437  rel.err=0.1361  bound(3.1)=13.3  bound/actual=97.5
+a= 3.000 rho*s=0.3750  eff=0.7631+-0.0005  1+Ca^2/j=0.6484  rel.err=0.2369  bound(3.1)=29.9  bound/actual=126
+a= 4.000 rho*s=0.5000  eff=0.6875+-0.0003  1+Ca^2/j=0.3749  rel.err=0.3125  bound(3.1)=53.1  bound/actual=170
+a= 6.000 rho*s=0.7500  eff=0.5718+-0.0001  1+Ca^2/j=-0.4066  rel.err=0.4282  bound(3.1)=119  bound/actual=279
+10% efficiency loss at a = 1.648: rho*s = 0.2060; raw s at beta 0.5: 0.1573, at 0.95: 0.0359
+
+== 1x8 vector (Theorem 7 closed form): d = 8, delta = 0.0, n = 100000
+j (Stein) = 0.23831   <C(u),u> = -0.01209 (Hermite)   ||C(u)|| = 0.01211   cubic ratio <C,u>/j = -0.05073
+a= 0.250 rho*s=0.0884  eff=0.9996+-0.0011  1+Ca^2/j=0.9968  rel.err=0.0013  bound(3.1)=0.0825  bound/actual=63.7
+a= 0.500 rho*s=0.1768  eff=0.9904+-0.0010  1+Ca^2/j=0.9873  rel.err=0.0097  bound(3.1)=0.33  bound/actual=34.1
+a= 1.000 rho*s=0.3536  eff=0.9555+-0.0009  1+Ca^2/j=0.9493  rel.err=0.0445  bound(3.1)=1.32  bound/actual=29.7
+a= 2.000 rho*s=0.7071  eff=0.8424+-0.0005  1+Ca^2/j=0.7971  rel.err=0.1576  bound(3.1)=5.28  bound/actual=33.5
+a= 3.000 rho*s=1.0607  eff=0.7147+-0.0003  1+Ca^2/j=0.5434  rel.err=0.2853  bound(3.1)=11.9  bound/actual=41.6
+10% efficiency loss at a = 1.491: rho*s = 0.5270; raw s at beta 0.5: 0.4025, at 0.95: 0.0919
+
+Theorem 7, d = 8: j = 0.23867 (MC 0.23831); cubic ratio -1/(2(d+2)) = -0.05000 (MC -0.05073)
+Theorem 7 10% point t = 1.512 (MC 1.491)

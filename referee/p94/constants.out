@@ -1,0 +1,50 @@
+PASS  a = 6889/2000  
+PASS  A = a^5  
+PASS  b^2 - 4ac  
+PASS  p'(11/20)  0.040662234375
+PASS  p'(14/25)  -0.0488810688
+PASS  p'(1)  -0.723
+PASS  p'(11/10)  0.98284575
+PASS  p(alpha) upper bound  1.2463605352944
+PASS  p(5/4)  
+PASS  b + c (5/4)^2 < 0  
+PASS  q <= min(5/4, A t) on a 2e5 grid  max q = 1.20237
+PASS  q >= 17/25 t on the grid  
+PASS  q(1) (Q of Thms 4, 6, 7)  q(1) = 0.696436
+PASS  kappa_3 closed form = quadrature  0.2516688333550795
+PASS  kappa_5 closed form = quadrature  0.0492507151777332
+PASS  kappa_5 <= 1/sqrt(120)  
+PASS  rho^2 at 1/2  rho = 1.309307
+PASS  c, v, l1 brute force at 1/2  
+PASS  tau at 1/2  
+PASS  (10.7) second-difference multiplier at 1/2  
+PASS  startup (10.5) beta=1/2 T=0  rho_T = 1.0000
+PASS  startup (10.5) beta=1/2 T=5  rho_T = 1.2991
+PASS  startup (10.5) beta=1/2 T=31  rho_T = 1.3093
+PASS  startup (10.5) beta=1/2 T=60  rho_T = 1.3093
+PASS  tail mass (10.8) at 1/2, T=20  
+PASS  rho^2 at 19/20  rho = 5.736240
+PASS  c, v, l1 brute force at 19/20  
+PASS  tau at 19/20  
+PASS  (10.7) second-difference multiplier at 19/20  
+PASS  startup (10.5) beta=19/20 T=0  rho_T = 1.0000
+PASS  startup (10.5) beta=19/20 T=5  rho_T = 2.2556
+PASS  startup (10.5) beta=19/20 T=31  rho_T = 4.7490
+PASS  startup (10.5) beta=19/20 T=60  rho_T = 5.5018
+PASS  tail mass (10.8) at 19/20, T=20  
+PASS  91000/4741  
+PASS  prompt's 5.49 = rho_T of a finite window  T = 59, rho_T = 5.4896
+PASS  t* in (0.8127, 0.8128)  t* = 0.8127914
+PASS  P5(8127/1e4) > 45001/50000  
+PASS  P6(8128/1e4) < 899999/1e6  
+PASS  scalar raw window at 0.5  0.6207797
+PASS  scalar raw window at 0.95  0.1416941
+PASS  1 - int_0^1 e^{-u^2/2} >= 17/120  0.14438
+PASS  (13.2) L_d >= (1+t^2/d)^-1/2, d=1  min gap 3.33e-05
+PASS  (13.2) L_d >= (1+t^2/d)^-1/2, d=2  min gap 1.25e-05
+PASS  (13.2) L_d >= (1+t^2/d)^-1/2, d=3  min gap 6.67e-06
+PASS  (13.2) L_d >= (1+t^2/d)^-1/2, d=8  min gap 1.25e-06
+PASS  (13.2) L_d >= (1+t^2/d)^-1/2, d=64  min gap 2.37e-08
+PASS  (13.2) L_d >= (1+t^2/d)^-1/2, d=1000  min gap 9.98e-11
+PASS  sqrt(19)/9  
+INFO  certified (5.3) window, 8x8 isotropic, eps=0: rho*s <= 0.0122; raw s <= 0.0093 (0.5), 0.00213 (0.95)
