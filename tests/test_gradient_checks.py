@@ -103,6 +103,19 @@ def test_a_structurally_zero_backward_is_refuted_exactly_there():
     assert "is invariant to its changes" in found.failures["b_qkv"]
 
 
+def test_a_proof_the_seeds_contradict_raises(monkeypatch):
+    """A coordinate liveness claims dead but a seed witnesses nonzero is a bug in one of the two, never a reading."""
+    from tensor_engine.liveness import Liveness
+
+    def claims_one_dead(live, key):
+        dead = torch.zeros_like(live.params[key])
+        dead.view(-1)[0] = key.startswith("W_in")
+        return dead
+    monkeypatch.setattr(Liveness, "proved", claims_one_dead)
+    with pytest.raises(AssertionError, match="W_in: the seeds witness nonzero coordinates liveness proves dead"):
+        dense_gradient_support(_shipped(_dense_mlp(), MLP), seeds=SEEDS)
+
+
 def test_a_zero_the_graph_does_not_make_stays_partial():
     """W_out reads hidden unit 0 with a weight the init sets to 0 at every seed: W_in's row of that unit is zero at
     every seed, but no proof from the graph backs it (the zero is the init's value), so the premise is partial."""

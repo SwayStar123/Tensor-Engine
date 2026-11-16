@@ -2161,7 +2161,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
                     f"{tuple(at[0].tolist())}), on {model.inputs_read}"
                     + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
         proof = _proof(live, name)
-        if proof is not None and proof[0] > missing and name not in lookups:
+        if proof is not None and _contradicted(live, counts[name], proof[0], missing, name in lookups):
             raise AssertionError(f"{name}: the seeds witness nonzero coordinates liveness proves dead ({proof[2]})")
         if proof is not None:       # a proof refutes whatever the seeds showed
             margins[name] = (1 - proof[0] / proof[1],)
@@ -2181,6 +2181,17 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
         else:
             margins[name] = (1.0,)
     return CheckReading(margins, unmeasured, partial, failures)
+
+
+def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> bool:
+    """Whether a coordinate ``live`` proves dead was witnessed nonzero: per stored copy where its label is a liveness
+    key (the shipped model's), among the required coordinates; else (a module's labels) by count, except for a lookup,
+    which requires only the columns its seeds reach."""
+    shared = [label for label in counts if label in live.params]
+    if not shared:
+        return not lookup and dead > missing
+    return any((live.proved(label) & (reads > 0) & (zeros < reads)).any()
+               for label in shared for reads, zeros in [counts[label]])
 
 
 def _proof(live: Liveness | str, name: str) -> tuple[int, int, str] | None:

@@ -170,7 +170,8 @@ def test_seeded_randomness_is_never_fixed():
 
 
 @pytest.mark.parametrize("fn", [lambda x: x * 2 if x.tolist()[0] > 0 else x, lambda x: x if torch.equal(x, x) else -x,
-                                lambda x: x[x.nonzero(as_tuple=True)], lambda x: x * float(x.sum())])
+                                lambda x: x[x.nonzero(as_tuple=True)], lambda x: x * float(x.sum()),
+                                lambda x: x if "-" in repr(x) else -x])
 def test_a_value_read_in_python_is_refused(fn):
     with pytest.raises(structural.ValueDependent):
         structural.gradients(lambda xs, w: fn(xs[0]), [((4,), None)], None, torch.ones(4, dtype=torch.bool))
@@ -223,8 +224,9 @@ def _written_without_grad(write):
 
 
 @pytest.mark.parametrize("write", [lambda y: y.mul_(0), lambda y: y.fill_(0.0), lambda y: y.copy_(torch.zeros(4)),
-                                   lambda y: y.masked_fill_(torch.arange(4) < 2, 0.0), lambda y: y.data.zero_()],
-                         ids=["mul_", "fill_", "copy_", "masked_fill_", "data zero_"])
+                                   lambda y: y.masked_fill_(torch.arange(4) < 2, 0.0), lambda y: y.data.zero_(),
+                                   lambda y: y.set_(torch.zeros(4, dtype=torch.float64))],
+                         ids=["mul_", "fill_", "copy_", "masked_fill_", "data zero_", "set_"])
 def test_a_write_autograd_does_not_record_proves_no_zero(write):
     # the values become 0, but autograd's graph keeps y = x0, so x0's gradient is x1 g
     ins = _zeros_hold(_written_without_grad(write), [((4,), None), ((4,), None)], torch.ones(4, dtype=torch.bool))
@@ -282,7 +284,8 @@ A, B = ((3, 4), _mostly_zero((3, 4), [0, 5])), ((4, 2), _mostly_zero((4, 2), [1,
 TABLE = {   # one op per table entry kind, on operands with fixed zeros: every entry the rule calls fixed must hold
     "view": (lambda a: a.view(4, 3), [A]), "permute": (lambda a: a.t(), [A]), "cat": (lambda a: torch.cat([a, a]), [A]),
     "gather": (lambda a: a.gather(1, torch.tensor([[0], [2], [3]])), [A]), "sum": (lambda a: a.sum(1), [A]),
-    "cumsum": (lambda a: a.cumsum(1), [A]), "pad": (lambda a: F.pad(a, (1, 1)), [A]), "flip": (lambda a: a.flip(0), [A]),
+    "cumsum": (lambda a: a.cumsum(1), [A]), "pad": (lambda a: F.pad(a, (1, 1)), [A]),
+    "flip": (lambda a: a.flip(0), [A]),
     "scatter_add": (lambda a: torch.zeros(3, 5, dtype=torch.float64).scatter_add(1, torch.tensor([[0, 1, 1, 4]] * 3),
                                                                                  a), [A]),
     "index_add": (lambda a: torch.zeros(4, 4, dtype=torch.float64).index_add(0, torch.tensor([3, 3, 0]), a,
@@ -305,3 +308,51 @@ def test_every_entry_the_table_calls_fixed_keeps_its_value(name):
     fn, specs = TABLE[name]
     fixed = _fixed_holds(fn, specs)
     assert fixed.any(), "the op fixes no entry: it tests nothing"
+
+
+def _assigned(xs, w):
+    y = xs[0] * 1
+    y.data = torch.zeros(4, dtype=torch.float64)
+    return y * xs[1]
+
+
+def _hooked(xs, w):
+    copy = xs[0].clone()
+    copy.register_hook(lambda g: 2 * g)
+    return xs[0] - copy                 # constant 0 in value; autograd's gradient is -g
+
+
+def _running_mean(xs, w):
+    mean = torch.zeros(1, dtype=torch.float64)
+    F.batch_norm(F.relu(-xs[0]).view(1, 1, 1).expand(2, 1, 1) * 1.0, mean, torch.ones(1, dtype=torch.float64),
+                 training=True, momentum=1.0)       # writes mean, which its schema does not declare
+    return xs[1] * mean
+
+
+def _shifted_index(xs, w):
+    index = xs[0].argmax(1, keepdim=True)
+    first = xs[1].gather(1, index.clone())
+    index.add_(1).remainder_(4)             # the ties on the old index entries must not carry over
+    return torch.zeros(3, 4, dtype=torch.float64).scatter_add(1, index, first * xs[2].gather(1, index.clone()))
+
+
+OPAQUE = {      # autograd or the op moves values the interpreter cannot follow: no entry may be proved or cancelled
+    "data assignment": (_assigned, [((4,), None), ((4,), None)], torch.ones(4, dtype=torch.bool)),
+    "gradient hook": (_hooked, [((4,), None)], torch.ones(4, dtype=torch.bool)),
+    "undeclared write": (_running_mean, [((1,), None), ((1,), None)], torch.ones(1, dtype=torch.bool)),
+    "uninitialised memory": (lambda xs, w: xs[0] * torch.empty(4, dtype=torch.float64), [((4,), None)],
+                             torch.ones(4, dtype=torch.bool)),
+}
+
+
+@pytest.mark.parametrize("name", OPAQUE)
+def test_no_zero_where_values_leave_the_interpreter(name):
+    fn, specs, demanded = OPAQUE[name]
+    ins = _zeros_hold(fn, specs, demanded)
+    assert not (ins[-1].zero | ins[-1].cancelled).any()
+
+
+def test_a_written_index_drops_its_ties():
+    zeros = [_with_zeros((3, 4), (slice(None), 3)), _with_zeros((3, 4), (slice(None), 0))]
+    _zeros_hold(_shifted_index, [((3, 4), None), ((3, 4), zeros[0]), ((3, 4), zeros[1])],
+                torch.ones(3, 4, dtype=torch.bool))
