@@ -318,9 +318,12 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
 - **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (modelled
   unread: todo); gauges as for Llama, the router moving with its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's
-  q and k each cancelled by their norm. With the experts growing at k = 2 the experts are `starved`; the router too under
-  normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
-  an expert's, is `fading`); details in `docs/findings_log.md` (2026-11-02). DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
+  q and k each cancelled by their norm. The router's top-k margin is `vanishing` against its trained scale (n^-1/2 at
+  init, Θ(1) per step: the first steps re-rank; `docs/findings.md`, routing). With the experts growing at k = 2 the
+  experts are `starved`; the router too under normalised weights, not under the default raw softmax weights (checked on
+  the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
+  init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
+  stream sweep does not settle. DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
   its exact reason.
 
 ### Geometry
