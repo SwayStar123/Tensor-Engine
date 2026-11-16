@@ -22,6 +22,7 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import itertools
 import math
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -38,7 +39,7 @@ from scipy import stats
 
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
-                          UNIFORM_IDS, GradientScale, Stated)
+                          UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
@@ -2249,6 +2250,102 @@ def _log_mean_margin(ratios: np.ndarray, k: float) -> float:
 
 
 spread_attention.checks = CHECKS[spread_attention.__name__]
+
+
+def _unit_cotangents(op, use: Use) -> list[list[torch.Tensor]]:
+    """Per example (axis 0) of ``use``'s loss gradient, one cotangent per unit of the use: the gradient masked to one
+    position (its lead axes past the example's) and one broadcast copy (an output dim ``op``'s parameter does not
+    carry); the units partition it."""
+    grad = use.grad
+    lead = grad.dim() - len(op.output.dims)
+    axes = [*range(1, lead), *(lead + i for i, dim in enumerate(op.output.dims) if dim not in op.param.shape)]
+    out = []
+    for b in range(grad.shape[0]):
+        units = []
+        for at in itertools.product(*(range(grad.shape[a]) for a in axes)):
+            index = [slice(None)] * grad.dim()
+            index[0] = b
+            for a, i in zip(axes, at):
+                index[a] = i
+            cotangent = torch.zeros_like(grad)
+            cotangent[tuple(index)] = grad[tuple(index)]
+            units.append(cotangent)
+        out.append(units)
+    return out
+
+
+def _use_grams(found: GradientPass, name: str, ops) -> list[np.ndarray] | str:
+    """Per example, the Gram matrix of parameter ``name``'s gradient contributions (`GradientPass.contribution`) from
+    the units of its uses by ``ops`` (`_unit_cotangents`) carrying a nonzero one, or why none is read."""
+    if isinstance(found.stored[name], str):
+        return found.stored[name]
+    examples: dict[int, list[torch.Tensor]] = {}
+    for op in ops:
+        if isinstance(uses := found.uses[op], str):
+            return uses
+        for use in uses:
+            if use.grad is None:
+                continue
+            for b, units in enumerate(_unit_cotangents(op, use)):
+                for cotangent in units:
+                    g = torch.cat([c.flatten() for c in found.contribution(name, use, cotangent)]).double()
+                    if g.any():
+                        examples.setdefault(b, []).append(g)
+    return [(v := torch.stack(units)) @ v.T for units in examples.values()] or "no use carries a loss gradient"
+
+
+def coherence_p_value(grams: Sequence, draws: int = NULL_DRAWS) -> float:
+    """The one-sided p-value of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of per-example Gram matrices
+    ``grams`` (a coherent sum raises it) under independent sign flips of every unit, the randomisation null of
+    independent sign-symmetric contributions (the trace is invariant): fixed-seed Monte Carlo, drawn in chunks."""
+    grams = [np.asarray(g, dtype=np.float64) for g in grams]
+    observed, rng, beyond = sum(g.sum() for g in grams), np.random.default_rng(0), 0
+    chunk = max(1, 2 ** 22 // max(sum(len(g) for g in grams), 1))
+    for start in range(0, draws, chunk):
+        n = min(chunk, draws - start)
+        total = np.zeros(n)
+        for g in grams:
+            signs = rng.choice((-1.0, 1.0), (n, len(g)))
+            total += ((signs @ g) * signs).sum(-1)
+        beyond += int((total >= observed).sum())
+    return (1 + beyond) / (1 + draws)
+
+
+def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
+                            first_seed: int = 0) -> CheckReading:
+    """`assumptions.USE_SUM_NONCANCELLATION` checked at init: per parameter stating it, its gradient split per example
+    into the contributions of its uses' units (`_use_grams`: positions, broadcast copies, uses), pooled over examples
+    and seeds, against independent sign-symmetric units (`coherence_p_value`); margin level / p, `ERROR_RATE` split
+    over the parameters read, so it holds where the cancelling null is rejected. The contributions' law is the data's
+    (random targets cancel): read only where inputs and targets are declared data. A parameter with one unit per
+    example sums nothing at the base build: unmeasured."""
+    d = model.derivation
+    stating = sorted(name for name, items in d.param_stated.items() if USE_SUM_NONCANCELLATION in items)
+    unmeasured = {} if model.inputs_are_data else {name: "inputs and targets are not declared data" for name in stating}
+    params = [name for name in stating if name not in unmeasured]
+    ops = {name: [op for op in d.graph.ops if op.param is not None and op.param.name == name
+                  and not op.attrs.get("parameter_detached")] for name in params}
+    grams: dict[str, list[np.ndarray]] = {name: [] for name in params}
+    for seed in range(first_seed, first_seed + seeds) if params else ():
+        found = model.gradients([op for found in ops.values() for op in found], params, seed)
+        for name in params:
+            if name in unmeasured:
+                continue
+            reading = _use_grams(found, name, ops[name])
+            if isinstance(reading, str):
+                unmeasured[name] = reading
+            else:
+                grams[name] += [g.cpu().numpy() for g in reading]
+    for name in params:
+        if name not in unmeasured and all(len(g) == 1 for g in grams[name]):
+            unmeasured[name] = "one use per example: the base build sums none"
+    read = [name for name in params if name not in unmeasured]
+    level = ERROR_RATE / max(len(read), 1)
+    draws = max(NULL_DRAWS, math.ceil(20 / level))      # its smallest p well below the level
+    return CheckReading({name: (level / coherence_p_value(grams[name], draws),) for name in read}, unmeasured)
+
+
+use_sum_noncancellation.checks = CHECKS[use_sum_noncancellation.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

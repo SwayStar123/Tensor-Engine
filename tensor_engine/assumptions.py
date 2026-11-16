@@ -169,7 +169,7 @@ class Rung(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
-          "spread_attention": ("spread attention",)}
+          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -1125,14 +1125,21 @@ TESTED_USE_NONCANCELLATION = Stated(
     special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
 
+# Stated per parameter by `solve._use_sum_stated`, its remainder beside it.
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
+    "at init at the base build, on the declared data, a parameter's gradient contributions from its uses within each "
+    "example (positions, broadcast copies, uses) do not cancel: their sum exceeds what independent sign-symmetric "
+    "contributions give.",
+    check="use_sum_noncancellation")
+USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
+    "use-sum noncancellation beyond the sample",
     "A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, "
-    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's: `rules.param_activation` reads "
-    "the mean's coherent part as one use's, so the uses' sum grows as the count. This is a premise on the mean, not on "
-    "a nonzero sum (a sum of norm 2 over T uses is a mean of 2/T of one's). It keeps the coherent part c of "
-    "`TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law assumption: a degenerate data law "
-    "cancels it, so the derived step is a bound.")
+    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's along the scaling axes and in "
+    "training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' sum grows as the "
+    "count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of 2/T of one's). It "
+    "keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law "
+    "assumption: a degenerate data law cancels it, so the derived step is a bound.")
 
 
 BALANCED_EXPOSURE = Stated(

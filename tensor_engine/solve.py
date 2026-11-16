@@ -82,7 +82,8 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
                           NORM_EPS_DOMINANCE,
                           RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
-                          UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
+                          UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE,
+                          ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
@@ -3351,9 +3352,10 @@ def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`USE_SUM_NONCANCELLATION` on each trained parameter one use of which sums its gradient over a count per example
-    not known to stay fixed: its inputs' or output's positions (`_lead_scales`) or its weight gradient's own counts
-    (`_use_counts`: broadcast copies, uses, P_eff). An unknown count states it (a premise stated, never dropped)."""
+    """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter one use of which sums its gradient over a
+    count per example not known to stay fixed: its inputs' or output's positions (`_lead_scales`) or its weight
+    gradient's own counts (`_use_counts`: broadcast copies, uses, P_eff). An unknown count states it (a premise stated,
+    never dropped)."""
     result: dict[str, tuple[Stated, ...]] = {}
     leads = _lead_scales(graph)
     for op in graph.ops:
@@ -3362,7 +3364,7 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
             continue
         scales = [leads[t.name] for t in (*op.inputs, op.output)]
         if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
-            result[op.param.name] = (USE_SUM_NONCANCELLATION,)
+            result[op.param.name] = (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
     return result
 
 
