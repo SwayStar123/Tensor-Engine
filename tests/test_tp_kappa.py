@@ -429,8 +429,8 @@ def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
 
 
 def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
-    """Rows over 16 particles (axis 1) of an RMS statistic over 4 features: one particle below eps in its slice is a tail
-    draw, not eps-dominated; two in a slice read a sub-population at eps (negative control), refused on those rows;
+    """Rows over 16 particles (axis 1) of an RMS statistic over 4 features: one particle below eps in its slice is a
+    tail draw, not eps-dominated; two in a slice read a sub-population at eps (negative control), refused on those rows;
     without particles every row below eps is."""
     op = SimpleNamespace(attrs={"norm_kind": "rms"})
     a = torch.ones(2, 16, 4, dtype=torch.float64)
@@ -785,10 +785,9 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
         b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
         stencils.append(math.fsum(b) / math.fsum(a))
     assert math.isclose(found.kappa, (4 * stencils[1] - stencils[0]) / 3)
-    a_2v = [(4 * a1 - a0) / 3 for a0, a1 in zip(*(
-        [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in (run(None, None, None, None, None, 16, s, None, None, None)
-                                                              for s in range(3, 9))] for i, h in enumerate((0.3, 0.15))))]
-    assert math.isclose(found.a, math.fsum(a_2v) / 6)
+    runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
+    a_h, a_half = ([(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs] for i, h in enumerate((0.3, 0.15)))
+    assert math.isclose(found.a, math.fsum((4 * y - x) / 3 for x, y in zip(a_h, a_half)) / 6)
     assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
     assert found.ratio_bias != 0 and found.error >= abs(found.ratio_bias) + abs(found.bias)
     assert {KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS} <= set(found.stated)

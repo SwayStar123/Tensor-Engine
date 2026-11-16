@@ -4,8 +4,9 @@
 L_h(c): the mean cross-entropy on a held-out probe batch after group h alone takes its first optimizer step (on an
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0), of the logits' r^0 coefficients in
 the width limit (`program.LimitModel`) at fixed batch, positions, depth and vocabulary. kappa = E[b] / E[a] over
-replicas, at virtual widths V/2, V and 2V. The held-out loss integrates its targets exactly (`validate.expected_loss`: the
-data law draws them independently of the inputs), so only the inputs, the step batch and the particles are sampled.
+replicas, at virtual widths V/2, V and 2V. The held-out loss integrates its targets exactly
+(`validate.expected_loss`: the data law draws them independently of the inputs), so only the inputs, the step batch
+and the particles are sampled.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
 conditioned sample path (separate runs per c draw a changed input's fresh part |c| times one draw: a kink at 0).
