@@ -16,23 +16,11 @@ open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsAS
+namespace TensorEngine.Programs.NoRank
 
-open Programs (Idx matsLaw blk Tight)
-open Programs.Stab (OpNormLe opNormBoundC_eight)
-open Programs.NoRank (stacked)
+open ProgramsAS
+open Stab (OpNormLe opNormBoundC_eight)
 open Limits (PseudoLipschitz)
-
-/-- A pseudo-Lipschitz function of the row, read as a function of the stacked (coefficients, row). -/
-lemma pl_stacked_row {a k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) :
-    PseudoLipschitz (stacked fun (_ : Fin a → ℝ) u => f u) |L| p := fun v v' => by
-  have h1 := Programs.NoRank.norm_natAdd_le v
-  have h2 := Programs.NoRank.norm_natAdd_le v'
-  have h3 := Programs.NoRank.norm_natAdd_le (v - v')
-  calc |stacked (fun (_ : Fin a → ℝ) u => f u) v - stacked (fun (_ : Fin a → ℝ) u => f u) v'|
-      ≤ |L| * (1 + ‖fun c => v (Fin.natAdd a c)‖ + ‖fun c => v' (Fin.natAdd a c)‖) ^ p
-        * ‖fun c => (v - v') (Fin.natAdd a c)‖ := hf.abs_const _ _
-    _ ≤ |L| * (1 + ‖v‖ + ‖v'‖) ^ p * ‖v - v'‖ := by gcongr
 
 /-- ‖row‖^q is pseudo-Lipschitz. -/
 lemma pl_normPow (k q : ℕ) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun u : Fin k → ℝ => ‖u‖ ^ q) L p := by
@@ -67,7 +55,7 @@ lemma rowMom_stable (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) :
       √(∑ e, (V e - W e) ^ 2) ≤ R → √n * ‖c' - c‖ ≤ R →
         |rowMom mat tr σ φ ψ K q c' n V - rowMom mat tr σ φ ψ K q c n W| ≤ C * R ^ D / √n := by
   obtain ⟨L, p, hf⟩ := pl_normPow K q
-  exact avgS_stable hφ hψ K (h := fun (_ : Fin (r + K) → ℝ) u => ‖u‖ ^ q) (pl_stacked_row hf)
+  exact avgS_stable hφ hψ K (h := fun (_ : Fin (r + K) → ℝ) u => ‖u‖ ^ q) (abs_nonneg L) (jointBound_of_row hf)
 
 /-- With n^(1/(4D)) > C the stability bound C ρ^D / √n is below 1 and C ρ^D ≤ √n, ρ = n^(1/(4D)). -/
 lemma stab_small {n D : ℕ} {C : ℝ} (hD : 1 ≤ D) (hρ : C < (n : ℝ) ^ (1 / (4 * D : ℝ))) (hC : 1 ≤ C) :
@@ -90,8 +78,8 @@ theorem rowMom_tail (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : �
     ∃ t C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ R0 →
       matsLaw M n {W | t ≤ rowMom mat tr σ φ ψ K q c n W} ≤ ENNReal.ofReal (C / (n : ℝ) ^ k) := by
   obtain ⟨Cs, Ds, hCs, hDs, hs⟩ := rowMom_stable mat tr σ hφ hψ K q
-  obtain ⟨B, hB⟩ := Programs.NoRank.integral_rowMom_unif mat tr σ hφ hψ K hR0 q
-  obtain ⟨B8, hB8⟩ := Programs.NoRank.integral_rowMom_unif mat tr σ hφ hψ K hR0 (8 * Ds)
+  obtain ⟨B, hB⟩ := integral_rowMom_unif mat tr σ hφ hψ K hR0 q
+  obtain ⟨B8, hB8⟩ := integral_rowMom_unif mat tr σ hφ hψ K hR0 (8 * Ds)
   set k' := 2 * Ds * k
   set t := 4 * (|B| + 1) + 1
   refine ⟨t, (k' + √2) ^ (2 * k'), by positivity, ?_⟩
@@ -133,12 +121,12 @@ theorem rowMom_tail (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : �
     rw [Set.union_compl_self, probReal_univ] at h1
     linarith
   -- off the bad set, the n^(1/(4D))-neighbourhood stays below t
-  have hdev := deviation_le_of_typical k' (T := rowMom mat tr σ φ ψ K q c n) (t := 0) (ε := t) (r := ρ) (by positivity) hA
-    fun W hW V hd => by
+  have hdev := deviation_le_of_typical k' (T := rowMom mat tr σ φ ψ K q c n) (t := 0) (ε := t) (r := ρ)
+    (by positivity) hA fun W hW V hd => by
       simp only [bad, Set.mem_compl_iff, Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hW
       obtain ⟨⟨hW1, hW2⟩, hW3⟩ := hW
       have hst := hs n ρ c c W V hρ1 hCn (opOk hW1) (hc.trans (by linarith))
-        (rows_le_of_rowMom hDs hn hW2) hd.le (by simp; linarith)
+        (rows_le_of_rowMom hDs hn hW2) hd.le (by simpa using hρ1.trans' zero_le_one)
       have h0 : 0 ≤ rowMom mat tr σ φ ψ K q c n V := by positivity
       rw [sub_zero, abs_of_nonneg h0]
       linarith [abs_le.1 hst, hsmall]
@@ -255,7 +243,7 @@ theorem rowMom_sup (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : ℝ
         nlinarith
       nlinarith [Real.sqrt_nonneg (n : ℝ)]
     have hst := hs n ρ (gridPt n R0 z) c W W hρ1 hCn (opOk hop)
-      ((norm_gridPt_le hn hR0 z).trans (by linarith)) hrow (by simp; linarith) hcc
+      ((norm_gridPt_le hn hR0 z).trans (by linarith)) hrow (by simpa using hρ1.trans' zero_le_one) hcc
     linarith [abs_le.1 hst, (hz z).2]
   have hterm : ∀ z : Fin r → Fin (2 * N + 1), matsLaw M n
       ({W | tQ ≤ rowMom mat tr σ φ ψ K (8 * Ds) (gridPt n R0 z) n W}
@@ -279,7 +267,7 @@ theorem rowMom_sup (hφ : JointPLS φ) (hψ : JointPLS ψ) (K q : ℕ) {R0 : ℝ
 dependence on the matrices, the executed G-vars have bounded empirical moments of every order. -/
 theorem momBdd_random_scalars (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) {θ : ∀ n, (Idx M n → ℝ) → Fin r → ℝ}
     (hθ : Tight (fun n => matsLaw M n) fun n W => ‖θ n W‖) :
-    Programs.NoRank.MomBdd (fun n W => GS (θ n W) n K W) := fun q δ hδ => by
+    MomBdd (fun n W => GS (θ n W) n K W) := fun q δ hδ => by
   obtain ⟨R1, hR1⟩ := hθ (δ / 2) (ENNReal.half_pos hδ.ne')
   obtain ⟨t, ht⟩ := rowMom_sup mat tr σ hφ hψ K q (le_max_right R1 0)
   refine ⟨t, ?_⟩
@@ -294,4 +282,4 @@ theorem momBdd_random_scalars (hφ : JointPLS φ) (hψ : JointPLS ψ) (K : ℕ) 
 #print axioms rowMom_sup
 #print axioms momBdd_random_scalars
 
-end TensorEngine.ProgramsAS
+end TensorEngine.Programs.NoRank

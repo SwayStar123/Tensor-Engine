@@ -985,9 +985,9 @@ NETSOR_INITIAL_SCALARS = Claim(
                "(0) Witness: c_i · g(u), g PL of degree q, is `StableLipAt q` at every point. (1) For every rate "
                "ideal I, degree-1 test averages and every moment have bad events in I against the limits of the "
                "program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its "
-               "scalar-free case). Random scalars (in probability, rank-free JointPL route): "
-               "`netsor_moment_random_scalars`. Not covered: the rank-hypothesis (JointPL) route (it needs the "
-               "row-map parameters extended by the scalars), initial vectors on this route."),
+               "scalar-free case). On the JointPL route the in-probability case, random scalars included, is "
+               "`netsor_moment_random_scalars`; rates and a.s. on the JointPL route are open. Not covered: initial "
+               "vectors on this route."),
     terms=(),
     lean_identity=f"""
 (∀ {{r : ℕ}} (i : Fin r) (g : (k : ℕ) → (Fin k → ℝ) → ℝ) (k q : ℕ) (L : ℝ), Limits.PseudoLipschitz (g k) L q →

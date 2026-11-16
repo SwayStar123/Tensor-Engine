@@ -18,12 +18,6 @@ open VardimReal (sqSpec)
 
 variable {r : ℕ}
 
-lemma norm_castAdd_le {a k : ℕ} (v : Fin (a + k) → ℝ) : ‖fun b => v (Fin.castAdd k b)‖ ≤ ‖v‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun _ => norm_le_pi_norm v _
-
-lemma norm_natAdd_le {a k : ℕ} (v : Fin (a + k) → ℝ) : ‖fun c => v (Fin.natAdd a c)‖ ≤ ‖v‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun _ => norm_le_pi_norm v _
-
 /-- Fixing the scalars at c, ‖c‖ ≤ R0, keeps a joint pseudo-Lipschitz bound with a constant depending on R0. -/
 lemma pl_atS {f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {k : ℕ} {L : ℝ} {p : ℕ}
     (hf : PseudoLipschitz (stacked (joinS f k)) L p) {R0 : ℝ} {c : Fin r → ℝ} (hc : ‖c‖ ≤ R0) :
@@ -37,12 +31,12 @@ lemma pl_atS {f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k �
   have h1 := Programs.norm_append_le c m
   have h2 := Programs.norm_append_le c m'
   have h3 := Programs.norm_append_le (0 : Fin r → ℝ) (m - m')
-  have hm : ‖m‖ ≤ ‖v‖ := norm_castAdd_le v
-  have hu : ‖u‖ ≤ ‖v‖ := norm_natAdd_le v
-  have hm' : ‖m'‖ ≤ ‖v'‖ := norm_castAdd_le v'
-  have hu' : ‖u'‖ ≤ ‖v'‖ := norm_natAdd_le v'
-  have hdm : ‖m - m'‖ ≤ ‖v - v'‖ := norm_castAdd_le (v - v')
-  have hdu : ‖u - u'‖ ≤ ‖v - v'‖ := norm_natAdd_le (v - v')
+  have hm : ‖m‖ ≤ ‖v‖ := pi_norm_comp_le v _
+  have hu : ‖u‖ ≤ ‖v‖ := pi_norm_comp_le v _
+  have hm' : ‖m'‖ ≤ ‖v'‖ := pi_norm_comp_le v' _
+  have hu' : ‖u'‖ ≤ ‖v'‖ := pi_norm_comp_le v' _
+  have hdm : ‖m - m'‖ ≤ ‖v - v'‖ := pi_norm_comp_le (v - v') _
+  have hdu : ‖u - u'‖ ≤ ‖v - v'‖ := pi_norm_comp_le (v - v') _
   have hR0 : 0 ≤ R0 := (norm_nonneg c).trans hc
   rw [norm_zero, zero_add] at h3
   have hS : 1 + ‖Fin.append c m‖ + ‖u‖ + ‖Fin.append c m'‖ + ‖u'‖ ≤ (2 + 4 * R0) * (1 + ‖v‖ + ‖v'‖) := by
@@ -53,7 +47,9 @@ lemma pl_atS {f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k �
     _ ≤ |L| * ((2 + 4 * R0) * (1 + ‖v‖ + ‖v'‖)) ^ p * (2 * ‖v - v'‖) := by
         gcongr
         linarith
-    _ = |L| * (2 + 4 * R0) ^ p * 2 * (1 + ‖v‖ + ‖v'‖) ^ p * ‖v - v'‖ := by rw [mul_pow]; ring
+    _ = |L| * (2 + 4 * R0) ^ p * 2 * (1 + ‖v‖ + ‖v'‖) ^ p * ‖v - v'‖ := by
+        rw [mul_pow]
+        ring
 
 /-- The bias of the map at fixed scalars c, ‖c‖ ≤ R0. -/
 lemma bias_atS_le {f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {k : ℕ} {L : ℝ} {p : ℕ}

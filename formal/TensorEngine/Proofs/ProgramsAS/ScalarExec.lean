@@ -5,9 +5,10 @@
    depend only on (σ, φ, ψ) and the horizon, never on c: the scalars sit in the coefficient vector (c, m) of the fixed
    jointly pseudo-Lipschitz maps `joinS φ`, `joinS ψ`. Rows bounded by R bound the moments by C R^D (`momV_le`), so
    every average of a jointly pseudo-Lipschitz h((c, m), row) moves by at most C R^D / √n given the rows alone
-   (`avgS_stable`). -/
+   (`avgS_stable`). Without scalars (r = 0) this is `execErr_le`. -/
 import TensorEngine.Proofs.Programs.Univ.Layered.Append
-import TensorEngine.Proofs.ProgramsAS.ExecStable
+import TensorEngine.Proofs.Programs.Univ.Layered.Block
+import TensorEngine.Proofs.ProgramsAS.ExecArrays
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 
 open Finset
@@ -65,15 +66,6 @@ lemma xin_atS_self (c : Fin r → ℝ) {n k : ℕ} (G : Fin n → Fin k → ℝ)
 lemma RefBddS.mono {n k K : ℕ} (hk : k ≤ K) {c : Fin r → ℝ} {W : Idx M n → ℝ} {R : ℝ}
     (h : RefBddS mat tr σ φ ψ n K c W R) : RefBddS mat tr σ φ ψ n k c W R :=
   ⟨h.1.mono mat tr σ _ _ hk, h.2⟩
-
-lemma avg_abs_le_of {n : ℕ} {v : Fin n → ℝ} {B : ℝ} (hB : 0 ≤ B) (h : ∀ i, |v i| ≤ B) : |(∑ i, v i) / n| ≤ B := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · simpa using hB
-  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  rw [abs_div, abs_of_pos hn', div_le_iff₀ hn']
-  calc |∑ i, v i| ≤ ∑ i, |v i| := abs_sum_le_sum_abs _ _
-    _ ≤ ∑ _i : Fin n, B := sum_le_sum fun i _ => h i
-    _ = B * n := by simp [mul_comm]
 
 section Program
 
@@ -256,7 +248,7 @@ theorem momV_le (hψ : JointPLS ψ) (k : ℕ) :
       have hκ : ‖coefS ψ c g‖ ≤ A := norm_coefS_le (hc.trans hRA) hm
       have hnew : |momF (atS ψ c) g k| ≤ c0 * (3 * A) ^ (p + 1) := by
         rw [momF_atS_self]
-        refine avg_abs_le_of (by positivity) fun i => ?_
+        refine Programs.Univ.abs_avg_le (by positivity) fun i => ?_
         have hg := hψk.growth (Fin.append (coefS ψ c g) (g i))
         have hn := Programs.norm_append_le (coefS ψ c g) (g i)
         simp only [Fin.append_left, Fin.append_right] at hg
@@ -280,7 +272,8 @@ theorem momV_le (hψ : JointPLS ψ) (k : ℕ) :
 pseudo-Lipschitz h((c, m), row) moves by at most C R^D / √n between a reference (c, W) whose matrices have
 ‖W_w / √n‖ ≤ 8 and whose scalars and rows are bounded by R ≥ 1 (with C R^D ≤ √n) and any (c', V) within R. -/
 theorem avgS_stable (hφ : JointPLS φ) (hψ : JointPLS ψ) (k : ℕ) {h : (Fin (r + k) → ℝ) → (Fin k → ℝ) → ℝ}
-    {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p) :
+    {L : ℝ} {p : ℕ} (hL : 0 ≤ L)
+    (hh : ∀ m m' u u', |h m u - h m' u'| ≤ L * (1 + ‖m‖ + ‖u‖ + ‖m'‖ + ‖u'‖) ^ p * (‖m - m'‖ + ‖u - u'‖)) :
     ∃ (C : ℝ) (D : ℕ), 1 ≤ C ∧ 1 ≤ D ∧ ∀ (n : ℕ) (R : ℝ) (c c' : Fin r → ℝ) (W V : Idx M n → ℝ), 1 ≤ R →
       C * R ^ D ≤ √n → (∀ w, OpNormLe (fun i j => blk W w i j / √n) 8) → ‖c‖ ≤ R → (∀ i, ‖GS c n k W i‖ ≤ R) →
       √(∑ e, (V e - W e) ^ 2) ≤ R → √n * ‖c' - c‖ ≤ R →
@@ -290,9 +283,9 @@ theorem avgS_stable (hφ : JointPLS φ) (hψ : JointPLS ψ) (k : ℕ) {h : (Fin 
   obtain ⟨Ce, De, hCe, hDe, he⟩ := execErrS_le (mat := mat) (tr := tr) (σ := σ) hφ hψ k
   set e := De * (p + 1)
   have he1 : 1 ≤ e := Nat.one_le_iff_ne_zero.2 (Nat.mul_ne_zero (by omega) (by omega))
-  set K0 := (|L| + 1) * 7 ^ p * Ce ^ (p + 1) * Cm ^ e
+  set K0 := (L + 1) * 7 ^ p * Ce ^ (p + 1) * Cm ^ e
   have hK0 : 1 ≤ K0 := one_le_mul_of_one_le_of_one_le (one_le_mul_of_one_le_of_one_le
-    (one_le_mul_of_one_le_of_one_le (by linarith [abs_nonneg L]) (one_le_pow₀ (by norm_num)))
+    (one_le_mul_of_one_le_of_one_le (by linarith) (one_le_pow₀ (by norm_num)))
     (one_le_pow₀ hCe)) (one_le_pow₀ hCm)
   refine ⟨K0, Dm * e, hK0, Nat.one_le_iff_ne_zero.2 (Nat.mul_ne_zero (by omega) (by omega)),
     fun n R c c' W V hR hCn hop hc hrow hd hcc => ?_⟩
@@ -306,9 +299,9 @@ theorem avgS_stable (hφ : JointPLS φ) (hψ : JointPLS ψ) (k : ℕ) {h : (Fin 
       _ = 1 * Cm ^ e * R ^ (Dm * e) := by rw [hR'e, one_mul]
       _ ≤ K0 * R ^ (Dm * e) := by
           refine mul_le_mul_of_nonneg_right ?_ (by positivity)
-          rw [show K0 = (|L| + 1) * 7 ^ p * Ce ^ (p + 1) * Cm ^ e from rfl]
+          rw [show K0 = (L + 1) * 7 ^ p * Ce ^ (p + 1) * Cm ^ e from rfl]
           exact mul_le_mul_of_nonneg_right (one_le_mul_of_one_le_of_one_le (one_le_mul_of_one_le_of_one_le
-            (by linarith [abs_nonneg L]) (one_le_pow₀ (by norm_num))) (one_le_pow₀ hCe)) (by positivity)
+            (by linarith) (one_le_pow₀ (by norm_num))) (one_le_pow₀ hCe)) (by positivity)
   have hW : RefBddS mat tr σ φ ψ n k c W R' :=
     ⟨⟨hop, fun i => (hrow i).trans hRR', hm n R c W hR hc hrow⟩, hc.trans hRR'⟩
   have hE := he n R' c c' W V hR' hR'n (hd.trans hRR') (hcc.trans hRR') hW
@@ -318,20 +311,20 @@ theorem avgS_stable (hφ : JointPLS φ) (hψ : JointPLS ψ) (k : ℕ) {h : (Fin 
   have hRA : R' ≤ A := (le_self_pow₀ hR' (by omega)).trans (le_mul_of_one_le_left (by positivity) hCe)
   have hκE : l2 (fun i => ‖GS c' n k V i - GS c n k W i‖) + √n * ‖coefS ψ c' (GS c' n k V) - coefS ψ c (GS c n k W)‖
       ≤ E := add_le_add le_rfl (mul_le_mul_of_nonneg_left (coefS_sub_le c c' _ _) (Real.sqrt_nonneg _))
-  have hl := l2_joint_le (S := 7 * A) (abs_nonneg L) (jointPL_bound hh)
+  have hl := l2_joint_le (S := 7 * A) hL hh
     (norm_coefS_le (hc.trans hRR') (hm n R c W hR hc hrow)) (fun i => (hrow i).trans hRR')
     (by nlinarith [hE, hκE])
   rw [← sub_div, ← sum_sub_distrib]
   refine abs_avg_le (hl.trans ?_)
   have hA0 : 0 ≤ A := by positivity
-  calc |L| * (7 * A) ^ p * (l2 (fun i => ‖GS c' n k V i - GS c n k W i‖)
+  calc L * (7 * A) ^ p * (l2 (fun i => ‖GS c' n k V i - GS c n k W i‖)
         + √n * ‖coefS ψ c' (GS c' n k V) - coefS ψ c (GS c n k W)‖)
-      ≤ (|L| + 1) * (7 ^ p * A ^ p) * A := by
+      ≤ (L + 1) * (7 ^ p * A ^ p) * A := by
         rw [mul_pow]
         exact mul_le_mul (mul_le_mul_of_nonneg_right (by linarith) (by positivity)) (hκE.trans hE)
           (add_nonneg (l2_nonneg _) (by positivity)) (by positivity)
     _ = K0 * R ^ (Dm * e) := by
-        rw [show (|L| + 1) * (7 ^ p * A ^ p) * A = (|L| + 1) * 7 ^ p * A ^ (p + 1) by ring, mul_pow, ← pow_mul,
+        rw [show (L + 1) * (7 ^ p * A ^ p) * A = (L + 1) * 7 ^ p * A ^ (p + 1) by ring, mul_pow, ← pow_mul,
           show De * (p + 1) = e from rfl, hR'e]
         ring
 
