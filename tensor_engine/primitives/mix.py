@@ -104,10 +104,11 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                                             "correlation along fixed axes is not derived")
         cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
         # values: dx_o = scale sum_t w_ot g_t (claim WEIGHTED_SUM_VJP), across uses its fluctuation part weighs the
-        # weights'. g = h - a (h . y^) y^ (radial share (1 - a)^2) loses W y^ = (W W^T x)^ from dx: x's own direction
-        # over one stream, at g's share; over several not x's, and a read of dx along V loses (2a - a^2) cos^2(y^, V)
-        # of its mean square, up to all of it as V nears y (streams near scaled copies: O(1 / s) for x_o = c_o b + s e).
-        # Its energy moves by O(1 / rest), but no share bounds a directed read: radial None (not derived)
+        # weights'. g = h - a (h . y^) y^ (radial share (1 - a)^2) loses W y^ = (W W^T x)^ from dx, not x's own
+        # direction over several streams: a read of dx along V loses (2a - a^2) cos^2(y^, V) of its mean square, up to
+        # all of it as V nears y (streams near scaled copies: O(1 / s) for x_o = c_o b + s e). Its energy moves by
+        # O(1 / rest), but no share bounds a directed read: radial None (not derived; over one stream it would be x's
+        # own at g's share, a read no derivable graph reaches yet)
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
@@ -136,9 +137,8 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
-        lost = 1.0 if g.radial == 1.0 else g.radial if over == 1 else None
         return (replace(scaled(dw, abs(scale)), along=dw_along, radial=1.0),
-                replace(scaled(dx, abs(scale)), along=dx_along, radial=lost))
+                replace(scaled(dx, abs(scale)), along=dx_along, radial=1.0 if g.radial == 1.0 else None))
     return out, backward
 
 

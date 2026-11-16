@@ -204,6 +204,17 @@ def _mixed_biased_written(**sinkhorn):
     return g
 
 
+def _gated_experts():
+    """Sigmoid gates weighing independent experts (a linear onto (n, d)), normalised: values independent along the
+    summed axis, read by the mix's own rule (not `mixed_stream`)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    gates = g.act(g.bias(g.linear(e, (n,), "W_r"), "S_r"), "sigmoid", name="A")
+    g.loss(g.linear(g.norm(g.mix(gates, g.linear(e, (n, d), "W_e"), n, "mixed"), "ln", gain=False), vocab, "head"))
+    return g
+
+
 def _mixed_copies(sinkhorn=True):
     """Copies mixed by a Sinkhorn (or a sigmoid) of their norm, read out over the streams and features (no normalisation
     of the mix): the logits' cotangent is constant along the sources, which the Sinkhorn annihilates."""
@@ -318,6 +329,7 @@ CASES = {
     "nested_sum": (lambda: _nested_sum(0.0), BASE, {}),
     "nested_sum_negative": (lambda: _nested_sum(-1.0), BASE, {}),
     "mixed_biased_written": (_mixed_biased_written, BASE, {}),
+    "gated_experts": (_gated_experts, BASE, {}),
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
     "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
@@ -644,7 +656,8 @@ POSITIVE = r"a per-use factor not shown to stay away from 0"
 RADIAL = r"orthogonality.* is not derived"
 # per-use gates whose op keeps them positive (sigmoid), on four or two streams, a shifted read of tanh copies, a bias
 # of nonzero init after the read, a Sinkhorn mixing beside a write: conditioned on the latent, derived
-DERIVED_GATED = ("written_whole", "written_two", "shifted_read_tanh", "bias_before_norm", "mixed_biased_written")
+DERIVED_GATED = ("written_whole", "written_two", "shifted_read_tanh", "bias_before_norm", "mixed_biased_written",
+                 "gated_experts")
 # factors that can vanish or change sign (zero-mean, tanh, relu, shifted Gaussian gates; copies of a fixed-size
 # Gaussian value along growing heads), a gate bias drawn at init (shared by every use), and refusals of the rules
 # after the latent (a radial share not derived, or lost along a shifted read: `Stat.oblique`; an atom)
@@ -829,7 +842,8 @@ SINKHORN_OP = SimpleNamespace(kind="sinkhorn", attrs={})
 
 def _sinkhorn_jacobian(iters, eps):
     logits = torch.tensor(np.random.default_rng(0).standard_normal((4, 4)))
-    return torch.autograd.functional.jacobian(lambda z: sinkhorn(z, iters, eps).reshape(-1), logits).reshape(16, 16).numpy()
+    jacobian = torch.autograd.functional.jacobian(lambda z: sinkhorn(z, iters, eps).reshape(-1), logits)
+    return jacobian.reshape(16, 16).numpy()
 
 
 @pytest.mark.parametrize(("iters", "eps", "carried"), [(1, 1e-3, True), (1, 1e-6, True), (1, 1e-7, True),
@@ -837,9 +851,10 @@ def _sinkhorn_jacobian(iters, eps):
                                                        (20, 5e-2, False)])
 def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding(iters, eps, carried):
     """One Sinkhorn iteration's last (column) normalisation annihilates a cotangent constant along each column's rows
-    exactly at eps = 0 and up to an O(eps) gradient at eps (energy over its terms ~2 eps^2 at this draw): a gradient of eps alone,
-    refused wherever it exceeds the rounding bound gamma_n, at every eps above ~6e-8, not only where it straddles it;
-    below, a rounding (exactly 0). Twenty iterations annihilate it to rounding at any of these eps."""
+    exactly at eps = 0 and up to an O(eps) gradient at eps (~2 eps^2 of its terms' energy at this draw): a gradient of
+    eps alone, refused wherever it exceeds the rounding bound gamma_n, at every eps above ~6e-8, not only where it
+    straddles it; below, a rounding (exactly 0); so is the reverse. Twenty iterations annihilate it to rounding at any
+    of these eps."""
     constant = np.kron(np.ones((4, 4)), np.eye(4))
     run = lambda: latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps),
                                            _sinkhorn_jacobian(iters, 0.0))
@@ -848,6 +863,10 @@ def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding
             run()
     else:
         assert run().all()
+    if carried:     # the reverse: annihilated with eps only
+        with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
+            latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, 0.0),
+                                     _sinkhorn_jacobian(iters, eps))
     with pytest.raises(UnsupportedFirstStepError, match="not finite"):       # eps = 0 undefined: undecided
         latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps), np.full((16, 16), np.nan))
     off = constant + np.eye(16)         # a cotangent off the null space: read whatever its size, no rounding test
