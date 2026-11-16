@@ -411,12 +411,13 @@ FIELDS = ("multiplier", "init_std", "lr", "eps")
 
 
 @pytest.mark.parametrize("name, read", [("SGD", "lr"), ("ADAM", "eps"), ("MUON", "eps"), ("LION", None)])
-def test_shared_input_term_reaches_rules_only_under_the_init_reading(monkeypatch, name, read):
-    """Every emitted multiplier, init, lr and eps of attention_block with and without the missed term. Under the
-    default (training) reading none changes: the aligned reading bounds the term, and the init gradient enters only
-    through `ParamResult.grad_peak`, the max of the two. Under `gradient_scale=INIT` the gradient-reading coefficient
-    of W_q and of the norm gain feeding it moves by (T / D)^(1/2) once T > D: SGD's lr is overstated (unsafe), Adam's
-    and Muon's eps understated; Lion reads no gradient scale."""
+def test_shared_input_term_reaches_rules_only_through_the_init_reading(monkeypatch, name, read):
+    """Every emitted multiplier, init, lr and eps of attention_block with and without the missed term. The aligned
+    reading bounds the term, so it reaches a rule only where the rule reads the init gradient: SGD's lr under
+    `gradient_scale=INIT` (under the training reading it enters only through `ParamResult.grad_peak`, the max of the
+    two), eps at either scale (sized at the smaller of the two, `solve.eps_readings`). There the coefficient of W_q
+    and of the norm gain feeding it moves by (T / D)^(1/2) once T > D: SGD's lr is overstated (unsafe), Adam's and
+    Muon's eps understated; Lion reads no gradient scale."""
     optimizer = getattr(calculus, name)
     plain = {s: _derived(attention_block, optimizer, assumptions=Assumptions(gradient_scale=s))[2]
              for s in GradientScale}
@@ -426,7 +427,7 @@ def test_shared_input_term_reaches_rules_only_under_the_init_reading(monkeypatch
         patched = _derived.__wrapped__(attention_block, optimizer, assumptions=Assumptions(gradient_scale=scale))[2]
         changed = {(p, f): (getattr(r, f), getattr(patched[p], f)) for p, r in plain[scale].items() for f in FIELDS
                    if getattr(r, f) != getattr(patched[p], f)}
-        expected = {("W_q", read), ("ln", read)} if scale == GradientScale.INIT and read else set()
+        expected = {("W_q", read), ("ln", read)} if read == "eps" or scale == GradientScale.INIT and read else set()
         assert set(changed) == expected, (scale, changed)
         for old, new in changed.values():
             assert new == (old.min(old - shift) if read == "lr" else old.max(old + shift)), (old, new)
