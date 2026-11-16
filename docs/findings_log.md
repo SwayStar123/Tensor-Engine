@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — The finite-K readout term b_⊥: zero behind the final norm, the gain's κ; the in-span share is missing
+
+`kappa._perp` adds b_⊥ = (K−1−D)v/(2K)·∂²_c‖z‖² (refereed kappaexact §2). On x → W_in → tanh → W → ε-free RMSNorm →
+out at n = 32, σ² = 1, Adam (`tests/test_kappa_radial.py`):
+
+- W, out: ∂²(‖z‖²/n) is ~1e-15, b_⊥ = 0; W's b matches the executed one. Gain: ∂²(‖z‖²/n) = 2η², b_⊥ > 90% of b;
+  without it the executed b is missed by 140–560 se.
+- Missing: the executed gain b reads (K−1)/K·σ²η²/n, not (K−1−D)/K. The D in-span directions carry the same random
+  energy at finite n, which the limit drops (−28% at K = 64 with 32 step rows, −5% at K = 512; same at n = 8, 32, 128).
+- out.weight's executed b exceeds the limit's 1.5–2.1× at n = 32 (not b_⊥: z fixed); it closes with width.
+- A readout input moving off any sphere, not affine in c, now refuses κ (a norm-free MLP's hidden groups).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

@@ -25,18 +25,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
-  - κ comes from the TP limit (`tp.kappa`, held-out, bounded); ratios are paired across the models (shared streams,
-    controls, exact held-out target, three-width particle bound). Open, proposed for `cl-kappa-exact-a`'s lead (it owns
-    the kernel statistics): integrate the readout analytically (P86 (10)–(11); conditioned on the logits, G = (zzᵀ +
-    W)/V with W Wishart exact) — a sampled readout's 1/V coefficients are affine in K, so arm (d) at K = 50304 is
-    unusable until then (the K/N < ½ refusal stands in); the hidden normalisers from the kernel recursion with
-    distinct-index U-statistics (unbiased at every V, P86); exact a / b̊ as control variates; the Gram-floor
-    refusal for the particle regressions (P77b: ‖Ĝ−G‖ ≤ λ/2). Rao–Blackwellising other elementwise maps needs the same
-    exact statistics.
-  - Arm (d)'s export is not regenerated: at the proxy's vocabulary `LimitModel._slices` holds one masked init copy
-    per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
-    replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
-    copies) and logits chunked by row, or a smaller stated proxy vocabulary.
+  - κ comes from the TP limit (`tp.kappa`, held-out, bounded) with the readout in its width limit (P115: reduced
+    class space, SGD's targets integrated, particle halves for b; no K / V bias, no K-sized array); ratios are paired
+    across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
+    row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
+    attention / delta-rule layer statistics at finite T stay three-width extrapolated (`KAPPA_PARTICLE_BIAS`, open gap 1);
+    `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
+    `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
+    attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
+    (K−1)/K, not (K−1−D)/K: findings 2026-11-19).
   - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
     per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
     1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
