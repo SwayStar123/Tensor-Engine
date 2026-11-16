@@ -55,8 +55,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     modelling premises (independence, alignment, the input's law, attainment) or are one-sided read exact: each needs a
     Stated logged at its read, a two-sided proof, or a narrower reading. Most-read next: `act_backward`,
     `act_lipschitz`, `act_bounded_forward` (one-sided, 115–140 reads), `linear_init_forward`,
-    `linear_backward_random`, `add_forward` (unlinked independence); `delta_rule_contraction` (needs eβ‖k‖² ≤ 2
-    decided from structure, the rule reads only O(1)); `lipschitz_composition` (certify uses grid-checked
+    `linear_backward_random`, `add_forward` (unlinked independence); `delta_rule_contraction` (a write strength's
+    range is undecidable in the unit gauge: its op constant is set at execution); `lipschitz_composition` (certify uses grid-checked
     constants). R3 (TP master theorems) resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)

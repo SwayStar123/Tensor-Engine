@@ -1,4 +1,8 @@
 # Done
+- **O6 batch 4 (2026-11-16), honest, no new credit.** `residual_depth_bound` two-sided (uncorrelated mean-zero
+  branches, a moment band), conditional on `writes mean zero over depth` / `per-layer buffers differ`;
+  `delta_rule_contraction` exact, its premise derived only for β = 1 and a gainless unit-L2 key (not through stream
+  starts or unit-scaled ops), else stated (`erasure within its contraction`).
 - **O6 batch 3 (2026-11-16).** 51 → 58 of 181: `spectral_entry_scale`, `bounded_decay_forward`,
   `stochastic_rounding_variance` exact (their Lean already pinned the reading); the four min-width rates read as the
   bounds they are. `sinkhorn_step_derivative` (Σy ≤ 1 for eps > 0) is conditional on `BOUNDED_LOGITS`.
