@@ -1,0 +1,48 @@
+#!/bin/sh
+# One-command setup of a fresh Linux cloud VM, idempotent: Python requirements, pytest + xdist, the pinned corpus
+# packages (tests/requirements-corpus.txt); with --lean also elan, the toolchain of formal/lean-toolchain and the
+# Mathlib cache. Ends with a self-check and prints BOOTSTRAP OK; any failure exits non-zero.
+#   tools/bootstrap.sh [--lean]
+set -eu
+cd "$(dirname "$0")/.."
+
+lean=0
+for arg in "$@"; do
+    case "$arg" in
+        --lean) lean=1 ;;
+        *) echo "usage: tools/bootstrap.sh [--lean]" >&2; exit 2 ;;
+    esac
+done
+
+python -m pip install -q -e ".[dev]" -r tests/requirements-corpus.txt
+
+if [ "$lean" = 1 ]; then
+    export PATH="$HOME/.elan/bin:$PATH"
+    command -v elan >/dev/null 2>&1 || curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+    elan toolchain install "$(cat formal/lean-toolchain)"
+    (cd formal && lake exe cache get)
+fi
+
+python - <<'PY'
+import re
+from importlib.metadata import version
+
+for line in open("tests/requirements-corpus.txt"):
+    if match := re.match(r"^(\S+)==(\S+)$", line.strip()):
+        name, pinned = match.groups()
+        found = version(name)
+        assert found == pinned, f"{name} {found} is not the pinned {pinned}"
+        print(f"{name} {found}")
+PY
+
+collected=$(python -m pytest --collect-only -q -m 'not slow and not lean' 2>&1) || {
+    printf '%s\n' "$collected" | tail -30
+    echo "BOOTSTRAP FAILED: fast-tier collection" >&2
+    exit 1
+}
+printf '%s\n' "$collected" | tail -1
+
+if [ "$lean" = 1 ]; then
+    (cd formal && lake --version)
+fi
+echo "BOOTSTRAP OK"
