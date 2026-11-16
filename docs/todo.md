@@ -48,7 +48,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Both demos put heads on the growing axis at d_head = 8: QK-norm, the scores, ℓ2 over d_k and shortconv refuse every
     group (per-head integral of dimension d_head(2P+2) = 528 at P = 32, no bounded cubature). Next: sample the head
     particle only, exact elsewhere (the control variate), then wire into `tp.kappa`. Also open: a fold whose slices
-    differ in law (real RoPE frequencies) is refused though a periodic mixture is exact.
+    differ in law (real RoPE frequencies) is refused though a periodic mixture is exact. A bias on a split's fixed
+    axis is refused (its gradient a CLT sum over the particle), though SGD's E[a] is the Gram n·E[g_H g_S].
   - GDN / KDA: every group whose gradient crosses a delta mixer's output norm is refused (order-1 tail, ε-dominated);
     the mixer's own projections read it per particle only (refused conservatively). Closing it needs the ε-scale tail
     in closed form over the stated law.

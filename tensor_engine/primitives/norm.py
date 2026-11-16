@@ -667,15 +667,38 @@ class Norm(Primitive):
         out = centred.times(inverse, exp).scale(op.attrs.get("constant_gain", 1.0))
         return out * model.vector(op, layer, out.axes) if op.param is not None else out
 
+    def kernel_statistics(self, op, model, xs, layer, name):
+        """Its statistic (`STATISTICS`) and the scale it divides by (sqrt(statistic + eps), eps's alone below its
+        order: `_kernel_scaled`), refused where its kernel is or its input is exactly zero."""
+        from ..tp.kernel import RowStatistic
+        x = xs[0]
+        if isinstance(x, KernelRefused):
+            raise x
+        scaled = _kernel_scaled(op, model, x, name, backward=False)
+        if scaled is None:
+            raise KernelRefused(f"norm {name}: its input is exactly zero at init (or its statistic cancels on every "
+                                "row): its output is zero")
+        _, inverse, exp = scaled
+        _, statistic, order = _kernel_statistic(op, model, x)
+        return RowStatistic(statistic.map(lambda a: a.reshape(x.sizes)), order,
+                            inverse.power(-1.0).map(lambda a: a.reshape(x.sizes)), -exp)
+
     def kernel_backward(self, op, model, xs, g, layer):
         """(g - [LayerNorm] E[g] - y K E[g y]) / s, y the normalised input, s its scale, K 1 for a mean (n for a sum);
-        the gain's gradient g y; a placeholder g (`tp.law.Recursion.underived`) one at g / s's order."""
-        x = xs[0]
-        centred, inverse, exp = _kernel_scaled(op, model, x, f"{op.output.name}@{layer}", backward=True)
-        y = centred.times(inverse, exp)
+        the gain's gradient g y (the forward's y where the input's gradient is refused); a placeholder g
+        (`tp.law.Recursion.underived`) one at g / s's order."""
+        x, name = xs[0], f"{op.output.name}@{layer}"
+        try:
+            scaled, singular = _kernel_scaled(op, model, x, name, backward=True), None
+        except KernelRefused as e:
+            scaled, singular = _kernel_scaled(op, model, x, name, backward=False), e
+        y = x.zero() if scaled is None else scaled[0].times(*scaled[1:])
         if op.param is not None:
             model.record(op, layer, [(g * y.scale(op.attrs.get("constant_gain", 1.0)), tuple(op.param.shape))])
             g = g * model.vector(op, layer, g.axes)
+        if singular is not None:
+            return [singular]
+        centred, inverse, exp = scaled
         g = g.scale(op.attrs.get("constant_gain", 1.0))
         if g.exp is None:
             return [g]
@@ -715,10 +738,7 @@ def _kernel_scaled(op, model, x, name: str, backward: bool):
         if backward:
             raise KernelRefused(f"norm {name}: its {what} is zero at init (its input is exactly zero): {SINGULAR}")
         return None
-    centred = x + x.ones().times(-model.expect(x, x.ones(), diagonal=True), x.exp) if kind == "layer" else x
-    statistic, order = model.expect(centred, centred, diagonal=True), 2 * x.exp
-    if kind == "l2":
-        statistic, order = statistic * model.limit.layout.base[x.grow.name], order + 1
+    centred, statistic, order = _kernel_statistic(op, model, x)
     cancelled = statistic.v <= CANCELLED * model.expect(x, x, diagonal=True).v
     eps = _eps(op, model.limit.ctx)
     held = model.limit.eps_moments.get(op.output.name) if kind != "l2" and not clamp else None
@@ -746,6 +766,16 @@ def _kernel_scaled(op, model, x, name: str, backward: bool):
         damped = statistic + eps if order == level and not clamp else statistic
         inverse, exp = damped.power(-0.5), -order / 2
     return centred, inverse, exp
+
+
+def _kernel_statistic(op, model, x):
+    """(the input centred for LayerNorm, its per-row statistic's coefficient, the statistic's exponent) at init."""
+    kind = op.attrs.get("norm_kind", "rms")
+    centred = x + x.ones().times(-model.expect(x, x.ones(), diagonal=True), x.exp) if kind == "layer" else x
+    statistic, order = model.expect(centred, centred, diagonal=True), 2 * x.exp
+    if kind == "l2":
+        statistic, order = statistic * model.limit.layout.base[x.grow.name], order + 1
+    return centred, statistic, order
 
 
 def _centred(op, a, dims):

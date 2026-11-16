@@ -206,17 +206,37 @@ def _by_value(fn):
     return memoised
 
 
+def _envelope(lam, mu):
+    """(log K, m) of the tightest envelope w <= K s^-m from a subset of w's factors: the j largest lam (each
+    (2 lam s^2)^{-1/2}) and mu's (2 mu s^2)^{-1} or not, m = j + 2 [mu kept] >= 2, minimising I's bound
+    K^{1/m} m / (m - 1). Dropped factors are <= 1 on the line and, for |Im u| <= pi/4 (Re 2 lam w^2 >= 0), on the
+    strip."""
+    top = -np.sort(-lam, axis=-1)
+    logs = np.concatenate([np.zeros(lam.shape[:-1] + (1,)),
+                           np.cumsum(-0.5 * np.log(2 * np.where(top > 0, top, 0.5)), -1)], -1)[..., None, :]
+    j = np.arange(lam.shape[-1] + 1)
+    usable = j <= (lam > 0).sum(-1)[..., None, None]
+    best = None
+    for kept in (0, 1):
+        m = np.broadcast_to(j + 2 * kept, logs.shape[:-2] + (mu.shape[-1], len(j))).astype(float)
+        log_k = np.broadcast_to(logs - kept * np.log(2 * np.where(mu > 0, mu, 0.5))[..., None], m.shape)
+        ok = usable & (m >= 2) & ((mu > 0)[..., None] | (kept == 0))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            score = np.where(ok, log_k / m + np.log(m / (m - 1)), np.inf)
+        pick = score.argmin(-1)[..., None]
+        found = tuple(np.take_along_axis(x, pick, -1)[..., 0] for x in (score, log_k, m))
+        best = found if best is None else tuple(np.where(found[0] < best[0], f, b) for f, b in zip(found, best))
+    return best[1], best[2]
+
+
 @_by_value
 def _mixture(lam, mu, tol):
     """(int_0^inf prod_j (1 + 2 s^2 lam_j)^{-1/2} (1 + 2 s^2 mu)^{-1} ds, error) for lam (..., k), mu (..., q).
 
-    With m = rank + 2 [mu > 0] >= 2 and K = prod_{lam_j > 0} (2 lam_j)^{-1/2} (2 mu)^{-[mu > 0]}, w <= min(1, K s^-m),
-    so I <= K^{1/m} m / (m - 1). On |Im u| <= pi/4, |1 + 2 lam e^{2(u+iy)}| >= (1 + 2 lam e^{2u}) / sqrt 2, so
+    With `_envelope`'s w <= min(1, K s^-m), m >= 2, I <= K^{1/m} m / (m - 1). On |Im u| <= pi/4,
+    |1 + 2 lam e^{2(u+iy)}| >= (1 + 2 lam e^{2u}) / sqrt 2 for the kept factors, the rest <= 1, so
     M = 2^{m/4} K^{1/m} m / (m - 1). Discarded nodes: e^u w(e^u) <= e^u and <= K e^{(1-m) u}."""
-    pos = lam > 0
-    m = pos.sum(-1)[..., None] + 2 * (mu > 0)
-    log_k = (-0.5 * np.log(2 * np.where(pos, lam, 0.5)).sum(-1)[..., None]
-             - np.log(2 * np.where(mu > 0, mu, 0.5)))
+    log_k, m = _envelope(lam, mu)
     c = log_k / m
 
     def g(u):
@@ -230,43 +250,60 @@ def _mixture(lam, mu, tol):
 
 
 @_by_value
-def _whitened(B, Pi):
-    """(lam, R): g = R z' with z' ~ N(0, I) and g^T B g = sum_i lam_i z'_i^2; lam at rounding level set to 0. A Gram B
-    negative beyond that carries rounding of its entries (rows of large, cancelling coefficients) the whitening does
-    not resolve: refused."""
-    lmat = _whiten(np.asarray(Pi, dtype=float))
-    lam, q = np.linalg.eigh(np.swapaxes(lmat, -1, -2) @ np.asarray(B, dtype=float) @ lmat)
-    thr = lam.shape[-1] * np.finfo(float).eps * np.abs(lam).max(-1, keepdims=True)
-    if np.any(lam < -thr):
-        raise KernelRefused(f"a Gram B negative on Pi's range (eigenvalue {lam.min():.3g} against its largest "
-                            f"{np.abs(lam).max():.3g}) beyond the eigensolver's rounding: the rounding of B's entries "
-                            f"(largest {np.abs(B).max():.3g}) is not resolved")
-    return np.where(lam > thr, lam, 0.0), lmat @ q
+def _whitened(B, Pi, B_err, Pi_err):
+    """(lam, band, R): g = R z' with z' ~ N(0, I), g^T B g = sum_i lam_i z'_i^2 (lam clipped at 0), each true eigenvalue
+    within ``band`` of lam (Weyl). M = L^T B L shares its eigenvalues with B^(1/2) Pi B^(1/2), so B's and Pi's entry
+    errors move them by <= tr Pi |dB|_F + |B|_F |dPi|_F + |dB|_F |dPi|_F; whitening, forming M and eigh round by
+    <= (16 + 2k) eps tr Pi |B|_F. A Gram B negative beyond the band is refused."""
+    B, Pi = np.asarray(B, dtype=float), np.asarray(Pi, dtype=float)
+    k = B.shape[-1]
+    lmat = _whiten(Pi)
+    lam, q = np.linalg.eigh(np.swapaxes(lmat, -1, -2) @ B @ lmat)
+    norm_b, norm_db, norm_dpi = (np.linalg.norm(np.broadcast_to(x, B.shape), axis=(-2, -1))
+                                 for x in (B, B_err, Pi_err))
+    trace = np.abs(np.trace(Pi, axis1=-2, axis2=-1))
+    band = (trace * norm_db + norm_b * norm_dpi + norm_db * norm_dpi
+            + (16 + 2 * k) * np.finfo(float).eps * trace * norm_b)[..., None]
+    if np.any(lam < -band):
+        raise KernelRefused(f"a Gram B negative on Pi's range (eigenvalue {lam.min():.3g}) beyond its error band "
+                            f"{band.max():.3g}: B's entries' error is not resolved")
+    return np.maximum(lam, 0.0), band, lmat @ q
 
 
-def inverse_sqrt_mean(B, Pi, tol=1e-12):
-    """(E[(g^T B g)^{-1/2}], error bound) for g ~ N(0, Pi): (2 / sqrt pi) int_0^inf prod (1 + 2 s^2 lam)^{-1/2} ds."""
-    lam, _ = _whitened(B, Pi)
-    if np.any((lam > 0).sum(-1) < 2):
-        raise KernelRefused("E[(g^T B g)^{-1/2}] is infinite when g^T B g has rank < 2 (E|w.g|^{-1} diverges)")
-    value, error = _mixture(lam, np.zeros(lam.shape[:-1] + (1,)), tol)
+def _resolved(B, Pi, B_err, Pi_err, what):
+    """`_whitened`, refused unless >= 2 eigenvalues exceed their band: E[(g^T B g)^(-1/2)] is infinite at rank < 2
+    (E|w.g|^{-1} diverges), and an eigenvalue within its band may be 0. For a rank-1 B, ``what``'s value is finite only
+    when g^T A g has exactly no weight on B's null space, which a band > 0 does not resolve either."""
+    lam, band, r = _whitened(B, Pi, B_err, Pi_err)
+    if np.any((lam > band).sum(-1) < 2):
+        raise KernelRefused(f"{what}: g^T B g has rank < 2 or an eigenvalue within its error band "
+                            f"{band.max():.3g} decides it (E|w.g|^{{-1}} diverges at rank 1)")
+    return lam, band, r
+
+
+def _bracketed(lam, band, mu, tol):
+    """`_mixture` at lam (``mu(lam)`` its mu), its error the distance to the ends of the bracket [I(lam + band),
+    I(lam - band)] widened by their quadrature errors (each integral decreases in every lam and mu)."""
+    value, _ = _mixture(lam, mu(lam), tol)
+    high, high_error = _mixture(lam + band, mu(lam + band), tol)
+    top, top_error = _mixture(np.maximum(lam - band, 0.0), mu(np.maximum(lam - band, 0.0)), tol)
+    return value, np.maximum(top + top_error - value, value - high + high_error)
+
+
+def inverse_sqrt_mean(B, Pi, B_err, Pi_err, tol=1e-12):
+    """(E[(g^T B g)^{-1/2}], error bound) for g ~ N(0, Pi), B and Pi within entrywise ``B_err``, ``Pi_err``:
+    (2 / sqrt pi) int_0^inf prod (1 + 2 s^2 lam)^{-1/2} ds."""
+    lam, band, _ = _resolved(B, Pi, B_err, Pi_err, "E[(g^T B g)^{-1/2}]")
+    value, error = _bracketed(lam, band, lambda x: np.zeros(x.shape[:-1] + (1,)), tol)
     return 2 / _SQRT_PI * value[..., 0], 2 / _SQRT_PI * error[..., 0]
 
 
-def sign_gain(A, B, Pi, tol=1e-12):
-    """(E[(g^T A g) (g^T B g)^{-1/2}], error bound) for g ~ N(0, Pi): with A^ = R^T A R in B's whitened eigenbasis,
-    (2 / sqrt pi) sum_i A^_ii int_0^inf prod_j (1 + 2 s^2 lam_j)^{-1/2} (1 + 2 s^2 lam_i)^{-1} ds."""
-    lam, r = _whitened(B, Pi)
-    a = np.swapaxes(r, -1, -2) @ np.asarray(A, dtype=float) @ r
-    a = (a + np.swapaxes(a, -1, -2)) / 2
-    pos = lam > 0
-    rank = pos.sum(-1)
-    null = ~pos[..., :, None] & ~pos[..., None, :]
-    thr = 8 * lam.shape[-1] * np.finfo(float).eps * np.abs(a).max((-2, -1))
-    if np.any((rank == 0) | (rank < 2) & (np.where(null, np.abs(a), 0.0).max((-2, -1)) > thr)):
-        raise KernelRefused("E[(g^T A g)(g^T B g)^{-1/2}] is infinite: g^T B g has rank < 2 and g^T A g weighs its "
-                         "null space (E|w.g|^{-1} diverges)")
-    keep = pos | (rank >= 2)[..., None]
-    d = np.where(keep, np.diagonal(a, axis1=-2, axis2=-1), 0.0)
-    value, error = _mixture(lam, np.where(keep, lam, lam.max(-1, keepdims=True)), tol)
+def sign_gain(A, B, Pi, B_err, Pi_err, tol=1e-12):
+    """(E[(g^T A g) (g^T B g)^{-1/2}], error bound) for g ~ N(0, Pi), B and Pi within entrywise ``B_err``,
+    ``Pi_err``: with A^ = R^T A R in B's whitened eigenbasis, (2 / sqrt pi) sum_i A^_ii int_0^inf
+    prod_j (1 + 2 s^2 lam_j)^{-1/2} (1 + 2 s^2 lam_i)^{-1} ds. The eigenvalues' band enters the error; the
+    eigenbasis's own move does not (first order in it, it rotates only within near-equal eigenvalues' integrals)."""
+    lam, band, r = _resolved(B, Pi, B_err, Pi_err, "E[(g^T A g)(g^T B g)^{-1/2}]")
+    d = np.diagonal(np.swapaxes(r, -1, -2) @ np.asarray(A, dtype=float) @ r, axis1=-2, axis2=-1)
+    value, error = _bracketed(lam, band, lambda x: x, tol)
     return 2 / _SQRT_PI * (d * value).sum(-1), 2 / _SQRT_PI * (np.abs(d) * error).sum(-1)

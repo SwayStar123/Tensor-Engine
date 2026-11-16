@@ -4,7 +4,7 @@
 L_h(c): the mean cross-entropy on a held-out probe batch after group h alone takes its first optimizer step (on an
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0), of the logits' r^0 coefficients in
 the width limit (`program.LimitModel`) at fixed batch, positions, depth and vocabulary. kappa = E[b] / E[a] over
-replicas, at virtual widths V and 2V.
+replicas, at virtual widths V / 2, V and 2V.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
 conditioned sample path (separate runs per c draw a changed input's fresh part |c| times one draw: a kink at 0).
@@ -15,12 +15,12 @@ a normaliser row's complex zero; a kink or top-k crossed on entries the limit do
 `LimitModel.crossing_reach`) or moving the statistic of one degenerate at init (`LimitModel.degenerate_at_init`)
 beyond float64 rounding (`program.MOVED_TOL`) refuses.
 
-`FirstStep.error` bounds kappa: t-quantile standard errors; the particle bias |kappa_V - kappa_2V| with its standard
-error paired over the same replicas (exact for an O(1/V) bias: `KAPPA_PARTICLE_BIAS`); the ratios' O(1/R) bias
-(`_stencil`, combined as kappa); and the h^2 term the extrapolation removed (`FirstStep.step_error`) with its paired
-standard error, widened by its remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in
-h^2 has coefficients decaying at ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the
-recorded ones). A bound reaching kappa refuses.
+`FirstStep.error` bounds kappa: t-quantile standard errors; the 2V value's particle bias read off V / 2, V and 2V
+(`_particle_bias`, under `KAPPA_PARTICLE_BIAS`; refused at K / N >= 1 on V / 2) with its standard error paired over
+the same replicas; the ratios' O(1/R) bias (`_stencil`, combined as kappa); and the h^2 term the extrapolation removed
+(`FirstStep.step_error`) with its paired standard error, widened by its remainder (`_step_bound`, under
+`KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at ratio rho^2 per order, rho the
+stencil's largest, no singularity nearer than the recorded ones). A bound reaching kappa refuses.
 """
 from __future__ import annotations
 
@@ -44,11 +44,11 @@ from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_in
 from .atoms import law_atoms
 from .reference import _where, has_limit_rule
 from .series import Saturated
-from .tape import Node
+from .tape import Layout, Node
 from .updates import take_unreached
 
 REPLICAS = 8        # replicas per virtual width
-VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V
+VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V, its particle bias off V / 2, V and 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
@@ -78,7 +78,7 @@ _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-const
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V: ``a``, ``b`` the replica means Richardson-extrapolated
     in the step, ``a_se`` E[a]'s standard error, ``kappa`` (4 kappa_(h/2) - kappa_h) / 3 with standard error ``se``;
-    ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa_(h/2) - kappa_h) / 3, the h^2
+    ``bias`` the 2V value's particle bias (`_particle_bias`); ``step_error`` (kappa_(h/2) - kappa_h) / 3, the h^2
     term the extrapolation removed; ``ratio_bias`` the ratios' O(1/R) delta-method bias; ``error`` the bound (module
     docstring); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`)."""
     kappa: float
@@ -346,10 +346,40 @@ def _step_bound(term: float, reach: float) -> float:
     return 3 * term / (3 - 4 * q)
 
 
+def _particle_ratio(graph, base: dict, virtual: int) -> float:
+    """x = K / N (`KAPPA_PARTICLE_BIAS`): a loss input's classes over the particles at ``virtual`` of the growing dims
+    its readout sums (the first op upstream of it whose inputs carry a growing dim its output lacks), over which the
+    readout Gram m R R^T is a particle average; the largest over loss inputs, 0 without such a sum. `_group` refuses
+    at x >= 1 on V / 2: there the readout's Wishart term alone (the K-linear part of kappa's K-affine 1/N coefficients,
+    P86; exactly 1 + K / N on E b, P77b (40)) moves E b by x >= 1, so the series in 1/N is no expansion."""
+    ratios = [0.0]
+    for logits in graph.loss_inputs:
+        t = logits
+        while t.producer is not None and not (
+                summed := {d for x in t.producer.inputs for d in x.dims if Layout.grows(d)} - set(t.dims)):
+            t = t.producer.inputs[0]
+        if t.producer is not None:
+            ratios.append(base[logits.dims[-1].name] / math.prod(round(base[d.name] * virtual) for d in summed))
+    return max(ratios)
+
+
+def _particle_bias(kappas: list):
+    """The 2V value's particle bias from kappa at V/2, V, 2V (`KAPPA_PARTICLE_BIAS`): with kappa_N = kappa (1 + c1 / N
+    + c2 / N^2 + c3 / N^3 + ...), (8 kappa_2V - 6 kappa_V + kappa_(V/2)) / 3 cancels c1 and c2, so kappa_2V minus it,
+    (6 kappa_V - kappa_(V/2) - 5 kappa_2V) / 3, is the bias up to -kappa c3 / V^3 + O(V^-4)."""
+    half, single, double = kappas
+    return (6 * single - half - 5 * double) / 3
+
+
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
+    x = _particle_ratio(model.graph, model.shape.base, virtual // 2)
+    if x >= 1:
+        raise _Refused(f"too few particles for the readout Gram: K / N = {x:.3g} >= 1 at virtual {virtual // 2} (the "
+                       "readout's Wishart term alone moves E b by K / N there: no expansion in 1 / N, "
+                       "KAPPA_PARTICLE_BIAS)")
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     estimates, step, atoms = [], None, {}
-    for v in (virtual, 2 * virtual):    # the same replicas at both: the particle bias's se is paired
+    for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
         runs = []
         for r in range(seed, seed + replicas):
             gen = torch.Generator().manual_seed(r)
@@ -357,20 +387,21 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
             runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step, atoms))
             step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
-    (_, k_v, psi_v, *_), (runs, kappa, psi, a, b, ratio_bias, step_error, step_se) = estimates
+    runs, kappa, psi, a, b, ratio_bias, step_error, step_se = estimates[-1]
+    bias = _particle_bias([k for _, k, *_ in estimates])
     z = float(stats.t.ppf(1 - TAIL, replicas - 1))
     reach = max(r.reach for run, *_ in estimates for r in run)
-    se, bias_se = _se(psi), _se(psi_v - psi)
-    error = (z * se + abs(k_v - kappa) + z * bias_se + abs(ratio_bias)
+    se, bias_se = _se(psi), _se(_particle_bias([p for _, _, p, *_ in estimates]))
+    error = (z * se + abs(bias) + z * bias_se + abs(ratio_bias)
              + _step_bound(abs(step_error) + z * step_se, reach))
     if error >= kappa:
         raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
-                       f"{k_v - kappa:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, ratio bias "
+                       f"{bias:.3g} +- {bias_se:.2g} from virtual {virtual // 2} to {2 * virtual}, ratio bias "
                        f"{ratio_bias:.2g}, step error {step_error:.3g} +- {step_se:.2g})")
     stated = tuple(dict.fromkeys((*(s for run in runs for s in run.stated), KAPPA_STEP_EXPANSION,
                                   KAPPA_PARTICLE_BIAS)))
     return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(),
-                     k_v - kappa, step_error, ratio_bias, error, stated, reach)
+                     bias, step_error, ratio_bias, error, stated, reach)
 
 
 def unrun(model) -> str:
@@ -390,10 +421,12 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     rendered for ``optimizer``, or why it is undetermined. Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
     times the rule's (in the limit: vanishing, held or dominating by its width exponent against the gradient's).
     ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init
-    logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same at V and 2V),
+    logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same at V / 2, V and 2V),
     shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
+    if virtual < 2 or virtual % 2:
+        raise ValueError("the particle bias reads V / 2: an even virtual width")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]

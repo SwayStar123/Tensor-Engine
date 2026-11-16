@@ -702,8 +702,8 @@ class Linear(Primitive):
 
     def kernel_backward(self, op, model, xs, g, layer):
         """W's gradient factors f g (its output side) and x (its input side), refused for a detached use; x's gradient
-        f W^T g, a new Gaussian image where its side grows (none into a graph input; refused into another fixed tensor:
-        its Z-dot is not derived)."""
+        f W^T g, a new Gaussian image where its side grows (none into a graph input; refused into another fixed tensor, W's
+        factors kept: its Z-dot is not derived)."""
         name = f"{op.output.name}@{layer}"
         p, init, f = op.param, _kernel_init(op, model, name), model.factor(op)
         back = g.scale(f.coef, f.exp)
@@ -721,8 +721,8 @@ class Linear(Primitive):
                                 axes)]
         if op.inputs[0].producer is None:
             return [None]
-        raise KernelRefused(f"{name}: a gradient into a fixed tensor through a Gaussian matrix: its Z-dot (the "
-                            "tensor's dependence on the matrix) is not derived")
+        return [KernelRefused(f"{name}: a gradient into a fixed tensor through a Gaussian matrix: its Z-dot (the "
+                              "tensor's dependence on the matrix) is not derived")]
 
 
 def _kernel_init(op, model, name: str) -> tuple | None:

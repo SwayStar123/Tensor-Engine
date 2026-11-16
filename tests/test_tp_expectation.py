@@ -132,15 +132,14 @@ def test_damped_negative_control():
 @pytest.mark.parametrize("k", [2, 3, 5])
 def test_isotropic_closed_forms(k):
     eye = np.eye(k)
-    _check(*sign_gain(eye, eye, eye), math.sqrt(2) * math.gamma((k + 1) / 2) / math.gamma(k / 2))
-    _check(*inverse_sqrt_mean(eye, eye), math.gamma((k - 1) / 2) / (math.sqrt(2) * math.gamma(k / 2)))
+    _check(*sign_gain(eye, eye, eye, 0.0, 0.0), math.sqrt(2) * math.gamma((k + 1) / 2) / math.gamma(k / 2))
+    _check(*inverse_sqrt_mean(eye, eye, 0.0, 0.0), math.gamma((k - 1) / 2) / (math.sqrt(2) * math.gamma(k / 2)))
 
 
 def test_sign_gain_singular_b():
     # B = diag(1, 1, 0): E[rho] + E[z_3^2] E[1 / rho] for rho the 2D radius, both sqrt(pi / 2)
-    _check(*sign_gain(np.eye(3), np.diag([1.0, 1.0, 0.0]), np.eye(3)), math.sqrt(2 * math.pi))
-    # rank 1 with A on its range: E|z_1|
-    _check(*sign_gain(np.diag([1.0, 0.0]), np.diag([1.0, 0.0]), np.eye(2)), math.sqrt(2 / math.pi))
+    # the null eigenvalue may be up to its rounding band (~1e-14): its integral moves by ~ the band's square root
+    _check(*sign_gain(np.eye(3), np.diag([1.0, 1.0, 0.0]), np.eye(3), 0.0, 0.0), math.sqrt(2 * math.pi), largest=1e-6)
 
 
 def test_non_isotropic_against_polar_quadrature():
@@ -158,18 +157,63 @@ def test_non_isotropic_against_polar_quadrature():
         return mp.sqrt(mp.cos(t) ** 2 + 4 * mp.sin(t) ** 2)
     gain = angular(lambda t: (a_z[0, 0] * mp.cos(t) ** 2 + 2 * a_z[0, 1] * mp.cos(t) * mp.sin(t)
                               + a_z[1, 1] * mp.sin(t) ** 2) / d(t))
-    _check(*sign_gain(np.stack([a, np.eye(2)]), np.stack([b, np.eye(2)]), np.stack([pi_, np.eye(2)])),
+    _check(*sign_gain(np.stack([a, np.eye(2)]), np.stack([b, np.eye(2)]), np.stack([pi_, np.eye(2)]), 0.0, 0.0),
            [gain, math.sqrt(math.pi / 2)])
-    _check(*inverse_sqrt_mean(b, pi_), angular(lambda t: 1 / d(t)))
-    value, error = sign_gain(a, b, pi_, tol=0.5)
+    _check(*inverse_sqrt_mean(b, pi_, 0.0, 0.0), angular(lambda t: 1 / d(t)))
+    value, error = sign_gain(a, b, pi_, 0.0, 0.0, tol=0.5)
     assert 1e-8 < abs(value - float(gain)) <= error
 
 
 def test_refuses_rank_one():
     with pytest.raises(KernelRefused, match="rank < 2"):
-        sign_gain(np.eye(2), np.diag([1.0, 0.0]), np.eye(2))
+        sign_gain(np.eye(2), np.diag([1.0, 0.0]), np.eye(2), 0.0, 0.0)
+    # A on B's range: finite in exact arithmetic, but no band > 0 resolves A's null-space weight as exactly 0
     with pytest.raises(KernelRefused, match="rank < 2"):
-        inverse_sqrt_mean(np.diag([1.0, 0.0]), np.eye(2))
+        sign_gain(np.diag([1.0, 0.0]), np.diag([1.0, 0.0]), np.eye(2), 0.0, 0.0)
+    with pytest.raises(KernelRefused, match="rank < 2"):
+        inverse_sqrt_mean(np.diag([1.0, 0.0]), np.eye(2), 0.0, 0.0)
     # Pi's null space is not B's: g lives on span(e_1), so g^T B g has rank 1
     with pytest.raises(KernelRefused, match="rank < 2"):
-        inverse_sqrt_mean(np.eye(2), np.diag([1.0, 0.0]))
+        inverse_sqrt_mean(np.eye(2), np.diag([1.0, 0.0]), 0.0, 0.0)
+
+
+@pytest.mark.parametrize("small", [0.0, 1e-15])
+def test_refuses_an_eigenvalue_within_its_rounding_band(small):
+    """A second eigenvalue at rounding level relative to B's largest may be 0 (rank 1, infinite): refused, not a
+    confident finite value."""
+    b, a = np.diag([1.0, small, 0.0]), np.diag([0.0, 1.0, 0.0])
+    with pytest.raises(KernelRefused, match="within its error band"):
+        sign_gain(a, b, np.eye(3), 0.0, 0.0)
+    with pytest.raises(KernelRefused, match="within its error band"):
+        inverse_sqrt_mean(b, np.eye(3), 0.0, 0.0)
+
+
+def test_inputs_error_decides_the_rank():
+    """B = diag(1, 1e-6, 0) is rank 2 when exact, undecided when its entries are known to 1e-5."""
+    b = np.diag([1.0, 1e-6, 0.0])
+    assert np.isfinite(inverse_sqrt_mean(b, np.eye(3), 0.0, 0.0)[0])
+    with pytest.raises(KernelRefused, match="within its error band"):
+        inverse_sqrt_mean(b, np.eye(3), 1e-5, 0.0)
+    with pytest.raises(KernelRefused, match="within its error band"):
+        inverse_sqrt_mean(b, np.eye(3), 0.0, 1e-5)
+
+
+def test_a_resolved_rank_two_bound_covers_every_b_within_its_error():
+    """B = diag(1, 1/2, 0) on Pi = I_3 with entries known to 1e-6: finite, and its bound covers the value at
+    B' = diag(1 - 1e-6, 1/2 + 1e-6, 0) by 25-digit polar quadrature (z_3 independent: E[z_3^2] = 1, E rho = E 1/rho =
+    sqrt(pi / 2)); with B taken as exact the bound misses it (the band is what covers it). The null eigenvalue may be up
+    to the band (~5e-6), which moves its integral by ~ the band's square root: the bound's size."""
+    a = np.diag([0.5, 1.0, 2.0])
+    b, moved = np.diag([1.0, 0.5, 0.0]), [1.0 - 1e-6, 0.5 + 1e-6]
+
+    def angular(f):
+        return mp.sqrt(mp.pi / 2) * mp.quad(f, [0, mp.pi / 2, mp.pi, 3 * mp.pi / 2, 2 * mp.pi]) / (2 * mp.pi)
+
+    def q(t):
+        return mp.sqrt(moved[0] * mp.cos(t) ** 2 + moved[1] * mp.sin(t) ** 2)
+    inverse = angular(lambda t: 1 / q(t))
+    gain = angular(lambda t: (a[0, 0] * mp.cos(t) ** 2 + a[1, 1] * mp.sin(t) ** 2) / q(t)) + a[2, 2] * inverse
+    for f, args, exact in ((sign_gain, (a, b), gain), (inverse_sqrt_mean, (b,), inverse)):
+        _check(*f(*args, np.eye(3), np.full((3, 3), 1e-6), 0.0), exact, largest=3e-2)
+        value, error = f(*args, np.eye(3), 0.0, 0.0)
+        assert abs(value - float(exact)) > error
