@@ -2993,21 +2993,46 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         for step in (*run.grad, *run.unaligned_grad))]
 
 
+def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
+    """``d`` evaluated at its other gradient scale (unsettled kept), or why not."""
+    try:
+        return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=_other_scale(d)),
+                                 d.evaluated_factors, unsettled=True)
+    except DerivationError as error:
+        return error
+
+
+def _state_eps_damped(d: Derivation, names: list[str]) -> None:
+    for name in names:
+        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
+
+
+def _size_all_eps(d: Derivation, optimizer) -> None:
+    names = eps_params(d, optimizer)
+    _state_eps_damped(d, size_eps(d, optimizer, names, _at_other_scale(d) if names else None))
+
+
+def eps_sized_for(d: Derivation, optimizer) -> Derivation:
+    """``d`` with its eps sized for ``optimizer`` (`size_eps`): ``d`` where they are, else a copy sized from its
+    gradients (no size or damped onset of another optimizer kept)."""
+    if d.eps_sized is optimizer:
+        return d
+    out = copy.copy(d)
+    out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
+    out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
+                        for name, items in d.param_stated.items()}
+    _size_all_eps(out, optimizer)
+    return out
+
+
 def eps_mismatch(d: Derivation, optimizer) -> str | None:
-    """Why ``d``'s eps sizes (`size_eps`, for `Derivation.eps_sized`) are not ``optimizer``'s, if they differ."""
+    """Why ``d``'s eps, sized for another optimizer (`Derivation.eps_sized`), are not ``optimizer``'s: they differ from
+    its sizing of the same gradients (`eps_sized_for`). None where none is sized: `parameterize` sizes them."""
     if d.eps_sized is None or d.eps_sized is optimizer:
         return None
-    names = eps_params(d, optimizer)
-    try:
-        other = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=_other_scale(d)),
-                                  d.evaluated_factors, unsettled=True)
-    except DerivationError as error:
-        other = error
-    sizes = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else {}
-    held = {name for name, items in d.param_stated.items() if EPS_DAMPED_ONSET in items}
-    found = set(names) if sizes is None else {name for name, size in sizes.items() if size is None}
-    differ = sorted(name for name, size in (sizes or {}).items()
-                    if size is not None and size != (d.params[name].eps_gradient or d.params[name].grad))
+    fresh, names = eps_sized_for(d, optimizer), eps_params(d, optimizer)
+    differ = [name for name in sorted(names) if d.params[name].eps_gradient != fresh.params[name].eps_gradient]
+    held, found = ({name for name in names if EPS_DAMPED_ONSET in x.param_stated.get(name, ())} for x in (d, fresh))
     if found == held and not differ:
         return None
     return (f"its eps are sized for {d.eps_sized.name}, not {optimizer.name}"
@@ -3118,8 +3143,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    for name in size_eps(d, optimizer, damped, other):
-        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
+    _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
@@ -3509,13 +3533,16 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
-    them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
-    `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
-    diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
+    them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`) and the eps sizes
+    (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
+    them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
+    / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
     d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
     # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
     d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values() for s in reading or ())))
     _decide_grown_operators(d, set())
+    if optimizer is not None:
+        _size_all_eps(d, optimizer)
     return d
 
 

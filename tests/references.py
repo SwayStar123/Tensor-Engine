@@ -239,9 +239,16 @@ def _complete_d_p_vector_eps(alpha):
 
 COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF = _complete_d_p_vector_eps(Fraction(1, 2))
 COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE = _complete_d_p_vector_eps(Fraction(1))
+_QK_NORM_EPS = (
+    "Complete(d)P gives the QK-norm gains a width-independent eps, their trained gradient (it sums over heads "
+    "coherently). The engine sizes eps at the smallest gradient of the run (`solve.size_eps`): at init the sum over "
+    "heads is a CLT sum, n^-1/2 below, so its eps is n^-1/2 lower and damps no first step, where the table's eps-damps "
+    "them. A differing desideratum, as MSSP's router eps.")
+KNOWN_DISAGREEMENTS.update({("COMPLETE_D_P_TRANSFORMER", "q_norm0", "adam_eps"): _QK_NORM_EPS})
 for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE"):
     KNOWN_DISAGREEMENTS[(_reference, "ln_f", "eps")] = KNOWN_DISAGREEMENTS[
         ("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")]
+    KNOWN_DISAGREEMENTS.update({(_reference, name, "eps"): _QK_NORM_EPS for name in ("q_norm", "k_norm")})
 
 # The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
 # multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
@@ -256,6 +263,10 @@ DISAGREEMENT_ENGINE_VALUES = {
     **{(reference, "b_k", "lr"): None for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
     **{(reference, "ln_f", "eps"): n(-1)
        for reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")},
+    **{(reference, name, "eps"): Mono.of(depth=-alpha, width="-1/2")
+       for reference, alpha in (("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", Fraction(1, 2)),
+                                ("COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", Fraction(1)))
+       for name in ("q_norm", "k_norm")},
 }
 
 # CompleteP states the unembedding in an output-multiplier gauge, the engine's is multiplier-free: a cell agrees once

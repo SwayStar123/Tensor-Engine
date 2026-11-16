@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, SHAMPOO2, TrainingScale, derive_for, onset, parameterize, parts, solve
+from tensor_engine import ADAM, SHAMPOO2, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
 from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, ONSET_EPS_SCHEDULE, Assumptions,
                                        GradientScale)
 from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, Chain
@@ -164,3 +164,33 @@ def test_an_onset_eps_under_the_batch_law_is_stated():
     lowered = {n for n, r in d.params.items() if r.eps_gradient is not None and not r.grad.le(r.eps_gradient)}
     assert lowered and {n for n, rule in rules.items() if ONSET_EPS_SCHEDULE in rule.assumes} == lowered
     assert not any(ONSET_EPS_SCHEDULE in rule.assumes for rule in parameterize(d, ADAM).values())
+
+
+def test_eps_sized_for_one_optimizer_are_refused_for_another():
+    """`solve.eps_mismatch`: a transformer's eps sized for Adam are not Shampoo2's (its falling steps keep W_q / W_k's
+    at the training gradient), so Shampoo2 refuses that derivation and takes the one derived for it; an optimizer whose
+    sizing of the same gradients is Adam's (SOAP) takes it."""
+    adam = derive_for(transformer(), ADAM)
+    with pytest.raises(ValueError, match="its eps are sized for adam, not shampoo2: W_k0, W_k1, W_q0, W_q1 sized"):
+        parameterize(adam, SHAMPOO2)
+    shampoo = derive_for(transformer(), SHAMPOO2)
+    assert solve.eps_mismatch(shampoo, SHAMPOO2) is None and parameterize(shampoo, SHAMPOO2)
+    names = solve.eps_params(adam, SOAP)
+    resized = solve.eps_sized_for(adam, SOAP)
+    assert names and all(resized.params[n].eps_gradient == adam.params[n].eps_gradient for n in names)
+    assert stated(resized) == stated(adam) and solve.eps_mismatch(adam, SOAP) is None and parameterize(adam, SOAP)
+
+
+def test_a_derivation_without_an_optimizer_has_its_eps_sized_by_parameterize():
+    """`derive` without an optimizer sizes no eps (each sits at its gradient): `parameterize` sizes them for its
+    optimizer on a copy, as `derive(optimizer=...)` and `derive_for` size them (Adam's W_q / W_k at their smaller init
+    reading). It derives what the optimizer's sizing needs and nothing of another optimizer, so sizing is not refused."""
+    plain, sized = derive(transformer()), derive_for(transformer(), ADAM)
+    lowered = sorted(n for n, r in sized.params.items() if r.eps_gradient not in (None, r.grad))
+    assert lowered
+    rules, expected = parameterize(plain, ADAM), parameterize(sized, ADAM)
+    assert {n: rules[n].eps for n in lowered} == {n: expected[n].eps for n in lowered}
+    assert plain.eps_sized is None and all(r.eps_gradient is None for r in plain.params.values())
+    stepped = derive(transformer(), optimizer=ADAM)
+    eps_gradients = [{n: r.eps_gradient for n, r in d.params.items()} for d in (stepped, sized)]
+    assert eps_gradients[0] == eps_gradients[1] and stated(stepped) == stated(sized)

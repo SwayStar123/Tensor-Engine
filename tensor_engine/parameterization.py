@@ -24,7 +24,8 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .solve import PRODUCT_KEPT_KINDS, Derivation, ParamResult, eps_mismatch, steps_grow_with_gradient
+from .solve import (PRODUCT_KEPT_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
+                    steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 
@@ -187,11 +188,14 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
-    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
-    fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
+    A derivation whose sliced parameters' row-block steps or whose eps sizes are not ``optimizer``'s
+    (`parts.row_steps_mismatch`, `solve.eps_mismatch`), or whose fixed points did not settle (`Derivation.unsettled`:
+    its scales rest on no fixed point), is refused; one derived without an optimizer has its eps sized for this one
+    (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them).
     """
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
+    d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
