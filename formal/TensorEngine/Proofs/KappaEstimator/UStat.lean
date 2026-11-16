@@ -1,10 +1,7 @@
 /- ustat_unbiased (P115 (25)-(26)): the distinct-particle U-statistic's streaming form and unbiasedness. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Probability.IdentDistrib
 import Mathlib.Probability.Independence.Integration
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 open MeasureTheory ProbabilityTheory
 

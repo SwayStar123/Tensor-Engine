@@ -1,7 +1,6 @@
 /- limit_readout_class_identities and iid_label_integration (P115 (1)-(2), step 2): the limit readout's class compression and its label integration. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Probability.IdentDistrib
 import TensorEngine.Proofs.KappaKernel.Batch
 
 open MeasureTheory ProbabilityTheory

@@ -1,10 +1,7 @@
 /- Hoeffding variance of the distinct-particle estimator (P115 (27)). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Probability.IdentDistrib
 import Mathlib.Probability.Independence.Integration
-import Mathlib.LinearAlgebra.Matrix.Trace
-import Mathlib.MeasureTheory.Function.L2Space
 
 open MeasureTheory ProbabilityTheory
 
