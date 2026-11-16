@@ -8,6 +8,7 @@ from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN
                                        SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, GradientScale,
                                        declared_positions)
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -36,7 +37,7 @@ def test_the_test_models_use_only_registered_kinds():
                                                                              pos_embed=True)]
     used = {op.kind for g in graphs for op in g.ops}
     assert used <= primitives.KINDS
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(AssertionError):
         primitives.of(type("Op", (), {"kind": "unknown"})())
 
 
@@ -1086,7 +1087,7 @@ def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(stre
                                    op.param, {**op.attrs, "copy_axis": n}), Assumptions())
     assert (STREAM_GRADIENT_INDEPENDENCE in read.get(3, set())) == bool(streams)
     if streams:
-        with pytest.raises(ValueError, match="growing stream axis"):
+        with pytest.raises(DerivationError, match="growing stream axis"):
             _hyper_graph(streams=True)
     else:
         assert _carriers(_hyper_graph(), STREAM_GRADIENT_INDEPENDENCE) == set()
@@ -1317,7 +1318,7 @@ def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refu
     assert g.act(x, "leaky_relu", "r", negative_slope=0.0).producer.attrs["fn"] == "relu"
     assert g.act(x, "leaky_relu", "i", negative_slope=1.0).producer.attrs["fn"] == "identity"
     assert g.act(x, "leaky_relu", "l", negative_slope=0.3).producer.attrs["negative_slope"] == 0.3
-    with pytest.raises(ValueError, match="negative_slope in"):
+    with pytest.raises(DerivationError, match="negative_slope in"):
         g.act(x, "leaky_relu", "bad", negative_slope=2.0)
     with pytest.raises(ValueError, match="not its parameter"):
         g.act(x, "relu", "bad2", negative_slope=0.3)

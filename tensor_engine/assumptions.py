@@ -427,6 +427,8 @@ def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
 
 
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+# what a coefficient qualified by a premise (`solve.QUALIFYING_KINDS`) is
+MAXIMALITY_UNCHECKED = "per-axis product kept or built share bounded: maximality is not checked"
 
 
 # the statements `solve._held_stated` makes of the unexact kinds, their caveats (`joint_rule` prefixes the reasons)
@@ -443,6 +445,11 @@ CROSSED_FAN_INITS = Stated(
 PER_AXIS_PRODUCT_KEPT = Stated(
     "per-axis product kept",
     ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+BUILT_SHARE_BOUNDED = Stated(
+    "built shares bounded",
+    ". Each built share is read at an upper bound (`provenance.derive_propagation`; a pin or shares that do not settle:"
+    " `solve._derived_propagation`): every size is monotone in a share, so the rules resting on it are stable; their "
+    "maximality is not checked")
 
 
 class Checked(StrEnum):
@@ -453,6 +460,7 @@ class Checked(StrEnum):
     SAMPLED = SAMPLED_COUPLED_RULES.name
     HELD = "crossed fan's init held"
     KEPT = PER_AXIS_PRODUCT_KEPT.name
+    BOUNDED = BUILT_SHARE_BOUNDED.name
 
 
 @dataclass(frozen=True)
@@ -470,13 +478,31 @@ class Verdict:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
 
 
-_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT,
+                Checked.BOUNDED: BUILT_SHARE_BOUNDED}
 
 
 def joint_rule(kind: Checked, reasons: str) -> Stated:
     """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
     caveat = _JOINT_RULES[kind]
     return replace(caveat, statement=reasons + caveat.statement)
+
+
+NESTED_SHARE = "a built part passing its use again has at most that use's share"
+
+
+NESTED_BUILT_SHARE = "nested built share"
+
+
+def nested_share(names, given: bool) -> Stated:
+    """The premise of the built shares below 1 (`solve._derived_propagation`) read by the uses of ``names``; ``given``:
+    shares the assumptions give, not derived."""
+    what = ("given (`Assumptions.propagation`, not checked against the shares they imply)" if given
+            else "fixed points, or bounds, of the shares they imply")
+    return Stated(NESTED_BUILT_SHARE,
+                  f"The built shares of the changes read by {', '.join(names)} are below 1: {what}. Those bound the "
+                  f"sizes reached from no change only where {NESTED_SHARE} (the built sweep reads it at that share, "
+                  "which is not monotone in the change: not derived).")
 
 
 READOUT_COHERENCE = "readout coherence"

@@ -9,6 +9,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS
 from tensor_engine.exponents import Mono
@@ -113,9 +114,9 @@ def test_constants_reading_a_batch_statistic_refuse():
     rules = parameterize(d, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, d, rules, Shape(base, traced.ratios({"width": 32}), {}), {}).double()
-    with pytest.raises(NotImplementedError, match="reduces executed axes"):
+    with pytest.raises(DerivationError, match="reduces executed axes"):
         model.predicted_rms(1)
-    with pytest.raises(NotImplementedError, match="reduces executed axes"):
+    with pytest.raises(DerivationError, match="reduces executed axes"):
         step_constants(model, ADAM, batch=8, seq_len=1, betas=DEFAULT_BETAS)
 
 

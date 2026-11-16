@@ -436,6 +436,11 @@ ASSUMPTION_DISPOSITIONS = {
     "routed member selected every step": "conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope",
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
+    "built shares bounded": (
+        "conditional modelling assumption — a built share read at an upper bound (a stream's pre-fixed point, a "
+        "ratio past the scale cap, the change itself, the whole change built where its evaluation does not settle or "
+        "outgrows the scale cap, or unsettled shares read jointly at an iterate implying at most itself): stable "
+        "since every size is monotone in a share, its maximality not checked"),
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "checked at init on the sampled statistics of the base build (`validate.bounded_radial_share`) — what follows a norm may read only its output's magnitude",
@@ -594,6 +599,10 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
+    "nested built share": (
+        "conditional modelling assumption, not derived — a built share below 1 bounds the sizes reached from no "
+        "change only where a built part passing its use again has at most that share; the same-share reading is not "
+        "monotone in the change (gpt-6-pro P65 section 2.3), its monotone majorant min(h, d) is not implemented"),
     "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "

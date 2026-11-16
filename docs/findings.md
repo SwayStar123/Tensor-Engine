@@ -257,8 +257,9 @@ Envelope algebra and comparisons are exact over nonnegative scaling rays. A poly
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
 unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly
-where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused;
-such built shares are read per axis.
+where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused
+for a derivation's own streams and read at a checked pre-fixed point for a built share (an upper bound, `built shares
+bounded`; the per-axis product shipped before under-read it).
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -627,12 +628,17 @@ before they are relied on.
 - [A product's per-dim CLT needs a source no two terms differing along the dim share](findings_log.md#2026-11-15--a-products-per-dim-clt-needs-a-source-no-two-terms-differing-along-the-dim-share)
 - [Rope reads each entry and its pair, not its whole input](findings_log.md#2026-11-15--rope-reads-each-entry-and-its-pair-not-its-whole-input)
 - [A sum's init coherence is per summed dim: C√B sums derive, a copied weight's contract no longer under-states](findings_log.md#2026-11-15--a-sums-init-coherence-is-per-summed-dim-cb-sums-derive-a-copied-weights-contract-no-longer-under-states)
+- [Coarsened built sweeps need a work bound](findings_log.md#2026-11-16--coarsened-built-sweeps-need-a-work-bound)
+- [Held inits under-read joint built shares](findings_log.md#2026-11-15--held-inits-under-read-joint-built-shares)
 - [The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-a-base-constant-mix-and-unattained-alignment)
 - [A per-copy weight the loss reads through does not separate copies; a readout does](findings_log.md#2026-11-15--a-per-copy-weight-the-loss-reads-through-does-not-separate-copies-a-readout-does)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
+- [The share certificate rests on a nested-share premise; the descent can return the largest fixed point](findings_log.md#2026-11-13--the-share-certificate-rests-on-a-nested-share-premise-the-descent-can-return-the-largest-fixed-point)
+- [A built share is certified by T(s) <= s, not by the side the iteration starts from](findings_log.md#2026-11-12--a-built-share-is-certified-by-ts--s-not-by-the-side-the-iteration-starts-from)
+- [A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it](findings_log.md#2026-11-12--a-jumping-built-share-has-no-envelope-the-per-axis-product-under-read-it-a-pre-fixed-point-bounds-it)
 - [Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)
 - [A feature sum over a shared source reads coherent and states it; lineage follows the executed axes](findings_log.md#2026-11-12--a-feature-sum-over-a-shared-source-reads-coherent-and-states-it-lineage-follows-the-executed-axes)
 - [TP update cancellation and uncertainty states](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)

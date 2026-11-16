@@ -65,6 +65,7 @@ from .graph import POSITION_INDEX
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
+from .errors import DerivationError
 
 if TYPE_CHECKING:
     from .primitives.softmax import ScoreClasses, ScoreRows
@@ -847,8 +848,8 @@ def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
     Refused above `DRAWN_ENTRIES` entries."""
     cols = int(round(law.cols))
     if law.rows * cols > DRAWN_ENTRIES:
-        raise NotImplementedError(f"a drawn first step of a {law.rows} x {cols} gradient: {law.rows * cols} entries "
-                                  f"exceed the draw's cap of {DRAWN_ENTRIES}")
+        raise DerivationError(f"a drawn first step of a {law.rows} x {cols} gradient: {law.rows * cols} entries "
+                              f"exceed the draw's cap of {DRAWN_ENTRIES}")
     a, b = _gradient_draw(law, np.random.default_rng(0))
     g = np.zeros((law.rows, cols))
     if a is not None:
@@ -870,7 +871,8 @@ def _executed_first(transform, g: np.ndarray, betas) -> np.ndarray:
     bad = ~np.isfinite(u)
     dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
     if np.any(bad & ~dead):
-        raise ValueError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and columns")
+        raise DerivationError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and "
+                              "columns")
     return np.where(bad, 0.0, u)
 
 
@@ -922,12 +924,12 @@ def drawn_action(law: GradientLaw, transform, betas) -> float:
     no input: both refused."""
     g, x = gradient_matrix(law)
     if x is None:
-        raise NotImplementedError(f"action ratio of {transform.name}: the gradient's draw keeps no per-use inputs "
-                                  "(an i.i.d. draw of many uses)")
+        raise DerivationError(f"action ratio of {transform.name}: the gradient's draw keeps no per-use inputs "
+                              "(an i.i.d. draw of many uses)")
     u = _executed_first(transform, g, betas)
     total = float(np.sum(u ** 2)) * float(np.mean(x ** 2))
     if total <= 0:
-        raise ValueError(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
+        raise DerivationError(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
     return float(np.mean(np.sum((u @ x) ** 2, axis=0))) / total
 
 
@@ -1165,7 +1167,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
 
     graph = model.graph
     if graph.depth_tied:
-        raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
+        raise DerivationError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
     sc = StepContext(ctx, batch, seq_len,
@@ -1202,7 +1204,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         if row is not None:
             p = op.param.name
             moment = "derived" if row.missing is None else f"not derived ({row.missing})"
-            raise NotImplementedError(
+            raise DerivationError(
                 f"first-step constants of {op.output.name}: it reads {p}'s own rows (`own_rows`); its init moment is "
                 f"{moment}, and neither the first step's joint gradient law of {p}'s two uses (whose sum this use's "
                 f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
@@ -1214,8 +1216,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         factor = model.op_scale.get((op, layer), 1.0)
         if factor != 1.0:
             if op.output in ctx.notes:
-                raise NotImplementedError(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
-                                          "prediction metadata; its consumers reconstruct unscaled moments")
+                raise DerivationError(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
+                                      "prediction metadata; its consumers reconstruct unscaled moments")
             original = rule
             rule = replace(rule,
                            backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
@@ -1233,7 +1235,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
     if len(graph.loss_inputs) != 1:
-        raise NotImplementedError("first-step coefficients of a graph with several loss inputs")
+        raise DerivationError("first-step coefficients of a graph with several loss inputs")
     (t,) = graph.loss_inputs
     if pairwise_contractions(t):
         raise NotImplementedError(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
@@ -1286,15 +1288,15 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         if op.param is not None and rule.gradient is not None:
             key = (op.param.name, layer)
             if key in out:
-                raise NotImplementedError(f"{op.param.name}: a parameter used by several ops (tied weights)")
+                raise DerivationError(f"{op.param.name}: a parameter used by several ops (tied weights)")
             group = groups.get(model.key(op.param.name, layer))
             if group is None:                    # frozen
                 continue
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
             if group["step"] == "tangent":
-                raise NotImplementedError(f"{op.param.name}: a tangent step's first step is not its transform's "
-                                          "(`Transform.first_step`)")
+                raise DerivationError(f"{op.param.name}: a tangent step's first step is not its transform's "
+                                      "(`Transform.first_step`)")
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             rendered = group["betas"]                       # the user's, by the group's clock rules
@@ -1434,6 +1436,6 @@ def _input_positions(t, sc) -> int:
     """Concrete position extent of a graph input, or the loss/query extent when it has no traced position lineage."""
     extents = sc.ctx.input_extents(t.name)
     if len(extents) > 1:        # its uses are their product, with a correlation over several axes: not derived
-        raise NotImplementedError(f"first-step coefficients of {t.name}: an input with several position axes "
-                                  f"(extents {extents})")
+        raise DerivationError(f"first-step coefficients of {t.name}: an input with several position axes "
+                              f"(extents {extents})")
     return extents[0] if extents else sc.seq_len

@@ -8,6 +8,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
@@ -315,7 +316,7 @@ def test_each_names_its_slot_and_a_backward_cases_on_it():
     op = _named_op(("a", "b"), W, L)
     rs = RuleSet("t", NOTHING, NOTHING, Each(Case(Str("slot"), ((("a",), Input(1)), (("b",), Input(0))))))
     assert run_backward(rs, op, [W, L], L, None, None, Assumptions()) == [L, W]
-    with pytest.raises(NotImplementedError, match="no rule for 'c'"):
+    with pytest.raises(DerivationError, match="no rule for 'c'"):
         run_backward(rs, _named_op(("c",), W), [W], L, None, None, Assumptions())
 
 
@@ -324,7 +325,7 @@ def test_a_regime_reads_an_input_by_slot():
     from tensor_engine.rulelang.semantics import regime_reads
     rs = RuleSet("t", Do(Regime("b", "gate"), Fail("a value the declared reads do not compute")), NOTHING, ())
     op, ctx = _named_op(("a", "b"), W, L), _Ctx()
-    with pytest.raises(ValueError, match="a value the declared"):
+    with pytest.raises(DerivationError, match="a value the declared"):
         run_forward(rs, op, [W, L], None, ctx)
     assert ctx.calls == [("regime", 1, "gate", True, ONE), ("require", L, "gate of test y must be O(1)")]
     assert [(r.input_index, r.what) for r in regime_reads(rs, op)] == [(1, "gate")]
@@ -348,7 +349,7 @@ def test_each_as_a_backward_is_one_gradient_per_input_and_reads_nothing_outside_
 def test_the_dominant_input_size_is_one_of_the_inputs_sizes():
     dominant = RuleSet("t", Var("dominant_input_size"), NOTHING, ())
     assert run_forward(dominant, _op_with_inputs(W, W / 2, Mono()), [], None, _Ctx()) == [W]
-    with pytest.raises(ValueError, match="no part dominates the size"):
+    with pytest.raises(DerivationError, match="no part dominates the size"):
         run_forward(dominant, _op_with_inputs(W, L), [], None, _Ctx())
 
 
@@ -524,7 +525,7 @@ def test_let_maxof_and_case():
         op.attrs = {"fn": fn}
         return run_forward(rs, op, [W], None, _Ctx())
     assert with_fn("b") == [W] and with_fn("c") == [Mono()]
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(DerivationError):
         with_fn("d")
 
 
@@ -532,7 +533,7 @@ def test_a_failing_rule_raises_its_message():
     rs = RuleSet("t", If(Le(Input(0), Input(1)), Input(0), Fail("{kind} {name}: the first read outgrows the second")),
                  NOTHING, ())
     assert run_forward(rs, _Op(), [L, W + L], None, _Ctx()) == [L]
-    with pytest.raises(ValueError, match="the first read outgrows the second"):
+    with pytest.raises(DerivationError, match="the first read outgrows the second"):
         run_forward(rs, _Op(), [W + L, W], None, _Ctx())
 
 
@@ -541,7 +542,7 @@ def test_a_failing_rule_names_its_inputs_and_expressions():
                  NOTHING, ())
     op = _Op()
     op.inputs = (types.SimpleNamespace(name="x"), types.SimpleNamespace(name="w"))
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(DerivationError) as caught:
         run_forward(rs, op, [W, L], None, _Ctx())
     assert str(caught.value) == f"test y: w reads {W} against {W + L}"
 
@@ -637,7 +638,7 @@ def test_a_fail_message_reads_an_input_name_only_if_it_names_it():
     op = _Op()
     op.inputs = (types.SimpleNamespace(), types.SimpleNamespace(name="w"))       # input 0 has no name
     for message, shown in (("{kind} {name}: nothing named", "test y: nothing named"), ("{inputs[1]}", "w")):
-        with pytest.raises(ValueError) as caught:
+        with pytest.raises(DerivationError) as caught:
             run_forward(RuleSet("t", Fail(message), NOTHING, ()), op, [W, L], None, _Ctx())
         assert str(caught.value) == shown
     with pytest.raises(AttributeError, match="name"):

@@ -80,7 +80,7 @@ def of(op) -> Primitive:
     try:
         return PRIMITIVES[op.kind]
     except KeyError:
-        raise NotImplementedError(f"no primitive for op kind {op.kind!r}") from None
+        raise AssertionError(f"no primitive for op kind {op.kind!r}") from None
 
 
 def differs_at_init(op) -> bool:

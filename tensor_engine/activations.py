@@ -67,6 +67,7 @@ from functools import lru_cache
 from typing import Any, Callable
 
 import numpy as np
+from .errors import DerivationError
 
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
@@ -378,8 +379,9 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     if value in ends:
         return ends[value], {}
     if not parameter.low < value < parameter.high:
-        raise ValueError(f"{fn} with {parameter.option}={value}: its claims hold for {parameter.option} in "
-                         f"[{parameter.low}, {parameter.high}] only (outside it is not monotone, or not 1-Lipschitz)")
+        raise DerivationError(f"{fn} with {parameter.option}={value}: its claims hold for {parameter.option} in "
+                              f"[{parameter.low}, {parameter.high}] only (outside it is not monotone, or not "
+                              "1-Lipschitz)")
     return fn, {parameter.option: value}
 
 
@@ -542,7 +544,7 @@ def at_zero(fn: str) -> tuple[bool, bool]:
     function (`torch_functions`): the same functions `GraphModel` runs (e.g. torch's relu'(0) = 0). An activation
     missing from the registry is an error, never a guess."""
     if fn not in ACTIVATIONS:
-        raise NotImplementedError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
+        raise DerivationError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
     import torch                                    # only when a graph has activations at an exact zero
     x = torch.zeros((), dtype=torch.float64, requires_grad=True)
     y = resolve(ACTIVATIONS[fn].torch)(x)

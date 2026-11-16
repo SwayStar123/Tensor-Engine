@@ -25,6 +25,7 @@ from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, De
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along, passes,
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, weight_gradient, weight_std)
 from .route import support_stated
+from ..errors import DerivationError, UnsupportedMeasurementError
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -156,7 +157,7 @@ def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
     attrs = op.attrs.get("spatial")
     if attrs is None:
-        raise NotImplementedError(f"{op.kind} convolution {op.output.name}: spatial attributes were not recorded")
+        raise UnsupportedMeasurementError(f"{op.kind} convolution {op.output.name}: spatial attributes were not recorded")
     return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
 
 
@@ -608,8 +609,8 @@ class Linear(Primitive):
         from ..init_law import InitLaw
         from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
-                                      "grouped use")
+            raise DerivationError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
+                                  "grouped use")
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
@@ -682,7 +683,7 @@ def _row_gradient(op, d) -> Accumulation:
     from . import of                              # cycles: the package and route import this module
     from .route import selects_every_member
     if "support_over" in op.attrs and not selects_every_member(op):
-        raise NotImplementedError(
+        raise DerivationError(
             f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")

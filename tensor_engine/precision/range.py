@@ -18,6 +18,7 @@ from scipy.integrate import quad
 
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
@@ -444,8 +445,8 @@ def block_fractions(fmt: BlockScaled, rms: float) -> Fractions:
     k, e = fmt.block, fmt.element
     lo, hi = floor_log2(Fraction(rms / 64)), floor_log2(Fraction(rms * 16)) + 1
     if lo - e.emax < fmt.scale_min_exponent or hi - e.emax > fmt.scale_max_exponent:
-        raise ValueError(f"rms {rms:g}: the block amax needs shared exponents outside "
-                         f"[{fmt.scale_min_exponent}, {fmt.scale_max_exponent}]")
+        raise DerivationError(f"rms {rms:g}: the block amax needs shared exponents outside "
+                              f"[{fmt.scale_min_exponent}, {fmt.scale_max_exponent}]")
 
     def cdf(t: float) -> float:
         return within(t / rms)

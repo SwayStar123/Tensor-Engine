@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .update_norms import CLIP_AS_MULTIPLIER
 
@@ -79,7 +80,7 @@ def clip_plan(graph: Graph, score: Op, alpha: float = 0.5) -> Plan:
     for pair in components:
         component_entries, component_operands = _component_plan(graph, pair, dims, uses, alpha)
         if len(components) > 1 and not component_entries:
-            raise ValueError(f"{score.output.name}: no parameter scales score component {pair[0].name} x {pair[1].name}")
+            raise DerivationError(f"{score.output.name}: no parameter scales score component {pair[0].name} x {pair[1].name}")
         entries.extend(component_entries)
         operands.extend(component_operands)
     unique = {}
@@ -87,7 +88,7 @@ def clip_plan(graph: Graph, score: Op, alpha: float = 0.5) -> Plan:
         name, use, share, per = entry
         action = (use, share, per, tuple(operand.dims))
         if name in unique and unique[name][0] != action:
-            raise ValueError(f"{score.output.name}: score components overlap at parameter {name}")
+            raise DerivationError(f"{score.output.name}: score components overlap at parameter {name}")
         unique[name] = (action, entry, operand)
     entries = [item[1] for item in unique.values()]
     operands = [item[2] for item in unique.values()]
@@ -103,16 +104,16 @@ def _score_components(score: Op) -> tuple[tuple[Tensor, Tensor], ...]:
     if not any(split):
         return ((left, right),)
     if not all(split):
-        raise ValueError(f"{score.output.name}: contracted feature concatenations must occur on both score operands")
+        raise DerivationError(f"{score.output.name}: contracted feature concatenations must occur on both score operands")
     left_cat, right_cat = cats
     if left_cat.attrs["axis"] != right_cat.attrs["axis"]:
-        raise ValueError(f"{score.output.name}: concatenated score operands use different contracted axes")
+        raise DerivationError(f"{score.output.name}: concatenated score operands use different contracted axes")
     if len(left_cat.inputs) != len(right_cat.inputs):
-        raise ValueError(f"{score.output.name}: cannot pair concatenated score operands")
+        raise DerivationError(f"{score.output.name}: cannot pair concatenated score operands")
     pairs = tuple(zip(left_cat.inputs, right_cat.inputs))
     count = len(score.attrs["over"])
     if any(a.dims[-count:] != b.dims[-count:] for a, b in pairs):
-        raise ValueError(f"{score.output.name}: concatenated score component contracted shapes do not match")
+        raise DerivationError(f"{score.output.name}: concatenated score component contracted shapes do not match")
     return pairs
 
 

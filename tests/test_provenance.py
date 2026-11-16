@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from experiments.tp_engine_check import base_lr
+from tensor_engine.errors import DerivationError
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
@@ -733,14 +734,14 @@ def test_reshape_links_are_the_executed_index_map():
         op = g.slice(source(dims, ()), dims, f"unrecorded{len(g.tensors)}").producer
         op.inputs[0].layout = None
         op.attrs.update(attrs)
-        with pytest.raises(NotImplementedError, match="executed layout is not recorded"):
+        with pytest.raises(DerivationError, match="executed layout is not recorded"):
             _declared(op)
     trailing = g.reshape(source((a, d), ("batch", a, 2, d)), (a, b, a), "trailing").producer     # a non-feature last
-    with pytest.raises(NotImplementedError, match="not its trailing axes"):
+    with pytest.raises(DerivationError, match="not its trailing axes"):
         _declared(trailing)
     wrong = g.slice(source((a, b)), (a,), "wrong").producer          # executed, axis 2 (a) goes: b is left
     wrong.attrs["physical_index"] = (2, 0)
-    with pytest.raises(NotImplementedError, match="does not hold its dims"):
+    with pytest.raises(DerivationError, match="does not hold its dims"):
         _declared(wrong)
 
 

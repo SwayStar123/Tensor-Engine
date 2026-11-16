@@ -11,7 +11,7 @@ from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint, seeded
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.graph import Graph
 from tensor_engine.linting import _seeded
@@ -20,7 +20,7 @@ from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
 from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
-from tensor_engine.seeded import (EscapeScaling, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
+from tensor_engine.seeded import (EscapeScaling, NotAPair, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
 from tensor_engine.update_norms import Clipped, UnitRMS
@@ -256,7 +256,7 @@ def test_pair_path_is_read_from_the_graph():
         (_curved_pair("square"), "W_1", "W_2", r"sq \(mul\) after W_1 is reached through two of its inputs"),
     ]
     for graph, left, right, why in rejected:
-        with pytest.raises(ValueError, match=why):
+        with pytest.raises(NotAPair, match=why):
             pair_path(graph, left, right)
 
 
@@ -300,9 +300,9 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     assert blocks(d, SGD, "W_1", "W_2", rules) == (Mono(), Mono())
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
     assert blocks(d, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), Mono())
-    with pytest.raises(ValueError, match="curvature block y ~ 1 outgrows the cross block"):
+    with pytest.raises(DerivationError, match="curvature block y ~ 1 outgrows the cross block"):
         coupling(d, SGD, "W_1", "W_2", slow)
-    with pytest.raises(ValueError, match="curvature block"):
+    with pytest.raises(DerivationError, match="curvature block"):
         escape_scaling(d, SGD, "W_1", "W_2", slow, decayed=False)
     linear = derive_for(_copied_pair(), SGD)
     rules = parameterize(linear, SGD)
@@ -323,11 +323,11 @@ def test_coupling_exponents_follow_the_derivation():
     # the derivation's own rules: fixed beta1, and lr wd fixed in width (decay radius "update")
     assert (scaling.coupling, scaling.momentum, scaling.decay, scaling.growth) == (Mono(), Mono(), Mono(), Mono())
     assert escape_scaling(d, SGD, "W_1", "W_2", decayed=False).decay is None
-    with pytest.raises(ValueError, match="B\\^2 D\\^\\(-3/2\\) grows along batch"):     # lr ~ B^2: no stable step map
+    with pytest.raises(DerivationError, match="B\\^2 D\\^\\(-3/2\\) grows along batch"):     # lr ~ B^2: no stable step map
         escape_scaling(d, SGD, "W_1", "W_2", rules)
-    with pytest.raises(ValueError, match="undetermined: W_1's lr is undetermined"):     # A / sigma not stated
+    with pytest.raises(DerivationError, match="undetermined: W_1's lr is undetermined"):     # A / sigma not stated
         escape_scaling(d, SGD, "W_1", "W_2", parameterize(d, SGD, training=TrainingScale()))
-    with pytest.raises(ValueError, match="undetermined"):
+    with pytest.raises(DerivationError, match="undetermined"):
         coupling(derive_for(_linear_chain(), ADAM), ADAM, "W_1", "W_2")
     # an activation between the factors: its curvature block ties the cross block (both Theta(1) under muP)
     assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono())
@@ -367,22 +367,22 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
             g.freeze(freeze)
         return derive_for(g, SGD)
 
-    with pytest.raises(ValueError, match=r"W_1: lambda is undetermined: it has no update \(no gradient reaches it: "
+    with pytest.raises(DerivationError, match=r"W_1: lambda is undetermined: it has no update \(no gradient reaches it: "
                                          r"held at its init\)"):
         blocks(chain(stop=True), SGD, "W_1", "W_2")
-    with pytest.raises(ValueError, match=r"W_2: lambda is undetermined: it has no update \(frozen\)"):
+    with pytest.raises(DerivationError, match=r"W_2: lambda is undetermined: it has no update \(frozen\)"):
         blocks(chain(stop=False, freeze="W_2"), SGD, "W_1", "W_2")
 
     def failing(*args):
         raise DerivationError("invalid training state: probe")
 
     monkeypatch.setattr(seeded, "state", failing)
-    with pytest.raises(ValueError, match="lambda is undetermined: invalid training state: probe"):
+    with pytest.raises(DerivationError, match="lambda is undetermined: invalid training state: probe"):
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
     (finding,) = [f for f in lint(_copied_pair(), SGD) if f.kind == "seeded"]
     assert finding.scaling.startswith("escape time undetermined (lambda is undetermined: invalid training state: probe")
     monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}))        # the state holds no parameter gradient
-    with pytest.raises(ValueError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
+    with pytest.raises(DerivationError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
 
 
@@ -477,7 +477,7 @@ def test_reduction_seed_counts_the_reductions_between_the_factors():
 def test_a_detached_use_has_no_weight_gradient_reduction():
     g = _linear_chain()
     next(op for op in g.ops if op.param is not None and op.param.name == "W_2").attrs["parameter_detached"] = True
-    with pytest.raises(ValueError, match="W_2: its use is detached"):
+    with pytest.raises(DerivationError, match="W_2: its use is detached"):
         reductions(g, "W_2")
 
 
@@ -493,6 +493,34 @@ def test_reduction_seed_counts_positions_and_exposure():
     for name in ("router", "expert"):
         assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + exposures[name].scale
     assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
+
+
+def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_layers(monkeypatch):
+    def refuse(graph):
+        raise LimitRefusal("axis links join different dims")
+    d = derive_for(_copied_pair(), SGD)
+    monkeypatch.setattr("tensor_engine.seeded.index_spaces", refuse)
+    with pytest.raises(DerivationError, match="join different dims"):
+        symmetric_pairs(d)
+
+
+def _twice_used_pair() -> Graph:
+    """W_1 used by two gains before W_2: a pair whose seeded escape the theory cannot read."""
+    g = Graph()
+    d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
+    h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h", new=(0,))
+    h = g.gain(g.gain(h, "W_1", (copies, d)), "W_1b", (copies, d), param_name="W_1")
+    g.loss(g.linear(h, d_out, "W_2", zero_init=True))
+    return g
+
+
+def test_a_factor_used_twice_is_a_pair_with_an_undetermined_escape():
+    g = _twice_used_pair()
+    assert symmetric_pairs(derive_for(g, SGD)) == [("W_1", "W_2", "copies")]
+    (finding,) = [f for f in lint(g, SGD) if f.kind == "seeded"]
+    assert finding.params == ("W_1", "W_2")
+    assert finding.scaling == ("escape time undetermined (W_1: a seeded escape needs a parameter with one use, "
+                               "found 2)")
 
 
 def test_symmetric_pairs_need_copies_and_equal_right_slices():
@@ -594,9 +622,9 @@ def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_s
         early, late = (_pair_escape(lr, lr, cross, s0, threshold, beta, decay) for threshold in (1e-3, 1.0))
         steps = [decayed.steps(x0, s0, {"width": n}, threshold, 0.9, 0.2) for threshold in (1e-3, 1.0)]
         assert late - early == pytest.approx(steps[1] - steps[0], abs=1.5)
-    with pytest.raises(ValueError, match="grows along width"):
+    with pytest.raises(DerivationError, match="grows along width"):
         EscapeScaling(Mono.of(width=1), Mono(), gradient_regimes=())
-    with pytest.raises(ValueError, match="outgrows the coupling"):
+    with pytest.raises(DerivationError, match="outgrows the coupling"):
         EscapeScaling(Mono.of(width=-1), Mono(), Mono(), Mono.of(width=Fraction(-1, 2)), gradient_regimes=())
 
 

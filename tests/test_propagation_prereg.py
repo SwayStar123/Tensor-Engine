@@ -18,7 +18,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, CASE_KEYS, DATA, DERIVED, OLD
+from tests.propagation_prereg_shared import CASE_KEYS, DATA, DEEPSEEK_ISSUES, DERIVED, OLD, Issue
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -62,34 +62,15 @@ ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over 
                    "L^-2, getitem_{} L^-1, getitem_{} L^-1): getitem_{} moves by its rule times L^-1 to 1: the rule where "
                    "fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band "
                    "(not derived)")
-SHARES_TOO_COMPLEX = {
-    "deepseek_v41": ("built gradients stop at fixed-size tensors (the TP limit, `solve._backward_sweep`), so the routed "
-                     "experts' joint built share reaches min(1, (n/g)^1/2), where the built-part evaluations of these "
-                     "uses exceed `exponents.MAX_MONOMIALS`: each is read as the whole change built (the operator-norm "
-                     "bound) from then on, the expert inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); the "
-                     "other shares keep their fixed point (the indexers' None)"),
-    "deepseek_v4": ("the routed experts' joint built share is min(1, (n/g)^1/2) (built gradients stop at fixed-size "
-                    "tensors, `solve._backward_sweep`). Its stream sweep outgrew the scale cap: read unsettled, so per "
-                    "axis, until the cap was refused as such (task 102 item 3); the per-axis product g^-1/2 under-reads "
-                    "the joint share (n = g: g^-1/2, not 1), so the expert inputs' n^-1/2 init it gave was unsafe where "
-                    "n and g grow together. These uses are now read as the whole change built (the operator-norm "
-                    "bound), the sound reading, the expert inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); "
-                    "the indexers keep their None share"),
+# why the routed experts' inputs are read as the whole change built under Adam, by the uses read so on each replica
+COARSENED = ("these uses' built sweeps outgrow the scale cap at the full ratio budget (33-39 monomials) and fit it "
+             "only with every ratio read within 1 monomial (`provenance._coarsened`, an upper bound, `RATIO_READ`), "
+             "nothing pinned; the expert inputs' init gains granularity^-1/2 (LINEAR_INIT_FORWARD), as master's capped "
+             "reading gave; the indexers keep their None share")
+SHARES_COARSENED = {
+    "deepseek_v41": f"{COARSENED} (the routers, expert inputs, enc_collapse and both KV projections)",
+    "deepseek_v4": f"{COARSENED} (the routers and expert inputs)",
 }
-
-
-class _Capped:
-    """Equal to the `CAPPED_ISSUE` pinning ``use``."""
-    __hash__ = None
-
-    def __init__(self, use):
-        self.use = use
-
-    def __eq__(self, issue):
-        return isinstance(issue, str) and (match := CAPPED_ISSUE.fullmatch(issue)) is not None and match[1] == self.use
-
-    def __repr__(self):
-        return f"_Capped({self.use!r})"
 
 
 # #169 (ed320f8): a linear-in-gradient step sized at one gradient scale is reported not maximal where the other
@@ -110,21 +91,12 @@ STEP_SIZED_USES = {
     "transformer_tied_head/sgd": ("q_norm", "k_norm"),
     "transformer_unembed/sgd": ("q_norm", "k_norm"),
 }
-
-
-class _StepSized:
-    """Equal to the `STEP_SIZED_ISSUE` of ``use``."""
-    __hash__ = None
-
-    def __init__(self, use):
-        self.use = use
-
-    def __eq__(self, issue):
-        match = STEP_SIZED_ISSUE.fullmatch(issue) if isinstance(issue, str) else None
-        return match is not None and match[1] == self.use
-
-    def __repr__(self):
-        return f"_StepSized({self.use!r})"
+# the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the coupled
+# derivation fails its evaluation, so the routers' crossed inits are held (`Checked.HELD`); master's capped-share issues
+# are gone (the uses are read coarsened, and stated)
+GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`DEEPSEEK_ISSUES`; "
+                  "master's V4 derivation gives them too, re-run 2026-11-15; its frontier issue tests fail on both "
+                  "replicas, their expectations predating them)")
 
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
@@ -190,7 +162,7 @@ def _deepseek_changes(version, optimizer):
         hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
         experts = [f"{stage}.0.moe.body" for stage in ("enc", "dec")]       # graph order: the issues' order
         collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
-    capped = SHARES_TOO_COMPLEX[version] if optimizer == "adam" else None
+    capped = SHARES_COARSENED[version] if optimizer == "adam" else None
     _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
     for name in indexers:
         changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
@@ -228,7 +200,8 @@ def _deepseek_changes(version, optimizer):
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     if capped:
-        changes[("issues",)] = ([], [_Capped(use) for use in CAPPED_USES[version]], capped)
+        changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in DEEPSEEK_ISSUES[version]],
+                                GROWN_AND_HELD)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
                   else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))
@@ -270,7 +243,7 @@ CHANGED = {
        for model in ("deepseek_v4", "deepseek_v41") for opt in ("adam", "muon")},
     **{f"{model}/{opt}": _kimi_changes(opt)
        for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
-    **{key: {("issues",): ([], [_StepSized(use) for use in uses], STEP_SIZED)}
+    **{key: {("issues",): ([], [Issue(STEP_SIZED_ISSUE, use) for use in uses], STEP_SIZED)}
        for key, uses in STEP_SIZED_USES.items()},
 }
 

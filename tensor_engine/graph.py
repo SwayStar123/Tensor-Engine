@@ -24,6 +24,7 @@ from fractions import Fraction
 from typing import Any, Union
 
 from .assumptions import Stated
+from .errors import DerivationError
 from .exponents import ONE, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
 
@@ -513,7 +514,7 @@ class Graph:
             if not any(op.param is param for op in self.ops):
                 del self.params[param.name]
             reduced = ", ".join(reductions)
-            raise ValueError(
+            raise DerivationError(
                 f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
                 "downstream parameter-gradient position counts are not represented"
             )

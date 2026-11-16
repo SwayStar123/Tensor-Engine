@@ -20,7 +20,7 @@ from .errors import BoundedCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
-from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
+from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 
 SCHEMA_VERSION = 20
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -396,7 +396,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}
-        kinds = [item.name for item in rule.product_kept]
+        kinds = [item.name for item in rule.qualified_by]
         for coefficient in COEFFICIENTS:
             value = getattr(rule, coefficient)
             if value is None:
@@ -406,8 +406,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
-            elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.product_kept`)
-                entries[coefficient] = {"status": "per_axis_product", "expression": _expression(value),
+            elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.qualified_by`)
+                entries[coefficient] = {"status": "qualified", "expression": _expression(value),
                                         "premises": kinds, "depends_on": list(provenance[name][coefficient])}
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
@@ -424,7 +424,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
             "decided": [_decided(item) for item in rule.decided],
-            "premises": [_stated(item) for item in rule.product_kept],
+            "premises": [_stated(item) for item in rule.qualified_by],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
                 "offset_certificate_status": (None if rule.offset_certificate_status is None else
@@ -533,8 +533,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
             status = entry["status"]
-            qualified = bool(kinds) and coefficient in PRODUCT_COEFFICIENTS     # `Rule.product_kept`
-            if status == ("per_axis_product" if qualified else "exponent"):
+            qualified = bool(kinds) and coefficient in PRODUCT_COEFFICIENTS     # `Rule.qualified_by`
+            if status == ("qualified" if qualified else "exponent"):
                 if qualified and "premises" not in entry:
                     raise ValueError(f"{name}.{coefficient}: missing premises")
                 if qualified and entry["premises"] != kinds:
@@ -609,7 +609,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             exposure=exposure,
                             role=role,
                             plain_step=parameter["plain_step"],
-                            product_kept=kept,
+                            qualified_by=kept,
                             status=rule_status)
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
@@ -644,19 +644,19 @@ def load_rules(data: Mapping) -> LoadedRules:
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
     premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
     if differ := sorted(name for name in premises.keys() & result.keys()
-                        if premises[name] != result[name].product_kept):
+                        if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
-    premises |= {name: rule.product_kept for name, rule in result.items()}
+    premises |= {name: rule.qualified_by for name, rule in result.items()}
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales, factors, premises)
 
 
 def _load_premises(data: Mapping, where: str) -> tuple[Stated, ...]:
-    """A coefficient owner's premises (`coefficient_premises`), each of a `PRODUCT_KEPT_KINDS` kind."""
+    """A coefficient owner's premises (`coefficient_premises`), each of a `QUALIFYING_KINDS` kind."""
     if not isinstance(data["premises"], list):
         raise ValueError(f"{where}.premises: expected a list")
     premises = tuple(_load_stated(item, f"{where}.premises") for item in data["premises"])
-    if wrong := [item.name for item in premises if item.name not in PRODUCT_KEPT_KINDS]:
-        raise ValueError(f"{where}.premises: {wrong} are not per-axis product premises")
+    if wrong := [item.name for item in premises if item.name not in QUALIFYING_KINDS]:
+        raise ValueError(f"{where}.premises: {wrong} are not qualifying premises")
     return premises
