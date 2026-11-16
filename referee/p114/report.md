@@ -30,7 +30,8 @@ conclusion E[r₀ᵀW⁰] = 0 survives.
 **Where things are.** Branch `cl-referee-p114`, directory `referee/p114/` (scripts, logs, this report). Nothing is on
 master.
 - Scripts run on CPU in float64. Each prints PASS/FAIL and ends with its FAIL count.
-- Every check compares against a stated prediction and could fail. Each has a control that is shown to fire.
+- Every check compares against a stated prediction and could fail. Statistical checks of a formula carry a control (a
+  plausible wrong formula) that is shown to fire; algebraic identities are checked to rounding.
 - Failures of my own checks are listed in "Check failures" below with their cause; none is a failure of the answer.
 
 **Executed networks** (`net.py`): μP pre-RMSNorm residual networks, x⁰ = W⁰X (d₀ = 6), ε = 0.1, final RMSNorm, untied
@@ -67,7 +68,7 @@ R ~ N(0, 1/n²).
 | (4.4)–(4.8) realised-residual readout conditioning (SGD, Adam, sign) | proved | **CORRECT** | Re-derived (orthogonal Gaussian decomposition; truncated-normal first moment). The cost is O(P·n) per tape, as stated. |
 | (4.9) Gaussian conditioning with transpose reuse | proved | **CORRECT** | Re-derived: A₀ meets both constraints and is ⊥ to {C = (I−UU⁺)C(I−XX⁺)}. |
 | (5.1) conditional readout fourth moment | proved | **CORRECT, loose** | Re-derived. P83 network: the bound is 38–57 against E‖T‖⁴ = 3·10⁻⁷ … 1.4·10⁻⁶ (×10⁸). sup E E_s⁴ = 0.015, 0.011, 0.010 at n = 64, 256, 1024 (bounded). |
-| (5.2)–(5.4) explicit uniform Jacobian bound: **M4 closed** for fixed-depth MLP/SwiGLU, SGD | proved | **CORRECT** (structure); constant vacuous | Net bound, Schatten–Hölder split (n^{1/(2s)} per diagonal factor) and path expansion re-derived. Constants not re-derived term by term. For tanh, L = 2, ε = 0.1: J = 4.8·10³, so (5.4) is ≈ 10³². |
+| (5.2)–(5.4) explicit uniform Jacobian bound: **M4 closed** for fixed-depth MLP/SwiGLU, SGD | proved | **CORRECT** (structure); constant vacuous | Net bound, Schatten–Hölder split (n^{1/(2s)} per diagonal factor) and path expansion re-derived. Constants not re-derived term by term. For tanh, L = 2, ε = 0.1: J = 7.7·10⁷, so (5.4) is ≈ 5·10⁶⁶ (`logs/m4.log`). |
 | (6.1)–(6.3) transfer theorem with explicit constants | proved, conditional | **CORRECT, loose by √n** | Re-derived. On P83's numbers at n = 256: the gain bound 0.013 against an actual \|A_n − A∞\| ≈ 5·10⁻⁵. |
 | §6 "data has signal does not imply a* > 0 for every group" | proved | **CORRECT** | Executed: GDN W_o has a∞ ≈ 0 on this data (a = −8·10⁻⁵ ± 5·10⁻⁵ at n = 512). Its κ is undefined. |
 | §7.1 parity: T is R-even, W is R-odd; the prompt's "T flips with R" is reversed; (7.2) | proved | **CORRECT** (catches a prompt error) | Re-derived. |
