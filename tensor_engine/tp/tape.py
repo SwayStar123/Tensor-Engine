@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
@@ -512,6 +513,21 @@ def _linear_vjp(fn, at: torch.Tensor):
     return lambda g: torch.autograd.grad(out, u, g, retain_graph=True, allow_unused=True, materialize_grads=True)
 
 
+def _selects(fn, zeros: torch.Tensor, axes: list) -> bool:
+    """Whether every output of the linear ``fn`` has a nonzero coefficient on at most one coordinate of each of
+    ``axes``: its matrix's rows, read exactly by the VJP of each one-hot output (``fn`` is linear, as `Tape.linear_map`
+    requires; a nonlinear one, as max, is outside the contract). Cost: one VJP per output entry."""
+    back, shape = _linear_vjp(fn, zeros), fn(zeros).shape
+    out = torch.zeros(shape, dtype=zeros.dtype)
+    for j in range(out.numel()):
+        out.view(-1)[j] = 1
+        reads = back(out)[0] != 0
+        out.view(-1)[j] = 0
+        if any(int(reads.movedim(axis, 0).reshape(zeros.shape[axis], -1).any(1).sum()) > 1 for axis in axes):
+            return False
+    return True
+
+
 def _broadcast_dims(out_axes, in_axes) -> list:
     """Dims of the output that an input was broadcast along (summed in its gradient)."""
     present = {a for a in in_axes if isinstance(a, Dim)}
@@ -523,6 +539,7 @@ class Tape:
                  resolution: Resolution | None = None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
+        self.reached: dict = {}             # the running backward pass's unsettled nodes (`_propagate`'s ``touched``)
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
@@ -581,19 +598,23 @@ class Tape:
     def _propagate(self, touched: dict, release: bool) -> None:
         """Pull back every entry, newest first; ``touched`` (id -> (node, name)) collects the nodes reached and keeps
         those not yet settled (`_settle`)."""
-        while self.entries:
-            entry = self.entries.pop()
-            g = entry.out.cotangent()
-            self.pending.clear()
-            pulled = g is not None and g.top is not None
-            pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
-            if pulled or entry.out.grad_refused:
-                self._pass_on(entry, pulls, touched)
-            # every consumer is pulled, so its cotangent is whole: settled after its inputs read its refusals
-            if (reached := touched.pop(id(entry.out), None)) is not None:
-                self._settle(*reached)
-            if release:
-                entry.out.release()
+        outer, self.reached = self.reached, touched
+        try:
+            while self.entries:
+                entry = self.entries.pop()
+                g = entry.out.cotangent()
+                self.pending.clear()
+                pulled = g is not None and g.top is not None
+                pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
+                if pulled or entry.out.grad_refused:
+                    self._pass_on(entry, pulls, touched)
+                # every consumer is pulled, so its cotangent is whole: settled after its inputs read its refusals
+                if (reached := touched.pop(id(entry.out), None)) is not None:
+                    self._settle(*reached)
+                if release:
+                    entry.out.release()
+        finally:
+            self.reached = outer
 
     def _pass_on(self, entry: _Entry, pulls: list, touched: dict) -> None:
         """Accumulate ``entry``'s pulls into its inputs, which read its output's refusals and those raised pulling."""
@@ -620,7 +641,7 @@ class Tape:
         """``fn(*inputs)``, a deterministic composition of this tape's operations, run without recording: its
         intermediate arrays are not kept. Its backward re-runs it recorded on copies of the inputs (with their
         refusals) and differentiates that, passing back each input's cotangent (its floor included) and its refusals
-        as the inner pass accumulated them; the inputs' own cotangents are settled by the outer pass."""
+        as the inner pass accumulated them; the outer pass settles the inputs and the nodes ``fn`` closes over."""
         if not self.recording:
             return fn(*inputs)
         self.recording = False
@@ -644,8 +665,8 @@ class Tape:
                 self._propagate(inner, release=True)
                 for c in copies:
                     inner.pop(id(c), None)
-                for reached in inner.values():
-                    self._settle(*reached)
+                for key, reached in inner.items():      # closed over by ``fn``: settled with its outer consumers
+                    self.reached.setdefault(key, reached)
             finally:
                 self.entries = outer
             for c, x in zip(copies, inputs):
@@ -733,18 +754,23 @@ class Tape:
                    data: tuple = (), selection: Series | None = None) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
-        none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
-        rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
-        growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`); a pure drop is
-        the selection above. ``data``: the nodes ``fn`` was built from (a selection's scores): its value and gradient read
-        their refusals and the op's own so far. ``selection``: the series whose orders chose a piecewise-linear gather;
-        an output order e depends on its orders >= e forward, and on all of them backward."""
+        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims must
+        select one coordinate of them per output (`_selects`; a sum is `reduce`), else it is refused. Adding none but
+        copies, its keys along them become keys along the rest, one draw shared by every particle of a later sum, not
+        summed out (`Layout._masks`); a map onto other growing dims (a slice, a rename) that loses a source's dims is
+        refused (`keeps_unmapped_axes`). ``data``: the nodes ``fn`` was built from (a selection's scores): its value and
+        gradient read their refusals and the op's own so far. ``selection``: the series whose orders chose a
+        piecewise-linear gather; an output order e depends on its orders >= e forward, and on all of them backward."""
         closes = frozenset(self.pending).union(*(d.refused for d in data)) if data else frozenset()
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
         dropped = names(x.axes) - names(axes) - moved
+        lost = frozenset(self._grown(x.axes) - self._grown(axes)) - moved     # by count: (d, d) onto (d) drops a d
+        if lost and not _selects(fn, x.zeros(self.dtype), [i for i, a in enumerate(x.axes)
+                                                            if isinstance(a, Dim) and a.name in lost]):
+            raise LimitRefusal(f"{name}: the map drops {sorted(lost)} without selecting one coordinate of them per "
+                               "output (a sum is `reduce`)")
         if names(axes) - names(x.axes) - names(sums) - moved:
             self.layout.keeps_unmapped_axes(x.value, dropped, name)
         if dropped and not names(axes) - names(x.axes) - names(sums) - moved:
@@ -786,14 +812,23 @@ class Tape:
             out.add_parts(e, [(c, self.layout.regrouped(p, segments), d) for c, p, d in t.parts()], t.origin)
         return out
 
-    def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
-        """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates
-        (`_summed_map`, its CLT parts collapsed onto ``axes``).
+    def reduce(self, x: Node, dims: tuple, axes: tuple, name: str = "", keepdim: bool = False) -> Node:
+        """The sum of x over its array dims ``dims`` (feature dims; ``keepdim`` as `torch.sum`) onto ``axes``, as the true
+        sum over the coordinates of the growing ones (`_summed_map`, its CLT parts collapsed onto ``axes``).
         Its gradient copies g along the summed dims."""
+        summed = tuple(sorted(i % len(x.axes) for i in dims))
+        kept = [a for i, a in enumerate(x.axes) if i not in summed]
+        if (len(set(summed)) != len(dims) or not all(isinstance(x.axes[i], Dim) for i in summed)
+                or len(axes) != (len(x.axes) if keepdim else len(kept)) or self._grown(kept) != self._grown(axes)):
+            raise ValueError(f"{name}: a sum of {x.axes} over {dims} is not onto {axes}")
+        over = tuple(x.axes[i] for i in summed if self.layout.grows(x.axes[i]))
+
+        def fn(c):
+            return c.sum(summed, keepdim=keepdim) if summed else c
         value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
-        if any(isinstance(d, Dim) and self.layout.grows(d) for d in over):    # a sum over growing dims samples means
+        if over:        # a sum over growing dims samples means
             node.set_noise(lambda: Unknown(name))
         else:
             node.set_noise(x.noise)
@@ -802,6 +837,9 @@ class Tape:
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [g.map(lambda c: back(c)[0])]
         return self.record(node, [x], vjp, reads=False)
+
+    def _grown(self, axes) -> Counter:
+        return Counter(a.name for a in axes if isinstance(a, Dim) and self.layout.grows(a))
 
     def detach(self, x: Node, name: str = "") -> Node:
         """The same value with no gradient flowing back through it (the executor's ``detach``)."""
@@ -837,7 +875,8 @@ class Tape:
                 if e in x.value.terms:
                     origins.append(x.value.terms[e].origin)
                     for c, p, d in x.value.terms[e].parts():
-                        keyed.setdefault((Parity.of(p), Families.of(d)), {})[i] = c
+                        cs = keyed.setdefault((Parity.of(p), Families.of(d)), {})
+                        cs[i] = cs[i] + c if i in cs else c
             parts = [(torch.cat([cs[i].expand(x.shape) if i in cs else x.zeros(self.dtype) for i, x in enumerate(xs)],
                                 dim), p, d) for (p, d), cs in keyed.items()]
             out.add_parts(e, parts, sum_origin(*origins))

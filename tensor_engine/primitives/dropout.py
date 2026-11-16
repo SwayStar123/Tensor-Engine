@@ -23,10 +23,9 @@ from dataclasses import replace
 from typing import Literal, get_args
 
 from .. import rulelang, rules
-from ..errors import FirstStepRefused
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import LimitRefusal
+from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled

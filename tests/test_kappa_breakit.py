@@ -72,8 +72,9 @@ def measured_order(graph: Graph, name: str) -> tuple[float, float]:
 
 
 def gradient_refused(limit: LimitModel, name: str) -> bool:
-    """Whether the gradient pulled back through tensor ``name`` reads a refusal (`Tape.refuse_gradient`)."""
-    return any(node.grad_refused for (t, _), node in limit.values.items() if t == name)
+    """Whether the gradient through tensor ``name`` reads its tail guard's refusal (`Tape.refuse_gradient`)."""
+    return any("the gradient through it" in r for (t, _), node in limit.values.items() if t == name
+               for r in node.grad_refused)
 
 
 def limit_of(graph: Graph) -> LimitModel:

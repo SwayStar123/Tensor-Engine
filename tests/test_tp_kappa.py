@@ -11,6 +11,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.norm import _degenerate, _reach
@@ -108,7 +109,7 @@ def test_uniform_targets_with_class_constant_init_logits_refuse_every_group_sayi
         assert isinstance(group, Undetermined)
         assert "targets' law is uniform and the init logits are class-constant" in group.reason
         assert "skewed target law" in group.reason
-    with pytest.raises(ValueError, match="init logits are class-constant"):
+    with pytest.raises(UnsupportedMeasurementError, match="init logits are class-constant"):
         executed(model, SGD, "W_out", **probe, seeds=range(2))
 
 
@@ -250,7 +251,7 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
     g.loss(g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
                  g.linear(s, out, "R"), "logits"))
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
-    assert isinstance(found, FirstStep) or not any(w in found.reason for w in ("moves it", "smooth region")), found
+    assert _not_crossing(found), found
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():

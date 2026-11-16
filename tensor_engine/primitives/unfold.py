@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
@@ -13,7 +13,7 @@ from .spatial_pool import _pair
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
-def _require_layouts(op, *layouts, refusal=NotImplementedError):
+def _require_layouts(op, *layouts, refusal=DerivationError):
     if any(layout is None for layout in layouts):
         raise refusal(f"{op.output.name}: the unfold's executed layouts are not recorded")
 
@@ -60,7 +60,7 @@ class Unfold(Reshape):
             axis, size, step = config["dimension"], config["size"], config["step"]
             axis %= len(layout)
             if isinstance(layout[axis], Dim) or layout[axis] == "batch":
-                raise ValueError(f"{op.output.name}: unfold requires a fixed position axis")
+                raise DerivationError(f"{op.output.name}: unfold requires a fixed position axis")
             windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
             return (*layout[:axis], windows, *layout[axis + 1:], taps)
         if len(layout) != 4 or layout[0] != "batch" or tuple(expanded(layout)[1:2]) != op.inputs[0].dims:

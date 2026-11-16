@@ -10,6 +10,7 @@ import torch
 from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
+from tensor_engine.errors import DerivationError
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, lookup_mlp, mlp
 from tensor_engine.parameterization import MultiplierFree, UnitInit
@@ -719,7 +720,7 @@ def test_loss_scale_window_and_closing_size():
 
 
 def test_block_fractions_refuse_scales_outside_e8m0():
-    with pytest.raises(ValueError, match="shared exponents outside"):
+    with pytest.raises(DerivationError, match="shared exponents outside"):
         block_fractions(MXFP8_E4M3, 2.0 ** -125)
 
 

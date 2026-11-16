@@ -18,10 +18,10 @@ from dataclasses import dataclass
 
 from .assumptions import Stated
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2
-from .errors import FirstStepRefused
 from .exponents import ONE
 from .grades import Formed, Grade, Norm, State
 from .working_precision import working_dtype
+from .errors import FirstStepRefused, UnsupportedMeasurementError
 
 RELATIVE_WEIGHT_SCALE = Stated(
     "relative step weight scale",
@@ -94,7 +94,7 @@ class Relative(Wrapper):
         """s Q / RMS(Q) or s Q, s = clamp(RMS(W)) in units of RMS(W_1): the weight's grade."""
         inner = self.inner.output
         scale = State("RMS(W)", Grade(weight=1))
-        return scale * inner / Norm(inner, "RMS(Q)") if self.normalised else scale * inner
+        return scale * inner / Norm(inner, "RMS(Q)", whole=True) if self.normalised else scale * inner
 
     @property
     def centred_response(self):
@@ -140,7 +140,8 @@ class Relative(Wrapper):
         rms = scaled_l2(weight.to(working_dtype(Formed.FLOAT32, weight.dtype)), mean=True)[1].reshape(())
         if "weight_rms" not in state:
             if rms == 0:
-                raise ValueError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")
+                raise UnsupportedMeasurementError(f"transform {self.name}: zero weight at its first step has no scale "
+                                                  "to step relative to")
             state["weight_rms"] = rms
         scale = torch.clamp(rms, self.floor * state["weight_rms"], self.ceiling * state["weight_rms"])
         u = self._inner_step(g, state, t, betas, eps, weight)

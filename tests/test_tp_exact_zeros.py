@@ -13,7 +13,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Origin, Series, Term
+from tensor_engine.tp.series import Origin, Scalar, Series, Term
 from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
@@ -532,3 +532,29 @@ def test_a_purely_radial_cotangent_leaves_no_rounding_gradient():
                     radial=(lambda a: radial_share(op, a, _eps(op)), (2,)))
     tape.backward([(y, y.value.scale(2.0))])
     assert x.cotangent() is None
+
+
+def test_a_checkpoint_leaves_a_node_its_block_closes_over_to_the_outer_pass():
+    """w is closed over by a checkpointed block (not an input) and read before it too: its whole cotangent, 1 plus a
+    pruned floor, is decided, so neither run refuses w's own gradient, and both give it the same value."""
+    g = Graph()
+    d = g.dim("d")
+    one = torch.ones(2, 4, dtype=torch.float64)
+    a = torch.randn(2, 4, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    grads = []
+    for checkpointed in (False, True):
+        t = Tape(Layout(g, {"d": 4}, 1))
+        x, w = (Node.leaf(Series.of(v), ("B", d), (2, 4), name) for name, v in (("x", a), ("w", a + 1)))
+        u = Node.leaf(Series({Fraction(0): Term(one, {}), Fraction(-5): Term(one, {})}).prune(), ("B", d), (2, 4), "u")
+        v = Node.leaf(Series.of(-one), ("B", d), (2, 4), "v")
+
+        before = t.scale(w, Scalar(1.0))        # recorded first, so pulled after the block
+
+        def block(x, u, v):
+            m = t.detach(t.add(t.bilinear(torch.mul, x, u, ("B", d)), t.bilinear(torch.mul, x, v, ("B", d))))
+            return t.bilinear(torch.mul, m, w, ("B", d))
+        y = t.add(t.checkpoint(block, [x, u, v]) if checkpointed else block(x, u, v), before)
+        t.backward([(y, Series.of(one))], release=True)
+        assert not w.grad.undetermined and not any("w (gradient)" in r for r in w.grad_refused), checkpointed
+        grads.append(w.grad.coef(Fraction(0)))
+    torch.testing.assert_close(*grads, rtol=0, atol=0)

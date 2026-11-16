@@ -59,8 +59,13 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option RankSetting) := do
   if op.selects then return none
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
-/-- `op.output.name in (a.init_coherent or ())`. -/
-def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
+/-- `rules.init_coherent`: the op's sum is read coherent at init along some summed dim. -/
+def initCoherent (op : OpInfo) (a : Assumptions) : Bool :=
+  ((a.initCoherent.getD []).find? (·.1 == op.outputName)).isSome
+
+/-- `rules.coherent_size`: the size of the summed dims the op's sum is read coherent along at init (none: `one`). -/
+def coherentSizeOf (op : OpInfo) (a : Assumptions) : Exp :=
+  (((a.initCoherent.getD []).find? (·.1 == op.outputName)).map (·.2)).getD Exp.one
 
 /-- `rules.average_coherence`: aligned where the op's average is read coherent (`Assumptions.coherent_averages`), else
     `otherwise`. -/

@@ -32,7 +32,7 @@ import torch
 from scipy import stats
 
 from ..assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw, Stated
-from ..errors import LimitRefusal
+from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..init_law import InitLaw
 from ..parameterization import Status
 from ..sde import Undetermined
@@ -40,7 +40,7 @@ from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
 from ..validate import mean_loss
 from .compare import ZERO_TOL
-from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_init
+from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, with_init
 from .series import Saturated
 from .tape import Node
 from .updates import take_unreached
@@ -152,24 +152,22 @@ class _Scaled:
 
 
 class _Line:
-    """theta0 + c u on a run stepped once at base constant 1 (``before``: its explicit parameters' values before the
-    step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving the input
-    of a rule degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is
-    refused through the logits it reaches (`_logits`), with each degeneracy's consequence (`cross_arch_conversion.md`
-    §2, R1 / R2)."""
+    """theta0 + c u on a run stepped once at base constant 1 (``explicit``: its explicit parameters, each rebuilt from
+    its init and its moves, `with_init`): `forward` sets c and reads the held-out rows' logits (``joint``'s from
+    ``held`` on). A step moving the input of a rule degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's
+    statistic zero or eps-dominated) is refused through the logits it reaches (`_logits`), with each degeneracy's
+    consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
 
-    def __init__(self, limit: LimitModel, before: dict, joint, held: int):
+    def __init__(self, limit: LimitModel, explicit: list, joint, held: int):
         self.limit, self.joint, self.held = limit, joint, held
         limit.tape.clear()
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
-        self.explicit = {key: (value, limit.params[key].value - value) for key, value in before.items()}
+        self.explicit = explicit
         self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
 
     def forward(self, c: float) -> list[torch.Tensor]:
-        for key, (init, delta) in self.explicit.items():
-            value = (init + delta.scale(c)).prune()
-            mark_init(value, init)
-            self.limit.params[key].value = value
+        for key in self.explicit:
+            self.limit.params[key].value = with_init(self.limit.param_init[key], self.limit.moves[key].scale(c))
         for m, updates in self.grown:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
         tokens, _, inputs = self.joint
@@ -214,10 +212,10 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, data
     weights = torch.zeros(tokens.shape[:2], dtype=torch.float64)
     weights[:held] = 1 / weights[:held].numel()
     limit.backward(targets, weights, release=True)
-    before = {key: p.value for key, p in limit.params.items()
-              if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
+    explicit = [key for key, p in limit.params.items()
+                if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None]
     limit.step(1)
-    line = _Line(limit, before, (tokens, targets, inputs), held)
+    line = _Line(limit, explicit, (tokens, targets, inputs), held)
     return line, _flat(init), loss.item()
 
 
@@ -405,8 +403,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
     first seed and shared, `_pilot`) and h / 2, kappa Richardson-extrapolated as there (`_estimate`); refused
-    (ValueError: the finite network, not the limit) without a quadratic optimum, a step moving the logits, or under
-    uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
+    logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
     runs, h = [], None
@@ -432,14 +430,14 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             return mean_loss(model.graph, at(c), held_out[1], batch).item()
         if h is None:
             if _uniform_targets(data) and _class_constant(at(0.0)):
-                raise ValueError(_NO_GRADIENT)
+                raise UnsupportedMeasurementError(_NO_GRADIENT)
             try:
                 h = _pilot(at, _flat(at(0.0)))
             except LimitRefusal as e:
-                raise ValueError(str(e)) from None
+                raise UnsupportedMeasurementError(str(e)) from None
         runs.append(_Replica(loss(0.0), (), h, [[loss(c), loss(-c)] for c in (h, h / 2)], 0.0))
     try:
         kappa, psi, a, *_ = _estimate(runs)
     except LimitRefusal as e:
-        raise ValueError(str(e)) from None
+        raise UnsupportedMeasurementError(str(e)) from None
     return Executed(kappa, _se(psi), a.mean().item(), _se(a))

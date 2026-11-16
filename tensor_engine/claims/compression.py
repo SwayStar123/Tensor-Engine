@@ -261,7 +261,8 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
 _SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION), smaller for a sharp softmax")
+           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION_BEYOND_SAMPLE), smaller for a sharp "
+           "softmax")
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")

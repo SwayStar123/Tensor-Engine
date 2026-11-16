@@ -68,7 +68,7 @@ class Scale(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
 
     def decided(self, op, assumptions=None):

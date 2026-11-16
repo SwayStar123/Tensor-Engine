@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.onset import cancelled
 from tensor_engine.primitives.pool import conformance_graph, pool
@@ -34,7 +35,7 @@ def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     assert derive_for(conformance_graph(), ADAM).params["W_v"].grad == expected   # today: times compression^-1
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
+@pytest.mark.xfail(strict=True, raises=DerivationError,
                    reason="GA2-Q-2: a mean over a growing position axis with upstream parameters is refused")
 def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
     """A mean-pooled classifier over a growing sequence (ViT / BERT) derives."""

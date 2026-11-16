@@ -13,6 +13,7 @@ from tensor_engine.assumptions import NORMALISER_TAIL
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives.norm import _outgrows
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Floor, Series, Term
 
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
@@ -39,12 +40,14 @@ def limit_model(graph: Graph, base: dict = BASE) -> LimitModel:
 def test_clamped_norm_limit_matches_finite_width():
     """Values and gradients (W_q's steps go through the clamped norm's backward) agree with finite width, which
     approaches the limit, at the data seeds the review found dk = 4 failing at; grad W_q is compared wherever its lower
-    orders have converged at ratio 8 (seeds 1, 2, 4); the residual assumptions are reported."""
+    orders have converged at ratio 8 (seeds 1, 2, 4); the residual assumptions are reported. After the step the clamp's
+    branch reads the updated W_q's sampled coefficients, whose noise is untracked: that decision alone is refused."""
     compared = []
     for seed in (0, 1, 2, 4):
         tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
         cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
-        assert_matches(cmp, 8, at_least=10, stated=STATED)
+        assert_matches(cmp, 8, at_least=8, stated=STATED, refusals=(UNTRACKED,))
+        assert cmp.refusals == [f"q@0: {UNTRACKED} W_q__0 (updated)"]
         assert_converges(cmp)
         assert cmp.stated == [("q", s) for s in STATED]
         compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]

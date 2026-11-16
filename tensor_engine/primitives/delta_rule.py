@@ -46,6 +46,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from ..rulelang import semantics
 from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
                    rescaled)
+from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -349,7 +350,7 @@ class DeltaRule(Primitive):
 
     sums = Sums.DECLARED
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         decay = "decay" in op.attrs["slots"]
         channels = decay and semantics.condition(CHANNEL_DECAY, op)
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
@@ -430,10 +431,10 @@ class DeltaRule(Primitive):
             raise ValueError(f"delta_rule {name}: with no decay the memory is structural (the sequence, capped by "
                              f"the erasure horizon ~ dk when erasing), {derived}, not the declared {memory}")
         if erase and not memory.le(ONE):
-            raise ValueError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
+            raise DerivationError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
         if is_envelope(memory):
-            raise ValueError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
-                             "memory (with the envelope as the memory derive_for fails certification)")
+            raise DerivationError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one "
+                                  "monomial memory (with the envelope as the memory derive_for fails certification)")
         if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
@@ -538,8 +539,9 @@ class DeltaRule(Primitive):
             reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
-                                                             q is k, of_output=False))
+        over = q.dims[-1:]
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, over, over * coherent,
+                                                             over * coherent, reason, q is k, of_output=False))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
 
     def change_coherence(self, op, trained, assumptions, zero):

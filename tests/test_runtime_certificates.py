@@ -131,9 +131,9 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
         for name in ("W_h", "W_out")]
     # the qualification reaches every rendering of the kept coefficients (codegen: tests/test_codegen.py)
     rules = parameterize(d, ADAM)
-    assert {name: [s.name for s in r.product_kept] for name, r in rules.items() if r.product_kept} == {
+    assert {name: [s.name for s in r.qualified_by] for name, r in rules.items() if r.qualified_by} == {
         "W_h": ["per-axis product kept"], "W_out": ["per-axis product kept"]}
-    assert all("outgrew the scale cap" in r.product_kept[0].statement for r in rules.values() if r.product_kept)
+    assert all("outgrew the scale cap" in r.qualified_by[0].statement for r in rules.values() if r.qualified_by)
     assert [line.split()[0] for line in format_table(rules).splitlines()[2:]] == ["W_in", "W_h*", "W_out*", "*"]
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "positions": 16})))
     # only the coefficients computed from sigma / mu / alpha are qualified; the 1 - beta clocks stay exponents
@@ -144,7 +144,7 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
     for name in ("W_h", "W_out"):
         valued = [c for c in PRODUCT_COEFFICIENTS if getattr(rules[name], c) is not None]
         assert {"lr", "multiplier"} <= set(valued)
-        assert statuses[name] == {**{c: "per_axis_product" for c in valued},
+        assert statuses[name] == {**{c: "qualified" for c in valued},
                                   "one_minus_beta1": "exponent", "one_minus_beta2": "exponent"}
         assert all(data["parameters"][name]["entries"][c]["premises"] == kept for c in valued)
     assert load_rules(data).rules == rules
@@ -157,8 +157,8 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
 
     # the qualification cannot be dropped, given to a clock, lost or changed
     refused("lr", lambda entry: entry.update(status="exponent"), r"W_h\.lr: invalid status 'exponent'")
-    refused("one_minus_beta1", lambda entry: entry.update(status="per_axis_product", premises=kept),
-            r"W_h\.one_minus_beta1: invalid status 'per_axis_product'")
+    refused("one_minus_beta1", lambda entry: entry.update(status="qualified", premises=kept),
+            r"W_h\.one_minus_beta1: invalid status 'qualified'")
     refused("lr", lambda entry: entry.pop("premises"), r"W_h\.lr: missing premises")
     refused("lr", lambda entry: entry.update(premises=["crossed-fan inits held"]),
             r"W_h\.lr: premises \['crossed-fan inits held'\] are not its parameter's \['per-axis product kept'\]")

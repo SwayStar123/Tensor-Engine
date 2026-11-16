@@ -8,12 +8,14 @@ makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies s
 arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kernels) a tile remainder breaks them at ~u
 (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
 """
+import numpy as np
 import pytest
 import torch
 
 from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
@@ -88,7 +90,7 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     """A step sized by the weight's own scale has none at a zero init: it raises, so there is no deadlock to keep."""
     W = torch.zeros(6, 5, requires_grad=True)
     W.grad = torch.zeros_like(W)
-    with pytest.raises(ValueError, match="zero weight at its first step has no scale to step relative to"):
+    with pytest.raises(UnsupportedMeasurementError, match="zero weight at its first step has no scale to step relative to"):
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
                          "eps": DEFAULT_EPS}]).step()
 
@@ -179,19 +181,109 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
         derive_for(saddle, ADAM)
 
 
-@pytest.mark.parametrize("act,offset", [("relu", -1.0), ("hardsigmoid", 5.0)])
-@pytest.mark.xfail(strict=True, reason="onset reads a zero-init linear's output shifted by a constant as live through "
-                   "the activation: it does not evaluate act(c) and act'(c) at the constant, so a flat piece (relu "
-                   "below 0, hardsigmoid above 3) leaves every gradient upstream exactly 0 at every step, an exact "
-                   "saddle the engine derives rates for; measured 0.0 for first's and embed's gradient and change (todo)")
-def test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle(act, offset):
+def _shifted(act: str, offsets: tuple[float, ...], zero_init: bool = True) -> Graph:
+    """phi(first(embed(x)) + c_1 + c_2 ...) read by ``last``, ``first`` zero at init."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("hidden", width=1)
-    e = g.linear(g.input("x", vocab), n, "embed")
-    h = g.act(g.offset(g.linear(e, n, "first", zero_init=True), "off", value=offset), act, "h")
-    g.loss(g.linear(h, vocab, "last"))
+    x = g.linear(g.linear(g.input("x", vocab), n, "embed"), n, "first", zero_init=zero_init)
+    for i, c in enumerate(offsets):
+        x = g.offset(x, f"off{i}", value=c)
+    g.loss(g.linear(g.act(x, act, "h"), vocab, "last"))
+    return g
+
+
+# phi'(c) = 0: a flat piece, a breakpoint torch differentiates as 0 (hardsigmoid's +-3, relu6's 6, hardswish's -3,
+# relu's 0), offsets summing to exactly 0 (or adding 0, -0), a numpy scalar, a plain zero matrix (no offset)
+FLAT = [("relu", (-1.0,)), ("hardsigmoid", (5.0,)), ("hardsigmoid", (-5.0,)), ("relu6", (7.0,)), ("hardswish", (-4.0,)),
+        ("hardsigmoid", (3.0,)), ("hardsigmoid", (-3.0,)), ("relu6", (6.0,)), ("hardswish", (-3.0,)),
+        ("relu", (-2.0, 1.0)), ("relu", (-1.0, 1.0)), ("relu", (0.0,)), ("relu", (-0.0,)),
+        ("hardsigmoid", (np.float32(4.0),)), ("relu6", ())]
+# phi'(c) != 0: a live piece, a breakpoint torch differentiates as nonzero, a smooth activation
+LIVE = [("relu", (1.0,)), ("relu", (-1.0, 2.0)), ("hardsigmoid", (2.0,)), ("hardsigmoid", (-2.0,)),
+        ("hardswish", (3.0,)), ("relu6", (5.0,)), *((fn, (c,)) for fn in ("gelu", "silu") for c in (-1.0, 0.5, 40.0))]
+# phi'(c) != 0 exactly, 0 as executed in some dtype: c rounding onto relu's kink, a smooth derivative underflowing
+FLOAT_ZERO = [("relu", (1e-50,)), ("gelu", (-40.0,)), ("silu", (-40.0,))]
+
+
+@pytest.mark.parametrize("act,offsets", FLAT)
+def test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle(act, offsets):
+    """A zero matrix plus c into phi with phi'(c) = 0 leaves every gradient upstream exactly 0 at every step."""
+    g = _shifted(act, offsets)
+    assert {"embed", "first"} <= set(onset(g, strict=False).never)
     with pytest.raises(DegenerateInit):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("act,offsets", LIVE + FLOAT_ZERO)
+def test_a_constant_on_an_activations_live_piece_keeps_the_path_live(act, offsets):
+    """Negative control: phi'(c) != 0 exactly leaves first moving from step 1, embed from step 2."""
+    g = _shifted(act, offsets)
+    assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
+    derive_for(g, ADAM)
+
+
+def _executed_moving(act: str, offsets, dtype, steps: int = 2) -> list[set[str]]:
+    """Per step, the parameters with a nonzero gradient through `GraphModel` in ``dtype`` (``first`` zeroed in its
+    nonzero-init twin, which derives; plain SGD steps between)."""
+    twin = _shifted(act, offsets, zero_init=False)
+    d = derive_for(twin, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(twin, d, parameterize(d, ADAM), Shape({"vocab": 16, "hidden": 32}, {"width": 1}, {})).to(dtype)
+    params = {name.split(".")[-1].split("__")[0]: p for name, p in model.named_parameters()}
+    with torch.no_grad():
+        params["first"].zero_()
+    tokens, targets = torch.randint(0, 16, (4, 8)), torch.randint(0, 16, (4, 8))
+    out = []
+    for _ in range(steps):
+        model.zero_grad()
+        torch.nn.functional.cross_entropy(model(tokens)[0][0].float().reshape(-1, 16), targets.reshape(-1)).backward()
+        out.append({name for name, p in params.items() if bool((p.grad != 0).any())})
+        with torch.no_grad():
+            for p in params.values():
+                p -= 0.1 * p.grad
+    return out
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32, torch.bfloat16, torch.float16], ids=str)
+@pytest.mark.parametrize("act,offsets", FLAT + LIVE)
+def test_executed_gradients_vanish_exactly_where_onset_reads_a_flat_piece(act, offsets, dtype):
+    """The shipped path: at steps 1 and 2 a parameter's executed gradient is nonzero iff onset moves it by then."""
+    update = onset(_shifted(act, offsets), strict=False).update
+    assert _executed_moving(act, offsets, dtype) == [{p for p, k in update.items() if k is not None and k <= step}
+                                                     for step in (1, 2)]
+
+
+def test_an_unknown_input_value_is_not_a_saddle():
+    """Negative control: with ``first`` random its output, so relu's input, has no known value; flat_at claims nothing
+    and every parameter moves at step 1."""
+    from tensor_engine.primitives import of
+    g = _shifted("relu", (-1.0,), zero_init=False)
+    (act,) = [op for op in g.ops if op.kind == "act"]
+    assert of(act).flat_at(act, [None]) == [False]
+    assert onset(g).update == {"embed": 1, "first": 1, "last": 1}
+
+
+@pytest.mark.parametrize("act,offsets", FLOAT_ZERO)
+def test_a_float_only_zero_derivative_is_not_claimed(act, offsets):
+    """Where phi'(c) vanishes only by rounding (onto a kink, or by underflow) some dtype's executed gradient is 0, but
+    onset reads the path live: no saddle in exact arithmetic."""
+    assert onset(_shifted(act, offsets)).update["first"] == 1
+    dtypes = (torch.float64, torch.float32, torch.bfloat16, torch.float16)
+    assert any("first" not in _executed_moving(act, offsets, dtype, 1)[0] for dtype in dtypes)
+
+
+@pytest.mark.parametrize("written", [False, True])
+def test_a_stream_carries_a_known_value_only_while_every_block_writes_zero(written):
+    """A zero stream start with zero writes stays zero at every layer (relu(-1) cuts every gradient); a block writing
+    a nonzero branch makes the typical layer's stream vary, so the path is live."""
+    from tensor_engine import Mono
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("hidden", width=1)
+    x = g.input("x", vocab)
+    s = g.stream(g.linear(x, n, "embed", zero_init=True), "stream", depth=Mono.of(depth=1))
+    s = g.residual(s, g.linear(g.linear(x, n, "side") if written else s, n, "W", zero_init=not written), "res")
+    g.loss(g.linear(g.act(g.offset(s, "off", value=-1.0), "relu", "h"), vocab, "last"))
+    assert onset(g, strict=False).never == ([] if written else ["W", "embed", "last"])
 
 
 def _zero_readout(prefix: str) -> Graph:

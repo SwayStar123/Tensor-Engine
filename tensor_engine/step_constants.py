@@ -59,7 +59,6 @@ import numpy as np
 from . import constants
 from .along import INDEPENDENT, Along, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
-from .errors import FirstStepRefused
 from . import init_law, measurable
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
@@ -69,6 +68,7 @@ from .graph import DENSE, POSITION_INDEX
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
+from .errors import FirstStepRefused
 
 if TYPE_CHECKING:
     from .primitives.softmax import ScoreClasses, ScoreRows
@@ -105,7 +105,6 @@ class PointMass:
     mass: float
     floor: float = 0.0
     zero: bool = False
-
 
 
 def raised(x: "Stat", floor: float) -> dict:
@@ -1076,7 +1075,8 @@ def _executed_first(transform, g: np.ndarray, betas) -> np.ndarray:
     bad = ~np.isfinite(u)
     dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
     if np.any(bad & ~dead):
-        raise ValueError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and columns")
+        raise FirstStepRefused(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and "
+                               "columns")
     return np.where(bad, 0.0, u)
 
 
@@ -1137,7 +1137,7 @@ def drawn_action(law: GradientLaw, transform, betas) -> float:
     u = _executed_first(transform, g, betas)
     total = float(np.sum(u ** 2)) * float(np.mean(x ** 2))
     if total <= 0:
-        raise ValueError(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
+        raise FirstStepRefused(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
     return float(np.mean(np.sum((u @ x) ** 2, axis=0))) / total
 
 
@@ -1212,8 +1212,8 @@ class ParamStep:
             return 1.0
         if a.e.shape != b.e.shape:          # e.g. a parameter before a pool and one after it, or the pool's bias
             raise FirstStepRefused(f"{self.name} and {other.name} are used at {len(a.e)} and {len(b.e)} positions: "
-                                      "the overlap of their coherent logit changes needs both templates on the "
-                                      "loss's positions, not derived")
+                                   "the overlap of their coherent logit changes needs both templates on the "
+                                   "loss's positions, not derived")
         return 1.0 + self.share * other.share * (cross_shared(a, b, b_sm, uses) - 1.0)
 
     @property

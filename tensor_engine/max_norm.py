@@ -14,7 +14,7 @@ import math
 from functools import cache
 
 from .claims import MAX_NORM_STEP
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 from .param_geometry import slice_bounds
 from .grades import Formed
 from .unit_ball import UnitBall
@@ -126,8 +126,8 @@ def within_uses(uses, a):
         return a
     groups = plan(uses, *a.shape)
     if len(groups) != 1:
-        raise ValueError(f"{MAX_NORM_STEP.name} (g): one governing use's step is rescaled, not {len(groups)} "
-                         "groups' (disjoint slices)")
+        raise UnsupportedMeasurementError(f"{MAX_NORM_STEP.name} (g): one governing use's step is rescaled, not "
+                                          f"{len(groups)} groups' (disjoint slices)")
     return rescaled(groups[0][1], a)
 
 
@@ -224,5 +224,6 @@ def certified(local, g, gap: float):
             factor = 2.0 if primal > dual else 0.5
             rho *= factor
             w = [wk / factor for wk in w]
-    raise RuntimeError(f"dual: the max-norm solve reached a relative gap of {(high - low) / high:.3g}, not "
-                       f"{gap:g}, in {ITERATIONS} iterations ({MAX_NORM_STEP.name} (f)'s certificate)")
+    raise UnsupportedMeasurementError(f"dual: the max-norm solve reached a relative gap of {(high - low) / high:.3g}, "
+                                      f"not {gap:g}, in {ITERATIONS} iterations ({MAX_NORM_STEP.name} (f)'s "
+                                      "certificate)")

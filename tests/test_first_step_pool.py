@@ -107,7 +107,7 @@ def test_pool_gains_match_the_executed_first_step(optimizer, variant):
     assert {s.name for s in sc.stated} >= {"independent score rows", "pooled first-step law"}
     assert pool_module.POOLED_SHARED_INPUT not in sc.stated
     if VARIANTS[variant][1]:        # the bias is used at the T / r blocks, W_v and W_z at the T positions
-        with pytest.raises(NotImplementedError, match="needs both templates on the loss's positions"):
+        with pytest.raises(FirstStepRefused, match="needs both templates on the loss's positions"):
             sc.function_space()
     else:
         assert_aligned(sc, ms, tol)
@@ -356,7 +356,7 @@ def test_refusals_name_what_is_missing():
     d = g.dim("d")
     h = g.linear(g.input("x", d, encoding=DENSE), d, "W")
     g.loss(g.linear(g.pool(h, h, g.dim("block"), "pooled", bias=False), g.dim("classes"), "W_out"))
-    with pytest.raises(NotImplementedError, match="pool reads W and W as independent.*no rule for correlated"):
+    with pytest.raises(FirstStepRefused, match="pool reads W and W as independent.*no rule for correlated"):
         predict(g, ADAM, {"d": 8, "block": 2, "classes": 4}, {}, 2, 4)
     with pytest.raises(UnsupportedFirstStepError, match="no complete block"):
         predict(pool_graph(), ADAM, BASE, {}, BATCH, 2)

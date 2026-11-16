@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, OneUseDirection,
@@ -612,7 +613,7 @@ def test_post_moment_rules_and_settings():
     rank = Mono.of(seq=1)
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").cap == rank
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").structure == "flat"
-    with pytest.raises(ValueError, match="flat update below full rank"):
+    with pytest.raises(DerivationError, match="flat update below full rank"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)
@@ -652,7 +653,7 @@ def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so(
     assert not UnitRMS(Elementwise()).executable and not UnitRMS(Clipped(Elementwise())).executable
     assert not UnitRMS(PostSecondMoment()).executable and UnitRMS(PostSecondMoment(), by="actual").executable
     law = GradientLaw(rows=4, columns=(), multiplier=1.0, delta=Stat(1.0), uses=1)
-    with pytest.raises(NotImplementedError, match="fixes"):
+    with pytest.raises(DerivationError, match="fixes"):
         UnitRMS(Elementwise()).first_step(law, BETAS)
 
 
@@ -938,7 +939,7 @@ def test_score_clip_decomposes_only_paired_contracted_feature_concats():
         assert clip_plan(graph, score).entries == ()
 
     graph, score = _concatenated_score(one_sided=True)
-    with pytest.raises(ValueError, match="score: contracted feature concatenations must occur on both score operands"):
+    with pytest.raises(DerivationError, match="score: contracted feature concatenations must occur on both score operands"):
         clip_plan(graph, score)
 
 
@@ -946,15 +947,15 @@ def test_score_clip_rejects_invalid_component_decompositions():
     from tensor_engine.score_clip import clip_plan
 
     graph, score = _concatenated_score(counts=(2, 1))
-    with pytest.raises(ValueError, match="score: cannot pair concatenated score operands"):
+    with pytest.raises(DerivationError, match="score: cannot pair concatenated score operands"):
         clip_plan(graph, score)
 
     graph, score = _concatenated_score(incompatible=True)
-    with pytest.raises(ValueError, match="score: concatenated score component contracted shapes do not match"):
+    with pytest.raises(DerivationError, match="score: concatenated score component contracted shapes do not match"):
         clip_plan(graph, score)
 
     graph, score = _concatenated_score(unscalable=True)
-    with pytest.raises(ValueError, match="score: no parameter scales score component"):
+    with pytest.raises(DerivationError, match="score: no parameter scales score component"):
         clip_plan(graph, score)
 
 
@@ -998,7 +999,7 @@ def test_score_clip_rejects_conflicting_shared_component_actions():
     score = graph.contract(q, k, over=combined, name="score", scale=ONE)
     graph.loss(score)
 
-    with pytest.raises(ValueError, match="score: score components overlap at parameter W_q"):
+    with pytest.raises(DerivationError, match="score: score components overlap at parameter W_q"):
         clip_plan(graph, score.producer)
 
 
@@ -1252,7 +1253,7 @@ def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():
     """`PostSecondMoment(beta=None)` reads the inner filter's one geometric ratio: AdEMAMix's two EMAs have two, so the
     pair is refused when built (the fuzzer's chain sweep drew it as executable, and execution refused it)."""
     from tensor_engine.filter_transforms import AdEMAMix
-    with pytest.raises(ValueError, match="at most one geometric tail"):
+    with pytest.raises(DerivationError, match="at most one geometric tail"):
         PostSecondMoment(AdEMAMix(), "entry", beta=None)
     PostSecondMoment(Elementwise(), "entry", beta=None)        # one tail: built
 

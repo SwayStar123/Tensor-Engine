@@ -91,7 +91,7 @@ class PhysicalLayout:
         elif len(self.sizes) == len(self.shape) and all(len(factors(a)) == 1 for a in self.shape):
             counts = [self.sizes[i] for i in positions]
         else:
-            raise ValueError(f"{self.tensor.name}: physical position extents are unverified")
+            raise LimitRefusal(f"{self.tensor.name}: physical position extents are unverified")
         if math.prod(counts) != value.shape[1]:
             raise ValueError(f"{self.tensor.name}: physical positions do not match TP position count")
         features = [i for i, a in enumerate(self.axes) if isinstance(a, Dim)]

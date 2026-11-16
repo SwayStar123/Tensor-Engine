@@ -316,7 +316,7 @@ def _eval_Case(node, env) -> list:
     value = _str(node.s, env)
     arm = next((i for i, (values, _) in enumerate(node.cases) if value in values), None)
     if arm is None:
-        raise NotImplementedError(f"{env.op.kind} {env.op.output.name}: no rule for {value!r}")
+        raise DerivationError(f"{env.op.kind} {env.op.output.name}: no rule for {value!r}")
     _record(node, env, node.arms()[arm])
     return evaluate(node.cases[arm][1], env)
 
@@ -368,7 +368,8 @@ class _InputNames:
 
 def _eval_Fail(node, env) -> list:
     named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
-    raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op), **named))
+    raise DerivationError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op),
+                                           **named))
 
 
 def _eval_Deviation(node, env) -> list:
@@ -617,6 +618,6 @@ def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
 
 def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
     if rs.param_activation is None:
-        raise NotImplementedError(f"{op.kind} has no parameter")
+        raise AssertionError(f"{op.kind} has no parameter")
     env = _Env(rs, "param_activation", op, xs, [], None, None, None, lambda: a, lambda: factor)
     return _one(evaluate(rs.param_activation, env), "param_activation")

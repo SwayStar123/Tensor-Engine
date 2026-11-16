@@ -20,6 +20,7 @@ from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
+from ..uniform_value import ZERO_VALUE
 from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
                    Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
                    same_axes)
@@ -166,7 +167,7 @@ class Act(Primitive):
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
-        f'(0) != 0: as small as its input), infinite where it has none there and its ends are away from 0; else not
+        f'(0) != 0: as small as its input), infinite where it has none there; else not
         derived (a zero interval, as ReLU's, puts mass at 0; f ~ x^p divides the order). Beyond 8 sigma the input law's
         tail, not the function, decides."""
         import torch
@@ -222,7 +223,7 @@ class Act(Primitive):
         fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
         name = name or f"{fn}({x.name})"
         if _ranged(fn) and _range_premises(name, fn, x) is None:
-            raise ValueError(_unranged(name, fn, x))
+            raise DerivationError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):
@@ -244,10 +245,10 @@ class Act(Primitive):
     def variant(self, op):
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
         regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
-        own = super().stated(op, assumptions) + (() if regime is None else (regime,))
+        own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
         if not _ranged(fn):
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])
@@ -336,8 +337,22 @@ class Act(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0] and ACTIVATIONS[op.attrs["fn"]].zero_at_zero
 
+    def forward_value(self, op, values, pz):
+        # phi(c) on a flat piece (or at 0 with phi(0) == 0); elsewhere its exact value is not computed
+        c, act = values[0], ACTIVATIONS[executed(op)]
+        if self.forward_zero(op, [c is not None and c.zero], pz):
+            return ZERO_VALUE
+        if c is None or any(act.flat_value(x) is None for x, _ in c.points()):
+            return None
+        return c.through(lambda x: self.run(op, [x], None, None), Fraction(act.flat_value(c.exact)))
+
     def backward_zero(self, op, z, pz):
-        return [z[0] and ACTIVATIONS[op.attrs["fn"]].flat_at_zero], None
+        return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
+
+    def flat_at(self, op, values):
+        # phi'(c) == 0 exactly and as executed in every dtype
+        c, act = values[0], ACTIVATIONS[executed(op)]
+        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())]
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -433,16 +448,16 @@ class Act(Primitive):
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
         # an odd activation of a centred Gaussian has mean zero exactly
         mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
-        # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a declared zero set
+        # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
         # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
         # per-use factors
         at_zero = float(activation.numpy(np.zeros(()))) ** 2
         atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
                                                          zero=a.zero and at_zero == 0.0)
                           for a in (xs[0].atom, xs[0].row_atom))
-        if activation.zero_set is not None and r > 0:
-            lo, hi = activation.zero_set
-            share = 0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
+        if activation.zero_pieces and r > 0:
+            share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
+                        for lo, hi in activation.zero_pieces)
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),

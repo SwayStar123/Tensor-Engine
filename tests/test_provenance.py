@@ -6,6 +6,7 @@ from fractions import Fraction
 import pytest
 
 from experiments.tp_engine_check import base_lr
+from tensor_engine.errors import DerivationError
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
@@ -25,6 +26,7 @@ from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_d
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
+from tests.coherence import coherent
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -67,7 +69,7 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     centred = graph.bias(scores, "centred", dims=(features,), param_name="shared")
     direct = graph.bias(scores, "direct", dims=(features,), param_name="shared")
     graph.loss(graph.softmax(centred, "probabilities"))
-    graph.loss(direct)
+    graph.loss(graph.act(direct, "gelu", "activated"))   # direct alone is a shift over keys: the cross-entropy ignores it
 
     means = dict(broadcast_parameter_means(graph))
     assert means[centred.name] == BroadcastMean(None)
@@ -198,7 +200,8 @@ def _shift_graph(shared: bool):
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
     graph.loss(graph.softmax(shifted, "probabilities"))
     if shared:
-        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"))
+        other = graph.bias(scores, "other_shift", dims=(features,), param_name="shift")
+        graph.loss(graph.act(other, "gelu", "activated"))   # as above: a bare shift over keys is ignored
     return graph, shifted
 
 
@@ -272,7 +275,7 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
     monkeypatch.setattr(solve, "_check_assumed_names", lambda *_: None)    # (they refuse names no op has)
     for named in name_fields():
         if named.kind == "random":
-            value = (unused,)
+            value = ((unused, ("hidden",)),)
         else:
             name = "W_unused" if named.kind == "param" else unused.name
             pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares", "across_overlaps"}
@@ -361,14 +364,43 @@ def test_mup_head_is_independent_of_its_input_at_init():
     assert c.op == "W_out" and not c.coherent
 
 
+def _biased_zero_map(bias_zero: bool) -> Graph:
+    """A zero-init map (deterministic at init) read by a same-rank bias once, then a gain and a tanh."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=8), g.dim("d", width=1, base_size=8)
+    h = g.bias(g.linear(g.input("tokens", vocab), d, "W_in", zero_init=True), "b", zero_init=bias_zero)
+    g.loss(g.linear(g.act(g.gain(h, "g", (d,)), "tanh", name="t"), vocab, "W_out"))
+    return g
+
+
+def test_a_random_bias_on_a_deterministic_input_is_not_deterministic():
+    """A random parameter makes its op's output random at init though its lineage hook records no source (todo O8 a)."""
+    assert init_provenance(_biased_zero_map(bias_zero=False)).deterministic == {"W_in"}
+
+
+def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
+    assert init_provenance(_biased_zero_map(bias_zero=True)).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_bias_derive_zeroes_is_deterministic():
+    graph = _biased_zero_map(bias_zero=False)
+    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_pretrained_bias_is_not_deterministic():
+    graph = _biased_zero_map(bias_zero=True)
+    graph.freeze("b", pretrained=True)
+    assert init_provenance(graph).deterministic == {"W_in"}
+
+
 def test_weight_reuse_makes_init_contractions_coherent():
     # the engine now reads this analysis (Assumptions.init_coherent's default): no disagreement; forcing the old CLT
     # reading (init_coherent=()) brings back the two the TP limit found
     assert coherence_disagreements(deep_transformer(tied=True)) == []
     tied = coherence_disagreements(deep_transformer(tied=True), init_coherent=())
-    assert [(c.op, c.coherent, c.engine) for c in tied] == [("unembed", True, False)]
+    assert [(c.op, c.coherent == c.over, c.engine) for c in tied] == [("unembed", True, ())]
     qk = coherence_disagreements(attention_graph(shared_qk=True, scale_heads=False), init_coherent=())
-    assert [(c.op, c.coherent) for c in qk] == [("scores", True)]
+    assert [(c.op, c.coherent == c.over) for c in qk] == [("scores", True)]
 
 
 def test_transpose_after_matrix_is_a_z_dot_site():
@@ -704,14 +736,14 @@ def test_reshape_links_are_the_executed_index_map():
         op = g.slice(source(dims, ()), dims, f"unrecorded{len(g.tensors)}").producer
         op.inputs[0].layout = None
         op.attrs.update(attrs)
-        with pytest.raises(NotImplementedError, match="executed layout is not recorded"):
+        with pytest.raises(DerivationError, match="executed layout is not recorded"):
             _declared(op)
     trailing = g.reshape(source((a, d), ("batch", a, 2, d)), (a, b, a), "trailing").producer     # a non-feature last
-    with pytest.raises(NotImplementedError, match="not its trailing axes"):
+    with pytest.raises(DerivationError, match="not its trailing axes"):
         _declared(trailing)
     wrong = g.slice(source((a, b)), (a,), "wrong").producer          # executed, axis 2 (a) goes: b is left
     wrong.attrs["physical_index"] = (2, 0)
-    with pytest.raises(NotImplementedError, match="does not hold its dims"):
+    with pytest.raises(DerivationError, match="does not hold its dims"):
         _declared(wrong)
 
 
@@ -1189,7 +1221,7 @@ def test_odd_activations_keep_parity_sin_included():
         assert d.forward["s"] == Mono.of(width=-1) and d.delta["s"] == Mono.of(width="-3/2")
         assert d.delta["n"] == Mono.of(width="-1/2") and d.forward["head"] == Mono()
     (c,) = init_coherence(tied("silu"))                    # not odd: h * silu(h) has a nonzero mean
-    assert c.coherent
+    assert c.coherent == c.over
     d = derive_for(tied("silu"), ADAM)
     assert d.params["E"].sigma == Mono.of(width=-1) and d.forward["head"] == Mono()
     w = torch.randn(1_000_000, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
@@ -1203,10 +1235,10 @@ def test_coherence_diagnostic_accepts_resolved_and_explicit_tensors():
     graph = deep_transformer(tied=True)
     resolved = derive_for(graph, ADAM).assumptions.init_coherent
     assert coherence_disagreements(graph, resolved) == []
-    assert coherence_disagreements(graph, (graph.tensors["unembed"],)) == []
+    assert coherence_disagreements(graph, coherent(graph, "unembed")) == []
     assert coherence_disagreements(deepcopy(graph), resolved) == []
     foreign = deep_transformer(tied=True).tensors["unembed"]
-    assert [(c.op, c.engine) for c in coherence_disagreements(graph, (foreign,))] == [("unembed", False)]
+    assert [(c.op, c.engine) for c in coherence_disagreements(graph, ((foreign, ("d_model",)),))] == [("unembed", ())]
 
 
 def _readout_logits():
@@ -1236,5 +1268,5 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
     from tensor_engine.provenance import zero_mean
     graph, name = build()
     prov = init_provenance(graph)
-    assert [c.coherent for c in prov.contractions if c.op == name] == [False]
+    assert [c.coherent for c in prov.contractions if c.op == name] == [()]
     assert zero_mean(name, prov) is expected

@@ -20,6 +20,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from tensor_engine.errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -89,7 +90,8 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     assert draw_inputs(wide, batch=2, T=3)["source"].shape[1] == 10
     traced.graph.position_extents[("source", 1)] = (3, Mono())
-    with pytest.raises(ValueError, match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
+    with pytest.raises(UnsupportedMeasurementError,
+                       match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
         draw_inputs(model, batch=2, T=3)
 
 
@@ -274,7 +276,7 @@ def test_a_feature_concat_of_parts_of_different_scale_is_refused():
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     joined = g.concat([h, g.act(h, "tanh", name="act")], (g.dim("both"),), "both")
     g.loss(g.linear(joined, g.dim("classes"), "W_out"))
-    with pytest.raises(NotImplementedError, match="concat.*feature parts of mean squares"):
+    with pytest.raises(FirstStepRefused, match="concat.*feature parts of mean squares"):
         predict(g, ADAM, {"in": 8, "width": 8, "both": 16, "classes": 3}, {}, 2, 3)
 
 
@@ -296,7 +298,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
     assert logits[0].shape == (2, 3, 3)
-    with pytest.raises(NotImplementedError, match="concat.*several parts carrying signal: their uses' cross-part"):
+    with pytest.raises(DerivationError, match="concat.*several parts carrying signal: their uses' cross-part"):
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
@@ -330,7 +332,7 @@ KEYMASK_BASE = {"positions": 4, "feats": 8, "width": 8, "head_dim": 4, "classes"
 def test_topk_rejects_and_a_fixed_window_has_first_step_constants():
     """A random top-k selection needs the selector-covariance law; a fixed window is one visibility matrix of the score-row
     law: its W_k gradient's covariance is the rows' (key 0, seen by the first two rows only, differs from the others)."""
-    with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
+    with pytest.raises(DerivationError, match=r"top-k needs the selector-covariance law"):
         predict(_keymasked_attention("topk", count=2), ADAM, KEYMASK_BASE, {"width": 1}, 2, 4)
     from tensor_engine.primitives.softmax import SCORE_ROWS
     window = predict(_keymasked_attention("window", count=2), ADAM, KEYMASK_BASE, {"width": 1}, 2, 4)
@@ -347,7 +349,7 @@ def test_topk_rejects_and_a_fixed_window_has_first_step_constants():
 def test_a_query_row_without_a_visible_key_is_rejected():
     """Block causality leaves the first block's queries without a key: their softmax row is undefined, so no first step."""
     g = _keymasked_attention("blocks")
-    with pytest.raises(NotImplementedError, match=r"query row 0 sees no key"):
+    with pytest.raises(DerivationError, match=r"query row 0 sees no key"):
         predict(g, ADAM, {**KEYMASK_BASE, "block": 2}, {"width": 1}, 2, 4)
 
 
@@ -365,7 +367,7 @@ def test_a_query_row_seeing_only_zero_values_is_rejected():
     zero_first = Stat(1.0, uses=Uses(np.diag([0.0, 4 / 3, 4 / 3, 4 / 3]), 0.0))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with pytest.raises(NotImplementedError, match=r"'attend'.*query row 0 sees only zero-value positions"):
+        with pytest.raises(DerivationError, match=r"'attend'.*query row 0 sees only zero-value positions"):
             step_constants(model, ADAM, batch=4, seq_len=4, input_stats={"x": zero_first}, betas=DEFAULT_BETAS)
 
 
@@ -382,7 +384,7 @@ def test_scores_joined_along_keys_are_rejected():
     values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
                       along="positions")
     g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
-    with pytest.raises(NotImplementedError, match=r"scores joined along keys from several parts"):
+    with pytest.raises(DerivationError, match=r"scores joined along keys from several parts"):
         predict(g, ADAM, {"positions": 4, "width": 8, "head": 4, "classes": 3}, {"width": 1}, 2, 4)
 
 
@@ -410,7 +412,7 @@ def test_a_capped_score_needs_equal_query_and_key_extents():
     unequal ones is rejected; over equal ones the query and key projections (inputs of one law, same init) get equal
     gradients."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(NotImplementedError, match=r"4 queries and 12 keys.*per-key profile is not derived"):
+    with pytest.raises(DerivationError, match=r"4 queries and 12 keys.*per-key profile is not derived"):
         predict(_rectangular_attention(cap=True, keys=12), ADAM, base, {}, 4, 4)
     backward = predict(_rectangular_attention(cap=True, keys=4), ADAM, base, {}, 4, 4).backward
     assert backward["W_k"][-1] > 0 and backward["W_k"][-1] == pytest.approx(backward["W_q"][-1], rel=1e-12)
@@ -419,7 +421,7 @@ def test_a_capped_score_needs_equal_query_and_key_extents():
 def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected():
     """The forward moments are taken at the loss length: queries of another extent have no first step."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(NotImplementedError, match=r"query count from the loss length \(4\), so 6 queries have no forward moments"):
+    with pytest.raises(DerivationError, match=r"query count from the loss length \(4\), so 6 queries have no forward moments"):
         predict(_rectangular_attention(query_extent=6, keys=4), ADAM, base, {}, 4, 4)
 
 
@@ -1075,7 +1077,7 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
         g.loss(g.add(*read, "summed"))
         return g
     assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
-    with pytest.raises(NotImplementedError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
+    with pytest.raises(DerivationError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
         predict(graph(True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
 
 
@@ -1466,7 +1468,7 @@ def test_transforms_without_a_first_step_say_why():
     from tensor_engine.update_norms import Balanced
     law = _law()
     for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False, rank="one")):
-        with pytest.raises(NotImplementedError):
+        with pytest.raises(DerivationError):
             transform.first_step(law, DEFAULT_BETAS)
     one = _law(uses=1)                                                      # one use: rank one, a sign outer product
     sign = Balanced().first_step(one, DEFAULT_BETAS)
@@ -1829,14 +1831,14 @@ def test_drawn_steps_refuse_what_they_cannot_read():
                                               drawn_step, gradient_matrix)
     x = Stat(1.0)
     side = math.isqrt(DRAWN_ENTRIES) + 1
-    with pytest.raises(NotImplementedError, match="exceed the draw's cap"):
+    with pytest.raises(DerivationError, match="exceed the draw's cap"):
         drawn_step(GradientLaw(side, dense_columns(side, 1, x), 1.0, Stat(0.1), 1.0, True, x), None, DEFAULT_BETAS)
     law = _law(8, rows=16, cols=24)
     infinite = SimpleNamespace(name="inf", execute=lambda g, state, t, betas, eps: g / 0.0)
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(DerivationError, match="non-finite"):
         drawn_step(law, infinite, DEFAULT_BETAS)
     zero = SimpleNamespace(name="zero", execute=lambda g, state, t, betas, eps: 0.0 * g)
-    with pytest.raises(ValueError, match="zero first step"):
+    with pytest.raises(DerivationError, match="zero first step"):
         drawn_action(law, zero, DEFAULT_BETAS)
     lookup = GradientLaw(4, (Column(3, 1.0, 1.0), Column(5, 0.0, 0.0, 0.0)), 1.0, Stat(0.1), 3.0, True, None)
     columns = SimpleNamespace(name="columns", execute=lambda g, state, t, betas, eps: g / g.abs().sum(0, keepdim=True))
@@ -1972,7 +1974,7 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     step, sign = LAMB.transform.first_step(law, DEFAULT_BETAS), LAMB.transform.inner.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(0.3 * sign.gain), pytest.approx(0.3 * math.sqrt(law.numel)))
     for unscaled in (dataclasses.replace(law, stored_std=0.0), dataclasses.replace(law, matrix=False, stored_std=0.0)):
-        with pytest.raises(NotImplementedError, match="no init scale"):
+        with pytest.raises(DerivationError, match="no init scale"):
             LAMB.transform.first_step(unscaled, DEFAULT_BETAS)
 
 
@@ -2031,7 +2033,7 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
         assert all(math.isfinite(p.gain) and math.isfinite(p.response.fro) for p in sc.params.values()), optimizer.name
         assert all(p.gain > 0 for p in sc.params.values()), optimizer.name
     for optimizer in (LAMB, LARS):
-        with pytest.raises(ValueError, match="weight-relative step from a zero init"):
+        with pytest.raises(DerivationError, match="weight-relative step from a zero init"):
             predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
 
 
@@ -2603,7 +2605,7 @@ def test_depth_tied_constants_raise_before_any_uses_are_dropped():
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "d_model": 4, "d_ff": 8, "out": 3},
                              {"width": 1, "depth": 1}, {"stream": 3}))
-    with pytest.raises(NotImplementedError, match="aggregation"):
+    with pytest.raises(DerivationError, match="aggregation"):
         step_constants(model, ADAM, betas=DEFAULT_BETAS)
 
 
@@ -2622,7 +2624,7 @@ def test_scaled_attention_metadata_is_explicitly_unsupported():
     model.op_scale[(op, 0)] = 2
     _, after = model(tokens, record=True)
     torch.testing.assert_close(after["attn0"][0], 2 * before["attn0"][0])
-    with pytest.raises(NotImplementedError, match="probs0.*metadata"):
+    with pytest.raises(DerivationError, match="probs0.*metadata"):
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 

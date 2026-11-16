@@ -14,8 +14,8 @@ change are the softmax derivative (v - keys); a sink change moves each weight by
 logit's gradient is -p_sink times the weights' gradient averaged with the weights over the keys (a convex-like
 combination, claims.CONVEX_MEAN_PLUS_NOISE); its mean is resolved with the other broadcast parameter sums. The sink is
 a vector parameter (no fan-in), a logit: O(1) at init and O(1) per step at most.
-Spread attention is assumed (`assumptions.SPREAD_ATTENTION`); a dominant sink (p_sink -> 1) is the regime the readings
-do not cover.
+Spread attention is assumed (`assumptions.SPREAD_ATTENTION`, its remainder beside it); a dominant sink (p_sink -> 1)
+is the regime the readings do not cover.
 
 First step (`first_step`): softmax's score rows with the sink slot in each row's normaliser (`SINK_ROWS`); the sink
 logit's gradient is a bias on the per-query signals -p_sink <p, dP> (`sink_moments`) plus its population part (the sink

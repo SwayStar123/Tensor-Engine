@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .. import provenance, rulelang
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
+from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
                    every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
@@ -112,7 +114,15 @@ class Offset(Primitive):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
 
     def forward_zero(self, op, z, pz):
-        return False                        # x + c with c != 0
+        return z[0] and every_entry(self.recorded(op), lambda c: c == 0)        # 0 + 0
+
+    def forward_value(self, op, values, pz):
+        x, c = values[0], op.attrs.get("value")
+        if self.forward_zero(op, [x is not None and x.zero], pz):
+            return ZERO_VALUE
+        if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
+            return None
+        return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
@@ -303,7 +313,7 @@ def _constant(op, like=None, ctx=None, whole=False):
             shape[op.attrs["buffer_axis"]] = value.numel()
             value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
-    error = FirstStepRefused if like is None else NotImplementedError
+    error = FirstStepRefused if like is None else UnsupportedMeasurementError
     raise error(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
 
 

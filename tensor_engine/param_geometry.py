@@ -33,7 +33,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated
+from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated, beside
+from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
@@ -64,7 +65,7 @@ def sequence_uses(op) -> Mono:
 def per_example(uses: Mono, where: str) -> Mono:
     """A hard use count ``uses`` (per step) without its batch factor."""
     if uses.get("batch") not in (0, 1):
-        raise ValueError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+        raise DerivationError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
     return uses - Mono.of(batch=uses.get("batch"))
 
 
@@ -242,7 +243,7 @@ def norm_value(norm: ParamNorm, members: int, w) -> float:
     """``w`` (torch) in ``norm``, the largest over its blocks (`_blocks`) and, for a max of uses' norms, its uses."""
     import torch
     if norm.kind is None:
-        raise ValueError(f"no norm: {norm.reason}")
+        raise DerivationError(f"no norm: {norm.reason}")
     if norm.uses:
         return max(norm_value(use, members, part(use, w)) for use in norm.uses)
     ball = UnitBall.of(norm.kind, norm.flipped)
@@ -259,7 +260,7 @@ def spectral_factor(norm: ParamNorm, members: int, shape) -> float:
     """c with `norm_value` <= c times the largest spectral norm of the blocks of a tensor of ``shape``: an entry, a
     column or a row is at most the spectral norm in l2."""
     if norm.kind is None:
-        raise ValueError(f"no norm: {norm.reason}")
+        raise DerivationError(f"no norm: {norm.reason}")
     _, rows, cols = block_shape(norm, members, shape)
     return 1 / UnitBall.of(norm.kind, norm.flipped).r(rows, cols)
 
@@ -332,7 +333,7 @@ class ParamGeometry:
         uses = per_example(self.uses, f"lookup-only parameter {self}")
         rows = self.fan_in.min(uses)
         if not is_mono(rows):
-            raise ValueError(f"lookup-only parameter {self}: the rows a step reads, min(ids {self.fan_in}, uses "
+            raise DerivationError(f"lookup-only parameter {self}: the rows a step reads, min(ids {self.fan_in}, uses "
                              f"{uses}), differ by scaling ray; project the graph onto one with Graph.along")
         return rows, None if None in (self.base_fan_in, self.base_uses) else min(self.base_fan_in, self.base_uses)
 
@@ -365,7 +366,7 @@ def routed_share(count: int, constant: Fraction, what: str) -> int:
     not a whole count, never truncated."""
     share = count * constant
     if share.denominator != 1:
-        raise ValueError(f"{what}: k / N = {constant} of {count} is {share}, not a whole count at the base build")
+        raise DerivationError(f"{what}: k / N = {constant} of {count} is {share}, not a whole count at the base build")
     return int(share)
 
 
@@ -409,7 +410,7 @@ def summed(what: str, counts) -> tuple[Mono, int | None]:
         if total.le(count):
             total = count
         elif not count.le(total):
-            raise ValueError(f"{what} {total} and {count} are incomparable; project the graph onto a scaling ray with "
+            raise DerivationError(f"{what} {total} and {count} are incomparable; project the graph onto a scaling ray with "
                              "Graph.along")
     bases = [base for _, base in counts]
     return total, None if None in bases else sum(bases)
@@ -418,7 +419,7 @@ def summed(what: str, counts) -> tuple[Mono, int | None]:
 def support_premises(geometry: ParamGeometry) -> tuple[Stated, ...]:
     """What a reader of declared gradient support (full, or a lookup's columns) rests on (`DENSE_GRADIENT_SUPPORT`):
     the declaration reads no structural zeros of the inputs or of the downstream reads."""
-    return (DENSE_GRADIENT_SUPPORT,) if geometry.gradient_support in ("full", "columns") else ()
+    return beside((DENSE_GRADIENT_SUPPORT,)) if geometry.gradient_support in ("full", "columns") else ()
 
 
 def _support(declared: list) -> str | None:
@@ -497,8 +498,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     for name, p in graph.params.items():
         try:
             count, base_uses = summed("hard use counts", counts.get(name, [(ONE, None)]))
-        except ValueError as error:
-            raise ValueError(f"parameter {name!r}: {error}") from None
+        except DerivationError as error:
+            raise DerivationError(f"parameter {name!r}: {error}") from None
         bounds = inputs.get(name, [None])
         lookup_input = any(of(op).applies_matrix and not of(op).param_transposed(op) and lookup
                            for op, lookup in applied.get(name, ()))

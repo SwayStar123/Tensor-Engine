@@ -4,6 +4,7 @@ computations against closed forms, the executor (joint softmax over concatenated
 DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 
 """
+from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.attend import attend_moments
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 
@@ -421,7 +422,7 @@ def test_a_feature_regroup_predicts_the_window_unchanged():
                          ids=["tanh", "dropout"])
 def test_an_op_that_may_unmask_masked_scores_fails_closed(op):
     """tanh(-inf) = -1 and a dropped -inf (0, NaN as executed) make masked scores visible: no derivable pair counts."""
-    with pytest.raises(ValueError, match="does not keep masked logits at -inf"):
+    with pytest.raises(DerivationError, match="does not keep masked logits at -inf"):
         _masked_then(op)
 
 
@@ -437,7 +438,7 @@ def test_attention_weights_combined_elementwise_keep_their_counts(weights):
 
 def test_attention_weights_through_an_op_that_may_fill_zeros_fail_closed():
     """sigmoid(0) = 1/2 fills the window's zero weights: the attend's pairs are not derivable."""
-    with pytest.raises(ValueError, match="does not keep zero weights at 0"):
+    with pytest.raises(DerivationError, match="does not keep zero weights at 0"):
         _masked_then(lambda g, s: s, lambda g, p: g.act(p, "sigmoid", "filled"))
 
 
@@ -538,7 +539,7 @@ def test_a_derived_count_growing_along_other_axes_than_its_keys_fails_closed():
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
     window = g.dim("w", width=1)
-    with pytest.raises(ValueError, match="grow differently by direction"):
+    with pytest.raises(DerivationError, match="grow differently by direction"):
         g.keymask(scores, "m", "window", count=window)
     given = g.keymask(scores, "given", "window", count=window, keys=window.size, queries=window.size)
     g.softmax(given, "probs", mask="none")
@@ -574,7 +575,7 @@ def test_a_given_count_is_trusted_only_where_it_was_given():
     narrow = g.contract(q, g.linear(h, hd, "W_a"), over=hd, name="narrow", queries=Mono.of(width=1))
     joined = g.concat([narrow, g.contract(q, g.linear(h, hd, "W_b"), over=hd, name="wide")], (), "joined",
                       along="positions")
-    with pytest.raises(ValueError, match="grow differently by direction"):
+    with pytest.raises(DerivationError, match="grow differently by direction"):
         g.softmax(g.keymask(joined, "n", "window", count=g.dim("v", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2))),
                   "joined_probs", mask="none")
 
@@ -612,7 +613,7 @@ def test_masked_scores_read_as_weights_fail_closed():
     """A masked score is -inf, not a zero weight: adding it to the weights is refused."""
     def weights(g, p):
         return g.add(p, g.tensors["masked"], "with_scores")
-    with pytest.raises(ValueError, match="with_scores: masked logits read as attention weights"):
+    with pytest.raises(DerivationError, match="with_scores: masked logits read as attention weights"):
         _masked_then(lambda g, s: s, weights)
 
 
@@ -682,7 +683,7 @@ def test_a_finite_shift_or_positive_scaling_keeps_masked_logits(shift):
 @pytest.mark.parametrize("shift", ["inf_offset", "gain", "mul", "dropout"])
 def test_a_softmax_refuses_masked_logits_an_op_does_not_keep(shift):
     # -inf + inf and -inf 0 are NaN; -inf g has g's sign: neither the window's keys nor all of them
-    with pytest.raises(ValueError, match=f"the keys of .* are needed: {'offset' if shift == 'inf_offset' else shift} "
+    with pytest.raises(DerivationError, match=f"the keys of .* are needed: {'offset' if shift == 'inf_offset' else shift} "
                                          ".* does not keep masked logits at -inf"):
         _shifted_window(shift)
 
@@ -706,7 +707,7 @@ def test_given_keys_do_not_stand_in_for_an_underived_restriction(join, builder):
     # the -inf logits take an unknown sign (a concat with plain keys counts both:
     # `test_a_window_joined_with_unmasked_keys_counts_both`)
     g, _, joined = _joined_window(join)
-    with pytest.raises(ValueError, match=f"the keys of joined are needed: {join} joined "):
+    with pytest.raises(DerivationError, match=f"the keys of joined are needed: {join} joined "):
         getattr(g, builder)(joined, "probs", mask="none", keys=g.seq)
 
 
@@ -727,7 +728,8 @@ def test_a_score_bias_keeps_masked_logits():
 
 def test_a_score_bias_over_growing_positions_is_refused():
     g, masked, _, _, heads = _window_graph()
-    with pytest.raises(ValueError, match="a fixed index table over growing positions .* needs its row-exposure law"):
+    with pytest.raises(DerivationError,
+                       match="a fixed index table over growing positions .* needs its row-exposure law"):
         g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
 
 
@@ -749,7 +751,7 @@ def test_a_score_bias_table_lands_on_its_own_dims(dims):
 
 
 def test_two_masked_logits_added_are_not_combined_where_a_softmax_reads_them():
-    with pytest.raises(ValueError, match="the keys of a are needed: add a combines 2 key restrictions"):
+    with pytest.raises(DerivationError, match="the keys of a are needed: add a combines 2 key restrictions"):
         _shifted_window("add_masked")
 
 
@@ -786,13 +788,13 @@ def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
     (lambda s: s.g.norm(s.window, "normed"), "norm normed"),                         # no rule says it keeps zeros
 ])
 def test_zero_weights_through_an_op_not_known_to_keep_or_move_them_are_underived(weights, op):
-    with pytest.raises(ValueError, match=f"the keys of .* are needed: {re.escape(op)} does not keep zero weights at 0"):
+    with pytest.raises(DerivationError, match=f"the keys of .* are needed: {re.escape(op)} does not keep zero weights at 0"):
         _attended(weights)
 
 
 def test_weights_carrying_masked_logits_are_refused():
     """-inf weights carry no zeros: the pairs an attend sums over are not derivable."""
-    with pytest.raises(ValueError, match="prod: masked logits read as attention weights"):
+    with pytest.raises(DerivationError, match="prod: masked logits read as attention weights"):
         _attended(lambda s: s.g.mul(s.window, s.masked, "prod"))
 
 
@@ -832,7 +834,7 @@ def test_position_reduce_over_the_keys_releases_zero_weights_but_over_the_querie
     g, product, v = gated(2)
     assert g.attend(product, v, "att").producer.attrs["keys"] == Mono()
     g, product, v = gated(1)
-    with pytest.raises(ValueError, match="the keys of gated are needed: mul gated combines 2 key restrictions"):
+    with pytest.raises(DerivationError, match="the keys of gated are needed: mul gated combines 2 key restrictions"):
         g.attend(product, v, "att")
 
 
@@ -900,7 +902,7 @@ def test_zero_weights_concatenated_along_features_are_not_derived():
 
 
 def test_zero_weights_summed_with_an_underived_restriction_stay_underived():
-    with pytest.raises(ValueError, match="the keys of sum are needed: mul prod combines 2 key restrictions"):
+    with pytest.raises(DerivationError, match="the keys of sum are needed: mul prod combines 2 key restrictions"):
         _attended(lambda s: s.g.add(s.g.mul(s.window, s.full, "prod"), s.window, "sum"))
 
 
@@ -947,21 +949,21 @@ def test_a_finite_recorded_scaling_keeps_zero_weights():
 def test_a_score_bias_refuses_scores_in_a_physical_layout():
     g, masked, _, _, heads = _window_graph(Mono())
     masked.layout = ("batch", Mono(), heads)                 # a recorded executor order other than the pairwise one
-    with pytest.raises(ValueError, match="scores in the physical layout"):
+    with pytest.raises(DerivationError, match="scores in the physical layout"):
         g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
 
 
-@pytest.mark.parametrize("rows,index,message", [
-    ("fixed", [], "an empty index table"),
-    ("growing", [[0]], "its rows .* must be a fixed count, not scale"),
-    ("fixed", [[0, 1], [0]], "index must be a rectangular"),
-    ("fixed", [[0, 2]], "index must be a rectangular"),            # row 2 of 2 rows
-    ("fixed", [[0, -2]], "index must be a rectangular"),
+@pytest.mark.parametrize("rows,index,message,error", [
+    ("fixed", [], "an empty index table", ValueError),
+    ("growing", [[0]], "its rows .* must be a fixed count, not scale", DerivationError),
+    ("fixed", [[0, 1], [0]], "index must be a rectangular", ValueError),
+    ("fixed", [[0, 2]], "index must be a rectangular", ValueError),            # row 2 of 2 rows
+    ("fixed", [[0, -2]], "index must be a rectangular", ValueError),
 ])
-def test_score_bias_builder_refuses_malformed_tables(rows, index, message):
+def test_score_bias_builder_refuses_malformed_tables(rows, index, message, error):
     g, masked, _, _, heads = _window_graph(Mono())
     table = g.dim("rows", base_size=2) if rows == "fixed" else g.dim("rows", width=1)
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(error, match=message):
         g.score_bias(masked, "sb", table, index, (heads,))
 
 
@@ -1130,7 +1132,7 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError, match="^far: keymask .*: its init moment has no rule for correlated "
+    with pytest.raises(DerivationError, match="^far: keymask .*: its init moment has no rule for correlated "
                                                   "operands$"):
         model.predicted_rms(8)
 
@@ -1144,7 +1146,7 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys_at_attend():
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError, match="^attended: attend .*: its init moment has no rule for correlated "
+    with pytest.raises(DerivationError, match="^attended: attend .*: its init moment has no rule for correlated "
                                                   "operands$"):
         model.predicted_rms(8)
 

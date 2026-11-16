@@ -21,6 +21,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.along import Along
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
@@ -419,7 +420,7 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
     gain_rule = gain.first_step
     monkeypatch.setattr(gain, "first_step", lambda self, op, xs, y, sc: dataclasses.replace(
         gain_rule(self, op, xs, y, sc), structured=False))
-    with pytest.raises(NotImplementedError, match="read.*correlated operands"):
+    with pytest.raises(FirstStepRefused, match="read.*correlated operands"):
         _predicted_read(graph)
 
 
@@ -452,7 +453,7 @@ def test_copies_through_an_undeclared_op_are_refused_at_a_read_of_the_streams(th
     vocab, d, n, kept = _undeclared_copies(g, through)
     gate = g.act(g.linear(g.norm(kept, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.norm(g.mix(gate, kept, n, "read"), "ln", gain=False), vocab, "head"))
-    with pytest.raises(NotImplementedError, match="reads the entries of kept along n.*correlated operands"):
+    with pytest.raises(FirstStepRefused, match="reads the entries of kept along n.*correlated operands"):
         _step(g, ADAM)
 
 
@@ -583,8 +584,8 @@ def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case,
     assert _misses(case, name, _predict(case, name, batch, seq), params, batch, seq) != []
 
 
-def test_an_activation_marks_an_atom_at_its_declared_zero_set():
-    """relu is 0 on a half-line (`Activation.zero_set`): its Gaussian mass 1/2 joins an input atom's; other
+def test_an_activation_marks_an_atom_at_its_zero_pieces():
+    """relu is 0 on a half-line (`Activation.zero_pieces`): its Gaussian mass 1/2 joins an input atom's; other
     activations move an input atom to f(its value), an atom known to sit at 0 to the floor f(0)^2 (one at an unknown
     constant, e.g. a linear map of a shifted atom, to floor 0); no activation clears per-use factors (`Stat.gated`
     inherited)."""
@@ -605,11 +606,12 @@ def test_an_activation_marks_an_atom_at_its_declared_zero_set():
 
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
-def test_a_declared_zero_set_is_where_the_executed_activation_is_zero(fn):
-    """On [-5, 5] (no float64 underflow to 0 there) the executed activation is 0 inside its declared zero interval and
-    nowhere else but at most one point (a root, or the interval's closed end)."""
+def test_the_zero_pieces_are_where_the_executed_activation_is_zero(fn):
+    """On [-5, 5] (no float64 underflow to 0 there) the executed activation is 0 inside its zero pieces and nowhere
+    else but at most one point (a root, or a piece's closed end)."""
     x = torch.linspace(-5, 5, 10001, dtype=torch.float64)
     zero = act(x, fn) == 0
-    lo, hi = ACTIVATIONS[fn].zero_set or (0.0, 0.0)
-    inside = (x > lo) & (x < hi)
+    inside = torch.zeros_like(x, dtype=torch.bool)
+    for lo, hi in ACTIVATIONS[fn].zero_pieces:
+        inside |= (x > lo) & (x < hi)
     assert bool(zero[inside].all()) and int(zero[~inside].sum()) <= 1
