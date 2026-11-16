@@ -1,0 +1,7 @@
+schedule lr B^(1/2) D^(-1/2) conditions (Condition(batch=4, steps=8192), Condition(batch=1, steps=8192))
+lr ~ (B/D)^3/10: z per condition (mean/spread) [(-0.69, -0.48), (-0.89, -0.77)]  breaks=False
+lr ~ (B/D)^2/5: z per condition (mean/spread) [(-1.16, -0.51), (-1.16, -0.87)]  breaks=False
+lr ~ (B/D)^9/20: z per condition (mean/spread) [(-1.03, -0.57), (-0.94, -0.95)]  breaks=False
+lr ~ (B/D)^11/20: z per condition (mean/spread) [(-0.04, -0.83), (0.2, -1.23)]  breaks=False
+lr ~ (B/D)^3/5: z per condition (mean/spread) [(0.8, -1.05), (1.11, -1.42)]  breaks=False
+lr ~ (B/D)^7/10: z per condition (mean/spread) [(3.11, -1.64), (3.53, -1.91)]  breaks=False

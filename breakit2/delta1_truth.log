@@ -1,0 +1,5 @@
+nu: independent 0.01072 (j 0.26830, S 6.7126); engine 0.01073
+ratio 0.025 K0 2048 rank one: A_max 5.265, z0 independent 2.9393 / engine 2.9393; Delta_1 independent +0.0369, engine +0.0370
+ratio 0.025 K0 2048 offset tau 0.2528: A_max 5.265, z0 independent 2.9393 / engine 2.9393; Delta_1 independent +0.0074, engine +0.0068
+ratio 0.1 K0 2048 rank one: A_max 84.235, z0 independent 5.8254 / engine 5.8254; Delta_1 independent +0.2431, engine +0.2437
+ratio 0.1 K0 2048 offset tau 0.2528: A_max 84.235, z0 independent 5.8254 / engine 5.8254; Delta_1 independent +0.0598, engine +0.0556

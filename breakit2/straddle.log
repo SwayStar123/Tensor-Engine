@@ -1,0 +1,16 @@
+muon: filtered ratio over the box [0.125, 0.500] -> lr B^(1/2) D^(-1/2)
+muon: filtered ratio over the box [0.247, 0.990] -> lr B^(1/2) D^(-1/2)
+muon: filtered ratio over the box [0.250, 1.000] -> lr filtered first moment: A and noise meet at a boundary of the stated axis ranges
+muon: filtered ratio over the box [0.253, 1.010] -> lr filtered first moment: A and noise cross inside the stated axis ranges
+muon: filtered ratio over the box [0.375, 1.500] -> lr filtered first moment: A and noise cross inside the stated axis ranges
+muon: filtered ratio over the box [0.500, 2.000] -> lr filtered first moment: A and noise meet at a boundary of the stated axis ranges
+muon: filtered ratio over the box [0.975, 3.900] -> lr filtered first moment: A and noise cross inside the stated axis ranges
+muon: filtered ratio over the box [1.025, 4.100] -> lr transform muon: its fixed-memory readout couples entries, so the mean's dominance in RMS does not linearise it at the mean, which needs dominance in the readout's own geometry
+adam: filtered ratio over the box [0.125, 0.500] -> lr B^(1/2) D^(-1/2)
+adam: filtered ratio over the box [0.247, 0.990] -> lr B^(1/2) D^(-1/2)
+adam: filtered ratio over the box [0.250, 1.000] -> lr B^(1/2) D^(-1/2)
+adam: filtered ratio over the box [0.253, 1.010] -> lr B^(1/2) D^(-1/2)
+adam: filtered ratio over the box [0.375, 1.500] -> lr B^(1/2) D^(-1/2)
+adam: filtered ratio over the box [0.500, 2.000] -> lr B^(1/2) D^(-1/2)
+adam: filtered ratio over the box [0.975, 3.900] -> lr B^(1/2) D^(-1/2)
+adam: filtered ratio over the box [1.025, 4.100] -> lr B^(1/2) D^(-1/2)

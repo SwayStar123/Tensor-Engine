@@ -1,0 +1,4 @@
+p 0.1: false-confirm rate 0.031 (P(no spike in 32) = 0.034; nominal <= 0.05)
+p 0.03: false-confirm rate 0.373 (P(no spike in 32) = 0.377; nominal <= 0.05)
+p 0.01: false-confirm rate 0.723 (P(no spike in 32) = 0.725; nominal <= 0.05)
+p 0.003: false-confirm rate 0.919 (P(no spike in 32) = 0.908; nominal <= 0.05)

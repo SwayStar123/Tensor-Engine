@@ -1,0 +1,3 @@
+cross n=24 u=0.2 v=0.27 corner=0.0001: truth j_00*rms -0.2335 +- 0.0068; fitted (spikes, floor) [(7, '1.12e-03'), (12, '7.74e-04'), (9, '9.56e-04')]
+cross n=24 u=0.4 v=0.4 corner=1e-06: truth j_00*rms 2.7820 +- 0.0096; fitted (spikes, floor) [(23, '1.53e-04'), (25, '9.94e-05'), (26, '7.87e-05')]
+cross n=24 u=0.1 v=0.1 corner=1e-06: truth j_00*rms 2.4459 +- 0.0046; fitted (spikes, floor) [(0, '1.77e-03'), (0, '1.73e-03'), (0, '1.70e-03')]

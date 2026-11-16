@@ -1,0 +1,13 @@
+muon: mean_noise_ratio 0.0872; dominance records {'up.weight': [], 'mid.weight': [], 'down.weight': []}
+  lr rules {'up.weight': 'B^(1/2) D^(-1/2) n^(1/2)', 'mid.weight': 'B^(1/2) D^(-1/2)', 'down.weight': 'B^(1/2) D^(-1/2) n^(-1/2)'}
+  base_betas (0.9, 0.99): accepted, rendered betas [(0.9, 0.99)]
+  base_betas (0.5, 0.99): accepted, rendered betas [(0.5, 0.99)]
+  base_betas (0.95, 0.95): accepted, rendered betas [(0.95, 0.95)]
+  EngineOptimizer(momentum=None): accepted; executed momentum 0.95, filter amplification 5.736, filtered A/sigma 0.500 (the rule read it at 0.5: noise side)
+  EngineOptimizer(momentum=0.995): accepted; executed momentum 0.995, filter amplification 19.780, filtered A/sigma 1.724 (the rule read it at 0.5: noise side)
+  Orthogonal(momentum=0.995) filter factor 19.780 vs 0.95 5.736
+adam: mean_noise_ratio 0.1147; dominance records {'up.weight': ["the filtered state's mean-to-noise factor read at base betas 0.9, 0.99"], 'mid.weight': ["the filtered state's mean-to-noise factor read at base betas 0.9, 0.99"], 'down.weight': ["the filtered state's mean-to-noise factor read at base betas 0.9, 0.99"]}
+  lr rules {'up.weight': 'B^(1/2) D^(-1/2)', 'mid.weight': 'B^(1/2) D^(-1/2) n^-1', 'down.weight': 'B^(1/2) D^(-1/2) n^-1'}
+  base_betas (0.9, 0.99): accepted, rendered betas [(0.9, 0.99)]
+  base_betas (0.5, 0.99): refused (up.weight: its rule's filtered-state dominance was decided at other betas (the filtered state's mean-to-noise factor read at base betas 0.9, 0.99) tha)
+  base_betas (0.95, 0.95): refused (up.weight: its rule's filtered-state dominance was decided at other betas (the filtered state's mean-to-noise factor read at base betas 0.9, 0.99) tha)

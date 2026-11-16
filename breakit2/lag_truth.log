@@ -1,0 +1,10 @@
+engine Nesterov taps [1.95, 0.9025, 0.857375, 0.814506] mine [1.95, 0.9025, 0.857375, 0.814506]
+nesterov 0.95 ratio 0.1 K0 128: independent slope 0.6995, engine 0.6995
+nesterov 0.95 ratio 0.1 K0 512: independent slope 0.5172, engine 0.5172
+nesterov 0.95 ratio 0.1 K0 2048: independent slope 0.4903, engine 0.4903
+engine EMA taps [0.1, 0.09, 0.081, 0.0729] mine [0.1, 0.09, 0.081, 0.0729]
+ema 0.9 ratio 0.1 K0 128: independent slope 0.5847, engine 0.5847
+ema 0.9 ratio 0.1 K0 512: independent slope 0.5027, engine 0.5027
+ema 0.9 ratio 0.025 K0 512: independent slope 0.5174, engine 0.5174
+MC check nesterov y0 0.2 K 128 at its optimum log2 eta -8.9333: exact 0.00702, Monte Carlo (np.float64(0.00696658842064116), np.float64(6.69660863384205e-05))
+MC check ema y0 0.1 K 512 at its optimum log2 eta -10.5767: exact 0.00187, Monte Carlo (np.float64(0.0018905303252772189), np.float64(1.7921101831299432e-05))

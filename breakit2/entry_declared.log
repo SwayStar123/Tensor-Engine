@@ -1,0 +1,5 @@
+cross 24 (negative), declared exactly, 20000 draws: least -0.2208 at (0, 0), margin -0.114
+cross 24 (negative), declared exactly, 100000 draws: least -0.2103 at (0, 0), margin -0.470
+cross 64 corner 0.05 (positive), declared exactly, 10000 draws: least 0.7885 at (0, 0), margin 1.787
+estimated K-FAC accepted: its implied variance at the corner 1.961e-02 (planted 1.000e-04); its rms 0.9147 vs planted 1.0000
+per_entry on the estimated factors: least 1.2587, margin 2.494 (certified positive by its own bound), estimated=True
