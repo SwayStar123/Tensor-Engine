@@ -122,6 +122,14 @@ POOLED_GATE_ENERGY = Stated(
     "the pooled one by convexity (Jensen), and the pooled Gaussian reading of the channels' scale mixture moves g "
     "itself, so the constant can be off either way")
 
+INDEPENDENT_INPUTS = Stated(
+    "independent scan inputs",
+    "`DeltaRule.predict` reads q, k, v, the write strength and the decay independent at each position and the keys' "
+    "channels exchangeable (E[k k^T] isotropic); stated unless every slot reads its own dense source or one shared "
+    "only through maps of growing fan-in (`independent_inputs`). A fixed-size source or bottleneck leaves the keys "
+    "anisotropic of rank <= its size and the slots correlated at each position (`mixer(True)` keys from in = 2: "
+    "+2.9% energy, tests/test_channel_law_breakit.py)")
+
 CHANNEL_COUPLING = Stated(
     "erasure channel coupling",
     "with erasure a per-channel decay's channels couple through E[beta^2 (k^T M k) k k^T] (M = Diag(E[alpha_c^2] "
@@ -301,8 +309,23 @@ def gate_laws(op) -> dict:
         if slot in slots:
             law = channel_law(slots[slot])
             shared = law and _shared(op, slot, law)
-            out[slot] = None if law is None or shared - law.grown or law.last in shared else law
+            out[slot] = None if law is None or law.directional or shared - law.grown or law.last in shared else law
     return out
+
+
+def independent_inputs(op) -> bool:
+    """Whether the graph decides `INDEPENDENT_INPUTS`: every slot's `channel_law` chain derives (a direction per group
+    allowed), the keys' through maps of growing fan-in only, and slots sharing a dense source each through such maps."""
+    from ..channel_law import channel_law, growing
+    laws = dict(zip(op.attrs["slots"], (channel_law(t) for t in op.inputs)))
+    if None in laws.values():
+        return False
+
+    def wide(law):
+        return all(growing(dims) for dims in law.fan_ins)
+    origins = [law.origin for law in laws.values()]
+    shared = [law for law in laws.values() if origins.count(law.origin) > 1]
+    return wide(laws["k"]) and all(law.fan_ins and wide(law) for law in shared)
 
 
 def _atoms(law, moments, ctx):
@@ -439,7 +462,7 @@ class DeltaRule(Primitive):
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
                 + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
-                + ((NORM_LIMIT,) if limit else ())
+                + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
                 + ((CHANNEL_COUPLING,) if coupled else ()))
 
     def sum_rule(self, op, d):
@@ -741,10 +764,11 @@ class DeltaRule(Primitive):
 
     def predict(self, op, xs, ctx):
         """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
-        channels exchangeable and sign-symmetric, ||k|| = K fixed; source correlations across positions are read as 0 (a
-        lower rho). Per channel c of a gate law atom (`gate_laws`, `channel_law`; else one pooled atom,
-        `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal: sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1)
-        + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2]; erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
+        channels exchangeable and sign-symmetric (independence and exchangeability: `INDEPENDENT_INPUTS`), ||k|| = K
+        fixed; source correlations across positions are read as 0 (a lower rho). Per channel c of a gate law atom
+        (`gate_laws`, `channel_law`; else one pooled atom, `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal:
+        sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1) + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2];
+        erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
         kap = E[beta^2] K^4 / (dk (dk + 2)) (else lam = 1, kap = 0), so one law gives g psi, psi = lam + dk kap, P54's
         gamma = rho^2 (1 - h / r) at r = dk for fixed gates. The sum over a head's channels is read at the law's mean
         (`CHANNEL_COUPLING`: exact for one law or a per-head decay). E[S_u | S_t] = (E[alpha_c] phi)^(u - t) S_t per

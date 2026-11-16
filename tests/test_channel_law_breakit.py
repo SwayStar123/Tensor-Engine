@@ -9,7 +9,7 @@ import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.primitives import delta_rule, of
-from tensor_engine.primitives.delta_rule import POOLED_GATE_ENERGY, gate_laws
+from tensor_engine.primitives.delta_rule import INDEPENDENT_INPUTS, POOLED_GATE_ENERGY, gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.test_delta_mixers_gate import BASE as MIXER_BASE, mixer
 from tests.test_recurrence import _mean_band
@@ -111,14 +111,13 @@ def test_the_pooled_reading_misses_just_outside_the_guard():
     assert derived == pooled and abs(mean - pooled) > band, (mean, pooled, band)
 
 
-def test_mixer_keys_from_a_fixed_rank_input_meet_the_derived_energy():
-    """FAILS at 32b472805 (an unstated assumption of `DeltaRule.predict`, not the gate law: derived and pooled agree).
-    `predict` reads q, k, v independent and key channels isotropic; in `mixer(True)` all read one direction of a
-    fixed-size input (in = 2 here), so keys are anisotropic of rank <= in and q, k, v dependent. Executed +2.9% over the
-    derived energy (~2 bands at 512 runs); at the mixer's own in = 8, +0.84% against a 0.56% band; at in = 256
-    -0.14%, within 0.40%. Decomposed on `conformance_graph` at in = 2: the miss follows q / k's source, not the
-    gates' (own key source +1.6%, own gate source +9.4%, shared +9.0%, bands ~8%). No statement names it."""
+def test_mixer_keys_from_a_fixed_rank_input_state_their_dependence():
+    """`DeltaRule.predict` reads q, k, v independent and key channels isotropic; in `mixer(True)` all read one direction
+    of a fixed-size input (in = 2 here), so keys are anisotropic of rank <= in and q, k, v dependent: the graph does not
+    decide it and `INDEPENDENT_INPUTS` is stated. Load-bearing: the executed energy is ~3% (~2 bands at 512 runs) over
+    the derived one (derived and pooled agree: not the gate law). The miss follows q / k's source (on
+    `conformance_graph` at in = 2: own key source +1.6%, own gate source +9.4%, shared +9.0%, bands ~8%)."""
     g = mixer(True)
-    assert POOLED_GATE_ENERGY not in _stated(g)
+    assert INDEPENDENT_INPUTS in _stated(g) and POOLED_GATE_ENERGY not in _stated(g)
     derived, _, mean, band = _scan(g, {**MIXER_BASE, "in": 2}, {}, 512)
-    assert abs(mean - derived) < band, (mean, derived, band)
+    assert abs(mean - derived) > band, (mean, derived, band)
