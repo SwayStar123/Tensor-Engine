@@ -1,0 +1,76 @@
+
+== Theorem 2 / Lemma 3: E[a|F], E[b|F] and Cov(Y|F) against brute force over R~ (R = M + R~ Pi)
+[PASS] conditioning keeps F (V=4,K=5): R X = F exactly
+[PASS] E[a|F] (V=4,K=5): MC -0.030689±0.00054 vs -0.0299911
+[PASS] E[b|F] (V=4,K=5): MC 0.157148±0.00045 vs 0.157666, z=1.16
+[PASS] control Q^T in alpha/beta/cross (V=4,K=5): z=162.1
+[PASS] E[Y|F] = mu (V=4,K=5): max z 1.03
+[PASS] Cov(Y|F) eq (6) (V=4,K=5): max rel entry error 6.14e-03
+[PASS] control alpha<->beta in Cov (V=4,K=5): err 4.47e-01 vs 6.14e-03
+[PASS] conditioning keeps F (V=6,K=3): R X = F exactly
+[PASS] E[a|F] (V=6,K=3): MC 1.31748±0.0034 vs 1.31882
+[PASS] E[b|F] (V=6,K=3): MC 0.0239716±6.6e-05 vs 0.0239182, z=0.81
+[PASS] control Q^T in alpha/beta/cross (V=6,K=3): z=43.6
+[PASS] E[Y|F] = mu (V=6,K=3): max z 1.80
+[PASS] Cov(Y|F) eq (6) (V=6,K=3): max rel entry error 3.46e-03
+[PASS] control alpha<->beta in Cov (V=6,K=3): err 1.26e-01 vs 3.46e-03
+
+== Prop. 4 (17)-(18), preprocessing (19)-(21), H-free contractions (22): equal to (4)-(5)
+[PASS] compact = coordinate-free (ranks 2, 1, 0): max rel diff 2.1e-14
+
+== Theorem 2 integrated over F, against brute force over R; Rao-Blackwell (36) (V=16)
+[PASS] Ea raw MC = E_F[E[a|F]] (K=2): 0.0068983±0.00054 vs 0.0068824±4.3e-05; Var ratio 160.7x
+[PASS] Rao-Blackwell Var reduction a (K=2): 
+[PASS] Eb raw MC = E_F[E[b|F]] (K=2): 0.0011563±3.7e-05 vs 0.0011418±8.6e-06; Var ratio 18.4x
+[PASS] Rao-Blackwell Var reduction b (K=2): 
+[PASS] Ea raw MC = E_F[E[a|F]] (K=8): -0.0011316±0.00081 vs -0.001214±0.00018; Var ratio 21.3x
+[PASS] Rao-Blackwell Var reduction a (K=8): 
+[PASS] Eb raw MC = E_F[E[b|F]] (K=8): 0.0026643±3.3e-05 vs 0.0026657±9.3e-06; Var ratio 13.1x
+[PASS] Rao-Blackwell Var reduction b (K=8): 
+[PASS] Ea raw MC = E_F[E[a|F]] (K=64): -0.00017483±0.001 vs -4.1372e-05±0.00012; Var ratio 76.9x
+[PASS] Rao-Blackwell Var reduction a (K=64): 
+[PASS] Eb raw MC = E_F[E[b|F]] (K=64): 0.0041233±3.6e-05 vs 0.0040441±1.1e-05; Var ratio 10.3x
+[PASS] Rao-Blackwell Var reduction b (K=64): 
+[PASS] Ea raw MC = E_F[E[a|F]] (K=512): -0.00030806±0.0017 vs 0.00041698±0.00021; Var ratio 67.7x
+[PASS] Rao-Blackwell Var reduction a (K=512): 
+[PASS] Eb raw MC = E_F[E[b|F]] (K=512): 0.0041907±5.6e-05 vs 0.004107±1.7e-05; Var ratio 10.3x
+[PASS] Rao-Blackwell Var reduction b (K=512): 
+
+== §5: h_H = h_T, Q = I/V; (23)-(27) against W ~ Wishart(V-1); (30)-(32); zero logit (33)-(35)
+[PASS] r^T G r (24) K=2: 0.65091 vs 0.64832 (paired z=0.85)
+[PASS] r^T G H G r (26)/(29) K=2: 0.27691 vs 0.27231 (paired z=1.61)
+[PASS] (29) at fixed z (K=2): 0.360483 vs 0.360402 (z=0.39)
+[PASS] control (29) without D2/V^2 (K=2): z=749.6
+[PASS] P115 (9) D1,D2 = P110 (27) pointwise K=2: 1.3e-15
+[PASS] r^T G r (24) K=8: 1.057 vs 1.0564 (paired z=0.15)
+[PASS] r^T G H G r (26)/(29) K=8: 0.28229 vs 0.2827 (paired z=0.22)
+[PASS] (29) at fixed z (K=8): 2.3477 vs 2.34657 (z=0.91)
+[PASS] control (29) without D2/V^2 (K=8): z=1190.6
+[PASS] P115 (9) D1,D2 = P110 (27) pointwise K=8: 7.1e-15
+[PASS] r^T G r (24) K=64: 1.1302 vs 1.1322 (paired z=0.54)
+[PASS] r^T G H G r (26)/(29) K=64: 0.20832 vs 0.20881 (paired z=0.56)
+[PASS] P115 (9) D1,D2 = P110 (27) pointwise K=64: 7.1e-15
+[PASS] r^T G r (24) K=512: 1.1358 vs 1.1222 (paired z=1.40)
+[PASS] r^T G H G r (26)/(29) K=512: 0.19203 vs 0.18957 (paired z=1.42)
+[PASS] P115 (9) D1,D2 = P110 (27) pointwise K=512: 4.4e-15
+[PASS] A (30) quadrature K=2: 0.619311348989 vs 0.619311348989
+[PASS] B (32) quadrature K=2: 0.222213622641 vs 0.222213622641
+[PASS] J (31) quadrature K=2: 0.15157829456 vs 0.15157829456
+[PASS] control J with 4 S3 (K=2): 0.15157829 vs 0.20256917
+[PASS] A (30) quadrature K=3: 0.793460257719 vs 0.793460257719
+[PASS] B (32) quadrature K=3: 0.210566914326 vs 0.210566914326
+[PASS] J (31) quadrature K=3: 0.284974192708 vs 0.284974192708
+[PASS] control J with 4 S3 (K=3): 0.28497419 vs 0.33394895
+[PASS] zero logit (34) K=5 V=4: 0.361993 vs 0.36 (z=0.84)
+[PASS] control mean-Gram prediction (K=5): ratio E/mean-Gram = 2.262 vs 1+K/V = 2.250
+[PASS] zero logit (34) K=64 V=16: 0.0766621 vs 0.0769043 (z=1.38)
+[PASS] control mean-Gram prediction (K=64): ratio E/mean-Gram = 4.984 vs 1+K/V = 5.000
+
+== Prop. 7 (37)-(39); §8.3 shift invariance; bounds (13)-(14)
+[PASS] (37) alpha+-beta = 2||sym/skew||^2: 2.1e-14
+[PASS] §8.3 a, b depend on R only via J_K R: 
+[PASS] control row-0 shift changes a, b: 
+[PASS] (14) pointwise bounds: max b / bound = 0.0122
+[PASS] E||R||_F^4 = KV(KV+2)/V^4: 
+
+64 checks, 0 FAIL

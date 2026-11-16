@@ -1,0 +1,134 @@
+
+== 5. Closed-form integration of i.i.d. labels (DataLaw: targets independent of inputs), derived by the referee
+[PASS] label-integrated A K=8: 0.13453±0.0026 vs 0.13033
+[PASS] label-integrated B K=8: 0.077754±0.00076 vs 0.075834
+   K=8, 12 tokens: s.d. over label draws: A 0.902, B 0.450 (relative); E[B]/E[A] = 0.5819, mean of B/A over draws = -0.6653
+[PASS] label-integrated A K=512: 0.065148±0.00045 vs 0.065159
+[PASS] label-integrated B K=512: 0.00049568±2.7e-06 vs 0.00049525
+   K=512, 64 tokens: s.d. over label draws: A 0.310, B 0.245 (relative); E[B]/E[A] = 0.007601, mean of B/A over draws = 0.008014
+[PASS] label-integrated A K=50304: 0.055735±0.0004 vs 0.055709
+[PASS] label-integrated B K=50304: 2.7445e-06±2.5e-08 vs 2.7416e-06
+   K=50304, 512 tokens: s.d. over label draws: A 0.102, B 0.131 (relative); E[B]/E[A] = 4.921e-05, mean of B/A over draws = 4.936e-05
+[PASS] uniform targets: A_int = 0 exactly (the engine's _NO_GRADIENT refusal): 
+
+== 2. E_R[b | particles] of the sampled-readout program = plug-in + (K/V) mean_p ||F_p||^2 (brute force over R)
+[PASS] E_R[b] formula K=2 V=8: MC 0.0541938±0.00081 vs 0.0531861
+[PASS] control plug-in alone (no K/V term) K=2: plug 0.0119018
+[PASS] E_R[b] formula K=8 V=16: MC 0.258181±0.0015 vs 0.257233
+[PASS] control plug-in alone (no K/V term) K=8: plug 0.119771
+[PASS] E_R[b] formula K=64 V=8: MC 0.0221125±8.8e-05 vs 0.0220553
+[PASS] control plug-in alone (no K/V term) K=64: plug 0.00113311
+
+== 3. U-statistic (25): unbiased at every V; plug-in bias (32) exact; bound (30)
+[PASS] U unbiased K=2 V=2: 0.057508±0.0014 vs B=0.058031
+[PASS] gain unbiased K=2 V=2: 0.072328±0.00089 vs A=0.072321
+[PASS] (32) plug-in = B + trSigma/V K=2 V=2: 0.099838 vs 0.10006
+[PASS] control plug-in biased K=2: (E plug - B)/B = 0.720
+[PASS] E||F||^2 exact K=2: 0.14217 vs 0.14209
+[PASS] (30) range K=2 V=2: range/B = 1.27e+03
+[PASS] U unbiased K=2 V=4: 0.056138±0.00092 vs B=0.058031
+[PASS] gain unbiased K=2 V=4: 0.070825±0.00063 vs A=0.072321
+[PASS] (32) plug-in = B + trSigma/V K=2 V=4: 0.077004 vs 0.079045
+[PASS] (30) range K=2 V=4: range/B = 1.27e+03
+[PASS] U unbiased K=2 V=64: 0.058399±0.00043 vs B=0.058031
+[PASS] gain unbiased K=2 V=64: 0.072532±0.00031 vs A=0.072321
+[PASS] (32) plug-in = B + trSigma/V K=2 V=64: 0.059715 vs 0.059344
+[PASS] (30) range K=2 V=64: range/B = 1.27e+03
+[PASS] U unbiased K=8 V=2: 0.042321±0.00093 vs B=0.042702
+[PASS] gain unbiased K=8 V=2: 0.14564±0.0013 vs A=0.14437
+[PASS] (32) plug-in = B + trSigma/V K=8 V=2: 0.071662 vs 0.071619
+[PASS] control plug-in biased K=8: (E plug - B)/B = 0.678
+[PASS] E||F||^2 exact K=8: 0.101 vs 0.10054
+[PASS] (30) range K=8 V=2: range/B = 445
+[PASS] U unbiased K=8 V=4: 0.042629±0.00063 vs B=0.042702
+[PASS] gain unbiased K=8 V=4: 0.14364±0.00099 vs A=0.14437
+[PASS] (32) plug-in = B + trSigma/V K=8 V=4: 0.057005 vs 0.05716
+[PASS] (30) range K=8 V=4: range/B = 445
+[PASS] U unbiased K=8 V=64: 0.042911±0.00029 vs B=0.042702
+[PASS] gain unbiased K=8 V=64: 0.1447±0.00048 vs A=0.14437
+[PASS] (32) plug-in = B + trSigma/V K=8 V=64: 0.043818 vs 0.043605
+[PASS] (30) range K=8 V=64: range/B = 445
+[PASS] U unbiased K=64 V=2: 0.007908±0.00019 vs B=0.0078101
+[PASS] gain unbiased K=64 V=2: 0.16736±0.0018 vs A=0.16613
+[PASS] (32) plug-in = B + trSigma/V K=64 V=2: 0.013285 vs 0.013145
+[PASS] control plug-in biased K=64: (E plug - B)/B = 0.701
+[PASS] E||F||^2 exact K=64: 0.018661 vs 0.01848
+[PASS] (30) range K=64 V=2: range/B = 246
+[PASS] U unbiased K=64 V=4: 0.0076868±0.00012 vs B=0.0078101
+[PASS] gain unbiased K=64 V=4: 0.16489±0.0012 vs A=0.16613
+[PASS] (32) plug-in = B + trSigma/V K=64 V=4: 0.010348 vs 0.010478
+[PASS] (30) range K=64 V=4: range/B = 246
+[PASS] U unbiased K=64 V=64: 0.007879±5.5e-05 vs B=0.0078101
+[PASS] gain unbiased K=64 V=64: 0.16684±0.0006 vs A=0.16613
+[PASS] (32) plug-in = B + trSigma/V K=64 V=64: 0.0080463 vs 0.0079769
+[PASS] (30) range K=64 V=64: range/B = 246
+[PASS] U unbiased K=512 V=2: 0.00026869±6.3e-06 vs B=0.00027159
+[PASS] gain unbiased K=512 V=2: 0.034312±0.00036 vs A=0.03431
+[PASS] (32) plug-in = B + trSigma/V K=512 V=2: 0.00050201 vs 0.00050479
+[PASS] control plug-in biased K=512: (E plug - B)/B = 0.848
+[PASS] E||F||^2 exact K=512: 0.00073533 vs 0.00073799
+[PASS] (30) range K=512 V=2: range/B = 1.11e+03
+[PASS] U unbiased K=512 V=4: 0.00027195±4e-06 vs B=0.00027159
+[PASS] gain unbiased K=512 V=4: 0.034268±0.00025 vs A=0.03431
+[PASS] (32) plug-in = B + trSigma/V K=512 V=4: 0.00038874 vs 0.00038819
+[PASS] (30) range K=512 V=4: range/B = 1.11e+03
+[PASS] U unbiased K=512 V=64: 0.00027397±1.9e-06 vs B=0.00027159
+[PASS] gain unbiased K=512 V=64: 0.034526±0.00013 vs A=0.03431
+[PASS] (32) plug-in = B + trSigma/V K=512 V=64: 0.00028127 vs 0.00027888
+[PASS] (30) range K=512 V=64: range/B = 1.11e+03
+[PASS] U unbiased K=50304 V=2: 4.3276e-06±1.1e-07 vs B=4.3411e-06
+[PASS] gain unbiased K=50304 V=2: 0.013856±0.00014 vs A=0.013809
+[PASS] (32) plug-in = B + trSigma/V K=50304 V=2: 7.7835e-06 vs 7.7627e-06
+[PASS] control plug-in biased K=50304: (E plug - B)/B = 0.793
+[PASS] E||F||^2 exact K=50304: 1.1239e-05 vs 1.1184e-05
+[PASS] (30) range K=50304 V=2: range/B = 690
+[PASS] U unbiased K=50304 V=4: 4.4193e-06±7e-08 vs B=4.3411e-06
+[PASS] gain unbiased K=50304 V=4: 0.013816±0.0001 vs A=0.013809
+[PASS] (32) plug-in = B + trSigma/V K=50304 V=4: 6.1362e-06 vs 6.0519e-06
+[PASS] (30) range K=50304 V=4: range/B = 690
+[PASS] U unbiased K=50304 V=64: 4.3292e-06±3e-08 vs B=4.3411e-06
+[PASS] gain unbiased K=50304 V=64: 0.013772±4.9e-05 vs A=0.013809
+[PASS] (32) plug-in = B + trSigma/V K=50304 V=64: 4.4361e-06 vs 4.4481e-06
+[PASS] (30) range K=50304 V=64: range/B = 690
+
+== 3b. Variance (27) of the U-statistic, (28)-(29), against replicas
+[PASS] B = ||mu||^2: 0.0092267 vs 0.0091873
+[PASS] (27) Var U V=4: emp 5.747e-05 vs 5.654e-05
+[PASS] (28) Var A V=4: emp 0.002061 vs 0.00205
+[PASS] (29) Cov(A,B) V=4: emp 0.0002917 vs 0.0002883
+[PASS] control Var with 2/V instead of 4/V (V=4): 3.251e-05
+[PASS] (27) Var U V=16: emp 1.248e-05 vs 1.244e-05
+[PASS] (28) Var A V=16: emp 0.0005139 vs 0.0005124
+[PASS] (29) Cov(A,B) V=16: emp 7.252e-05 vs 7.208e-05
+[PASS] control Var with 2/V instead of 4/V (V=16): 6.432e-06
+
+== 4. Arm (d): K = 50304, V = 64, R = 32 replicas, B T = 512 held-out and 512 training tokens
+   D = 323 distinct training labels; A = 0.030776, B = 1.6163e-06, kappa = 5.2519e-05
+   per replica: sd(U)/B = 0.172, sd(gain)/A = 0.083; 0.43 s per replica (numpy, one core)
+[PASS] arm (d) U mean within 4 se of B: 1.5553e-06±4.9e-08
+[PASS] arm (d) kappa-hat within 5%: 5.1473e-05 vs 5.2519e-05
+   sampled-readout program at V = 64: relative bias of E b = 1767 (= (trSigma + K E||F||^2) / (V B); K E||F||^2/(V B) = 1767)
+[PASS] old estimator's relative bias > K/V at arm (d): 1767 > 786
+   (95) radii with the worst-case v_+ = w^2/4: e_A/A = 319, e_B/B = 799 -> (92) does not apply (|A-hat| <= e_A)
+[PASS] certified (92)+(95) is vacuous at arm (d) (|A-hat| <= e_A or e_B >= B): a GAP, not a defect of the inequality
+[PASS] §11.1 memory/count table: {'V x V': 32.0, '512 x V field': 256.0, '512 x 512': 2.0, 'two K-logit vectors': 0.768, 'x32': 24.562, 'V N_H N_T': 16777216, 'x32 replicas': 536870912}
+[PASS] accumulator N_H x D float64 <= 4 MiB: 1.26 MiB (D = 323)
+[PASS] (3) lambda_min(C_D) at D = 512: 0.989822
+
+== 1. The limit (22)-(24) against the actual network at widths n (realised r(f), H(f), sampled R)
+   K=4 n=64: E a = 0.2298±0.001 (A=0.22739), E b = 0.075001±0.0005 (B=0.062429)
+   K=4 n=128: E a = 0.22824±0.0007 (A=0.22739), E b = 0.068571±0.0004 (B=0.062429)
+   K=4 n=256: E a = 0.22701±0.0005 (A=0.22739), E b = 0.065209±0.0002 (B=0.062429)
+   K=4 n=512: E a = 0.2277±0.0003 (A=0.22739), E b = 0.064004±0.0002 (B=0.062429)
+[PASS] network Ea_n -> limit (K=4): Richardson 0.22927±0.0013 vs 0.22739
+[PASS] network Eb_n -> limit (K=4): Richardson 0.063117±0.00067 vs 0.062429
+[PASS] control Gram -> I matters at n=64 (K=4): E b_64 / B - 1 = 0.201
+   K=16 n=64: E a = -0.010908±0.0006 (A=-0.011575), E b = 0.026469±0.0001 (B=0.01566)
+   K=16 n=128: E a = -0.011099±0.0004 (A=-0.011575), E b = 0.021067±8e-05 (B=0.01566)
+   K=16 n=256: E a = -0.01153±0.0003 (A=-0.011575), E b = 0.018315±5e-05 (B=0.01566)
+   K=16 n=512: E a = -0.011313±0.0002 (A=-0.011575), E b = 0.016964±4e-05 (B=0.01566)
+[PASS] network Ea_n -> limit (K=16): Richardson -0.010809±0.00078 vs -0.011575
+[PASS] network Eb_n -> limit (K=16): Richardson 0.015629±0.00015 vs 0.01566
+[PASS] control Gram -> I matters at n=64 (K=16): E b_64 / B - 1 = 0.690
+
+105 checks, 0 FAIL

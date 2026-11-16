@@ -1,0 +1,64 @@
+
+== §1.1 ||r(f) - r0|| <= ||f||/2, row sums of |H| <= 1/2; §1.2 (1); §2.2 E[r^T f] = s^2 E tr H
+[PASS] §1.1 Lipschitz 1/2: 
+[PASS] (1) r_c.r_d and r_c H0 r_d: 
+[PASS] §2.2 E[r^T f] = s^2 E tr H (Stein): 0.35622 vs 0.35662
+
+== §3.1 (10): E p_1^2 = int_0^inf t L(t)^(K-1) M_2(t) dt, 1-D Gaussian transforms, at K up to 50304
+[PASS] (10) E p_1^2 K=8: Laplace 0.0206431 vs MC 0.0205957±6e-05 / via S2 0.0206506±8e-06
+[PASS] control (10) with L^K instead of L^(K-1): 0.0267068
+[PASS] (10) E p_1^2 K=512: Laplace 4.47455e-06 vs MC 4.46572e-06±9e-09 / via S2 4.4745e-06±1e-10
+[PASS] (10) E p_1^2 K=50304: Laplace 4.01403e-10 vs MC 4.00991e-10±2e-12 / via S2 4.01403e-10±6e-16
+
+== §3.2 (11)-(12) generator identities (finite differences); (13), (15) bounds; first-order coefficient
+[PASS] (11) Delta S2 = 2 S2 - 8 S3 + 6 S2^2: 
+[PASS] (11) Delta p_y = -2 p_y^2 + 2 p_y S2: 
+[PASS] control (11) with -2 sum_u instead of -2a sum_u: 
+[PASS] (12) cross generator on p.q: 0.12888663 vs 0.12888663
+[PASS] (13) m=2 K=8: |err| 2.30e-05 <= 2.05e-01 (relative to E S2: 1.58)
+[PASS] (15) E S2 <= e^(2 s^2)/K, K=8: 0.129398 <= 0.135411
+[PASS] first-order coefficient s^2(K-1)/K^2, K=8: (E S2 - 1/K) / (s^2 (K-1)/K^2) = 1.005
+[PASS] (13) m=2 K=50304: |err| 2.38e-09 <= 3.12e-02 (relative to E S2: 1.55e+03)
+[PASS] (15) E S2 <= e^(2 s^2)/K, K=50304: 2.01921e-05 <= 2.05102e-05
+[PASS] first-order coefficient s^2(K-1)/K^2, K=50304: (E S2 - 1/K) / (s^2 (K-1)/K^2) = 1.008
+
+== §3.3 (18)-(19): pointwise bounds on the conditional gain and curvature
+[PASS] (18)-(19) hold: max curvature / bound 0.0301
+
+== §5.2 (34)-(36); §5.3 (37)-(41), (43)-(44) on F = sin with an exact characteristic function
+[PASS] (34) E b_V: 0.35 vs 0.34863
+[PASS] (36) two-width relative residual = -K sigma^2/(2 mu^2 V^2): 
+[PASS] (38) remainder: V^2 |R2| at 64 = 0.004075 <= C2 = 0.06667
+[PASS] (41) remainder with (40) c2: V^3 |R3| at 64 = 0.001865 <= C3 = 0.0502
+[PASS] (43)-(44): 
+[PASS] control (40) c2 with 1/4 in place of 1/8: 
+
+== §6.2 (48) collision-partition identity; §6.4 (52)-(54) bounded normaliser series
+[PASS] (48) d = 3: 1.74485 vs 1.74485
+[PASS] (52) E T_V = truncated series, V=4: 1.39109 vs 1.39131
+[PASS] (53) 0 <= bias <= bound, V=4: bias 0.0229 <= 3.16
+[PASS] (54) Var bound, V=4: Var 0.0143 <= 31.2
+[PASS] (52) E T_V = truncated series, V=16: 1.41439 vs 1.4142
+[PASS] (53) 0 <= bias <= bound, V=16: bias 9.25e-06 <= 1.83
+[PASS] (54) Var bound, V=16: Var 0.00509 <= 7.81
+
+== §7.1 (56), (58) tangents; §7.2 (59); §7.4 (66)-(67); §9.1 (84)-(86); §9.2 (87)-(90)
+[PASS] (56) RMSNorm tangent: 
+[PASS] (58) LayerNorm tangent: 
+[PASS] (59) E||sigma G_d||^-s: 0.36935 vs 0.36862
+[PASS] (66) unbiased (eps + s2)^-a: 0.952921 vs 0.953463
+[PASS] (67) second moment: 
+[PASS] (85) E Z = (eps + mu)^-a: 0.87683 vs 0.87706
+[PASS] (85) E Z^2 = (tau D)^-a, E N = a c / tau: 
+[PASS] (86) E Z^2 <= 2^a q0^-2a: 
+[PASS] (88) randomised telescoping unbiased: 1.00039±0.0003 vs 1
+[PASS] (90) expected sample count: 21.287 vs 21.657
+[PASS] (89) variance bound: 0.0259 <= 0.531
+[PASS] control plain F(mean of n0) is biased: 1.0231
+
+== §10.3 (95) coverage; Student-t at R = 32 on a skewed replica law; §10.4 (96)
+[PASS] (95) miss rate <= 3 e^-t: 0.0000 <= 0.0250
+[PASS] Student-t 3-sigma interval under-covers on a skewed law (P115 §10.2): miss 0.377 vs nominal 0.0027
+[PASS] (96) |E X - E clip X| <= E X^2 / (4L): 
+
+46 checks, 0 FAIL

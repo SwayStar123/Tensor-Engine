@@ -1,0 +1,42 @@
+
+== Theorem 1 (1)-(3) coefficients; lambda_k; Theorem 2 bound (4); §7.1 sign pattern and (36)
+[PASS] Rademacher cumulants: [Fraction(1, 1), Fraction(-2, 1), Fraction(16, 1), Fraction(-272, 1)]
+[PASS] x^6: c = (0,0,0,15,-30,16,0) (30): [0, 0, 0, 15, -30, 16, 0]
+[PASS] x^4: c2 = 3, c3 = -2: 
+[PASS] lambda_k = (1, 0, 0, 1, 7/2, 35/4): [1.0, 0.0, 0.0, 1.0, 3.5, 8.75]
+[PASS] G_a a=1: (-1)^k c_k > 0 (36): [-1.0, 3.0, -17.0, 135.0]
+[PASS] G_a a=1: |c_k| >= (2k-1)!! a^-2k (36): 
+[PASS] G_a a=1: |c_k| <= M rho^k k! (4): max ratio 3.12e-02
+[PASS] G_a a=1: n^4 x remainder - c5/n -> c4 (O(1/n^2)): [135.1, 135.03] vs c4=135
+[PASS] G_a a=1/2: (-1)^k c_k > 0 (36): [-4.0, 48.0, -992.0, 28800.0]
+[PASS] G_a a=1/2: |c_k| >= (2k-1)!! a^-2k (36): 
+[PASS] G_a a=1/2: |c_k| <= M rho^k k! (4): max ratio 3.75e-02
+[PASS] G_a a=1/2: n^4 x remainder - c5/n -> c4 (O(1/n^2)): [29071.37, 28872.03] vs c4=28800
+[PASS] control (1) without the 1/J! factor: c2 would be 6
+
+== Theorem 3 (11), Corollaries 4-6 (22)-(28) on fixed functions; how far the threshold is from V = 64
+[PASS] (11) holds, G_a a=1.0 q=1: max err/bound 7.96e-04
+[PASS] (11) holds, G_a a=1.0 q=2: max err/bound 7.14e-05
+   a=1.0: rho=24, C=2.21e+06, certified V >= 1.47e+07; true comparator holds from V = 2
+[PASS] (23) and (25) at V = 32 rho, a=1.0: err 3.62e-08 <= B_R 0.0071
+[PASS] (27) |c2-hat - c2| <= 15C/(2V), a=1.0: 2.92447 vs 3
+[PASS] (11) holds, G_a a=0.5 q=1: max err/bound 1.06e-03
+[PASS] (11) holds, G_a a=0.5 q=2: max err/bound 1.07e-04
+   a=0.5: rho=80, C=1.35e+08, certified V >= 5.63e+07; true comparator holds from V = 2
+[PASS] (23) and (25) at V = 32 rho, a=0.5: err 5.69e-08 <= B_R 0.0152
+[PASS] (27) |c2-hat - c2| <= 15C/(2V), a=0.5: 46.681 vs 48
+   (eps + x)^-1/2, eps = 0.1: certified V >= 2.58e+09; true from V = 18; at V = 64 the remainder is 5.07e-06 = 0.163 x |c2|/(4V^2); 5C/V^3 = 1.26e+03
+[PASS] certificate vacuous at engine scale (threshold > 1e6): 2.58e+09
+
+== §6 counterexamples and §7.3 sharpness, exact
+[PASS] 6.3: remainder > |c2|/(4V^2) at every even V <= 512: min 0.74999 >= 1021/4096 = 0.24927
+[PASS] (38) bound, a=0.6: V=8: ratio -4.73 (20/(a^6 V) = 53.6)  V=32: ratio -0.0888 (20/(a^6 V) = 13.4)  V=128: ratio 2.82 (20/(a^6 V) = 3.35)  V=512: ratio 0.819 (20/(a^6 V) = 0.837)  V=2048: ratio 0.207 (20/(a^6 V) = 0.209)
+[PASS] comparator last fails near V ~ 20/a^6, a=0.6: V = 416 vs 429
+[PASS] (38) bound, a=0.45: V=8: ratio -3.73 (20/(a^6 V) = 301)  V=32: ratio -13.7 (20/(a^6 V) = 75.3)  V=128: ratio 11.2 (20/(a^6 V) = 18.8)  V=512: ratio 4.58 (20/(a^6 V) = 4.7)  V=2048: ratio 1.17 (20/(a^6 V) = 1.18)
+[PASS] comparator last fails near V ~ 20/a^6, a=0.45: V = 2398 vs 2409
+[PASS] 6.1: R_8 unbounded in m: ['32.4', '3.82e+05', '7.31e+12', '2.06e+27']
+[PASS] 6.2: R_V[x^6] = 5(3V^2 - 21V + 28)/V^5: 
+[PASS] §5 limitation: x + x^4 all +1 -> 2: 
+[PASS] (37) optimal truncation bound, G_1: 
+
+31 checks, 0 FAIL

@@ -1,0 +1,56 @@
+
+== (70)-(73) Gaussian sign moments; (75) the K = 3 example
+[PASS] (70) rho=-0.6: -0.40980 vs -0.40967
+[PASS] (71) rho=-0.6: -0.71518 vs -0.71524
+[PASS] (72) rho=-0.6: 0.75523 vs 0.75510
+[PASS] (70) rho=0.0: 0.00002 vs 0.00000
+[PASS] (71) rho=0.0: -0.00050 vs 0.00000
+[PASS] (72) rho=0.0: 0.63707 vs 0.63662
+[PASS] (70) rho=0.3: 0.19388 vs 0.19397
+[PASS] (71) rho=0.3: 0.37547 vs 0.37616
+[PASS] (72) rho=0.3: 0.66522 vs 0.66549
+[PASS] (70) rho=0.9: 0.71299 vs 0.71287
+[PASS] (71) rho=0.9: 0.96318 vs 0.96261
+[PASS] (72) rho=0.9: 0.91946 vs 0.91908
+[PASS] (73) k=0 t=-1.0: -0.68268949 vs -0.68268949
+[PASS] (73) k=1 t=-1.0: 0.48394145 vs 0.48394145
+[PASS] (73) k=2 t=-1.0: -0.19874804 vs -0.19874804
+[PASS] (73) k=0 t=0.0: 0.00000000 vs 0.00000000
+[PASS] (73) k=1 t=0.0: 0.79788456 vs 0.79788456
+[PASS] (73) k=2 t=0.0: 0.00000000 vs 0.00000000
+[PASS] (73) k=0 t=0.7: 0.51607270 vs 0.51607270
+[PASS] (73) k=1 t=0.7: 0.62450787 vs 0.62450787
+[PASS] (73) k=2 t=0.7: 0.07891719 vs 0.07891719
+[PASS] (75) a = 2/3, b = 2/9 (1 + U^2): 
+
+== (78) Edgeworth sign expansion at a local margin mu = t sigma / sqrt(V), exact (Gamma), skewness 2
+[PASS] (78) V x residual bounded, t=0.0: V=16: 0.000317  V=64: 0.000178  V=256: 9.15e-05  V=1024: 4.61e-05  V=4096: 2.31e-05
+[PASS] control drop the V^-1/2 term, t=0.0: sqrt(V) x residual -> 0.266
+[PASS] (78) V x residual bounded, t=0.5: V=16: 0.00315  V=64: 0.00348  V=256: 0.00359  V=1024: 0.00363  V=4096: 0.00365
+[PASS] (78) V x residual bounded, t=1.0: V=16: 0.0983  V=64: 0.0886  V=256: 0.0844  V=1024: 0.0825  V=4096: 0.0816
+[PASS] (78) V x residual bounded, t=2.0: V=16: 0.0327  V=64: 0.0467  V=256: 0.0509  V=1024: 0.0526  V=4096: 0.0533
+[PASS] control drop the V^-1/2 term, t=2.0: sqrt(V) x residual -> 0.109
+[PASS] sqrt(V) E sign at t = 0 -> -gamma phi(0)/3: -0.2660 vs -0.2660
+
+== §8.4 (79)-(80) at a FIXED small margin: the V^-1/2 coefficient moves with V; (77) is the uniform bound
+   V=16: E sign 0.095, half-power extrap 0.387  V=64: E sign 0.285, half-power extrap 0.728  V=256: E sign 0.572, half-power extrap 1.159  V=1024: E sign 0.894, half-power extrap 1.181  V=4096: E sign 0.999, half-power extrap 1.003
+[PASS] at fixed mu, V x |extrapolation error| grows (no O(1/V) remainder: non-uniform in the margin): ['9.81', '17.4', '40.7', '186']
+[PASS] half-power extrapolate leaves [-1, 1] (V = 256): 1.159
+[PASS] (80) at mu = 0 exactly: V x extrapolation error bounded: ['0.000352', '0.000211', '0.00011', '5.56e-05']
+[PASS] (77) V=16: 0.2317 <= 1.2533
+[PASS] (77) V=64: 0.1156 <= 0.6267
+[PASS] (76) V=16 mu=0.2: 0.1679 <= 1.4523
+[PASS] (76) V=64 mu=0.1: 0.1662 <= 1.4523
+[PASS] (79) kappa_V - kappa ~ (b_1/2 - kappa a_1/2)/(A sqrt V), no cancellation: sqrt(V)(kappa_V - kappa) = [0.2705 0.2682 0.2671] vs 0.2660
+
+== (81)-(83) damped Adam psi = x/(|x| + eps)
+[PASS] (83) 0 <= r_V <= 9 a^4, V=4: r = 2.37, 9a^4 = 9
+[PASS] (83) 0 <= r_V <= 9 a^4, V=16: r = 0.235, 9a^4 = 0.562
+[PASS] (83) 0 <= r_V <= 9 a^4, V=256: r = 0.00163, 9a^4 = 0.0022
+[PASS] control (83) without the a^3 term, V=256: |val - a^2| = 0.00461
+[PASS] (83) 0 <= r_V <= 9 a^4, V=1024: r = 0.000117, 9a^4 = 0.000137
+[PASS] control (83) without the a^3 term, V=1024: |val - a^2| = 0.000662
+[PASS] (81)-(82) V=4: 0.0860, 0.1619 <= 1.0000
+[PASS] (81)-(82) V=16: 0.0593, 0.0124 <= 0.2500
+
+45 checks, 0 FAIL
