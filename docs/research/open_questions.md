@@ -80,7 +80,7 @@ Task 60's leftovers, triaged by task 85 (2026-11-06): all closed.
   on it (the T = 2 displacement is certified, `tanh_two_step_order_one_displacement`).
 - p7b's polynomial-moment theorem: closed; superseded by p7c's uniform moments for the whole pseudo-Lipschitz class
   (rounds A–D, done).
-- p7c round E (NETSOR⊤+ by freezing): closed; done as `netsor_plus_master_vardim_real_pl`. Freezing with
+- p7c round E (NETSOR⊤+ by freezing): closed; done as `netsor_plus_master_vardim_real_feedback_pl` (every degree, P71). Freezing with
   non-concentrating readouts is the random-readout composition (next section).
 
 ## Random-readout composition (p20)

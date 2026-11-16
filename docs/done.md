@@ -1,4 +1,8 @@
 # Done
+- **VarDim⁺ at real ratios, every degree (task 136, G9a, 2026-11-16).** `cdc_plus_master_real_ratios` now covers jointly
+  pseudo-Lipschitz moment feedback of any degree and PL tests of any degree, in probability and every Lʳ, no rank
+  hypothesis (P71 Thm 1 via Lemma 11 and Prop 12, `executed_frozen_gap`); the degree-1 pathwise proof is gone
+  (`FeedbackProgram.toPL`). Open: ε-free norms (P71 Thm 2), G9b (`vardim_forward_rate`).
 - **Random initial scalars (task 136, G1, 2026-11-16).** `netsor_moment_random_scalars`: for jointly pseudo-Lipschitz
   programs reading scalars θ_n with any dependence on the matrices, tight θ_n ⇒ bounded moments, θ_n → θ̊ in probability
   ⇒ every degree and every moment converge to the program at θ̊ (P67 Thm 2). Open: the a.s. conclusion on the given
