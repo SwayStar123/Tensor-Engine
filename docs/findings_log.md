@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — A gradient order resting on the training-built alignment is read beyond the rules
+
+The entry below dropped "attainment step undetermined" where only a parameter's gradient rests on the alignment,
+on the claim that no rule reads that order. A break-it review refuted it: `compounding.exponents` reads it into v's
+flush onset (W_q / W_k under Adam: executed stored gradients at n^-1.5 to n^-1.65 for steps 1-4 against the n^-1 the
+flush reads), and the range rows and validation checks read the derivation's gradient orders. Every reader now states
+it (`onset.gradient_rests`); the golden's stated lists are back to 125, while a rule carries it only where it reads
+such an order (its update, op change, or a coupled L2 decay). The range table also missed W_r's step-2 peak behind a
+zero-init readout (n^1/2): its gradient rows now cover the run's largest and smallest readings.
+
 ## 2026-11-16 — SGD's lr sized at the onset recurrence's peak: the "at init" gaps are onsets, measured short
 
 SGD's lr is now sized at its run's peak P (`onset.peak_gradients`: raised from the training gradient to every step's

@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
+from functools import reduce
 from statistics import NormalDist
 
 from scipy.integrate import quad
@@ -23,7 +24,7 @@ from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
-from ..onset import orders
+from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation, DerivationError
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
 
@@ -83,6 +84,8 @@ class Kind(Enum):
 class Regime(Enum):
     INIT = "init"
     TRAINED = "trained"     # the derivation's training scale (weights: init or accumulated updates, the larger)
+    PEAK = "peak"           # a gradient's largest reading over its run (onset's recurrence, both brackets)
+    LOW = "low"             # its smallest
 
 
 @dataclass(frozen=True)
@@ -178,10 +181,11 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
 
     Activations: at init, plus a trained row where training changes the scale (`Derivation.trained`). Backward
     tensors: the derivation's (training) scale. Weights: at init (a zero init is an `Undetermined` row) and trained
-    (`ParamScales.trained`). Gradients and v: trained, plus init where the step-1 gradient differs (`onset.orders`,
-    e.g. behind a normaliser; undetermined where the recurrence refuses). Updates: mu, with the schedule's step RMS
-    (`ScheduleExponents.update`) along batch and tokens; an undetermined schedule leaves those axes open
-    (`Stored.open`). Frozen parameters have no gradient, update or v."""
+    (`ParamScales.trained`). Gradients and v: trained, plus `_transient` rows (step 1, the run's largest and smallest
+    readings). Updates: mu, with the schedule's step RMS (`ScheduleExponents.update`) along batch and tokens; an
+    undetermined schedule leaves those axes open (`Stored.open`). Frozen parameters have no gradient, update or v. A
+    parameter's rows rest on its premises (`Derivation.param_stated`); a trained gradient order resting on the
+    training-built alignment (`onset.gradient_rests`) states it too."""
     stated = [GAUSSIAN_ENTRIES, READOUT_ENTRIES]
     per_token, loss = Mono(), ()
     if training is not None:
@@ -195,14 +199,20 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         if trained != scale:
             out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, trained,
                               producers.get(name)))
+    rests = gradient_rests(d, optimizer)
+    for name, scale in d.forward.items():
         if d.grad.get(name) is not None and d.graph.tensors[name].producer is not None:
+            aligned = (rests.stated,) if name in rests.tensors else ()
             out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, producers.get(name),
-                              assumes=loss))
+                              assumes=loss + aligned))
+            stated += aligned
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     try:
-        first = orders(d, optimizer).grad[0]
+        run = orders(d, optimizer)
+        if not run.bracketed:
+            raise DerivationError("a bracket is refused or cut before its fixed point")
     except DerivationError as error:
-        first = Undetermined(f"the step-1 gradient is not derived: onset's recurrence refused ({error})")
+        run = Undetermined(f"the run's transient gradients are not derived: onset's recurrence ({error})")
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
@@ -223,18 +233,22 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             moments, schedule = (*loss, dominance), s.assumes
             stated += [dominance, *s.assumes]
         dense = support_premises(r.geometry)       # what the rows reading full support rest on
-        moments = (*moments, *dense)
-        stated += dense
-        grads = {Regime.TRAINED: r.grad}
-        if isinstance(first, Undetermined) or first.get(name) is not None and first[name] != r.grad:
-            grads[Regime.INIT] = first if isinstance(first, Undetermined) else first[name]
+        premises = d.param_stated.get(name, ())
+        moments = (*moments, *dense, *premises)
+        schedule = (*schedule, *premises)
+        stated += [*dense, *premises]
+        grads = {Regime.TRAINED: (r.grad, (rests.stated,) if name in rests.params else ())}
+        grads |= {regime: (g, () if isinstance(run, Undetermined) or regime is Regime.INIT else run.stated)
+                  for regime, g in _transient(name, r.grad, run).items()}
+        stated += [s for _, extra in grads.values() for s in extra]
         statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         eps = None
         if not isinstance(statistics, str) and any(s.damped for s in statistics):
             eps = alpha if isinstance(alpha, Undetermined) else optimizer.eps(r, alpha)
             eps = _times(eps, schedules[name].eps) if name in schedules else eps
-        for regime, grad in grads.items():
+        for regime, (grad, extra) in grads.items():
             stored_grad = _times(grad, alpha)
+            assumes = (*moments, *extra)
             # A constant support exponent does not establish dense support either (e.g. a fixed vocabulary).
             input_law = (_support_law(name) if r.geometry.lookup_only else
                          None if r.geometry.gradient_support == "full" else
@@ -242,20 +256,36 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
                                       "whole-tensor entry law is not derived"))
             support = (input_law if r.geometry.gradient_support is None and not r.geometry.lookup_only else
                        r.geometry.read_fan_in - r.geometry.fan_in)
-            out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments,
+            out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, assumes,
                                support=support, law=input_law))
             if isinstance(statistics, str):
                 v = Undetermined(f"{name}: {statistics}; its scale and entry law are not derived")
-                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2,
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, power=2,
                                    support=v, law=v))
                 continue
             for s in statistics:
                 label = s.label if len(statistics) > 1 else None
-                out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, moments, label, input_law))
+                out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, assumes, label, input_law))
         if statistics and not isinstance(statistics, str):
             stated.append(INSTANTANEOUS_SQUARE)
         out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))
     return tuple(out), tuple(dict.fromkeys(stated))
+
+
+def _transient(name: str, trained: Scale, run: Orders | Undetermined) -> dict[Regime, Scale | Undetermined]:
+    """A parameter's gradient rows beside its trained one: at init (onset's step 1) where it differs, and the largest
+    and smallest reading of every step of both brackets where neither of those two is it (the peak a gradient-linear
+    lr is sized at, `ParamResult.grad_peak`, among them); all undetermined where the recurrence is."""
+    if isinstance(run, Undetermined):
+        return dict.fromkeys((Regime.INIT, Regime.PEAK, Regime.LOW), run)
+    first = run.grad[0].get(name)
+    known = [g for g in (trained, first) if g is not None]
+    readings = known + [g for out in (run, run.lower) for step in out.grad if (g := step.get(name)) is not None]
+    rows = {} if first is None or first == trained else {Regime.INIT: first}
+    for regime, extreme in ((Regime.PEAK, lambda a, b: a.max(b)), (Regime.LOW, lambda a, b: a.min(b))):
+        if (value := reduce(extreme, readings)) not in known:
+            rows[regime] = value
+    return rows
 
 
 def at_regime(tensors, regime: Regime) -> tuple[Stored, ...]:

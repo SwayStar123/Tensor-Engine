@@ -121,18 +121,26 @@ def test_a_step_still_damped_rechecks_the_others_in_the_damped_recurrence(monkey
     assert stated(d) == {"W_v", "W_q"}
 
 
-@pytest.mark.parametrize("refused", ["recurrence", "unaligned"])
+@pytest.mark.parametrize("refused", ["recurrence", "unaligned", "cut", "cut unaligned"])
 def test_a_refused_recurrence_states_every_eps_step(monkeypatch, refused):
+    """A refused recurrence, or one cut before its fixed point (later steps unread: no smallest reading), sizes no
+    eps: every eps step states its onset; a cut free run is not read as damping nothing."""
     real = onset.orders
 
     def planted(d, optimizer, damping=True, reading=None, peak=None):
         if refused == "recurrence":
             raise InvalidState("planted refusal")
-        return replace(real(d, optimizer, damping, reading, peak), lower=None)
+        out = real(d, optimizer, damping, reading, peak)
+        if refused == "unaligned":
+            return replace(out, lower=None)
+        return replace(out, lower=replace(out.lower, converged=False)) if "unaligned" in refused else replace(
+            out, converged=False)
 
     monkeypatch.setattr(onset, "orders", planted)
     d = derive_for(mixer(False), ADAM)
     assert stated(d) == damped(d) != set()
+    if refused.startswith("cut"):
+        assert not onset._damps_nothing(d, ADAM, onset.orders(d, ADAM, damping=False))
 
 
 def test_damping_reads_the_damped_recurrence_where_an_eps_is_above_a_reading():

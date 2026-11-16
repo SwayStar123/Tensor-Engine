@@ -96,7 +96,7 @@ def test_range_follows_the_gauge():
 def test_range_toward_overflow():
     """muP Adam under the weak-force schedule: a bias's step has RMS lr (Theta(1) in width) times the schedule's
     B D^-1, so its stored update grows along batch (toward overflow) and shrinks along tokens; the exponent rests on the
-    schedule's assumptions, not on the entry law."""
+    schedule's assumptions and its members' premises (`Derivation.param_stated`), not on the entry law."""
     d = derive_for(mlp(), ADAM)
     schedule = parameter_schedules(d, ADAM, WEAK)["b_in"]
     assert schedule.update == Mono.of(batch=1, tokens=-1) and d.params["b_in"].mu == Mono()
@@ -106,7 +106,8 @@ def test_range_toward_overflow():
     assert update.params == ("W_in", "b_h1", "b_in", "b_out")       # every group of lr Theta(1) in width: one finding
     assert update.scaling == ("entries like B D^-1: toward overflow along batch; toward underflow along tokens; out of "
                               "any fixed scale within a size ratio of 2^30.0 along batch, 2^30.0 along tokens")
-    assert update.assumes == schedule.assumes
+    premises = {s for name in update.params for s in d.param_stated.get(name, ())}
+    assert set(update.assumes) == set(schedule.assumes) | premises and premises
 
 
 def test_zero_init_rows_are_skipped():

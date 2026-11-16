@@ -204,13 +204,15 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
         else:
             fmt = precision.tensors
         rows.setdefault((t.kind, fmt, entries, t.assumes, t.name, t.param, params), set()).add(t.regime)
-    groups = {}     # one finding per (kind, format, entries, assumes) and the regimes each tensor has them in
+    groups = {}     # one finding per (kind, format, entries) and the regimes each tensor has them in
     for (kind, fmt, entries, assumes, name, param, params), regimes in rows.items():
-        owners, unowned = groups.setdefault((kind, fmt, entries, assumes, frozenset(regimes)), (set(), set()))
+        owners, unowned, read = groups.setdefault((kind, fmt, entries, frozenset(regimes)), (set(), set(), {}))
         owners.update(params)
+        read.update(dict.fromkeys(assumes))     # the members' premises, each once: a finding rests on all of them
         if param is None:
             unowned.add(name)
-    for (kind, fmt, entries, assumes, regimes), (params, unowned) in groups.items():
+    for (kind, fmt, entries, regimes), (params, unowned, read) in groups.items():
+        assumes = tuple(read)
         width = _binades(fmt)
         reach = {ray: width / abs(p) for ray, p in _rays(entries).items()
                  if p and width / abs(p) <= MAX_AXIS_BINADES}

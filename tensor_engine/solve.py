@@ -2966,7 +2966,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         run = orders(d, optimizer, damping=False)
     except DerivationError:
         return None
-    if run.lower is None:      # the unaligned recurrence refused a state: its readings are not read
+    if not run.bracketed:      # a bracket refused or cut: its readings are not all read
         return None
     sizes = {}
     for name in names:
@@ -3012,7 +3012,7 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         run = orders(d, optimizer)
     except DerivationError:
         return names
-    if run.lower is None:
+    if not run.bracketed:
         return names
     return found + [name for name in names if name not in found and any(
         step[name] is not None and not d.params[name].eps_gradient.le(step[name])
@@ -3078,11 +3078,9 @@ def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal |
 
 
 def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision, str]:
-    """``name``'s `PEAK_STEP_ONSET` record off onset's undamped recurrence ``run``: each step's shortfall (G_k / P)^e,
-    exact at step 1, bounded by the smaller bracket (`Orders.lower`, aligned) after, and the step it attains P from."""
-    first = run.at("grad", name, 1)
-    if run.lower is None:
-        return Decision.FAILED, f"{name}: step 1 short by ({first} / {peak})^{degree}; the unaligned recurrence refused"
+    """``name``'s `PEAK_STEP_ONSET` record off onset's undamped recurrence ``run`` (`Orders.bracketed`: `peak_gradients`
+    refuses another): each step's shortfall (G_k / P)^e, exact at step 1, bounded by the smaller bracket
+    (`Orders.lower`, aligned) after, and the step it attains P from."""
     # the smaller bracket: behind a normaliser the unaligned one may be the larger (its gradient falls as it grows)
     pairs = ((run.lower.at("grad", name, k), run.at("grad", name, k))
              for k in range(1, max(len(run.grad), len(run.lower.grad)) + 1))
@@ -3092,13 +3090,28 @@ def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision
         return Decision.DERIVED, f"{name}: no step's gradient below its peak {peak}"
     steps = "; ".join(f"step {k} by {'exactly' if k == 1 else 'at most'} ({low} / {peak})^{degree}" for k, low in short)
     aligned = run.first("update", name)
-    if lows[-1] == peak and run.converged and run.lower.converged:
+    if lows[-1] == peak:
         attained = f"attained from step {short[-1][0] + 1}"
     elif aligned is None:
         attained = "attained at no fixed step"
     else:
         attained = f"attained from step {aligned} on the training-built alignment only"
     return Decision.BOUNDED, f"{name}: short {steps}; {attained}"
+
+
+def _peak_holds_damped(d: Derivation, optimizer) -> None:
+    """The peaks are read off the undamped recurrence; where an eps still damps a step the executed (damped) one
+    differs (`onset._damps_nothing`): unsettled where a step over-steps its peak there (no stable lr); another refusal
+    of it is stated (`onset.alignment_params`)."""
+    from .onset import Overstep, orders     # cycle: onset imports solve
+    try:
+        orders(d, optimizer)
+    except Overstep as error:
+        why = f"a peak-sized step over-steps in the damped recurrence: {error}"
+        d.unsettled += (why,)
+        d.issues.append(why)
+    except DerivationError:
+        pass
 
 
 def _peak_sized_steps(d: Derivation, optimizer) -> None:
@@ -3189,7 +3202,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
     _state_eps_damped(d, size_eps(d, optimizer, damped, other))
-    from .onset import alignment_params, onset
+    if training and grows and not d.unsettled:
+        _peak_holds_damped(d, optimizer)
+    from .onset import alignment_params, gradient_rests, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
@@ -3231,6 +3246,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
+    # the derivation's gradient orders (`ParamResult.grad`, `Derivation.grad`) are read beside its rules
+    gradients = gradient_rests(d, optimizer)
+    read_gradients = (gradients.stated,) if gradients.params or gradients.tensors else ()
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates, param_input_laws, require_input_laws
     laws = param_input_laws(d, updates)
@@ -3240,7 +3258,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
+    d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d

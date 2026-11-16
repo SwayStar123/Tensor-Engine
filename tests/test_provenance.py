@@ -1113,7 +1113,8 @@ def test_orders_follow_structural_onset_past_sixteen_steps():
 
 def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
     """A recurrence whose orders still rise at the round limit (each step halves the deficit: a fractional slope,
-    converging only geometrically) is cut there: not converged, its changing orders at no fixed step."""
+    converging only geometrically) is cut there: not converged, its changing orders at no fixed step, and no peak is
+    read off it."""
     d = derive_for(mlp(depth=2, biases=False), SGD)
     real_state = onset_module.state
     training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
@@ -1140,6 +1141,8 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
     assert not out.converged and out.fixed_point() is None
     assert all(out.first("update", p) is None for p in training)
     assert len(out.update) > 3 and out.update[-1] != out.update[-2]
+    with pytest.raises(DerivationError, match="cut before its fixed point"):     # a later step may over-step
+        onset_module.peak_gradients(d, SGD)
 
 
 def test_orders_skip_parameters_the_loss_ignores():
