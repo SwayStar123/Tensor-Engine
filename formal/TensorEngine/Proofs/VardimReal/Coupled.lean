@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.VardimReal.Exchange
 import TensorEngine.Proofs.VardimReal.Reduction
-import TensorEngine.Proofs.Limits.PseudoLipschitz
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal

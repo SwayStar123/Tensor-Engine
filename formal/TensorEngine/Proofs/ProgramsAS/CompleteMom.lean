@@ -3,8 +3,6 @@
    pseudo-Lipschitz (Bernoulli); for q < 1, it lies within η^q below the Lipschitz (‖u‖ + η)^q, both empirically and in
    the limit. -/
 import TensorEngine.Proofs.ProgramsAS.Complete
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
-import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal

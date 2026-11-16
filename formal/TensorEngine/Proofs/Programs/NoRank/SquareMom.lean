@@ -4,12 +4,10 @@
    (`integral_rowMom_le`), hence `MomBdd` by Markov (`netsor_moment_mom_bdd_jointPL`, with P71 Prop 9's
    `uniform_moments_feedback`), the hypothesis of the master theorem `master_of_momBdd`. -/
 import TensorEngine.Proofs.Limits.PLMono
-import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.Univ.Markov
-import TensorEngine.Proofs.VardimReal.Square
 import TensorEngine.Proofs.VardimPL.Moments
+import TensorEngine.Proofs.VardimReal.Square
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

@@ -7,6 +7,7 @@
    bad events O(n⁻²), hence a.s. under every coupling of the widths. -/
 import TensorEngine.Proofs.Programs.NoRank.Master
 import TensorEngine.Proofs.ProgramsAS.Concentrate
+import TensorEngine.Proofs.ProgramsAS.Cor
 import TensorEngine.Proofs.ProgramsAS.ExecStable
 
 open MeasureTheory Filter Topology Finset

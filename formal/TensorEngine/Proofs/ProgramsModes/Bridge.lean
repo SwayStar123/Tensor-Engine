@@ -2,11 +2,9 @@
    `uSpec` at width n: `toIdx` (`VardimReal/OneClass.lean`) carries the seed law onto `matsLaw` and the executed
    histories onto the rows (`history_execute`). Through it the program inherits the VarDim L^r theorem
    (`netsor_master_vardim_real_pl`) and the evaluator's coordinate equivariance (`execute_permute`). -/
-import TensorEngine.Proofs.VardimReal.Coupled
-import TensorEngine.Proofs.VardimReal.OneClass
-import TensorEngine.Proofs.VardimReal.Square
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.VardimReal.Coupled
+import TensorEngine.Proofs.VardimReal.Square
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

@@ -2,7 +2,8 @@
    that stays within ε of its limit on the Euclidean r-neighbourhood of a set of probability at least ½ deviates by ε
    with probability at most `(k + √2)^(2k) / r^(2k)` (`DistMoment`); at radius n^δ around typical sets whose
    complements have probability → 0 this is O(n⁻²), hence a.s. under every coupling of the widths. -/
-import TensorEngine.Proofs.ProgramsAS.Cor
+import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.ProgramsAS.DistMoment
 
 open MeasureTheory ProbabilityTheory Filter Topology Metric

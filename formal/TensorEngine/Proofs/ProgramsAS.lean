@@ -19,7 +19,6 @@
 import TensorEngine.Proofs.Programs.Degenerate.BPLikeWitness
 import TensorEngine.Proofs.Programs.NoRank.SquareMom
 import TensorEngine.Proofs.ProgramsAS.Block
-import TensorEngine.Proofs.ProgramsAS.Complete
 import TensorEngine.Proofs.ProgramsAS.CompleteMom
 import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.ProgramsAS.Scalar

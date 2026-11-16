@@ -5,8 +5,6 @@
    only on (σ, φ, ψ) and the horizon k (`execErr_le`); hence every average of a jointly pseudo-Lipschitz function of
    (moments, row) moves by at most C R^D / √n (`avgJ_stable`). No bound on the execution at V is assumed. -/
 import TensorEngine.Proofs.Programs.NoRank.JointStab
-import TensorEngine.Proofs.Programs.Stability.Perturb
-import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.ProgramsAS.ExecL2
 
 open Finset

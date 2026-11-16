@@ -2,7 +2,6 @@
    (`execute_eq`): same matrices, orientations, scales, nonlinearities and moments (`moments_eq`: the class average
    of the padded histories is `GenX.momF`). Hence the executed vectors are its G-vars (`outVec_eq`) and the VarDim
    empirical moments are the program's, in law (`integral_empMoment`). -/
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 import TensorEngine.Proofs.VardimPL.Defs
 import TensorEngine.Proofs.VardimReal.OneClass
 

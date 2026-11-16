@@ -4,7 +4,6 @@
    averages). `rows_dist`: the r×k matrix → r iid copies of Z (tightness from the rows' first moments; the algebra
    spanned by such products separates points: `ProbabilityMeasure.tendsto_of_tight_of_separatesPoints`). -/
 import Mathlib.MeasureTheory.Measure.LevyConvergence
-import TensorEngine.Proofs.Programs.Univ.Layered.Inputs
 import TensorEngine.Proofs.ProgramsModes.Mean
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
