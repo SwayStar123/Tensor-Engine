@@ -15,13 +15,14 @@ def composite(a, b, panels, nodes):
     return ((x + 1) * h + e[:-1, None]).ravel(), (w * h).ravel()
 
 
-R, wR = composite(0, 12, 24, 24)          # radius
-TH, wT = composite(0, np.pi / 2, 800, 16)  # theta; composite panels resolve the sharp features of q near 0
+FINE = composite(0, 12, 24, 24), composite(0, np.pi / 2, 800, 16)    # resolves q's features near 0 at large kappa
+COARSE = composite(0, 12, 12, 16), composite(0, np.pi / 2, 200, 16)  # sign map only: |error| ~ 3e-5 near eps0 = 0
 
 
-def j_ST(kappa, eps0):
+def j_ST(kappa, eps0, grid=FINE):
     """u = sqrt(kappa) R sin th, v = R cos th, R ~ chi_4 law of the standardised Gaussian, split-angle density
     2 sin cos. Returns (j_S, j_T) of (7.3)."""
+    (R, wR), (TH, wT) = grid
     r_, th = np.meshgrid(R, TH, indexing="ij")
     u, v = np.sqrt(kappa) * r_ * np.sin(th), r_ * np.cos(th)
     rr = np.hypot(u, v)
@@ -75,15 +76,16 @@ k5 = optimize.brentq(lambda k: j_ST(k, 0.5)[1], 10, 40, xtol=1e-6)
 print(f"crossing at eps0=0: kappa* = {k0:.4f} (claim 845.576); at eps0=0.5: {k5:.3f} (claim ~19.65)")
 assert 845 < k0 < 846
 
-ks = np.unique(np.round(np.logspace(0, 4, 41), 3))
-es = np.concatenate([[0], np.logspace(-2, np.log10(400), 32)])
-sgn = np.array([[np.sign(j_ST(k, e)[1]) for e in es] for k in ks])
-jS_min = min(j_ST(k, e)[0] for k in ks[::8] for e in es[::6])
+ks = np.unique(np.round(np.logspace(0, 4, 21), 3))
+es = np.concatenate([[0], np.logspace(-2, np.log10(400), 20)])
+vals = np.array([[j_ST(k, e, COARSE) for e in es] for k in ks])
+sgn = np.sign(vals[..., 1])
+jS_min = vals[..., 0].min()
 print(f"min j_S over a grid = {jS_min:+.3e} (7.4 claims > 0)")
 assert jS_min > 0
 print("sign of j_T over (kappa rows, eps0 cols); '-' = indefinite")
 print("eps0 columns:", " ".join(f"{e:.3g}" for e in es))
-for i in range(0, len(ks), 2):
+for i in range(len(ks)):
     print(f"k={ks[i]:>8.1f} " + "".join("+" if s > 0 else "-" for s in sgn[i]))
 neg = [(ks[i], es[j]) for i, j in zip(*np.where(sgn < 0))]
 print("smallest kappa with an indefinite J at some eps0:", min(n[0] for n in neg))

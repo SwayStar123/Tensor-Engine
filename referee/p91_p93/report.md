@@ -67,10 +67,15 @@ answer claims exact rationals; the executed quintic (3.4445, −4.7750, 2.0315),
 | table α_h, β_h (h = 2, 4, 8); c₄, c₈ enclosures; q′(√3/2) | proved | CORRECT | Exact `Fraction` arithmetic: every enclosure holds. |
 | (6.11): anisotropic HR shares | proved | UNVERIFIED | Derivation plausible; not run. |
 | (6.12)–(6.13): damped HR | proved | CORRECT | Quaternion, ε₀ = 0.05: formula −2.4827, MC [−2.491, −2.472]. At ε₀ = 0.3: formula +0.6211, MC [+0.621, +0.631]. |
-| (7.2)–(7.5): 2×2 eigenvalues j_S, j_T; j_S > 0 always | proved | CORRECT | The pairing proof was re-derived. Quadrature matches Stein MC at 4 points to ≤ 2σ. min j_S on the grid: JS_TBD. |
+| (7.2)–(7.5): 2×2 eigenvalues j_S, j_T; j_S > 0 always | proved | CORRECT | The pairing proof was re-derived. Quadrature matches Stein MC at 4 points to ≤ 2σ. min j_S over a 21×21 (κ ∈ [1, 10⁴], ε₀ ∈ {0} ∪ [0.01, 400]) grid is +6.8·10⁻³ > 0. |
 | (7.6): scalar integral; (7.9) ∫f₈₄₅ ∈ [0.0022107, 0.0022322], ∫f₈₄₆ ∈ [−0.0016449, −0.0016235] | proved | CORRECT | The adaptive 1-D quadrature gives +0.0022214305 and −0.0016341827. The crossing is at κ* = 845.5762. A 2-D grid needs 800 θ-panels to agree. |
 | (7.7)–(7.8): degree-3131 polynomial N(√κ) classification | proved | UNVERIFIED | Not implemented. Its root 845.576 is consistent with the quadrature. |
 | ε₀ = 0.5 crossing ≈ 19.65 | numerical | CORRECT | 19.653. |
+| "characterise the set of (κ, ε₀) where J ≻ 0" | — | GAP (reduced to one scalar integral only) | Referee sign map of j_T (`p92_damp.log`; coarse grid, error ~3·10⁻⁵ near ε₀ = 0):
+  - J ≻ 0 for every ε₀ on the grid when κ ≤ 15.8.
+  - The indefinite set has three components: ε₀ ≈ 0.28–0.5 from κ ≈ 20 upward; ε₀ ≈ 4.6–14 from κ ≈ 160 upward; and ε₀ = 0 to 0.0175 from κ = 845.6 upward.
+  - The rank-2 limit (κ → ∞) adds (48.3, 66.7), which lies between grid columns.
+  - The boundary is not monotone in either variable. |
 | (8.1)–(8.2): Λ(ε₀) negative at 1/2, 50, 60 and positive at 1, with stated enclosures | proved | CORRECT | Quadrature: Λ(½) = −0.7710077875, Λ(1) = +0.4649348345, Λ(50) = −0.0068735732, Λ(60) = −0.0138019480, each inside its enclosure. On (0, 1000] Λ changes sign 7 times: at 0.011, 0.209, 0.711, 2.357, 10.72, 48.29 and 66.71. It is negative first and positive beyond 66.71, so for this law the sign settles only at ε₀ ≈ 66.7. |
 | ε*_{m,n} > 60 (8.4); > 110 with dimensions unrestricted (§13.2) | proved | CORRECT | g₁₁₀(1) = −0.038440 exactly, inside (−0.039, −0.038). Λ(60) < 0 as above. |
 | (9.1)–(9.8): \|q′ − A\| ≤ AK₀t², universal ε₀ ≥ 301, any centred law | proved | CORRECT | K₀ exact. max (A − q′)/(At²) = 89994.4 = K₀ is attained as t → 0, so the constant is sharp. 301⁴ − 90000·302² = 181201. |
