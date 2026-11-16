@@ -10,5 +10,5 @@ numpy (+ torch for the brute-force autograd check in `p89/attention_mc.py`). Eac
   m = 16384, the §6 K = 4 counterexample, an engine-shaped partial tie (one token, K = 4, labels (1,1,2,3)), the §7
   boundary term at finite width and its oscillation, and a law violating (SB) (rate m^-1/4).
 
-The report is the referee's final message (the session), not a file here. P80's `referee/p80/atoms_mc.py` is on this
+The report is `referee/p89_p90/report.md`. P80's `referee/p80/atoms_mc.py` is on this
 branch's base.
