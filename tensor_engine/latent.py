@@ -187,7 +187,7 @@ def _close(a, b, atol: float) -> bool:
         return a is None and b is None
     if isinstance(a, tuple) != isinstance(b, tuple) or isinstance(a, tuple) and len(a) != len(b):
         return False
-    return all(np.shape(u) == np.shape(v) and np.allclose(u, v, rtol=0.0, atol=atol)
+    return all(np.shape(u) == np.shape(v) and (atol == math.inf or np.allclose(u, v, rtol=0.0, atol=atol))
                for u, v in (zip(a, b) if isinstance(a, tuple) else [(a, b)]))
 
 
