@@ -269,8 +269,8 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in its bound is the removed h^2 term times 3 / (3 - 4 q),
-    q = rho^2 / (1 - rho^2)."""
+    it is admissible, and the step term in its bound is the removed h^2 term times 4 q / (3 - 4 q),
+    q = rho^2 / (1 - rho^2): the extrapolation's remainder alone."""
     seen = []
 
     def spy(term, reach):
@@ -284,8 +284,15 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     ((term, reach, bound),) = seen
     q = reach ** 2 / (1 - reach ** 2)
     assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-    assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+    assert math.isclose(bound, 4 * q * term / (3 - 4 * q)) and bound > 0
     assert found.error >= bound
+
+
+@pytest.mark.parametrize("reach", [0.66, 0.9, 1.0, 1.5])
+def test_a_reach_at_or_past_rho_squared_three_sevenths_refuses_the_step_bound(reach):
+    """rho^2 >= 3/7 refuses, including rho >= 1 (where q = rho^2 / (1 - rho^2) is negative or undefined)."""
+    with pytest.raises(kappa._Refused, match="at rho\\^2 >= 3/7"):
+        kappa._step_bound(1.0, reach)
 
 
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():

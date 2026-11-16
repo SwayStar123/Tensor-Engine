@@ -17,8 +17,8 @@ beyond float64 rounding (`program.MOVED_TOL`) refuses.
 
 `FirstStep.error` bounds kappa: t-quantile standard errors; the 2V value's particle bias read off V / 2, V and 2V
 (`_particle_bias`, under `KAPPA_PARTICLE_BIAS`) with its standard error paired over
-the same replicas; the ratios' O(1/R) bias (`_stencil`, combined as kappa); and the h^2 term the extrapolation removed
-(`FirstStep.step_error`) with its paired standard error, widened by its remainder (`_step_bound`, under
+the same replicas; the ratios' O(1/R) bias (`_stencil`, combined as kappa); and the extrapolation's remainder, bounded
+from the h^2 term it removed (`FirstStep.step_error`) with its paired standard error (`_step_bound`, under
 `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at ratio rho^2 per order, rho the
 stencil's largest, no singularity nearer than the recorded ones). A bound reaching kappa refuses.
 """
@@ -333,16 +333,16 @@ def _estimate(runs: list[_Replica]) -> tuple:
 
 
 def _step_bound(term: float, reach: float) -> float:
-    """``term`` (a bound on the h^2 term T the extrapolation removed) plus the remainder beyond it. With kappa_h =
-    kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring), q = rho^2 / (1 - rho^2):
-    T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
-    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3; so T and it total at most 3 |T| / (3 - 4 q). Refused at
-    rho^2 >= 3/7, where T no longer bounds K."""
-    q = reach ** 2 / (1 - reach ** 2)
-    if 4 * q >= 3:
+    """A bound on the extrapolated kappa's step remainder from ``term`` (a bound on the h^2 term T the extrapolation
+    removed). With kappa_h = kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring),
+    q = rho^2 / (1 - rho^2): T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
+    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3 <= 4 q |T| / (3 - 4 q): the whole step
+    error, T not being in the reported kappa. Refused at rho^2 >= 3/7, where T no longer bounds K."""
+    if reach ** 2 >= 3 / 7:
         raise _Refused(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
                        "h^2 term no longer bounds the step's remainder")
-    return 3 * term / (3 - 4 * q)
+    q = reach ** 2 / (1 - reach ** 2)
+    return 4 * q * term / (3 - 4 * q)
 
 
 def _particle_bias(kappas: list):
