@@ -1,9 +1,10 @@
 """`validate.mean_susceptibility` checks the positive mean susceptibility premises (`Monotonicity.premise`) at the base
 shape: it confirms Muon's and HyperP's (its Adam edge read with the second moment held) on a small MLP and on a
-traced user module, refutes laws whose J is indefinite only along a few directions at every size (Muon and the Adam
-edge), reports a search that does not cover the space as partial, does not refute the isotropic law, and its estimator
-(`susceptibility`) fires on the findings' 2x2 counterexample law and matches the exact isotropic j within its standard
-error."""
+traced user module, reads each step at its stationary filtered state, refutes laws whose J is indefinite only along a
+few directions at every size (Muon and the Adam edge), a rank-2 law only its ray averages catch and the quaternion
+subspace, reports a search that does not cover the space, a law of participation ratio at most 3 and a damping in the
+non-monotone window as partial, does not refute the isotropic law, and its estimator (`susceptibility`) fires on the
+findings' 2x2 counterexample law and matches the exact isotropic j within its standard error."""
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -17,8 +18,8 @@ from tensor_engine.calculus import Orthogonal
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (RITZ_TOL, ShippedModel, UserModule, _ritz, _searched, _space, executed_step,
-                                    mean_susceptibility, susceptibility)
+from tensor_engine.validate import (DAMPING_WINDOW, DOMINANT, RITZ_TOL, ShippedModel, UserModule, _ritz, _searched,
+                                    _space, executed_step, mean_susceptibility, susceptibility)
 from tests.derivation_grid import GRAPHS, MLP_BASE, OPTIMIZERS
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -33,33 +34,36 @@ def _shipped(optimizer: str, training=TrainingScale.weak_force()) -> ShippedMode
 
 @dataclass(frozen=True)
 class _Drawn(ShippedModel):
-    """The shipped model with group ``group``'s minibatch gradients replaced by draws of vec G = factor w, w ~ N(0, I)
-    (``antithetic``: the second half the first's negatives, so their mean is zero up to rounding)."""
+    """The shipped model with group ``group``'s minibatch gradients replaced by draws of vec G = [factor, delta I] w,
+    w ~ N(0, I), so Sigma = factor factor^T + delta^2 I (``antithetic``: the second half the first's negatives, so
+    their mean is zero up to rounding)."""
     group: str = ""
     factor: torch.Tensor | None = None
+    delta: float = 0.0
     antithetic: bool = False
 
     def minibatch_gradients(self, seed: int, batches: int, eps: float):
         groups, gradients = super().minibatch_gradients(seed, batches, eps)
         drawn = gradients[self.group]
-        w = torch.randn(batches // 2 if self.antithetic else batches, self.factor.shape[1], dtype=drawn.dtype,
+        rank, entries = self.factor.shape[1], self.factor.shape[0] if self.delta else 0
+        w = torch.randn(batches // 2 if self.antithetic else batches, rank + entries, dtype=drawn.dtype,
                         generator=torch.Generator().manual_seed(500 + seed))
         w = torch.cat([w, -w]) if self.antithetic else w
-        return groups, gradients | {self.group: (w @ self.factor.T.to(drawn.dtype)).view(drawn.shape)}
+        g = w[:, :rank] @ self.factor.T.to(drawn.dtype) + (self.delta * w[:, rank:] if self.delta else 0)
+        return groups, gradients | {self.group: g.view(drawn.shape)}
 
 
-def _drawn(hidden: int, factor: torch.Tensor, antithetic: bool = False, optimizer: str = "muon",
+def _drawn(hidden: int, factor: torch.Tensor, delta: float = 0.0, antithetic: bool = False, optimizer: str = "muon",
            group: str = "W_h1__0") -> _Drawn:
-    """``optimizer`` on the MLP of width ``hidden``, its matrix ``group`` drawn from ``factor``'s law."""
+    """``optimizer`` on the MLP of width ``hidden``, its matrix ``group`` drawn from ``factor``'s law + delta^2 I."""
     return _Drawn(derive_for(GRAPHS["mlp2_relu"](), OPTIMIZERS[optimizer]), OPTIMIZERS[optimizer],
                   MLP_BASE | {"hidden": hidden}, inputs_are_data=True, training=TrainingScale.weak_force(),
-                  group=group, factor=factor, antithetic=antithetic)
+                  group=group, factor=factor, delta=delta, antithetic=antithetic)
 
 
-def _ray_law(direction: torch.Tensor, delta: float) -> torch.Tensor:
-    """The factor of Sigma = a a^T / 2 + delta^2 I, a = vec ``direction`` / |direction|."""
-    a = direction.reshape(-1, 1) / direction.norm()
-    return torch.cat([a / math.sqrt(2), delta * torch.eye(len(a), dtype=a.dtype)], 1)
+def _ray_law(direction: torch.Tensor) -> torch.Tensor:
+    """The factor a / sqrt(2) of Sigma's ray part a a^T / 2, a = vec ``direction`` / |direction|."""
+    return direction.reshape(-1, 1) / (direction.norm() * math.sqrt(2))
 
 
 def _gaussian(entries: int, seed: int = 3) -> torch.Tensor:
@@ -67,7 +71,7 @@ def _gaussian(entries: int, seed: int = 3) -> torch.Tensor:
 
 
 def _muon_step(factor: torch.Tensor, shape):
-    """The executed Muon step of one ``shape`` matrix at eps `EPS0` relative to ``factor``'s law, as the check builds
+    """The executed Muon step of one ``shape`` matrix at eps `EPS0` times ``factor``'s law's RMS, as the check builds
     it."""
     w = torch.nn.Parameter(torch.randn(*shape, dtype=torch.float64, generator=torch.Generator().manual_seed(0)))
     optimizer = EngineOptimizer([{"params": [w], "transform": Orthogonal(), "betas": DEFAULT_BETAS,
@@ -77,10 +81,13 @@ def _muon_step(factor: torch.Tensor, shape):
 
 def test_muon_premise_holds_on_a_small_mlp():
     """Every Muon matrix states the Newton-Schulz premise under the weak force; each search converges with a positive
-    pilot estimate and every probe reads it positive."""
+    pilot estimate and every probe reads it positive. Its laws are spread (participation ratios above 3) and barely
+    damped (eps_0 below the window)."""
     found = mean_susceptibility(_shipped("muon"))
     assert set(found.margins) == {"W_in", "W_h1", "W_out"}
     assert found.confirmed
+    assert all(ratio > DOMINANT for ratios in found.participation.values() for ratio in ratios)
+    assert all(eps0 < DAMPING_WINDOW[0] for eps0s in found.damping.values() for eps0 in eps0s)
     assert all(len(margins) == 3 for margins in found.margins.values())
     assert all(s.q > 0 and s.z > 3 for smallest in found.smallest.values() for s in smallest)
 
@@ -125,12 +132,13 @@ def test_a_traced_module_without_an_optimizer_or_declared_data_is_unmeasured_wit
 
 
 def test_hyperp_reads_its_sphere_steps_with_adams_second_moment_held():
-    """HyperP's sphere matrices are read on their tangent spaces: the Muon one from a fresh state, the Adam edge with
-    its second moment held at the law's (stated as an approximation), and both confirmed. Without a training scale no
-    premise is stated and nothing is covered."""
+    """HyperP's sphere matrices are read on their tangent spaces: the Muon one at its stationary state, the Adam edge
+    with its second moment held at the law's (stated as an approximation), and both confirmed. Without a training
+    scale no premise is stated and nothing is covered."""
     found = mean_susceptibility(_shipped("hyperp"))
     assert set(found.margins) == {"W_h1", "W_out"} and found.confirmed
-    assert set(found.approximated) == {"W_out"} and "second moment held" in found.approximated["W_out"]
+    assert "second moment held" in found.approximated["W_out"]
+    assert "second moment held" not in found.approximated.get("W_h1", "")
     assert not mean_susceptibility(_shipped("muon", training=None)).margins
 
 
@@ -150,23 +158,97 @@ def test_the_adam_edge_holds_the_laws_second_moment():
     assert torch.allclose(executed_step(optimizer, group, weight, factor)(g), expected, rtol=1e-12, atol=0)
 
 
-@pytest.mark.parametrize("hidden, settings", [(8, {}), (24, {}),
-                                              (128, {"seeds": 1, "pilot": 20, "draws": 300, "iterations": 64})])
+@pytest.mark.parametrize("hidden, settings", [
+    (8, {}), (24, {}), (128, {"seeds": 1, "pilot": 50, "draws": 300, "iterations": 64, "rays": 1})])
 def test_a_law_indefinite_along_a_few_directions_is_refuted_at_every_size(hidden, settings):
     """Sigma = a a^T / 2 + 1e-6 I on W_h1 (hidden x hidden), a a Gaussian direction: sym(J) has eigenvalues near -20
-    on a few directions, which force, principal and random probes miss; the ray and Krylov probes, selected on the
-    executed step and on pilot draws and read on fresh ones, find a significantly negative q on every seed. Partial
-    besides: at 128 the budget leaves directions unchecked, below it the pilot estimate's least Ritz value is negative."""
-    found = mean_susceptibility(_drawn(hidden, _ray_law(_gaussian(hidden * hidden), 1e-3)), **settings)
+    on a few directions, which force, principal and random probes miss; the ray-average and Krylov probes, selected
+    on the executed step and on pilot draws and read on fresh ones, find a significantly negative q on every seed.
+    Partial besides (participation ratio near 1): at 128 the budget leaves directions unchecked (its rank-1 ray only,
+    for time; there the Krylov probes find it, the ray's delta -> 0 limit being far off at delta^2 = 1e-6 over 16384
+    entries), below it the pilot estimate's least Ritz value is negative."""
+    found = mean_susceptibility(_drawn(hidden, _ray_law(_gaussian(hidden * hidden)), 1e-3), **settings)
     assert "W_h1" in found.refuted and all(margin <= -1 for margin in found.margins["W_h1"])
     assert all(s.probe.startswith(("ray", "least")) and s.q < 0 for s in found.smallest["W_h1"])
     assert ("unchecked" if hidden == 128 else "least Ritz value") in found.partial["W_h1"]
 
 
+def test_muon_is_read_at_its_stationary_filtered_state():
+    """The executed Muon step is read at the stationary filter's law: Newton-Schulz of sigma G, sigma^2 the momentum
+    filter's sum h^2 (Nesterov at 0.95: sigma = 3.49), not the fresh state's first tap h_0 = 1.95 (P82, refereed,
+    Thm 13)."""
+    model = _shipped("muon")
+    groups, _ = model.minibatch_gradients(0, 4, 1e-8)
+    optimizer = EngineOptimizer(groups)
+    group = next(g for g in optimizer.param_groups if g["name"] == "W_h1__0")
+    weight = group["params"][0].detach()
+    stationary = group["transform"].momentum_filter(group["betas"])
+    sigma = math.sqrt(stationary.power_sum(2))
+    assert not math.isclose(sigma, stationary(0), rel_tol=0.1)
+    g = torch.randn(weight.shape, generator=torch.Generator().manual_seed(2), dtype=weight.dtype)
+    expected = group["transform"].orthogonaliser(sigma * g, eps=group["eps"])
+    factor = torch.eye(weight.numel(), dtype=weight.dtype)
+    assert torch.allclose(executed_step(optimizer, group, weight, factor)(g), expected, rtol=1e-12, atol=1e-15)
+
+
+def _rank_two(hidden: int, seed: int) -> torch.Tensor:
+    """A Gaussian (hidden^2) x 2 factor F, Sigma's part F F^T (`referee/p82/check_rank2.py`)."""
+    f = torch.randn(hidden * hidden, 2, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
+    return f / math.sqrt(2)
+
+
+def test_a_rank_two_law_is_refuted_by_its_ray_average_and_missed_by_single_rays():
+    """A random rank-2 law + 1e-6 I on the 4x4 W_h1: J on the plane's normal space is E[1/chi_2] times the circle's
+    ray average, negative (P82, refereed, N1). With a pilot of 8 draws (too few for the Krylov search to find it),
+    the rank-2 ray average's least directions (read, and starting that search) refute it on every seed; with the
+    single rays only (rays=1) it is not refuted."""
+    law = _drawn(4, _rank_two(4, 1), 1e-3)
+    averaged, single = (mean_susceptibility(law, pilot=8, rays=rays) for rays in (2, 1))
+    assert "W_h1" in averaged.refuted and all(margin <= -1 for margin in averaged.margins["W_h1"])
+    assert any(s.probe.startswith("rays 2.") for s in averaged.smallest["W_h1"])
+    assert "W_h1" not in single.refuted and not single.confirmed
+
+
+def _quaternion() -> torch.Tensor:
+    """An orthonormal factor of Pi_L on 4x4, the projector onto the left multiplications by quaternions (every nonzero
+    one a scaled orthogonal matrix)."""
+    def left(a, b, c, d):
+        return torch.tensor([[a, -b, -c, -d], [b, a, -d, c], [c, d, a, -b], [d, -c, b, a]], dtype=torch.float64)
+    return torch.stack([left(*unit).flatten() / 2 for unit in torch.eye(4, dtype=torch.float64).tolist()], 1)
+
+
+def test_the_quaternion_subspace_is_refuted():
+    """Sigma = Pi_L + 1e-3 I on the 4x4 W_h1 (kappa = 1001): equal singular values where q'(1/2) < 0 make J
+    indefinite (P82, refereed, N3); refuted on every seed, though the law's participation ratio is above 3."""
+    found = mean_susceptibility(_drawn(4, _quaternion(), math.sqrt(1e-3)))
+    assert "W_h1" in found.refuted and all(margin <= -1 for margin in found.margins["W_h1"])
+    assert all(ratio > DOMINANT for ratio in found.participation["W_h1"])
+
+
+def test_a_law_of_participation_ratio_at_most_three_never_confirms():
+    """The identity line + 1e-4 I on the 16x16 W_h1 (participation ratio near 1) reads positive on every probe and
+    seed, still partial for its rank, so not confirmed."""
+    line = torch.eye(16, dtype=torch.float64).reshape(-1, 1) / 4
+    found = mean_susceptibility(_drawn(16, line, 1e-2))
+    assert all(ratio <= DOMINANT for ratio in found.participation["W_h1"])
+    assert all(margin >= 1 for margin in found.margins["W_h1"]) and not found.refuted
+    assert "participation ratio" in found.partial["W_h1"] and not found.confirmed
+
+
+def test_a_damping_in_the_non_monotone_window_never_confirms():
+    """At eps = 7 on an isotropic 4x4 W_h1 law (RMS about 4, the stationary state's sigma 3.49) eps_0 is about 0.5,
+    inside the window where J's sign is not monotone in eps (P82, refereed, N2): W_h1 is partial, the other matrices'
+    much smaller laws put their eps_0 above it."""
+    found = mean_susceptibility(_drawn(4, torch.eye(16, dtype=torch.float64)), seeds=1, eps=7.0)
+    assert all(DAMPING_WINDOW[0] <= eps0 <= DAMPING_WINDOW[1] for eps0 in found.damping["W_h1"])
+    assert "eps_0" in {**found.partial, **found.unmeasured}["W_h1"] and not found.confirmed
+    assert all(eps0 > DAMPING_WINDOW[1] for name in ("W_in", "W_out") for eps0 in found.damping[name])
+
+
 def test_probes_off_the_least_directions_miss_it_and_the_pilot_says_so():
     """On the 8x8 bad law without ray or Krylov probes, every probe read is positive, but the search's pilot estimate
     has a negative least Ritz value: the reading is partial, not confirmed."""
-    found = mean_susceptibility(_drawn(8, _ray_law(_gaussian(64), 1e-3)), least=0)
+    found = mean_susceptibility(_drawn(8, _ray_law(_gaussian(64)), 1e-3), least=0)
     assert "W_h1" not in found.refuted and all(s.q > 0 for s in found.smallest["W_h1"])
     assert "least Ritz value" in found.partial["W_h1"] and "not positive" in found.partial["W_h1"]
     assert not found.confirmed
@@ -184,7 +266,7 @@ def test_the_adam_edge_is_refuted_on_a_log_spread_ray():
     """Sigma = a a^T / 2 + 1e-10 I on HyperP's 8x16 Adam edge, |a_i| spread over three decades: the second moment's
     anisotropy against the normalisation's projection makes sym(J) indefinite, refuted on every seed."""
     signs = _gaussian(128).sign()
-    found = mean_susceptibility(_drawn(16, _ray_law(signs * torch.logspace(0, -3, 128, dtype=torch.float64), 1e-5),
+    found = mean_susceptibility(_drawn(16, _ray_law(signs * torch.logspace(0, -3, 128, dtype=torch.float64)), 1e-5,
                                        optimizer="hyperp", group="W_out__0"))
     assert "W_out" in found.refuted and all(margin <= -1 for margin in found.margins["W_out"])
 
@@ -212,7 +294,7 @@ def test_a_step_autograd_does_not_differentiate_is_unmeasured():
     member = torch.randn(8, 3, 4, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     project, dim = _space(member[0], {"sphere": False})
     with pytest.raises(UnsupportedMeasurementError, match="autograd does not differentiate"):
-        _searched(lambda g: g / g.norm().detach(), factor, {"probe": member[0]}, member, project, dim, principal=1,
+        _searched(lambda g: g / g.norm().detach(), factor, {"probe": member[0]}, member, project, dim, rays=1,
                   least=1, pilot=50, iterations=12, generator=torch.Generator().manual_seed(1))
 
 

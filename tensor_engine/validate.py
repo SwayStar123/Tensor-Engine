@@ -1801,10 +1801,17 @@ CHUNK = 1 << 18             # `_paired`'s largest vmapped batch, in matrix entri
 DEGENERATE = math.sqrt(torch.finfo(torch.float64).eps)   # a unit-scale probe this short has no direction: dropped
 RITZ_TOL = 1e-3             # `_ritz`: a least Ritz pair converges at a residual this far below the largest |Ritz value|
 AUTOGRAD_AGREEMENT = 1e-4   # autograd's least Ritz value against its finite difference, relative to the largest |value|
+QUADRATURE_TOL = 1e-2       # `_ray_average`: refined until its least Ritz values move by this share of max |value|
+QUADRATURE_NODES = 64       # its largest quadrature (beyond it the finest is used, stated as approximate)
+RAYS = 3                    # ray averages on the top-k principal subspaces, k = 1 .. RAYS (P82, refereed, N1: k <= 3)
+# A law no more spread than 3 equal directions (participation ratio tr(Sigma)^2 / tr(Sigma^2) = k for k equal ones):
+# generic rank-2 laws are indefinite at every shape read, ranks 8 and 31 positive (P82, refereed, N1).
+DOMINANT = 3.0
+DAMPING_WINDOW = (0.1, 2.0)  # eps over its state's RMS where J's sign is not monotone in eps (P82, refereed, N2)
 HELD_SECOND_MOMENT = (
-    "its running second moment held at its running mean over the law's draws (bias-corrected), the momentum read as "
-    "the gradient: at zero mean d E[v] / d mu = 0, so J = E d_m S(m, v); v's fluctuation and the current gradient's "
-    "(1 - beta2) share in it are neglected (an approximation that shrinks with beta2's window)")
+    "its running second moment held at its running mean over the law's draws (bias-corrected), the momentum read at "
+    "its stationary filter's law: at zero mean d E[v] / d mu = 0, so J = E d_m S(m, v); v's fluctuation and the "
+    "current gradient's (1 - beta2) share in it are neglected (an approximation that shrinks with beta2's window)")
 
 
 class Susceptibility(NamedTuple):
@@ -1910,44 +1917,108 @@ def _space(weight: torch.Tensor, group: dict) -> tuple[Callable, int]:
     return (lambda rows: tangent(rows.view(-1, *weight.shape))), weight.numel() - weight.sum(dims, keepdim=True).numel()
 
 
-def _deflated(project: Callable, direction: torch.Tensor) -> Callable:
-    """``project`` followed by removing the projected ``direction`` (vec): the projector onto its image's part normal
-    to ``direction``."""
-    u = project(direction[None])[0]
-    if not u.norm() > DEGENERATE * direction.norm():
-        return project      # already normal to the image
-    u = u / u.norm()
-    return lambda rows: (p := project(rows)) - (p @ u)[:, None] * u
+def _normal(project: Callable, directions: torch.Tensor) -> Callable:
+    """``project`` followed by removing the span of the projected ``directions`` (rows, vec): the orthogonal projector
+    onto its image's part normal to them."""
+    basis = _orthonormal(project(directions), directions.new_zeros(0, directions.shape[1]))
+    return lambda rows: (p := project(rows)) - (p @ basis.T) @ basis
 
 
-def _ray(step: Callable, factor: torch.Tensor, direction: torch.Tensor, project: Callable, budget: int, count: int,
-         generator: torch.Generator) -> torch.Tensor:
-    """The ``count`` least Ritz vectors of sym DS(A) at the point A = ``direction`` times the noise's Frobenius RMS,
-    normal to A in ``project``'s image: where a law concentrated near A's ray puts J's least directions (there
-    J ~ E[1/|c|] DS(A) on A's normal space, 0-homogeneous S)."""
-    point = (direction * factor.norm()).flatten()
-    shape = direction.shape
-    deflated = _deflated(project, point)
-    apply = lambda rows: _paired(_symmetric(step), point.view(1, *shape), rows.view(-1, *shape)).mean(1).flatten(1)
-    start = torch.randn(2, point.numel(), generator=generator, dtype=point.dtype)
-    return _ritz(apply, start, deflated, budget, count).vectors[:count].view(-1, *shape)
+def _sphere(k: int, level: int, even: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    """Quadrature nodes (rows) and weights of the mean over the unit sphere S^(k-1) at refinement ``level``: k = 1 its
+    two points (exact), k = 2 the trapezoid on 4 2^level angles, k = 3 Gauss-Legendre in z on 2 2^level nodes times
+    the trapezoid on twice as many azimuths. ``even``: of a function even on the sphere, so one of each antipodal pair
+    (z > 0; angles below pi), at twice its weight."""
+    if k == 1:
+        nodes = torch.tensor([[1.0], [-1.0]], dtype=torch.float64)
+        weights = torch.full((2,), 0.5, dtype=torch.float64)
+        keep = nodes[:, 0] > 0
+    else:
+        azimuth = 2 * math.pi * torch.arange(4 << level, dtype=torch.float64) / (4 << level)
+        circle = torch.stack([azimuth.cos(), azimuth.sin()], 1)
+        if k == 2:
+            nodes, weights = circle, torch.full((len(circle),), 1 / len(circle), dtype=torch.float64)
+            keep = azimuth < math.pi
+        else:
+            z, w = (torch.from_numpy(x) for x in np.polynomial.legendre.leggauss(2 << level))
+            nodes = torch.cat([(1 - z * z).sqrt()[:, None, None] * circle,
+                               z[:, None, None].expand(-1, len(circle), 1)], -1).flatten(0, 1)
+            weights = (w[:, None] / (2 * len(circle))).expand(-1, len(circle)).flatten()
+            keep = nodes[:, 2] > 0
+    return (nodes[keep], 2 * weights[keep]) if even else (nodes, weights)
+
+
+def _ray_average(step: Callable, factor: torch.Tensor, shape, k: int, project: Callable, budget: int, count: int,
+                 generator: torch.Generator) -> tuple[torch.Tensor, str | None]:
+    """The ``count`` least Ritz vectors (matrices of ``shape``) of the ray average E_w[sym DS(sqrt(k) F_k w)], w
+    uniform on S^(k-1) and F_k the law's factor on its top-k principal subspace W, on W's normal space in ``project``'s
+    image: at eps = 0 a rank-k law's J there is E[1/chi_k] times it (S 0-homogeneous; P82, refereed, N1), negative
+    where every single ray may be mixed. An odd step (checked on the subspace's first direction) has an even DS: half
+    the nodes (`_sphere`). The quadrature is refined until the least Ritz vectors' Rayleigh quotients at the next level
+    move by at most `QUADRATURE_TOL` of the largest |Ritz value|, within `QUADRATURE_NODES`, each search (`_ritz`, at
+    most ``budget`` directions) started from the last one's least Ritz vectors; with why the quadrature did not
+    converge (None: it did)."""
+    u, s, _ = torch.linalg.svd(factor, full_matrices=False)
+    top = (u[:, :k] * s[:k]).T * math.sqrt(k)
+    normal = _normal(project, top)
+    point = top[0].view(shape)
+    even = torch.allclose(step(-point), -step(point), rtol=0, atol=DEGENERATE * step(point).norm().item())
+
+    def averaged(level):
+        nodes, weights = _sphere(k, level, even)
+        points = (nodes @ top).view(-1, *shape)
+        return lambda rows: torch.einsum("dp...,p->d...", _paired(_symmetric(step), points, rows.view(-1, *shape)),
+                                         weights).flatten(1)
+
+    level = 0
+    start = torch.randn(max(count, 2), top.shape[1], generator=generator, dtype=top.dtype)
+    search = _ritz(averaged(level), start, normal, budget, count)
+    while k > 1:
+        vectors = search.vectors[:count]
+        if len(_sphere(k, level + 1, even)[1]) > QUADRATURE_NODES:
+            return vectors.view(-1, *shape), (f"its rank-{k} ray average is unconverged within "
+                                              f"{len(_sphere(k, level, even)[1])} nodes")
+        moved = ((normal(averaged(level + 1)(vectors)) * vectors).sum(1) - search.values[:count]).abs().max().item()
+        if moved <= QUADRATURE_TOL * search.values.abs().max().item():
+            break
+        level += 1
+        search = _ritz(averaged(level), search.vectors[:len(start)], normal, budget, count)
+    return search.vectors[:count].view(-1, *shape), None
+
+
+def _state_noise(group: dict, betas) -> tuple[float, float]:
+    """(sigma, c): ``group``'s executed filtered state is sigma G under its betas' stationary filter on white gradient
+    noise G (sigma^2 its `Filter.power_sum`(2)), and c g at a fresh state's first step at ``betas`` (its leading tap);
+    each over the bias correction where the transform divides by its filter's partial sum (`dc_gain`; h_0)."""
+    transform = group["transform"]
+    stationary = transform.momentum_filter(group["betas"])
+    sigma = math.sqrt(stationary.power_sum(2))
+    if transform.bias_corrected:
+        return sigma / stationary.dc_gain, 1.0
+    return sigma, transform.momentum_filter(betas)(0)
 
 
 def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor, factor: torch.Tensor
                   ) -> Callable | str:
-    """The map from one (rows, cols) gradient of ``weight`` to ``group``'s executed update direction
-    (`EngineOptimizer._direction`: its transform, then its sphere's normalisation), or why it is not the step's readout
-    of the filtered momentum. Without a running second moment: from a fresh state, whose filter is linear (M = c g,
-    c > 0), so the readout at a positive multiple of the law: for a step 0-homogeneous with eps co-scaled, J's sign at
-    that law with eps relative to it. With one: its statistics held at their running means over the law
-    vec G = ``factor`` w (`HELD_SECOND_MOMENT`), read by betas (0, 1) so the momentum is the gradient; checked to carry
-    nothing from one step's gradient to the next."""
+    """The map from one (rows, cols) gradient noise draw G of ``weight`` to ``group``'s executed update direction
+    (`EngineOptimizer._direction`: its transform, then its sphere's normalisation) at its stationary filtered state
+    sigma G (`_state_noise`), or why it is not the step's readout of the filtered momentum. A linear filter's state is
+    c mu + sigma G, so its susceptibility is c / sigma times J at eps / sigma (P82, refereed, Thm 13): this map's J has
+    that sign. It is read from a fresh state at gradient (sigma / c) G, c the fresh state's tap. With a running second
+    moment: its statistics held at their running means over the law vec G = ``factor`` w (`HELD_SECOND_MOMENT`), the
+    momentum read by betas (0, 1); checked to carry nothing from one step's gradient to the next."""
     if group["constraint"] is not None or group["step"] == ManifoldStep.TANGENT.value:
         return f"its {group['constraint'] or 'tangent'} step's executed map is not read"
     radius = optimizer._norms(weight, group["per"], group["side"]) if group["sphere"] else None
-    if not group["transform"].keeps_second_moment:
-        return lambda g: optimizer._direction(group, {"t": 1, "radius": radius}, g, weight)
     rest = group["betas"][2:]
+    held_second = group["transform"].keeps_second_moment
+    try:
+        sigma, c = _state_noise(group, (0.0, 1.0, *rest) if held_second else group["betas"])
+    except NotImplementedError as error:
+        return str(error)
+    scale = sigma / c
+    if not held_second:
+        return lambda g: optimizer._direction(group, {"t": 1, "radius": radius}, scale * g, weight)
     held = {"t": 0, "radius": radius}
     for i, column in enumerate(factor.T * math.sqrt(factor.shape[1]), 1):      # sum_i C_i C_i^T: the law's moments
         held["t"] = i
@@ -1956,7 +2027,7 @@ def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor,
 
     def read(g, state):
         state["t"] = held["t"] + 1
-        return optimizer._direction(reading, state, g, weight)
+        return optimizer._direction(reading, state, scale * g, weight)
 
     # a copy of the held state lifted to g's vmap / autograd level, so the transform may update it in place
     step = lambda g: read(g, {k: v + 0 * g.sum() if torch.is_tensor(v) else v for k, v in held.items()})
@@ -1990,32 +2061,40 @@ def _probes(gradients: torch.Tensor, principal: int, random: int, generator: tor
 @dataclass(frozen=True)
 class SusceptibilityReading(CheckReading):
     """`mean_susceptibility`'s reading: its margins, plus per parameter each seed's smallest-z probe, the probes it
-    dropped as degenerate (``dropped``: why) and the approximations its executed steps rest on (``approximated``)."""
+    dropped as degenerate (``dropped``: why), the approximations its executed steps and probes rest on
+    (``approximated``), and per seed and matrix read the law's participation ratio tr(Sigma)^2 / tr(Sigma^2)
+    (``participation``) and its relative damping eps_0 (``damping``)."""
     smallest: Mapping[str, tuple[Susceptibility, ...]] = field(default_factory=dict)
     dropped: Mapping[str, str] = field(default_factory=dict)
     approximated: Mapping[str, str] = field(default_factory=dict)
+    participation: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+    damping: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
 
     def __post_init__(self):
         super().__post_init__()
-        object.__setattr__(self, "smallest", MappingProxyType({k: tuple(v) for k, v in self.smallest.items()}))
+        for name in ("smallest", "participation", "damping"):
+            object.__setattr__(self, name, MappingProxyType({k: tuple(v) for k, v in getattr(self, name).items()}))
         object.__setattr__(self, "dropped", MappingProxyType(dict(self.dropped)))
         object.__setattr__(self, "approximated", MappingProxyType(dict(self.approximated)))
 
 
 def _searched(step: Callable, factor: torch.Tensor, probes: dict, member: torch.Tensor, project: Callable, dim: int,
-              *, principal: int, least: int, pilot: int, iterations: int, generator: torch.Generator
-              ) -> tuple[dict, str | None]:
-    """`mean_susceptibility`'s probes of one matrix: ``probes``, ``least`` `_ray` ones per principal direction, and
-    the ``least`` Ritz vectors of `_ritz` on the pilot estimate sym J-hat (``pilot`` draws, common across iterations;
-    at most ``iterations`` directions, started from the other probes); with why the search does not cover the space
-    (None: its least Ritz pairs converged). Raises `UnsupportedMeasurementError` where autograd does not differentiate
-    the step."""
+              *, rays: int, least: int, pilot: int, iterations: int, generator: torch.Generator
+              ) -> tuple[dict, list[str], list[str]]:
+    """`mean_susceptibility`'s probes of one matrix: ``probes``, the ``least`` least directions of each ray average on
+    the law's top-k principal subspace, k = 1 .. ``rays`` up to its rank (`_ray_average`), and the ``least`` Ritz
+    vectors of `_ritz` on the pilot estimate sym J-hat (``pilot`` draws, common across iterations; at most
+    ``iterations`` directions, started from the other probes); with why the search does not cover the space (empty:
+    its least Ritz pairs converged with a positive least value) and the ray averages read on an unconverged
+    quadrature. Raises `UnsupportedMeasurementError` where autograd does not differentiate the step."""
     shape = member.shape[1:]
     count = max(least, 1)
+    unchecked, rough = [], []
     try:
-        for i, a in enumerate(_principal(member, principal) if least else ()):
-            rays = project(_ray(step, factor, a, project, iterations, least, generator).flatten(1))
-            probes |= {f"ray {i + 1}.{j + 1}": h.view(shape) for j, h in enumerate(rays)}
+        for k in range(1, min(rays, torch.linalg.matrix_rank(factor).item()) + 1) if least else ():
+            averaged, why = _ray_average(step, factor, shape, k, project, iterations, least, generator)
+            probes |= {f"rays {k}.{j + 1}": h for j, h in enumerate(averaged)}
+            rough += [why] if why else []
         noise = _noise(factor, shape, pilot, generator)
         apply = lambda rows: _paired(_symmetric(step), noise, rows.view(-1, *shape)).mean(1).flatten(1)
         search = _ritz(apply, torch.stack([h.flatten() for h in probes.values()]), project, iterations, count)
@@ -2029,30 +2108,45 @@ def _searched(step: Callable, factor: torch.Tensor, probes: dict, member: torch.
             "autograd does not differentiate its executed step")
     probes |= {f"least {i + 1}": v.view(shape) for i, v in enumerate(search.vectors[:least])}
     if not search.converged:
-        return probes, (f"least Ritz pairs unconverged (residual {search.residual:.1e}, largest |value| {scale:.1e}); "
-                        f"unchecked: {dim - search.spanned} of {dim} directions")
-    if not search.values[0] > 0:
-        return probes, (f"the pilot estimate's least Ritz value {search.values[0].item() * factor.norm().item():.3g} is "
-                        "not positive, so positive probes do not confirm (more pilot draws tell J from pilot noise)")
-    return probes, None
+        unchecked.append(f"least Ritz pairs unconverged (residual {search.residual:.1e}, largest |value| {scale:.1e}); "
+                         f"unchecked: {dim - search.spanned} of {dim} directions")
+    elif not search.values[0] > 0:
+        unchecked.append(f"the pilot estimate's least Ritz value {search.values[0].item() * factor.norm().item():.3g} is "
+                         "not positive, so positive probes do not confirm (more pilot draws tell J from pilot noise)")
+    return probes, unchecked, rough
+
+
+def _relative_damping(group: dict, factor: torch.Tensor) -> float | None:
+    """eps_0: ``group``'s eps over the RMS of the state it damps under the law vec G = ``factor`` w: a held second
+    moment's root, the entries' RMS sqrt(tr Sigma / entries); else the stationary filtered state's Frobenius RMS
+    sigma sqrt(tr Sigma) (`_state_noise`). None: undamped."""
+    if group.get("eps") is None:
+        return None
+    if group["transform"].keeps_second_moment:
+        return group["eps"] / (factor.norm() / math.sqrt(factor.shape[0])).item()
+    return group["eps"] / (_state_noise(group, group["betas"])[0] * factor.norm().item())
 
 
 def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
-                        draws: int = 1000, pilot: int = 100, principal: int = 2, random: int = 2, least: int = 2,
-                        iterations: int = 512, eps: float = DEFAULT_EPS) -> SusceptibilityReading:
+                        draws: int = 1000, pilot: int = 100, principal: int = 2, random: int = 2, rays: int = RAYS,
+                        least: int = 2, iterations: int = 512, eps: float = DEFAULT_EPS) -> SusceptibilityReading:
     """The premises of a positive definite mean susceptibility J = E DS(M) (`Monotonicity.premise`) checked at the base
-    shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S (`executed_step`, at base
-    eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients' sample covariance at init (a surrogate
-    of the innovations' law of rank batches - 1, not the full-rank law the premise names, so a confirmed reading is
-    evidence at that rank only; zero mean: the weak force), on every layer and stack member, in its whole (tangent, on a
-    sphere) space. Probes (`_searched`): the force, the innovations' principal directions, Gaussian ones, per principal
-    direction A the ``least`` least directions of sym DS(A) normal to A (`_ray`), and the ``least`` Ritz vectors of a
-    block Krylov search (`_ritz`, autograd matvecs of sym J-hat on ``pilot`` draws, at most ``iterations`` directions,
-    started from the other probes). What the search guarantees: converged, its least Ritz pairs are eigenpairs of the
-    pilot estimate within `RITZ_TOL` (a lower eigenvalue it misses lies nearly normal to its start); confirmation also
-    needs the least Ritz value positive, since an indefinite J leaves the pilot estimate indefinite unless pilot noise
-    hides it. Unconverged (unchecked directions counted) or with a non-positive least Ritz value, the parameter is
-    ``partial``. A step autograd does not differentiate (an error, or a least Ritz value off its finite difference) is
+    shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S at its stationary
+    filtered state (`executed_step`, at base eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients'
+    sample covariance at init (a surrogate of the innovations' law of rank batches - 1, not the full-rank law the
+    premise names, so a confirmed reading is evidence at that rank only; zero mean: the weak force), on every layer and
+    stack member, in its whole (tangent, on a sphere) space. Probes (`_searched`): the force, ``principal`` principal
+    directions of the innovations, ``random`` Gaussian ones, the ``least`` least directions of the ray averages on the
+    top-k principal subspaces, k <= ``rays`` (`_ray_average`), and the ``least`` Ritz vectors of a block Krylov search
+    (`_ritz`, autograd matvecs of sym J-hat on ``pilot`` draws, at most ``iterations`` directions, started from the
+    other probes). What the search guarantees: converged, its least Ritz pairs are eigenpairs of the pilot estimate
+    within `RITZ_TOL` (a lower eigenvalue it misses lies nearly normal to its start); confirmation also needs the least
+    Ritz value positive, since an indefinite J leaves the pilot estimate indefinite unless pilot noise hides it. The
+    parameter is ``partial`` (it may refute, never confirm) where the search is unconverged (unchecked directions
+    counted) or has a non-positive least Ritz value, the law's participation ratio is at most `DOMINANT` (positivity
+    needs effective rank: P82, refereed, N1), or eps_0 (`_relative_damping`) lies in `DAMPING_WINDOW`; a ray average
+    whose quadrature does not converge within `QUADRATURE_NODES` is stated as approximate (it only selects probes). A
+    step autograd does not differentiate (an error, or a least Ritz value off its finite difference) is
     ``unmeasured``. Every probe is read by `susceptibility` on fresh draws. Probes too short to have a direction are
     dropped. A seed's smallest z = q / SE over its probes is decisive beyond the one-sided Bonferroni critical z at
     `ERROR_RATE` over every probe read: its margin is z / z_crit, at least 1 where every probe is significantly
@@ -2061,10 +2155,12 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     premises = set(mean_susceptibility.checks)
     stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
     smallest: dict[str, list[Susceptibility]] = {name: [] for name in stating}
+    participation: dict[str, list[float]] = {name: [] for name in stating}
+    damping: dict[str, list[float]] = {name: [] for name in stating}
     unmeasured: dict[str, str] = {}
-    partial: dict[str, str] = {}
+    partial: dict[str, list[str]] = {}
     dropped: dict[str, str] = {}
-    approximated: dict[str, str] = {}
+    approximated: dict[str, list[str]] = {name: [] for name in stating}
     probes_read = 0
     for seed in range(first_seed, first_seed + seeds) if stating else ():
         found = model.minibatch_gradients(seed, batches, eps)
@@ -2076,6 +2172,7 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
         generator = torch.Generator().manual_seed(seed)
         for name in stating:
             readings = []
+            risks = partial.setdefault(name, [])
             for group in (g for g in optimizer.param_groups if g["name"].rsplit("__", 1)[0] == name):
                 p, drawn = group["params"][0], gradients[group["name"]]
                 if drawn is None:
@@ -2093,7 +2190,17 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                         unmeasured.setdefault(name, f"{group['name']}: {step}")
                         continue
                     if group["transform"].keeps_second_moment:
-                        approximated.setdefault(name, f"{group['name']}: {HELD_SECOND_MOMENT}")
+                        approximated[name].append(f"{group['name']}: {HELD_SECOND_MOMENT}")
+                    ratio = (factor.norm() ** 4 / (factor.T @ factor).norm() ** 2).item()
+                    participation[name].append(ratio)
+                    if ratio <= DOMINANT:
+                        risks.append(f"{group['name']}: participation ratio {ratio:.2f} <= {DOMINANT:g}, a law dominated "
+                                     f"by at most {DOMINANT:g} directions (generically indefinite: P82, refereed, N1)")
+                    if (relative := _relative_damping(group, factor)) is not None:
+                        damping[name].append(relative)
+                        if DAMPING_WINDOW[0] <= relative <= DAMPING_WINDOW[1]:
+                            risks.append(f"{group['name']}: eps_0 {relative:.3g} in {list(DAMPING_WINDOW)}, where J's "
+                                         "sign is not monotone in eps (P82, refereed, N2)")
                     project, dim = _space(weight, group)
                     probes = {k: project(h.flatten()[None])[0].view(h.shape)
                               for k, h in _probes(member, principal, random, generator).items()}
@@ -2101,14 +2208,14 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                         dropped.setdefault(name, f"{group['name']}: probe {k} has norm {probes.pop(k).norm():.1e}, "
                                                  "no direction")
                     try:
-                        probes, unchecked = _searched(step, factor, probes, member, project, dim, principal=principal,
+                        probes, unchecked, rough = _searched(step, factor, probes, member, project, dim, rays=rays,
                                                       least=least, pilot=pilot, iterations=iterations,
                                                       generator=generator)
                     except UnsupportedMeasurementError as error:
                         unmeasured.setdefault(name, f"{group['name']}: {error}")
                         continue
-                    if unchecked:
-                        partial.setdefault(name, f"{group['name']}: {unchecked}")
+                    risks += [f"{group['name']}: {why}" for why in unchecked]
+                    approximated[name] += [f"{group['name']}: probes {why}" for why in rough]
                     readings += susceptibility(step, factor, probes, draws=draws, generator=generator)
             if readings:
                 smallest[name].append(min(readings, key=lambda r: r.z))
@@ -2119,13 +2226,15 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
         if decided := tuple(s.z / critical for s in found if not abs(s.z) < critical):
             margins[name] = decided
         if open_ := [s.z for s in found if abs(s.z) < critical]:
-            undecided = (f"{len(open_)} of {len(found)} seeds undecided: smallest z {min(open_):.2f} within "
-                         f"+-{critical:.2f} (no probe significantly negative, one not significantly positive)")
-            partial[name] = f"{partial[name]}; {undecided}" if name in partial else undecided
-    return SusceptibilityReading(margins, {name: why for name, why in partial.items() if name not in margins}
-                                 | unmeasured, {name: why for name, why in partial.items() if name in margins},
+            partial[name].append(f"{len(open_)} of {len(found)} seeds undecided: smallest z {min(open_):.2f} within "
+                                 f"+-{critical:.2f} (no probe significantly negative, one not significantly positive)")
+    why = {name: "; ".join(dict.fromkeys(risks)) for name, risks in partial.items() if risks}
+    return SusceptibilityReading(margins, {name: w for name, w in why.items() if name not in margins} | unmeasured,
+                                 {name: w for name, w in why.items() if name in margins},
                                  smallest={name: found for name, found in smallest.items() if found}, dropped=dropped,
-                                 approximated=approximated)
+                                 approximated={name: "; ".join(dict.fromkeys(notes)) for name, notes in
+                                               approximated.items() if notes},
+                                 participation=participation, damping=damping)
 
 
 mean_susceptibility.checks = CHECKS[mean_susceptibility.__name__]
