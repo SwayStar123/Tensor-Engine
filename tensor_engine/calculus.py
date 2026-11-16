@@ -256,6 +256,11 @@ class Optimizer:
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None
 
+    def has_eps(self, param, geometry: ParamGeometry) -> bool:
+        """Whether the step has an eps (damping its size or, normalised, only its direction), read off its transform:
+        `eps` reads the fans, which a lookup-only step may refuse ray by ray (`ParamGeometry.read_fan_in`)."""
+        return False
+
     def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
         `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius. Here step is the long-run step
@@ -3155,6 +3160,9 @@ class Chain(Optimizer):
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
 
+    def has_eps(self, param, geometry):
+        return self._for(param, geometry).eps(ONE, param.fan_in, param.fan_out) is not None
+
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
         init reading, whose lr wd = lr^2 matches decay to the step's own growth of ||W||^2, whatever ``radius`` asks.
@@ -3467,6 +3475,11 @@ class Assignment(Optimizer):
         if manifold is None:
             return optimizer.eps(r, alpha)
         return manifold.eps(lambda: optimizer.eps(r, alpha))
+
+    def has_eps(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        inner = optimizer.has_eps(param, geometry)
+        return inner if manifold is None else manifold.eps(lambda: ONE if inner else None) is not None
 
     def records_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
