@@ -17,7 +17,7 @@ one-hot dim grows. The optimizer calculus and the fan-in predicates read that; t
 
 Detached applications contribute to the forward norm, but not gradient support, use counts or input-set bounds.
 Dense entry/batch laws and stored-statistic scales require primitive-declared full support of every gradient
-application (or one column lookup's).
+application (or one column lookup's), with no coordinate liveness proves dead at the base build (`proved_dead`).
 
 Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off its forward uses:
 every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
@@ -288,7 +288,7 @@ class ParamGeometry:
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
     ``lookup_only``: every gradient-contributing use is a column lookup in the stored orientation;
     ``gradient_support``: full where every gradient application declares it, columns for one column lookup (None:
-    unproved);
+    unproved, or liveness proves a coordinate dead at the base build: `proved_dead`);
     ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses, each times the layers a
     depth-tied use reading its stream runs in: `_tied_layers`) in its gradient, as an
@@ -493,7 +493,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
         uses.setdefault(op.param.name, []).append(stored and lookup)
-    out = {}
+    out, dead = {}, proved_dead(graph)
     for name, p in graph.params.items():
         try:
             count, base_uses = summed("hard use counts", counts.get(name, [(ONE, None)]))
@@ -507,8 +507,28 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  _support(supports.get(name, ())))
+                                  None if name in dead else _support(supports.get(name, ())))
     return out
+
+
+def proved_dead(graph: Graph) -> frozenset[str]:
+    """The parameters with a coordinate `liveness` proves dead (the derived demand, or its invariance pass) at the
+    graph's base build (every dim's base size): their declared support does not hold there (`DENSE_GRADIENT_SUPPORT`).
+    None proved where some dim has no base size or the graph does not execute at it."""
+    from . import rule_memo
+    from .liveness import Unexecuted, executed, liveness
+    sizes = {name: dim.base_size for name, dim in graph.dims.items()}
+    if None in sizes.values():
+        return frozenset()
+
+    def compute():
+        model, inputs = executed(graph, sizes)
+        try:
+            live = liveness(model, inputs=inputs)
+        except Unexecuted:
+            return frozenset()
+        return frozenset(key.rsplit("__", 1)[0] for key, mask in live.params.items() if not mask.all())
+    return rule_memo.once(("proved dead", graph), graph, compute)
 
 
 # ----- predicates on geometry (what presets assign by) ----------------------------------------------------------

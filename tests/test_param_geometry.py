@@ -87,12 +87,12 @@ HEADS = {"gain": (lambda g, h: g.gain(h, "G", dims=h.dims), "G"), "norm": (lambd
 
 @pytest.mark.parametrize("zero", [True, False], ids=["zero-part", "dense-control"])
 @pytest.mark.parametrize("head", list(HEADS))
-def test_full_gradient_support_states_its_dense_premise(head, zero):
+def test_full_gradient_support_states_its_dense_premise_unless_liveness_proves_a_zero(head, zero):
     """Behind a concat with a zero part the executed backward reaches the head parameter's cat coordinates through the
-    16 tanh entries only; with a tanh part instead (the dense control) through all 80. A primitive's "full" declaration
-    reads neither, so both read full support and state `DENSE_GRADIENT_SUPPORT` alike (on the parameter's statements,
-    so its rule's assumptions): the zero part violates the stated premise, which its check on the model
-    (`validate.dense_gradient_support`) refutes, and the control meets it."""
+    16 tanh entries only; with a tanh part instead (the dense control) through all 80. The primitive declares full
+    support either way; liveness proves the zero part's coordinates dead at the base build (`proved_dead`), so there
+    the parameter has no support and states no `DENSE_GRADIENT_SUPPORT` (its readers refuse), while the control states
+    it (on the parameter's statements, so its rule's assumptions) and its check on the model confirms it."""
     from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
     from tensor_engine.validate import ShippedModel, dense_gradient_support
     from tensor_engine.liveness import executed
@@ -107,15 +107,14 @@ def test_full_gradient_support_states_its_dense_premise(head, zero):
     reached = (gradient != 0).reshape(-1, 80).any(0) if gradient.dim() > 1 else gradient != 0    # per cat coordinate
     assert reached.tolist() == [True] * 16 + [not zero] * 64
     d = derive_for(graph, ADAM)
-    assert d.params[name].geometry.gradient_support == "full"
-    assert DENSE_GRADIENT_SUPPORT in d.param_stated[name]
-    assert DENSE_GRADIENT_SUPPORT in parameterize(d, ADAM)[name].assumes
+    assert d.params[name].geometry.gradient_support == (None if zero else "full")
+    assert (DENSE_GRADIENT_SUPPORT in d.param_stated[name]) is not zero
+    assert (DENSE_GRADIENT_SUPPORT in parameterize(d, ADAM)[name].assumes) is not zero
+    if zero:
+        return
     rows, stated = stored_tensors(d, ADAM)
     assert DENSE_GRADIENT_SUPPORT in stated
-    # its check on the model refutes it behind the zero part (and, behind a zero gain output, the readout's columns
-    # too) and confirms the control
-    reading = dense_gradient_support(ShippedModel(d, ADAM))
-    assert name in reading.refuted if zero else reading.confirmed
+    assert dense_gradient_support(ShippedModel(d, ADAM)).confirmed
     read = [t for t in rows if t.param == name and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
     assert {t.kind for t in read} == {Kind.GRADIENT, Kind.SECOND_MOMENT}         # Adam keeps v
     assert all(DENSE_GRADIENT_SUPPORT in t.assumes for t in read)

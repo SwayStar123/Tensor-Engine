@@ -100,8 +100,10 @@ points: a witness that it is not identically zero) or *open*. Liveness reads *ca
 3. **Dense gradient support** (phase 2, the proof half of O11's check). `validate.dense_gradient_support` witnesses
    coordinates statistically; it refutes only where liveness (the derived demand, or its invariance pass) proves
    coordinates dead on the same build, and reads zeros at every seed that no proof backs as partial (an init's or the
-   data's zero, an algebraic cancellation). Deciding *where* the dense entry law applies (`gradient_support`: full,
-   columns, or none for a routed member, a slice, an unread attribute) stays declared until phase 3.
+   data's zero, an algebraic cancellation). The derivation states no dense support where liveness proves a coordinate
+   dead at the graph's base build (`param_geometry.proved_dead`: a fused qkv bias's key slice); a graph the executor
+   cannot rebuild from itself (a trace's batch-broadcast position ids) proves nothing there, and the check on the
+   module does. Deciding *where* the dense entry law applies (per slice, a routed member) stays declared until phase 3.
 4. **Absorption.** A change of operand k is absorbed exactly iff the JVP with only tangent k varying is *zero*. The
    refuted cases are equalities between entries upstream (lerp of equal operands; values equal at every key), so the
    leaves need relations: value numbers (`Step.same`) and copy labels per axis. Cancellation invariances (a softmax's
@@ -153,5 +155,8 @@ survives only for an instance the interpreter leaves open, with a test naming it
 2. Interpreter core; derived `demand` (hooks deleted); the dense-gradient-support check.
 3. Op-local probe; `backward_zero`, `gradient_support`, `forward_zero`, `constants`, value numbering, `changes`.
 4. Absorption from tangents, with copy labels; witness search over `invariance`; *non-lazy tensors* derived where
-   every absorbing op is structural.
+   every absorbing op is structural. Invariances derived, not declared: a tangent value *uniform along d* (one
+   leaf's tangent, per dim) carried through linear maps (q·b makes a key bias uniform along keys), dropped by
+   softmax over d, mean-subtracting norms and cross-entropy; the result is a *cancelled* zero (the executed residue
+   is a full step under a scale-invariant update), replacing `Primitive.invariance` in liveness's invariance pass.
 5. Parity. 6. Layouts and copies. 7. Homogeneity. 8. The Lean pattern check.
