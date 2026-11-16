@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
+from scipy import integrate, stats
 from scipy.special import expit
 from torch.func import jvp
 
@@ -47,7 +48,8 @@ def _one_seed(cfg, seed):
 
     leaves = {name: value.clone().requires_grad_() for name, value in theta.items()}
     grads = torch.autograd.grad(loss(leaves), list(leaves.values()))
-    step = {name: -torch.sign(grad) for name, grad in zip(leaves, grads)}
+    lam = cfg.get("lam", {})
+    step = {name: -lam.get(name, 1.0) * torch.sign(grad) for name, grad in zip(leaves, grads)}
     if cfg["frozen_E"]:
         step["E"] = torch.zeros_like(step["E"])
     _, (ds, dv) = jvp(lambda t: _members(t, toks, cfg), (theta,), (step,))
@@ -65,9 +67,10 @@ def _rho(cfg, seeds, start=0):
     return (ratio / (cfg["k"] - 1)).item(), (error / (cfg["k"] - 1)).item()
 
 
-def _wide_cfg(D, V, P, k, kappa, F_, frozen_E=False):
-    """Unit-scale variances of the fixed-width regime: input weights D^-1/2, outputs F^-1/2, `k / kappa` members."""
-    return dict(D=D, V=V, P=P, k=k, N=round(k / kappa), F=F_, frozen_E=frozen_E,
+def _wide_cfg(D, V, P, k, kappa, F_, frozen_E=False, lam=None):
+    """Unit-scale variances of the fixed-width regime: input weights D^-1/2, outputs F^-1/2, `k / kappa` members;
+    `lam` the per-group step multipliers."""
+    return dict(D=D, V=V, P=P, k=k, N=round(k / kappa), F=F_, frozen_E=frozen_E, lam=lam or {},
                 sig=dict(E=1.0, r=D ** -0.5, **{"in": D ** -0.5}, W=D ** -0.5, out=F_ ** -0.5))
 
 
@@ -107,17 +110,27 @@ def _r_star(step=1e-3, radius=9.0):
     return float(numerator / total_both)
 
 
+def _intercept(ks, rho):
+    """Weighted least squares of rho_0(k) = c0 + c1 k^-1/2 + c2 k^-1 over `ks`: c0, its standard error, c1."""
+    design = np.array([[1.0, k ** -0.5, 1 / k] for k in ks])
+    weight = np.array([1 / rho[k][1] for k in ks])[:, None]
+    covariance = np.linalg.inv((design * weight ** 2).T @ design)
+    c0, c1, _ = covariance @ (design * weight ** 2).T @ np.array([rho[k][0] for k in ks])
+    return c0, math.sqrt(covariance[0, 0]), c1
+
+
 @pytest.mark.slow
 def test_rho_tends_to_r_star_and_the_count_grows_with_k():
     """P78 section 7 (D = P = F = 1, V = 2, kappa = 1, a trained stream): rho_0(k) falls to r* > 0, the quadrature of (56),
-    so the count 1 + rho_0 (k - 1) grows without bound: the aligned gain k is attained in exponent. The k^-1/2 gap to r*
-    (0.0027 at k = 2048 in the report's 4000-seed run) is at most 0.004, beyond 3 standard errors."""
+    so the count 1 + rho_0 (k - 1) grows without bound: the aligned gain k is attained in exponent. The approach is
+    k^-1/2 with a k^-1 correction (the pure k^-1/2 fit misses r* by more than 3 standard errors): the intercept of
+    c0 + c1 k^-1/2 + c2 k^-1 fitted across the k values is within two standard errors of r*."""
     r_star = _r_star()
     assert 0.02 < r_star < 0.023, r_star                  # pins the quadrature to the report's Monte Carlo 0.0221 +- 0.0002
-    ks = (8, 32, 128, 512, 2048)
+    ks = (32, 128, 512, 2048)
     rho = {k: _rho(_s7_cfg(k), 3000) for k in ks}
-    mean, error = rho[ks[-1]]
-    assert 0 < mean - r_star <= 0.004 + 3 * error, (mean, error, r_star)
+    c0, c0_error, c1 = _intercept(ks, rho)
+    assert c1 > 0 and abs(c0 - r_star) <= 2 * c0_error, (c0, c0_error, c1, r_star)
     counts = [1 + rho[k][0] * (k - 1) for k in ks]
     assert all(a < b for a, b in zip(counts, counts[1:])), counts
     assert counts[-1] > 0.5 * r_star * (ks[-1] - 1), counts
@@ -137,3 +150,57 @@ def test_rho_is_positive_with_a_trained_stream_and_zero_with_it_frozen():
     frozen, frozen_error = _rho(_wide_cfg(2, 4, 4, k, 0.5, 2, frozen_E=True), 1500, start=20000)
     assert trained / trained_error > 5, (trained, trained_error)
     assert abs(frozen / frozen_error) < 3.5 and frozen < trained / 5, (frozen, frozen_error, trained)
+
+
+def _gauss(f):
+    return integrate.quad(lambda q: f(q) * stats.norm.pdf(q), -40, 40, limit=400)[0]
+
+
+def _mup_plateau(V, k, N, samples=2_000_000, batch=200_000):
+    """P117 Theorem 4A, mu-P at F / D = 1 (b = 1): rho -> K / (K + J) T_V, with K, J by quadrature and T_V (eq. 22)
+    by Monte Carlo over the top-k scores, the value signs and the softmax residual."""
+    silu = lambda q: q * expit(q)
+    dsilu = lambda q: expit(q) * (1 + q * (1 - expit(q)))
+    q_a = _gauss(lambda q: silu(q) ** 2)
+    l1 = HALF_NORMAL * _gauss(lambda q: abs(dsilu(q))) + 1 / math.sqrt(2 * math.pi)
+    l2 = _gauss(lambda q: dsilu(q) ** 2) + q_a + 2 * HALF_NORMAL * _gauss(lambda q: abs(dsilu(q) * silu(q)))
+    a = 1 / math.pi
+    big_k = a ** 2 + 2 * a * HALF_NORMAL ** 3 * l1 + HALF_NORMAL ** 4 * l1 ** 2
+    big_j = HALF_NORMAL ** 2 * l2
+    gen = torch.Generator().manual_seed(0)
+    numerators, denominators = [], []
+    for _ in range(samples // batch):
+        scores, _ = torch.randn(batch, N, generator=gen, dtype=DTYPE).topk(k, dim=1)
+        s, d = _phi(scores), torch.sigmoid(scores) / (2 * _phi(scores))
+        z = torch.randn(batch, k, V, generator=gen, dtype=DTYPE) * math.sqrt(q_a)
+        logits = torch.randn(batch, V, generator=gen, dtype=DTYPE) + (s[..., None] * z).sum(1)
+        residual = torch.softmax(logits, -1) - F.one_hot(torch.zeros(batch, dtype=torch.long), V)
+        sign = torch.sign((z * residual[:, None, :]).sum(-1))
+        numerators.append((d * sign).sum(1) ** 2 - (d * sign).pow(2).sum(1))
+        denominators.append((d * d).sum(1))
+    num, den = torch.cat(numerators), torch.cat(denominators)
+    ratio = num.sum() / den.sum()
+    error = (num - ratio * den).std() * math.sqrt(len(num)) / den.sum()
+    t_v, t_error = (ratio / (k - 1)).item(), (error / (k - 1)).item()
+    return big_k / (big_k + big_j) * t_v, big_k / (big_k + big_j) * t_error
+
+
+@pytest.mark.slow
+def test_mup_joint_width_rho_is_a_constant_in_width():
+    """P117 Theorem 4A (P = 1, frozen stream, V = 8, k = 2, F = D, per-group mu-P step multipliers: B at 1/F, G, U, router
+    and readout at 1/D): rho_0 tends to K / (K + J) T_V (about 0.0345), a nonzero constant in D, not c / D. Every width
+    is within 3 standard errors of it, the widths agree with one another (chi-square over D = 16 ... 256), and the
+    pooled value is positive beyond 5 standard errors."""
+    predicted, predicted_error = _mup_plateau(8, 2, 4)
+    widths = {16: 8000, 32: 8000, 64: 8000, 128: 4000, 256: 2000}
+    measured = {D: _rho(_wide_cfg(D, 8, 1, 2, 0.5, D, frozen_E=True,
+                                  lam=dict(R=1 / D, G=1 / D, U=1 / D, B=1 / D, W=1 / D)), seeds, start=seeds)
+                for D, seeds in widths.items()}
+    values = np.array([m for m, _ in measured.values()])
+    errors = np.array([e for _, e in measured.values()])
+    z = (values - predicted) / np.hypot(errors, predicted_error)
+    assert np.all(np.abs(z) < 3), (measured, predicted, predicted_error)
+    pooled = (values / errors ** 2).sum() / (1 / errors ** 2).sum()
+    pooled_error = (1 / errors ** 2).sum() ** -0.5
+    assert pooled / pooled_error > 5, (pooled, pooled_error)
+    assert (((values - pooled) / errors) ** 2).sum() < 13.3, (measured, pooled)       # chi-square(4), p = 0.01

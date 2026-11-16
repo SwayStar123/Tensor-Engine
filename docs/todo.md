@@ -59,8 +59,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
-  - **O9 The routed product's correlation.** ρ is derived (P78, findings 2026-11-16; no rule reads it). Open: ρ for
-    F ∝ D; record the training row's two causes
+  - **O9 The routed product's correlation.** ρ is derived (P78 round 2, findings 2026-11-16; no rule reads it). Open: P > 1
+    joint-width limit, μP at finite η; record the training row's two causes
     (findings 2026-11-15: the members' √k term's base-constant crossover, the weights' unattained alignment) as
     undetermined, so the gate stops flagging it.
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
@@ -231,7 +231,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/tp_calculator.md` "The limit as the reference"
 - **MoE granularity, open (task 132).** Goal 3, module conformance along g, is not done. The training-reading routed
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
-  correlation ρ is derived, F ∝ D open (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
+  correlation ρ is derived, P > 1 joint width open (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
   conservative, not maximal, where ρ k << 1.
 - **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
   map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built

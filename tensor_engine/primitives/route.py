@@ -290,12 +290,14 @@ UNCORRELATED_OWN_CHANGES = Stated(
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
-    "(gain k, `route.PRODUCT`), an upper bound: the members' terms' cross-correlation rho (count 1 + rho (k - 1)) is "
-    "derived (P78) and smaller. In a wide stream rho = c / D, c a Gaussian integral proportional to F that comes from "
-    "the loss Hessian alone, 0 at P = F = 1. At fixed width with many members rho tends to rho_inf, positive when a "
-    "trained stream feeds both scores and values (the gain k is attained in exponent), 0 when that stream is frozen. "
-    "Along granularity (F k fixed) the count stays 1 + O(1 / D). With F proportional to D the law is open. No rule "
-    "reads rho; the coefficients that read the product are conservative, not maximal, where rho k << 1",
+    "(gain k, `route.PRODUCT`), an upper bound: its count 1 + rho (k - 1) lies in [0, k] (k iff the members' products "
+    "are equal), after one step from init with selection held, eta -> 0 (eta sqrt(D) small under muP), Gaussian "
+    "init, i.i.d. tokens and labels. Gain k is attained in exponent with a trained stream feeding scores and values "
+    "as the members grow, and under per-group muP rates as D, F -> inf with F / D fixed (rho -> K / (K + J) T_V > 0, "
+    "constant in width; proved at one position with a frozen stream). sqrt(k), count bounded: with a frozen stream "
+    "as the members grow (count -> 1 + C), and with equal steps at fixed F as D -> inf (rho = c(F) / D). Neither: "
+    "under normalised scores (rho < 0 is possible), and c_1 has either sign. No rule reads rho; the coefficients that "
+    "read the product are conservative, not maximal, where the gain is not attained",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(
