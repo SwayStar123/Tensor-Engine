@@ -778,7 +778,7 @@ def _degenerate(op, x, shape, coef, power, eps, held) -> tuple[str, bool, object
 def _outgrows(op, x, shape, coef, power, rows) -> bool:
     """Whether a growing statistic's eps-dominated ``rows`` may outgrow eps in the limit: a row nonzero at an order e of x
     whose statistic grows (2 e + l2's power > 0), or on the support of a floor at such an order (its unknown part); a
-    clamp's other rows stay clamped (x / eps, `_clamped_l2`)."""
+    clamp's other rows stay clamped (x / eps, `_clamped_l2`). Orders the series represents (no CLT fluctuation)."""
     if not op.attrs.get("clamp"):
         return True
     import torch
@@ -787,7 +787,7 @@ def _outgrows(op, x, shape, coef, power, rows) -> bool:
         parts.append(torch.ones(()) if x.floor.support is None else x.floor.support)
     live = torch.zeros((), dtype=torch.bool)
     for part in parts:
-        live = live | (_statistic(op, part.double().expand(shape), coef) > 0)
+        live = live | (_statistic(op, (part != 0).double().expand(shape), coef) > 0)
     return bool((live & rows).any())
 
 
