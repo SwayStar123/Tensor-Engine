@@ -7,18 +7,21 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Positions sharing a nonzero mean are coherent (E[y_t y_s] ≥ E[y]²), and a parameter is one draw every position
 shares, so only a flip of sign-symmetric data can zero that mean. Every growing position reduction reads
-`provenance.mean_reading` (feature sums too): zero where a data flip makes the entries odd (CLT), shared where they read
-only such data (coherent), undecided otherwise (random sources, ids, position indices, fixed maps, no source).
-position_reduce read relu(x) at T^-½ (executed 0) and attend over relu(data) values too (−0.03); attend, pool and the
-delta rule (`Dependence.means`: its k v product) now read a shared mean coherent (`coherent_averages`), and keep
-`value_independence` (attend, pool) or CLT (delta rule) where undecided; position_reduce reads undecided coherent
+`provenance.mean_reading` (feature sums too): zero where a data flip makes the entries odd (CLT), shared where every
+input they read is such data, random weights allowed (coherent: the draw's mean, an upper bound where independent draws
+leave a fraction, tanh(W x) tanh(V x)), undecided otherwise (ids, position indices, fixed maps, no source).
+position_reduce read relu(x) at T^-½ (executed 0), attend and pool over relu(W x) too (0.01, 0.11), the delta rule
+over relu(W_k y), relu(W_v x) too (−0.15); attend, pool and the delta rule (`Dependence.means`: its k v product) now
+read a shared mean coherent (`coherent_averages`), and keep `value_independence` (attend, pool) or the stated
+`UNCORRELATED_SCORES` (delta rule) where undecided; position_reduce reads undecided coherent
 (no knob): tanh of position indices or of a fixed map is an executed over-statement (0 against −½; master read the
 indices −½). A feature sum of a constant reading no source read CLT; now coherent. Not derived: a zero mean through a
 sum of mixed parity (x + tanh(z), relu(x) − relu(−x) = x) reads coherent, as on the feature axis; a user β < 1 also
 applies to averages of zero-mean values (both over-statements). Attention at unscaled scores (sd √8) is pre-asymptotic
 over 64..1024 positions (tanh −0.17; −0.47 at spread scores). Spatial pools and scans sum fixed counts; short
 convolutions sum independent random taps (CLT whatever the input's mean). The coherent position_reduce branch has no
-Lean soundness obligation: nodes read coherent get no engine credit. `tests/test_position_means.py`.
+Lean soundness obligation: nodes read coherent get no engine credit. Derivation golden unchanged (its models average over positions
+only from token ids: undecided). `tests/test_position_means.py`.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 

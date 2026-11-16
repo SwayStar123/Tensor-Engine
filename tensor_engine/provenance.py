@@ -185,22 +185,25 @@ ZERO, SHARED, UNDECIDED = "zero", "shared", "undecided"
 
 def mean_reading(ts: tuple[Tensor, ...], out, positions: bool = False) -> tuple[str, list[str]]:
     """Whether the product of ``ts``' entries at one coordinate shares a nonzero mean over a growing sum of such
-    products, and the sources that decide it. ZERO: a flip makes it odd: a data input's (`INDEPENDENT_DATA`,
-    `InitProvenance.data_parity`), or over features (not ``positions``: a parameter is one draw every position
-    shares) a random source's (`zero_mean`). SHARED: it reads only dense data declared sign-symmetric and no flip makes
-    it odd. UNDECIDED: the rest (random or pretrained sources, undeclared inputs: ids, position indices, fixed maps; or
-    no source at all, a constant of the exact zeros that is not derived to vary across the terms)."""
+    products, and the sources that decide it. Over features: ZERO where a flip makes it odd (a random source's,
+    `zero_mean`, or a data input's), else coherent. Over ``positions`` a parameter is one draw every position shares, so
+    only the data's flips decide: ZERO where a flip of a sign-symmetric data input makes it odd (`INDEPENDENT_DATA`,
+    `InitProvenance.data_parity`); SHARED where every graph input it reads is such data (random and pretrained sources
+    allowed: the mean of a draw, an upper bound where independent draws leave it a fraction of the scale, as
+    tanh(W x) tanh(V x)); UNDECIDED where it reads an undeclared input (ids, position indices, fixed maps) or none."""
     read = set().union(*(out.lineage[t.name].keys() for t in ts))
     data = without_sources(reduce(par_mul, (out.data_parity[t.name] for t in ts), Parity()), out.pretrained)
     if positions:
-        zero = odd_product({k: v for k, v in data.items() if k in out.inputs}, {})
-    else:
-        (t,) = ts       # a feature sum reads one tensor's entries
-        zero = zero_mean(t.name, out) or odd_product(data, {}) and read <= out.inputs
-    if zero:
+        if odd_product({k: v for k, v in data.items() if k in out.inputs}, {}):
+            return ZERO, [k for k in Parity.of(data).odd_keys() if k in out.inputs]
+        # through a norm the lineage drops its input; the data parity keeps a symmetric one's key
+        inputs = sorted((read | {k.removesuffix(OWN) for k in data}) & out.inputs)
+        declared = inputs and all(out.data_parity[k] for k in inputs)
+        return SHARED if declared else UNDECIDED, inputs
+    (t,) = ts       # a feature sum reads one tensor's entries
+    if zero_mean(t.name, out) or odd_product(data, {}) and read <= out.inputs:
         return ZERO, [k for k in Parity.of(data).odd_keys() if not k.endswith(OWN)]
-    shared = read and all(k in out.inputs and out.data_parity[k] for k in read)
-    return SHARED if shared else UNDECIDED, sorted(read)
+    return UNDECIDED, sorted(read)
 
 
 def record_sum(op, x: Tensor, out, repeated: list[str], mean: tuple[str, list[str]]) -> None:
@@ -834,7 +837,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
         means = tuple(op.inputs[i] for i in dependence.means)
-        if growing and means and (mean := mean_reading(means, prov, positions=True))[0] == SHARED:
+        read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
+        if growing and means and not read_coherent and (mean := mean_reading(means, prov, positions=True))[0] == SHARED:
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
                    f"init, but they share the mean of the sign-symmetric data {_names(mean[1])}", mean[1])
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it

@@ -1,6 +1,6 @@
 """A mean shared across positions, read by every reduction over a growing count of them (`provenance.mean_reading`):
-zero where a flip of sign-symmetric data makes the entries odd (CLT), shared where they read only such data (coherent),
-undecided otherwise (position_reduce reads it coherent, the averages their stated value_independence). Each check is
+zero where a flip of sign-symmetric data makes the entries odd (CLT), shared where every input they read is such data
+(coherent, random weights allowed), undecided otherwise (position_reduce reads it coherent, the averages their stated value_independence). Each check is
 the executed slope along the count against the derivation's, with negative controls that it can fire."""
 import pytest
 import torch
@@ -15,7 +15,9 @@ SIZES, SEEDS, RATIOS, FEATURES, VOCAB = 0.1, 8, (1, 4, 16), 8, 8
 
 
 def _map(g, x, fn):
-    """``fn`` of input ``x``: an activation, or "square" (x * x)."""
+    """``fn`` of input ``x``: an activation, "square" (x * x), or "W_<act>": the activation of a random linear map."""
+    if fn.startswith("W_"):
+        return _map(g, g.linear(x, x.dims, f"W{x.name}"), fn[2:])
     return g.mul(x, x, f"{x.name}2") if fn == "square" else g.act(x, fn, f"{fn}({x.name})")
 
 
@@ -81,6 +83,16 @@ def test_a_mean_over_positions_of_a_map_of_sign_symmetric_data_is_its_execution(
     assert off([check], SIZES) == []
 
 
+@pytest.mark.parametrize("kind", ["attend", "pool", "delta_rule"])
+@pytest.mark.parametrize("fn", ["W_relu", "W_tanh"])
+def test_a_mean_over_positions_through_a_random_map_reads_the_data_parity(kind, fn):
+    """A weight is one draw every position shares: relu(W x) keeps that draw's nonzero mean (Theta(1)), tanh(W x) is odd
+    in the data (count^-1/2). The delta rule's keys map another input (relu(W_k y))."""
+    check = _check(kind, fn)
+    assert check.engine == pytest.approx(-0.5 if fn == "W_tanh" else 0.0, abs=1e-9)
+    assert off([check], SIZES) == []
+
+
 @pytest.mark.parametrize("fn", ["abs", "gelu", "odd_product"])
 def test_a_position_mean_reads_the_data_parity_of_its_entries(fn):
     """|x| and gelu(x) are not odd (Theta(1)); tanh(x) tanh(y) of two inputs is odd under either flip (T^-1/2)."""
@@ -105,13 +117,14 @@ def test_an_undecided_position_mean_is_read_coherent_where_execution_averages_do
     assert fired([check], SIZES)
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_the_check_fires_without_the_derived_shared_mean(kind, monkeypatch):
+@pytest.mark.parametrize("kind, fn", [(kind, "relu") for kind in KINDS]
+                         + [(kind, "W_relu") for kind in KINDS if kind != "position_reduce"])
+def test_the_check_fires_without_the_derived_shared_mean(kind, fn, monkeypatch):
     """Negative control: relu's mean read zero (position_reduce, the delta rule) or undecided (attend and pool read
-    their default value_independence 1) gives count^-1/2, which execution refutes."""
-    reading = provenance.ZERO if kind in ("position_reduce", "delta_rule") else provenance.UNDECIDED
+    their default value_independence 1; the delta rule CLT) gives count^-1/2, which execution refutes."""
+    reading = provenance.ZERO if kind == "position_reduce" else provenance.UNDECIDED
     monkeypatch.setattr(provenance, "mean_reading", lambda ts, out, positions=False: (reading, []))
-    check = _check(kind, "relu")
+    check = _check(kind, fn)
     assert check.engine == pytest.approx(-0.5, abs=1e-9)
     assert fired([check], SIZES)
 

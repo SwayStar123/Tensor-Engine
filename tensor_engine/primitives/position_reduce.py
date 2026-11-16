@@ -27,7 +27,8 @@ INDEPENDENT_POSITIONS = Stated(
     "positions entering a reduction over a growing count whose entries have mean zero (odd under a flip of a "
     "sign-symmetric data input, `INDEPENDENT_DATA`) are pairwise orthogonal in uncentered second moment at "
     "initialization (zero-mean pairwise-uncorrelated fluctuations suffice); entries whose mean is not derived zero are "
-    "read coherent (`provenance.mean_reading`: derived where they read only such data, an upper bound otherwise); the "
+    "read coherent (`provenance.mean_reading`: exact for a mean of such data, an upper bound through independent random "
+    "draws or over other inputs); the "
     "relevant trained changes are coherently aligned across every growing reduced position axis and therefore add with "
     "the full reduced count",
     consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
