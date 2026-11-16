@@ -461,10 +461,16 @@ _HYPER_DEVIATION = {
 _STREAMS_CLT = ("upper_only: the CLT part of the sum over the streams needs their terms uncorrelated, not established "
                 "for the mixing's change")
 
+# the CLT sum over the dims a mix is not coherent along, of its coherent partial sums: attained where those are
+_COHERENT_PARTS = "upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero"
+
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- mix: s sum_i w_i x_i -----
-    ("mix", "forward", "weighted_sum_coherent", 0, "factor+x_values+x_weights"):
+    # coherent along some summed dims: that coherent sum (per CLT coordinate) under the CLT sum over the rest
+    ("mix", "forward", "weighted_sum_coherent", 0, "factor+gain+x_values+x_weights"):
         "upper_only: coherent weighted terms can cancel unless their common contribution is nonzero",
+    **{("mix", "forward", "equicorrelated_sum", term, "factor+gain+x_values+x_weights"): _COHERENT_PARTS
+       for term in (0, 1)},
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED

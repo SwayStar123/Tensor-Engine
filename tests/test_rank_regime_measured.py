@@ -108,8 +108,8 @@ def regimes(case_name: str, name: str) -> tuple[float, float, float]:
         return derived, derived, math.inf
     (crossing,) = crossings
     assert crossing.holds == "below", "the base width must sit below the crossover, on the derived exponent's side"
-    past = Mono.from_dict({"width": crossing.dropped})
-    return derived, _mu_slope(graph, _at_rank(name, past)), crossing.crossover * BASE_WIDTH
+    past = Mono.from_dict({"width": crossing.dropped})      # without the base counts, whose reading refuses a rank one
+    return derived, _mu_slope(CASES[case_name].graph(), _at_rank(name, past)), crossing.crossover * BASE_WIDTH
 
 
 @lru_cache(maxsize=None)

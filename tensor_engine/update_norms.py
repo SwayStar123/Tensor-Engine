@@ -143,7 +143,7 @@ class UnitRMS(Wrapper):
     def output(self):
         # gamma / rho: a shape constant, or the step's own RMS
         inner = self.inner.output
-        return inner / Norm(inner, "RMS(Q)") if self.by == "actual" else inner
+        return inner / Norm(inner, "RMS(Q)", whole=True) if self.by == "actual" else inner
 
     @property
     def centred_response(self):

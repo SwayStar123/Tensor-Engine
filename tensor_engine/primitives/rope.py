@@ -139,7 +139,7 @@ class Rope(Primitive):
         return Dependence()     # an orthogonal map of its one input at each position
 
     def lineage(self, op, ins, sweep):
-        return lineage.spread(ins[0], op.output.dims)      # a rotated entry also reads its pair's
+        return lineage.paired(ins[0], len(op.output.dims) - 1)     # i reads i +- d/2 of ``over`` (the last axis)
 
     def own_gains(self, op):
         return own_first("a rotation mixes its coordinate pairs")

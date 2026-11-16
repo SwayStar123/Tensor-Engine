@@ -5,12 +5,12 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import lineage, provenance
+from .. import provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
-from ..rulelang import Flag, Var, linear_reduction
+from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
@@ -48,7 +48,7 @@ class FeatureReduce(Primitive):
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
     # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
-    rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
+    rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
 
     def axis_links(self, op):
         x = op.inputs[0]
@@ -190,21 +190,22 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (`provenance.mean_sources`)
-        # or read one source entry at several coordinates
-        x, over = op.inputs[0], op.attrs["over"]
-        if provenance.grows(over):
-            read = sweep.out.lineage[x.name]
-            repeated = sorted({k for dim in over if provenance.grows((dim,))
-                               for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
+        # per growing summed dim: coherent (an LLN sum) where entries differing along it read one source entry, every
+        # dim where the entries may share a nonzero mean (`provenance.mean_sources`)
+        x = op.inputs[0]
+        grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
+        if grown:
+            repeated = provenance.repeated_dims(sweep.out.lineage[x.name], x, grown)
             even = provenance.mean_sources(x, sweep.out)
+            coherent = grown if even else tuple(d for d in grown if repeated[d])
+            read = sorted(set().union(*(repeated[d] for d in coherent)))
+            along = "" if coherent == grown else " along " + ", ".join(d.name for d in coherent)
             odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
-            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
+            reason = (f"its entries read {', '.join(read)} at several coordinates{along}" if read else
                       f"no flip of {', '.join(even)} makes its entries odd" if even else
                       f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
-                                                                 bool(repeated or even), reason, lineage=True,
-                                                                 operands=(0,)))
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
+                                                                 reason, lineage=True, operands=(0,)))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
@@ -246,7 +247,8 @@ class FeatureReduce(Primitive):
 
         def total(c):
             return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        node = model.tape.reduce(xs[0], total, model.map_axes(op, xs[0], name), grows, name)
+        node = model.tape.reduce(xs[0], op.attrs["reduce_axes"], model.map_axes(op, xs[0], name), name,
+                                 op.attrs["keepdim"])
         s = multiplier(op, model)
         unit = Series.of(torch.ones((), dtype=model.tape.dtype))
         model.record_fluctuation(name, lambda a, _: total(a), xs[0].value, unit, grows, s)

@@ -43,9 +43,9 @@ TWO_CONE_LEVEL = Claim(
 
 POLAR_SHIFT = Claim(
     name="polar_shift",
-    used_by="`polar` and `polar_support` in experiments/release/coord.py (the certificate's polar direction)",
+    used_by="`polar_direction` in experiments/release/coord.py (the certificate's polar direction)",
     statement=("Lowering the last coordinate makes a direction polar to the cone of the law's atoms: if every "
-               "generator g has c.g <= s g_last (s: `polar_support`'s bound on c.f / f_W over the atoms), "
+               "generator g has c.g <= s g_last (s: the bound on c.f / f_W over the atoms from `family_slopes`), "
                "then (c - s e_last).k <= 0 for every k in the cone they span."),
     terms=(),
     lean_identity="""
@@ -166,11 +166,12 @@ PROJECTED_FORM = Claim(
 CERTIFIED_REJECTION_LEVEL = Claim(
     name="certified_rejection_level",
     used_by=("gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, "
-             "c = `polar`(M w), x_s = sign c.y_s, n "
-             "`certified_distance` (`directional`) above `certified_threshold`"),
-    statement=("The rejection's form as coded has level at most eta, given the shift bounds the atoms (`polar_support`) "
-               "and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= 2, W widths), M (W x d) with its "
-               "amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's "
+             "c = `polar_direction`(M w), x_s = sign c.y_s, "
+             "n `certified_distance` (`directional`) above `certified_threshold`"),
+    statement=("The rejection's form as coded has level at most eta, given the shift bounds the atoms "
+               "(`family_slopes`) and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= "
+               "2, W widths), M (W x d) with its amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their "
+               "mean and sample covariance (Sinv: S's "
                "inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding "
                "the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound "
                "(c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 "

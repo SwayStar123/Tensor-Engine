@@ -11,6 +11,7 @@ import pytest
 from tensor_engine import crossover as crossover_module
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
@@ -107,6 +108,23 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
     assert identity.conservative and identity.kind == "identity"
     assert other == replace(identity, kind=kind, conservative=False)
     assert f"its terms are {kind}" in str(other)
+
+
+def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fixes():
+    """E M = 1 + n q exactly: the terms' constants (1, 1) are the claim's, generated into its Lean identity (another
+    value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term P k / N
+    falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
+    assert "= (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in ROUTED_EFFECTIVE_POSITIONS.lean()
+    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(2.0, 1.0)).lean()
+    with pytest.raises(KeyError, match=r"\{t0\}"):
+        replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
+    experts = Mono.of(experts=1)
+    reads = [(ROUTED_EFFECTIVE_POSITIONS, (("positions", Mono()), ("top", Mono()), ("members", experts)))]
+    counts = (BaseCount("positions", "uses", Mono(), 64, bound=True), BaseCount("top", "selected", Mono(), 2),
+              BaseCount("members", "members", experts, 8))
+    (c,) = crossovers("W", "delta", reads, counts)
+    assert (c.leading, c.dropped, c.constant, c.unit) == (0, -1, 1.0, ())
+    assert c.crossover == pytest.approx(16) and c.conservative and c.stated == ()
 
 
 def test_an_unknown_base_leaves_the_crossover_unknown():
