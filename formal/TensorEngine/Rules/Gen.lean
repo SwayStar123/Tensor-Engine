@@ -350,9 +350,13 @@ def linearSplitDelta : Expr :=
 def linearDelta : Expr :=
   (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
 
+/-- `primitives.linear.PREFIX` -/
+def linearPrefix : Expr :=
+  (.sub (.sub (.var .outputSize) linearFanOut) (.var .group))
+
 /-- `primitives.linear.PARAM_ACTIVATION` -/
 def linearParamActivation : Expr :=
-  (.ite (.flag .selects) (.sum (.sum (.input 0) (.var .factor)) (.var .readShare)) (.sum (.input 0) (.var .factor)))
+  (.sum (.ite (.flag .selects) (.sum (.sum (.input 0) (.var .factor)) (.var .readShare)) (.sum (.input 0) (.var .factor))) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" linearPrefix (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" linearPrefix (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" linearPrefix (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none)))))
 
 /-- `primitives.mix.REST` -/
 def mixRest : Expr :=

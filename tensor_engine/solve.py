@@ -4282,6 +4282,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)
+    _check_copied_fan_in(graph, assumptions)
     if assumptions.across_overlaps is None:
         coherent = set(assumptions.coherent_averages)
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
@@ -4306,6 +4307,21 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     else:
         _check_coherent_tensors(graph, assumptions)
     return assumptions
+
+
+def _check_copied_fan_in(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses an update structure whose gain reads its fan-in's terms apart (independent, a fractional coherence) on a
+    trained matrix whose input is copied along its fan-in (`copies.copied_fan_in`): the copies add coherently, which its
+    reading leaves out (a sign step's P_eff is capped for them, `linear.distinct_reads`; aligned and flat read none
+    apart)."""
+    from .copies import copied_fan_in
+    for op in graph.ops:
+        if op.param is None or not op.param.is_matrix or not op.param.trainable:
+            continue
+        how = rules.param_structure(op, assumptions)
+        if how not in (Structure.SIGN, Structure.ALIGNED, Structure.FLAT) and copied_fan_in(op):
+            raise DerivationError(f"{op.output.name}: a {how} update read on an input copied along its fan-in "
+                                  "(the copies add coherently): not derived")
 
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:

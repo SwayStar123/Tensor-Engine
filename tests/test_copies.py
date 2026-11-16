@@ -6,7 +6,8 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine import Assumptions, Graph, copies, derive, derive_for, solve
+from tensor_engine.assumptions import Structure
 from tensor_engine.calculus import ADAM
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, ONE
@@ -711,3 +712,12 @@ def test_a_routed_member_with_a_capped_action_p_eff_is_refused():
     scores = g.linear(g.input("s", g.dim("s_in", width=1), encoding="dense"), members, "W_scores")
     with pytest.raises(DerivationError, match="routed member"):
         g.route(scores, up, members, Mono.of(experts=Fraction(1, 2)), "routed", top_base_size=2)
+
+
+@pytest.mark.parametrize("structure", [Structure.INDEPENDENT, Fraction(1, 2)], ids=["independent", "fractional"])
+def test_an_update_reading_its_fan_in_apart_on_copies_along_it_is_refused(structure):
+    """An independent or fractional update gain reads its fan-in's terms apart; copies along it add coherently."""
+    g = Graph()
+    g.loss(g.linear(_fan_in_copies(g, g.dim("in", width=1)), g.dim("classes", base_size=8), "W"))
+    with pytest.raises(DerivationError, match="copied along its fan-in"):
+        derive(g, Assumptions(update_alignment=structure))

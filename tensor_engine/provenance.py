@@ -1771,15 +1771,16 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     def compute() -> list[CopySum]:
         data, out = {t.name for t in graph.tensors.values() if t.producer is None} | {TARGETS}, []
         for op in graph.ops:
-            axes = of(op).copy_axes(op, repeated=True)
+            axes, linked = of(op).copy_axes(op, repeated=True), {}
             if not axes:
-                if op.param is None or op.param.is_matrix or not op.has_copies:
+                if op.param is None or not op.param.is_matrix and not op.has_copies:
                     continue
                 linked = linked_slots(op, of(op).axis_links(op))
-                axes = tuple(k for k in range(len(op.output.dims))
-                             if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+                axes = broadcast_axes(op, linked)
+                if not axes:
+                    continue
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
-            paths = set().union(*(separated(graph, op.output, k) for k in growing))
+            paths = set().union(*(_term_paths(graph, op, k, linked) for k in growing))
             if not paths:
                 continue                # no live path: an identically zero sum
             over = tuple(op.output.dims[k].name for k in axes)
@@ -1795,6 +1796,23 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             out.append(CopySum(op.output.name, over, False, common, bound))
         return out
     return cached(("copy sums",), graph, compute)
+
+
+def broadcast_axes(op, linked: dict) -> tuple[int, ...]:
+    """The output axes of a parameter use no parameter axis indexes (``linked``: its `linked_slots`): its gradient sums
+    over them."""
+    return tuple(k for k in range(len(op.output.dims)) if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+
+
+def _term_paths(graph: Graph, op, k: int, linked: dict) -> set[frozenset[str]]:
+    """`separated` for the gradient terms of copy axis ``k`` of ``op``'s output: a matrix's term g_k x_k^T is also
+    separated by the sources its input reads apart along the linked axis (`read_apart`)."""
+    paths = separated(graph, op.output, k)
+    if op.param is None or not op.param.is_matrix:
+        return paths
+    apart = frozenset().union(*(read_apart(graph, op.inputs[s[1]], s[2])
+                                for s in linked.get(("out", k), ()) if s[0] == "in"))
+    return {p | apart for p in paths}
 
 
 def copy_common(graph: Graph) -> list[str]:
@@ -1917,7 +1935,8 @@ def separated(graph: Graph, t: Tensor, axis: int) -> set[frozenset[str]]:
 
 
 def broadcast_parameter_means(graph: Graph):
-    """Return each broadcast-parameter use's structural zero, derived whole-gradient mean (identical copies,
+    """Return each parameter use's broadcast sum's (a vector's over its copies, a matrix's over its output axes no
+    parameter axis indexes: `copy_sums`) structural zero, derived whole-gradient mean (identical copies,
     `copy_sums`) or stated Theta(1) loss/data mean: training-built, or at init too, an upper bound, where its copies'
     mean is not derived zero (`CopySum.bound`)."""
     from .onset import invariances            # cycle: onset imports solve, which imports provenance
@@ -1926,17 +1945,17 @@ def broadcast_parameter_means(graph: Graph):
     out = []
     for op in graph.ops:
         p = op.param
-        if p is None or p.is_matrix:
+        if p is None:
             continue
         c = sums.get(op.output.name)
         if op.output.name in null:
             mean = BroadcastMean(None)
         elif c is not None and c.identical:
             mean = BroadcastMean(Mono())
-        elif not op.has_copies:
+        elif not (c is not None if p.is_matrix else op.has_copies):
             mean = BroadcastMean(Mono(), training_only=True)
         else:
-            axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
+            axes = sorted(c.over if c is not None else (d.name for d in op.output.dims if d not in p.shape))
             over = f"over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
             if c is not None and c.bound:
                 mean = BroadcastMean(Mono(), f"mean loss-gradient contribution {over}, at init too ({c.bound})",

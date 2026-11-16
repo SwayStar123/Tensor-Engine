@@ -352,6 +352,50 @@ def test_an_adam_step_counts_an_input_copied_along_an_axis_once(prefix, copies):
     assert len(checks) == 1 and off(checks, COPIES_SIZES) == []
 
 
+def _prefix_read(read: str) -> Graph:
+    """W applied over ``in`` to x(c, in), then a mean over c: x a copy along c (``read`` "copies"), data apart along it
+    ("data") or apart by a per-copy random weight W0 ("weight")."""
+    g = Graph()
+    inner, c, d = g.dim("in", width=1), g.dim("c", width=1), g.dim("d", width=1)
+    one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if read == "copies":
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (c, inner), "x_copies", new=(0,))
+    elif read == "data":
+        x = g.input("x", (c, inner), encoding="dense")
+    else:
+        x = g.linear(g.input("x", (g.dim("x0", width=1),), encoding="dense"), (c, inner), "W0")
+    y = g.linear(x, (d,), "W", over=(inner,))
+    y.layout = ("batch", ONE, c, d)
+    g.loss(g.linear(g.feature_reduce(y, c, (one, d), "mean", "mean", (2,), True), (classes,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("read, side", [("copies", None), ("data", UPPER), ("weight", None)])
+def test_a_weight_gradient_sums_its_terms_over_the_use_prefix(read, side):
+    """W's gradient sums g_c x_c^T over the prefix c (`linear.PARAM_ACTIVATION`, `provenance.copy_sums`): coherent over
+    identical terms, a CLT sum at init where a random weight separates them, coherent as an upper bound where data alone
+    does (no derived zero mean). The engine's init-scale gradient against its execution at init."""
+    checks = conformance(_prefix_read(read), ADAM, "width", ratios=(1, 4, 16), gradient_scale="init",
+                         base={"in": 8, "c": 8, "d": 8, "x0": 8, "one": 1, "classes": 8}, batch=1, seq=1,
+                         seeds=powered_seeds(25))
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "W"))
+    assert (check.bound and check.bound.side) == side and off([check], COPIES_SIZES) == []
+
+
+def test_a_weight_gradient_over_loss_positions_reads_one_use():
+    """Negative control: positions are no prefix (implicit, the loss's mean over them), so W's gradient is one use's,
+    the prefix sum adding nothing, and execution does not exceed it."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1), uses=Mono.of(seq=1))
+    h = g.linear(g.input("x", (g.dim("in", base_size=8),), encoding="dense"), (g.dim("d", base_size=8),), "W")
+    g.loss(g.linear(h, (g.dim("classes", base_size=8),), "W_out"))
+    d = derive_for(g, ADAM)
+    assert d.params["W"].grad == d.grad["W"] + d.forward["x"]
+    checks = conformance(g, ADAM, "seq", ratios=(1, 4, 16), base={"in": 8, "d": 8, "classes": 8},
+                         gradient_scale="init", batch=1, seq=4, seeds=16, positions=Mono.of(seq=1))
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "W"))
+    assert check.measured < check.engine
+
+
 def test_a_constant_init_weight_has_no_derived_clt_reading():
     """A traced matrix of growing fan-in initialised to a constant: W x = c sum_j x_j along the all-ones row, which grows
     like n^1/2 over the CLT reading on relu inputs (measured through the traced module), so the reading that vanishing
@@ -823,9 +867,13 @@ def test_transformer_depth(init_law):
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
-    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence)
+    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence); a gain whose sum
+    # over heads reads a training-built mean at its largest order (`BroadcastMean.bound`) is one too
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
-    assert {(c.quantity, c.name) for c in checks if c.bound} == updates
+    means = dict(derive_for(graph, ADAM).assumptions.broadcast_means)
+    built = {("param", op.param.name) for op in graph.ops
+             if (mean := means.get(op.output.name)) is not None and mean.bound and mean.exponent is not None}
+    assert {(c.quantity, c.name) for c in checks if c.bound} == updates | built
     assert all(c.bound.side == UPPER for c in checks if c.bound)
     assert off(checks, DEPTH_SIZES) == []
 

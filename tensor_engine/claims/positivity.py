@@ -1134,7 +1134,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'backward', 'sign_update_coherence', 1, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: '
          + _GROWN),
-    ('linear', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
+    ('linear', 'param_activation', 'broadcast_backward_sum', 0, 'factor+x0'):
+        'upper_only: the coherent sum over the prefix rests on identical terms or a mean read at its largest order',
+    ('linear', 'param_activation', 'broadcast_backward_sum', 1, 'factor+x0'): 'exact',
     ('linear', 'param_activation', 'linear_lookup_rows', 0, 'factor+x0'):
         ('upper_only: a row\'s share of the uses holding its id is reached only when those uses carry aligned '
          'gradients (the training reading); linear_lookup_rows proves the bound'),

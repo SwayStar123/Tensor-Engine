@@ -725,8 +725,7 @@ def test_roles_separate_the_uses_of_one_claim_term(returned):
     residual = {k[4] for k in returned if k[:4] == ("residual", "delta", "equicorrelated_sum", 0)}
     assert "dx1+factor+gain" in residual and any("mu" in r for r in residual)
     for key in [("stream", "forward", "passthrough", 0, "x0"), ("norm", "delta", "passthrough", 0, "mu"),
-                ("residual", "delta", "passthrough", 0, "dx0"), ("lerp", "backward", "passthrough", 0, "in0: g"),
-                ("linear", "param_activation", "passthrough", 0, "factor+x0")]:
+                ("residual", "delta", "passthrough", 0, "dx0"), ("lerp", "backward", "passthrough", 0, "in0: g")]:
         assert key in returned, key
     # the residual depth requirement and its dropped term are not output terms
     assert not any(k[2] == "residual_depth_bound" or k[:4] == ("residual", "forward", "residual_forward", 1)

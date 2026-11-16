@@ -488,7 +488,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 def _grouped_entries() -> dict:
     """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
     from .positivity import ATTAINS, GROUPED_EMITTED
-    keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"), ("param_activation", "passthrough", 0, "factor+x0"),
+    keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"),
+            *(("param_activation", "broadcast_backward_sum", i, "factor+x0") for i in (0, 1)),
             ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
             ("backward", "linear_backward_aligned", 0, "in0: factor+g+grown")]
     keys += [("backward", c, i, "in0: factor+g+gain+grown") for c, i in (

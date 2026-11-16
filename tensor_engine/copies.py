@@ -67,6 +67,14 @@ def persistent(x: Tensor) -> frozenset[int]:
     return _PERSISTENT[x]
 
 
+def copied_fan_in(op: Op) -> bool:
+    """Whether a parameter use's input is a copy (`persistent`) along a growing axis a parameter axis indexes (its
+    fan-in)."""
+    from .primitives.base import linked_slots
+    linked, x = linked_slots(op, of(op).axis_links(op)), op.inputs[0]
+    return any(s[0] == "param" for j in persistent(x) if x.dims[j].size.powers for s in linked.get(("in", 0, j), ()))
+
+
 def computed(graph: Graph) -> dict[str, frozenset[int]]:
     """The exact copy axes of each tensor an op computed from copies, not created (an expand's new axes are a broadcast:
     bitwise identical whatever the arithmetic, `assumptions.EXACT_COPIES`)."""

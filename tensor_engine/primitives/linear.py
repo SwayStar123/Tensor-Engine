@@ -19,7 +19,7 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
-                        Under, UpdateGains, Var, claim, present_, str_eq)
+                        Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
                    passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std)
@@ -120,8 +120,12 @@ DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support
                                  If(SHARED, NOTHING, Ref("random")),
                                  Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
                              init=(1,), grown=(2,), decorrelates=True)))))
-# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses
-PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K))
+# the output axes no parameter axis indexes (a use's prefix): the weight gradient sums its terms g x^T over them
+PREFIX = Sub(Sub(Var("output_size"), FAN_OUT), Var("group"))
+# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses; the sum
+# over the prefix as a broadcast sum (claims.BROADCAST_BACKWARD_SUM: coherent over identical terms, `copy_sums`)
+PARAM_ACTIVATION = Sum(If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K)),
+                       broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=PREFIX, mean=ONE_, noise=ONE_)))
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
