@@ -264,12 +264,13 @@ def test_the_limit_core_is_the_polar_factor_on_the_span():
 
 
 def test_fixed_memory_muon_derives_the_quintic_under_its_premise_and_the_exact_polar_factor():
-    """Fixed-memory Muon at the weak force: the quintic is not monotone, so its response derives only under its
-    stated susceptibility premise, its refutation stated beside it; the exact polar factor's derives from its
-    monotonicity (`sde._readout_certificate`). Both give the same exponents."""
+    """Fixed-memory Muon at the weak force, its momentum low enough that the filtered state stays noise dominated: the
+    quintic is not monotone, so its response derives only under its stated susceptibility premise, its refutation
+    stated beside it; the exact polar factor's derives from its monotonicity (`sde._readout_certificate`). Both give
+    the same exponents."""
     from tensor_engine import sde
     scale = sde.TrainingScale.weak_force()
-    quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale) for o in Orthogonaliser)
+    quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o, momentum=0.5), scale) for o in Orthogonaliser)
     assert not isinstance(quintic.lr, sde.Undetermined) and (quintic.lr, quintic.weight_decay_decoupled) == (
         exact.lr, exact.weight_decay_decoupled)
     monotonicity = QUINTIC.rules.monotonicity

@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize
-from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -15,10 +15,8 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.sde import TrainingScale, schedule
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
-FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "adam_fixed")
 WEAK = TrainingScale.weak_force()
-CENTRED = TrainingScale(WEAK.mean_gradient, axis_ranges=WEAK.axis_ranges, mean_noise_ratio=WEAK.mean_noise_ratio,
-                        stationary_response="centred")
+FIXED_MUON = Chain(Orthogonal(momentum=0.5))   # a fixed filter reading no betas, noise dominated at WEAK
 
 
 def _grid_points(fmt):
@@ -184,12 +182,13 @@ def test_incomparable_weight_parts_are_piecewise():
     assert "the ratio is piecewise (min(L n^-1, n^(-1/2))): no single crossing" in record.why
 
 
-@pytest.mark.parametrize("optimizer, scale, walk", [(ADAM, WEAK, 1), (SGD, WEAK, 1), (FIXED_ADAM, CENTRED, 2)],
-                         ids=["adam_slow", "sgd_slow", "adam_fixed"])
+@pytest.mark.parametrize("optimizer, scale, walk", [(ADAM, WEAK, 1), (SGD, WEAK, 1), (FIXED_MUON, WEAK, 2)],
+                         ids=["adam_slow", "sgd_slow", "muon_fixed"])
 def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
     # iso-horizon: over steps = D/B the accumulated step is O(1), a drift (slow memory: steps x step) or a walk
-    # (fixed memory, noise-driven: sqrt(steps) x step)
-    d = derive(mlp())
+    # (fixed memory, noise-driven: sqrt(steps) x step); no biases: Muon's vectors run fixed Adam, whose filter reads
+    # the betas `ratio` does not take
+    d = derive(mlp(biases=False))
     without, scheduled = ratio(d, optimizer), ratio(d, optimizer, scale)
     steps = schedule(optimizer.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), scale).steps
     for name, (quantity, assumes) in scheduled.items():
@@ -201,12 +200,13 @@ def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
 
 
 def test_muon_vector_groups_take_its_fixed_memory_adam():
-    # Muon's descriptor runs its vectors on a fixed-beta Adam (not ADAM's slow memory): a noise walk, B^(1/2) D^(-1/2)
+    # Muon's descriptor runs its vectors on a fixed-beta Adam (not ADAM's slow memory): its EMA reads the betas, which
+    # `ratio` does not take, so the filtered state's dominance at the weak force is open
     d = derive(mlp())
     r = d.params["b_in"]
     assert MUON.rule_data_for(r.param, r.geometry).memory_class == "fixed"
     quantity, _ = ratio(d, MUON, WEAK)["b_in"]
-    assert quantity.open is None and quantity.exponent == Mono.of(batch="1/2", tokens="-1/2")
+    assert quantity.open.axes == {"batch", "tokens"} and "none given" in quantity.open.why.reason
 
 
 def test_undetermined_schedule_keeps_width_and_reports_why():

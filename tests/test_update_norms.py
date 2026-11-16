@@ -670,10 +670,11 @@ def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere(
     clipped = schedule(Clipped(Identity()), scale)
     assert isinstance(clipped.lr, Undetermined) and f"grows like {rms} along tokens" in clipped.lr.reason
     assert UPDATE_CLIPPING.name in clipped.lr.reason
-    fixed = schedule(Identity(memory_class="fixed"), scale)
+    betas = (0.5, 0.5)      # fixed memory's filter factor sqrt(3): its state noise dominated at the weak force
+    fixed = schedule(Identity(memory_class="fixed"), scale, betas=betas)
     assert all((fixed.update - fixed.lr).get(axis) <= 0 for axis in ("batch", "tokens"))
     for inner in (Identity(memory_class="fixed"), Elementwise()):
-        unclipped, kept = schedule(inner, scale), schedule(Clipped(inner), scale)
+        unclipped, kept = schedule(inner, scale, betas=betas), schedule(Clipped(inner), scale, betas=betas)
         assert (kept.lr, kept.update) == (unclipped.lr, unclipped.update)
         assert UPDATE_CLIPPING in kept.assumes and UPDATE_CLIPPING not in unclipped.assumes
 

@@ -12,7 +12,8 @@ from tensor_engine.calculus import (Chain, Grafted, Kronecker, MemoryClass, Memo
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
-from tensor_engine.sde import H, schedule
+from tensor_engine.sde import H, _filter_constant, _rule_data, schedule
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
@@ -42,8 +43,15 @@ def _one(values):
     return values.pop()
 
 
+def _filtered(transform, scale=SCALE):
+    """``transform``'s schedule at `DEFAULT_BETAS` with its filtered state at ``scale``'s A/sigma: the base ratio over
+    its filter's factor (`sde._filter_constant`), so the paper's regime is read on the state the readout sees."""
+    factor, _ = _filter_constant(_rule_data(transform), DEFAULT_BETAS)
+    return schedule(transform, replace(scale, mean_noise_ratio=scale.mean_noise_ratio / factor), betas=DEFAULT_BETAS)
+
+
 def _schedule(optimizer):
-    result = schedule(optimizer.transform, SCALE)
+    result = _filtered(optimizer.transform)
     return {quantity: getattr(result, quantity) for quantity in QUANTITIES}
 
 
@@ -193,7 +201,7 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     _compare("READER_SCG_BATCH_FAMILY", {"lr": (slow.one_minus_beta1, slow.lr), "one_minus_beta1": slow.one_minus_beta1,
                                          "weight_decay": slow.weight_decay})
 
-    lion, muon = (_scg_engine(schedule(transform, SCALE)) for transform in (LION.transform, MUON.transform))
+    lion, muon = (_scg_engine(_filtered(transform)) for transform in (LION.transform, MUON.transform))
     _compare("SCG_BATCH_LION", lion, "SCG_BATCH")     # Lion's monotone sign readout derives its response
     # the quintic is not monotone (fuzzer finding A10): it derives under its stated susceptibility premise
     _compare("SCG_BATCH_QUINTIC_MUON", muon, "SCG_BATCH")
@@ -222,7 +230,7 @@ def test_normalised_ema_lr_against_p16():
         memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
         data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
                                    memory_clocks=MemoryClocks(clock, clock))
-        engine[(readout, gamma)] = schedule(data, TrainingScale.weak_force()).lr
+        engine[(readout, gamma)] = _filtered(data, TrainingScale.weak_force()).lr
     _compare("P16_NORMALISED_EMA_LR", engine)
 
 

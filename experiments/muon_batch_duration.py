@@ -78,18 +78,28 @@ class Setup:
         return schedule(self.chain.transform, self.training)
 
     def filtered_ratio(self) -> float:
-        """The largest filtered A/sigma over the family's points: the per-step A/sigma (the quadratic's base-point
-        ratio per sample, c_D ~ D^-1/2, noise ~ B^-1/2) times the executed filter's |sum h| / sqrt(sum h^2)."""
-        filt = self.chain.transform.momentum_filter((self.momentum, 0.0))
-        gain = abs(filt.dc_gain) / math.sqrt(filt.power_sum(2))
-        return gain * max(self.quad.ratio * math.sqrt(c.batch * self.base.tokens / c.tokens)
-                          for c in (self.base, *self.conditions()))
+        """The largest filtered A/sigma the engine reads (`TrainingScale._dominant`): the stated ratio along A over the
+        step noise B^-1/2 at each corner of the family's (B, D) box, times the executed filter's
+        `Filter.amplification`."""
+        training = self.training
+        ranges = [(low, high) for _, low, high in training.axis_ranges]
+        corners = ({"batch": batch, "tokens": tokens} for batch in ranges[0] for tokens in ranges[1])
+        largest = max(training.mean_gradient.value(c) * math.sqrt(c["batch"]) for c in corners)
+        amplification = self.chain.transform.momentum_filter((self.momentum, 0.0)).amplification
+        return amplification * training.mean_noise_ratio * largest
+
+
+def _filtered_at(setup: Setup, target: float) -> Setup:
+    """``setup`` with its quadratic's ratio scaled so its largest filtered A/sigma (`Setup.filtered_ratio`) is
+    ``target``."""
+    quad = dataclasses.replace(setup.quad, ratio=setup.quad.ratio * target / setup.filtered_ratio())
+    return dataclasses.replace(setup, quad=quad)
 
 
 SETUPS = {
     # 8 x 8, isotropic curvature ~ D^-1/2, Gaussian noise; past the isotropic finite-K transient (anisotropic noise:
-    # K0 >= 256); base lr 2^-3, set before the family was run
-    0.5: Setup(0.5, Quadratic(), Condition(4, 64), ((1, 4), (1, 16), (4, 16), (16, 16)), -3),
+    # K0 >= 256); base lr 2^-3, set before the family was run; filtered A/sigma 1/2 at the box's largest corner
+    0.5: _filtered_at(Setup(0.5, Quadratic(), Condition(4, 64), ((1, 4), (1, 16), (4, 16), (16, 16)), -3), 0.5),
     # mean-to-noise per sample 0.025: noise-dominated after the filter at every point (`filtered_ratio`); D at fixed
     # B, then B at fixed D, D/B x4; base lr 2^-7, the break-it grid's held-out optimum at K0 = 2048 (2^-6.8)
     0.95: Setup(0.95, Quadratic(ratio=0.025), Condition(4, 2048), ((1, 4), (Fraction(1, 4), 1)), -7),

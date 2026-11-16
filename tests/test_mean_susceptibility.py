@@ -20,6 +20,7 @@ from torch import nn
 
 from tensor_engine import TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import Orthogonal
+from tensor_engine.sde import _filter_constant
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.newton_schulz import Orthogonaliser
@@ -33,9 +34,18 @@ pytestmark = pytest.mark.torch_threads(1)
 EPS0 = 1e-5         # eps relative to the noise's Frobenius RMS: the findings' negative case (2026-10-31)
 
 
-def _shipped(optimizer: str, training=TrainingScale.weak_force()) -> ShippedModel:
+def _noise_side(d, optimizer) -> TrainingScale:
+    """The weak force with every stepped parameter's filtered state noise dominated at `DEFAULT_BETAS`, where the
+    premise is stated: A/sigma 1/2 over the largest filter factor (`sde._filter_constant`)."""
+    factor = max(_filter_constant(optimizer.rule_data_for(r.param, r.geometry), DEFAULT_BETAS)[1]
+                 for r in d.params.values() if r.mu is not None)
+    return dataclasses.replace(TrainingScale.weak_force(), mean_noise_ratio=1 / (2 * factor))
+
+
+def _shipped(optimizer: str, noise_side: bool = True) -> ShippedModel:
     d = derive_for(GRAPHS["mlp2_relu"](), OPTIMIZERS[optimizer])
-    return ShippedModel(d, OPTIMIZERS[optimizer], MLP_BASE, inputs_are_data=True, training=training)
+    return ShippedModel(d, OPTIMIZERS[optimizer], MLP_BASE, inputs_are_data=True,
+                        training=_noise_side(d, OPTIMIZERS[optimizer]) if noise_side else None)
 
 
 @dataclass(frozen=True)
@@ -62,9 +72,10 @@ class _Drawn(ShippedModel):
 def _drawn(hidden: int, factor: torch.Tensor, delta: float = 0.0, antithetic: bool = False, optimizer: str = "muon",
            group: str = "W_h1__0") -> _Drawn:
     """``optimizer`` on the MLP of width ``hidden``, its matrix ``group`` drawn from ``factor``'s law + delta^2 I."""
-    return _Drawn(derive_for(GRAPHS["mlp2_relu"](), OPTIMIZERS[optimizer]), OPTIMIZERS[optimizer],
-                  MLP_BASE | {"hidden": hidden}, inputs_are_data=True, training=TrainingScale.weak_force(),
-                  group=group, factor=factor, delta=delta, antithetic=antithetic)
+    d = derive_for(GRAPHS["mlp2_relu"](), OPTIMIZERS[optimizer])
+    return _Drawn(d, OPTIMIZERS[optimizer], MLP_BASE | {"hidden": hidden}, inputs_are_data=True,
+                  training=_noise_side(d, OPTIMIZERS[optimizer]), group=group, factor=factor, delta=delta,
+                  antithetic=antithetic)
 
 
 def _ray_law(direction: torch.Tensor) -> torch.Tensor:
@@ -87,10 +98,10 @@ def _muon_step(factor: torch.Tensor, shape, eps0: float = EPS0):
 
 
 def test_muon_premise_holds_on_a_small_mlp():
-    """Every Muon matrix states the Newton-Schulz premise under the weak force; under its fitted law each search
-    converges with a positive least value and every probe reads it positive. The fitted laws' participation ratios,
-    the executed eps_0 and the numerical least eigenvalues (positive; their halves, the error, are reported) are
-    reported."""
+    """Every Muon matrix states the Newton-Schulz premise under the weak force, noise dominated after its filter;
+    under its fitted law each search converges with a positive least value and every probe reads it positive. The
+    fitted laws' participation ratios, the executed eps_0 and the numerical least eigenvalues (positive; their halves,
+    the error) are reported."""
     found = mean_susceptibility(_shipped("muon"))
     assert set(found.margins) == {"W_in", "W_h1", "W_out"}
     assert found.confirmed and not found.proved
@@ -120,7 +131,8 @@ def _user(optimizer: str) -> UserModule:
         return (torch.randn(8, 16),)
     traced = trace(_MLP, example, (16, 32), {"x": "BF"}, scale_bases={"batch": 8.0, "tokens": 8.0})
     d = derive_for(traced.graph, OPTIMIZERS[optimizer])
-    rules = parameterize(d, OPTIMIZERS[optimizer], training=TrainingScale.weak_force())
+    rules = parameterize(d, OPTIMIZERS[optimizer], training=_noise_side(d, OPTIMIZERS[optimizer]),
+                         base_betas=DEFAULT_BETAS)
     return UserModule(_MLP, example, traced, d, rules, OPTIMIZERS[optimizer], inputs_are_data=True)
 
 
@@ -149,7 +161,7 @@ def test_hyperp_reads_its_sphere_steps_with_adams_second_moment_held():
     found = mean_susceptibility(_shipped("hyperp"))
     assert set(found.margins) == {"W_h1", "W_out"} and found.confirmed
     assert set(found.approximated) == {"W_out"} and "second moment held" in found.approximated["W_out"]
-    assert not mean_susceptibility(_shipped("muon", training=None)).margins
+    assert not mean_susceptibility(_shipped("muon", noise_side=False)).margins
 
 
 def test_the_adam_edge_holds_the_laws_second_moment():

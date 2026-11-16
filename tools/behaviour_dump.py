@@ -49,6 +49,7 @@ def derivation() -> str:
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
+    from tensor_engine.torch_optim import DEFAULT_BETAS
     from tensor_engine.update_norms import Clipped
     from tests.derivation_grid import RULE_SETTINGS, derivation_cases
 
@@ -71,13 +72,13 @@ def derivation() -> str:
         out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
         return "\n".join(out)
 
-    buf = []
+    buf = [f"# rules and sde schedules at the executed base betas {DEFAULT_BETAS} (`torch_optim.DEFAULT_BETAS`)"]
     for label, make, opt, a, _ in derivation_cases():
         head = f"=== {label}"
         d = derive_for(make(), opt, a)
         buf.append(head + "\n" + show(d))
         for gauge, ts in RULE_SETTINGS:
-            t = format_table(parameterize(d, opt, gauge, ts))
+            t = format_table(parameterize(d, opt, gauge, ts, base_betas=DEFAULT_BETAS))
             buf.append(f"--- rules {gauge.name} {ts}\n{t}")
     # the optimizer calculus on its own
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
@@ -97,10 +98,10 @@ def derivation() -> str:
                                                                     ("tokens", 4096, 16384)),
                                    mean_noise_ratio=1)
     for label, transform in transforms.items():
-        buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
+        buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale, betas=DEFAULT_BETAS)}")
     fixed_force = TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)), mean_noise_ratio=4)  # no family
     for label in ("id", "adam", "lion"):
-        buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
+        buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force, betas=DEFAULT_BETAS).lr}")
     # the weak force, where the readout's filter sets alpha: fixed and intermediate certificates, hybrid readouts
     from tensor_engine import ADAMUON, NORMUON
     from tensor_engine.calculus import MemoryClocks, transform_rule_data
@@ -114,12 +115,12 @@ def derivation() -> str:
         "normuon_hybrid": transform_rule_data(NORMUON.transform, memory_class="hybrid"),
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
     for label, transform in weak_transforms.items():
-        buf.append(f"sde weak {label}: {sde.schedule(transform, TrainingScale.weak_force())}")
+        buf.append(f"sde weak {label}: {sde.schedule(transform, TrainingScale.weak_force(), betas=DEFAULT_BETAS)}")
     displaced = replace(TrainingScale.weak_force(), displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
     for label in ("id", "adam", "lion"):
         for zero_init in (False, True):
             buf.append(f"sde displaced {label} zero_init={zero_init}: "
-                       f"{sde.schedule(transforms[label], displaced, zero_init=zero_init)}")
+                       f"{sde.schedule(transforms[label], displaced, betas=DEFAULT_BETAS, zero_init=zero_init)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
     for how in ("aligned", "independent", "1/2", "1/3"):
