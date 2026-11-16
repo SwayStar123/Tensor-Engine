@@ -1,0 +1,7 @@
+kappa=25 eps0=0.5: quadrature j_T=-0.014975 j_S=+0.154844; Stein j_T=-0.014796+-0.000145
+kappa=1000 eps0=0.0: quadrature j_T=-0.003205 j_S=+0.030647; Stein j_T=-0.003129+-0.000042
+kappa=1000 eps0=0.4: quadrature j_T=-0.022760 j_S=+0.022945; Stein j_T=-0.022698+-0.000048
+kappa=5 eps0=1.0: quadrature j_T=+0.215400 j_S=+0.339730; Stein j_T=+0.215340+-0.000241
+int f_845 = +0.0022214305; 2-D quadrature j_T = +1.398e-05, 1-D j_T = +1.398e-05
+int f_846 = -0.0016341827; 2-D quadrature j_T = -1.027e-05, 1-D j_T = -1.027e-05
+crossing at eps0=0: kappa* = 845.5762 (claim 845.576); at eps0=0.5: 19.653 (claim ~19.65)

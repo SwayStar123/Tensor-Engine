@@ -1,0 +1,2 @@
+rank one 3x3, delta 1e-08->1e-12: |slope - (4.2)| / |(4.2)| = 0.0003
+rank one 3x3, delta 1e-12->1e-16: |slope - (4.2)| / |(4.2)| = 0.0004

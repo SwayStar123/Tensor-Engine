@@ -1,0 +1,14 @@
+(4, 4) k=2: J_0 lmin -1.698
+  floor/(tr/d)=0.0001 (floor rms / signal rms 1e-02): |J_d - J_0| = 6.363 (se 0.045), lmin -1.164
+  floor/(tr/d)=1e-06 (floor rms / signal rms 1e-03): |J_d - J_0| = 1.224 (se 0.047), lmin -1.441
+  floor/(tr/d)=1e-08 (floor rms / signal rms 1e-04): |J_d - J_0| = 0.164 (se 0.047), lmin -1.639
+  floor/(tr/d)=1e-10 (floor rms / signal rms 1e-05): |J_d - J_0| = 0.204 (se 0.038), lmin -1.650
+  floor/(tr/d)=1e-12 (floor rms / signal rms 1e-06): |J_d - J_0| = 0.100 (se 0.033), lmin -1.688
+(4, 4) k=3: J_0 lmin +0.170
+  floor/(tr/d)=0.0001 (floor rms / signal rms 1e-02): |J_d - J_0| = 0.164 (se 0.040), lmin +0.174
+  floor/(tr/d)=1e-06 (floor rms / signal rms 1e-03): |J_d - J_0| = 0.111 (se 0.044), lmin +0.182
+  floor/(tr/d)=1e-08 (floor rms / signal rms 1e-04): |J_d - J_0| = 0.108 (se 0.037), lmin +0.170
+  floor/(tr/d)=1e-10 (floor rms / signal rms 1e-05): |J_d - J_0| = 0.160 (se 0.038), lmin +0.172
+  floor/(tr/d)=1e-12 (floor rms / signal rms 1e-06): |J_d - J_0| = 0.138 (se 0.038), lmin +0.173
+rank one 3x3: log-slope over delta 1e-08->1e-12: rel. error vs (4.2) 0.186
+rank one 3x3: log-slope over delta 1e-12->1e-16: rel. error vs (4.2) 0.118

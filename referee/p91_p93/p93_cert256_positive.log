@@ -1,0 +1,10 @@
+positive: Gaussian F, k=31 at 256x256 (d=65536), N=150: sigma_min(F)=251, rms=1.43e+03
+  estimate lambda_min(sym J)*rms = +6.728;  lambda_min(A_hat)*rms = +11.310
+  B_ray*rms = 1.07e+03 (observed max ||Y|| * rms = 500)
+               v_det=B^2: v*rms^2=1.15e+06; delta=rho at N: 749 (rms units); N for rho <= margin/2: 2.08e+07
+            v_pilot (37): v*rms^2=1.58e+06; delta=rho at N: 857 (rms units); N for rho <= margin/2: 2.86e+07
+    E||Y-cI||^2 (oracle): v*rms^2=1.09e+05; delta=rho at N: 315 (rms units); N for rho <= margin/2: 1.97e+06
+  certificate at this N: A_delta > 0? False  -> INCONCLUSIVE
+  Lanczos steps (44) for e = margin/2 with M0 >= 1.35e+03: 695
+  negative witness <h,M h>+delta = +863 (fires iff < 0)
+  (1055 s)

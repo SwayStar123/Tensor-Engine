@@ -1,0 +1,38 @@
+positive: Gaussian F, k=31 at 64x64 (d=4096), N=1000: sigma_min(F)=58.9, rms=357
+  estimate lambda_min(sym J)*rms = +3.980;  lambda_min(A_hat)*rms = +5.512
+  B_ray*rms = 1.14e+03 (observed max ||Y|| * rms = 510)
+               v_det=B^2: v*rms^2=1.31e+06; delta=rho at N: 262 (rms units); N for rho <= margin/2: 6.02e+07
+            v_pilot (37): v*rms^2=1.73e+06; delta=rho at N: 298 (rms units); N for rho <= margin/2: 7.97e+07
+    E||Y-cI||^2 (oracle): v*rms^2=1e+05; delta=rho at N: 84.9 (rms units); N for rho <= margin/2: 4.61e+06
+  certificate at this N: A_delta > 0? False  -> INCONCLUSIVE
+  Lanczos steps (44) for e = margin/2 with M0 >= 727: 625
+  negative witness <h,M h>+delta = +302 (fires iff < 0)
+  (180 s)
+positive: rows E_1j, k=31 at 64x64 (d=4096), N=1000: sigma_min(F)=1, rms=5.57
+  estimate lambda_min(sym J)*rms = +0.682;  lambda_min(A_hat)*rms = +0.682
+  B_ray*rms = 1.05e+03 (observed max ||Y|| * rms = 497)
+               v_det=B^2: v*rms^2=1.1e+06; delta=rho at N: 240 (rms units); N for rho <= margin/2: 1.73e+09
+            v_pilot (37): v*rms^2=1.64e+06; delta=rho at N: 289 (rms units); N for rho <= margin/2: 2.57e+09
+    E||Y-cI||^2 (oracle): v*rms^2=6.18e+04; delta=rho at N: 69.1 (rms units); N for rho <= margin/2: 9.7e+07
+  certificate at this N: A_delta > 0? False  -> INCONCLUSIVE
+  Lanczos steps (44) for e = margin/2 with M0 >= 786: 1630
+  negative witness <h,M h>+delta = +290 (fires iff < 0)
+  (178 s)
+rank-2 (Thm 14) at 64x64 (d=4096), N=1000: sigma_min(F)=1, rms=1.41
+  estimate lambda_min(sym J)*rms = -9.638;  lambda_min(A_hat)*rms = +1.315
+  B_ray*rms = 1.81e+03 (observed max ||Y|| * rms = 859)
+               v_det=B^2: v*rms^2=3.29e+06; delta=rho at N: 415 (rms units); N for rho <= margin/2: inf
+            v_pilot (37): v*rms^2=4.88e+06; delta=rho at N: 500 (rms units); N for rho <= margin/2: inf
+    E||Y-cI||^2 (oracle): v*rms^2=1.89e+05; delta=rho at N: 120 (rms units); N for rho <= margin/2: inf
+  certificate at this N: A_delta > 0? False  -> INCONCLUSIVE
+  negative witness <h,M h>+delta = +490 (fires iff < 0)
+  (173 s)
+quaternion k=4 at 64x64 (d=4096), N=1000: sigma_min(F)=1, rms=2
+  estimate lambda_min(sym J)*rms = -4.834;  lambda_min(A_hat)*rms = +1.403
+  B_ray*rms = 1.28e+03 (observed max ||Y|| * rms = 608)
+               v_det=B^2: v*rms^2=1.65e+06; delta=rho at N: 294 (rms units); N for rho <= margin/2: inf
+            v_pilot (37): v*rms^2=2.44e+06; delta=rho at N: 353 (rms units); N for rho <= margin/2: inf
+    E||Y-cI||^2 (oracle): v*rms^2=9.44e+04; delta=rho at N: 85.2 (rms units); N for rho <= margin/2: inf
+  certificate at this N: A_delta > 0? False  -> INCONCLUSIVE
+  negative witness <h,M h>+delta = +348 (fires iff < 0)
+  (158 s)
