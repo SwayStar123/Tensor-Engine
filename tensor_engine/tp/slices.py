@@ -111,6 +111,8 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
     view of the map of their whole values (computed once per map and slices, `Slices.derived`); else None."""
     leaves = list(args) + list(kwargs.values())
     views = [x for x in leaves if isinstance(x, SliceView)]
+    if not views:
+        return None
     first = views[0].slices
     if any(x.ids != views[0].ids or not first.aligned(x.slices) for x in views) or any(
             isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and x.dim()

@@ -831,14 +831,14 @@ class Tape:
                 return self._split_view(split, lambda u, w: through(u)(w)[0], co, cg, square, inp.axes)
             for eo, to in other.terms.items():
                 for co, po, do in to.parts():
-                    once = square = None
+                    once = squared = None
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             back = [sliced(co, cg, s) if isinstance(co, SliceView) else None for s in (False, True)]
                             if None in back:
                                 once = once or through(co)
-                                square = square or through(co * co)
-                                back = [once(cg)[0], square(cg * cg)[0]]
+                                squared = squared or through(co * co)
+                                back = [once(cg)[0], squared(cg * cg)[0]]
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
                             self._add_gradient(out, node, inp, eg + eo + shift, back[0], pg, po, back[1], dg | do, origin)
             return out.prune()

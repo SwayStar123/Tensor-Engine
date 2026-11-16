@@ -1168,7 +1168,7 @@ def test_slice_parts_share_the_init_and_merge_as_their_masked_copies():
     weak = (torch.full((9, 5), 1e-3, dtype=torch.float64), Parity(), Families())
     for parts in ([(c, p, Families()) for c, p in views], [(c, p, Families()) for c, p in copies]):
         leaf = Term.of(parts, bound=len(parts))
-        assert torch.equal(leaf.coef, value)
+        assert torch.equal(leaf.coef, value) and leaf.coef.data_ptr() != value.data_ptr()    # a copy, not the init
     made = [Term.of([(c, p, Families()) for c, p in parts] + [weak]) for parts in (views, copies)]
     _same_term(*made)
     assert len(made[0].parts()) == MAX_PARTS and any(isinstance(c, SliceView) for c, _, _ in made[0].parts())
@@ -1192,7 +1192,7 @@ def test_views_of_one_slices_under_one_key_merge_as_their_masked_copies():
     _same_term(*made)
     only = [Term.of([(c, key, Families()) for c, _ in items], bound=20) for items in (views, copies)]
     _same_term(*only)
-    assert torch.equal(only[1].coef, value)
+    assert torch.equal(only[1].coef, value) and only[0].coef.data_ptr() != value.data_ptr()
     from tensor_engine.tp.slices import SliceView
     union = SliceView(views[0][0].slices, tuple(range(9)))
     assert union.dense() is value
@@ -1390,17 +1390,23 @@ def _same_series(a: Series, b: Series) -> None:
 def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, monkeypatch):
     """A tied transformer and a MoE trained in the limit: with `Tape._split` and `Tape._sliced` disabled (every product
     evaluated per slice) every value, gradient, update, fluctuation, issue and refusal equals the shared-weight run's
-    exactly, which certified some product."""
-    certified, split = [], Tape._split
+    exactly, which certified and skipped some product."""
+    certified, skipped, split, unread = [], [], Tape._split, Tape._unread
 
     def spy(*args):
         out = split(*args)
         certified.append(out is not None)
         return out
+
+    def spy_unread(*args):
+        out = unread(*args)
+        skipped.append(bool(out))
+        return out
     with monkeypatch.context() as patch:
         patch.setattr(Tape, "_split", spy)
+        patch.setattr(Tape, "_unread", spy_unread)
         shared = trace()
-    assert any(certified)
+    assert any(certified) and any(skipped)
     monkeypatch.setattr(Tape, "_split", lambda *args: None)
     monkeypatch.setattr(Tape, "_sliced", lambda *args: None)
     per_slice = trace()
@@ -1470,7 +1476,7 @@ def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
     part a view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one
     product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak
-    RSS over the 64-row run grows linearly in the rows: per row at most twice what it is at 8192 and 16384 rows (RSS
+    RSS over the 64-row run grows linearly in the rows: per row at most 1.25 times what it is at 8192 and 16384 rows (RSS
     slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio.
     The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the pytest worker that forked it); without
     /proc only the memory assertion is skipped."""
@@ -1491,7 +1497,7 @@ def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
         masks, peak = run(rows)
         return (peak - base - masks) / rows
     small = max(per_row(8192), per_row(16384))
-    assert 0 < per_row(50257) <= 2 * small
+    assert 0 < per_row(50257) <= 1.25 * small
 
 
 def test_a_momentum_no_transform_takes_is_refused():

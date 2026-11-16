@@ -1,8 +1,8 @@
 # Done
 - **TP slices share their init (O2(d), 2026-11-15).** A random init's per-row sources are `SliceView`s of one weight;
-  a product keeping each row on its coordinates is one product split per row (`Tape._split`), skips are certified by
-  a probe independent of the init (`Tape._unread`; an orthogonal init's rows fooled the union product). Traces equal
-  (`torch.equal`) on 14 models. GPT-2 vocabulary (50257 rows), one step: 184 s, 2.0 GB (was over an hour).
+  a product keeping each row on its coordinates is one product split per row (`Tape._split`); skips are certified by
+  a probe independent of the init (`Tape._unread`). Traces equal (`torch.equal`) with and without it on a tied
+  transformer and a MoE. GPT-2 vocabulary (50257 rows), one step: 184 s, 2.0 GB (was over an hour).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
