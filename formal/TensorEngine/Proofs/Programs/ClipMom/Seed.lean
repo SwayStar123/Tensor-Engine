@@ -83,6 +83,32 @@ lemma sum_abs_le_vn (x : Fin n → ℝ) : ∑ i, |x i| ≤ Real.sqrt n * vn x :=
     ← Real.sqrt_mul (Nat.cast_nonneg n)]
   exact Real.sqrt_le_sqrt h
 
+lemma vn_le_of_abs_le_vn {x y : Fin n → ℝ} (h : ∀ i, |x i| ≤ y i) : vn x ≤ vn y := by
+  have hy : ∀ i, 0 ≤ y i := fun i => (abs_nonneg _).trans (h i)
+  rw [← Real.sqrt_sq (vn_nonneg x), ← Real.sqrt_sq (vn_nonneg y), vn_sq, vn_sq]
+  exact Real.sqrt_le_sqrt (sum_le_sum fun i _ => by
+    rw [← sq_abs (x i)]
+    exact pow_le_pow_left₀ (abs_nonneg _) (h i) 2)
+
+lemma vn_abs (x : Fin n → ℝ) : vn (fun i => |x i|) = vn x := by
+  rw [← Real.sqrt_sq (vn_nonneg (fun i => |x i|)), ← Real.sqrt_sq (vn_nonneg x), vn_sq, vn_sq]
+  simp only [sq_abs]
+
+lemma vn_sum_le {ι : Type*} (s : Finset ι) (f : ι → Fin n → ℝ) : vn (∑ c ∈ s, f c) ≤ ∑ c ∈ s, vn (f c) := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => simp [vn]
+  | insert c s hc ih =>
+      rw [sum_insert hc, sum_insert hc]
+      exact (vn_add_le _ _).trans (add_le_add le_rfl ih)
+
+lemma vn_fin_zero (x : Fin 0 → ℝ) : vn x = 0 := by
+  rw [← Real.sqrt_sq (vn_nonneg x), vn_sq, Fin.sum_univ_zero, Real.sqrt_zero]
+
+lemma vn_const (c : ℝ) : vn (fun _ : Fin n => c) = |c| * Real.sqrt n := by
+  rw [← Real.sqrt_sq (vn_nonneg _), vn_sq, ← Real.sqrt_sq (abs_nonneg c), ← Real.sqrt_mul (sq_nonneg _)]
+  simp [mul_comm]
+
 end Vn
 
 variable {mat tr}
