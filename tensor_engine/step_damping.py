@@ -13,8 +13,8 @@ from .param_geometry import param_geometry
 from .provenance import scoped, zero_set
 from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
-# statuses from the most to the least exact: "undetermined" reads a value resting on no checked bound
-_STATUSES = ("exact", "upper_bound", "undetermined")
+# statuses from the most to the least exact
+_STATUSES = ("exact", "upper_bound")
 
 
 def _worse(*statuses: str) -> str:
@@ -24,20 +24,16 @@ def _worse(*statuses: str) -> str:
 def _gradient(retained: Mono | None, built: Estimate | None) -> tuple[Estimate, bool]:
     """A step's gradient, the larger of its retained and built terms, and whether the built term leads on some ray (the
     larger is not the retained term alone, e.g. an envelope of the two): then it carries the built term's status. A
-    bound below the retained term cannot raise it; an undetermined term can, wherever it is read."""
+    bound below the retained term cannot raise it."""
     g = mono_max([t for t in (retained, None if built is None else built.value) if t is not None])
     leads = built is not None and (retained is None or g != retained)
-    status = "exact" if built is None else built.status if leads or built.status == "undetermined" else "exact"
-    return Estimate(g, status), leads
+    return Estimate(g, built.status if leads else "exact"), leads
 
 
 def _peak(before: Estimate | None, g: Estimate) -> Estimate:
-    """The running peak gradient after ``g``, with the status of what sets it (the worse of both where both do; an
-    undetermined one wherever it is, as it may truly lead)."""
+    """The running peak gradient after ``g``, with the status of what sets it (the worse of both where both do)."""
     if before is None:
         return g
-    if "undetermined" in (before.status, g.status):
-        return Estimate(before.value.max(g.value), "undetermined")
     top = before.value.max(g.value)
     if top == g.value:
         return Estimate(top, g.status)
@@ -46,8 +42,8 @@ def _peak(before: Estimate | None, g: Estimate) -> Estimate:
 
 @dataclass(frozen=True)
 class Step:
-    """``status`` "upper_bound": the update is an upper bound, its deficit a lower bound (its gradient or peak one);
-    "undetermined": it rests on a derivative order the damping does not support."""
+    """``status`` "upper_bound": the update is an upper bound, its deficit a lower bound (its gradient or peak one); with
+    no deficit, "structural_zero" or "undetermined: <order> derivative order" (an order the damping does not support)."""
     grad: Mono | None
     built: bool
     deficit: Mono | None
@@ -73,7 +69,7 @@ class Damping:
 
     @property
     def damped(self) -> dict[str, list[int]]:
-        """The steps damped by their deficit; one with an upper-bound or undetermined update may be damped where its
+        """The steps damped by their deficit; one with an upper-bound update may be damped where its
         deficit does not show it."""
         out = {p: [k for k, s in enumerate(steps, 1) if s.deficit is not None and s.deficit != ONE]
                for p, steps in self.steps.items()}

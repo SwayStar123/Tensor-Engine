@@ -52,7 +52,7 @@ from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex, SearchExhausted
-from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
+from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import DENSE, Graph, Param, Tensor, along_scale
 from .overlap import overlap
@@ -1278,11 +1278,10 @@ def _size(channels: dict) -> Mono | None:
 BUILT_SEARCH_STEPS = 1_000_000
 
 
-# (graph, the assumptions a built sweep reads but the shares) -> use -> (the largest ratio budget to try, the refusal
-# above it; 0: none fits), kept through a `built_ceilings` block: a built evaluation refused at a finer budget is not
-# run there again (each refusal costs up to `BUILT_SEARCH_STEPS` steps) while the shares and the scales solved at them
-# iterate (`_derive`'s cheap, final and held steps too): deliberately not keyed by those, so its later reads depend on
-# the path, as a capped pin's do
+# (graph, the assumptions, scales and factors a built sweep reads) -> use -> (the largest ratio budget to try, the
+# refusal above it; 0: none fits), kept through a `built_ceilings` block: a built evaluation refused at a finer budget is
+# not run there again (each refusal costs up to `BUILT_SEARCH_STEPS` steps) by the same evaluation of `_derive`'s cheap,
+# final and held steps (the shares' and propagation's starts are no input of a sweep)
 _CEILINGS: ContextVar[dict | None] = ContextVar("built_ceilings", default=None)
 
 
@@ -1327,7 +1326,10 @@ def built_parts(d) -> list[BuiltPart]:
     swept = {}
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
-    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
+    unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
+    reads = (graph, replace(a, propagation=None, grown_starts=None), unscaled,
+             tuple((name, exact_key(m)) for name, m in factors.items()))
+    ceilings = {} if kept is None else kept.setdefault(reads, {})
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -1371,16 +1373,12 @@ def built_parts(d) -> list[BuiltPart]:
                         with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
                             (built_ctx, _, built_change, _), logs = rule_memo.recorded(
                                 lambda: solve._sweep(graph, scaled[0], a, factors, like=ctx, ceiling=streams))
-                    except ScaleTooComplex as error:
-                        swept[key] = error
-                        raise
-                    except SearchExhausted as error:
+                    except (ScaleTooComplex, SearchExhausted) as error:
                         swept[key] = error
                         raise
                     swept[key] = built_ctx.settled, built_change, tuple(raised), logs
                 return swept[key][:3], scaled[1]
 
-            unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
             start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
             if start < 1:
                 raise refused.with_traceback(None)
@@ -1415,13 +1413,15 @@ def _coarsened(read, run, whole, start: int = exponents.MAX_MONOMIALS, refused: 
     budget is left."""
     budget, failed, error = start, set(), refused
     while budget >= 1:
-        key, value = read(budget)
-        if key not in failed and (error is None or key != whole):
-            try:
+        key = None
+        try:
+            key, value = read(budget)
+            if key not in failed and (error is None or key != whole):
                 return run(key, value), error, budget
-            except (ScaleTooComplex, SearchExhausted) as outgrown:
+        except (ScaleTooComplex, SearchExhausted) as outgrown:
+            if key is not None:
                 failed.add(key)
-                error = error or outgrown
+            error = error or outgrown
         budget //= 2
     raise error
 

@@ -632,6 +632,10 @@ def test_implied_at_most_compares_use_by_use_on_every_ray():
     assert not solve._implied_at_most(Propagation(), low)                           # the default 1 against u's share
     crossing = Propagation((("u", Mono.of(depth=F(-1, 2))),))                           # below low along depth only
     assert not solve._implied_at_most(crossing, low) and not solve._implied_at_most(low, crossing)
+    # at most b on each axis ray, but not on the diagonal (a = -2 > -3): the rays of the whole space decide
+    a = Mono.of(width=-1, depth=-1)
+    b = mono_max([Mono.of(width=-4, depth=1), Mono.of(width=1, depth=-4)]).min(ONE)
+    assert not solve._implied_at_most(Propagation((("u", a),)), Propagation((("u", b),)))
 
 
 def test_a_flat_piece_of_the_share_map_is_reached_by_trying_its_value(monkeypatch):
@@ -898,6 +902,22 @@ def test_an_evaluation_outgrowing_the_cap_is_run_at_coarser_ratios():
             provenance._coarsened(read, run(fits), whole)
 
 
+def test_a_reading_refused_above_a_budget_is_halved_down_like_a_run_refused_there():
+    """`_coarsened`: a ``read`` that outgrows the cap at the larger budgets is halved down like a refused run, the first
+    refusal noted; one refused at every budget is raised."""
+    def read(budget):
+        if budget > 16:
+            raise ScaleTooComplex(f"{budget} monomials")
+        return budget, budget
+    result, refused, budget = provenance._coarsened(read, lambda key, value: value, 0)
+    assert (result, budget, str(refused)) == (16, 16, f"{exponents.MAX_MONOMIALS} monomials")
+
+    def never(budget):
+        raise ScaleTooComplex(f"{budget} monomials")
+    with pytest.raises(ScaleTooComplex, match=f"^{exponents.MAX_MONOMIALS} monomials$"):
+        provenance._coarsened(never, lambda key, value: value, 0)
+
+
 def test_a_ratio_within_a_budget_fits_it_and_is_at_least_the_exact_ratio():
     """`_relative` at the budgets `_coarsened` steps through: each reading holds at most its budget of monomials and
     is at least the exact ratio (the readings are not ordered by the budget); at a budget of 1 it is a monomial."""
@@ -1062,27 +1082,30 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
     assert all(provenance.capped_share(d.graph, use, why) in d.joint_optimality_unchecked for use in d.capped_shares)
 
 
-def test_a_search_budget_refuses_a_built_sweep_alike_cold_and_memo_warm(monkeypatch):
-    """A built sweep's step budget charges the searches a `rule_memo` replay skips (`Logs.steps`): `hourglass`'s whole
-    evaluation takes the same steps cold and memo-warm, and at every budget up to it the uses a cold evaluation caps are
-    those one caps after an unbudgeted evaluation primed the memo."""
+@pytest.mark.parametrize("model", ["hourglass", "two_stage_stack"])
+def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo(monkeypatch, model):
+    """A built sweep's step budget charges the computation's own steps (`Logs.steps` on a replay, nothing for a memo
+    entry's check): the whole evaluation takes the same steps with no memo, cold and memo-warm, and at every budget up
+    to it the uses capped are the same in all three (the steps past a refusal depend on where it fires)."""
     from tensor_engine import rule_memo
-    d = derive_for(M.hourglass(), ADAM)
+    d = derive_for(getattr(M, model)(), ADAM)
 
     def capped(budget):
         monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", budget)
         start = exponents._steps()
         return {p.use for p in built_parts(d) if p.capped is not None}, exponents._steps() - start
+    _, whole = capped(10 ** 9)
+    assert whole > 0
     with rule_memo.scope(fresh=True):
-        _, whole = capped(10 ** 9)
-        _, again = capped(10 ** 9)
-    assert again == whole > 0
+        assert capped(10 ** 9)[1] == capped(10 ** 9)[1] == whole
     found = set()
-    for budget in range(0, whole + 1, 10):
+    for budget in range(0, whole + 1, 40):
+        bare = capped(budget)[0]
         with rule_memo.scope(fresh=True):
-            cold, _ = capped(budget)
+            cold = capped(budget)[0]
         with rule_memo.scope(fresh=True):
             capped(10 ** 9)
-            assert capped(budget)[0] == cold, budget
+            warm = capped(budget)[0]
+        assert bare == cold == warm, budget
         found.add(frozenset(cold))
     assert len(found) > 1       # the budgets span capped and derived readings

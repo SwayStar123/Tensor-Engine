@@ -371,15 +371,6 @@ def test_a_built_term_leading_on_some_ray_carries_its_bound():
     assert _gradient(None, bounded) == (bounded, True)
 
 
-def test_an_undetermined_term_leaves_its_gradient_and_peak_undetermined_wherever_it_is():
-    """An undetermined built term below the retained one, or an undetermined gradient below an exact peak, may truly
-    lead: the gradient or peak is undetermined, not exact."""
-    retained, low = Mono.of(width=-1), Mono.of(width=-2)
-    assert _gradient(retained, Estimate(low, "undetermined")) == (Estimate(retained, "undetermined"), False)
-    assert _peak(Estimate(retained, "exact"), Estimate(low, "undetermined")) == Estimate(retained, "undetermined")
-    assert _peak(Estimate(low, "undetermined"), Estimate(retained, "exact")) == Estimate(retained, "undetermined")
-
-
 def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
     """A later exact gradient below a peak an upper-bound step set takes the peak's status; one above it, its own."""
     bounded = Estimate(Mono.of(width=Fraction(1, 2)), "upper_bound")

@@ -154,6 +154,19 @@ def search_budget(steps: int):
         counter.limit, counter.why = outer
 
 
+@contextmanager
+def unmetered():
+    """The searches inside are charged to no `search_budget` and refused by none (a check that is no part of the
+    computation, `rule_memo._Entry.holds`)."""
+    counter = _counter()
+    taken, limit = counter.taken, counter.limit
+    counter.limit = None
+    try:
+        yield
+    finally:
+        counter.taken, counter.limit = taken, limit
+
+
 def _metered(maxsize: int):
     """`lru_cache` whose hits charge the steps (`_spend`) their computation took, so a `search_budget` reads a cached
     search as its computation."""

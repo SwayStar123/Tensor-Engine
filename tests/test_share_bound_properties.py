@@ -90,11 +90,9 @@ def bottleneck() -> Graph:
 OWNERS = {"W_c": {"W_c", "W_in", "W_up", "W_out"}, "W_o2": {"W_o2", "W_s", "W_in"}}
 
 
-@pytest.mark.parametrize("use", sorted(OWNERS))
-def test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_rules(use, monkeypatch):
-    """A use pinned at the bound (forced): its `Checked.BOUNDED` note is owned by the weight and the parameters upstream
-    of it (a stop-gradient's upstream included) or downstream of it, and by no other branch (W_s, W_o2 for W_c; W_c,
-    W_up, W_out for W_o2); exactly those rules carry it in `Rule.qualified_by` and `Rule.assumes`."""
+def _pinned_note_and_carriers(use, monkeypatch):
+    """(the `Checked.BOUNDED` note of ``use`` pinned at the bound (forced) in `bottleneck`, the parameters whose rules
+    carry it in `Rule.qualified_by` and `Rule.assumes`)."""
     real = provenance.built_parts
 
     def pinned(d):
@@ -104,17 +102,30 @@ def test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_r
     d = derive_for(bottleneck(), ADAM)
     assert d.capped_shares == {use: "forced"}
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith(f"built share of {use}:")]
-    assert set(note.owners) == OWNERS[use]
+    carriers = set()
     for name, rule in parameterize(d, ADAM).items():
         carried = [s for s in rule.qualified_by if note.reason in s.statement]
-        assert bool(carried) == (name in OWNERS[use]) and all(s in rule.assumes for s in carried), name
+        assert all(s in rule.assumes for s in carried), name
+        if carried:
+            carriers.add(name)
+    return note, carriers
+
+
+@pytest.mark.parametrize("use", sorted(OWNERS))
+def test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_rules(use, monkeypatch):
+    """A use pinned at the bound (forced): its `Checked.BOUNDED` note is owned by the weight and the parameters upstream
+    of it (a stop-gradient's upstream included) or downstream of it, and by no other branch (W_s, W_o2 for W_c; W_c,
+    W_up, W_out for W_o2); exactly those rules carry it in `Rule.qualified_by` and `Rule.assumes`."""
+    note, carriers = _pinned_note_and_carriers(use, monkeypatch)
+    assert set(note.owners) == carriers == OWNERS[use]
 
 
 def test_a_pinned_share_owned_by_its_weight_alone_fails_the_owner_check(monkeypatch):
-    """Negative control: `share_owners` returning only the use's weight makes the check above fail."""
+    """Negative control: `share_owners` returning only the use's weight leaves the owners and the carriers short of the
+    weight's surroundings."""
     monkeypatch.setattr(provenance, "share_owners", lambda graph, use: (graph.tensors[use].producer.param.name,))
-    with pytest.raises(AssertionError):
-        test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_rules("W_o2", monkeypatch)
+    note, carriers = _pinned_note_and_carriers("W_o2", monkeypatch)
+    assert set(note.owners) == carriers == {"W_o2"} != OWNERS["W_o2"]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)

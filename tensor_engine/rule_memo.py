@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
                           log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
-from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked
+from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked, unmetered
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
 
@@ -288,7 +288,8 @@ class _Entry:
     def holds(self, ctx) -> bool:
         """Whether ``ctx`` gives every read the recorded value."""
         try:
-            return all(exact_key(getattr(ctx, name)(*args)) == value for name, args, value in self.reads)
+            with unmetered():       # a hit charges its recorded `Logs.steps`, as the computation did
+                return all(exact_key(getattr(ctx, name)(*args)) == value for name, args, value in self.reads)
         except KeyError:        # a multiplier ``ctx`` does not have (`factor`)
             return False
 
