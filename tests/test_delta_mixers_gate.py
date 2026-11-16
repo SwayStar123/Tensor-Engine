@@ -171,7 +171,9 @@ def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
     assert refused and all(UNTRACKED in r.note for r in refused if r.quantity != "limit")
     assert {r.step for r in refused if r.quantity != "limit"} == set(range(1, STEPS + 1))
     kept = {(r.quantity, r.name, r.step) for r in rows if r.kind != "refused"}
-    assert all(r.kind != "refused" for r in rows if r.step == 0 and r.quantity != "limit")
+    # the first update is computed before any stepped branch decision
+    assert all(r.kind != "refused" for r in rows if r.quantity != "limit" and (r.step == 0 or
+                                                                              (r.step, r.quantity) == (1, "update")))
     assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows if r.kind != "refused"] == \
         [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)
          if (r.quantity, r.name, r.step) in kept]
