@@ -16,6 +16,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.step_constants import fixed_draw, step_constants
@@ -238,6 +239,19 @@ def test_a_fixed_size_draw_is_read_from_any_op_s_own_parameter():
              "gain": g.norm(x, "gain", over=(k,))}
     found = {name: fixed_draw(t.producer, 1.0) for name, t in flags.items()}
     assert found == {"b": True, "b0": False, "fixed_fan": True, "out": True, "growing_fan": False, "gain": False}
+    assert not fixed_draw(flags["b"].producer, 0.0)          # a zero output has no Gram
+    g.params["b"].pretrained = True                          # a known value, the same at every init
+    assert not fixed_draw(flags["b"].producer, 1.0)
+
+
+def test_an_op_s_declared_random_gram_wins_over_its_own_draw(monkeypatch):
+    """A rule that declares its output's `Stat.random_gram` is read as declared, a fixed-size draw of its own aside."""
+    bias = type(PRIMITIVES["bias"])
+    rule = bias.first_step
+    monkeypatch.setattr(bias, "first_step", lambda self, op, xs, y, sc: replace(rule(self, op, xs, y, sc),
+                                                                                 random_gram=False))
+    found = step_constants(model("v_bias", 1.0), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ).forward
+    assert not found["b_v"][0].random_gram
 
 
 def test_dropped_softmax_weights_and_heads_sharing_a_drawn_query_key_gram_gate():
