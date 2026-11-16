@@ -19,21 +19,21 @@ use PR #249's branch (`claude/muon-hyperp-batch-duration-1fr6ym`) and its harnes
     |---|---|---|---|---|
     | 0.95 | 512 | +0.100 | **+0.072 ± 0.009** | +0.053 |
     | 0.95 | 2048 | +0.075 | **+0.070 ± 0.003** | +0.043 |
-    | 0.95 | 8192 | +0.057 | **+0.092 ± 0.018** | +0.036 |
-    | 0.95 | 32768 | +0.046 | MEASURED_32768 | — |
+    | 0.95 | 8192 | +0.057 | **+0.092 ± 0.017** | +0.036 |
+    | 0.95 | 32768 | +0.046 | **+0.049 ± 0.001** | +0.031 |
     | 0.5 | 512 | +0.006 | **+0.008 ± 0.011** | +0.006 |
     | 0.5 | 2048 | +0.004 | **+0.010 ± 0.003** | +0.004 |
     | 0.5 | 8192 | +0.003 | **+0.010 ± 0.006** | +0.003 |
 
   - The magnitude and the β-dependence are right. The mechanism is the mean response at the run's *initial* filtered
     SNR, which is ρ² larger at β = 0.95: A = ρ²·d·r₀² is 21.1 at β = 0.95 against 1.10 at β = 0.5.
-  - **The duration dependence is wrong.** First order predicts a 1/log K decay, −43% from K₀ = 512 to 8192. The
-    measured excess is flat or rising: 0.072, 0.070, 0.092 ± 0.017. First order overshoots at 512 (0.100 against
-    0.072), where A·κ·B reaches 0.6, and undershoots at 8192. So P99's "Δ → 0" is a theorem about the first-order
-    model only. On this range the data show no decay, and a mechanism the first-order model omits is open.
+  - **The slow decay is real.** From K₀ = 2048 to 32768 the measured excess falls 0.070 → 0.049; first order
+    predicts 0.075 → 0.046. The prompt's "does not decay with K" came from the noisy 8192 cell (0.092 ± 0.017, 2σ above
+    the prediction) and from K₀ = 512, where first order overshoots (0.100 against 0.072) because A·κ·B reaches 0.6.
+    So P99's "Δ → 0 like κA/log K" holds on the shipped optimizer, with the corrected R.
 - **Δ is a function of B/D, which P116 denies.** Confirmed on the shipped optimizer: fixed_batch Δ_NL = −0.019 ±
-  0.004 against a predicted −0.020, the opposite sign to fixed_tokens. In the engine's family (iso-horizon force scaling H ∝ D^-½, fixed β,
-  ε co-scaled), the SDE limit forces η* = √(B/D)·G(B/D). P116's "no universal B^{½+Δ}D^{−½−Δ} law" (§1.2, (5)) is
+  0.004 against a predicted −0.020, the opposite sign to fixed_tokens. In the engine's family (iso-horizon force
+  scaling H ∝ D^-½, fixed β, ε co-scaled), the SDE limit forces η* = √(B/D)·G(B/D). P116's "no universal B^{½+Δ}D^{−½−Δ} law" (§1.2, (5)) is
   correct for **fixed** curvature, where η* ~ log D / D. It is not about the engine's declared family. P99 Corollary 2
   and P100 (2) make the same point for fixed curvature.
 - **Prompt errors found.** These are things the prompts stated as known facts:
@@ -62,8 +62,8 @@ use PR #249's branch (`claude/muon-hyperp-batch-duration-1fr6ym`) and its harnes
 | Thm 2, (23); (25); (28)–(29) closed form | proved | CORRECT | (27) by quadrature equals (29) to 10⁻⁸ at three parameter sets (`p99_predict.out`). |
 | (30): Δ_noise = (4 − z) tanh(z/2) / 4K | proved in model | CORRECT in its model; model WRONG for momentum | See W1. |
 | Thm 4, (31)–(33): Δ₁ → 0 like κA / log K | proved in model | CORRECT; (31) holds at the three test points | — |
-| (34) and "noise cannot give +0.07" | proved in model | Conclusion CORRECT (the noise term is +0.013 at most under long-run R); z₀ WRONG | — |
-| "persistent +0.07 is not a nonzero asymptotic offset" | heuristic | UNSUPPORTED (GAP) | The corrected first-order theory fits the magnitude (within 40%) and the β-dependence. Its 1/log K decay is not seen: measured 0.072 → 0.092 from K₀ = 512 to 8192, against a predicted 0.100 → 0.057. |
+| (34) and "noise cannot give +0.07" | proved in model | Conclusion CORRECT (the noise term is +0.013 at most under long-run R); z₀ WRONG | With z₀ wrong, P99's literal prediction is 0.031–0.053, too small by up to 2×. |
+| "persistent +0.07 is not a nonzero asymptotic offset" | heuristic | CORRECT (numerically confirmed) | K₀ = 32768 gives 0.049 ± 0.001 against 0.046 predicted with long-run R. The excess decays, slowly. |
 | Thm 5, (35)–(39): c, v, ρ, κ, ν do not fix the diffusion | proved | CORRECT | Filters (1,1,0) and (4/3,1/3,1/3): c = v = 2, γ as stated, S_LR = 5/3 and 1.6437. |
 | (40)–(42): sign-map noise curvature; Hermite long-run covariance | proved | CORRECT | (40) against bivariate-normal quadrature at r = 0.2, 0.5, 0.9, agreeing to 10⁻⁴. |
 | Lemma 6, Thms 6–7 | proved | CORRECT as far as checked; VACUOUS | At the operating point H* = 8 exp(3zM*√(2/π)/j + …) ≈ e⁹⁰. |
@@ -132,7 +132,7 @@ gradient as cμ + √v G with deterministic μ.
 | (20)–(28): sufficient windows | proved | CORRECT, loose | Rank one: a₁₀ = 1.70 measured (ρs = 0.213); cubic-only gives 1.54. Harness e: a₁₀ = 4.0 (ρs = 0.50); cubic-only 3.69. |
 | (29)–(35): exact ₁F₁ response; d = 8 radius 1.51245 | proved | CORRECT (the vector case matches P94's refereed 1.512) | — |
 | (38)–(46): large-d limits, c = −29998.137 | proved | CORRECT as limits; IRRELEVANT at shipped sizes | c confirmed in exact rationals. d·k_rank1 = −4.6, −27.6, −128.7 at 16², 64², 256², against the limit −29998.6. (51)–(57)'s constants are astronomically large. |
-| §10: β_{12,n} > 0 needs n ≥ (1564³·11⁷⁸¹)² | proved | CORRECT, but the threshold is ~10¹⁶⁰⁰ too big | β_{12,n} = −0.032, −0.0051, **+0.00078**, **+0.00108** at n = 12, 48, 192, 768: k_rank1 = +4.9·10⁻⁴ (12×192), +9.4·10⁻⁴ (12×768). |
+| §10: β_{12,n} > 0 needs n ≥ (1564³·11⁷⁸¹)² | proved | CORRECT, but the threshold is ~10¹⁶⁰⁰ too big | (60): xq′ − q = 2.8945 at 1/√12 (> 2.8 ✓). Also: β_{12,n} = −0.032, −0.0051, **+0.00078**, **+0.00108** at n = 12, 48, 192, 768: k_rank1 = +4.9·10⁻⁴ (12×192), +9.4·10⁻⁴ (12×768). |
 
 *Engine reading.* The rank-one coefficient shrinks slowly with size: the rank-one window a₁₀ ≈ √(0.1/|k|) is
 ρs = 0.21, 0.06 and 0.028 at 8², 64² and 256². The Gaussian-direction window stays ρs ≈ 0.45. Real mean gradients
@@ -171,7 +171,7 @@ Carlo per shape, seconds.
 | (61)–(65): diffusion budget, clocks | proved | CORRECT | — |
 | (66)–(67): token-clock momentum makes η ∝ B | proved (frozen noise) | CORRECT in the linear regime | The momentum is absorbed in ηρ, with ρ² ≈ 2/(1−β). |
 | (68)–(69): HyperP vector step | proved | CORRECT | −1/20 at d = 8. |
-| §8.3: "not proved that they sum to +0.07" | — | GAP, now closed numerically | The corrected P99 (29) predicts it (summary table). |
+| §8.3: "not proved that they sum to +0.07"; the K → ∞ limit undecided | — | GAP, now closed numerically | The corrected P99 (29) predicts the size, the β-dependence, the fixed_batch sign and the decay (summary table). |
 
 **W2 (P116 §1.2, the headline correction).** P116 shows that for fixed H the terminal-loss optimum has η* ~ √B log D/D,
 and concludes that no B^{½+Δ}D^{−½−Δ} law is determined.
@@ -227,8 +227,9 @@ term that the certificate does not carry yet.
      It replaces the e^z + z − 1 = R root and so absorbs the long-run covariance.
    - Leading term: Δ₁ ≈ κ(e)A/z₀.
    - The fitted exponent over B ∈ {1, 2, 4} is the slope of log₂(1 + Δ₁·B).
-   - It is within 40% of measurement at K₀ = 512–8192 and matches at 2048 (0.075 against 0.070 ± 0.003). It does not
-     track the K-dependence. Ship it as a stated estimate of Δ's size, not as a corrected exponent.
+   - Against the shipped optimizer: 0.075 / 0.046 predicted vs 0.070 ± 0.003 / 0.049 ± 0.001 measured at K₀ = 2048 /
+     32768. It overshoots by 40% at 512, where κ·A·B ≈ 0.6, and is −0.020 vs −0.019 ± 0.004 along fixed_batch.
+   - Ship it as the derived first-order correction, valid while κ(e)·A_max ≲ 0.3; beyond that, as an upper estimate.
 3. **Checkable conditions (each a number the engine computes):**
    - (a) Lag/startup: |slope_lin − ½| ≤ θ from the exact recursion. This exists.
    - (b) Initial-SNR nonlinearity: |κ(e)|·A_max/z₀ ≤ θ, at the largest B/D in range.
@@ -273,10 +274,9 @@ term that the certificate does not carry yet.
 
 ## Open gaps (givens for the next round)
 
-- **Decay of Δ_NL with K.** First-order theory says 1/log K (0.100 → 0.046 from K₀ = 512 to 32768). The data give
-  0.072 ± 0.009 / 0.070 ± 0.003 / 0.092 ± 0.017 at 512 / 2048 / 8192 (β = 0.95), and about +0.01 at every K for
-  β = 0.5. Needed: the second-order term in A (A·κ reaches 0.6 at B = 4) and
-  the momentum lag's effect on A (the filtered mean leads μ_t by τ = β²/(1−β) steps).
+- **Second order in A.** First order overshoots at K₀ = 512 (0.100 against 0.072 ± 0.009), where κ·A·B ≈ 0.6.
+  Wanted: the A² term of z*(A), and the momentum lag's effect on A (the filtered mean leads μ_t by τ = β²/(1−β)).
+  Givens: the data in the summary table, and +0.010 ± 0.003 at β = 0.5 against +0.004 predicted.
 - **Fivefold K-FAC threshold.** No answer gives K*. Givens: the separable counterexample needs size (negative at
   1001², κ = 37.6 per side; the same profile is positive at 64²); independent-entry laws are already negative at 64².
   Wanted: a sufficient condition on the separable variance profile and shape, given h(u) = √u q(√u) has 10 decreasing

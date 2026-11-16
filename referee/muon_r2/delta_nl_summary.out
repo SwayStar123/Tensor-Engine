@@ -6,3 +6,4 @@ fixed_tokens beta=0.5 K0= 8192 seeds=3: muon 0.517 linear 0.508 Delta_NL +0.010 
 fixed_tokens beta=0.95 K0=  512 seeds=3: muon 0.590 linear 0.518 Delta_NL +0.072 +- 0.009  per seed [0.09, 0.064, 0.062]
 fixed_tokens beta=0.95 K0= 2048 seeds=3: muon 0.570 linear 0.500 Delta_NL +0.070 +- 0.003  per seed [0.066, 0.075, 0.07]
 fixed_tokens beta=0.95 K0= 8192 seeds=3: muon 0.599 linear 0.507 Delta_NL +0.092 +- 0.017  per seed [0.116, 0.102, 0.058]
+fixed_tokens beta=0.95 K0=32768 seeds=3: muon 0.549 linear 0.500 Delta_NL +0.049 +- 0.001  per seed [0.051, 0.048, 0.047]
