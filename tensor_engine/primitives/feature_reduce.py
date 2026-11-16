@@ -210,10 +210,10 @@ class FeatureReduce(Primitive):
             repeated, coherent = provenance.summed_terms(x, provenance.summed_parity(xs[0], sweep.out),
                                                          grown_attr_axes(self, op, 0, "over"), sweep.out)
             even = provenance.mean_sources(x, sweep.out)
-            odd = ", ".join(k for k, v in xs[0].items() if v == -1)
+            odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if coherent and repeated else
                       f"no flip of {', '.join(even)} makes its entries odd" if coherent else
-                      f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
+                      f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
                                                                  reason, lineage=True, operands=(0,)))
         return xs[0]

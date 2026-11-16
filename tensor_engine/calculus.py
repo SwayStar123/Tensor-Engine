@@ -50,8 +50,8 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .errors import DerivationError
-from .exponents import ONE, Mono, Scale, mono_min
+from .errors import DerivationError, LimitRefusal
+from .exponents import ONE, Mono, Scale, is_mono, mono_min
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
@@ -256,7 +256,7 @@ class Optimizer:
         step on an exactly scale-invariant weight).
 
         ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
-        so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-
+        so ratio = 1 and weight decay times lr is the update scale. Only "init" carries the equilibrium-
         radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
         validate these predictions; they do not select a constant for this theory-only engine.
         """
@@ -716,7 +716,7 @@ class Transform:
 
     def limit_rule(self):
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
-        raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
+        raise LimitRefusal(f"limit of transform {self}: no update rule in the limit")
 
     def action_ratio(self, law, betas) -> float:
         """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
@@ -1471,7 +1471,7 @@ class Elementwise(Transform):
 
     def limit_rule(self):
         if not (self.damped and self.plain_step):
-            raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
+            raise LimitRefusal(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 
@@ -1573,7 +1573,7 @@ def _checked_rank(owner: str, rank, block=None):
         raise ValueError(f"{owner} rank {rank!r} with block {block}: a block's rank is min(R, b_in, b_out) over the "
                          "block's fans, which have no base size to read it at; give the rank")
     value = rank.r if isinstance(rank, ExactRank) else rank
-    if isinstance(value, Mono):
+    if is_mono(value):
         if not ONE.le(value) and not (isinstance(rank, ExactRank) and rank.read):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
         return "one" if value == ONE else rank
@@ -3007,7 +3007,7 @@ def clip_binds(transform: Transform, rms) -> str | None:
     premise = transform.clip_premise
     if premise is None or transform.gradient_free_step:
         return None
-    if not isinstance(rms, Mono):
+    if not is_mono(rms):
         why = f"its step RMS is not derived ({rms.reason})"
     elif grows := [axis for axis in sorted(rms.axes) if rms.get(axis) > 0]:
         why = f"its step RMS grows like {rms} along {', '.join(grows)}"

@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- For the shipped bias-corrected rows a_tk = emaWeight β (t+1) (k+1) (k ≤ t) on a window of K steps, 0 ≤ β < 1: a_tk ≤ 1/(t+1) + (1 − β) β^(t−k) (β^t (1 + t(1 − β)) ≤ 1, Bernoulli), so the column sum W_k = Σ_t a_tk ≤ 1 + H_k with H_k = Σ_{t ≥ k} 1/(t+1); Σ_k H_k² ≤ 2K (exactly 2K − H_0, by induction on K) gives K ≤ Σ_k W_k² ≤ 6K, uniformly in β.
     Used by: Elementwise.response_claims, read by sde.schedule; with adam_sde_var_m_lower, Var M_K = Σ W² = Θ(K) for every β1 (so in every memory class, β1 may depend on K): the diffusion scale behind adam_sde_limit_classes.
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_column_sums_identity : Prop :=
   ∀ (K : ℕ) (b : ℝ), 0 ≤ b → b < 1 →
     let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
@@ -18,7 +18,7 @@ def adam_sde_limit_column_sums_identity : Prop :=
 
 /-- For K executed Adam steps (β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1), bmin > 0, any K-dependence, so every memory class), gradients f + s ξ_j with iid N(0, 1) ξ, f/s = φ/√K (φ ≥ 0) and eps = e s (e > 0), S_K = Σ_t u_t satisfies for every K ≥ φ²: φ√K/(√3 + e) − Lφ² − 6(1 + √Λ) ≤ E S_K ≤ √(3K₁) φ√K + Lφ² + 6√Λ, √Var S_K ≥ √K/(√3 + e) − √6 Bφ − 12√Λ, Var S_K ≤ (24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3)) K + 256/bmin³ + 3456/bmin⁵, and at φ = 0 Var S_K ≥ K/(√3 + e)² for every K; K_p from adam_sde_ema_neg_moment, L = K₁ + 2√(2K₃), B = K₁ + 320 + 9K₃/8, Λ = 6/bmin⁵, none growing as e → 0. The lower bounds turn positive at K ≈ 2.4·10⁴ (drift) and 1.4·10⁷ (diffusion) for bmin = 0.999, φ = 1, e → 0; the diffusion threshold grows like (φK₃)² (table: docs/research/adam_sde_theorem.md D4). Exponent reading: for η_K = η0 K^(−γ), η0 > 0, η_K E S_K (φ > 0) and η_K² Var S_K (every φ ≥ 0) are eventually in some [m, M] ⊂ (0, ∞) iff γ = 1/2: lr ∝ h^½, h = B/D = 1/K.
     Used by: Elementwise.response_claims, read by sde.schedule: cited as proved, under the default Gaussian innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three under TrainingScale.weak_force().
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_classes_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin : ℝ),
@@ -60,7 +60,7 @@ def adam_sde_limit_classes_scaling : Prop :=
 
 /-- A decoupled per-step decay ℓ/K over the horizon of K steps retains e^(−2ℓ) ≤ (1 − ℓ/K)^K ≤ e^(−ℓ) when 2ℓ ≤ K. Exponent reading: for λ_K = c K^(−γ), c > 0, the retention (1 − λ_K)^K is eventually in some [m, M] ⊂ (0, 1) iff γ = 1, i.e. per-step decay ∝ h = B/D (the lr-coupled λ ∝ h/η = (B/D)^½ follows with adam_sde_limit_classes).
     Used by: Elementwise.response_claims, read by sde.schedule (cited like adam_sde_limit_classes); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's decoupled weight decay for fixed, hybrid and slow memory under TrainingScale.weak_force().
-    Read by (generated): calculus.Elementwise.response_claims. -/
+    Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_decay_identity : Prop :=
   ∀ (l : ℝ) (K : ℕ), 0 ≤ l → 2 * l ≤ K →
     Real.exp (-(2 * l)) ≤ (1 - l / K) ^ K ∧ (1 - l / K) ^ K ≤ Real.exp (-l)

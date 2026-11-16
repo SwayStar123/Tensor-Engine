@@ -30,6 +30,12 @@ theorem route_flip_identity_holds : route_flip_identity :=
     route_change_split_identity_holds,
     route_flip_rms_identity_holds, route_flip_probability_identity_holds⟩
 
+theorem route_two_scale_identity_holds : route_two_scale_identity :=
+  ⟨fun k S c w γ B ρ r φ hφ hS hw hlex hc hρ hm =>
+    ⟨RouteFlips.strictTopK_multiScale k S c w γ B ρ r hS hw hlex hc hρ hm,
+      RouteFlips.routeSel_multiScale k S c w γ B ρ r φ hφ hS hw hlex hc hρ hm⟩,
+    @RouteFlips.routeSel_twoScale⟩
+
 theorem route_flip_scaling_holds : route_flip_scaling := by
   intro N j r τ β hN hβ
   have hN0 : 0 < N := one_pos.trans_le hN

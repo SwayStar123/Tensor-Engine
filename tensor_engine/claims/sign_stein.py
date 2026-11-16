@@ -185,6 +185,7 @@ ACTIVATED_COVARIANCE_COUNTEREXAMPLES = Claim(
 
 GAUSSIAN_EFFECTIVE_POSITIONS = Claim(
     name="gaussian_effective_positions",
+    conditional_on=("jointly Gaussian positions (the declared P_eff)",),
     used_by=("assumptions.declared_positions (the Gaussian covariance count, proportional to the response count "
              "mu^-2; not derived for network data) and `positions_effective`"),
     statement=("Here P_eff denotes the covariance count, proportional to mu^-2. "

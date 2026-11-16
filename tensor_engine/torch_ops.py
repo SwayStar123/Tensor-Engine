@@ -252,12 +252,18 @@ def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | N
     return reduce(grouped, tuple(d + (d >= axis) for d in (d % x.dim() for d in dims))).flatten(axis, axis + 1)
 
 
+def channel_gain(w: torch.Tensor, channel: int, rank: int) -> torch.Tensor:
+    """``w`` laid along axis ``channel`` of a rank-``rank`` tensor."""
+    return w.reshape([w.numel() if k == channel % rank else 1 for k in range(rank)])
+
+
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
          kind: str = "rms", clamp: bool = False, channel_axis: int | None = None,
          split: tuple[int, int] | None = None) -> torch.Tensor:
     """Normalise over ``dims``, optionally times a gain along the trailing dims: "rms" (RMSNorm, entries of size 1),
     "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the l2 norm is clamped below at
-    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: the gain lies along that axis;
+    ``eps`` (``F.normalize``) instead of ``eps`` added to its square; a norm equal to ``eps`` is clamped (``clamp_min``
+    passes no gradient at its threshold). ``channel_axis``: the gain lies along that axis;
     one not in ``dims`` is BatchNorm's (a layer norm over every other axis). ``split``: (axis, groups), the entries of
     that reduced axis in ``groups`` contiguous groups, one statistic each (GroupNorm)."""
     dims = tuple(sorted(axis % x.dim() for axis in dims))
@@ -268,7 +274,7 @@ def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = Non
                              f"{kind} norm over {dims} split {split}")
         return F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps).movedim(1, channel)
     if channel is not None and gain is not None:
-        gain = gain.reshape([gain.numel() if k == channel else 1 for k in range(x.dim())])
+        gain = channel_gain(gain, channel, x.dim())
     if split is not None:
         axis, groups = split[0] % x.dim(), split[1]
         if axis not in dims or x.shape[axis] % groups:

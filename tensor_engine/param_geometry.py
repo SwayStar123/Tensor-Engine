@@ -34,7 +34,7 @@ from fractions import Fraction
 from itertools import groupby
 
 from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
 
@@ -331,7 +331,7 @@ class ParamGeometry:
         cannot carry: refused, to be derived ray by ray (`Graph.along`)."""
         uses = per_example(self.uses, f"lookup-only parameter {self}")
         rows = self.fan_in.min(uses)
-        if not isinstance(rows, Mono):
+        if not is_mono(rows):
             raise ValueError(f"lookup-only parameter {self}: the rows a step reads, min(ids {self.fan_in}, uses "
                              f"{uses}), differ by scaling ray; project the graph onto one with Graph.along")
         return rows, None if None in (self.base_fan_in, self.base_uses) else min(self.base_fan_in, self.base_uses)

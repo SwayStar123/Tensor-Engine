@@ -312,8 +312,11 @@ def _stack_rows(opt, steps, lr):
 
 
 def _assert_representative_stream_exclusions(excluded):
-    """Pin the rows omitted because ``stream`` records the frozen layer-0 embedding, not a typical stack layer."""
+    """Pin the rows omitted because ``stream`` records the frozen layer-0 embedding, not a typical stack layer; the
+    tokens / stream gradients after step 0 are decided."""
     assert all(r.name in ("tokens", "stream") for r, _ in excluded)
+    assert [r for r, _ in excluded if r.quantity == "grad" and r.step > 0]
+    assert all(r.kind != "refused" for r, _ in excluded)
     assert all(r.kind == "convention" for r, _ in excluded if r.name == "tokens")
     assert all(r.verdict == "agree" for r, _ in excluded if r.quantity != "delta" and r.kind != "convention")
     stream_delta = [(r, predicted) for r, predicted in excluded if r.name == "stream" and r.quantity == "delta"]
@@ -340,6 +343,8 @@ def test_engine_agrees_with_the_limit_on_a_lora_stack():
 def test_sgd_stack_stays_at_its_saddle_deficit():
     """SGD LoRA orders retain their fixed-step saddle deficit."""
     ahead, rows, excluded = _stack_rows(SGD, 6, 0.5)
+    # their cotangent keeps a coordinate first appearing at r^-3/2 above W_up_A's unrepresented r^-2 CLT, its floor
+    # there: that order is decided, only the ones at or below r^-2 are incomplete
     _assert_representative_stream_exclusions(excluded)
     assert [str(r) for r, predicted in rows if r.tp != predicted] == []
     assert all(ahead.first("update", p) is None for p in ("W_up_A", "W_up_B", "W_down_A", "W_down_B"))

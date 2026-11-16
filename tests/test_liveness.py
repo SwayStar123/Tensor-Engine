@@ -17,7 +17,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, derive
+from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
@@ -26,6 +26,7 @@ from tensor_engine.model_zoo import models
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import KINDS, conformance_cases, of
 from tensor_engine.primitives.base import ALL
+from tensor_engine.primitives.offset import Offset
 from tensor_engine.validate import conformance
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -408,7 +409,7 @@ def case(kind):
 
 
 INEXACT = {"keymask", "spatial_pool", "route", "unrouted", "feature_softmax",    # a top-k, a max: selections by value
-           "stop_gradient", "hyper_residual", "mlp_relu", "dropout"}    # these use relu: its active set
+           "stop_gradient", "hyper_residual", "mlp_relu", "dropout", "completep_transformer"}   # relu: its active set
 GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     **{f"case_{kind}": case(kind) for kind in conformance_cases()},
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
@@ -416,6 +417,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "transformer": (models.transformer, {"sizes": {"d_model": 16}}),
     "transformer_qk_norm": (lambda: models.transformer(qk_norm=True), {"sizes": {"d_model": 16}}),
     "gpt": (models.gpt, {"sizes": {"ctx": SEQ, "d_model": 16}}),
+    "completep_transformer": (models.completep_transformer, {"sizes": {"d_model": 16}}),
     "attention_block": (models.attention_block, {"sizes": {"d_model": 16}}),
     "dropout_attention": (models.dropout_attention, {"sizes": {"d_model": 16}}),
     "positions": (positions_graph, {"sizes": {"half": 2, "block": 2}}),
@@ -470,6 +472,63 @@ def test_whole_invariant_parameters_are_onsets(name):
         param = key.rsplit("__", 1)[0]
         whole[param] = whole.get(param, True) and not mask.any() and key in live.invariant
     assert {p for p, flag in whole.items() if flag} == invariant_params(graph)
+
+
+def _completep_scores(monkeypatch, between):
+    """completep_transformer with ``between`` (graph, scores) -> scores in place of its ALiBi offset on the scores."""
+    monkeypatch.setattr(Graph, "offset", lambda graph, x, *args, **kwargs: between(graph, x))
+    graph = models.completep_transformer()
+    monkeypatch.undo()
+    return graph
+
+
+def _with_table(table, name="scores_scale"):
+    """A fixed multiplier table, laid out as its input is executed."""
+    def scale(graph, x):
+        y = graph.scale(x, Mono.of(), name)
+        y.producer.attrs["table_value"] = table
+        return y
+    return scale
+
+
+def _completep_keys(monkeypatch, between):
+    """completep_transformer with ``between`` (graph, keys) -> keys applied to the scores' keys operand."""
+    contract = Graph.contract
+    monkeypatch.setattr(Graph, "contract",
+                        lambda graph, q, k, **kwargs: contract(graph, q, between(graph, k), **kwargs))
+    graph = models.completep_transformer()
+    monkeypatch.undo()
+    return graph
+
+
+def _b_k_lr(graph, optimizer):
+    return parameterize(derive_for(graph, optimizer), optimizer)["b_k"].lr
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+def test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift(monkeypatch, optimizer):
+    """A fixed offset (ALiBi's table, a scalar) and a scalar scale between the scores and the softmax keep a key bias's
+    key-constant shift: b_k is frozen as without them. A table varying along the keys does not: b_k trains."""
+    def lr(graph):
+        return _b_k_lr(graph, optimizer)
+
+    assert lr(_completep_scores(monkeypatch, lambda graph, x: x)) is None
+    assert lr(models.completep_transformer()) is None
+    assert lr(_completep_scores(monkeypatch, lambda graph, x: Offset.offset(graph, x, "shifted", value=1.5))) is None
+    assert lr(_completep_scores(monkeypatch, lambda graph, x: graph.scale(x, Mono.of(), "scaled"))) is None
+    assert lr(_completep_scores(monkeypatch, _with_table([[[[1.0], [2.0], [3.0]]]]))) is not None
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+def test_a_scale_passes_a_position_shift_only_where_its_table_is_the_same_at_every_position(monkeypatch, optimizer):
+    """A scale on the keys (laid out batch, positions, heads, head_dim) between b_k and the scores: by a scalar or a
+    table the same at every position, b_k's shift stays the same at every key (frozen); by one varying over positions,
+    q . (b_k c_j) varies along the keys and b_k trains."""
+    assert _b_k_lr(_completep_keys(monkeypatch, lambda graph, k: graph.scale(k, Mono.of(), "keys_scale")),
+                   optimizer) is None
+    assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[2.0]]]], "keys_scale")), optimizer) is None
+    assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[1.0]], [[2.0]], [[3.0]]]], "keys_scale")),
+                   optimizer) is not None
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))

@@ -12,7 +12,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Composition.lean`
 `formal/TensorEngine/Proofs/Composition.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_RELU_FORWARD
 
 AREA = "Composition"
@@ -78,6 +78,7 @@ MLP_INIT_FORWARD = Claim(
 
 MLP_INIT_BACKWARD = Claim(
     name="mlp_init_backward",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("rules.backward composed (linearT -> reluVjp -> linearT at init, gradient_scale='init'; no rule of its "
              "own: the engine's derived init gradient exponents of mlp graphs equal this reading)"),
     statement=("The input gradient of the two-layer net at init as executed: u = `Ops.linearT` k2 W2 dy (backward of "
@@ -133,6 +134,7 @@ MLP_INIT_BACKWARD = Claim(
 
 RESIDUAL_DEPTH_BOUND = Claim(
     name="residual_depth_bound",
+    bounds=Bounds.LOWER,
     used_by=("rules.forward (residual: the constraint require_le(gap, ONE) with gap read from this claim, i.e. the "
              "branches summed over depth stay within the stream's scale)"),
     statement=("CompleteP's depth-scaled residual stack at init as executed (`Ops.residualStack` with factor "

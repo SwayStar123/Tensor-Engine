@@ -27,6 +27,11 @@
 
      model-root <root>
 
+   A requested root whose conclusion is one-sided (`oneSided`: after its binders and hypotheses, through `∧`, `∃` and
+   unfolding project definitions at the head, a conclusion's head is one of TE_UPPER's predicates and none TE_LOWER's,
+   or the reverse) is listed as `one-sided-root <root>`. A flagged root joins, instead of TE_MODEL_GROUP, the group
+   the file TE_DEMOTE gives it (`<root> <group>` lines), else TE_ONE_SIDED_GROUP when its conclusion is one-sided.
+
    Every requested theorem root is listed, and so are the theorems its proof applies (seen through auxiliary
    declarations without a source range, such as `proof_1`, and through the definitions of its area, such as a
    hypothesis bundle built from lemmas) that lie in its area, transitively through such theorems,
@@ -37,6 +42,16 @@
      theorem <name> <module> <start line> <group> <group> ...
      apply <name> <applied theorem>
 
+   Every requested root's statement shape, through `∧` and the project definitions at its head (`statement`):
+
+     hypothesis <root> <kind> <the hypothesis>
+     conclusion <root> <head constant, or - for none>
+
+   A hypothesis is a `Prop` binder (kind `input`), or a binder that carries or assumes a proof (`bundle`: a type
+   restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an unused index, `indexBinder`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
+   telescope (the scale) when the conclusions use it only as the base of real powers, a scale every large width
+   satisfies. With TE_STATEMENTS_ONLY set
+   the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
    Coverage mode (TE_PRIMCHECK_OUT): write resolved dependencies, parametric equation summaries with their
    axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries. The coverage test imports one
    primcheck per probe because their root `main`s clash.
@@ -181,6 +196,245 @@ def modulesOf (env : Environment) (var : String) : MetaM (Array Name) := do
     if (env.getModuleIdx? m).isNone then throwError "{var}: no module {m}"
   return names
 
+/-- The heads among `preds` of a statement's conclusions: past binders and hypotheses, through `∧`, `∨` and `∃`,
+    unfolding a project definition at the head (up to `fuel` times). An `↔` counts only when both sides have such heads
+    (an equivalence with an equation is two-sided); a negation concludes no bound. -/
+partial def conclusionHeads (moduleOf : ModuleOf) (preds : Array Name) (fuel : Nat) (e : Expr) : MetaM (Array Name) :=
+  forallTelescope e fun _ body => do
+    if body.isAppOfArity ``And 2 || body.isAppOfArity ``Or 2 then
+      return (← conclusionHeads moduleOf preds fuel body.appFn!.appArg!) ++
+        (← conclusionHeads moduleOf preds fuel body.appArg!)
+    if body.isAppOfArity ``Exists 2 then
+      -- `etaExpand` of a lambda applies it to the new variable: reduce that redex
+      return (← lambdaTelescope (← etaExpand body.appArg!) fun _ inner =>
+        conclusionHeads moduleOf preds fuel inner.headBeta)
+    if body.isAppOfArity ``Not 1 then
+      return #[]
+    if body.isAppOfArity ``Iff 2 then
+      let left ← conclusionHeads moduleOf preds fuel body.appFn!.appArg!
+      let right ← conclusionHeads moduleOf preds fuel body.appArg!
+      return if left.isEmpty || right.isEmpty then #[] else left ++ right
+    let some head := body.getAppFn.constName? | return #[]
+    if preds.contains head then return #[head]
+    if fuel == 0 || (projectModule moduleOf head).isNone then return #[]
+    let some unfolded ← unfoldDefinition? body | return #[]
+    conclusionHeads moduleOf preds (fuel - 1) unfolded
+
+/-- Whether a constant's statement concludes an upper bound and no lower one, or the reverse. -/
+def oneSided (moduleOf : ModuleOf) (upper lower : Array Name) (root : Name) : MetaM Bool := do
+  let heads ← conclusionHeads moduleOf (upper ++ lower) 8 (← getConstInfo root).type
+  return heads.any upper.contains != heads.any lower.contains
+
+/-- (bases, others): the free variables of `e` occurring as the base of a real power `b ^ (x : ℝ)`, and those
+    occurring anywhere else. -/
+partial def occurrences (e : Expr) (acc : FVarIdSet × FVarIdSet) : FVarIdSet × FVarIdSet :=
+  if e.isAppOfArity ``HPow.hPow 6 && (e.getArg! 4).isFVar && (e.getArg! 1).isConstOf ``Real then
+    occurrences (e.getArg! 5) (acc.1.insert (e.getArg! 4).fvarId!, acc.2)
+  else match e with
+    | .fvar id => (acc.1, acc.2.insert id)
+    | .app f a => occurrences a (occurrences f acc)
+    | .lam _ t b _ => occurrences b (occurrences t acc)
+    | .forallE _ t b _ => occurrences b (occurrences t acc)
+    | .letE _ t v b _ => occurrences b (occurrences v (occurrences t acc))
+    | .mdata _ b => occurrences b acc
+    | .proj _ _ b => occurrences b acc
+    | _ => acc
+
+def subtype (type : Expr) : MetaM Bool := return (← whnf type).isAppOf ``Subtype
+
+/-- Whether a function type has a domain that is a `Prop` or unfolds to a `Subtype` (`ℝ≥0`, `ℕ+`, `↥(Set.Ioi 0)`). -/
+def restrictedDomain (type : Expr) : MetaM Bool :=
+  forallTelescope type fun xs _ => xs.anyM fun x => do
+    let t ← inferType x
+    isProp t <||> subtype t
+
+/-- Whether a type, or a domain of it as a function type, is a `Prop` or unfolds to a `Subtype`. -/
+def restricted (type : Expr) : MetaM Bool :=
+  restrictedDomain type <||> forallTelescope type fun _ body => subtype body
+
+/-- The library types whose every inhabitant is a valid input: no proof obligation on it (`Fin n` is an index domain).
+    Any other library type former in a binder's type (`ℝ≥0`, `ℝˣ`, `↥(Set.Ioi 0)`, `List ℝ≥0`) restricts the input. -/
+def domainTypes : List Name :=
+  [``Real, ``Nat, ``Int, ``Rat, ``Complex, ``Float, ``Bool, ``Unit, ``Fin, ``Matrix, ``List, ``Array, ``Prod, ``Sum,
+   ``Option, ``Set, ``Finset]
+
+/-- Whether a constant is a type former (its type ends in a sort). -/
+def typeFormer (c : Name) : MetaM Bool := do
+  let some info := (← getEnv).find? c | return false
+  forallTelescope info.type fun _ body => return body.isSort
+
+/-- Whether a binder's type bundles a proof with its data: it is `restricted`, or mentions, through project definitions
+    and structure fields, a restricted type, a project structure with a `Prop` field, or a library type former outside
+    `domainTypes`. -/
+def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
+  if ← restricted type then return true
+  let mut seen : NameSet := {}
+  let mut todo : Array Name := type.getUsedConstants
+  while !todo.isEmpty do
+    let c := todo.back!
+    todo := todo.pop
+    if seen.contains c then continue
+    seen := seen.insert c
+    if c == ``Subtype then return true
+    if (projectModule moduleOf c).isNone then
+      if (← typeFormer c) && !domainTypes.contains c then return true
+      continue
+    match env.find? c with
+    | some (.defnInfo v) => todo := todo ++ v.value.getUsedConstants
+    | some (.inductInfo v) =>
+      for ctor in v.ctors do
+        let (proofField, used) ← forallTelescope (← getConstInfo ctor).type fun fields _ => do
+          let types ← fields.mapM inferType
+          return (← types.anyM fun t => isProp t <||> restricted t, types.foldl (fun acc t => acc ++ t.getUsedConstants) #[])
+        if proofField then return true
+        todo := todo ++ used
+    | _ => pure ()
+  return false
+
+/-- Whether a class binder, instance or explicit, constrains a term (`[Invertible x]`: x ≠ 0): a field of its
+    constructor is a proof or carries one (a parent class, a `Subtype`). A class on types (`[Fintype ι]`) is a
+    domain. -/
+def constrainsTerm (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
+  let type ← whnf type
+  let some c := type.getAppFn.constName? | return false
+  if (← isClass? type).isNone then return false
+  let some (.inductInfo v) := env.find? c | return false
+  let some ctor := v.ctors.head? | return false
+  let proofField ← forallTelescope (← getConstInfo ctor).type fun fields _ =>
+    fields.anyM fun field => do
+      let t ← inferType field
+      isProp t <||> restricted t <||> carriesProof env moduleOf t
+  let term (a : Expr) : MetaM Bool := do
+    let t ← inferType a
+    return !t.isSort && (← isClass? t).isNone && !(← isProp t)
+  return proofField && (← type.getAppArgs.anyM term)
+
+/-- Whether a binder ranges over an index or a type variable (`i : Fin n`, `i : ι`), not a function out of one. The
+    statement then holds for each index, which is no restriction unless the conclusions never use the index: the
+    binder is then only the assumption that one exists. -/
+def indexBinder (type : Expr) : MetaM Bool :=
+  forallTelescope type fun _ body => return body.isAppOf ``Fin || body.getAppFn.isFVar
+
+/-- A statement's hypotheses (printed, with the variable a closed lower bound bounds), proof-bundling binders
+    (printed), the types of its other binders, and its conclusions with their heads. -/
+structure Statement where
+  hypotheses : Array (String × Option FVarId) := #[]
+  bundles : Array String := #[]
+  domains : Array Expr := #[]
+  indexes : Array (String × FVarId) := #[]
+  scales : FVarIdSet := {}     -- the scale: the first binder of the first telescope with one
+  conclusions : Array (Expr × String × Array FVarId) := #[]     -- with the indexes in scope at each
+
+/-- The variable `b` of a hypothesis `c < b` or `c ≤ b` with `c` closed. -/
+def lowerBounded (type : Expr) : Option FVarId :=
+  if (type.isAppOfArity ``LT.lt 4 || type.isAppOfArity ``LE.le 4) && type.appArg!.isFVar
+      && !type.appFn!.appArg!.hasFVar then
+    some type.appArg!.fvarId!
+  else
+    none
+
+def oneLine (e : Expr) : MetaM String := do
+  return ((← ppExpr e).pretty 1000000).replace "\n" " "
+
+/-- Whether an equation's type is a proposition, `Bool`, a `Set` or a function into one: the equation is between
+    predicates, which can hide any statement. -/
+def predicateLike (type : Expr) : MetaM Bool := do
+  forallTelescope (← whnf type) fun _ body => return body.isProp || body.isConstOf ``Bool || body.isAppOf ``Set
+
+/-- Whether a function type (up to aliases) takes an argument that is a proof or a restricting type. -/
+def restrictedArguments (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
+  forallTelescope (← whnf type) fun xs _ => xs.anyM fun x => do
+    let t ← inferType x
+    isProp t <||> carriesProof env moduleOf t
+
+/-- A conclusion's head constant (- for none); `Eq@restricted` for an equation between predicates or between functions
+    on a restricted domain (`Set.restrict`), which holds only where that domain does. -/
+def conclusionHead (env : Environment) (moduleOf : ModuleOf) (body : Expr) : MetaM String := do
+  if body.isAppOfArity ``Eq 3 && ((← predicateLike (body.getArg! 0)) ||
+      (← restrictedArguments env moduleOf (body.getArg! 0))) then
+    return "Eq@restricted"
+  return (body.getAppFn.constName?.map toString).getD "-"
+
+/-- The indexes a statement quantifies over but some conclusion in their scope never uses: the binder is then only
+    the assumption that one exists. A trivial use is not told apart. -/
+def unusedIndexes (s : Statement) : Array String :=
+  s.indexes.filterMap fun (text, v) =>
+    if s.conclusions.any fun (c, _, scope) =>
+        scope.contains v && !(let o := occurrences c ({}, {}); o.1.contains v || o.2.contains v) then some text
+    else none
+
+/-- Whether a statement restricts an input: a hypothesis, a proof-bundling binder or an unused index. -/
+def restrictsInput (s : Statement) : Bool :=
+  !s.hypotheses.isEmpty || !s.bundles.isEmpty || !(unusedIndexes s).isEmpty
+
+/-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
+    the head (up to `fuel` times). An `∃` is a conclusion: it pins nothing by itself. ``scope``: the indexes bound
+    around it. -/
+partial def statement (env : Environment) (moduleOf : ModuleOf) (exact : Array Name) (fuel : Nat)
+    (scope : Array FVarId) (e : Expr) (acc : Statement) : MetaM Statement :=
+  forallTelescope e fun xs body => do
+    let mut acc := acc
+    let mut here := scope
+    if let some x := xs[0]? then
+      if acc.scales.isEmpty then
+        acc := { acc with scales := acc.scales.insert x.fvarId! }
+    for x in xs do
+      let type ← inferType x
+      let isInst := (← x.fvarId!.getDecl).binderInfo.isInstImplicit
+      let project := (type.getAppFn.constName?.bind (projectModule moduleOf)).isSome
+      if ← isProp type then
+        acc := { acc with hypotheses := acc.hypotheses.push (← oneLine type, lowerBounded type) }
+      else if ← indexBinder type then
+        here := here.push x.fvarId!
+        acc := { acc with indexes := acc.indexes.push (← oneLine type, x.fvarId!), domains := acc.domains.push type }
+      else if ← constrainsTerm env moduleOf type <||>
+          (pure (!isInst || project) <&&> carriesProof env moduleOf type) then
+        acc := { acc with bundles := acc.bundles.push (← oneLine type) }
+      else
+        acc := { acc with domains := acc.domains.push type }
+    if body.isAppOfArity ``And 2 then
+      return ← statement env moduleOf exact fuel here body.appArg!
+        (← statement env moduleOf exact fuel here body.appFn!.appArg! acc)
+    if let some head := body.getAppFn.constName? then
+      if fuel > 0 && (projectModule moduleOf head).isSome then
+        if let some unfolded ← unfoldDefinition? body then
+          return ← statement env moduleOf exact (fuel - 1) here unfolded acc
+    let mut head ← conclusionHead env moduleOf body
+    if body.isAppOfArity ``Iff 2 then
+      for side in [body.appFn!.appArg!, body.appArg!] do
+        let sub ← statement env moduleOf exact fuel here side {}
+        if !side.isConstOf ``True && (restrictsInput sub ||
+            sub.conclusions.any fun (_, h, _) => !exact.contains h.toName) then
+          head := "Iff@restricted"
+    return { acc with conclusions := acc.conclusions.push (body, head, here) }
+
+/-- The `hypothesis` and `conclusion` lines of a root. -/
+def statementLines (env : Environment) (moduleOf : ModuleOf) (exact : Array Name) (root : Name) :
+    MetaM (Array String) := do
+  let found ← statement env moduleOf exact 8 #[] (← getConstInfo root).type {}
+  let (bases, used) := found.conclusions.foldl (fun acc (c, _, _) => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
+  let others := found.domains.foldl (fun acc t => (collectFVars {} t).fvarIds.foldl .insert acc) used
+  let mut out : Array String := #[]
+  for (text, bounded) in found.hypotheses do
+    let kind := match bounded with
+      | some v => if bases.contains v && !others.contains v && found.scales.contains v then "base" else "input"
+      | none => "input"
+    out := out.push s!"hypothesis {root} {kind} {text}"
+  for text in found.bundles do
+    out := out.push s!"hypothesis {root} bundle {text}"
+  for text in unusedIndexes found do
+    out := out.push s!"hypothesis {root} bundle {text}"
+  for (_, head, _) in found.conclusions do
+    out := out.push s!"conclusion {root} {head}"
+  return out
+
+/-- The constants (space-separated) an environment variable names; each must exist. -/
+def namesOf (var : String) : MetaM (Array Name) := do
+  let names := ((((← IO.getEnv var).getD "").splitOn " ").filter (· ≠ "")).toArray.map String.toName
+  for n in names do
+    unless (← getEnv).contains n do throwError "{var}: no constant {n}"
+  return names
+
 def dumpDeps : MetaM Unit := do
   let env ← getEnv
   let rootsFile := (← IO.getEnv "TE_ROOTS").getD "roots.txt"
@@ -204,7 +458,17 @@ def dumpDeps : MetaM Unit := do
       byModule := byModule.insert mod names
       for n in names do
         moduleOf := moduleOf.insert n mod
-  let table := useTable env moduleOf project
+  let mut demote : Std.HashMap Name String := {}
+  if let some file := ← IO.getEnv "TE_DEMOTE" then
+    for line in (← IO.FS.readFile file).splitOn "\n" do
+      if let [root, group] := line.splitOn " " then
+        unless env.contains root.toName do throwError "TE_DEMOTE: no constant {root}"
+        demote := demote.insert root.toName group
+      else if line ≠ "" then
+        throwError "TE_DEMOTE: malformed line {line}"
+  let upper ← namesOf "TE_UPPER"
+  let lower ← namesOf "TE_LOWER"
+  let oneSidedGroup := (← IO.getEnv "TE_ONE_SIDED_GROUP").getD "one-sided"
   -- the roots of every group
   let mut groups : Array String := #[]
   let mut rootsOf : Std.HashMap String (Array Name) := {}
@@ -212,7 +476,7 @@ def dumpDeps : MetaM Unit := do
   for line in lines do
     let some (group, root, area) := (match line.splitOn " " with
       | [g, r, a] => some (g, r, a)
-      | _ => none) | IO.eprintln s!"bad root line {line}"
+      | _ => none) | throwError "bad root line {line}"
     let names : Array Name :=
       if root.startsWith "module:" then byModule.getD (root.drop 7).toString.toName #[] else #[root.toName]
     if names.isEmpty || (env.find? names[0]!).isNone then
@@ -223,6 +487,18 @@ def dumpDeps : MetaM Unit := do
     if !groups.contains group then
       groups := groups.push group
     rootsOf := rootsOf.insert group ((rootsOf.getD group #[]) ++ names)
+  let mut oneSidedRoots : Array Name := #[]
+  for (root, _) in requestedRoots do
+    if (← oneSided moduleOf upper lower root) then
+      oneSidedRoots := oneSidedRoots.push root
+  let mut statements : Array String := #[]
+  for (root, _) in requestedRoots do
+    statements := statements ++ (← statementLines env moduleOf (← namesOf "TE_EXACT") root)
+  if (← IO.getEnv "TE_STATEMENTS_ONLY").isSome then
+    let requested := requestedRoots.map fun (root, _) => s!"requested-root {root}"
+    IO.FS.writeFile outFile ("\n".intercalate (requested ++ statements).toList ++ "\n")
+    return
+  let table := useTable env moduleOf project
   -- the statement-based group: theorem roots whose statement mentions a function of the evaluator
   let mut modelRoots : Array Name := #[]
   if (← IO.getEnv "TE_MODEL_ENTRY").isSome then
@@ -231,14 +507,18 @@ def dumpDeps : MetaM Unit := do
     let evaluator := (importClosure env (← modulesOf env "TE_MODEL_ENTRY")).filter (!algebra.contains ·)
     IO.eprintln s!"evaluator modules: {evaluator.toList.map toString}"
     let clean ← IO.mkRef ({} : NameSet)
-    let mut flagged : Array Name := #[]
+    let mut flagged : Array (String × Name) := #[]
     for (root, _) in requestedRoots do
       if (← statementUsesModel env moduleOf evaluator root clean) then
-        flagged := flagged.push root
-    modelRoots := flagged.qsort (fun a b => a.toString < b.toString)
+        let target := (demote.get? root).getD (if oneSidedRoots.contains root then oneSidedGroup else group)
+        flagged := flagged.push (target, root)
+    modelRoots := (flagged.map (·.2)).qsort (fun a b => a.toString < b.toString)
     if !groups.contains group then
       groups := groups.push group
-    rootsOf := rootsOf.insert group ((rootsOf.getD group #[]) ++ modelRoots)
+    for (g, root) in flagged do
+      if !groups.contains g then
+        groups := groups.push g
+      rootsOf := rootsOf.insert g ((rootsOf.getD g #[]).push root)
   -- per group: what its roots use (`reach`, the roots included) and what some root uses through its dependencies
   -- (`users`: a root is there only when a root uses it)
   let mut reach : Std.HashMap Name (Array String) := {}
@@ -249,7 +529,7 @@ def dumpDeps : MetaM Unit := do
       reach := reach.insert n ((reach.getD n #[]).push group)
     for n in depClosure table (roots.foldl (fun acc r => acc ++ table.getD r #[]) #[]) do
       users := users.insert n ((users.getD n #[]).push group)
-  let mut out : Array String := #[]
+  let mut out : Array String := statements
   for (n, mod) in project do
     let some ranges ← findDeclarationRanges? n | continue
     let line := s!"{mod} {ranges.range.pos.line} {ranges.range.endPos.line} " ++
@@ -257,6 +537,8 @@ def dumpDeps : MetaM Unit := do
     out := out.push line
   for r in modelRoots do
     out := out.push s!"model-root {r}"
+  for r in oneSidedRoots do
+    out := out.push s!"one-sided-root {r}"
   -- the requested roots and, transitively, the theorems of their area their proofs apply
   let mut listed : NameSet := {}
   let mut expanded : Std.HashSet (Name × String) := {}

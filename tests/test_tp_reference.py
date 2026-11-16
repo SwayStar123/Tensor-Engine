@@ -7,14 +7,17 @@ from fractions import Fraction
 import pytest
 
 from experiments.fuzz.graphs import Recipe, build as build_recipe, measure_kwargs
+from experiments.fuzz.run import timed_record
 from experiments.onset_attainment import RECIPES
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
+from experiments.tp_reference import _entry
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine import onset
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.model_zoo.models import (attention_block, copy_sum, dropout_mlp, mlp, parallel_block,
                                            readout_into_stack, transformer)
 from tensor_engine.onset import (REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, init_forward,
@@ -24,7 +27,8 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, Violation, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
-from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
+from tensor_engine.errors import CertificateValidationError, LimitRefusal
+from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, has_limit_rule, limit_data
 from tests.tp_checks import assert_decided
 from tests.tp_models import diluted_tied_head, mlp_zero_readout
 
@@ -61,6 +65,109 @@ def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
     build, base, base_depth = GRAPHS["mlp"]
     d = derive_for(build(), optimizer)
     assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
+
+
+@pytest.mark.parametrize("kind", ["unfold", "spatial_transform", "spatial_pool"])
+def test_fixed_spatial_maps_reference_rows_are_compares(kind):
+    from importlib import import_module
+
+    graph = import_module(f"tensor_engine.primitives.{kind}").conformance_graph()
+    base = {"in": 16, "width": 16, "out": 8}
+    if kind == "unfold":
+        base["taps"] = 4
+    d = derive_in_limit_regime(graph, SGD, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    names = {op.output.name for op in graph.ops if op.kind == kind}
+    assert names <= {row.name for row in result.rows if row.quantity == "forward"}
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("kind", ["max", "adaptive_max"])
+def test_tied_spatial_maxima_reference_runs_through_training(kind, optimizer):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    hidden = graph.scale(hidden, Mono.of(width=Fraction(-1, 2)), "small")
+    hidden = graph.offset(hidden, "tied", value=1.)
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    config = {"kind": kind, "output_size": 1} if kind == "adaptive_max" else {"kind": kind, "kernel_size": 2}
+    pooled = graph.spatial_pool(spatial, "pool", config)
+    tokens = graph.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
+    graph.loss(graph.linear(tokens, graph.dim("out"), "W_out"))
+    base = {"in": 16, "width": 16, "out": 8}
+    d = derive_in_limit_regime(graph, optimizer, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    assert any(row.name == "pool" and row.quantity == "forward" for row in result.rows)
+
+
+@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "clamped", "zero_clamped", "zero_batch_positions",
+                                     "zero_grouped"])
+def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    h = graph.linear(graph.input("x", graph.dim("in")), width, "W_in", zero_init=variant.startswith("zero"))
+    if variant.endswith("batch_positions"):
+        over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+    else:
+        over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3),
+                            groups=2 if variant.endswith("grouped") else 1)
+    clamped = "clamped" in variant
+    h = graph.norm(h, "norm", over=over, kind="l2" if clamped else "layer", clamp=clamped,
+                   eps=100.0 if clamped else 1e-5)
+    graph.loss(graph.linear(h, graph.dim("out"), "W_out"))
+    base = {"in": 4, "width": 4, "out": 3}
+    d = derive_for(graph, SGD)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    observed = {(row.quantity, row.name) for row in result.rows}
+    moved = "delta" if variant.startswith("zero") else "forward"      # a zero-initialised input's norm is zero at init
+    assert {(moved, "norm"), ("grad", "W_in")} <= observed
+
+
+def test_sweep_entry_preserves_reference_rows_through_the_disposable_worker():
+    build, base, base_depth = GRAPHS["mlp"]
+    graph = build()
+    expected = run(derive_for(graph, SGD), base, base_depth=base_depth, **CHEAP)
+    record = timed_record(_entry, (graph, base, base_depth, SGD, CHEAP, False), 120)
+    assert record["status"] == "ran", record
+    assert record["out_of_reach"] == []
+    assert [(r["quantity"], r["name"], r["step"], r["engine"], r["tp"], r["kind"], r["verdict"], r["note"])
+            for r in record["rows"]] == [
+        (r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
+         None if r.tp is None else str(r.tp), r.kind, r.verdict, r.note) for r in expected.rows]
+
+
+def fixed_scan_graph():
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, g.dim("width", width=1), "W_in")
+    g.loss(g.linear(g.add(g.scan(h, "cumsum_positions", "sum", 1), g.scan(g.act(h, "sigmoid", "gate"),
+                                                                       "cumprod_positions", "prod", 1), "both"),
+                    g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_fixed_scan_rows_are_compares(optimizer):
+    base = {"in": 4, "width": 4, "out": 3}
+    d = derive_in_limit_regime(fixed_scan_graph(), optimizer, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    for name in ("cumsum_positions", "cumprod_positions"):
+        assert {r.quantity for r in result.rows if r.name == name} >= {"forward", "grad", "delta"}
+
+
+def test_muon_refuses_the_rank_regime_of_a_growing_by_fixed_grid_linear():
+    from tensor_engine.primitives.scan import conformance_graph
+
+    base = {"in": 4, "width": 4, "state": 3, "out": 3}
+    d = derive_in_limit_regime(conformance_graph(), MUON, base)
+    with pytest.raises(LimitRefusal, match="rank regime mismatch: W_grid"):
+        reference_rows(d, base, **CHEAP)
 
 
 @pytest.mark.slow
@@ -133,11 +240,130 @@ def test_optimizer_without_a_limit_rule_lists_every_parameter():
     assert all(g.reason and g.triage == UNSUPPORTED for g in result.out_of_reach)
 
 
+def test_live_unstepped_parameter_needs_no_transform_limit():
+    import copy
+    import torch
+    from tensor_engine.calculus import Assignment
+    from tensor_engine.tp.finite import finite_trace
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tests.tp_checks import series_at
+
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, g.dim("hidden"), "W_in")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    optimizer = Assignment([(lambda p, _: p.name == "W_in", LION, None),
+                            (lambda p, _: True, SGD, None)], "unstepped-lion")
+    d = derive_for(g, optimizer)
+    rules = parameterize(d, optimizer)
+    assert rules["W_in"].lr is not None
+    rules["W_in"] = replace(rules["W_in"], lr=None)
+    assert d.graph.params["W_in"].trainable and rules["W_out"].lr is not None
+    base = {"in": 4, "hidden": 3, "out": 2}
+    result = limit_reference(d, base, lr=0.05, rules=rules, **{**CHEAP, "steps": 2})
+    assert result.applicable and result.rows, result.out_of_reach
+
+    tokens, targets, inputs = limit_data(d.graph, base)
+    frozen = copy.deepcopy(d.graph)
+    frozen.params["W_in"].trainable = False
+    finite = finite_trace(d.graph, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=0.05)
+    expected = finite_trace(frozen, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=0.05)
+    assert finite["grads"][0][("W_in", 0)].abs().max() > 0
+    for step in range(3):
+        for key, value in finite["params"][step].items():
+            torch.testing.assert_close(value, expected["params"][step][key], rtol=0, atol=0)
+        torch.testing.assert_close(finite["params"][step]["W_in__0"], finite["params"][0]["W_in__0"],
+                                   rtol=0, atol=0)
+    assert not torch.equal(finite["params"][0]["W_out__0"], finite["params"][-1]["W_out__0"])
+
+    model = LimitModel(d.graph, d, rules, optimizer, base, base_lr=0.05, virtual=2, sample=8)
+    for key, node in model.params.items():
+        node.value = Series.of(finite["params"][0][key].double() * finite["mult"][key])
+        model.param_init[key] = node.value
+    trace = model.train(tokens, targets, 2, inputs)
+    sources = {t.name for t in d.graph.tensors.values() if t.producer is None}
+    for step, recorded in enumerate(trace.values):
+        computed = {key: value for key, value in recorded.items() if key[0] not in sources}
+        assert set(computed) == set(expected["values"][step])
+        for key, value in computed.items():
+            for ratio in (4, 16):
+                torch.testing.assert_close(series_at(value, ratio), expected["values"][step][key].double(),
+                                           rtol=1e-5, atol=1e-6)
+    assert all(update["W_in__0"] is None for update in trace.updates)
+    assert model.state["W_in__0"] == {}
+
+    # Restoring a real step must restore the unsupported-transform refusal, even at zero base lr.
+    stepped = {**rules, "W_in": replace(rules["W_in"], lr=Mono())}
+    refused = limit_reference(d, base, lr=0.0, rules=stepped, **CHEAP)
+    assert [(gap.name, gap.category, gap.triage) for gap in refused.out_of_reach] == [
+        ("W_in", "transform", UNSUPPORTED)]
+    assert refused.rows == []
+
+
+@pytest.mark.parametrize("tied", [False, True], ids=["plain", "shared-uses"])
+@pytest.mark.parametrize("base_optimizer", [ADAM, MUON, SGD], ids=lambda o: o.name)
+def test_unstepped_parameter_under_every_base_optimizer(base_optimizer, tied):
+    """lr=None freezes the parameter (every use) whatever the rest's optimizer; a restored step is refused."""
+    import torch
+    from tensor_engine.calculus import Assignment
+    from tensor_engine.tp.finite import finite_trace
+
+    g = Graph()
+    hidden = g.dim("hidden")
+    h = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), hidden, "W_h")
+    if tied:
+        h = g.linear(h, hidden, "W_h2", shared="W_h")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    optimizer = Assignment([(lambda p, _: p.name == "W_h", LION, None), (lambda p, _: True, base_optimizer, None)],
+                           "unstepped-lion")
+    d = derive_for(g, optimizer)
+    rules = parameterize(d, optimizer)
+    stepped = rules["W_h"]
+    rules["W_h"] = replace(stepped, lr=None)
+    base = {"in": 4, "hidden": 3, "out": 2}
+    lr = base_lr(d.graph, base_optimizer)
+    result = limit_reference(d, base, lr=lr, rules=rules, **CHEAP)
+    assert result.applicable and result.rows, result.out_of_reach
+
+    tokens, targets, inputs = limit_data(d.graph, base)
+    finite = finite_trace(d.graph, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=lr)
+    assert finite["grads"][0][("W_h", 0)].abs().max() > 0
+    for step in range(3):
+        torch.testing.assert_close(finite["params"][step]["W_h__0"], finite["params"][0]["W_h__0"], rtol=0, atol=0)
+    assert not torch.equal(finite["params"][0]["W_out__0"], finite["params"][-1]["W_out__0"])
+
+    refused = limit_reference(d, base, lr=lr, rules={**rules, "W_h": stepped}, **CHEAP)
+    assert [(gap.name, gap.category, gap.triage) for gap in refused.out_of_reach] == [("W_h", "transform", UNSUPPORTED)]
+
+
+def routed_graph(mono: bool, normalize: bool):
+    g = Graph()
+    d_model, experts = g.dim("d_model", width=1), g.dim("experts", base_size=4)
+    top = Mono() if mono else g.dim("topk", base_size=2)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    values = g.grouped(x, experts, d_model, "W_expert")
+    routed = g.route(scores, values, experts, top, "routed", normalize=normalize,
+                     **({"top_base_size": 2} if mono else {}))
+    g.loss(g.linear(routed, g.dim("out"), "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("normalize", [False, True])
+def test_fixed_mono_routing_reference_matches_dim_routing(normalize):
+    base = {"vocab": 8, "d_model": 8, "experts": 4, "out": 8, "topk": 2}
+    dim_d, mono_d = (derive_for(routed_graph(mono, normalize), SGD) for mono in (False, True))
+    expected = run(dim_d, base, **CHEAP)
+    assert expected.applicable and expected.rows, expected.out_of_reach
+    assert_rows_are_compares(run(mono_d, {k: v for k, v in base.items() if k != "topk"}, **CHEAP), expected.rows)
+
+
 def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
-    """The score_bias case under Lion, with a planted second kind without a limit rule (softmax): every op of both
-    kinds and every trained parameter is listed."""
+    """Plant two missing primitive rules under Lion: every affected op and trained parameter is listed."""
     case = conformance_cases()["score_bias"]
     d = derive_for(case.graph(), LION)
+    monkeypatch.setattr(type(PRIMITIVES["score_bias"]), "limit", Primitive.limit)
     monkeypatch.setattr(type(PRIMITIVES["softmax"]), "limit", Primitive.limit)
     missing = [op for op in d.graph.ops if not has_limit_rule(op.kind)]
     assert {"score_bias", "softmax"} <= {op.kind for op in missing}
@@ -148,6 +374,61 @@ def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
         (n, "transform") for n, p in d.graph.params.items() if p.trainable]
     assert all(g.triage == UNSUPPORTED for g in gaps)
 
+
+@pytest.mark.parametrize("kind", ["score_bias", "masked_score_maps", "group_softmax"])
+def test_fixed_score_maps_reference_rows_are_compares(kind):
+    g = Graph()
+    n, classes = g.dim("width", width=1), g.dim("classes")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "embed")
+    base = {"in": 8, "width": 8, "classes": 4}
+    if kind == "group_softmax":
+        h.layout = ("batch", Mono(), n)
+        h = g.group_softmax(h, 1, (0, 1, 0, 0), "probabilities")
+    else:
+        heads, head_dim, rows = g.dim("heads", width=1), g.dim("head_dim"), g.dim("rows", base_size=3)
+        base.update(heads=2, head_dim=4, rows=3)
+        q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+        scores = g.contract(q, k, head_dim, "scores", scale=None, free_axes=("width",))
+        if kind == "masked_score_maps":
+            scores = g.keymask(scores, "masked", "window", count=2)
+        index = ((0, 1, -1, 2), (1, 1, 2, 0), (2, 0, 0, 1), (0, 2, 1, -1))
+        scores = g.score_bias(scores, "biased", rows, index, (heads,), zero_init=False, param_name="table")
+        if kind == "masked_score_maps":
+            scores = g.offset(scores, "shifted", value=0.5)
+            scores = g.scale(scores, Mono(), "scaled", base_factor=2)
+            scores = g.reshape(scores, scores.dims, "viewed")
+        probabilities = g.softmax(scores, "probabilities", mask="none")
+        h = g.reshape(g.attend(probabilities, v, "attended"), (n,), "merged")
+    g.loss(g.linear(h, classes, "readout"))
+    d = derive_in_limit_regime(g, SGD, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    keys = {(row.quantity, row.name) for row in result.rows}
+    assert {("forward", "probabilities"), ("grad", "embed")} <= keys
+    if kind != "group_softmax":
+        assert {("forward", "biased"), ("grad", "biased"), ("update", "table")} <= keys
+
+
+def test_op_gaps_stand_when_parameterize_refuses_an_unsettled_derivation(monkeypatch):
+    """The op gaps need no rules: an unsettled derivation does not hide them behind its own refusal."""
+    monkeypatch.setattr(type(PRIMITIVES["act"]), "limit", Primitive.limit)
+    d = replace(derive_for(mlp(), SGD), unsettled=("streams stopped",))
+    missing = [op for op in d.graph.ops if not has_limit_rule(op.kind)]
+    assert missing
+    gaps = run(d, {"in": 8, "hidden": 8, "out": 8}, **CHEAP).out_of_reach
+    assert [(g.name, g.category, g.kind) for g in gaps] == [(op.output.name, "op", op.kind) for op in missing]
+
+
+
+def test_op_gaps_stand_when_planted_rules_omit_a_parameter(monkeypatch):
+    """The op gaps read no rules: a rule set missing a parameter (which `rule_for` refuses) does not hide them."""
+    monkeypatch.setattr(type(PRIMITIVES["act"]), "limit", Primitive.limit)
+    d = derive_for(mlp(), SGD)
+    rules = dict(parameterize(d, SGD))
+    rules.pop(next(iter(d.graph.params)))
+    missing = [op for op in d.graph.ops if not has_limit_rule(op.kind)]
+    gaps = run(d, {"in": 8, "hidden": 8, "out": 8}, rules=rules, **CHEAP).out_of_reach
+    assert [(g.name, g.category, g.kind) for g in gaps] == [(op.output.name, "op", op.kind) for op in missing]
 
 def test_verdicts_set_each_rows_kind():
     """`verdicts` and `_first_steps` set the kind with the verdict: one row of each of their branches."""
@@ -218,7 +499,9 @@ def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real
     for r in result.rows:
         if r.quantity in STEP_QUANTITIES and r.step - STEP_QUANTITIES[r.quantity][1] >= fixed:
             quantity = STEP_QUANTITIES[r.quantity][0]
-            rests = r.kind == "real" and r.verdict.startswith("TP smaller") and ahead.rests_on_alignment(quantity, r.name)
+            verdict = r.verdict.removeprefix("open (limit refused): ")     # refused: the query's undetermined Adam step
+            rests = r.kind in ("real", "refused") and verdict.startswith("TP smaller") and ahead.rests_on_alignment(
+                quantity, r.name)
             assert (TRAINED_ALIGNMENT.name in r.note) == rests, r
             cited |= {(r.quantity, r.name, r.step)} if rests else set()
     assert {("update", "read_out30", k) for k in range(fixed, 4)} <= cited
@@ -258,16 +541,16 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
     assert zero and not any(ahead.rests_on_alignment("delta", n) for n in zero)
 
 
-def test_an_unsettled_derivation_is_the_engines_refusal_not_a_crash():
-    """`parameterize` refuses an unsettled derivation (`Derivation.unsettled`) with a DerivationError: the reference
-    reports it as a run refusal (UNSUPPORTED_OR_ERROR, naming why), as it does a ValueError."""
+def test_an_unsettled_derivation_is_a_refusal_not_a_crash():
+    """`parameterize` refuses an unsettled derivation (`Derivation.unsettled`): the reference reports it as a run
+    refusal, naming why."""
     from tensor_engine import limit_reference
 
     d = derive_for(mlp(), SGD)
     result = limit_reference(replace(d, unsettled=("streams stopped",)), {"in": 8, "hidden": 8, "out": 8}, lr=0.1,
                              steps=1, robust=0, virtual=8, sample=16)
     (refusal,) = result.out_of_reach
-    assert not result.rows and refusal.kind == "DerivationError" and refusal.triage == UNSUPPORTED_OR_ERROR
+    assert not result.rows and refusal.kind == "unsettled" and refusal.triage == UNSUPPORTED
     assert "streams stopped" in refusal.reason
 
 
@@ -645,17 +928,43 @@ def test_saturation_is_a_real_row_unless_its_input_is_refused(monkeypatch, refus
     assert [r.name for r in rows if r.quantity == "limit" and r.kind not in ("agree", "refused", "real")] == []
 
 
-@pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),
-                                           (ValueError("bad"), UNSUPPORTED_OR_ERROR)])
-def test_refusals_are_out_of_reach_with_their_triage(monkeypatch, error, triage):
+def test_a_deliberate_refusal_is_out_of_reach(monkeypatch):
+    error = LimitRefusal("declared gap")
     monkeypatch.setattr("tensor_engine.tp.reference.compare", lambda *_, **__: (_ for _ in ()).throw(error))
     build, base, base_depth = GRAPHS["mlp"]
     result = run(derive_for(build(), SGD), base, base_depth=base_depth)
     (gap,) = result.out_of_reach
     assert not result.applicable and result.rows == []
     assert (gap.name, gap.category, gap.kind, gap.reason, gap.triage) == (
-        "run", "run refusal", type(error).__name__, str(error), triage)
+        "run", "run refusal", "LimitRefusal", "declared gap", UNSUPPORTED)
     assert gap.where.startswith("test_tp_reference.py:")
+
+
+@pytest.mark.parametrize("error", [ValueError("bad"), NotImplementedError("unfinished"), KeyError("k")],
+                         ids=lambda e: type(e).__name__)
+def test_a_bug_in_the_limit_propagates_instead_of_a_refusal(monkeypatch, error):
+    monkeypatch.setattr("tensor_engine.tp.reference.compare", lambda *_, **__: (_ for _ in ()).throw(error))
+    build, base, base_depth = GRAPHS["mlp"]
+    with pytest.raises(type(error)):
+        run(derive_for(build(), SGD), base, base_depth=base_depth)
+
+
+def test_an_engine_derivation_error_from_parameterize_propagates(monkeypatch):
+    def broken(*_, **__):
+        raise CertificateValidationError("certificate failed")
+    monkeypatch.setattr("tensor_engine.tp.reference.parameterize", broken)
+    build, base, base_depth = GRAPHS["mlp"]
+    with pytest.raises(CertificateValidationError):
+        run(derive_for(build(), SGD), base, base_depth=base_depth)
+
+
+def test_real_of_a_refused_reference_raises(monkeypatch):
+    monkeypatch.setattr("tensor_engine.tp.reference.compare",
+                        lambda *_, **__: (_ for _ in ()).throw(LimitRefusal("declared gap")))
+    build, base, base_depth = GRAPHS["mlp"]
+    result = run(derive_for(build(), SGD), base, base_depth=base_depth)
+    with pytest.raises(ValueError, match="declared gap"):
+        result.real
 
 
 def test_other_runtime_errors_propagate(monkeypatch):
@@ -680,6 +989,7 @@ def test_planted_init_fault_is_a_tp_larger_row():
     graph = build()
     d, rules, planted = _planted(graph)
     clean = run(d, base, base_depth=base_depth, rules=rules, steps=1)
+    assert clean.applicable, clean.out_of_reach
     assert clean.real == []
     assert_decided(clean.rows)
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=1)
@@ -703,15 +1013,57 @@ def _refusal(d, base):
     return refusal
 
 
-def test_a_rope_with_a_module_buffer_is_refused_naming_the_buffer():
-    """The limit has no module to load a frequency buffer at its virtual size: a refusal, not a crash."""
+def test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family():
+    from tensor_engine import RotaryFrequencies
+
     g = Graph(positions=Mono.of(positions=1))
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.rope(g.linear(g.input("x", d_in), n, "W_in"), "rotated", over=n, buffer="inv_freq")
     g.loss(g.linear(h, d_out, "W_out"))
-    refusal = _refusal(derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8})
-    assert (refusal.kind, refusal.triage) == ("NotImplementedError", UNSUPPORTED)
+    d, base = derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8}
+    refusal = _refusal(d, base)
+    assert (refusal.kind, refusal.triage) == ("LimitRefusal", UNSUPPORTED)
     assert "inv_freq" in refusal.reason
+    buffers = {"inv_freq": RotaryFrequencies()}
+    result = run(d, base, buffers=buffers, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, buffers=buffers, **CHEAP))
+    assert ("forward", "rotated") in result.kinds
+    assert ("grad", "rotated") in result.kinds
+
+
+@pytest.mark.parametrize("kind", ["rope", "offset", "scale"])
+def test_fixed_buffer_reference_rows_match_compare(kind):
+    import torch
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"), encoding="dense")
+    if kind == "rope":
+        y = graph.rope(x, "mapped", over=x.dims[0], buffer="table", inverse=True, position_scale=0.5)
+        table = torch.tensor([0.7, 0.2, 0.01])
+    else:
+        y = graph.offset(x, "mapped", table="table") if kind == "offset" else graph.scale(x, Mono(), "mapped")
+        y.producer.attrs.update(buffer="table", physical_rank=3, buffer_axis=2, table_divide=True)
+        table = torch.linspace(0.5, 1.5, 6)
+    hidden = graph.linear(y, graph.dim("hidden", width=1), "W_in")
+    graph.loss(graph.linear(hidden, graph.dim("out"), "W_out"))
+    d, base = derive_for(graph, SGD), {"in": 6, "hidden": 8, "out": 3}
+    buffers = {"table": table}
+    result = run(d, base, buffers=buffers, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, buffers=buffers, **CHEAP))
+    assert ("forward", "mapped") in result.kinds
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_completep_transformer_with_alibi_family_rows_are_compares(optimizer):
+    """The zoo's ALiBi table is a buffer with a declared width family (`AlibiSlopes`): the limit runs it, and the rows
+    are `compare`'s (no claim about their kinds)."""
+    from experiments.tp_reference import graph_of
+    graph, base, base_depth = graph_of("zoo", "completep_transformer")
+    d = derive_in_limit_regime(graph, optimizer, base, base_depth) if optimizer is MUON \
+        else derive_for(graph, optimizer)
+    result = run(d, base, base_depth=base_depth, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, base_depth, **CHEAP))
+    assert ("forward", "scores_alibi") in result.kinds
 
 
 def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
@@ -805,6 +1157,7 @@ def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight
     assert d.assumptions.propagation.share("W_out") is None
     assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
     result = run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2})
+    assert result.applicable, result.out_of_reach
     assert result.real == []
     assert_decided(result.rows)
 
@@ -859,3 +1212,53 @@ def test_gemmas_init_logits_agree_with_the_limit(name, optimizer):
     result = limit_reference(d, base, base_depth=base_depth, lr=base_lr(g, optimizer), **SETTINGS)
     assert result.applicable, result.out_of_reach
     assert result.kinds[("forward", "logits")][0] == "agree"
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("kind", ["avg", "max"])
+def test_spatial_pool_inside_a_depth_stack_reference_runs_through_training(kind, optimizer):
+    graph = Graph()
+    d, d_ff = graph.dim("d_model", width=1), graph.dim("d_ff", width=1)
+    embedded = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), d, "W_e")
+    stream = graph.stream(embedded, "stream", depth=Mono.of(depth=1))
+    hidden = graph.linear(graph.norm(stream, "ln"), d_ff, "W_a")
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", d_ff, 2, 2), source_batch_axis=0)
+    pooled = graph.spatial_pool(spatial, "pool", {"kind": kind, "kernel_size": 2})
+    tokens = graph.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, d_ff), source_batch_axis=0)
+    branch = graph.linear(graph.act(tokens, "relu", name="act"), d, "W_b")
+    out = graph.residual(stream, branch, "res")
+    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"))
+    base = {"in": 16, "d_model": 16, "d_ff": 16, "out": 8}
+    d = derive_in_limit_regime(graph, optimizer, base, base_depth={"stream": 2})
+    result = run(d, base, base_depth={"stream": 2}, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, {"stream": 2}, **CHEAP))
+    assert any(row.name == "pool" and row.quantity == "forward" for row in result.rows)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training(optimizer):
+    from tensor_engine.exponents import ONE
+
+    graph = Graph()
+    d, d_ff, taps = graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("taps")
+    embedded = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), d, "W_e")
+    stream = graph.stream(embedded, "stream", depth=Mono.of(depth=1))
+    hidden = graph.linear(graph.norm(stream, "ln"), d_ff, "W_a")
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", d_ff, 2, 2), source_batch_axis=0)
+    windows = graph.unfold(spatial, (d_ff, taps), "unfold", {
+        "kind": "spatial", "kernel_size": (2, 2), "dilation": (1, 1), "padding": (0, 0), "stride": (1, 1),
+        "split_taps": True})
+    tokens = graph.reshape(windows, windows.dims, "tokens", order=(0, 3, 1, 2))
+    tokens.layout = ("batch", ONE, d_ff, taps)
+    averaged = graph.position_reduce(tokens, "mean", keepdim=True)
+    branch = graph.linear(graph.act(averaged, "relu", name="act"), d, "W_b")
+    out = graph.residual(stream, branch, "res")
+    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"))
+    base = {"in": 16, "d_model": 16, "d_ff": 16, "taps": 4, "out": 8}
+    d = derive_in_limit_regime(graph, optimizer, base, base_depth={"stream": 2})
+    result = run(d, base, base_depth={"stream": 2}, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, {"stream": 2}, **CHEAP))
+    assert any(row.name == "unfold" and row.quantity == "forward" for row in result.rows)

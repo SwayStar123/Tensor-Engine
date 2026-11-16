@@ -35,16 +35,19 @@ from __future__ import annotations
 
 import functools
 import math
+import sys
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision,
-                           GradientScale, JointLaw, NotDerived, Stated, Structure)
+                           FIXED_COUNT_ROUTER_UPDATE, TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw, NotDerived, Stated,
+                           Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
@@ -54,7 +57,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+from .base import (ALL, LOCAL, PARAM, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -148,6 +151,34 @@ def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> dict[str, St
             if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
 
 
+def row_keeping_use(op: Op, graph: Graph) -> Op | None:
+    """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
+    reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
+    axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
+    or output reads a tensor on that chain, and no other op or layer (`Param.tied`) uses the parameter. A coupling map (a softmax's shared
+    denominator) or another reader gives the unselected rows a gradient."""
+    from . import of                    # cycle: the registry imports this module
+    readers: dict[int, list[Op]] = {}
+    for o in graph.ops:
+        for t in o.inputs:
+            readers.setdefault(id(t), []).append(o)
+    ends = {id(t) for t in (*graph.loss_inputs, *graph.return_inputs)}
+    t, reader = rules.ranked(op), op
+    while True:
+        if readers.get(id(t)) != [reader] or id(t) in ends:
+            return None
+        p = t.producer
+        if p is None or p.param is not None or not of(p).order_preserving(p, t.dims[-1]):
+            break
+        if of(p).scalar_function(p) is None or len(p.inputs) != 1:
+            return None
+        t, reader = p.inputs[0], p
+    kept = (p is not None and p.param is not None and {0, PARAM} <= set(of(p).linear_inputs(p))
+            and t.dims[-1] not in p.inputs[0].dims and not p.param.tied
+            and sum(o.param is p.param for o in graph.ops) == 1)
+    return p if kept else None
+
+
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
     splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
@@ -207,7 +238,7 @@ SELECTED_MEAN_CENTERING = Stated(
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
     "is bounded and how far the along part rises is not derived",
-    rise=_centering)
+    consequence=("route_weight_change",), special_cases=("route_weights_split",), rise=_centering)
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
@@ -348,6 +379,24 @@ class Route(Primitive):
         unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
         return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
 
+    def upstream_stated(self, op, d, optimizer):
+        """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init
+        (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
+        input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
+        that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
+        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
+        reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
+        r = None if reader is None else d.params.get(reader.param.name)
+        if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            return ()
+        t, x = reader.output.name, reader.inputs[0].name
+        if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
+            return ()
+        replaced = () if op.attrs["selection_bias"] else (Decided(
+            BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
+            "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
+        return (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = _weights_split(op, assumptions)
@@ -386,7 +435,7 @@ class Route(Primitive):
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
-        `Mono` (how k grows; derivation only, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
+        `Mono` (how k grows, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
         Dim need an exact ``base_size``: the exposure is k/N, constant ``top_base/over_base``. ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
@@ -535,6 +584,9 @@ class Route(Primitive):
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
+        if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
+            raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
+                               "growing-member limit rule")
         refuse_untracked(scores, model.refuse, op.output.name)
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
@@ -782,11 +834,27 @@ def members_sum(weights, values):
 
 
 def executed_k(op, ctx) -> int:
-    """The executed number of selected members: the size of the op's ``top`` dim at the current shape."""
+    """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
+    which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
     top_dim = op.attrs.get("top_dim")
-    if top_dim is None:
-        raise NotImplementedError(f"route {op.output.name}: top is a Mono, not a Dim; it has no executed size")
-    return ctx.size(top_dim)
+    if top_dim is not None:
+        k = ctx.size(top_dim)
+    else:
+        top = op.attrs["top"]
+        try:
+            v = reference_top(op) * top.value(ctx.ratios)
+            # each factor ratio**p errs by about (2 + |p| / 2 + |p ln ratio|) eps (pow's ulp, the ratio's and p's rounding)
+            tolerance = sys.float_info.epsilon * abs(v) * sum(
+                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in top.powers)
+        except KeyError as e:
+            raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
+        if abs(v - round(v)) > tolerance:
+            raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
+        k = round(v)
+    members = ctx.size(op.inputs[0].dims[0])
+    if not 0 < k <= members:
+        raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")
+    return k
 
 
 def executed_scale(op, ctx) -> float:

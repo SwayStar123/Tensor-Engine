@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from .assumptions import EXCHANGE_EXECUTION_ARITHMETIC, Decision, Stated
 from .calculus import update_descriptors
 from .errors import DerivationError
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 from .parameterization import parameterize, refusal
 from .rescaling import moved_rule
 from .solve import Derivation, Exchange, decide, derive_uncertified, exchange_orders, rescalings
@@ -90,7 +90,7 @@ def _departure(d: Derivation, rules: dict, laws, other: Derivation, optimizer, e
     for name, rule in rules.items():
         expected = {f: getattr(rule, f) for f in COEFFICIENTS}
         if name in shift:
-            if not _covariant(optimizer, d.params[name]) or not all(isinstance(v, Mono | None)
+            if not _covariant(optimizer, d.params[name]) or not all(v is None or is_mono(v)
                                                                     for v in expected.values()):
                 return f"{name}'s step is not covariant with its weight by its declared homogeneity"
             expected = moved_rule(rule, shift[name], optimizer, d.params[name])
@@ -111,7 +111,7 @@ def _moved_scales(d: Derivation, other: Derivation) -> dict[str, Mono] | None:
         if any((a is None) != (b is None) for a, b in pairs):
             return None
         moves = {b - a for a, b in pairs if a is not None}
-        if len(moves) > 1 or not all(isinstance(m, Mono) for m in moves):
+        if len(moves) > 1 or not all(is_mono(m) for m in moves):
             return None
         if moves - {ONE}:
             shift[name] = moves.pop()

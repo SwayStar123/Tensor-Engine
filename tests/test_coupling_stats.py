@@ -76,9 +76,34 @@ def test_drift_per_seed_tost_holds_its_level_on_smooth_and_rough_noise(sigma, sl
 def test_t_count_is_the_power_crossing():
     level = 0.004
     n = cs.t_count(0.5, 0.4, level)
-    assert seeds.power(0.5, 0.4, n, level) >= coord.POWER > seeds.power(0.5, 0.4, n - 1, level)
+    assert seeds.power(0.5, 0.4, n, level) >= seeds.POWER > seeds.power(0.5, 0.4, n - 1, level)
     assert cs.t_count(1.0, 0.8, level) == n    # only a / spread enters
     assert cs.t_count(0.5, 0.2, level) < n < cs.t_count(0.5, 0.8, level)
+
+
+def _monotone_power(n):
+    return 1 - math.exp(-n / 10)    # reaches 0.95 first at n = 30
+
+
+def test_estimate_bands_a_monotone_crossing_and_passes_its_neighbourhood():
+    """Exactly monotone: the count is the crossing, the band the crossings of 0.95 ∓ 2 se, the neighbourhood
+    consistent."""
+    reps, target = 2000, 0.95
+    se = math.sqrt(target * (1 - target) / reps)
+    found = cs.estimate(_monotone_power, target, reps, 2)
+    crossing = [math.ceil(-10 * math.log(1 - p)) for p in (target, target - 2 * se, target + 2 * se)]
+    assert [found["n"], *found["band"]] == crossing and found["monotone"] is True and found["se"] == se
+    assert found["band"][0] < found["n"] < found["band"][1]
+    assert cs.estimate(_monotone_power, target, reps, 2, cap=29) is None
+    assert cs.estimate(_monotone_power, target, reps, 2, cap=31)["band"][1] is None    # beyond the cap
+    with pytest.raises(ValueError, match="too few"):
+        cs.estimate(_monotone_power, target, 50, 2)
+
+
+def test_estimate_reports_a_planted_non_monotone_neighbourhood():
+    """A dip below 0.95 at n + 1, which the bisection never evaluates: the count stays 30, flagged non-monotone."""
+    found = cs.estimate(lambda n: 0.5 if n == 31 else _monotone_power(n), 0.95, 2000, 2)
+    assert found["n"] == 30 and found["monotone"] is False
 
 
 def test_drift_count_is_the_registered_rule_at_its_level():

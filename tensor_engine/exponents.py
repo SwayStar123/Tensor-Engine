@@ -5,9 +5,6 @@ rays; arithmetic and comparisons preserve that representation.
 """
 from __future__ import annotations
 
-import builtins
-import sys
-import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -54,7 +51,6 @@ _SWEPT: ContextVar[frozenset[str]] = ContextVar("swept_axes", default=frozenset(
 _MESSAGE: ContextVar[bool] = ContextVar("message", default=False)
 _EXACT: ContextVar[bool] = ContextVar("exact", default=False)
 _FREE: ContextVar[frozenset[str]] = ContextVar("free_axes", default=frozenset())
-isinstance = builtins.isinstance        # this module's own type tests answer by representation (`free`)
 
 
 class NotUniform(Exception):
@@ -87,30 +83,15 @@ def unswept(axes: Iterable[str]):
 @contextmanager
 def free(axes: Iterable[str]):
     """`swept` along ``axes`` whose slices are (r, s(r)) for any scale s >= 0, envelopes formed from them allowed: a
-    slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`
-    from `Envelope` on a scale carrying one of ``axes`` raises `NotUniform` (`_type_test`; the other reads are guarded
-    as in `swept`). Type reads bypassing `isinstance` (``type(x) is``, ``match``, union types) are not guarded here: a
-    free pass runs only the rule language's primitive rules (every kind's forward and delta are its rule set's,
-    checked as `primitives.PRIMITIVES` is built), and the modules it runs make no such read but the reviewed ones
-    (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
+    slice of such an envelope can be a monomial or another envelope, so telling `Mono` from `Envelope` on a scale
+    carrying one of ``axes`` raises `NotUniform` (`is_mono`; the other reads are guarded as in `swept`)."""
     axes = frozenset(axes)
     token = _FREE.set(_FREE.get() | axes)
-    with _HOOK_LOCK:        # installed while any thread is inside: other threads' `_FREE` is empty
-        _HOOKED[0] += 1
-        builtins.isinstance = _type_test
     try:
         with swept(axes):
             yield
     finally:
-        with _HOOK_LOCK:
-            _HOOKED[0] -= 1
-            if not _HOOKED[0]:
-                builtins.isinstance = isinstance
         _FREE.reset(token)
-
-
-_HOOK_LOCK = threading.Lock()
-_HOOKED = [0]       # `free` blocks open, in every thread
 
 
 def freed() -> frozenset[str]:
@@ -118,16 +99,18 @@ def freed() -> frozenset[str]:
     return _FREE.get()
 
 
-def _type_test(obj, classes) -> bool:
-    """`isinstance` while `free` axes are open: a test of a scale carrying one against `Mono` or `Envelope` but not both
-    (its answer could differ on a slice) raises `NotUniform`."""
-    if isinstance(obj, (Mono, Envelope)):
-        tested = {c for c in (classes if isinstance(classes, tuple) else (classes,)) if c in (Mono, Envelope)}
-        if len(tested) == 1 and _FREE.get() & _carried(obj):
-            with message():
-                raise NotUniform(f"a type test of {obj} along the free axes {sorted(_FREE.get())} "
-                                 f"(in {sys._getframe(1).f_globals.get('__name__')})")
-    return isinstance(obj, classes)
+def is_mono(x) -> bool:
+    """Whether ``x`` is a `Mono`: outside this module the engine's one way to tell it from an `Envelope` (a test
+    checks), refused (`NotUniform`) on a scale carrying a `free` axis, whose slices can be either."""
+    if isinstance(x, (Mono, Envelope)) and _FREE.get() & _carried(x):
+        with message():
+            raise NotUniform(f"a type test of {x} along the free axes {sorted(_FREE.get())}")
+    return isinstance(x, Mono)
+
+
+def is_envelope(x) -> bool:
+    """Whether ``x`` is an `Envelope`, refused as `is_mono` is."""
+    return isinstance(x, (Mono, Envelope)) and not is_mono(x)
 
 
 def sweeping() -> frozenset[str]:

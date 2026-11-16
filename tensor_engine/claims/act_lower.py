@@ -23,7 +23,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD
 
 AREA = "ActLower"
@@ -95,6 +95,7 @@ ACT_TANH_LOWER = Claim(
 
 ACT_SILU_LOWER = Claim(
     name="act_silu_lower",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (act forward, silu: the [x] term of `act_bounded_forward` is attained, " + _SYMMETRIC_USE
              + "); coefficient certificates (`act_gaussian_brackets`, moment siluSq)"),
     statement=("SiLU as executed (`Ops.silu`: x sigma(x)). (1) Any symmetric law (z =d -z) with finite second moment "

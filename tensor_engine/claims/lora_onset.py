@@ -28,6 +28,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 LORA_STRUCTURAL_ONSET = Claim(
     name="lora_structural_onset",
+    conditional_on=("a fixed-gradient recurrence (gradients not from a loss)",),
     used_by="tests/test_claims_lora_onset.py checks the same first-live steps in onset.onset",
     statement=("Two-step single-example onset for B(Ax) under the closed-form fixed-gradient SGD recurrence (gradients assumed, not derived from a loss). Nonzero x, g, Ax and learning rates make "
                "B move at step 1 and A move at step 2; degenerate data or changing loss gradients are excluded."),

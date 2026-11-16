@@ -277,6 +277,8 @@ class Activation:
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
+        if self.scale not in SCALE_CLASSES:
+            raise ValueError(f"activation scale {self.scale!r} is not one of {SCALE_CLASSES}")
         # everywhere, on a range, floored
         bounds = (self.lipschitz is not None, self.on_range is not None, self.floored)
         paired = ((self.lipschitz is None) == (self.magnitude is None)
@@ -503,13 +505,6 @@ class Shifted:
 SHIFTED: dict[str, Shifted] = {
     "cos": Shifted("sin", math.pi / 2, functions=("torch.cos",), methods=("cos",)),
 }
-
-
-def of_scale(scale: str) -> set[str]:
-    """The activations of one scale class."""
-    if scale not in SCALE_CLASSES:
-        raise ValueError(f"unknown scale class {scale!r}; one of {SCALE_CLASSES}")
-    return {name for name, a in ACTIVATIONS.items() if a.scale == scale}
 
 
 def resolve(ref: Callable | str) -> Any:

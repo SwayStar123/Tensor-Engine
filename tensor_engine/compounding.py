@@ -14,7 +14,7 @@ from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from .calculus import MomentStatistic, Optimizer
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 from .formats import Format
 from .grades import Formed, Grade
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -229,7 +229,9 @@ class GroupExponents:
 def _exponent(scale, what: str) -> Mono | Undetermined:
     if scale is None:
         return Undetermined(f"{what}: none derived")
-    return scale if isinstance(scale, (Mono, Undetermined)) else Undetermined(f"{what} is piecewise ({scale})")
+    if is_mono(scale) or isinstance(scale, Undetermined):
+        return scale
+    return Undetermined(f"{what} is piecewise ({scale})")
 
 
 def _sum(*parts: Mono | Undetermined) -> Mono | Undetermined:

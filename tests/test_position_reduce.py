@@ -190,10 +190,7 @@ def test_position_reduce_audit_fixed_kernel_pool_rejects_growing_spatial_dims(ki
         graph.spatial_pool(spatial, "pooled", {"kind": kind, "kernel_size": 2})
 
 
-@pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
-@pytest.mark.parametrize("intervening", ["none", "activation", "linear", "add"])
-@pytest.mark.parametrize("explicit_shape", [False, True])
-def test_position_reduce_rejects_unverified_pool_output(kind, intervening, explicit_shape):
+def _pooled(kind, intervening):
     graph = Graph()
     channels = graph.dim("channels")
     x = graph.input("x", channels, encoding="dense")
@@ -205,10 +202,31 @@ def test_position_reduce_rejects_unverified_pool_output(kind, intervening, expli
         pooled = graph.linear(pooled, graph.dim("mapped"), "linear")
     elif intervening == "add":
         pooled = graph.add(pooled, pooled, "add")
+    return graph, pooled
+
+
+@pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
+@pytest.mark.parametrize(("intervening", "explicit_shape"),
+                         [(i, True) for i in ("none", "activation", "linear", "add")] + [("linear", False)])
+def test_position_reduce_rejects_unverified_pool_output(kind, intervening, explicit_shape):
+    graph, pooled = _pooled(kind, intervening)    # a conflicting shape, or a layout the linear loses
     before = len(graph.ops)
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout.*" + pooled.name):
         graph.position_reduce(pooled, "mean", keepdim=True,
-                            input_shape=("batch", Mono(), *pooled.dims) if explicit_shape else None)
+                              input_shape=("batch", Mono(), *pooled.dims) if explicit_shape else None)
+    assert len(graph.ops) == before
+
+
+@pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
+@pytest.mark.parametrize("intervening", ["none", "activation", "add"])
+@pytest.mark.parametrize(("axes", "message"), [((1,), "feature-axis reduction is not represented"),
+                                               ((2, 3), "reduced axes must be verified position axes")])
+def test_position_reduce_rejects_verified_pool_output(kind, intervening, axes, message):
+    graph, pooled = _pooled(kind, intervening)
+    assert pooled.physical_layout is not None
+    before = len(graph.ops)
+    with pytest.raises(ValueError, match="mean:.*" + message):
+        graph.position_reduce(pooled, "mean", axes=axes, keepdim=True)
     assert len(graph.ops) == before
 
 
@@ -270,7 +288,8 @@ def test_a_position_mean_of_an_odd_function_of_the_data_averages_down():
     "open (findings 2026-11-07 'Attention's read of one input keeps a score-scale floor'): INDEPENDENT_POSITIONS reads "
     "the positions as orthogonal, but relu(x) >= 0 has a structural nonzero mean, so its mean over T positions is "
     "Theta(1) (executed slope -0.01), not the engine's T^-1/2; a data-only lineage is a stated property of the data law "
-    "(INDEPENDENT_DATA) and the engine has no rule for an op's output mean"))
+    "(INDEPENDENT_DATA); the position rule does not read the data parity (`InitProvenance.data_parity`) that decides "
+    "a feature sum's shared mean"))
 def test_a_position_mean_of_a_nonnegative_function_of_the_data_keeps_its_mean():
     from tensor_engine.validate import off
     assert off([_position_mean("relu")], POSITION_MEAN_SIZES) == []
