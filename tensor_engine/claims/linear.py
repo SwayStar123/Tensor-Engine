@@ -189,7 +189,7 @@ LINEAR_LOOKUP_ROWS = Claim(
 
 LINEAR_BACKWARD_ADJOINT = Claim(
     name="linear_backward_adjoint",
-    used_by="rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear)",
+    used_by="not yet consumed by the engine; rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear)",
     statement=("The backward map of the linear op as executed (`Ops.linearT`: y_j = (sum_i g_i W_ij) * k, "
                "which is what torch autograd of `torch_ops.linear` w.r.t. x computes, checked by "
                "tests/test_lean_differential_linear.py) is the exact adjoint of the forward map "

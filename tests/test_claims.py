@@ -818,3 +818,46 @@ def test_a_claim_marked_unconsumed_is_used_by_no_engine_code():
                     used_by=f"{UNCONSUMED}; tr J > 0 for Muon's susceptibility")
     assert _stale_unconsumed([stale]) == {stale.name: ["newton_schulz"]}
     assert UNCONSUMED in CLAIMS["post_filter_muon_descent_mean"].used_by   # the marker is live
+
+
+def _cited_claims() -> set[str]:
+    """The claims the published formalization map puts in its `cited` tier (no engine code reads them; kept current by
+    `test_formalization_map.py::test_published_report_matches_final_head`)."""
+    text = Path(fm.DOC).read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if l.startswith("- **cited**"))
+    return {name.split(".", 1)[1] for name in re.findall(r"`([^`]+)`", line)}
+
+
+def _unbacked_citations(claims) -> list[str]:
+    """Cited-tier claims whose ``used_by`` names engine code (a ``module.symbol`` that resolves) while the claim is not
+    referenced from that module (read, mentioned, or named in its Stateds), not named by an existing test file the
+    ``used_by`` points to, and not marked unconsumed: the named code does not use the claim."""
+    references = _engine_references()
+    modules = claim_readers._modules()
+    unbacked = []
+    for claim in claims:
+        if UNCONSUMED in claim.used_by:
+            continue
+        named = [ref for ref in claim_readers.used_by_references(claim.used_by)
+                 if claim_readers.resolves(ref) and not claim_readers.is_lean_name(ref)]
+        homes = {module for ref in named for module in modules
+                 if module.rpartition(".")[2] == ref.removeprefix("tensor_engine.").partition(".")[0]}
+        used = any(label == module or label.startswith(module + ".")
+                   for label in references.get(claim.name, ()) for module in homes)
+        tested = any(path.is_file() and claim.name in path.read_text(encoding="utf-8")
+                     for path in (fm.ROOT / name for name in re.findall(r"tests/[\w/]+\.py", claim.used_by)))
+        if named and not used and not tested:
+            unbacked.append(claim.name)
+    return sorted(unbacked)
+
+
+def test_a_claim_naming_engine_code_is_used_by_it_or_says_how_it_is_checked():
+    """The other direction of the unconsumed check: a cited-tier claim whose ``used_by`` names engine code that never
+    references it, with no test file naming it and no unconsumed marker, claims a use that does not exist. Fires on
+    `affine_drift_filter`'s former text (it named `validate.mean_susceptibility`, which has no drift term)."""
+    assert _unbacked_citations(CLAIMS[name] for name in sorted(_cited_claims())) == []
+    stale = replace(CLAIMS["affine_drift_filter"], used_by="validate.mean_susceptibility (the drift correction)")
+    assert _unbacked_citations([stale]) == ["affine_drift_filter"]
+    tested = replace(stale, used_by="validate.mean_susceptibility, checked by tests/test_claims_post_filter.py")
+    assert _unbacked_citations([tested]) == ["affine_drift_filter"]       # that test file never names the claim
+    assert _unbacked_citations([CLAIMS["nesterov_hermite_multiplier"]]) == []    # named by its executing test

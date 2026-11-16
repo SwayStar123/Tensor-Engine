@@ -132,6 +132,7 @@ def _p101(a, b):
 @pytest.mark.parametrize("b", (0.5, 0.9, 0.95))
 @pytest.mark.parametrize("a", (1e-4, 1e-3, 0.1, 0.5))
 def test_stationary_snr_is_p101s_closed_form(a, b):
+    """Claim `self_induced_snr_closed_form`: the Lyapunov solve of `stationary_snr` is P101's closed form."""
     assert stationary_snr(Orthogonal(momentum=b).momentum_filter(None), a) == pytest.approx(_p101(a, b), rel=1e-8)
 
 

@@ -708,7 +708,7 @@ _TF = (
 PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_transformer_trained_alpha_one",
     bounds=Bounds.UPPER,
-    used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu "
+    used_by=("not yet consumed by the engine; solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu "
              "MLP) at alpha = 1 under Adam with the engine's weight decay: the engine's exponents (score factor n^-1, residual "
              "L^-1, block init n^-1/2, lr n^-1 and decay n, gains' lr and decay 1) keep the trained network's residual stream "
              "within O(1) of its init stream, uniformly in width, depth and sequence length (the stability half of the "
@@ -876,7 +876,7 @@ PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED = Claim(
     name="prenorm_transformer_alpha_half_trained",
     conditional_on=("bounded own-channel sums and a prefix bound on the propagated channel",),
     bounds=Bounds.UPPER,
-    used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two "
+    used_by=("not yet consumed by the engine; solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two "
              "hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must "
              "deliver for the executed network (measured as `K_P` and `c2` in experiments/attention_coherence.py)"),
     statement=("For a fixed-head `PNTf` satisfying `PTAdamW` and `PTHop`, bounded own-channel sums and a prefix bound "

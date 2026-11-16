@@ -427,7 +427,7 @@ ACT_SQRT_BACKWARD = Claim(
 
 ACT_BACKWARD_ADJOINT = Claim(
     name="act_backward_adjoint",
-    used_by=("rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations "
+    used_by=("not yet consumed by the engine; rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations "
              "routed to act_backward, off their kinks)"),
     statement=("The executed backward maps of the activations act_backward bounds (identity's `id`, `Ops.tanhVjp`, "
                "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, `Ops.reluVjp`, `Ops.sinVjp`, `Ops.geluTanhVjp`, "
@@ -654,7 +654,7 @@ MUL_FORWARD = Claim(
 
 MUL_BACKWARD_ADJOINT = Claim(
     name="mul_backward_adjoint",
-    used_by="rules.backward (mul: the executed backward is the vector-Jacobian product of Ops.mulElem)",
+    used_by="not yet consumed by the engine; rules.backward (mul: the executed backward is the vector-Jacobian product of Ops.mulElem)",
     statement=("The backward map of the product as executed (`Ops.mulElem dy other`: the gradient w.r.t. a is "
                "dy * b, w.r.t. b is dy * a; what torch autograd of `a * b` computes, checked by "
                "tests/test_lean_differential_elementwise.py) is the vector-Jacobian product: the derivative at "
@@ -899,7 +899,7 @@ GAIN_DELTA = Claim(
 
 BROADCAST_BACKWARD_ADJOINT = Claim(
     name="broadcast_backward_adjoint",
-    used_by="rules.param_activation (bias, gain) and rules.backward (expand): gradients of broadcast / copied things",
+    used_by="not yet consumed by the engine; rules.param_activation (bias, gain) and rules.backward (expand): gradients of broadcast / copied things",
     statement=("The backward maps of the ops that use one parameter (or feature) in K places, as executed: a bias "
                "vector b added to K rows (`Ops.biasVjpB dy j = sum_c dy_cj`), a gain vector w multiplying K rows "
                "(`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) and a feature repeated K times "

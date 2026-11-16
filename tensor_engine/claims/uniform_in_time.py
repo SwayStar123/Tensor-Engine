@@ -15,15 +15,15 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UniformInTime.Feature",
 LEAN_OPENS = ("MeasureTheory", "Filter", "TensorEngine.Programs", "TensorEngine.Programs.GenX",
               "TensorEngine.UniformInTime.Tanh")
 
-_HORIZON = ("solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP "
+_HORIZON = ("not yet consumed by the engine; solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP "
             "two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the "
             "reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration "
             "factors (§6)")
-_HORIZON_ADAM = ("solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance "
+_HORIZON_ADAM = ("not yet consumed by the engine; solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance "
                  "(the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP "
                  "epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9 (no practical lr); "
                  "not sde's duration factors")
-_NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one "
+_NON_LAZY = ("not yet consumed by the engine; solve.Derivation.lazy, the non_lazy desideratum under SGD, for the first hidden activations after one "
              "SGD step of that instance (order one in width)")
 
 

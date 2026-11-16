@@ -10,7 +10,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Updates", "TensorEngine.OpsRe
 
 SDE_FIXED_STATIONARY_STATE = Claim(
     name="sde_fixed_stationary_state",
-    used_by=("sde.FIXED_MEMORY_RESPONSE, stationary-state existence for BOUNDED increments only; the Gaussian "
+    used_by=("not yet consumed by the engine; sde.FIXED_MEMORY_RESPONSE, stationary-state existence for BOUNDED increments only; the Gaussian "
              "innovations, the W2 statement and the response / covariance parts are not covered"),
     statement=("Lean, pathwise, bounded increments |x_j| <= S (b in [0, 1)): M_t = (1 - b) sum_j b^j x_(t-j) has "
                "|M_t| <= S, solves M_(t+1) = b M_t + (1 - b) x_(t+1), and the shipped zero-initialised Ops.adamEma "
@@ -31,7 +31,7 @@ SDE_FIXED_STATIONARY_STATE = Claim(
 
 SDE_ADAM_ENTRANCE = Claim(
     name="sde_adam_entrance",
-    used_by=("sde.SLOW_MEMORY_RESPONSE and sde.HYBRID_LIMIT: finite-step bounds on the executed bias-corrected step "
+    used_by=("not yet consumed by the engine; sde.SLOW_MEMORY_RESPONSE and sde.HYBRID_LIMIT: finite-step bounds on the executed bias-corrected step "
              "only; the limit theorems (joint convergence, e > 0) are NOT covered"),
     statement=("Lean, finite-step bounds for the executed Ops.adamUpdate (t >= 1, e > 0, betas in [0, 1)): "
                "|u| <= max |g_k| / e at every t, entrance included; the bias-corrected second moment is the "

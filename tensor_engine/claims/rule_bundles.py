@@ -65,7 +65,7 @@ _SEMANTICS = ("Semantics: for every N, a probability space Omega N; a tensor's q
 
 ATTEND_COHERENT_BOUND = Claim(
     name="attend_coherent_bound",
-    used_by=("rules.delta (attend: the aligned gain T^2 of the sum over the keys) and rules.forward (attend: the "
+    used_by=("not yet consumed by the engine; rules.delta (attend: the aligned gain T^2 of the sum over the keys) and rules.forward (attend: the "
              "weights' scale ms(P) >= 1/T^2); the attend forward of an average read coherent "
              "(`Assumptions.coherent_averages`, the mean term at K_eff = 1; `fwdHyp_attend_coherent_of_claim`; the pool "
              "forward has no link); "
@@ -303,7 +303,7 @@ ATTEND_CLAIMS_SPREAD = Claim(
 
 RESIDUAL_DEPTH_SUMS = Claim(
     name="residual_depth_sums",
-    used_by=("rules.sum_gains (the depth sum of a residual's blocks: aligned L^2, independent L, equicorrelated "
+    used_by=("not yet consumed by the engine; rules.sum_gains (the depth sum of a residual's blocks: aligned L^2, independent L, equicorrelated "
              "L + rho L^2) and `ResidualClaims` (`hDsum`); claims.EQUICORRELATED_SUM at the level of a vector's "
              "mean square"),
     statement=("A sum over M random vectors y_m (n entries, L^2, e.g. the changes of the L blocks of a residual "
