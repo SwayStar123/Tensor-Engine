@@ -189,7 +189,7 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "(0.21, 0.71), (2.36, 10.7) and (48.3, 66.7), so a reading holds only at its executed eps. Checked per layer at "
         "the base shape by `validate.mean_susceptibility` (numerical, on the fitted law F F^T + lambda P at the "
         "executed eps, P93's one-SVD operator, participation ratio and damping reported as flags; eps / sqrt(tr "
-        "Sigma) >= `QUINTIC_UNIVERSAL_DAMPING` confirms by proof). Every proof reads iid gradients with a "
+        f"Sigma) >= {QUINTIC_UNIVERSAL_DAMPING} confirms by proof). Every proof reads iid gradients with a "
         "deterministic mean; in training the "
         "filtered mean H x_{t-j} carries the iterate's own noise, correlated with the noise in the same filter window "
         "(P94 referee G3), which none covers.",
