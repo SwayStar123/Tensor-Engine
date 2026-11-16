@@ -1695,7 +1695,8 @@ def test_default_rope_records_the_assumed_frequency_law():
     model, op = _buffer_limit_model("rope", {})
     x = Node(Series.of(torch.ones(2, 3, 6, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 6))
     of(op).limit(op, model, [x], 0, "mapped")
-    assert any("assumed joint buffer law: rotary frequencies 10000.0**(-u)" in issue for issue in model.issues)
+    law = "assumed joint buffer law: rotary frequencies 10000.0**(-u)"
+    assert any(law in stated.statement for _, stated in model.stated)
 
 
 @pytest.mark.parametrize("kind", ["scale", "offset"])
@@ -1745,7 +1746,7 @@ def test_coupled_buffer_profile_preserves_coordinate_order(kind):
     model.tape.backward([(actual, Series.of(torch.ones_like(value)))])
     torch.testing.assert_close(series_at(x.grad, 1), torch.ones_like(value) if kind == "offset"
                                else (table * 1.7).expand_as(value))
-    assert any(family.law in issue for issue in model.issues)
+    assert any(family.law in stated.statement for _, stated in model.stated)
 
 
 def test_generated_frequency_family_joint_position_covariance():
@@ -2452,7 +2453,7 @@ def _fixed_map_model(graph, base):
     model.layout = Layout(graph, base, 1)
     model.tape = Tape(model.layout, torch.float64)
     model.ctx = None
-    model.issues = []
+    model.stated = []
     return model
 
 
@@ -2821,7 +2822,7 @@ def test_spatial_max_pool_tp_tied_leading_winner_matches_torch(kind):
     tape = model.tape
 
     actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
-    assert not model.issues      # the lower order separates the tie
+    assert not model.stated      # the lower order separates the tie
     torch.testing.assert_close(actual.value.coef(0), torch.ones(1, 1, 1, 1, dtype=torch.float64))
     torch.testing.assert_close(actual.value.coef(-1), torch.full((1, 1, 1, 1), 4., dtype=torch.float64))
     tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
@@ -3336,7 +3337,7 @@ def _max_pool_limit(coefficients, noise=None):
 ], ids=["one-order", "two-orders"])
 def test_spatial_max_pool_tie_through_every_kept_order_is_refused(coefficients):
     model, node, actual = _max_pool_limit(coefficients)
-    assert any("selection ties" in r for r in model.refusals) and not model.issues
+    assert any("selection ties" in r for r in model.refusals) and not model.stated
     assert actual.refused
 
 
@@ -3463,7 +3464,7 @@ def test_alibi_position_pair_statistics_converge_within_the_quadrature_bound(vir
         exact = distance ** power * (1 - 2.0 ** (-8 * power)) / (8 * power * ln2)
         error = ((table.abs() ** power).mean(-1) - exact).abs()
         assert (error <= bound + 1e-12).all()
-    assert any("ALiBi slopes" in issue for issue in model.issues)
+    assert any("ALiBi slopes" in stated.statement for _, stated in model.stated)
 
 
 def test_alibi_family_refusals():

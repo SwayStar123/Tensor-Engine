@@ -49,7 +49,7 @@ import torch.nn.functional as F
 
 from .. import roles
 from .. import torch_ops as ops
-from ..assumptions import NORM_EPS_DOMINANCE, Stated
+from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
@@ -605,7 +605,7 @@ class LimitModel:
         if isinstance(value, BufferFamily):
             if op is None:
                 raise ValueError(f"buffer {name!r}: its width family needs the consuming op")
-            self.issue(f"{name}: assumed joint buffer law: {value.law}")
+            self.rests_on(name, buffer_law(value.law))
             value = value.sample(op, self.ctx)
         return torch.as_tensor(value, dtype=self.dtype)
 

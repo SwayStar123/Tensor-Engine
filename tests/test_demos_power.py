@@ -4,6 +4,7 @@ import random
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from experiments import coupled_optimum, verdicts
 from experiments.demos import plan, power
@@ -31,7 +32,7 @@ def test_design_is_the_demos_tau_widths_and_proxy_grid():
     edge = 2 * plan.EXTENSION_ROUNDS    # every extension round's two points past an edge, at the proxy and at a width
     reach = 0.5 * (plan.POINTS["proxy"] // 2 + edge + plan.POINTS["width"] // 2 + edge)
     assert design.offsets[0] == -reach and design.offsets[-1] == reach
-    assert design.decide is power.decide
+    assert design.looks() == plan.LOOKS and design.decide is power.decide
 
 
 def test_decision_centres_the_width_grids_on_the_proxy_optimum():
@@ -45,7 +46,7 @@ def test_decision_centres_the_width_grids_on_the_proxy_optimum():
         asked.append((plan.WIDTHS[k], lr, seed))
         return 1 + 2 * (lr - centre - 2.5) ** 2 + 1e-3 * seed
 
-    passed, blocks, curves = power.DESIGN.decide(LAW, n, "engine", loss)
+    passed, blocks, look = power.DESIGN.decide(LAW, (n,), "engine", loss)
     first = {width: sorted(lr for w, lr, seed in asked if (w, seed) == (width, 1)) for width in plan.WIDTHS}
     assert first[plan.PROXY] == sweep.half_grid(centre, plan.POINTS["proxy"]) + [centre + 2.5, centre + 3]
     for width in plan.WIDTHS[1:]:
@@ -55,16 +56,27 @@ def test_decision_centres_the_width_grids_on_the_proxy_optimum():
         for seed in range(2, n + 2):
             assert sorted(lr for w, lr, s in asked if (w, s) == (width, seed)) == block
     assert {seed for _, _, seed in asked} == set(range(1, n + 2))
-    assert passed and [grid for grid, _ in curves] == blocks
+    assert passed and look == 0
 
 
 def test_decide_passes_a_fixed_optimum_and_fails_one_drifting_three_tau():
     """The Engine's gate ("none": TOST within ±τ) at 8 compared seeds and the whole level, noise sd 1e-3: a fixed
     optimum passes; one moving 3τ per doubling fails (by the test: its curves bracket an optimum at every width)."""
-    passed, _, curves = power.decide(LAW, 8, "engine", _quadratic(noise=1e-3))
-    assert passed and len(curves) == len(plan.WIDTHS)
-    passed, blocks, curves = power.decide(LAW, 8, "engine", _quadratic(drift=3 * plan.TAU, noise=1e-3))
-    assert not passed and curves is None and all(blocks)
+    passed, blocks, look = power.decide(LAW, (8,), "engine", _quadratic(noise=1e-3))
+    assert passed and look == 0 and len(blocks) == len(plan.WIDTHS)
+    passed, blocks, look = power.decide(LAW, (8,), "engine", _quadratic(drift=3 * plan.TAU, noise=1e-3))
+    assert not passed and look == 0 and all(blocks)
+
+
+def test_decide_at_the_registered_looks_is_the_sequential_gate_and_no_other_schedule_is_decided():
+    """At `plan.LOOKS` the verdict and the stopping look are `sequential`'s; the demos have no levels for any other
+    schedule of more than one look."""
+    for loss in (_quadratic(), _quadratic(drift=plan.TAU, noise=0.02)):
+        passed, blocks, look = power.decide(LAW, plan.LOOKS, "engine", loss)
+        expected, n, _ = power.sequential(LAW, "engine", loss)
+        assert passed == expected and plan.LOOKS[look] == n and len(blocks) == len(plan.WIDTHS)
+    with pytest.raises(ValueError, match=r"\(8, 40\)"):
+        power.decide(LAW, (8, 40), "engine", _quadratic())
 
 
 def test_sequential_stops_at_the_first_look_on_a_clean_fixed_optimum_and_runs_to_the_last_at_tau():
@@ -91,8 +103,8 @@ def test_runs_leaves_no_block_where_seed_one_is_beyond_its_grid():
     assert len(first) == plan.POINTS["width"] + 2 * plan.EXTENSION_ROUNDS
     passed, fixed_blocks, fixed_rows, tested = power.fixed(LAW, 2, "engine", loss)
     assert (passed, tested) == (False, False) and fixed_blocks == blocks and fixed_rows == rows    # decided untested
-    passed, truth_blocks, curves = power.decide(LAW, 2, "engine", loss)
-    assert not passed and curves is None    # the Engine predicts no drift: an optimum beyond the grid is a FAIL
+    passed, truth_blocks, look = power.decide(LAW, (2,), "engine", loss)
+    assert not passed and look == 0    # the Engine predicts no drift: an optimum beyond the grid is a FAIL
     assert truth_blocks[beyond] == list(power.centre("engine") + LAW.offsets)
     assert [b for k, b in enumerate(truth_blocks) if k != beyond] == [b for k, b in enumerate(blocks) if k != beyond]
     assert power.sequential(LAW, "engine", loss)[2][beyond] is None
@@ -100,17 +112,20 @@ def test_runs_leaves_no_block_where_seed_one_is_beyond_its_grid():
 
 def test_command_prints_a_quiet_laws_known_counts(monkeypatch, capsys):
     """A cubic law at noise sd 1e-6 under the demos' design: 0.95 power from 2 compared seeds, every drift-0 draw
-    passes."""
+    passes (the first column after the law's name is the seeds for 0.95 power; `CALIBRATION_HEADER`'s follow)."""
     monkeypatch.setitem(coupled_optimum.CALIBRATION_LAWS, "cubic", dict(shape=lambda k, x: 1 + 2 * x**2, sd=1e-6,
                                                                         tilt=0.0))
-    assert power.main(["--reps", "80", "--counts", "2", "--laws", "cubic"]) == 0
+    assert power.main(["--reps", "80", "--null-reps", "20", "--laws", "cubic"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith(f"τ = {plan.TAU:.4g}, curves at log₂ [8.0, 9.0, 10.0, 11.0], 80 draws")
+    assert lines[0].startswith(f"τ = {plan.TAU:.4g}, curves at log₂ [8.0, 9.0, 10.0, 11.0], 80 draws (20 per size cell)")
+    assert f"looks at compared seeds {' / '.join(map(str, plan.LOOKS))}" in lines[0]
     header, rule, row = lines[-4:-1]
+    names = [cell.strip() for cell in coupled_optimum.CALIBRATION_HEADER.split("|")[1:-1]]
     assert header.startswith("| law | seeds for 0.95 power [band] | fixed at +τ")
     assert header.count("|") == rule.count("|") == row.count("|")
     cells = [cell.strip() for cell in row.split("|")[1:-1]]
-    assert cells[:2] == ["cubic", "2 [2, 2]"] and cells[5] == "1.00"
+    assert len(cells) == len(names) + 1
+    assert cells[:2] == ["cubic", "2 [2, 2]"] and cells[1 + names.index("drift-0 pass")].startswith("1.000")
 
 
 def test_an_optimum_beyond_the_extended_grid_decides_as_the_analysis_does(monkeypatch):
@@ -129,8 +144,8 @@ def test_an_optimum_beyond_the_extended_grid_decides_as_the_analysis_does(monkey
             asked.append((k, lr, seed))
             return 1 + sign * lr if k or proxy else 1 + 2 * (lr - power.centre(arm)) ** 2
 
-        passed, blocks, curves = power.DESIGN.decide(LAW, 2, arm, loss)
-        assert passed == expected and curves is None, (arm, sign, proxy)
+        passed, blocks, look = power.DESIGN.decide(LAW, (2,), arm, loss)
+        assert passed == expected and look == 0, (arm, sign, proxy)
         whole = list(power.centre(arm) + LAW.offsets)
         assert blocks[1:] == [whole] * (len(plan.WIDTHS) - 1) and (blocks[0] == whole) == proxy
         k, points = (0, plan.POINTS["proxy"]) if proxy else (len(plan.WIDTHS) - 1, plan.POINTS["width"])

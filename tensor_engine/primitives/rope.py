@@ -220,9 +220,9 @@ class Rope(Primitive):
                 raise ValueError(f"rope {op.output.name}: expected {width // 2} frequencies, got {frequencies.shape}")
             model.check_table(op, frequencies, (op.attrs["over"],), (width // 2,))
         else:
+            from ..assumptions import buffer_law
             from ..buffers import RotaryFrequencies
-            model.issue(f"rope {op.output.name}: assumed joint buffer law: "
-                        f"{RotaryFrequencies(op.attrs.get('base', ROPE_BASE)).law}")
+            model.rests_on(name, buffer_law(RotaryFrequencies(op.attrs.get("base", ROPE_BASE)).law))
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

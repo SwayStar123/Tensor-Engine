@@ -1,7 +1,7 @@
 """Gate 2.1's size and power at the demos' width design (PROTOCOL.md, "Seeds"): the release's calibration laws through
 the shipped path, `plan`'s runs, `plan.width_gate` and, for the looks, `plan.look`.
 
-    python -m experiments.demos.power [--reps 200] [--seed 7] [--counts 16 40] [--laws cubic ...]
+    python -m experiments.demos.power [--reps 200] [--seed 7] [--null-reps 300] [--laws cubic ...]
 """
 from __future__ import annotations
 
@@ -59,14 +59,21 @@ def fixed(law, n, arm, loss):
     return verdict in ("PASS", "beyond grid, consistent"), blocks, rows, tested
 
 
-def decide(law, n, arm, loss):
-    """`coupled_optimum.GateDesign.decide` of `fixed`: (passed, blocks, the curves `verdicts.optimum_drift` reads where
-    passed by test). A width without a block of 3 points (decided without the test) gets the law's whole offsets, so
+def decide(law, looks, arm, loss):
+    """`coupled_optimum.GateDesign.decide`: (passed, blocks, index of the stopping look in ``looks``) of `sequential` at
+    the registered `plan.LOOKS`, or of `fixed` at the whole level for one look (n,); no other schedule has demos'
+    levels. A width without a block of 3 points (decided without the test) gets the law's whole offsets, so
     `coupled_optimum.gate_rates` can read a truth; `seed_design` leaves such draws out of the size."""
-    passed, blocks, rows, tested = fixed(law, n, arm, loss)
-    curves = ([plan.gate_curve(rows, VARIANT, arm, width, plan.COMPARED[:n]) for width in plan.WIDTHS]
-              if passed and tested else None)
-    return passed, [list(centre(arm) + law.offsets) if b is None or len(b) < 3 else b for b in blocks], curves
+    looks = tuple(looks)
+    if looks == plan.LOOKS:
+        passed, n, blocks = sequential(law, arm, loss)
+        look = plan.LOOKS.index(n)
+    elif len(looks) == 1:
+        passed, blocks, _, _ = fixed(law, looks[0], arm, loss)
+        look = 0
+    else:
+        raise ValueError(f"looks {looks}: the demos register {plan.LOOKS} and the whole level of one look only")
+    return passed, [list(centre(arm) + law.offsets) if b is None or len(b) < 3 else b for b in blocks], look
 
 
 def sequential(law, arm, loss):
@@ -87,13 +94,13 @@ PROXY_REACH = plan.POINTS["proxy"] // 2 + EXTENSION    # the proxy grid's half a
 REACH = PROXY_REACH + plan.POINTS["width"] // 2 + EXTENSION    # then a width grid's and its
 DESIGN = coupled_optimum.GateDesign(
     plan.TAU, plan.WIDTHS, np.asarray(plan.registered([], VARIANT, "engine", plan.PROXY)) - centre("engine"),
-    verdicts.STEP * np.arange(-REACH, REACH + 1), centre, decide)
+    verdicts.STEP * np.arange(-REACH, REACH + 1), centre, lambda: plan.LOOKS, decide)
 
 
-def table(laws, reps, seed, counts):
-    """Per law: `law_count`'s seeds for verdicts.POWER, then `calibration_rows` at ``counts`` compared seeds."""
+def table(laws, reps, null_reps, seed):
+    """Per law: `law_count`'s seeds for verdicts.POWER, then `calibration_rows` of the registered looks."""
     found = coupled_optimum.calibration_counts(laws, reps, seed=seed, design=DESIGN)
-    rows = coupled_optimum.calibration_rows(laws, counts, reps, seed=seed, design=DESIGN)
+    rows = coupled_optimum.calibration_rows(laws, reps, null_reps, seed=seed, design=DESIGN)
     lines = [f"| law | seeds for {verdicts.POWER} power [band] " + coupled_optimum.CALIBRATION_HEADER[len("| law "):],
              "|---" * coupled_optimum.CALIBRATION_HEADER.count("|") + "|"]
     for law, row in zip(laws, rows):
@@ -107,12 +114,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--reps", type=int, default=200)
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--counts", type=int, nargs="+", default=[16, 40])
+    parser.add_argument("--null-reps", type=int, default=coupled_optimum.NULL_REPS)
     parser.add_argument("--laws", nargs="+", choices=LAWS, default=LAWS)
     args = parser.parse_args(argv)
-    print(f"τ = {DESIGN.tau:.4g}, curves at log₂ {np.log2(DESIGN.widths).tolist()}, {args.reps} draws, seed "
-          f"{args.seed}; compared seeds {' / '.join(map(str, args.counts))} where a cell lists several\n")
-    print(table(args.laws, args.reps, args.seed, args.counts) + "\n")
+    print(f"τ = {DESIGN.tau:.4g}, curves at log₂ {np.log2(DESIGN.widths).tolist()}, {args.reps} draws "
+          f"({args.null_reps} per size cell), seed {args.seed}; looks at compared seeds "
+          f"{' / '.join(map(str, plan.LOOKS))}\n")
+    print(table(args.laws, args.reps, args.null_reps, args.seed) + "\n")
     return 0
 
 
