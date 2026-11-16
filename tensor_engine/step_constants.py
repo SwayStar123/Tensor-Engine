@@ -561,10 +561,8 @@ class GradientLaw:
     mean: float = 0.0
     mean_sd: float = 0.0
     # E sqrt(Sum_u w_u) / sqrt(E w) of the uses' energies where integrated over a per-use latent (`latent.mixed_law`;
-    # None: Gamma-matched from the kurtoses), and that latent's weight on the uses' coherent excess,
-    # E_c E[s|c]^2 / E s^2 of the per-use amplitude s given the uses' common part c (1: none)
+    # None: Gamma-matched from the kurtoses)
     root: float | None = None
-    coherent: float = 1.0
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
 
@@ -581,11 +579,13 @@ class GradientLaw:
         """The number of independent uses of equal strength with the gradient's variance: ``uses`` for uncorrelated uses,
         sum(Gamma o S) (`use_kernels.Coherence`) for correlated ones, times the parameter's copies per use (a scalar gain or
         weight is summed over every entry of its op's output too, independent terms)."""
+        return self.uses if self.coherence is None else self.coherence.effective_uses * self.copies
+
+    @property
+    def copies(self) -> float:
+        """The parameter's copies per use the coherence counts (`effective_uses`)."""
         c = self.coherence
-        if c is None:
-            return self.uses
-        copies = self.uses / (c.batch * c.signals.seq) if c.batch and c.signals is not None else 1.0
-        return c.effective_uses * copies
+        return self.uses / (c.batch * c.signals.seq) if c is not None and c.batch and c.signals is not None else 1.0
 
     @property
     def delta_ms(self) -> float:
@@ -686,8 +686,7 @@ def expected_f2(law: GradientLaw) -> float:
 
 
 def _noise_f2(law: GradientLaw) -> float:
-    # the uses' coherent excess over their count, weighted by a latent's amplitude product (`GradientLaw.coherent`)
-    factor = 1.0 if law.x is None or law.uses == 0 else 1.0 + (law.effective_uses / law.uses - 1.0) * law.coherent
+    factor = 1.0 if law.x is None or law.uses == 0 else law.effective_uses / law.uses
     return factor * law.rows * law.multiplier ** 2 * law.delta_ms * sum(c.count * c.energy for c in law.columns)
 
 

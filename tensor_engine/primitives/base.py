@@ -238,7 +238,11 @@ class UnsupportedFirstStepError(FirstStepRefused):
 
 class GatedStatistic(UnsupportedFirstStepError):
     """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
-    (`latent`) instead."""
+    (`latent`) upstream of ``op`` instead."""
+
+    def __init__(self, kind: str, op, reason: str | None):
+        super().__init__(kind, op, reason)
+        self.op = op
 
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
