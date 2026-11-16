@@ -125,17 +125,61 @@ theorem cvI_of_stable (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
       _ < ε / 2 + ε / 2 := add_lt_add_of_le_of_lt (hst.trans hsmall.le) hTW
       _ = ε := add_halves ε
 
+/-- Freezing the moments of a jointly pseudo-Lipschitz h gives a pseudo-Lipschitz function of the row (P68 (33)). -/
+lemma pl_freeze {a : ℕ} {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    (hh : PseudoLipschitz (Programs.NoRank.stacked h) L p) (m0 : Fin a → ℝ) :
+    PseudoLipschitz (h m0) (|L| * (1 + 2 * ‖m0‖) ^ p) p := fun u u' => by
+  have hb := Programs.NoRank.jointPL_bound hh m0 m0 u u'
+  simp only [sub_self, norm_zero, zero_add] at hb
+  have hm := norm_nonneg m0
+  have hu := norm_nonneg u
+  have hu' := norm_nonneg u'
+  calc |h m0 u - h m0 u'| ≤ |L| * (1 + ‖m0‖ + ‖u‖ + ‖m0‖ + ‖u'‖) ^ p * ‖u - u'‖ := hb
+    _ ≤ |L| * ((1 + 2 * ‖m0‖) * (1 + ‖u‖ + ‖u'‖)) ^ p * ‖u - u'‖ := by
+        gcongr
+        nlinarith
+    _ = |L| * (1 + 2 * ‖m0‖) ^ p * (1 + ‖u‖ + ‖u'‖) ^ p * ‖u - u'‖ := by
+        rw [mul_pow]
+        ring
+
+/-- Joint averages (1/n) Σ_i h(m_<K; g_i) converge in probability to E h(m*; Z), given bounded moments: the
+executed rows are close to the frozen ones (`NoRank.close_of_momBdd`, `NoRank.cvp_avg_jointPL`), which obey the master
+theorem. -/
+theorem jointAvg_cvp (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
+    (hB : Programs.NoRank.MomBdd (fun n Ws => G n K Ws)) {h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    (hh : PseudoLipschitz (Programs.NoRank.stacked h) L p) :
+    CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, h (momV ψ (G n K Ws)) (G n K Ws i)) / n)
+      (∫ ξ, h (fun c => momStar mat tr σ φ ψ K c) (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)) := by
+  obtain ⟨hcl, hm⟩ := Programs.NoRank.close_of_momBdd mat tr σ φ ψ hφ hψ le_rfl hB
+  have hG := Programs.GenX.good_frozen_of_jointPL mat tr σ hψ (Programs.GenX.jointPL_phiFrozen_of mat tr σ hφ)
+    (le_refl K)
+  have h1 := Programs.NoRank.cvp_avg_jointPL hh hcl (m := fun n Ws => momV ψ (G n K Ws))
+    (fun b => hm b b.isLt.le) (Programs.NoRank.weakTailUI_of_good hG (2 * p + 1))
+    (Programs.NoRank.weakTailUI_of_momBdd hB (2 * p + 1))
+  have h2 := hG.2 _ _ p (pl_freeze hh fun c => momStar mat tr σ φ ψ K c)
+  have h3 := h1.add h2
+  rw [zero_add] at h3
+  exact h3.congr fun n Ws => sub_add_cancel _ _
+
 /-- **NETSOR⊤+ master theorem, complete convergence, no rank hypothesis** (P68 (4)–(5), (24)): given bounded empirical
-moments, every pseudo-Lipschitz average of the executed rows and every moment m_b, b ≤ K, has bad events O(n⁻²). -/
+moments, every pseudo-Lipschitz average of the executed rows, every average of a jointly pseudo-Lipschitz function
+of (moments m_<K, row) and every moment m_b, b ≤ K, has bad events O(n⁻²). -/
 theorem master_complete_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
     (hB : Programs.NoRank.MomBdd (fun n Ws => G n K Ws)) :
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
       CvI InvSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, f (G n K Ws i)) / n)
         (∫ ξ, f (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K))) ∧
+    (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+      PseudoLipschitz (fun v : Fin (K + K) → ℝ => h (fun b => v (Fin.castAdd K b)) (fun c => v (Fin.natAdd K c))) L p →
+      CvI InvSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, h (momV ψ (G n K Ws)) (G n K Ws i)) / n)
+        (∫ ξ, h (fun c => momStar mat tr σ φ ψ K c) (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K))) ∧
     ∀ b ≤ K, CvI InvSqRate (fun n => matsLaw M n) (fun n Ws => momF ψ (G n K Ws) b) (momStar mat tr σ φ ψ K b) := by
   have hm := Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB
-  refine ⟨fun f L p hf => ?_, fun b hb => ?_⟩
+  refine ⟨fun f L p hf => ?_, fun h L p hh => ?_, fun b hb => ?_⟩
   · exact cvI_of_stable mat tr σ φ ψ hφ hψ K hB (avg_stable mat tr σ φ ψ hφ hψ K hf) (hm.1 p f L hf)
+  · exact cvI_of_stable mat tr σ φ ψ hφ hψ K hB
+      (avgJ_stable mat tr σ φ ψ hφ hψ K (abs_nonneg L) (Programs.NoRank.jointPL_bound hh))
+      (jointAvg_cvp mat tr σ φ ψ hφ hψ K hB hh)
   · exact cvI_of_stable mat tr σ φ ψ hφ hψ K hB (mom_stable mat tr σ φ ψ hφ hψ hb) (hm.2 b hb)
 
 /-- **The same almost surely, under every coupling of the widths.** -/
@@ -146,9 +190,15 @@ theorem master_as_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
       ∀ᵐ ω ∂P, Tendsto (fun n => (∑ i, f (G n K (W n ω) i)) / n) atTop
         (𝓝 (∫ ξ, f (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)))) ∧
+    (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+      PseudoLipschitz (fun v : Fin (K + K) → ℝ => h (fun b => v (Fin.castAdd K b)) (fun c => v (Fin.natAdd K c))) L p →
+      ∀ᵐ ω ∂P, Tendsto (fun n => (∑ i, h (momV ψ (G n K (W n ω))) (G n K (W n ω) i)) / n) atTop
+        (𝓝 (∫ ξ, h (fun c => momStar mat tr σ φ ψ K c)
+          (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)))) ∧
     ∀ᵐ ω ∂P, ∀ b ≤ K, Tendsto (fun n => momF ψ (G n K (W n ω)) b) atTop (𝓝 (momStar mat tr σ φ ψ K b)) := by
   have h := master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hB
   exact ⟨fun f L p hf => ae_tendsto_of_invSq (h.1 f L p hf) P W hW hlaw,
-    ae_all_tendsto_of_invSq (X := fun b n Ws => momF ψ (G n K Ws) b) h.2 P W hW hlaw⟩
+    fun g L p hg => ae_tendsto_of_invSq (h.2.1 g L p hg) P W hW hlaw,
+    ae_all_tendsto_of_invSq (X := fun b n Ws => momF ψ (G n K Ws) b) h.2.2 P W hW hlaw⟩
 
 end TensorEngine.ProgramsAS

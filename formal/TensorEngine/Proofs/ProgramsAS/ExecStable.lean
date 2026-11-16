@@ -2,8 +2,8 @@
    around a reference draw W whose matrices have ‖W_w / √n‖ ≤ 8 and whose executed rows and moments are bounded by
    R ≥ 1, every draw V within Euclidean distance R ≤ √n executes with error `execErr` (the ℓ² norm of the row
    distances plus √n times the moment distance, cumulative over the instructions) at most C R^D, with C, D depending
-   only on the program (`execErr_le`); hence every average of a jointly pseudo-Lipschitz function of (moments, row)
-   moves by at most C R^D / √n (`avgJ_stable`). No bound on the execution at V is assumed. -/
+   only on (σ, φ, ψ) and the horizon k (`execErr_le`); hence every average of a jointly pseudo-Lipschitz function of
+   (moments, row) moves by at most C R^D / √n (`avgJ_stable`). No bound on the execution at V is assumed. -/
 import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.Stability.Perturb
 import TensorEngine.Proofs.Limits.Netsor

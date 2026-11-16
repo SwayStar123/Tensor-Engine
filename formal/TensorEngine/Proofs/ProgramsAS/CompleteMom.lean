@@ -1,6 +1,7 @@
-/- Complete convergence of the executed empirical moments U_q = (1/n) Σ_i ‖g_i‖^q to E ‖Z‖^q for every real q > 0
-   (P68 (39)–(41)), given bounded empirical moments: for q ≥ 1, ‖u‖^q is pseudo-Lipschitz (Bernoulli); for q < 1, it
-   lies within η^q below the Lipschitz (‖u‖ + η)^q, both empirically and in the limit. -/
+/- Complete convergence of the executed empirical moments U_q = (1/n) Σ_i ‖g_i‖^q to E ‖Z‖^q (‖·‖ the sup norm on
+   Fin K → ℝ) for every real q > 0 (P68 (39)–(41)), given bounded empirical moments: for q ≥ 1, ‖u‖^q is
+   pseudo-Lipschitz (Bernoulli); for q < 1, it lies within η^q below the Lipschitz (‖u‖ + η)^q, both empirically and in
+   the limit. -/
 import TensorEngine.Proofs.ProgramsAS.Complete
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.Stein
@@ -181,7 +182,7 @@ theorem cvI_normRpow {M K j : ℕ} {Ψ : ∀ n, (Idx M n → ℝ) → Fin n → 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
 /-- **Complete convergence of the executed empirical moments** (P68 (39)): for every real q > 0, given bounded
-empirical moments, (1/n) Σ_i ‖g_i‖^q → E ‖Z‖^q with bad events O(n⁻²). -/
+empirical moments, (1/n) Σ_i ‖g_i‖^q → E ‖Z‖^q with bad events O(n⁻²) (‖·‖ the sup norm on Fin K → ℝ). -/
 theorem normRpow_complete (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
     (hB : Programs.NoRank.MomBdd (fun n Ws => gvarsT mat tr (xM σ φ ψ) n K Ws)) {q : ℝ} (hq : 0 < q) :
     CvI InvSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, ‖gvarsT mat tr (xM σ φ ψ) n K Ws i‖ ^ q) / n)
