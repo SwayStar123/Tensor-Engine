@@ -101,21 +101,35 @@ def test_identical_models_give_ratio_one_for_every_group():
         assert match.ratio_bounds == pytest.approx((1, 1), abs=1e-12), name
 
 
+def _estimate(replicas: torch.Tensor) -> FirstStep:
+    """A `FirstStep` carrying only ``replicas`` (columns a, b at h, h/2, at V then 2V) and no controls."""
+    n = len(replicas)
+    return FirstStep(kappa=1.0, se=0.0, a=1.0, a_se=0.0, b=1.0, bias=0.0, step_error=0.0, ratio_bias=0.0, error=2.0,
+                     stated=(), reach=0.0, seeds=tuple(range(n)), virtual=8, replicas=replicas,
+                     controls=torch.zeros(n, 3, dtype=torch.float64))
+
+
 def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
-    """Replicas whose particle bias swamps each kappa (b at V twice b at 2V) but cancels in the ratio: each side is
-    `Unbounded`, the paired ratio of the target scaled by 2 is 1/2 with an interval inside (0.4, 0.6); a ratio whose
-    own particle bias reaches it (negative control: only the source's V replicas shifted) is undetermined."""
+    """Each side's b at V is twice its b at 2V (a particle bias swamping its own kappa, `Unbounded`) on draws shared
+    across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the paired ratio of a
+    target scaled by 2 is 1/2 within its bound, which the sides' independent bounds could not give. Negative controls:
+    the source's particle bias not shared (the ratio's own reaches it), and a target whose kappa the Monte Carlo alone
+    does not bound away from 0 (a's mean 0.6 against its sd 1): both undetermined."""
     gen = torch.Generator().manual_seed(0)
-    two_v = 1 + 0.05 * torch.randn(32, 4, generator=gen, dtype=torch.float64)
-    x = torch.cat((two_v * torch.tensor([1, 2, 1, 2], dtype=torch.float64), two_v), 1)
-    found = FirstStep(1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, (), 0.0,
-                      tuple(range(32)), 8, x, torch.zeros(32, 3, dtype=torch.float64))
-    source = kappa.Unbounded("own bound", found)
-    target = kappa.Unbounded("own bound", replace(found, replicas=x * torch.tensor([1, 2, 1, 2] * 2)))
-    paired = kappa.ratio(source, target)
-    assert paired.value == pytest.approx(0.5) and 0.4 < paired.bounds[0] <= 0.5 <= paired.bounds[1] < 0.6, paired
-    shifted = replace(found, replicas=x * torch.tensor([1, 4, 1, 4, 1, 1, 1, 1], dtype=torch.float64))
-    assert isinstance(kappa.ratio(kappa.Unbounded("own bound", shifted), target), Undetermined)
+    shared = 1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64)
+
+    def side(scale_b: float, noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
+        a = mean_a + noise_a * torch.randn(32, 2, generator=gen, dtype=torch.float64)
+        b = shared * scale_b * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
+        at_2v = torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * torch.cat((shared, shared, shared, shared), 1)
+        return torch.cat((at_2v * torch.tensor([1, 2, 1, 2], dtype=torch.float64), at_2v), 1)
+    source, target = _estimate(side(1.0)), _estimate(side(2.0))
+    paired = kappa.ratio(kappa.Unbounded("own bound", source), kappa.Unbounded("own bound", target))
+    assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.1, paired
+    unshared = replace(source, replicas=source.replicas * torch.tensor([1, 2, 1, 2, 1, 1, 1, 1], dtype=torch.float64))
+    assert "within its error bound" in kappa.ratio(unshared, target).reason
+    vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
+    assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():

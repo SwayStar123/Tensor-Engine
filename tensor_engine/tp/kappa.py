@@ -23,7 +23,7 @@ and the h^2 term the extrapolation removed (`FirstStep.step_error`) with its pai
 remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at
 ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the recorded ones). A bound reaching
 kappa refuses. Two models' kappas run on the same seeds draw every source they share alike (`LimitModel.stream`), so
-`ratio` bounds kappa_g / kappa_h on the paired replicas.
+`ratio` bounds kappa_g / kappa_h on the paired replicas, pairing a side `Unbounded` by its own particle bias too.
 """
 from __future__ import annotations
 
@@ -470,8 +470,11 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias
     |R_V - R_2V| (`KAPPA_PARTICLE_BIAS` for R) with its paired se, its O(1/R) delta-method bias, and the h^2 term
     the extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
-    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). So a side whose own kappa is `Unbounded` still
-    pairs. Undetermined where a paired stencil mean is not positive or the bound reaches the ratio."""
+    (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). A side whose own kappa is `Unbounded` still
+    pairs if its kappa is bounded away from 0 by its Monte Carlo, second-order and step terms alone (only the particle
+    bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole from a vanishing
+    kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not positive, a side is not so
+    bounded, or the bound reaches the ratio."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
@@ -486,18 +489,25 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         return _richardson(m[v:v + 4]) / _richardson(m[8 + v:12 + v])
     def step(m, v):     # R's (R_(h/2) - R_h) / 3 at 2V
         return (m[v + 3] / m[v + 2] / (m[v + 11] / m[v + 10]) - m[v + 1] / m[v] / (m[v + 9] / m[v + 8])) / 3
-    value, psi, second = _delta(lambda m: at(m, 4), y)
-    bias, psi_bias, _ = _delta(lambda m: at(m, 0) - at(m, 4), y)
-    step_error, psi_step, _ = _delta(lambda m: step(m, 4), y)
-    z = _quantile(len(y))
+    z, reach = _quantile(len(y)), max(source.reach, target.reach)
     try:
-        steps = _step_bound(abs(step_error) + z * _se(psi_step), max(source.reach, target.reach))
+        for side, at_side in (("source", 0), ("target", 8)):     # each kappa_h away from 0: R's delta method, no pole
+            kappa, psi, second = _delta(lambda m: _richardson(m[at_side + 4:at_side + 8]), y)
+            step_error, psi_step, _ = _delta(lambda m: _step(m[at_side + 4:at_side + 8]), y)
+            if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
+                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} is not bounded away from 0 by its Monte "
+                                    "Carlo and step terms alone")
+        value, psi, second = _delta(lambda m: at(m, 4), y)
+        bias, psi_bias, _ = _delta(lambda m: at(m, 0) - at(m, 4), y)
+        step_error, psi_step, _ = _delta(lambda m: step(m, 4), y)
+        steps = _step_bound(abs(step_error) + z * _se(psi_step), reach)
     except _Refused as e:
         return Undetermined(f"paired: {e}")
     error = z * _se(psi) + abs(bias) + z * _se(psi_bias) + abs(second) + steps
     if error >= value:
-        return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (particle "
-                            f"bias {bias:.3g} +- {_se(psi_bias):.2g})")
+        return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
+                            f"{_se(psi):.2g}, particle bias {bias:.3g} +- {_se(psi_bias):.2g}, second-order bias "
+                            f"{second:.2g}, step term {steps:.2g})")
     return Ratio(value, _se(psi), (value - error, value + error))
 
 
@@ -505,11 +515,11 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
-    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
-    times the rule's (in the limit: vanishing, held or dominating by its width exponent against the gradient's).
-    ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init
-    logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same at V and 2V),
-    shared by the model's groups."""
+    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps
+    is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
+    width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
+    uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
+    (``replicas``, the same at V and 2V), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit

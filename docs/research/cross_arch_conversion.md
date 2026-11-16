@@ -183,7 +183,8 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   norm's $\epsilon$ from $10^{-12}$ to $10^{-3}$; $W_q$'s executed κ 1250 ± 1180 at $10^{-12}$, 13 ± 52 at
   $10^{-3}$ (refused). The rest keep κ. Ratios are paired over the shared replicas (`tp.kappa.ratio`) and bounded as κ
   is, on $R$ itself: its se, its own $|R_V-R_{2V}|$ with paired se, its $O(1/R)$ bias, the $h^2$ term of $R_h$ with
-  its remainder; a side whose κ its own bound refuses (`Unbounded`, its estimate kept) still pairs; `tp.kappa.executed` runs the
+  its remainder; a side whose κ its own particle bias refuses (`Unbounded`, its estimate kept) still pairs when its
+  Monte Carlo and step terms alone bound it away from 0 (else $R$'s delta method fails and $R_h$ gains a pole); `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
