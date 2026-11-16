@@ -14,9 +14,13 @@ a_m < 1, everything for a_m = 1 with c_m <= 0 on every ray, everything or nothin
 lower = max(0, max_g T_g), T_g = min_m c_m / (1 - a_m), over the groups whose monomials all have a_m < 1, provided
 lower lies on every ray in each other group's set (its union of up- and down-sets contains it); a group with an
 a_m = 1, c_m <= 0 monomial constrains nothing. Otherwise the system is refused (`Unsolved`): this rule does not decide
-it (its least fixed point can jump between rays, e.g. a slope-1 piece whose constant changes sign)."""
+it (its least fixed point can jump between rays, e.g. a slope-1 piece whose constant changes sign). Inside `bounded`
+an undecided group with a threshold raises lower to it instead: lower then lies in its set on every ray, a pre-fixed
+point above the least one (a sound upper bound, over-read on the rays where the group would constrain nothing)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from fractions import Fraction
 
 from .errors import DerivationError
@@ -27,19 +31,32 @@ class Unsolved(DerivationError):
     """A system outside the class whose least fixed point this module solves exactly, with the reason."""
 
 
+_BOUNDED: ContextVar[list | None] = ContextVar("bounded", default=None)
+
+
+@contextmanager
+def bounded():
+    """Inside the block `least_fixed_point` returns a pre-fixed point above the least one where the threshold rule does
+    not decide it (the module docstring): an upper bound, for a reader that needs no more. Yields the list of the
+    groups so bounded (empty: every solve was exact)."""
+    token = _BOUNDED.set([])
+    try:
+        yield _BOUNDED.get()
+    finally:
+        _BOUNDED.reset(token)
+
+
+def bounds() -> list[str] | None:
+    """The open `bounded` block's list (a reader records there each result it reads at an upper bound), or None."""
+    return _BOUNDED.get()
+
+
 def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     """The least fixed point of ``system`` (variable -> its scale), each value free of the variables. Raises `Unsolved`
     where an equation is not monotone, can be negative (no floor: not a self-map of w >= 0), or its least solution is
-    not decided on every ray."""
-    variables = frozenset(system)
-    for v, scale in system.items():
-        for m in _monomials(scale):
-            if any(m.get(w) < 0 for w in variables):
-                with message():
-                    raise Unsolved(f"{v}'s map is not monotone: its piece {m} decreases in a variable")
-        if not ONE.le(scale):
-            with message():
-                raise Unsolved(f"{v}'s map {scale} is negative on some ray: no floor at 0, not a self-map of v >= 0")
+    not decided on every ray. Inside `bounded`, a pre-fixed point of the system above the least one: each variable's
+    bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one."""
+    check_monotone(system)
     solved, remaining = [], dict(system)
     for v in system:
         closed = _least(v, remaining.pop(v))
@@ -49,6 +66,18 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     for v, closed in reversed(solved):
         values[v] = substituted(closed, values)
     return {v: values[v] for v in system}
+
+
+def check_monotone(system: dict[str, Scale]) -> None:
+    """Raise `Unsolved` unless ``system`` is a monotone self-map of the variables' range w >= 0."""
+    for v, scale in system.items():
+        for m in _monomials(scale):
+            if any(m.get(w) < 0 for w in system):
+                with message():
+                    raise Unsolved(f"{v}'s map is not monotone: its piece {m} decreases in a variable")
+        if not ONE.le(scale):
+            with message():
+                raise Unsolved(f"{v}'s map {scale} is negative on some ray: no floor at 0, not a self-map of v >= 0")
 
 
 def _monomials(scale: Scale) -> list[Mono]:
@@ -83,14 +112,21 @@ def _least(v: str, scale: Scale) -> Scale:
             else:
                 decided.append(mono_min(ups))
     lower = mono_max(decided)
-    for group, threshold, down, kinds in undecided:
-        # lower is in the group's set on every ray: at or above its threshold, or at or below a down-set's bound
+    raised = _BOUNDED.get()
+
+    def outside(group, threshold, down) -> bool:
+        """Whether lower can leave the group's set: at or above its threshold, or at or below a down-set's bound."""
         gaps = ([] if threshold is None else [threshold - lower]) + ([] if down is None else [lower - down])
-        if not gaps or not mono_min(gaps).le(ONE):
-            with message():
-                raise Unsolved(f"{v}'s least solution is not decided by the threshold rule: its group "
-                               f"min({', '.join(map(str, group))}) holds {' and '.join(sorted(kinds))}, and the "
-                               f"decided groups' max {lower} is not in its set on every ray")
+        return not gaps or not mono_min(gaps).le(ONE)
+    while failing := [u for u in undecided if outside(*u[:3])]:
+        group, threshold, _, kinds = failing[0]
+        with message():
+            what = f"its group min({', '.join(map(str, group))}) holds {' and '.join(sorted(kinds))}"
+            if raised is None or threshold is None:
+                raise Unsolved(f"{v}'s least solution is not decided by the threshold rule: {what}, and the decided "
+                               f"groups' max {lower} is not in its set on every ray")
+            raised.append(f"{v}: {what}; read at its threshold {threshold}")
+        lower = mono_max([lower, threshold])
     return lower
 
 

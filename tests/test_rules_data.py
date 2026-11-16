@@ -177,12 +177,12 @@ def _premised_export(monkeypatch):
 @pytest.mark.parametrize("damage,match", [
     (lambda data, name: data["parameters"][name]["premises"].clear(), r"\.init_std: invalid status"),
     (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
-    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not per-axis product"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not qualifying premises"),
     (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
                                                        "premises": []}}), r"named as parameters with other premises"),
 ], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
 def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
-    """A parameter's premises qualify its entries and rest in its rests_on, of a per-axis product kind; a factor named
+    """A parameter's premises qualify its entries and rest in its rests_on, of a qualifying kind; a factor named
     as a parameter has its premises. Each disagreement is refused on load."""
     data = _premised_export(monkeypatch)
     name = "fc1.weight"

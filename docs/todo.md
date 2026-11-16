@@ -233,17 +233,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is not derived (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
   conservative, not maximal, where ρ k << 1.
-- **DeepSeek / Adam's capped built shares (also task 131's moe1 / moe4).** V4.1's nine and V4's six uses' built-part
-  evaluations exceed the monomial cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep
-  exact shares); the experts' inputs keep init g^-½ n^-½. A jumping built share's least fixed point jumps, so it has no
-  envelope: those streams are bounded at pre-fixed points (`cl-132-built-shares`). What still caps moe1 / moe4's w1 / w3
-  is the upstream share `through - grad` in `provenance.built_parts`: negating an envelope gradient gives 34 > 32 monomials.
-- **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
-  and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
-  share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
-- **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
-  consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
-  `Traced.apply_multipliers` (owner: separate task).
+- **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
+  map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
+  term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
+  built part's own built part at min(h, d), the least monotone majorant of the same-share reading (section 5.1): the
+  premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
+- **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
+  jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
+  (a no-threshold or non-monotone built stream) for a negative control.
+- **Premises into export and codegen.** `coefficient_premises` carries the qualifying premises (`QUALIFYING_KINDS`)
+  to every consumer; extend it to every stated premise on a coefficient (inits held on joint rays too; the nested-share
+  premise on a factor owner reaches no export) and to `Traced.apply_multipliers` (owner: separate task).
 - **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
   the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
   verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`

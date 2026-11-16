@@ -85,7 +85,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule, Status, product_kept_stated, unreached_stated
+from .parameterization import Rule, Status, qualified_stated, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -869,7 +869,7 @@ class Traced:
               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
-        and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `product_kept_stated`: the
+        and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `qualified_stated`: the
         parameters' premises; a factor's are `codegen.generate`'s).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
@@ -895,7 +895,7 @@ class Traced:
                 uniform_(p, value)
             else:
                 p.normal_(0.0, value)
-        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules) + product_kept_stated(rules)
+        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules) + qualified_stated(rules)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:

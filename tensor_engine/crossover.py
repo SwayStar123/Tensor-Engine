@@ -234,7 +234,7 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
           axis: str = "t") -> Callable:
     """`claims.core.shifted`'s shift of op ``tensor``'s ``quantity`` rule's readings that carry a crossover in
     ``carried`` ((claim, leading, dropped) exponents) along ``axis`` (the ray they are evaluated on,
-    `provenance.along_axis`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
+    `provenance.along_ray`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
     value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by -``share``
     of it. ``counts``: the rule's primitive's base counts."""
     ray = {axis: Fraction(1)}

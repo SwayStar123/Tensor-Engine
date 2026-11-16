@@ -20,8 +20,9 @@ the reduced and the full tier unless noted):
   (`_vanishing_ray`, reverted to axes alone): the same test.
 * coupled envelopes are returned only if their exact evaluation is clean: b253b86dc #10 (`_at_returned_rules`, reverted
   to always return them): the same test.
-* built shares jumping inside the cone are read on each axis alone: b253b86dc #10 (`INTERIOR_SWEEPS` unbounded and no
-  per-axis read): `test_replica_issues_...[deepseek_v4-adam]` (the 40-monomial share).
+* built shares jumping inside the cone are bounded at a checked pre-fixed point (task 132; per axis from b253b86dc #10
+  until then, `INTERIOR_SWEEPS` unbounded before): `test_replica_issues_...[deepseek_v4-adam]` (the 40-monomial share;
+  not re-run against the bound).
 * positive-eps Sinkhorn, eps at the inverse composed depth: 2c05734ed #22 (`_eps_scale`, reverted to width-constant):
   `test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[deepseek_v4-adam]`.
 * every instance of a loss is a liveness root: b40ff1fcf #33 (reverted to the last instance only):
@@ -56,7 +57,7 @@ from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, DERIVED, FRONTIER_KEYS
+from tests.propagation_prereg_shared import DEEPSEEK_ISSUES, DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, Issue
 from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
 
 
@@ -212,20 +213,11 @@ MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param 
 ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
                "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
 # DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
-# experts' joint built share reaches min(1, (n / granularity)^1/2) with the crossed-fan inits held, where the built-part
-# evaluations of the routers, the experts' inputs (and on V4.1 others) exceed `exponents.MAX_MONOMIALS`: those uses are
-# read as the whole change built, each an issue, and the others keep their derived shares (the indexers' None)
-TOO_COMPLEX_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
-
-
-def pinned_uses(issues):
-    """The uses the leading issues name as pinned at the operator-norm bound for outgrowing the scale cap."""
-    uses = []
-    for match in map(CAPPED_ISSUE.fullmatch, map(str, issues)):
-        if match is None:
-            break
-        uses.append(match[1])
-    return uses
+# experts' and the routers' (on V4.1 also enc_collapse's and both KV projections') built sweeps outgrow the scale cap at
+# the full ratio budget and fit it with every ratio read within 1 monomial (`provenance._coarsened`, `RATIO_READ`):
+# nothing is pinned, and the frozen prereg rows hold the rules. The others keep their derived shares (the indexers'
+# None).
+COARSENED_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -295,16 +287,20 @@ def define_tests(namespace):
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
         assert unresolved[:len(known)] == [_issue(*row) for row in known]
-        row_coupled = unresolved[len(known):]
-        if (model, optimizer) in TOO_COMPLEX_SHARES:
-            capped = pinned_uses(row_coupled)
-            row_coupled = row_coupled[len(capped):]
+        # DeepSeek under Adam: its experts' grown maps uncertified (unresolved), its routers' crossed inits held
+        # (`NotMaximal`), on the replica's own uses
+        expected = [Issue(pattern, use) for pattern, use in DEEPSEEK_ISSUES.get(model, ())
+                    if optimizer == "adam" and use in d.graph.params]
+        grown = [issue for issue in expected if issue.pattern is GROWN_MAP_ISSUE]
+        assert unresolved[len(known):len(known) + len(grown)] == grown
+        if expected:
+            assert d.issues == expected
+        row_coupled = unresolved[len(known) + len(grown):]
+        if (model, optimizer) in COARSENED_SHARES:
+            assert d.capped_shares == {} and d.under_read == {}
             shares = d.assumptions.propagation
-            assert capped and all(shares.share(use) == ONE for use in capped)
-            if registry(replica_tier)[model] is REPLICAS[model]:    # a reduced replica of fewer blocks pins fewer uses
-                assert capped == CAPPED_USES[model]
-            # beside the pinned ones, exact shares kept: None for the uses whose input reaches parameters only through a
-            # stop-gradient (the indexers)
+            # exact shares kept: None for the uses whose input reaches parameters only through a stop-gradient (the
+            # indexers)
             carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
             detached = {use.output.name for use in contractions(d.graph)
                         if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
