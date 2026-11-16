@@ -636,9 +636,9 @@ SGD_PEAK = Stated(
 PEAK_STEP_ONSET = Stated(
     "gradient-linear step onset",
     "a step linear in the gradient sized at its run's peak P is short of its derived update at step k by (G_k / P)^e: "
-    "exact at step 1 (its gradient is the init state's), at most (G_k^- / P)^e after (the unaligned recurrence's "
-    "gradient, `onset.Orders.lower`, under the non-cancellation the recurrence reads); derived where it is 1 at every "
-    "step, bounded otherwise, failed where the unaligned recurrence refuses a state")
+    "exact at step 1 (its gradient is the init state's), at most by the smaller bracket's after (`onset.Orders.lower`, "
+    "aligned; under the non-cancellation the recurrence reads); derived where it is 1 at every step, bounded otherwise "
+    "(a refused or cut recurrence leaves the derivation unsettled: `onset.peak_gradients`)")
 
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",

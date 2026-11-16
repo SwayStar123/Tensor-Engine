@@ -176,6 +176,24 @@ def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset(
                 assert low == up == steady and all(abs(slopes[name][:, k].mean() - steady) < 0.1 for k in range(4))
 
 
+@pytest.mark.parametrize("where", ["undamped", "damped"])
+def test_a_peak_no_step_holds_leaves_the_derivation_unsettled(monkeypatch, where):
+    """A refusal, not a crash (`onset.Overstep` is a `DerivationError`): where every round over-steps again (no stable
+    peak), or the executed (damped) recurrence over-steps the peak the undamped one read, no lr is derived."""
+    from tensor_engine import onset
+    real = onset.orders
+
+    def planted(d, optimizer, damping=True, reading=None, peak=None):
+        if damping == (where == "damped"):
+            peak = peak or {p: optimizer.step_gradient(r) for p, r in d.params.items() if r.mu is not None}
+            raise onset.Overstep({p: g + Mono.of(width=1) for p, g in peak.items()}, "planted over-step")
+        return real(d, optimizer, damping, reading, peak)
+    monkeypatch.setattr(onset, "orders", planted)
+    d = derive_for(mlp(), SGD)
+    why = "no stable peak within" if where == "undamped" else "over-steps in the damped recurrence: planted over-step"
+    assert len(d.unsettled) == 1 and why in d.unsettled[0]
+
+
 def test_above_somewhere_is_above_on_some_ray():
     """The predicate behind the peak's two directions: above on one axis and below on another is above on some ray."""
     init = Mono.of(width=0, depth=0)

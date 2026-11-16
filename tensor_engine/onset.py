@@ -554,16 +554,22 @@ class Orders:
             k -= 1
         return k
 
+    @property
+    def bracketed(self) -> bool:
+        """Whether both brackets are derived through their fixed points: the unaligned recurrence not refused, neither
+        cut. A minimum or maximum over a run's readings is complete only then."""
+        return self.converged and self.lower is not None and self.lower.converged
+
     def rests_on_alignment(self, quantity: str, name: str) -> bool:
         """Whether ``quantity`` of ``name`` holds at the fixed point only on `TRAINED_ALIGNMENT`."""
         return name in self.trained_alignment.get(quantity, ())
 
     def first(self, quantity: str, name: str, read=lambda order: order) -> int | None:
         """The first step from which ``quantity`` of ``name`` has its steady order in the recurrence, compared through
-        ``read`` (attained there on `rests_on_alignment`'s condition); None: at no fixed step (exactly zero for good, or
-        a deficit that closes only after a number of steps growing with the width)."""
+        ``read`` (attained there on `rests_on_alignment`'s condition); None: at no fixed step (exactly zero for good, a
+        deficit that closes only after a number of steps growing with the width, or a cut run: not `converged`)."""
         steps, claim = getattr(self, quantity), read(self.steady[quantity][name])
-        if read(steps[-1][name]) != claim or not self.converged and read(steps[-2][name]) != claim:
+        if not self.converged or read(steps[-1][name]) != claim:
             return None
         k = len(steps)
         while k > 1 and read(steps[k - 2][name]) == claim:
@@ -593,7 +599,7 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     (`solve.eps_readings`)."""
     try:
         out = orders(derivation, optimizer)
-    except (InvalidState, NoLimit, ScaleTooComplex) as error:
+    except DerivationError as error:
         return derivation.stepped, REFUSED_RECURRENCE.refused_by(error)
     rests = out.trained_alignment
     changed = {op.param.name for op in derivation.graph.ops
@@ -654,7 +660,7 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether each eps ``damping`` reads sits at or below every gradient it meets in the undamped recurrence ``free``
     (aligned and unaligned): then step by step the damped recurrence reads ``free``'s states, so it is ``free``. Its
     ``steady["grad"]`` is `_start`'s training reading, the one `_recurrence` sizes its eps by."""
-    if free.lower is None:
+    if not free.bracketed:
         return False
     geometry = param_geometry(derivation.graph)
     for p, training in free.steady["grad"].items():
@@ -786,9 +792,9 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     return memo[key][1]
 
 
-class Overstep(RuntimeError):
+class Overstep(DerivationError):
     """A step's update order above its steady one: its lr is sized below that step's gradient (``grads``, by
-    parameter), which `peak_gradients` raises the peak to; anywhere else an engine bug."""
+    parameter), which `peak_gradients` raises the peak to; anywhere else a refusal (no stable step)."""
 
     def __init__(self, grads: dict[str, Scale], message: str):
         super().__init__(message)
@@ -799,19 +805,24 @@ def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
     """Each gradient-linear step's peak P (`Optimizer.sized_by_peak`, `ParamResult.grad_peak`), lr = mu - P: from its
     training-scale gradient, each undamped recurrence (both brackets) where a step over-steps raises P to that step's
     gradient, until none does. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
-    gradients need not be monotone in P: open, P59 Q5). Raises the recurrence's refusal."""
+    gradients need not be monotone in P: open, P59 Q5). Raises the recurrence's refusal, and refuses where a
+    recurrence is cut before its fixed point (later steps unread) or no stable peak is found."""
     peak = {p: r.grad for p, r in derivation.params.items()
             if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
     rounds = len(derivation.graph.tensors) + len(peak) + 1
     for _ in range(rounds):
         try:
-            orders(derivation, optimizer, damping=False, peak=peak)
-            return peak
+            run = orders(derivation, optimizer, damping=False, peak=peak)
         except Overstep as over:
             if not over.grads or not over.grads.keys() <= peak.keys():
                 raise
             peak = peak | {p: peak[p].max(g) for p, g in over.grads.items()}
-    raise RuntimeError(f"peak_gradients: no stable peak within {rounds} rounds: {peak}")
+            continue
+        if not run.bracketed:
+            raise DerivationError("peak_gradients: a recurrence is refused or cut before its fixed point, so a later "
+                                  "step may over-step its peak")
+        return peak
+    raise DerivationError(f"peak_gradients: no stable peak within {rounds} rounds: {peak}")
 
 
 def _eps_key(derivation, optimizer, damping: bool) -> tuple:

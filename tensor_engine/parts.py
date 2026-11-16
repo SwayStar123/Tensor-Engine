@@ -231,15 +231,15 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None,
 def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mono]]:
     """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
     (`onset.orders`, aligned and not), a step before a slice's onset left out. Refused (`solve.DerivationError`) where
-    the split graph's evaluation or either recurrence is."""
+    the split graph's evaluation or either recurrence is, or one is cut before its fixed point."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}
     from .onset import orders       # cycle: onset imports solve, which imports this module
     at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies)
     run = orders(at, optimizer, damping=False)
-    if run.lower is None:
-        raise solve.DerivationError("the split graph's unaligned onset recurrence refused a state")
+    if not run.bracketed:
+        raise solve.DerivationError("the split graph's onset recurrence: a bracket refused or cut early")
     found: dict[str, list[Mono]] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
