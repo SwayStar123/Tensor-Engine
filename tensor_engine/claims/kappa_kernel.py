@@ -79,7 +79,7 @@ KERNEL_BATCH_CONTRACTIONS = Claim(
 )
 
 GRAM_GJG_MOMENT = Claim(
-    name="gram_GJG_moment",
+    name="gram_gjg_moment",
     used_by=("assumptions.KAPPA_PARTICLE_BIAS (a readout second moment formed as a V-particle Gram average carries "
              "exactly the relative factor 1 + K/V in E b, so its O(1/V) bias has expansion parameter K/V; P77b (37), "
              "(38), (39), (40))"),

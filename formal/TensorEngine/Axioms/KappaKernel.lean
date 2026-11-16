@@ -7,7 +7,7 @@ import TensorEngine.Proofs.KappaKernel
 namespace TensorEngine
 
 #print axioms kernel_batch_contractions_identity_holds
-#print axioms gram_GJG_moment_identity_holds
+#print axioms gram_gjg_moment_identity_holds
 #print axioms softmax_hessian_lipschitz_identity_holds
 #print axioms psd_null_iff_identity_holds
 #print axioms balanced_signature_gradient_zero_identity_holds

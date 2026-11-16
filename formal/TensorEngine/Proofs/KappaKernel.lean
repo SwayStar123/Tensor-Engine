@@ -11,7 +11,7 @@ namespace TensorEngine
 theorem kernel_batch_contractions_identity_holds : kernel_batch_contractions_identity :=
   KappaKernel.kernel_batch_contractions
 
-theorem gram_GJG_moment_identity_holds : gram_GJG_moment_identity := KappaKernel.gram_GJG_moment
+theorem gram_gjg_moment_identity_holds : gram_gjg_moment_identity := KappaKernel.gram_gjg_moment
 
 theorem softmax_hessian_lipschitz_identity_holds : softmax_hessian_lipschitz_identity :=
   KappaKernel.softmax_hessian_lipschitz

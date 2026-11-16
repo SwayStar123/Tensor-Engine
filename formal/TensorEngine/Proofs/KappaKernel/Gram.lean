@@ -1,4 +1,4 @@
-/- `gram_GJG_moment`: the Gaussian particle Gram G = (1/m) Σ_a v_a v_aᵀ. Its entries' second moments come from
+/- `gram_gjg_moment`: the Gaussian particle Gram G = (1/m) Σ_a v_a v_aᵀ. Its entries' second moments come from
    Isserlis on one column (`StepConstants.isserlis_four`) and independence across columns; contracting them gives
    E[G J G] = (1 + 1/m) J + tr(J) I / m and, at the uniform logits, the exact 1 + K/m factor. -/
 import TensorEngine.Generated.KappaKernel
@@ -44,7 +44,7 @@ lemma column_four (hW : ∀ a, StdNoise (v a)) (hind : iIndepFun (fun a ω i => 
     simp only [hab, ite_false, add_zero]
     split_ifs <;> simp_all
 
-theorem gram_GJG_moment : gram_GJG_moment_identity := by
+theorem gram_gjg_moment : gram_gjg_moment_identity := by
   intro Ω _ _ K m v hm hcol hlaw hind G
   have hW : ∀ a, StdNoise (v a) := fun a => ⟨hcol a, hlaw a⟩
   have hmR : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'

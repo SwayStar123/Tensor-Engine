@@ -1851,7 +1851,7 @@ Cited by `tp.kernel` / `tp.kappa` / `tp.program`, read by none (research area):
 - [x] `kernel_batch_contractions`: over a finite example law, E of `tp.kernel`'s per-replica a and b (iid step and
   held-out batches, matrix kernel, any residual and curvature, 1/T per sequence) splits into one-draw and mean-tangent
   terms; P77b (22), (23) and (25) at the uniform logits are corollaries.
-- [x] `gram_GJG_moment`: for G = (1/m) Σ v vᵀ, v ~ N(0, I_K) (Isserlis proved, `StepConstants.isserlis_four`):
+- [x] `gram_gjg_moment`: for G = (1/m) Σ v vᵀ, v ~ N(0, I_K) (Isserlis proved, `StepConstants.isserlis_four`):
   E G J G = (1 + 1/m) J + tr(J) I / m, and E r0ᵀ G H0 G r0 = w_K (1 + K/m): `KAPPA_PARTICLE_BIAS`'s O(1/V) is in K/V.
 - [x] `softmax_hessian_lipschitz`: ‖H‖ ≤ ½, softmax ½-Lipschitz (mean value theorem), ‖H(f) − H(g)‖ ≤ 3‖p − q‖ ≤
   (3/2)‖f − g‖, ‖H0‖ = 1/K (attained for K ≥ 2).
