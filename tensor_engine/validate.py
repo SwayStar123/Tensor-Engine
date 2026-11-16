@@ -1755,10 +1755,14 @@ norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
 
 
 FD_STEP = 1e-6              # `susceptibility`'s central-difference step, relative to each noise draw's Frobenius norm
-FULL_SUSCEPTIBILITY = 256   # `_basis`: J is estimated in full on matrices up to this many entries, above on a subspace
-SUBSPACE = 32               # that subspace's dimension
-CHUNK = 16384               # `_responses`' largest vmapped batch
+CHUNK = 1 << 18             # `_paired`'s largest vmapped batch, in matrix entries
 DEGENERATE = math.sqrt(torch.finfo(torch.float64).eps)   # a unit-scale probe this short has no direction: dropped
+RITZ_TOL = 1e-3             # `_ritz`: a least Ritz pair converges at a residual this far below the largest |Ritz value|
+AUTOGRAD_AGREEMENT = 1e-4   # autograd's least Ritz value against its finite difference, relative to the largest |value|
+HELD_SECOND_MOMENT = (
+    "its running second moment held at its running mean over the law's draws (bias-corrected), the momentum read as "
+    "the gradient: at zero mean d E[v] / d mu = 0, so J = E d_m S(m, v); v's fluctuation and the current gradient's "
+    "(1 - beta2) share in it are neglected (an approximation that shrinks with beta2's window)")
 
 
 class Susceptibility(NamedTuple):
@@ -1773,23 +1777,32 @@ class Susceptibility(NamedTuple):
         return self.q / self.se
 
 
-def _noise(factor: torch.Tensor, shape, draws: int, generator: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
-    """``draws`` matrices R = factor w, w ~ N(0, I) (vec R row-major), and each one's step t = `FD_STEP` |R|."""
-    noise = (torch.randn(draws, factor.shape[1], generator=generator, dtype=factor.dtype) @ factor.T).view(draws, *shape)
-    return noise, FD_STEP * noise.flatten(1).norm(dim=1)
+def _paired(fn: Callable, points: torch.Tensor, directions: torch.Tensor) -> torch.Tensor:
+    """fn(R, h) for every direction h (stacked first) and point R, vmapped in batches of at most `CHUNK` entries:
+    (directions, points, *fn's shape)."""
+    batched = torch.func.vmap(fn)
+    pairs = torch.arange(len(directions) * len(points))
+    found = [batched(points[i % len(points)], directions[i // len(points)])
+             for i in pairs.split(max(1, CHUNK // points[0].numel()))]
+    return torch.cat(found).view(len(directions), len(points), *found[0].shape[1:])
 
 
-def _responses(step: Callable, noise: torch.Tensor, t: torch.Tensor, directions: torch.Tensor) -> torch.Tensor:
-    """Per direction h (stacked first) and draw, the central difference (S(R + t h) - S(R - t h)) / 2t, stepped in
-    vmapped batches of at most `CHUNK` matrices."""
-    batched = torch.func.vmap(step)
-    found = []
-    for chunk in directions.split(max(1, CHUNK // (2 * len(noise)))):
-        shifted = t.view(1, -1, 1, 1) * chunk.unsqueeze(1)
-        sides = torch.stack([noise + shifted, noise - shifted])
-        stepped = batched(sides.flatten(0, 2)).view(sides.shape)
-        found.append((stepped[0] - stepped[1]) / (2 * t.view(1, -1, 1, 1)))
-    return torch.cat(found)
+def _difference(step: Callable) -> Callable:
+    """(R, h) -> <S(R + t h) - S(R - t h), h> / 2t, t = `FD_STEP` |R|."""
+    def quotient(r, h):
+        t = FD_STEP * r.norm()
+        return ((step(r + t * h) - step(r - t * h)) * h).sum() / (2 * t)
+    return quotient
+
+
+def _symmetric(step: Callable) -> Callable:
+    """(R, h) -> sym DS(R) h, half the sum of a jvp and a vjp through ``step``."""
+    return lambda r, h: (torch.func.jvp(step, (r,), (h,))[1] + torch.func.vjp(step, r)[1](h)[0]) / 2
+
+
+def _noise(factor: torch.Tensor, shape, draws: int, generator: torch.Generator) -> torch.Tensor:
+    """``draws`` matrices R = factor w, w ~ N(0, I) (vec R row-major)."""
+    return (torch.randn(draws, factor.shape[1], generator=generator, dtype=factor.dtype) @ factor.T).view(draws, *shape)
 
 
 def susceptibility(step: Callable, factor: torch.Tensor, probes: Mapping[str, torch.Tensor], *, draws: int,
@@ -1798,109 +1811,218 @@ def susceptibility(step: Callable, factor: torch.Tensor, probes: Mapping[str, to
     w ~ N(0, I) (vec R, row-major): the mean over ``draws`` of <S(R + tH) - S(R - tH), H> / (2t |H|^2), t = `FD_STEP` |R|,
     with common random numbers across sides and probes; the SE is the draws' (a CLT reading)."""
     directions = torch.stack([h / h.norm() for h in probes.values()])
-    noise, t = _noise(factor, directions.shape[1:], draws, generator)
-    quotients = (_responses(step, noise, t, directions) * directions.unsqueeze(1)).sum((2, 3)) * factor.norm().item()
+    noise = _noise(factor, directions.shape[1:], draws, generator)
+    quotients = _paired(_difference(step), noise, directions) * factor.norm().item()
     return [Susceptibility(name, q.mean().item(), q.std().item() / math.sqrt(draws))
             for name, q in zip(probes, quotients)]
 
 
-def _least(step: Callable, factor: torch.Tensor, basis: torch.Tensor, shape, *, count: int, draws: int,
-           generator: torch.Generator) -> dict:
-    """The ``count`` directions of least mean susceptibility in the span of ``basis`` (orthonormal columns, vec
-    row-major): the eigenvectors of the smallest eigenvalues of sym(basis^T J basis), its columns J h estimated over
-    ``draws`` pilot draws (common random numbers across columns)."""
-    noise, t = _noise(factor, shape, draws, generator)
-    columns = _responses(step, noise, t, basis.T.reshape(-1, *shape)).mean(1).flatten(1).T
-    compressed = basis.T @ columns
-    vectors = torch.linalg.eigh((compressed + compressed.T) / 2).eigenvectors
-    return {f"least {i + 1}": (basis @ vectors[:, i]).view(shape) for i in range(min(count, basis.shape[1]))}
+class Ritz(NamedTuple):
+    """`_ritz`'s search: Ritz values (ascending) and vectors (rows, unit), the largest residual |A y - theta y| of its
+    least pairs, the directions its Krylov space spans and whether that residual is below `RITZ_TOL` max |theta|."""
+    values: torch.Tensor
+    vectors: torch.Tensor
+    residual: float
+    spanned: int
+    converged: bool
 
 
-def _basis(like: torch.Tensor, probes: Mapping[str, torch.Tensor], project: Callable,
-           generator: torch.Generator) -> torch.Tensor:
-    """Orthonormal columns (vec row-major) spanning ``project``'s image of the space of matrices ``like``, or above
-    `FULL_SUSCEPTIBILITY` entries of the span of ``probes`` and Gaussian directions, `SUBSPACE` in all."""
-    size = like.numel()
-    if size <= FULL_SUSCEPTIBILITY:
-        spanning = list(torch.eye(size, dtype=like.dtype))
-    else:
-        drawn = torch.randn(SUBSPACE - len(probes), size, generator=generator, dtype=like.dtype)
-        spanning = [h.flatten() for h in probes.values()] + list(drawn)
-    u, s, _ = torch.linalg.svd(torch.stack([project(h.view(like.shape)).flatten() for h in spanning], 1),
-                               full_matrices=False)
-    return u[:, s > DEGENERATE * s[0]]
+def _orthonormal(block: torch.Tensor, basis: torch.Tensor) -> torch.Tensor:
+    """Orthonormal rows spanning ``block``'s unit rows with ``basis``'s span removed (twice); degenerate ones dropped."""
+    block = block / block.norm(dim=1, keepdim=True).clamp_min(torch.finfo(block.dtype).tiny)
+    for _ in range(2):
+        block = block - (block @ basis.T) @ basis
+    u, s, _ = torch.linalg.svd(block.T, full_matrices=False)
+    return u[:, s > DEGENERATE].T
 
 
-def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor) -> Callable | str:
-    """The map from one (rows, cols) gradient of ``weight`` to ``group``'s executed first update direction from a
-    fresh state (`EngineOptimizer._direction`: its transform, then its sphere's normalisation), or why it is not the
-    step's readout of the filtered momentum. The filter is linear from a fresh state (M = c g, c > 0), so this is the
-    readout at a positive multiple of the law: for a step 0-homogeneous with eps co-scaled, J's sign at that law with
-    eps relative to it."""
-    if group["transform"].keeps_second_moment:
-        return (f"transform {group['transform']} reads a running second moment, which its first step does not hold at "
-                "its stationary value")
+def _ritz(apply: Callable, start: torch.Tensor, project: Callable, budget: int, count: int) -> Ritz:
+    """Block Krylov Rayleigh-Ritz search for the ``count`` least eigenpairs of the symmetric map ``apply`` (on rows,
+    vec row-major) restricted to ``project``'s image (an orthogonal projector): from ``start``, each block the last
+    one's image, until those Ritz pairs converge, the space is invariant, or ``budget`` directions are applied."""
+    basis = start.new_zeros(0, start.shape[1])
+    images = basis
+    block = _orthonormal(project(start), basis)
+    while True:
+        block = block[:budget - len(basis)]
+        image = project(apply(block))
+        basis, images = torch.cat([basis, block]), torch.cat([images, image])
+        compressed = basis @ images.T
+        values, vectors = torch.linalg.eigh((compressed + compressed.T) / 2)
+        least = vectors[:, :count].T
+        residual = (least @ images - values[:count, None] * (least @ basis)).norm(dim=1).max().item()
+        converged = residual <= RITZ_TOL * values.abs().max().item()
+        block = _orthonormal(image, basis)
+        if converged or not len(block) or len(basis) >= budget:
+            return Ritz(values, vectors.T @ basis, residual, len(basis), converged or not len(block))
+
+
+def _space(weight: torch.Tensor, group: dict) -> tuple[Callable, int]:
+    """The orthogonal projector (on rows, vec row-major) onto the directions ``group``'s step moves ``weight`` along
+    (tangent to its sphere where it keeps one), and their dimension."""
+    if not group["sphere"]:
+        return (lambda h: h), weight.numel()
+    dims = (1 if group["side"] == "in" else 0,) if group["per"] == "row" else (0, 1)
+    tangent = torch.func.vmap(lambda h: (h - weight * (h * weight).sum(dims, keepdim=True)
+                                         / (weight * weight).sum(dims, keepdim=True)).flatten())
+    return (lambda rows: tangent(rows.view(-1, *weight.shape))), weight.numel() - weight.sum(dims, keepdim=True).numel()
+
+
+def _deflated(project: Callable, direction: torch.Tensor) -> Callable:
+    """``project`` followed by removing the projected ``direction`` (vec): the projector onto its image's part normal
+    to ``direction``."""
+    u = project(direction[None])[0]
+    if not u.norm() > DEGENERATE * direction.norm():
+        return project      # already normal to the image
+    u = u / u.norm()
+    return lambda rows: (p := project(rows)) - (p @ u)[:, None] * u
+
+
+def _ray(step: Callable, factor: torch.Tensor, direction: torch.Tensor, project: Callable, budget: int, count: int,
+         generator: torch.Generator) -> torch.Tensor:
+    """The ``count`` least Ritz vectors of sym DS(A) at the point A = ``direction`` times the noise's Frobenius RMS,
+    normal to A in ``project``'s image: where a law concentrated near A's ray puts J's least directions (there
+    J ~ E[1/|c|] DS(A) on A's normal space, 0-homogeneous S)."""
+    point = (direction * factor.norm()).flatten()
+    shape = direction.shape
+    deflated = _deflated(project, point)
+    apply = lambda rows: _paired(_symmetric(step), point.view(1, *shape), rows.view(-1, *shape)).mean(1).flatten(1)
+    start = torch.randn(2, point.numel(), generator=generator, dtype=point.dtype)
+    return _ritz(apply, start, deflated, budget, count).vectors[:count].view(-1, *shape)
+
+
+def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor, factor: torch.Tensor
+                  ) -> Callable | str:
+    """The map from one (rows, cols) gradient of ``weight`` to ``group``'s executed update direction
+    (`EngineOptimizer._direction`: its transform, then its sphere's normalisation), or why it is not the step's readout
+    of the filtered momentum. Without a running second moment: from a fresh state, whose filter is linear (M = c g,
+    c > 0), so the readout at a positive multiple of the law: for a step 0-homogeneous with eps co-scaled, J's sign at
+    that law with eps relative to it. With one: its statistics held at their running means over the law
+    vec G = ``factor`` w (`HELD_SECOND_MOMENT`), read by betas (0, 1) so the momentum is the gradient; checked to carry
+    nothing from one step's gradient to the next."""
     if group["constraint"] is not None or group["step"] == ManifoldStep.TANGENT.value:
         return f"its {group['constraint'] or 'tangent'} step's executed map is not read"
     radius = optimizer._norms(weight, group["per"], group["side"]) if group["sphere"] else None
-    return lambda g: optimizer._direction(group, {"t": 1, "radius": radius}, g, weight)
+    if not group["transform"].keeps_second_moment:
+        return lambda g: optimizer._direction(group, {"t": 1, "radius": radius}, g, weight)
+    rest = group["betas"][2:]
+    held = {"t": 0, "radius": radius}
+    for i, column in enumerate(factor.T * math.sqrt(factor.shape[1]), 1):      # sum_i C_i C_i^T: the law's moments
+        held["t"] = i
+        optimizer._direction(group | {"betas": (0.0, 1 - 1 / i, *rest)}, held, column.view(weight.shape), weight)
+    reading = group | {"betas": (0.0, 1.0, *rest)}
+
+    def read(g, state):
+        state["t"] = held["t"] + 1
+        return optimizer._direction(reading, state, g, weight)
+
+    # a copy of the held state lifted to g's vmap / autograd level, so the transform may update it in place
+    step = lambda g: read(g, {k: v + 0 * g.sum() if torch.is_tensor(v) else v for k, v in held.items()})
+    first, second = (column.view(weight.shape) for column in factor.T[:2] * math.sqrt(factor.shape[1]))
+    carried = {k: v.clone() if torch.is_tensor(v) else v for k, v in held.items()}
+    read(first, carried)
+    if not torch.equal(read(second, carried), step(second)):
+        return (f"transform {group['transform']}: betas (0, 1) do not hold its state (a step carries its gradient to the "
+                "next), so its second moment is not held at its running mean")
+    return step
 
 
-def _tangent(h: torch.Tensor, weight: torch.Tensor, group: dict) -> torch.Tensor:
-    """``h`` projected onto the tangent space of ``group``'s sphere at ``weight`` (per matrix, row or column)."""
-    dims = (1 if group["side"] == "in" else 0,) if group["per"] == "row" else (0, 1)
-    return h - weight * (h * weight).sum(dims, keepdim=True) / (weight * weight).sum(dims, keepdim=True)
+def _principal(gradients: torch.Tensor, count: int) -> list[torch.Tensor]:
+    """The innovations' ``count`` top principal directions (unit matrices of the gradients' shape)."""
+    innovations = (gradients - gradients.mean(0)).flatten(1)
+    directions = torch.linalg.svd(innovations.T, full_matrices=False).U
+    return [directions[:, i].view(gradients.shape[1:]) for i in range(count)]
 
 
 def _probes(gradients: torch.Tensor, principal: int, random: int, generator: torch.Generator) -> dict:
     """The force direction (the mean gradient over the gradients' Frobenius RMS: no longer than 1), the innovations'
     ``principal`` top principal directions and ``random`` Gaussian ones, each a matrix of the gradients' shape."""
     shape = gradients.shape[1:]
-    innovations = (gradients - gradients.mean(0)).flatten(1)
-    directions = torch.linalg.svd(innovations.T, full_matrices=False).U
     rms = gradients.flatten(1).norm(dim=1).square().mean().sqrt()
     return ({"force": gradients.mean(0) / rms}
-            | {f"principal {i + 1}": directions[:, i].view(shape) for i in range(principal)}
+            | {f"principal {i + 1}": h for i, h in enumerate(_principal(gradients, principal))}
             | {f"random {i + 1}": (h := torch.randn(shape, generator=generator, dtype=gradients.dtype)) / h.norm()
                for i in range(random)})
 
 
 @dataclass(frozen=True)
 class SusceptibilityReading(CheckReading):
-    """`mean_susceptibility`'s reading: its margins, plus per parameter each seed's smallest-z probe and the probes it
-    dropped as degenerate (``dropped``: why)."""
+    """`mean_susceptibility`'s reading: its margins, plus per parameter each seed's smallest-z probe, the probes it
+    dropped as degenerate (``dropped``: why) and the approximations its executed steps rest on (``approximated``)."""
     smallest: Mapping[str, tuple[Susceptibility, ...]] = field(default_factory=dict)
     dropped: Mapping[str, str] = field(default_factory=dict)
+    approximated: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         super().__post_init__()
         object.__setattr__(self, "smallest", MappingProxyType({k: tuple(v) for k, v in self.smallest.items()}))
         object.__setattr__(self, "dropped", MappingProxyType(dict(self.dropped)))
+        object.__setattr__(self, "approximated", MappingProxyType(dict(self.approximated)))
+
+
+def _searched(step: Callable, factor: torch.Tensor, probes: dict, member: torch.Tensor, project: Callable, dim: int,
+              *, principal: int, least: int, pilot: int, iterations: int, generator: torch.Generator
+              ) -> tuple[dict, str | None]:
+    """`mean_susceptibility`'s probes of one matrix: ``probes``, ``least`` `_ray` ones per principal direction, and
+    the ``least`` Ritz vectors of `_ritz` on the pilot estimate sym J-hat (``pilot`` draws, common across iterations;
+    at most ``iterations`` directions, started from the other probes); with why the search does not cover the space
+    (None: its least Ritz pairs converged). Raises `UnsupportedMeasurementError` where autograd does not differentiate
+    the step."""
+    shape = member.shape[1:]
+    count = max(least, 1)
+    try:
+        for i, a in enumerate(_principal(member, principal) if least else ()):
+            rays = project(_ray(step, factor, a, project, iterations, least, generator).flatten(1))
+            probes |= {f"ray {i + 1}.{j + 1}": h.view(shape) for j, h in enumerate(rays)}
+        noise = _noise(factor, shape, pilot, generator)
+        apply = lambda rows: _paired(_symmetric(step), noise, rows.view(-1, *shape)).mean(1).flatten(1)
+        search = _ritz(apply, torch.stack([h.flatten() for h in probes.values()]), project, iterations, count)
+    except RuntimeError as error:
+        raise UnsupportedMeasurementError(f"its executed step is not differentiable by autograd ({error})") from error
+    scale = search.values.abs().max().item()
+    difference = _paired(_difference(step), noise, search.vectors[:1].view(1, *shape)).mean().item()
+    if not abs(difference - search.values[0].item()) <= AUTOGRAD_AGREEMENT * scale:
+        raise UnsupportedMeasurementError(
+            f"autograd's least Ritz value {search.values[0].item():.4g} is not its finite difference {difference:.4g}: "
+            "autograd does not differentiate its executed step")
+    probes |= {f"least {i + 1}": v.view(shape) for i, v in enumerate(search.vectors[:least])}
+    if not search.converged:
+        return probes, (f"least Ritz pairs unconverged (residual {search.residual:.1e}, largest |value| {scale:.1e}); "
+                        f"unchecked: {dim - search.spanned} of {dim} directions")
+    if not search.values[0] > 0:
+        return probes, (f"the pilot estimate's least Ritz value {search.values[0].item() * factor.norm().item():.3g} is "
+                        "not positive, so positive probes do not confirm (more pilot draws tell J from pilot noise)")
+    return probes, None
 
 
 def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
                         draws: int = 1000, pilot: int = 100, principal: int = 2, random: int = 2, least: int = 2,
-                        eps: float = DEFAULT_EPS) -> SusceptibilityReading:
-    """The premises of a positive definite mean susceptibility J = E DS(M) (`Monotonicity.premise`) checked at the
-    base shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S (`executed_step`,
-    at base eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients' sample covariance at init (a
-    surrogate of the innovations' law of rank batches - 1, not the full-rank law the premise names, so a confirmed
-    reading is evidence at that rank only; zero mean: the weak force), probed by `susceptibility` on every layer and
-    stack member along `_probes` and the ``least`` directions of least susceptibility (`_least` on ``pilot`` draws
-    independent of the reading's), all tangent to a sphere's where the step keeps one. Up to `FULL_SUSCEPTIBILITY`
-    entries `_least` reads the whole (tangent) space, so its probes approach J's smallest eigenvalue; above it only a
-    `SUBSPACE`-dimensional random subspace holding the other probes, so there the reading covers that subspace, not
-    lambda_min. Probes too short to have a direction (a zero mean gradient, a probe normal to the sphere) are dropped.
-    A seed's smallest z = q / SE over its probes is decisive beyond the one-sided Bonferroni critical z at
+                        iterations: int = 512, eps: float = DEFAULT_EPS) -> SusceptibilityReading:
+    """The premises of a positive definite mean susceptibility J = E DS(M) (`Monotonicity.premise`) checked at the base
+    shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S (`executed_step`, at base
+    eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients' sample covariance at init (a surrogate
+    of the innovations' law of rank batches - 1, not the full-rank law the premise names, so a confirmed reading is
+    evidence at that rank only; zero mean: the weak force), on every layer and stack member, in its whole (tangent, on a
+    sphere) space. Probes (`_searched`): the force, the innovations' principal directions, Gaussian ones, per principal
+    direction A the ``least`` least directions of sym DS(A) normal to A (`_ray`), and the ``least`` Ritz vectors of a
+    block Krylov search (`_ritz`, autograd matvecs of sym J-hat on ``pilot`` draws, at most ``iterations`` directions,
+    started from the other probes). What the search guarantees: converged, its least Ritz pairs are eigenpairs of the
+    pilot estimate within `RITZ_TOL` (a lower eigenvalue it misses lies nearly normal to its start); confirmation also
+    needs the least Ritz value positive, since an indefinite J leaves the pilot estimate indefinite unless pilot noise
+    hides it. Unconverged (unchecked directions counted) or with a non-positive least Ritz value, the parameter is
+    ``partial``. A step autograd does not differentiate (an error, or a least Ritz value off its finite difference) is
+    ``unmeasured``. Every probe is read by `susceptibility` on fresh draws. Probes too short to have a direction are
+    dropped. A seed's smallest z = q / SE over its probes is decisive beyond the one-sided Bonferroni critical z at
     `ERROR_RATE` over every probe read: its margin is z / z_crit, at least 1 where every probe is significantly
-    positive (q - z_crit SE > 0), at most -1 where one is significantly negative (refuted). An undecided seed gives no
-    margin: its parameter is ``partial`` (``unmeasured`` if no seed decides), so not confirmed and not refuted. It
-    validates; it sets no coefficient."""
+    positive, at most -1 where one is significantly negative (refuted). An undecided seed gives no margin: its parameter
+    is ``partial`` (``unmeasured`` if no seed decides). It validates; it sets no coefficient."""
     premises = set(mean_susceptibility.checks)
     stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
     smallest: dict[str, list[Susceptibility]] = {name: [] for name in stating}
     unmeasured: dict[str, str] = {}
+    partial: dict[str, str] = {}
     dropped: dict[str, str] = {}
+    approximated: dict[str, str] = {}
     probes_read = 0
     for seed in range(first_seed, first_seed + seeds) if stating else ():
         found = model.minibatch_gradients(seed, batches, eps)
@@ -1920,37 +2042,48 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                 members, rows = optimizer._members(group, p)
                 for weight, member in zip(p.detach().view(members, rows, -1),
                                           drawn.view(batches, members, rows, -1).unbind(1)):
-                    step = executed_step(optimizer, group, weight)
-                    if isinstance(step, str):
-                        unmeasured.setdefault(name, f"{group['name']}: {step}")
-                        continue
                     factor = (member - member.mean(0)).flatten(1).T / math.sqrt(batches - 1)
                     if not factor.norm() > 0:
                         unmeasured.setdefault(name, f"{group['name']}: its minibatch gradients do not vary")
                         continue
-                    project = (lambda h, w=weight, g=group: _tangent(h, w, g)) if group["sphere"] else (lambda h: h)
-                    probes = {k: project(h) for k, h in _probes(member, principal, random, generator).items()}
+                    step = executed_step(optimizer, group, weight, factor)
+                    if isinstance(step, str):
+                        unmeasured.setdefault(name, f"{group['name']}: {step}")
+                        continue
+                    if group["transform"].keeps_second_moment:
+                        approximated.setdefault(name, f"{group['name']}: {HELD_SECOND_MOMENT}")
+                    project, dim = _space(weight, group)
+                    probes = {k: project(h.flatten()[None])[0].view(h.shape)
+                              for k, h in _probes(member, principal, random, generator).items()}
                     for k in [k for k, h in probes.items() if not h.norm() > DEGENERATE]:
                         dropped.setdefault(name, f"{group['name']}: probe {k} has norm {probes.pop(k).norm():.1e}, "
                                                  "no direction")
-                    basis = _basis(member[0], probes, project, generator)
-                    probes |= _least(step, factor, basis, member.shape[1:], count=least, draws=pilot,
-                                     generator=generator)
+                    try:
+                        probes, unchecked = _searched(step, factor, probes, member, project, dim, principal=principal,
+                                                      least=least, pilot=pilot, iterations=iterations,
+                                                      generator=generator)
+                    except UnsupportedMeasurementError as error:
+                        unmeasured.setdefault(name, f"{group['name']}: {error}")
+                        continue
+                    if unchecked:
+                        partial.setdefault(name, f"{group['name']}: {unchecked}")
                     readings += susceptibility(step, factor, probes, draws=draws, generator=generator)
             if readings:
                 smallest[name].append(min(readings, key=lambda r: r.z))
                 probes_read += len(readings)
     critical = float(stats.norm.isf(ERROR_RATE / max(probes_read, 1)))
-    margins, undecided = {}, {}
+    margins = {}
     for name, found in smallest.items():
         if decided := tuple(s.z / critical for s in found if not abs(s.z) < critical):
             margins[name] = decided
         if open_ := [s.z for s in found if abs(s.z) < critical]:
-            undecided[name] = (f"{len(open_)} of {len(found)} seeds undecided: smallest z {min(open_):.2f} within "
-                               f"+-{critical:.2f} (no probe significantly negative, one not significantly positive)")
-    return SusceptibilityReading(margins, {name: why for name, why in undecided.items() if name not in margins}
-                                 | unmeasured, {name: why for name, why in undecided.items() if name in margins},
-                                 smallest={name: found for name, found in smallest.items() if found}, dropped=dropped)
+            undecided = (f"{len(open_)} of {len(found)} seeds undecided: smallest z {min(open_):.2f} within "
+                         f"+-{critical:.2f} (no probe significantly negative, one not significantly positive)")
+            partial[name] = f"{partial[name]}; {undecided}" if name in partial else undecided
+    return SusceptibilityReading(margins, {name: why for name, why in partial.items() if name not in margins}
+                                 | unmeasured, {name: why for name, why in partial.items() if name in margins},
+                                 smallest={name: found for name, found in smallest.items() if found}, dropped=dropped,
+                                 approximated=approximated)
 
 
 mean_susceptibility.checks = CHECKS[mean_susceptibility.__name__]
