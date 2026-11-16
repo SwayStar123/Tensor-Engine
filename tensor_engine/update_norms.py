@@ -35,13 +35,12 @@ import functools
 import math
 from dataclasses import dataclass
 
-from .errors import FirstStepRefused
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .errors import DerivationError, LimitRefusal
+from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, is_mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
 from .working_precision import working_dtype

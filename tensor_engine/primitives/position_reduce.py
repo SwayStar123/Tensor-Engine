@@ -4,10 +4,9 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
-from ..errors import FirstStepRefused
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule

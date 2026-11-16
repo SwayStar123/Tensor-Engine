@@ -1275,10 +1275,17 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     cmp = limit_vs_finite(graph, opt, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
                           ratios=(16, 64), virtual=32, limit_seeds=12, finite_seeds=16, gradients=True)
     names = {"norm", "W_in", "grad norm", "grad W_in"}
+    # a statistic over batch and position slots has no vanishing order derived (`norm._tail_guard`): here its rows
+    # span the 4 input features, order 4, so E ||x||^-4 (the gradient's particle estimate's variance) diverges and the
+    # gradient through it is refused, its forward value kept
+    refused = variant == "batch_positions"
+    tail = [r for r in cmp.refusals if "the gradient through it" in r]
+    assert [r.startswith("norm@0: its input W_in: no vanishing order is derived") for r in tail] == [True] * refused
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, names, floor=0)
         checked = {(step, key[0]) for (step, key), *_ in errors}
-        assert {(0, "norm"), (0, "grad W_in"), (1, "W_in")} <= checked
+        assert {(0, "norm")} | (set() if refused else {(0, "grad W_in"), (1, "W_in")}) <= checked
+        assert not refused or not checked & {(0, "grad W_in"), (1, "W_in")}
         # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
         # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its leading
         # order within the window), not a row missing or exactly zero

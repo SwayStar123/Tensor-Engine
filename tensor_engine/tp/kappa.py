@@ -50,6 +50,7 @@ VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
+_NO_MOVE = "its first step does not move the logits at leading order (a -> 0 in the limit)"
 REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
 
 
@@ -225,7 +226,7 @@ def _pilot(forward, f0: torch.Tensor) -> float:
     leading order."""
     moved = _flat(forward(1.0))
     if _rms(moved - f0) <= ZERO_TOL * _rms(moved):
-        raise LimitRefusal("its first step does not move the logits at leading order (a -> 0 in the limit)")
+        raise LimitRefusal(_NO_MOVE)
     step = MOVE / _rms(moved - f0)
     return step * MOVE / _rms(_flat(forward(step)) - f0)
 

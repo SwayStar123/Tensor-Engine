@@ -688,8 +688,10 @@ class Norm(Primitive):
                     and _outgrows(op, xs[0].value, xs[0].shape, coef, power, found[2]):
                 model.refuse(f"{name}: {found[0]}")
                 model.degenerate_at_init(name, None)
+            elif found is not None:
+                model.degenerate_at_init(name, found[0], found[2])
             else:
-                model.degenerate_at_init(name, *(found[0], found[2]) if found else (None,))
+                model.degenerate_at_init(name, None)
         else:
             model.record_reach(name, _reach(op, xs[0].value, init, xs[0].shape, coef, power, eps))
         rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]

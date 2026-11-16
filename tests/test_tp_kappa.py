@@ -243,7 +243,8 @@ def test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic():
 def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it():
     """LayerNorm of 1e6 S x copied over the hidden entries (a cancellation), S also read by R: S's step shifts every
     entry equally, so the statistic does not move; the ~1e-10 rounding of 1e6 + shift per entry is within 1e-12 of
-    the row's 1e6 and is not read as movement."""
+    the row's 1e6 and is not read as movement: S is undetermined only because its step does not move the logits at
+    leading order, not for moving the statistic."""
     g = Graph()
     x, n, one, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one"), g.dim("out")
     s = g.linear(x, one, "S")
@@ -251,7 +252,7 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
     g.loss(g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
                  g.linear(s, out, "R"), "logits"))
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
-    assert _not_crossing(found), found
+    assert isinstance(found, Undetermined) and found.reason == kappa._NO_MOVE, found
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():

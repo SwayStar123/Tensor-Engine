@@ -122,6 +122,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
+- **TP soundness, #233 remerge break-it (pre-existing on master).** (a) Adam on an explicit parameter steps only the
+  gradient's lead order (`AdamEntrywise.explicit_step`): an entry led by a lower order or a floor reads a 0 step, not
+  O(lr) (a silent wrong value; no graph known to reach it). (b) `_summed_map`'s floor drops its support (`_sum_floor`
+  never applies the map): a concat part's decided gradient is refused for another part's floor (too broad).
+- **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
+  entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
+  the slots' input law (a linear map of d data features: d).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
 - **`lint`'s liveness sizes ignore the graph's own extents (#248 break-it).** `liveness.executed` gives every dim 4, so a

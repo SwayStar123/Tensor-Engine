@@ -10,7 +10,6 @@ import numpy as np
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, RANDOM_FORWARD_INDEPENDENCE,
                            TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
-from ..errors import FirstStepRefused
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -27,7 +26,7 @@ from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulati
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
                    rescaled, stored_std, weight_gradient, weight_std, per_entry_support)
 from .route import support_stated
-from ..errors import DerivationError, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)

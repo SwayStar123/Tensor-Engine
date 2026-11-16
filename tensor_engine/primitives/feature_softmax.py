@@ -22,9 +22,8 @@ from functools import cache, lru_cache
 import numpy as np
 
 from .. import provenance, rulelang
-from ..errors import FirstStepRefused
 from ..assumptions import Stated
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
