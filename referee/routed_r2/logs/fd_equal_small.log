@@ -1,7 +1,0 @@
-/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
-  warnings.warn(
-fd equal D=8 rho=+0.04334 +- 0.00536 (k-1)rho=+0.0433 +- 0.0054 wd2=26.94 vd2=8110
-fd equal D=16 rho=+0.03925 +- 0.00406 (k-1)rho=+0.0393 +- 0.0041 wd2=95.15 vd2=5.003e+04
-fd equal D=32 rho=+0.03083 +- 0.00317 (k-1)rho=+0.0308 +- 0.0032 wd2=353.1 vd2=3.427e+05
-fd equal D=64 rho=+0.03056 +- 0.00270 (k-1)rho=+0.0306 +- 0.0027 wd2=1360 vd2=2.549e+06
-fd equal D=128 rho=+0.02990 +- 0.00249 (k-1)rho=+0.0299 +- 0.0025 wd2=5314 vd2=1.961e+07
