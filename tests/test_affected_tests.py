@@ -1,4 +1,5 @@
 """The affected-test selection (`tools/affected_tests.py`) and the recorder behind its map (`tools/test_trace.py`)."""
+import gzip
 import json
 import os
 import subprocess
@@ -8,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from tools import affected_tests
-from tools.affected_tests import assemble, changed_scopes, full_reason, machine, module_names, plan, save, scoped_change, select
+from tools.affected_tests import (assemble, changed_scopes, drift, environment, full_reason, load, machine, module_names,
+                                  plan, save, scoped_change, select)
 
 TRACE = Path(__file__).resolve().parents[1] / "tools" / "test_trace.py"
 
@@ -19,7 +21,7 @@ def make_map(tests: dict, commit: str = "c", environment: dict | None = None) ->
     for _, kinds in tests.values():
         strings += [e for v in kinds.values() for e in v if e not in strings]
     return {"version": 3, "commit": commit, "seconds": 0, "strings": strings,
-            "environment": environment or {**machine(), "distributions": {}},
+            "environment": environment or {**machine(), "plugins": affected_tests.plugins(), "distributions": {}, "absent": []},
             "tests": {f: {"seconds": s, "records": {k: [strings.index(e) for e in v] for k, v in kinds.items()}}
                       for f, (s, kinds) in tests.items()}}
 
@@ -33,8 +35,8 @@ FOO = {("code", "pkg/foo.py::f"), ("open", "pkg/foo.py"), ("probe", "pkg/foo.py"
 
 
 @pytest.mark.parametrize("path, status, hit", [
-    ("pkg/foo.py", "M", {("code", "pkg/foo.py::f"), ("open", "pkg/foo.py")}),
-    ("d.txt", "M", {("open", "d.txt")}),
+    ("pkg/foo.py", "M", {("code", "pkg/foo.py::f"), ("open", "pkg/foo.py"), ("probe", "pkg/foo.py")}),
+    ("d.txt", "M", {("open", "d.txt"), ("probe", "d.txt")}),
     ("pkg/foo.py", "A", FOO),
     ("pkg/__init__.py", "A", {("code", "pkg/__init__.py::<module>"), ("open", "pkg/__init__.py"),
                               ("probe", "pkg/__init__.py"), ("list", "pkg"), ("list", "."), ("import", "pkg")}),
@@ -148,6 +150,19 @@ def test_changed_scopes_names_exactly_the_code_objects_whose_own_source_changed(
     assert changed_scopes(SRC.encode(), SRC.replace(old, new).encode()) == expected
 
 
+def test_changed_scopes_of_a_nested_def_declared_global_is_none():
+    old = b"def f():\n    global g\n\n    def g():\n        return 1\n"
+    assert changed_scopes(old, old.replace(b"1", b"2")) is None
+    assert changed_scopes(b"", old) is None
+
+
+def test_changed_scopes_of_a_function_turned_into_a_generator_includes_its_enclosing_scope():
+    old = "def h():\n    return 1\n"
+    assert changed_scopes(SRC.encode(), SRC.replace(old, old + "    yield\n").encode()) == {"<module>", "h"}
+    assert changed_scopes(SRC.encode(), SRC.replace(old, old + "    return (yield)\n").encode()) == {"<module>", "h"}
+    assert changed_scopes(SRC.encode(), SRC.replace(old, "def h():\n    return (lambda: (yield))\n").encode()) == {"h"}
+
+
 def test_changed_scopes_of_an_unparsable_version_is_none():
     assert changed_scopes(SRC.encode(), (SRC + "def (:\n").encode()) is None
     assert changed_scopes(b"def (:\n", SRC.encode()) is None
@@ -198,34 +213,55 @@ def test_full_reason_is_none_for_other_files(path, sides):
     assert full_reason(path, sides) is None
 
 
-def write_report(out: Path, pid: int, records: dict) -> None:
-    (out / f"{pid}.json").write_text(json.dumps(records))
+def process(out: Path, pid: int, records: dict | None = None, expect: str = "") -> None:
+    """A process' marker (holding the expectation it met) and, if ``records``, its report."""
+    (out / f"{pid}-ab.start").write_text(expect)
+    if records is not None:
+        (out / f"{pid}-ab.json").write_text(json.dumps(records))
 
 
 def test_assemble_merges_the_reports_of_a_files_processes(tmp_path):
-    write_report(tmp_path, 1, {"code": ["a.py::f"], "open": ["x"]})
-    write_report(tmp_path, 2, {"code": ["b.py::f", "a.py::f"], "probe": ["y"]})
-    for pid in (1, 2):
-        (tmp_path / f"{pid}.start").touch()
-    assert assemble(tmp_path, 0) == {"code": {"a.py::f", "b.py::f"}, "open": {"x"}, "probe": {"y"}}
+    process(tmp_path, 1, {"code": ["a.py::f"], "open": ["x"]})
+    process(tmp_path, 2, {"code": ["b.py::f", "a.py::f"], "probe": ["y"]})
+    assert assemble(tmp_path, 0, 1) == {"code": {"a.py::f", "b.py::f"}, "open": {"x"}, "probe": {"y"}}
 
 
 @pytest.mark.parametrize("starts, note", [(1, "1 processes ended without their report"),
                                           (2, "2 processes ended without their report")])
 def test_assemble_marks_processes_without_a_report_opaque(tmp_path, starts, note):
-    write_report(tmp_path, 1, {"open": ["x"]})
-    (tmp_path / "1.start").touch()
+    process(tmp_path, 1, {"open": ["x"]})
     for pid in range(10, 10 + starts):
-        (tmp_path / f"{pid}.start").touch()
-    assert assemble(tmp_path, 0) == {"open": {"x"}, "opaque": {note}}
+        process(tmp_path, pid)
+    assert assemble(tmp_path, 0, 1) == {"open": {"x"}, "opaque": {note}}
 
 
-@pytest.mark.parametrize("status, opaque", [(0, None), (1, None), (5, None), (2, "pytest exit status 2"),
-                                            (-9, "pytest exit status -9"), (None, "pytest exit status None")])
-def test_assemble_marks_an_exit_status_pytest_does_not_use_for_results_opaque(tmp_path, status, opaque):
-    write_report(tmp_path, 1, {"open": ["x"]})
-    (tmp_path / "1.start").touch()
-    assert assemble(tmp_path, status) == {"open": {"x"}, **({"opaque": {opaque}} if opaque else {})}
+def test_assemble_marks_a_file_whose_pytest_process_left_no_report_opaque(tmp_path):
+    process(tmp_path, 2, {"open": ["x"]})
+    assert assemble(tmp_path, 0, 1) == {"open": {"x"}, "opaque": {"the pytest process left no report"}}
+    assert assemble(tmp_path, 0, 2) == {"open": {"x"}}
+
+
+@pytest.mark.parametrize("status, opaque", [(0, None), (5, None), (1, "pytest exit status 1"),
+                                            (2, "pytest exit status 2"), (-9, "pytest exit status -9"),
+                                            (None, "pytest exit status None")])
+def test_assemble_marks_an_exit_status_other_than_pass_or_nothing_selected_opaque(tmp_path, status, opaque):
+    process(tmp_path, 1, {"open": ["x"]})
+    assert assemble(tmp_path, status, 1) == {"open": {"x"}, **({"opaque": {opaque}} if opaque else {})}
+
+
+def test_assemble_matches_each_spawn_with_a_marker_of_its_token_and_drops_the_spawn_kind(tmp_path):
+    process(tmp_path, 1, {"spawn": ["t1", "t2"], "open": ["x"]})
+    process(tmp_path, 2, {}, "t1")
+    assert assemble(tmp_path, 0, 1) == {"open": {"x"}, "opaque": {"a python child expected to report never started"}}
+    process(tmp_path, 3, {}, "t2")
+    assert assemble(tmp_path, 0, 1) == {"open": {"x"}}
+
+
+def test_assemble_does_not_take_a_marker_of_another_token_for_the_spawned_child(tmp_path):
+    process(tmp_path, 1, {"spawn": ["t1"]})
+    (tmp_path / "2-ab.start").write_text("")
+    (tmp_path / "2-ab.json").write_text("{}")
+    assert assemble(tmp_path, 0, 1) == {"opaque": {"a python child expected to report never started"}}
 
 
 # the recorder, end to end: a real process started with the recorder (no .pth)
@@ -340,19 +376,55 @@ def test_recorder_marks_what_it_cannot_see_opaque(repo, child, note):
     assert records.get("opaque") == ([note] if note else None)
 
 
-def test_a_traced_python_child_writes_its_own_report(repo):
+FAKE_RUNNER = ("fake = {}\n"
+               "exec(compile('def run(call):\\n    return call()\\n', '/site/_pytest/fake.py', 'exec'), fake)\n")
+
+
+@pytest.mark.parametrize("script, expected", [
+    ("import threading, pathlib\n"
+     "t = threading.Thread(target=pathlib.Path(root, 'data.txt').read_text)\nt.start()\nt.join()\n",
+     ["data.txt"]),
+    ("import atexit, pathlib\natexit.register(pathlib.Path(root, 'data.txt').read_text)\n", ["data.txt"]),
+    ("import linecache\n" + FAKE_RUNNER + "fake['run'](lambda: linecache.getline(root + '/data.txt', 1))\n",
+     ["data.txt"]),
+    (FAKE_RUNNER + "fake['run'](lambda: open(root + '/data.txt').read())\n", []),
+    ("import pathlib\n" + FAKE_RUNNER + "fake['run'](pathlib.Path(root, 'data.txt').read_text)\n", []),
+], ids=["thread target", "atexit handler", "source cache under the runner", "runner read", "runner path read"])
+def test_recorder_skips_a_read_only_when_the_runner_alone_makes_it(repo, script, expected):
+    records = only_report(trace(repo, script))
+    assert records.get("open", []) == expected
+
+
+def test_recorder_records_a_read_under_the_runner_when_repository_code_is_on_the_stack(repo):
+    records = only_report(trace(repo, FAKE_RUNNER + "import mod\nfake['run'](mod.read)\n"))
+    assert records["open"] == ["data.txt"]
+
+
+@pytest.mark.parametrize("env", ["os.environ", "dict(os.environ)", "None"])
+def test_a_traced_python_child_writes_its_own_report_and_meets_the_expectation_its_parent_recorded(repo, env):
     child = BOOT + "import mod\nmod.read()\n"
-    # -S as in `trace`, so the parent notes the child as untraced; the child's own recorder still reports
-    out = trace(repo, f"subprocess.run([sys.executable, '-S', '-c', {child!r}], env=os.environ, check=True)\n")
+    out = trace(repo, f"subprocess.run([sys.executable, '-c', {child!r}], env={env}, check=True)\n")
     reports = {p.stem: json.loads(p.read_text()) for p in out.glob("*.json")}
     assert {p.stem for p in out.glob("*.start")} == set(reports) and len(reports) == 2
-    [parent] = [r for r in reports.values() if "open" not in r]
-    [kid] = [r for r in reports.values() if "open" in r]
-    assert kid["open"] == ["data.txt"]
-    assert kid["code"] == ["mod.py::<module>", "mod.py::C", "mod.py::read"]
-    assert "opaque" not in kid
-    assert parent["opaque"] == ["a python child without the trace"]
-    assert assemble(out, 0)["open"] == {"data.txt"}
+    [(parent, mine)] = [(s, r) for s, r in reports.items() if "open" not in r]
+    [(kid, theirs)] = [(s, r) for s, r in reports.items() if "open" in r]
+    assert theirs["open"] == ["data.txt"]
+    assert theirs["code"] == ["mod.py::<module>", "mod.py::C", "mod.py::read"]
+    assert "opaque" not in theirs and "opaque" not in mine
+    [token] = mine["spawn"]
+    assert len(token) == 16
+    assert (out / f"{kid}.start").read_text() == token
+    assert (out / f"{parent}.start").read_text() == ""
+    merged = assemble(out, 0, int(parent.split("-")[0]))
+    assert merged["open"] == {"data.txt"} and "opaque" not in merged and "spawn" not in merged
+
+
+def test_a_python_child_that_does_not_trace_itself_leaves_its_expectation_unmet(repo):
+    # no .pth here, so the child never starts the recorder
+    out = trace(repo, "subprocess.run([sys.executable, '-c', 'pass'], env=os.environ, check=True)\n")
+    [report] = out.glob("*.json")
+    assert assemble(out, 0, int(report.stem.split("-")[0]))["opaque"] == {
+        "a python child expected to report never started"}
 
 
 # plan, end to end in a temporary git repository
@@ -426,9 +498,18 @@ def test_plan_of_an_unrelated_map_is_the_full_tier(project, tmp_path):
 
 def test_plan_of_an_environment_other_than_the_maps_is_the_full_tier(project):
     root, first = project
-    save(make_map(MAP, first, {**machine(), "python": "0.0.0", "distributions": {}}))
-    assert plan(first, first, None, 50)["reasons"] == \
-        [f"the environment differs from the map's (python 0.0.0 -> {machine()['python']})"]
+    save(make_map(MAP, first, {**machine(), "python": "0.0.0", "plugins": affected_tests.plugins(),
+                               "distributions": {"no-such-distribution": "1.0"}, "absent": []}))
+    assert plan(first, first, None, 50)["reasons"] == [
+        f"the environment differs from the map's (python 0.0.0 -> {machine()['python']}, "
+        "no-such-distribution 1.0 -> None; pip install no-such-distribution==1.0)"]
+
+
+def test_plan_leaves_out_a_selected_file_that_does_not_exist_at_head(project):
+    root, first = project
+    save(make_map({**MAP, "tests/test_gone.py": (1.0, {"code": ["m.py::f"]})}, first))
+    head = commit(root, {"m.py": M_PY.replace("return 1", "return 10")})
+    assert plan(first, head, None, 50)["selected"] == ["tests/test_f.py"]
 
 
 def test_plan_of_a_change_under_formal_adds_the_lean_tests(project):
@@ -446,3 +527,38 @@ def test_plan_counts_the_changes_between_the_map_and_the_base(project):
     assert plan(base, base, None, 50)["selected"] == ["tests/test_g.py"]
     assert plan(base, head, None, 50) == {"selected": ["tests/test_g.py"], "touched": [], "lean": False, "reasons": [],
                                           "seconds": (2.5, 4.0), "map": first, "distance": 1}
+
+
+def test_environment_lists_the_plugins_and_the_top_level_modules_not_findable(monkeypatch):
+    monkeypatch.setattr(affected_tests, "plugins", lambda: ["a", "b"])
+    monkeypatch.setattr(affected_tests, "findable", lambda name: name != "ghost")
+    assert environment({"json.decoder", "ghost.sub", "ghost"}) == {
+        **machine(), "plugins": ["a", "b"], "distributions": {}, "absent": ["ghost"]}
+
+
+@pytest.fixture
+def recorded():
+    return {**machine(), "plugins": ["a"], "distributions": {}, "absent": ["ghost"]}
+
+
+def test_drift_is_empty_for_the_same_environment(recorded, monkeypatch):
+    monkeypatch.setattr(affected_tests, "plugins", lambda: ["a"])
+    monkeypatch.setattr(affected_tests, "findable", lambda name: False)
+    assert drift(recorded) == []
+
+
+def test_drift_reports_a_changed_plugin_set_and_an_absent_module_now_findable(recorded, monkeypatch):
+    monkeypatch.setattr(affected_tests, "plugins", lambda: ["a", "b"])
+    monkeypatch.setattr(affected_tests, "findable", lambda name: True)
+    assert drift(recorded) == ["plugins ['a'] -> ['a', 'b']", "ghost now installed"]
+
+
+@pytest.mark.parametrize("where, kept", [("maps", False), ("elsewhere", True)])
+@pytest.mark.parametrize("content", [b"not gzip", gzip.compress(b'{"version": 0}')], ids=["unreadable", "version"])
+def test_load_of_an_unusable_map_removes_it_only_from_the_local_directory(tmp_path, monkeypatch, where, kept, content):
+    monkeypatch.setattr(affected_tests, "LOCAL", tmp_path / "maps")
+    path = tmp_path / where / "x.json.gz"
+    path.parent.mkdir()
+    path.write_bytes(content)
+    assert load(path) is None
+    assert path.exists() is kept
