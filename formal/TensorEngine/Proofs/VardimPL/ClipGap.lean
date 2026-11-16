@@ -88,7 +88,8 @@ private theorem FeedbackPLProgram.gap_step (P : FeedbackPLProgram S T L p) {K : 
       (Real.sqrt (N c) * ∑ b : Fin j, |outMoment S N W b - outMoment (S.clipped K) N W b| +
         ∑ l : Fin j, ‖gapVec N K W l‖) := by
     rw [he]
-    refine (norm_rowMap_sub_le (P.clipped hK).L_nonneg ((P.clipped hK).input_lip j hj) _ _ _ _).trans ?_
+    refine ((norm_rowMap_sub_le (P.clipped hK).L_nonneg (P.clipped hK).Lm_nonneg ((P.clipped hK).input_lip j hj)
+      _ _ _ _).trans_eq (mul_add _ _ _).symm).trans ?_
     gcongr with l
     · exact (P.clipped hK).L_nonneg
     · exact history_gap_le N K W c l

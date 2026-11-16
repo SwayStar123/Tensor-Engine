@@ -10,7 +10,8 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-- The inputs: `1`, `1`, then `u₀ / √(max μ₁ 0 + 1)`. -/
+/-- The inputs: `1`, `1`, then `u₀ / √(max μ₁ 0 + 1)`. Instruction `k` reads only `μ_b`, `b < k`, and `μ₁` is the
+    first moment to read `h⁰`, so the first reader is instruction 2 and instruction 1 is a filler. -/
 def rmsGate : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ
   | 0, _, _ => 1
   | 1, _, _ => 1
@@ -99,12 +100,15 @@ theorem rmsSpec_reads_moment : rmsSpec.φ 2 (fun _ => 0) (fun _ => 1) ≠ rmsSpe
   rw [show max (3 : ℝ) 0 + 1 = 4 by norm_num, h4]
   norm_num
 
-/-- P71 Proposition 9 for the RMSNorm-type witness. -/
+/-- P71 Proposition 9 for the RMSNorm-type witness: its vectors' and its scalars' moments. -/
 theorem rmsSpec_uniform_moments (R : ℝ) :
-    ∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 3, ∀ q : ℕ,
+    (∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < 3, ∀ q : ℕ,
       Integrable (fun W => empMoment rmsSpec N W k q) (law rmsSpec N) ∧
-        ∫ W, empMoment rmsSpec N W k q ∂law rmsSpec N ≤ M k q :=
-  uniform_moments_feedback rmsSpec rmsSpec_feedback
+        ∫ W, empMoment rmsSpec N W k q ∂law rmsSpec N ≤ M k q) ∧
+    ∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), Balanced N R ν → ∀ b < 3, ∀ q : ℕ,
+      Integrable (fun W => |outMoment rmsSpec N W b| ^ q) (law rmsSpec N) ∧
+        ∫ W, |outMoment rmsSpec N W b| ^ q ∂law rmsSpec N ≤ M b q :=
+  ⟨uniform_moments_feedback rmsSpec rmsSpec_feedback, uniform_scalar_moments_feedback rmsSpec rmsSpec_feedback⟩
 
 end TensorEngine.VardimReal
 

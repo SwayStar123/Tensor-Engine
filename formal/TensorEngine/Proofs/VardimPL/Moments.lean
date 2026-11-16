@@ -181,10 +181,13 @@ private theorem lintegral_empMoment_step (P : FeedbackPLProgram S T L p)
     rw [show 4 * q = 2 * (2 * q) by ring]
     refine h.trans (ENNReal.ofReal_le_ofReal ?_)
     rw [hK]
-    have hgrow : 1 + Real.sqrt R * (L * (1 + 2 * K) ^ p) ≤ (1 + Real.sqrt R * L) * 3 ^ p * K ^ p := by
-      rw [← mul_assoc]
+    have hgrow : 1 + max (L * (1 + 2 * K) ^ p) (Real.sqrt R * (L * (1 + 2 * K) ^ p)) ≤
+        (1 + Real.sqrt R * L) * 3 ^ p * K ^ p := by
+      rw [max_eq_right (le_mul_of_one_le_left (mul_nonneg hL (pow_nonneg (by linarith) p))
+        (Real.one_le_sqrt.2 hB.R_one_le)), ← mul_assoc]
       exact one_add_clipLip_le hL' p hK1
-    calc (lipMoment R (S.M + 1) B (2 * q) k * (1 + Real.sqrt R * (L * (1 + 2 * K) ^ p)) ^ k) ^ (2 * (2 * q))
+    calc (lipMoment R (S.M + 1) B (2 * q) k * (1 + max (L * (1 + 2 * K) ^ p)
+          (Real.sqrt R * (L * (1 + 2 * K) ^ p))) ^ k) ^ (2 * (2 * q))
         ≤ (lipMoment R (S.M + 1) B (2 * q) k * ((1 + Real.sqrt R * L) * 3 ^ p * K ^ p) ^ k) ^ (2 * (2 * q)) :=
           pow_le_pow_left₀ (by positivity)
             (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hgrow k) hlm) _
@@ -257,6 +260,61 @@ theorem uniform_scalar_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) 
   exact integrable_integral_le ((continuous_outMoment_of N (fun _ hj => P.continuous_input hj)
     (fun _ hb => P.continuous_moment hb) hb).abs.pow q).measurable (fun W => by positivity) h0 h
 
+/-- Relabelling the seed within each class relabels every executed vector within its class. -/
+theorem outVec_permute {C : Type} [DecidableEq C] (S : Spec C) {N : C → ℕ} (π : CoordinatePerm N)
+    (W : WIdx S N → ℝ) (k : ℕ) (i : Fin (N (S.outputClass k))) :
+    outVec S N (permuteWeights S π W) k i = outVec S N W k (π (S.outputClass k) i) := by
+  rw [outVec_apply S _ (Nat.lt_succ_self k), outVec_apply S _ (Nat.lt_succ_self k), execute_permute]
+  simp [permuteHistory, coordinateMap]
+
+/-- `|x|^q ≤ 1 + |x|^⌈q⌉` for real `q ≥ 0`. -/
+private theorem abs_rpow_le_one_add_pow (x : ℝ) {q : ℝ} (hq : 0 ≤ q) : |x| ^ q ≤ 1 + |x| ^ ⌈q⌉₊ := by
+  rcases le_total |x| 1 with h | h
+  · linarith [Real.rpow_le_one (abs_nonneg x) h hq, pow_nonneg (abs_nonneg x) ⌈q⌉₊]
+  · rw [← Real.rpow_natCast]
+    linarith [Real.rpow_le_rpow_of_exponent_le h (Nat.le_ceil q)]
+
+/-- P71 Proposition 9 per coordinate and for real orders: every executed coordinate has `E|h_i^k|^q` bounded
+    uniformly over all balanced profiles, `q ≥ 0` real; a class's coordinates are exchangeable, so each one's
+    moment is the expected class average. -/
+theorem uniform_coord_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
+    (P : FeedbackPLProgram S T L p) :
+    ∃ M : ℕ → ℝ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℝ, 0 ≤ q →
+      ∀ i : Fin (N (S.outputClass k)), Integrable (fun W => |outVec S N W k i| ^ q) (law S N) ∧
+        ∫ W, |outVec S N W k i| ^ q ∂law S N ≤ M k q := by
+  obtain ⟨M, hM⟩ := uniform_moments_feedback S P
+  refine ⟨fun k q => 1 + M k ⌈q⌉₊, fun N ν hB k hk q hq i => ?_⟩
+  obtain ⟨hI, hle⟩ := hM N ν hB k hk ⌈q⌉₊
+  have hc : ∀ j, Continuous fun W => outVec S N W k j := fun j =>
+    continuous_outVec_of N (fun _ hj => P.continuous_input hj) (fun _ hb => P.continuous_moment hb) hk j
+  have hn : (0 : ℝ) < N (S.outputClass k) := by exact_mod_cast hB.pos _
+  have hint : ∀ j, Integrable (fun W => |outVec S N W k j| ^ ⌈q⌉₊) (law S N) := fun j =>
+    (hI.const_mul (N (S.outputClass k))).mono' ((hc j).abs.pow _).aestronglyMeasurable (ae_of_all _ fun W => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (by positivity), empMoment, mul_div_cancel₀ _ hn.ne']
+      exact single_le_sum (f := fun j => |outVec S N W k j| ^ ⌈q⌉₊) (fun _ _ => by positivity) (mem_univ j))
+  have heq : ∀ j, ∫ W, |outVec S N W k j| ^ ⌈q⌉₊ ∂law S N = ∫ W, |outVec S N W k i| ^ ⌈q⌉₊ ∂law S N := fun j => by
+    have hmp := permuteWeights_measurePreserving S (Function.update (fun _ => 1) (S.outputClass k) (Equiv.swap i j))
+    conv_rhs => rw [← hmp.map_eq]
+    rw [integral_map (f := fun W => |outVec S N W k i| ^ ⌈q⌉₊) hmp.measurable.aemeasurable
+      ((hc i).abs.pow _).aestronglyMeasurable]
+    simp [outVec_permute]
+  have hi : ∫ W, |outVec S N W k i| ^ ⌈q⌉₊ ∂law S N ≤ M k ⌈q⌉₊ := by
+    refine le_of_eq_of_le ?_ hle
+    simp only [empMoment]
+    rw [integral_div, integral_finsetSum _ fun j _ => hint j]
+    simp only [heq, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+    field_simp
+  have hpt := fun W => abs_rpow_le_one_add_pow (outVec S N W k i) hq
+  have hdom : Integrable (fun W => 1 + |outVec S N W k i| ^ ⌈q⌉₊) (law S N) := (integrable_const 1).add (hint i)
+  have hqi : Integrable (fun W => |outVec S N W k i| ^ q) (law S N) :=
+    hdom.mono' ((hc i).abs.rpow_const fun _ => Or.inr hq).aestronglyMeasurable (ae_of_all _ fun W => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      exact hpt W)
+  refine ⟨hqi, (integral_mono hqi hdom hpt).trans ?_⟩
+  rw [integral_add (integrable_const 1) (hint i)]
+  simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
+  linarith
+
 /-- p7c Theorem 1 for vector-only, moment-free programs with no initial arrays (the first input is the constant
     f₀·1): the feedback theorem without the unread moment maps. -/
 theorem uniform_moments_pl {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
@@ -289,6 +347,7 @@ end TensorEngine.VardimReal
 
 #print axioms TensorEngine.VardimReal.uniform_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_scalar_moments_feedback
+#print axioms TensorEngine.VardimReal.uniform_coord_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_moments_pl
 #print axioms TensorEngine.VardimReal.swiglu_uniform_moments
 #print axioms TensorEngine.VardimReal.reluGram_uniform_moments

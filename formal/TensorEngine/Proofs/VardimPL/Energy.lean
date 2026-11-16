@@ -1,5 +1,5 @@
 /- p7c §3, parts A and D, with moment feedback (P71 Lemma 6): width-uniform energy (3.7), the pointwise bound (3.17)
-   and the W-Lipschitz bound (3.8) of the shipped evaluator for jointly Lipschitz programs, at `√R L`. Discharges
+   and the W-Lipschitz bound (3.8) of the shipped evaluator for jointly Lipschitz programs, at `Λ = max(L, √R Lm)`. Discharges
    #96's hypotheses for the evaluator: XiLipschitz (`execute_xiLipschitz`), boundedness (`execute_bounded`), the
    average (B7) (`execute_average_bound`) and the pointwise bound h317 (`outVec_norm_le_opNormMax`,
    `abs_execute_le`). -/
@@ -80,25 +80,27 @@ private theorem geom_le {K L : ℝ} (hK : 0 ≤ K) (hL : 0 ≤ L) (k : ℕ) :
   have hs : 0 ≤ ∑ j ∈ range k, ((1 + K) * (1 + L)) ^ j := sum_nonneg fun j _ => by positivity
   nlinarith [mul_le_mul_of_nonneg_right (show L * (1 + K) ≤ (1 + K) * (1 + L) - 1 by nlinarith) hs]
 
-variable {T : ℕ} {L B R ν K : ℝ}
+variable {T : ℕ} {L Lm B R ν K : ℝ}
 
 /-- One step of the energy recursion: the input and the moment of instruction `k` from the earlier energies
-    `‖h^j‖ + √(Rν) |μ_j|`, with `Q = (1+K)(1+√R L)`. -/
-private theorem energy_step (P : FeedbackLipProgram S T L)
+    `‖h^j‖ + √(Rν) |μ_j|`, with `Q = (1+K)(1+max(L, √R Lm))`. -/
+private theorem energy_step (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     (W : WIdx S N → ℝ) {k : ℕ} (hk : k < T)
     (hprev : ∀ j < k, ‖outVec S N W j‖ + Real.sqrt (R * ν) * |outMoment S N W j| ≤
-      Real.sqrt (R * ν) * B * ((1 + K) * (1 + Real.sqrt R * L)) ^ j * (1 + K)) :
-    ‖inputE S N (execute S N W k)‖ ≤ Real.sqrt (R * ν) * B * ((1 + K) * (1 + Real.sqrt R * L)) ^ k ∧
+      Real.sqrt (R * ν) * B * ((1 + K) * (1 + max L (Real.sqrt R * Lm))) ^ j * (1 + K)) :
+    ‖inputE S N (execute S N W k)‖ ≤ Real.sqrt (R * ν) * B * ((1 + K) * (1 + max L (Real.sqrt R * Lm))) ^ k ∧
       Real.sqrt (R * ν) * |outMoment S N W k| ≤
-        Real.sqrt (R * ν) * B * ((1 + K) * (1 + Real.sqrt R * L)) ^ k := by
+        Real.sqrt (R * ν) * B * ((1 + K) * (1 + max L (Real.sqrt R * Lm))) ^ k := by
   have hL := P.L_nonneg
   have hB0 : 0 ≤ B := (abs_nonneg _).trans (hb k hk).1
   have hR1 : 1 ≤ Real.sqrt R := Real.one_le_sqrt.2 hB.R_one_le
   set r := Real.sqrt (R * ν)
-  set L' := Real.sqrt R * L
+  set L' := max L (Real.sqrt R * Lm)
   set Q := (1 + K) * (1 + L')
-  have hLL : L ≤ L' := le_mul_of_one_le_left hL hR1
+  have hLL : L ≤ L' := le_max_left _ _
+  have hRm : Real.sqrt R * Lm ≤ L' := le_max_right _ _
+  have hmL : Lm ≤ L' := (le_mul_of_one_le_left P.Lm_nonneg hR1).trans hRm
   have hL' : 0 ≤ L' := hL.trans hLL
   have hr : 0 ≤ r := Real.sqrt_nonneg _
   set Sh := ∑ j : Fin k, ‖outVec S N W j‖
@@ -111,14 +113,15 @@ private theorem energy_step (P : FeedbackLipProgram S T L)
   have hg := mul_le_mul_of_nonneg_left (geom_le hK0 hL' k) (mul_nonneg hr hB0)
   have hc : r * B + L' * (Sh + r * Sμ) ≤ r * B * Q ^ k := by
     nlinarith [mul_le_mul_of_nonneg_left hY hL']
-  have hLS := mul_le_mul_of_nonneg_right hLL (add_nonneg hSh (mul_nonneg hr hSμ))
   constructor
   · have hin : Real.sqrt (N (S.inputClass k)) ≤ r := Real.sqrt_le_sqrt (hB.upper _)
-    calc ‖inputE S N (execute S N W k)‖ ≤ Real.sqrt (N (S.inputClass k)) * (B + L * Sμ) + L * Sh :=
+    have := P.Lm_nonneg
+    calc ‖inputE S N (execute S N W k)‖ ≤ Real.sqrt (N (S.inputClass k)) * (B + Lm * Sμ) + L * Sh :=
           P.inputE_execute_norm_le hb hk W
-      _ ≤ r * (B + L * Sμ) + L * Sh := by gcongr
-      _ = r * B + L * (Sh + r * Sμ) := by ring
-      _ ≤ r * B * Q ^ k := by linarith
+      _ ≤ r * (B + Lm * Sμ) + L * Sh := by gcongr
+      _ ≤ r * B + L' * (Sh + r * Sμ) := by
+          nlinarith [mul_le_mul_of_nonneg_right hmL (mul_nonneg hr hSμ), mul_le_mul_of_nonneg_right hLL hSh]
+      _ ≤ r * B * Q ^ k := hc
   · have hn := hB.pos (S.momentClass k)
     have hsn : 0 < Real.sqrt (N (S.momentClass k)) := Real.sqrt_pos.2 (by exact_mod_cast hn)
     have hrn : r ≤ Real.sqrt R * Real.sqrt (N (S.momentClass k)) := by
@@ -127,24 +130,24 @@ private theorem energy_step (P : FeedbackLipProgram S T L)
     have hdiv : r * ∑ j : Fin k, ‖outVec S N W j‖ / Real.sqrt (N (S.momentClass k)) ≤ Real.sqrt R * Sh := by
       rw [← sum_div, mul_div_assoc', div_le_iff₀ hsn]
       nlinarith [mul_le_mul_of_nonneg_right hrn hSh]
-    calc r * |outMoment S N W k| ≤ r * (B + L * (Sμ +
+    have := P.Lm_nonneg
+    calc r * |outMoment S N W k| ≤ r * (B + Lm * (Sμ +
           ∑ j : Fin k, ‖outVec S N W j‖ / Real.sqrt (N (S.momentClass k)))) := by
           gcongr
           exact P.abs_outMoment_le hb hk hn W
-      _ = r * B + L * (r * Sμ) + L * (r * ∑ j : Fin k, ‖outVec S N W j‖ / Real.sqrt (N (S.momentClass k))) := by
+      _ = r * B + Lm * (r * Sμ) + Lm * (r * ∑ j : Fin k, ‖outVec S N W j‖ / Real.sqrt (N (S.momentClass k))) := by
           ring
-      _ ≤ r * B + L * (r * Sμ) + L * (Real.sqrt R * Sh) := by gcongr
+      _ ≤ r * B + Lm * (r * Sμ) + Lm * (Real.sqrt R * Sh) := by gcongr
       _ ≤ r * B + L' * (Sh + r * Sμ) := by
-          have : L * (Real.sqrt R * Sh) = L' * Sh := by ring
-          nlinarith [mul_le_mul_of_nonneg_right hLL (mul_nonneg hr hSμ)]
+          nlinarith [mul_le_mul_of_nonneg_right hmL (mul_nonneg hr hSμ), mul_le_mul_of_nonneg_right hRm hSh]
       _ ≤ r * B * Q ^ k := hc
 
 /-- The energy induction: `‖h^k‖ + √(Rν) |μ_k| ≤ √(Rν) B Q^k (1+K)` on the operator event. -/
-private theorem energy_le (P : FeedbackLipProgram S T L)
+private theorem energy_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) :
     ∀ k < T, ‖outVec S N W k‖ + Real.sqrt (R * ν) * |outMoment S N W k| ≤
-      Real.sqrt (R * ν) * B * ((1 + K) * (1 + Real.sqrt R * L)) ^ k * (1 + K) := by
+      Real.sqrt (R * ν) * B * ((1 + K) * (1 + max L (Real.sqrt R * Lm))) ^ k * (1 + K) := by
   intro k
   induction k using Nat.strong_induction_on with
   | _ k ih =>
@@ -155,52 +158,52 @@ private theorem energy_le (P : FeedbackLipProgram S T L)
     nlinarith [mul_le_mul_of_nonneg_left hI hK0]
 
 /-- p7c (3.7) with moment feedback, unnormalised: on the operator event every executed vector has Euclidean norm at
-most `√(Rν) B (1+√R L)^k (1+K)^(k+1)`. -/
-theorem outVec_norm_le (P : FeedbackLipProgram S T L)
+most `√(Rν) B (1+Λ)^k (1+K)^(k+1)`, `Λ = max(L, √R Lm)`. -/
+theorem outVec_norm_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
-    ‖outVec S N W k‖ ≤ Real.sqrt (R * ν) * (B * (1 + Real.sqrt R * L) ^ k) * (1 + K) ^ (k + 1) := by
+    ‖outVec S N W k‖ ≤ Real.sqrt (R * ν) * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + K) ^ (k + 1) := by
   have h := energy_le S P hb hB hK0 hW k hk
   have : 0 ≤ Real.sqrt (R * ν) * |outMoment S N W k| := by positivity
-  calc ‖outVec S N W k‖ ≤ Real.sqrt (R * ν) * B * ((1 + K) * (1 + Real.sqrt R * L)) ^ k * (1 + K) := by linarith
+  calc ‖outVec S N W k‖ ≤ Real.sqrt (R * ν) * B * ((1 + K) * (1 + max L (Real.sqrt R * Lm))) ^ k * (1 + K) := by linarith
     _ = _ := by
       rw [mul_pow]
       ring
 
 /-- p7c (3.7): the normalised norm `‖h^k‖_{2,n}` on the operator event. -/
-theorem outVec_rowSize_le (P : FeedbackLipProgram S T L)
+theorem outVec_rowSize_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
     ‖outVec S N W k‖ / Real.sqrt (N (S.outputClass k)) ≤
-      Real.sqrt R * (B * (1 + Real.sqrt R * L) ^ k) * (1 + K) ^ (k + 1) := by
+      Real.sqrt R * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + K) ^ (k + 1) := by
   have h := outVec_norm_le S P hb hB hK0 hW hk
   have hν : 0 < Real.sqrt ν := Real.sqrt_pos.2 (by linarith [hB.one_le])
   have hs : Real.sqrt ν ≤ Real.sqrt (N (S.outputClass k)) := Real.sqrt_le_sqrt (hB.lower _)
-  have hX : 0 ≤ Real.sqrt R * (B * (1 + Real.sqrt R * L) ^ k) * (1 + K) ^ (k + 1) :=
+  have hX : 0 ≤ Real.sqrt R * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + K) ^ (k + 1) :=
     mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) (mul_nonneg ((abs_nonneg _).trans (hb k hk).1)
       (pow_nonneg (by positivity [P.L_nonneg]) _))) (pow_nonneg (by linarith) _)
   rw [div_le_iff₀ (hν.trans_le hs)]
   rw [Real.sqrt_mul (by linarith [hB.R_one_le])] at h
-  calc ‖outVec S N W k‖ ≤ Real.sqrt R * Real.sqrt ν * (B * (1 + Real.sqrt R * L) ^ k) * (1 + K) ^ (k + 1) := h
-    _ = Real.sqrt R * (B * (1 + Real.sqrt R * L) ^ k) * (1 + K) ^ (k + 1) * Real.sqrt ν := by ring
+  calc ‖outVec S N W k‖ ≤ Real.sqrt R * Real.sqrt ν * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + K) ^ (k + 1) := h
+    _ = Real.sqrt R * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + K) ^ (k + 1) * Real.sqrt ν := by ring
     _ ≤ _ := mul_le_mul_of_nonneg_left hs hX
 
 /-- p7c (3.7), averaged: the mean absolute coordinate on the operator event. -/
-theorem outVec_mean_abs_le (P : FeedbackLipProgram S T L)
+theorem outVec_mean_abs_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
     (∑ j, |outVec S N W k j|) / N (S.outputClass k) ≤
-      Real.sqrt R * (B * (1 + Real.sqrt R * L) ^ k) * (1 + K) ^ (k + 1) := by
+      Real.sqrt R * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + K) ^ (k + 1) := by
   have hn := hB.pos (S.outputClass k)
   exact (mean_abs_le_rowSize _ hn (next S N W (execute S N W k))).trans
     (outVec_rowSize_le S P hb hB hK0 hW hk)
 
 /-- (3.17) for vectors: every seed lies in the operator event at its own `V = opNormMax`. -/
-theorem outVec_norm_le_opNormMax (P : FeedbackLipProgram S T L)
+theorem outVec_norm_le_opNormMax (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (W : WIdx S N → ℝ) {k : ℕ}
     (hk : k < T) :
     ‖outVec S N W k‖ ≤
-      Real.sqrt (R * ν) * (B * (1 + Real.sqrt R * L) ^ k) * (1 + opNormMax S N W) ^ (k + 1) :=
+      Real.sqrt (R * ν) * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + opNormMax S N W) ^ (k + 1) :=
   outVec_norm_le S P hb hB (opNormMax_nonneg S N W)
     ((mem_operatorEvent_iff S N (opNormMax_nonneg S N W)).2 le_rfl) hk
 
@@ -269,21 +272,24 @@ private theorem outVec_sub_step (hK0 : 0 ≤ K) {W W' : WIdx S N → ℝ} (hW : 
     _ ≤ _ := add_le_add h1 h2
 
 /-- p7c (3.8) with moment feedback: on the operator event the executed vectors are `lipD`-Lipschitz in the raw
-Gaussian entries, at `√R L` (P71 Lemma 6: a moment's `ν^{-1/2}` sensitivity cancels its broadcast's `√ν`). -/
-theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L)
+Gaussian entries, at `max(L, √R Lm)` (P71 Lemma 6: a moment's `ν^{-1/2}` sensitivity cancels its broadcast's `√ν`). -/
+theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W W' : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) (hW' : W' ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
     ‖outVec S N W k - outVec S N W' k‖ ≤
-      lipD R B (Real.sqrt R * L) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
+      lipD R B (max L (Real.sqrt R * Lm)) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
   have hL := P.L_nonneg
   have hB0 : 0 ≤ B := (abs_nonneg _).trans (hb 0 (Nat.zero_lt_of_lt hk)).1
   have hR1 : 1 ≤ Real.sqrt R := Real.one_le_sqrt.2 hB.R_one_le
   have hν : 0 < Real.sqrt ν := Real.sqrt_pos.2 (by linarith [hB.one_le])
-  set L' := Real.sqrt R * L
+  set L' := max L (Real.sqrt R * Lm)
   set Q := (1 + K) * (1 + L')
   set d := Real.sqrt (∑ x, (W x - W' x) ^ 2)
   set c := Real.sqrt R * B * d
-  have hLL : L ≤ L' := le_mul_of_one_le_left hL hR1
+  have hLm := P.Lm_nonneg
+  have hLL : L ≤ L' := le_max_left _ _
+  have hRm : Real.sqrt R * Lm ≤ L' := le_max_right _ _
+  have hmL : Lm ≤ L' := (le_mul_of_one_le_left hLm hR1).trans hRm
   have hL' : 0 ≤ L' := hL.trans hLL
   have hd : 0 ≤ d := Real.sqrt_nonneg _
   have hc : 0 ≤ c := by positivity
@@ -313,10 +319,11 @@ theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L)
       rw [← Real.sqrt_mul (by linarith [hB.R_one_le])]
       exact Real.sqrt_le_sqrt (hB.upper _)
     have hx : ‖inputE S N (execute S N W k) - inputE S N (execute S N W' k)‖ ≤ L' * (Dh + Real.sqrt ν * Dμ) :=
-      calc _ ≤ L * (Real.sqrt (N (S.inputClass k)) * Dμ + Dh) := P.inputE_execute_sub_le hk W W'
-        _ ≤ L * (Real.sqrt R * Real.sqrt ν * Dμ + Dh) := by gcongr
+      calc _ ≤ Lm * (Real.sqrt (N (S.inputClass k)) * Dμ) + L * Dh := P.inputE_execute_sub_le hk W W'
+        _ ≤ Lm * (Real.sqrt R * Real.sqrt ν * Dμ) + L * Dh := by gcongr
         _ ≤ L' * (Dh + Real.sqrt ν * Dμ) := by
-          nlinarith [mul_le_mul_of_nonneg_right hLL hDh]
+          nlinarith [mul_le_mul_of_nonneg_right hLL hDh,
+            mul_le_mul_of_nonneg_right hRm (mul_nonneg hν.le hDμ)]
     have hn := hB.pos (S.momentClass k)
     have hsn : Real.sqrt ν ≤ Real.sqrt (N (S.momentClass k)) := Real.sqrt_le_sqrt (hB.lower _)
     have hdiv : Real.sqrt ν * ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
@@ -324,15 +331,15 @@ theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L)
       rw [← sum_div, mul_div_assoc', div_le_iff₀ (hν.trans_le hsn), mul_comm]
       exact mul_le_mul_of_nonneg_left hsn hDh
     have hμ : Real.sqrt ν * |outMoment S N W k - outMoment S N W' k| ≤ L' * (Dh + Real.sqrt ν * Dμ) :=
-      calc _ ≤ Real.sqrt ν * (L * (Dμ + ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
+      calc _ ≤ Real.sqrt ν * (Lm * (Dμ + ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
             Real.sqrt (N (S.momentClass k)))) := by
             gcongr
             exact P.abs_outMoment_sub_le hk hn W W'
-        _ = L * (Real.sqrt ν * Dμ) + L * (Real.sqrt ν * ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
+        _ = Lm * (Real.sqrt ν * Dμ) + Lm * (Real.sqrt ν * ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
             Real.sqrt (N (S.momentClass k))) := by ring
-        _ ≤ L * (Real.sqrt ν * Dμ) + L * Dh := by gcongr
+        _ ≤ Lm * (Real.sqrt ν * Dμ) + Lm * Dh := by gcongr
         _ ≤ L' * (Dh + Real.sqrt ν * Dμ) := by
-          nlinarith [mul_le_mul_of_nonneg_right hLL (add_nonneg hDh (mul_nonneg hν.le hDμ))]
+          nlinarith [mul_le_mul_of_nonneg_right hmL (add_nonneg hDh (mul_nonneg hν.le hDμ))]
     -- the forcing `factor · ‖ΔW‖ · ‖x'‖ ≤ c Q^k`
     have hI := (energy_step S P hb hB hK0 W' hk fun j hj =>
       energy_le S P hb hB hK0 hW' j (hj.trans hk)).1
@@ -361,19 +368,19 @@ theorem execute_xiLipschitz (T : ℕ) (k : Fin T) (K H : ℝ) :
   simp [executeStat]
 
 /-- Boundedness (M) of the executed coordinates on the operator event. -/
-theorem execute_bounded (P : FeedbackLipProgram S T L)
+theorem execute_bounded (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B)
     (hB : Balanced N R ν) (hK0 : 0 ≤ K) (k : Fin T) :
     ∀ ξ i, ∃ B', ∀ W ∈ operatorEvent S N K, |executeStat S N T k W ξ i| ≤ B' := fun _ i =>
   ⟨_, fun W hW => (abs_execute_le S W k i).trans (outVec_norm_le S P hb hB hK0 hW k.isLt)⟩
 
-/-- (B7) for the executed coordinates, with `E = √R B (1+√R L)^k (1+K)^(k+1)`. -/
-theorem execute_average_bound (P : FeedbackLipProgram S T L)
+/-- (B7) for the executed coordinates, with `E = √R B (1+max(L, √R Lm))^k (1+K)^(k+1)`. -/
+theorem execute_average_bound (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B)
     (hB : Balanced N R ν) (hK0 : 0 ≤ K) (k : Fin T) :
     ∀ W ∈ operatorEvent S N K, ∀ ξ : Fin 0 → ℕ → ℝ,
       (∑ j : Fin (N (S.outputClass k)), |executeStat S N T k W ξ j|) / N (S.outputClass k) ≤
-        Real.sqrt R * (B * (1 + Real.sqrt R * L) ^ (k : ℕ)) * (1 + K) ^ ((k : ℕ) + 1) *
+        Real.sqrt R * (B * (1 + max L (Real.sqrt R * Lm)) ^ (k : ℕ)) * (1 + K) ^ ((k : ℕ) + 1) *
           (1 + ∑ r, rowSize N ((Fin.elim0 : Fin 0 → C) r) (ξ r)) := by
   intro W hW ξ
   have he : ∀ j : Fin (N (S.outputClass k)), executeStat S N T k W ξ j = outVec S N W k j := fun j => by
@@ -382,12 +389,12 @@ theorem execute_average_bound (P : FeedbackLipProgram S T L)
   exact outVec_mean_abs_le S P hb hB hK0 hW k.isLt
 
 /-- (3.14)'s deterministic part for the shipped evaluator: `eventMean_abs_le` with no program hypotheses left. -/
-theorem eventMean_execute_abs_le (P : FeedbackLipProgram S T L)
+theorem eventMean_execute_abs_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B)
     (hB : Balanced N R ν) (hK0 : 0 ≤ K) (hP : 0 < law S N (operatorEvent S N K)) (k : Fin T)
     (i : Fin (N (S.outputClass k))) :
     |eventMean S N K (fun W => execute S N W T k i)| ≤
-      Real.sqrt R * (B * (1 + Real.sqrt R * L) ^ (k : ℕ)) * (1 + K) ^ ((k : ℕ) + 1) := by
+      Real.sqrt R * (B * (1 + max L (Real.sqrt R * Lm)) ^ (k : ℕ)) * (1 + K) ^ ((k : ℕ) + 1) := by
   have hn := hB.pos (S.outputClass k)
   have h := eventMean_abs_le S (Fin.elim0 : Fin 0 → C) (S.outputClass k) (executeStat S N T k) le_rfl hn
     (execute_equivariant S T k) (execute_xiLipschitz S T k K 0)

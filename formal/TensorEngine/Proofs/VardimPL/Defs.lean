@@ -48,13 +48,15 @@ structure FeedbackPLProgram (T : ℕ) (L : ℝ) (p : ℕ) : Prop where
   moment_pl : ∀ b < T, Limits.PseudoLipschitz (fun v : Fin (b + b) → ℝ =>
     S.ψ b (fun a => v (Fin.castAdd b a)) (fun c => v (Fin.natAdd b c))) L p
 
-/-- Inputs and moment maps jointly `ℓ¹`-Lipschitz in (moments, history row) with constant `L`. -/
-structure FeedbackLipProgram (T : ℕ) (L : ℝ) : Prop where
+/-- `ℓ¹`-Lipschitz feedback: inputs with constant `L` in the history row and `Lm` in the moments, moment maps
+    jointly with `Lm`; `Lm = 0` is a moment-free program without its moment maps. -/
+structure FeedbackLipProgram (T : ℕ) (L Lm : ℝ) : Prop where
   L_nonneg : 0 ≤ L
+  Lm_nonneg : 0 ≤ Lm
   input_lip : ∀ k < T, ∀ μ μ' u u', |S.σ k * S.φ k μ u - S.σ k * S.φ k μ' u'| ≤
-    L * (∑ b, |μ b - μ' b| + ∑ j, |u j - u' j|)
+    Lm * ∑ b, |μ b - μ' b| + L * ∑ j, |u j - u' j|
   moment_lip : ∀ b < T, ∀ μ μ' u u', |S.ψ b μ u - S.ψ b μ' u'| ≤
-    L * (∑ a, |μ a - μ' a| + ∑ j, |u j - u' j|)
+    Lm * (∑ a, |μ a - μ' a| + ∑ j, |u j - u' j|)
 
 /-- The program with every argument of every input and moment map clipped, `f^K = f ∘ clip_K` (P71 (4.4)). -/
 def Spec.clipped (K : ℝ) : Spec C :=
@@ -86,28 +88,28 @@ theorem FeedbackPLProgram.continuous_moment {T : ℕ} {L : ℝ} {p : ℕ} (P : F
   ((P.moment_pl b hb).continuous.comp (Fin.continuous_append _ _)).congr fun x => by
     simp only [Function.comp, Fin.append_left, Fin.append_right]
 
-/-- A jointly `ℓ¹`-Lipschitz map of `(μ, u)` is continuous. -/
-private theorem continuous_of_lip {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} (hL : 0 ≤ L)
-    (h : ∀ μ μ' u u', |f μ u - f μ' u'| ≤ L * (∑ b, |μ b - μ' b| + ∑ j, |u j - u' j|)) :
+/-- A map of `(μ, u)`, `ℓ¹`-Lipschitz with constant `Lm` in `μ` and `L` in `u`, is continuous. -/
+private theorem continuous_of_lip {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L Lm : ℝ} (hL : 0 ≤ L)
+    (hLm : 0 ≤ Lm) (h : ∀ μ μ' u u', |f μ u - f μ' u'| ≤ Lm * ∑ b, |μ b - μ' b| + L * ∑ j, |u j - u' j|) :
     Continuous fun x : (Fin a → ℝ) × (Fin a → ℝ) => f x.1 x.2 := by
   have hl : Limits.PseudoLipschitz (fun v : Fin (a + a) → ℝ =>
-      f (fun b => v (Fin.castAdd a b)) (fun c => v (Fin.natAdd a c))) (L * (a + a : ℕ)) 0 := fun v v' => by
+      f (fun b => v (Fin.castAdd a b)) (fun c => v (Fin.natAdd a c))) ((Lm + L) * a) 0 := fun v v' => by
     have hs := Limits.sum_abs_comp_le (Fin.castAdd a) v v'
     have hs' := Limits.sum_abs_comp_le (Fin.natAdd a) v v'
-    calc _ ≤ L * (∑ b, |v (Fin.castAdd a b) - v' (Fin.castAdd a b)| +
-          ∑ j, |v (Fin.natAdd a j) - v' (Fin.natAdd a j)|) := h _ _ _ _
-      _ ≤ L * (a * ‖v - v'‖ + a * ‖v - v'‖) := by gcongr
-      _ = _ := by push_cast; ring
+    calc _ ≤ Lm * ∑ b, |v (Fin.castAdd a b) - v' (Fin.castAdd a b)| +
+          L * ∑ j, |v (Fin.natAdd a j) - v' (Fin.natAdd a j)| := h _ _ _ _
+      _ ≤ Lm * (a * ‖v - v'‖) + L * (a * ‖v - v'‖) := by gcongr
+      _ = _ := by ring
   exact (hl.continuous.comp (Fin.continuous_append _ _)).congr fun x => by
     simp only [Function.comp, Fin.append_left, Fin.append_right]
 
-theorem FeedbackLipProgram.continuous_input {T : ℕ} {L : ℝ} (P : FeedbackLipProgram S T L) {k : ℕ}
+theorem FeedbackLipProgram.continuous_input {T : ℕ} {L Lm : ℝ} (P : FeedbackLipProgram S T L Lm) {k : ℕ}
     (hk : k < T) : Continuous fun x : (Fin k → ℝ) × (Fin k → ℝ) => S.σ k * S.φ k x.1 x.2 :=
-  continuous_of_lip P.L_nonneg (P.input_lip k hk)
+  continuous_of_lip P.L_nonneg P.Lm_nonneg (P.input_lip k hk)
 
-theorem FeedbackLipProgram.continuous_moment {T : ℕ} {L : ℝ} (P : FeedbackLipProgram S T L) {b : ℕ}
+theorem FeedbackLipProgram.continuous_moment {T : ℕ} {L Lm : ℝ} (P : FeedbackLipProgram S T L Lm) {b : ℕ}
     (hb : b < T) : Continuous fun x : (Fin b → ℝ) × (Fin b → ℝ) => S.ψ b x.1 x.2 :=
-  continuous_of_lip P.L_nonneg (P.moment_lip b hb)
+  continuous_of_lip P.Lm_nonneg P.Lm_nonneg fun μ μ' u u' => (P.moment_lip b hb μ μ' u u').trans_eq (mul_add _ _ _)
 
 variable (S) in
 /-- The program with its moment maps set to zero. -/

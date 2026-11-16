@@ -5,7 +5,8 @@ import TensorEngine.Generated.VardimPL
 namespace TensorEngine
 
 theorem uniform_moments_feedback_identity_holds : uniform_moments_feedback_identity :=
-  fun S _ _ _ _ P => ⟨VardimReal.uniform_moments_feedback S P, VardimReal.uniform_scalar_moments_feedback S P⟩
+  fun S _ _ _ _ P => ⟨VardimReal.uniform_moments_feedback S P, VardimReal.uniform_scalar_moments_feedback S P,
+    VardimReal.uniform_coord_moments_feedback S P⟩
 
 theorem feedback_witness_moments_identity_holds : feedback_witness_moments_identity := fun R =>
   ⟨VardimReal.rmsSpec_feedback, VardimReal.rmsSpec_reads_moment, VardimReal.rmsSpec_uniform_moments R⟩
@@ -20,7 +21,7 @@ theorem pl_witness_moments_identity_holds : pl_witness_moments_identity := fun R
     VardimReal.swiglu_uniform_moments R, VardimReal.reluGram_uniform_moments R⟩
 
 theorem lipschitz_program_moments_identity_holds : lipschitz_program_moments_identity :=
-  fun S _ _ _ _ _ _ _ P hb hB hJ hJ1 _ hk _ ha i => VardimReal.eLpNorm_outVec_le S P hb hB hJ hJ1 hk ha i
+  fun S _ _ _ _ _ _ _ _ P hb hB hJ hJ1 _ hk _ ha i => VardimReal.eLpNorm_outVec_le S P hb hB hJ hJ1 hk ha i
 
 theorem clipping_defect_from_predecessor_moments_identity_holds :
     clipping_defect_from_predecessor_moments_identity :=
@@ -35,7 +36,7 @@ theorem event_poincare_moments_identity_holds : event_poincare_moments_identity 
   fun S _ _ _ _ _ hB hJ hJ1 _ hD hf r hr => VardimReal.eLpNorm_event_centered_le S hB hJ hJ1 hD hf r hr
 
 theorem lipschitz_program_estimates_identity_holds : lipschitz_program_estimates_identity :=
-  fun S _ _ _ _ _ _ _ P hb hB hK0 _ hk =>
+  fun S _ _ _ _ _ _ _ _ P hb hB hK0 _ hk =>
     ⟨fun hW hW' => VardimReal.outVec_sub_norm_le S P hb hB hK0 hW hW' hk,
       fun W => VardimReal.outVec_norm_le_opNormMax S P hb hB W hk⟩
 
