@@ -5,6 +5,7 @@
    resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length
    (`prefixInvariant_all`) gives the rate there (`netsor_measurable_master_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.RateSucc
+import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 
@@ -24,13 +25,14 @@ lemma gvarsT_eq_rowX (n k : ℕ) : gvarsT mat tr σ φ n k = GenX.gvarsT mat tr 
 
 variable {mat tr σ φ}
 
-/-- **P76 Theorem A**: for Borel polynomially bounded nonlinearities, any transposes and a Borel polynomially bounded
-    test ψ, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻²). -/
-theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) {K : ℕ}
-    {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) :
+/-- **The rate from the invariant**: the invariant at K for a class T gives the n⁻² rate for every Borel test in T of
+    the executed program's G-vars. -/
+theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {K : ℕ}
+    (hI : PrefixInvariant mat tr σ φ T K) {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : T K ψ) {ε : ℝ}
+    (hε : 0 < ε) :
     Rate.InvSqRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} := by
-  obtain ⟨C, hC, h⟩ := (prefixInvariant_all (mat := mat) (tr := tr) (σ := σ) hφm hφ K).rate ψ hψm hψ ε hε
+  obtain ⟨C, hC, h⟩ := hI.rate ψ hψm hψ ε hε
   refine ⟨C, hC, fun n hn => le_of_eq_of_le ?_ (h n hn)⟩
   show matsLaw M n _ = Limits.weightLaw n K (devEvent mat tr σ φ K n ψ ε)
   set B : Set (Fin n → Fin K → ℝ) := {G | ε ≤ |(n : ℝ)⁻¹ * ∑ i, ψ (G i) - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|}
@@ -44,5 +46,13 @@ theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : �
     GenX.resampleGen_law mat tr (rowX σ φ) (meas_rowX hφm) K,
     Measure.map_apply (GenX.measurable_resGen mat tr _ (meas_rowX hφm) K) hB]
   rfl
+
+/-- **P76 Theorem A**: for Borel polynomially bounded nonlinearities, any transposes and a Borel polynomially bounded
+    test ψ, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻²). -/
+theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) {K : ℕ}
+    {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) :
+    Rate.InvSqRate fun n => matsLaw M n
+      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} :=
+  rate_of_prefixInvariant hφm (prefixInvariant_all hφm (polyClass hφm hφ) K) hψm hψ hε
 
 end TensorEngine.Programs.Measurable

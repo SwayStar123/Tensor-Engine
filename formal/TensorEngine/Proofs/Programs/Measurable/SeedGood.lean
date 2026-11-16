@@ -8,6 +8,7 @@
    average fourth moment of U is ≤ M and n ≥ N_str (`projU_le_half`, P76 Lemma 3.2). -/
 import TensorEngine.Proofs.Programs.Measurable.SeedCont
 import TensorEngine.Proofs.Programs.Measurable.Moments
+import TensorEngine.Proofs.Programs.Measurable.ACStep
 
 open Finset Matrix MeasureTheory
 open scoped Ring

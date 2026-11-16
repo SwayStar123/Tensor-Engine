@@ -7,6 +7,7 @@
    |√q_n − √q_*| < ε′ (`exists_param_tol`, continuity in place of Lemma 3.1's explicit constants). -/
 import TensorEngine.Proofs.Programs.Measurable.ParamSplit
 import TensorEngine.Proofs.Programs.Measurable.SeedGood
+import TensorEngine.Proofs.Programs.Measurable.TestClass
 
 open Finset Matrix MeasureTheory Filter Topology
 
@@ -118,8 +119,8 @@ lemma continuousAt_coefF {Γ₀ Ξ₀ : ℕ → ℕ → ℝ} (hX : detF (retaine
   refine continuous_regCoef_of hc fun t => continuousAt_solveMat_of hfst hU (fun i => ?_) t
   exact (hΞ i k).sub (tendsto_finsetSum _ fun j _ => (hc j).mul (hΞ i j))
 
-variable (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a))
-include hφm hφ
+variable {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a)) (hT : TestClass mat tr σ φ T)
+include hφm hT
 
 /-- a_* = coefF(Γ_*, Ξ_*). -/
 lemma regCoef_star_eq_coefF (k : ℕ) :
@@ -130,8 +131,7 @@ lemma regCoef_star_eq_coefF (k : ℕ) :
   set ν := limLaw mat tr σ φ k
   set SX := retained mat tr σ φ ν (cls mat tr k)
   have hint : ∀ t a, Integrable (fun u => eg u t * inp σ φ k a u) ν := fun t a =>
-    (polyMoments_limLaw hφm hφ k).integrable ((measurable_eg k t).mul (measurable_inp hφm k a)).aestronglyMeasurable
-      ((polyBounded_eg t).mul (polyBounded_inp hφ a))
+    hT.integrable ((measurable_eg k t).mul (measurable_inp hφm k a)) (hT.mul_mem (hT.eg_mem t) (hT.inp_mem a))
   have hb : (fun t => ∫ u, eg u t * resStar mat tr σ φ ν u ∂ν) = fun t =>
       crossGram σ φ ν t k - ∑ j ∈ range k, cStar mat tr σ φ ν j * crossGram σ φ ν t j := funext fun t => by
     have hsum : ∑ j ∈ range k, cStar mat tr σ φ ν j * crossGram σ φ ν t j
@@ -147,7 +147,7 @@ lemma regCoef_star_eq_coefF (k : ℕ) :
   rw [coefF, dF, dStar, hb]
   rfl
 
-omit hφm hφ
+omit hφm hT
 
 /-- a_n = coefF(Γ_n, Ξ_n) with the empirical Gram and cross Gram of the prefix. -/
 lemma regCoefN_eq_coefF {n : ℕ} (f : Fin n → Fin k → ℝ) :
@@ -165,7 +165,7 @@ lemma regCoefN_eq_coefF {n : ℕ} (f : Fin n → Fin k → ℝ) :
   rw [hsub, ip_sum_right]
   simp only [ip_smul_right]
 
-include hφm hφ in
+include hφm hT in
 /-- **The parameter tolerance** (P76 (5.33), by continuity): seed Grams within some δ > 0 of the population ones
     below k + 1 give ‖a(Γ, Ξ) − a_*‖ < ε′ and |√q(Γ) − √q_*| < ε′. -/
 theorem exists_param_tol (k : ℕ) {ε' : ℝ} (hε' : 0 < ε') :
@@ -177,7 +177,7 @@ theorem exists_param_tol (k : ℕ) {ε' : ℝ} (hε' : 0 < ε') :
         - √(qStar mat tr σ φ (limLaw mat tr σ φ k))| < ε' := by
   set ν := limLaw mat tr σ φ k
   set SX := retained mat tr σ φ ν (cls mat tr k)
-  have hL2 := memLp_inp_limLaw (mat := mat) (tr := tr) (σ := σ) hφm hφ k
+  have hL2 := hT.memLp_inp (k := k) hφm
   have hk : ∀ w, retained mat tr σ φ ν w ⊆ range (k + 1) := fun w =>
     (retained_subset_range w).trans (range_subset_range.2 k.le_succ)
   have hdet : ∀ w, detF (retained mat tr σ φ ν w) (gramExt (k + 1) (gramRestr (k + 1) (popGram σ φ ν))) ≠ 0 :=
@@ -190,7 +190,7 @@ theorem exists_param_tol (k : ℕ) {ε' : ℝ} (hε' : 0 < ε') :
     (fun Γ Γ' h => congrArg Real.sqrt (readsBelow_qF SX (retained_subset_range _) Γ Γ' h))
     (Real.continuous_sqrt.continuousAt.comp (continuousAt_qF SX (hdet _) k)) hε'
   refine ⟨min δ₁ δ₂, lt_min hδ₁ hδ₂, fun Γ Ξ hΓ => ⟨?_, ?_⟩⟩
-  · rw [regCoef_star_eq_coefF hφm hφ k, ← dist_eq_norm]
+  · rw [regCoef_star_eq_coefF hφm hT k, ← dist_eq_norm]
     exact h₁ Γ Ξ fun a ha b hb => ⟨(hΓ a ha b hb).1.trans_le (min_le_left _ _),
       (hΓ a ha b hb).2.trans_le (min_le_left _ _)⟩
   · rw [qStar_eq_qF hL2]

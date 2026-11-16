@@ -3,8 +3,8 @@
    Polynomially bounded functions form an algebra containing the constants, the coordinates and, for polynomially
    bounded φ, the inputs and m_*. The limit law μ_k has every polynomial moment E(1 + ‖u‖)^p < ∞
    (`polyMoments_limLaw`): with |m_*(u)| ≤ A(1 + ‖u‖)^d, 1 + ‖(u, m_*(u) + √q_* z)‖ ≤ (1 + A + √q_*)(1 + ‖u‖)^(d+1)(1 + |z|).
-   So every Borel polynomially bounded function is μ_k-integrable and in L²(μ_k). -/
-import TensorEngine.Proofs.Programs.Measurable.Invariant
+   So every Borel polynomially bounded function is μ_k-integrable. -/
+import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.Limits.Netsor
 
 open Finset MeasureTheory ProbabilityTheory Filter
@@ -14,6 +14,9 @@ noncomputable section
 namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
+
+/-- |f(u)| ≤ A(1 + ‖u‖)^p. -/
+def PolyBounded {k : ℕ} (f : (Fin k → ℝ) → ℝ) : Prop := ∃ A : ℝ, ∃ p : ℕ, ∀ u, |f u| ≤ A * (1 + ‖u‖) ^ p
 
 section PB
 
@@ -96,10 +99,6 @@ lemma PolyMoments.integrable (hμ : PolyMoments μ) (hm : AEStronglyMeasurable f
     rw [Real.norm_eq_abs]
     exact h u)
 
-lemma PolyMoments.memLp_two (hμ : PolyMoments μ) (hm : AEStronglyMeasurable f μ) (hf : PolyBounded f) :
-    MemLp f 2 μ :=
-  (memLp_two_iff_integrable_sq hm).2 (hμ.integrable (hm.pow 2) (hf.pow 2))
-
 end PB
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
@@ -158,9 +157,5 @@ theorem polyMoments_limLaw : ∀ k, PolyMoments (limLaw mat tr σ φ k)
       ← mul_assoc]
     exact pow_le_pow_left₀ (by positivity)
       (one_add_norm_snoc_le hA (Real.sqrt_nonneg _) hm x.1 x.2) p
-
-include hφm hφ in
-lemma memLp_inp_limLaw (k a : ℕ) : MemLp (inp σ φ k a) 2 (limLaw mat tr σ φ k) :=
-  (polyMoments_limLaw hφm hφ k).memLp_two (measurable_inp hφm k a).aestronglyMeasurable (polyBounded_inp hφ a)
 
 end TensorEngine.Programs.Measurable

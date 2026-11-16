@@ -63,8 +63,8 @@ lemma measurableSet_devEvent (hX : GenX.Meas (rowX σ φ)) {n : ℕ} {f : (Fin k
       (GenX.measurable_resGen mat tr _ hX k)))).sub_const _))
 
 /-- **A prefix test within its tolerance** costs its rate at k. -/
-lemma PrefixInvariant.rateEvent (hI : PrefixInvariant mat tr σ φ k) (hφm : ∀ a, Measurable (φ a))
-    {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hfb : PolyBounded f) {ε : ℝ} (hε : 0 < ε) :
+lemma PrefixInvariant.rateEvent {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hI : PrefixInvariant mat tr σ φ T k)
+    (hφm : ∀ a, Measurable (φ a)) {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hfb : T k f) {ε : ℝ} (hε : 0 < ε) :
     RateEvent k fun n => (devEvent mat tr σ φ k n f ε)ᶜ :=
   ⟨fun n => (measurableSet_devEvent (meas_rowX hφm) hf ε).compl, by
     simpa only [compl_compl] using hI.rate f hf hfb ε hε⟩
