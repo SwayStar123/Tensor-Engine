@@ -48,6 +48,7 @@ TOLERANCE = 0.03            # the largest relative standard error (one SE) of a 
 PILOT = 0.7                 # the pilot's target, of TOLERANCE: 8 scramblings estimate an SE to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
 ROUNDING = 1e-9             # a composed use correlation's rounding (as `use_kernels._variance` reads a structural 0)
+RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correlation that still reads it
 
 
 @dataclass(frozen=True)
@@ -156,8 +157,10 @@ class Latent:
 
 def _fluctuating(op, xs: Sequence[Stat]) -> Stat:
     """The values ``xs`` as `valued` reads its ``like``: their fluctuations' use correlation (`along.fluctuation` of
-    their raw one, whose `ROUNDING` it divides by 1 - m^2), refused where two inputs' differ beyond both roundings; read
-    from the input of the least rounding, ones where that is 1 or more (values without a fluctuation to weigh)."""
+    their raw one, whose `ROUNDING` it divides by 1 - m^2), refused where two inputs' differ beyond both roundings. An
+    input whose correlation that leaves unresolved (a rounding of `RESOLVED` or more, 1 - m^2 <= 1e-6) is read as
+    constant: its raw correlation m^2 + (1 - m^2) u is within 2 (1 - m^2) of 1 whatever u. Read from the resolved input
+    of the least rounding; ones where none is resolved."""
     from .primitives.base import UnsupportedFirstStepError
 
     def own(x):
@@ -166,10 +169,13 @@ def _fluctuating(op, xs: Sequence[Stat]) -> Stat:
                                                    across=fluctuation(x.uses.across_matrix, m))
         return replace(x, rho=float(fluctuation(x.rho, m)), uses=uses,
                        rho_across=None if x.rho_across is None else float(fluctuation(x.rho_across, m)))
+
     def rounding(x):
         share = 1.0 - x.along.mean ** 2
         return ROUNDING / share if share > 0 else math.inf
-    read = sorted(((rounding(x), own(x)) for x in xs), key=lambda r: r[0])
+    read = sorted(((rounding(x), own(x)) for x in xs if rounding(x) < RESOLVED), key=lambda r: r[0])
+    if not read:
+        return own(replace(xs[0], along=Along(1.0)))
     least, best = read[0]
     for tol, x in read[1:]:
         atol = least + tol
@@ -178,7 +184,7 @@ def _fluctuating(op, xs: Sequence[Stat]) -> Stat:
                            None if best.uses is None else (best.uses.within, best.uses.across), atol)):
             raise UnsupportedFirstStepError(op.kind, op, "values whose fluctuations' use correlations differ: their "
                                             "output's is not derived")
-    return best if least < 1.0 else own(replace(xs[0], along=Along(1.0)))
+    return best
 
 
 def _close(a, b, atol: float) -> bool:

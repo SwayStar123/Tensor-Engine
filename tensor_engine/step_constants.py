@@ -1187,7 +1187,8 @@ class ParamStep:
         return sum(w * f(d) for w, d in self.drawn) if self.drawn else f(self)
 
     def paired(self, other: "ParamStep", f: Callable[["ParamStep", "ParamStep"], float]) -> float:
-        """``f`` of two steps, averaged over their latent's common draws weighted by sqrt(w w')."""
+        """``f`` of two steps, averaged over their latent's common draws weighted by sqrt(w w') (a pairing weight not
+        derived: the energies' covariance with the coherence is open, `LATENT_QUADRATURE`)."""
         if bool(self.drawn) != bool(other.drawn) or len(self.drawn) != len(other.drawn):
             raise FirstStepRefused(f"{self.name} and {other.name}: steps over different latent draws")
         if not self.drawn:

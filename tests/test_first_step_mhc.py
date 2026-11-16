@@ -802,21 +802,27 @@ def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
     constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
     g = Stat(1.0, along=Along(0.0, constant))
     assert latent_module._through(g, constant, jacobian).rms == 0.0
+    noise = np.random.default_rng(1).standard_normal((16, 16))
+    perturbed = constant * (1.0 + 3.0 * np.finfo(float).eps * (noise + noise.T) / 2)     # its own rounding
+    assert latent_module._through(g, perturbed, jacobian).rms == 0.0
     near = constant + 1e-6 * np.eye(16)
     assert latent_module._through(g, near, jacobian).rms > 0.0
 
 
 def test_a_near_constant_value_is_checked_to_its_own_rounding():
     """Values executed together whose fluctuations' use correlations differ: refused where the difference exceeds
-    `latent.ROUNDING` over each one's fluctuation share 1 - m^2 (also for a near-constant value, 1 - m^2 = 1e-7), read
-    alike where it is within; tuples of unequal length differ."""
+    `latent.ROUNDING` over each one's fluctuation share 1 - m^2 (also for a near-constant value, 1 - m^2 = 1e-5), read
+    alike where it is within; a value whose share leaves its correlation unresolved (1e-9) is read as constant (its raw
+    correlation within 2e-9 of 1); tuples of unequal length differ."""
     op = SimpleNamespace(kind="mul", attrs={})
 
     def value(m2, rho):
         return Stat(1.0, rho=m2 + (1.0 - m2) * rho, along=Along(math.sqrt(m2)))
-    assert latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-7, 0.3 + 0.5e-2)]).rho == pytest.approx(0.3)
+    assert latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-5, 0.3 + 0.5e-4)]).rho == pytest.approx(0.3)
     with pytest.raises(UnsupportedFirstStepError, match="use correlations differ"):
-        latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-7, 0.4)])
+        latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-5, 0.4)])
+    assert latent_module._fluctuating(op, [value(0.0, 0.3), value(1.0 - 1e-9, 0.9)]).rho == pytest.approx(0.3)
+    assert latent_module._fluctuating(op, [value(1.0 - 1e-9, 0.3), value(1.0, 0.3)]).rho == 1.0
     assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
 
 
@@ -843,9 +849,12 @@ def test_streams_just_outside_copies_of_unequal_scales_derive_within_budget():
 
 @pytest.mark.slow
 def test_an_mhc_stack_of_one_iteration_sinkhorns_is_refused():
-    """`multi_stream` with one Sinkhorn iteration: rows not summing to 1 scale the copies per stream (W_res0 executed
-    2.1x of the latent reading before): refused."""
-    with pytest.raises(FirstStepRefused):
+    """`multi_stream` with one Sinkhorn iteration (W_res0 was 2.1x of executed): no read sees copies of unequal scales
+    (the write joins the mixed copies before any read), but the first block's Sinkhorn cotangent, constant along its
+    sources on copies, is annihilated by the last (column) normalisation only up to its eps: its energy over its terms'
+    straddles the rounding bound gamma_n (7.1e-15 dropped, 7.11e-15 kept), so the gradient vanishes at some draws only,
+    neither structurally zero nor resolved: refused there."""
+    with pytest.raises(FirstStepRefused, match="vanishes at some of the latent's draws only"):
         _predict("multi_stream_iters1", "adam")
 
 
@@ -944,13 +953,9 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
 
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
     """Token collisions make every use share half its embedding: the latent reading raised `ValueError` (a mixed use
-    correlation of 1.30, from the rounding guard). It now derives within the quadrature's tolerance or refuses with a
-    typed refusal. Its gains are not compared: they miss ~2x engine-wide at small vocabularies (todo O2: token
-    collisions), before this reading too."""
-    try:
-        predicted = _predict("multi_stream_vocab2", "adam")
-    except FirstStepRefused:
-        return
+    correlation of 1.30, from the rounding guard). It now derives within the quadrature's tolerance. Its gains are not
+    compared: they miss ~2x engine-wide at small vocabularies (todo O2: token collisions), before this reading too."""
+    predicted = _predict("multi_stream_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated
     assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
 
