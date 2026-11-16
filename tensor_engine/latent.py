@@ -43,6 +43,7 @@ LATENT_QUADRATURE = Stated(
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
 TOLERANCE = 0.03            # the largest relative standard error (one SE) of a gain over the latent
+PILOT = 0.7                 # the pilot's target, of TOLERANCE: 8 scramblings estimate an SE to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
 
 
@@ -285,8 +286,8 @@ def _drawn(latent: Latent, seeds, compose: Callable):
 def conditioned(model, instances, compose: Callable, refused: Exception):
     """The composition conditioned on the latent, its laws mixed over every draw and each gain's relative standard
     error over the scramblings: (composition, laws, errors). ``compose(latent)``: one composition (`step_constants`).
-    The points double on pilot scramblings until every error is within `TOLERANCE`; the laws and errors are then read
-    on as many fresh ones (the stopping rule biases its own errors low)."""
+    The points double on pilot scramblings until every error is within `PILOT` of `TOLERANCE`; the laws and errors
+    are then read on as many fresh ones (the stopping rule biases its own errors low)."""
     import torch
     threads = torch.get_num_threads()
     torch.set_num_threads(1)                # the executed ops are tiny: a thread pool only adds its overhead
@@ -303,7 +304,7 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
         points = POINTS
         while True:
             laws, errors = _quadrature(extend(replicas, points), replicas)
-            if _within(errors) or points >= MAX_POINTS:
+            if _within(errors, PILOT * TOLERANCE) or points >= MAX_POINTS:
                 break
             points *= 2
         if _within(errors):
@@ -339,9 +340,9 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     return composed, laws, errors
 
 
-def _within(errors: dict) -> bool:
-    """Every error within `TOLERANCE` (a NaN is not)."""
-    return all(e <= TOLERANCE for e in errors.values())
+def _within(errors: dict, tolerance: float | None = None) -> bool:
+    """Every error within ``tolerance`` (default `TOLERANCE`; a NaN is not)."""
+    return all(e <= (TOLERANCE if tolerance is None else tolerance) for e in errors.values())
 
 
 def _entries(draws) -> dict:
