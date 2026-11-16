@@ -583,6 +583,24 @@ def test_measurement_rederives_the_route_exposure():
             assert top.base == k
 
 
+def test_a_reading_at_the_other_gradient_scale_reads_the_derivations_own_graph():
+    """A zero-init bias the loss is invariant to (a shift over the softmax's keys) is not stepped, so the derivation's
+    graph drops it (`solve.unstepped_graph`) and resolves no assumption for it; checks at the other gradient scale
+    given the user's graph re-read the derivation's own (they refused: its broadcast mean "was not resolved")."""
+    g = Graph()
+    features, heads, head_dim = g.dim("features"), g.dim("heads", width=1), g.dim("head_dim")
+    hidden = g.linear(g.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    scores = g.contract(hidden, hidden, over=head_dim, name="scores")
+    g.loss(g.softmax(g.bias(scores, "score_shift", dims=(heads,)), "probabilities", mask="none"))
+    ratios, base = (1, 2, 4), {"features": 8, "heads": 4, "head_dim": 8}
+    d = derive_for(g, ADAM)
+    assert "score_shift" in g.tensors and "score_shift" not in d.graph.tensors
+    _, rules, data, executed = validate.measure(g, ADAM, "width", ratios, base, {}, derivation=d, seeds=2)
+    given, own = (validate._checks(graph, d, rules, "width", ratios, data, "init", executed, step=1)
+                  for graph in (g, d.graph))
+    assert given == own and any(c.quantity == "grad" for c in own)
+
+
 def _tangent(opt, manifold):
     return Assignment([(is_vector, opt, None), (is_matrix, opt, manifold)], f"{opt.name}+{manifold.description}")
 

@@ -922,11 +922,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
-    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
+    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py), on
+    # the graph its scales and assumptions are resolved on (not ``graph``: the dead ops and the unstepped parameters
+    # `solve.unstepped_graph` drops have no resolved assumptions)
     if gradient_scale != d.assumptions.gradient_scale:
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
-            grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
+            grads = evaluate_resolved(d.graph, d.scales, other, d.evaluated_factors)
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
