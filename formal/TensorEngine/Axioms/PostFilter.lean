@@ -24,5 +24,8 @@ namespace TensorEngine
 #print axioms nesterov_filter_constants_identity_holds
 #print axioms affine_drift_filter_identity_holds
 #print axioms quintic_iterate_bound_identity_holds
+#print axioms quintic_h_deriv_rational_identity_holds
+#print axioms ns_universal_damping_301_identity_holds
+#print axioms one_svd_diag_derivative_identity_holds
 
 end TensorEngine

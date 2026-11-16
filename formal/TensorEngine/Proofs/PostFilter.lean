@@ -1,15 +1,16 @@
 /- Proofs for the post-filter clock certificates generated from `tensor_engine/claims/post_filter.py`. -/
+import Mathlib.MeasureTheory.Integral.Pi
 import TensorEngine.Generated.PostFilter
+import TensorEngine.Proofs.Capture
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.MuonBatch.RankCap
-import TensorEngine.Proofs.Capture
 import TensorEngine.Proofs.PostFilter.CoordShift
 import TensorEngine.Proofs.PostFilter.DiagBlock
 import TensorEngine.Proofs.PostFilter.GaussFilter
 import TensorEngine.Proofs.PostFilter.Nesterov
-import TensorEngine.Proofs.PostFilter.Quintic
+import TensorEngine.Proofs.PostFilter.OneSvd
+import TensorEngine.Proofs.PostFilter.QuinticDamping
 import TensorEngine.Proofs.Updates
-import Mathlib.MeasureTheory.Integral.Pi
 
 namespace TensorEngine
 
@@ -479,5 +480,28 @@ theorem quintic_iterate_bound_identity_holds : quintic_iterate_bound_identity :=
   refine ⟨fun t h0 h1 => ⟨PostFilter.quintic_nonneg h0, PostFilter.quintic_le_five_fourths h0 h1⟩, fun t h0 h1 => ?_⟩
   obtain ⟨a, b, c⟩ := PostFilter.quintic_iterate_bound h0 (by linarith) 5
   exact ⟨a, le_min b c⟩
+
+/-! ### P91 (47) and P92 (9.4): the quintic's equal-arm slope and its deviation from linear -/
+
+theorem quintic_h_deriv_rational_identity_holds : quintic_h_deriv_rational_identity := by
+  unfold quintic_h_deriv_rational_identity
+  intro p x U V h
+  refine ⟨fun r hr => ⟨?_, PostFilter.hasDerivAt_quintic_five_sqrt r hr, PostFilter.hasDerivAt_quintic_h r hr⟩,
+    PostFilter.quintic_h_neg⟩
+  have h5 := PostFilter.quintic_iterate_eq_mul 5 (Real.sqrt r)
+  rw [Real.sq_sqrt hr.le] at h5
+  exact h5
+
+theorem ns_universal_damping_301_identity_holds : ns_universal_damping_301_identity := by
+  unfold ns_universal_damping_301_identity
+  intro p K0
+  obtain ⟨hK, h301⟩ := PostFilter.damping_arith
+  refine ⟨fun t ht => ⟨_, (PostFilter.quintic_deriv_dev ht).1, (PostFilter.quintic_deriv_dev ht).2⟩, hK,
+    by norm_num, fun e he => PostFilter.damping_bracket hK he⟩
+
+theorem one_svd_diag_derivative_identity_holds : one_svd_diag_derivative_identity := by
+  intro n N c t H Ψ q dd
+  exact ⟨fun x y h => PostFilter.dd_quotient c N h, PostFilter.hasDerivAt_oddPoly c N,
+    fun i k => PostFilter.psi_diag_deriv t H c N i k⟩
 
 end TensorEngine

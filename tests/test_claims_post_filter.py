@@ -118,3 +118,25 @@ def test_the_nesterov_filter_of_the_engine_has_the_claimed_closed_forms(beta):
     assert (np.arange(4000) * taps).sum() == pytest.approx(beta ** 2 / (1 - beta) ** 2, rel=1e-9)
     rho2 = filter_.dc_gain ** 2 / filter_.power_sum(2)
     assert rho2 == pytest.approx({0.5: 12 / 7, 0.95: 156000 / 4741}[beta], rel=1e-12)
+
+
+def test_the_quintic_claims_hold_for_the_executed_coefficients_in_exact_arithmetic():
+    """`quintic_h_deriv_rational`, `quintic_deriv_rational` and `ns_universal_damping_301` at the engine's own
+    (a, b, c) = `NEWTON_SCHULZ` and its step count: the recurrences, h'(1/2) in the claimed enclosure, K0 < 90000."""
+    from fractions import Fraction
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT
+    a, b, c = map(Fraction, NEWTON_SCHULZ)
+
+    def products(r):
+        u = v = Fraction(1)
+        x = r
+        for _ in range(NEWTON_SCHULZ_STEPS):
+            u, v = u * (a + b * x + c * x * x), v * (a + 3 * b * x + 5 * c * x * x)
+            x = x * (a + b * x + c * x * x) ** 2
+        return u, v
+
+    u, v = products(Fraction(1, 2))
+    assert Fraction(-156672, 10 ** 6) < (u + v) / 2 < Fraction(-156670, 10 ** 6)
+    assert all(products(1 / Fraction(h))[1] < 0 for h in (2, 4, 1 / QUINTIC_DECREASING_AT ** 2))
+    k0 = 3 * -b / a * sum(a ** (2 * j) for j in range(NEWTON_SCHULZ_STEPS))
+    assert k0 < 90000 and 301 ** 4 - 90000 * 302 ** 2 == 181201
