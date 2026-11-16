@@ -238,6 +238,19 @@ def test_a_genuine_coordinate_selection_is_accepted(fn, axes):
     torch.testing.assert_close(out.value.coef(0), fn(h.value.coef(0)))
 
 
+@pytest.mark.parametrize("fn, selects", [(torch.diagonal, True), (lambda c: c[:, 3], True),
+                                         (lambda c: c.sum(1), False)], ids=["diagonal", "column", "row_sum"])
+def test_a_map_dropping_one_copy_of_a_repeated_dim_must_select(fn, selects):
+    """(d, d) onto (d) drops a d though the name stays: it is checked as a drop (`_selects`), counted per copy."""
+    tape, d, e, h = _drop_tape()
+    square = Node(Series.of(h.value.coef(0), 0, source("W")), (d, d), h.shape, "square")
+    if selects:
+        torch.testing.assert_close(tape.linear_map(square, fn, (d,), "kept").value.coef(0), fn(h.value.coef(0)))
+    else:
+        with pytest.raises(LimitRefusal, match="drops \\['d'\\] without selecting"):
+            tape.linear_map(square, fn, (d,), "summed")
+
+
 def test_a_selection_dropping_both_growing_dims_is_accepted():
     tape, d, e, h = _drop_tape()
     out = tape.linear_map(h, lambda c: c[2, 9], (), "selected")

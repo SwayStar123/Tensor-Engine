@@ -506,7 +506,7 @@ def _linear_vjp(fn, at: torch.Tensor):
 def _selects(fn, zeros: torch.Tensor, axes: list) -> bool:
     """Whether every output of the linear ``fn`` has a nonzero coefficient on at most one coordinate of each of
     ``axes``: its matrix's rows, read exactly by the VJP of each one-hot output (``fn`` is linear, as `Tape.linear_map`
-    requires; a nonlinear one, as max, is outside the contract)."""
+    requires; a nonlinear one, as max, is outside the contract). Cost: one VJP per output entry."""
     back, shape = _linear_vjp(fn, zeros), fn(zeros).shape
     out = torch.zeros(shape, dtype=zeros.dtype)
     for j in range(out.numel()):
@@ -690,9 +690,10 @@ class Tape:
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
         dropped = names(x.axes) - names(axes) - moved
-        if dropped and not _selects(fn, x.zeros(self.dtype), [i for i, a in enumerate(x.axes)
-                                                               if isinstance(a, Dim) and a.name in dropped]):
-            raise LimitRefusal(f"{name}: the map drops {sorted(dropped)} without selecting one coordinate of them per "
+        lost = frozenset(self._grown(x.axes) - self._grown(axes)) - moved     # by count: (d, d) onto (d) drops a d
+        if lost and not _selects(fn, x.zeros(self.dtype), [i for i, a in enumerate(x.axes)
+                                                            if isinstance(a, Dim) and a.name in lost]):
+            raise LimitRefusal(f"{name}: the map drops {sorted(lost)} without selecting one coordinate of them per "
                                "output (a sum is `reduce`)")
         if names(axes) - names(x.axes) - names(sums) - moved:
             self.layout.keeps_unmapped_axes(x.value, dropped, name)
