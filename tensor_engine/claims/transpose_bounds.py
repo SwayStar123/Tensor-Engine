@@ -60,7 +60,7 @@ TRANSPOSE_UNORDERED = Claim(
                "(`TransposeBounds.unordered_witness`): a configuration in ℝ⁴ with the hypotheses' shape (q = h = 1, "
                "ξ = e2, dir = e1, X = (1 - c) e0 + e2, H = (1 - c) e1 + e3) with ‖Z‖² / ‖X‖² = "
                "((2 - c)² + 1) / ((1 - c)² + 1): 1/2 at c = 2, below the ordered lower end; 5/2 at c = 0, above the "
-               "ordered upper end. Not formalised (P39's answer): the limit row map's form, that the witness is the "
+               "ordered upper end. Not formalised (P39's unverified answer): the limit row map's form, that the witness is the "
                "limit of a square W used transposed, forward, then transposed on h - c, and that both bounds are "
                "approached as programs lengthen."),
     terms=(),
