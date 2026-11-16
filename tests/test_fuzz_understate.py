@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 from scipy.stats import binomtest
 
-from experiments.fuzz import controls, gate, run, understate
-from experiments.fuzz.graphs import OPTIMIZERS, Recipe, build, random_recipe
+from experiments.fuzz import controls, gate, mutants, run, understate
+from experiments.fuzz.graphs import OPTIMIZERS, Recipe, build, measure_kwargs, random_recipe
+from experiments.fuzz.ops import random_ops_recipe
 from experiments.fuzz.shrink import shrink_recipe
 from experiments.fuzz.understate import CONFIRMATION, Finding
 from tensor_engine import provenance
@@ -20,15 +21,8 @@ from tests.test_fuzz_gate import RATIOS, SEEDS as LAST_LOOK, slope, synthetic
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-# Chosen before the bands were measured. The held-out half has 23 runs; a run fires with probability at most alpha =
-# 0.05 at the calibrated band. The Clopper-Pearson upper bound is 0.28 at 2 fires of 23 and 0.34 at 3, so the ceiling
-# 0.30 admits up to 2 fires: reached with probability 0.89 at a true rate of 0.05, and only 0.02 at 0.30, a rate it
-# is meant to reject.
-HELD_OUT_CEILING = 0.30
-# The pipeline's ceiling is the same, chosen before it was measured: its confirmations are judged at alpha over all the
-# candidates the 23 runs produce, so a seed-noise fire is at most 0.05 per hunt; selection of finite-size bias above
-# the band at the narrow window can raise it, and 0.30 is where that would be a failure of the confirmation.
-PIPELINE_CEILING = 0.30
+# The held-out and pipeline tests let at most `gate.admitted` runs fire: a band at its stated rate passes with
+# probability 0.9 or more, one firing at 0.30 with less than 0.05 (tests/test_fuzz_gate.py).
 SEEDS = (13, 29)        # two small `arch` recipes (13 and 11 steps), a few seconds each
 OPS_SEEDS = (3,)        # a small `ops` recipe with 4 screened candidates at the calibrated band
 
@@ -422,17 +416,16 @@ def test_the_band_is_the_one_calibration_selects():
 def test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds():
     rates = understate.held_out_rates(CONFIRMATION, understate.CONFIRM_SPAN)
     for side in ("under", "over"):
-        assert rates[side]["runs"][2][1] <= HELD_OUT_CEILING, (side, rates[side])
+        assert rates[side]["runs"][0] <= gate.admitted(rates[side]["runs"][1]), (side, rates[side])
     assert not rates["left_out"], rates["left_out"]
 
 
 @pytest.mark.slow
 def test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs():
     """Screen, candidates, wide re-measurement and `judge_entry` at the candidate count the held-out runs produce
-    (`understate.pipeline_rates`): the Clopper-Pearson upper bound of the fraction of runs with a confirmed candidate
-    (each a false positive) is at most `PIPELINE_CEILING`."""
+    (`understate.pipeline_rates`): at most `gate.admitted` runs have a confirmed candidate (each a false positive)."""
     rates = understate.pipeline_rates()
-    assert rates["runs"][2][1] <= PIPELINE_CEILING, rates
+    assert rates["runs"][0] <= gate.admitted(rates["runs"][1]), rates
 
 
 # ----- a task that does not survive is a record ----------------------------------------------------------------------
@@ -507,6 +500,41 @@ def test_a_reproducers_shrink_stops_at_the_sizes_the_band_is_calibrated_at():
                                                             for d in small.dims)))
 
 
+# ----- float32 rounding of an exact zero -------------------------------------------------------------------------
+
+def _rounded(recipe, seeds=3):
+    kwargs = measure_kwargs(recipe)
+    stats = gate.slopes(lambda: build(recipe), OPTIMIZERS["adam"], "width", ratios=run.RATIOS, looks=(seeds,),
+                        **kwargs)
+    return stats, gate.rounded(stats, lambda: build(recipe), OPTIMIZERS["adam"], "width", ratios=run.RATIOS, **kwargs)
+
+
+def test_a_centred_norms_mean_over_its_own_axis_is_float32_rounding_and_unobservable():
+    """Ops seed 58 takes the mean of a layer norm (gain 1 at init) over the axis it normalises: zero in exact
+    arithmetic, about 1e-8 in float32 at every ratio. Its forward is floored, and so is a quantity computed from it
+    alone (the forward of the map it feeds)."""
+    recipe = random_ops_recipe(random.Random(58))
+    graph = build(recipe)
+    (mean,) = [op for op in graph.ops if op.kind == "feature_reduce" and op.inputs[0].producer.kind == "norm"
+               and op.attrs["over"] == op.inputs[0].producer.attrs["over"].extents]
+    (head,) = [op for op in graph.ops if [x.name for x in op.inputs] == [mean.output.name]]
+    stats, rounded = _rounded(recipe)
+    floored = {s.key for s in rounded if s.reason and s.reason.startswith("float32 rounding")}
+    assert {("forward", mean.output.name, 1), ("forward", head.output.name, 1)} <= floored
+    assert all(s.reason is None for s in stats if s.key in floored)
+
+
+def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
+    """The null: the mlp conformance run (no exact zero) and ops seed 175 keep every measured quantity."""
+    for recipe in (random_ops_recipe(random.Random(175)),):
+        stats, rounded = _rounded(recipe)
+        assert rounded == stats
+    mlp = mutants.config("mlp", "adam")
+    stats = mlp.trusted_slopes()
+    kwargs = {k: v for k, v in mlp.kwargs.items() if k != "gradient_scale"}
+    assert gate.rounded(stats, mlp.graph, OPTIMIZERS["adam"], mlp.axis, **kwargs) == stats
+
+
 # ----- the standing gates: what the fuzzer confirms on master, and what a planted control adds ----------------
 
 # The under-statements the hunts below confirm on master, each with its mechanism (the root-cause triage of
@@ -544,6 +572,36 @@ def hunted_records(out, seeds, generator, plant=None, workers=1):
     understate.hunt(seeds, out, generators=(generator,), optimizers=(OPTIMIZERS["adam"],), budget=0, plant=plant,
                     workers=workers)
     return [understate.read_lines(out / f) for f in (understate.SEEDS_FILE, understate.CONFIRMS_FILE)]
+
+
+def standing(confirmed: set, known: dict) -> tuple[set, set]:
+    """(new, gone): the confirmations a known list lacks, and its entries no longer confirmed."""
+    return confirmed - known.keys(), known.keys() - confirmed
+
+
+def test_a_new_under_statement_on_a_second_op_of_the_same_kind_fails_the_gate(tmp_path, monkeypatch):
+    """Stubbed measurements flag the forward of chosen linears of arch seed 13. Against a known list recorded with the
+    first flagged, a second linear's flag is new, and a fix of the first beside a new flag on the second is one new
+    and one gone, though both share (quantity, op kind, step)."""
+    recipe = random_recipe(random.Random(SEEDS[0]))
+    first, second = [op.output.name for op in build(recipe).ops if op.kind == "linear"][:2]
+    rng = np.random.default_rng(12)
+
+    def hunted(label, names) -> set:
+        def stats():
+            return [dataclasses.replace(synthetic(rng, slope(0.5), 0.1), name=n) for n in sorted(names)]
+        monkeypatch.setattr(understate, "screen", lambda recipe, optimizer, axis, judge=CONFIRMATION:
+                            judge.judge(stats()))
+        monkeypatch.setattr(understate, "confirm_stats", lambda *args, **kwargs: stats())
+        return understate.confirmed(*hunted_records(tmp_path / label, SEEDS[:1], "arch"))
+    one, both, moved = hunted("one", {first}), hunted("both", {first, second}), hunted("moved", {second})
+    known = dict.fromkeys(one, "its mechanism")
+    assert len(one) == 1 and standing(one, known) == (set(), set())
+    assert standing(both, known) == (both - one, set()) and len(both - one) == 1
+    (new,), (gone,) = standing(moved, known)
+    assert new[2] == second and gone[2] == first
+    kinds = understate.read_lines(tmp_path / "one" / understate.SEEDS_FILE)[0]["op_kinds"]
+    assert kinds[first] == kinds[second] == "linear"
 
 
 def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own(tmp_path):

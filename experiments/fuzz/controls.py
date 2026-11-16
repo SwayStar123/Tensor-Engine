@@ -4,22 +4,24 @@ Each `Control` names the commits fixing it and a `plant` re-introducing it on th
 the one function, restored on exit, as `mutants.planted`); ``plant`` None: the bug is live on master, which is then
 the control. ``witness`` is a minimal recipe showing it, for checking the plant only: the fuzzer must find the bug from
 random generation, never from it. ``shows`` is the (quantity, name) whose executed slope along ``axis`` exceeds the
-derivation's on the witness (`understate.screen` fires ``under``); ``pattern`` is the structure random generation
-must reach, a predicate on the built graph.
+derivation's on the witness (`understate.screen` fires ``under``); ``pattern`` is where the bug fires: the names of a
+built graph whose quantities its structure can move (empty if the graph lacks it).
 A planted hunt's detections are the confirmed flags its plant adds (`detected`): a witness may fire on master too.
 """
 from __future__ import annotations
 
+import argparse
 import random
 from collections.abc import Callable
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from tensor_engine import lineage, provenance
 from tensor_engine.primitives import bias, norm
 from tensor_engine.primitives.base import Primitive
 
-from .graphs import Recipe, Writer
+from .graphs import OPTIMIZERS, REFUSALS, Recipe, Writer, build, measure_kwargs
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,7 @@ class Control:
     optimizer: str
     axis: str
     shows: tuple[str, str]
-    pattern: Callable    # the bug's structure, on a built graph
+    pattern: Callable    # where the bug fires, on a built graph: a set of tensor and parameter names
 
 
 @contextmanager
@@ -93,10 +95,10 @@ _NORM_LINEAGE = norm.Norm.lineage
 
 
 def _norm_lineage_hiding(self, op, ins, sweep):
-    """Pre-#239 `Norm.lineage`: a fixed-group rms norm's coupling hides a spread piece's repetition, as a read only
-    through a norm does (faithful for spread pieces, where the bug was; an own piece is also read as normed here)."""
+    """Pre-#239 `Norm.lineage`: a fixed-group rms norm's output reads a spread input only through its norm, which hides
+    the input's repetition (faithful for spread pieces, where the bug was; rope's paired pieces are spread here too)."""
     if norm._feature_group(op) == "fixed" and op.attrs.get("norm_kind", "rms") != "layer":
-        return lineage.coupled(ins[0], lineage.Coupling.NORMED)
+        return lineage.normed(ins[0], op.output.dims)
     return _NORM_LINEAGE(self, op, ins, sweep)
 
 
@@ -114,8 +116,14 @@ def _rotated_normed_copies(w):
 
 
 def _no_contract_copies():
-    """Pre-#239 `Contract.init_parity`: no source is dropped as copied along the contracted dim."""
-    return _replaced(provenance, "copies_along", lambda operands, dims, out: frozenset())
+    """Pre-#239 `Contract.init_parity`: no source is dropped as repeated along a product's summed dim (now in
+    `provenance.product_coherence`, which a mix's parity reads too)."""
+    coherence = provenance.product_coherence
+
+    def blind(*args, **kwargs):
+        with _replaced(lineage, "repeated_along", lambda *a, **k: frozenset()):
+            return coherence(*args, **kwargs)
+    return _replaced(provenance, "product_coherence", blind)
 
 
 def _contracted_copies(w):
@@ -155,24 +163,20 @@ def _relu_data_mean(w):
     w("loss", w("linear", w("feature_reduce", y, (c,), (b,), "summed", "mean", (2,), False), w.dim("o", 4), "head"))
 
 
-# ----- structural patterns: what random generation must reach for each bug (op kinds, edges, dim growth, never names)
+# ----- where each bug fires: positional patterns on a built graph (op kinds, edges, axis positions, dim growth, never
+# names). Positions are feature axes, after batch and positions; a pattern returns the tensor and parameter names whose
+# quantities the bug can move.
+
+ELEMENTWISE = {"act", "bias", "norm", "gain", "scale", "stop_gradient", "softmax", "feature_softmax", "rope", "mul",
+               "add", "position_reduce", "dropout", "stream", "residual"}
+
 
 def grows(dim) -> bool:
     return bool(dim.size.powers)
 
 
-def downstream(graph, t) -> list:
-    """The ops reading ``t`` or a tensor computed from it, in graph order."""
-    reached, out = {id(t)}, []
-    for op in graph.ops:
-        if any(id(x) in reached for x in op.inputs):
-            reached.add(id(op.output))
-            out.append(op)
-    return out
-
-
 def summed_axes(op, i: int) -> set[int]:
-    """The axes of input ``i`` that a feature reduction, mix or contraction sums over."""
+    """The positions of input ``i`` that a feature reduction, mix or contraction sums over."""
     rank = len(op.inputs[i].dims)
     if op.kind == "feature_reduce":
         return {axis % (rank + 2) - 2 for axis in op.attrs["reduce_axes"]} if i == 0 else set()
@@ -183,61 +187,149 @@ def summed_axes(op, i: int) -> set[int]:
     return set()
 
 
-def sums_over(graph, t, dim) -> bool:
-    """Whether a reduction, mix or contraction downstream of ``t`` (or of ``t`` itself) sums over an axis holding
-    ``dim``."""
-    ops = [op for op in graph.ops if t in op.inputs] + downstream(graph, t)
-    return any(x.dims[axis] is dim for op in ops for i, x in enumerate(op.inputs) for axis in summed_axes(op, i))
+def fan_in(op) -> set[int]:
+    """The positions of a linear's input its weight contracts."""
+    rank = len(op.inputs[0].dims)
+    return set(range(rank - len(op.param.in_dims), rank))
 
 
-def new_copy_axes(graph):
-    """(expand output, growing dim of a new axis of it) of every expand."""
-    return [(op.output, d) for op in graph.ops if op.kind == "expand"
-            for src, d in zip(op.attrs["sources"], op.output.dims) if src is None and grows(d)]
+def axis_map(op, i: int) -> dict[int, int]:
+    """{position of input ``i``'s axis: its position in the output} for the axes the op carries through unchanged;
+    none where the op mixes or merges them."""
+    x, out = op.inputs[i], op.output
+    if op.kind == "expand":
+        return {src: j for j, src in enumerate(op.attrs["sources"]) if src is not None}
+    if op.kind == "reshape" and op.attrs.get("order") is not None:
+        return {o - 2: j for j, o in enumerate(op.attrs["order"][2:])}
+    if op.kind == "feature_reduce":
+        kept = [k for k in range(len(x.dims)) if k not in summed_axes(op, 0)]
+        return {k: k for k in kept} if op.attrs["keepdim"] else {k: j for j, k in enumerate(kept)}
+    if op.kind in ("linear", "contract") and not op.attrs.get("transpose"):
+        lead = len(x.dims) - (len(fan_in(op)) if op.kind == "linear" else len(op.attrs["over"]))
+        return {k: k for k in range(lead)} if out.dims[:lead] == x.dims[:lead] else {}
+    return {k: k for k in range(len(x.dims))} if op.kind in ELEMENTWISE and out.dims == x.dims else {}
 
 
-def weight_along_copies(graph) -> bool:
-    """A linear applied along a growing copy axis (its input holds it, its weight does not), its output summed over
-    it downstream."""
-    return any(op.kind == "linear" and c in op.inputs[0].dims and c not in op.param.in_dims and c in op.output.dims
-               and sums_over(graph, op.output, c)
-               for t, c in new_copy_axes(graph) for op in downstream(graph, t))
+def copy_axes(graph) -> dict[str, frozenset[int]]:
+    """{tensor name: the positions of its growing axes along which it is constant at init}: an expand's new axes,
+    carried by every op whose inputs all carry them and broken by a random bias over them."""
+    out: dict[str, frozenset[int]] = {}
+    for op in graph.ops:
+        carried = [{m[p] for p in out.get(x.name, ()) if p in m}
+                   for x, m in ((x, axis_map(op, i)) for i, x in enumerate(op.inputs))]
+        kept = set.intersection(*carried) if carried else set()
+        if op.kind == "expand":
+            kept |= {j for j, (src, d) in enumerate(zip(op.attrs["sources"], op.output.dims))
+                     if src is None and grows(d)}
+        if op.kind == "bias" and not op.param.zero_init:
+            kept -= set(range(len(op.output.dims) - len(op.param.out_dims), len(op.output.dims)))
+        out[op.output.name] = frozenset(kept)
+    return out
 
 
-def bias_broadcast_summed(graph) -> bool:
-    """A random bias broadcast along a growing axis of its input, the output summed over that axis downstream."""
-    return any(op.kind == "bias" and not op.param.zero_init and grows(d) and d not in op.param.out_dims
-               and sums_over(graph, op.output, d) for op in graph.ops for d in op.inputs[0].dims)
+def follow(graph, t, positions) -> list[tuple]:
+    """(op, input index, the followed positions in that input) of every op reading ``t``'s axes at ``positions`` or
+    their images downstream (`axis_map`)."""
+    tracked, reads = {t.name: set(positions)}, []
+    for op in graph.ops:
+        for i, x in enumerate(op.inputs):
+            if tracked.get(x.name):
+                reads.append((op, i, tracked[x.name]))
+                m = axis_map(op, i)
+                tracked.setdefault(op.output.name, set()).update(m[p] for p in tracked[x.name] if p in m)
+    return reads
 
 
-def fixed_norm_of_copies(graph) -> bool:
+def reach(graph, t) -> set[str]:
+    """``t``'s name, every tensor computed from it and the parameters of the ops computing them."""
+    names = {t.name}
+    for op in graph.ops:
+        if any(x.name in names for x in op.inputs):
+            names |= {op.output.name} | ({op.param.name} if op.param is not None else set())
+    return names
+
+
+def ancestry(graph, t) -> set[str]:
+    """``t``'s name, every tensor it is computed from and the parameters of the ops computing them."""
+    names = {t.name}
+    for op in reversed(graph.ops):
+        if op.output.name in names:
+            names |= {x.name for x in op.inputs} | ({op.param.name} if op.param is not None else set())
+    return names
+
+
+def summed_downstream(graph, t, positions) -> set[str]:
+    """`reach` of every reduction, mix or contraction summing over ``t``'s axes at ``positions`` downstream."""
+    return set().union(*(reach(graph, op.output) for op, i, ps in follow(graph, t, positions)
+                         if ps & summed_axes(op, i)))
+
+
+def weight_along_copies(graph) -> set[str]:
+    """A linear applied along a growing copy axis (a position of its input outside its fan-in): its weight, output and
+    what they reach."""
+    copies = copy_axes(graph)
+    return set().union(*(reach(graph, op.output) | {op.param.name} for op in graph.ops
+                         if op.kind == "linear" and copies.get(op.inputs[0].name, frozenset()) - fan_in(op)))
+
+
+def weight_over_copies(graph) -> set[str]:
+    """A linear whose fan-in holds a growing copy axis: its weight, output and what they reach."""
+    copies = copy_axes(graph)
+    return set().union(*(reach(graph, op.output) | {op.param.name} for op in graph.ops
+                         if op.kind == "linear" and copies.get(op.inputs[0].name, frozenset()) & fan_in(op)))
+
+
+def copies_read_alike(graph) -> set[str]:
+    """An expand's growing new axis whose copies are read alike downstream (summed while still copies, or a weight
+    applied along them), so their cotangents are equal at init: what the expand's input is computed from."""
+    copies = copy_axes(graph)
+
+    def alike(op, i, ps) -> bool:
+        held = ps & copies.get(op.inputs[i].name, frozenset())
+        return bool(held & summed_axes(op, i) or op.kind == "linear" and held - fan_in(op))
+    return set().union(*(ancestry(graph, op.inputs[0]) for op in graph.ops if op.kind == "expand"
+                         if any(alike(*read) for read in follow(graph, op.output, copies[op.output.name]))))
+
+
+def bias_broadcast_summed(graph) -> set[str]:
+    """A random bias broadcast along a growing position of its input, summed over it downstream."""
+    return set().union(*(summed_downstream(graph, op.output, {p}) for op in graph.ops
+                         if op.kind == "bias" and not op.param.zero_init
+                         for p in range(len(op.output.dims) - len(op.param.out_dims)) if grows(op.output.dims[p])))
+
+
+def fixed_norm_of_copies(graph) -> set[str]:
     """A norm over fixed-size dims of a tensor holding a growing copy axis, summed over the copies downstream."""
-    return any(op.kind == "norm" and c in op.inputs[0].dims and not any(map(grows, op.attrs["over"].extents))
-               and sums_over(graph, op.output, c)
-               for t, c in new_copy_axes(graph) for op in downstream(graph, t))
+    copies = copy_axes(graph)
+    return set().union(*(summed_downstream(graph, op.output, copies.get(op.inputs[0].name, frozenset()))
+                         for op in graph.ops if op.kind == "norm" and not any(map(grows, op.attrs["over"].extents))))
 
 
-def contract_of_copies(graph) -> bool:
-    """A contraction over a growing dim both operands hold as copies (each an expand adding it, or computed from
-    one)."""
-    def from_copies(x, t) -> bool:
-        return x is t or x.producer in downstream(graph, t)
-    copies = new_copy_axes(graph)
-    return any(all(any(d is c and from_copies(x, t) for t, d in copies) for x in op.inputs)
-               for op in graph.ops if op.kind == "contract" for c in op.attrs["over"])
+def contract_of_copies(graph) -> set[str]:
+    """A contraction over a growing position both operands hold as copies."""
+    copies = copy_axes(graph)
+    return set().union(*(reach(graph, op.output) for op in graph.ops if op.kind == "contract"
+                         if set.intersection(*(summed_axes(op, i) & copies.get(x.name, frozenset())
+                                               for i, x in enumerate(op.inputs)))))
 
 
-def repeated_dim_summed(graph) -> bool:
-    """A sum over the second occurrence of a growing dim a tensor holds twice."""
-    return any(grows(x.dims[axis]) and x.dims[axis] in x.dims[:axis]
-               for op in graph.ops for i, x in enumerate(op.inputs) for axis in summed_axes(op, i))
+def repeated_dim_summed(graph) -> set[str]:
+    """A sum over a growing copy axis whose dim an earlier, non-copy position of the same tensor also holds."""
+    copies = copy_axes(graph)
+
+    def hit(x, p) -> bool:
+        held = copies.get(x.name, frozenset())
+        return p in held and any(x.dims[q] is x.dims[p] and q not in held for q in range(p))
+    return set().union(*(reach(graph, op.output) for op in graph.ops for i, x in enumerate(op.inputs)
+                         if any(hit(x, p) for p in summed_axes(op, i))))
 
 
-def data_map_summed(graph) -> bool:
-    """An activation of dense data with a growing feature axis, summed over that axis downstream."""
-    return any(op.kind == "act" and d in op.inputs[0].dims and sums_over(graph, op.output, d)
-               for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"
-               for d in t.dims if grows(d) for op in downstream(graph, t))
+def data_map_summed(graph) -> set[str]:
+    """An activation of dense data's growing axes, summed over one of them downstream."""
+    return set().union(*(summed_downstream(graph, op.output, ps)
+                         for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"
+                         for op, _, ps in follow(graph, t, {p for p, d in enumerate(t.dims) if grows(d)})
+                         if op.kind == "act"))
 
 
 CONTROLS = (
@@ -269,3 +361,56 @@ def detected(planted: tuple, unplanted: tuple) -> set[tuple]:
     from . import understate  # imported on use: understate imports this module
     screened = {r["seed"] for r in unplanted[0]}
     return {g for g in understate.confirmed(*planted) - understate.confirmed(*unplanted) if g[0] in screened}
+
+
+# ----- reach and detection rate of a planted control ------------------------------------------------------------
+
+def predictions(recipe: Recipe, optimizer) -> dict | str:
+    """The derivation's predictions and rendered rules at the measurement's counts (`mutants._predictions`), or the
+    refusal's type."""
+    from . import gate, mutants
+    kwargs = measure_kwargs(recipe)
+    try:
+        _, d = gate.judged(build(recipe), optimizer, kwargs.pop("base"), kwargs.pop("base_depth"), **kwargs)
+        return mutants._predictions(d, optimizer)
+    except REFUSALS as e:
+        return type(e).__name__
+
+
+def changed(name: str, recipe: Recipe, optimizer) -> bool:
+    """Whether the plant of control ``name`` changes the recipe's derivation (a refusal on one side counts)."""
+    from . import understate
+    before = predictions(recipe, optimizer)
+    with understate.planted(name):
+        return predictions(recipe, optimizer) != before
+
+
+def main(argv=None) -> None:
+    """The seeds whose derivation a plant changes, then its detection on them: a planted and an unplanted hunt (no
+    shrinking) and the seeds where `detected` is non-empty."""
+    from . import understate
+    parser = argparse.ArgumentParser(description=main.__doc__.splitlines()[0])
+    parser.add_argument("--plant", required=True, choices=[c.name for c in CONTROLS if c.plant is not None])
+    parser.add_argument("--seeds", required=True, help="lo:hi")
+    parser.add_argument("--generator", default="ops")
+    parser.add_argument("--optimizer", default="adam")
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args(argv)
+    lo, hi = map(int, args.seeds.split(":"))
+    optimizer = OPTIMIZERS[args.optimizer]
+    seeds = [seed for seed in range(lo, hi)
+             if changed(args.plant, understate.GENERATORS[args.generator](random.Random(seed)), optimizer)]
+    print(f"{args.plant}: the derivation changes on {len(seeds)} of {hi - lo} seeds: {seeds}")
+    hunts = {}
+    for plant in (None, args.plant):
+        out = Path(args.out) / str(plant)
+        understate.hunt(seeds, out, generators=(args.generator,), optimizers=(optimizer,), workers=args.workers,
+                        budget=0, plant=plant)
+        hunts[plant] = tuple(understate.read_lines(out / f) for f in (understate.SEEDS_FILE, understate.CONFIRMS_FILE))
+    found = sorted({g[0] for g in detected(hunts[args.plant], hunts[None])})
+    print(f"detected on {len(found)} of {len(seeds)}: {found}")
+
+
+if __name__ == "__main__":
+    main()

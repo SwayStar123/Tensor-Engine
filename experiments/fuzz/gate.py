@@ -26,15 +26,17 @@ verdict on an axis outside the calibration runs is flagged ``calibrated=False``.
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
 
 import numpy as np
-from scipy.stats import beta
+import torch
+from scipy.stats import beta, binom
 from scipy.stats import t as student
 
 from tensor_engine import validate
@@ -72,6 +74,7 @@ class SlopeStat:
     failed: str | None = None
     axis: str | None = None
     side: str | None = None
+    optimizer: str | None = None
 
     @property
     def key(self) -> tuple[str, str, int]:
@@ -149,7 +152,7 @@ def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradie
                   rejected, skipped)
 
 
-def _stats(blocks: list[_Block], step: int, ratios, axis) -> list[SlopeStat]:
+def _stats(blocks: list[_Block], step: int, ratios, axis, optimizer: str) -> list[SlopeStat]:
     """The quantities of one step over the measured blocks (step 1: all; later steps: the change only)."""
     rejected = {k: v for b in blocks for k, v in b.rejected.items()}
     skipped = {k: v for b in blocks for k, v in b.skipped.items()}
@@ -164,10 +167,11 @@ def _stats(blocks: list[_Block], step: int, ratios, axis) -> list[SlopeStat]:
         if key in compared:
             engine, side = blocks[0].engine[key]
             out.append(SlopeStat(*key, step, ratios, blocks[0].x, engine,
-                                 tuple(v for b in blocks for v in b.values[key]), axis=axis, side=side))
+                                 tuple(v for b in blocks for v in b.values[key]), axis=axis, side=side,
+                                 optimizer=optimizer))
         else:
             failed, reason = rejected.get(key) or (None, skipped[key])
-            out.append(SlopeStat(*key, step, ratios, blocks[0].x, None, (), reason, failed, axis))
+            out.append(SlopeStat(*key, step, ratios, blocks[0].x, None, (), reason, failed, axis, optimizer=optimizer))
     return out
 
 
@@ -199,10 +203,49 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
             measured[step].append(_measure_block(graph, d, optimizer, axis, ratios,
                                                  range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
                                                  measure_kwargs))
-        stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis)]
+        stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis, optimizer.name)]
         if gate is not None and not gate.pending(stats):
             break
     return stats
+
+
+ROUNDOFF_SEEDS = 2       # the seeds of the float64 re-measurement (`rounded`)
+# A float32 rounding error shrinks by eps64 / eps32 = 2^-29 in float64 while a value moves only by seed noise: the
+# floor is their geometric middle, on an RMS (a mean square's is its square).
+ROUNDOFF = math.sqrt(torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps)
+
+
+def rounded(stats: list[SlopeStat], graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float],
+            seed_offset: int = 0, steps: Sequence[int] = STEPS, base: dict | None = None,
+            base_depth: dict | None = None, **measure_kwargs) -> list[SlopeStat]:
+    """``stats`` (of `slopes` at the same arguments) with every quantity that is float32 rounding of an exact zero
+    made unobservable: at some ratio, its seed mean over the first `ROUNDOFF_SEEDS` seeds, re-measured in float64, is
+    below `ROUNDOFF` (to the quantity's power) times the float32 one."""
+    base, base_depth = base or {}, base_depth or {}
+    graph, d = judged(graph_factory(), optimizer, base, base_depth, **measure_kwargs)
+    wide = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        exact = {step: validate.measure(graph, optimizer, axis, tuple(ratios), **{
+            **measure_kwargs, "base": base, "base_depth": base_depth, "seeds": ROUNDOFF_SEEDS,
+            "seed_offset": seed_offset, "step": step, "derivation": d})[2] for step in steps}
+    finally:
+        torch.set_default_dtype(wide)
+
+    def floored(s: SlopeStat) -> str | None:
+        power = validate._POWER.get(s.quantity, 1)
+        for i, ratio in enumerate(s.ratios):
+            if (found := exact[s.step][ratio].get((s.quantity, s.name))) is None:
+                continue
+            low = float(np.mean(found))
+            high = float(np.mean([v[i] for v in s.values[:ROUNDOFF_SEEDS]]))
+            if low < ROUNDOFF ** power * high:
+                return (f"float32 rounding of an exact zero: {high:.1e} in float32, {low:.1e} in float64 at "
+                        f"ratio {ratio}")
+        return None
+
+    return [replace(s, values=(), engine=None, side=None, reason=why)
+            if s.reason is None and (why := floored(s)) else s for s in stats]
 
 
 @dataclass(frozen=True)
@@ -217,13 +260,13 @@ class Verdict:
     half_width: float | None    # its Student-t half-width at the per-quantity, per-look level
     tolerance: float
     reason: str | None = None
-    calibrated: bool = True     # the quantity's axis is one the band was calibrated on
+    calibrated: bool = True     # the quantity's axis and optimizer are ones the band was calibrated on
     seeds: int | None = None    # the seeds of the deciding (or last available) look
     side: str | None = None     # a derived bound's open side (`SlopeStat.side`)
 
     def __str__(self) -> str:
         flag = ("" if self.side is None else f" [{self.side} bound]") + ("" if self.calibrated else
-                                                                         " [uncalibrated axis]")
+                                                                         " [uncalibrated axis or optimizer]")
         if self.reason is not None:
             return f"{self.verdict:12s} {self.quantity:7s} {self.name:16s} step {self.step}: {self.reason}{flag}"
         return (f"{self.verdict:12s} {self.quantity:7s} {self.name:16s} step {self.step} engine {self.engine:+.2f} "
@@ -243,12 +286,13 @@ def _looks(s: SlopeStat, looks: Sequence[int]) -> list[tuple[int, np.ndarray]]:
 @dataclass(frozen=True)
 class Gate:
     """The level ``alpha`` (family-wise per run: Bonferroni over its quantities and over ``looks``), the tolerance
-    band, the axes it was calibrated on and where it came from."""
+    band, the axes and optimizers it was calibrated on and where it came from."""
     tolerance: float
     alpha: float = ALPHA
     provenance: str = "uncalibrated"
     axes: frozenset[str] = field(default_factory=frozenset)
     looks: tuple[int, ...] = LOOKS
+    optimizers: frozenset[str] = field(default_factory=frozenset)
 
     def judge(self, stats: Iterable[SlopeStat]) -> list[Verdict]:
         stats = list(stats)
@@ -259,8 +303,11 @@ class Gate:
         """Whether a quantity is unresolved at a look before the last."""
         return any(v.verdict == "unresolved" and v.seeds < self.looks[-1] for v in self.judge(stats))
 
+    def calibrated(self, s: SlopeStat) -> bool:
+        return s.axis in self.axes and s.optimizer in self.optimizers
+
     def _one(self, s: SlopeStat, level: float) -> Verdict:
-        calibrated = s.axis in self.axes
+        calibrated = self.calibrated(s)
         if s.reason is not None:
             return Verdict(s.quantity, s.name, s.step, s.failed or "unobservable", None, None, None, None,
                            self.tolerance, s.reason, calibrated)
@@ -324,10 +371,12 @@ def select_band(excesses: Iterable[float], alpha: float = ALPHA) -> float:
 
 def calibrate(runs: dict[str, list[SlopeStat]], alpha: float = ALPHA, looks: Sequence[int] = LOOKS,
               closed: Callable[[SlopeStat, float], float] = SlopeStat.closed) -> Gate:
-    """The band `select_band` picks on ``runs`` ({run name: its stats at every look}), calibrated on their axes."""
+    """The band `select_band` picks on ``runs`` ({run name: its stats at every look}), calibrated on their axes and
+    optimizers."""
     band = select_band((excess(stats, alpha, looks, closed) for stats in runs.values()), alpha)
-    axes = frozenset(s.axis for stats in runs.values() for s in stats)
-    return Gate(band, alpha, f"selected on {len(runs)} runs: {', '.join(sorted(runs))}", axes, tuple(looks))
+    axes, optimizers = (frozenset(getattr(s, f) for stats in runs.values() for s in stats)
+                        for f in ("axis", "optimizer"))
+    return Gate(band, alpha, f"selected on {len(runs)} runs: {', '.join(sorted(runs))}", axes, tuple(looks), optimizers)
 
 
 def clopper_pearson(k: int, n: int, level: float = 0.05) -> tuple[float, float]:
@@ -348,13 +397,20 @@ def rates(fired: Mapping[str, bool]) -> dict[str, tuple[int, int, tuple[float, f
             for label, c in (("runs", fired), ("kinds", kinds))}
 
 
+def admitted(runs: int, alpha: float = ALPHA, level: float = 0.9) -> int:
+    """The most of ``runs`` held-out runs a test lets fire: the ``level`` quantile of Binomial(runs, alpha), so a band
+    at its stated rate passes with probability at least ``level``."""
+    return int(binom.ppf(level, runs, alpha))
+
+
 def fires(gate: Gate, stats: Iterable[SlopeStat]) -> bool:
     return any(v.verdict in FIRES for v in gate.judge(stats))
 
 
 # `calibrate` on every run of the calibration half (`split`), re-selected by tests/test_fuzz_gate.py.
 CALIBRATED = Gate(0.23, ALPHA, f"calibrate() on all runs of split()[0] at seeds 0..{LOOKS[-1] - 1}",
-                  frozenset({"compression", "depth", "experts", "groups", "width"}))
+                  frozenset({"compression", "depth", "experts", "groups", "width"}),
+                  optimizers=frozenset({"adam", "muon"}))
 
 
 @dataclass(frozen=True)
@@ -406,9 +462,20 @@ def case_runs(kinds: Iterable[str] | None = None, seed_offset: int = 0) -> list[
     return runs
 
 
+def _hash(kind: str) -> bytes:
+    return hashlib.sha256(kind.encode()).digest()
+
+
 def split() -> tuple[list[str], list[str]]:
-    """The conformance cases' kinds, sorted by (axes, name), alternately into a calibration half (even positions) and
-    a held-out half: stratified by axes, so the held-out runs are on axes the band is calibrated on."""
-    cases = conformance_cases()
-    kinds = sorted(cases, key=lambda kind: (tuple(sorted(cases[kind].axes)), kind))
-    return kinds[::2], kinds[1::2]
+    """The conformance cases' kinds in a calibration half and a held-out half, stratified by axes: in each axes
+    group the kind of least hash calibrates (every held-out run is on calibrated axes), every other one goes to the
+    half its hash's parity names. A new kind moves no other kind, unless it takes its group's least hash."""
+    cases, halves = conformance_cases(), ([], [])
+    groups: dict[tuple, list[str]] = {}
+    for kind in cases:
+        groups.setdefault(tuple(sorted(cases[kind].axes)), []).append(kind)
+    for kinds in groups.values():
+        first = min(kinds, key=_hash)
+        for kind in kinds:
+            halves[kind != first and _hash(kind)[0] % 2].append(kind)
+    return sorted(halves[0]), sorted(halves[1])

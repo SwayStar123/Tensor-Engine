@@ -1,32 +1,18 @@
 """The one-sided under-statement fuzzer: executed growth above the derivation, screened over random graphs, confirmed on
 fresh seeds at a wider window, minimised.
 
-An under-statement is a seed-mean slope above the engine's exponent beyond a band (X > 0, `growth`), decidable where the
-derivation is a point or an upper bound; a lower bound cannot be under-stated. Shrinkage below a point or lower bound is
-an over-statement (a precision loss, `shrinkage`, with its own calibrated band); an upper bound's slack, or a lower
-bound's, is flagged on an agreeing verdict. A non-finite measurement is ``diverged``: growth without bound, screened
-and confirmed like ``under`` (re-measured, it must diverge again or fire ``under``); an unexpected zero RMS is a
-collapse below the derivation, an ``over``.
+An under-statement is a seed-mean slope above the engine's exponent beyond a band (X > 0, `growth`), decidable where
+the derivation is a point or an upper bound; shrinkage below a point or lower bound is an over-statement (`shrinkage`).
+A non-finite measurement is ``diverged``, screened and confirmed like ``under``. `OneSided` runs `gate.Gate`'s
+sequential procedure on each side; `CONFIRMATION`'s bands are `gate.calibrate` on the calibration half of the
+conformance cases at the `CONFIRM_SPAN` window (`reselect`), their false-positive rates measured on the held-out half
+(`held_out_rates`, `pipeline_rates`), not on random graphs, which have no ground-truth null.
 
-`OneSided` is `gate.Gate`'s sequential procedure (same looks, Bonferroni over quantities and looks) run on each side on
-its own: a side stops at its first look that fires (size - h > band) or agrees (size + h <= band), which is exactly the
-rule `gate.excess` inverts, so a band is the least one at which a run does not fire. `CONFIRMATION`'s bands are
-`gate.calibrate` on the one-sided excesses of the calibration half of the conformance cases on the window to
-`CONFIRM_SPAN` at the fuzz's gradient scale (`reselect`); runs the window cannot measure are left out and named in the
-provenance (`unmeasurable`). Their held-out false-positive rates (`held_out_rates`) are measured at the conformance
-cases' own settings, not on fuzzed graphs.
-
-The screen is a sensitive prefilter and claims no error rate: it measures on the narrower window (ratios to `gate.SPAN`,
-whose null is wider than the band: 0.40 / 0.16 when calibrated there, 0.10 / 0.16 without its two pooling runs) and
-judges with the same band. A candidate (the under side fired or is still open with growth + h above the band, or a
-divergence) is re-measured on fresh seeds at the wide window and confirmed only if `CONFIRMATION` fires ``under`` at
-level alpha / (candidates).
-
-What that controls: seed noise given a finite-size bias within the band. What it does not: selection enriches candidates
-for finite-size bias above the band at the narrow window, a bias that outlasts the wide one, a bug the two windows
-share, or the choice of graphs. The evidence for the rate at the operating point is `pipeline_rates`: this pipeline on
-the held-out conformance runs, where a confirmed ``under`` is a false positive. Random graphs have no ground-truth null
-and may differ. Confirmations keep their per-seed stats and are judged when read, at the current candidate count.
+The screen (ratios to `gate.SPAN`) is an uncalibrated prefilter. A candidate is re-measured on fresh seeds at the wide
+window, float32 rounding of exact zeros removed (`gate.rounded`), and confirmed if `CONFIRMATION` fires ``under`` at
+alpha / candidates. That bounds confirmations of pure seed noise at alpha per hunt, not finite-size bias beyond the
+band: a graph is falsely confirmed at about the per-run rate `pipeline_rates` measures, so a hunt expects that rate
+times its measured graphs.
 
     python -m experiments.fuzz.understate hunt --seeds 0:200 --generator ops,arch --out results/fuzz/understate
     python -m experiments.fuzz.understate summarize --out results/fuzz/understate
@@ -127,7 +113,7 @@ class OneSided(gate.Gate):
         return None, len(series) - 1
 
     def _one(self, s: SlopeStat, level: float) -> Finding:
-        calibrated = s.axis in self.axes
+        calibrated = self.calibrated(s)
         if s.reason is not None:
             verdict = {"mismatch": "over", "diverged": "diverged"}.get(s.failed, "unobservable")
             return Finding(s.quantity, s.name, s.step, verdict, None, None, None, None, self.tolerance, s.reason,
@@ -215,7 +201,7 @@ def reselect(span: float, workers: int = 2) -> OneSided:
     stats = {n: s for n, s in measured.items() if n not in left_out}
     under, over = (gate.calibrate(stats, looks=gate.LOOKS, closed=closed) for closed in (growth, shrinkage))
     return OneSided(under.tolerance, under.alpha, _provenance(span, left_out), under.axes, under.looks,
-                    over_tolerance=over.tolerance)
+                    under.optimizers, over_tolerance=over.tolerance)
 
 
 def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.LOOKS[-1], workers: int = 2) -> dict:
@@ -233,7 +219,8 @@ def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.LOOKS[-
 _POOL_ZERO = "delta W_in: unexpected zero RMS"
 CONFIRMATION = OneSided(0.09, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
                                                                     "pool/compression/muon": _POOL_ZERO}),
-                        frozenset({"depth", "experts", "groups", "width"}), over_tolerance=0.14)
+                        frozenset({"depth", "experts", "groups", "width"}), optimizers=frozenset({"adam", "muon"}),
+                        over_tolerance=0.14)
 
 
 class BudgetError(ValueError):
@@ -274,9 +261,10 @@ def confirm_stats(recipe: Recipe, optimizer, axis: str, seed_offset: int,
     recipe is too large at its top ratio)."""
     ratios = gate.extended(run.RATIOS, CONFIRM_SPAN)
     check_budget(recipe, axis, ratios[-1])
-    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=ratios,
-                       looks=judge.looks, seed_offset=seed_offset, gradient_scale=run.GRADIENT_SCALE,
-                       **measure_kwargs(recipe))
+    stats = gate.slopes(lambda: build(recipe), optimizer, axis, ratios=ratios, looks=judge.looks,
+                        seed_offset=seed_offset, gradient_scale=run.GRADIENT_SCALE, **measure_kwargs(recipe))
+    return gate.rounded(stats, lambda: build(recipe), optimizer, axis, ratios=ratios, seed_offset=seed_offset,
+                        **measure_kwargs(recipe))
 
 
 def _entries(screened: list[Finding], stats: list[SlopeStat]) -> list[dict]:
@@ -396,22 +384,23 @@ def confirm_task(args) -> dict:
 
 
 def confirmed(records: list[dict], confirmations: list[dict]) -> set[tuple]:
-    """{(seed, quantity, op kind, step, optimizer, axis)} of the candidates the stored confirmations confirm, judged at
-    the current candidate count."""
-    kinds, scale = {r["seed"]: r["op_kinds"] for r in records}, candidate_count(records)
-    return {(c["seed"], f.quantity, kinds[c["seed"]].get(f.name), f.step, c["optimizer"], c["axis"])
+    """{(seed, quantity, tensor or parameter name, step, optimizer, axis)} of the candidates the stored confirmations
+    confirm, judged at the current candidate count."""
+    scale = candidate_count(records)
+    return {(c["seed"], f.quantity, f.name, f.step, c["optimizer"], c["axis"])
             for c in confirmations for e in c.get("confirmations", ())
             if confirms(f := Finding(**e["screened"]), judge_entry(e, scale))}
 
 
 def confirmed_groups(records: list[dict], confirmations: list[dict]) -> dict[tuple, dict]:
     """{(quantity, op kind, step, optimizer, axis): the smallest recipe (fewest steps, then lowest seed) of a seed
-    with a `confirmed` candidate of it}."""
+    with a `confirmed` candidate of it}: a reproducer's shrink renames tensors, so it keeps the op kind."""
     by_seed, best = {r["seed"]: r for r in records}, {}
-    for seed, *group in confirmed(records, confirmations):
+    for seed, quantity, name, step, optimizer, axis in confirmed(records, confirmations):
+        group = (quantity, by_seed[seed]["op_kinds"].get(name), step, optimizer, axis)
         rank = (len(Recipe.from_json(by_seed[seed]["recipe"]).steps), seed)
-        if tuple(group) not in best or rank < best[tuple(group)][0]:
-            best[tuple(group)] = rank, by_seed[seed]["recipe"]
+        if group not in best or rank < best[group][0]:
+            best[group] = rank, by_seed[seed]["recipe"]
     return {group: recipe for group, (_, recipe) in best.items()}
 
 
@@ -459,7 +448,7 @@ def isolated(fn, tasks: list, head: Callable, workers: int, seconds: float = TAS
 
 
 def hunt(seeds, out: Path, *, generators: Sequence[str] = ("arch", "ops"),
-         optimizers=tuple(OPTIMIZERS[n] for n in ("adam", "sgd")), axes: Sequence[str] = ("width",), workers: int = 1,
+         optimizers=(OPTIMIZERS["adam"],), axes: Sequence[str] = ("width",), workers: int = 1,
          budget: int = run.SHRINK_BUDGET, plant: str | None = None, isolate: bool = False,
          seconds: float = TASK_SECONDS) -> None:
     """Screen the seeds not yet in ``out``, confirm every screened candidate, minimise one recipe per confirmed group
@@ -495,7 +484,13 @@ def _pipeline_task(args) -> dict[str, list[dict]]:
     out = {}
     for r in window_runs([kind], gate.SPAN, seed_offset):
         screened = [f for f in judge.judge(r.trusted_slopes(judge)) if f.candidate]
-        out[r.name] = _entries(screened, wide[r.name].trusted_slopes()) if screened else []
+        if not screened:
+            out[r.name] = []
+            continue
+        w = wide[r.name]
+        kwargs = {k: v for k, v in w.kwargs.items() if k != "gradient_scale"}
+        stats = gate.rounded(w.trusted_slopes(), w.graph, OPTIMIZERS[w.optimizer], w.axis, **kwargs)
+        out[r.name] = _entries(screened, stats)
     return out
 
 
@@ -537,10 +532,12 @@ def summary(records: list[dict], confirmations: list[dict], reproducers: list[di
             over.update((f["quantity"], r["op_kinds"].get(f["name"])) for f in entry["findings"]
                         if f["verdict"] == "over")
     scale, current = candidate_count(records), set(confirmed_groups(records, confirmations))
-    stored = [e for c in confirmations for e in c.get("confirmations", ())]
-    how = Counter(confirmation_kind(Finding(**e["screened"]), judge_entry(e, scale)) for e in stored)
+    stored = [(Finding(**e["screened"]), e) for c in confirmations for e in c.get("confirmations", ())]
+    kinds = [(f, confirmation_kind(f, judge_entry(e, scale))) for f, e in stored]
+    how = Counter(kind for _, kind in kinds)
     return {"seeds": len(records), "verdicts": {v: counts[v] for v in VERDICTS}, "slack": slack,
             "candidates": scale, "confirmed": {k: how[k] for k in ("under", "diverged")},
+            "uncalibrated": sum(kind is not None and not f.calibrated for f, kind in kinds),
             "confirmation_failures": [(c["seed"], c["status"], c.get("family") or refusal_family(c["reason"]))
                                       for c in confirmations if "status" in c],
             "reproducers": [{**r, "reproduced": reproduced(r, scale), "current": tuple(r["group"]) in current}
@@ -551,7 +548,8 @@ def summary(records: list[dict], confirmations: list[dict], reproducers: list[di
 def format_summary(s: dict) -> str:
     lines = [f"{s['seeds']} seeds; verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
              + f"; slack {s['slack']}", f"{s['candidates']} candidates screened, confirmed: "
-             + ", ".join(f"{n} {k}" for k, n in s["confirmed"].items())]
+             + ", ".join(f"{n} {k}" for k, n in s["confirmed"].items())
+             + f" ({s['uncalibrated']} on an uncalibrated axis or optimizer)"]
     lines += [f"  confirmation failed: seed {x[0]} {x[1]}: {x[2]}" for x in s["confirmation_failures"]]
     for r in s["reproducers"]:
         quantity, kind, step, optimizer, axis = r["group"]
@@ -582,7 +580,7 @@ def main(argv=None) -> None:
     h = sub.add_parser("hunt")
     h.add_argument("--seeds", type=run._seeds, required=True, help="lo:hi")
     h.add_argument("--generator", default="arch,ops", help="comma-separated, alternated by seed")
-    h.add_argument("--optimizers", default="adam,sgd")
+    h.add_argument("--optimizers", default="adam", help="others than the calibration's are flagged uncalibrated")
     h.add_argument("--axes", default="width")
     h.add_argument("--workers", type=int, default=1)
     h.add_argument("--shrink-budget", type=int, default=run.SHRINK_BUDGET)

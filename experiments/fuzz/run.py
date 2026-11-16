@@ -521,7 +521,8 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                          "tp": row["tp"], "verdict": row["verdict"], "gate": _gate_text(
                              width[(r["seed"], t["optimizer"])].get((row["quantity"], row["name"], row["step"])))})
     return {
-        "band": judge.tolerance, "provenance": judge.provenance, "axes": sorted(judge.axes), "seeds": len(records),
+        "band": judge.tolerance, "provenance": judge.provenance, "axes": sorted(judge.axes),
+        "optimizers": sorted(judge.optimizers), "seeds": len(records),
         "config": next((r["config"] for r in records), None),
         "record_status": dict(Counter(r["status"] for r in records)),
         "measured_kinds": {o: {axis: sorted(kinds) for axis, kinds in by_axis.items()}
@@ -583,7 +584,7 @@ def _findings_text(s: dict) -> list[str]:
 
 def _mismatches_text(s: dict) -> list[str]:
     lines = [f"mismatch groups {gate.FIRES} (quantity, op kind, step, verdict, sign of X, optimizer, axis; axes "
-             f"outside {sorted(s['axes'])} uncalibrated):"]
+             f"outside {sorted(s['axes'])} or optimizers outside {sorted(s['optimizers'])} uncalibrated):"]
     for key, g in sorted(s["mismatches"].items(), key=lambda kv: -len(kv[1]["occurrences"])):
         occ = g["occurrences"]
         dev = [o["deviation"] for o in occ if o["deviation"] is not None]
@@ -631,7 +632,7 @@ def format_summary(s: dict) -> str:
     lines.append("runs: " + _counts(s["runs"], lambda k: "/".join(k)))
     lines += [f"  run {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["run_errors"].items())]
     lines.append("verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
-                 + " (on uncalibrated axes: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
+                 + " (uncalibrated: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
     return "\n".join([*lines, *_findings_text(s), *_mismatches_text(s), *_tp_text(s)])
 
 

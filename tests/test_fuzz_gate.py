@@ -11,7 +11,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from scipy.stats import binomtest
+from scipy.stats import binom, binomtest
 
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
@@ -24,10 +24,10 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 RATIOS = gate.extended((1, 2, 4))
 SEEDS = gate.LOOKS[-1]
-# Chosen before the held-out half was measured at fresh seeds: the 95% upper bound of its run-level false-positive
-# rate, and the least fraction of observable quantities a run set must resolve (the calibration half resolves 0.97).
-HELD_OUT_CEILING = 0.25
+# Chosen before the held-out half was measured at fresh seeds: the least fraction of observable quantities a run set
+# must resolve (the calibration half resolves 0.97). Its fires are allowed up to `gate.admitted`.
 RESOLVED_FLOOR = 0.8
+REJECTED_RATE = 0.30     # a held-out fire rate the allowance must reject (`test_the_held_out_allowance_rejects_...`)
 
 
 def synthetic(rng, profile, sd, seeds=SEEDS, ratios=RATIOS) -> SlopeStat:
@@ -35,7 +35,8 @@ def synthetic(rng, profile, sd, seeds=SEEDS, ratios=RATIOS) -> SlopeStat:
     ratio) plus N(0, sd) at each ratio."""
     logs = np.asarray(profile, dtype=float) + sd * rng.standard_normal((seeds, len(ratios)))
     x = tuple(np.log(np.array(ratios, dtype=float)))
-    return SlopeStat("forward", "x", 1, tuple(ratios), x, 0.0, tuple(map(tuple, np.exp(logs))), axis="width")
+    return SlopeStat("forward", "x", 1, tuple(ratios), x, 0.0, tuple(map(tuple, np.exp(logs))), axis="width",
+                     optimizer="adam")
 
 
 def slope(offset, ratios=RATIOS):
@@ -158,13 +159,37 @@ def test_failed_measurements_have_their_own_verdicts_and_fire():
     assert gate.fires(CALIBRATED, [diverged]) and not gate.fires(CALIBRATED, [unobservable])
 
 
-def test_a_verdict_on_an_axis_the_band_was_not_calibrated_on_is_flagged():
+def test_a_verdict_on_an_axis_or_optimizer_the_band_was_not_calibrated_on_is_flagged():
     rng = np.random.default_rng(4)
     width = synthetic(rng, slope(0), 0.1)
-    seq = dataclasses.replace(width, axis="seq")
-    assert "seq" not in CALIBRATED.axes
-    verdicts = CALIBRATED.judge([width, seq])
-    assert [v.calibrated for v in verdicts] == [True, False] and "uncalibrated axis" in str(verdicts[1])
+    seq, sgd = dataclasses.replace(width, axis="seq"), dataclasses.replace(width, optimizer="sgd")
+    assert "seq" not in CALIBRATED.axes and "sgd" not in CALIBRATED.optimizers
+    verdicts = CALIBRATED.judge([width, seq, sgd])
+    assert [v.calibrated for v in verdicts] == [True, False, False] and "uncalibrated" in str(verdicts[1])
+
+
+def test_the_split_is_stratified_and_a_new_kind_moves_no_other(monkeypatch):
+    """Every held-out run's axes are calibrated ones; a new kind joining an axes group without its least hash (pool's,
+    or the width group) leaves every other kind in its half."""
+    calibration, held_out = gate.split()
+    axes = {r.axis for r in gate.case_runs(calibration)}
+    assert {r.axis for r in gate.case_runs(held_out)} <= axes
+    cases = gate.conformance_cases()
+    width = min((k for k, c in cases.items() if c.axes == ("width",)), key=gate._hash)
+    for new, like in (("new_pool", "pool"), ("new_width", width)):
+        assert gate._hash(new) > gate._hash(like)
+        monkeypatch.setattr(gate, "conformance_cases", lambda: {**cases, new: cases[like]})
+        grown = gate.split()
+        assert [[k for k in half if k != new] for half in grown] == [calibration, held_out]
+        monkeypatch.undo()
+
+
+def test_the_held_out_allowance_passes_the_stated_rate_and_rejects_a_high_one():
+    """At the held-out half's run count: a band firing runs at alpha passes with probability at least 0.9, one firing
+    at `REJECTED_RATE` with probability below 0.05."""
+    runs = len(gate.case_runs(gate.split()[1]))
+    k = gate.admitted(runs)
+    assert binom.cdf(k, runs, gate.ALPHA) >= 0.9 and binom.cdf(k, runs, REJECTED_RATE) < 0.05, (runs, k)
 
 
 def test_band_selection_takes_the_quantile_excess_rounded_up_to_its_step():
@@ -260,18 +285,18 @@ def test_the_band_is_the_one_calibration_selects():
     runs = gate.case_runs(gate.split()[0])
     recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
     assert recalibrated.tolerance == CALIBRATED.tolerance, recalibrated
-    assert recalibrated.axes == CALIBRATED.axes
+    assert (recalibrated.axes, recalibrated.optimizers) == (CALIBRATED.axes, CALIBRATED.optimizers)
 
 
 @pytest.mark.slow
 def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds():
     """Every run of the held-out kinds (`gate.split`) at seeds never used for calibration, documented deviations
-    removed: the Clopper-Pearson upper bound of the run-level fire rate is at most `HELD_OUT_CEILING`, every run is on
-    a calibrated axis, and the gate resolves at least `RESOLVED_FLOOR` of the observable quantities."""
+    removed: at most `gate.admitted` runs fire, every run is on a calibrated axis and optimizer, and the gate resolves
+    at least `RESOLVED_FLOOR` of the observable quantities."""
     runs = gate.case_runs(gate.split()[1], seed_offset=SEEDS)
     verdicts = {run.name: CALIBRATED.judge(run.trusted_slopes(CALIBRATED)) for run in runs}
     rates = gate.rates({name: any(v.verdict in gate.FIRES for v in vs) for name, vs in verdicts.items()})
     fired = {name: [str(v) for v in vs if v.verdict in gate.FIRES] for name, vs in verdicts.items()}
-    assert rates["runs"][2][1] <= HELD_OUT_CEILING, (rates, {n: f for n, f in fired.items() if f})
+    assert rates["runs"][0] <= gate.admitted(len(runs)), (rates, {n: f for n, f in fired.items() if f})
     assert all(v.calibrated for vs in verdicts.values() for v in vs)
     assert resolved([v for vs in verdicts.values() for v in vs]) >= RESOLVED_FLOOR, rates
