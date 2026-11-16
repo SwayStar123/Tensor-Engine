@@ -1802,6 +1802,14 @@ def holds_keys(t) -> bool:
     return memo[t]
 
 
+def require_keys(t, reader: str) -> None:
+    """Refuse ``reader`` of the (query, key) pairs of a ``t`` with no key axis (`holds_keys`): its rules would read the
+    graph's positions as the keys, the executor ``t``'s first feature dim."""
+    if not holds_keys(t):
+        raise ValueError(f"{reader}: {t.name} has no key axis (no pairwise contraction makes one), so it holds no "
+                         "(query, key) pairs; a softmax over a feature dim is feature_softmax")
+
+
 def contracted_pairs(t) -> PairCounts | None:
     """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
     own = [own_counts(op) for op in pairwise_contractions(t)]

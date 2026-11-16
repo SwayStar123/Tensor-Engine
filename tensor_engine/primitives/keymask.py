@@ -38,7 +38,7 @@ from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
-                   visible_counts, same_axes)
+                   require_keys, visible_counts, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -109,6 +109,8 @@ class Keymask(Primitive):
         of the output gives the contraction behind it these counts (`base.read_pairs`)."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
+        for t in (scores,) if selector is None else (scores, selector):
+            require_keys(t, f"keymask {name}")
         if (mode == "topk") != (selector is not None):
             raise ValueError(f"keymask {name}: a selector is given exactly for mode 'topk'")
         if selector is not None and selector.dims != scores.dims[:len(selector.dims)]:

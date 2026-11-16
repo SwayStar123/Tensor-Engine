@@ -97,3 +97,31 @@ def test_residual_of_an_attended_branch_executes():
                        Shape({"vocab": 8, "c": 3, "d": 8}, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     (logits,), _ = model(torch.randint(0, 8, (2, 5)))
     assert logits.shape == (2, 5, 8)
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_keymask_refuses_scores_or_a_selector_without_a_key_axis(selected):
+    """Its counts defaulted to the graph's positions, while the executor masks dims 1 and 2."""
+    g = Graph()
+    h, d = _features(g)
+    scores = g.contract(h, g.linear(h, h.dims, "W_k"), d, "scores")
+    with pytest.raises(ValueError, match=f"keymask m: {'W1' if selected else 'W_q'} has no key axis"):
+        if selected:
+            g.keymask(scores, "m", "topk", selector=h, count=2)
+        else:
+            g.keymask(g.linear(h, h.dims[:1], "W_q"), "m", "window", count=2)
+
+
+def test_keymask_of_pair_scores_executes():
+    """Negative control: a window over a contraction's keys, softmaxed and attended."""
+    g = Graph()
+    h, d = _features(g)
+    masked = g.keymask(g.contract(h, g.linear(h, h.dims, "W_k"), d, "scores"), "m", "window", count=2)
+    attn = g.attend(g.softmax(masked, "probs", mask="none"), g.linear(h, h.dims, "W_v"), "attn")
+    g.loss(g.linear(g.reshape(attn, (g.dim("merged", width=1),), "merge"), g.dim("out"), "W_o"))
+    derivation = derive_for(g, ADAM)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, {"width": 1.0}, {}))
+    _, rec = model(torch.randint(0, BASE["vocab"], (2, 5)), record=True)
+    (probs,) = rec["probs"]
+    assert probs.shape == (2, 5, 5, BASE["heads"])
+    assert torch.equal(probs[:, 4, :3], torch.zeros(2, 3, BASE["heads"], dtype=probs.dtype))   # outside the window
