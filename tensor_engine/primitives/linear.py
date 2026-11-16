@@ -6,8 +6,8 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, RANDOM_FORWARD_INDEPENDENCE,
-                           TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, PER_BLOCK_ACTION,
+                           RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -161,34 +161,34 @@ def use_axes(op) -> tuple[list[int], list[int]]:
     return prefix, fan_in
 
 
-def shared_axes(graph: Graph, op, axes) -> set[int]:
-    """The growing ``axes`` along which the use's input shares a part (`provenance.shared_along`, the one reading
-    `provenance.copy_sums` makes of copies)."""
-    x = op.inputs[0]
-    return {j for j in axes if x.dims[j].size.powers and provenance.shared_along(graph, x, j)}
-
-
 def refresh_positions(graph: Graph) -> None:
-    """Each matrix use's P_eff and its update action's, from its builder's ``declared_positions``: a prefix axis its
-    input shares a part along (`shared_axes`) is one position of the weight gradient (its terms share that part), and a
-    shared fan-in axis adds coherently under a sign step, whose P_eff is then capped at the fan-in read apart:
-    claims.SIGN_UPDATE_COHERENCE's max(f - p/2, f/2) at p = min(P_eff, distinct) (``action_positions``; the
-    transposed action keeps P_eff). Exact for copies, an upper bound on the gain beside parts that differ. Re-derived
-    by `solve.derive` (as `route.refresh_routed_support`)."""
+    """Each matrix use's P_eff and its update action's, from its builder's ``declared_positions``: a growing prefix
+    axis its input shares a part along (`provenance.shared_along`) is one position of the weight gradient, and a shared
+    fan-in axis adds coherently under a sign step, whose P_eff is then capped at the fan-in read apart:
+    claims.SIGN_UPDATE_COHERENCE's max(f - p/2, f/2) at p = min(P_eff, distinct) (``action_positions``; the transposed
+    action keeps P_eff; an attribute the graph declared stays). A part only common, not copies, is
+    `COMMON_PART_POSITIONS`. Re-derived by `solve.derive` and `solve.evaluate` (as `route.refresh_routed_support`);
+    ``refreshed`` names the attributes it set."""
     for op in graph.ops:
         if "declared_positions" not in op.attrs:
             continue
+        for key in op.attrs.pop("refreshed", ()):
+            del op.attrs[key]
         x, (prefix, fan_in) = op.inputs[0], use_axes(op)
-        shared = shared_axes(graph, op, prefix + ([] if _selects(op) else fan_in))
+        read = {j: provenance.shared_along(graph, x, j) for j in prefix + ([] if _selects(op) else fan_in)
+                if x.dims[j].size.powers}
+        shared = {j for j, how in read.items() if how is not None}
         positions = op.attrs["declared_positions"] + total_size(tuple(x.dims[j] for j in prefix if j not in shared))
         distinct = total_size(summed_side(op)) - total_size(tuple(x.dims[j] for j in fan_in if j in shared))
         op.attrs["positions"] = positions
-        if not shared & set(fan_in) or positions.le(distinct):
-            continue
-        if not distinct.le(positions):
-            raise DerivationError(f"{op.output.name}: P_eff {positions} and its fan-in's coordinates read apart "
-                                  f"{distinct} are incomparable: the update's P_eff, their min, is no one power")
-        op.attrs.update(action_positions=distinct, backward_action_positions=positions)
+        owned = {"common_part": True} if provenance.COMMON in read.values() else {}
+        if shared & set(fan_in) and not positions.le(distinct):
+            if not distinct.le(positions):
+                raise DerivationError(f"{op.output.name}: P_eff {positions} and its fan-in's coordinates read apart "
+                                      f"{distinct} are incomparable: the update's P_eff, their min, is no one power")
+            owned |= {key: value for key, value in (("action_positions", distinct),
+                                                    ("backward_action_positions", positions)) if key not in op.attrs}
+        op.attrs.update(owned, refreshed=tuple(owned))
 
 
 def summed_side(op) -> tuple:
@@ -225,7 +225,7 @@ class Linear(Primitive):
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
         declared = frozenset({"transpose", "factor", "free_axes", "positions", "declared_positions", "action_positions",
-                              "backward_action_positions"})
+                              "backward_action_positions", "common_part", "refreshed"})
         if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):
@@ -281,6 +281,7 @@ class Linear(Primitive):
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
+        rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
         forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)

@@ -112,8 +112,8 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray, averages,
                          gradient_premises, backward_regimes, broadcast_parameter_means, built_ceilings, capped_share,
-                         coherent_at_init, coherent_averages, contractions, copy_common, copy_sums,
-                         correlated_operands, damp_propagation,
+                         coherent_at_init, coherent_averages, contractions, copy_common, copy_sums, shared_along,
+                         COPIES, correlated_operands, damp_propagation,
                          derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          score_readers, share_owners, stated_for, grows)
 from .rules import Assumptions, Channel, ParamScales
@@ -4284,6 +4284,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)
+    _check_fractional_fan_in(graph, assumptions)
     if assumptions.across_overlaps is None:
         coherent = set(assumptions.coherent_averages)
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
@@ -4308,6 +4309,22 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     else:
         _check_coherent_tensors(graph, assumptions)
     return assumptions
+
+
+def _check_fractional_fan_in(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses a fractional update coherence (`Beta`) on a trained matrix use whose input is copies along a growing
+    fan-in axis (`provenance.shared_along`): they add coherently, which a fraction read over the whole fan-in leaves
+    out (a sign step's P_eff is capped for it, `linear.refresh_positions`; aligned and flat read none apart, an
+    independent update is not built from the input)."""
+    from .primitives.linear import use_axes
+    for op in graph.ops:
+        if "declared_positions" not in op.attrs or not op.param.trainable:
+            continue
+        x, how = op.inputs[0], rules.param_structure(op, assumptions)
+        if not isinstance(how, Structure) and any(x.dims[j].size.powers and shared_along(graph, x, j) == COPIES
+                                                  for j in use_axes(op)[1]):
+            raise DerivationError(f"{op.output.name}: a fractional update coherence ({how}) read on an input copied "
+                                  "along its fan-in (the copies add coherently): not derived")
 
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
@@ -5467,6 +5484,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
+    refresh_positions(graph)
     absorption.refresh(graph)
     with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
         return _evaluate(graph, scales, assumptions, factors, unsettled)

@@ -32,7 +32,8 @@ theorem upper_pick (hr : ∀ a, 0 ≤ r a) {u0 u1 qm : ℝ → ℝ} {t0 t1 : Exp
     indexes, n = N^(output size - fan-out - group) of them; claims.BROADCAST_BACKWARD_SUM, the coherent term carrying
     the use's mean, `broadcastMeanOf`), so its mean square is ≤ K qg qx kk (n² qm + n). For a lookup (`selects`) the
     rule adds the row's share of the uses (`readShare`, `linear.read_share`), assumed here in `hid`;
-    `param_activation_lookup_sound` derives that case of `hid` from the executed weight VJP up to the id law. -/
+    `param_activation_lookup_sound` derives that case of `hid` from the executed weight VJP up to the id law. `hgr`
+    excludes a use without a group count (the rule throws there). -/
 theorem param_activation_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     (hk : op.kind = "linear" ∨ op.kind = "grouped") (a : Assumptions) (x k g : Exp)
     (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects) (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
@@ -84,14 +85,14 @@ theorem param_activation_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     within `qx` (`hx1`: the engine reads graph inputs at O(1) entries; a one-hot read at its RMS V^(-1/2) would
     violate it), and the id law (`hshare`: the row's share c_t / U within `qs`, UNIFORM_IDS for a token id;
     `param_activation_lookup_injective_sound` derives it for a position index). The executed lookup has no prefix: the
-    rule's prefix factor n² qm + n is at least one (`hn1`). -/
+    rule's prefix factor n² qm + n is at least one (its exponent `hv` is nonnegative). -/
 theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
     (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
     (gr : Exp) (hgr : op.group = some gr) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
     (n qm : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r ((op.outputSize.sub (fans op).2).sub gr))
-    (hqm : OptScale A r qm mean) (hqm0 : Nonneg qm) (hn1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ n N)
+    (hqm : OptScale A r qm mean) (hqm0 : Nonneg qm) (hv : 0 ≤ val A r ((op.outputSize.sub (fans op).2).sub gr))
     (q qg qx kk qs : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
     (hs : ∀ sh, op.readShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs)
     (nm nV nU : ℝ → ℕ) (fk : ℝ → ℝ) (ids : ∀ N, Fin (nU N) → Fin (nV N)) (dy : ∀ N, Fin (nU N) → Fin (nm N) → ℝ)
@@ -119,7 +120,8 @@ theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
           le_mul_of_one_le_right (mul_nonneg hKs (mul_nonneg (h0.2.2.1 N hN) (h0.1 N hN))) (hx1 N hN)
       _ = K * (qg N * qx N * kk N * qs N) := by ring
   -- the executed lookup has no prefix: the rule's prefix factor n² qm + n is at least one
-  have hf : 1 ≤ n N ^ 2 * qm N + n N := le_add_of_nonneg_of_le (mul_nonneg (sq_nonneg _) (hqm0 N hN)) (hn1 N hN)
+  have hn1 : 1 ≤ n N := by rw [hn N hN]; exact Real.one_le_rpow hN hv
+  have hf : 1 ≤ n N ^ 2 * qm N + n N := le_add_of_nonneg_of_le (mul_nonneg (sq_nonneg _) (hqm0 N hN)) hn1
   have hb0 : 0 ≤ K * (qg N * qx N * kk N * qs N) := by
     rw [show K * (qg N * qx N * kk N * qs N) = K * qs N * (qg N * qx N * kk N) by ring]
     exact mul_nonneg hKs (mul_nonneg (mul_nonneg (h0.1 N hN) (h0.2.1 N hN)) (h0.2.2.1 N hN))
@@ -135,7 +137,8 @@ theorem param_activation_lookup_injective_sound (hr : ∀ a, 0 ≤ r a) (op : Op
     (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
     (gr : Exp) (hgr : op.group = some gr) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
     (n qm : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r ((op.outputSize.sub (fans op).2).sub gr))
-    (hqm : OptScale A r qm mean) (hqm0 : Nonneg qm) (hn1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ n N) (nm nV nU : ℝ → ℕ)
+    (hqm : OptScale A r qm mean) (hqm0 : Nonneg qm) (hv : 0 ≤ val A r ((op.outputSize.sub (fans op).2).sub gr))
+    (nm nV nU : ℝ → ℕ)
     (q qg qx kk : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
     (hs : ∀ sh, op.readShare = some sh → Upper A r (fun N => (1 / (nU N : ℝ)) ^ 2) sh)
     (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk)
@@ -146,7 +149,7 @@ theorem param_activation_lookup_injective_sound (hr : ∀ a, 0 ≤ r a) (op : Op
     (hdy : ∀ N : ℝ, 1 ≤ N → ∀ u, (∑ i, dy N u i ^ 2) / (nm N : ℝ) ≤ qg N)
     (hfk : ∀ N : ℝ, 1 ≤ N → fk N ^ 2 ≤ kk N) (hx1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ qx N) :
     Upper A r q (g.add m) := by
-  refine param_activation_lookup_sound hr op hk hsel a x k g xr s m s' h gr hgr mean hm n qm hn hqm hqm0 hn1 q qg qx kk _
+  refine param_activation_lookup_sound hr op hk hsel a x k g xr s m s' h gr hgr mean hm n qm hn hqm hqm0 hv q qg qx kk _
     hg hx hkk hs
     ⟨h0.1, h0.2.1, h0.2.2, fun N _ => sq_nonneg _⟩ nm nV nU fk ids dy t hq hdy hfk hx1 1 fun N _ => ?_
   obtain ⟨-, -, -, -, hi⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) 0 (ids N) (dy N)

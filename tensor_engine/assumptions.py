@@ -867,6 +867,13 @@ UNREACHED_PARAMETER = Stated(
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
     "optimizer, gets no multiplier and keeps the module's own init.")
 
+COMMON_PART_POSITIONS = Stated(
+    "common part along a position axis",
+    "A matrix use's input carries a part common along a prefix or fan-in axis beside per-entry parts "
+    "(`provenance.shared_along`: a source read only as copies, entering evenly beside ones read apart, or copies a "
+    "trained per-entry parameter can move apart): the axis is read as one position of the weight gradient and the "
+    "sign step coherent along it. Exact for copies; where the per-entry parts are larger it is an upper bound on the "
+    "update's gain (a smaller learning rate than maximal).")
 EXACT_COPIES = Stated(
     "bitwise copies",
     "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "

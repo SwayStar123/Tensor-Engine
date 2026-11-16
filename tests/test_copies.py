@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine import Assumptions, Graph, copies, derive, derive_for, solve
 from tensor_engine.calculus import ADAM
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, ONE
@@ -758,3 +758,27 @@ def test_a_convolution_over_copies_reads_one_copy_s_fan_in_as_its_action_p_eff()
     refresh_positions(g)
     assert copied.attrs["action_positions"] == one.param.fan_in
     assert "action_positions" not in one.attrs and copied.attrs["positions"] == one.attrs["positions"]
+
+
+def test_a_fractional_update_on_an_input_sharing_its_fan_in_is_refused():
+    """A fractional coherence reads its fan-in's terms apart; a part shared along it adds coherently."""
+    g = Graph()
+    g.loss(g.linear(_fan_in_copies(g, g.dim("in", width=1)), g.dim("classes", base_size=8), "W"))
+    with pytest.raises(DerivationError, match="fractional update coherence"):
+        derive(g, Assumptions(update_alignment=Fraction(1, 2)))
+
+
+def test_a_refreshed_cap_is_dropped_when_it_no_longer_applies_and_a_declared_one_stays():
+    """`refresh_positions` removes the attributes it set (``refreshed``) on the next refresh, never declared ones."""
+    from tensor_engine.primitives.linear import refresh_positions
+    g = Graph(positions=Mono.of(width=2))
+    inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
+    op = g.conv(_fan_in_copies(g, inner), out, kernel, "conv").producer
+    refresh_positions(g)
+    assert set(op.attrs["refreshed"]) == {"action_positions", "backward_action_positions"}
+    op.attrs["declared_positions"] = ONE
+    refresh_positions(g)
+    assert "action_positions" not in op.attrs and op.attrs["refreshed"] == ()
+    op.attrs.update(declared_positions=Mono.of(width=2), backward_action_positions=Mono.of(width=1))
+    refresh_positions(g)
+    assert op.attrs["refreshed"] == ("action_positions",) and op.attrs["backward_action_positions"] == Mono.of(width=1)

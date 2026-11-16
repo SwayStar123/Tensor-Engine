@@ -1866,24 +1866,37 @@ def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     if axis in exact_axes(graph).get(t.name, ()):
         return frozenset()
     read = init_provenance(graph).lineage[t.name]
-    return frozenset((read.keys() & _random_sources(graph)) - lineage.copied_along(read, axis))
+    return frozenset((read.keys() & random_sources(graph)) - lineage.copied_along(read, axis))
 
 
-def shared_along(graph: Graph, t: Tensor, axis: int) -> bool:
-    """Whether ``t``'s entries along feature ``axis`` share a part at every step: none of its random sources is read apart
-    along it (`read_apart`: copies), or one is read only as copies along it (a common part beside what differs). A
-    zero or constant init parameter indexed along it is no source, and what training adds to it keeps that part."""
-    if not read_apart(graph, t, axis):
-        return True
-    read = init_provenance(graph).lineage[t.name]
-    return bool(read.keys() & _random_sources(graph) & lineage.copied_along(read, axis))
-
-
-def _random_sources(graph: Graph) -> set[str]:
-    """The graph inputs and the parameters drawn per entry (`primitives.differs_at_init`)."""
+def random_sources(graph: Graph) -> frozenset[str]:
+    """The graph inputs and the parameters drawn per entry (`primitives.differs_at_init`): what reads apart."""
     from .primitives import differs_at_init
-    return {x.name for x in graph.tensors.values() if x.producer is None} | {
-        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)}
+    return frozenset({x.name for x in graph.tensors.values() if x.producer is None} | {
+        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)})
+
+
+COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
+
+
+def shared_along(graph: Graph, t: Tensor, axis: int) -> str | None:
+    """What ``t``'s entries along feature ``axis`` share, from the sources it reads apart there (`read_apart`) and its
+    init parity in them (`Primitive.init_parity`, as `odd_apart`): None where it is odd in one (that source flips
+    each entry's sign on its own: data too, read as independent per entry, the declared P_eff reading, where
+    `odd_apart` leaves data out of a mean-zero gradient); `COPIES` where it reads none apart and no trained parameter
+    apart (one zero or constant at init that training could move per entry leaves a common part); otherwise `COMMON`
+    where it reads a random source only as copies (a part every entry carries beside per-entry ones), else None.
+    `copy_sums` reads gradients backward from the copies instead, so x + W_c y is separated there (y's gradient
+    passes a per-copy weight) and `COMMON` here (it carries x)."""
+    provenance = init_provenance(graph)
+    read, parity = provenance.lineage[t.name], provenance.parity[t.name]
+    apart, copied = read_apart(graph, t, axis), lineage.copied_along(read, axis)
+    if any(parity.get(source) == -1 for source in apart):
+        return None
+    if not apart:
+        trained = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable}
+        return COMMON if (read.keys() - copied) & trained else COPIES
+    return COMMON if copied & random_sources(graph) else None
 
 
 TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)

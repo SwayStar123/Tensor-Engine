@@ -397,6 +397,8 @@ def _shared_prefix(op: str, copies: bool) -> Graph:
         x = g.norm(x, "ln", over=(inner,), kind="rms", gain=True)
     elif op == "stopped":
         x = g.add(x, g.stop_gradient(g.mul(x, g.input("x2", (c, inner), encoding="dense"), "m"), "sg"), "sep")
+    elif op == "product":
+        x = g.mul(x, g.input("u", (c, inner), encoding="dense"), "m")
     x.layout = ("batch", ONE, c, inner)
     y = g.linear(x, (d,), "W", over=(inner,))
     y.layout = ("batch", ONE, c, d)
@@ -405,15 +407,21 @@ def _shared_prefix(op: str, copies: bool) -> Graph:
 
 
 @pytest.mark.parametrize("copies", [True, False], ids=["copies", "data"])
-@pytest.mark.parametrize("op", ["repeat", "gain", "zero_bias", "bias", "norm", "stopped"])
+@pytest.mark.parametrize("op", ["repeat", "gain", "zero_bias", "bias", "norm", "stopped", "product"])
 def test_an_adam_step_reads_a_part_its_input_shares_along_the_prefix_as_one_position(op, copies):
-    """W's input shares a part along c (`provenance.shared_along`: a repeat, copies through a per-copy gain or zero bias
-    that training moves alike, copies plus a drawn per-copy bias or a stopped per-copy product, which leave the copies'
-    part common): one position of W's gradient, so the Adam step changes W's output as derived; per-copy data
-    (``copies`` False) is read apart, c positions (the negative control)."""
-    checks = conformance(_shared_prefix(op, copies), ADAM, "width", ratios=(1, 4, 16), batch=1, seq=1,
+    """W's input shares a part along c (`provenance.shared_along`: a repeat, copies through a per-copy gain or zero
+    bias, copies plus a drawn per-copy bias or a stopped per-copy product, which leave a common part): one position
+    of W's gradient, so the Adam step changes W's output as derived. Negative controls, c positions: per-copy data
+    (``copies`` False), and copies times per-copy data ("product": odd in a part read apart, no common part). A part
+    only common (`COMMON_PART_POSITIONS`, e.g. a zero-init per-copy bias on per-copy data, which training builds) is an
+    upper bound: one-sided there."""
+    from tensor_engine.assumptions import COMMON_PART_POSITIONS
+    graph = _shared_prefix(op, copies)
+    common = COMMON_PART_POSITIONS in derive_for(graph, ADAM).stated
+    checks = conformance(graph, ADAM, "width", ratios=(1, 4, 16), batch=1, seq=1,
                          base={"in": 8, "c": 8, "d": 8, "one": 1, "classes": 8}, seeds=powered_seeds(25))
-    assert off([c for c in checks if (c.quantity, c.name) == ("delta", "W")], COPIES_SIZES) == []
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("delta", "W"))
+    assert off([replace(check, bound=Bound(UPPER, "a common part")) if common else check], COPIES_SIZES) == []
 
 
 def _prefix_read(read: str) -> Graph:
