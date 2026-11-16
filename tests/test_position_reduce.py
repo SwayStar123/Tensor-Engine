@@ -159,7 +159,7 @@ def test_position_reduction_reports_coherent_trained_change_assumption():
     graph.loss(graph.position_reduce(x, "mean", keepdim=True))
     derivation = derive_for(graph, ADAM)
     assert INDEPENDENT_POSITIONS in derivation.stated
-    assert "coherently aligned across every growing reduced position axis" in INDEPENDENT_POSITIONS.statement
+    assert "Trained changes are aligned across every growing reduced position axis" in INDEPENDENT_POSITIONS.statement
 
 
 @pytest.mark.parametrize("kind", ["adaptive_avg", "adaptive_max"])
