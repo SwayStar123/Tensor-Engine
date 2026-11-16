@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
+from tensor_engine.onset import orders
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
@@ -575,7 +576,7 @@ def test_a_temporal_second_moment_has_no_square_law_window(memory_class):
 
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
     """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
-    (`ParamResult.grad_init`); both regimes are reported, the init one being the larger."""
+    (onset's step 1); both regimes are reported, the init one being the larger."""
     g = Graph()
     vocab, d_model, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d_model, "embed")
@@ -585,7 +586,7 @@ def test_init_gradient_behind_a_normaliser_is_its_own_row():
     stored = by_key(stored_tensors(d, SGD)[0])
     alpha = parameterize(d, SGD)["W_r"].multiplier
     assert stored[Kind.GRADIENT, "W_r", TRAINED].rms == alpha + d.params["W_r"].grad
-    assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + d.params["W_r"].grad_init
+    assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + orders(d, SGD).at("grad", "W_r", 1)
     gap = stored[Kind.GRADIENT, "W_r", INIT].rms - stored[Kind.GRADIENT, "W_r", TRAINED].rms
     assert gap.get("width") == Fraction(1, 2)
     assert (Kind.GRADIENT, "unembed", INIT) not in stored                # no larger init gradient there

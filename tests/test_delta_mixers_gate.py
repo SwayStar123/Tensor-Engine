@@ -20,7 +20,7 @@ from tensor_engine.assumptions import EPS_DAMPED_ONSET, GradientScale
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.onset import orders
 from tensor_engine.provenance import built_parts
-from tensor_engine.solve import evaluate_resolved, peak_sized_step
+from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tests.delta_mixer_helpers import coefficients
 
 BASE = {"in": 8, "d": 16, "heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 8, "rank": 4}
@@ -78,7 +78,7 @@ def smallest_readings(d, opt) -> dict:
     other = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
     run = orders(d, opt, damping=False)
     return {n: mono_min([r.grad, other.params[n].grad,
-                         *(step[n] for step in (*run.grad, *run.unaligned_grad) if step[n] is not None)])
+                         *(step[n] for step in (*run.grad, *run.lower.grad) if step[n] is not None)])
             for n, r in d.params.items()
             if r.mu is not None and opt.eps(r, ONE) is not None}
 
@@ -86,17 +86,17 @@ def smallest_readings(d, opt) -> dict:
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
 def test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules(opt):
     """f_down's input change is built through f_down^T (share 1: the cut removes nothing a weight reads along width),
-    so f_down's rule is the readout W_out's (muP's n^-1 init) and f_up's the input layer W_in's. Both steps' init
-    gradients are below their trained ones by n^-1/2: under SGD an issue (`peak_sized_step`); under Adam their eps sits
-    at those smaller readings (`solve.size_eps`), so their eps alone differs from the matched layers' and nothing is
-    stated."""
+    so f_down's rule is the readout W_out's (muP's n^-1 init) and f_up's the input layer W_in's. Both steps' step-1
+    gradients are below their trained ones by n^-1/2: under SGD an onset, the peak the trained gradient (no issue);
+    under Adam their eps sits at those smaller readings (`solve.size_eps`), so their eps alone differs from the matched
+    layers' and nothing is stated."""
     d = derived(True, opt)
     assert d.unresolved == []
-    if opt is SGD:
-        assert d.issues == [peak_sized_step(n, r, opt.noise_powers(r.param, r.geometry)[0])
-                            for n, r in d.params.items() if n in ("f_down", "f_up")]
-    else:
-        assert d.issues == [] and stated(d) == set()
+    run = orders(d, opt)
+    for n in ("f_down", "f_up"):
+        r = d.params[n]
+        assert above_somewhere(r.grad, run.at("grad", n, 1)) and opt.step_gradient(r) == r.grad, n
+    assert d.issues == [] and stated(d) == set()
     assert d.assumptions.propagation == Propagation()
     assert {p.use: p.share for p in built_parts(d)}["f_down"] == ONE
     rules = {n: replace(r, eps=None) for n, r in parameterize(d, opt).items()}

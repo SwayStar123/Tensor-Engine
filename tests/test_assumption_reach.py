@@ -688,7 +688,7 @@ def test_compare_reads_a_current_dump_back_from_its_json():
 
 def test_decided_only_families_are_not_assumptions_in_the_family_table():
     from tools.formalization_map import decided_only
-    names = {"gradient-linear lr at the training gradient", "route crossing", "expert contrast",
+    names = {"gradient-linear step onset", "route crossing", "expert contrast",
              "crossed-fan inits held"}
     assert names <= decided_only()
     assert not names & set(reach.inventory())

@@ -117,9 +117,10 @@ class Optimizer:
         the run sizes it (`ParamResult.grad_peak`); a normalised one is sized at the training scale."""
         return self.noise_powers(param, geometry)[0] > 0
 
-    def step_gradient(self, r) -> Mono:
-        """The gradient entry scale ``r``'s step is sized by (`sized_by_peak`)."""
-        return r.grad_peak if self.sized_by_peak(r.param, r.geometry) else r.grad
+    def step_gradient(self, r) -> Scale:
+        """The gradient entry scale ``r``'s step is sized by: its peak where `sized_by_peak` and one is derived
+        (`onset.peak_gradients`, under `GradientScale.TRAINING`), else its gradient."""
+        return r.grad_peak if r.grad_peak is not None and self.sized_by_peak(r.param, r.geometry) else r.grad
 
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""

@@ -16,6 +16,7 @@ from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, Traini
                            parameterize, rules as R, solve, torch_ops, validate)
 from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
                                        GradientScale, NotMaximal)
+from tensor_engine.onset import orders
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
@@ -175,12 +176,11 @@ def test_softmax_derivative_gain_is_set_by_effective_keys():
 
 def _incoherent_step(d, name: str, optimizer, axis: str) -> dict:
     """`slope_null.predicted` along ``axis`` for one step of ``name`` alone on a gradient whose sums of independent
-    terms cancel (random targets): the engine's init-scale reading of it (`ParamResult.grad_init`, None where the step
-    does not grow with the gradient), the step growing with it as g^e (`Optimizer.noise_powers`)."""
+    terms cancel (random targets): the engine's step-1 gradient (`onset.orders`), the step growing with it as g^e
+    (`Optimizer.noise_powers`) from the gradient its lr is sized at (`Optimizer.step_gradient`)."""
     r = d.params[name]
     e = optimizer.noise_powers(r.param, r.geometry)[0]
-    gradient = r.grad if r.grad_init is None else r.grad_init
-    mu = d.scales[name].mu + (gradient - r.grad) * e
+    mu = d.scales[name].mu + (orders(d, optimizer).at("grad", name, 1) - optimizer.step_gradient(r)) * e
     return predicted(d, {**alone(d, name), name: replace(d.scales[name], mu=mu, grown=mu)}, axis)
 
 

@@ -238,13 +238,13 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mo
     from .onset import orders       # cycle: onset imports solve, which imports this module
     at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies)
     run = orders(at, optimizer, damping=False)
-    if run.unaligned_grad is None:
+    if run.lower is None:
         raise solve.DerivationError("the split graph's unaligned onset recurrence refused a state")
     found: dict[str, list[Mono]] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
             found.setdefault(part.param, []).extend(
-                step[name] for step in (*run.grad, *run.unaligned_grad) if step.get(name) is not None)
+                step[name] for step in (*run.grad, *run.lower.grad) if step.get(name) is not None)
     return found
 
 

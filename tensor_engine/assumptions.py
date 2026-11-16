@@ -625,17 +625,20 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
 
 SGD_PEAK = Stated(
     "sgd sized by its largest gradient",
-    "a step linear in the gradient is sized by the larger of its init-scale and training-scale gradients "
-    "(`ParamResult.grad_peak`), so no step exceeds its derived update. Where the init-scale one is the larger (a "
+    "a step linear in the gradient is sized by its run's peak gradient P (`onset.peak_gradients`, "
+    "`ParamResult.grad_peak`): the largest of its training-scale gradient and every step's in both brackets of the "
+    "onset recurrence, so no step exceeds its derived update. Where P exceeds the training-scale gradient (a "
     "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
-    "where the two readings rest on a premise (`provenance.gradient_premises`): if it fails, either can be the larger")
+    "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
 
-# decided, never stated (`Derivation.decided`): the peak convention's other side (`solve.peak_sized_step`)
-TRAINING_GRADIENT_LR = Stated(
-    "gradient-linear lr at the training gradient",
-    "a step linear in the gradient sized by a training-scale gradient above its init-scale one is below its derived "
-    "update at init by their ratio: decided as that `NotMaximal` gap")
+# decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
+PEAK_STEP_ONSET = Stated(
+    "gradient-linear step onset",
+    "a step linear in the gradient sized at its run's peak P is short of its derived update at step k by (G_k / P)^e: "
+    "exact at step 1 (its gradient is the init state's), at most (G_k^- / P)^e after (the unaligned recurrence's "
+    "gradient, `onset.Orders.lower`, under the non-cancellation the recurrence reads); derived where it is 1 at every "
+    "step, bounded otherwise, failed where the unaligned recurrence refuses a state")
 
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",
