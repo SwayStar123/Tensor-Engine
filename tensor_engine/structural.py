@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 
 import torch
 from torch.overrides import TorchFunctionMode
-from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
 from torch.utils._pytree import tree_flatten, tree_map
 
 MARGIN = 1e-8       # a witness's least |value| over the computation's largest magnitude; a cancellation's float64
@@ -115,10 +115,13 @@ class _Interpreter(TorchDispatchMode):
     def set(self, t: torch.Tensor, varies: torch.Tensor, **marks: torch.Tensor) -> None:
         if not t.numel():
             return
-        storage = t.untyped_storage()
+        storage, at = t.untyped_storage(), _bytes(t)
         for table, value in ((self.storages, varies), *((self.marks[m], marks.get(m)) for m in MARKS)):
+            unmarked = value is None or not value.any()
+            if table is not self.storages and unmarked and storage.data_ptr() not in table:
+                continue                # a mark table holds only storages some mark reached
             found = table.setdefault(storage.data_ptr(), torch.zeros(storage.nbytes(), dtype=torch.bool))
-            found[_bytes(t)] = False if value is None else value.expand(t.shape).unsqueeze(-1)
+            found[at] = False if value is None else value.expand(t.shape).unsqueeze(-1)
         self.held.append(t)
 
     def number(self, t) -> int | None:
@@ -214,12 +217,18 @@ class _Guard(TorchFunctionMode):
         operands = [a for a in tree_flatten((args, kwargs or {}))[0] if isinstance(a, torch.Tensor)]
         for a in operands:
             self.custom(a)
-        if func in ESCAPES and any(self.ip.mask(a).any() for a in operands):
-            raise ValueDependent(f"{getattr(func, '__name__', func)} reads a varying value")
+        with _disable_current_modes():      # the bookkeeping is not part of the definition
+            if func in ESCAPES and any(self.ip.mask(a).any() for a in operands):
+                raise ValueDependent(f"{getattr(func, '__name__', func)} reads a varying value")
         if func in DERIVATIVES and not kwargs and torch.is_grad_enabled() and args[0].requires_grad:
             out = DERIVATIVES[func].apply(*args)
         else:
             out = func(*args, **(kwargs or {}))
+        with _disable_current_modes():
+            self.after(out, operands)
+        return out
+
+    def after(self, out, operands: list) -> None:
         tracked = any(a.requires_grad for a in operands)
         for o in tree_flatten(out)[0]:
             if not isinstance(o, torch.Tensor):
@@ -232,14 +241,14 @@ class _Guard(TorchFunctionMode):
                     factor = keep.to(o.dtype)
                     self.ip.set(factor, torch.zeros(o.shape, dtype=torch.bool), cut=self.ip.marked("lost", o) & ~keep)
                     o.register_hook(lambda g, factor=factor: g * factor)
-        return out
 
     def custom(self, t: torch.Tensor) -> None:
         """A custom `autograd.Function`'s output varies everywhere: its backward need not be its derivative."""
         if (id(t) not in self.seen and isinstance(t.grad_fn, torch.autograd.function.BackwardCFunction)
                 and type(t.grad_fn) not in SUPPLIED):
             self.seen.add(id(t))
-            self.ip.opaque(t)
+            with _disable_current_modes():
+                self.ip.opaque(t)
 
 
 class _Cumprod(torch.autograd.Function):
