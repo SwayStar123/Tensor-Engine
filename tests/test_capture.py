@@ -858,10 +858,14 @@ def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():
     from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
 
     g = Graph()
-    positions = g.dim("positions", width=1)
-    raw = g.input("raw", (positions, positions), encoding="dense")
-    selector = g.sinkhorn(raw, positions, positions, "selector", eps=0)
-    scores = g.input("scores", (positions, positions), encoding="dense")
+    positions, channel = g.dim("positions", width=1), g.dim("channel")
+
+    def pairwise(name):     # (query, key) scores of data
+        a, b = (g.input(f"{name}_{side}", (positions, positions, channel), encoding="dense") for side in "qk")
+        return g.contract(a, b, channel, name)
+
+    selector = g.sinkhorn(pairwise("raw"), positions, positions, "selector", eps=0)
+    scores = pairwise("scores")
     masked = g.keymask(scores, "masked", mode="topk", selector=selector, count=1)
     unknown = g.norm(selector, "unknown", kind="layer")
     stated = {}
@@ -869,7 +873,7 @@ def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():
 
     assert laws[selector.name] is Law.MEAN
     assert stated[selector.name] == (BOUNDED_LOGITS,)
-    assert laws[masked.name] is Law.DIFFUSE
+    assert laws[masked.name] is laws[scores.name] is Law.UNKNOWN       # the scores' law, not the selector's
     assert stated[masked.name] == ()
     assert laws[unknown.name] is Law.UNKNOWN
     assert stated[unknown.name] == ()
