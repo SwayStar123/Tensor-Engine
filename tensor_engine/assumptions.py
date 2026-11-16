@@ -561,7 +561,7 @@ KAPPA_AT_INIT = Stated(
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
     "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
-    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
+    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read off three widths). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
     "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
@@ -578,8 +578,11 @@ KAPPA_STEP_EXPANSION = Stated(
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's plus O(1/V), so |kappa_V - kappa_2V| bounds "
-    "the 2V value's bias; a slower decay is not covered. Not derived.",
+    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's times 1 + c1 / V + c2 / V^2 + ..., each c_j "
+    "affine in K, the readout's classes (P86: its K-linear part is the readout Gram's Wishart term, exactly 1 + K / N "
+    "on E b, P77b (40)), so K / V sets the bias's size; the three-width estimate off V / 2, V and 2V cancels c1 and "
+    "c2, and its remainder, kappa c3 / V^3, is taken below its reported error. Refused at K / N >= 1 on V / 2. The "
+    "remainder's size is not derived.",
 )
 
 KERNEL_FIRST_ORDER_ERROR = Stated(

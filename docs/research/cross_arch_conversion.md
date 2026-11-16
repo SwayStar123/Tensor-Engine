@@ -147,10 +147,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   Per stencil $\kappa_h=\bar b_h/\bar a_h$ with its delta-method influence $\psi_h$; reported at $2V$,
   $\kappa=(4\kappa_{h/2}-\kappa_h)/3$, $\psi=(4\psi_{h/2}-\psi_h)/3$ (`FirstStep.a`, `b`: the extrapolated means).
   Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
-  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), $|\kappa_V-\kappa_{2V}|$
-  (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated: `KAPPA_PARTICLE_BIAS`) with its paired
-  $t$-quantile SE (not extrapolated in $V$: measured $\kappa_V$ is not $O(1/V)$ at small $V$, findings log
-  2026-11-15), the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
+  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), the $2V$ value's particle
+  bias $(6\kappa_V-\kappa_{V/2}-5\kappa_{2V})/3$ (exact through $c_2$ in $\kappa_V=\kappa[1+c_1/V+c_2/V^2+\dots]$,
+  $c_j$ affine in $K$; remainder $-\kappa c_3/V^3$, stated: `KAPPA_PARTICLE_BIAS`; refused at $K/N\ge1$ on $V/2$)
+  with its paired $t$-quantile SE ($|\kappa_V-\kappa_{2V}|$ ties the bias at leading order, so bounds it only by
+  the sign of $c_1c_2$: P86), the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
   (its own noise uncovered), and
   $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
@@ -251,6 +252,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   (one backward per position and class; $a=-\sum_hw_h(p-y)^\top\dot f$). Refused where $\dot f$ is, after a curved
   map past the readout, and for Adam's sign step on gradient entries zero with positive probability (lower orders
   decide $\psi^2$ there: $\mathbb Eb$ 0.369 vs 0.637 between a zero and a Gaussian readout).
+  Closed-form checks: P77b's kernel contractions (22)–(23) and their per-sequence form (25), exact over a finite
+  `DataLaw` (`tests/test_tp_kernel_contractions.py`; hidden groups on the kernel premise). A $V$-particle readout
+  Gram biases $\mathbb Eb$ by exactly $1+K/N$ (P77b (40)): `tp.kappa`'s particle-bias coefficients are affine in $K$
+  (P86). The executed model's own deviation from the limit: $\kappa_m=\kappa_\infty[1+(K-\varphi_1/K)/m+c_2/m^2]$
+  (P84, matched-$W_o$ model).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s
