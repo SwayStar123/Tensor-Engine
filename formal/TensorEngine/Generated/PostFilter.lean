@@ -65,7 +65,7 @@ def post_filter_muon_odd_identity : Prop :=
     Ops.orthogonalise steps eps (-g) = -Ops.orthogonalise steps eps g
 
 /-- For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: orthogonalise(c g, c eps) = orthogonalise(g, eps). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the Lean op returns 0 where torch returns NaN.
-    Used by: not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input). -/
+    Used by: newton_schulz.QUINTIC_MONOTONICITY (its premise: J's sign does not move along batch and duration at a fixed shape, `Ops.orthogonalise` being 0-homogeneous with eps co-scaled); no rule computes from it. -/
 def post_filter_muon_scale_identity : Prop :=
   ∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ), 0 < c →
     Ops.orthogonalise steps (c * eps) (c • g) = Ops.orthogonalise steps eps g
@@ -79,7 +79,7 @@ def post_filter_muon_zero_mean_identity : Prop :=
     MeasureTheory.integral μ (fun g => Ops.orthogonalise steps eps g) = 0
 
 /-- For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), <G, orthogonalise(G)> and ‖G‖_F²/(‖G‖_F + eps) are integrable and E<G, orthogonalise(G)> ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] > 0. The pointwise inequality holds for every G (Capture.orthogonalise_descent); the Gaussian law supplies integrability and E[‖G‖_F²/(‖G‖_F + eps)] > 0.
-    Used by: not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` (tr J > 0 for the trace of Muon's susceptibility under isotropic noise). -/
+    Used by: not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` (tr J > 0 for Muon's mean susceptibility J under iid Gaussian noise). -/
 def post_filter_muon_descent_mean_identity : Prop :=
   ∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
     let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
@@ -91,7 +91,7 @@ def post_filter_muon_descent_mean_identity : Prop :=
     17 / 25 * MeasureTheory.integral μ D ≤ MeasureTheory.integral μ P ∧ 0 < MeasureTheory.integral μ D
 
 /-- For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0 with derivative E[G_ij orthogonalise(G)_ij]/v (Gaussian shift), these derivatives sum to E<G, orthogonalise(G)>/v, and this trace is at least (17/25) E[‖G‖_F²/(‖G‖_F + eps)]/v > 0.
-    Used by: not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for the trace of Muon's susceptibility (tr J) under isotropic noise (docs/research/adam_sde_theorem.md, Muon section 3; the isotropy of J itself, J = jI, is paper-only), whence tr J > 0. -/
+    Used by: newton_schulz.QUINTIC_MONOTONICITY (a special case of its premise J ≻ 0: under iid Gaussian noise tr J = E<G, orthogonalise(G)>/v > 0; only the trace is proved, J = jI there (hence J ≻ 0) is a Schur argument on paper, docs/research/adam_sde_theorem.md Muon section 3); no rule computes from it. -/
 def post_filter_muon_susceptibility_trace_identity : Prop :=
   ∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
     let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=

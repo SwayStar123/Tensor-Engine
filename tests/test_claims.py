@@ -4,6 +4,8 @@ from them (`tensor_engine/claims/`). These tests keep implementation and formali
 Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
 has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
 claim" tests live in ``tests/test_claims_<area>.py``."""
+import ast
+import functools
 import importlib
 import os
 import pkgutil
@@ -776,3 +778,43 @@ def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apa
     assert resolves("ModuleTracer.is_leaf_module") and not resolves("ModuleTracer.gone")
     assert not resolves("sde.regime") and not resolves("rules._residual_delta") and not resolves("Norm.gone")
     assert is_lean_name("Ops.sigmoid") and not is_lean_name("sde.regime") and not is_lean_name("Norm.gone")
+
+
+UNCONSUMED = "not yet consumed by the engine"      # the `used_by` marker of a claim no engine code uses
+
+
+@functools.cache
+def _engine_references() -> dict[str, frozenset[str]]:
+    """Claim name -> the engine code referring to it: the functions that read, store or name its constant
+    (`claim_readers`), and the modules whose string literals name it (a `Stated`'s ``consequence``, ``special_cases``
+    or ``references``, or its prose)."""
+    found: dict[str, set[str]] = {}
+    for listing in (claim_readers.readers(), claim_readers.mentions(), claim_readers.unresolved()):
+        for name, labels in listing.items():
+            found.setdefault(name, set()).update(labels)
+    for path in claim_readers.engine_sources():
+        module = path.relative_to(claim_readers.PACKAGE).with_suffix("").as_posix().replace("/", ".")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                for name in CLAIMS.keys() & set(re.findall(r"\w+", node.value)):
+                    found.setdefault(name, set()).add(module)
+    return {name: frozenset(labels) for name, labels in found.items()}
+
+
+def _stale_unconsumed(claims) -> dict[str, list[str]]:
+    """Claims whose ``used_by`` says no engine code uses them -> the engine code that does, and the `Stated`s they
+    declare they discharge."""
+    references = _engine_references()
+    return {claim.name: sorted(references.get(claim.name, ())) + list(claim.discharges) for claim in claims
+            if UNCONSUMED in claim.used_by and (claim.name in references or claim.discharges)}
+
+
+def test_a_claim_marked_unconsumed_is_used_by_no_engine_code():
+    """A claim the engine reads, names, cites in a `Stated` or lets discharge one names that consumer in its
+    ``used_by`` in place of the marker. Fires on `post_filter_muon_susceptibility_trace`'s former text (its premise
+    lists it in ``special_cases``)."""
+    assert _stale_unconsumed(CLAIMS.values()) == {}
+    stale = replace(CLAIMS["post_filter_muon_susceptibility_trace"],
+                    used_by=f"{UNCONSUMED}; tr J > 0 for Muon's susceptibility")
+    assert _stale_unconsumed([stale]) == {stale.name: ["newton_schulz"]}
+    assert UNCONSUMED in CLAIMS["post_filter_muon_descent_mean"].used_by   # the marker is live

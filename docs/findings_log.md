@@ -10,8 +10,9 @@ under the momentum's Gaussian law (Γ ≻ 0 holds for every Σ ≻ 0, `research/
 exists: on the singular values t the Frobenius-normalised map's Jacobian is diag(q′(t))(I − t tᵀ), whose symmetric part
 is indefinite wherever q′ is not constant on t (checked at 2x2, spectra (1, 0.9) and (1, 0.5), both inside the band).
 So the engine derives under a stated premise instead (`QUINTIC_MONOTONICITY.premise`; `NORMALISED_STEP_RESPONSE` for a
-sphere step normalised after its filter, HyperP): proved isotropic (J = jI by Schur, tr J > 0 in Lean), on paper
-near-isotropic, positive on every independent-entry / Kronecker Σ tried, false on Σ = ½vec(I)vec(I)ᵀ + δI.
+sphere step normalised after its filter, HyperP). For isotropic noise Lean proves only tr J > 0
+(`post_filter_muon_susceptibility_trace`); J = jI there, hence J ≻ 0, is a Schur argument on paper. Near-isotropic on
+paper, positive on every independent-entry / Kronecker Σ tried, false on Σ = ½vec(I)vec(I)ᵀ + δI.
 `validate.mean_susceptibility` checks it at the base shape (finite differences through `EngineOptimizer`'s executed
 step under the minibatch gradients' covariance; force, principal and random probes; Bonferroni z): mlp2_relu's three
 Muon matrices hold at 3 seeds; the 2x2 counterexample reads z ≈ −6, isotropic z ≈ +8; null calibrated (3x4, Stein's j:
@@ -29,8 +30,22 @@ under the rule the final log loss is invariant over D/B ×16 with B and D moved 
 on three seed sets; max |z| 2.6 against a calibrated null), while lr ∝ B/D (+0.22), constant lr (+0.07) and the
 off-family fixed curvature (−0.40) fail on every set. The fuzzer's optimal-lr slope (`optimum.compare`) is consistent on
 both paths (0.514 against ½, −0.560 against −½). The MUON preset (momentum 0.95) is consistent on fixed_batch (−0.546) but
-not on fixed_tokens (0.733 ± 0.017 against ½ at K0 = 128, 0.848 at 32): open, plausibly the finite-K transient of its
-20-step memory. Kronecker positivity is unproved (pro prompt P59).
+not on fixed_tokens at K0 = 128 (0.733 ± 0.017 against ½; explained below). Kronecker positivity is unproved (pro prompt
+P59).
+
+Finite K (fix round). The stationary-response (fast-state) limit's leading correction is first order in the filter's
+memory over the run, O(1/((1 − μ)K)) (on paper, constant not derived): from a cold state a 0-homogeneous readout loses
+Σ_k [1 − ρ_k/ρ_∞] steps of drift, ρ_k = |Σ_{j<k} h_j| / (Σ_{j<k} h_j²)^½ over the executed filter h (16.3 steps =
+0.82/(1 − μ) for Muon's Nesterov filter at μ = 0.95, 0.48 at 0.5), and the filter lags the moving parameter by the same
+order. On fixed_tokens (K = K0, K0/2, K0/4) that puts the slope's excess at ≈ 2.2 c/((1 − μ) K0). Break-it grid (μ =
+0.95, 3 seeds, `cl-breakit-249:breakit/m95_grid.jsonl`): at A/σ = 0.025 the excess is 0.23, −0.03, 0.01 at K0 = 128,
+512, 2048 (order 1: χ² 3.3 on 2 dof; order ½: 5.6); at A/σ = 0.1 it is 0.23, 0.08, 0.07, fit by order 1 plus a
+K-independent 0.055 (χ² 1.0) or by order ½ alone (4.4). The offset matches the filtered A/σ reaching ≈ 1.15 at that
+path's B = 4 end (filter gain |Σh|/(Σh²)^½ = 5.74): mean dominance, not finite K. So the data are consistent with the
+derived order (the earlier "≈ K^-½" read the ratio-0.1 arms with that offset), not a confirmation of it (three K0).
+Executed μ = 0.95 arm (`SETUPS[0.95]`, K0 = 2048, A/σ 0.025 per sample, filtered ≤ 0.29 at every point, D/B ×4 with D
+at fixed B and B at fixed D): the rule's final log loss is invariant (slope −0.018, max |z| 1.1; null max |z| 2.1),
+lr ∝ B/D (+0.36, z 13.7), constant lr (+0.16, z 5.3) and the fixed curvature (z −24) break.
 
 Break-it pass (executed): Muon's √(B/D) transfers under Kronecker noise (condition 1e3) and C⊗C (ρ = 0.95) once K0 ≥
 256 (|z| ≤ 0.7); at K0 = 64 the anisotropic arms drift (−0.27, z −7.7), a longer finite-K transient than isotropic.
@@ -39,8 +54,8 @@ Mean-dominated fixed Adam at lr ∝ B/D: invariant to leading order (residual 0.
 transfer and the noise-dominated ones stop moving (no single lr transfers): the statement now says dominance must hold
 per entry. A tangent sphere step had been given the normalised step's premise; it is refused again. The check's first
 version confirmed a false premise (8x8 Σ = aaᵀ/2 + 10⁻⁶I, λ_min(sym J) = −22) by reading fixed probes, and refuted the
-proved isotropic 2x2 for lack of power; it now probes the estimated minimiser (λ_min up to 256 entries, a 32-dim
-subspace above) and refutes only on a significantly negative probe (bad ray: margins −3.2 to −4.7; isotropic 2x2: undecided).
+isotropic 2x2 (J ≻ 0 on paper) for lack of power; it now probes the estimated minimiser (a whole-space block-Krylov search,
+confirming only when the Ritz pairs converge and the pilot's least Ritz value is positive) and refutes only on a significantly negative probe (bad ray: margins −3.2 to −4.7; isotropic 2x2: undecided).
 
 ## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
 
