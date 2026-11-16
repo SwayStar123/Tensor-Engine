@@ -1171,6 +1171,14 @@ UNSPLIT_ROUTED_UPDATE = Stated(
     "as coherent: flat, independent or a fraction) is summed aligned across the selected members by the route: an "
     "upper bound in exponent (the triangle inequality over the k members), approached at a rate not derived")
 
+RESCALED_ROUTED_UPDATE = Stated(
+    "rescaled routed update",
+    "a routed member whose sign or aligned step is rescaled by a size of the whole step (`grades.rescaled`) on a route "
+    "whose selection is not fixed (k or N grows): the rescale reads only the selected members' positions, so neither "
+    "the coherent / own split nor the aligned sum over the selected members is shown a bound for its routed change. "
+    "Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded failed "
+    "(`Derivation.decided`)")
+
 ROUTER_OWN_DESCENT = Stated(
     "router's own descent",
     "at the init reading the weights' change of a route on member-private values takes its exponents from the "
@@ -1695,6 +1703,10 @@ class Assumptions:
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
         (`ExactRank`, a rank="auto" reading).
+    fraction_steps: the trained parameters whose executed step reads a size of the whole step (`grades.rescaled` of
+        `Optimizer.records_for`: a normalised sphere step, a measured RMS match, a graft), set by `solve.derive_for`:
+        no coherent / own split of their structure is derived where the route reaches only selected members
+        (`route._trained_uses`).
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
@@ -1763,6 +1775,7 @@ class Assumptions:
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
     capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
+    fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[Tensor, ...] | None = field(default=None, metadata={"names": "random"})
     coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})

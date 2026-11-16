@@ -8,6 +8,9 @@
 - **Declared rank one checked (O8 b, 2026-11-15).** A declared rank='one' whose declared counts read a gradient rank
   above one at the base is refused (`calculus.check_rank_one`): a declared rank-one Muon / SOAP router over 16
   positions no longer reads aligned (rank='auto' still reads it as one: todo).
+- **Route reads the executed step (O8, 2026-11-15).** A sign / aligned step rescaled by a size of the whole step
+  (`grades.Norm.whole`, `grades.rescaled`: a normalised sphere, `UnitRMS` "actual", `Relative`, a graft) keeps no split:
+  as a router or a routed member it is refused, not read split or stated as the summed bound.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

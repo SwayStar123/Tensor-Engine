@@ -92,6 +92,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
                         sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
+from .grades import rescaled
 from .counts import CountAnalysis, count_scale, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
@@ -3386,16 +3387,20 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). If any trained
-    step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`)."""
+    """The assumptions with ``optimizer``'s matrix-update structure and its rescaled steps, per parameter (by its
+    geometry). If any trained step grows with the gradient (SGD), no stream is read at its start's change
+    (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
+    fractions = tuple(name for name, p in graph.params.items()
+                      if p.trainable and rescaled(optimizer.records_for(p, geometry[name])[0]))
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, structures=structures, update_ranks=ranks, grown_starts=starts)
+    return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
+                   grown_starts=starts)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:

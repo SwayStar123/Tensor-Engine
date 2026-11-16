@@ -2848,7 +2848,8 @@ class Grafted(Transform):
     def output(self):
         """||Q1(G)||_F Q2(G) / ||Q2(G)||_F: Q1's grade."""
         direction = self.direction.output
-        return Norm(self.norm.output, "||Q1||_F") * direction / Norm(direction, "||Q2||_F")
+        size = Norm(self.norm.output, "||Q1||_F", whole=True)
+        return size * direction / Norm(direction, "||Q2||_F", whole=True)
 
     @property
     def linear(self):
@@ -3346,7 +3347,7 @@ class Manifold(Constraint):
         """Raw: the inner's; normalized: lr ||W|| u / ||u|| (the radius's grade); tangent: a unit-ball LMO (grade 0)."""
         if self.step == "raw":
             return inner
-        unit = inner / Norm(inner, "||u||")
+        unit = inner / Norm(inner, "||u||", whole=self.per is ManifoldPer.MATRIX)    # a row's own, per row
         return State("||W||", Grade(weight=1)) * unit if self.step == "normalized" else unit
 
     def damping(self, inner):

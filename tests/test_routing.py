@@ -35,8 +35,8 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposu
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION,
-                                       ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION, Decision,
-                                       ExactRank, GradientScale, NotDerived)
+                                       ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION,
+                                       UNSPLIT_ROUTED_UPDATE, Decision, ExactRank, GradientScale, NotDerived)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -3014,15 +3014,75 @@ def _fixed_k_growing_experts(optimizer, assumptions=INIT, identity_values: bool 
     return d, routed, engine + TOL + _rise(d, "t", base, 16) + _band(routed, seeds, ratios)
 
 
-@pytest.mark.xfail(strict=True, reason="route._unsplit reads the router's inner transform (Adam: SIGN, split), not the "
-                   "executed step: the synthesis preset normalises it over the whole matrix on a sphere, a fraction with "
-                   "no coherent / own split; its routed change measures 0.380 +- 0.012 against a 0.291 ceiling at 16 "
-                   "positions, 96 seeds (todo)")
-def test_a_sphere_normalised_router_step_is_refused_as_experts_grow():
+def _rescaled_sign():
+    """Adam's sign step rescaled to unit RMS by its own measured RMS: a size of the whole step (`UnitRMS` "actual")."""
+    from tensor_engine.update_norms import UnitRMS
+    return Chain(UnitRMS(Elementwise(memory_class="fixed"), by="actual"), "adam_rms")
+
+
+@pytest.mark.parametrize("preset", ["synthesis", "rms"])
+def test_a_router_step_rescaled_by_the_whole_step_is_refused_as_experts_grow(preset):
+    """Adam's sign step rescaled by a size of the whole step, by a constraint (synthesis: normalised over the whole
+    router on a sphere) or by a transform (`UnitRMS` "actual"): it keeps no coherent / own split and is refused, not
+    read SIGN (synthesis's routed change measures 0.380 +- 0.012 against a 0.291 ceiling at 16 positions, 96 seeds)."""
     from tensor_engine.geometry import PRESETS
-    d = derive_for(_growing_experts_router(), PRESETS["synthesis"].optimizer, INIT)
+    optimizer = _rescaled_sign() if preset == "rms" else PRESETS[preset].optimizer
+    d = derive_for(_growing_experts_router(), optimizer, INIT)
     assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
         ("W_router",)]
+    assert "W_router" in d.assumptions.fraction_steps
+
+
+@pytest.mark.parametrize("preset", ["mup", "lion", "ngpt", "row_normalized"])
+def test_a_router_step_executed_as_its_transform_is_not_refused(preset):
+    """Control for the test above: a per-entry normalisation (Adam, sign descent) unconstrained, Adam on nGPT's row
+    sphere with raw steps (the executed step is the transform's), or on a row sphere with each row's step normalised by
+    its own norm (per=row slope +0.02 against a 0.323 ceiling at 16 positions, 32 seeds; per matrix +0.37 against
+    0.313), keeps its sign split and is not refused."""
+    from tensor_engine import Structure
+    from tensor_engine.calculus import LION, Manifold
+    from tensor_engine.geometry import PRESETS
+    from tensor_engine.param_geometry import param_geometry
+    graph = _growing_experts_router()
+    row = Assignment([(lambda p, g: True, ADAM, Manifold(per="row", step="normalized"))], "row_normalized")
+    optimizer = {"lion": LION, "row_normalized": row}.get(preset) or PRESETS[preset].optimizer
+    manifold = optimizer.manifold_for(graph.params["W_router"], param_geometry(graph)["W_router"])
+    assert (manifold is not None) == (preset in ("ngpt", "row_normalized"))
+    d = derive_for(graph, optimizer, INIT)
+    assert dict(d.assumptions.structures)["W_router"] == Structure.SIGN
+    assert not any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
+
+
+@pytest.mark.parametrize("rescaled", [True, False])
+def test_routed_members_stepped_by_the_whole_step_are_refused(rescaled):
+    """Members (router frozen, N grows) whose sign step is rescaled by its whole RMS: no reading of their routed change
+    is shown a bound, so they are refused (`NotDerived`), not stated as the summed upper bound; Adam's per-entry step
+    (control) is not refused."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    graph.freeze("embed", "ln", "W_router", "W_shared_up", "W_shared_down")
+    d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), _rescaled_sign() if rescaled else ADAM, INIT)
+    refused = [set(i.params) for i in d.issues if isinstance(i, NotDerived) and "its routed members" in i]
+    assert refused == ([{"W_gate", "W_up", "W_down"}] if rescaled else [])
+    assert UNSPLIT_ROUTED_UPDATE not in d.stated
+
+
+def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool():
+    """`test_routed_members_stepped_by_the_whole_step_are_refused`'s rescaled members: recorded `rescaled routed
+    update` FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
+    from dataclasses import replace
+    from tensor_engine.assumptions import RESCALED_ROUTED_UPDATE, Decision
+    from tools import assumption_reach as reach
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    graph.freeze("embed", "ln", "W_router", "W_shared_up", "W_shared_down")
+    optimizer = _rescaled_sign()
+    d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, INIT)
+    rules_list = [parameterize(d, optimizer)]
+    (failed,) = [o for o in d.decided if o.outcome is Decision.FAILED]
+    assert failed.name == RESCALED_ROUTED_UPDATE.name and RESCALED_ROUTED_UPDATE not in d.stated
+    counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
+    without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
+                                        rules_list, "grid:routed", {}))
+    assert counted["failed records"] >= 1 and counted["unchecked"] == without["unchecked"] + 1
 
 
 def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
