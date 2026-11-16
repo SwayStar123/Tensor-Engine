@@ -612,6 +612,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A gradient order resting on the training-built alignment is read beyond the rules](findings_log.md#2026-11-16--a-gradient-order-resting-on-the-training-built-alignment-is-read-beyond-the-rules)
 - [SGD's lr sized at the onset recurrence's peak: the "at init" gaps are onsets, measured short](findings_log.md#2026-11-16--sgds-lr-sized-at-the-onset-recurrences-peak-the-at-init-gaps-are-onsets-measured-short)
 - [Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins](findings_log.md#2026-11-16--channel-law-review-a-stream-start-passed-its-inputs-law-and-few-nodes-missed-many-fan-ins)
 - [A norm on a gate's chain passes its channel law as a sphere projection](findings_log.md#2026-11-15--a-norm-on-a-gates-chain-passes-its-channel-law-as-a-sphere-projection)

@@ -85,7 +85,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
     constant" (145 lists) carried from the claims' Lean constants.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
-    ("attainment step undetermined", 33 lists: SGD's and the readout stacks'; next, the built fraction and a derived
+    ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
