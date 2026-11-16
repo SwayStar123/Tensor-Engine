@@ -96,9 +96,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
-- **`lint`'s liveness sizes ignore the graph's own extents (#248 break-it).** `liveness.executed` gives every dim 4, so a
-  dim with an exact extent (`topk_moe`, `gated_residual`) or a concat (`cat_norm`) fails `GraphModel` with a ValueError
-  out of `lint`: read base sizes and concat sums from the graph.
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not

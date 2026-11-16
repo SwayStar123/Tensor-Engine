@@ -24,6 +24,13 @@ Gradient = Mapping[nn.Parameter, Tensor]
 # McCandlish two-batch simplified-noise-scale estimator (main.tex:415-428).
 
 
+def _finite(value: Tensor, quantity: str) -> Tensor:
+    """``value``, or a refusal naming ``quantity`` if any entry is NaN or infinite (a probe never returns one)."""
+    if not bool(torch.isfinite(value).all()):
+        raise UnsupportedMeasurementError(f"{quantity} is non-finite (a non-finite or all-zero input, or overflow)")
+    return value
+
+
 def _groups(model: nn.Module, param_groups=None) -> list[dict]:
     if param_groups is None:
         return [{"params": list(model.parameters()), "name": "all"}]
@@ -216,10 +223,11 @@ def gradient_noise_scale(
     def measure(batches) -> Tensor:
         return torch.tensor([_signal_noise(batches, m, b) for m in metrics], dtype=torch.float64)
 
-    full = measure(gradients)
+    full = _finite(measure(gradients), "the noise-scale signal and noise")
     leave_one_out = None
     if n >= 3:
-        leave_one_out = torch.stack([measure(gradients[:i] + gradients[i + 1:]) for i in range(n)])
+        leave_one_out = _finite(torch.stack([measure(gradients[:i] + gradients[i + 1:]) for i in range(n)]),
+                                "the noise-scale leave-one-out signal and noise")
     estimates = {}
     for index, name in enumerate(names):
         covariance = None if leave_one_out is None else _jackknife_covariance(leave_one_out[:, index])
@@ -615,13 +623,19 @@ def attention_effective_keys(probabilities: Tensor, *, head_dim: int = -3) -> Te
     head = head_dim % probabilities.ndim
     if head == probabilities.ndim - 1:
         raise ValueError("head_dim cannot be the key dimension")
-    k_eff = probabilities.detach().double().square().sum(-1).reciprocal()
+    mass = _finite(probabilities.detach().double().square().sum(-1), "attention probabilities' sum of squares")
+    if bool((mass == 0).any()):
+        raise UnsupportedMeasurementError("attention effective keys is undefined for a row with no probability mass")
+    k_eff = _finite(mass.reciprocal(), "attention effective keys")
     return k_eff.mean(tuple(i for i in range(k_eff.ndim) if i != head))
 
 
 def _participation_ratio(energy: Tensor) -> Tensor:
     """``(sum e)² / sum e²``: the number of equal entries carrying the same energy."""
-    return energy.sum().square() / energy.square().sum()
+    squares = _finite(energy.square().sum(), "the participation ratio's sum of squared energies")
+    if not bool(squares > 0):
+        raise UnsupportedMeasurementError("the participation ratio is undefined for zero energy")
+    return _finite(energy.sum().square() / squares, "the participation ratio")
 
 
 def muon_effective_rank(gradient: Tensor) -> Tensor:
@@ -635,7 +649,7 @@ def muon_effective_rank(gradient: Tensor) -> Tensor:
     """
     if gradient.ndim < 2:
         raise ValueError("Muon effective rank requires a matrix gradient")
-    matrix = gradient.detach().double().reshape(gradient.shape[0], -1)
+    matrix = _finite(gradient.detach().double(), "the Muon gradient").reshape(gradient.shape[0], -1)
     return _participation_ratio(torch.linalg.svdvals(matrix).square())
 
 
@@ -648,13 +662,14 @@ class RotatedSpread:
 
 
 def _decay(energy: Tensor) -> RotatedSpread:
-    energy = energy.double()
+    energy = _finite(energy.double(), "a rotated energy")
     energy = energy[energy > 0].sort(descending=True).values       # exact zeros have no logarithm
     if len(energy) < 2:
         raise UnsupportedMeasurementError("a decay needs at least two nonzero rotated energies")
     rank = torch.arange(1, len(energy) + 1, dtype=torch.float64, device=energy.device)
     x, y = rank.log(), energy.log()
     slope = ((x - x.mean()) * (y - y.mean())).sum() / (x - x.mean()).square().sum()
+    _finite(slope, "the rotated-energy decay")
     return RotatedSpread(float(-slope), float(_participation_ratio(energy)))
 
 
@@ -678,10 +693,12 @@ def position_correlation_beta(use_gradients: Sequence[Tensor]) -> Tensor:
     """
     if len(use_gradients) < 2:
         raise ValueError("beta requires at least two positions")
-    uses = torch.stack([g.detach().double().reshape(-1) for g in use_gradients])
+    uses = _finite(torch.stack([g.detach().double().reshape(-1) for g in use_gradients]), "a use gradient")
     k = len(uses)
-    summed_energy = uses.sum(0).square().sum()
-    mean_energy = uses.square().sum(1).mean()
+    summed_energy = _finite(uses.sum(0).square().sum(), "the summed use-gradient energy")
+    mean_energy = _finite(uses.square().sum(1).mean(), "the mean use-gradient energy")
+    if not bool(mean_energy > 0):
+        raise UnsupportedMeasurementError("the position correlation is undefined for all-zero use gradients")
     coherent = summed_energy / mean_energy - k
     if coherent <= 0:
         effective = torch.as_tensor(float(k), dtype=uses.dtype, device=uses.device)

@@ -456,6 +456,11 @@ class Primitive:
         differ in attainment returns fewer."""
         return frozenset(range(max(1, len(op.inputs))))
 
+    def derived_extents(self, op, size) -> dict[str, int]:
+        """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
+        extent), by dim name: what `validate_shape` demands where none is declared. Default: none."""
+        return {}
+
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 

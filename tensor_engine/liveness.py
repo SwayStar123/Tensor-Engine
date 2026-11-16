@@ -286,7 +286,8 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
              seq: int | None = None):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every
-    input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim ``size``
+    input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim its exact
+    extent, else what its op's contract fixes (a concatenation's sum, `Primitive.derived_extents`), else ``size``
     (``sizes``: per-dim overrides, e.g. a trace's `Traced.base_sizes`), each stream ``depth`` blocks, ``seq`` positions
     where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
     fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
@@ -294,8 +295,13 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
                         role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
              for name, p in graph.params.items()}
     sizes = dict(sizes or {})
-    shape = Shape({d: sizes.get(d, size) for d in graph.dims}, dict.fromkeys(graph.scaling_axes, 1.0),
-                  {s: depth for s in roles.blocks(graph)})
+    known = lambda dim: sizes.get(dim.name, dim.extent or size)     # noqa: E731
+    for op in graph.ops:                    # in order: a part's extent is fixed before the whole's
+        for name, extent in of(op).derived_extents(op, known).items():
+            sizes.setdefault(name, extent)
+    for d in graph.dims.values():
+        sizes.setdefault(d.name, d.extent or size)
+    shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
     seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1

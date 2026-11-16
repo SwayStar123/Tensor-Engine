@@ -409,6 +409,13 @@ STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 
 BATCH, SEQ = 4, 16
 
 
+def _finite_reading(value: float, quantity: str) -> float:
+    """``value``, or a refusal naming ``quantity``: a measurement never returns NaN or infinity."""
+    if not math.isfinite(value):
+        raise UnsupportedMeasurementError(f"{quantity} measured {value}")
+    return value
+
+
 def _rms(xs, likes=None) -> float:
     """RMS over a tensor's entries (block tensors: averaged over layers), leaving out the entries that are -inf in
     ``likes`` (default: the tensors themselves): a key mask's masked scores are not part of its scale (`keymask`)."""
@@ -1495,7 +1502,9 @@ def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
                         noise[n][layer] += (x - y).double().pow(2).mean().item() / 2 / pairs
     finally:
         model.train(was_training)
-    return {n: [(math.sqrt(v), math.sqrt(s)) for v, s in zip(noise[n], signal[n])] for n in names}
+    return {n: [(math.sqrt(_finite_reading(v, f"{n}'s noise mean square")),
+                 math.sqrt(_finite_reading(s, f"{n}'s signal mean square"))) for v, s in zip(noise[n], signal[n])]
+            for n in names}
 
 
 def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
@@ -2746,13 +2755,19 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     aligned, rms = {}, {}
     before = logits.detach()
     dl_norm = float(dl.norm())
+    if groups and not dl_norm > 0:
+        raise UnsupportedMeasurementError("the first step's aligned change is undefined at a zero loss gradient")
     for name, params in (groups or {}).items():
         active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
         _, after = step(active)
         df = (after - before) / eta
         aligned[name] = float(-(df * dl).sum()) / dl_norm
         rms[name] = float(df.pow(2).mean().sqrt())
-    return StepMeasure(gain, l1, f2, fro, aligned, rms, float(dl.pow(2).mean()))
+    for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
+                            (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
+        for key, value in table.items():
+            _finite_reading(value, f"the first step's {quantity} of {key}")
+    return StepMeasure(gain, l1, f2, fro, aligned, rms, _finite_reading(float(dl.pow(2).mean()), "the loss gradient"))
 
 
 def _ratios_of(ratios: Mapping) -> dict:

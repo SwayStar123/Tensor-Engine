@@ -39,7 +39,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
-    small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim overrides,
+    small executed sizes (`liveness.executed`: a trace's base sizes, else each dim's exact extent or 4, ``sizes`` per-dim overrides,
     which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
     those sizes. ``precision``: the run's number formats, checked against the exponents (`precision.lint`)."""
     from .parameterization import parameterize

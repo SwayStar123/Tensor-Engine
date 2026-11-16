@@ -664,3 +664,22 @@ def test_lint_reads_a_gain_through_its_row_view_of_a_matrix_parameter():
     assert [(f.params, f.reason) for f in dead] == [
         (("att",), f"never reaches the loss (axis 0 [1]): gain '{gain.output.name}'@0 reads only part of its "
                    "parameter")]
+
+
+@pytest.mark.parametrize("name, kwargs", [("topk_moe", {"growing_experts": False}), ("gated_residual", {}),
+                                          ("cat_norm", {})])
+def test_the_executed_model_takes_the_graphs_exact_extents_and_concat_sums(name, kwargs):
+    """A dim with an exact extent executes at it, a concatenation's dim at the sum of its parts' (not every dim at 4):
+    `lint` reads these graphs instead of failing `GraphModel`'s shape check."""
+    from tensor_engine import lint
+    graph = getattr(models, name)(**kwargs)
+    model, _ = executed(graph)
+    for d in graph.dims.values():
+        if d.extent is not None:
+            assert model.shape.size(graph, d.name) == d.extent
+    for op in graph.ops:
+        if op.kind == "concat":
+            axis = op.output.dims.index(op.attrs["axis"])
+            assert model.shape.size(graph, op.output.dims[axis].name) == sum(
+                model.shape.size(graph, x.dims[axis].name) for x in op.inputs) == 8
+    lint(graph)

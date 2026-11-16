@@ -217,6 +217,12 @@ class Concat(Gather, Primitive):
         return lineage.merged(lineage.placed(l, axes[0], (Fraction(s, starts[-1]), Fraction(s + n, starts[-1])))
                               for l, s, n in zip(ins, starts, extents))
 
+    def derived_extents(self, op, size):
+        if op.attrs.get("along") == "positions":
+            return {}
+        axis = op.output.dims.index(op.attrs["axis"])
+        return {op.output.dims[axis].name: sum(size(x.dims[axis]) for x in op.inputs)}
+
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("along") == "positions":
             return
