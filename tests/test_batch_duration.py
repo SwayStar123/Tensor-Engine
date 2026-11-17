@@ -15,7 +15,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
-from tensor_engine.newton_schulz import QUINTIC_MONOTONICITY
+from tensor_engine.newton_schulz import QUINTIC_MONOTONICITY, positive_on_unit
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, NORMALISED_STEP_RESPONSE, SIGN_MONOTONICITY,
                                     Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
@@ -697,6 +697,26 @@ def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determi
     assert even.why in refused.assumes and FIXED_MEAN_DOMINATED_RESPONSE not in refused.assumes
 
 
+@dataclasses.dataclass(frozen=True)
+class _NegativeSpectral(Orthogonal):
+    """Muon whose declared singular-value map is -1: its value at a mean descends nowhere."""
+
+    def singular_value_rules(self):
+        return dataclasses.replace(super().singular_value_rules(), singular_value_map=lambda s: -np.ones_like(s))
+
+
+def test_a_spectral_readout_not_proved_positive_is_refused_at_a_dominant_mean():
+    """The spectral reading needs f > 0 on (0, 1], proved for the executed map (`positive_on_unit`): the shipped
+    quintic's from claim newton_schulz_band, the polar factor's by construction; a map with no such proof (here
+    f = -1, whose drift ascends) is refused, not derived."""
+    scale = replace(STRONG_FORCE, mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=100)
+    rules = Orthogonal().singular_value_rules()
+    assert positive_on_unit(rules.singular_value_map) and positive_on_unit(
+        Orthogonal(orthogonaliser="exact_polar").singular_value_rules().singular_value_map)
+    refused = schedule(_NegativeSpectral(), scale)
+    assert isinstance(refused.lr, Undetermined) and "not shown positive" in refused.lr.reason
+    assert refused.response_source == "underived" and SPECTRAL_MEAN_DOMINATED_RESPONSE not in refused.assumes
+
 
 @pytest.mark.parametrize("inner, premise", [(ADAM, FIXED_MEAN_DOMINATED_RESPONSE),
                                             (MUON, SPECTRAL_MEAN_DOMINATED_RESPONSE)], ids=["adam", "muon"])
@@ -704,7 +724,8 @@ def test_a_mean_dominated_normalised_sphere_step_is_its_inner_readout_at_the_mea
     """HyperP's step R T(X) / ||T(X)|| at a dominant filtered mean (the parameter's rule data from `Sphere`): its inner
     readout T, Adam's entrywise or Muon's spectral, is linearised there and the rescale keeps its exponents, so
     lr = h - r with r the step's own scale (update / lr), the inner readout's reading. A tangent step, the LMO over
-    the tangent space (Muon's: Adam's step is the LMO of no ball), is no rescale of a readout and is refused."""
+    the tangent space (Muon's: Adam's step is the LMO of no ball), is no rescale of a readout and is refused. The
+    normalised premise is stated on the tangent space, its radial share assumed."""
     scale = replace(STRONG_FORCE, mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=100)
     rules = {}
     for step in ("normalized", "tangent") if inner is MUON else ("normalized",):
@@ -714,6 +735,7 @@ def test_a_mean_dominated_normalised_sphere_step_is_its_inner_readout_at_the_mea
         rules[step] = data, schedule(data, scale)
     data, rule = rules.pop("normalized")
     assert {premise, NORMALISED_MEAN_DOMINATED_RESPONSE} <= set(rule.assumes)
+    assert all(term in NORMALISED_MEAN_DOMINATED_RESPONSE.statement for term in ("<P_w T(M), M>", "radial share"))
     assert rule.lr == Mono.of(batch=1) - Mono.of(tokens=1) - (rule.update - rule.lr) == schedule(data.normalised,
                                                                                                     scale).lr
     for _, tangent in rules.values():

@@ -95,6 +95,29 @@ def newton_schulz_polynomial(s):
     return s
 
 
+def polar_singular_value_map(s):
+    """What `polar` does to each singular value of G / |G|_F above its rank cut."""
+    return (np.asarray(s) > 0).astype(float)
+
+
+def _quintic_positive() -> str | None:
+    """Claim newton_schulz_band (2) on (0, 1]: p^k(t) >= min(g^k t, lo), positive where lo, g > 0 and hi >= 1."""
+    lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("lo", "hi", "growth"))
+    if lo > 0 and growth > 0 and hi >= 1:
+        return f"claim newton_schulz_band (2): on (0, 1] p^k(t) >= min({float(growth):g}^k t, {float(lo):g}) > 0"
+    return None
+
+
+# executed singular-value map -> why it is positive at every normalised singular value in (0, 1] above its rank cut
+POSITIVE_ON_UNIT = {polar_singular_value_map: "the polar factor maps every singular value above its rank cut to 1",
+                    newton_schulz_polynomial: _quintic_positive()}
+
+
+def positive_on_unit(singular_value_map) -> str | None:
+    """Why ``singular_value_map`` is positive on (0, 1] (`POSITIVE_ON_UNIT`); None: none is proved for it."""
+    return POSITIVE_ON_UNIT.get(singular_value_map)
+
+
 def polar(g):
     """The polar factor U V^T of a 2-d torch tensor over its singular values above tau = max(m, n) u s_max
     (`torch.linalg.matrix_rank`'s tolerance: the rounding of exact zeros); 0 at G = 0, in its declared working dtype;
@@ -333,7 +356,7 @@ RULES = {
         flat_spectrum=True, universal_damping=QUINTIC_UNIVERSAL_DAMPING,
         operator_bound=float(NEWTON_SCHULZ_BAND.value("hi"))),     # every output singular value in the band
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
-        lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
+        lambda g, eps: polar(g), polar_singular_value_map, POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True,
