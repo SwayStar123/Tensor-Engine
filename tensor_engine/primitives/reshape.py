@@ -494,11 +494,14 @@ class Reshape(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         """A position selection reads the selected positions' covariance (a repeated one covaries with itself at its
-        power); any other reshape keeps the positions."""
+        power); one selected of several has no between-sequence entry (`PositionCov`), so it is undefined (NaN); at one
+        position (`step_constants`' one-position pass) every selection reads it. Any other reshape keeps the positions."""
         x = xs[0]
-        if "position_index" not in op.attrs or op.attrs["position_index"][0] != 1:
+        if "position_index" not in op.attrs or op.attrs["position_index"][0] != 1 or x.positions == 1:
             return x
         selected = np.atleast_1d(np.arange(x.positions)[op.attrs["position_index"][1]])
+        if len(selected) == 1:
+            return PositionCov(np.zeros(1, dtype=np.int64), np.full((1, 1), np.nan), x.power[selected])
         if len(set(selected.tolist())) < len(selected):
             return PositionCov.from_matrix(x.matrix()[np.ix_(selected, selected)])
         return PositionCov(x.groups[selected], x.cross, x.power[selected])

@@ -83,16 +83,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
     of 5), residual_forward's base scales, the norm eps moment's base value.
-  - **Position covariance: what still refuses or reads a mean (findings 2026-11-17).** The score-row law reads one
-    key scale per row: `predict` reads the keys' mean power, the first step refuses unequal key powers (a second
-    unnormalised attention layer); concat of positions whose parts' independence `provenance`'s parity does not prove;
-    overlapped pooling with a positional bias (the first block's r weights against the others' 2r); scan, position
-    reduction, unfold and spatial ops; activation pairs past the Mehler series that are not equal-power and few (relu
-    behind stacked attentions without a norm, |correlation| > 0.97). The between-sequence covariance stays a scalar
-    one-position pass. Off by more than sampling (break-it pass): an activation after a shortconv reads a Gaussian input,
-    but fixed random taps make it a scale mixture (silu rho 0.118 vs 0.155 at K = 2); stacked qk-norm attentions read
-    uncentred i.i.d. scores while their keys correlate (layer 2 rho 0.889 vs 0.912). The execution golden moves (Windows
-    regeneration).
+  - **Position covariance: what refuses or reads a mean (findings 2026-11-17).** Refused: more than 4096 groups
+    (causal attention, rope or the first step past T = 4096); unequal key powers in the first step; position concat
+    without proved independence; overlapped pooling with a bias; relu past the certified series at unequal powers.
+    Read at a mean: a row's keys (predict), a score bias read through another op before the softmax, the inherited
+    between-sequence uses. Off by more than sampling: an activation after a shortconv (scale-mixture input), stacked
+    qk-norm attentions (uncentred scores). The execution golden moves (Windows regeneration).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign

@@ -23,7 +23,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, init_value, passes, rescaled, stream_depth_sums,
+                   derived_factor, equal, identical_share, mapped_parameter, passes, rescaled, stream_depth_sums,
                    undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
@@ -409,7 +409,13 @@ class Residual(Primitive):
             return xs[0].plus(xs[1], ctx.factor(op) ** 2)
         # nGPT: h = (1 - a) x + a branch, a = factor * step at its constant init, renormalised position by position
         from ..torch_ops import NORMALIZED_EPS
-        a = ctx.factor(op) * _base_step(op, ctx) * init_value(op, ctx)
+        if op.param.init_law == "normal":
+            raise DerivationError(f"{op.output.name}: a normalised residual's step drawn at random")
+        scale = ctx.init_scale(op)
+        step = 0.0 if scale is None else _base_step(op, ctx) * scale * ctx.multiplier(op)
+        if "parameter_map" in op.attrs:
+            step, _ = mapped_parameter(op.attrs["parameter_map"], step)
+        a = ctx.factor(op) * step
         return xs[0].scaled(1 - a).plus(xs[1], a * a).map(
             lambda p, q, k: k / np.sqrt((p + NORMALIZED_EPS) * (q + NORMALIZED_EPS)))
 

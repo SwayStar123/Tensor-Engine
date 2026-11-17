@@ -672,7 +672,7 @@ class DeltaRule(Primitive):
                                   "positions")
         s = {name: (x.rms, x.rho) for name, x in cov.items()}
         dk = ctx.numel(op.inputs[0].dims[-1:])
-        (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
+        (q, rho_q), (k, _), (v, _) = s["q"], s["k"], s["v"]
         beta, rho_beta = s.get("beta", (1.0, 1.0))
         alpha, rho_alpha = s.get("decay", (1.0, 1.0))
         T = xs[0].positions

@@ -179,7 +179,8 @@ class SinkSoftmax(Primitive):
 
     def predict(self, op, xs, ctx):
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
-        ctx.notes[op.output] = (xs[0], row_visibility(op, ctx).with_sink(0.0))
+        visibility = row_visibility(op, ctx).with_sink(0.0)
+        ctx.notes[op.output] = (softmax.visible_scores(xs[0], ctx.notes.get(op.inputs[0]), visibility), visibility)
         return PositionCov.exchangeable(xs[0].positions, math.nan, math.nan)   # probabilities: not a unit-scale tensor
 
     def init(self, op, shape, scale, ctx):

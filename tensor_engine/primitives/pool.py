@@ -316,6 +316,8 @@ class Pool(Primitive):
         groups = np.where(slots >= 0, x.groups[np.where(slots >= 0, slots, 0)], -1).transpose(1, 0, 2).reshape(outputs, -1)
         out = cross.copy()
         np.fill_diagonal(out, power)
+        if outputs == 1 and x.positions > 1:    # one output of several positions: no between-sequence entry (`PositionCov`)
+            return PositionCov(np.zeros(1, dtype=np.int64), np.full((1, 1), np.nan), power)
         return PositionCov.from_matrix(out, groups)
 
     def limit(self, op, model, xs, layer, name):

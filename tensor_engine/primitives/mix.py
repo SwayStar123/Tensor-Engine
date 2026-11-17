@@ -17,7 +17,6 @@ scale w g.
 """
 from __future__ import annotations
 
-import math
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,

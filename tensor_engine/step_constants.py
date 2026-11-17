@@ -1365,7 +1365,7 @@ def _position_cov(sc: StepContext, x: Stat) -> PositionCov:
 def _forward_uses(y: PositionCov, inherited: Uses | None, across: float) -> Uses | None:
     """An output's uses where its rule gives none: within a sequence its predicted covariance (exact for unequal
     powers), between two its inherited uses' or the one-position pass's ``across``; None where both are uniform."""
-    if y.rms == 0 or (inherited is None and y.exchangeable_positions):
+    if not y.rms > 0 or (inherited is None and y.exchangeable_positions):      # zero, or unpredicted (NaN)
         return inherited
     if inherited is None:
         return Uses(y.normalised(), across)

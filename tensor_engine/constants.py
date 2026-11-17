@@ -328,13 +328,15 @@ def gaussian_pairs(label: str, reading, left, right, cov) -> np.ndarray:
     denominator = np.sqrt(np.outer(left, right))
     with np.errstate(divide="ignore", invalid="ignore"):
         r = np.where(denominator > 0, cov / denominator, 0.0)
+    undefined = np.isnan(cov)            # an entry no pass defines (`PositionCov`) stays undefined
+    r[undefined] = 0.0
     if np.abs(r).max(initial=0.0) > 1 + 1e-9:
         raise ValueError(f"{label}: not a covariance (correlation {np.abs(r).max():.6g})")
     r = np.clip(r, -1.0, 1.0)
     equal = left[:, None] == right[None, :]
     every = np.ones_like(r, dtype=bool)
     if equal.all() and _distinct(left, r, every) <= DIRECT_PAIRS:
-        return _direct(reading, left, r, every, np.zeros_like(r))
+        return np.where(undefined, np.nan, _direct(reading, left, r, every, np.zeros_like(r)))
     powers, index = np.unique(np.concatenate([left, right]), return_inverse=True)
     table = [_hermite(f, points, p) for p in powers]
     if None in table:
@@ -357,7 +359,7 @@ def gaussian_pairs(label: str, reading, left, right, cov) -> np.ndarray:
         raise DerivationError(f"{label}: {int(open_.sum())} position pairs (largest |correlation| "
                               f"{np.abs(r[open_]).max():.6g}) are past the certified Mehler series of {HERMITE_ORDER} "
                               f"terms and the direct quadrature of at most {DIRECT_PAIRS} equal-power pairs")
-    return _direct(reading, left, r, open_ | exact, out)
+    return np.where(undefined, np.nan, _direct(reading, left, r, open_ | exact, out))
 
 
 def _distinct(power, r, where) -> int:

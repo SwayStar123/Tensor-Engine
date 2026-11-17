@@ -440,9 +440,12 @@ class Act(Primitive):
             gu = sc.uses_of(g)
             w, a = gu.within * d_within, gu.across_matrix * d_across
             gain = np.trace(w) / len(w)
-            weight = np.sqrt(np.diag(gu.within))
+            powers = np.diag(gu.within)
+            weight = np.sqrt(powers)
             m2 = np.diag(w)
-            m4 = g.kurt * mixed(lambda r: act_derivative_kurtosis(fn, r)) * m2 ** 2
+            # g's kurtosis is pooled over its positions: per position, its spread of powers taken out
+            kurt = g.kurt * powers.mean() ** 2 / (powers ** 2).mean()
+            m4 = kurt * mixed(lambda r: act_derivative_kurtosis(fn, r)) * m2 ** 2
             return (replace(g, rms=g.rms * float(np.sqrt(gain)),
                             abs_mean=g.abs * float((weight * mixed(lambda r: act_derivative_abs(fn, r))).mean()
                                                    / weight.mean()),

@@ -180,7 +180,8 @@ class Softmax(Primitive):
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
         # that reads these probabilities
-        ctx.notes[op.output] = (xs[0], row_visibility(op, ctx))
+        visibility = row_visibility(op, ctx)
+        ctx.notes[op.output] = (visible_scores(xs[0], ctx.notes.get(op.inputs[0]), visibility), visibility)
         return PositionCov.exchangeable(xs[0].positions, math.nan, math.nan)   # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -244,6 +245,16 @@ def plain_rows(scores: Tensor) -> bool:
     `Primitive.visible_keys`)."""
     restriction = visible_keys(scores)
     return restriction is None or restriction.hidden != MASKED
+
+
+def visible_scores(scores: PositionCov, table, visibility: Visibility) -> PositionCov:
+    """The scores' covariance as the row law reads it: a per-pair variance ``table`` noted on them (`ScoreBias.predict`)
+    averaged over each row's visible keys (a top-k draw's uniform over its allowed ones) rather than over every key."""
+    if not isinstance(table, np.ndarray):
+        return scores
+    seen = visibility.draw(*table.shape).allowed
+    visible = (table * seen).sum(axis=1) / np.maximum(seen.sum(axis=1), 1)
+    return scores.with_power(scores.power - table.mean(axis=1) + visible)
 
 
 def row_rms(scores: PositionCov):

@@ -55,7 +55,6 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
             raise DerivationError("parameter map must have uniform finite values and derivatives at initialization")
         return float(representative.detach()), float(derivative.detach())
 
-import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction

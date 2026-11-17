@@ -259,14 +259,16 @@ def test_independent_rows_take_unequal_key_variances():
 
 def test_a_single_query_row_has_the_declared_single_row_correlation():
     """`attend_overlap` of one row: its weights' overlap with no other row is 0. `attend_out` of one row: its one-position
-    correlation is the one between sequences (independently drawn weights and values, each entry at the values' cross
-    covariance), E[p]^T C E[p] over E[p^T K p]: for values of correlation 1/2 over 4 keys, 1/2 / (E Sum p^2 / 2 + 1/2)."""
+    entry is between sequences. From a one-position pass's values (their cross entry between sequences, each key at
+    it): E[p]^T C E[p] over E[p^T K p], for values of correlation 1/2 over 4 keys 1/2 / (E Sum p^2 / 2 + 1/2); from
+    values of 4 positions, which hold no between-sequence entry: undefined."""
     from tensor_engine.position_cov import PositionCov
     from tensor_engine.primitives.attend import attend_out, attend_overlap
     from tensor_engine.softmax_moments import sum_p2
     assert attend_overlap(row_law(np.ones((1, 4), dtype=bool), 1.0, ATTEND_DEGREE)) == 0.0
-    out = attend_out(1, 4, 1.0, PositionCov.exchangeable(4, 1.0, 0.5), Visibility("none"))
+    out = attend_out(1, 4, 1.0, PositionCov.exchangeable(1, 1.0, 0.5), Visibility("none"))
     assert out.rho == pytest.approx(0.5 / (sum_p2(4, 1.0).value / 2 + 0.5), rel=1e-12)
+    assert np.isnan(attend_out(1, 4, 1.0, PositionCov.exchangeable(4, 1.0, 0.5), Visibility("none")).rho)
 
 
 @pytest.mark.parametrize("sink", [True, False], ids=["sink", "no_sink"])

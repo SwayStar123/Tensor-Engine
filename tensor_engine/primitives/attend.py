@@ -331,12 +331,15 @@ def attend_out(queries: int, keys: int, score_rms, values: PositionCov, mask) ->
     under `softmax.row_law`; ``score_rms`` one or one per row) give K'_tt = E[p_t^T K p_t] and K'_tu = E[p_t]^T K E[p_u],
     exact for every value covariance, mask, sink and top-k draw (at one query, between sequences: K's cross entries)."""
     groups, law = _rows(queries, keys, score_rms, mask)
+    one = values.positions == 1         # `step_constants`' one-position pass: its cross entries are between sequences
     values = values.resized(keys)
     k = values.matrix()
-    # one query: its cross entry is between two sequences, whose weights and values (each entry) are independent draws
-    across = values.cross[np.ix_(values.groups, values.groups)] if queries == 1 else k
-    return PositionCov(groups, law.expect((("t", "a"), ("u", "b")), [(across, "ab")], "tu"),
-                       law.within("a", "b", [(k, "ab")], "t")[groups])
+    if queries == 1:        # between two sequences: independent weights, values at their cross entries (each entry)
+        cross = (law.expect((("t", "a"), ("u", "b")), [(values.cross[np.ix_(values.groups, values.groups)], "ab")], "tu")
+                 if one else np.full((1, 1), np.nan))      # several keys hold no between-sequence entry: undefined
+    else:
+        cross = law.expect((("t", "a"), ("u", "b")), [(k, "ab")], "tu")
+    return PositionCov(groups, cross, law.within("a", "b", [(k, "ab")], "t")[groups])
 
 
 # The first-step transports below read one `RowLaw` (`softmax.row_law` at `ATTEND_DEGREE`) of the attend's rows.

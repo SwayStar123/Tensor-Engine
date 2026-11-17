@@ -1197,10 +1197,12 @@ def test_predicted_rms_runs_through_the_new_primitives():
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
     with pytest.raises(DerivationError, match="^values: a position concat of parts that covary across each other$"):
         model.predicted_rms(8)
+    torch.manual_seed(0)
+    _, rec = model(None, record=True, inputs={"x": torch.randn(64, 8, 32)})
     pool = g.tensors["kv_pooled"].producer
-    kv = PositionCov.exchangeable(8, 1.0, 0.0)
-    rms = of(pool).predict(pool, [kv, PositionCov.exchangeable(8, 0.0, 0.0)], model.ctx).rms
-    assert rms == pytest.approx(math.sqrt(1 / 2), rel=1e-12)
+    kv = PositionCov.exchangeable(8, rec["W_kv"][0].pow(2).mean().sqrt().item(), 0.0)
+    predicted = of(pool).predict(pool, [kv, PositionCov.exchangeable(8, 0.0, 0.0)], model.ctx).rms
+    assert abs(predicted / rec["kv_pooled"][0].pow(2).mean().sqrt().item() - 1) < 0.15
 
 
 def _random_bias_pool(overlap: bool):

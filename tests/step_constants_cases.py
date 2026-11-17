@@ -293,7 +293,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
     assert logits[0].shape == (2, 3, 3)
-    with pytest.raises(DerivationError, match="scores: a position concat of parts that covary across each other"):
+    with pytest.raises(DerivationError, match="score blocks joined along the keys need their joint law"):
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 

@@ -83,14 +83,16 @@ class ScoreBias(Bias):
 
     def predict(self, op, xs, ctx):
         """x plus the table entry its pair reads (independent of x), averaged over the keys: queries t, u share it at a
-        key where both read one row; queries of equal table rows are exchangeable."""
+        key where both read one row; queries of equal table rows are exchangeable. The per-pair variance is noted for
+        the softmax, whose rows average it over their visible keys (`softmax.visible_scores`)."""
         index = np.asarray(op.attrs["index_table"])
         if len(index) != xs[0].positions:
             raise DerivationError(f"{op.output.name}: an index table of {len(index)} query rows for "
                                   f"{xs[0].positions} positions")
+        variance = weight_std(op, ctx) ** 2
         shared = ((index[:, None, :] == index[None, :, :]) & (index[:, None, :] >= 0)).mean(axis=2)
-        bias = PositionCov.from_matrix(weight_std(op, ctx) ** 2 * shared, index)
-        return xs[0].plus(bias)
+        ctx.notes[op.output] = variance * (index >= 0)      # per pair, for the softmax's visible keys (`visible_scores`)
+        return xs[0].plus(PositionCov.from_matrix(variance * shared, index))
 
     def invariance(self, op, out, copies):
         # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where

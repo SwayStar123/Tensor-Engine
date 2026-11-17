@@ -17,7 +17,7 @@ from ..position_cov import PositionCov, combine
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   passes, rescaled, union_restrictions, visible_keys, same_axes)
+                   pairwise_contractions, passes, rescaled, union_restrictions, visible_keys, same_axes)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -300,13 +300,19 @@ class Concat(Gather, Primitive):
         if op.attrs["along"] == "features":         # the mean over the joined features: each part by its size
             sizes = [ctx.numel(t.dims) for t in op.inputs]
             return combine([(n / sum(sizes), x) for n, x in zip(sizes, xs)])
-        if None not in notes:       # masked pairwise parts joined along the keys: each part by its key count
-            keys = [note.keys(xs[0].positions) for note in notes]
+        pairwise = [bool(pairwise_contractions(t)) for t in op.inputs]
+        if any(pairwise):           # (query, key) parts joined along the keys: each part by its key count
+            if not all(pairwise):
+                raise DerivationError(f"{op.output.name}: pairwise parts joined with activations along positions")
+            keys = [note.keys(xs[0].positions) if note is not None else
+                    ctx.position_count(pairwise_contractions(t)[0].attrs.get("position_count"))
+                    for t, note in zip(op.inputs, notes)]
             return combine([(n / sum(keys), x) for n, x in zip(keys, xs)])
         # activations joined along the positions: parts that covary across each other (both with energy, their
         # product not odd under a flip) need a covariance their own covariances do not hold
         live = [t.name for t, x in zip(op.inputs, xs) if np.any(x.power)]
-        if any(not ctx.uncorrelated(a, b) for i, a in enumerate(live) for b in live[i + 1:]):
+        if len(live) > 1 and (ctx.uncorrelated is None
+                              or any(not ctx.uncorrelated(a, b) for i, a in enumerate(live) for b in live[i + 1:])):
             raise DerivationError(f"{op.output.name}: a position concat of parts that covary across each other")
         part = np.repeat(np.arange(len(xs)), [x.positions for x in xs])
         groups = np.concatenate([x.groups for x in xs])
@@ -318,6 +324,9 @@ class Concat(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         if op.attrs.get("along") != "positions":
             return super().first_step(op, xs, y, sc)
+        if any(pairwise_contractions(t) for t in op.inputs):
+            raise UnsupportedFirstStepError(self.kind, op, "score blocks joined along the keys need their joint law: "
+                                                           "their uses share every query")
         from ..step_constants import StepRule, restrict_gradient
         from ..use_kernels import Uses
         extents = [x.positions for x in xs]

@@ -117,6 +117,20 @@ def test_the_mehler_series_matches_relu_s_arc_cosine_kernel_at_unequal_powers():
     np.testing.assert_allclose(out, _relu_pair(power[:, None], power[None, :], r), rtol=1e-8, atol=1e-12)
 
 
+def test_relu_s_series_is_certified_to_its_edge_and_refused_past_it():
+    """At |r| = 0.95 (unequal powers) the series' tail bound holds: within 1e-9 of the closed form; at 0.97 it no
+    longer certifies and nothing else reads unequal powers: refused."""
+    power = np.array([0.6, 1.4])
+    for r, certified in ((0.95, True), (0.97, False)):
+        cov = np.array([[power[0], r * np.sqrt(power.prod())], [r * np.sqrt(power.prod()), power[1]]])
+        if certified:
+            out = constants.gaussian_pairs("relu", constants.act_pairs("relu"), power, power, cov)
+            assert out[0, 1] == pytest.approx(_relu_pair(power[0], power[1], r), rel=1e-9)
+        else:
+            with pytest.raises(DerivationError, match="past the certified Mehler series"):
+                constants.gaussian_pairs("relu", constants.act_pairs("relu"), power, power, cov)
+
+
 def test_the_mehler_series_matches_quadrature_for_a_smooth_activation():
     """gelu at unequal powers against the 2-D tensor-product rule (`gaussian_mean_vector`)."""
     power = np.array([0.4, 1.0, 2.5])
