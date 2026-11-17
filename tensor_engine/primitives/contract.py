@@ -32,11 +32,12 @@ def _distinct_sources(facts, op) -> bool:
     init (`unknown_value`: drawn, traced or pretrained) uses a random draw its input is independent of
     (`measurable.independent_of_weight`) and the other operand is independent of too (through a stream, say). An
     operand read at a grown size (`measurable.Facts.grown`) refuses: training builds it through the other's weights."""
-    if any(t.name in facts.grown for t in op.inputs):
+    reads = facts.reads(op)
+    if any(t.name in facts.grown for t in reads):
         return False
-    sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
+    sides = [{id(u): u for u in _producers(t)} for t in reads]
     common = sides[0].keys() & sides[1].keys()
-    return all(measurable.independent_of_weight(facts, u) and facts.independent(op.inputs[1 - i], u.param.name)
+    return all(measurable.independent_of_weight(facts, u) and facts.independent(reads[1 - i].name, u.param.name)
                for i, side in enumerate(sides) for key, u in side.items()
                if key not in common and u.param is not None and unknown_value(u) is not None)
 

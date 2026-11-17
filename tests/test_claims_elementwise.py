@@ -1267,22 +1267,39 @@ def test_executed_streams_meet_residual_forward_where_decided_and_break_it_just_
         assert ratio > 3, ratio
 
 
-def test_a_stream_start_read_after_its_block_refuses():
+@pytest.mark.parametrize("read_final", [True, False])
+def test_a_stream_start_read_after_its_block_is_its_final_stream(read_final):
     """Executed, a read of the stream start after its block is the stream after the last layer (`GraphModel._walk`), so
-    add(start, last write) is correlated (E(X+Y)^2 / (EX^2 + EY^2) ~ 1.5 at L = 2): the graph refuses such a read."""
-    from tensor_engine import derive_for
+    add(start, last write) is correlated: measured E(X+Y)^2 / (EX^2 + EY^2) well above 1 at L = 2. `measurable` reads
+    it so (`Facts.reads`): the sum is not decided and `orthogonal summands` is stated; the in-block residual is. Also
+    where no loss reads the block's output (`Graph.reaching` keeps the updates of a stream whose start is read)."""
+    from tensor_engine import derive_for, parameterize
     from tensor_engine.calculus import ADAM
-    from tensor_engine.errors import DerivationError
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
     g = Graph()
     d = g.dim("d", width=1)
     s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
     b = g.linear(g.norm(s, "n1", gain=False), d, "W")
     h = g.residual(s, b, "res", scale=Mono.of(depth=-1))
     late = g.add(s, b, "late")
-    g.loss(g.linear(g.add(g.norm(late, "ln_a", gain=False), g.norm(h, "ln_h", gain=False), "both"), g.dim("out"),
-                    "W_out"))
-    with pytest.raises(DerivationError, match=r"stream 'stream' is read after its block by \['late'\]"):
-        derive_for(g, ADAM)
+    read = g.add(g.norm(late, "ln_a", gain=False), g.norm(h, "ln_h", gain=False), "both") if read_final else late
+    g.loss(g.linear(read, g.dim("out"), "W_out"))
+    der = derive_for(g, ADAM)
+    assert "late" not in der.assumptions.orthogonal_sums and "res" in der.assumptions.uncorrelated_writes
+    assert "orthogonal summands" in {st.name for st in der.stated}
+    shape = Shape({"in": 8, "d": 256, "out": 4}, AxisRatios({}), {"stream": 2})
+    num = den = 0.0
+    for seed in range(4):
+        torch.manual_seed(seed)
+        m = GraphModel(g, der, parameterize(der, ADAM), shape).double()
+        m.tape = []
+        with torch.no_grad():
+            m(None, inputs={k: v.double() for k, v in _inputs(g, shape, 8, 4).items()})
+        (xs, out), = [(xs, out) for op, _, xs, out in m.tape if op.output.name == "late"]
+        num += out.pow(2).mean().item()
+        den += xs[0].pow(2).mean().item() + xs[1].pow(2).mean().item()
+    assert num / den > 1.3, num / den
 
 
 def test_a_stream_nothing_updates_reads_its_start():

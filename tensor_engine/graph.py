@@ -602,9 +602,19 @@ class Graph:
 
     def reaching(self) -> "Graph":
         """The graph itself, or a copy without the ops (and the parameters only they use) no loss or returned tensor
-        is computed from: they contribute nothing to a derivation."""
+        is computed from: they contribute nothing to a derivation. A stream's updates are live wherever its start is
+        read: executed, the start is the stream after them (`GraphModel` runs every layer of the block first)."""
+        from .primitives import of
         roots = (*self.loss_inputs, *self.return_inputs)
         live = {id(op) for op in Graph.upstream_ops(roots)} if roots else {id(op) for op in self.ops}
+        updates = [op for op in self.ops if of(op).stream_role == "update"]
+        while True:
+            read = {id(t) for op in self.ops if id(op) in live for t in op.inputs}
+            extra = [op.output for op in updates if id(op) not in live and id(Graph.stream_of(op.output)) in read]
+            if not extra:
+                break
+            roots = (*roots, *extra)
+            live = {id(op) for op in Graph.upstream_ops(roots)}
         if len(live) == len(self.ops):
             return self
         g = copy.deepcopy(self)

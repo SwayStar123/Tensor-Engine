@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
-from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE
@@ -57,8 +56,7 @@ def blocks(graph: Graph) -> dict[str, Block]:
     start and its last update that depend on the stream, and those between them that feed such an op (a per-layer
     computation that does not read the stream, e.g. a block's own projection of a conditioning vector or of an
     encoder's output computed before the stream: written inside the block, it is repeated with its own parameters).
-    A tensor computed before the stream starts is computed once and read by every block. A read of the start after
-    the block refuses (`GraphModel` executes it as the final stream, which every rule would misread)."""
+    A tensor computed before the stream starts is computed once and read by every block."""
     out = {}
     for start in [op for op in graph.ops if of(op).stream_role == "start"]:
         name = start.output.name
@@ -80,10 +78,6 @@ def blocks(graph: Graph) -> dict[str, Block]:
             if id(op) in needed:
                 needed.update(id(produced[id(t)]) for t in op.inputs if id(t) in produced)
         ops = [op for op in span if id(op) in needed]
-        inside = {id(op) for op in ops}
-        if late := [op.output.name for op in graph.ops if id(op) not in inside and start.output in op.inputs]:
-            raise DerivationError(f"stream {name!r} is read after its block by {late}: executed, that read is the "
-                                  "stream after the last layer, not its start; read the block's output instead")
         out[name] = Block(start.output, ops, [o for o in ops if id(o) in own])
     return out
 
