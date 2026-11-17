@@ -289,11 +289,20 @@ UNCORRELATED_OWN_CHANGES = Stated(
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
-    "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
-    "(gain k, `route.PRODUCT`), an upper bound: the members' terms' cross-correlation rho (count 1 + rho (k - 1)) is "
-    "not derived. The count's law 1 + c k / D (D the output size) has c ~ 1/16 fitted, pending derivation, from the "
-    "count's slope over k = 2..64 at D = 2; no rule reads it, and no one c fits rho over D or k (findings 2026-11-15). "
-    "The coefficients that read the product are conservative, not maximal, where rho k << 1",
+    "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
+    "`route.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. "
+    "Under SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; "
+    "fixed-eps Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and "
+    "labels (D the stream width, F the members' hidden width): "
+    "attained (count Theta(k)) by a trained stream into scores and values as k grows (P117 Thm 6B; P = 1 proved); "
+    "a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at fixed F / D (P117 4A/4B; P = 1, frozen); "
+    "sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C in [-1, D T - 1], T tokens (P107); "
+    "equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), count 1 + O(k F / D) (P106); "
+    "c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so the count may fall below 1; "
+    "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
+    "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
+    "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
+    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(

@@ -2635,7 +2635,7 @@ def _product_excess(monkeypatch) -> set:
 
 def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     """Why the routed product (MUL_DELTA's da db, `route.PRODUCT`) is not read as sqrt(k) (claims.ROUTE_FORWARD): on
-    unnormalised weights at d_model 2 its members' terms correlate (not derived: `route.ALIGNED_ROUTED_PRODUCT`), so
+    unnormalised weights at d_model 2 its members' terms correlate (`route.ALIGNED_ROUTED_PRODUCT`), so
     the effective member count rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly
     signed terms reads 0)
     against the uncorrelated 0. The shipped rule reads the product above the uncorrelated one (evaluated on the
@@ -2657,17 +2657,23 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
 
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
-    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation not derived)
-    is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a
-    normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
-    frozen. Its statement marks the correlation's constant as fitted, so it never reads as theory."""
+    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation derived in
+    regimes) is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on
+    a normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
+    frozen. Its statement carries the derived regimes' qualifiers (P106, P107, P117): the optimizer step, eta -> 0,
+    each regime's limit and the cases where the count may fall below 1."""
     from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
 
     def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
         graph = moe_block(shared_act=None, normalize=normalize)
         graph.freeze(*frozen)
         return ALIGNED_ROUTED_PRODUCT in derive_for(graph, ADAM).stated
-    assert "fitted, pending derivation" in ALIGNED_ROUTED_PRODUCT.statement
+    clauses = ("Under SGD or any other update only this bound is derived", "After one sign step",
+               "fixed-eps Adam on raw scores is not derived", "selection held, eta -> 0", "at fixed k by muP rates",
+               "C in [-1, D T - 1]",
+               "c(F) = F c_1 + O(1), count 1 + O(k F / D)", "two experts give rho < 0 exactly",
+               "rho -> 0 once k eps >> 1, no rate", "finite eta is not controlled")
+    assert [clause for clause in clauses if clause not in ALIGNED_ROUTED_PRODUCT.statement] == []
     assert stated(False)
     assert not stated(True)
     assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
