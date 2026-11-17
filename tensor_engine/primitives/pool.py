@@ -28,12 +28,16 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
+from ..errors import DerivationError
 from ..lipschitz import OpBound, extent, least
+from ..position_cov import PositionCov
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
@@ -257,14 +261,55 @@ class Pool(Primitive):
         return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])
 
     def predict(self, op, xs, ctx):
-        from ..softmax_moments import sum_p2
-        (x, rho), (z_rms, _) = xs
-        n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
+        """Output i averages its slots S_i (its block; with overlap the previous block's other channel half too) by
+        softmax weights of i.i.d. logits: K'_ii = s Sum_a K_aa + q Sum_{a != b} K_ab (s = E w^2, q = E w_a w_b), and for
+        i != k Sum_{a, b} E[w_a w_b] K_ab over slots of one channel half (other halves are other features). Without a
+        bias the outputs' weights are independent (their means 1 / n); a bias shared by the blocks correlates aligned
+        slots (`softmax_moments.overlap`). Outputs whose slots read alike input groups are exchangeable."""
+        from ..softmax_moments import overlap, sum_p2
+        x, z = xs
+        if not np.all(z.power == z.power[0]):
+            raise DerivationError(f"{op.output.name}: logits of unequal powers across positions, which the pooled "
+                                  "softmax's i.i.d. logit law does not read")
+        r, two = ctx.size(op.attrs["block"]), op.attrs["overlap"]
+        outputs = x.positions // r
         bias = 0.0 if op.param is None else weight_std(op, ctx)
-        # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
-        # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
-        share = (1 - rho) * sum_p2(n, math.hypot(z_rms, bias)).value + rho
-        return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
+        sigma = math.hypot(math.sqrt(z.power[0]), bias)
+        # per output and half: its slots' positions (-1: none, before the first block)
+        start = np.arange(outputs)[:, None] * r + np.arange(r)
+        slots = np.stack([start - r, start] if two else [start])
+        slots[slots < 0] = -1
+        count = (slots >= 0).sum(axis=(0, 2))
+        if bias and len(set(count)) > 1:
+            raise DerivationError(f"{op.output.name}: overlapped pooling with a positional bias: the first block's "
+                                  f"{r} weights and the others' {2 * r} share the bias, a joint moment not derived")
+        k = x.matrix()
+        own, shared = np.zeros((outputs, outputs)), np.zeros((outputs, outputs))
+        aligned = np.zeros((outputs, outputs))
+        for half in slots:
+            seen = half >= 0
+            index = np.where(seen, half, 0)
+            onto = np.zeros((outputs, x.positions))
+            np.add.at(onto, (np.repeat(np.arange(outputs), r)[seen.reshape(-1)], half[seen]), 1.0)
+            shared += onto @ k @ onto.T                     # Sum over the halves' slot pairs of K_ab
+            for j in range(r):
+                column = np.where(seen[:, j], index[:, j], 0)
+                aligned += np.outer(seen[:, j], seen[:, j]) * k[np.ix_(column, column)]
+        diagonal = np.array([sum(k[a, a] for a in slots[:, i][slots[:, i] >= 0]) for i in range(outputs)])
+        n = count.astype(float)
+        s = np.array([sum_p2(int(m), sigma).value / m for m in count])
+        q = np.where(n > 1, (1 - n * s) / np.maximum(n * (n - 1), 1), 0.0)
+        power = s * diagonal + q * (np.diag(shared) - diagonal)
+        if bias:
+            ov = overlap(int(count[0]), sigma, bias ** 2 / sigma ** 2).value
+            m = count[0]
+            cross = ov / m * aligned + (1 - ov) / (m * (m - 1)) * (shared - aligned)
+        else:
+            cross = shared / np.outer(n, n)
+        groups = np.where(slots >= 0, x.groups[np.where(slots >= 0, slots, 0)], -1).transpose(1, 0, 2).reshape(outputs, -1)
+        out = cross.copy()
+        np.fill_diagonal(out, power)
+        return PositionCov.from_matrix(out, groups)
 
     def limit(self, op, model, xs, layer, name):
         """A smooth map of the values (linear), the logits (bounded) and the positional bias (bounded), expanded in the

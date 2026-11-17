@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import lineage, rulelang
 from ..capture import Law
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
+from ..position_cov import PositionCov
 from ..rulelang import DX, G, X, claim, present
 from .base import Dependence, Primitive, Sums, own_first, rescaled, same_axes
 
@@ -189,7 +192,18 @@ class Rope(Primitive):
         return value.movedim(1, position_axis)
 
     def predict(self, op, xs, ctx):
-        return xs[0][0], 0.0                # a different rotation at every position
+        """Rotating each pair of independent coordinates by its angle at t and at u: E[y_t . y_u] = K_tu times the
+        pairs' mean cos(theta_t - theta_u); the powers stay."""
+        import torch
+
+        from ..torch_ops import rope_angles
+        x = xs[0]
+        if x.uncorrelated:
+            return x
+        angles = rope_angles(x.positions, ctx.size(op.attrs["over"]), op.attrs.get("base", ROPE_BASE),
+                             op.attrs.get("position_scale", 1), torch.float64, None, _frequencies(op, ctx)).numpy()
+        cos, sin = np.cos(angles), np.sin(angles)
+        return PositionCov.from_matrix(x.matrix() * (cos @ cos.T + sin @ sin.T) / angles.shape[1])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

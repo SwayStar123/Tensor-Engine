@@ -1,4 +1,5 @@
 """Unit-scaling constants from the assumed input distribution, and the init RMS / correlation pass."""
+from tensor_engine.position_cov import PositionCov
 from tensor_engine.primitives.attend import attend_out
 from tensor_engine.primitives.keymask import Visibility
 
@@ -32,21 +33,20 @@ def test_attention_math_is_owned_by_its_primitives():
 
 def test_attention_prediction_caches_one_moment_table_per_row_composition():
     from tensor_engine import softmax_moments
-    from tensor_engine.primitives.attend import attend_moments
+    from tensor_engine.primitives.attend import _rows
 
+    values = PositionCov.exchangeable(16, 1.0, 0.0)
     softmax_moments.row_moments.cache_clear()
-    attend_moments.cache_clear()
+    _rows.cache_clear()
     try:
-        overlap, mass = attend_moments(16, 16, 1.0, Visibility("causal"))
+        first = attend_out(16, 16, 1.0, values, Visibility("causal"))
         assert softmax_moments.row_moments.cache_info().currsize == 16      # one per visible-key count
-        attend_moments.cache_clear()
-        repeated_overlap, repeated_mass = attend_moments(16, 16, 1.0, Visibility("causal"))
-        np.testing.assert_array_equal(repeated_overlap, overlap)
-        np.testing.assert_array_equal(repeated_mass, mass)
+        _rows.cache_clear()
+        np.testing.assert_array_equal(attend_out(16, 16, 1.0, values, Visibility("causal")).matrix(), first.matrix())
         assert softmax_moments.row_moments.cache_info().currsize == 16
     finally:
         softmax_moments.row_moments.cache_clear()
-        attend_moments.cache_clear()
+        _rows.cache_clear()
 
 
 def test_activation_constants_match_closed_forms():
@@ -170,8 +170,9 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
 
 @pytest.mark.parametrize("derivative", [False, True])
 @pytest.mark.parametrize("rho", [-0.99, 0.99])
-def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
-    """The coefficient-path map uses the scalar rule for values and the same quadrature for derivatives."""
+def test_act_correlations_match_independent_reference_at_large_scale_near_endpoints(derivative, rho):
+    """The direct correlations of the pair map (`constants.act_pairs`): the scalar rule for values and the same quadrature
+    for derivatives."""
     from scipy.integrate import quad
 
     r = 10.0
@@ -195,15 +196,8 @@ def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoint
     cross = quad(outer, -10, 10, points=[0], epsabs=2e-11, epsrel=2e-11, limit=300)[0]
     second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-12, epsrel=2e-12, limit=300)[0]
-    actual = constants.act_corr_map("tanh", r, derivative=derivative)(rho)
+    actual = constants.act_pairs("tanh", derivative)[3](r, rho)
     assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
-
-
-def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
-    rho = np.array([[-0.99, 0.0], [0.99, 1.0]])
-    actual = constants.act_corr_map("tanh", 10.0004)(rho)
-    expected = np.array([[constants.act_corr("tanh", 10.0004, value) for value in row] for row in rho])
-    np.testing.assert_allclose(actual, expected, rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("r", [100.0, 1000.0])
@@ -229,8 +223,7 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
     """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates."""
-    mapped = constants.act_corr_map("tanh", r, derivative=True)
-    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
+    actual = [constants.act_pairs("tanh", derivative=True)[3](r, rho) for rho in (-0.99, 0.5, 0.99)]
     expected = [negative_endpoint, interior, positive_endpoint]
     np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
 
@@ -248,8 +241,7 @@ def test_tanh_value_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
     """References use nested SciPy integration in activation coordinates."""
-    mapped = constants.act_corr_map("tanh", r)
-    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
+    actual = [constants.act_corr("tanh", r, rho) for rho in (-0.99, 0.5, 0.99)]
     expected = [negative_endpoint, interior, positive_endpoint]
     np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
 
@@ -313,21 +305,26 @@ def test_gaussian_mean_moments():
 
 def test_attention_output_scale_and_correlation():
     causal = Visibility("causal")
-    rms, rho = attend_out(1, 1, 1.0, 2.0, 0.0, causal)
+    out = attend_out(1, 1, 1.0, PositionCov.exchangeable(1, 2.0, 0.0), causal)
+    rms, rho = out.rms, out.rho
     assert rms == 2.0 and rho == 1.0                       # a single key: the value itself
-    rms, rho = attend_out(64, 64, 1.0, 1.0, 1.0, causal)
+    out = attend_out(64, 64, 1.0, PositionCov.exchangeable(64, 1.0, 1.0), causal)
+    rms, rho = out.rms, out.rho
     assert abs(rms - 1.0) < 1e-9 and abs(rho - 1.0) < 1e-9  # identical values: averaging changes nothing
-    rms, rho = attend_out(64, 64, 1.0, 1.0, 0.0, causal)
+    out = attend_out(64, 64, 1.0, PositionCov.exchangeable(64, 1.0, 0.0), causal)
+    rms, rho = out.rms, out.rho
     assert rms < 0.5 and 0 < rho < 1                        # independent values: shrinks, and correlates
 
 
 def test_unmasked_attention_averages_every_key():
     # uniform weights (zero scores) over all T keys: RMS 1/sqrt(T), and every query's output is the same
-    rms, rho = attend_out(16, 16, 0.0, 1.0, 0.0, Visibility("none"))
+    out = attend_out(16, 16, 0.0, PositionCov.exchangeable(16, 1.0, 0.0), Visibility("none"))
+    rms, rho = out.rms, out.rho
     assert abs(rms - 0.25) < 1e-12 and abs(rho - 1.0) < 1e-12
     # with random scores, every query sees the same number of keys, unlike the causal mask
-    causal, unmasked = (attend_out(16, 16, 1.0, 1.0, 0.0, Visibility(mask)) for mask in ("causal", "none"))
-    assert unmasked[0] < causal[0]
+    causal, unmasked = (attend_out(16, 16, 1.0, PositionCov.exchangeable(16, 1.0, 0.0), Visibility(mask)).rms
+                        for mask in ("causal", "none"))
+    assert unmasked < causal
 
 
 def model(preset: str, unit_constants: bool, init_law: str = "gaussian"):
@@ -424,7 +421,7 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
     def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
-        return constants.act_corr_map(fn, r, derivative)(rho)
+        return constants.act_pairs(fn, derivative)[3](r, rho)
 
     fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
     assert len(computed) == 2

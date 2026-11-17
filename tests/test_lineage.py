@@ -15,6 +15,7 @@ from torch import nn
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, validate
 from tensor_engine.exponents import Mono
+from tensor_engine.position_cov import PositionCov
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
@@ -338,10 +339,12 @@ def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, 
     assert rho_z == pytest.approx(1 / VOCAB, rel=1e-12)            # two positions hold one token
     assert rms == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, r, kinks + (0.0,))), rel=1e-12)
     assert rho == pytest.approx(_gaussian_pair(f, r, rho_z, kinks + (0.0,)), rel=1e-5)
-    rms_0, rho_0 = scalar.moments((r, 0.0), model.ctx, lambda o: 1.0)
+    out = scalar.moments(PositionCov.exchangeable(2, r, 0.0), model.ctx, lambda o: 1.0)
+    rms_0, rho_0 = out.rms, out.rho
     assert rms_0 == rms and rho_0 == pytest.approx(_gaussian(f, r, kinks + (0.0,)) ** 2 / rms ** 2, rel=1e-10)
     # a correlated z: the 2-D panel rule, whose error for a kink is that of act_corr (up to 3e-6 for relu at r ~ 1)
-    rms_c, rho_c = scalar.moments((1.3, 0.4), model.ctx, lambda o: 1.0)
+    out = scalar.moments(PositionCov.exchangeable(2, 1.3, 0.4), model.ctx, lambda o: 1.0)
+    rms_c, rho_c = out.rms, out.rho
     assert rms_c == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, 1.3, kinks + (0.0,))), rel=1e-12)
     assert rho_c == pytest.approx(_gaussian_pair(f, 1.3, 0.4, kinks + (0.0,)), rel=1e-5)
     measured = _measured_rms(model)[op][0]
@@ -433,7 +436,7 @@ def test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects():
     found = {c.op: c for c in correlated_operands(traced.graph)[0]}
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert set(found) == {"mul", "add_3"} and set(model.scalar_maps) == {"mul"}
-    rms, _ = model.scalar_maps["mul"].moments((1.0, 0.0), model.ctx, lambda o: 1.0)
+    rms = model.scalar_maps["mul"].moments(PositionCov.exchangeable(1, 1.0, 0.0), model.ctx, lambda o: 1.0).rms
     assert rms == pytest.approx(math.sqrt(3 + 6 * 0.3025 ** 2 + 0.3025 ** 4), rel=1e-12)
     with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
@@ -964,7 +967,8 @@ def test_completep_s_squared_relu_derives_exponents_and_reads_its_init_moment_as
     assert model.correlated == {"act_squared": [found[0]]}
     scalar = model.scalar_maps["act_squared"]
     assert scalar.source.name == "b_up" and [op.output.name for op in scalar.ops] == ["act", "act_squared"]
-    rms, rho = scalar.moments((0.8, 0.0), model.ctx, lambda o: 1.0)
+    out = scalar.moments(PositionCov.exchangeable(2, 0.8, 0.0), model.ctx, lambda o: 1.0)
+    rms, rho = out.rms, out.rho
     assert rms == pytest.approx(math.sqrt(1.5) * 0.8 ** 2, rel=1e-12) and rho == pytest.approx(1 / 6, rel=1e-12)
 
 
@@ -1110,14 +1114,12 @@ def test_a_score_bias_keeps_its_input_law_unless_a_random_table_skips_pairs(zero
 
 def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_read_one():
     """T5's bucket table read at min(q - k, 3): no operand pair (nothing found); the scores add the table's variance on
-    the visible pairs (executed, mean over 3 seeds), and two queries share an entry at a key only where both read one
-    row (1 of the 20 visible pairs: q = 3, 4 at k = 0)."""
-    from tensor_engine.primitives.score_bias import conformance_graph, shared_row
+    the pairs that read a row, none on the others (averaged over every pair: exactly; executed: mean over 3 seeds)."""
+    from tensor_engine.primitives.score_bias import conformance_graph
     from tensor_engine.validate import _draw_inputs
     g = conformance_graph()
     index = g.tensors["biased"].producer.attrs["index_table"]
     assert correlated_operands(g)[0] == []
-    assert shared_row(index) == pytest.approx(1 / 20)
     derivation = derive_for(g, ADAM)
     visible = torch.tensor(index) >= 0
     measured = []
@@ -1128,11 +1130,12 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
                                  {"width": 16.0}, {})).double()
         predicted = model.predicted_rms(5, batch=256)
         table = model.weight_std(g.tensors["biased"].producer)
-        assert predicted["biased"][0] == pytest.approx(math.hypot(predicted["scores"][0], table), rel=1e-12)
+        read = float(visible.double().mean())
+        assert predicted["biased"][0] ** 2 == pytest.approx(predicted["scores"][0] ** 2 + read * table ** 2, rel=1e-12)
         model.tape = []
         with torch.no_grad():
             model(None, inputs=_draw_inputs(model, 256, 5))
-        measured.append({op.output.name: value[:, visible].pow(2).mean().item() for op, _, _, value in model.tape
+        measured.append({op.output.name: value.pow(2).mean().item() for op, _, _, value in model.tape
                          if op.output.name in ("scores", "biased")})
     assert table == 1.0
     assert sum(m["biased"] for m in measured) / 3 == pytest.approx(predicted["biased"][0] ** 2, rel=0.05)

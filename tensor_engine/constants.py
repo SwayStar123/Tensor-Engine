@@ -142,7 +142,7 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
 
 # (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
 # of the objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry
-# activation's repeated `act_corr` / `act_corr_map` reading is integrated once
+# activation's repeated `act_corr` / derivative correlation reading is integrated once
 _CORRELATIONS: dict = {}
 
 
@@ -259,13 +259,13 @@ def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, co
 
 def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
     """Correlation of an activation's central-difference derivative."""
-    return _remembered("act_corr_map derivative", fn, input_rms, rho,
+    return _remembered("act derivative correlation", fn, input_rms, rho,
                        lambda: _derivative_corr(fn, input_rms, rho))
 
 
 def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
     if not -1.0 <= rho <= 1.0:
-        raise ValueError(f"act_corr_map rho must be in [-1, 1], got {rho}")
+        raise ValueError(f"act derivative correlation: rho must be in [-1, 1], got {rho}")
     f = _numpy(fn)
     r = abs(input_rms)
     h = 1e-5
@@ -276,33 +276,137 @@ def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
     if r == 0:
         value = _gaussian(fn).derivative_at_zero
         if value == 0:
-            raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS")
+            raise DerivationError(f"the derivative correlation is undefined for {fn} at zero input RMS")
         return 1.0
     points = tuple(point + offset for point in _gaussian(fn).breakpoints for offset in (-h, 0.0, h))
     norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=tuple(point / r for point in points))
     if norm == 0:
-        raise DerivationError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, g, r, rho, points, norm, "act_corr_map derivative")
+        raise DerivationError(f"the derivative correlation is undefined for {fn}: its second moment is zero")
+    return _act_corr_value(fn, g, r, rho, points, norm, "act derivative correlation")
 
 
-def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
-    """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its backward
-    factor fn'(x)) from its inputs', by feature-scaled quadrature (Mehler's formula; h(1) = 1)."""
-    correlate = _act_corr_derivative if derivative else act_corr
-    cache = {}
+# ----- E f(x) f(y) over many position pairs (`position_cov`): Mehler's series with a certified tail -------------------
+HERMITE_ORDER = 256     # the most terms of the series a pair map sums
+PAIR_RTOL = 1e-9        # each pair's certified bound, relative to sqrt(E f(x)^2 E f(y)^2)
+DIRECT_PAIRS = 16       # distinct equal-power pairs integrated directly (`act_corr`'s quadrature) when this few
+_NODE_BUDGET = 20_000   # the most quadrature nodes a series' coefficients read (`_act_corr_value`'s)
+_PAIR_ROWS = 512        # rows of a pair map evaluated at once
 
-    def scalar(rho: float) -> float:
-        if rho not in cache:
-            cache[rho] = correlate(fn, input_rms, rho)
-        return cache[rho]
 
-    def mapped(rho):
-        values = np.asarray(rho, dtype=float)
-        if values.ndim == 0:
-            return scalar(float(values))
-        return np.array([scalar(float(value)) for value in values.flat]).reshape(values.shape)
+def _hermite(f, points, power: float) -> tuple[np.ndarray, float] | None:
+    """(c_0..c_N, E f(x)^2) for x ~ N(0, ``power``): c_n = E[f(x) h_n(x / sqrt(power))], h_n the orthonormal
+    (probabilists') Hermite polynomials, by `gaussian_mean`'s panels; h_n e^{-z^2/4} by its stable recurrence. None past
+    `_NODE_BUDGET` (f's features far below the input's scale)."""
+    r = math.sqrt(power)
+    c = np.zeros(HERMITE_ORDER + 1)
+    if r == 0:
+        c[0] = float(np.asarray(f(np.zeros(1)), dtype=float)[0])
+        return c, c[0] ** 2
+    edges = _panel_edges(1.0 / r, tuple(p / r for p in points))
+    if (len(edges) - 1) * GL_ORDER > _NODE_BUDGET:
+        return None
+    z, w = _panel_nodes(edges)
+    with np.errstate(over="ignore", invalid="ignore"):
+        values = np.asarray(f(r * z), dtype=float)
+    lift = w * values * np.exp(0.25 * z * z)
+    previous, psi = np.zeros_like(z), np.exp(-0.25 * z * z)
+    for n in range(HERMITE_ORDER + 1):
+        c[n] = lift @ psi
+        previous, psi = psi, (z * psi - math.sqrt(n) * previous) / math.sqrt(n + 1)
+    return c, float(w @ (values * values))
 
-    return mapped
+
+def gaussian_pairs(label: str, reading, left, right, cov) -> np.ndarray:
+    """E f(x) f(y) for jointly Gaussian centred x, y of variances ``left`` (m,) and ``right`` (n,) and covariance ``cov``
+    (m, n); ``reading`` is (f, its kinks, E f(x)^2 at a variance, the direct correlation (rms, r) -> E f f / E f^2)
+    (`act_pairs`). Equal-power pairs are integrated directly when at most `DIRECT_PAIRS` distinct ones are; else Mehler's
+    Sum_n c_n(left) c_n(right) r^n (r = cov / sqrt(left right)) to the least order whose tail bound |r|^(N+1)
+    sqrt(tail tail) (tail = E f^2 - Sum c_n^2) is within `PAIR_RTOL`, the pairs left past `HERMITE_ORDER` directly when
+    they are equal-power and that few. Any other pair is refused."""
+    f, points, ms, direct = reading
+    left, right, cov = (np.asarray(a, dtype=float) for a in (left, right, cov))
+    denominator = np.sqrt(np.outer(left, right))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = np.where(denominator > 0, cov / denominator, 0.0)
+    if np.abs(r).max(initial=0.0) > 1 + 1e-9:
+        raise ValueError(f"{label}: not a covariance (correlation {np.abs(r).max():.6g})")
+    r = np.clip(r, -1.0, 1.0)
+    equal = left[:, None] == right[None, :]
+    every = np.ones_like(r, dtype=bool)
+    if equal.all() and _distinct(left, r, every) <= DIRECT_PAIRS:
+        return _direct(reading, left, r, every, np.zeros_like(r))
+    powers, index = np.unique(np.concatenate([left, right]), return_inverse=True)
+    table = [_hermite(f, points, p) for p in powers]
+    if None in table:
+        raise DerivationError(f"{label}: an input variance past the Mehler series' node budget ({_NODE_BUDGET}), at "
+                              f"more than {DIRECT_PAIRS} distinct equal-power pairs or unequal powers")
+    c = np.array([t[0] for t in table])
+    quadrature_ms = np.array([t[1] for t in table])
+    # the tail past each order, with a rounding floor for the cancellation in E f^2 - Sum c^2
+    tail = (np.maximum(quadrature_ms[:, None] - np.cumsum(c * c, axis=1), 0.0)
+            + 64 * HERMITE_ORDER * np.finfo(float).eps * quadrature_ms[:, None])
+    li, ri = index[:len(left)], index[len(left):]
+    out = np.empty_like(r)
+    open_ = np.zeros_like(r, dtype=bool)
+    for start in range(0, len(left), _PAIR_ROWS):
+        rows = slice(start, start + _PAIR_ROWS)
+        out[rows], open_[rows] = _series(c, tail, quadrature_ms, li[rows], ri, r[rows])
+    exact = equal & (r == 1.0)          # one variable: E f^2
+    open_ &= ~exact
+    if open_.any() and (not equal[open_].all() or _distinct(left, r, open_) > DIRECT_PAIRS):
+        raise DerivationError(f"{label}: {int(open_.sum())} position pairs (largest |correlation| "
+                              f"{np.abs(r[open_]).max():.6g}) are past the certified Mehler series of {HERMITE_ORDER} "
+                              f"terms and the direct quadrature of at most {DIRECT_PAIRS} equal-power pairs")
+    return _direct(reading, left, r, open_ | exact, out)
+
+
+def _distinct(power, r, where) -> int:
+    """The distinct (power, correlation) pairs at ``where``."""
+    return np.unique(np.stack([np.broadcast_to(power[:, None], r.shape)[where], r[where]]), axis=1).shape[1]
+
+
+def _series(c, tail, ms, li, ri, r):
+    """The series at rows ``li`` of pairs (li, ri) and whether each pair is left uncertified past `HERMITE_ORDER`."""
+    scale = np.sqrt(np.outer(ms[li], ms[ri]))
+    magnitude = np.abs(r)
+    order = HERMITE_ORDER
+    for n in (8, 16, 32, 64, 128, HERMITE_ORDER):
+        bound = magnitude ** (n + 1) * np.sqrt(np.outer(tail[li, n], tail[ri, n]))
+        if (bound <= PAIR_RTOL * scale).all():
+            order = n
+            break
+    total = np.outer(c[li, order], c[ri, order])
+    for n in range(order - 1, -1, -1):
+        total = total * r + np.outer(c[li, n], c[ri, n])
+    bound = magnitude ** (order + 1) * np.sqrt(np.outer(tail[li, order], tail[ri, order]))
+    return total, bound > PAIR_RTOL * scale
+
+
+def _direct(reading, power, r, where, out):
+    """``out`` with the equal-power pairs at ``where`` integrated directly, once per distinct pair: E f^2 times the
+    direct correlation (1 at r = 1)."""
+    _, _, ms, direct = reading
+    out = np.array(out, dtype=float)
+    power = np.broadcast_to(power[:, None], r.shape)
+    for p, rho in np.unique(np.stack([power[where], r[where]]), axis=1).T:
+        at = where & (power == p) & (r == rho)
+        out[at] = ms(p) * (1.0 if rho == 1.0 else direct(math.sqrt(p), float(rho)))
+    return out
+
+
+def act_pairs(fn: str, derivative: bool = False):
+    """`gaussian_pairs`' reading of an activation (``derivative``: of its central-difference derivative): (f, its kinks,
+    E f(x)^2 at an input variance, the direct correlation)."""
+    f, kinks = _numpy(fn), _gaussian(fn).breakpoints
+    if not derivative:
+        return f, kinks, lambda power: act_rms(fn, math.sqrt(power)) ** 2, lambda r, rho: act_corr(fn, r, rho)
+    h = 1e-5
+
+    def g(x):
+        return (f(x + h) - f(x - h)) / (2 * h)
+    points = tuple(point + offset for point in kinks for offset in (-h, 0.0, h))
+    return g, points, lambda power: act_derivative_rms(fn, math.sqrt(power)) ** 2, \
+        lambda r, rho: _act_corr_derivative(fn, r, rho)
 
 
 # ----- first-step coefficients (`step_constants`): the Gaussian expectations a backward pass and a step read -----------------

@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .exponents import Mono
-from .graph import DENSE, Graph, Op, Tensor
+from .graph import DENSE, Graph, Op, Tensor, count_value
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
@@ -38,7 +38,8 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .primitives.base import Moments, weight_std
+from .position_cov import PositionCov
+from .primitives.base import weight_std
 from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
@@ -317,12 +318,12 @@ class GraphModel(torch.nn.Module):
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
         ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={})
-        state: dict[Tensor, Moments] = {}
+        state: dict[Tensor, PositionCov] = {}
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
         out: dict[str, list] = {}
 
         def run(op, layer):
-            xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
+            xs = [PositionCov.exchangeable(state[t].positions, 1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             if op.output.name in self.unpredicted:
                 raise DerivationError(self.unpredicted[op.output.name])
             row = self.own_rows.get(op.output.name)
@@ -336,32 +337,36 @@ class GraphModel(torch.nn.Module):
             elif scalar is None or not self._dependent(op):
                 y = of(op).predict(op, xs, ctx)
             else:
-                z = (1.0, 0.0) if unit_inputs else state[scalar.source]
+                z = PositionCov.exchangeable(state[scalar.source].positions, 1.0, 0.0) if unit_inputs else \
+                    state[scalar.source]
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
-            if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
-                self.op_scale[(op, layer)] = 1.0 / y[0]
+            if make_unit and y.rms > 0 and (of(op).unit_constant or row is not None) and not fixed:
+                self.op_scale[(op, layer)] = 1.0 / y.rms
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
-            y = (y[0] * factor, y[1])
+            y = y.scaled(factor)
             state[op.output] = y
-            out.setdefault(op.output.name, []).append(y if with_rho else y[0])
+            out.setdefault(op.output.name, []).append((y.rms, y.rho) if with_rho else y.rms)
 
         stated = dict(inputs or {})
+        sources = _key_sources(self.graph)
         for t in self.graph.tensors.values():
             if t.producer is not None:
                 continue
             if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
-            state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
+            rms, rho = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
                         else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho))
+            positions = math.prod(ctx.input_extents(t.name)) if t.name in sources else seq_len
+            state[t] = PositionCov.exchangeable(positions, rms, rho)
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)
         return out
 
-    def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
+    def _own(self, op: Op, xs: list, y: PositionCov, own: dict, ctx) -> dict[Op, float]:
         """``op``'s output's coefficients on the own-row sources' outputs (`own_rows`) from its inputs' (``own``). An op
         with no own rule drops them: its output is even in the own key (c = 0), or reaches no own-row use (whose paths
         `own_rows` checks)."""
@@ -372,7 +377,7 @@ class GraphModel(torch.nn.Module):
         rule = of(op).own_gains(op) if sources else None
         if rule is None or rule.inexact:
             return {}
-        gains = rule.gains([x[0] for x in xs], y[0], OwnNumbers(ctx))
+        gains = rule.gains([x.rms for x in xs], y.rms, OwnNumbers(ctx))
         return {s: sum(g * c.get(s, 0.0) for g, c in zip(gains, ins) if g is not None) for s in sources}
 
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
@@ -559,6 +564,21 @@ class GraphModel(torch.nn.Module):
             if self._retain and out.requires_grad:
                 out.retain_grad()
             recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
+
+
+def _key_sources(graph: Graph) -> set[str]:
+    """The graph inputs an attention's key count reads (`graph.count_value`): sources of their own extent, the others
+    being the sequence."""
+    names = set()
+
+    def leaf(expr):
+        if isinstance(expr, tuple):
+            names.add(expr[1])
+        return 1
+    for op in graph.ops:
+        if op.attrs.get("position_count") is not None:
+            count_value(op.attrs["position_count"], leaf)
+    return names
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,

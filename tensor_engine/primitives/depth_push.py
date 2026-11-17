@@ -23,6 +23,7 @@ from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, DepthShare, Pri
                    gradient_formed, own_sum, same_axes)
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start, uniform_weight
+from ..position_cov import combine
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Need(Var("stack_depth"), "the stream's depth")
 
@@ -135,12 +136,8 @@ class DepthPush(Gather, Primitive):
         key = _count_key(op.inputs[0])
         count = ctx.notes.get(key, 1)
         ctx.notes[key] = count + 1
-        (stack, rho_s), (entry, rho_e) = xs
-        # entries' RMS over the count + 1 entries (one prediction pass: the next block reads the grown stack)
-        power = count * stack * stack + entry * entry
-        rms = (power / (count + 1)) ** 0.5
-        rho = (count * stack * stack * rho_s + entry * entry * rho_e) / power if power > 0 else 0.0
-        return rms, rho
+        # the entries' covariance over the count + 1 entries (one prediction pass: the next block reads the grown stack)
+        return combine([(count / (count + 1), xs[0]), (1 / (count + 1), xs[1])])
 
     def limit(self, op, model, xs, layer, name):
         """The entries side by side along the entries axis: the stack, then the new entry in its own slot (a linear sum

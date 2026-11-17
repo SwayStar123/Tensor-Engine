@@ -20,6 +20,7 @@ from ..uniform_value import ZERO_VALUE
 from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
                    bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian, same_axes)
 from .dependence import pointwise
+from ..position_cov import gaussian_map
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -392,9 +393,8 @@ class Act(Primitive):
         return torch_ops.act(xs[0], executed(op))
 
     def predict(self, op, xs, ctx):
-        from ..constants import act_corr, act_rms
-        x, rho = xs[0]
-        return act_rms(executed(op), x), act_corr(executed(op), x, rho)
+        from ..constants import act_pairs
+        return gaussian_map(op.output.name, xs[0], act_pairs(executed(op)))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -402,36 +402,54 @@ class Act(Primitive):
 
         import numpy as np
 
-        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis)
+        from ..constants import (act_abs, act_derivative_abs, act_derivative_kurtosis, act_kurtosis, act_pairs,
+                                 gaussian_pairs)
         from ..step_constants import StepRule
         from ..use_kernels import Uses, mean_offdiagonal
-        fn, r = executed(op), xs[0].rms
-        h, hd = act_corr_map(fn, r), act_corr_map(fn, r, derivative=True)
-        z = sc.uses_of(xs[0])
+        fn, z = executed(op), sc.uses_of(xs[0])
+        power = xs[0].rms ** 2 * np.diag(z.within)          # each position's input power
+        ms = xs[0].rms ** 2
 
-        def with_unit_diagonal(m):
-            m = np.array(m, dtype=float)
-            np.fill_diagonal(m, 1.0)
-            return m
-        # the output's correlation across uses is the activation's Mehler map of its input's; two uses that held the same index
-        # (correlation 1) still do, two that did not now share only the mean of the activation (h(0)): the spread shrinks
-        spread = None if z.spread_within is None else (1.0 - float(h(0.0))) ** 2 * z.spread_within
-        out = Uses(with_unit_diagonal(h(z.within)), h(z.across_matrix), spread,
-                   (1.0 - float(h(0.0))) ** 2 * z.spread_across)
+        def pairs(derivative):
+            """E g(x_t) g(x_u) within a sequence, between two, and at independent inputs (g = fn, or fn' with
+            ``derivative``), each pair at its positions' own powers (Mehler: `constants.gaussian_pairs`)."""
+            reading = act_pairs(fn, derivative)
+            return [gaussian_pairs(op.output.name, reading, power, power, ms * k)
+                    for k in (z.within, z.across_matrix, np.zeros_like(z.within))]
+
+        def mixed(read):
+            """``read`` at each position's input RMS, averaged over the positions."""
+            values = {p: read(np.sqrt(p)) for p in np.unique(power)}
+            return np.array([values[p] for p in power])
+        within, across, independent = pairs(False)
+        energy = np.diag(within)
+        mean = energy.mean()
+        # two uses that held the same index (correlation 1) still do, two that did not now share only the activation's
+        # mean (the independent pair's E f(x_t) E f(x_u)): the spread shrinks by (1 - that share)^2
+        kept = (1.0 - independent / mean) ** 2
+        out = Uses(within / mean, across / mean, None if z.spread_within is None else kept * z.spread_within,
+                   kept * z.spread_across_matrix)
+        abs_mean = float(mixed(lambda r: act_abs(fn, r)).mean())
+        kurt = float((mixed(lambda r: act_kurtosis(fn, r)) * energy ** 2).mean() / mean ** 2)
 
         def backward(g):
-            # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
-            # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
-            # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
+            # dx_t = g_t fn'(x_t), fn' independent of the gradient: the gradients' covariance times that of the fn'
+            # factors (Mehler's map of the derivative at each position's power); a shared (mean) gradient keeps the
+            # independent pairs' share
+            d_within, d_across, d_independent = pairs(True)
             gu = sc.uses_of(g)
-            # (a use's fn' factor is fully correlated with itself: the gradient's own diagonal, its position variances, stays)
-            within, across = gu.within * with_unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
-            return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
-                            kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within),
-                            rho_across=float(across.mean()),
-                            uses=Uses(within, across), share=g.share * float(hd(0.0)), score_rows=None),)
-        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
+            w, a = gu.within * d_within, gu.across_matrix * d_across
+            gain = np.trace(w) / len(w)
+            weight = np.sqrt(np.diag(gu.within))
+            m2 = np.diag(w)
+            m4 = g.kurt * mixed(lambda r: act_derivative_kurtosis(fn, r)) * m2 ** 2
+            return (replace(g, rms=g.rms * float(np.sqrt(gain)),
+                            abs_mean=g.abs * float((weight * mixed(lambda r: act_derivative_abs(fn, r))).mean()
+                                                   / weight.mean()),
+                            kurt=float(m4.mean() / gain ** 2), rho=mean_offdiagonal(w / gain),
+                            rho_across=float((a / gain).mean()), uses=Uses(w / gain, a / gain),
+                            share=g.share * float(d_independent.mean() / np.diag(d_within).mean()), score_rows=None),)
+        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=out)
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)

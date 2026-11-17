@@ -29,6 +29,7 @@ from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.lipschitz import layout_of
+from tensor_engine.position_cov import PositionCov
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
@@ -1980,7 +1981,7 @@ def test_frontend_refuses_a_short_conv_weight_that_is_not_a_parameter():
 
 @pytest.mark.parametrize("primitive", ["shortconv", "delta_rule"])
 def test_init_rms_prediction_needs_the_sequence_length(primitive):
-    """No silent T = 1 for a missing extent: the prediction raises (a TypeError from the position range)."""
+    """No silent T = 1 for a missing extent: the prediction raises (a TypeError from the inputs' positions)."""
     if primitive == "shortconv":
         g = Graph()
         h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
@@ -1992,11 +1993,9 @@ def test_init_rms_prediction_needs_the_sequence_length(primitive):
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0}, {}))
     op = next(op for op in g.ops if op.kind == primitive)
-    gates = {"k": (0.5, 0.0), "beta": (0.5, 1.0), "decay": (0.5, 1.0)}     # a unit key; constant gates
-    xs = [gates.get(slot, (1.0, 0.0)) for slot in op.attrs.get("slots", ("x",))]
-    assert of(op).predict(op, xs, replace(model.ctx, seq_len=4))[0] > 0
+    assert model.predicted_rms(4)[op.output.name][0] > 0
     with pytest.raises(TypeError):
-        of(op).predict(op, xs, replace(model.ctx, seq_len=None))
+        model.predicted_rms(None)
 
 
 def _delta_op(erase, dk, T):
@@ -2005,6 +2004,11 @@ def _delta_op(erase, dk, T):
     sizes = {"in": 4, "d": 4, "heads": 1, "dk": dk, "dv": 4, "hv": 4, "out": 4}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0}, {}))
     return next(op for op in g.ops if op.kind == "delta_rule"), replace(model.ctx, seq_len=T)
+
+
+def _inputs(law, slots, T):
+    """The slots' exchangeable position covariances from their (RMS, rho)."""
+    return [PositionCov.exchangeable(T, *law[slot]) for slot in slots]
 
 
 def _gate(a, b, shared):
@@ -2022,7 +2026,8 @@ def _predicted_and_sampled(erase, lo, hi, l2=True, associated=False, T=6, dk=8, 
     rho_q, length = 0.4, 0.9
     law = {"q": (1.0, rho_q), "k": (length / math.sqrt(dk), 0.0), "v": (1.0, 0.0), "decay": _gate(lo, hi, associated),
            "beta": _gate(0.0, 1.5, False)}
-    predicted = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)
+    out = of(op).predict(op, _inputs(law, op.attrs["slots"], T), ctx)
+    predicted = (out.rms, out.rho)
     gen = torch.Generator().manual_seed(seed)
     ms, cov = [], []
     for _ in range(runs):
@@ -2097,7 +2102,7 @@ def test_one_position_correlation_between_sequences_is_the_inputs_product():
     op, ctx = _delta_op(True, dk, 1)
     law = {"q": (1.0, shared), "k": (1.0, shared), "v": (1.0, shared), "decay": _gate(0.6, 1.0, True),
            "beta": _gate(0.0, 1.5, True)}
-    rho = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)[1]
+    rho = of(op).predict(op, _inputs(law, op.attrs["slots"], 1), ctx).rho
     gen = torch.Generator().manual_seed(1)
 
     def pair(*shape):
@@ -2125,17 +2130,18 @@ def test_init_moments_refuse_a_law_outside_their_premise():
     for gates, match in (({"beta": (1.0, -0.1), "decay": (0.9, 1.0)}, "rho -0.1"),
                          ({"beta": (1.0, 0.0), "decay": (0.9, 1.0)}, "rho 0"),
                          ({"beta": (1.0, 1.0), "decay": (1.2, 1.0)}, "growing geometrically")):
-        xs = [gates.get(slot, unit_key if slot == "k" else (1.0, 0.0)) for slot in op.attrs["slots"]]
+        xs = _inputs(gates | {s: unit_key if s == "k" else (1.0, 0.0) for s in op.attrs["slots"] if s not in gates},
+                     op.attrs["slots"], 4096)
         with pytest.raises(DerivationError, match=match):
             of(op).predict(op, xs, ctx)
     erasing, _ = _delta_op(True, 4, 4096)       # psi = 1 - 2 beta k^2 + beta^2 dk k^4 = 1 - 2 + 4 > 1 at beta = 4
     law = {"k": unit_key, "beta": (4.0, 1.0), "decay": (1.0, 1.0)}
-    xs = [law.get(slot, (1.0, 0.0)) for slot in erasing.attrs["slots"]]
+    xs = _inputs({s: law.get(s, (1.0, 0.0)) for s in erasing.attrs["slots"]}, erasing.attrs["slots"], 4096)
     with pytest.raises(DerivationError, match="growing geometrically"):
         of(erasing).predict(erasing, xs, ctx)
     law = {"k": (0.5, 0.3), "beta": (1.0, 0.2), "decay": (0.9, 0.0)}    # the decay's rho 0 is read nowhere
-    xs = [law.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]
-    assert of(op).predict(op, xs, replace(ctx, seq_len=1)) == pytest.approx((math.sqrt(4) * 0.5, 0.2 * 0.5 * 0.3 * 0.5))
+    out = of(op).predict(op, _inputs({s: law.get(s, (1.0, 0.5)) for s in op.attrs["slots"]}, op.attrs["slots"], 1), ctx)
+    assert (out.rms, out.rho) == pytest.approx((math.sqrt(4) * 0.5, 0.2 * 0.5 * 0.3 * 0.5))
 
 
 def _read_mean_squares(erase, T, n, runs, N, gen):
@@ -2151,7 +2157,7 @@ def _exact_mean_square(op, ctx, T, n):
     / T."""
     ctx = replace(ctx, seq_len=T, size=lambda dim, size=ctx.size: n if dim.name == "dk" else size(dim))
     law = {"q": (1.0, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
-    return of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)[0] ** 2
+    return of(op).predict(op, _inputs(law, op.attrs["slots"], T), ctx).rms ** 2
 
 
 @pytest.mark.parametrize("axis, seq, key, erase, small, N", [
@@ -2227,7 +2233,7 @@ def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
 
     def power(length):
         step = replace(ctx, seq_len=length)
-        return length * of(op).predict(op, [law[s] for s in op.attrs["slots"]], step)[0] ** 2
+        return length * of(op).predict(op, _inputs(law, op.attrs["slots"], length), step).rms ** 2
 
     def isotropic(T):                        # the isotropic keys' read variance at T
         return power(T) - power(T - 1)

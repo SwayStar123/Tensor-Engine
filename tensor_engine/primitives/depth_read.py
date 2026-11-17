@@ -48,6 +48,7 @@ from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
                    product_sum, weight_gradient, same_axes)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from ..position_cov import combine
 
 UNCORRELATED = Stated(
     "uncorrelated depth sources",
@@ -298,14 +299,10 @@ class DepthRead(Primitive):
 
     def predict(self, op, xs, ctx):
         count = ctx.notes.get(_count_key(op.inputs[0]), 1)
-        (stack, rho_s) = xs[0]
-        power, weighted = count * stack * stack, count * stack * stack * rho_s
-        m = count
-        if _partial(op):
-            partial, rho_p = xs[1]
-            power, weighted, m = power + partial * partial, weighted + partial * partial * rho_p, m + 1
+        parts = [(count, xs[0])] + ([(1, xs[1])] if _partial(op) else [])
+        m = sum(n for n, _ in parts)
         # the mean of m uncorrelated sources (exact at a zero query, the default)
-        return math.sqrt(power) / m, (weighted / power if power > 0 else 0.0)
+        return combine([(n / m ** 2, x) for n, x in parts])
 
     def base_gain(self, op, ctx):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""

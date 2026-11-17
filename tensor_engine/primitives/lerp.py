@@ -15,6 +15,7 @@ from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Inpu
 from .base import (POSITION_WISE, Dependence, Primitive, per_entry_support, Sums, equal, own_sum, rescaled,
                    weight_gradient, param_axes, same_axes, suffix_axes)
 from .dependence import param_copies, pointwise
+from ..position_cov import combine
 
 
 # the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
@@ -152,10 +153,8 @@ class Lerp(Primitive):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
         (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
         from .base import weight_std
-        (ra, pa), (rb, pb) = xs
         s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
+        return combine([(1 + s2, xs[0]), (s2, xs[1])])
 
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace

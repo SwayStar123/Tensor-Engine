@@ -25,7 +25,6 @@ from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
-from .primitives.base import Moments
 
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
@@ -439,10 +438,10 @@ class Context:
 class Encoding:
     """How a graph input with this encoding (`Graph.input`) is executed. ``build(tokens, size)``: its value from
     the token ids (None: it must be given to `GraphModel.forward`). ``moments(size, input_rho)``: its init
-    `Moments`. Which encodings a linear map reads by column lookup: `param_geometry.LOOKUP_ENCODINGS`. ``from_ids``:
+    (RMS, correlation of two positions), the same at every position. Which encodings a linear map reads by column lookup: `param_geometry.LOOKUP_ENCODINGS`. ``from_ids``:
     ``build`` reads the ids' values (not only their shape)."""
     build: Callable | None
-    moments: Callable[[int, float | None], Moments]
+    moments: Callable[[int, float | None], tuple[float, float]]
     from_ids: bool = False
     # probability that two uses in different sequences hold the identical input (given the input's size and the
     # sequence length): a token id repeats with chance 1/size, a position index at the same position of two sequences

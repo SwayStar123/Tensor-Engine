@@ -183,8 +183,9 @@ def test_a_parameter_map_that_is_not_uniform_at_init_is_a_derivation_error():
 
     op = next(op for op in _traced_gain(lambda m: m.gain + m.ramp).graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0)
+    from tensor_engine.position_cov import PositionCov
     with pytest.raises(DerivationError, match="uniform finite values and derivatives at initialization"):
-        Gain().predict(op, [(1.0, 0.0)], ctx)
+        Gain().predict(op, [PositionCov.exchangeable(1, 1.0, 0.0)], ctx)
 
 
 def test_a_score_bias_on_scores_that_are_not_pairwise_is_a_limit_refusal():
@@ -221,10 +222,10 @@ def test_a_stacked_optimizer_state_has_no_adam_metric():
 @pytest.mark.parametrize("call, message", [
     (lambda c, f: c.scalar_moments("f", f, 0.0, 0.5), "f: the correlation is undefined at zero input RMS"),
     (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
-    (lambda c, f: c.act_corr_map("relu", 0.0, derivative=True)(0.5),
-     "act_corr_map is undefined for relu at zero input RMS"),
-    (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),     # |x|' = x / h underflows to 0
-     "act_corr_map is undefined for abs: activation second moment is zero"),
+    (lambda c, f: c.act_pairs("relu", derivative=True)[3](0.0, 0.5),
+     "the derivative correlation is undefined for relu at zero input RMS"),
+    (lambda c, f: c.act_pairs("abs", derivative=True)[3](1e-200, 0.5),     # |x|' = x / h underflows to 0
+     "the derivative correlation is undefined for abs: its second moment is zero"),
 ], ids=["zero-rms", "zero-moment", "derivative-zero-rms", "derivative-zero-moment"])
 def test_an_activation_correlation_with_no_scale_is_a_derivation_error(call, message):
     import numpy as np

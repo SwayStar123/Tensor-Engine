@@ -175,7 +175,7 @@ class Scale(Primitive):
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
             raise DerivationError(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return xs[0][0] * ctx.factor(op), xs[0][1]
+        return xs[0].scaled(ctx.factor(op))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

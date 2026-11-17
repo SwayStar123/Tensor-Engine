@@ -13,6 +13,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
+from ..position_cov import PositionCov, combine
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
@@ -296,10 +297,23 @@ class Concat(Gather, Primitive):
         notes = [noted_visibility(x, ctx) for x in op.inputs]
         if notes and None not in notes:
             ctx.notes[op.output] = Visibility.join(notes)
-        # parts weighted alike (the executed position counts are not in the moments)
-        power = sum(r * r for r, _ in xs) / len(xs)
-        rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
-        return power ** 0.5, rho
+        if op.attrs["along"] == "features":         # the mean over the joined features: each part by its size
+            sizes = [ctx.numel(t.dims) for t in op.inputs]
+            return combine([(n / sum(sizes), x) for n, x in zip(sizes, xs)])
+        if None not in notes:       # masked pairwise parts joined along the keys: each part by its key count
+            keys = [note.keys(xs[0].positions) for note in notes]
+            return combine([(n / sum(keys), x) for n, x in zip(keys, xs)])
+        # activations joined along the positions: a zero part covaries with nothing; two parts with energy covary across
+        # each other, which their own covariances do not hold
+        if sum(bool(np.any(x.power)) for x in xs) > 1:
+            raise DerivationError(f"{op.output.name}: a position concat of parts with energy needs their covariance "
+                                  "across each other")
+        part = np.repeat(np.arange(len(xs)), [x.positions for x in xs])
+        groups = np.concatenate([x.groups for x in xs])
+        matrix = np.zeros((len(part), len(part)))
+        for i, x in enumerate(xs):
+            matrix[np.ix_(part == i, part == i)] = x.matrix()
+        return PositionCov.from_matrix(matrix, np.stack([part, groups], axis=1))
 
     def first_step(self, op, xs, y, sc):
         if op.attrs.get("along") != "positions":
@@ -310,10 +324,7 @@ class Concat(Gather, Primitive):
         if any(n is None for n in extents):
             raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
         total = sum(extents)
-        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
-        if sum(e > 1e-12 for e in energy) > 1:
-            raise UnsupportedFirstStepError(
-                self.kind, op, "position axis needs the joint cross-part-use law and the changed position count")
+        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]     # one part has energy (`predict` refuses more)
         within = np.zeros((total, total))
         across = np.zeros_like(within)
         offset = 0

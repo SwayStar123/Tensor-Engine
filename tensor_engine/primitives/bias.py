@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   Primitive, Sums, Tail, equal, heavier, own_first, pairwise_contractions, param_along,
                    param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
                    sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
@@ -240,9 +240,9 @@ class Bias(Primitive):
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
     def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
+        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position."""
         std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
+        return xs[0].plus_constant(std * std)
 
     def init(self, op, shape, scale, ctx):
         """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""

@@ -59,6 +59,7 @@ from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, Dat
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
+from .position_cov import PositionCov
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .graph import POSITION_INDEX
@@ -1210,8 +1211,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                 f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
         for c in model.correlated.get(op.output.name, ()):   # the rules' kurtosis and use mixing read independence
             c.reject("first-step constant")
-        y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
-        y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+        y = of(op).predict(op, [_position_cov(sc, x) for x in xs], ctx)
         rule = of(op).first_step(op, xs, y, sc)
         factor = model.op_scale.get((op, layer), 1.0)
         if factor != 1.0:
@@ -1224,11 +1224,15 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                            gradient=None if original.gradient is None else
                            lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
                            abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
-            y = (abs(factor) * y[0], y[1])
-        uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
+            y = y.scaled(factor)
+        given = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
+        # with no uses given, the correlation between two sequences is a one-position pass's
+        across = None if given is not None else of(op).predict(op, [PositionCov.exchangeable(
+            1, x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1).rho
+        uses = rule.uses if rule.uses is not None else _forward_uses(y, given, across)
         classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-        stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
+        stat = _correlated(Stat(y.rms if rule.rms is None else rule.rms, y.rho, rule.abs_mean, rule.kurt, across, uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                                 positions=positions, score_classes=classes))
         stats.append(stat)
@@ -1360,12 +1364,30 @@ def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_pr
                 kernel, positions=positions, loss_kernel=kernel)
 
 
+def _position_cov(sc: StepContext, x: Stat) -> PositionCov:
+    """A statistic's position covariance for `Primitive.predict`: its uses' (unit mean diagonal) times its mean square,
+    else equicorrelated."""
+    if x.uses is not None:
+        return PositionCov.from_matrix(x.rms ** 2 * x.uses.within)
+    return PositionCov.exchangeable(sc.extent(x), x.rms, x.rho)
+
+
+def _forward_uses(y: PositionCov, inherited: Uses | None, across: float) -> Uses | None:
+    """An output's uses where its rule gives none: within a sequence its predicted covariance (exact for unequal
+    powers), between two its inherited uses' or the one-position pass's ``across``; None where both are uniform."""
+    if y.rms == 0 or (inherited is None and y.exchangeable_positions):
+        return inherited
+    if inherited is None:
+        return Uses(y.normalised(), across)
+    return replace(inherited, within=y.normalised())
+
+
 def _correlated(stat: Stat) -> Stat:
-    """``stat`` with its uses' mean correlations (within: off-diagonal) as ``rho`` / ``rho_across`` when they span several
-    positions; one position has no within-sequence pair, so its scalar readings stand."""
-    if stat.uses is None or stat.uses.seq == 1:
+    """``stat`` with its uses' mean correlations (within: off-diagonal) as ``rho`` / ``rho_across``; one position has
+    no within-sequence pair, so its ``rho`` stands."""
+    if stat.uses is None:
         return stat
-    return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
+    return replace(stat, rho=stat.rho if stat.uses.seq == 1 else stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
 def _total(parts: list[Stat]) -> Stat:

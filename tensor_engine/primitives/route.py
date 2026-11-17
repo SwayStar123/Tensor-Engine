@@ -601,11 +601,10 @@ class Route(Primitive):
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx))
 
     def predict(self, op, xs, ctx):
-        (s, _), (v, rho) = xs
         k = executed_k(op, ctx)
         # spread weights: normalised ~1/k each (uniform: the stated assumption), unnormalised ~ the scores' RMS
-        weights = math.sqrt(1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
-        return executed_scale(op, ctx) * weights * v, rho
+        weights = math.sqrt(1 / k) if op.attrs["normalize"] else math.sqrt(k) * xs[0].rms
+        return xs[1].scaled(executed_scale(op, ctx) * weights)
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

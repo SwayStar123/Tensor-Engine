@@ -12,6 +12,7 @@ moments: first-step constants still reject (`step_constants`).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,7 @@ import numpy as np
 
 from .assumptions import Stated
 from .graph import Graph, Op, Tensor
+from .position_cov import PositionCov, gaussian_map
 from .primitives import of
 from .provenance import InitProvenance
 
@@ -58,14 +60,16 @@ class ScalarMap:
                 out.update((kink - b) / (at_one - b) for kink in of(op).scalar_function(op))
         return tuple(sorted(out))
 
-    def moments(self, z: tuple[float, float], ctx, op_scale) -> tuple[float, float]:
-        """The found op's (RMS, cross-position correlation) for the source's ``z``."""
+    def moments(self, z: PositionCov, ctx, op_scale) -> PositionCov:
+        """The found op's position covariance for the source's ``z``."""
         from .constants import scalar_moments
         out = self.ops[-1].output
+        kinks = self.kinks(ctx, op_scale)
 
         def f(x):
             return self.values(x, ctx, op_scale)[out].numpy()
-        return scalar_moments(out.name, f, z[0], z[1], self.kinks(ctx, op_scale))
+        return gaussian_map(out.name, z, (f, kinks, lambda p: scalar_moments(out.name, f, math.sqrt(p), 0.0, kinks)[0] ** 2,
+                                          lambda r, rho: scalar_moments(out.name, f, r, rho, kinks)[1]))
 
 
 def scalar_maps(graph: Graph, prov: InitProvenance, names) -> dict[str, ScalarMap]:

@@ -16,11 +16,13 @@ from dataclasses import dataclass
 
 from .assumptions import Stated
 from .claims import LINEAR_INIT_COHERENT
+from .errors import DerivationError
 from .graph import Graph, Op
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .param_geometry import is_lookup_input
+from .position_cov import PositionCov, combine
 from .primitives import of
-from .primitives.base import Moments, Passes, init_value, unknown_value, weight_std
+from .primitives.base import Passes, init_value, unknown_value, weight_std
 from .primitives.linear import Linear, summed_side
 from .provenance import OWN, InitProvenance, grows
 from .roles import blocks, per_block_copy
@@ -72,21 +74,24 @@ class OwnRow:
         return (f"{self.target.output.name}: its init moment reads {p}'s own rows, but {self.missing}: untie {p} for "
                 "init predictions and unit scaling (the derived rules and the mup gauge's execution do not read it)")
 
-    def moments(self, x: Moments, c: float, u: Moments, law: InitLaw, ctx) -> Moments:
-        """The target's output `Moments` from its input's ``x``, that input's coefficient ``c`` on the source's output
-        and the source's input's ``u``."""
+    def moments(self, x: PositionCov, c: float, u: PositionCov, law: InitLaw, ctx) -> PositionCov:
+        """The target's output covariance from its input's ``x``, that input's coefficient ``c`` on the source's output
+        and the source's input's ``u``: the CLT part plus the own-row part, which follows u position by position."""
         t, s = self.target, self.source
         sigma = weight_std(t, ctx)
-        clt, rho = of(t).predict(t, [x], ctx)
-        if sigma == 0 or x[0] == 0:
-            return clt, rho
+        clt = of(t).predict(t, [x], ctx)
+        if sigma == 0 or x.rms == 0 or u.rms == 0:
+            return clt
+        if len(set(x.power)) > 1 or len(set(u.power)) > 1:
+            raise DerivationError(f"{t.output.name}: its own-row moment reads one power at every position, but its "
+                                  "input's or its source's input's differ across positions")
         n = ctx.numel(summed_side(t))
         row = c * ctx.factor(s) * weight_std(s, ctx) / sigma     # the input's coefficient on the target's own row
-        per_entry = u[0] ** 2 / ctx.numel(s.inputs[0].dims) if is_lookup_input(s.inputs[0]) else u[0] ** 2   # ms(u)
+        per_entry = u.rms ** 2 / ctx.numel(s.inputs[0].dims) if is_lookup_input(s.inputs[0]) else u.rms ** 2  # ms(u)
         own = row ** 2 * per_entry                                # E[c_i^2] over the outputs
         ms = LINEAR_INIT_COHERENT.evaluate(k=ctx.factor(t), c=math.sqrt(own), n=n, s=sigma,
-                                           m4=ENTRY_KURTOSIS[law] * sigma ** 4, z=n * (x[0] ** 2 - own * sigma ** 2))
-        return math.sqrt(ms), (clt ** 2 * rho + (ms - clt ** 2) * u[1]) / ms
+                                           m4=ENTRY_KURTOSIS[law] * sigma ** 4, z=n * (x.rms ** 2 - own * sigma ** 2))
+        return combine([(1.0, clt), ((ms - clt.rms ** 2) / u.rms ** 2, u)])
 
 
 def own_rows(graph: Graph, prov: InitProvenance) -> dict[str, OwnRow]:

@@ -5,7 +5,8 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 
 """
 from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.attend import attend_moments
+from tensor_engine.position_cov import PositionCov
+from tensor_engine.primitives.attend import attend_out
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 
 import math
@@ -1110,10 +1111,12 @@ def test_stop_gradient_blocks_the_gradient_only():
 # ----- predictions (unit scaling) --------------------------------------------------------------------------------------
 
 def test_visibility_moments_read_each_rows_visible_keys():
-    M, _ = attend_moments(6, 6, 0.0, Visibility("causal"))
+    """Uniform weights over each row's visible keys, read off independent values: M_tu = E[p_t . p_u]."""
+    values = PositionCov.exchangeable(6, 1.0, 0.0)
+    M = attend_out(6, 6, 0.0, values, Visibility("causal")).matrix()
     S = M.diagonal()
     assert all(abs(S[t] - 1 / (t + 1)) < 1e-12 for t in range(6)) and M[1, 4] == 1 / 5     # rows 1, 4 share 2 of 2 x 5
-    M, _ = attend_moments(6, 6, 0.0, Visibility("window", count=2))
+    M = attend_out(6, 6, 0.0, values, Visibility("window", count=2)).matrix()
     S = M.diagonal()
     assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12 and M[0, 3] == 0      # 1 then 2 equal keys; disjoint windows
     joint = Visibility.join([Visibility("window", count=2), Visibility("blocks", block=2)])

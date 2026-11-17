@@ -154,7 +154,7 @@ class Gain(Primitive):
         return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
-        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
+        return xs[0].scaled(abs(init_value(op, ctx)))
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
@@ -164,7 +164,7 @@ class Gain(Primitive):
         from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
         refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
-        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
+        w = y.rms / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)

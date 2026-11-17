@@ -1053,7 +1053,7 @@ def test_train_all_one_program_is_executed_step(S, dh, m):
 
 @pytest.mark.parametrize("dh, tol", [(2, 0.07), (8, 0.03), (64, 0.01)])
 def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
-    """`attend_moments` models the scores of a unit-scaled head as iid N(0, score_rms^2) over the keys (it does NOT
+    """`attend_out` models the scores of a unit-scaled head as iid N(0, score_rms^2) over the keys (it does NOT
     assume uniform attention: the weights are the softmax of O(1) scores). At fixed head_dim the true scores are
     s_k = q.k_k / sqrt(dh), iid over keys only given q (a scale mixture, excess kurtosis 6/dh): the constants E sum_k p_k^2
     differ from the engine's by a relative error that is O(1/dh) (here <= 5% at dh = 2, < 1% at dh = 64), so they are

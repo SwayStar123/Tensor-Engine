@@ -21,6 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+from tensor_engine.position_cov import PositionCov
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -471,27 +472,28 @@ def test_attention_transports_a_query_covariance_as_p_t_lambda_p(name):
 
 
 @pytest.mark.parametrize("mask", ["causal", "none"])
-def test_attention_output_correlation_is_a_correlation_in_floating_point(mask):
-    """A ratio bounded by Cauchy-Schwarz stays in [-1, 1] after rounding (act's Mehler map rejects 1 + 1 ulp)."""
-    from tensor_engine.primitives.attend import ATTEND_DEGREE, attend_output_correlation
+def test_attention_output_covariance_is_read_by_the_pair_map_in_floating_point(mask):
+    """An attention output's covariance, whose correlations Cauchy-Schwarz bounds by 1 up to rounding, is read by the
+    next activation's pair map (`constants.gaussian_pairs` absorbs rounding only) at every score RMS and value share."""
+    from tensor_engine.constants import act_pairs, gaussian_pairs
+    from tensor_engine.primitives.attend import ATTEND_DEGREE, attend_output_covariance
     from tensor_engine.primitives.softmax import row_law
 
     visible = np.tril(np.ones((2, 2), dtype=bool)) if mask == "causal" else np.ones((2, 2), dtype=bool)
+    reading = act_pairs("gelu")
     for rho in (0.0, 0.18518131602307322, 0.5, 0.9, 1.0):
         value = np.full((2, 2), rho) + (1.0 - rho) * np.eye(2)
         for score_rms in (0.0, 0.5, 1.0):
-            correlation, _ = attend_output_correlation(row_law(visible, score_rms, ATTEND_DEGREE), value)
-            assert correlation.max() <= 1.0 and correlation.min() >= -1.0, (rho, score_rms, correlation)
+            cov = attend_output_covariance(row_law(visible, score_rms, ATTEND_DEGREE), value)
+            out = gaussian_pairs("gelu", reading, np.diag(cov), np.diag(cov), cov)
+            np.testing.assert_allclose(np.diag(out), [reading[2](p) for p in np.diag(cov)], rtol=1e-12)
 
 
-def test_attention_output_correlation_of_a_non_correlation_raises():
-    """Only rounding is absorbed: a value "correlation" of 1.5 is not one, and is refused rather than clipped."""
-    from tensor_engine.primitives.attend import ATTEND_DEGREE, attend_output_correlation
-    from tensor_engine.primitives.softmax import row_law
-
-    law = row_law(np.tril(np.ones((2, 2), dtype=bool)), 0.0, ATTEND_DEGREE)
-    with pytest.raises(ValueError, match="value_cov is not a covariance"):
-        attend_output_correlation(law, np.array([[1.0, 1.5], [1.5, 1.0]]))
+def test_a_pair_map_of_a_non_covariance_raises():
+    """Only rounding is absorbed: a "covariance" of correlation 1.5 is not one, and is refused rather than clipped."""
+    from tensor_engine.constants import act_pairs, gaussian_pairs
+    with pytest.raises(ValueError, match="not a covariance"):
+        gaussian_pairs("gelu", act_pairs("gelu"), np.ones(2), np.ones(2), np.array([[1.0, 1.5], [1.5, 1.0]]))
 
 
 def test_first_step_runs_through_attention_layer_norm_and_an_activation():
@@ -2234,9 +2236,10 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
     op = output.producer
     context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
-    assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
+    predicted = Norm().predict(op, [PositionCov.exchangeable(1, 2.0, 0.0)], context)
+    assert predicted.rms == 3.0
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8))
-    rule = Norm().first_step(op, [Stat(2.0)], (3.0, 0.0), sc)
+    rule = Norm().first_step(op, [Stat(2.0)], predicted, sc)
     assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 8))
 
 
@@ -2249,7 +2252,7 @@ def test_constant_and_learned_norm_gains_multiply_in_prediction():
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     context = SimpleNamespace(init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
                               numel=lambda dims: 8)
-    assert Norm().predict(output.producer, [(1.0, 0.0)], context)[0] == 6.0
+    assert Norm().predict(output.producer, [PositionCov.exchangeable(1, 1.0, 0.0)], context).rms == 6.0
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
@@ -2275,7 +2278,7 @@ def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execu
     model = GraphModel(graph, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
     x = torch.full((1, 1, 4), 1e-5, dtype=torch.float64)
     executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
-    predicted = PRIMITIVES["norm"].predict(output.producer, [(1e-5, 0.0)], model.ctx)[0]
+    predicted = PRIMITIVES["norm"].predict(output.producer, [PositionCov.exchangeable(1, 1e-5, 0.0)], model.ctx).rms
     reference = F.rms_norm(x, (4,), eps=torch.finfo(torch.float64).eps).square().mean().sqrt()
     assert model.ctx.dtype == torch.float64
     assert predicted == pytest.approx(reference.item())

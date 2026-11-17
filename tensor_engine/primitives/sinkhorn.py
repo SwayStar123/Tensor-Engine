@@ -11,6 +11,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
 from .base import POSITION_WISE, Dependence, MixingBound, Primitive, same_axes
+from ..position_cov import PositionCov
 
 ROWS = Var("rows_size")
 
@@ -290,7 +291,7 @@ class Sinkhorn(Primitive):
         return torch_ops.sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))
 
     def predict(self, op, xs, ctx):
-        return 1.0 / ctx.size(op.attrs["rows"]), 1.0
+        return PositionCov.exchangeable(xs[0].positions, 1.0 / ctx.size(op.attrs["rows"]), 1.0)
 
     def limit(self, op, model, xs, layer, name):
         # a smooth map of the (bounded) logits over two fixed dims: the executed iteration on the particles

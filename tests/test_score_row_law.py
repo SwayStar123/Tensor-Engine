@@ -8,7 +8,7 @@ import torch
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.primitives.attend import (ATTEND_DEGREE, attend_between_sequence_covariance,
-                                             attend_output_correlation, attend_value_covariance, weight_moments)
+                                             attend_output_covariance, attend_value_covariance)
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
@@ -51,6 +51,11 @@ def _assert_close(predicted, measured, tolerance=0.03):
     for name, part in (("diagonal", ~off), ("off-diagonal", off)):
         error = np.linalg.norm(predicted[part] - measured[part]) / np.linalg.norm(measured[part])
         assert error <= tolerance, f"{name} part {error:.3f} off: {predicted} against {measured}"
+
+
+def _overlap(visible, score_rms, constant=None, sink=None):
+    """E[p_t . p_u] under the row law (independent rows for t != u)."""
+    return row_law(visible, score_rms, ATTEND_DEGREE, constant, sink).pairs("a", "a", [], "tu")
 
 
 def _gram(x):
@@ -130,10 +135,10 @@ def test_a_part_shared_by_every_key_cancels(mask):
     centred = dataclasses.replace(build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant),
                                   classes=classes)
     energy = (p.detach() ** 2).sum(-1).mean(0).numpy()
-    np.testing.assert_allclose(np.diag(weight_moments(visible, row_rms)[0]), energy, rtol=0.01)
+    np.testing.assert_allclose(np.diag(_overlap(visible, row_rms)), energy, rtol=0.01)
     _assert_close(centred.query(lam), dq)
     uncentred = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-    assert not np.allclose(np.diag(weight_moments(visible, sigma)[0]), energy, rtol=0.05)
+    assert not np.allclose(np.diag(_overlap(visible, sigma)), energy, rtol=0.05)
     with pytest.raises(AssertionError, match=r"^(off-)?diagonal part [0-9.]+ off"):
         _assert_close(uncentred.query(lam), dq)
 
@@ -157,13 +162,12 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         out = torch.einsum("nts,nsc->ntc", p, _correlated(np.linalg.cholesky(value_corr), gen, 2))
         measured = _gram(out)
         law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
-        _assert_close(attend_output_correlation(law, value_corr)[0],
-                      measured / np.sqrt(np.outer(np.diag(measured), np.diag(measured))))
+        _assert_close(attend_output_covariance(law, value_corr), measured)
         _assert_close(attend_value_covariance(law, lam), _gram(torch.einsum("nts,ntc->nsc", p, g)))
         between = torch.einsum("nsc,nqc->sq", torch.einsum("nts,ntc->nsc", p, g), torch.einsum("nts,ntc->nsc", p2, g2))
         _assert_close(attend_between_sequence_covariance(law, lam / 2),
                       between.numpy() / (2 * SAMPLES))
-        overlap, _ = weight_moments(visible, score_rms, constant=constant)
+        overlap = _overlap(visible, score_rms, constant=constant)
         np.testing.assert_allclose(np.diag(overlap), (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
         mean = p.mean(0).numpy()
         np.testing.assert_allclose(overlap[~np.eye(queries, dtype=bool)], (mean @ mean.T)[~np.eye(queries, dtype=bool)],
@@ -171,13 +175,13 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
 
 
 def test_a_sink_is_a_dropped_constant_slot():
-    """`weight_moments` with a sink logit reads the same moment tables (a constant slot of logit c whose weight is
+    """The row law with a sink logit reads the same moment tables (a constant slot of logit c whose weight is
     dropped): E Sum p^2 and the overlaps of the visible weights against the executed sink softmax."""
     visible = Visibility("causal").mask(4, 4)
     score_rms = np.full(4, 1.5)
     with torch.no_grad():
         p = _weights(visible, np.zeros(4, dtype=bool), score_rms, torch.Generator().manual_seed(2), sink=0.7)[1]
-    overlap, _ = weight_moments(visible, score_rms, sink=0.7)
+    overlap = _overlap(visible, score_rms, sink=0.7)
     np.testing.assert_allclose(np.diag(overlap), (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
     mean = p.mean(0).numpy()
     off = ~np.eye(4, dtype=bool)
@@ -254,10 +258,15 @@ def test_independent_rows_take_unequal_key_variances():
 
 
 def test_a_single_query_row_has_the_declared_single_row_correlation():
-    """`attend_overlap` of one row: its weights' overlap with no other row is 0; `attend_out` of one row: 1."""
+    """`attend_overlap` of one row: its weights' overlap with no other row is 0. `attend_out` of one row: its one-position
+    correlation is the one between sequences (independently drawn weights), E[p]^T K E[p] over E[p^T K p]: for values of
+    correlation 1/2 over 4 keys, (1/8 + 1/2) / (E Sum p^2 / 2 + 1/2)."""
+    from tensor_engine.position_cov import PositionCov
     from tensor_engine.primitives.attend import attend_out, attend_overlap
+    from tensor_engine.softmax_moments import sum_p2
     assert attend_overlap(row_law(np.ones((1, 4), dtype=bool), 1.0, ATTEND_DEGREE)) == 0.0
-    assert attend_out(1, 4, 1.0, 1.0, 0.5, Visibility("none"))[1] == 1.0
+    out = attend_out(1, 4, 1.0, PositionCov.exchangeable(4, 1.0, 0.5), Visibility("none"))
+    assert out.rho == pytest.approx(0.625 / (sum_p2(4, 1.0).value / 2 + 0.5), rel=1e-12)
 
 
 @pytest.mark.parametrize("sink", [True, False], ids=["sink", "no_sink"])
@@ -268,7 +277,8 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     the engine's error."""
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.errors import DerivationError
-    from tensor_engine.primitives.attend import attend_moments
+    from tensor_engine.position_cov import PositionCov
+    from tensor_engine.primitives.attend import attend_out
     from tensor_engine.torch_model import GraphModel, Shape
     from tests.test_coefficient_certificates import _attention_graph as attention
 
@@ -285,10 +295,11 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
         return
     (rms,) = model.predicted_rms(8)["attn"]
     assert np.isfinite(rms) and rms > 0
-    overlap, mass = attend_moments(8, 4, 1.0, Visibility("blocks", block=2, sink=0.0))
-    energy = np.diag(overlap)
+    mask = Visibility("blocks", block=2, sink=0.0)
+    # independent values give each row's E Sum p^2, identical ones its E m^2
+    energy, mass = (np.diag(attend_out(8, 4, 1.0, PositionCov.exchangeable(4, 1.0, rho), mask).matrix()) for rho in (0, 1))
     assert (energy[:2] == 0).all() and (energy[2:] > 0).all()
-    assert (np.diag(mass)[:2] == 0).all() and (np.diag(mass)[2:] < 1).all()       # the sink keeps part of each row
+    assert (mass[:2] == 0).all() and (mass[2:] < 1).all()       # the sink keeps part of each row
 
 
 def _drawn(mask, queries, keys, gen):
@@ -303,22 +314,32 @@ def _drawn(mask, queries, keys, gen):
     return seen
 
 
-def _attend_statistics(mask, queries, keys, value_rho, seed):
+def _value_covariance(keys, law):
+    """A value covariance over the keys: "rho=r" equicorrelated (unit powers, correlation r), or "structured" (powers
+    0.5 to 1.5, correlations 0.6^|i - j|: not exchangeable)."""
+    if law == "structured":
+        root = np.sqrt(np.linspace(0.5, 1.5, keys))
+        return np.outer(root, root) * 0.6 ** np.abs(np.subtract.outer(np.arange(keys), np.arange(keys)))
+    rho = float(law.removeprefix("rho="))
+    return (1 - rho) * np.eye(keys) + rho
+
+
+def _attend_statistics(mask, queries, keys, values, seed):
     """(measured (RMS, covariance ratio), its standard error over 50 batches) of Sum_k p_tk v_k: the shipped softmax
     (sink softmax with a sink) of unit Gaussian scores on each sample's keys (a top-k subset drawn uniformly, as its
-    selector is independent of the scores at init: `keymask.KeyDraw`), values with a common part of share
-    ``value_rho``. The covariance ratio Sum_{t != u} cov_tu / ((T - 1) Sum_t cov_tt) is the correlation as consumers
-    read it (a uniform off-diagonal covariance rho rms^2)."""
+    selector is independent of the scores at init: `keymask.KeyDraw`), Gaussian values of covariance ``values``. The
+    covariance ratio Sum_{t != u} cov_tu / ((T - 1) Sum_t cov_tt) is the correlation as consumers read it (a uniform
+    off-diagonal covariance rho rms^2)."""
     gen = torch.Generator().manual_seed(seed)
     seen = _drawn(mask, queries, keys, gen)
     scores = torch.randn(SAMPLES, queries, keys, generator=gen, dtype=torch.float64).masked_fill(~seen, float("-inf"))
     with torch.no_grad():
         p = (softmax(scores.unsqueeze(-1), "none").squeeze(-1) if mask.sink is None
              else sink_softmax(scores, torch.tensor(mask.sink, dtype=torch.float64)))
-    common = torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
-    values = value_rho ** 0.5 * common + (1 - value_rho) ** 0.5 * torch.randn(SAMPLES, keys, generator=gen,
-                                                                             dtype=torch.float64)
-    out = torch.einsum("ntk,nk->nt", p, values).numpy()
+    eigenvalues, vectors = np.linalg.eigh(values)       # a factor of a singular covariance too (rho = 1)
+    factor = torch.tensor(vectors * np.sqrt(np.clip(eigenvalues, 0.0, None)))
+    drawn = torch.randn(SAMPLES, keys, generator=gen, dtype=torch.float64) @ factor.T
+    out = torch.einsum("ntk,nk->nt", p, drawn).numpy()
     batches = 50
 
     def statistics(o):
@@ -337,49 +358,59 @@ ATTEND_MASKS = {
     "topk_causal": (Visibility("topk", count=3, within=Visibility("causal")), 8, 8),
     "topk_sink": (Visibility("topk", count=2, sink=1.0), 6, 6),
 }
+VALUE_LAWS = ["rho=0", "rho=0.09", "rho=0.3", "rho=0.5", "rho=0.8", "rho=1", "structured"]
 
 
-@pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.3, 0.5, 0.8, 1.0])
+@pytest.mark.parametrize("values", VALUE_LAWS)
 @pytest.mark.parametrize("name", ATTEND_MASKS)
-def test_attend_output_matches_the_measured_attention(name, value_rho):
-    """Row t's output is its weights' noise plus the common part times its row mass m_t (below 1, 0 on a keyless row,
-    with a sink): power (1 - rho) E Sum p^2 + rho E m_t^2, cross terms (1 - rho) E[p_t . p_u] + rho E[m_t m_u]
-    (`weight_moments`). `attend_out`'s RMS and correlation against the measurement, rows of unequal power included.
-    Tolerance: 4 SE of the measurement (the engine's moments are exact)."""
+def test_attend_output_matches_the_measured_attention(name, values):
+    """`attend_out`: K'_tt = E[p_t^T K p_t], K'_tu = E[p_t]^T K E[p_u] (with equicorrelated values, the weights' noise
+    plus the common part times each row's mass, below 1 and 0 on a keyless row with a sink). Its RMS and correlation
+    against the measurement, rows of unequal power and values of unequal powers and correlations included. Tolerance:
+    4 SE of the measurement (the engine's moments are exact)."""
+    from tensor_engine.position_cov import PositionCov
     from tensor_engine.primitives.attend import attend_out
     mask, queries, keys = ATTEND_MASKS[name]
-    measured, se = _attend_statistics(mask, queries, keys, value_rho, 4)
-    predicted = np.array(attend_out(queries, keys, 1.0, 1.0, value_rho, mask))
+    cov = _value_covariance(keys, values)
+    measured, se = _attend_statistics(mask, queries, keys, cov, 4)
+    out = attend_out(queries, keys, 1.0, PositionCov.from_matrix(cov), mask)
+    predicted = np.array([out.rms, out.rho])
     # plus float rounding where the statistic has no spread (rho = 1 without a sink: every output is the common value)
     assert (np.abs(predicted - measured) < 4 * se + 1e-14).all(), (predicted, measured, se)
 
 
-@pytest.mark.parametrize("name, value_rho", [("causal", 0.0), ("window", 0.3), ("blocks_sink", 0.5),
-                                             ("blocks_sink", 1.0)])
-def test_the_rows_mean_cosine_misreads_unequal_powers(name, value_rho):
-    """Negative control: the live rows' mean cosine (`attend._mean_cosine`, each pair over its own powers, the reading
-    `attend_out` replaced) of the same exact covariance is outside the measurement's 4 SE where the rows' powers differ,
-    so the test above can tell the readings apart."""
-    from tensor_engine.primitives.attend import _mean_cosine, attend_moments
+@pytest.mark.parametrize("name, values", [("causal", "rho=0"), ("window", "rho=0.3"), ("blocks_sink", "rho=0.5"),
+                                          ("blocks_sink", "rho=1")])
+def test_the_rows_mean_cosine_misreads_unequal_powers(name, values):
+    """Negative control: the live rows' mean cosine (each pair over its own powers, the reading `attend_out` replaced),
+    of the same exact covariance, is outside the measurement's 4 SE where the rows' powers differ, so the test above
+    can tell the readings apart."""
+    from tensor_engine.position_cov import PositionCov
+    from tensor_engine.primitives.attend import attend_out
     mask, queries, keys = ATTEND_MASKS[name]
-    overlap, mass = attend_moments(queries, keys, 1.0, mask)
-    cov = (1 - value_rho) * overlap + value_rho * mass
-    assert np.ptp(np.diag(cov)[np.diag(cov) > 0]) > 0
-    measured, se = _attend_statistics(mask, queries, keys, value_rho, 4)
-    cosine = _mean_cosine(cov, np.diag(cov), 1.0)
+    cov = _value_covariance(keys, values)
+    out = attend_out(queries, keys, 1.0, PositionCov.from_matrix(cov), mask).matrix()
+    power = np.diag(out)
+    live = np.flatnonzero(power > 0)
+    assert np.ptp(power[live]) > 0
+    cos = out[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
+    cosine = (cos.sum() - np.trace(cos)) / (len(live) * (queries - 1))
+    measured, se = _attend_statistics(mask, queries, keys, cov, 4)
     assert abs(cosine - measured[1]) > 4 * se[1], (cosine, measured, se)
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])
 def test_attend_output_with_one_live_row_is_uncorrelated(value_rho):
     """Rows 0, 1 keyless, row 2 sees one key: the zero rows share no covariance with it, so the correlation is 0."""
+    from tensor_engine.position_cov import PositionCov
     from tensor_engine.primitives.attend import attend_out
-    assert attend_out(3, 2, 1.0, 1.0, value_rho, Visibility("blocks", block=2, sink=0.0))[1] == 0.0
+    values = PositionCov.exchangeable(2, 1.0, value_rho)
+    assert attend_out(3, 2, 1.0, values, Visibility("blocks", block=2, sink=0.0)).rho == 0.0
 
 
-def test_attend_output_with_no_live_row_raises():
-    """Every row keyless (a sink takes all their weight): the outputs are exactly zero, their correlation undefined."""
-    from tensor_engine.errors import DerivationError
+def test_attend_output_with_no_live_row_is_zero():
+    """Every row keyless (a sink takes all their weight): the outputs are exactly zero, at every pair of positions."""
+    from tensor_engine.position_cov import PositionCov
     from tensor_engine.primitives.attend import attend_out
-    with pytest.raises(DerivationError, match="every query row's output is exactly zero"):
-        attend_out(2, 4, 1.0, 1.0, 0.0, Visibility("blocks", block=2, sink=0.0))
+    out = attend_out(2, 4, 1.0, PositionCov.exchangeable(4, 1.0, 0.0), Visibility("blocks", block=2, sink=0.0))
+    assert not out.matrix().any()

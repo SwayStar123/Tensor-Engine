@@ -8,6 +8,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import NOTHING, X
 from .base import POSITION_WISE, Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
+from ..position_cov import PositionCov
 
 
 class Zero(Primitive):
@@ -78,7 +79,7 @@ class Zero(Primitive):
         return xs[0].new_zeros(xs[0].shape)
 
     def predict(self, op, xs, ctx):
-        return 0.0, 0.0
+        return PositionCov.exchangeable(xs[0].positions, 0.0, 0.0)
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule

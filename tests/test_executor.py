@@ -9,6 +9,7 @@ from scipy import stats
 
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
+from tensor_engine.position_cov import PositionCov
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
@@ -438,7 +439,7 @@ def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     rms = model.predicted_rms(16)
     _assert_rms_within_sampling(ms, rms["unembed"][0], comparisons=2)
     head = graph.tensors["unembed"].producer
-    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
+    clt = of(head).predict(head, [PositionCov.exchangeable(16, rms["ln_f"][0], 0.0)], model.ctx).rms
     if width >= vocab:
         assert _rms_outside_sampling(ms, clt, comparisons=2, miss=OWN_TERM_MISS), (ms, clt)
     else:       # the CLT holds up to the own term's O(width / vocab) share of the mean square
@@ -526,7 +527,8 @@ def _own_row_approx(graph, model, vocab: int) -> float:
     rest = n * (rms[graph.tensors["ln_f"].producer.inputs[0].name][-1] ** 2 - s ** 2)
     full = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=ENTRY_KURTOSIS[model.init_law] * s ** 4, z=rest)
     mean = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=s ** 4, z=0.0)
-    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0] * model.op_scale[(head, 0)]
+    clt = of(head).predict(head, [PositionCov.exchangeable(1, rms["ln_f"][0], 0.0)], model.ctx).rms * \
+        model.op_scale[(head, 0)]
     own = vocab * rms["unembed"][0] ** 2 - (vocab - 1) * clt ** 2
     return math.sqrt((own * mean / full + (vocab - 1) * clt ** 2) / vocab)
 
@@ -566,7 +568,7 @@ def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
         ms.append(outs[1].pow(2).mean().item())
     rms = model.predicted_rms(64)
     wf = g.tensors["Wf"].producer
-    clt = of(wf).predict(wf, [(rms["ad"][0], 0.0)], model.ctx)[0]
+    clt = of(wf).predict(wf, [PositionCov.exchangeable(64, rms["ad"][0], 0.0)], model.ctx).rms
     _assert_rms_within_sampling(ms, rms["Wf"][0], comparisons=2)
     assert _rms_outside_sampling(ms, clt, comparisons=2)
 

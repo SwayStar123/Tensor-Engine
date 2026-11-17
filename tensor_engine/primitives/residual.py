@@ -21,8 +21,9 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums,
+                   derived_factor, equal, identical_share, passes, rescaled, stream_depth_sums,
                    undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
+from ..position_cov import combine, unit_positions
 
 
 def _floored_end(branch):
@@ -313,7 +314,7 @@ class Residual(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
+        # claims.RESIDUAL_FORWARD given the stream, `position_cov.combine`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
     def param_is_multiplier(self, op):
@@ -398,8 +399,8 @@ class Residual(Primitive):
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
-        return (1.0, out[1]) if _normalized(op) else out
+        out = combine([(1.0, xs[0]), (ctx.factor(op) ** 2, xs[1])])
+        return out.map(unit_positions) if _normalized(op) else out
 
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the

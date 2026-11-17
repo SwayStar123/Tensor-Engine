@@ -13,6 +13,7 @@ from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
                    scaled_tail, subgaussian, weaker, same_axes)
 from .dependence import pointwise
+from ..position_cov import hadamard
 
 
 class Mul(Primitive):
@@ -151,8 +152,7 @@ class Mul(Primitive):
         return xs[0] * xs[1]
 
     def predict(self, op, xs, ctx):
-        (x, rho), (y, sigma) = xs
-        return x * y, rho * sigma
+        return hadamard(xs[0], xs[1])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

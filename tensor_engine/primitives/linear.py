@@ -579,9 +579,9 @@ class Linear(Primitive):
                                 transpose=bool(transpose))
 
     def predict(self, op, xs, ctx):
-        x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+        # a lookup's input is one-hot: its covariance is the chance two positions read one row (`torch_ops.ENCODINGS`)
+        fan_in = 1 if _selects(op) else ctx.numel(summed_side(op))
+        return xs[0].scaled(weight_std(op, ctx) * math.sqrt(fan_in) * ctx.factor(op))
 
     def netsor(self, op, ctx):
         """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""

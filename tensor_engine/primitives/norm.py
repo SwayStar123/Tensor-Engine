@@ -6,6 +6,8 @@ import math
 from fractions import Fraction
 from typing import Literal, get_args
 
+import numpy as np
+
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
                            LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN,
@@ -451,21 +453,28 @@ class Norm(Primitive):
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
         n = reduction_count(op, ctx)
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
+        # each position's (centred) mean square concentrates at its power P: LayerNorm keeps (1 - 1/n) of every entry of
+        # the covariance (claim `centred_mean_square`, across positions as within one)
+        centred = CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else 1.0
         eps = _eps(op, ctx)
-        if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
-            attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
-        else:
-            denominator = n * ms + eps if kind == "l2" else ms + eps
-            attenuation = math.sqrt(ms / denominator) if ms else 0.0
+
+        def scale(p):
+            """The divisor's inverse at power p (0 where p = 0: the output is zero)."""
+            ms = centred * p
+            with np.errstate(divide="ignore", invalid="ignore"):
+                if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
+                    out = 1 / np.maximum(np.sqrt(n * ms), eps)
+                else:
+                    out = 1 / np.sqrt(n * ms + eps if kind == "l2" else ms + eps)
+            return np.where(ms > 0, out, 0.0)
         parameter_gain = ctx.init_scale(op) if op.param is not None else 1.0
         if parameter_gain is not None and op.param is not None:
             parameter_gain *= ctx.multiplier(op)
         if op.param is not None and "parameter_map" in op.attrs:
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
-        gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
-        return gain, xs[0][1]
+        gain = (parameter_gain * op.attrs.get("constant_gain", 1.0)) ** 2 * centred
+        return xs[0].map(lambda a, b, k: gain * k * scale(a) * scale(b))
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)

@@ -251,7 +251,7 @@ class FeatureReduce(Primitive):
         # a CLT sum of n entries (a coherent one is `unpredicted`)
         over = op.attrs["over"]
         n = ctx.numel(over)
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
+        return xs[0].scaled(math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n))
 
     def first_step(self, op, xs, y, sc):
         raise DerivationError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")

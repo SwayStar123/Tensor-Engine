@@ -18,6 +18,7 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
+from tensor_engine.position_cov import PositionCov
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
 from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, ExactRank, bounded_data,
@@ -1163,7 +1164,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     attend_op = next(op for op in attention_ops if op.kind == "attend")
     # the ops' source-axis handling, on operands of equal per-position variance (the full pipeline with appended zero keys:
     # `test_multihead_attention_appended_zero_keys_have_first_step_constants`)
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (PositionCov.exchangeable(3, 0.0, 0.0), Visibility("none"))}), 2, 3, tracked=frozenset())
     queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
     rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
         Stat(1.0, positions=3, key_uses=np.eye(keys)))[0].score_rows
@@ -1821,11 +1822,12 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     effective = torch.tensor(3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
-        assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
+        predicted = Gain().predict(op, [PositionCov.exchangeable(1, 1.0, 0.0)], ctx)
+    assert predicted.rms == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
-        law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
+        law = Gain().first_step(op, [Stat(1.0)], predicted, sc).gradient(Stat(1.0))
     # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
     assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
 
@@ -1852,8 +1854,8 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
     x = torch.tensor([[1., -1., 1., -1.]], dtype=torch.float64, requires_grad=True)
     output = model(x)
-    predicted = Gain().predict(op, [(1.0, 0.0)], ctx)
-    assert predicted[0] == pytest.approx(output.square().mean().sqrt().item())
+    predicted = Gain().predict(op, [PositionCov.exchangeable(1, 1.0, 0.0)], ctx)
+    assert predicted.rms == pytest.approx(output.square().mean().sqrt().item())
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     rule = Gain().first_step(op, [Stat(1.0)], predicted, sc)
@@ -1885,11 +1887,12 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
                           multiplier=lambda operation: 3.0, dtype=torch.float64)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
+        predicted = Norm().predict(op, [PositionCov.exchangeable(1, 1e-5, 0.0)], ctx)
+    assert predicted.rms == pytest.approx(9 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
-        law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
+        law = Norm().first_step(op, [Stat(1e-5)], predicted, sc).gradient(Stat(1.0))
     effective = torch.tensor(3.0, requires_grad=True)
     derivative = torch.autograd.grad(effective.square(), effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
@@ -8823,8 +8826,8 @@ def test_position_reduce_owns_reduction_and_statistical_rejection():
     assert op.kind == "position_reduce"
     primitive = of(op)
     assert primitive.value_preserving_inputs(op) == ()
-    with pytest.raises(DerivationError, match="mean.*position covariance"):
-        primitive.predict(op, [(1.0, 0.0)], None)
+    with pytest.raises(DerivationError, match="mean.*position axes are not derived"):
+        primitive.predict(op, [PositionCov.exchangeable(1, 1.0, 0.0)], None)
     with pytest.raises(DerivationError, match="mean.*first-step gradient"):
         primitive.first_step(op, None, None, None)
 
@@ -9308,7 +9311,7 @@ def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operat
     assert not primitive.keeps_entries(transform)
     assert primitive.value_preserving_inputs(transform) == ()
     with pytest.raises(DerivationError, match=f"{transform.output.name}.*moment"):
-        primitive.predict(transform, [(1.0, 0.0)], None)
+        primitive.predict(transform, [PositionCov.exchangeable(1, 1.0, 0.0)], None)
     with pytest.raises(DerivationError, match=f"{transform.output.name}.*first-step"):
         primitive.first_step(transform, [], None, None)
     spatial = (("add", ("input", "x", 2), -1), ("add", ("input", "x", 3), 1)) if operation == "pad" else (
@@ -9516,7 +9519,7 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
     from tensor_engine.primitives.keymask import Visibility
     from tensor_engine.step_constants import Stat, StepContext
 
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (PositionCov.exchangeable(3, 0.0, 0.0), Visibility("none"))}), 2, 3, tracked=frozenset())
     rows = of(softmax_op).first_step(softmax_op, [Stat(1.0, positions=3)], None, sc).backward(
         Stat(1.0, positions=3))[0].score_rows
     assert rows.visible.shape == (3, 5) and rows.visible.all()
@@ -9590,16 +9593,21 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 
     from tensor_engine.primitives.keymask import Visibility
 
-    traced, model = model_of(True, 3, 5)
+    traced, model = model_of(False, 3, 5)
     predicted = model.predicted_rms(3, with_rho=True)
-    value_rms, value_rho = predicted["attn_v_append"][0]
+    value_rms, value_rho = predicted["attn_v_heads"][0]
+    values = PositionCov.exchangeable(5, value_rms, value_rho)      # the source's 5 positions, not the queries' 3
     assert predicted["attn_attended"][0][0] == pytest.approx(
-        attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
-    with _rejects_random_appended_keys():
-        step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
+        attend_out(3, 5, predicted["attn_scores"][0][0], values, Visibility("none")).rms)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
         model.predicted_rms(3)
+    traced, model = model_of(True, 3, 5)
+    # a random bias_k appends a position of energy: the position concat lacks its parts' covariance across each other
+    with pytest.raises(DerivationError, match="position concat of parts with energy"):
+        model.predicted_rms(3)
+    with _rejects_random_appended_keys():
+        step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     traced, model = model_of(False, 3, 3)
     assert step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
     traced, model = model_of(False, 3, 5)
@@ -9607,9 +9615,9 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 
 
 def _rejects_random_appended_keys():
-    """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
-    the joint law of its two parts."""
-    return pytest.raises(DerivationError, match=r"position axis needs the joint cross-part-use law")
+    """A random bias_k gives the appended position energy: the position concat lacks its parts' covariance across each
+    other (`Concat.predict`)."""
+    return pytest.raises(DerivationError, match=r"position concat of parts with energy")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal

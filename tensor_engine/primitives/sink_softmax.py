@@ -19,9 +19,12 @@ is the regime the readings do not cover.
 """
 from __future__ import annotations
 
+import math
+
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono, mono_max
+from ..position_cov import PositionCov
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
@@ -176,8 +179,8 @@ class SinkSoftmax(Primitive):
 
     def predict(self, op, xs, ctx):
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))
-        return float("nan"), 0.0            # probabilities: not a unit-scale tensor
+        ctx.notes[op.output] = (xs[0], row_visibility(op, ctx).with_sink(0.0))
+        return PositionCov.exchangeable(xs[0].positions, math.nan, math.nan)   # probabilities: not a unit-scale tensor
 
     def init(self, op, shape, scale, ctx):
         import torch

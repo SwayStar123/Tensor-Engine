@@ -72,6 +72,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
+from ..position_cov import PositionCov
 from ..graph import DENSE
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -80,9 +81,6 @@ if TYPE_CHECKING:
     from ..graph import Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
-
-Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
-
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
@@ -1092,8 +1090,8 @@ class Primitive:
         """The output from the input values and the parameter as used (multiplier x stored; None without one)."""
         raise NotImplementedError(self.kind)
 
-    def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
+    def predict(self, op: Op, xs: list[PositionCov], ctx) -> PositionCov:
+        """The output's position covariance at init (`position_cov`) from the inputs'. An op may leave what a consumer needs beyond the
         consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
         records its scores' RMS and mask for the attend that averages with its probabilities."""
         raise NotImplementedError(self.kind)
@@ -1125,10 +1123,10 @@ class Primitive:
         return None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op: Op, xs: list, y: Moments, sc):
+    def first_step(self, op: Op, xs: list, y: PositionCov, sc):
         """The op's `step_constants.StepRule` for the first optimizer step: its output's mean absolute value where it is not
         a Gaussian's, how a gradient's mean square passes back to each input, and the law of its parameter's summed
-        gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
+        gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `PositionCov` (from `predict`), ``sc``: the
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
         states why in ``first_step_excluded``."""
@@ -1872,13 +1870,6 @@ def first_step_keys(op, sc, source) -> int:
         raise UnsupportedFirstStepError(
             op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {keys} keys")
     return keys
-
-
-def mix(a: Moments, b: Moments) -> Moments:
-    """Sum of two independent tensors: RMS and correlation combine by power."""
-    (ra, pa), (rb, pb) = a, b
-    power = ra * ra + rb * rb
-    return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
 
 
 def linked_slots(op: Op, groups) -> dict:

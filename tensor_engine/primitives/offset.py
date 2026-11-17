@@ -160,9 +160,7 @@ class Offset(Primitive):
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
-        (rms, rho), c = xs[0], _constant(op)
-        power = rms * rms + c * c
-        return math.sqrt(power), (rho * rms * rms + c * c) / power
+        return xs[0].plus_constant(_constant(op) ** 2)
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import Stat, StepRule, mix_uses

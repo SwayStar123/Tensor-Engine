@@ -18,6 +18,7 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
+from ..position_cov import PositionCov
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
@@ -179,8 +180,8 @@ class Softmax(Primitive):
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
         # that reads these probabilities
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
-        return float("nan"), 0.0            # probabilities: not a unit-scale tensor
+        ctx.notes[op.output] = (xs[0], row_visibility(op, ctx))
+        return PositionCov.exchangeable(xs[0].positions, math.nan, math.nan)   # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -188,7 +189,8 @@ class Softmax(Primitive):
         from dataclasses import replace
 
         from ..step_constants import StepRule, mixed_gaussian
-        score_rms, mask = sc.ctx.notes[op.output]
+        scores, mask = sc.ctx.notes[op.output]
+        score_rms = scores.rms
         visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
         classes = xs[0].score_classes
         row_rms, constant = classified(op, classes, score_rms, visible)
@@ -242,6 +244,13 @@ def plain_rows(scores: Tensor) -> bool:
     `Primitive.visible_keys`)."""
     restriction = visible_keys(scores)
     return restriction is None or restriction.hidden != MASKED
+
+
+def row_rms(scores: PositionCov):
+    """Each query row's score RMS from the scores' position covariance: one number when the rows are exchangeable."""
+    if scores.exchangeable_positions:
+        return math.sqrt(scores.power[0])
+    return tuple(np.sqrt(scores.power[scores.groups]))
 
 
 def softmax_of(t: Tensor):

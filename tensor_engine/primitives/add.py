@@ -8,9 +8,10 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence,
-                   Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
+                   Primitive, Sums, equal, heavier, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
                    union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
+from ..position_cov import combine
 
 
 class Add(Primitive):
@@ -82,7 +83,7 @@ class Add(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
+        # claims.ADD_FORWARD's orthogonal parts, `position_cov.combine`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
     def netsor(self, op, ctx):
@@ -130,7 +131,7 @@ class Add(Primitive):
         return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):
-        return mix(xs[0], xs[1])
+        return combine([(1.0, xs[0]), (1.0, xs[1])])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -15,12 +15,16 @@ from __future__ import annotations
 import math
 from functools import cache
 
+import numpy as np
+
 from .. import provenance, rulelang
 from ..assumptions import Stated
+from ..constants import DIRECT_PAIRS
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
+from ..position_cov import PositionCov
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
@@ -197,9 +201,17 @@ class FeatureSoftmax(Primitive):
         if "groups" in op.attrs:
             raise DerivationError(f"{op.output.name}: grouped softmax moments require position covariance "
                                   "statistics")
-        (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        same = sum_p2(n, x).value
-        return math.sqrt(same / n), overlap(n, x, rho).value / same
+        x, n = xs[0], ctx.size(op.attrs["over"])
+        if not np.all(x.power == x.power[0]):
+            raise DerivationError(f"{op.output.name}: logits of unequal powers across positions: two positions' "
+                                  "softmax overlap is derived at one logit RMS")
+        rms = math.sqrt(x.power[0])
+        rho = x.cross / x.power[0] if rms else np.zeros_like(x.cross)
+        if len(np.unique(rho)) > DIRECT_PAIRS:
+            raise DerivationError(f"{op.output.name}: {len(np.unique(rho))} distinct position correlations, past the "
+                                  f"{DIRECT_PAIRS} certified overlap quadratures a prediction computes")
+        cross = np.vectorize(lambda r: overlap(n, rms, float(r)).value / n)(rho)
+        return PositionCov(x.groups, cross, np.full_like(x.power, sum_p2(n, rms).value / n))
 
     limit_masked = True
 

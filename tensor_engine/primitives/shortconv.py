@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
+from ..position_cov import PositionCov
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
@@ -190,12 +193,24 @@ class ShortConv(Primitive):
         return short_conv(xs[0], w)
 
     def predict(self, op, xs, ctx):
-        """Random taps: E[y_t^2] = std^2 sum_{j <= min(t, K - 1)} E[x^2], averaged over positions; the correlation
-        across positions is the input's (the same taps at every position)."""
-        x, rho = xs[0]
-        K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len
-        taps = sum(min(t + 1, K) for t in range(T)) / T
-        return weight_std(op, ctx) * x * math.sqrt(taps), rho
+        """Random taps shared by a channel's positions: E[y_t y_u] = std^2 Sum_{j <= min(t, u, K - 1)} E[x_{t-j} x_{u-j}];
+        positions whose windows read alike groups of the input are exchangeable."""
+        x, taps = xs[0], ctx.size(op.attrs["kernel"])
+        std2 = weight_std(op, ctx) ** 2
+        lag = np.arange(taps)
+        # each position's window: the input groups it reads, lag by lag (-1 past the start)
+        window = np.where(np.arange(x.positions)[:, None] >= lag, x.groups[np.arange(x.positions)[:, None] - lag], -1)
+
+        def entry(rows, cols):
+            total = np.zeros((len(rows), len(cols)))
+            for j in lag:
+                seen = np.outer(rows >= j, cols >= j)
+                total += np.where(seen, x.cross[np.ix_(x.groups[rows - j], x.groups[cols - j])], 0.0)
+            return std2 * total
+
+        def power(rows):
+            return std2 * sum(np.where(rows >= j, x.power[x.groups[rows - j]], 0.0) for j in lag)
+        return PositionCov.from_entries(window, entry, power)
 
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace

@@ -199,7 +199,8 @@ class PositionReduce(Primitive):
             op, op.attrs["size"].value(ctx.ratios), count)
 
     def predict(self, op, xs, ctx):
-        raise DerivationError(f"{op.output.name}: position reduction moments require position covariance statistics")
+        raise DerivationError(f"{op.output.name}: position reduction moments over its physical position axes are not "
+                              "derived (a `PositionCov` holds one sequence axis)")
 
     def first_step(self, op, xs, y, sc):
         raise DerivationError(f"{op.output.name}: position reduction requires first-step gradient statistics")

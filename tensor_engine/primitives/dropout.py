@@ -175,13 +175,13 @@ class Dropout(Primitive):
                 raise DerivationError("prediction of dropout on attention probabilities: dropped softmax weights "
                                       "are not supported by the attention moment rules")
             ctx.notes[op.output] = ctx.notes[op.inputs[0]]
-        x, rho = xs[0]
+        x = xs[0]
         if not ctx.training:
-            return x, rho
+            return x
         q = 1 - rate(op, ctx)
         # E[y^2] = E[x^2] / q; across positions a per-coordinate mask keeps the covariance (independent masks), a
         # per-example mask scales it by 1 / q as well
-        return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
+        return x.with_power(x.power / q) if op.attrs["per"] == "coordinate" else x.scaled(q ** -0.5)
 
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace

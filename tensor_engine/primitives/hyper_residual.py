@@ -14,8 +14,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare,
-                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes,
+                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, passes,
                    rescaled, stream_depth_sums, same_axes)
+from ..position_cov import combine, hadamard
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -382,8 +383,8 @@ class HyperResidual(Primitive):
 
     def predict(self, op, xs, ctx):
         """Combine the mixed stream's moments with the independent write."""
-        (rs, ps), _, (rc, pc), (rb, pb) = xs
-        return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
+        stream, _, c, b = xs
+        return combine([(1.0, stream), (1.0, hadamard(c, b, ctx.factor(op) ** 2))])
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

@@ -34,6 +34,7 @@ from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, attr_axes,
                    backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled)
 from ..errors import DerivationError
+from ..position_cov import hadamard
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -360,8 +361,7 @@ class Mix(Primitive):
     def predict(self, op, xs, ctx):
         """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
         (streams that are copies) add coherently, up to sqrt(n) more."""
-        (rw, pw), (rx, px) = xs
-        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
+        return hadamard(xs[0], xs[1], ctx.numel(op.attrs["over"]) * ctx.factor(op) ** 2)
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, product_stat, scaled

@@ -18,13 +18,15 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
+from ..position_cov import PositionCov, classes
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions, rescaled,
                    same_axes, weights_logits)
-from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
+from .keymask import KeyDraw
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, row_rms, softmax_of,
                       visible_rows)
 
 
@@ -239,8 +241,8 @@ class Attend(Primitive):
         return attend(*xs)
 
     def predict(self, op, xs, ctx):
-        score_rms, mask = ctx.notes[op.inputs[0]]
-        return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
+        scores, mask = ctx.notes[op.inputs[0]]
+        return attend_out(xs[0].positions, finite_keys(op, ctx), row_rms(scores), xs[1], mask)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -248,7 +250,8 @@ class Attend(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses
-        score_rms, mask = sc.ctx.notes[op.inputs[0]]
+        scores, mask = sc.ctx.notes[op.inputs[0]]
+        score_rms = scores.rms                                          # `classified` scales it per row
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
@@ -265,9 +268,9 @@ class Attend(Primitive):
         if dead.size:
             raise UnsupportedFirstStepError(op.kind, op, f"query row {dead[0]} sees only zero-value positions: its output "
                                                          "is exactly zero, so its correlations are undefined")
-        # a correlation: the positions' unequal powers are dropped (`SCORE_ROWS` reads them at their mean)
-        correlation, power = attend_output_correlation(law, value_uses.within)
-        out = Uses(correlation, attend_across(law, value_uses.across_matrix, power))
+        cov = attend_output_covariance(law, value_uses.within)
+        power = float(np.trace(cov)) / len(cov)
+        out = Uses(cov / power, attend_across(law, value_uses.across_matrix, power))
         value_across = float(np.diag(value_uses.across_matrix).mean())
 
         def backward(g):
@@ -291,7 +294,7 @@ class Attend(Primitive):
             return (dprobs, replace(
                 mixed_gaussian(sc, v, g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean,
                 uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale)))
-        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
+        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
@@ -313,39 +316,33 @@ def attend(p, v):
 ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read (E p_i p_j)
 
 
-def weight_moments(visible, score_rms, sink: float | None = None,
-                   constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """(M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (bool, or a
-    `keymask.KeyDraw`; a sink slot of logit ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for
-    t != u; M_tt = E Sum_k p_tk^2), and the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below
-    it, and 0 on a keyless row, with one)."""
-    return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
-
-
-def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray]:
-    overlap = law.pairs("a", "a", [], "tu")
-    # without a sink a row's mass is exactly 1: softmax rows sum to 1 and `visible_rows` raises on a keyless row
-    mass = np.ones_like(overlap) if law.sink is None else law.pairs("a", "b", [], "tu")
-    return overlap, mass
-
-
 @lru_cache(maxsize=None)
-def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray]:
-    """`weight_moments` under ``mask`` (a `keymask.Visibility`) at an extent."""
-    return weight_moments(visible_rows(mask, queries, keys), score_rms, mask.sink)
+def _rows(queries: int, keys: int, score_rms, mask) -> tuple[np.ndarray, RowLaw]:
+    """(each query row's group, the `RowLaw` of one row per group) under ``mask`` (a `keymask.Visibility`): rows that
+    see alike keys (one row of the key draw) at one score RMS are exchangeable."""
+    draw = visible_rows(mask, queries, keys)
+    rms = np.broadcast_to(np.asarray(score_rms, dtype=float), (queries,))
+    groups, first, _ = classes(np.concatenate([draw.group, draw.count, rms[:, None]], axis=1))
+    return groups, row_law(KeyDraw(draw.group[first], draw.count[first]), rms[first], ATTEND_DEGREE, sink=mask.sink)
+
+
+def attend_out(queries: int, keys: int, score_rms, values: PositionCov, mask) -> PositionCov:
+    """The outputs' position covariance for values of covariance K over the keys: row t's weights p_t (independent rows
+    under `softmax.row_law`; ``score_rms`` one or one per row) give K'_tt = E[p_t^T K p_t] and K'_tu = E[p_t]^T K E[p_u],
+    exact for every value covariance, mask, sink and top-k draw."""
+    if values.positions != keys:
+        raise DerivationError(f"attend: values over {values.positions} positions for {keys} keys")
+    groups, law = _rows(queries, keys, score_rms, mask)
+    k = values.matrix()
+    return PositionCov(groups, law.expect((("t", "a"), ("u", "b")), [(k, "ab")], "tu"),
+                       law.within("a", "b", [(k, "ab")], "t"))
 
 
 # The first-step transports below read one `RowLaw` (`softmax.row_law` at `ATTEND_DEGREE`) of the attend's rows.
 
-def attend_output_correlation(law: RowLaw, value_cov):
-    """(correlation, variance) over the queries of Sum_s p_ts v_s for values with position covariance ``value_cov``."""
-    cov = law.pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
-    power = np.diag(cov)
-    corr = cov / np.sqrt(np.outer(power, power))
-    if np.abs(corr).max() > 1 + 1e-9:
-        raise ValueError(f"attend_output_correlation: value_cov is not a covariance (output correlation "
-                         f"{np.abs(corr).max()})")
-    return np.clip(corr, -1.0, 1.0), power      # a correlation (Cauchy-Schwarz): rounding may give 1 + 1 ulp
+def attend_output_covariance(law: RowLaw, value_cov):
+    """Covariance over the queries of Sum_s p_ts v_s for values with position covariance ``value_cov``."""
+    return law.pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
 
 
 def attend_value_covariance(law: RowLaw, query_corr):
@@ -367,39 +364,16 @@ def _transport_uses(uses, law: RowLaw, scale):
     return Uses(within / scale, across / scale)
 
 
-def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
-    """The mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
-    (L - 1) / (T - 1) for L such rows of T; ``single`` for one row. The covariance ratio where powers are equal."""
-    live = np.flatnonzero(power > 0)
-    if not live.size:
-        raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
-    if len(power) == 1:
-        return single
-    cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
-    return float((cos.sum() - np.trace(cos)) / (len(live) * (len(power) - 1)))
-
-
 def attend_overlap(law: RowLaw) -> float:
+    """The rows' weight overlap M_tu = E[p_t . p_u] as a uniform off-diagonal share of its mean diagonal (0 for one row)."""
     overlap = law.pairs("a", "a", [], "tu")
-    return _mean_cosine(overlap, np.diag(overlap), 0.0)
-
-
-def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
-    """(RMS, correlation) of the outputs for values with a common part of share ``value_rho``: row t's output is its own
-    weights' noise plus the common part times its row mass (below 1 with a sink), so cov_tu = (1 - rho) M_tu + rho R_tu
-    (`weight_moments`). The correlation is as `mix` and `pool` read it, a uniform off-diagonal covariance rho rms^2:
-    Sum_{t != u} cov_tu / ((T - 1) Sum_t cov_tt) (1 for one row)."""
-    overlap, mass = attend_moments(queries, keys, score_rms, mask)
-    cov = (1 - value_rho) * overlap + value_rho * mass
-    total = float(np.trace(cov))
+    total = float(np.trace(overlap))
     if total <= 0:
-        raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
-    rho = 1.0 if queries == 1 else float((cov.sum() - total) / ((queries - 1) * total))
-    return value_rms * math.sqrt(total / queries), rho
+        raise DerivationError("every query row's weights are exactly zero: their overlap is undefined")
+    return float((overlap.sum() - total) / ((len(overlap) - 1) * total)) if len(overlap) > 1 else 0.0
 
 
-def attend_across(law: RowLaw, value_across, power):
-    """Mean correlation of the outputs of two sequences (independently drawn weights, at their row means) for values with
-    between-sequence covariance ``value_across`` and outputs of variance ``power``."""
-    cov = law.expect((("t", "a"), ("u", "b")), [(np.asarray(value_across), "ab")], "tu")
-    return float((cov / np.sqrt(np.outer(power, power))).mean())
+def attend_across(law: RowLaw, value_across, power: float):
+    """Mean covariance of the outputs of two sequences (independently drawn weights, at their row means) for values with
+    between-sequence covariance ``value_across``, over the outputs' mean power ``power``."""
+    return float(law.expect((("t", "a"), ("u", "b")), [(np.asarray(value_across), "ab")], "tu").mean() / power)

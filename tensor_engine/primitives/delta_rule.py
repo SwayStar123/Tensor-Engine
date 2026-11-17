@@ -31,6 +31,8 @@ import math
 from dataclasses import replace
 from itertools import combinations
 
+import numpy as np
+
 from .. import coordinates, provenance, rulelang, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
@@ -38,6 +40,7 @@ from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import DENSE, Graph, Tensor
+from ..position_cov import PositionCov, hadamard
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
@@ -663,14 +666,19 @@ class DeltaRule(Primitive):
         norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions, inputs
         independent across positions, centred values, one E[A^2] per channel); the iterated mean and the aggregation
         are not. g > 1 (a state growing with T) is refused."""
-        s = dict(zip(op.attrs["slots"], xs))
+        cov = dict(zip(op.attrs["slots"], xs))
+        if not all(x.exchangeable_positions for x in xs):
+            raise DerivationError(f"{op.output.name}: the delta rule's init moments read inputs exchangeable across "
+                                  "positions")
+        s = {name: (x.rms, x.rho) for name, x in cov.items()}
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
         beta, rho_beta = s.get("beta", (1.0, 1.0))
         alpha, rho_alpha = s.get("decay", (1.0, 1.0))
-        T = ctx.seq_len
+        T = xs[0].positions
         if T == 1:          # o = beta (q . k) v, independent factors (as `mul`): no gate law read
-            return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
+            out = hadamard(hadamard(cov["q"], cov["k"], dk), cov["v"])
+            return hadamard(out, cov["beta"]) if "beta" in cov else out
         for name, (rms, rho) in (("beta", (beta, rho_beta)), ("decay", (alpha, rho_alpha))):
             if rho < 0 or (rho == 0 and rms > 0):
                 raise DerivationError(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
@@ -688,12 +696,13 @@ class DeltaRule(Primitive):
             total = growth * total + 1
             sigma.append(total)
         carry = math.sqrt(rho_alpha) * alpha * phi
-        across, tail = 0.0, 0.0         # tail: sum_{u > t} carry^(u - t)
-        for t in reversed(range(T)):
-            across += 2 * sigma[t] * tail
-            tail = carry * (1 + tail)
-        power = sum(sigma) / T
-        return q * k * v * beta * math.sqrt(dk * power), rho_q * across / (T * (T - 1) * power)
+        # E[o_t o_u] = c sigma_t (t = u), c rho_q sigma_min(t, u) carry^|t - u| otherwise, c = (q k v beta)^2 dk
+        t = np.arange(T)
+        sigma = np.array(sigma)
+        scale = (q * k * v * beta) ** 2 * dk
+        out = scale * rho_q * sigma[np.minimum.outer(t, t)] * carry ** np.abs(np.subtract.outer(t, t))
+        np.fill_diagonal(out, scale * sigma)
+        return PositionCov.from_matrix(out)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

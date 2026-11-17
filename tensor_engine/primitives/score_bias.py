@@ -9,10 +9,13 @@ constants at the traced length (they are not a law over a growing position axis)
 """
 from __future__ import annotations
 
+import numpy as np
+
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
+from ..position_cov import PositionCov, combine
+from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, passes, weight_std,
                    param_axes, same_axes, suffix_axes)
 from .bias import Bias
 
@@ -79,10 +82,15 @@ class ScoreBias(Bias):
         return None if skips and op.param.name not in sweep.out.zero else super().law(op, ins, sweep)
 
     def predict(self, op, xs, ctx):
-        """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
-        row (`shared_row`)."""
-        std = weight_std(op, ctx)
-        return xs[0] if std == 0.0 else mix(xs[0], (std, shared_row(op.attrs["index_table"])))
+        """x plus the table entry its pair reads (independent of x), averaged over the keys: queries t, u share it at a
+        key where both read one row; queries of equal table rows are exchangeable."""
+        index = np.asarray(op.attrs["index_table"])
+        if len(index) != xs[0].positions:
+            raise DerivationError(f"{op.output.name}: an index table of {len(index)} query rows for "
+                                  f"{xs[0].positions} positions")
+        shared = ((index[:, None, :] == index[None, :, :]) & (index[:, None, :] >= 0)).mean(axis=2)
+        bias = PositionCov.from_matrix(weight_std(op, ctx) ** 2 * shared, index)
+        return combine([(1.0, xs[0]), (1.0, bias)])
 
     def invariance(self, op, out, copies):
         # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where
@@ -127,13 +135,6 @@ class ScoreBias(Bias):
         return ConformanceCase(conformance_graph, allowance=SCORE_BIAS_SIZES,
                                kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4), ("seeds", powered_seeds(12)),
                                        ("base", base)))
-
-
-def shared_row(index) -> float:
-    """The fraction of (query, other query, key) triples, both pairs read, that read one row."""
-    pairs = [(a == b) for k in range(len(index[0])) for q, keys in enumerate(index) for other in index[q + 1:]
-             if (a := keys[k]) >= 0 and (b := other[k]) >= 0]
-    return sum(pairs) / len(pairs) if pairs else 0.0
 
 
 def conformance_graph() -> Graph:

@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph
+from tensor_engine.position_cov import PositionCov
 from tensor_engine.primitives.delta_rule import DeltaRule
 from tensor_engine.torch_ops import delta_rule
 
@@ -85,9 +86,10 @@ def predicted_power(dk, theta, rho, T):
     heads, d_k, d_v = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
     q, k, v = (g.input(name, (heads, dim)) for name, dim in (("q", d_k), ("k", d_k), ("v", d_v)))
     out = g.delta_rule(q, k, v, g.input("a", (heads,)), g.input("b", (heads,)), "o", erase=True)
-    ctx = SimpleNamespace(numel=lambda dims: dk, seq_len=T)
+    ctx = SimpleNamespace(numel=lambda dims: dk)
     stats = {"q": (1.0, 0.0), "k": (dk ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (theta, 1.0), "decay": (rho, 1.0)}
-    rms, _ = DeltaRule().predict(out.producer, [stats[s] for s in out.producer.attrs["slots"]], ctx)
+    rms = DeltaRule().predict(out.producer, [PositionCov.exchangeable(T, *stats[s]) for s in out.producer.attrs["slots"]],
+                              ctx).rms
     return (rms / theta) ** 2           # q = v = 1: rms = theta sqrt(mean_t sigma_t)
 
 
