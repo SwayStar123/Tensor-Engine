@@ -390,7 +390,8 @@ before they are relied on.
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
     step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
     fuzzer's calibration band is 0.15 with the derived init-noise floor (`init_gradient`) and the depth read's own feature;
-    held out it fires 2 of 23 runs: a finite-width head change and `read_out`'s unplaced own-feature crossover (findings 2026-11-17)
+    held out its false positive is a finite-width head change; depth_push `read_out` (an unplaced own-feature crossover) is a
+    known imprecision (findings 2026-11-17)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.

@@ -18,6 +18,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   features, a crossover the max reading does not place; the case's depths straddle it. At 0.16 the held-out half
   fires 1 of 23 (upper 0.22), sinkhorn only. The finite-size test's fixed bias (0.5 at the base, 1/size, slope -0.16)
   is no longer absorbed at 0.15; the test now plants half the calibrated band.
+- `read_out`'s fire is a true one (the engine over-states across the unplaced crossover): it is a known imprecision
+  (`test_fuzz_gate.KNOWN_IMPRECISIONS`, asserted still firing), left out of the held-out false-positive count.
 
 ## 2026-11-17 — The init-noise floor is derived; the gate band re-selects as 0.16
 

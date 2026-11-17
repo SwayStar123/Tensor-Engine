@@ -161,10 +161,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Init coherent part below the engine's reading** (findings 2026-11-17). The init-noise floor is derived
   (`init_gradient`); where it does not lead (large B T), the measured init gradient is its coherent part, below the
   engine's reading (the pool's values' maps −0.47 at B T = 4096) and not derived.
+- **depth_read's own-feature crossover** (findings 2026-11-17). Derive where the own-feature term (aligned over the
+  sources) overtakes the independent feature sum, as a function of sources vs features, and read the query gradient
+  across it; until then depth_push/depth `read_out` is a known imprecision (`test_fuzz_gate.KNOWN_IMPRECISIONS`).
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration (band 0.15 selected; the held-out rate fails its ceiling,
-  2 of 23 runs, upper 0.28: sinkhorn's head change is finite-width; depth_read's own-feature term outgrows the
-  independent sum only past sources ~ features, a crossover its max reading does not place; findings 2026-11-17).
+  and V4 open in task 81) and fuzzer calibration (band 0.15 selected; held out, the false positive is sinkhorn's
+  finite-width head change, depth_push `read_out` a known imprecision; findings 2026-11-17).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta

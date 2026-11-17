@@ -270,15 +270,44 @@ def test_the_band_is_the_one_calibration_selects():
     assert recalibrated.axes == CALIBRATED.axes
 
 
+# Known engine imprecisions the held-out runs fire on, keyed (run, quantity, name, step), each with its mechanism: a
+# true fire, so not a false positive. A fix must take its entry off (`test_every_known_imprecision_still_fires`).
+OWN_FEATURE_CROSSOVER = ("depth_read's own-feature term, aligned over the sources, overtakes the independent feature sum "
+                         "once the sources outnumber the features; the engine reads the larger exponent and does not "
+                         "place that crossover, so across it the derived +1/2 over-states (docs/todo.md)")
+KNOWN_IMPRECISIONS = {("depth_push/depth/adam", "param", "read_out", 1): OWN_FEATURE_CROSSOVER}
+
+
+@pytest.fixture(scope="module")
+def held_out():
+    """{run name: its verdicts}: every run of the held-out kinds (`gate.split`) at seeds never used for calibration,
+    documented deviations removed."""
+    return {run.name: CALIBRATED.judge(run.trusted_slopes(CALIBRATED))
+            for run in gate.case_runs(gate.split()[1], seed_offset=SEEDS)}
+
+
+def _false_positives(name, verdicts) -> list[str]:
+    """The run's fires but those of `KNOWN_IMPRECISIONS`."""
+    return [str(v) for v in verdicts if v.verdict in gate.FIRES
+            and (name, v.quantity, v.name, v.step) not in KNOWN_IMPRECISIONS]
+
+
 @pytest.mark.slow
-def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds():
-    """Every run of the held-out kinds (`gate.split`) at seeds never used for calibration, documented deviations
-    removed: the Clopper-Pearson upper bound of the run-level fire rate is at most `HELD_OUT_CEILING`, every run is on
-    a calibrated axis, and the gate resolves at least `RESOLVED_FLOOR` of the observable quantities."""
-    runs = gate.case_runs(gate.split()[1], seed_offset=SEEDS)
-    verdicts = {run.name: CALIBRATED.judge(run.trusted_slopes(CALIBRATED)) for run in runs}
-    rates = gate.rates({name: any(v.verdict in gate.FIRES for v in vs) for name, vs in verdicts.items()})
-    fired = {name: [str(v) for v in vs if v.verdict in gate.FIRES] for name, vs in verdicts.items()}
+def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds(held_out):
+    """The held-out runs: the Clopper-Pearson upper bound of the run-level false-positive rate is at most
+    `HELD_OUT_CEILING`, a run counting as fired on any fire but a known engine imprecision's (`KNOWN_IMPRECISIONS`:
+    the engine is wrong there, so its fire is no false positive); every run is on a calibrated axis, and the gate
+    resolves at least `RESOLVED_FLOOR` of the observable quantities."""
+    fired = {name: _false_positives(name, vs) for name, vs in held_out.items()}
+    rates = gate.rates({name: bool(f) for name, f in fired.items()})
     assert rates["runs"][2][1] <= HELD_OUT_CEILING, (rates, {n: f for n, f in fired.items() if f})
-    assert all(v.calibrated for vs in verdicts.values() for v in vs)
-    assert resolved([v for vs in verdicts.values() for v in vs]) >= RESOLVED_FLOOR, rates
+    assert all(v.calibrated for vs in held_out.values() for v in vs)
+    assert resolved([v for vs in held_out.values() for v in vs]) >= RESOLVED_FLOOR, rates
+
+
+@pytest.mark.slow
+def test_every_known_imprecision_still_fires(held_out):
+    """Each `KNOWN_IMPRECISIONS` entry fires on its held-out run: once fixed it fails here and leaves the list."""
+    for (name, quantity, tensor, step), mechanism in KNOWN_IMPRECISIONS.items():
+        (v,) = [v for v in held_out[name] if (v.quantity, v.name, v.step) == (quantity, tensor, step)]
+        assert v.verdict in gate.FIRES, (str(v), mechanism)
