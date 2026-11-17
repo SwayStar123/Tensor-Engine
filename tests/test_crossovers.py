@@ -598,3 +598,41 @@ def test_a_coverage_search_exhausting_its_steps_is_undetermined(monkeypatch):
     monkeypatch.setattr(crossover_module, "COVERAGE_STEPS", 1)
     assert c.max_ratio(TOLERANCE) is None
     assert c.crossed_by(1.0, 1.0, TOLERANCE)
+
+
+def test_a_crossover_past_the_float_range_saturates_to_inf():
+    """The sign law at n = N with a fan-in exponent so small that its gap puts the crossover past the float range (a
+    damped share iterate's exponents): the ratio is finite but past the largest float: it saturates to inf, not an overflow."""
+    def at(power):
+        fan_in = Mono.of(width=power)
+        counts = (BaseCount("positions", "uses", Mono(), 200, bound=True), BaseCount("fan_in", "fan-in", fan_in, 64))
+        (found,) = crossovers("W", "delta", [(SIGN_UPDATE_COHERENCE, (("fan_in", fan_in), ("positions", Mono())))],
+                              counts)
+        return found
+
+    finite, tiny = at(1), at(Fraction(1, 65536))
+    exponent = mp.log(finite.crossover) * float(finite.leading - finite.dropped) / float(tiny.leading - tiny.dropped)
+    assert mp.exp(exponent) > mp.mpf(1.7976931348623157e308)
+    assert tiny.crossover == math.inf and "inf (past the float range) times the base width" in str(tiny)
+
+
+@pytest.mark.parametrize("ratio, printed", [(0.0, "at 0x the base width"), (math.inf, "at inf (past the float range) times the base width")])
+def test_a_unit_reading_prints_a_zero_or_infinite_crossover_as_is(ratio, printed):
+    """A unit reading prints its crossover's magnitude (~1eKx), which 0 and inf do not have: they print as they are."""
+    reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
+    (found,) = crossovers("W", "delta", reads, (BaseCount("positions", "uses", Mono(), 200, bound=True),))
+    shown = str(replace(found, crossover=ratio, unit=("share",)))
+    assert printed in shown and "~1e" not in shown
+
+
+def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan():
+    """A crossover saturated to inf has lost its magnitude: times a factor below 1 (here underflowed to 0) the ratio may
+    be finite, so `min_ratio` and `max_ratio` say unknown (inf * 0 was nan); a factor at least 1 keeps it inf."""
+    above = Crossover("t", "forward", "n", "c", "identity", Fraction(3, 20000), Fraction(0), (), math.inf, 1, 1.0, (),
+                     False)
+    below = Crossover("t", "forward", "n", "c", "identity", Fraction(-3, 10000), Fraction(0), (), math.inf, 1, 1.0, (),
+                      False, holds="below")
+    tolerance = 1e-4
+    assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
+    assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
+    assert replace(above, crossover=1.0).min_ratio(tolerance) == 0.0    # finite: the underflow is a true zero

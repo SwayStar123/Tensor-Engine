@@ -55,10 +55,11 @@ class Crossover:
     `calculus.RankReading.bounds`), a sum's whose leading term falls to the dropped one (a norm's eps,
     `solve._eps_crossovers`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
     chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`: its law is exact, so ``power`` is
-    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown);
-    ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's: the
-    lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ
-    in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
+    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown; inf:
+    saturated, past the largest float);
+    ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
+    the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
+    differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
     tensor: str
     quantity: str
@@ -94,6 +95,12 @@ class Crossover:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
         return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
+    def _scaled(self, base: float, exponent: float) -> float | None:
+        """``crossover * base ** exponent``; None where a saturated (inf) crossover meets a factor below 1 (an
+        underflowed one included): its magnitude is lost, so the product may be finite."""
+        factor = base ** exponent
+        return None if self.crossover == math.inf and factor < 1 else self.crossover * factor
+
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
         (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
@@ -107,7 +114,7 @@ class Crossover:
         if gap < 0:
             raise ValueError(f"{self}: an above crossover of {self.kind} terms whose dropped exponent exceeds the "
                              "leading one has no minimum ratio")
-        return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
+        return self._scaled(gap / tolerance - 1, 1 / (self.power * gap))
 
     def max_ratio(self, tolerance: float | None = None) -> float | None:
         """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
@@ -125,7 +132,7 @@ class Crossover:
         gap = float(self.leading - self.dropped)
         if gap > -tolerance:        # the leading term never falls far enough below the dropped one
             return math.inf
-        return self.crossover * (-gap / tolerance - 1) ** (1 / (self.power * gap))
+        return self._scaled(-gap / tolerance - 1, 1 / (self.power * gap))
 
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
@@ -143,8 +150,14 @@ class Crossover:
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
-        at = ("unknown" if self.crossover is None else f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"
-              if self.unit else f"{self.crossover:.4g}x the base {self.axis}")    # a unit reading: its magnitude only
+        if self.crossover is None:
+            at = "unknown"
+        elif self.crossover == math.inf:
+            at = f"inf (past the float range) times the base {self.axis}"
+        elif not self.unit or self.crossover == 0:
+            at = f"{self.crossover:.4g}x the base {self.axis}"
+        else:
+            at = f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"    # a unit reading: its magnitude
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
@@ -342,7 +355,7 @@ def _h_upper(draws: Decimal, y: Decimal) -> Decimal:
 
 
 def _ratio(u: float | Decimal) -> float:
-    """A float at most e^u (inf only where e^u exceeds the largest float)."""
+    """e^u rounded down to a float; inf where e^u exceeds the largest float."""
     bound = exp_bounds(Decimal(u)).lo
     ratio = float(bound)
     return ratio if ratio == math.inf or Decimal(ratio) <= bound else math.nextafter(ratio, 0)
@@ -503,7 +516,7 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     crossover = None
     if all(c.base is not None for c in read.values()):
         log_gap = sum(float(diff[name]) * math.log(c.base) for name, c in read.items())
-        crossover = math.exp(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
+        crossover = _ratio(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
     return fixed, crossover, claim.power, constant, unit, conservative

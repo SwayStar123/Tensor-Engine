@@ -668,6 +668,7 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 # block's scale is a map over every state above a floor at once, with more pieces than any one state: it and its solve
 # (`free_budget`) take a tractability budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free
 # pass, 4 and 7 in each state; not derived).
+# Until O14 lands the cap is also the only stop for a built-share iteration that does not terminate.
 MAX_MONOMIALS = 32
 
 

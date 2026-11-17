@@ -19,6 +19,12 @@
   name. Plants detected on the ops seeds whose derivation they change (`python -m experiments.fuzz.controls`):
   copy_axis_clt 7 / 10 in seeds 0-299; in 0-2299 broadcast_bias 4 / 7, fixed_norm_of_copies 1 / 1, data_mean_clt
   5 / 5, and contract_of_copies changes none. The calibration split is a stable hash, stratified by axes (gate band 0.23).
+- **O2 MoE cap (2026-11-16): `MAX_MONOMIALS` is not the cause.** Task 131's moe1 / moe4 (from `affd117d3`, depth 4,
+  seq 8) refuse on master at 41 monomials because the damped built-share iteration creeps, a breakpoint per step,
+  toward w1 / w3's g^-½, where the coupled step jumps: no fixed point. The 41-term form is irredundant; with the cap
+  lifted the forms reach 67 terms in 28 min and still grow. On `cl-share-bound` (#251) both derive at depth 4 with at
+  most 9 monomials (cap unread). Fixed: a crossover past the float range is infinite, not an `OverflowError` (master
+  crashed both models at depth 2), exported as "inf".
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
