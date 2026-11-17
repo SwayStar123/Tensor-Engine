@@ -27,7 +27,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   and memory stay independent verdicts).
 - Break-it: a random bias shares one draw across positions, so tanh(x + b) / W x + b under attend, pool or the delta
   rule keep its mean (executed ~0, read −½). The data parity holds parameters fixed (`Sweep.data`): a bias draw
-  shifts there.
+  shifts there. Traced attention with a random value bias (nn.Linear's default) is then a coherent average: its
+  first-step constants refuse.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
