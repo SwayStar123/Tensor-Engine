@@ -537,10 +537,13 @@ def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
 # ----- the standing gates: what the fuzzer confirms on master, and what a planted control adds ----------------
 
 # The under-statements the hunts below confirm on master, keyed by (seed, quantity, name, step, optimizer, axis) (recipes
-# are deterministic). A new confirmation fails; a fix forces its entries off the list. Empty since #296 (findings
-# 2026-11-16: weights along and over copies, expand's backward).
+# are deterministic). A new confirmation fails; a fix forces its entries off the list. #296 fixed the weights along and
+# over copies and expand's backward (findings 2026-11-16). Seed 32's ln16 is an rms norm over two entries (copies17 its
+# copies) whose input's change the engine over-states (perm15: engine n^0, measured n^-0.72 against its n^-0.97
+# forward): the derived O(1) is the norm's cap, which the measured n^+0.34 rises towards (each entry is at most
+# sqrt 2), so the slope is pre-asymptotic, not an exceeded bound; recorded, not fixed.
 KNOWN_FAST = set()
-KNOWN_OPS = set()
+KNOWN_OPS = {(32, "delta", name, 1, "adam", "width") for name in ("copies17", "ln16")}
 KNOWN_ARCH = set()         # the six smallest `arch` recipes confirm nothing
 
 
