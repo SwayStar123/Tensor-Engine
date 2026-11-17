@@ -8,6 +8,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
+import mpmath as mp
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize, primitives, rules
@@ -391,20 +392,40 @@ def test_a_lifted_crossing_along_rs_own_axis_solves_l_of_r_times_r():
     assert (above.holds, above.regime, holds) == ("above", "past step one", "above")
     assert above.crossover == pytest.approx(ratio, rel=2 ** (1 / 64) - 1)
     assert above.constant == pytest.approx(constant, rel=1e-2)
-    x = above.crossover         # the meeting itself, to the bisection's precision
+    x = above.crossover         # the safe-side boundary of the certified meeting enclosure
     assert 64 * x * x == pytest.approx(_muon_lift(16 * x) * 16 * x, rel=1e-9)
 
 
-def test_a_lifted_meeting_past_the_settled_r_is_in_closed_form_not_dropped():
-    """R = 2^20 n against a term 2^12 n^(5/4): lifted, they meet where L 2^20 x = 2^12 x^(5/4), past R = 2^40 (x near
-    2^32), where L is taken settled at L(2^40): x = (2^8 L(2^40))^4 exactly."""
+def test_a_lifted_meeting_beyond_the_old_cutoff_keeps_the_varying_lift():
+    """The meeting beyond R = 2^40 uses the infinite stationary history at its own R, checked at 80 digits."""
     n = Mono.of(width=1)
     uses = BaseCount("uses", "uses", n, 2 ** 20)
     fan = BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)
     (below,) = _lifted_crossings("width", Fraction(5, 4), (uses, fan), Orthogonal(), 1)
-    settled = lag_bounds(Orthogonal(), 2.0 ** 40)[1]
-    assert below[0].holds == "below" and below[0].ratio == pytest.approx((2 ** 8 * settled) ** 4, rel=1e-9)
-    assert below[1] == settled and below[0].counts == (fan, uses)
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
+    with mp.workdps(80):
+        a, b, c = map(mp.mpf, NEWTON_SCHULZ)
+        mu = mp.mpf(Orthogonal().momentum)
+        h0 = mp.mpf(1 + Orthogonal().momentum)
+        norm = h0 ** 2 + mu ** 4 / (1 - mu ** 2)
+
+        def mapped(s):
+            for _ in range(NEWTON_SCHULZ_STEPS):
+                s = a * s + b * s ** 3 + c * s ** 5
+            return s
+
+        def lift(x):
+            r = 2 ** 20 * x
+            return mp.fsum(mapped(h / mp.sqrt(norm * r)) ** 2
+                           for h in [h0, *(mu ** (k + 1) for k in range(1, 1024))]) / mapped(1 / mp.sqrt(r)) ** 2
+
+        root = mp.findroot(lambda s: s / 4 - mp.log(256 * lift(mp.exp(s))), 32 * mp.log(2))
+        expected = float(mp.exp(root))
+        assert below[0].holds == "below" and below[0].ratio == pytest.approx(expected, rel=1e-9)
+        assert mp.mpf(math.nextafter(below[1], -math.inf)) < lift(mp.exp(root)) <= mp.mpf(below[1])
+        frozen = (2 ** 8 * lag_bounds(Orthogonal(), 2.0 ** 40)[1]) ** 4
+        assert abs(frozen / expected - 1) > 1e-9
+    assert below[0].counts == (fan, uses)
     # a shrinking R = 64 / x (a routed share) below the fan at the lift's low end: its stretch ends at one term per
     # step, x = 64, unlifted
     shrinking = BaseCount("uses", "uses", Mono.of(width=-1), 64)

@@ -10,6 +10,7 @@ where a caller-chosen stalled fraction is reached, at caller-supplied base value
 from __future__ import annotations
 
 import math
+import struct
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -18,7 +19,9 @@ from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
 from ..calculus import Optimizer
 from ..claims import ROUND_NEAREST_STALL
 from ..exponents import is_mono
-from ..formats import FP32, Format
+from ..formats import FP32, Format, floor_log2
+from ..intervals import I
+from ..lag_enclosure import sqrt
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
 from .quantity import Quantity, scheduled, weight_scale
@@ -69,21 +72,28 @@ def stays(fmt: Format, w, delta) -> bool:
     return delta in (up / 2, -down / 2) and (w / up).numerator % 2 == 0
 
 
-def unchanged_fraction(fmt: Format, weight_rms: float, abs_step_cdf: Callable[[float], float]) -> float:
-    """P(an entry stays) under GAUSSIAN_ENTRIES and INDEPENDENT_STEP; ``abs_step_cdf(x)`` = P(|step| < x)."""
-    def mass(lo: float, hi: float) -> float:
-        return math.erf(hi / (weight_rms * math.sqrt(2))) - math.erf(lo / (weight_rms * math.sqrt(2)))
+def unchanged_fraction(fmt: Format, weight_rms: float, abs_step_cdf: Callable[[Fraction], float]) -> float:
+    """The finite Gaussian grid-cell sum under INDEPENDENT_STEP; the CDF has no atom at a half spacing."""
+    if not math.isfinite(weight_rms) or weight_rms <= 0:
+        raise ValueError("weight RMS must be positive and finite")
 
-    tiny, normal = float(fmt.min_subnormal), float(fmt.min_normal)
-    total = mass(0.0, normal - tiny / 2) * abs_step_cdf(tiny / 2)
-    for e in range(round(math.log2(normal)), math.floor(math.log2(fmt.max)) + 1):
-        edge = 2.0 ** e
-        h = float(fmt.ulp(Fraction(2) ** e))
+    def mass(lo: Fraction, hi: Fraction) -> float:
+        lo, hi = (float(I.of(x / Fraction(weight_rms)).hi) / math.sqrt(2) for x in (lo, hi))
+        return math.erf(hi) - math.erf(lo) if lo < 1 else math.erfc(lo) - math.erfc(hi)
+
+    tiny, normal = fmt.min_subnormal, fmt.min_normal
+    parts = [mass(Fraction(0), normal - tiny / 2) * abs_step_cdf(tiny / 2)]
+    for e in range(floor_log2(fmt.min_normal), fmt.emax + 1):
+        edge = Fraction(2) ** e
+        h = fmt.ulp(edge)
         start = edge - (h / 2 if edge > normal else h) / 2
-        total += mass(start, 2 * edge - h / 2) * abs_step_cdf(h / 2)
-        if edge > normal:      # the power of two itself moves down at a quarter spacing
-            total -= mass(start, edge + h / 2) * (abs_step_cdf(h / 2) - abs_step_cdf(h / 4)) / 2
-    return total
+        end = min(2 * edge - h / 2, fmt.overflow)
+        if edge > normal:
+            boundary = min(edge + h / 2, end)
+            parts.append(mass(start, boundary) * (abs_step_cdf(h / 2) + abs_step_cdf(h / 4)) / 2)
+            start = boundary
+        parts.append(mass(start, end) * abs_step_cdf(h / 2))
+    return math.fsum(parts)
 
 
 def guaranteed_fraction(bound: float, step_ratio: float, law: StepLaw) -> float:
@@ -92,22 +102,28 @@ def guaranteed_fraction(bound: float, step_ratio: float, law: StepLaw) -> float:
 
 
 def _largest_ratio(fraction: Callable[[float], float], level: float) -> float:
-    """The largest step / weight ratio at which the nonincreasing ``fraction`` still reaches ``level``."""
+    """The greatest finite binary64 ratio reaching the level of a nonincreasing predicate (zero if none does)."""
     if not 0 < level < 1:
         raise ValueError(f"stalled fraction level must lie in (0, 1), got {level}")
-    lo, hi = 1e-30, 1.0
-    while fraction(hi) >= level:
-        hi *= 2
-    for _ in range(100):
-        mid = math.sqrt(lo * hi)
-        lo, hi = (mid, hi) if fraction(mid) >= level else (lo, mid)
-    return lo
+    def value(bits):
+        return struct.unpack(">d", struct.pack(">Q", bits))[0]
+
+    # Positive IEEE encodings are ordered; the invariant brackets every representable threshold, including jumps.
+    lo, hi = 0, 0x7ff0000000000000
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        lo, hi = (mid, hi) if fraction(value(mid)) >= level else (lo, mid)
+    return value(lo)
 
 
 def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> float:
     """The largest step / weight RMS ratio at which at least ``level`` of the entries stall (BASE_PHASE)."""
-    return _largest_ratio(lambda r: unchanged_fraction(fmt, weight_rms, lambda x: law.cdf(x / (r * weight_rms))),
-                          level)
+    def fraction(r):
+        def cdf(x):
+            return (float(Fraction(x) > Fraction(r) * Fraction(weight_rms)) if law is StepLaw.CONSTANT
+                    else law.cdf(float(I.of(Fraction(x) / (Fraction(weight_rms) * Fraction(r))).hi)))
+        return unchanged_fraction(fmt, weight_rms, cdf)
+    return _largest_ratio(fraction, level)
 
 
 def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None = None
@@ -197,6 +213,8 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
             if quantity.base is None:
                 return dict.fromkeys(axes)
             level_ratio = limit()
+            if level_ratio == 0:
+                return dict.fromkeys(axes)
             return {axis: None if axis not in base_sizes else quantity.crossing(level_ratio, axis, base_sizes[axis])
                     for axis in axes}
 
@@ -212,23 +230,47 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
     return records
 
 
+@dataclass(frozen=True)
+class SchedulePiece:
+    """A monotone linear or half-cosine arc, including constant arcs when the endpoint values coincide."""
+    start: float
+    end: float
+    first: float
+    last: float
+    kind: str = "linear"
+
+    def __post_init__(self):
+        if not all(math.isfinite(x) for x in (self.start, self.end, self.first, self.last)):
+            raise ValueError("schedule endpoints must be finite")
+        if not 0 <= self.start < self.end <= 1 or min(self.first, self.last) < 0:
+            raise ValueError("schedule arcs need ordered times in [0, 1] and nonnegative values")
+        if self.kind not in ("linear", "cosine"):
+            raise ValueError(f"unknown schedule arc {self.kind!r}")
+
+    def tail(self, value: float | Fraction) -> float:
+        """Time remaining after an interior crossing, without subtracting nearby times."""
+        u = (Fraction(value) - Fraction(self.last)) / (Fraction(self.first) - Fraction(self.last))
+        if self.kind == "cosine":
+            u = 2 * math.atan2(float(sqrt(I.of(u)).hi), float(sqrt(I.of(1 - u)).hi)) / math.pi
+        return (self.end - self.start) * float(u)
+
+
 def schedule_tail(fmt: Format, weight_rms: float, peak_ratio: float, law: StepLaw, level: float,
-                  shape: Callable[[float], float], points: int = 100_000) -> float:
-    """The final fraction T of the run in which at least ``level`` of the entries stall: shape(tau) * peak_ratio <=
-    `stall_ratio` on all of (1 - T, 1], for a schedule shape on [0, 1] equal to 1 at peak. Scanned on ``points`` cells,
-    the boundary bisected (shape continuous there); a stretch that rises back inside one cell is not seen."""
-    limit = stall_ratio(fmt, weight_rms, law, level)
-
-    def stalls(tau: float) -> bool:
-        return shape(tau) * peak_ratio <= limit
-
-    if not stalls(1.0):
+                  shape: tuple[SchedulePiece, ...]) -> float:
+    """The final stalled fraction of a continuous piecewise monotone schedule, inverted arc by arc."""
+    if not math.isfinite(peak_ratio) or peak_ratio <= 0:
+        raise ValueError("peak ratio must be positive and finite")
+    if not shape or shape[0].start != 0 or shape[-1].end != 1:
+        raise ValueError("schedule arcs must cover [0, 1]")
+    if any(a.end != b.start or a.last != b.first for a, b in zip(shape, shape[1:])):
+        raise ValueError("schedule arcs must join continuously without gaps")
+    limit = Fraction(stall_ratio(fmt, weight_rms, law, level)) / Fraction(peak_ratio)
+    if limit == 0 and unchanged_fraction(fmt, weight_rms, lambda x: float(x > 0)) < level:
         return 0.0
-    k = next((k for k in range(points - 1, -1, -1) if not stalls(k / points)), None)
-    if k is None:
-        return 1.0
-    lo, hi = k / points, (k + 1) / points
-    while hi - lo > 1e-12:
-        mid = (lo + hi) / 2
-        lo, hi = (lo, mid) if stalls(mid) else (mid, hi)
-    return 1.0 - hi
+    # Each arc is monotone, so endpoint comparisons exclude every hidden excursion before analytic inversion.
+    for piece in reversed(shape):
+        if piece.last > limit:
+            return 1 - piece.end
+        if piece.first > limit:
+            return (1 - piece.end) + piece.tail(limit)
+    return 1.0

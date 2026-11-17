@@ -149,7 +149,7 @@ def _proved_from() -> float:
 
 def test_the_proof_premises_hold_on_the_executed_quintic():
     """The proof's g = p(x) / x, from the engine's polynomial, is non-increasing on (0, x*] (a numerical check of the
-    argument), and the bounds hold at R from 1 / x*^2 to the engine's settled R = 2^40, to four horizons."""
+    argument), and the bounds hold at R from 1 / x*^2 through 2^40, to four horizons."""
     proved = _proved_from()
     x = np.linspace(1e-6, proved ** -0.5, 100001)
     assert np.all(np.diff(newton_schulz_polynomial(x) / x) <= 0)
@@ -159,7 +159,7 @@ def test_the_proof_premises_hold_on_the_executed_quintic():
         assert all(1.0 - 1e-12 <= p <= lag_count(muon, uses) * (1 + LAG_COUNT_TOLERANCE) for p in partial), uses
 
 
-GRID = 8        # R grid points per octave below the proved R: the engine's lift grid (`calculus._lifted_crossings`)
+GRID = 8        # this execution oracle's samples per octave below the proved R
 LAG_COUNT_TOLERANCE = 1e-9      # `lag_count`'s convergence
 
 

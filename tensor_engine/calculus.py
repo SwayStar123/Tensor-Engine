@@ -28,6 +28,7 @@ import dataclasses
 import functools
 import math
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
@@ -55,6 +56,8 @@ from .exponents import ONE, Mono, Scale, is_mono, mono_min
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
+from .intervals import DOWN, ONE as DECIMAL_ONE, ZERO, I
+from .lag_enclosure import divide, float_bound, meeting_boxes, polynomial_lag_bounds, power
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
@@ -681,6 +684,11 @@ class Transform:
     def lag_response(self, t: int, uses: float):
         """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
         directions each (`LAG_LIFT`), a numpy array; None: not derived."""
+        return None
+
+    @property
+    def lag_enclosure(self) -> Callable | None:
+        """Certificate (reciprocal uses interval, tail accuracy) -> both lag extrema; None if undetermined."""
         return None
 
     def _read_rank(self, geometry: ParamGeometry):
@@ -1602,8 +1610,9 @@ LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
     "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
-    "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
-    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.",
+    "side's crossing uses certified enclosures of all meetings, including the infinite lag tail. Premise: the lags "
+    "bring fresh directions while L R is below the term it meets. Without a lag enclosure L is undetermined and each "
+    "crossing R could move is unknown.",
     gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
@@ -1618,7 +1627,7 @@ INPUT_SET_DRIFT = Stated(
 @dataclass(frozen=True)
 class RankCrossing:
     """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
-    base (None: unknown), where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
+    base (None: unknown), a safe-side enclosure of a meeting of ``counts`` with a term of exponent ``other``."""
     axis: str
     holds: str
     derived: Fraction
@@ -1647,12 +1656,12 @@ class RankReading:
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
-        conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
-        undetermined there (R without a lag response, a drifting input set), unknown ones (`_unknown_lift`); regime
+        conservative of those, the lifted ones from `lag_enclosure` (`_lifted_crossings`) and, for a term
+        undetermined there (R without a certificate, a drifting input set), unknown ones (`_unknown_lift`); regime
         "any" where the two coincide. A declared R has no lift: step one's crossings hold at every step."""
         read = self.lifted_by is not None
         moved = {"input_set"} if self.drifting and read else set()
-        determined = read and self.lifted_by.lag_response(1, self.terms[0].base) is not None
+        determined = read and self.lifted_by.lag_enclosure is not None
         if read and not determined:
             moved.add(self.terms[0].input)
         out = []
@@ -1699,7 +1708,7 @@ class RankReading:
         return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ()) + ((ROUTED_SELECTION,) if selected else ())
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
-        """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
+        """The certified `bounds` as change crossovers of a min (`Claim.terms_kind` "alternatives")."""
         stated = self.stated
         claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
         return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
@@ -1707,7 +1716,6 @@ class RankReading:
                      for c, constant, regime in self.bounds)
 
 
-_SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
 _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
 
 
@@ -1719,66 +1727,64 @@ def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
 @functools.lru_cache(maxsize=1 << 10)
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...], transform: Transform,
                       which: int) -> tuple[tuple[RankCrossing, float], ...]:
-    """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
-    R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_bounds`; each with its
-    constant (L at it where R is one of its terms, else 1). The first stretch of ``derived`` ends in a "below"
-    crossing, the last starts with an "above" one. Fixed terms meet in closed form; L(R) R is not monotone, so R's
-    meetings are bracketed on a 2^(1/8) grid (two within one step are missed) and bisected, up to R = `_SETTLED`, past
-    which L is taken settled and the meeting is closed form; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`)."""
+    """Conservative boundaries of the first and last derived-rank stretches, from certified meeting enclosures.
+    Reciprocal ratios compactify the whole ray; unresolved root boxes end a stretch on its safe side."""
     uses, others = terms[0], terms[1:]
-    e_r = float(uses.size.get(axis))
-    # L settles past R = `_SETTLED` (Muon's: 1 to 1e-4 from R = 2^28); a shrinking R's reading ends at R = 1
-    end = _SETTLED if e_r > 0 else 1.0
-    settled = max(0.0, (math.log(end) - math.log(uses.base)) / e_r) if e_r != 0 else math.inf
+    e_r = Fraction(uses.size.get(axis))
+    if e_r >= 0 and all(term.size.get(axis) == derived for term in terms):
+        return ()
+    if e_r < 0 and uses.base == 1:
+        return ((RankCrossing(axis, "below", derived, Fraction(0), 1.0, (uses, _ONE_TERM)), 1.0),)
+    lower = power(I.of(uses.base), 1 / e_r).hi if e_r < 0 else ZERO
 
-    def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
-        return lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))[which]
+    def lift(q, accuracy):
+        return transform.lag_enclosure(q, accuracy)[which]
 
-    def log_value(term, s):
-        own = math.log(term.base) + float(term.size.get(axis)) * s
-        return own + math.log(lift(s)) if term is uses else own
-
-    meetings = {0.0: 1.0} | ({settled: math.exp(settled)} if e_r < 0 else {})       # log ratio -> ratio
+    boxes = []
+    for other in others:
+        if e_r != other.size.get(axis):
+            boxes.extend(meeting_boxes(lift, e_r, uses.base, Fraction(other.size.get(axis)), other.base, lower))
     for i, a in enumerate(others):
         for b in others[i + 1:]:
-            if a.size.get(axis) != b.size.get(axis):
-                ratio = _meeting(a, b, axis)
-                meetings[math.log(ratio)] = ratio
-    step = math.log(2) / 8
-    for other in others:
-        slope = e_r - float(other.size.get(axis))
+            if a.size.get(axis) != b.size.get(axis) and a.base != b.base:
+                x = power(I.of(Fraction(a.base, b.base)), 1 / Fraction(a.size.get(axis) - b.size.get(axis)))
+                if x.hi >= lower and x.lo <= 1:
+                    boxes.append(I(max(lower, x.lo), min(DECIMAL_ONE, x.hi)))
+    points = sorted({lower, DECIMAL_ONE, *(p for box in boxes for p in box)}, reverse=True)
+    highest = max(Fraction(term.size.get(axis)) for term in terms)
+    mins, holds = [], []
+    for hi, lo in zip(points, points[1:]):
+        uncertain = any(box.lo < hi and lo < box.hi for box in boxes)
+        mid = DOWN.divide(DOWN.add(lo, hi), Decimal(2))
+        x = I(lo, hi) if uncertain else I(mid, mid)
+        q = power(x, e_r) * I.of(Fraction(1, uses.base))
+        factor = lift(q, Decimal("1e-24"))
+        values = [I.of(term.base) * power(x, highest - Fraction(term.size.get(axis)))
+                  * (factor if term is uses else I.of(1)) for term in terms]
+        ceiling = min(value.hi for value in values)
+        possible = [term for term, value in zip(terms, values) if value.lo <= ceiling]
+        holds.append(all(Fraction(term.size.get(axis)) == derived for term in possible))
+        mins.append(next((term for term in possible if Fraction(term.size.get(axis)) != derived), possible[0]))
+    if e_r < 0:
+        mins.append(_ONE_TERM)
+        holds.append(False)
 
-        def gap(s):
-            return log_value(uses, s) - log_value(other, s)
-        if e_r == 0:            # L constant along the axis: one meeting in closed form, if the slopes differ
-            if slope != 0:
-                meetings[-gap(0.0) / slope] = math.exp(-gap(0.0) / slope)
-            continue
-        grid = np.append(np.arange(0.0, settled, step), settled)
-        values = [gap(s) for s in grid]
-        if slope != 0 and (beyond := settled - values[-1] / slope) > settled:      # L settled: one closed-form meeting
-            meetings[beyond] = math.exp(beyond)
-        for (s0, g0), (s1, g1) in zip(zip(grid, values), zip(grid[1:], values[1:])):
-            if g0 == 0:
-                meetings[float(s0)] = math.exp(s0)
-            elif g0 * g1 < 0:
-                for _ in range(60):
-                    mid = (s0 + s1) / 2
-                    s0, s1 = (mid, s1) if gap(mid) * g0 > 0 else (s0, mid)
-                meetings[float((s0 + s1) / 2)] = math.exp((s0 + s1) / 2)
-    points = sorted(m for m in meetings if m >= 0)
-    mids = [(a + b) / 2 for a, b in zip(points, points[1:])] + [points[-1] + 1]
-    mins = [_ONE_TERM if e_r < 0 and s > settled else min(terms, key=lambda term: log_value(term, s)) for s in mids]
-    holds = [term is not _ONE_TERM and Fraction(term.size.get(axis)) == derived for term in mins]
-
-    def crossing(i, side):      # at points[i], between the min terms of intervals i - 1 and i
+    def crossing(i, side):
         before, after = mins[i - 1], mins[i]
         other = Fraction((after if side == "below" else before).size.get(axis))
-        c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
-        return c, lift(points[i]) if uses in c.counts and _ONE_TERM not in c.counts else 1.0     # R = 1: unlifted
-    if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
+        x = points[i]
+        bound = divide(I.of(1), I(x, x))
+        ratio = float_bound(bound.lo if side == "below" else bound.hi, side == "above")
+        c = RankCrossing(axis, side, derived, other, ratio, (before, after))
+        factor = lift(power(I(x, x), e_r) * I.of(Fraction(1, uses.base)), Decimal("1e-24"))
+        return c, float_bound(factor[which], which == 1) if uses in c.counts and _ONE_TERM not in c.counts else 1.0
+
+    # Every open cell is either proved root-free or retained as uncertain, so a hidden excursion cannot be skipped.
+    if not any(holds):
+        factor = lift(I.of(Fraction(1, uses.base)), Decimal("1e-24"))
         counts = tuple(dict.fromkeys((mins[0], uses)))
-        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts),
+                 float_bound(factor[which], which == 1)),)
     out = []
     first = holds.index(True)
     end = next((i for i in range(first, len(holds)) if not holds[i]), None)
@@ -1911,11 +1917,10 @@ def _cap_below_fans(cap: BaseCount, fans, axis: str) -> tuple[float, BaseCount] 
     return (math.exp(low), last) if low < high else None
 
 
-@functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
+@functools.lru_cache(maxsize=1 << 14)
 def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
-    """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
-    per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
-    None where the response is not derived."""
+    """Numerical display of (min(1, inf_t L_t), sup_t L_t), stopping within 1e-9 of `lag_count`.
+    Crossovers use the complete-history certificate `Transform.lag_enclosure`; None without a response."""
     stationary = lag_count(transform, uses)
     if stationary is None:
         return None
@@ -2248,6 +2253,23 @@ class Orthogonal(Transform):
             return None
         h = self.form.filter(self.momentum)(np.arange(t))
         return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
+
+    @functools.cached_property
+    def lag_enclosure(self):
+        energy = self.orthogonaliser.rules.energy_enclosure
+        if self.memory_class is not MemoryClass.FIXED:
+            return None
+        filt = self.form.filter(self.momentum)
+        if not filt.tails and len(filt.taps) == 1:
+            return lambda reciprocal_uses, accuracy: (I.of(1), I.of(1))
+        if energy is None:
+            return None
+
+        @functools.lru_cache(maxsize=1 << 14)
+        def enclose(reciprocal_uses, accuracy):
+            return polynomial_lag_bounds(filt, energy, reciprocal_uses, accuracy)
+
+        return enclose
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
