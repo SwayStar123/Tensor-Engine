@@ -82,6 +82,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
     of 5), residual_forward's base scales, the norm eps moment's base value.
+  - **O17 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.

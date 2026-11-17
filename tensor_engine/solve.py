@@ -112,8 +112,7 @@ from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray,
                          gradient_premises, backward_regimes, broadcast_parameter_means, built_ceilings, capped_share,
                          coherent_averages, coherent_reads, contractions, copy_common, correlated_operands,
-                         damp_propagation,
-                         derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
+                         damp_propagation, derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          score_readers, share_owners, stated_for, grows)
 from .rules import Assumptions, Channel, ParamScales
 
