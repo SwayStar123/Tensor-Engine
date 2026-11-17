@@ -1,4 +1,8 @@
 # Done
+- **Change-aware test selection (2026-11-17).** `tools/affected_tests.py` runs a PR's fast-tier files whose recorded
+  dependencies (`tools/test_trace.py`: code objects run, paths read, probed or listed, module lookups) its diff touches;
+  trains rebuild the map on R2. Recall 52/52 on the reported outcome changes of 86 PRs, 0 misses on 6,499 mutant hits;
+  ≈6 % saved on the average PR (full-tier triggers in 61, core module bodies, 20 % opaque).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),

@@ -298,11 +298,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), a pairwise
   physical index or moved position axis, a mask through a packed physical layout, a masked op without a limit rule, an
   empty masked softmax group or row (NaNs in execution).
-- **Test selection (`tools/affected_tests.py`).** Sound on the replay, but it saves ~7 % of the fast tier on the
+- **Test selection (`tools/affected_tests.py`).** Sound on the replay, but it saves ~6 % of the fast tier on the
   average recent PR: 61 of 86 touch a golden, a generated file or configuration (full tier); edits to module or class
-  bodies of core modules reach ~94 % of test files; 19 % of the tier always runs (release tests that run `git`, tests
+  bodies of core modules reach ~94 % of test files; 20 % of the tier always runs (release tests that run `git`, tests
   that kill python children). Open: attribute goldens and generated files by their readers; finer module-scope
-  attribution (a new def, a docstring) with a soundness argument for name lookups and inherited-method shadowing.
+  attribution (a new def, a docstring) with a soundness argument for name lookups and inherited-method shadowing; fold
+  `tools/test_select.py` (`--changed-since`) into it or drop it.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
   Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
