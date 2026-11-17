@@ -41,4 +41,9 @@ class Registry:
 
     def members(self, mask: int) -> list:
         """The keys of the set bits, in bit order."""
-        return [self.keys[i] for i, bit in enumerate(reversed(bin(mask)[2:])) if bit == "1"]
+        out = []
+        while mask:
+            low = mask & -mask
+            out.append(self.keys[low.bit_length() - 1])
+            mask ^= low
+        return out
