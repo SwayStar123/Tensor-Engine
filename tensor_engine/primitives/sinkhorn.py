@@ -349,6 +349,9 @@ class Sinkhorn(Primitive):
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
                         atom=None, row_atom=None)   # positive entries: no atom at 0
 
+    def noncancelling(self, op):
+        return True                         # positive entries: exp of the logits, then positive normalisations
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # in log coordinates the softmax moves an entry by at most 2 max |dz| (its row's spread) and each of the
@@ -404,13 +407,11 @@ class ExecutedLaw:
     law is invariant under them, so the expectations are."""
 
     def __init__(self, n: int, iters: int, eps: float, sigma: float):
-        import torch
-
+        from ..gaussian_quadrature import scrambled_normals
         from ..torch_ops import sinkhorn
         self.size = n * n
         self._map = lambda z: sinkhorn(z, iters, eps)
-        sobol = torch.quasirandom.SobolEngine(2 * self.size, scramble=True, seed=0)
-        normal = math.sqrt(2.0) * torch.erfinv(2.0 * sobol.draw(SAMPLES, dtype=torch.float64) - 1.0) * sigma
+        normal = scrambled_normals(2 * self.size, SAMPLES, 0) * sigma
         self._z, self._w = (normal[:, k * self.size:(k + 1) * self.size].reshape(SAMPLES, n, n) for k in (0, 1))
         index = np.arange(self.size).reshape(n, n)
         self._shifts = [np.roll(index, (r, c), (0, 1)).reshape(-1) for r in range(n) for c in range(n)]

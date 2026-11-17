@@ -371,6 +371,76 @@ K/N ≥ 1/2 at V/2 is refused (two widths alone were not a bound, P79).
   0–1 refused both times (block 2 w2: 0.94 within its bound 0.99). The delta layers' radial groups reach a → 0;
   everything upstream of q / k stays refused. 3:1 KDA: every computed group (out.weight, block 3) needs over 15 GB at
   2V = 32, before and after; the rest are refused alike.
+## 2026-11-16 — a normalised read of several streams loses a direction no share carries
+
+Break-it on O2(a). A read y = Σ_o w_o x_o, normalised, hands each stream w_o g with g ⊥ y: dx loses W ŷ ∝ (W Wᵀ x),
+x's own direction only over one stream. A read of dx along V loses (2a − a²) cos²(ŷ, V) of its mean square, all of it
+as V nears ŷ; its energy moves O(1/rest), a directed read does not. dx was read as independent (radial 1) and a 1e-9
+guard refused exact scaled copies only: streams X_j = C_j b + s e gave W_post 4.1×, 41×, 408× of executed at s = 0.1,
+0.01, 0.001 (O(1/s)). No share of the stream sum bounds it, so over several streams dx's share is not derived and every
+directed read after it refuses (the guard is gone). `multi_stream` (2 and 3 blocks) and `hyper` now refuse: their
+within-budget match at 48 seeds bounds nothing. The latent still derives the gated writes, the shifted tanh read, the
+biased read and the Sinkhorn stack read whole. A one-iteration Sinkhorn annihilates a cotangent constant along a
+column's rows exactly at eps = 0 and up to an O(eps) gradient at eps (~2 eps² of its terms' energy), which crossed γ_n
+near eps 6e-8: refused at 1e-6 by a straddle, derived at 1e-3 (W_res0 2.38×, S_res0 2.65×). Executed ops are now also
+run at eps = 0: an entry annihilated there but kept beyond rounding at its eps carries a gradient of eps alone,
+refused; the rounding test reads only entries zero without eps (`multi_stream` at 20 iterations, eps 1e-3, refused so).
+
+## 2026-11-15 — mHC's gated norms derive conditioned on the gates' latent
+
+Todo O2(a), the route of the entry below. A norm whose statistic carries per-use factors is read conditioned on their
+fixed-size Gaussian sources upstream of it (`latent`): each composition sets the gate pre-activations to one
+scrambled-Sobol draw, executes the ops on values (sigmoid, Sinkhorn, zero-init bias: `run` and its Jacobian) and
+composes the rest by the rules. A source is a part every use shares (its input's across-sequence use correlation) plus
+a per-use part; draws come in groups of 8 per-use draws sharing one common draw, 8 to 64 groups per scrambling. Per
+group a row's S = K m + (K_eff - K) a^2 (a^2 the unbiased amplitude product of distinct draws, each draw's K_eff
+weighted by its energy), E sqrt(S) Gamma-matched as the at-mean rule matches K_eff uses and jackknifed; identical
+draws reproduce the at-mean rule exactly. Error: a standard-error estimate of the gains over 8 scramblings drawn fresh
+after a pilot set the points (pilot target 0.7 of 3%), refused above 3% or NaN; not a bound, itself ~27% uncertain, and
+blind to the mixed law's bias. Function-space factors of the uses' coherence (1 + s^2 (R - 1), template overlaps,
+action ratios) are averaged per draw, weighted by gradient energy; reading them at the blended coherence moved the
+function-space rms by 1.2% (`multi_stream`) and 0.03% (`written_shared`). A cotangent the executed Jacobian annihilates
+(Sinkhorn on copies) and a normalised read's weight gradient on copies cancel to within Higham's rounding bound of their
+terms: exactly 0, so `hyper`'s W_res0 / W_pre0 have no step (was a 64 eps floor against the largest gradient).
+A normalised read of copies of unequal scales (X_j = C_j b; a one-iteration Sinkhorn of copies) is orthogonal per
+stream, beyond one radial share: refused (its gates' executed gain is exactly 0; predicted 4.10 before). One-iteration
+Sinkhorn mHC is refused elsewhere: its column normalisation annihilates the copies' cotangent only up to eps, a residue
+that straddles the rounding bound, so W_res0 vanishes at some draws only. (Both superseded 2026-11-16, above.)
+- `multi_stream` (blocks=2) and `hyper` derive under Adam and SGD, every gain within budget at 48 seeds (refused since
+  2026-11-16: the omission behind it is unbounded).
+- Sharpened sigmoid gates (pre-activation x4): within budget, against 0.60 (SGD) / 0.79 (Adam) at mean.
+- First pass gave W_res1 0.66: a cotangent's diagonal spread was counted again at each executed op. Carried once, 1.08.
+- Gates reading norm(embedding + 3) share the weight draw on the shift's direction at every use (use correlation
+  0.90): read as independent draws, Adam's W_post was 1.32x of measured; two-level Gamma match 1.18x at 1024 seeds;
+  the grouped reading above 1.004x (S_post 1.005x; relative SE 1.1%).
+- The `Stat.oblique` guard has no executed negative control: with it off, W_pre on sigmoid copies shifted by -0.5 is
+  1.06x of measured under Adam (384 seeds, SE 6.5%); SGD's 0.97x (192 seeds, SE 35%) discriminates nothing. The 2.5x
+  reported earlier was 48 heavy-tailed seeds (0.29 ± 0.08). The refusal stays (its share is not derived), conservative.
+- Still refused: factors that can cancel (`Primitive.noncancelling`: tanh, relu, linear or shifted gates, kv copies), a
+  conservative guard on the conditioned statistic's inverse moments; executed values whose fluctuations' use
+  correlations differ. `parallel_block` refuses at the guard; with it off its contract refuses.
+- Vocab 2: `multi_stream` no longer crashes (it raised `ValueError`); every weight misses (W_res1 2.0x), before and
+  after these changes, as small vocabularies miss engine-wide (todo O2).
+- ln_f's gain is the same with or without the latent (0.88 Adam, 0.73 SGD): its miss is not a gate effect.
+- RQMC converges at about the Monte Carlo rate over 52 coordinates (multi_stream SGD W_res1: per-draw CV 1.27).
+
+## 2026-11-15 — mHC's gated norms need a joint law, not the gate law
+
+Todo O2(a). The closed-form step constants of `multi_stream` (blocks=2) and `hyper` refuse at every norm after the embedding's
+(`Stat.gated`), `parallel_block` at `ln_f` (its fixed kv head copied over growing heads; no gate).
+- The gate law alone does not give the step. A read of copies G e, G = Σ A_j: the norm's backward carries 1/G, the
+  mix's backward A_j, so the step reads E[A_j A_k / G²]. The ratio of expectations (at-mean) sums to 1 exactly; E[1/G²]
+  against the mix's E[A_j A_k] gives E[1/G²] E[G²] = 1.2173 (engine's gate law at the base shape, Gauss–Hermite 40 vs
+  80 nodes per gate agree to 1e-10). Later norms depend on more gate coordinates (ln1: 8 under Sinkhorn mixing, A1 and
+  C0; 24 under sigmoid mixing; 44 deepest at 3 blocks), so the exact step needs first-step composition conditioned on
+  that latent through mix / mul / add / expand.
+- Under μP the gates' pre-activations scale as width^-1/2 (executed std halves at 4x width): the factors are a
+  finite-width effect. The TP limit agrees: κ of W_post0 and W_head_pre is undetermined because their first step does
+  not move the logits (a → 0).
+- At-mean reading (refusal off), `multi_stream`, 48 seeds, d = 32: every gain within budget; worst S_head_pre 0.664
+  (SGD, relative SE 0.28), W_head_pre 0.68, ln_f 0.74 (SGD) / 0.88 (Adam). S_head_pre and W_head_pre pass only on their
+  2-SE allowances. The refusal stays: at the shape the factors are not small (sharpened sigmoid gates miss at-mean by up
+  to 40%, `test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step`).
 
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 

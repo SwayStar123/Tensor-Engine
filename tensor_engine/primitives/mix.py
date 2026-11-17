@@ -23,7 +23,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
-from ..along import Along, fluctuation, of_second
+from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -73,7 +73,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, inherited_atoms, product_stat, scaled, varies
+    from ..step_constants import Stat, _correlation, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
@@ -93,7 +93,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     single = over == 1 and targets == 1
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-               uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
+               uses=Uses(*(_correlation(correlation(a, b), len(parts)) for a, b in zip(vw, vx))),
                along=replace(along, mean=math.copysign(along.mean, scale)),
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
@@ -104,7 +104,11 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                                             "correlation along fixed axes is not derived")
         cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
         # values: dx_o = scale sum_t w_ot g_t (claim WEIGHTED_SUM_VJP), across uses its fluctuation part weighs the
-        # weights'; a normalised read's orthogonality moves it by O(1 / rest), not carried
+        # weights'. g = h - a (h . y^) y^ (radial share (1 - a)^2) loses W y^ = (W W^T x)^ from dx, not x's own
+        # direction over several streams: a read of dx along V loses (2a - a^2) cos^2(y^, V) of its mean square, up to
+        # all of it as V nears y (streams near scaled copies: O(1 / s) for x_o = c_o b + s e). Its energy moves by
+        # O(1 / rest), but no share bounds a directed read: radial None (not derived; over one stream it would be x's
+        # own at g's share, a read no derivable graph reaches yet)
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
@@ -116,21 +120,26 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         # with radial share q = (1 - a)^2 along the output y (h of covariance cg over the targets) loses its terms
         # along y: -a [(cg A) (x) A + A (x) (cg A)] / Y + a^2 A (x) A Z / Y^2 with A_to = y_t . x_o, Y = |y|^2,
         # Z = sum cg_ss' y_s . y_s', read at the ratio of expectations over the weights (exact for copies)
-        if g.radial is None:
+        if g.radial is None or g.oblique and g.radial != 1.0:
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
-                                            "normalisation's, through summands of underived means or per group) is "
-                                            "not derived")
+                                            "normalisation's, through summands of underived means or per group, or "
+                                            "lost along another direction: `Stat.oblique`) is not derived")
         a = 1.0 - math.sqrt(g.radial)
         main = np.einsum("ts,op->otps", cg, x2)
         projected = np.einsum("oa,atbs,bp->otps", x2, w2, x2)
         trace = np.einsum("otpt,po->", w2, x2)
         shared = np.einsum("asbu,ba,su->", w2, x2, cg)
         crossed = np.einsum("ts,ospu->otpu", cg, projected) + np.einsum("us,otps->otpu", cg, projected)
-        dw2 = main - a * crossed / trace + a * a * projected * shared / trace ** 2
+        removed, kept = a * crossed / trace, a * a * projected * shared / trace ** 2
+        # exactly 0 where the terms cancel to their rounding (a normalised read of copies; `cancelled`, its longest sum)
+        size = over * targets
+        dw2 = cancelled((main - removed + kept).reshape(size, size),
+                        (np.abs(main) + np.abs(removed) + np.abs(kept)).reshape(size, size), size * size + 3)
         energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
-        ms_w, dw_along = of_second(dw2.reshape(over * targets, over * targets), 0.0)
+        ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, op.inputs[0], g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
-        return tuple(replace(scaled(d, abs(scale)), along=a, radial=1.0) for d, a in ((dw, dw_along), (dx, dx_along)))
+        return (replace(scaled(dw, abs(scale)), along=dw_along, radial=1.0),
+                replace(scaled(dx, abs(scale)), along=dx_along, radial=1.0 if g.radial == 1.0 else None))
     return out, backward
 
 

@@ -238,6 +238,15 @@ class UnsupportedFirstStepError(FirstStepRefused):
         super().__init__(f"first-step coefficients of op kind {kind!r}{attrs}: {reason}")
 
 
+class GatedStatistic(UnsupportedFirstStepError):
+    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
+    (`latent`) upstream of ``op`` instead."""
+
+    def __init__(self, kind: str, op, reason: str | None):
+        super().__init__(kind, op, reason)
+        self.op = op
+
+
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
 ANY = "any"                # every change: the loss ignores the tensor (a one-entry gain: every rescaling; contains all)
 LOCAL = "local"            # beside ANY: only every small one (gradient identically zero; a finite change may matter)
@@ -965,7 +974,9 @@ class Primitive:
         return None
 
     def noncancelling(self, op: Op) -> bool:
-        """Whether an axis-sum of the output has the entries' two-sided scale."""
+        """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
+        positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
+        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved)."""
         return False
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
