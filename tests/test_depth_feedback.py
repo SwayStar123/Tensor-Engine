@@ -10,6 +10,7 @@ from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rules import Channel
 
 CHECK = "gradient holds over depth"
 HALF = Mono.of(depth="-1/2")
@@ -18,12 +19,14 @@ HALF = Mono.of(depth="-1/2")
 def _depth_issues(scale: Mono, tied: bool) -> list[str]:
     """The depth check's issues on the ReLU stack of `prenorm_mlp_stack` with branch multiplier ``scale``, its gradients
     read at unit activations (a stream whose scale does not grow with depth) with the scales of its alpha = 1/2
-    derivation: one block's feedback is then ``scale``. ``tied``: its writes read as one vector over depth
+    derivation: one block's feedback is then ``scale``. The stream carries an init-map change (`Channel.PROP`), so an
+    untied block's feedback sums independently. ``tied``: its writes read as one vector over depth
     (`Assumptions.depth_tied`)."""
     base = derive(prenorm_mlp_stack(branch_scale=HALF))
     graph = prenorm_mlp_stack(branch_scale=scale)
     assumptions = solve.resolve_assumptions(graph, replace(base.assumptions, depth_tied=("res",) if tied else ()))
     ctx = solve._EvalContext(graph, assumptions, base.evaluated_factors)
+    ctx.streams = {"stream": {Channel.PROP: ONE}}
     solve._backward(graph, {t: ONE for t in graph.tensors.values()}, base.scales, ctx)
     assert ctx.settled         # the per-block fixed point settles: every gain below is at most 1
     return [issue for issue in ctx.issues if CHECK in issue]
