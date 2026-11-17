@@ -738,12 +738,14 @@ def gradient_spectrum(law: GradientLaw) -> SingularLaw:
     return spectrum
 
 
-# the Stein ratio of expectations' finiteness (P123 (2.6)-(2.7), its referee's power-map rule), each a named quantity:
-# a map with r D bounded (Newton-Schulz) needs rank R x rank(Gamma^1/2 S^1/2) above STEIN_BOUNDED_RANK; s -> s^p needs
-# 2 (1 - p) below P121 (22)'s exponent nu (its (m - r) s^(p - 1) terms; derived and measured for p <= 0, extended to p < 1
-# by the same divergence of s^(p - 1)), which at equal active row and column ranks at most K (nu = 1) refuses every map
-# with f(0+) != 0, where the polar factor's jump across det G = 0 also adds 2 v v^T delta(s_min) (P123 section 4.1)
+# the Stein ratio of expectations' finiteness (P123 (2.6)-(2.7), its referee's power-map rule), each a named rule: a map
+# with r D bounded (Newton-Schulz) needs rank R x rank(Gamma^1/2 S^1/2) above STEIN_BOUNDED_RANK; s -> s^p needs 2 (1 - p)
+# below P121 (22)'s exponent nu (its (m - r) s^(p - 1) terms; derived and measured for p <= 0, extended to p < 1 by the
+# same divergence of s^(p - 1)), except at equal active row and column ranks at most K ("square") for p <= 0, where the
+# polar factor's jump across det G = 0 adds 2 v v^T delta(s_min) (P123 section 4.1: refused) and a negative power is
+# refused by SQUARE_NEGATIVE_POWERS_REFUSED (P124 says the jump is the polar factor's only; its referee pending)
 STEIN_BOUNDED_RANK = 2
+SQUARE_NEGATIVE_POWERS_REFUSED = True
 
 
 def stein_refusal(sep: Separable, power: float | None) -> str:
@@ -754,14 +756,19 @@ def stein_refusal(sep: Separable, power: float | None) -> str:
             return (f"Stein ratio: rank R x rank(Gamma^1/2 S^1/2) = {rows * uses:g} <= {STEIN_BOUNDED_RANK}, where its "
                     "ratio of expectations is infinite (P123 (2.6)-(2.7))")
         return ""
+    square = power <= 0 and rows == cols <= uses
+    if square and power == 0:
+        return ("Stein ratio: the polar factor at equal active row and column ranks at most K: its divergence carries "
+                "the jump term 2 v v^T delta(s_min) (P123 section 4.1), the ratio of expectations infinite")
+    if square:
+        return (f"Stein ratio: s -> s^{power:g} at equal active row and column ranks at most K: refused "
+                "(`SQUARE_NEGATIVE_POWERS_REFUSED`, pending P124's referee)") if SQUARE_NEGATIVE_POWERS_REFUSED else ""
     if power < 1:
         dims = sorted([rows, cols, uses])
         nu = moment_exponent(dims[0], dims[1:])
         if 2 * (1 - power) >= nu:
-            square = " (equal row and column ranks: also the boundary term 2 v v^T delta(s_min))" if (
-                power <= 0 and rows == cols <= uses) else ""
             return (f"Stein ratio: s -> s^{power:g} with 2 (1 - p) = {2 * (1 - power):g} >= nu = {nu:g}, where its ratio "
-                    f"of expectations is infinite{square}")
+                    "of expectations is infinite")
     return ""
 
 

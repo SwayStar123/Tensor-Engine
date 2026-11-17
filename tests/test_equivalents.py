@@ -528,6 +528,19 @@ def test_mass_above_the_normalised_value_one_is_refused_beyond_the_rate(monkeypa
     equivalents._singular_law.cache_clear()
 
 
+def test_square_polar_and_square_negative_powers_are_refused_by_their_own_rules(monkeypatch):
+    """At equal active row and column ranks at most K the polar factor's Stein ratio is refused for its jump term, and a
+    negative power's by the named `SQUARE_NEGATIVE_POWERS_REFUSED` (one switch, pending P124's referee)."""
+    from tensor_engine import step_constants
+    law = _law(16, 16, 32, batch=2, rho=0.5, across=0.3)
+    assert "jump term" in Kronecker(0.25, 0.25).first_step(law, BETAS).refused
+    shampoo = Kronecker(0.3, 0.3)                       # s^-0.2
+    assert "SQUARE_NEGATIVE_POWERS_REFUSED" in shampoo.first_step(law, BETAS).refused
+    monkeypatch.setattr(step_constants, "SQUARE_NEGATIVE_POWERS_REFUSED", False)
+    assert not shampoo.first_step(law, BETAS).refused
+    assert "jump term" in Kronecker(0.25, 0.25).first_step(law, BETAS).refused
+
+
 def test_newton_schulz_stein_ratio_is_refused_at_rank_two():
     """rows x use rank = 2 (two rows, one shared use direction): K tr H^2 / (E tr H)^2 diverges (P123 (2.6))."""
     law = replace(_law(2, 16, 16), coherence=coherence(Uses(np.ones((8, 8)), 1.0), Uses(np.ones((8, 8)), 1.0), 2))

@@ -16,9 +16,10 @@ off for probe spectra and skewed lookups; Haar frames under probe spectra under-
 
 The Stein ratio targets the ratio of expectations K E tr H^2 / (E tr H)^2 (E[R] is infinite at small square shapes,
 P121 (41)). The target itself is infinite in places (P123, refereed): Newton-Schulz where rank R x rank(Gamma^1/2
-S^1/2) <= 2, s^p (p < 1) where 2 (1 - p) >= nu, and maps with f(0+) != 0 at equal row and column ranks <= K, where the
-polar factor's divergence carries a boundary term 2 v v^T delta(s_min) (+12.9% of E tr S_D at (8, 8, 32)); there the
-ratio is refused (`stein_refusal`), and so is NorMuon's (a nonsymmetric divergence), while gains and sizes stand. Its
+S^1/2) <= 2, s^p (p < 1) where 2 (1 - p) >= nu, and the polar factor at equal row and column ranks <= K, where its
+divergence carries a jump term 2 v v^T delta(s_min) (+12.9% of E tr S_D at (8, 8, 32); square negative powers are
+refused by a named switch, P124 saying the jump is the polar factor's only, referee pending); there the ratio is
+refused (`stein_refusal`), and so is NorMuon's (a nonsymmetric divergence), while gains and sizes stand. Its
 mean alone is 10% short at K / cols = 1/4, 31-36% at K = cols, 40-60% above, and the equivalent's error (up to +9%) can
 cross the target, so a bracket ships (`STEIN_BRACKET`): below, the mean widened by the equivalent's rate (Jensen for a
 symmetric D); above, the independent-input Wick value (1.2-4.4x above, 5-35% below at 2-4 rows: a heuristic), capped
