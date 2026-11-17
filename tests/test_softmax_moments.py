@@ -127,6 +127,29 @@ def test_a_lying_discretisation_bound_is_caught(monkeypatch):
         sm._inner.cache_clear()
 
 
+def test_a_coarse_outer_step_is_caught(monkeypatch):
+    """Negative control on the outer rule: a step four times the certified one, with the bound still computed for
+    `STEP`'s, misses the reference by more than that bound."""
+    reference = _one_key(3.0, 0, 4, 1, None)
+    monkeypatch.setattr(sm, "STEP", 0.75)
+    monkeypatch.setattr(sm, "_outer_bound", lambda m: 2 * math.cos(sm.BETA) ** -m / math.expm1(2 * math.pi * sm.BETA
+                                                                                                 / (3 / 16)))
+    sm.row_moments.cache_clear()
+    try:
+        with pytest.raises(AssertionError):
+            _contains(sm.row_moments(1, 1, 3.0, 4)[(), 4], reference)
+    finally:
+        sm.row_moments.cache_clear()
+
+
+def test_a_sink_without_constant_keys():
+    """Two Gaussian keys and a sink: q's moments against Gauss-Hermite; there is no constant weight."""
+    table = sm.row_moments(2, 0, 1.5, 4, 0.4)
+    for key, reference in _hermite(2, 1.5, 0, 0.4, 400).items():
+        assert table[key].value == pytest.approx(reference, rel=1e-11, abs=1e-15), key
+    assert table[(), 1].value == 0.0
+
+
 def _pair(sigma, rho):
     """E sum_e p_e p'_e for two logits per row: p_1 = logistic(d) with d, d' the rows' logit differences, bivariate
     normal of variance 2 sigma^2 and correlation rho (a 2-D mpmath integral)."""
@@ -141,7 +164,7 @@ def _pair(sigma, rho):
         mp.mp.dps = 30
 
 
-@pytest.mark.parametrize("sigma, rho", [(1.0, 0.5), (2.0, -0.3), (3.0, 0.9)])
+@pytest.mark.parametrize("sigma, rho", [(1.0, 0.5), (2.0, -0.3), (3.0, 0.9), (1.0, 1e-6)])
 def test_overlap_against_mpmath(sigma, rho):
     _contains(sm.overlap(2, sigma, rho), _pair(sigma, rho))
 
@@ -151,6 +174,14 @@ def test_overlap_limits(n):
     """Independent rows overlap 1 / n exactly; identical rows give E sum p^2 (`sum_p2`)."""
     assert sm.overlap(n, 1.3, 0.0).value == pytest.approx(1 / n, rel=1e-11)
     assert sm.overlap(n, 1.3, 1.0).value == pytest.approx(sm.sum_p2(n, 1.3).value, rel=1e-11)
+
+
+def test_a_correlation_past_one_by_rounding_is_one_and_beyond_it_raises():
+    from tensor_engine.errors import DerivationError
+    assert sm.overlap(4, 1.3, 1 + 2 ** -52) == sm.overlap(4, 1.3, 1.0)
+    for rho in (1.01, float("nan")):
+        with pytest.raises(DerivationError):
+            sm.overlap(4, 1.3, rho)
 
 
 @pytest.mark.parametrize("sigma", [0.3, 2.0])

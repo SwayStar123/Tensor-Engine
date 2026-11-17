@@ -1,7 +1,7 @@
 """Exact softmax moments under i.i.d. Gaussian scores, each with a certified error bound.
 
-A row's weights are p_k = e^{s_k} / Z, Z = sum_k e^{s_k} + C + B: Gaussian scores s ~ N(0, sigma^2) i.i.d., C constant keys
-(score 0, common weight c = 1 / Z) and an optional sink B = e^beta (in Z, its weight dropped). With
+A row's weights are p_k = e^{s_k} / Z, Z = sum_k e^{s_k} + C + B: Gaussian scores s ~ N(0, sigma^2) i.i.d., C constant
+keys (score 0, common weight c = 1 / Z) and an optional sink B = e^beta (in Z, its weight dropped). With
 1 / Z^m = Gamma(m)^-1 int_0^inf t^{m-1} e^{-tZ} dt and independence,
 
     E[q_1^l_1 .. q_s^l_s c^e] = Gamma(m)^-1 int_R e^{mu - e^u (C + B)} prod_i F_l_i(e^u) F_0(e^u)^{n-s} du,
@@ -11,17 +11,20 @@ Two rows whose logits are rho-correlated entry by entry give a 2-D outer integra
 
 Certified bound (Trefethen & Weideman 2014, Thm 5.1: the trapezoid rule's error on R is <= 2M / (e^{2 pi b / h} - 1)
 for f analytic on |Im| < b with int |f(x + iy)| dx <= M there):
-* Inner: the trapezoid in z = s / sigma on nodes |z| <= `REACH`, normalised to a probability measure nu. On
-  sigma |Im z| <= `THETA` each factor's modulus is the factor at t cos THETA, i.e. the moment with that key's exponential
-  scaled by cos THETA, whose denominator is >= cos THETA Z: the propagated error is <= cos(THETA)^-m (s + N) (1 + d')^{s+N-1}
-  ((2d + T) M + T) / (1 - d - T) (d the per-factor bound, T = erfc(REACH / sqrt 2) the mass beyond the nodes, on which the
-  integrand prod q^l c^e <= 1), with d' = (1 + d) / (1 - d - T) - 1: relative, uniform in sigma and n.
-* Outer: the inner-discretised integrand is a positive combination of e^{mu - e^u Z(w)}, so its modulus on |Im u| <= `BETA`
-  is <= cos(BETA)^-m times itself shifted: relative error 2 cos(BETA)^-m / (e^{2 pi BETA / h} - 1). Every Z(w) lies in
-  [n e^{-R} + C + B, n e^{R} + C + B] (R the largest node score), and t^m e^{l.s} e^{-tZ} <= (tZ)^m e^{-tZ} (C >= 1 when e > 0),
-  so the nodes cut on either side sum to at most a regularised incomplete gamma function (`TAIL` each).
-* Rounding: every term's relative rounding error is bounded from its arguments' sizes (float64, elementary functions
-  accurate to 1 ulp: not checked), sums add (16 + log2 terms) eps.
+* Inner: the trapezoid in z = s / sigma on nodes |z| <= `REACH`, normalised to a probability measure. On
+  sigma |Im z| <= `THETA` a factor's modulus is the factor at t cos THETA: the moment with that key's exponential
+  scaled by cos THETA, whose denominator is >= cos THETA Z. Over the n keys' factors the propagated error is
+  <= cos(THETA)^-m n (1 + d')^{n-1} ((2d + T) M + T) / (1 - d - T): d the per-factor bound, T <= erfc(REACH / sqrt 2)
+  the mass beyond the nodes (where the integrand prod q^l c^e <= 1), d' = (1 + d) / (1 - d - T) - 1. Relative,
+  uniform in sigma and n.
+* Outer: the inner-discretised integrand is a positive combination of e^{mu - e^u Z(w)}, so its modulus on
+  |Im u| <= `BETA` is <= cos(BETA)^-m times itself shifted: relative error 2 cos(BETA)^-m / (e^{2 pi BETA / h} - 1).
+  Every Z(w) lies in [n e^{-R} + C + B, n e^{R} + C + B] (R the largest node score) and
+  t^m e^{l.s} e^{-tZ} <= (tZ)^m e^{-tZ} (C >= 1 when e > 0), so the cut nodes on either side sum to at most a
+  regularised incomplete gamma function (`TAIL` each).
+* Rounding: a node score is j times an exact step (one rounding, read as an argument error); each term's relative
+  rounding error is bounded from its arguments' sizes (float64, elementary functions accurate to 1 ulp: not checked),
+  sums add (16 + log2 terms) eps.
 """
 from __future__ import annotations
 
@@ -41,6 +44,8 @@ INNER = 1e-22       # per-factor inner discretisation bound d
 REACH = 14.0        # inner nodes |z| <= REACH
 TAIL = 1e-40        # outer truncation bound per side
 RTOL, ATOL = 1e-10, 1e-30     # what every moment must certify
+REFINE = 64         # the finest outer-lattice refinement `overlap` aligns its shared nodes to
+RHO_SLACK = 1e-12   # how far a correlation may pass 1 by rounding
 EPS = np.finfo(float).eps
 
 
@@ -64,7 +69,7 @@ def _gamma(z):
 
 @dataclass(frozen=True)
 class _Inner:
-    """A normalised trapezoid rule for E f(sigma z), z ~ N(0, 1): the nodes' scores sigma z_j (exact floats), log nu_j and
+    """A normalised trapezoid rule for E f(sigma z), z ~ N(0, 1): the nodes' scores sigma z_j, log nu_j and
     a bound on its rounding, the per-factor discretisation bound d and the mass T beyond the nodes."""
     scaled: np.ndarray
     log_nu: np.ndarray
@@ -163,7 +168,7 @@ def _span(n: int, flat: float, reach: float, m: int) -> tuple[int, int, float]:
     return first, last, float(left + right)
 
 
-def _inner_bound(inner: _Inner, factors: int, m: int, value: float) -> tuple[float, float]:
+def _inner_bound(inner: _Inner, factors: int, m: int) -> tuple[float, float]:
     """(relative, absolute) parts of the propagated inner error for ``factors`` factors of a degree-m moment."""
     d, t = inner.d, inner.tail
     grow = (1 + d) / (1 - d - t)
@@ -183,11 +188,28 @@ def _close(value: float, rounding: float, cut: float, m: int, rel: float, absolu
     return rounding + cut + outer * exact_inner + rel * exact + absolute
 
 
+def _loss(r):
+    """A bound on |log x - log x~| when |x - x~| <= r x~ (infinite at r >= 1)."""
+    return np.where(r < 1, -np.log1p(-np.minimum(r, 1 - EPS)), np.inf)
+
+
+def _partitions(n: int, largest: int | None = None):
+    """Every partition of ``n`` into parts, descending."""
+    if n == 0:
+        yield ()
+        return
+    for first in range(min(n, largest or n), 0, -1):
+        for rest in _partitions(n - first, first):
+            yield (first,) + rest
+
+
 @lru_cache(maxsize=None)
 def row_moments(gaussian: int, constant: int, score_rms: float, degree: int,
                 sink: float | None = None) -> dict:
     """{(l descending, e): Certified E[q_1^l_1 .. q_s^l_s c^e]} up to ``degree``: q the weights of distinct Gaussian keys,
     c the constant keys' common weight; 0 where the row has fewer than s Gaussian keys or no constant key."""
+    if sink is not None and sink > 700:
+        raise DerivationError(f"softmax moments: a sink logit {sink} overflows e^sink")
     flat = constant + (0.0 if sink is None else math.exp(sink))
     keys = [(parts, e) for total in range(degree + 1) for e in range(total + 1) for parts in _partitions(total - e)]
     out = {}
@@ -227,25 +249,10 @@ def row_moments(gaussian: int, constant: int, score_rms: float, degree: int,
         w = np.exp(log_w - top)
         value = math.exp(top) * STEP * float(w.sum())
         rounding = math.exp(top) * STEP * float((w * np.expm1(np.minimum(err, 700.0))).sum()) + _gamma(len(u)) * value
-        rel, absolute = _inner_bound(inner, gaussian, m, value)
+        rel, absolute = _inner_bound(inner, gaussian, m)
         out[parts, e] = _certify(f"softmax moment {parts, e} of {gaussian} + {constant} keys at score RMS {score_rms}",
                                  value, _close(value, rounding, cut, m, rel, absolute))
     return out
-
-
-def _loss(r):
-    """A bound on |log x - log x~| when |x - x~| <= r x~ (infinite at r >= 1)."""
-    return np.where(r < 1, -np.log1p(-np.minimum(r, 1 - EPS)), np.inf)
-
-
-def _partitions(n: int, largest: int | None = None):
-    """Every partition of ``n`` into parts, descending."""
-    if n == 0:
-        yield ()
-        return
-    for first in range(min(n, largest or n), 0, -1):
-        for rest in _partitions(n - first, first):
-            yield (first,) + rest
 
 
 def sum_p2(keys: int, score_rms: float) -> Certified:
@@ -258,31 +265,31 @@ def sum_p2(keys: int, score_rms: float) -> Certified:
 def overlap(n: int, score_rms: float, rho: float) -> Certified:
     """E sum_e p_e p'_e for two rows of n Gaussian logits of RMS ``score_rms`` correlated ``rho`` entry by entry: logits
     sigma_w w + sigma_y y and sign(rho) sigma_w w + sigma_y y' (sigma_w^2 = |rho| sigma^2, sigma_y^2 = (1 - |rho|) sigma^2),
-    w shared per entry. Per entry, K_a(t, t') = E_w[B_a(t e^{sigma_w w}) B_a(t' e^{sign sigma_w w})] with B_a 1-D in y;
-    the w nodes' scores lie on the outer lattice STEP / M, so B is tabulated once and K is a matrix product."""
+    w shared per entry. Per entry, K_a(t, t') = E_w[B_a(t e^{sigma_w w}) B_a(t' e^{sign sigma_w w})] with B_a 1-D in y,
+    tabulated once at the distinct u + w scores (few when the w nodes' scores lie on the outer lattice STEP / M, as they
+    do unless M would pass `REFINE`), so K is a matrix product. |rho| may pass 1 by `RHO_SLACK` (rounding)."""
+    if not abs(rho) <= 1 + RHO_SLACK:
+        raise DerivationError(f"softmax overlap: correlation {rho} is not in [-1, 1]")
+    rho = max(-1.0, min(1.0, rho))
     if n == 1:
         return Certified(1.0, 0.0)
     if score_rms == 0:
         return Certified(1.0 / n, EPS / n)
     sw, sy = score_rms * math.sqrt(abs(rho)), score_rms * math.sqrt(1.0 - abs(rho))
     sign = 1 if rho >= 0 else -1
-    refine = 1
-    if sw == 0:
-        shared = POINT
-    else:
-        while _discretisation(sw, STEP / (refine * sw)) > INNER:
-            refine *= 2
-        shared = _rule(STEP / (refine * sw), STEP / refine, _discretisation(sw, STEP / (refine * sw)))
+    shared = POINT if sw == 0 else _inner(sw)
+    for refine in (2 ** i for i in range(REFINE.bit_length()) if sw):
+        if _discretisation(sw, STEP / (refine * sw)) <= INNER:
+            shared = _rule(STEP / (refine * sw), STEP / refine, _discretisation(sw, STEP / (refine * sw)))
+            break
     own = _inner(sy)
     first, last, cut = _span(n, 0.0, float(np.abs(shared.scaled).max() + np.abs(own.scaled).max()), 1)
-    reach = len(shared.scaled) // 2
-    fine = (STEP / refine) * np.arange(first * refine - reach, last * refine + reach + 1)
-    tables = _factors(own, fine, 1, hat=True)                   # log B_0 and log of e^v B_1 at v = u + w score
+    u = STEP * np.arange(first, last + 1)[:, None]
+    points, index = np.unique(np.concatenate([u + shared.scaled, u + sign * shared.scaled]), return_inverse=True)
+    mine, theirs = np.split(index.reshape(2 * len(u), -1), 2)
+    tables = _factors(own, points, 1, hat=True)                 # log B_0 and log of e^v B_1 at v = u + w score
     log_b0, err_b0 = tables[0]
     log_b1, err_b1 = tables[1]
-    rows = (np.arange(last - first + 1) * refine + reach)[:, None]
-    column = np.arange(-reach, reach + 1)[None, :]
-    mine, theirs = rows + column, rows + sign * column
     nu = np.exp(shared.log_nu)
     gamma = _gamma(len(nu)) + 4 * EPS                                      # a matrix product of positive terms
 

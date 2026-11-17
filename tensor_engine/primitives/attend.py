@@ -315,9 +315,8 @@ ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read 
 
 def weight_moments(visible, score_rms, sink: float | None = None,
                    constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a bool array or a
-    `keymask.KeyDraw`; a sink slot of logit
-    ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2, and
+    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (bool, or a
+    `keymask.KeyDraw`; a sink slot of logit ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2, and
     the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below it, and 0 on a keyless row, with one)."""
     return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
 

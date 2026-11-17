@@ -478,11 +478,16 @@ class RowLaw:
         return total
 
     def mean_of(self, formula) -> np.ndarray:
-        """Per row, E formula(p) for ``formula`` a polynomial in a row's weights (evaluated on symbolic ones), exactly:
-        each monomial prod_k p_k^n_k is the row's moment at its keys' kinds and powers."""
+        """Per row, E formula(p) for ``formula`` a polynomial in a row's weights symmetric in its keys (evaluated on
+        symbolic weights), exactly: each monomial prod_k p_k^n_k is the row's moment at its keys' kinds and powers; rows
+        alike (`_rows`) share it."""
         out = np.zeros(len(self.visible))
         kind = {k: i for i, k in enumerate(self.kinds)}
+        done: dict = {}
         for t, row in enumerate(self._rows):
+            if row in done:
+                out[t] = done[row]
+                continue
             keys = np.flatnonzero(self.visible[t])
             weights = np.array([_Polynomial({((int(k), 1),): 1.0}) for k in keys], dtype=object)
             for mono, c in _Polynomial._lift(formula(weights)).terms.items():
@@ -490,6 +495,7 @@ class RowLaw:
                 for k, n in mono:
                     sizes[kind[int(self.draw.group[t, k]), bool(self.constant[k])]].append(n)
                 out[t] += c * self._mean(row, tuple(tuple(sorted(b, reverse=True)) for b in sizes))
+            done[row] = out[t]
         return out
 
     def _patterns(self, row: str, keys: str):
