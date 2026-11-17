@@ -316,7 +316,7 @@ def attend(p, v):
 ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read (E p_i p_j)
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=8)       # a law per score RMS profile: layers repeat one only when their rows are exchangeable
 def _rows(queries: int, keys: int, score_rms, mask) -> tuple[np.ndarray, RowLaw]:
     """(each query row's group, the `RowLaw` of one row per group) under ``mask`` (a `keymask.Visibility`): rows that
     see alike keys (one row of the key draw) at one score RMS are exchangeable."""

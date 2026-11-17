@@ -10,8 +10,11 @@ unmasked attention, one per block for block masks, one per position after causal
 convolution). Attention transports it by the row law (K'_tt = E p_tᵀKp_t, K'_tu = E p_tᵀ K E p_u), norms divide each
 position by its own power, activations map each pair by Mehler's series at its own powers (certified tail, else the
 direct quadrature, else refused). In the 2-layer modern transformer (T = 64) layer 1's attention RMS is now 0.4163
-against 0.4174 measured (0.387 with one ρ) and unit scaling's `attn` is unit within its 12 % bound. The first-step
-path's forward uses read the same covariance; `attend_overlap` reads the covariance ratio. Cost: COST.
+against 0.4164 ± 0.0008 executed over 16 inits (0.387 with one ρ) and unit scaling's `attn` is unit within its 12 %
+bound. The first step's forward uses read the same covariance (a second unnormalised attention's unequal key powers are
+now refused); `attend_overlap` reads the covariance ratio. Cost at T = 4096 (the modern transformer, causal, dense
+groups): 2 layers 140 s, 4.3 GB peak; 8 layers 300 s, 5.9 GB; ≈25 s a layer, mostly the row law's certified moments
+for each distinct row score RMS; memory is the live 4096² covariances (128 MiB each).
 
 ## 2026-11-17 — attend_out reads the covariance ratio; a scalar position correlation is the next error
 
