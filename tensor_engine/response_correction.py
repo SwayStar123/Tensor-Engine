@@ -137,7 +137,7 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, theta: float,
             shift, at = exponent_shift(first_order(amplitude / factors[-1], z0, cubic.kappa(tau), cubic.nu,
                                                    cubic.size), factors), tau
         kappa = abs(cubic.kappa(tau)) if tau is not None else max(abs(cubic.kappa(t)) for t in cubic.purity_range)
-        leading = kappa * amplitude / z0          # the gate; kappa A_max (no z0) is Delta_1's validity, not the gate
+        leading = kappa * amplitude / z0          # the gate; kappa A_max alone sets Delta_1's validity
         holds &= bool(leading <= theta)
         worst = max(worst, shift, key=abs)
         order = "first order" if kappa * amplitude <= VALIDITY else "an upper estimate, kappa A_max > 0.3"
@@ -150,10 +150,9 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, theta: float,
     return ResponseCondition(Stated(
         "initial-SNR nonlinearity",
         f"The readout's nonlinearity at the run's filtered initial SNR^2 A = rho^2 d r^2 B (r the per-sample, "
-        f"per-entry A / sigma), its leading term |kappa| A_max / z0, is within the slope tolerance {theta:g} at every corner; the derived "
-        f"Delta_1 (the fitted slope of log2(1 + Delta_1 B) over the batch range) is reported; kappa at {where} at "
-        f"the base shape "
-        f"{cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "
+        f"per-entry A / sigma), its leading term |kappa| A_max / z0, is within the slope tolerance {theta:g} at "
+        f"every corner; the derived Delta_1 (the fitted slope of log2(1 + Delta_1 B) over the batch range) is "
+        f"reported; kappa at {where} at the base shape {cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "
         f"Reading: {reading}.", entails=(FIRST_ORDER_CORRECTION,), check=NONLINEARITY_CHECK), holds, reading, worst)
 
 
