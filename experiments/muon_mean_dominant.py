@@ -6,8 +6,9 @@ loss optimum's exponent per corner of the declared box, passed within the slope 
 undetermined with the corners' interval. Quadratic: frozen, isotropic, g = h (W - W*) + sigma xi, h ~ D^-1/2 (the
 iso-horizon family), its offset a unit-RMS matrix with a declared spectrum (flat, k^-1 or rank one; Haar singular
 vectors). `optimum` measures the executed optimum lr: the mean final normalised loss over seeds, common noise across
-lrs, a half-octave grid about the surrogate's optimum and a 1/16-octave one about its best point, the vertex of a
-parabola through the best five. `executed` reads the least-squares slope of log2 lr* on log2 (B/D) over a corner's
+lrs, a half-octave grid about the surrogate's optimum, a 1/16-octave one about its best point and the least point of
+a 1/128-octave one about that (no fit: at the arrival cusp the loss kinks, and a parabola's vertex read it 0.06 octave
+high). `executed` reads the least-squares slope of log2 lr* on log2 (B/D) over a corner's
 slope points (`run_dominance._slope_points`), the exponent the surrogate reads there.
 
 Run: python -m experiments.muon_mean_dominant [--setup NAME] [--seeds N]
@@ -34,6 +35,7 @@ from tensor_engine.response_correction import box_corners, ranges_of
 from tensor_engine.run_dominance import SpectralReadout, _slope_points, run_dominance, spectral_optimum
 from tensor_engine.sde import Exposure, TrainingScale
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
 
 MOMENTUM = 0.95                             # the MUON preset's
 BETAS = (MOMENTUM, MOMENTUM)
@@ -41,7 +43,8 @@ SEEDS = 32                                  # stacked seeds per fine grid point
 COARSE_SEEDS = 8
 COARSE = np.arange(-6, 6.01, 0.5)           # log2 lr about the surrogate's optimum
 FINE = np.arange(-8, 9) / 16                # about the best coarse point
-AGREEMENT = 0.04                            # adopted: |executed - surrogate| exponent (measured up to 0.038)
+DENSE = np.arange(-8, 9) / 128              # about the best fine point: its least point
+AGREEMENT = 0.04                            # adopted: |executed - surrogate| exponent (measured up to 0.027)
 BASE = Condition(16, 64)
 PATHS = {"fixed_batch": (Condition(16, 256), Condition(16, 1024)),
          "fixed_tokens": (Condition(4, 256), Condition(1, 1024))}
@@ -78,15 +81,26 @@ class SpectralQuadratic(Quadratic):
         return unit_offset(self.n, self.cols, self.kind)
 
 
+class NormalisedSteps(EngineOptimizer):
+    """The shipped direction rescaled to Frobenius norm sqrt(min(rows, cols)) per matrix: a sphere's normalised step
+    without its retraction, which no shipped path runs (`SpectralReadout.normalised`)."""
+
+    def _direction(self, group, state, g, weight):
+        u = super()._direction(group, state, g, weight)
+        return u * math.sqrt(min(u.shape)) / u.norm()
+
+
 @dataclass(frozen=True)
 class Setup:
     quad: SpectralQuadratic
     orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
+    normalised: bool = False
 
     @property
     def readout(self) -> SpectralReadout:
         rows, cols = self.quad.shape
-        return SpectralReadout(self.orthogonaliser, rows, cols, tuple(profile(self.quad.kind, min(rows, cols))))
+        return SpectralReadout(self.orthogonaliser, rows, cols, tuple(profile(self.quad.kind, min(rows, cols))),
+                               self.normalised)
 
     @property
     def optimizer(self):
@@ -125,18 +139,16 @@ def optimum(setup: Setup, condition: Condition, seed: int = 0, seeds: int = SEED
     centre = setup.surrogate(condition) - lr
 
     def mean_log_loss(grid, count, stream):
-        found = losses(setup.rendered, setup.quad, condition, BASE, "lr", grid, count, stream)
+        found = losses(setup.rendered, setup.quad, condition, BASE, "lr", grid, count, stream,
+                       optimizer_class=NormalisedSteps if setup.normalised else EngineOptimizer)
         return np.log(found.mean(1))
-    coarse = centre + COARSE
-    found = mean_log_loss(coarse, COARSE_SEEDS, 2 * seed)
-    best = int(np.argmin(found))
-    if not 0 < best < len(coarse) - 1:
-        raise ValueError(f"{condition}: the executed optimum is at the coarse grid's edge")
-    fine = coarse[best] + FINE
-    found = mean_log_loss(fine, seeds, 2 * seed + 1)
-    i = min(max(int(np.argmin(found)), 2), len(fine) - 3)
-    a, b, _ = np.polyfit(fine[i - 2:i + 3], found[i - 2:i + 3], 2)
-    return float((-b / (2 * a) if a > 0 else fine[i]) + lr)
+    def least(grid, count, stream):
+        best = int(np.argmin(mean_log_loss(grid, count, stream)))
+        if not 0 < best < len(grid) - 1:
+            raise ValueError(f"{condition}: the executed optimum is at the edge of [{grid[0]:.3g}, {grid[-1]:.3g}]")
+        return grid[best]
+    fine = least(centre + COARSE, COARSE_SEEDS, 2 * seed) + FINE
+    return float(least(least(fine, seeds, 2 * seed + 1) + DENSE, seeds, 2 * seed + 1) + lr)
 
 
 def corner_points(setup: Setup, path: str) -> list[tuple[dict, list[Condition]]]:
@@ -162,10 +174,10 @@ def predicted(setup: Setup, points: list[Condition]) -> float:
                             [setup.surrogate(c) for c in points], 1)[0])
 
 
-SETUPS = {f"{o.value} {kind} {rows}x{cols} ratio {ratio:g}":
-          Setup(SpectralQuadratic(n=rows, cols=cols, ratio=ratio / math.sqrt(BASE.batch), kind=kind), o)
-          for o in Orthogonaliser for kind in ("flat", "rank one", "k^-1") for rows, cols in ((32, 32), (32, 96))
-          for ratio in (4.0, 2.0)}
+SETUPS = {f"{o.value}{' normalised' * normalised} {kind} {rows}x{cols} ratio {ratio:g}":
+          Setup(SpectralQuadratic(n=rows, cols=cols, ratio=ratio / math.sqrt(BASE.batch), kind=kind), o, normalised)
+          for o in Orthogonaliser for normalised in (False, True) if not normalised or o is Orthogonaliser.NEWTON_SCHULZ
+          for kind in ("flat", "rank one", "k^-1") for rows, cols in ((32, 32), (32, 96)) for ratio in (4.0, 2.0)}
 
 
 def main(argv=None) -> None:
