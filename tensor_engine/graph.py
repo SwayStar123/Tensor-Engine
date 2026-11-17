@@ -600,28 +600,43 @@ class Graph:
                 op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
         return g
 
-    def reaching(self) -> "Graph":
-        """The graph itself, or a copy without the ops (and the parameters only they use) no loss or returned tensor
-        is computed from: they contribute nothing to a derivation. A stream's updates are live wherever its start is
-        read: executed, the start is the stream after them (`GraphModel` runs every layer of the block first)."""
-        from .primitives import of
-        roots = (*self.loss_inputs, *self.return_inputs)
-        live = {id(op) for op in Graph.upstream_ops(roots)} if roots else {id(op) for op in self.ops}
-        updates = [op for op in self.ops if of(op).stream_role == "update"]
-        while True:
-            read = {id(t) for op in self.ops if id(op) in live for t in op.inputs}
-            extra = [op.output for op in updates if id(op) not in live and id(Graph.stream_of(op.output)) in read]
-            if not extra:
-                break
-            roots = (*roots, *extra)
-            live = {id(op) for op in Graph.upstream_ops(roots)}
-        if len(live) == len(self.ops):
+    def executed(self) -> "Graph":
+        """The graph itself, or a copy whose ops outside a stream's block read the block's output where they read its
+        start: executed (`GraphModel` runs every layer of a block first), that read is the stream after the last
+        layer, so every analysis reads it as such."""
+        from .roles import blocks
+        found = blocks(self)
+        inside = {name: {id(op) for op in block.ops} for name, block in found.items()}
+        late = [(i, j, found[t.name].output.name) for i, op in enumerate(self.ops) for j, t in enumerate(op.inputs)
+                if t.name in found and id(op) not in inside[t.name]]
+        if not late:
             return self
         g = copy.deepcopy(self)
-        for original, op in zip(self.ops, g.ops):
+        for i, j, final in late:
+            op = g.ops[i]
+            op.inputs = (*op.inputs[:j], g.tensors[final], *op.inputs[j + 1:])
+        return g
+
+    def reaching(self) -> "Graph":
+        """The `executed` graph, or a copy of it without the ops (and the parameters only they use) no loss or
+        returned tensor is computed from: they contribute nothing to a derivation. A block any live op reads into runs
+        all its layers, so its updates are live."""
+        from .roles import blocks
+        source = self.executed()
+        roots = (*source.loss_inputs, *source.return_inputs)
+        live = {id(op) for op in Graph.upstream_ops(roots)} if roots else {id(op) for op in source.ops}
+        found = blocks(source).values()
+        while extra := [u.output for block in found if any(id(op) in live for op in block.ops)
+                        for u in block.updates if id(u) not in live]:
+            roots = (*roots, *extra)
+            live = {id(op) for op in Graph.upstream_ops(roots)}
+        if len(live) == len(source.ops):
+            return source
+        g = copy.deepcopy(source)
+        for original, op in zip(source.ops, g.ops):
             if id(original) not in live:
                 del g.tensors[op.output.name]
-        g.ops = [op for original, op in zip(self.ops, g.ops) if id(original) in live]
+        g.ops = [op for original, op in zip(source.ops, g.ops) if id(original) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]

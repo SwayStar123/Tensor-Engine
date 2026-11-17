@@ -378,6 +378,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from . import onset                     # cycle: onset reads provenance
     from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
+    graph = graph.executed()                # a stream start read after its block is its final stream
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
     local = {name: local_sources(graph, block) for name, block in streams.items()}

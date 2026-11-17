@@ -49,31 +49,23 @@ class Facts:
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     grown: set[str] = field(default_factory=set)
     unproved: frozenset[str] = frozenset()  # the stream updates `roles.unproved_writes` names (stated over depth)
-    finals: dict[str, Tensor] = field(default_factory=dict)     # stream start -> its block's output
-    within: dict[int, list[str]] = field(default_factory=dict)  # op id -> the streams whose block holds it
 
-    def reads(self, op: Op) -> list[Tensor]:
-        """The tensors ``op`` reads: a stream start read outside its block is the block's output after the last layer
-        (`GraphModel` runs a block through all its layers, then sets the start to its output)."""
-        inside = self.within.get(id(op), ())
-        return [self.finals[t.name] if t.name in self.finals and t.name not in inside else t for t in op.inputs]
-
-    def independent(self, name: str, atom: str) -> bool:
-        """Whether tensor ``name`` is a function of atoms other than ``atom`` (so independent of it)."""
-        atoms = self.atoms[name]
+    def independent(self, t: Tensor, atom: str) -> bool:
+        """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
+        atoms = self.atoms[t.name]
         return atoms is not None and atom not in atoms
 
-    def sliced_along(self, name: str, axis: int, spread: bool = False) -> frozenset[str]:
-        """The certified flips whose slices negate tensor ``name``'s entries one index of ``axis`` at a time
-        (``spread``: only where those entries are also alike in law given the rest)."""
-        return frozenset(k for k, facts in self.sliced[name].items()
+    def sliced_along(self, t: Tensor, axis: int, spread: bool = False) -> frozenset[str]:
+        """The certified flips whose slices negate ``t``'s entries one index of ``axis`` at a time (``spread``: only
+        where those entries are also alike in law given the rest)."""
+        return frozenset(k for k, facts in self.sliced[t.name].items()
                          if any(a == axis and (alike or not spread) for a, _, alike in facts))
 
     def symmetric(self, t: Tensor) -> bool:
         """Whether each entry's sign flips alone under a law-preserving slice flip and the entries are alike in law
         given the rest, along a dim growing along every scaling axis ``t`` grows along: a width average of it then
         reads the symmetric law, not one shared sign nor a few entries holding the energy."""
-        sizes = [d.size for k, d in enumerate(t.dims) if self.sliced_along(t.name, k, spread=True)]
+        sizes = [d.size for k, d in enumerate(t.dims) if self.sliced_along(t, k, spread=True)]
         grows = {a for d in t.dims for a in d.size.axes if d.size.get(a) > 0}
         return bool(grows) and all(any(size.get(a) > 0 for size in sizes) for a in grows)
 
@@ -117,7 +109,8 @@ def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
 
 def _analyse(graph: Graph, init: dict) -> Facts:
     from . import onset
-    from .roles import blocks, containing, unproved_writes
+    from .roles import blocks, unproved_writes
+    graph = graph.executed()                # a stream start read after its block is its final stream
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)
@@ -126,10 +119,9 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     flips = _certified_flips(graph, draws)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple] = {}
-    views = {"unproved": frozenset(unproved_writes(graph)), "within": containing(graph),
-             "finals": {name: block.output for name, block in streams.items()}}
+    unproved = frozenset(unproved_writes(graph))
     for sweeps in range(SWEEP_BUDGET + 1):
-        facts = _sweep(graph, written, zero, zeros, values, flips, views)
+        facts = _sweep(graph, written, zero, zeros, values, flips, unproved)
         settled = {name: _layers(facts, block, local[name]) for name, block in streams.items()}
         if settled == written:
             return facts
@@ -165,9 +157,9 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
 
 
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset,
-           views: dict) -> Facts:
+           unproved: frozenset) -> Facts:
     from .primitives import of
-    facts = Facts(draws=_random_draws(values), flips=flips, **views)
+    facts = Facts(draws=_random_draws(values), flips=flips, unproved=unproved)
     atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
     for t in graph.tensors.values():
         if t.producer is None:
@@ -176,20 +168,20 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: di
         name = op.output.name
         prim = of(op)
         own = None if op.param is None or values[op.param.name] is None else op.param.name   # its atom, if not known
-        reads = [t.name for t in facts.reads(op)]
-        ins = [atoms[t] for t in reads]
-        if zeros.get(name) or op.param is not None and op.param.name in zero or any(t in facts.grown for t in reads):
+        ins = [atoms[t.name] for t in op.inputs]
+        if zeros.get(name) or op.param is not None and op.param.name in zero or any(
+                t.name in facts.grown for t in op.inputs):
             facts.grown.add(name)
         if zeros.get(name):                             # exactly zero: a function of nothing
             atoms[name], parity[name], sliced[name] = frozenset(), Parity(), {}
         else:
             noise = frozenset({f"noise:{name}"}) if prim.noise_channel(op) is not None else frozenset()
             atoms[name] = None if None in ins else frozenset().union(*ins, {own} - {None}, noise)
-            xs = [None if zeros.get(t) else parity[t] for t in reads]
+            xs = [None if zeros.get(t.name) else parity[t.name] for t in op.inputs]
             w = None if op.param is None or op.param.name in zero else Parity.of({own: -1} if own in flips else {})
             parity[name] = Parity.of(prim.flip_parity(op, xs, w))
             odd = frozenset(k for k in flips if parity[name].get(k) == -1)
-            sliced[name] = _sliced(op, prim, [None if zeros.get(t) else sliced[t] for t in reads],
+            sliced[name] = _sliced(op, prim, [None if zeros.get(t.name) else sliced[t.name] for t in op.inputs],
                                    ins, w, own is not None, odd)
         if name in written:                             # plus the other layers' writes: no entry flips alone
             layers_atoms, layers_parity, layers_grown = written[name]
@@ -281,21 +273,23 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
 def independent_of_weight(facts: Facts, op: Op) -> bool:
     """A use's weight is a random draw its input is independent of, the input read at init (not grown): W x is exactly
     the CLT product."""
-    x = facts.reads(op)[0].name
-    return op.param.name in facts.draws and x not in facts.grown and facts.independent(x, op.param.name)
+    return (op.param.name in facts.draws and op.inputs[0].name not in facts.grown
+            and facts.independent(op.inputs[0], op.param.name))
 
 
 def independent_draws(graph: Graph) -> tuple[str, ...]:
     """The output names of the parameter uses `independent_of_weight` decides (`Assumptions.independent_draws`)."""
     facts = analyse(graph)
-    return tuple(op.output.name for op in graph.ops if op.param is not None and independent_of_weight(facts, op))
+    return tuple(op.output.name for op in graph.executed().ops
+                 if op.param is not None and independent_of_weight(facts, op))
 
 
 def decided_uses(graph: Graph, query) -> tuple[str, ...]:
     """The output names of the uses whose certificates hold ``query`` and where it holds (an `Assumptions` field)."""
     from .primitives import of
     facts = analyse(graph)
-    return tuple(op.output.name for op in graph.ops if query in of(op).certificates(op).values() and query(facts, op))
+    return tuple(op.output.name for op in graph.executed().ops
+                 if query in of(op).certificates(op).values() and query(facts, op))
 
 
 def _masked(t: Tensor) -> bool:
@@ -309,7 +303,7 @@ def orthogonal_sum(facts: Facts, op: Op) -> bool:
     (`provenance.odd_product`). No operand holds masked logits (not in L^2)."""
     if op.output.name in facts.grown or any(_masked(t) for t in op.inputs):
         return False
-    parts = [facts.parity[t.name] for t in facts.reads(op)]
+    parts = [facts.parity[t.name] for t in op.inputs]
     if op.param is not None:
         parts.append({op.param.name: -1} if op.param.name in facts.flips else {})
     if len(parts) == 1:
@@ -324,12 +318,11 @@ def uncorrelated_write(facts: Facts, op: Op) -> bool:
     buffer feeding it)."""
     if op.output.name in facts.grown or op.output.name in facts.unproved:
         return False
-    stream, write = (facts.parity[t.name] for t in facts.reads(op)[:2])
+    stream, write = (facts.parity[t.name] for t in op.inputs[:2])
     return any(write.get(k) == -1 and k not in stream for k in facts.flips)
 
 
 def symmetric_input(facts: Facts, op: Op) -> bool:
     """The op's input is symmetric entry by entry (`Facts.symmetric`), read at init (not grown: a grown part, a bias
     say, may shift it)."""
-    x = facts.reads(op)[0]
-    return x.name not in facts.grown and facts.symmetric(x)
+    return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
