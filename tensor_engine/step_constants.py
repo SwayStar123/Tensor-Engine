@@ -666,7 +666,8 @@ STEIN_MEAN = Stated(
     "stein ratio at its mean",
     "the coherence ratio of a spectral step's uses is read at the deterministic equivalent of the mean of S_D = X^T D X "
     "(`equivalents.divergence`, `stein_shared`), dropping S_D's fluctuation about it: a lower bound on the ratio of "
-    "expectations (E tr((S_D M)^2) >= tr((E S_D M)^2)), short of it by O(K / cols) relative (not derived).")
+    "expectations (E tr((S_D M)^2) >= tr((E S_D M)^2)), measured 4-10% short at K / cols <= 1/4 and 29% at K = cols "
+    "(tests/test_equivalents.py); the fluctuation term is not derived.")
 
 
 def _state(law: GradientLaw, stated: Stated) -> None:
@@ -726,17 +727,17 @@ def stein_shared(law: GradientLaw, spectrum: SingularLaw, f: Callable, df: Calla
     coherent change of the logits weights each pair by x_q^T D x_u instead of the entrywise steps' x_q . x_u. An orthogonalising
     map has a small divergence along the gradient's strong singular directions (D ~ f / s there), so a direction all uses
     share is suppressed. S_D is read at its mean's deterministic equivalent S^1/2 Q diag(g) Q^T S^1/2
-    (`equivalents.divergence`: ``divided`` the map's divided difference on arrays, ``slope`` f'(0); `STEIN_MEAN`); None where the uses are
+    (`equivalents.divergence`: ``divided`` the map's divided difference on arrays, ``slope`` f'(0); `STEIN_MEAN`); None
+    where the uses are
     not correlated (the law's own R applies). Also returns the template S_D M in the uses' block form, for the overlap
     with other parameters' coherent changes."""
     coh = law.coherence
     _, basis = separable(law)
     if basis is None or coh is None or spectrum.weights.sum() == 0:
         return None, (None, None)
-    weights = divergence(spectrum, f, df, divided, slope, normalised, law.rows)
-    sd = Block(*basis.weighted(weights), coh.batch)
-    gram = law.delta.gram if law.delta.gram is not None else coh.signals
-    sm = sd @ Block.of(gram, coh.batch)
+    sd = Block(*basis.weighted(divergence(spectrum, f, df, divided, slope, normalised, law.rows)), coh.batch)
+    gram = Block.of(law.delta.gram if law.delta.gram is not None else coh.signals, coh.batch)
+    sm = sd @ gram
     tr = sm.trace()
     if tr <= 0:
         return None, (None, None)
@@ -753,7 +754,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     (claim `newton_schulz_spectral`; one use is rank one, t = 1, p^5(1) = 0.6964: claim `step_first_order_gain`). p^5 is
     not monotone (it oscillates between 0.6 and 1.2), so the spectrum's spread matters, not only its mean."""
     spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
-    t = np.sqrt(spectrum.nodes)
+    t = spectrum.values
     p = ns_iterate(steps, t)
     shared, template = stein_shared(law, spectrum, lambda x: ns_iterate(steps, x), lambda x: ns_derivative(steps, x),
                                     lambda a, b: ns_divided_difference(steps, a, b), ns_derivative(steps, 0.0), True)
@@ -781,7 +782,7 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the nonzero singular values of
     `gradient_spectrum`; the singular directions the gradient does not have stay zero."""
     spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
-    t = np.sqrt(spectrum.nodes)
+    t = spectrum.values
 
     def divided(a, b):
         same = np.isclose(a, b, rtol=1e-12, atol=0.0)

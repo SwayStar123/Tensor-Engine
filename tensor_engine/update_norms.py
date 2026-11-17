@@ -37,7 +37,8 @@ from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
-                       MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
+                       Identity, MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform,
+                       Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError, LimitRefusal
@@ -517,6 +518,9 @@ class SignOrthogonal(Orthogonal):
     def below_damping_degree(self):
         return None
 
+    def singular_map(self):
+        return None             # Sign(M) mixes M's singular directions
+
     def filtered(self, g, state, betas):
         """Sign(M): the spectral ball's LMO acts on it."""
         return super().filtered(g, state, betas).sign()
@@ -755,11 +759,16 @@ class PostSecondMoment(Wrapper):
         return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
 
     def action_ratio(self, law, betas):
-        """A row block on a spectral inner's step acts on its Haar frame's rows (`step_constants.frame_action_ratio`); a
-        lookup's is 1. A column or entry block on several uses is not derived (its normaliser reads the right frame, which
-        the inputs shape)."""
+        """One use where the inner declares its direction: a row block of a multiple of G rescales G's rows (SGD's
+        action), every other block makes the input side Sign(x) (the sign step's). Several uses: a row block on a spectral
+        inner's step acts on its Haar frame's rows (`step_constants.frame_action_ratio`); a column or entry block is not
+        derived (its normaliser reads the right frame, which the inputs shape). A lookup's is 1."""
         if law.x is None:
             return 1.0
+        direction = self.inner.one_use_direction
+        if law.uses == 1 and direction is not None and not (law.mean or law.mean_sd):
+            along = direction is OneUseDirection.GRADIENT and self.block is SecondMoment.ROWS
+            return (Identity() if along else Elementwise()).action_ratio(law, betas)
         singular_map = self.inner.singular_map()
         if self.block is not SecondMoment.ROWS or singular_map is None:
             raise DerivationError(f"action ratio of {self.name}: not derived")

@@ -1435,23 +1435,23 @@ def _law(uses=8, rows=16, cols=16):
     return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, Stat(0.1), float(uses), True, x)
 
 
-def test_transform_first_steps_are_spectral_functions_of_one_draw():
+def test_transform_first_steps_are_spectral_functions_of_the_gradients_spectrum():
     """Shampoo (power 1 - 2 (e_l + e_r)), SOAP (U V^T: the nuclear norm and sqrt(rank)), UnitRMS (a rescaling), Grafted (the norm's
-    size with the direction's gain per step), checked against the singular values of the spectrum they all read."""
+    size with the direction's gain per step), checked against sums over the singular-value equivalent they all read."""
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Orthogonal, Rotated
     from tensor_engine.step_constants import gradient_spectrum
     from tensor_engine.update_norms import UnitRMS
     law = _law()
-    s, frob = gradient_spectrum(law)
-    assert frob == pytest.approx(math.sqrt(law.grad_f2()))
-    rank = int((s > 1e-12 * s.max()).sum())          # 8 uses: the null directions of G stay zero (no 0^0 = 1)
-    assert rank == 8
+    spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
+    s, w = frob * spectrum.values, spectrum.weights
+    assert w.sum() == pytest.approx(8, rel=1e-12)       # 8 uses: the null directions of G stay zero (no 0^0 = 1)
+    assert w @ s ** 2 == pytest.approx(frob ** 2, rel=1e-12)
     shampoo = Kronecker(0.25, 0.25).first_step(law, DEFAULT_BETAS)
-    assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(rank))
+    assert shampoo.gain == pytest.approx(w @ s) and shampoo.fro == pytest.approx(math.sqrt(8))
     shampoo = Kronecker(0.125, 0.25).first_step(law, DEFAULT_BETAS)             # power 1/4
-    assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
+    assert shampoo.gain == pytest.approx(w @ s ** 1.25) and shampoo.fro == pytest.approx(math.sqrt(w @ s ** 0.5))
     soap = Rotated().first_step(law, DEFAULT_BETAS)
-    assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(rank))
+    assert soap.gain == pytest.approx(w @ s) and soap.fro == pytest.approx(math.sqrt(8))
     muon = Orthogonal().first_step(law, DEFAULT_BETAS)
     rms = UnitRMS(Orthogonal(), 0.2).first_step(law, DEFAULT_BETAS)
     assert rms.gain == pytest.approx(muon.gain * 0.2 / Orthogonal().full_rank_rms(16, 16))
@@ -1475,118 +1475,91 @@ def test_transforms_without_a_first_step_say_why():
     sign = Balanced().first_step(one, DEFAULT_BETAS)
     from tensor_engine.calculus import Elementwise
     assert sign == Elementwise().first_step(one, DEFAULT_BETAS)
-    from tensor_engine.step_constants import drawn_step                    # several uses: the executed Sinkhorn
-    assert Balanced().first_step(law, DEFAULT_BETAS) == drawn_step(law, Balanced(), DEFAULT_BETAS)
+    from tensor_engine.step_constants import balanced_step                 # several uses: Sinkhorn's mean field
+    assert Balanced().first_step(law, DEFAULT_BETAS) == balanced_step(law, 11, rows_last=True)
 
 
-def test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw():
-    """`DRAWN_STEP` is stated in the law's step context (`GradientLaw.context`) by every step read on the gradient's
-    draw (`_gradient_draw`: Balanced's Sinkhorn over several uses, Muon's spectrum and Stein ratio), not by those with a
-    closed form over the law (Adam's sign step, SGD)."""
+def test_an_equivalent_is_stated_where_a_transform_reads_one():
+    """A step read on a deterministic equivalent states its assumption in the law's step context (`GradientLaw.context`):
+    Balanced's Sinkhorn over several uses the mean field, Muon the spectral equivalent; Adam's sign step and SGD have
+    closed forms over the law and state neither."""
     from tensor_engine.calculus import Chain
-    from tensor_engine.step_constants import DRAWN_STEP
+    from tensor_engine.equivalents import NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT
     from tensor_engine.update_norms import Balanced
     base = {"in": 8, "hidden": 8, "out": 4}
-    for optimizer in (Chain(Balanced()), MUON):
-        assert DRAWN_STEP in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
+    for optimizer, stated in ((Chain(Balanced()), NORMALISED_MEAN_FIELD), (MUON, SPECTRAL_EQUIVALENT)):
+        assert stated in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
     for optimizer in (ADAM, SGD):
-        assert DRAWN_STEP not in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
+        stated = predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
+        assert not {NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT} & set(stated)
 
 
-def _drawn_cases():
+def _equivalent_cases():
     from tensor_engine.calculus import Elementwise, Identity, Kronecker, Orthogonal, Rotated
+    from tensor_engine.equivalents import HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
+    spectral, field, frames = {SPECTRAL_EQUIVALENT}, {NORMALISED_MEAN_FIELD}, {HAAR_FRAMES, SPECTRAL_EQUIVALENT}
     return [
-        # (transform, method, uses, reads the gradient's draw)
-        (Kronecker(0.25, 0.25), "first_step", 8, True),
-        (Rotated(), "first_step", 8, True),
-        (Orthogonal(), "first_step", 8, True),
-        (Balanced(), "first_step", 8, True),
-        (Balanced(iterations=1), "first_step", 1, True),            # too few normalisations for the sign outer product
-        (Elementwise(power=2, moment="factored"), "first_step", 8, True),
-        (Elementwise(moment="rows"), "first_step", 8, True),
-        (Elementwise(moment="rows"), "action_ratio", 8, True),
-        (SignOrthogonal(), "first_step", 8, True),
-        (SignOrthogonal(), "action_ratio", 1, True),
-        (PostSecondMoment(Orthogonal(), "entry"), "first_step", 8, True),
-        (PostSecondMoment(Orthogonal(), "rows"), "first_step", 8, True),
-        (PostSecondMoment(Orthogonal(), "rows"), "action_ratio", 8, True),
-        (Elementwise(), "first_step", 8, False),                    # Adam's sign step: closed form
-        (Elementwise(), "action_ratio", 8, False),
-        (Identity(), "first_step", 8, False),                       # SGD
-        (Identity(), "action_ratio", 8, False),
-        (Balanced(), "first_step", 1, False),                       # rank one: the sign outer product
-        (SignOrthogonal(), "first_step", 1, False),                 # Sign(G) of one use: closed form
-        (PostSecondMoment(Orthogonal(), "rows"), "first_step", 1, False),     # one use: the row block's closed form
+        # (transform, method, uses, the equivalents' assumptions it states)
+        (Kronecker(0.25, 0.25), "first_step", 8, spectral),
+        (Rotated(), "first_step", 8, spectral),
+        (Orthogonal(), "first_step", 8, spectral),
+        (Balanced(), "first_step", 8, field),
+        (Balanced(iterations=1), "first_step", 1, set()),             # one row normalisation: exact
+        (Elementwise(power=2, moment="factored"), "first_step", 8, field),
+        (Elementwise(moment="rows"), "first_step", 8, set()),         # exact over the Gaussian law
+        (Elementwise(moment="rows"), "action_ratio", 8, field),
+        (SignOrthogonal(), "action_ratio", 1, set()),                 # the sign outer product's
+        (PostSecondMoment(Orthogonal(), "entry"), "first_step", 8, frames),
+        (PostSecondMoment(Orthogonal(), "rows"), "first_step", 8, frames),
+        (PostSecondMoment(Orthogonal(), "rows"), "action_ratio", 8, frames),
+        (Elementwise(), "first_step", 8, set()),                      # Adam's sign step: closed form
+        (Elementwise(), "action_ratio", 8, set()),
+        (Identity(), "first_step", 8, set()),                         # SGD
+        (Identity(), "action_ratio", 8, set()),
+        (Balanced(), "first_step", 1, set()),                         # rank one: the sign outer product
+        (SignOrthogonal(), "first_step", 1, set()),                   # Sign(G) of one use: closed form
+        (PostSecondMoment(Orthogonal(), "rows"), "first_step", 1, set()),     # one use: the row block's closed form
     ]
 
 
-@pytest.mark.parametrize("transform, method, uses, reads", _drawn_cases(),
+@pytest.mark.parametrize("transform, method, uses, stated", _equivalent_cases(),
                          ids=lambda case: case if isinstance(case, (str, int)) else type(case).__name__)
-def test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw(transform, method, uses, reads):
-    """`DRAWN_STEP` is stated in the law's step context (`GradientLaw.context`) by every transform step read on the
-    gradient's draw (`_gradient_draw`), and not by those with a closed form over the law."""
-    from tensor_engine.step_constants import DRAWN_STEP, StepContext
+def test_an_equivalent_is_stated_exactly_where_a_transform_reads_one(transform, method, uses, stated):
+    """Each transform step states exactly the equivalents' assumptions it reads (`equivalents`), none where it has a
+    closed form over the law."""
+    from tensor_engine.step_constants import StepContext
     sc = StepContext(None, 1, 1, tracked=frozenset())
     getattr(transform, method)(dataclasses.replace(_law(uses), context=sc), DEFAULT_BETAS)
-    assert (DRAWN_STEP in sc.stated) == reads
+    assert set(sc.stated) == stated
 
 
-@pytest.mark.parametrize("uses, exact", [(1, True), (8, False)])
-def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
-    """Muon's spectrum and Stein ratio on a single use read an exactly rank-one matrix (one singular value, ||G||_F;
-    R = 1): no draw is assumed. Several uses read the draw; a drawn entry read (`gradient_matrix`) always does."""
-    from tensor_engine.calculus import Orthogonal
-    from tensor_engine.step_constants import DRAWN_STEP, StepContext, gradient_matrix
-    sc = StepContext(None, 1, 1, tracked=frozenset())
-    law = dataclasses.replace(_law(uses), context=sc)
-    Orthogonal().first_step(law, DEFAULT_BETAS)
-    assert (DRAWN_STEP not in sc.stated) == exact
-    sc.stated.clear()
-    gradient_matrix(law)
-    assert DRAWN_STEP in sc.stated
+@pytest.mark.parametrize("method", ["first_step", "action_ratio"])
+def test_newton_schulz_of_sign_on_several_uses_is_refused(method):
+    """Sign(G)'s spectrum and its overlap with G on several uses have no deterministic equivalent derived: refused, as
+    an entry moment over it (AdaMuon) is."""
+    from tensor_engine.calculus import SecondMoment
+    from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
+    with pytest.raises(DerivationError, match="not derived"):
+        getattr(SignOrthogonal(), method)(_law(), DEFAULT_BETAS)
+    with pytest.raises(DerivationError, match="not spectral"):
+        PostSecondMoment(SignOrthogonal(), SecondMoment.ENTRY, beta=None).first_step(_law(), DEFAULT_BETAS)
 
 
-def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
-    """`drawn_step` / `drawn_action` run the executed step on `gradient_matrix`'s draw: on Muon (`gradient_spectrum`'s
-    draw) they give `muon_spectrum_response` exactly, on the sign step and SGD the closed-form expectations up to the
-    draw's fluctuation."""
-    from tensor_engine.calculus import Elementwise, Identity, Orthogonal
-    from tensor_engine.step_constants import drawn_action, drawn_step, muon_spectrum_response
-    law = _law()
-    muon, spectrum = drawn_step(law, Orthogonal(), DEFAULT_BETAS), muon_spectrum_response(law)
-    assert (muon.gain, muon.fro) == (pytest.approx(spectrum.gain, rel=1e-9), pytest.approx(spectrum.fro, rel=1e-9))
-    sign = drawn_step(law, Elementwise(), DEFAULT_BETAS)
-    assert sign.fro == pytest.approx(math.sqrt(law.nonzero()), rel=1e-12)
-    assert sign.gain == pytest.approx(law.grad_l1(), rel=0.02)
-    assert drawn_step(law, Identity(), DEFAULT_BETAS).gain == pytest.approx(law.grad_f2(), rel=1e-12)
-    assert drawn_action(law, Elementwise(), DEFAULT_BETAS) == pytest.approx(Elementwise().action_ratio(law, DEFAULT_BETAS), rel=0.02)
-    assert drawn_action(law, Identity(), DEFAULT_BETAS) == pytest.approx(Identity().action_ratio(law, DEFAULT_BETAS), rel=0.02)
-
-
-@pytest.mark.parametrize("uses", [1, 8])
-def test_block_and_factored_first_steps_are_their_maps_on_the_draw(uses):
-    """At t = 1 and eps = 0 Adam-mini's rows / columns steps are g over its row's / column's RMS and Adafactor's g_ij
-    sqrt(Sum R) / sqrt(R_i C_j) (the sign step on one use): the first steps are those maps on the gradient's draw; on one
-    use (rank one) they are closed-form expectations instead."""
+def test_block_and_factored_first_steps_on_one_use_are_closed_forms():
+    """At t = 1 and eps = 0 on one use (rank one) Adafactor's g_ij sqrt(Sum R) / sqrt(R_i C_j) is the sign step and
+    Adam-mini's row / column blocks have closed-form expectations (several uses: tests/test_equivalents.py)."""
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import block_rank_one_step, gradient_matrix
-    law = _law(uses, rows=16, cols=24)
-    g, _ = gradient_matrix(law)
+    from tensor_engine.step_constants import block_rank_one_step
+    law = _law(1, rows=16, cols=24)
+    gen = np.random.default_rng(0)
+    g = np.outer(gen.standard_normal(16), gen.standard_normal(24))
     rows, cols = np.linalg.norm(g, axis=1, keepdims=True), np.linalg.norm(g, axis=0, keepdims=True)
-    maps = {"rows": g / rows * math.sqrt(24), "columns": g / cols * math.sqrt(16),
-            "factored": g * np.linalg.norm(g) / np.sqrt(rows ** 2 * cols ** 2)}
-    for moment, u in maps.items():
+    np.testing.assert_allclose(g * np.linalg.norm(g) / np.sqrt(rows ** 2 * cols ** 2), np.sign(g), rtol=1e-12)
+    assert Elementwise(moment="factored").first_step(law, DEFAULT_BETAS) == Elementwise().first_step(law, DEFAULT_BETAS)
+    for moment in ("rows", "columns"):
         step = Elementwise(moment=moment).first_step(law, DEFAULT_BETAS)
-        if uses == 1:
-            if moment == "factored":                    # the sign step's closed-form expectation
-                assert step == Elementwise().first_step(law, DEFAULT_BETAS)
-                np.testing.assert_allclose(u, np.sign(g), rtol=1e-12)
-            else:                                       # `test_a_block_step_on_one_use_is_the_closed_form_...`
-                assert step == block_rank_one_step(law, rows=moment == "rows")
-            continue
-        assert (step.gain, step.fro) == (pytest.approx(float(np.sum(g * u)), rel=1e-12),
-                                         pytest.approx(float(np.linalg.norm(u)), rel=1e-12)), moment
+        assert step == block_rank_one_step(law, rows=moment == "rows")
 
 
 def test_sign_orthogonal_takes_the_sign_outer_product_on_one_use():
@@ -1804,58 +1777,23 @@ def test_a_post_moment_first_step_on_one_use_is_its_closed_form(block):
 
 
 @pytest.mark.parametrize("block", ["entry", "rows", "columns"])
-def test_a_population_mean_reads_the_draw(block):
+def test_a_population_mean_on_a_matrix_is_refused(block):
     """A population mean makes the one-use gradient G = k delta x^T + mean part of rank above one, so no one-use closed
-    form applies: the first step is read on the draw, as on several uses."""
+    form applies, and no equivalent is derived for a matrix's mean part (the engine forms one only for vectors)."""
     from tensor_engine.calculus import Orthogonal
-    from tensor_engine.step_constants import drawn_signs, drawn_step, gradient_matrix
     from tensor_engine.update_norms import PostSecondMoment
     law = dataclasses.replace(_law(1, rows=16, cols=24), mean=0.05, mean_sd=0.02)
-    assert np.linalg.svd(gradient_matrix(law)[0], compute_uv=False)[1] > 1e-3
-    moment = PostSecondMoment(Orthogonal(), block, beta=0.95)
-    step = moment.first_step(law, DEFAULT_BETAS)
-    if block == "entry":
-        agreement, nonzero = drawn_signs(law, moment.inner, DEFAULT_BETAS)
-        assert (step.gain, step.fro) == (pytest.approx(agreement * law.grad_l1() / math.sqrt(0.05), rel=1e-12),
-                                         pytest.approx(math.sqrt(nonzero / 0.05), rel=1e-12))
-    else:
-        assert step == drawn_step(law, moment, DEFAULT_BETAS)
-    assert step != moment.first_step(dataclasses.replace(law, mean=0.0, mean_sd=0.0), DEFAULT_BETAS)
-
-
-def test_drawn_steps_refuse_what_they_cannot_read():
-    """A drawn step refuses a draw above its cap, a non-finite step entry off the gradient's zero rows and columns
-    (those are 0 / 0 at eps = 0 and 0 for every eps > 0), and an action ratio of a zero step."""
-    from types import SimpleNamespace
-
-    from tensor_engine.step_constants import (DRAWN_ENTRIES, Column, GradientLaw, Stat, dense_columns, drawn_action,
-                                              drawn_step, gradient_matrix)
-    x = Stat(1.0)
-    side = math.isqrt(DRAWN_ENTRIES) + 1
-    with pytest.raises(DerivationError, match="exceed the draw's cap"):
-        drawn_step(GradientLaw(side, dense_columns(side, 1, x), 1.0, Stat(0.1), 1.0, True, x), None, DEFAULT_BETAS)
-    law = _law(8, rows=16, cols=24)
-    infinite = SimpleNamespace(name="inf", execute=lambda g, state, t, betas, eps: g / 0.0)
-    with pytest.raises(DerivationError, match="non-finite"):
-        drawn_step(law, infinite, DEFAULT_BETAS)
-    zero = SimpleNamespace(name="zero", execute=lambda g, state, t, betas, eps: 0.0 * g)
-    with pytest.raises(DerivationError, match="zero first step"):
-        drawn_action(law, zero, DEFAULT_BETAS)
-    lookup = GradientLaw(4, (Column(3, 1.0, 1.0), Column(5, 0.0, 0.0, 0.0)), 1.0, Stat(0.1), 3.0, True, None)
-    columns = SimpleNamespace(name="columns", execute=lambda g, state, t, betas, eps: g / g.abs().sum(0, keepdim=True))
-    g, _ = gradient_matrix(lookup)
-    assert not g[:, 3:].any() and g[:, :3].all()        # the 5 unselected columns are 0 / 0 there: their limit, 0
-    selected = g[:, :3] / np.abs(g[:, :3]).sum(0)
-    assert drawn_step(lookup, columns, DEFAULT_BETAS).fro == pytest.approx(float(np.linalg.norm(selected)), rel=1e-12)
+    with pytest.raises(DerivationError, match="population mean"):
+        PostSecondMoment(Orthogonal(), block, beta=0.95).first_step(law, DEFAULT_BETAS)
 
 
 def test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement():
     """Per entry the step is sign(Q) / sqrt(1 - beta): on one use a Newton-Schulz inner (of G or of Sign(G)) keeps G's
     signs, so the first step is exactly the sign step's expectation over sqrt(1 - beta), which reads the signals' tails
-    (a heavy-tailed law: kurtosis 8); on several uses the gain is the law's E ||G||_1 times the signs' agreement on the
-    draw, checked against the executed step's signs."""
+    (a heavy-tailed law: kurtosis 8); on several uses the gain is the law's E ||G||_1 times the signs' agreement on Haar
+    frames (`frame_step`; against the executed signs: tests/test_equivalents.py)."""
     from tensor_engine.calculus import Elementwise, Orthogonal, SecondMoment
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_signs, gradient_matrix
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, frame_step
     from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
     x, heavy = Stat(1.0), Stat(0.1, abs_mean=0.06, kurt=8.0)
     one = GradientLaw(16, dense_columns(24, 1, x), 1.0, heavy, 1.0, True, x)
@@ -1866,11 +1804,9 @@ def test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement()
                                          pytest.approx(sign.fro / math.sqrt(0.05), rel=1e-12))
     assert sign.gain == pytest.approx(16 * 0.06 * 24 * Stat(1.0).abs, rel=1e-12)       # E|delta| E|x| per entry
     law = _law(8, rows=16, cols=24)
-    inner = SignOrthogonal(momentum=0.0)
-    agreement, nonzero = drawn_signs(law, inner, DEFAULT_BETAS)
-    g, _ = gradient_matrix(law)
-    q = inner.execute(torch.from_numpy(g), {}, 1, DEFAULT_BETAS, 0.0).numpy()
-    assert 0 < agreement < 1 and agreement == pytest.approx(float(np.sum(g * np.sign(q)) / np.abs(g).sum()))
+    inner = Orthogonal()
+    agreement, nonzero = frame_step(law, inner.singular_map(), "entry")
+    assert 0 < agreement < 1 and nonzero == 16 * 24
     step = PostSecondMoment(inner, SecondMoment.ENTRY, beta=0.95).first_step(law, DEFAULT_BETAS)
     assert step.gain == pytest.approx(agreement * law.grad_l1() / math.sqrt(0.05), rel=1e-12)
     assert step.fro == pytest.approx(math.sqrt(nonzero / 0.05), rel=1e-12)
@@ -1882,7 +1818,7 @@ def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
     kurtosis 8), and the law's first step is its expectation, not the Gaussian draw's ||delta||_1 / ||delta||_2 over m =
     10 entries (26% high on an MLP readout before)."""
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step, gamma_root
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, gamma_root
     gen = torch.Generator().manual_seed(3)
     delta = torch.full((10,), 0.1, dtype=torch.float64)
     delta[4] = -0.9
@@ -1898,7 +1834,6 @@ def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
     step = rows.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(2 * 10 * 0.18 * math.sqrt(128) * gamma_root(128, 0.4, 7.5)),
                                      pytest.approx(math.sqrt(1280)))
-    assert drawn_step(law, rows, DEFAULT_BETAS).gain > 1.2 * step.gain          # the draw this replaced
     columns = Elementwise(moment="columns").first_step(law, DEFAULT_BETAS)
     assert columns.gain == pytest.approx(2 * 128 * 0.26 * math.sqrt(10) * gamma_root(10, 0.3, 8.1))
 
@@ -1996,25 +1931,29 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
 
 
 # Open gaps of the first-step model beyond the tolerance, pinned beyond it (`assert_gains_within`): (optimizer, batch)
-# -> the parameter. Adafactor's factored step on 8 uses is read on a Gaussian draw whose rows' and columns' 8-use norms
-# are too uniform (rho 0.97 each, measured 0.89 and 0.88: gelu kurtosis and per-row / per-column weight scales the uses
-# share), so its gain is ~20% high (`step_constants.DRAWN_STEP`).
-FACTORED_GAPS = {("adafactor", 8): ("W_h1", 0)}
+# -> the parameters. Adafactor's factored step on 8 uses reads Gaussian signals and inputs whose rows' and columns' 8-use
+# norms are too uniform (rho 0.97 each, measured 0.89 and 0.88: gelu kurtosis and per-row / per-column weight scales the
+# uses share), so its gain is ~20% high; the readout's (10 rows of softmax residuals, far from Gaussian) ~18% high, its
+# mean field within 2% of the Gaussian law's Monte Carlo (tests/test_equivalents.py, `NORMALISED_MEAN_FIELD`).
+FACTORED_GAPS = {("adafactor", 8): {("W_h1", 0), ("W_out", 0)}}
 
 
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,
                                        ADAMUON, ADEMAMIX, MARS], ids=lambda o: o.name)
 @pytest.mark.parametrize("batch", [1, 8])
 def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
-    """The first steps read on the gradient's draw (Adam-mini's blocks, Adafactor on several uses, NorMuon's rows
-    moment), AdaMuon's entry moment (the law's E ||G||_1 times the draw's sign agreement) and the closed forms (LAMB,
-    LARS, AdEMAMix, MARS) against the executed step, in one band."""
+    """The first steps read on deterministic equivalents (Adam-mini's blocks, Adafactor on several uses, NorMuon's rows
+    moment), AdaMuon's entry moment on one use (several are refused: Newton-Schulz of Sign(G) is not derived) and the
+    closed forms (LAMB, LARS, AdEMAMix, MARS) against the executed step, in one band."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
+    if optimizer is ADAMUON and batch > 1:
+        with pytest.raises(DerivationError, match="not derived|not spectral"):
+            predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
+        return
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
     check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=70),
-          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15, gaps={FACTORED_GAPS[optimizer.name, batch]}
-          if (optimizer.name, batch) in FACTORED_GAPS else ())
+          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15, gaps=FACTORED_GAPS.get((optimizer.name, batch), ()))
 
 
 def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
@@ -2025,8 +1964,7 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
     graph, base = gpt(1), {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
     stepped = {name for name, p in graph.params.items() if p.trainable} - untrained(graph)
     assert "b_k0" in graph.params and "b_k0" not in stepped
-    for optimizer in (ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON, ADAMUON, ADEMAMIX,
-                      MARS):
+    for optimizer in (ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON, ADEMAMIX, MARS):
         unstepped = derive_for(graph, optimizer, init_independent_of=("depth",)).unstepped
         assert set(unstepped) == {"b_k0"}, optimizer.name
         sc = predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
@@ -2462,11 +2400,11 @@ def test_the_rank_cap_range_counts_the_executed_normalisation_and_steps(monkeypa
     from tests.patching import patch_claim, with_constants
     graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
     law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
-    s, frob = sc.gradient_spectrum(law)
-    rank = int(np.sum(s > 1e-12 * s.max()))
-    top = s.max() / frob
+    spectrum, frob = sc.gradient_spectrum(law), math.sqrt(law.grad_f2())
+    t, rank = spectrum.values, float(spectrum.weights.sum())
+    top = t.max()
     patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=Fraction(3 * top / 4)))
-    kept = int(np.sum(s / frob >= 3 * top / 4))
+    kept = float(spectrum.weights[t >= 3 * top / 4].sum())
     upper = 121 / 100 * math.sqrt(rank)
     assert sc.muon_rank_cap_range(law, eps=0.0) == pytest.approx((17 / 25 * math.sqrt(kept), upper), rel=1e-12)
     assert sc.muon_rank_cap_range(law, eps=float(frob)) == pytest.approx((0.0, upper), rel=1e-12)
@@ -2484,13 +2422,15 @@ def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
     from tests.patching import patch_claim, with_constants
     graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
     law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
-    s, frob = sc.gradient_spectrum(law)
-    rank = int(np.sum(s > 1e-12 * s.max()))
-    t = np.sort(s / frob)[::-1][:rank]                      # the nonzero normalised singular values
-    assert rank > 1 and t[-1] >= 1 / 500 and sc.muon_rank_cap_range(law) == pytest.approx(
+    spectrum = sc.gradient_spectrum(law)
+    t, w = spectrum.values, spectrum.weights            # the nonzero normalised singular values' equivalent
+    rank = float(w.sum())
+    assert rank > 1 and t.min() >= 1 / 500 and sc.muon_rank_cap_range(law) == pytest.approx(
         (17 / 25 * math.sqrt(rank), 121 / 100 * math.sqrt(rank)), rel=1e-12)
-    keep = rank // 2
-    delta = Fraction((t[keep - 1] + t[keep]) / 2)
+    order = np.argsort(t)[::-1]
+    half = int(np.searchsorted(np.cumsum(w[order]), rank / 2))
+    delta = Fraction(float(t[order[half]] + t[order[half + 1]]) / 2)        # between two nodes
+    keep = float(w[order[:half + 1]].sum())
     patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=delta, lo=Fraction(1, 2),
                                                                      hi=Fraction(2)))
     assert sc.muon_rank_cap_range(law) == pytest.approx((math.sqrt(keep) / 2, 2 * math.sqrt(rank)), rel=1e-12)
@@ -2533,21 +2473,19 @@ def _small_model(optimizer=ADAM):
                       Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
 
 
-def test_large_correlated_gradient_draw_keeps_rank_one():
+def test_a_part_all_uses_share_is_rank_one():
+    """5000 uses whose inputs and signals are one shared vector make G rank one: the spectrum's equivalent is its single
+    normalised singular value 1, and Muon's gain is p^5(1) ||G||_F."""
     from dataclasses import replace
-    from tensor_engine.step_constants import _gradient_draw
-    from tensor_engine.use_kernels import Uses, coherence
-    u = Uses(np.ones((1, 1)), 1.0)
-    law = _law(uses=5000, rows=4, cols=4)
-    law = replace(law, coherence=coherence(u, u, 5000, inputs=4))
-    a, x = _gradient_draw(law, np.random.default_rng(0))
-    gradient = a if x is None else a @ x.T
-    singular = np.linalg.svd(gradient, compute_uv=False)
-    assert singular[1] / singular[0] < 1e-12
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.step_constants import gradient_spectrum, ns_iterate
-    _, frobenius = gradient_spectrum(law)
-    assert Orthogonal().first_step(law, DEFAULT_BETAS).gain / frobenius == pytest.approx(ns_iterate(5, 1.0))
+    from tensor_engine.use_kernels import Uses, coherence
+    u = Uses(np.ones((1, 1)), 1.0)
+    law = replace(_law(uses=5000, rows=4, cols=4), coherence=coherence(u, u, 5000, inputs=4))
+    spectrum = gradient_spectrum(law)
+    assert (spectrum.nodes.tolist(), spectrum.weights.tolist()) == ([1.0], [1.0])
+    gain = Orthogonal().first_step(law, DEFAULT_BETAS).gain
+    assert gain / math.sqrt(law.grad_f2()) == pytest.approx(ns_iterate(5, 1.0))
 
 
 def test_op_scales_are_composed_in_forward_and_backward_constants():

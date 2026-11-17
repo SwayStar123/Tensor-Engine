@@ -774,8 +774,8 @@ ASSUMPTION_DISPOSITIONS = {
     "spectral deterministic equivalent": ("approximation, rate stated, not proved — a spectral first step reads the "
                                           "double-scattering deterministic equivalent of the gradient's singular "
                                           "values (`equivalents.SingularLaw`): O(1 / min(rows, cols, K))"),
-    "stein ratio at its mean": ("bound, not proved in Lean — a spectral step's coherence ratio at the mean of "
-                                "S_D (`step_constants.stein_shared`), a lower bound on the ratio of expectations by "
+    "stein ratio at its mean": ("bound, not proved in Lean — a spectral step's coherence ratio at the mean of S_D "
+                                "(`step_constants.stein_shared`), a lower bound on the ratio of expectations by "
                                 "E tr(Y^2) >= tr((E Y)^2); its fluctuation term is open"),
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "

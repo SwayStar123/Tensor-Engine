@@ -24,7 +24,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import schedule
-from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
+from tensor_engine.step_constants import GradientLaw, Stat, balanced_step, dense_columns
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
@@ -321,7 +321,7 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
     assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
-    assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
+    assert Balanced().first_step(one_use, BETAS) == balanced_step(one_use, 11, rows_last=True)
     assert Balanced(tau=0).one_use_direction is None
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
                 without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
@@ -1253,14 +1253,19 @@ def test_bare_unit_rms_is_off_on_the_embedding_and_head():
     assert any(f.startswith("delta   embed ") for f in fired(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES))
 
 
-def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():
-    """D Q is not U f(S) V^T, and its action ratio is not the inner's: it is read on the gradient's draw."""
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_action
+def test_post_second_moment_is_not_spectral_and_its_action_is_its_frames():
+    """D Q is not U f(S) V^T, and its action ratio is not the inner's: a row block's is read on Haar frames
+    (`step_constants.frame_action_ratio`; against the executed step: tests/test_equivalents.py), a column block's is not
+    derived."""
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, frame_action_ratio
     t = PostSecondMoment(Orthogonal(), "rows")
     assert Orthogonal().spectral and not t.spectral
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(24, 4, x), 1.0, Stat(0.1), 4.0, True, x)
-    assert t.action_ratio(law, BETAS) == drawn_action(law, t, BETAS) != Orthogonal().action_ratio(law, BETAS)
+    ratio = t.action_ratio(law, BETAS)
+    assert ratio == frame_action_ratio(law, Orthogonal().singular_map()) != Orthogonal().action_ratio(law, BETAS)
+    with pytest.raises(DerivationError, match="not derived"):
+        PostSecondMoment(Orthogonal(), "columns").action_ratio(law, BETAS)
 
 
 def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():

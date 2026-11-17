@@ -1,0 +1,280 @@
+"""Deterministic equivalents of first steps (`tensor_engine.equivalents`) against the executed transforms on Monte Carlo
+draws of the gradient's Gaussian law (validation, never an input). Each comparison's tolerance is its stated error plus
+three standard errors of the Monte Carlo mean: 0 for an exact form (row and column steps), 1 / min(rows, cols, K) for the
+spectral equivalent (`SPECTRAL_EQUIVALENT`), 1 / rows + 1 / cols for the mean field (`NORMALISED_MEAN_FIELD`). Negative
+controls show each comparison can fail."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine.calculus import Elementwise, Kronecker, Orthogonal
+from tensor_engine.equivalents import QUADRATURE_TOLERANCE, Profile, Separable, divergence, singular_law
+from tensor_engine.errors import DerivationError
+from tensor_engine.step_constants import (Column, GradientLaw, Stat, StepContext, _noise_f2, dense_columns,
+                                          gradient_spectrum, muon_spectrum_response, ns_derivative,
+                                          ns_divided_difference, ns_iterate, separable)
+from tensor_engine.update_norms import Balanced, PostSecondMoment
+from tensor_engine.use_kernels import Block, Uses, coherence, dense, equicorrelated
+
+BETAS = (0.9, 0.95)
+SDS = 3.0
+
+
+def _law(rows, cols, uses, batch=None, rho=0.0, across=0.0, signals=0.0, row_profile=None, col_profile=None):
+    """A dense gradient law: ``batch`` sequences of correlated uses (inputs equicorrelated at ``rho`` within a sequence,
+    ``across`` between, signals at ``signals`` within), else independent uses; probe profiles of Delta and x."""
+    x, delta = Stat(1.0, spectrum=col_profile), Stat(0.1, spectrum=row_profile)
+    coh = None
+    if batch:
+        t = uses // batch
+        coh = coherence(Uses(equicorrelated(t, rho), across), Uses(equicorrelated(t, signals), 0.0), batch)
+    return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, delta, float(uses), True, x, coherence=coh)
+
+
+def _lookup(rows, energies):
+    """A lookup's law: one column per energy (0: an inactive column)."""
+    columns = tuple(Column(1, e, math.sqrt(e), 1.0 if e > 0 else 0.0) for e in energies)
+    return GradientLaw(rows, columns, 1.0, Stat(0.1), float(sum(energies)), True, None)
+
+
+def _profile(stat, n):
+    s = np.ones(n) if stat.spectrum is None else np.asarray(stat.spectrum, dtype=float)
+    return s / s.mean()
+
+
+def _sample(law, rng):
+    """One draw of the law's gradient (rescaled to its expected squared norm) and its inputs (None: a lookup)."""
+    m, n = law.rows, int(law.cols)
+    rows = np.sqrt(_profile(law.delta, m))[:, None]
+    if law.x is None:
+        e = np.concatenate([np.repeat([c.energy / c.active if c.active else 0.0, 0.0],
+                                      [int(round(c.count * c.active)), int(round(c.count * (1 - c.active)))])
+                            for c in law.columns])
+        g = rows * rng.standard_normal((m, n)) * np.sqrt(e)[None, :]
+        return g * math.sqrt(_noise_f2(law) / (m * e.sum())), None
+    k = int(law.uses)
+    coh = law.coherence
+    gamma, s = ((dense(coh.signals, coh.batch), dense(coh.inputs, coh.batch)) if coh is not None
+                else (np.eye(k), np.eye(k)))
+    lg, ls = (np.linalg.cholesky(a + 1e-12 * np.eye(k)) for a in (gamma, s))
+    delta = rows * rng.standard_normal((m, k)) @ lg.T
+    x = np.sqrt(_profile(law.x, n))[:, None] * rng.standard_normal((n, k)) @ ls.T
+    scale = math.sqrt(_noise_f2(law) / (_profile(law.delta, m).sum() * _profile(law.x, n).sum() * np.sum(gamma * s)))
+    return scale * delta @ x.T, x
+
+
+def _monte_carlo(law, statistic, reps, seed=0):
+    rng = np.random.default_rng(seed)
+    values = np.array([statistic(*_sample(law, rng)) for _ in range(reps)])
+    return values.mean(axis=0), values.std(axis=0, ddof=1) / math.sqrt(reps)
+
+
+def _executed(transform):
+    def statistic(g, x):
+        u = np.nan_to_num(transform.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy())
+        return [float(np.sum(g * u)), float(np.linalg.norm(u))]
+    return statistic
+
+
+def _action(transform):
+    def statistic(g, x):
+        u = np.nan_to_num(transform.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy())
+        return [float(np.mean(np.sum((u @ x) ** 2, axis=0))), float(np.sum(u ** 2) * np.mean(x ** 2))]
+    return statistic
+
+
+def _within(value, mean, se, rate):
+    return abs(value - mean) <= rate * abs(mean) + SDS * se
+
+
+def _spectral_rate(law):
+    return 1.0 / min(law.rows, law.cols, law.uses)
+
+
+def _field_rate(law):
+    return 1.0 / law.rows + 1.0 / law.cols
+
+
+SHAPES = {
+    "few uses": dict(rows=64, cols=48, uses=4),
+    "uses ~ cols": dict(rows=48, cols=64, uses=64),
+    "many uses": dict(rows=16, cols=24, uses=256),                 # K > 8 max(rows, cols)
+    "correlated": dict(rows=96, cols=64, uses=64, batch=4, rho=0.5, across=0.2),
+    "shared spike": dict(rows=64, cols=64, uses=32, batch=2, rho=0.6, across=0.4, signals=0.3),
+    "probe spectra": dict(rows=48, cols=64, uses=32, row_profile=np.linspace(0.2, 3.0, 48),
+                          col_profile=np.geomspace(0.1, 4.0, 64)),
+}
+FLAT = {k: v for k, v in SHAPES.items() if k != "probe spectra"}
+
+
+@pytest.mark.parametrize("shape", SHAPES, ids=str)
+def test_spectral_steps_match_their_executed_monte_carlo(shape):
+    """Muon (Newton-Schulz, non-monotone over the spectrum) and Shampoo's polar step: gain and size on the singular-value
+    equivalent, within `SPECTRAL_EQUIVALENT`'s rate of the executed steps' means."""
+    law = _law(**SHAPES[shape])
+    for transform, label in ((Orthogonal(), "muon"), (Kronecker(0.25, 0.25), "polar")):
+        step = transform.first_step(law, BETAS)
+        if label == "polar":
+            transform = Orthogonal(orthogonaliser="exact_polar")    # Shampoo's first step is the polar factor U V^T
+        mean, se = _monte_carlo(law, _executed(transform), 30)
+        rate = _spectral_rate(law)
+        assert _within(step.gain, mean[0], se[0], rate), (label, step.gain, mean[0], se[0])
+        assert _within(step.fro, mean[1], se[1], rate), (label, step.fro, mean[1], se[1])
+
+
+@pytest.mark.parametrize("shape", SHAPES, ids=str)
+def test_row_and_column_steps_are_exact(shape):
+    """Row and column blocks to unit RMS on several uses: ||G_i|| = gamma sqrt(r_i) sqrt(Sum sigma g^2) sqrt(Sum c h^2) with
+    independent factors, so the first step is exact: the executed mean within three standard errors."""
+    law = _law(**SHAPES[shape])
+    for moment in ("rows", "columns"):
+        transform = Elementwise(moment=moment)
+        step = transform.first_step(law, BETAS)
+        mean, se = _monte_carlo(law, _executed(transform), 60)
+        assert _within(step.gain, mean[0], se[0], 0.0), (moment, step.gain, mean[0], se[0])
+        assert step.fro == pytest.approx(mean[1], rel=1e-9)
+
+
+@pytest.mark.parametrize("shape", FLAT, ids=str)
+def test_mean_field_steps_match_their_executed_monte_carlo(shape):
+    """Adafactor's factored step and Sinkhorn's balance within `NORMALISED_MEAN_FIELD`'s rate, and the mean-field action
+    ratios of the row, column and factored steps."""
+    law = _law(**SHAPES[shape])
+    rate = _field_rate(law)
+    for transform in (Elementwise(power=2, moment="factored"), Balanced(), Balanced(iterations=3, side="out")):
+        step = transform.first_step(law, BETAS)
+        mean, se = _monte_carlo(law, _executed(transform), 30)
+        assert _within(step.gain, mean[0], se[0], rate), (transform.name, step.gain, mean[0], se[0])
+        assert _within(step.fro, mean[1], se[1], rate), (transform.name, step.fro, mean[1], se[1])
+    for moment in ("rows", "columns", "factored"):
+        transform = Elementwise(power=2 if moment == "factored" else 1, moment=moment)
+        ratio = transform.action_ratio(law, BETAS)
+        mean, _ = _monte_carlo(law, _action(transform), 30)
+        assert abs(ratio / (mean[0] / mean[1]) - 1) <= rate + 0.02, (moment, ratio, mean[0] / mean[1])
+
+
+@pytest.mark.parametrize("shape", FLAT, ids=str)
+def test_post_moment_steps_on_haar_frames_match_their_executed_monte_carlo(shape):
+    """NorMuon's row (and the column) moment over Newton-Schulz, and the entry moment's sign agreement <G, sign Q> /
+    ||G||_1, on Haar frames (exact for flat profiles) and the spectral equivalent; the row moment's action ratio."""
+    law = _law(**SHAPES[shape])
+    rate = _spectral_rate(law)
+    for block in ("rows", "columns"):
+        transform = PostSecondMoment(Orthogonal(), block, beta=0.95)
+        step = transform.first_step(law, BETAS)
+        mean, se = _monte_carlo(law, _executed(transform), 30)
+        assert _within(step.gain, mean[0], se[0], rate), (block, step.gain, mean[0], se[0])
+    entry = PostSecondMoment(Orthogonal(), "entry", beta=0.95).first_step(law, BETAS)
+
+    def agreement(g, x):
+        q = Orthogonal().execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
+        return [float(np.sum(g * np.sign(q)) / np.abs(g).sum())]
+    mean, se = _monte_carlo(law, agreement, 30)
+    predicted = entry.gain * math.sqrt(0.05) / law.grad_l1()
+    assert _within(predicted, mean[0], se[0], rate), (predicted, mean[0], se[0])
+    rows = PostSecondMoment(Orthogonal(), "rows", beta=0.95)
+    mean, _ = _monte_carlo(law, _action(rows), 30)
+    assert abs(rows.action_ratio(law, BETAS) / (mean[0] / mean[1]) - 1) <= rate + 0.02
+
+
+@pytest.mark.parametrize("energies", [(1.0,) * 32 + (0.0,) * 8, (4.0, 3.0, 2.0, 1.0, 1.0, 1.0, 0.5, 0.0)],
+                         ids=["uniform", "skewed"])
+def test_lookup_steps_match_their_executed_monte_carlo(energies):
+    """A lookup's independent Gaussian columns with their energies (inactive ones zero): Muon on the spectral equivalent,
+    row and column blocks exactly, the factored step in the mean field."""
+    law = _lookup(24, energies)
+    active = sum(e > 0 for e in energies)
+    for transform, rate in ((Orthogonal(), 1.0 / min(24, active)), (Elementwise(moment="rows"), 0.0),
+                            (Elementwise(moment="columns"), 0.0),
+                            (Elementwise(power=2, moment="factored"), 1.0 / 24 + 1.0 / active)):
+        step = transform.first_step(law, BETAS)
+        mean, se = _monte_carlo(law, _executed(transform), 60)
+        assert _within(step.gain, mean[0], se[0], rate), (transform.name, step.gain, mean[0], se[0])
+
+
+def _exact_divergence(g, x, steps=5):
+    """S_D = X^T D X on one draw, D the Newton-Schulz map's partial divergence by Daleckii-Krein (checked against autograd
+    in tests/test_claims_step_constants.py)."""
+    from tests.divergence_reference import spectral_divergence
+    v, c = spectral_divergence(g, lambda t: ns_iterate(steps, t), lambda t: ns_derivative(steps, t), normalised=True,
+                               divided_difference=lambda s, t: ns_divided_difference(steps, s, t))
+    xv = v.T @ x
+    return xv.T @ (c[:, None] * xv)
+
+
+@pytest.mark.parametrize("shape", ["correlated", "shared spike", "few uses correlated"], ids=str)
+def test_the_stein_ratio_is_its_means_equivalent_and_a_lower_bound(shape):
+    """The Stein ratio reads the mean of S_D = X^T D X (`STEIN_MEAN`): its equivalent's share on the direction all uses
+    share, 1^T S_D 1 / tr(S_D M) (what the divergence suppresses), is the executed draws' within the spectral rate, and
+    the ratio is at most the draws' ratio of expectations (E tr((S_D M)^2) >= tr((E S_D M)^2))."""
+    spec = dict(SHAPES, **{"few uses correlated": dict(rows=64, cols=48, uses=8, batch=2, rho=0.5, across=0.3)})[shape]
+    law = _law(**spec)
+    step = muon_spectrum_response(law)
+    coh = law.coherence
+    gram = dense(coh.signals, coh.batch)
+
+    def moments(g, x):
+        sd = _exact_divergence(g, x)
+        sm = sd @ gram
+        return [float(sd.sum()), float(np.trace(sm)), float(np.sum(sm * sm.T))]
+    mean, se = _monte_carlo(law, moments, 20)
+    _, basis = separable(law)
+    weights = divergence(gradient_spectrum(law), lambda t: ns_iterate(5, t), lambda t: ns_derivative(5, t),
+                         lambda a, b: ns_divided_difference(5, a, b), ns_derivative(5, 0.0), True, law.rows)
+    sd = Block(*basis.weighted(weights), coh.batch)
+    shared = coh.batch * float(sd.e.sum()) + coh.batch ** 2 * float(sd.f.sum())       # 1^T S_D 1 in block form
+    ratio, measured = shared / (sd @ Block.of(coh.signals, coh.batch)).trace(), mean[0] / mean[1]
+    spread = measured * (se[0] / abs(mean[0]) + se[1] / mean[1])
+    assert abs(ratio - measured) <= _spectral_rate(law) * abs(measured) + SDS * spread, (ratio, measured, spread)
+    assert step.shared <= law.uses * (mean[2] + SDS * se[2]) / (mean[1] - SDS * se[1]) ** 2
+
+
+def test_negative_controls_fire():
+    """Each comparison can fail: the spectral equivalent of half the uses, an exact column step of a flat profile against
+    a probe's draws, and the factored mean field of many uses (rows' use norms read as constant, the i.i.d. limit)
+    against four uses' draws all leave their tolerances."""
+    law = _law(**SHAPES["uses ~ cols"])
+    half = _law(**dict(SHAPES["uses ~ cols"], uses=32))
+    mean, se = _monte_carlo(law, _executed(Orthogonal()), 30)
+    assert not _within(Orthogonal().first_step(half, BETAS).gain * math.sqrt(law.grad_f2() / half.grad_f2()), mean[0],
+                       se[0], _spectral_rate(law))
+    probe = _law(**SHAPES["probe spectra"])
+    flat = _law(**dict(SHAPES["probe spectra"], row_profile=None, col_profile=None))
+    columns = Elementwise(moment="columns")
+    mean, se = _monte_carlo(probe, _executed(columns), 60)
+    assert not _within(columns.first_step(flat, BETAS).gain, mean[0], se[0], 0.0)
+    factored = Elementwise(power=2, moment="factored")
+    few, many = _law(**SHAPES["few uses"]), _law(**dict(SHAPES["few uses"], uses=1024))
+    mean, se = _monte_carlo(few, _executed(factored), 30)
+    iid = factored.first_step(many, BETAS).gain * math.sqrt(few.grad_f2() / many.grad_f2())
+    assert not _within(iid, mean[0], se[0], _field_rate(few))
+
+
+def test_a_rank_one_spectrum_is_exact_and_states_nothing():
+    """One use (or a part all uses share) is rank one: its one normalised singular value is 1, exactly."""
+    sc = StepContext(None, 1, 1, tracked=frozenset())
+    law = _law(32, 24, 1)
+    from dataclasses import replace
+    step = Orthogonal().first_step(replace(law, context=sc), BETAS)
+    assert step.gain == pytest.approx(ns_iterate(5, 1.0) * math.sqrt(law.grad_f2()), rel=1e-12)
+    assert not sc.stated
+    shared = coherence(Uses(np.ones((1, 1)), 1.0), Uses(np.ones((1, 1)), 1.0), 5000, inputs=4)
+    law = replace(_law(4, 4, 5000), coherence=shared)
+    assert Orthogonal().first_step(law, BETAS).gain == pytest.approx(ns_iterate(5, 1.0) * math.sqrt(law.grad_f2()))
+
+
+def test_the_quadrature_refuses_beyond_its_tolerance(monkeypatch):
+    """The singular law's quadrature is checked against its exact mass (the rank) and first moment; a deviation beyond
+    `QUADRATURE_TOLERANCE` is refused, not rescaled."""
+    from tensor_engine import equivalents
+    law = Separable(Profile.of(np.ones(40)), Profile.of(np.ones(30)), Profile.of(np.ones(20)))
+    assert singular_law(law).error <= QUADRATURE_TOLERANCE
+    monkeypatch.setattr(equivalents, "QUADRATURE_TOLERANCE", 0.0)
+    equivalents._singular_law.cache_clear()
+    with pytest.raises(DerivationError, match="quadrature"):
+        singular_law(law)
+    equivalents._singular_law.cache_clear()

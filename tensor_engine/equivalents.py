@@ -114,6 +114,9 @@ class Separable:
         return Separable(self.cols, self.rows, self.uses, None)
 
 
+TIES = 1e-12        # the uses' eigenvalues are resolved to this fraction of the largest (their decomposition's rounding)
+
+
 @dataclass(frozen=True)
 class UseBasis:
     """Two use covariances Gamma, S of block form I_B (x) E + 1 1^T (x) F (`use_kernels.Block`) in the singular basis of
@@ -139,8 +142,12 @@ class UseBasis:
         v = np.concatenate([p[3] for p in self.parts])
         c = np.concatenate([np.full(p[3].size, float(p[0])) for p in self.parts])
         t = np.concatenate([np.einsum("ij,jk,ik->i", p[2], p[1] @ p[1], p[2]) * p[0] for p in self.parts])
-        keys, index = np.unique(v, return_inverse=True)
-        return Profile(keys, np.bincount(index, c)), np.bincount(index, t), index
+        # eigenvalues equal (or zero) up to the decomposition's rounding, 1e-12 of the largest, are one class
+        top = v.max() if v.size and v.max() > 0 else 1.0
+        _, index = np.unique(np.round(v / (TIES * top)), return_inverse=True)
+        values = np.bincount(index, v * c) / np.bincount(index, c)
+        values[values <= TIES * top] = 0.0
+        return Profile(values, np.bincount(index, c)), np.bincount(index, t), index
 
     @property
     def profile(self) -> Profile:
@@ -181,8 +188,11 @@ class SingularLaw:
     error: float
     law: Separable | None = None
 
-    def sum(self, f) -> float:
-        return float(self.weights @ f(self.nodes))
+    @property
+    def values(self) -> np.ndarray:
+        """The normalised singular values t = s / ||G||_F, at most 1 as for every matrix (the equivalent's mass above 1, at
+        small shapes, is its normalisation by the expected norm instead of the realised one: a finite-size error)."""
+        return np.minimum(np.sqrt(self.nodes), 1.0)
 
     def above(self, threshold: float) -> float:
         """The expected number of normalised squared singular values at or above ``threshold``."""
@@ -208,10 +218,10 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
         return SingularLaw(np.zeros(0), np.zeros(0), np.zeros(0), 0.0, law)
     if rank == 1:                       # one singular value, whose normalised square is 1
         return SingularLaw(np.ones(1), np.ones(1), np.ones(1), 0.0, law)
-    coarse = np.geomspace(1e-14, 2.0, 4001)
+    coarse = np.geomspace(1e-14, 16.0, 4401)            # eigenvalues over E ||G||_F^2; a support reaching 16 is refused
     inside = _density(law, coarse) * coarse > 1e-10 * rank
-    if not inside.any():
-        raise DerivationError("singular-value equivalent: no support found")
+    if not inside.any() or inside[-1]:
+        raise DerivationError("singular-value equivalent: no support found below 16 E ||G||_F^2")
     edges = np.flatnonzero(np.diff(inside.astype(int)))
     starts = ([0] if inside[0] else []) + [e + 1 for e in edges if inside[e + 1]]
     ends = [e for e in edges if inside[e]] + ([coarse.size - 1] if inside[-1] else [])
@@ -390,15 +400,24 @@ def factored(law: Separable) -> tuple[float, float]:
     first step), in the mean field (`NORMALISED_MEAN_FIELD`): R_i = gamma^2 r_i Sum c alpha_i, C_j = gamma^2 c_j Sum r
     beta_j with alpha = Sum sigma a^2, beta = Sum sigma b^2 of the row's and column's latent use vectors, so gain =
     sqrt(Sum sigma) Sum sqrt(r) Sum sqrt(c) Sum_k sigma_k E[a_k^2 / sqrt(alpha)]^2 and size^2 = Sum sigma m n Sum_k sigma_k
-    E[a_k^2 / alpha]^2. Independent entries (a lookup): alpha is its mean."""
-    m, n = law.rows.positive, law.cols.positive
-    roots = root_sum(law.rows) * root_sum(law.cols)
-    if law.uses is None:
-        return roots, math.sqrt(m * n)
-    s = law.uses
+    E[a_k^2 / alpha]^2. A lookup is that law with the columns' latents the unit vectors (`_lookup_uses`)."""
+    s, m = law.uses, law.rows.positive
+    if s is None:
+        s = _lookup_uses(law)
+        half, one = tilted(s, 0.5)[1], tilted(s, 1.0)[1]
+        return (math.sqrt(s.total) * root_sum(law.rows) * float(s.counts @ (np.sqrt(s.values) * half)),
+                math.sqrt(s.total * m * float(s.counts @ (s.values * one))))
+    n = law.cols.positive
     half, one = tilted(s, 0.5)[1], tilted(s, 1.0)[1]
-    return (math.sqrt(s.total) * roots * float(s.counts @ (s.values * half ** 2)),
+    return (math.sqrt(s.total) * root_sum(law.rows) * root_sum(law.cols) * float(s.counts @ (s.values * half ** 2)),
             math.sqrt(s.total * m * n * float(s.counts @ (s.values * one ** 2))))
+
+
+def _lookup_uses(law: Separable) -> Profile:
+    """A lookup's G = gamma R^1/2 Z C^1/2 as the uses' law with sigma = c over the active columns and each column's latent
+    its unit vector (Z2 = I): a row's energy is exact, a column's the law of large numbers over the rows."""
+    keep = law.cols.values > 0
+    return Profile(law.cols.values[keep], law.cols.counts[keep])
 
 
 def balanced(law: Separable, iterations: int) -> tuple[float, float]:
@@ -407,21 +426,21 @@ def balanced(law: Separable, iterations: int) -> tuple[float, float]:
     row i's factor 1 / sqrt(Sum_k sigma_k nu_k a_k^2) with nu_k = E[b_k^2 v(b)^2] over the current column factor v, a column
     step v(b) = 1 / sqrt(Sum_k sigma_k mu_k b_k^2) with mu_k = E[a_k^2 u(a)^2]; the profiles cancel from the second step on.
     gain = sqrt(n / n+) Sum sqrt(r) Sum sqrt(c) Sum_k sigma_k E[a_k^2 / sqrt(Q_row)] E[b_k^2 / sqrt(Q_col)]; every nonzero row
-    has norm sqrt(n). One normalisation is `row_normalised`."""
+    has norm sqrt(n). A lookup's column latents are unit vectors (`_lookup_uses`): v_k^2 = 1 / (sigma_k mu_k) and its
+    column profile is sigma's. One normalisation is `row_normalised`."""
     if iterations == 1:
         return row_normalised(law)
     m, n = law.rows.positive, law.cols.positive
     size = math.sqrt(law.cols.size * m)
-    scale = math.sqrt(law.cols.size / n) * root_sum(law.rows) * root_sum(law.cols)
-    if law.uses is None:
-        return scale, size
-    s = law.uses
+    lookup = law.uses is None
+    s = _lookup_uses(law) if lookup else law.uses
     nu = np.ones_like(s.values)
     for _ in range(iterations // 2):
         mu = tilted(Profile(s.values * nu, s.counts), 1.0)[1]
-        nu = tilted(Profile(s.values * mu, s.counts), 1.0)[1]
+        nu = 1.0 / (s.values * mu) if lookup else tilted(Profile(s.values * mu, s.counts), 1.0)[1]
     rows = tilted(Profile(s.values * nu, s.counts), 0.5)[1]
-    cols = tilted(Profile(s.values * mu, s.counts), 0.5)[1]
+    cols = np.sqrt(nu) if lookup else tilted(Profile(s.values * mu, s.counts), 0.5)[1]
+    scale = math.sqrt(law.cols.size / n) * root_sum(law.rows) * (1.0 if lookup else root_sum(law.cols))
     return scale * float(s.counts @ (s.values * rows * cols)), size
 
 
@@ -468,31 +487,30 @@ def use_densities(spectrum: SingularLaw) -> np.ndarray:
 
 
 def divergence(spectrum: SingularLaw, f, df, divided, slope: float, normalised: bool, rows: float) -> np.ndarray:
-    """Per use class k, the deterministic equivalent g_k of E[Y^T D Y]_kk (Y = C^1/2 Z2 in the uses' singular basis,
-    normalised profiles) for a spectral map's partial divergence D (`step_constants.spectral_divergence`): D = c(G^T G)
-    on G's row space, c(t) = f'(t) + Sum_{l != k} dd(t, t_l) + (m - rank) f(t) / t (- t^2 f'(t) for a normalised map) over
-    the singular law, and c0 = Sum f(t) / t + (m - rank) ``slope`` (f'(0)) on its null space, weighed by
-    `use_densities`; an infinite slope (a map discontinuous at 0, as the polar factor's) on a null space the inputs
-    reach is refused."""
+    """Per use class, the deterministic equivalent of the mean of S~ = Y^T D Y (Y = C^1/2 Z2 in the uses' singular basis,
+    normalised profiles; diagonal there) for a spectral map's partial divergence D (`step_constants.stein_shared`): D = c(G^T G) on G's row space, c(t) = f'(t) +
+    Sum_{l != k} dd(t, t_l) + (m - rank) f(t) / t (- t^2 f'(t) for a normalised map) over the singular law, and c0 =
+    Sum f(t) / t + (m - rank) ``slope`` (f'(0)) on its null space, weighed by `use_densities`; an infinite slope (a map
+    discontinuous at 0, as the polar factor's) on a null space the inputs reach is refused."""
     law = spectrum.law
-    t = np.sqrt(spectrum.nodes)
+    t = spectrum.values
     if t.size == 0:
         return np.zeros_like(law.uses.values)
     fs, dfs = f(t), df(t)
-    rank = float(spectrum.weights.sum())
+    rank = law.rank
     dd = divided(t[:, None], t[None, :])
     c = dfs + dd @ spectrum.weights - np.diag(dd) + (rows - rank) * fs / t
     if normalised:
         c -= t ** 2 * dfs
     phi = use_densities(spectrum)
-    weighted = spectrum.measure @ (phi * c[:, None])
+    mean = spectrum.measure @ (phi * c[:, None])
     if rank >= min(law.cols.positive, law.uses.size):      # G's row space is Y's span: no input reaches its null space
-        return weighted
+        return mean
     atom = np.clip(1.0 - spectrum.measure @ phi, 0.0, None)
     if not math.isfinite(slope):
         raise DerivationError("Stein divergence: the map's slope at a zero singular value is not finite, and the "
                               "inputs reach the gradient's null space")
-    return weighted + atom * (float(spectrum.weights @ (fs / t)) + (rows - rank) * slope)
+    return mean + atom * (float(spectrum.weights @ (fs / t)) + (rows - rank) * slope)
 
 
 # ----- steps on a spectral step's rows and entries ---------------------------------------------------------------------
@@ -508,7 +526,7 @@ def frame_rows(spectrum: SingularLaw, f, rows: Profile, cols: float) -> float:
     """Sum_i <G_i, Q_i> sqrt(n) / ||Q_i|| per unit ||G||_F for a spectral step Q = U f(t) V^T (t = s / ||G||_F), the rows of
     U uniformly rotated in R^m and scaled by sqrt(r_i / mean r) (`HAAR_FRAMES`): a row's ratio is degree 0 in it, so its
     mean over the sphere is E_g[Sum t f(t) g^2 / sqrt(Sum f(t)^2 g^2)] / E||g||_m."""
-    t = np.sqrt(spectrum.nodes)
+    t = spectrum.values
     p = f(t)
     from .step_constants import chi_mean
     ratio = _frame_moment(spectrum.weights, t * p, p * p) / chi_mean(rows.size)
@@ -519,9 +537,9 @@ def frame_signs(spectrum: SingularLaw, f) -> float:
     """<G, sign Q> / ||G||_1 for a spectral step Q = U f(t) V^T on Haar frames (`HAAR_FRAMES`): with the frames' rows g / ||g||
     and h / ||h||, G_ij and Q_ij are Sum_k g_k h_k t_k and Sum_k g_k h_k f_k over their norms, linear in h given g, so
     E[G_ij sign Q_ij | g] = sqrt(2/pi) Sum g^2 t f / sqrt(Sum g^2 f^2) and E[|G_ij| | g] = sqrt(2/pi) sqrt(Sum g^2 t^2)."""
-    t = np.sqrt(spectrum.nodes)
+    t = spectrum.values
     p = f(t)
-    return _frame_moment(spectrum.weights, t * p, p * p) / gaussian_root(Profile(spectrum.nodes, spectrum.weights))
+    return _frame_moment(spectrum.weights, t * p, p * p) / gaussian_root(Profile(spectrum.values ** 2, spectrum.weights))
 
 
 def frame_action(spectrum: SingularLaw, f, inputs: np.ndarray) -> float:
@@ -529,7 +547,7 @@ def frame_action(spectrum: SingularLaw, f, inputs: np.ndarray) -> float:
     and independent of (S, V, X) (`HAAR_FRAMES`): (n / K) Sum_k e_k f_k^2 E ||X^T v_k||^2 with e_k = E[g_k^2 / Sum g^2 f^2]
     (degree 0 over the sphere) and the inputs' energy along G's right singular directions Sum_K T_K `use_densities`
     (``inputs``: T's class sums, `Separable.inputs`), normalised so that E x^2 = 1 / n."""
-    t = np.sqrt(spectrum.nodes)
+    t = spectrum.values
     p = f(t)
     keep = p > 0
     e = np.zeros_like(p)

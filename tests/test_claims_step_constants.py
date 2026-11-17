@@ -21,6 +21,7 @@ import torch
 
 from tensor_engine import step_constants as sc
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tests.divergence_reference import spectral_divergence
 from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, Exact
@@ -383,12 +384,12 @@ def test_the_logit_moment_of_a_readout_reads_its_claim(monkeypatch):
 
 @pytest.mark.parametrize("shape", [(6, 4), (4, 6), (5, 5)])
 def test_the_partial_divergence_of_the_executed_quintic(shape):
-    """`spectral_divergence` (Daleckii-Krein) equals autograd's D_jl = Sum_i dF_ij / dG_il of the executed Newton-Schulz map."""
+    """`divergence_reference.spectral_divergence` (Daleckii-Krein) equals autograd's D_jl = Sum_i dF_ij / dG_il of the executed Newton-Schulz map."""
     import torch
     from tensor_engine.newton_schulz import orthogonalise
     rng = np.random.default_rng(1)
     g = rng.standard_normal(shape)
-    v, c = sc.spectral_divergence(g, lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t]),
+    v, c = spectral_divergence(g, lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t]),
                                   lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t]), normalised=True)
     jac = torch.autograd.functional.jacobian(lambda x: orthogonalise(x, eps=0.0), torch.tensor(g)).numpy()
     m, n = shape
@@ -400,7 +401,7 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     def power(x):
         u, s, vt = np.linalg.svd(x, full_matrices=False)
         return u @ np.diag(s ** q) @ vt
-    v, c = sc.spectral_divergence(g, lambda t: t ** q, lambda t: q * t ** (q - 1), normalised=False)
+    v, c = spectral_divergence(g, lambda t: t ** q, lambda t: q * t ** (q - 1), normalised=False)
     eps, numeric = 1e-6, np.zeros((n, n))
     for i in range(m):
         for l in range(n):
@@ -457,7 +458,7 @@ def test_divergence_has_the_repeated_singular_value_limit():
     """A generic cubic spectral map uses the continuous weight at a nondegenerate repeated spectrum."""
     g = np.diag([2.0, 2.0, 1.0])
     power, derivative = (lambda x: x ** 3), (lambda x: 3 * x ** 2)
-    v, c = sc.spectral_divergence(g, power, derivative, normalised=False)
+    v, c = spectral_divergence(g, power, derivative, normalised=False)
     jac = torch.autograd.functional.jacobian(
         lambda x: x @ (x.T @ x), torch.tensor(g)).numpy()
     assert np.allclose(v @ np.diag(c) @ v.T, np.einsum("ijil->jl", jac), rtol=1e-14, atol=1e-14)
@@ -466,7 +467,7 @@ def test_divergence_has_the_repeated_singular_value_limit():
 def test_divergence_rejects_a_nonzero_map_at_a_zero_singular_value():
     """A rank-deficient spectral map is differentiable only when its scalar map vanishes at zero."""
     with pytest.raises(ValueError, match=r"spectral_divergence requires f\(0\) = 0"):
-        sc.spectral_divergence(np.diag([1.0, 0.0]), lambda x: np.ones_like(x),
+        spectral_divergence(np.diag([1.0, 0.0]), lambda x: np.ones_like(x),
                                lambda x: np.zeros_like(x), normalised=False)
 
 
@@ -479,7 +480,7 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
     df = lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t])
 
     def error():
-        v, c = sc.spectral_divergence(g, f, df, normalised=True,
+        v, c = spectral_divergence(g, f, df, normalised=True,
                                       divided_difference=lambda s, t: sc.ns_divided_difference(5, s, t))
         jac = torch.autograd.functional.jacobian(
             lambda x: orthogonalise(x, eps=0.0), torch.tensor(g)).numpy()
