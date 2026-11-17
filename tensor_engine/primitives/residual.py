@@ -223,7 +223,9 @@ class Residual(Primitive):
         (init,), (each,) = ([t + forward[stream.name] for t in terms] for terms in (required, one_required))
         reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
                    "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
-                   else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+                   else "a CLT sum: orthogonal writes, claims.RESIDUAL_FORWARD"
+                   if op.output.name in (derivation.assumptions.uncorrelated_writes or ())
+                   else "a CLT sum: writes read as orthogonal, claims.RESIDUAL_UNCORRELATED_WRITES (stated)")
         if (identical := identical_share(op, derivation)) is not None:
             init = mono_max([init, identical])
             reading = IDENTICAL_PART

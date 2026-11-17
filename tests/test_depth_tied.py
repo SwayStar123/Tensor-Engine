@@ -180,8 +180,9 @@ def test_per_block_writes_of_the_same_input_stay_a_clt_sum(write):
     assert d.assumptions.depth_tied == ()
     op = g.tensors["res_c"].producer
     share = of(op).depth_share(op, d)
-    assert (share.init - d.forward["stream"], share.init_reading) == (
-        HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+    reading = ("a CLT sum: writes read as orthogonal, claims.RESIDUAL_UNCORRELATED_WRITES (stated)"  # a grown write
+               if write.endswith("zero bias") else "a CLT sum: orthogonal writes, claims.RESIDUAL_FORWARD")
+    assert (share.init - d.forward["stream"], share.init_reading) == (HALF, reading)
     assert derive_for(_added_every_block(write, HALF), ADAM).issues == []
 
 
@@ -419,9 +420,13 @@ def test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence():
     assert _scaled_sum_slope(g, d, True) > engine + 0.4
     stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
     assert len(stated) == 1 and "per-layer buffers w_buf" in stated[0]
+    # the write is odd under W_l with its stream invariant, but `unproved_writes` keeps residual_forward uncredited
+    assert d.assumptions.uncorrelated_writes == () and "stream writes uncorrelated" in [s.name for s in d.stated]
     plain = _buffer_scaled_branch(False)
     assert roles.mean_zero_writes(plain) == ["res"] and roles.unproved_writes(plain) == {}
-    assert "writes mean zero over depth" not in [s.name for s in derive_for(plain, ADAM).stated]
+    clean = derive_for(plain, ADAM)
+    assert clean.assumptions.uncorrelated_writes == ("res",)
+    assert not {"writes mean zero over depth", "stream writes uncorrelated"} & {s.name for s in clean.stated}
 
 
 def _buffer_weighed_writes() -> Graph:

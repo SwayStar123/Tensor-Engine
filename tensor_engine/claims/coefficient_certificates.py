@@ -1046,7 +1046,8 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         # upper bound: the start's plus the depth sum of the branches (`stream_hi`)
         x = xs[0]
         law = "gaussian" if x.law == "gaussian" and op.output.name not in non_gaussian_streams else "other"
-        updates = blocks(cfg.d.graph)[op.output.name].updates
+        block = blocks(cfg.d.graph).get(op.output.name)           # none: a stream nothing updates
+        updates = [] if block is None else block.updates
         return _reading(x.ms, stream_hi.get(op.output.name), law, x.cites + (_writes_reading(updates, cfg),),
                         x.assumptions + ("gp_limit",))
     if k == "residual":

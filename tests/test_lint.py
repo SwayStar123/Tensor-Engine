@@ -59,7 +59,7 @@ def _fading(graph, **kwargs):
 
 
 L32 = Mono.of(depth=Fraction(-3, 2))
-CLT = "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD"
+CLT = "a CLT sum: orthogonal writes, claims.RESIDUAL_FORWARD"
 BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
               "depth-tied blocks' near-identical ones, stated)")

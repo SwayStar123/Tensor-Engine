@@ -1157,17 +1157,34 @@ def test_executed_sums_meet_add_forward_where_decided_and_break_it_just_outside(
         assert abs(ratio - 1) > 0.3, ratio
 
 
+def test_a_sum_with_masked_logits_is_not_decided_orthogonal():
+    """Masked (-inf) logits are not in L^2: a sum reading them is not decided even where its parts' product is odd
+    (here under the second scores' weights); the same sum of the unmasked scores is."""
+    from tensor_engine import measurable
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    scores = [g.contract(g.linear(h, (heads, hd), f"W_q{i}"), g.linear(h, (heads, hd), f"W_k{i}"), over=hd,
+                         name=f"scores{i}") for i in (1, 2)]
+    masked = g.add(g.keymask(scores[0], "window", "window", count=4), scores[1], "masked")
+    plain = g.add(scores[0], scores[1], "plain")
+    for t in (masked, plain):
+        g.loss(g.reshape(g.attend(g.softmax(t, f"p_{t.name}", mask="none"), g.linear(h, (heads, hd), f"W_v{t.name}"),
+                                  f"a_{t.name}"), (d,), f"m_{t.name}"))
+    assert measurable.decided_uses(g, measurable.orthogonal_sum) == ("plain",)
+
+
 def _stream_graph(write: str) -> Graph:
     """A stream x0 = W_in x written L times at L^-1 by ``write`` of an input c: each block's own projection W_c c
     (decided), the same projection tied across depth, relu of each block's own projection (a mean kept over depth),
-    or c's norm (the same vector in every block)."""
+    c's norm (the same vector in every block), or each block's own zero-init projection (read at its grown size)."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
     if write == "free":
         w = g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False)
     else:
-        w = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c")
+        w = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c", zero_init=write == "zero")
         if write == "relu":
             w = g.act(w, "relu", name="act")
     h = g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
@@ -1177,7 +1194,7 @@ def _stream_graph(write: str) -> Graph:
     return g
 
 
-STREAM_WRITES = {"per block": True, "tied": False, "relu": False, "free": False}
+STREAM_WRITES = {"per block": True, "tied": False, "relu": False, "free": False, "zero": False}
 
 
 @pytest.mark.parametrize("write,decided", STREAM_WRITES.items())
@@ -1204,7 +1221,8 @@ def test_a_residual_reads_residual_forward_exactly_where_its_writes_are_decided_
 def _stream_moments(write: str, depth: int = 16, seeds: range = range(4)) -> tuple[float, float]:
     """`residual_forward`'s two orthogonalities, executed: ms(sum_l w_l) over sum_l ms(w_l) (the writes add their
     second moments: 1) and the correlation of the start x0 with sum_l w_l (0), the writes read off consecutive stream
-    records, pooled over seeds."""
+    records, pooled over seeds. A zero-init write is read after one SGD step (lr 0.1) on a fixed random loss of the
+    logits: the size it grows to."""
     from tensor_engine import parameterize
     from tensor_engine.calculus import ADAM
     from tensor_engine.solve import derive_for
@@ -1218,6 +1236,13 @@ def _stream_moments(write: str, depth: int = 16, seeds: range = range(4)) -> tup
         torch.manual_seed(seed)
         model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
         inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+        if write == "zero":
+            logits = model(None, inputs=inputs)[0][0]
+            (logits * torch.randn_like(logits)).sum().backward()
+            with torch.no_grad():
+                for param in model.parameters():
+                    if param.grad is not None:
+                        param -= 0.1 * param.grad
         with torch.no_grad():
             _, rec = model(None, record=True, inputs=inputs)
         stream = [rec["W_in"][0], *rec["res_c"]]
@@ -1233,9 +1258,44 @@ def _stream_moments(write: str, depth: int = 16, seeds: range = range(4)) -> tup
 def test_executed_streams_meet_residual_forward_where_decided_and_break_it_just_outside(write, decided):
     """Executed through `GraphModel` at L = 16: decided per-block writes add their second moments (ratio 1) and are
     uncorrelated with the start; a write tied across depth or the same in every block adds coherently (ratio L), relu's
-    mean kept over depth adds ~1 + 0.32 (L - 1); the engine states `stream writes uncorrelated` there."""
+    mean kept over depth adds ~1 + 0.32 (L - 1), zero-init writes grown by one step share its gradient (~L); the
+    engine states `stream writes uncorrelated` there."""
     ratio, correlation = _stream_moments(write)
     if decided:
         assert abs(ratio - 1) < 0.1 and abs(correlation) < 0.05, (ratio, correlation)
     else:
         assert ratio > 3, ratio
+
+
+def test_a_stream_start_read_after_its_block_refuses():
+    """Executed, a read of the stream start after its block is the stream after the last layer (`GraphModel._walk`), so
+    add(start, last write) is correlated (E(X+Y)^2 / (EX^2 + EY^2) ~ 1.5 at L = 2): the graph refuses such a read."""
+    from tensor_engine import derive_for
+    from tensor_engine.calculus import ADAM
+    from tensor_engine.errors import DerivationError
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.norm(s, "n1", gain=False), d, "W")
+    h = g.residual(s, b, "res", scale=Mono.of(depth=-1))
+    late = g.add(s, b, "late")
+    g.loss(g.linear(g.add(g.norm(late, "ln_a", gain=False), g.norm(h, "ln_h", gain=False), "both"), g.dim("out"),
+                    "W_out"))
+    with pytest.raises(DerivationError, match=r"stream 'stream' is read after its block by \['late'\]"):
+        derive_for(g, ADAM)
+
+
+def test_a_stream_nothing_updates_reads_its_start():
+    """A stream with no residual on it has no block: its coefficient reading is its start's, citing no write claim
+    beyond the vacuous `residual_forward`."""
+    from tensor_engine import ADAM, MultiplierFree, derive_for
+    from tensor_engine.claims import coefficient_certificates as cc
+    from tensor_engine.parameterization import parameterize
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in")), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    g.loss(g.linear(g.norm(h, "n", gain=False), g.dim("out"), "W_out"))
+    der = derive_for(g, ADAM)
+    reading = cc.forward_readings(cc.Config(g, der, parameterize(der, ADAM, MultiplierFree())))["stream"]
+    assert reading.cites[-1] == "residual_forward"
+

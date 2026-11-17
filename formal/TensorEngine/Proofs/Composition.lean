@@ -164,17 +164,27 @@ theorem residual_depth_bound_scaling_holds : residual_depth_bound_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1; ring
 
-/-- The depth-scaled stack's second moment, L ≥ 1 uncorrelated mean-zero branches (`residual_forward_identity_fixed_start`):
-    x0² + L^(1-2α) c² m, m the branches' mean second moment. -/
+/-- The depth-scaled stack's second moment, L ≥ 1 writes orthogonal to a random start x0 and to each other
+    (`residual_forward_identity_holds`): E x0² + L^(1-2α) c² m, m the branches' mean second moment. -/
 theorem residual_depth_stack_eq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (c α : ℝ) (x0 : Ω → ℝ) (b : Fin L → Ω → ℝ) (hx0 : MemLp x0 2) (hL2 : ∀ l, MemLp (b l) 2)
+    (horthX : ∀ l, ∫ ω, x0 ω * b l ω = 0) (horth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) (hL : 1 ≤ L) :
+    ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) (x0 ω) (fun l => b l ω)) ^ 2
+      = (∫ ω, (x0 ω) ^ 2) + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * ((∑ l, ∫ ω, (b l ω) ^ 2) / L)) := by
+  have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (by omega)
+  rw [residual_forward_identity_holds L (c * (L : ℝ) ^ (-α)) x0 b hx0 hL2 horthX horth, mul_pow, rpow_sq_eq hLpos,
+    show (1 : ℝ) - 2 * α = 1 + 2 * (-α) by ring, Real.rpow_add hLpos, Real.rpow_one]
+  field_simp
+
+/-- `residual_depth_stack_eq` from a fixed start with mean-zero branches (`residual_depth_bound`'s statement). -/
+theorem residual_depth_stack_eq_fixed {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (c α x0 : ℝ) (b : Fin L → Ω → ℝ) (hL2 : ∀ l, MemLp (b l) 2)
     (horth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) (hmean : ∀ l, ∫ ω, b l ω = 0) (hL : 1 ≤ L) :
     ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
       = x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * ((∑ l, ∫ ω, (b l ω) ^ 2) / L)) := by
-  have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (by omega)
-  rw [residual_forward_identity_fixed_start L (c * (L : ℝ) ^ (-α)) x0 b hL2 horth hmean, mul_pow, rpow_sq_eq hLpos,
-    show (1 : ℝ) - 2 * α = 1 + 2 * (-α) by ring, Real.rpow_add hLpos, Real.rpow_one]
-  field_simp
+  have h := residual_depth_stack_eq L c α (fun _ => x0) b (memLp_const x0) hL2
+    (fun l => by simp [integral_const_mul, hmean l]) horth hL
+  simpa using h
 
 theorem residual_depth_bound_identity_holds : residual_depth_bound_identity := by
   have hmid : ∀ (L : ℕ) (t : ℝ) (m : Fin L → ℝ), 1 ≤ L → (∀ l, t ≤ m l) → t ≤ (∑ l, m l) / L := by
@@ -190,7 +200,7 @@ theorem residual_depth_bound_identity_holds : residual_depth_bound_identity := b
       simpa [mul_comm] using Finset.sum_le_card_nsmul Finset.univ _ (shi ^ 2) fun l _ => (hband l).2
     have hp : 0 ≤ (L : ℝ) ^ (1 - 2 * α) := Real.rpow_nonneg hLpos.le _
     have hc : 0 ≤ c ^ 2 := sq_nonneg c
-    rw [residual_depth_stack_eq L c α x0 b hL2 horth hmean hL]
+    rw [residual_depth_stack_eq_fixed L c α x0 b hL2 horth hmean hL]
     have hup : x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * ((∑ l, ∫ ω, (b l ω) ^ 2) / L))
         ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * shi ^ 2) := by gcongr
     refine ⟨by gcongr, hup, fun hα => hup.trans ?_⟩
@@ -211,7 +221,7 @@ theorem residual_depth_bound_identity_holds : residual_depth_bound_identity := b
     have hp : 0 ≤ (L : ℝ) ^ (1 - 2 * α) := Real.rpow_nonneg (Nat.cast_nonneg L) _
     have hmono : (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * slo ^ 2)
         ≤ (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * ((∑ l, ∫ ω, (b l ω) ^ 2) / L)) := by gcongr
-    rw [residual_depth_stack_eq L c α x0 b hL2 horth hmean hL1]
+    rw [residual_depth_stack_eq_fixed L c α x0 b hL2 horth hmean hL1]
     have h := hL0 L (le_of_max_le_left hL)
     simp only [Function.comp] at h
     rw [div_lt_iff₀ hcs2] at h
