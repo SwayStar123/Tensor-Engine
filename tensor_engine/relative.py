@@ -21,6 +21,7 @@ from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wra
 from .exponents import ONE
 from .grades import Formed, Grade, Norm, State
 from .working_precision import working_dtype
+from .errors import DerivationError, UnsupportedMeasurementError
 
 RELATIVE_WEIGHT_SCALE = Stated(
     "relative step weight scale",
@@ -84,15 +85,16 @@ class Relative(Wrapper):
         return not self.normalised and self.inner.linear     # s is the weight's, no function of the gradient
 
     @property
-    def second_moment_normalised(self):
-        return self.inner.second_moment_normalised and not self.normalised
+    def second_moment_sized(self):
+        # The trust ratio divides out the inner step's size, while keeping its state.
+        return self.inner.second_moment_sized and not self.normalised
 
     @functools.cached_property
     def output(self):
         """s Q / RMS(Q) or s Q, s = clamp(RMS(W)) in units of RMS(W_1): the weight's grade."""
         inner = self.inner.output
         scale = State("RMS(W)", Grade(weight=1))
-        return scale * inner / Norm(inner, "RMS(Q)") if self.normalised else scale * inner
+        return scale * inner / Norm(inner, "RMS(Q)", whole=True) if self.normalised else scale * inner
 
     @property
     def centred_response(self):
@@ -117,8 +119,8 @@ class Relative(Wrapper):
         `UnitRMS(by="actual")`). A vector's law carries no init scale, and a zero weight has none to step relative to."""
         from .step_constants import StepResponse
         if law.stored_std <= 0:
-            raise NotImplementedError(f"first-step coefficients of transform {self.name}: no init scale in the "
-                                      f"gradient law ({'a zero init' if law.matrix else 'a vector parameter'})")
+            raise DerivationError(f"first-step coefficients of transform {self.name}: no init scale in the "
+                                  f"gradient law ({'a zero init' if law.matrix else 'a vector parameter'})")
         inner = self.inner.first_step(law, betas)
         factor = law.stored_std * min(max(1.0, self.floor), self.ceiling)
         if self.normalised:
@@ -138,7 +140,8 @@ class Relative(Wrapper):
         rms = scaled_l2(weight.to(working_dtype(Formed.FLOAT32, weight.dtype)), mean=True)[1].reshape(())
         if "weight_rms" not in state:
             if rms == 0:
-                raise ValueError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")
+                raise UnsupportedMeasurementError(f"transform {self.name}: zero weight at its first step has no scale "
+                                                  "to step relative to")
             state["weight_rms"] = rms
         scale = torch.clamp(rms, self.floor * state["weight_rms"], self.ceiling * state["weight_rms"])
         u = self._inner_step(g, state, t, betas, eps, weight)

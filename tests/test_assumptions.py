@@ -9,8 +9,8 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung,
-                                        Stated)
+from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION_BEYOND_SAMPLE,
+                                       DataLaw, Rung, Stated)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -288,16 +288,16 @@ def test_negative_control_an_undeclared_target_law_is_stated():
 
 
 FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
-# P42 open §1 (pro_answers_open/P42.md): the hypotheses and quantifiers of the sharp first-step threshold
+# P42 open §1 (external derivation P42): the hypotheses and quantifiers of the sharp first-step threshold
 SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normalised Grams", "|l'(0)| <= 1",
                           "a common Lipschitz constant L on l'", "the boundary excluded", "not for each model",
                           "beta <= 0 is not covered", "e_2 = 146")
-# P49 (pro_answers/p49.txt (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
+# P49 (external derivation P49 (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
 SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamma >= 3 / (4 T)", "beta = 2/3",
                       "equicorrelated tokens", "rho = 1/2", "eta = 1/100",
                       "K_eff / keys -> 0", "rank <= width", "|l'(0)| <= 1 and a common Lipschitz constant L on l'",
                       "squared targets equal to 1", "0 < delta <= 1", "deterministic limit", "in probability")
-# the hypotheses SPREAD_ATTENTION's readings and its trained persistence rest on (P42 open, P49)
+# the hypotheses SPREAD_ATTENTION_BEYOND_SAMPLE's readings and its trained persistence rest on (P42 open, P49)
 SPREAD_HYPOTHESES = ("every weight in [a/keys, b/keys]", "a score range bounded independently of the scaling axes",
                      "noncancelling", "realizable normalised Grams (PSD, unit diagonal, rank <= width)",
                      "|l'(0)| <= 1 and a common Lipschitz constant L on l'", "converged scores need not spread",
@@ -308,7 +308,7 @@ SPREAD_HYPOTHESES = ("every weight in [a/keys, b/keys]", "a score range bounded 
 # executes the counterexample)
 DERIVATIVE_PREMISE = ("K_eff = Theta(keys)", "supports only the aggregate reading", "every weight in [a/keys, b/keys]",
                       "p_1 = keys^-1/2, the rest uniform")
-# P43 (pro_answers_compare/P43.md 4, 8; pro_answers_open/P43.md 1, 4): the smallest weight's regimes and scope
+# P43 (external derivation P43, items 4, 8, 1, 4): the smallest weight's regimes and scope
 SMALLEST_WEIGHT_REGIMES = ("at init, H^(-beta_p + o_P(1))", "(p + 1)^-1 exp(-O_P(ln^k_t H))",
                            "Theta_P(ln^3 H) at t = 1", "Theta_P(ln^5 H) at t = 2", "fixed positions S, d and T",
                            "frozen tokens", "canonical-rate SGD")
@@ -337,7 +337,7 @@ def test_pro_results_keep_their_source_scope(stated, entry, scope):
 
 def test_spread_attention_states_its_operative_hypotheses():
     """The premise names the hypotheses a use rests on and cites, by title, the findings that hold the results."""
-    text = " ".join(SPREAD_ATTENTION.statement.split())
+    text = " ".join(SPREAD_ATTENTION_BEYOND_SAMPLE.statement.split())
     assert [s for s in SPREAD_HYPOTHESES if s not in text] == []
     for title in ("Spread attention's derivative", "Trained attention at the critical keys rate"):
         assert f'"{title}' in text

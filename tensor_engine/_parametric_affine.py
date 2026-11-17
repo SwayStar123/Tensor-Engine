@@ -7,8 +7,8 @@ from contextvars import ContextVar
 from fractions import Fraction
 from math import gcd, lcm
 
-from .exponents import ZERO, Envelope, Mono
-from .lp import TOL, Polyhedron, exact_dual, infeasibility_witness, rational_point
+from .exponents import ZERO, Mono, is_envelope, is_mono
+from .lp import TOL, Polyhedron, exact_dual, infeasibility_witness, rational_point, vertex
 from .parametric import (Affine, Bound, ParameterRegion, ParametricBranch, ParametricFamily,
                          ParametricPin, ParametricRow)
 
@@ -97,7 +97,7 @@ def _mono_affine(value: Mono, parameters: Sequence[str]) -> Affine:
 def _linear_bound(value: Bound, parameters: Sequence[str], point: Sequence[Fraction]) -> Affine:
     if isinstance(value, tuple):
         return value
-    if isinstance(value, Mono):
+    if is_mono(value):
         return _mono_affine(value, parameters)
     groups = [[(_mono_affine(term, parameters), term.at(dict(zip(parameters, point))))
                for term in group] for group in value.groups]
@@ -107,7 +107,7 @@ def _linear_bound(value: Bound, parameters: Sequence[str], point: Sequence[Fract
 
 def _bound_cell(value: Bound, parameters: Sequence[str], point: Sequence[Fraction]) -> tuple[Affine, ...]:
     """Guards for one local linear piece of a symbolic bound."""
-    if not isinstance(value, Envelope):
+    if not is_envelope(value):
         return ()
     groups = [[(_mono_affine(term, parameters), term.at(dict(zip(parameters, point))))
                for term in group] for group in value.groups]
@@ -202,6 +202,8 @@ def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...],
     point = rational_point(rows, {}, result.x)
     dual = exact_dual(rows, (), {margin: Fraction(1)}, result.dual[:len(rows)])
     bound = sum(value * rows[row][1] for row, value in dual.items())
+    if point[margin] <= 0 < bound:      # a margin below the rounding's resolution: the exact vertex has it
+        point = vertex(rows, {}, result.x)
     if point[margin] > 0:
         return True
     if bound > 0:

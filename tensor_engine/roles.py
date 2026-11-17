@@ -13,7 +13,7 @@ from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE
 from .primitives import differs_at_init, of
-from .primitives.base import MOVES_COORDINATES, Passes
+from .primitives.base import MOVES_COORDINATES, Passes, sign_symmetric_draw
 from .rulelang import Flag, walk
 
 
@@ -129,6 +129,71 @@ def blocks(graph: Graph) -> dict[str, Block]:
     return out
 
 
+def containing(graph: Graph) -> dict[int, list[str]]:
+    """Per op (by id) in some stream's repeated block: each such stream."""
+    out: dict[int, list[str]] = {}
+    for name, block in blocks(graph).items():
+        for op in block.ops:
+            out.setdefault(id(op), []).append(name)
+    return out
+
+
+def layer_varying(graph: Graph, stream: str) -> frozenset[int]:
+    """Ids of the ops of ``stream``'s block that may meet a different input at each layer, at any step: an input
+    depending on the stream, or on a block op with its own per-layer parameter copy (untied, `Graph.tie_depth`,
+    whatever its init: equal copies at init get different updates), a per-layer buffer (`GraphModel.fixed_buffer`) or
+    a fresh noise draw (`Primitive.noise_channel`). Every other block op reads the same input at every layer at every
+    step: one computed before the block, through tied parameters and deterministic ops. Once per graph within a
+    `provenance.memoized` scope."""
+    from .provenance import cached      # cycle: provenance reads the roles
+    return cached(("layer varying", stream), graph, lambda: _layer_varying(graph, blocks(graph)[stream]))
+
+
+def _layer_varying(graph: Graph, block: Block) -> frozenset[int]:
+    varies, out = {id(block.stream)}, set()
+    for op in block.ops:
+        reads = any(id(t) in varies for t in op.inputs)
+        if reads:
+            out.add(id(op))
+        own = (op.param is not None and op.param.name not in graph.depth_tied) or "buffer" in op.attrs
+        if reads or own or of(op).noise_channel(op) is not None:
+            varies.add(id(op.output))
+    return frozenset(out)
+
+
+def init_coincident(graph: Graph, stream: str) -> frozenset[int]:
+    """The `layer_varying` ops of ``stream``'s block whose input is nonetheless the same in every layer at init (step
+    one's): each varying source is a stream every update of which only adds writes zero at init (`summed_writes`,
+    `onset`), or an untied parameter whose copies take one value (`primitives.differs_at_init`); a zero tensor is the
+    same everywhere. Read only to tell an executed count's step-one shortfall from an over-declaration
+    (`validate.measure`); the count itself reads every step."""
+    from .provenance import cached      # cycle: provenance reads the roles
+    block = blocks(graph)[stream]
+    return cached(("init coincident", stream), graph,
+                  lambda: layer_varying(graph, stream) - _differing_at_init(graph, block))
+
+
+def _differing_at_init(graph: Graph, block: Block) -> frozenset[int]:
+    from .onset import onset
+    nonzero = onset(graph, strict=False).nonzero
+
+    def zero(t: Tensor) -> bool:
+        return t.name in nonzero and nonzero[t.name] != 0
+
+    fixed = all((writes := summed_writes(op)) and set(writes) == set(range(1, len(op.inputs)))
+                and all(zero(op.inputs[i]) for i in writes) for op in block.updates)
+    differs, out = set() if fixed else {id(block.stream)}, set()
+    for op in block.ops:
+        reads = any(id(t) in differs for t in op.inputs)
+        if reads:
+            out.add(id(op))
+        own = (op.param is not None and op.param.name not in graph.depth_tied and differs_at_init(op)) or (
+            "buffer" in op.attrs)
+        if (reads or own or of(op).noise_channel(op) is not None) and not zero(op.output):
+            differs.add(id(op.output))
+    return frozenset(out)
+
+
 def per_block_copy(graph: Graph, op: Op, stream_blocks: dict[str, Block]) -> str | None:
     """The stream whose blocks hold their own copy of the parameter ``op`` uses, ``op`` in its block (not shared across
     depth, its copies differing at init): each block's use reads other entries. None: one copy."""
@@ -150,47 +215,6 @@ def depth_tied_streams(graph: Graph) -> list[str]:
         if params and params <= graph.depth_tied:
             out.append(name)
     return out
-
-
-def refresh_weight_reads(graph: Graph) -> None:
-    """Mark each parameter use with ``input_reads_weight``: whether its input may be computed from another use of its
-    parameter (`linear.input_may_depend_on_weight`). The walk upstream follows streams: a stream-start tensor stands for
-    the stream after any of its blocks, so it depends on every write into the stream (`_upstream`). A use in a block
-    with a per-layer copy of its parameter (`per_block_copy`) reads its own stream at its layer, which earlier layers
-    wrote with other copies: those uses are left out where they are reached only through that stream's writes.
-    `solve.derive` and `solve.evaluate` re-run it, so a later op counts."""
-    stream_blocks = blocks(graph)
-    writes: dict[int, list[Op]] = {}
-    for op in graph.ops:
-        if of(op).stream_role == "update":
-            writes.setdefault(id(graph.stream_of(op.output)), []).append(op)
-    for op in graph.ops:
-        if op.param is None:
-            continue
-        own = per_block_copy(graph, op, stream_blocks)
-        copies = {id(u) for u in stream_blocks[own].ops} if own is not None else set()
-        start = stream_blocks[own].stream if own is not None else None
-        uses = [u for u in _upstream(op.inputs, writes, start) if u.param is not None and u.param.name == op.param.name]
-        uses += [u for u in _upstream(op.inputs, writes) if u.param is not None and u.param.name == op.param.name
-                 and id(u) not in copies]
-        op.attrs["input_reads_weight"] = bool(uses)
-
-
-def _upstream(inputs, writes: dict[int, list[Op]], kept: Tensor | None = None):
-    """The ops ``inputs`` are computed from, each once, a stream-start tensor from every write into its stream (``writes``,
-    by the start's id) except ``kept``'s."""
-    pending, seen = list(inputs), set()
-    while pending:
-        tensor = pending.pop()
-        if id(tensor) in seen:
-            continue
-        seen.add(id(tensor))
-        if tensor is not kept:
-            pending.extend(u.output for u in writes.get(id(tensor), ()))
-        op = tensor.producer
-        if op is not None:
-            yield op
-            pending.extend(op.inputs)
 
 
 def depth_tied_residuals(graph: Graph) -> list[str]:
@@ -231,14 +255,6 @@ class _Mean:
 
 MEAN_ZERO = "mean zero"
 WHOLE, ZERO_MEAN = _Mean(True, None), _Mean(False, MEAN_ZERO)
-
-
-def _symmetric_draw(op: Op) -> bool:
-    """Whether the op's parameter is drawn from a sign-symmetric law at init (a primitive's Gaussian init, or a traced
-    "normal" law: zero mean, redrawn Gaussian), not zero, constant or pretrained."""
-    p = op.param
-    return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" or (p.init_law is None and not of(op).constant_param)))
 
 
 def _worst(rests) -> str | None:
@@ -300,7 +316,7 @@ def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> d
     from .provenance import init_provenance, local_sources      # cycle: provenance reads the roles
     found = init_provenance(graph)
     reads = Counter(op.param.name for op in graph.ops if op.param is not None)
-    local = {op.param.name for op in block.ops if op.param is not None and _symmetric_draw(op)} & local_sources(
+    local = {op.param.name for op in block.ops if op.param is not None and sign_symmetric_draw(op)} & local_sources(
         graph, block)
     draws = {name for name in local if reads[name] == 1}
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}

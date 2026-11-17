@@ -17,6 +17,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang.vocabulary import read_share
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
+from tests.coherence import coherent
 from tests.patching import patch_claim
 from tests.tp_models import attention_graph
 
@@ -219,17 +220,63 @@ class _CoherentCtx(_Ctx):
         self.assumptions = rules.Assumptions(init_coherent=coherent)
 
 
+@pytest.mark.parametrize("n", [2, 4, 7])
+def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
+    """For scalar input 1, x_i = w_i sum(w) is even, but the reused contraction has RMS Theta(n**(3/2))."""
+    from collections import Counter
+    from itertools import product
+    from math import prod
+
+    from tensor_engine import claim_readers, provenance
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.primitives import of
+    from tools import formalization_map as fm
+
+    graph = Graph()
+    one, width = graph.dim("one", base_size=1), graph.dim("width", base_size=n, width=1)
+    w = graph.linear(graph.input("constant", one, encoding="dense"), width, "W")
+    total = graph.feature_reduce(w, width, (), "total", "sum", (-1,), False)
+    copied = graph.expand(total, (width,), "copied", new=(0,))
+    x = graph.mul(w, copied, "x")
+    y = graph.linear(x, one, "reread", shared=w.producer.param.name, parameter_transpose=True)
+    graph.loss(y)
+    for tensor in (w, total, copied, x, y):
+        assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
+    reading = next(c for c in provenance.init_coherence(graph) if c.op == y.name)
+    assert not reading.coherent
+    with claims_used() as used:
+        rules.forward(y.producer, [X], rules.ParamScales(ONE, None), _CoherentCtx(()))
+    assert LINEAR_INIT_FORWARD in used and LINEAR_INIT_COHERENT not in used
+
+    # Independent Gaussian coordinates: expand the polynomials and integrate each monomial exactly.
+    def moment(indices):
+        return prod({2: 1, 4: 3, 6: 15}.get(power, 0) for power in Counter(indices).values())
+
+    input_ms = sum(moment((0, 0, a, b)) for a, b in product(range(n), repeat=2))
+    output_ms = sum(moment((a, b, c, c, d, d)) for a, b, c, d in product(range(n), repeat=4))
+    assert input_ms == n + 2
+    assert output_ms == n * (n + 2) * (n + 4)
+    independent_ms = n * input_ms
+    assert output_ms == (n + 4) * independent_ms
+    assert {RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT} <= set(of(y.producer).stated(y.producer))
+    assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= set(fm.conditions(LINEAR_INIT_FORWARD))
+    assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear",
+                             claim_readers.readers()[LINEAR_INIT_FORWARD.name], total=frozenset()) == fm.CONDITIONAL
+
+
 # needs rule integration
 def test_coherent_init_claim_drives_the_rule(monkeypatch):
     op = next(op for op in _linear_ops() if read_fans(op)[0] != Mono())
     fi, _ = read_fans(op)
     p = rules.ParamScales(SIGMA, None, None)
     assert rules.forward(op, [X], p, _CoherentCtx(())) == [SIGMA + fi / 2 + X + K]          # CLT, as before
-    assert rules.forward(op, [X], p, _CoherentCtx((op.output,))) == [SIGMA + fi + X + K]
+    every = ((op.output, tuple(d.name for d in op.param.in_dims)),)      # a linear's flag reads its whole fan-in
+    assert rules.forward(op, [X], p, _CoherentCtx(every)) == [SIGMA + fi + X + K]
     changed = _with_terms(LINEAR_INIT_COHERENT, ((("sigma", F(1)), ("fan_in", F(3, 4)), ("x", F(1)),
                                                   ("factor", F(1))),))
     patch_claim(monkeypatch, rules, "LINEAR_INIT_COHERENT", changed)
-    assert rules.forward(op, [X], p, _CoherentCtx((op.output,))) == [SIGMA + fi * F(3, 4) + X + K]
+    assert rules.forward(op, [X], p, _CoherentCtx(every)) == [SIGMA + fi * F(3, 4) + X + K]
 
 
 # needs rule integration
@@ -239,7 +286,7 @@ def test_tied_head_is_derived_coherent():
     from tensor_engine import ADAM, derive_for
     from tensor_engine.model_zoo.models import deep_transformer
     tied = derive_for(deep_transformer(tied=True), ADAM)
-    assert tied.assumptions.init_coherent == (tied.graph.tensors["unembed"],)
+    assert tied.assumptions.init_coherent == coherent(tied.graph, "unembed")
     assert tied.forward["unembed"] == Mono()
     untied = derive_for(deep_transformer(), ADAM)
     assert untied.assumptions.init_coherent == ()
@@ -255,7 +302,7 @@ def test_evaluate_resolves_init_coherence_like_derive():
     d = derive_for(deep_transformer(tied=True), ADAM)
     e = evaluate(d.graph, {n: rules.ParamScales(r.sigma, r.mu) for n, r in d.params.items()}, rules.Assumptions(),
                  d.factors)
-    assert e.assumptions.init_coherent == (e.graph.tensors["unembed"],)
+    assert e.assumptions.init_coherent == coherent(e.graph, "unembed")
     assert e.forward["unembed"] == d.forward["unembed"] == Mono()
 
 
@@ -273,7 +320,7 @@ def test_projected_graph_retains_init_coherence(build, target, explicit):
     from tensor_engine.solve import ParamScales, _along_assumptions, evaluate
 
     graph = build()
-    assumptions = Assumptions(init_coherent=(graph.tensors[target],)) if explicit else Assumptions()
+    assumptions = Assumptions(init_coherent=coherent(graph, target)) if explicit else Assumptions()
     d = derive_for(graph, ADAM, assumptions)
     rates = {"width": F(1)}
     projected = d.graph.along(rates)
@@ -289,7 +336,8 @@ def test_projected_graph_retains_init_coherence(build, target, explicit):
     factors = {name: along_scale(value, rates) for name, value in d.factors.items()}
     evaluated = evaluate(projected, scales, projected_assumptions, factors)
 
-    assert evaluated.assumptions.init_coherent == (evaluated.graph.tensors[target],)
+    (_, dims), = coherent(graph, target)
+    assert evaluated.assumptions.init_coherent == ((evaluated.graph.tensors[target], dims),)
     assert evaluated.forward[target] == Mono()
     assert not [issue for issue in evaluated.issues if issue.startswith("violated:")]
 
@@ -301,7 +349,7 @@ def test_init_coherence_rejects_a_same_named_tensor_from_another_graph():
     graph = deep_transformer(tied=True)
     foreign = deep_transformer(tied=True).tensors["unembed"]
     with pytest.raises(DerivationError, match="init_coherent 'unembed'.*does not belong to this graph"):
-        derive_for(graph, ADAM, Assumptions(init_coherent=(foreign,)))
+        derive_for(graph, ADAM, Assumptions(init_coherent=((foreign, ("d",)),)))
 
 
 def _tied_through(between, readout=lambda g, head: head):
@@ -335,7 +383,7 @@ def test_the_coherent_reading_takes_the_own_components_derived_scale():
     terms, and no issue is left. (Their values are checked against the TP limit in `test_tp_reference.py`.)"""
     from tensor_engine import ADAM, derive_for
     d = derive_for(_tied_through(_small), ADAM)
-    assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
+    assert d.assumptions.init_coherent == coherent(d.graph, "unembed")
     f = d.own_fractions["unembed"]
     assert not ONE.le(f.fraction)
     assert d.forward["unembed"] == mono_max([f.coherent, f.remainder])
@@ -349,7 +397,7 @@ def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_
     it): the head's coherent reading stays at its input's full scale, an overestimate the derivation reports."""
     from tensor_engine import ADAM, derive_for
     d = derive_for(_tied_through(between), ADAM)
-    assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
+    assert d.assumptions.init_coherent == coherent(d.graph, "unembed")
     assert "unembed" not in d.own_fractions
     assert any("LINEAR_INIT_COHERENT" in i and "with no own rule" in i for i in d.issues)
 
@@ -588,7 +636,7 @@ def test_an_own_component_no_path_carries_is_reported():
     """An untied head a user reads as coherent at init: no op path carries its weight's rows to its input."""
     from tensor_engine import ADAM, Assumptions, derive_for
     g = transformer()
-    d = derive_for(g, ADAM, Assumptions(init_coherent=(g.tensors["unembed"],)))
+    d = derive_for(g, ADAM, Assumptions(init_coherent=coherent(g, "unembed")))
     assert "unembed" not in d.own_fractions
     assert any("LINEAR_INIT_COHERENT" in i and "no op path carries it" in i for i in d.issues)
 
@@ -774,14 +822,14 @@ def test_lookup_claim_drives_the_rule(monkeypatch):
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), _Ctx("aligned")) == [GROWN + fi / 3 + K]
 
 
-@pytest.mark.parametrize("override,coherent", [(None, True), ("explicit", True), ((), False)])
-def test_pretraining_deepcopy_retains_init_coherence(monkeypatch, override, coherent):
+@pytest.mark.parametrize("override,expected", [(None, True), ("explicit", True), ((), False)])
+def test_pretraining_deepcopy_retains_init_coherence(monkeypatch, override, expected):
     from tensor_engine import ADAM, Assumptions, derive_for
     from tensor_engine import solve
 
     graph = deep_transformer(tied=True)
     graph.freeze("embed", pretrained=True)
-    outputs = (graph.tensors["unembed"],) if override == "explicit" else override
+    outputs = coherent(graph, "unembed") if override == "explicit" else override
     captured = []
     original = solve.derive
 
@@ -798,8 +846,8 @@ def test_pretraining_deepcopy_retains_init_coherence(monkeypatch, override, cohe
     pre = captured[0]
     op = pre.graph.tensors["unembed"].producer
     assert op.output is not graph.tensors["unembed"]
-    assert rules.init_coherent(op, pre.assumptions) is coherent
-    assert pre.forward["unembed"] == (Mono() if coherent else Mono.of(width=F(-1, 2)))
+    assert rules.init_coherent(op, pre.assumptions) is expected
+    assert pre.forward["unembed"] == (Mono() if expected else Mono.of(width=F(-1, 2)))
 
 
 class _ChannelCtx(_Ctx):

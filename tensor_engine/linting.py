@@ -23,6 +23,7 @@ from dataclasses import fields, replace
 from . import solve
 from .assumptions import Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
+from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
 from .graph import Graph
@@ -38,9 +39,10 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
-    small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim overrides,
-    which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
-    those sizes. ``precision``: the run's number formats, checked against the exponents (`precision.lint`)."""
+    small executed sizes (`liveness.executed`: a trace's base sizes, else exact extents, concat sums,
+    else 4; ``sizes`` per-dim overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two
+    blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
+    against the exponents (`precision.lint`)."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
@@ -93,13 +95,15 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     from .param_geometry import param_geometry
     graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
     unused = _unused(model)
-    buffers = sorted({op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs})
+    # a buffer with a declared width family is sampled by the executor; only a loaded one has no values without a trace
+    buffers = sorted({op.attrs["buffer"] for op in graph.ops
+                      if "buffer" in op.attrs and "buffer_family" not in op.attrs})
     if buffers:
         return [*unused, Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace "
                                  "does not keep", "dead parameters not checked", "none yet: liveness of a graph that "
                                  "loads module buffers is open (docs/todo.md)")], set()
-    executable, inputs = executed(graph, {**base, **(sizes or {})}, seq=seq)
     try:
+        executable, inputs = executed(graph, {**base, **(sizes or {})}, seq=seq)
         live = liveness(executable, inputs=inputs)
     except Unexecuted as error:
         return [*unused, Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
@@ -351,9 +355,9 @@ def _seeded(derivation, optimizer, rules) -> list[Finding]:
             when = _escape(escape_scaling(derivation, optimizer, left, right, rules, decayed=False))
             try:
                 when = _escape(escape_scaling(derivation, optimizer, left, right, rules))
-            except ValueError as error:
+            except DerivationError as error:
                 when = f"at base weight decay 0 {when}; under a nonzero one undetermined ({error})"
-        except ValueError as error:
+        except DerivationError as error:
             when = f"escape time undetermined ({error})"
         found.append(Finding("seeded", (left, right), f"a symmetric pair saddle along the copies {axis!r}: "
                              "exact arithmetic, or one permutation-equivariant summation order, never leaves it; "

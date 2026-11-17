@@ -5,7 +5,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 from __future__ import annotations
 
 from ..assumptions import BACKWARD_ALIGNMENT, RANDOM_BACKWARD_INDEPENDENCE
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -14,7 +14,9 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
-    used_by="rules.forward (linear, random init)",
+    bounds=Bounds.EXACT,
+    used_by=("rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot "
+             "stated; selecting the noncoherent branch does not discharge either premise"),
     statement=("A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the "
                "fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise "
                "uncorrelated with mean zero, or more generally orthogonal, E[W_ij W_ij'] = 0 for j != j', with "
@@ -51,6 +53,7 @@ def _coherent_mean_square(constants, *, k: float, c: float, n: int, s: float, m4
 
 LINEAR_INIT_COHERENT = Claim(
     name="linear_init_coherent",
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' "
              "own row, e.g. a tied unembedding acting on a stream holding its token's embedding; "
              "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own "
@@ -213,9 +216,8 @@ LINEAR_BACKWARD_RANDOM = Claim(
                "uncorrelated with mean zero), second moment s^2; the incoming gradient g_i random in L^2, and "
                "the column vector (W_ij)_i independent of the gradient vector (g_i)_i (the proof uses only the "
                "factorisation E[W_ij W_i'j g_i g_i'] = E[W_ij W_i'j] E[g_i g_i'] that this implies). That last "
-               "hypothesis is the standard gradient-independence assumption, now explicit: in a real network g is computed "
-               "from a forward pass that used W, so it holds only approximately (exact in the wide limit, an "
-               "assumption at finite size); it is the init statement, the training case is the aligned claim. "
+               "hypothesis is the standard gradient-independence assumption, now explicit "
+               "(`RANDOM_BACKWARD_INDEPENDENCE`); it is the init statement, the training case is the aligned claim. "
                "A fixed g (the round-1 statement, with independent mean-zero W_ij: the corollary "
                "`linear_backward_random_independent`) is the special case. Then E[(linearT k W g)_j^2] = "
                "k^2 s^2 sum_i E[g_i^2]. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and "
@@ -236,8 +238,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
-    regime=RANDOM_BACKWARD_INDEPENDENCE,
-    over="fan_out",
+    regime=RANDOM_BACKWARD_INDEPENDENCE,     # about g's dependence on W0, not a growing sum: no `over`, any fan-out
 )
 
 LINEAR_BACKWARD_ALIGNED = Claim(
@@ -269,6 +270,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 
 LINEAR_ZERO_INIT_GROWN = Claim(
     name="linear_zero_init_grown",
+    conditional_on=("the accumulated update has one update's structure and a stated size",),
     used_by=("rules.forward (linear, zero init: the grown weight acts on the input like an update, "
              "p.grown + update gain + x + factor)"),
     statement=("A zero-initialised weight after T steps is the sum of its updates, W = sum_s dW_s, so through the "

@@ -21,6 +21,7 @@ from typing import Mapping
 
 from .assumptions import Structure
 from .claims import GROWTH_ALGEBRA, RESIDUAL_PRODUCT, STACK_RECURRENCE
+from .errors import DerivationError
 from .exponents import Scale, frac, mono_max, ray_label
 from .lipschitz import FLOOR, LAYER, SPREAD, STREAM, UNIT, UNIT_BOUND, ZERO, Bound, Stack, postorder, product, total
 
@@ -213,7 +214,7 @@ def blocks_product(factor: Bound, stack: Stack, ray: Mapping[str, Fraction], lea
     (assumed); c < 1, 0 or undetermined: open."""
     d = stack.depth.at(ray)
     if d < 0:
-        raise ValueError(f"{stack.name}: a block count shrinking along the ray (exponent {d})")
+        raise DerivationError(f"{stack.name}: a block count shrinking along the ray (exponent {d})")
     whole = growth(factor, ray, leaf)
     if not d or whole.kind in ("infinite", "open", "zero"):
         return _combine("product", [whole] * stack.blocks)
@@ -294,7 +295,15 @@ def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str,
 
 # ----- weight norms and the certificate's exponents ----------------------------------------------------------------
 
-def weight_scales(certificate, derivation, init: bool = True, steps: bool = True) -> dict[str, Scale | str | None]:
+@dataclass(frozen=True)
+class WeightScales:
+    """Weight growths with the statements needed to read dropped parameters as zero."""
+
+    scales: Mapping[str, Scale | str | None]
+    assumed: tuple[str, ...]
+
+
+def weight_scales(certificate, derivation, init: bool = True, steps: bool = True) -> WeightScales:
     """Each weight symbol's growth under the derived rules (a `solve.Derivation`; a str: why none is derived; None:
     zero, also for a parameter the derivation drops, `Derivation.dropped`): the larger
     of its ``init`` part, the effective init entry scale times a random block's gain in the use's norm
@@ -305,11 +314,15 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
     from .param_geometry import use_norm
     from .rules import param_structure, update_gains, update_rank
 
+    dropped = derivation.dropped
+    missing = dropped - derivation.unstepped.keys()
+    assert not missing, f"dropped parameters lack unstepped records: {sorted(missing)}"
+
     def scale(op):
         name = op.param.name
         result = derivation.params.get(name)
         if result is None:
-            return None if name in derivation.dropped else f"{name}: no derived rule"
+            return None if name in dropped else f"{name}: no derived rule"
         if "parameter_map" in op.attrs:
             return f"{name}: used through a parameter map, whose norm's growth is not derived"
         norm = use_norm(op)
@@ -325,7 +338,11 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
         parts = [s + gain for s, gain in ((result.sigma if init else None, random),
                                           (result.mu if steps else None, step)) if s is not None]
         return mono_max(parts) if parts else None
-    return {name: scale(op) for name, (_, op, _) in certificate.weights.items()}
+    assumed = tuple(dict.fromkeys(
+        f"{op.param.name}: {s.name}: {s.statement}"
+        for _, op, _ in certificate.weights.values() if op.param.name in dropped
+        for s in derivation.unstepped[op.param.name]))
+    return WeightScales({name: scale(op) for name, (_, op, _) in certificate.weights.items()}, assumed)
 
 
 @dataclass(frozen=True)
@@ -336,12 +353,12 @@ class Exponents:
     assumed: tuple[str, ...]
 
 
-def exponents(certificate, scales: Mapping[str, Scale | str | None], typical: bool = False,
+def exponents(certificate, weights: WeightScales, typical: bool = False,
               rays: Mapping[str, Mapping[str, Fraction | int]] | None = None) -> Exponents:
     """How each loss input's magnitude and its constant in each source (a block parameter's: its largest layer's) grow
     along each ray (default: each scaling axis alone, named by it, the others at the certified shape; ``rays``: name ->
-    {axis: rate >= 0}, not all 0, e.g. {"both": {"width": 1, "depth": 1}}). ``scales``: each weight symbol's
-    (`weight_scales`). A ray that moves a fixed axis (the positions) is open.
+    {axis: rate >= 0}, not all 0, e.g. {"both": {"width": 1, "depth": 1}}). ``weights``: each weight symbol's growth
+    and its assumptions (`weight_scales`). A ray that moves a fixed axis (the positions) is open.
     The floors are stated Theta(1), the head spreads too if ``typical`` (else unstated: the worst case). Along a ray
     that grows a stream's block count it reads the recurrence (`Stack`) instead of the unrolled outputs."""
     rays = rays if rays is not None else {axis: {axis: 1} for axis in certificate.axes}
@@ -365,13 +382,13 @@ def exponents(certificate, scales: Mapping[str, Scale | str | None], typical: bo
                 grown = {label: Growth("open", why=why) for label in bounds}
             else:
                 gs = _growths(Bound("sum", args=tuple(b for bs in bounds.values() for b in bs)), ray,
-                              _leaves(certificate, ray, scales, typical, depth))
+                              _leaves(certificate, ray, weights.scales, typical, depth))
                 grown = {label: _combine("max", [gs[id(b)] for b in bs]) for label, bs in bounds.items()}
             for label, g in grown.items():
                 out[name].setdefault(label, {})[ray_name] = g
     stated = [f"premise {s} is Theta(1): {text}" for s, text in certificate.premises.items()
               if s.startswith(FLOOR) or typical]
-    return Exponents(out, ASSUMED + tuple(stated))
+    return Exponents(out, ASSUMED + weights.assumed + tuple(stated))
 
 
 def _leaves(certificate, ray: Mapping[str, Fraction], scales, typical: bool, depth: bool):

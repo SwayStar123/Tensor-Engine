@@ -21,6 +21,7 @@ from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES,
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph, total_size
 from tests.patching import patch_claim
+from tests.coherence import coherent
 
 N = Mono.of(width=1)
 X_A, X_B = Mono.of(width=F(1, 2)), Mono.of(width=F(-1, 2))    # distinct input scales, so a and b are told apart
@@ -96,6 +97,93 @@ def test_contract_forward_matches_rule():
     (claimed,) = CONTRACT_INIT_FORWARD.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
     assert rules.forward(op, [X_A, X_B], None, _Ctx()) == [claimed]
     assert claimed == X_A + X_B + rules.init_gain(size) + FACTOR
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
+    """Execute z . (z sum(z)); integrate its Gaussian moments exactly despite noncoherent parity. The lineage reads it
+    coherent (z sum(z) reads z's source at every coordinate), the true 3/2; read CLT, it rests on its premises."""
+    from itertools import product
+    from math import prod
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine import claim_readers, measurable, provenance
+    from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.primitives import of
+    from tools import formalization_map as fm
+
+    graph = Graph()
+    one, width = graph.dim("one", base_size=1), graph.dim("width", base_size=n, width=1)
+    source = graph.input("constant", one, encoding="dense")
+    z = graph.linear(source, width, "projection")
+    total = graph.feature_reduce(z, width, (), "total", "sum", (-1,), False)
+    copied = graph.expand(total, (width,), "copied", new=(0,))
+    b = graph.mul(z, copied, "b")
+    score = graph.contract(z, b, width, "score")
+    graph.loss(score)
+    verdict = next(c for c in provenance.init_coherence(graph) if c.op == score.name)
+    assert verdict.coherent == verdict.over == (width,)
+    for tensor in (z, total, copied, b):
+        assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
+    reading_ctx = _Ctx(rules.Assumptions(init_coherent=()))
+    reading_ctx.factor = lambda op: Mono()
+    with claims_used() as used:
+        reading = rules.forward(score.producer, [Mono(), N / 2], None, reading_ctx)
+    assert CONTRACT_INIT_FORWARD in used and CONTRACT_SELF_DIAGONAL not in used
+    assert reading == [N]                       # the true RMS exponent is 3/2, so this reading needs its premises
+
+    # This positive quadrature matches Gaussian moments through degree six, with rational weights and integer nodes.
+    quadrature = {0: F(7, 18), -1: F(1, 4), 1: F(1, 4), -2: F(1, 20), 2: F(1, 20),
+                  -3: F(1, 180), 3: F(1, 180)}
+    assert [sum(p * x ** k for x, p in quadrature.items()) for k in range(7)] == [1, 0, 1, 0, 3, 0, 15]
+    ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": 1}, size=lambda dim: dim.base_size,
+                          numel=lambda dims: prod(dim.base_size for dim in dims))
+    input_ms = output_ms = F(0)
+    for coordinates in product(quadrature, repeat=n):
+        probability = prod(quadrature[x] for x in coordinates)
+        weight = torch.tensor(coordinates, dtype=torch.float64).reshape(n, 1)
+        values = {source.name: torch.ones(1, 1, 1, dtype=torch.float64)}
+        for tensor in (z, total, copied, b, score):
+            op = tensor.producer
+            values[tensor.name] = of(op).run(op, [values[t.name] for t in op.inputs], weight, ctx)
+        assert values[score.name].shape == (1, 1, 1)
+        input_ms += probability * F(values[b.name][0, 0, 0].item()) ** 2
+        output_ms += probability * F(values[score.name].item()) ** 2
+    assert input_ms == n + 2
+    assert output_ms == n * (n + 2) * (n + 4)
+    assert output_ms == (n + 4) * (n * input_ms)   # the prediction misses a growing factor
+    # no weight is the operands' own (both read z), so the product law holds and is derived; the conditional moments
+    # fail (given z both rows are fixed) and stay stated
+    op, facts, plain = score.producer, measurable.analyse(graph), rules.Assumptions(init_coherent=())
+    assert CONTRACT_FORWARD_MOMENTS in measurable.stated(op, facts, plain)
+    assert CONTRACT_FORWARD_PRODUCT_LAW not in measurable.stated(op, facts, plain)
+    assert [d.name for d in measurable.decided(op, facts, plain)] == [CONTRACT_FORWARD_PRODUCT_LAW.name]
+    assert {s.name for s in (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)} <= set(
+        fm.conditions(CONTRACT_INIT_FORWARD))
+    assert fm.claim_category(CONTRACT_INIT_FORWARD, "Attention",
+                             claim_readers.readers()[CONTRACT_INIT_FORWARD.name], total=frozenset()) == fm.CONDITIONAL
+
+
+def test_contraction_forward_premises_reach_only_the_reading_that_uses_them():
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW
+    from tensor_engine.primitives import of
+
+    from tensor_engine.model_zoo.models import deep_transformer
+    premises = {CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS}
+    ordinary = derive_for(_block(), ADAM)       # q and k from distinct, independent weights: the law is derived
+    assert CONTRACT_FORWARD_MOMENTS in ordinary.stated and CONTRACT_FORWARD_PRODUCT_LAW not in ordinary.stated
+    assert {(d.name, d.outcome) for d in ordinary.decided} >= {(CONTRACT_FORWARD_PRODUCT_LAW.name, "derived")}
+    tied = derive_for(deep_transformer(tied_depth=True), ADAM)    # each layer's q reads the stream W_q wrote
+    assert premises <= set(tied.stated)
+    for graph in (_block(self_contract=True), _shared_block()):
+        derived = derive_for(graph, ADAM)
+        op = _op(graph, "contract")
+        assert not premises.intersection(of(op).stated(op, derived.assumptions))
+        assert not premises.intersection(derived.stated)
 
 
 def test_contract_self_forward_matches_rule():
@@ -344,8 +432,7 @@ def _shared_block() -> Graph:
 
 def test_shared_projection_scores_are_derived_coherent():
     from tensor_engine.provenance import init_coherence
-    coherent = {c.op for c in init_coherence(_shared_block()) if c.coherent}
-    assert coherent == {"scores"}
+    assert {c.op for c in init_coherence(_shared_block()) if c.coherent == c.over} == {"scores"}
     assert not any(c.coherent for c in init_coherence(_block()))
 
 
@@ -355,7 +442,7 @@ def test_coherent_contract_uses_the_diagonal_claim(monkeypatch):
     a, b = op.inputs
     assert a is not b
     size = total_size(op.attrs["over"])
-    ctx = _Ctx(rules.Assumptions(init_coherent=(op.output,)))
+    ctx = _Ctx(rules.Assumptions(init_coherent=((op.output, tuple(d.name for d in op.attrs["over"])),)))
     (claimed,) = CONTRACT_SELF_DIAGONAL.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
     assert rules.forward(op, [X_A, X_B], None, ctx) == [claimed] == [X_A + X_B + N + FACTOR]
     assert rules.forward(op, [X_A, X_B], None, _Ctx(rules.Assumptions(init_coherent=()))) ==         CONTRACT_INIT_FORWARD.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
@@ -371,7 +458,7 @@ def test_shared_projection_derivation():
     from tensor_engine import SGD, derive_for
     from tests.tp_models import attention_graph, unit
     d = derive_for(unit(lambda: attention_graph(shared_qk=True, scale_heads=False), "scores")(), SGD)
-    assert d.assumptions.init_coherent == (d.graph.tensors["scores"],)
+    assert d.assumptions.init_coherent == coherent(d.graph, "scores")
     assert d.factors["scores"] == Mono.of(width=-1)
     assert d.forward["scores"] == Mono()
 
@@ -595,3 +682,26 @@ def test_contract_init_forward_statement_is_conditional():
         assert name in attention.EXTRA_THEOREMS
     # the exponent reading is unchanged by the restatement
     assert CONTRACT_INIT_FORWARD.terms == ((("a", F(1)), ("b", F(1)), ("size", F(1, 2)), ("factor", F(1))),)
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_a_weight_reaching_the_other_operand_through_the_stream_keeps_the_product_law_stated(tied):
+    """k = Wk x is one operand's own; the layer writes Wwrite k into the stream the query reads. Depth-tied, the query
+    depends on Wk itself (an E[s^2] twice the product law's at width 1), so the law stays stated; untied, it reads the
+    other layers' copies (separate draws) and the law is derived."""
+    from tensor_engine import measurable
+    from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW
+    graph = Graph()
+    d, k = graph.dim("d", base_size=2, width=1), graph.dim("k", base_size=2, width=1)
+    x = graph.input("x", d, encoding="dense")
+    h = graph.stream(graph.linear(x, d, "embed"), "stream", depth=Mono.of(depth=1))
+    keys = graph.linear(x, k, "Wk")
+    score = graph.contract(graph.linear(graph.norm(h, "ln"), k, "Wq"), keys, k, "score", scale=None)
+    out = graph.residual(h, graph.linear(keys, d, "Wwrite"), "res", scale=None)
+    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"))
+    graph.loss(score)
+    if tied:
+        graph.tie_depth("Wk", "Wq", "Wwrite", "ln")
+    facts = measurable.analyse(graph)
+    assert ("Wk" in facts.atoms["Wq"]) == tied
+    assert (CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(score.producer, facts)) == tied

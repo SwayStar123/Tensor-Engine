@@ -8,17 +8,19 @@ pair's structure and gives the exponents of its blocks, of lambda and of the see
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import math
 from typing import Mapping
 
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
 from .copies import computed, exact_axes
-from .errors import DerivationError
-from .exponents import ONE, Mono, Scale, mono_max, mono_min
+from .errors import DerivationError, LimitRefusal
+from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
 from .primitives import of
+from .primitives.base import backward_cuts
+from .provenance import backward_regimes_at
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
@@ -75,16 +77,22 @@ def stochastic_rounding_seed(u: float) -> float:
     return u / math.sqrt(2 * math.log(2))
 
 
+class NotAPair(ValueError):
+    """Two parameters whose uses do not form a `pair_path`: a structural outcome, not a refusal."""
+
+
 def _use(graph: Graph, name: str) -> Op:
     ops = [op for op in graph.ops if op.param is not None and op.param.name == name]
+    if not ops:
+        raise ValueError(f"{name}: no op uses this parameter")
     if len(ops) != 1:
-        raise ValueError(f"{name}: a seeded escape needs a parameter with one use, found {len(ops)}")
+        raise DerivationError(f"{name}: a seeded escape needs a parameter with one use, found {len(ops)}")
     return ops[0]
 
 
 def _between(op: Op, i: int) -> str | None:
     """Why ``op`` cannot sit between a pair's factors on its input ``i`` (None: it can)."""
-    if of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0][i]:
+    if backward_cuts(op)[0][i]:
         return "stops the gradient"
     if of(op).stream_role is not None:
         return "enters the depth-repeated stream, whose other blocks feed back into the mode"
@@ -93,7 +101,7 @@ def _between(op: Op, i: int) -> str | None:
 
 def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
     """The ops between a pair's factors that reach ``right``, each with the input it is reached through, in graph
-    order. Raises unless both factors' ops are linear in their parameter and ``right``'s in the input reached
+    order. Raises `NotAPair` unless both factors' ops are linear in their parameter and ``right``'s in the input reached
     (`Primitive.linear_inputs`: no second derivative in either factor) and ``left``'s output reaches the loss only
     through ``right``'s input, each op on the way passing the gradient (`backward_zero`), training no parameter (the
     two uses are consecutive), staying off a depth-repeated stream and reached through one input. The ops may be
@@ -101,7 +109,7 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
     first, last = _use(graph, left), _use(graph, right)
     for op in (first, last):
         if "param" not in of(op).linear_inputs(op):
-            raise ValueError(f"not a pair: {op.param.name}'s {op.kind} is not linear in its parameter")
+            raise NotAPair(f"not a pair: {op.param.name}'s {op.kind} is not linear in its parameter")
     consumers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
@@ -111,23 +119,23 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
     while todo:
         t = todo.pop()
         if t.name in loss:
-            raise ValueError(f"not a pair: {left} reaches the loss at {t.name} without passing through {right}")
+            raise NotAPair(f"not a pair: {left} reaches the loss at {t.name} without passing through {right}")
         for op, i in consumers.get(t.name, []):
             if op is last:
                 if i not in of(op).linear_inputs(op):
-                    raise ValueError(f"not a pair: {right}'s {op.kind} is not linear in input {i}")
+                    raise NotAPair(f"not a pair: {right}'s {op.kind} is not linear in input {i}")
                 reached = True
                 continue
             why = _between(op, i)
             if id(op) in between and between[id(op)][1] != i:
                 why = "is reached through two of its inputs"
             if why:
-                raise ValueError(f"not a pair: {op.output.name} ({op.kind}) after {left} {why}")
+                raise NotAPair(f"not a pair: {op.output.name} ({op.kind}) after {left} {why}")
             if id(op) not in between:
                 between[id(op)] = (op, i)
                 todo.append(op.output)
     if not reached:
-        raise ValueError(f"not a pair: {left}'s output does not reach {right}")
+        raise NotAPair(f"not a pair: {left}'s output does not reach {right}")
     reaching = {t.name for t in last.inputs}        # drop dead-end branches: they never feed the mode back
     for op in reversed(graph.ops):
         if id(op) in between and op.output.name in reaching:
@@ -136,8 +144,8 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
 
 
 def _mono(value, what: str) -> Mono:
-    if not isinstance(value, Mono):
-        raise ValueError(f"lambda is undetermined: {what} is {value}, not one power law")
+    if not is_mono(value):
+        raise DerivationError(f"lambda is undetermined: {what} is {value}, not one power law")
     return value
 
 
@@ -158,29 +166,29 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     for name in (left, right):
         if name not in d.params:
             why = "it does not reach the loss" if name in d.unreached else "unstepped, zero at init: its op dropped"
-            raise ValueError(f"{name}: lambda is undetermined: the derivation leaves it out ({why})")
+            raise DerivationError(f"{name}: lambda is undetermined: the derivation leaves it out ({why})")
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
-            raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
+            raise DerivationError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
         if d.scales[name].mu is None:
             held = "no gradient reaches it: held at its init" if name in d.unstepped else "frozen"
-            raise ValueError(f"{name}: lambda is undetermined: it has no update ({held})")
+            raise DerivationError(f"{name}: lambda is undetermined: it has no update ({held})")
         if optimizer.manifold_for(r.param, r.geometry) is not None:
-            raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
+            raise DerivationError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
                              "tangent space")
     try:
         change = path_change(d, left, path)
     except DerivationError as error:
-        raise ValueError(f"lambda is undetermined: {error}") from error
+        raise DerivationError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     try:
         _, _, grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     except DerivationError as error:
-        raise ValueError(f"lambda is undetermined: {error}") from error
+        raise DerivationError(f"lambda is undetermined: {error}") from error
     for name in (left, right):
         if name not in grads:
-            raise ValueError(f"{name}: lambda is undetermined: no gradient reaches it at the training state")
+            raise DerivationError(f"{name}: lambda is undetermined: no gradient reaches it at the training state")
     scheduled, rates = {}, {}
     for name in (left, right):
         scheduled[name] = ONE
@@ -202,7 +210,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
 def _dominated(cross: Mono, diagonal: Mono | None) -> None:
     """Raises unless the diagonal block is at most the cross block on every ray, where lambda = Theta(x)."""
     if diagonal is not None and not diagonal.le(cross):
-        raise ValueError(f"lambda is undetermined: the path's curvature block y ~ {diagonal} outgrows the cross block "
+        raise DerivationError(f"lambda is undetermined: the path's curvature block y ~ {diagonal} outgrows the cross block "
                          f"x ~ {cross} along some ray; there the unstable eigenvalue lies between x^2 / y and y, "
                          "set by the curvature's sign and spectrum (task statistics)")
 
@@ -229,7 +237,7 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
-        raise ValueError(f"{name}: its use is detached, so no weight gradient sums over its examples")
+        raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
     examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
@@ -245,7 +253,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
     found = {}
     for op, i in pair_path(graph, left, right):
         if not (of(op).affine or of(op).elementwise):
-            raise ValueError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
+            raise DerivationError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
                              "sums internally over lengths no primitive rule declares")
         if of(op).applies_matrix:
             forward, backward = _fans(op)
@@ -272,12 +280,16 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     (`copies.computed`) indexes both factors and stays exact up to the right's input (`copies.exact_axes`), the right
     factor starts equal along it (zero init or constant: distinct slices split the copies at first order) and contracts
     it, and no other trainable parameter carries it. A zero-initialised pair has no derivation (`onset.DegenerateInit`):
-    no rounding seeds a product with an exact zero."""
+    no rounding seeds a product with an exact zero. A pair `pair_path` refuses (`DerivationError`) is kept unread (no
+    exact-axis reach either): its escape time is undetermined, not absent."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
     if not copied:
         return []
-    union, _ = index_spaces(graph)
+    try:
+        union, _ = index_spaces(graph)
+    except LimitRefusal as error:       # the derivation layer's refusal, as the limit's would be out of reach
+        raise DerivationError(str(error)) from error
 
     def spaces(t, axes) -> dict:
         return {union.find(("t", t.name, k)): t.dims[k].name for k in axes}
@@ -301,13 +313,16 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
                     continue
                 try:
                     path = pair_path(graph, first.param.name, last.param.name)
-                except ValueError:
+                except NotAPair:
                     continue
-                reached = {first.output.name} | {op.output.name for op, _ in path}
-                if not any(space in spaces(t, exact[t.name]) for t in last.inputs if t.name in reached):
-                    continue
+                except DerivationError:     # a pair the seeded theory cannot read: its escape is undetermined
+                    path = None
+                if path is not None:
+                    reached = {first.output.name} | {op.output.name for op, _ in path}
+                    if not any(space in spaces(t, exact[t.name]) for t in last.inputs if t.name in reached):
+                        continue
                 found.append((first.param.name, last.param.name, axis))
-    return found
+    return list(dict.fromkeys(found))     # a factor used twice meets its pair once per use
 
 
 @dataclass(frozen=True)
@@ -322,6 +337,7 @@ class EscapeScaling:
     momentum: Mono = ONE
     decay: Mono | None = None
     curvature: Mono | None = None
+    gradient_regimes: tuple[Stated, ...] = field(kw_only=True)
 
     def __post_init__(self):
         _dominated(self.coupling, self.curvature)
@@ -330,14 +346,15 @@ class EscapeScaling:
                                     ("lr wd", self.decay or ONE, "the decay leaves [0, 1)")):
             growing = [axis for axis, power in exponent.powers if power > 0]
             if growing:
-                raise ValueError(f"{what} {exponent} grows along {', '.join(growing)}: {why}")
+                raise DerivationError(f"{what} {exponent} grows along {', '.join(growing)}: {why}")
         if self.decay is not None and not (self.momentum + self.decay).le(self.coupling):
-            raise ValueError(f"(1 - beta1) lr wd ~ {self.momentum + self.decay} outgrows the coupling x ~ "
+            raise DerivationError(f"(1 - beta1) lr wd ~ {self.momentum + self.decay} outgrows the coupling x ~ "
                              f"{self.coupling} along some ray: the decay stops the escape there")
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return (PAIR_SADDLE, ROUNDING_POSITION) + ((PATH_CURVATURE,) if self.curvature is not None else ())
+        return tuple(dict.fromkeys((PAIR_SADDLE, ROUNDING_POSITION)
+                                   + ((PATH_CURVATURE,) if self.curvature is not None else ()) + self.gradient_regimes))
 
     @property
     def growth(self) -> Scale:
@@ -366,19 +383,21 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
                    decayed: bool = True) -> EscapeScaling:
     """The pair's `EscapeScaling` from its `blocks`, `reduction_seed`, and both factors' 1 - beta1 and per-step
     decay lr wd read off ``rules`` (`parameterize`'s; None: ``parameterize(d, optimizer)``). ``decayed``: False when
-    the base weight decay is 0. Undetermined (ValueError) where the two factors' exponents differ: heavy ball and
+    the base weight decay is 0. Undetermined (`DerivationError`) where the two factors' exponents differ: heavy ball and
     decay then act on the mode's factors differently, not as one scalar per eigenmode."""
     rules = parameterize(d, optimizer) if rules is None else rules
     momentum, decay = set(), set()
     for name in (left, right):
         rule = rules[name]
         if rule.gradient_coupled_l2:
-            raise ValueError(f"{name}: lambda is undetermined: gradient-coupled L2 runs the decay through the "
+            raise DerivationError(f"{name}: lambda is undetermined: gradient-coupled L2 runs the decay through the "
                              "momentum, not derived here")
         momentum.add(_mono(rule.one_minus_beta1, f"{name}'s 1 - beta1"))
         if decayed:
             decay.add(_mono(rule.lr, f"{name}'s lr") + _mono(rule.weight_decay, f"{name}'s weight decay"))
     if len(momentum) > 1 or len(decay) > 1:
-        raise ValueError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
+        raise DerivationError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
     cross, curvature = blocks(d, optimizer, left, right, rules)
-    return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature)
+    regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
+    return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
+                         gradient_regimes=regimes.flat)

@@ -17,8 +17,8 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from .errors import DerivationError
-from .exponents import Mono
+from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
+from .exponents import Mono, is_mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -65,7 +65,7 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         distinct = {exposure for _, exposure in entries}
         if len(distinct) > 1:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
-            raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
+            raise DerivationError(f"{name}: parameter uses have different data exposures: {details}")
         result[name] = distinct.pop()
     return result
 
@@ -76,7 +76,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
-        raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
+        raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph, d.trained_uses)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
@@ -89,14 +89,14 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         group = training[name] if isinstance(training, Mapping) else training
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
-            raise ValueError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
+            raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             scheduled = schedule(data, group, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
-        except ValueError as error:
-            raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
     return result
 
@@ -158,7 +158,7 @@ SLOW_MEMORY_RESPONSE = Stated(
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
     "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
-    "(P47 1), for sign with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1, refereed); assumed for other "
+    "(P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, refereed); assumed for other "
     "readouts.",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
@@ -178,6 +178,7 @@ CENTRED_RESPONSE_LAW = Stated(
     "its filter's DC-gain exponent, v its squared-weight ratio's, `_squared_weight_ratio`) and p_b in states at b has "
     "m = A + gamma + (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, "
     "Gamma = 2 q b), and matching requires 2m - Gamma = h.",
+    consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
@@ -211,13 +212,13 @@ FILTERED_RMS = Stated(
     "times the EMA's squared-weight sum over the run, constants dropped (so only a clock that is a power of B/D "
     "compares with 1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
-)
+    consequence=("sde_filtered_noise",))
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
     "with the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent "
     "effective coefficients: proved on paper only in subclasses (P47 4, its moving-variance case for a < 1/4; every a "
-    "< 1 in pro_answers_open/P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
+    "< 1 in external derivation P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
     "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
     "optimal lr (measured on sign: findings 2026-11-06).",
 )
@@ -391,6 +392,19 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
+def sparse_batch_law(name: str, geometry) -> Undetermined | None:
+    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads the
+    columns of the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's
+    ids fill the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
+    if geometry.gradient_support == "full":
+        return None
+    if not geometry.lookup_only:
+        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law "
+                            "is not derived")
+    return Undetermined(f"{name}: a lookup's step reads the columns of the ids its batch holds; how that support and "
+                        "the gradient on a read column scale with the batch is not derived")
+
+
 @dataclass(frozen=True)
 class ScheduleExponents:
     steps: Mono
@@ -449,7 +463,7 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
     for filter_of in (data.momentum_filter, data.step_scale_filter):
         try:
             filt = filter_of(Gaps.betas())
-        except NotImplementedError:
+        except UnsupportedMeasurementError:
             return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
         except NotEvaluated as reason:
             return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -609,7 +623,7 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
         return None, error
     try:
         filt = data.step_scale_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -710,7 +724,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
         return None, None, error
     try:
         filt = data.momentum_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return None, None, f"transform {name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return None, None, f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -805,7 +819,7 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     monotonicity = data.monotonicity
     try:
         ball = data.transform.unit_ball()
-    except (NotImplementedError, DerivationError):
+    except DerivationError:
         ball = None
     if ball is None:
         return (monotonicity.why,), (f"transform {name}: its readout is monotone but no unit ball's LMO, so its "
@@ -932,8 +946,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     orders = clocks.orders
-    if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
-        raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
+    if memory is MemoryClass.HYBRID and not data.keeps_second_moment:
+        raise ValueError(f"keeps_second_moment: transform {name} has no running second moment")
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale
@@ -964,7 +978,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # eps > 0 excludes executed 0/0; representability at rendered coefficients remains a numerical premise.
     damped = eps is not None and eps > 0
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
-    if data.second_moment_normalised and second_moves:
+    if data.second_moment_sized and second_moves:
         # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps
         # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
         # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
@@ -994,7 +1008,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
-    uncorrected = data.second_moment_normalised and not data.second_moment_bias_corrected
+    # (zero-init V mis-sizes eps wherever V is in the damping, renormalised step or not)
+    uncorrected = data.uncorrected_damped_moment
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")
@@ -1046,7 +1061,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
     if b is None or (a is None and memory is not MemoryClass.FIXED):
-        raise ValueError(f"transform {name}: required moment scale was not resolved")
+        raise DerivationError(f"transform {name}: required moment scale was not resolved")
     grade = output.grade
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
@@ -1218,8 +1233,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
-    if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
-        if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:
+    if (cap := data.transform.clip_premise) is not None and is_mono(lr):
+        if (binds := clip_binds(data.transform, update - lr if is_mono(update) else update)) is not None:
             unknown = Undetermined(binds)
             lr = decay = decoupled = update = step_diffusion = unknown
             eps = unknown if eps is not None else None

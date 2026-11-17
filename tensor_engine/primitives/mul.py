@@ -176,15 +176,16 @@ class Mul(Primitive):
             # lost direction y o b (oblique)
             radial = {"radial": 1.0, "oblique": False} if g.radial == 1.0 else {"radial": g.radial, "oblique": True}
             gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            return tuple(replace(product_stat(sc, g, other), along=product(g.along, other.along, gsize), **radial)
-                         for other in (b, a))
+            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize), **radial)
+                         for to, other in zip(op.inputs, (b, a)))
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
                         along=product(a.along, b.along, size),
                         vanishing=min((c for c in (a.vanishing, b.vanishing) if c), default=0))
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
+        a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
+        return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)
 
 
 def _powers(t, seen=None) -> Counter:

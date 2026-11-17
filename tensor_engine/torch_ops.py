@@ -20,6 +20,7 @@ import torch
 import torch.nn.functional as F
 
 from .activations import function, resolve, torch_functions
+from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
@@ -252,12 +253,18 @@ def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | N
     return reduce(grouped, tuple(d + (d >= axis) for d in (d % x.dim() for d in dims))).flatten(axis, axis + 1)
 
 
+def channel_gain(w: torch.Tensor, channel: int, rank: int) -> torch.Tensor:
+    """``w`` laid along axis ``channel`` of a rank-``rank`` tensor."""
+    return w.reshape([w.numel() if k == channel % rank else 1 for k in range(rank)])
+
+
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
          kind: str = "rms", clamp: bool = False, channel_axis: int | None = None,
          split: tuple[int, int] | None = None) -> torch.Tensor:
     """Normalise over ``dims``, optionally times a gain along the trailing dims: "rms" (RMSNorm, entries of size 1),
     "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the l2 norm is clamped below at
-    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: the gain lies along that axis;
+    ``eps`` (``F.normalize``) instead of ``eps`` added to its square; a norm equal to ``eps`` is clamped (``clamp_min``
+    passes no gradient at its threshold). ``channel_axis``: the gain lies along that axis;
     one not in ``dims`` is BatchNorm's (a layer norm over every other axis). ``split``: (axis, groups), the entries of
     that reduced axis in ``groups`` contiguous groups, one statistic each (GroupNorm)."""
     dims = tuple(sorted(axis % x.dim() for axis in dims))
@@ -268,7 +275,7 @@ def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = Non
                              f"{kind} norm over {dims} split {split}")
         return F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps).movedim(1, channel)
     if channel is not None and gain is not None:
-        gain = gain.reshape([gain.numel() if k == channel else 1 for k in range(x.dim())])
+        gain = channel_gain(gain, channel, x.dim())
     if split is not None:
         axis, groups = split[0] % x.dim(), split[1]
         if axis not in dims or x.shape[axis] % groups:
@@ -379,6 +386,7 @@ class Context:
     ratios: Mapping[str, float] = field(default_factory=dict)      # axis -> current / base (`Shape.ratios`)
     position_extents: Mapping[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)  # `Graph`'s
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
+    moments: Mapping | None = None                # each tensor's moments so far in a prediction pass (its state)
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
@@ -407,8 +415,9 @@ class Context:
             base, scale = self.position_extents[expr[1:]]
             if scale is None:
                 if any(ratio != 1 for ratio in self.ratios.values()):
-                    raise ValueError(f"input {expr[1]!r} axis {expr[2]}: its traced extents are not a power law of "
-                                     "the scaling axes, so its count is known at the base shape only")
+                    raise UnsupportedMeasurementError(f"input {expr[1]!r} axis {expr[2]}: its traced extents are not a "
+                                                      "power law of the scaling axes, so its count is known at the "
+                                                      "base shape only")
                 return base
             missing = sorted(set(scale.axes) - set(self.ratios))
             if missing:
@@ -441,6 +450,14 @@ class Encoding:
     identical_across: Callable[[int, int], float] = lambda size, seq_len: 0.0
     # the indices a sequence of seq_len uses holds, when the encoding fixes them (None: the data does): its least size
     indices: Callable[[int], int | None] = lambda seq_len: None
+    # the ids an executed value holds, flattened (``build``'s inverse; None: it reads none)
+    ids: Callable[[torch.Tensor], torch.Tensor] | None = None
+
+
+def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:
+    if not (((x == 0) | (x == 1)).all() and (x.sum(-1) == 1).all()):
+        raise UnsupportedMeasurementError("the executed one-hot input is not one-hot")
+    return x.argmax(-1).flatten()
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
@@ -452,7 +469,7 @@ ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     ONE_HOT: Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                       lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho),
-                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
+                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size, ids=_one_hot_ids),
     # different positions never share an index
     POSITION_INDEX: Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0),
                              identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),

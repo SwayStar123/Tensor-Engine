@@ -1,11 +1,13 @@
 """Public library surface and README workflow regressions."""
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from tools.package_check import readme_blocks
 
-README = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+README = (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_public_api_is_deliberate():
@@ -67,3 +69,10 @@ def test_readme_library_python_blocks_run():
         exec(compile(block, "README.md", "exec"), namespace)
     assert "W_h" in namespace["format_table"](namespace["parameterize"](
         namespace["derive_for"](namespace["graph"], namespace["ADAM"]), namespace["ADAM"]))
+
+
+def test_no_doc_copies_the_formalization_maps_claim_counts():
+    """The map is the only home of its figures (an integration train regenerates it); a copy would go stale."""
+    count = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
+    for doc in ("README.md", "docs/findings.md", "docs/formalization.md", "docs/todo.md"):
+        assert not count.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc

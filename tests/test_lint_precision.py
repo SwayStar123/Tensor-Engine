@@ -96,7 +96,7 @@ def test_range_follows_the_gauge():
 def test_range_toward_overflow():
     """muP Adam under the weak-force schedule: a bias's step has RMS lr (Theta(1) in width) times the schedule's
     B D^-1, so its stored update grows along batch (toward overflow) and shrinks along tokens; the exponent rests on the
-    schedule's assumptions, not on the entry law."""
+    schedule's assumptions and its members' premises (`Derivation.param_stated`), not on the entry law."""
     d = derive_for(mlp(), ADAM)
     schedule = parameter_schedules(d, ADAM, WEAK)["b_in"]
     assert schedule.update == Mono.of(batch=1, tokens=-1) and d.params["b_in"].mu == Mono()
@@ -106,16 +106,25 @@ def test_range_toward_overflow():
     assert update.params == ("W_in", "b_h1", "b_in", "b_out")       # every group of lr Theta(1) in width: one finding
     assert update.scaling == ("entries like B D^-1: toward overflow along batch; toward underflow along tokens; out of "
                               "any fixed scale within a size ratio of 2^30.0 along batch, 2^30.0 along tokens")
-    assert update.assumes == schedule.assumes
+    premises = {s for name in update.params for s in d.param_stated.get(name, ())}
+    assert set(update.assumes) == set(schedule.assumes) | premises and premises
 
 
 def test_zero_init_rows_are_skipped():
     """A zero-init bias's init weight is exact zeros, inside every format: the analysis marks it `ZERO_INIT` and lint
-    reports no unchecked row for it."""
+    reports no unchecked row for it. The lookup gradient and v report both their open batch axes and entry law."""
     tensors, _ = stored_tensors(derive_for(mlp(), ADAM), ADAM)
     assert {t.key: t for t in tensors}[Kind.WEIGHT, "b_in", Regime.INIT].rms is ZERO_INIT
     found = lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP16))
-    assert not [f for f in of_kind(found, "precision unchecked") if f.params]
+    unchecked = [f for f in of_kind(found, "precision unchecked") if f.params and "batch, tokens:" in f.reason]
+    assert [(f.params, f.reason.split(":")[0]) for f in unchecked] == [
+        (("W_in",), "range (gradient entries, trained)"), (("W_in",), "range (second moment entries, trained)")]
+    assert all(f.scaling == "not checked along batch, tokens" and "W_in: a lookup's step reads the columns" in f.reason
+               for f in unchecked)
+    laws = [f for f in of_kind(found, "precision unchecked") if "sparse-support-range" in f.reason]
+    assert {(f.params, f.reason.split(":")[0], f.scaling) for f in laws} == {
+        (("W_in",), "range (gradient entries, trained)", "not checked"),
+        (("W_in",), "range (second moment entries, trained)", "not checked")}
     assert not [f for f in found if "zero init" in f.reason]
 
 
@@ -160,8 +169,8 @@ def test_unreachable_axes_leave_the_bound(monkeypatch):
 
 def test_range_open_axes_keep_width():
     """A fixed-memory optimizer under a skewed stationary response: the gradient and v carry the batch-noise factor b,
-    whose A/sigma is not stated, and the update the step factor, which has no transfer rule, so each is unchecked along
-    batch and tokens only; the hidden and input gradients (n^-1, fp16: 2^30) are still checked along width."""
+    whose A/sigma is not stated, and the update the step factor, which has no transfer rule. The hidden gradient
+    (n^-1, fp16: 2^30) remains checked along width; the input lookup has no whole-tensor entry law."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
     found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
@@ -170,12 +179,16 @@ def test_range_open_axes_keep_width():
                  if f.reason.startswith("range")}
     every = ("W_h1", "W_in", "W_out"), "not checked along batch, tokens"
     noise = "batch, tokens: root second moment b: A/sigma at the base point is not stated"
-    assert unchecked == {f"range (gradient entries, trained): {noise}": every,
+    assert {reason: value for reason, value in unchecked.items()
+            if "sparse-support-range" not in reason and "temporal-second-moment-law" not in reason} == {
+                         f"range (gradient entries, trained): {noise}": every,
                          f"range (second moment entries, trained): {noise}": every,
                          "range (update entries, trained): batch, tokens: skewed response below sqrt(duration) has no "
                          "scalar transfer rule": every}
+    assert {value for reason, value in unchecked.items() if "temporal-second-moment-law" in reason} == {
+        (("W_h1",), "not checked"), (("W_out",), "not checked")}
     (gradient,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored gradient entries")]
-    assert gradient.params == ("W_h1", "W_in")
+    assert gradient.params == ("W_h1",)
     assert gradient.scaling == ("entries like n^-1: toward underflow along width; out of any fixed scale within a size "
                                 "ratio of 2^30.0 along width")
 
@@ -253,25 +266,56 @@ def test_shared_loss_scale():
     readout being off the common power, while each group's own spread is zero. With a training scale the per-token
     backward tensors carry 1/B (mean loss) and the minibatch-mean gradients B^-1/2 (noise-dominated): every parameter
     group spreads along batch (within 2^(30 / (1/2))). The activations' backward tensors are all 1/B, but tensors of
-    no parameter have no per-group scale (`loss_scale(group=None)` is every group), so no group's window stays open."""
+    no parameter have no per-group scale (`loss_scale(group=None)` is every group), so no group's window stays open.
+    The lookup W_in has no whole-tensor entry law, so its group has no checked window on any axis."""
     (width,) = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(BF16, FP16)), "range")
                 if f.reason.startswith("one loss scale")]
     assert width.params == ("W_out", "b_out")
     assert width.reason.endswith("; tensors of no parameter: h0, h1") and "fp16 is at most 30.0 binades" in width.reason
     assert width.scaling == "their powers along width span -1 to 0: closed within a size ratio of 2^30.0"
-    assert width.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep W_h1, W_in, W_out, "
-                         "b_h1, b_in, b_out open")
+    assert width.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep W_h1, W_out, "
+                         "b_h1, b_in, b_out open; W_in unchecked (entry law not derived)")
     trained = [f for f in lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP16))
                if f.reason.startswith("one loss scale")]
     (batch,) = [f for f in trained if "along batch" in f.scaling]
-    assert batch.params == ("W_h1", "W_in", "W_out", "b_h1", "b_in", "b_out")
+    assert batch.params == ("W_h1", "W_out", "b_h1", "b_in", "b_out")
     assert batch.scaling == "their powers along batch span -1 to -1/2: closed within a size ratio of 2^60.0"
-    assert batch.fix == "no group's own window stays open: per-tensor scales or a wider-range format"
+    assert batch.fix == ("no group's own window stays open: per-tensor scales or a wider-range format; "
+                         "W_in unchecked (entry law not derived)")
     assert MEAN_LOSS in batch.assumes
 
 
+def test_lint_refuses_sparse_group_windows_without_training():
+    """A fixed vocabulary still has exact-zero columns; its constant support exponent cannot certify a window."""
+    found = lint(mlp(), ADAM, precision=Precision(BF16, FP16))
+    unchecked = [f for f in of_kind(found, "precision unchecked") if "sparse-support-range" in f.reason]
+    assert {(f.params, f.reason.split(":")[0]) for f in unchecked} == {
+        (("W_in",), "range (gradient entries, trained)"),
+        (("W_in",), "range (second moment entries, trained)")}
+    assert all(f.scaling == "not checked" for f in unchecked)
+    assert not [f for f in of_kind(found, "range") if f.reason.startswith(("stored gradient", "stored second moment"))
+                and "W_in" in f.params]
+
+
+@pytest.mark.parametrize("law, support", [(Undetermined("unproved entry law"), Mono()),
+                                        (None, Mono.of(width=-1)), (None, Undetermined("unknown occupancy"))])
+def test_lint_refuses_the_entire_group_with_an_unproved_range_law(monkeypatch, law, support):
+    bad = Stored("bad", Kind.GRADIENT, Regime.TRAINED, Mono.of(width=-1), "blocked", law=law, support=support)
+    sibling = Stored("sibling", Kind.BACKWARD, Regime.TRAINED, Mono.of(width=-1), "blocked")
+    good = Stored("good", Kind.GRADIENT, Regime.TRAINED, Mono(), "safe")
+    unowned = Stored("unowned", Kind.BACKWARD, Regime.TRAINED, Mono.of(width=-1))
+    rows = (bad, sibling, good, unowned)
+    monkeypatch.setattr(precision_lint, "stored_tensors", lambda *args: (rows, ()))
+    findings = precision_lint._range(None, ADAM, None, Precision(BF16, FP16), lambda _: ())
+    assert any(f[0] == "precision unchecked" and bad.range_law.reason in f[2] for f in findings)
+    assert not any(f[0] == "range" and f[2].startswith("stored gradient") for f in findings)
+    (shared,) = [f for f in findings if f[2].startswith("one loss scale")]
+    assert shared[4].startswith("per-group loss scales (`precision.range.loss_scale(group=...)`) keep safe open;")
+    assert shared[4].endswith("blocked unchecked (entry law not derived)")
+
+
 def normed_graph() -> Graph:
-    """W_r between two norms over its fixed output dim: its input is n^-1/2 at init (`ParamResult.grad_init`)."""
+    """W_r between two norms over its fixed output dim: its input is n^-1/2 at init (onset's step 1)."""
     g = Graph()
     vocab, d_model, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d_model, "embed")
@@ -281,9 +325,10 @@ def normed_graph() -> Graph:
 
 def test_loss_scale_per_regime():
     """Init and trained gradients never meet in one step, so each regime's window is its own. SGD on `normed_graph`:
-    trained, embed and ln have backward and gradient n^-1, W_r, ln_r and unembed Theta(1) (3 groups against 2: embed,
-    ln off; spread 1, 2^30 in fp16). At init the gradients of embed and ln are n^-1/2 and W_r's n^(1/2) (each spreads
-    against its n^-1 or Theta(1) backward tensor): ln_r and unembed hold 0, the rest are off; spread 3/2, 2^20."""
+    trained, ln has backward and gradient n^-1, W_r, ln_r and unembed Theta(1) (ln off; spread 1, 2^30 in fp16). At
+    init ln's gradient is n^-1/2 and W_r's n^(1/2) (each spreads against its n^-1 or Theta(1) backward tensor): ln_r
+    and unembed hold 0, the rest are off; spread 3/2, 2^20. The lookup embed has no whole-tensor entry law, so it is
+    unchecked in both."""
     d = derive_for(normed_graph(), SGD)
     tensors, _ = stored_tensors(d, SGD)
     init = {t.name: t.rms for t in tensors if t.kind is Kind.GRADIENT and t.regime is Regime.INIT}
@@ -291,14 +336,19 @@ def test_loss_scale_per_regime():
                     "W_r": Mono.of(width=Fraction(1, 2))}
     found = {f.reason.split(":")[0]: f for f in of_kind(lint(normed_graph(), SGD, precision=Precision(FP16, FP16)),
                                                         "range") if f.reason.startswith("one loss scale")}
-    trained, at_init = found["one loss scale shared by every group (trained)"], found[
-        "one loss scale shared by every group (init)"]
-    assert trained.params == ("embed", "ln")
+    trained, at_init = found["one loss scale shared by checked groups (trained)"], found[
+        "one loss scale shared by checked groups (init)"]
+    assert set(found) == {"one loss scale shared by checked groups (trained)",
+                          "one loss scale shared by checked groups (init)"}
+    assert trained.params == ("ln",)
     assert trained.scaling == "their powers along width span -1 to 0: closed within a size ratio of 2^30.0"
-    assert at_init.params == ("W_r", "embed", "ln")
+    assert trained.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep W_r, ln, ln_r, "
+                           "unembed open; embed unchecked (entry law not derived)")
+    assert at_init.params == ("W_r", "ln")
     assert at_init.scaling == "their powers along width span -1 to 1/2: closed within a size ratio of 2^20.0"
-    assert at_init.fix.endswith("keep ln_r, unembed open, not W_r, embed, ln (their own powers spread: per-tensor "
-                                "scales)")
+    assert at_init.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep ln_r, unembed open, "
+                           "not W_r, ln (their own powers spread: per-tensor scales); embed unchecked (entry law not "
+                           "derived)")
 
 
 def test_loss_scale_blames_groups_not_rows():
@@ -428,19 +478,31 @@ def test_fp32_fixes_do_not_suggest_fp32():
 
 def test_fp8_precision():
     """e4m3 everywhere (t = 4, W = 15 binades): the hidden step stalls below u|w|/2 with u = 2^-4; the readout's
-    aligned forward sum (gain K) may swamp from K = 2^4, surely from 2^5; Adam's v ~ n^-2 in its own format leaves a
-    fixed scale within 2^(15/2)."""
+    aligned forward sum (gain K) may swamp from K = 2^4, surely from 2^5; running moments have no range law."""
     found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, surely from 2^5" in forward.reason
-    (moment,) = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3)), "range")
-                 if f.reason.startswith("stored second moment entries (trained) drift") and "W_h1" in f.params]
-    assert moment.scaling.endswith("within a size ratio of 2^7.5 along width")
-    # in bf16 (254 binades) v leaves a fixed scale only past 2^127: unreachable, no finding
-    assert not [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=BF16)), "range")
-                if f.reason.startswith("stored second moment")]
+    for moment_format in (E4M3, BF16):
+        checked = lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=moment_format))
+        assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
+        (moment,) = [f for f in of_kind(checked, "precision unchecked")
+                     if f.reason.startswith("range (second moment") and f.params == ("W_h1",)]
+        assert "temporal-second-moment-law" in moment.reason and moment.scaling == "not checked"
     (stall,) = of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3)), "stagnation")
     assert "e4m3 (u = 2^-4)" in stall.reason
+
+
+@pytest.mark.parametrize("memory_class", ["fixed", "slow", "hybrid"])
+def test_lint_refuses_temporal_second_moment_windows(memory_class):
+    optimizer = Chain(Elementwise(memory_class=memory_class))
+    graph = dense_mlp()
+    for fmt in (FP16, BF16, E4M3):
+        found = lint(graph, optimizer, precision=Precision(fmt, fmt))
+        assert not [f for f in of_kind(found, "range") if f.reason.startswith("stored second moment")]
+        refused = [f for f in of_kind(found, "precision unchecked")
+                   if f.reason.startswith("range (second moment")]
+        assert {param for f in refused for param in f.params} == set(graph.params)
+        assert all("temporal-second-moment-law" in f.reason and f.scaling == "not checked" for f in refused)
 
 
 def batch_norm_graph(uses: Mono = Mono.of(seq=1)) -> Graph:
@@ -505,8 +567,8 @@ def test_analyses_that_cannot_run_are_unchecked():
     note): each an unchecked finding naming the analysis and why. Exponents open along batch / tokens leave width
     checked."""
     found = lint(multi_stream(), ADAM, precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
-    unchecked = sorted((f.reason, f.params) for f in of_kind(found, "precision unchecked"))
-    assert len(unchecked) == 4
+    unchecked = sorted((f.reason, f.params) for f in of_kind(found, "precision unchecked")
+                       if f.reason.startswith(("accumulation:", "range: no training scale")))
     undeclared = "accumulation: sinkhorn: accumulation of its backward normalisation sums"
     # named by the nearest scaling parameter, as every lint finding (`findings.nearest_params`: past the bias S_res)
     assert [params for reason, params in unchecked[:3] if reason.startswith(undeclared)] == [("W_res0",), ("W_res1",),

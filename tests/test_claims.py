@@ -16,12 +16,14 @@ from pathlib import Path
 import pytest
 
 import tensor_engine
-from tensor_engine import Mono, claims, rules
+from tensor_engine import Mono, claim_readers, claims, rules
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
+from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
 
 GENERATED = claims.generated_files()
@@ -49,6 +51,15 @@ def test_generated_lean_is_current(path):
     assert path.exists() and path.read_text(encoding="utf-8") == GENERATED[path],         f"{path.name} is stale: run `python -m tensor_engine.claims --write` (then re-check the proofs)"
 
 
+def test_generated_layer_norm_backward_states_only_the_centred_share():
+    claim = claims.positivity.LAYER_NORM_BACKWARD_LOWER_INIT
+    assert "span{1, z}" in claim.statement
+    assert "`bounded centred share`" in claim.statement
+    assert "`bounded radial share`" not in claim.statement
+    generated = (FORMAL / "TensorEngine/Generated/Positivity.lean").read_text(encoding="utf-8")
+    assert claim.lean() in generated, "run `python -m tensor_engine.claims --write`"
+
+
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
 
@@ -57,7 +68,7 @@ def test_no_references_to_deleted_torch_preconditioners():
     """Claims and supporting prose name the transform method that the shipped optimizer executes."""
     names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
     stale = re.compile(
-        rf"torch_precond(?:\.py)?\._?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
+        rf"torch_precond(?:\.py)?(?:\.|::)_?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
         r"shipped `_(?:adam|lion|muon|sgd)`"
     )
 
@@ -88,6 +99,193 @@ def test_every_claim_states_its_theorems():
                 assert f"def {c.name}_{fact} : Prop" in c.lean() and f"{c.name}_{fact}_holds" in c.theorems()
             if c.terms:
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
+
+
+_SIDES = {name.rpartition(".")[2]: side for names, side in ((fm.UPPER_PREDICATES, Bounds.UPPER),
+                                                             (fm.LOWER_PREDICATES, Bounds.LOWER)) for name in names}
+_MARKERS = (   # (statement text, the declaration it requires)
+    (re.compile(r"GRADIENT INDEPENDENCE"), lambda c: GRADIENT_INDEPENDENCE in c.conditional_on),
+    (re.compile(r"not a theorem about real training", re.I), lambda c: DRAW_INDEPENDENT_HISTORY in c.conditional_on),
+    (re.compile(r"\b(?:training history zero|zero training history|training history is trivial)\b", re.I),
+     lambda c: c.witness is History.ZERO),
+    (re.compile(r"\bhistor(?:y is|ies are) deterministic\b|\bconstant-gradient\b", re.I),
+     lambda c: c.witness is History.DRAW_INDEPENDENT))
+_OPEN, _CLOSE = "([{⟨", ")]}⟩"
+
+
+def _split(text: str, separator: str) -> list[str]:
+    """``text`` split at ``separator`` outside brackets."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        depth += (ch in _OPEN) - (ch in _CLOSE)
+        if depth == 0 and text.startswith(separator, i):
+            parts.append(text[start:i])
+            start = i + len(separator)
+    return parts + [text[start:]]
+
+
+def _closes(text: str) -> int:
+    """Where the bracket opening ``text`` closes."""
+    depth = 0
+    for i, ch in enumerate(text):
+        depth += (ch in _OPEN) - (ch in _CLOSE)
+        if depth == 0:
+            return i
+    return len(text)
+
+
+def _conclusions(text: str) -> list[str]:
+    """A Lean proposition's conclusions: past `∀`/`∃` binders, `let`s and `→` hypotheses, through `∧`, outer brackets
+    dropped."""
+    text = text.strip()
+    while text[:1] in _OPEN and _closes(text) == len(text) - 1:
+        text = text[1:-1].strip()
+    if text.startswith(("∀", "∃")):
+        return _conclusions(",".join(_split(text, ",")[1:]))
+    if text.startswith("let "):
+        parts = re.split(r";|\n", text, maxsplit=1)
+        if len(parts) < 2:
+            raise ValueError(f"a `let` without its body: {text[:80]}")
+        return _conclusions(parts[1])
+    for separator in ("→", "∧"):
+        if len(parts := _split(text, separator)) > 1:
+            return [leaf for part in (parts[-1:] if separator == "→" else parts) for leaf in _conclusions(part)]
+    return [text]
+
+
+def _relations(leaf: str) -> set[str]:
+    """The relation symbols outside brackets of a conclusion (`=>`, `<;>` and `->` excluded)."""
+    depth, found = 0, set()
+    for i, ch in enumerate(leaf):
+        depth += (ch in _OPEN) - (ch in _CLOSE)
+        if depth == 0 and ch in "=≤<≥>↔" and not leaf.startswith(("=>", "<;>"), i) and (
+                i == 0 or leaf[i - 1] not in "=-:"):
+            found.add(ch)
+    return found
+
+
+def test_conclusion_scan_reads_binders_hypotheses_and_conjunctions():
+    text = "∀ (n : ℕ) (x : Fin n → ℝ), (∀ i, 0 ≤ x i) → (a = b ∧ (∀ j, c j ≤ d)) ∧ ∃ m, Rules.Upper A r q m"
+    assert _conclusions(text) == ["a = b", "c j ≤ d", "Rules.Upper A r q m"]
+    assert [_relations(leaf) for leaf in _conclusions(text)] == [{"="}, {"≤"}, set()]
+    assert _conclusions("let v := f x\n  q ≤ v") == ["q ≤ v"] and _relations("≤ x") == {"≤"}
+    with pytest.raises(ValueError, match="without its body"):
+        _conclusions("let v := f x")
+
+
+def test_one_sided_and_conditional_claims_declare_it():
+    """A TEXTUAL scan, not a semantic one (Lean's verdict on the statements is the map's cross-check,
+    `formalization_map.sidedness_mismatches`). A claim declares `Claim.bounds`: UPPER or LOWER when a conclusion of its
+    generated Lean (identity, scaling reading, facts) is a one-sided predicate (`Upper`, `OpBound`, ... or `Lower`)
+    and none of the other side; explicitly (any value) when the engine computes from it (`claim_readers.readers`)
+    and its identity's conclusions relate by inequalities only (a sandwich c <= q <= C is EXACT; text cannot tell).
+    One whose statement carries a conditionality marker declares it in `conditional_on` / `witness`."""
+    read = claim_readers.readers()
+    undeclared, fired = [], set()
+    for c in CLAIMS.values():
+        leaves = [leaf for text in (c.lean_identity, c.lean_scaling or "", *c.facts.values()) if text.strip()
+                  for leaf in _conclusions(text)]
+        heads = {m.group(1) for leaf in leaves if (m := re.match(r"(?:[\w.]*\.)?(\w+)\b", leaf))}
+        sides = {_SIDES[h] for h in heads & set(_SIDES)}
+        if len(sides) == 1:
+            fired.add("predicate")
+            if c.bounds not in sides:
+                undeclared.append((c.name, "bounds", sides))
+        relations = set().union(*map(_relations, _conclusions(c.lean_identity)))
+        if c.name in read and relations & set("≤<≥>") and not relations & set("=↔"):
+            fired.add("inequality")
+            if c.bounds is None:
+                undeclared.append((c.name, "bounds undeclared: an inequality the engine reads"))
+        for i, (marker, declared) in enumerate(_MARKERS):
+            if marker.search(c.statement):
+                fired.add(i)
+                if not declared(c):
+                    undeclared.append((c.name, marker.pattern))
+    assert undeclared == []
+    assert fired == {"predicate", "inequality", *range(len(_MARKERS))}     # every pattern still matches a claim
+
+
+_ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:derived|proved|bounded)|\bnot derived\b"
+                      r"|remains? (?:a )?hypothes|\b(?:is|are) (?:only |still )?assumed\b|taken as given|\bwe assume\b"
+                      r"|\bapproximation\b|stated, not proved|a stated assumption|the rules?'s? assumption|not checked",
+                      re.I)
+_STATED_ASSUMED = re.compile(r"\bassumed\b|is an assumption|not derived|\bapproximat", re.I)
+_GAUSSIAN_INIT = ("Gaussian weights: the default init law; the others are stated (`init_law.stated` / "
+                  "`init_law.plan_stated`)")
+_ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_by or a Stated's name): its uses meet
+    # the hypothesis, or it is outside the claim's scope
+    **{(name, "statement"): _GAUSSIAN_INIT for name in (
+        "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration", "netsor_resample_law",
+        "netsor_reuse_master_theorem", "netsor_general_resample_law", "trained_gaussian_event",
+        "trained_attention_gaussian_event", "residual_init_limit", "prenorm_init_limit")},
+    ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
+    ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "
+                                                          "claim",
+    ("delta_rule_decay_weights", "effective memory"): "'not derived' is the erasure horizon's key rank, outside this "
+                                                      "any-keys bound; its theta in [0, 2] is in its statement",
+    ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("rank_fraction_spread", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("activated_covariance_counterexamples", "statement"): "the constants are given to Lean and checked by quadrature",
+    **{(name, "coherent averages"): "the cross moment is not derived; the engine refuses the constants that would read "
+                                     "it (`provenance.COHERENT_AVERAGE`)"
+       for name in ("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound")},
+    **{(name, "statement"): "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"
+       for name in ("program_stability", "program_stability_quantitative")},
+    ("attention_value_backward_energy", "statement"): "negated: 'has no independence approximation'",
+    ("homogeneous_energy_clt", "statement"): "negated: 'not an iid-row approximation'",
+    ("block_ray_transfer", "statement"): "a rational approximation of the ratios, not a hypothesis",
+    ("mlp_readout_test_bound", "used_by"): "its used_by names the approximation it validates",
+    ("adam_net_small_lr_positivity", "statement"): "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
+    ("absint_reduce_witness", "statement"): "a witness: its iid Gaussian positions meet the stated assumption",
+    ("balanced_diagonal", "statement"): "the engine reads only its rank-cap fact; the flat spectrum is the rule's own "
+                                        "Stated",
+    ("spectral_entry_scale", "statement"): "the approximation is of the singular values passed in (the saturated "
+                                           "Newton-Schulz branch's Stated), not of this identity",
+    ("transformer_adam_limit_program", "used_by"): "eps > 0 is a hypothesis: the claim holds for every eps > 0 a "
+                                                   "config sets; eps = 0 is outside it",
+    ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
+                                               "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
+}
+
+
+def _stated_objects() -> list:
+    """The `Stated` objects the engine's modules and classes hold (`formalization_map.held_stateds`), and the claims'
+    regimes and identity_under."""
+    out = []
+    for labels in fm.held_stateds().values():
+        module, _, attr = labels[0].rpartition(".")
+        if attr == "assumes":
+            module, _, cls = module.rpartition(".")
+            holder = getattr(importlib.import_module(f"tensor_engine.{module}"), cls)
+        else:
+            holder = importlib.import_module(f"tensor_engine.{module}")
+        value = getattr(holder, attr)
+        out += list(value) if isinstance(value, tuple) else [value]
+    return out + [s for c in CLAIMS.values() for s in (c.regime, c.identity_under) if s is not None]
+
+
+def test_a_claim_whose_prose_says_it_rests_on_an_assumption_is_conditional():
+    """A TEXTUAL net beside the structural rule: a claim whose statement or ``used_by`` says a hypothesis is assumed,
+    not derived, stated or an approximation (unless a negation is the clause's subject: "no ... is assumed"), or that a
+    `Stated` names while calling it assumed, not derived or an approximation, has conditions in the map, unless that
+    (claim, source) is reviewed in `_ASSUMED_EXEMPT`. Free-text conditions on claims no engine code reads
+    (netsor_master_rate, positions_stein) matter only for this net."""
+    python = {value.name: name for name, value in vars(claims).items() if isinstance(value, claims.Claim)}
+    flagged = set()
+    for c in CLAIMS.values():
+        for source, text in (("statement", c.statement), ("used_by", c.used_by)):
+            for match in _ASSUMED.finditer(text):
+                clause = re.split(r"[.;:(,]", text[:match.start()])[-1]
+                if not re.match(r"\s*(?:no|nothing)\b", clause, re.I):
+                    flagged.add((c.name, source))
+    for stated in _stated_objects():
+        if _STATED_ASSUMED.search(stated.statement):
+            flagged |= {(name, stated.name) for name in CLAIMS
+                        if re.search(rf"\b(?:{'|'.join(filter(None, (name, python.get(name))))})\b", stated.statement)}
+    assert ("weight_decay_equilibrium", "statement") in flagged
+    assert set(_ASSUMED_EXEMPT) <= flagged                    # every exemption still needed
+    conditions = fm.claim_conditions()
+    assert sorted(f for f in flagged - set(_ASSUMED_EXEMPT) if not conditions[f[0]]) == []
 
 
 def _engine_object(ref: str) -> bool:
@@ -214,7 +412,8 @@ def _softplus_mlp():
     return g
 
 
-def test_every_reader_of_a_regime_claim_states_the_regime():
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
     each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
     reads the claim states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
@@ -222,7 +421,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     fails: extend the graphs or this test."""
     import inspect
 
-    from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
+    from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for
+    from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
     from tensor_engine.model_zoo.models import attention_block, completep_transformer, deep_transformer, hdit_graph
@@ -244,8 +444,18 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
         g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
         return g
 
+    def routed_linear():                            # zero-init members as one linear map onto (experts, hidden): its
+        g = Graph(positions=Mono.of(positions=1))   # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)
+        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+        members = g.linear(h, (group, n), "W_m", zero_init=True)
+        g.loss(g.linear(g.route(scores, members, group, top, "routed"), out, "R"))
+        return g
+
     runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
-            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
+            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM), (routed_linear(), ADAM),
             (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
             (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
             (_softplus_mlp(), ADAM),                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
@@ -253,8 +463,16 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:
         with claims_used() as read:
-            derivation = derive_for(graph, optimizer)
-        read_in.append((graph, derivation, {claim.name for claim in read}))
+            derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
+        assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
+        # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
+        # (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
+        other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
+            GradientScale.TRAINING
+        peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values()
+                     if r.mu is not None)
+        scales = (derivation.assumptions.gradient_scale,) + ((other,) if peaked else ())
+        read_in.append((graph, derivation, scales, {claim.name for claim in read}))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
@@ -264,37 +482,41 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                 f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(graph, op, derivation) for graph, derivation, read in read_in if claim.name in read
+            ops = [(graph, op, derivation, scales) for graph, derivation, scales, read in read_in if claim.name in read
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
             if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
-                readers_ = [(graph, op, derivation, _inputs_reading(claim, op, derivation))
-                            for graph, op, derivation in ops]
-                readers_ = [reader for reader in readers_ if reader[3]]
+                readers_ = [(graph, op, derivation, scale, _inputs_reading(claim, op, derivation, scale))
+                            for graph, op, derivation, scales in ops for scale in scales]
+                readers_ = [reader for reader in readers_ if reader[4]]
                 assert readers_, f"no op of {sorted(kinds)} reads {claim.name} in its backward ({label})"
                 checked = 0
-                for graph, op, derivation, inputs in readers_:
+                for graph, op, derivation, scale, inputs in readers_:
+                    regime = (claim.regime.trained or claim.regime) if scale == GradientScale.TRAINING else claim.regime
                     for i in inputs:
                         upstream = _trained_upstream(op.inputs[i], op)
                         checked += bool(upstream)
-                        assert not upstream or _regime_reaches(claim.regime, upstream, graph, derivation), \
+                        assert not upstream or _regime_reaches(regime, upstream, graph, derivation), \
                             f"{op.output.name} reads {claim.name} for input {i} but no trained parameter upstream " \
-                            f"of it states `{claim.regime.name}`"
+                            f"of it states `{regime.name}`"
                 assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
             else:
-                for _, op, derivation in ops:
+                for _, op, derivation, _ in ops:
                     assert claim.regime in of(op).stated(op, derivation.assumptions), \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
 
 
-def _inputs_reading(claim, op, derivation) -> list[int]:
+def _inputs_reading(claim, op, derivation, scale) -> list[int]:
     """The inputs whose gradient ``op``'s backward rule computes with ``claim``'s regime read (`regimes_read`), at the
-    derivation's parameter scales, when the rule reads ``claim``."""
+    derivation's parameter scales and gradient ``scale``, when the rule reads ``claim``."""
+    from dataclasses import replace
+
     from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.exponents import ONE
     p = derivation.scales[op.param.name] if op.param is not None else None
+    assumptions = replace(derivation.assumptions, gradient_scale=scale)
     with claims_used() as used, regimes_read(len(op.inputs)) as log:
-        rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, derivation.assumptions)
+        rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
     if claim not in used:
         return []
     return sorted({index for index, regime in log if regime == claim.regime})
@@ -322,6 +544,77 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
         if regime in derivation.param_stated[param] and regime not in forward:
             return True
     return False
+
+
+_EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities of the same order, no equality
+    "sde_filter_partial_sum": "min(a, c) min(k, 1/(1 - r)) / 2 <= partial sum <= max(a, c) min(k, 1/(1 - r))",
+    "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
+    "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
+    "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
+}
+
+
+def test_an_exact_claim_concluding_only_inequalities_is_a_reviewed_sandwich():
+    """`Bounds.EXACT` is an identity or a two-sided bound: a claim whose Lean conclusion holds no equality must be a
+    reviewed sandwich (both sides, one order), not a one-sided bound declared exact."""
+    found = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT
+             and not re.search(r"(?<![:≤≥<>!=])=(?!=)", (c.lean_identity or "").replace(":=", ""))}
+    assert found == set(_EXACT_BY_SANDWICH)
+
+
+_COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted into a message or an obligation's text
+    "capture_descent": "`capture` formats its lower constant into a conditional obligation's text",
+}
+
+
+def test_every_claim_a_derivation_computes_from_is_read_statically():
+    """Runtime ground truth for `claim_readers` (static): every claim whose reading (`exponent`, `coef`, `value`,
+    `evaluate`: `claims_computed`) the grid's MLP, transformer, MoE, attention and depth graphs evaluate, derived under
+    every optimizer and rendered under every gauge and training scale, is a static read, except the reviewed
+    message-only readings."""
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_computed
+    from tests.derivation_grid import GRAPHS, OPTIMIZERS, RULE_SETTINGS
+    with claims_computed() as computed:
+        for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep"):
+            for optimizer in OPTIMIZERS.values():
+                d = derive_for(GRAPHS[graph](), optimizer)
+                for gauge, training in RULE_SETTINGS:
+                    parameterize(d, optimizer, gauge, training)
+    assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
+
+
+def test_sde_computes_from_exactly_the_claims_it_reads_statically():
+    """Runtime ground truth for `sde`'s static readers, both ways: `sde.schedule` over every memory class and clock
+    order, response declaration, displacement, regime change, base betas / eps and zero init computes from exactly
+    the claims a function of `sde` reads statically (none missed, none read only on paper)."""
+    import itertools
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Orthogonal, \
+        transform_rule_data
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_computed
+    from tensor_engine.sde import TrainingScale, schedule
+    horizon = Mono.of(batch=1, tokens=-1)
+    iso = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                        mean_noise_ratio=1)
+    scales = (TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"), iso,
+              replace(iso, stationary_mean_response=Mono(), integrated_covariance=-horizon),
+              replace(iso, displacement=Mono.of(tokens="-1/4")), replace(iso, regime_change=True))
+    transforms = (Identity(), Elementwise(), Grafted(Identity(), Elementwise()), Orthogonal(),
+                  *(transform_rule_data(Elementwise(), memory_clocks=clocks) for clocks in (
+                      MemoryClocks(horizon, horizon), MemoryClocks(horizon / 2, horizon),
+                      MemoryClocks(horizon * 2, horizon))),
+                  transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW,
+                                      memory_clocks=MemoryClocks(horizon / 2, horizon)),
+                  transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED,
+                                      memory_clocks=MemoryClocks(Mono(), Mono())))
+    bases = ((None, None), ((0.9, 0.99), 1e-8), ((0.9, 0.9), 1e-8))
+    with claims_computed() as computed:
+        for transform, scale, (betas, eps), zero in itertools.product(transforms, scales, bases, (None, True)):
+            schedule(transform, scale, betas=betas, eps=eps, zero_init=zero)
+    static = {name for name, labels in readers().items() if any(label.startswith("sde.") for label in labels)}
+    assert computed == static
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
@@ -382,7 +675,7 @@ def _check_axioms(theorem: str, axioms: frozenset[str]) -> None:
 def full_build():
     """One `lake build` of the whole package, shared by the axiom scan and the sorry check (lake's start-up costs ~5 s
     a call); lake prints the messages of up-to-date modules too."""
-    return None if LAKE is None else lake("build")
+    return lake("build")
 
 
 @pytest.fixture(scope="session")

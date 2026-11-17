@@ -9,7 +9,7 @@ import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
@@ -66,7 +66,7 @@ def test_execution_needs_a_nonzero_weight():
     g = torch.randn(3, 3)
     with pytest.raises(ValueError, match="needs the weight"):
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8)
-    with pytest.raises(ValueError, match="zero weight"):
+    with pytest.raises(UnsupportedMeasurementError, match="zero weight"):
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8, weight=torch.zeros(3, 3))
     with pytest.raises(ValueError, match="incompatible memory classes"):
         Relative(Elementwise())         # a trust ratio normalises after Adam's filter: its memory must be declared fixed
@@ -110,7 +110,7 @@ def test_a_zero_init_or_a_weight_outgrowing_its_init_is_undetermined(optimizer):
         assert "zero init" in rules[name].lr.reason
     assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
     params = {name: torch.nn.Parameter(torch.zeros(2)) for name in ("b_in",)}
-    with pytest.raises(ValueError, match="b_in: lr is undetermined"):
+    with pytest.raises(DerivationError, match="b_in: lr is undetermined"):
         param_groups(params, rules, {"width": 1.0}, 1e-2, base_betas=(0.9, 0.99))
     r = d.params["W_h1"]
     assert isinstance(_weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
@@ -273,14 +273,14 @@ def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
     assert wrapped.structure == ADAM_FIXED.structure and wrapped.cap == ADAM_FIXED.cap
 
 
-def test_only_a_gradient_sized_step_reads_the_init_gradient():
+def test_only_a_gradient_sized_step_reads_the_peak():
     """LARS's normalised step and Shampoo2's (degree -1: largest at the smallest gradient) never read
     `ParamResult.grad_peak`; SGD's linear step does."""
     from tensor_engine.calculus import SGD, SHAMPOO2
-    assert all(r.grad_init is not None for r in derive_for(mlp(), SGD).params.values())
+    assert all(r.grad_peak is not None for r in derive_for(mlp(), SGD).params.values())
     assert SHAMPOO2.noise_powers(mlp().params["W_h1"], param_geometry(mlp())["W_h1"])[0] < 0
     for optimizer in (LARS, SHAMPOO2):
-        assert all(r.grad_init is None for r in derive_for(mlp(), optimizer).params.values())
+        assert all(r.grad_peak is None for r in derive_for(mlp(), optimizer).params.values())
 
 
 @pytest.mark.parametrize("degree, power", [(-1, 1), (-1, 2), (-2, 2), (-1, 3), (-3, 2)])

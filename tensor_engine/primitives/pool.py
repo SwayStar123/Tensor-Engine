@@ -50,7 +50,7 @@ SPREAD_POOLING = Stated(
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
     "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
     "not concentrated on their weighted mean (their centred part at their own scale)",
-    consequence=("convex_mean_plus_noise",))
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
 POOLED_FIRST_STEP = Stated(
     "pooled first-step law",
     "a pool's first step (`Pool.first_step`) reads each output as a softmax row over its block's slots "
@@ -109,8 +109,8 @@ class Pool(Primitive):
             return None
         return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
 
-    def stated(self, op, assumptions=None):
-        return super().stated(op, assumptions) + (
+    def own_stated(self, op, assumptions=None):
+        return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     @staticmethod
@@ -148,6 +148,9 @@ class Pool(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
+    def gradient_positions(self, op, graph):
+        return graph.positions - semantics.quantity(SIZE, op)          # T / r blocks
+
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
@@ -165,7 +168,7 @@ class Pool(Primitive):
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
-            sums += (weight_gradient(op, d, d.graph.positions - size, -size),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph), -size),)
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------

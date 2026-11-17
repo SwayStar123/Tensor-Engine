@@ -2,7 +2,9 @@
 import math
 
 from .. import provenance, rulelang
+from ..errors import DerivationError, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
+from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
@@ -14,12 +16,12 @@ def _pair(value):
     return values * 2 if len(values) == 1 else values
 
 
-def _max_pool_unique_winners(value, config, adaptive):
+def _max_pool_windows(value, config, adaptive):
     import torch
     import torch.nn.functional as F
 
     if adaptive:
-        maxima, winners = F.adaptive_max_pool2d(value, return_indices=True, **config)
+        maxima = F.adaptive_max_pool2d(value, **config)
         out_height, out_width = maxima.shape[-2:]
         height, width = value.shape[-2:]
         rows = torch.arange(out_height, device=value.device)
@@ -38,7 +40,7 @@ def _max_pool_unique_winners(value, config, adaptive):
                    + column_indices.clamp_max(width - 1)[None, :, None, :])
         valid = valid_rows[:, None, :, None] & valid_columns[None, :, None, :]
     else:
-        maxima, winners = F.max_pool2d(value, return_indices=True, **config)
+        maxima = F.max_pool2d(value, **config)
         out_height, out_width = maxima.shape[-2:]
         height, width = value.shape[-2:]
         kernel = _pair(config["kernel_size"])
@@ -55,13 +57,42 @@ def _max_pool_unique_winners(value, config, adaptive):
                    + columns.clamp(0, width - 1)[None, :, None, :])
         valid = valid_rows[:, None, :, None] & valid_columns[None, :, None, :]
 
-    indices = indices.reshape(1, 1, out_height * out_width, -1)
-    valid = valid.reshape(1, 1, out_height * out_width, -1)
-    flat = value.flatten(2).unsqueeze(2).expand(-1, -1, out_height * out_width, -1)
-    candidates = flat.gather(3, indices.expand(value.shape[0], value.shape[1], -1, -1))
-    remaining = valid & (indices != winners.flatten(2).unsqueeze(-1))
-    runner_up = candidates.masked_fill(~remaining, -torch.inf).max(dim=-1).values
-    return (runner_up != maxima.flatten(2)).reshape_as(maxima)
+    return maxima.shape, indices.reshape(1, 1, out_height * out_width, -1), valid.reshape(
+        1, 1, out_height * out_width, -1)
+
+
+def _max_pool_winners(value, physical, shape, config, adaptive):
+    """(winner per window, output shape, the series whose orders decided them, windows tied: `select.topk_mask`)."""
+    import torch
+
+    from ..tp.select import _compare, topk_mask     # tp imports torch, which primitives load lazily
+    from ..tp.series import Series
+
+    zero = physical(torch.zeros(shape, dtype=torch.float64))
+    out_shape, indices, valid = _max_pool_windows(zero, config, adaptive)
+    batch, channels = zero.shape[:2]
+    indices = indices.expand(batch, channels, -1, -1)
+    valid = valid.expand_as(indices)
+    if not bool(valid.any(-1).all()):
+        raise LimitRefusal("max pooling has an all-padding window (-inf), requiring a structural output mask")
+    def gathered(c):
+        return physical(c.expand(shape)).flatten(2).unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
+    candidates = Series(floor=value.floor and value.floor.mapped(gathered, [shape]))     # its incomplete orders decide nothing
+    for e, term in value.items():
+        candidates.add_term(e, gathered(term.coef), {})
+    if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):
+        raise LimitRefusal("max pooling over a non-finite entry has no limit selection")
+    chosen, ties = topk_mask(candidates, 1, -1, indices.shape, valid)
+    position = chosen.to(torch.int64).argmax(-1, keepdim=True)
+    orders = sorted(candidates.terms, reverse=True)
+    used = set()
+    if orders:
+        keys = [candidates.terms[e].coef for e in orders]
+        every = torch.arange(indices.shape[-1]).expand(indices.shape)
+        _, first, _ = _compare(keys, position, every)
+        used = {orders[i] for i in first[..., 0, :][valid].unique().tolist() if i < len(orders)}
+    selection = Series({e: term for e, term in value.items() if e in used}, value.floor)
+    return indices.gather(-1, position).squeeze(-1), out_shape, selection, ties
 
 
 def _pool(kind, value, config):
@@ -85,6 +116,7 @@ def _windows(op, shape, out_shape):
 
 
 class SpatialPool(Reshape):
+    limit_masked = False
     kind = "spatial_pool"
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
     first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
@@ -104,19 +136,28 @@ class SpatialPool(Reshape):
         return PositionMap()
 
     def output_layout(self, op):
-        """Pooling changes physical extents; its builder does not establish the output layout."""
-        return None
+        shape, config = op.attrs["input_shape"], op.attrs["spatial_pool"]
+        if config["kind"].startswith("adaptive"):
+            sizes = tuple(old if new is None else new for old, new in zip(shape[2:], _pair(config["output_size"])))
+        else:
+            kernel = _pair(config["kernel_size"])
+            stride = _pair(config.get("stride") or config["kernel_size"])
+            padding, dilation = _pair(config.get("padding", 0)), _pair(config.get("dilation", 1))
+            sizes = tuple(fixed_extent(("pool", shape[i + 2], kernel[i], stride[i], padding[i], dilation[i],
+                                        bool(config.get("ceil_mode", False)))) for i in range(2))
+        return (*shape[:2], *sizes)
 
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
         input_shape = reduction_shape(x, name, input_shape)
         reduced = fixed_reduction_dims(x, (2, 3), name, input_shape)
         if any(dim in x.dims for dim in reduced):
-            raise ValueError(f"{name}: spatial_pool feature-axis reduction is not represented in output dimensions")
+            raise DerivationError(f"{name}: spatial_pool feature-axis reduction is not represented in output "
+                                  "dimensions")
         if (len(input_shape) != 4 or input_shape[0] != "batch"
-                or len(x.dims) != 1 or input_shape[1] != x.dims[0]):
+                or factors(input_shape[1]) != x.dims):
             raise ValueError(f"{name}: spatial_pool unverified reduction layout for {x.name}; "
-                             "requires canonical (batch, feature, height, width) axis roles")
+                             "requires verified (batch, channel, height, width) axis roles")
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
                          reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
 
@@ -133,6 +174,10 @@ class SpatialPool(Reshape):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
+
+    def flip_parity(self, op, xs, w):
+        generic = "max" in op.attrs["spatial_pool"]["kind"]
+        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
@@ -171,57 +216,34 @@ class SpatialPool(Reshape):
         return _pool(config.pop("kind"), xs[0], config)
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
+        raise DerivationError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
 
     def limit(self, op, model, xs, layer, name):
+        model.validate_axes(xs[0], op.inputs[0], op, name)
         shape = op.attrs["input_shape"]
-        expected_axes = model.act_axes(op.inputs[0])
-        if xs[0].axes != expected_axes:
-            raise ValueError(f"spatial_pool {name}: TP axis order for input {op.inputs[0].name!r} is "
-                             f"{xs[0].axes}, expected {expected_axes}")
-        channel = shape[1]
-        if channel != op.inputs[0].dims[0]:
-            raise NotImplementedError(f"{name}: spatial_pool TP channel layout does not match its feature dimension")
-
-        sizes = op.attrs["input_sizes"]
-        if len(sizes) != 4:
-            raise NotImplementedError(f"{name}: spatial_pool TP requires concrete physical input sizes")
-        height, width = sizes[2:]
-
-        canonical = len(xs[0].axes) == 3 and xs[0].axes[:2] == ("B", "P")
-
-        def physical(value):
-            if not canonical:
-                return value
-            batch, _, features = value.shape
-            if height * width != value.shape[1]:
-                raise ValueError(f"{name}: spatial_pool input has {value.shape[1]} positions, expected {height * width}")
-            return value.transpose(1, 2).reshape(batch, features, height, width)
-
-        def pool(value):
-            pooled = self.run(op, [physical(value)], None, model.ctx)
-            return pooled.flatten(2).transpose(1, 2)
-
-        kind = op.attrs["spatial_pool"]["kind"]
-        if "max" in kind and xs[0].value.lead is None:
-            raise NotImplementedError(
-                f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
-            )
+        source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])
+        target = PhysicalLayout(op.output, model)
+        config = dict(op.attrs["spatial_pool"])
+        kind = config.pop("kind")
         if "max" in kind:
-            leading = xs[0].value.terms[xs[0].value.lead].coef
-            leading_physical = physical(leading)
-            config = dict(op.attrs["spatial_pool"])
-            config.pop("kind")
-            unique = _max_pool_unique_winners(leading_physical, config, kind == "adaptive_max")
-            if not bool(unique.all()):
-                raise NotImplementedError(
-                    f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
-                )
+            from ..tp.select import TIED, refuse_untracked
+            refuse_untracked(xs[0], model.refuse, name)
+            winners, out_shape, selection, ties = _max_pool_winners(xs[0].value, source.physical, xs[0].shape,
+                                                                    config, kind == "adaptive_max")
+            if ties:
+                model.refuse(f"{name}: {TIED} at {ties} windows")
 
-        return model.smooth(pool, op, xs[0], model.act_axes(op.output), name)
+            def pool(value):
+                physical = source.physical(value)
+                return target.tape(physical.flatten(2).gather(-1, winners).reshape(out_shape))
+        else:
+            pool = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
+            selection = None
+        return model.fixed_map(xs[0], pool, model.act_axes(op.output), name, selection=selection,
+                               data=(xs[0],) if selection is not None else ())
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: spatial_pool fluctuation requires position covariance statistics"
         )
 

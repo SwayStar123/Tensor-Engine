@@ -14,8 +14,8 @@ change are the softmax derivative (v - keys); a sink change moves each weight by
 logit's gradient is -p_sink times the weights' gradient averaged with the weights over the keys (a convex-like
 combination, claims.CONVEX_MEAN_PLUS_NOISE); its mean is resolved with the other broadcast parameter sums. The sink is
 a vector parameter (no fan-in), a logit: O(1) at init and O(1) per step at most.
-Spread attention is assumed (`assumptions.SPREAD_ATTENTION`); a dominant sink (p_sink -> 1) is the regime the readings
-do not cover.
+Spread attention is assumed (`assumptions.SPREAD_ATTENTION`, its remainder beside it); a dominant sink (p_sink -> 1)
+is the regime the readings do not cover.
 
 First step (`first_step`): softmax's score rows with the sink slot in each row's normaliser (`SINK_ROWS`); the sink
 logit's gradient is a bias on the per-query signals -p_sink <p, dP> (`sink_moments`) plus its population part (the sink
@@ -26,7 +26,7 @@ from __future__ import annotations
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Stated
+from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
@@ -34,8 +34,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, UnsupportedFirstStepError,
-                   gradient_formed, same_axes, visible_counts, weight_gradient)
+from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, per_entry_support,
+                   Sums, UnsupportedFirstStepError, gradient_formed, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -88,10 +88,12 @@ class SinkSoftmax(Primitive):
                      Sum(UPDATE, WEIGHT, WEIGHT))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),),
-        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,
-        # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
+        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
+        # sink's copies, one per key's weight), whose common part is all of it once training aligns the terms, else of
+        # relative size keys^-1/2
         param_activation=Sum(WEIGHT, broadcast_pick(
-            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_))))
+            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
+            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
     claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
@@ -116,7 +118,7 @@ class SinkSoftmax(Primitive):
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
         return sums
 
     def visible_keys(self, op):
@@ -124,6 +126,9 @@ class SinkSoftmax(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
+
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -143,6 +148,9 @@ class SinkSoftmax(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return d[0] or dp
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -186,7 +194,7 @@ class SinkSoftmax(Primitive):
             raise UnsupportedFirstStepError(op.kind, op, CORRELATED_KEYS)
         sc.state(SINK_ROWS)
         rows = softmax.first_step_rows(op, xs, sc, SINK_SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        scores = softmax.score_backward(rows)
+        scores = softmax.score_backward(sc, op.inputs[0], rows)
 
         def backward(gp):
             _uncorrelated_values(op, gp)
@@ -199,7 +207,7 @@ class SinkSoftmax(Primitive):
             ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
             heads = sc.ctx.numel(op.param.shape)
             uses = sc.uses(op, xs[0]) * sc.ctx.numel(op.output.dims) / heads
-            u = sink_signal(sc, g, rows.law)
+            u = sink_signal(sc, op.output, g, rows.law)
             # the population gradient (`step_constants.population_gradient`): the sink shrinks every weight,
             # d Sum_k p_k^2 / db / 2 = -p_sink Sum_k p_k^2 per use, coherently over the uses
             energy = -sc.batch * float(sink_shrink(rows.law, _values(g, rows.law)).sum())
@@ -310,10 +318,10 @@ def _values(g, law: RowLaw) -> np.ndarray:
     return np.eye(law.visible.shape[1]) if g.key_uses is None else g.key_uses
 
 
-def sink_signal(sc, g, law: RowLaw):
-    """The sink logit's per-use signal from its weights' gradient ``g`` (`sink_moments`): a sum over the keys (Gaussian,
-    `mixed_gaussian`) whose covariance and loss kernel over the queries are g's times M at the signals' mean variance,
-    its Jacobian Gram (`Stat.gram`) the same at its own (every `Uses` at unit mean diagonal)."""
+def sink_signal(sc, to, g, law: RowLaw):
+    """The sink logit's per-use signal from its weights' gradient ``g`` (`sink_moments`; ``to``, the weights): a sum over
+    the keys (Gaussian, `mixed_gaussian`) whose covariance and loss kernel over the queries are g's times M at the
+    signals' mean variance, its Jacobian Gram (`Stat.gram`) the same at its own (every `Uses` at unit mean diagonal)."""
     from dataclasses import replace
 
     from ..step_constants import mixed_gaussian
@@ -327,7 +335,7 @@ def sink_signal(sc, g, law: RowLaw):
     gu = sc.uses_of(g)
     scale = float(np.diag(gu.within * within).mean())
     uses = carried(gu, scale)
-    return replace(mixed_gaussian(g, scale * g.rms ** 2), uses=uses, rho=uses.mean, rho_across=uses.across_mean,
+    return replace(mixed_gaussian(sc, to, g, scale * g.rms ** 2), uses=uses, rho=uses.mean, rho_across=uses.across_mean,
                    loss_kernel=None if g.loss_kernel is None else carried(g.loss_kernel, scale),
                    gram=None if g.gram is None else carried(g.gram),
                    share=g.share * mean_cosine(within, np.diag(within), 0.0))

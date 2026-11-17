@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..exponents import ONE, Mono
+from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from .base import (POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, feature_axis, own_first,
                    passes, rescaled, same_axes)
+from ..errors import DerivationError
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
 
@@ -73,16 +74,16 @@ class Scan(Primitive):
         axis %= len(layout)
         entry = layout[axis]
         if entry == "batch":
-            raise ValueError(f"{name}: scan along the batch axis mixes examples, which no rule models")
+            raise DerivationError(f"{name}: scan along the batch axis mixes examples, which no rule models")
         over = entry if isinstance(entry, Dim) else None
-        size = over.size if over is not None else entry if isinstance(entry, Mono) else ONE
+        size = over.size if over is not None else entry if is_mono(entry) else ONE
         if size.powers:
             along = f"the growing feature dim {over.name}" if over is not None else f"positions growing like {size}"
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
-            raise ValueError(f"{name}: cum{fn} along {along}: {why}")
+            raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
 
     def variant(self, op):
@@ -148,8 +149,23 @@ class Scan(Primitive):
     def run(self, op, xs, w, ctx):
         return getattr(xs[0], "cum" + op.attrs["fn"])(op.attrs["axis"])
 
+    def limit(self, op, model, xs, layer, name):
+        """Fixed sums are linear; each product prefix is its own polynomial, including at zero factors."""
+        if op.attrs["fn"] == "sum":
+            return model.linear_map(op, xs[0], model.fn(op), name)
+        import torch
+
+        x, axis = xs[0], op.attrs["axis"]
+        axes = model.map_axes(op, x, name)
+        prefixes, product = [], None
+        for index in range(x.shape[axis]):
+            factor = model.fixed_map(x, lambda a, index=index: a.narrow(axis, index, 1), axes)
+            product = factor if product is None else model.tape.bilinear(torch.mul, product, factor, axes)
+            prefixes.append(product)
+        return model.tape.concat(prefixes, axis, axes, name)
+
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: scan moments require covariance statistics along its axis")
+        raise DerivationError(f"{op.output.name}: scan moments require covariance statistics along its axis")
 
     def lipschitz(self, op, xs, weight, ctx):
         from ..lipschitz import no_rule

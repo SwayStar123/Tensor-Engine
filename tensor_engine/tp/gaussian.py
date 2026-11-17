@@ -224,8 +224,13 @@ class GaussianMatrix:
     def fill(self) -> float:
         """The largest fraction of a side's particles spanned by its conditioning or Z-dot regression basis, both fitted
         in-sample (least squares on s of n directions absorbs s / n of an unrelated input's mean square)."""
-        return max(b.size / b.cols.data.shape[0] for f in (self.fwd, self.bwd)
-                   for b in (f.basis, f.regression) if b is not None)
+        return max(self.side_fill(transpose) for transpose in (False, True))
+
+    def side_fill(self, transpose: bool, bases=("basis", "regression")) -> float:
+        """`fill` of the ``bases`` a product with W (or W^T) reads (the conditioning basis, the Z-dot regression's)."""
+        family = self.bwd if transpose else self.fwd
+        return max((b.size / b.cols.data.shape[0] for b in (getattr(family, k) for k in bases) if b is not None),
+                   default=0.0)
 
     def apply(self, x: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity (the parts' sum, `parts`)."""
@@ -248,6 +253,15 @@ class GaussianMatrix:
         return self._apply(x, parity, self.fwd, self.bwd, var=1.0, s2=1.0, n_out=self.c_out,
                            independent=dependencies is not None and self.family(True) not in dependencies,
                            direction="forward", dependencies=dependencies)
+
+    def unknown_parity(self, parity: dict, transpose: bool = False) -> Parity:
+        """A parity of W-hat (W-hat^T) applied to an unknown vector of ``parity`` (`series.Floor`): its leaf's merged with
+        every Z-dot pair's it could regress on (the other family's blocks)."""
+        parity = Parity.of(parity)
+        out = par_mul(without_own(parity), source(self.source))
+        for _, _, fed, leaf, _ in (self.fwd if transpose else self.bwd).blocks:
+            out = par_merge(out, zdot_parity(fed, parity, leaf))
+        return out
 
     def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
                independent: bool, direction: str, dependencies):

@@ -3,29 +3,67 @@
 A mismatch is either a bug or an intended change. After an intended change, regenerate and commit
 the golden with the change (and a docs/findings.md entry if it changes behaviour):
 
-    python tools/behaviour_dump.py derivation --update    # rules changed (rules.py, calculus.py, solve.py)
+    python tools/behaviour_dump.py derivation --update [--only SHARD ...]   # rules changed
     python tools/behaviour_dump.py execution --update     # the torch side changed
 """
 import difflib
+import re
 
 import pytest
 
 from tools import behaviour_dump
 
 
-def assert_behaviour_matches_golden(section):
-    golden = behaviour_dump.golden_path(section).read_text(encoding="utf-8")
-    now = behaviour_dump.SECTIONS[section]()
+def assert_matches_golden(path, dump):
+    update = "execution --update" if path.parent == behaviour_dump.GOLDEN else f"derivation --update --only {path.stem}"
+    golden = path.read_text(encoding="utf-8") if path.exists() else ""
+    now = dump()
+    assert not re.findall(r"^.*\bERROR\b.*$", now, re.M), f"{path.name} dump records a failure"
     if now != golden:
         diff = list(difflib.unified_diff(golden.splitlines(), now.splitlines(), "golden", "now", lineterm="", n=1))
         changed = sum(1 for line in diff if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
-        pytest.fail(f"{section} dump differs from {behaviour_dump.golden_path(section).name} ({changed} lines); "
-                    f"regenerate with `python tools/behaviour_dump.py {section} --update` if intended:\n"
+        pytest.fail(f"{path.name} dump differs from its golden ({changed} lines); regenerate with "
+                    f"`python tools/behaviour_dump.py {update}` if intended:\n"
                     + "\n".join(line[:300] for line in diff[:80]))
 
 
-def test_derivation_behaviour_matches_golden():
-    assert_behaviour_matches_golden("derivation")
+DERIVATION = behaviour_dump.golden_files("derivation")
+
+
+@pytest.mark.parametrize("path", DERIVATION, ids=lambda path: path.stem)
+def test_derivation_behaviour_matches_golden(path):
+    assert_matches_golden(path, DERIVATION[path])
+
+
+def test_every_derivation_golden_file_is_a_shard():
+    assert set(behaviour_dump.DERIVATION.glob("*.txt")) == set(DERIVATION)
+
+
+def test_derivation_failure_propagates(monkeypatch):
+    import tensor_engine
+
+    real, calls = tensor_engine.derive_for, []
+
+    def fail_first(*args, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("unexpected")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(tensor_engine, "derive_for", fail_first)
+    with pytest.raises(RuntimeError, match="unexpected"):
+        behaviour_dump.derivation_shards()["mlp2_relu"]()
+
+
+def test_freeze_failure_propagates(monkeypatch, tmp_path):
+    def boom():
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
+    monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"m": (boom, None, None)})
+    monkeypatch.setattr(behaviour_dump, "_optimizers", lambda: {"opt": None})
+    with pytest.raises(RuntimeError, match="unexpected"):
+        behaviour_dump.freeze_rules()
 
 
 def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise():
@@ -41,7 +79,7 @@ def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise():
     assert derived.exchange_certificates
     assert derived.stated.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
 
-    golden = behaviour_dump.golden_path("derivation").read_text(encoding="utf-8")
+    golden = (behaviour_dump.DERIVATION / f"{label.split(' / ')[0]}.txt").read_text(encoding="utf-8")
     example = golden.split(f"=== {label}\n", 1)[1].split("\n=== ", 1)[0]
     stated = ast.literal_eval(next(line.removeprefix("  stated=") for line in example.splitlines()
                                   if line.startswith("  stated=")))

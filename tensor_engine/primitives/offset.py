@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .. import provenance, rulelang
+from ..buffers import BufferFamily
 from ..capture import shifted
+from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
+from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, own_first, same_axes)
+from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
+                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
 from .dependence import pointwise
 
 
@@ -32,13 +36,23 @@ class Offset(Primitive):
         return PositionMap(rows=1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod
-    def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:
+    def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
+               buffer: str | None = None, family: BufferFamily | None = None,
+               physical_rank: int | None = None) -> Tensor:
         """``x + c`` with a fixed nonzero constant c (e.g. the 1 in AdaNorm's ``1 + scale``, an eps). At the
         level of exponents any fixed nonzero constant is O(1), whatever its magnitude (a constant factor, like
         a fixed multiplier, is below the engine's resolution): the output is max(x, 1), the constant
         dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
-        added instead (e.g. a buffer), for an executor (not used by the derivation)."""
-        attrs = {k: v for k, v in (("value", value), ("table", table)) if v is not None}
+        added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
+        of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
+        samples from the declared width ``family`` (`BufferFamily`)."""
+        if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
+            raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
+        # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)
+        attrs = {k: v for k, v in (("value", value), ("table", table or buffer), ("buffer", buffer),
+                                   ("buffer_family", family), ("physical_rank", physical_rank)) if v is not None}
+        if buffer is not None:
+            attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
     def capture_law(self, op, laws, scales):
@@ -96,8 +110,19 @@ class Offset(Primitive):
     def own_gains(self, op):
         return own_first()                  # a fixed table added
 
+    def invariance(self, op, out, copies):
+        return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
+
     def forward_zero(self, op, z, pz):
-        return False                        # x + c with c != 0
+        return z[0] and every_entry(self.recorded(op), lambda c: c == 0)        # 0 + 0
+
+    def forward_value(self, op, values, pz):
+        x, c = values[0], op.attrs.get("value")
+        if self.forward_zero(op, [x is not None and x.zero], pz):
+            return ZERO_VALUE
+        if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
+            return None
+        return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
@@ -167,19 +192,23 @@ class Offset(Primitive):
             return (summand_gradient(g, cosine),)
         return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms)
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
         import torch
         from ..tp.series import Series
         from ..tp.tape import Node
-        if "table_value" in op.attrs:
-            value = _constant(op, torch.zeros((), dtype=model.dtype), model.ctx)
-            if value.ndim > len(xs[0].axes):
-                raise ValueError(f"offset {op.output.name}: table rank {value.ndim} exceeds input rank {len(xs[0].axes)}")
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            value = _constant(op, torch.zeros((), dtype=model.dtype), model.context(op))
+            model.check_table(op, value, xs[0].axes, xs[0].shape)
             axes = xs[0].axes[-value.ndim:] if value.ndim else ()
-            constant = Node(Series.of(value), axes, tuple(value.shape))
+            constant = Node.leaf(Series.of(value), axes, tuple(value.shape))
         else:
             shape = (1,) * len(xs[0].shape)
-            constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
+            constant = Node.leaf(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
+        finite = all(bool(torch.isfinite(c).all()) for t in constant.value.terms.values() for c, _, _ in t.parts())
+        if xs[0].mask is not None and not finite:
+            raise LimitRefusal(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)
 
 
@@ -282,7 +311,7 @@ def _constant(op, like=None, ctx=None, whole=False):
             shape[op.attrs["buffer_axis"]] = value.numel()
             value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
-    raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+    raise UnsupportedMeasurementError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
 
 
 def runtime_leaf(ctx):

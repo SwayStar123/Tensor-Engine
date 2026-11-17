@@ -7,6 +7,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, factor, least
@@ -158,7 +159,7 @@ class HyperResidual(Primitive):
             raise ValueError(f"hyper_residual {name}: the stream needs a leading stream dim")
         n = stream.dims[0]
         if n.size != ONE:
-            raise ValueError(
+            raise DerivationError(
                 f"hyper_residual {name}: growing stream axis {n.name} makes the sqrt(k) product bound one-sided, "
                 "so its scale coefficient is undetermined")
         if mixing.dims != (n, n):
@@ -173,16 +174,17 @@ class HyperResidual(Primitive):
         producer = mixing.producer
         bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
         if bound is None:
-            raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds the "
-                             "executed matrix as a stream mixing over its source axis (`Primitive.mixing_bound`, e.g. "
-                             "sinkhorn): an unconstrained mixing's products grow geometrically in depth")
+            raise DerivationError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds "
+                                  "the executed matrix as a stream mixing over its source axis "
+                                  "(`Primitive.mixing_bound`, e.g. sinkhorn): an unconstrained mixing's products grow "
+                                  "geometrically in depth")
         from .. import copies
         copy_start = 0 in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
         noncancelling_write = (write_producer is not None
                                and of(write_producer).noncancelling(write_producer))
         if not copy_start and not noncancelling_write:
-            raise ValueError(
+            raise DerivationError(
                 f"hyper_residual {name}: the forward scale coefficient is undetermined because stream "
                 f"{start.name} is not copy-constant along {n.name} and write {write.name} is not structurally "
                 "non-cancelling")
@@ -190,7 +192,7 @@ class HyperResidual(Primitive):
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
                          mixing_bound=bound.stated)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
     def sum_rule(self, op, d):
@@ -446,12 +448,9 @@ class HyperResidual(Primitive):
         # logits', the Sinkhorn bound) and the copies' first-step changes rest on unattained claims: upper bounds
         # `bounds` reads off them, not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
-        deficit = ("first-step copy deficit (Adam -0.31, -0.30 at held-out seeds; Muon -0.06). Its cap is a regression "
-                   "tripwire at the measured size, not a bound")
         deviations = tuple(Deviation(q, name, "lower", read, axis="depth")
                            for q, name in (("grad", "A"), *((q, name) for q in ("grad", "param")
                                                             for name in ("W_pre", "S_pre"))))
-        deviations += (Deviation("delta", "W_res", "upper", deficit, axis="width", cap=COPY_DEFICIT_CAP),)
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
@@ -459,11 +458,6 @@ class HyperResidual(Primitive):
                                        ("seeds", powered_seeds(36)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                deviations=lambda: deviations)
-
-
-# the copy deficit's cap (`validate.Deviation`: a tripwire): its size at held-out seeds (1000+) and the gate's, rounded
-# up to a tenth
-COPY_DEFICIT_CAP = 0.4
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:

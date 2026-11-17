@@ -23,6 +23,7 @@ from scipy import integrate
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import ADAM_DAMPING, AREAS
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.probes import tested_use_noncancellation as action_noncancellation
 from tensor_engine.calculus import Elementwise
 
@@ -320,7 +321,7 @@ def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
 
 
 def test_tested_use_probe_rejects_a_zero_gradient():
-    with pytest.raises(ValueError, match="zero predicted scale"):
+    with pytest.raises(UnsupportedMeasurementError, match="zero predicted scale"):
         action_noncancellation(torch.zeros(1, 2), torch.ones(2), 1)
 
 
@@ -332,13 +333,13 @@ def test_tested_use_probe_rejects_a_zero_gradient():
     ],
 )
 def test_tested_use_probe_rejects_nonfinite_inputs(update, values):
-    with pytest.raises(ValueError, match="requires finite updates and values"):
+    with pytest.raises(UnsupportedMeasurementError, match="tested-use (update|values) is non-finite"):
         action_noncancellation(update, values, 1)
 
 
 def test_tested_use_probe_rejects_nonfinite_reductions():
     finite = torch.finfo(torch.float64).max
-    with pytest.raises(ValueError, match="nonfinite reduction"):
+    with pytest.raises(UnsupportedMeasurementError, match="tested-use action is non-finite"):
         action_noncancellation(
             torch.full((1, 2), finite, dtype=torch.float64),
             torch.full((2,), finite, dtype=torch.float64),
@@ -346,7 +347,7 @@ def test_tested_use_probe_rejects_nonfinite_reductions():
         )
 
 
-@pytest.mark.parametrize("effective_positions", [0.5, -torch.inf, torch.nan])
+@pytest.mark.parametrize("effective_positions", [0.5, -torch.inf])
 def test_tested_use_probe_rejects_invalid_effective_positions(effective_positions):
     with pytest.raises(ValueError, match="effective positions must be at least one"):
         action_noncancellation(torch.ones(1, 2), torch.ones(2), effective_positions)

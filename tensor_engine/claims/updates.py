@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Updates"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Updates.lean`) and the shared
@@ -205,6 +205,7 @@ _A = 3.4445                         # the quintic's linear coefficient (`newton_
 
 NEWTON_SCHULZ_BAND = Claim(
     name="newton_schulz_band",
+    bounds=Bounds.EXACT,
     used_by=("torch_optim.orthogonalise: Muon's update has singular values in a band, not exactly 1 "
              "(calculus.Orthogonal's unit singular values hold up to this band; "
              "newton_schulz.orthogonal_saturated_branch and the diagnostic newton_schulz.spectrum_status read its "

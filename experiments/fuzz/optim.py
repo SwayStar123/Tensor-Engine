@@ -37,6 +37,7 @@ from experiments.fuzz.quadratic import Condition, Quadratic, engine_exponent, pa
 from experiments.fuzz.sign_sde import predicted_slope
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal
+from tensor_engine.errors import REFUSALS
 from tensor_engine.sde import H
 from tests.references import P16_LR
 
@@ -59,7 +60,7 @@ class Case:
 
 
 def named_cases() -> tuple[Case, ...]:
-    """The pro answers' optimizer claims (`git show origin/pro-answers:pro_answers/p9.txt`, p11.txt), the fixed and
+    """The pro answers' optimizer claims (the external derivations P9 and P11), the fixed and
     hybrid memory classes, and the TrainingScale input-reading gap (`Quadratic.training`)."""
     sgd, adam, lion, muon = (OPTIMIZERS[n] for n in ("sgd", "adam", "lion", "muon"))
     steps = SCALE_UP * FUZZ_STEPS
@@ -222,7 +223,7 @@ def fuzz(seed: int, attempts: int, band: Band, *, steps: int = FUZZ_STEPS, seeds
         for kind in kinds:
             try:
                 result = compare(chain, quad, kind, steps, band, seeds=seeds)
-            except (ValueError, NotImplementedError) as error:
+            except (ValueError, *REFUSALS) as error:
                 refused[refusal(error)] += 1
                 break
             except RuntimeError as error:       # the shipped step failed: a finding, kept with its chain

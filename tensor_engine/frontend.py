@@ -46,6 +46,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from types import SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import torch
@@ -72,7 +73,8 @@ class ProbedEffectivePositions:
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
-from .errors import FrontendError
+from .buffers import BufferFamily
+from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
@@ -83,7 +85,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule, Status, product_kept_stated, unreached_stated
+from .parameterization import Rule, Status, qualified_stated, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -700,11 +702,12 @@ class Traced:
             raise ValueError(f"scaling axis {invalid!r} must have a finite positive target value")
         unknown = sorted(set(scale) - set(self.bases))
         if unknown:
-            raise ValueError(f"unknown scaling axis {unknown[0]!r}: no base value was recorded by the trace")
+            raise ValueError(f"unknown scaling axis {unknown[0]!r}: no base value was recorded by the trace; "
+                             f"scale keys are the traced axes {sorted(self.bases)}")
         required = set(self.bases) if required is None else required
         missing = sorted(required - set(scale))
         if missing:
-            raise ValueError(f"missing scaling axis {missing[0]!r}")
+            raise ValueError(f"missing scaling axis {missing[0]!r}; scale needs a target for each of {sorted(required)}")
         unavailable = sorted(required - set(self.bases))
         if unavailable:
             raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
@@ -739,7 +742,7 @@ class Traced:
         base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]
         blocks = _storage_blocks(base, base_stored)
         if blocks is None:
-            raise ValueError(f"{param.name}: its stored shape {base_stored} in the traced build does not factor into "
+            raise FrontendError(f"{param.name}: its stored shape {base_stored} in the traced build does not factor into "
                              f"its dims {tuple(base)}, so the size at another scale cannot be checked per dim")
         if len(shape) != len(base_stored):
             return None
@@ -751,7 +754,7 @@ class Traced:
             elif outcome is not None:
                 found.add(tuple(sorted(outcome.items())))
         if unclear or len(found) > 1:
-            raise ValueError(f"{param.name}: {'; '.join(sorted(unclear)) or 'its stored dims'} at {tuple(shape)}: "
+            raise FrontendError(f"{param.name}: {'; '.join(sorted(unclear)) or 'its stored dims'} at {tuple(shape)}: "
                              "the dims' sizes cannot be told apart")
         return sizes | dict(found.pop()) if found else None
 
@@ -798,21 +801,25 @@ class Traced:
             param = self.graph.params.get(self.engine_name(name))
             if param is None:
                 if p.requires_grad or self.base_init.get(self.engine_name(name)) != ("const", 0.0):
-                    raise ValueError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
-                                     "so the engine has no rule for it")
+                    raise FrontendError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
+                                        "so the engine has no rule for it; make the forward read it, or trace it as a "
+                                        "frozen zero")
                 continue
             sizes = self._built_sizes(param, storage[param.name], ratios, tuple(p.shape))
             if sizes is None:
-                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
+                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}; "
+                                 "build the model at the scale you pass")
             built[param.name] = sizes
         absent = sorted(set(self.graph.params) - set(built))
         if absent:
-            raise ValueError(f"the model has no parameter for engine parameters {absent}: it is not the traced model")
+            raise ValueError(f"the model has no parameter for engine parameters {absent}: it is not the traced model; "
+                             "pass the module that was traced, built the same way")
         for prefix, axis in self.stacks.items():
             blocks = {block for name, _ in named
                       if (block := stack_block(prefix, self.stack_outside[prefix], name)) is not None}
             if len(blocks) != ratios[axis]:
-                raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}")
+                raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}; "
+                                 "build the model with that many blocks or pass its depth in scale")
         return built, ratios
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
@@ -837,12 +844,32 @@ class Traced:
             group["name"] = original_parameter_name(group["name"])
         return groups
 
+    def kept_init(self) -> dict[str, str]:
+        """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
+        constants are the graph's `zero_init`) or a rescaled module init."""
+        return {name: (f"initialised to the constant {value} by the module" if kind == "const" else
+                       "its module init is kept, rescaled (not a zero-mean draw)")
+                for name, (kind, value) in self.base_init.items()
+                if (kind == "const" and value != 0) or kind == "rescaled"}
+
+    def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
+        derived factors), at the base init std the trace recorded; one base block, the scale's depth sets the layers."""
+        from . import roles
+        from .torch_model import GraphModel, Shape
+        base = {name: size for name, size in self.base_sizes.items() if name in self.graph.dims}
+        blocks = {stream: 1 for stream in roles.blocks(self.graph)}
+        base_std = {name: value for name, (kind, value) in self.base_init.items() if kind == "normal"}
+        return GraphModel(self.graph, derivation, rules, Shape(base, self.ratios(scale), blocks), base_std,
+                          init_law=init_law).double()
+
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
-        and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `product_kept_stated`: the
+        and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `qualified_stated`: the
         parameters' premises; a factor's are `codegen.generate`'s).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
@@ -868,7 +895,7 @@ class Traced:
                 uniform_(p, value)
             else:
                 p.normal_(0.0, value)
-        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules) + product_kept_stated(rules)
+        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules) + qualified_stated(rules)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
@@ -903,7 +930,7 @@ class Traced:
             elif kind == "normal" and law == InitLaw.UNIFORM:
                 plan.append((name, "uniform", scaled))
             elif kind == "rescaled" and engine in growing:
-                raise ValueError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
+                raise FrontendError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
                                  "derived for zero-mean i.i.d. entries, but its base init is not read as one: "
                                  "initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)")
             else:
@@ -917,12 +944,12 @@ class Traced:
         engine_name = self.engine_name(name)
         graph_param = self.graph.params.get(engine_name)
         if graph_param is not None and graph_param.pretrained:
-            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+            raise FrontendError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
         if engine_name in self.graph.fixed_inits:
-            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+            raise FrontendError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         if graph_param is not None and graph_param.ball is not None:
-            raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
-                             f"{value}: torch would renormalise the scaled temporary, not the stored table")
+            raise FrontendError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
+                                f"{value}: torch would renormalise the scaled temporary, not the stored table")
 
     def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                               ratios: Mapping[str, float]) -> dict[str, float]:
@@ -968,7 +995,8 @@ class Traced:
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
-                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
+                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once, "
+                                 "to a freshly built model")
             registrations.append((module, attribute, value))
 
         reached = self.reached.tensors
@@ -1141,6 +1169,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
     builder.run()
+    _check_families_consumed(models, builder.attached)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1173,6 +1202,15 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
     return builder.result
+
+
+def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:
+    """Every declared buffer family names a module buffer an op reads (a mistyped or unread key is an error)."""
+    declared = {key for model in models for key in getattr(model, "tensor_engine_buffer_families", {})}
+    buffers = {name for model in models for name, _ in model.named_buffers()}
+    if declared - buffers or declared - attached:
+        raise FrontendError(f"tensor_engine_buffer_families keys {sorted(declared - buffers)} are not module buffers "
+                            f"and keys {sorted(declared & buffers - attached)} are read by no traced op")
 
 
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
@@ -1289,7 +1327,7 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
                     state.append((x, signal))
             try:
                 diagnostic = linear_effective_positions([state])
-            except ValueError as exc:
+            except (ValueError, UnsupportedMeasurementError) as exc:
                 raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): {exc}") from exc
             if parameter.grad is None:
                 raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): missing parameter gradient")
@@ -2016,7 +2054,7 @@ def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, 
         raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
     try:
         return member(names[rest], dict(o for o in options if o[0] in parameters))
-    except ValueError as e:
+    except (ValueError, DerivationError) as e:
         raise FrontendError(f"{node.name}: {e}") from None
 
 
@@ -2832,6 +2870,7 @@ class _Builder:
         self.rotary_inner = {name: [add for add, match in self.rotary.items() if name in match["read"]]
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
+        self.attached: set[str] = set()        # buffers whose declared family an op carries
         self.grouped = _grouped_softmaxes(gms[0])        # division -> its grouped softmax's nodes
         self.grouped_inner = {m.name for parts in self.grouped.values() for m in (*parts, parts[1].args[0])}
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
@@ -3378,7 +3417,7 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: reads token ids rolled differently")
             value = self.visit_materialized(n1)
             return self.rolled_lookup(n1, value, *rolled) if rolled else value
-        except ValueError as exc:
+        except (ValueError, DerivationError) as exc:    # a builder's input check on a traced model is its refusal
             raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def rotary_position(self, add: str) -> bool:
@@ -3397,9 +3436,53 @@ class _Builder:
         values = [record[frequencies.name] for record in self.exact_records]
         if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
             raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
-        if all(torch.equal(value, values[0]) for value in values[1:]):
-            return {"frequencies": tuple(values[0].tolist())}
-        return {"buffer": frequencies.target}
+        if self.declared_family(frequencies.target) is not None or not all(
+                torch.equal(value, values[0]) for value in values[1:]):
+            return {"buffer": frequencies.target}
+        return {"frequencies": tuple(values[0].tolist())}
+
+    def declared_family(self, target: str):
+        """The `BufferFamily` the modules declare for buffer ``target`` (None: none), identical in every build."""
+        families = [getattr(model, "tensor_engine_buffer_families", {}).get(target) for model in self.models]
+        if all(family is None for family in families):
+            return None
+        if not isinstance(families[0], BufferFamily) or any(family != families[0] for family in families):
+            raise FrontendError(f"buffer {target!r}: its family must be declared, identically, in every build")
+        return families[0]
+
+    def attach_family(self, producer, x: Value, x_node, target: str) -> None:
+        """Record buffer ``target``'s declared family on op ``producer`` (reading x) once it reproduces the buffer
+        at every traced size."""
+        family = self.declared_family(target)
+        if family is None:
+            return
+        features, dims = [k for k, axis in enumerate(x.axes) if axis.role == "feat"], producer.inputs[0].dims
+        if len(features) != len(dims):
+            raise FrontendError(f"buffer {target!r}: its declared family needs the input's feature axes to match "
+                                "its dims")
+        for k, model in enumerate(self.models):
+            sizes = {dim.name: self.sizes(x_node, axis)[k] for dim, axis in zip(dims, features)}
+            try:
+                ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], runtime_size=None)
+                sample = torch.as_tensor(family.sample(producer, ctx), dtype=torch.float64)
+            except (KeyError, ValueError, FrontendError) as error:
+                raise FrontendError(f"buffer {target!r}: its declared family cannot sample this op ({error!r})") \
+                    from error
+            buffer = model.get_buffer(target).detach()
+            rounding = 16 * torch.finfo(buffer.dtype if buffer.is_floating_point() else torch.float64).eps
+            value = buffer.to(torch.float64)
+            if sample.shape != value.shape or not torch.allclose(
+                    sample, value, rtol=rounding, atol=rounding * float(sample.abs().max())):
+                raise FrontendError(f"buffer {target!r}: it differs from its declared family in build {k}")
+        producer.attrs["buffer_family"] = family
+        self.attached.add(target)
+
+    def rope_tensor(self, x: Value, x_node, name: str, options: dict):
+        """The rope op over x with ``options``, carrying the declared family of its frequency buffer."""
+        tensor = self.g.rope(x.tensor, name, x.tensor.dims[-1], **options)
+        if "buffer" in options:
+            self.attach_family(tensor.producer, x, x_node, options["buffer"])
+        return tensor
 
     def rotary_rope(self, n) -> Value:
         """Rotary candidate ``n`` as the rope op over its x, times its tables' factor."""
@@ -3410,7 +3493,7 @@ class _Builder:
             options["base"] = law["base"]
         else:
             options.update(self.frequency_options(n, law["frequencies"], self.sizes(match["x"], -1)))
-        tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
+        tensor = self.rope_tensor(x, match["x"], n.name, options)
         if law["factor"] != 1:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor", base_factor=law["factor"])
         return replace(x, tensor=tensor)
@@ -4218,9 +4301,11 @@ class _Builder:
             shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
             shifted.producer.attrs.update(buffer=mean_name, buffer_axis=channel,
                                           physical_rank=rank, buffer_negate=True)
+            self.attach_family(shifted.producer, x, n.args[0], mean_name)
             scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
             scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
                                          physical_rank=rank, buffer_rsqrt_shift=epses[0])
+            self.attach_family(scaled.producer, x, n.args[0], variance_name)
             x = replace(x, tensor=scaled)
 
         name = self.parameter_owner(f"{path}.weight", mod.weight) if affine else n.name
@@ -5293,7 +5378,7 @@ class _Builder:
         x = self.traced_layout(n, x, n.args[0], what)
         try:
             output = self.g.scan(x.tensor, n.name, fn, dim)
-        except ValueError as exc:
+        except (ValueError, DerivationError) as exc:
             raise FrontendError(str(exc)) from exc
         return replace(x, tensor=output)
 
@@ -5778,7 +5863,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: softmax over a feature axis that is not executed last is not supported")
         try:
             return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
-        except ValueError as error:
+        except (ValueError, DerivationError) as error:
             raise FrontendError(f"{n.name} (over axis {dim % len(x.axes)}): {error}") from None
 
     def count(self, n, x: Value, k: int) -> Count:
@@ -5906,12 +5991,14 @@ class _Builder:
         output = self.g.offset(x.tensor, n.name, table=buffer.target)
         if selection is not None:           # replayed on the buffer loaded per scale
             output.producer.attrs.update(buffer=buffer.target, **self.executor_table(n, x, table_node, None))
+            self.attach_family(output.producer, x, x_node, buffer.target)
             return replace(x, tensor=output)
         order = list(range(rank)) if x.physical_axes is not None else \
             [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
         output.producer.attrs.update(buffer=buffer.target, physical_rank=rank, buffer_order=order)
         own = [tuple(record[buffer.name].shape) for record in self.records]
         output.producer.attrs.update(self.table_rows(x, own, (("unsqueeze", (0,)),) * (rank - len(own[0]))))
+        self.attach_family(output.producer, x, x_node, buffer.target)
         return replace(x, tensor=output)
 
     def multiply(self, n, args, divide: bool) -> Value:
@@ -6633,7 +6720,7 @@ class _Builder:
             try:
                 output = self.g.position_reduce(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape,
                                               operation=operation)
-            except ValueError as exc:
+            except (ValueError, DerivationError) as exc:
                 raise FrontendError(str(exc)) from exc
         else:
             reduced = tuple(x.axes[d].dim for d in dims)
@@ -6668,6 +6755,8 @@ class _Builder:
                     raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
         if x.physical_axes is None:
             x = self.materialize_layout(node, x, node.args[0], force=True)
+        elif x.tensor.physical_layout is None:
+            x.tensor.layout = tuple(self.physical_shape(node.args[0], x.axes))
         kernel = config["kernel_size"]
         taps = self.dim(*([math.prod(kernel)] * len(self.records)))
         output_feature = self.dim(*self.sizes(node, 1))
@@ -6691,6 +6780,8 @@ class _Builder:
                                  {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
         output.producer.attrs["physical_identity"] = True
+        if gathered.physical_layout is not None:
+            output.layout = ("batch", output_feature, gathered.physical_layout[-1])
         self.traced.tensor_nodes[gathered.name] = node.name
         return Value(output, [Axis("batch"), Axis("feat", output_feature),
                               Axis("pos", runtime_position=position)],
@@ -7332,7 +7423,7 @@ class _Builder:
         try:
             output = self.g.position_reduce(x.tensor, n.name, (k,), input_shape=x.tensor.layout, operation="table",
                                             table=table.tolist())
-        except ValueError as exc:
+        except (ValueError, DerivationError) as exc:
             raise FrontendError(str(exc)) from exc
         axes = list(x.axes)
         axes[k] = Axis("pos")

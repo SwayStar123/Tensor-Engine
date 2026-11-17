@@ -627,7 +627,8 @@ def _name(name: str) -> str:
 
 
 def _assumption_fields(a: Assumptions) -> dict:
-    ic = "_" if a.init_coherent is None else "|".join(_name(t.name) for t in a.init_coherent) or "-"
+    ic = "_" if a.init_coherent is None else "|".join(
+        f"{_name(t.name)}>{_m(rules.coherent_size(t.producer, a))}" for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),
@@ -1080,12 +1081,17 @@ def _pinned(args):
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
 
+def _refused_solve(*unused):
+    raise solve.Unsolved("the Lean model's sweep is the plain Kleene iteration")
+
+
 def _propagate_calls(args) -> list:
-    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output), but those of
-    a proof's swept step (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean
-    model's capped run."""
+    """Every call of `solve._propagate` in the evaluation ``args``, run as the plain Kleene iteration the Lean model
+    runs (the exact solve refused, `solve.SOLVE_AFTER` at the cap; tests/test_stream_fixed_point.py checks the solve
+    against its limit): (scales, ctx, streams in, its output), but those of a proof's swept step
+    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run."""
     captured = []
-    real = solve._propagate
+    real, solve_after, least = solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
@@ -1093,11 +1099,11 @@ def _propagate_calls(args) -> list:
             captured.append((scales, ctx, dict(streams), out))
         return out
 
-    solve._propagate = spy
+    solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point = spy, solve.MAX_STREAM_ITERATIONS, _refused_solve
     try:
         solve._evaluated(*args, unsettled=True)
     finally:
-        solve._propagate = real
+        solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point = real, solve_after, least
     return captured
 
 
@@ -1421,7 +1427,7 @@ def _exact_rank_unit(queries: dict) -> None:
 def _frontier_mix_unit(queries: dict) -> None:
     graph = mix_graph()
     mixed = next(op.output for op in graph.ops if op.kind == "mix")
-    args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
+    args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=_every(mixed.producer)))
     _record(args, queries)
 
 
@@ -1495,7 +1501,7 @@ def _builtin(queries: dict, name: str, args) -> None:
 def _slow_stream_args():
     """40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
     at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
-    solve stops at its cap there and the Lean model's componentwise values are checked as a bound."""
+    the plain sweeps stop at their cap there and the Lean model's componentwise values are checked as a bound."""
     slow = (*M.slow_stream(-5), Assumptions(), None)
     _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
     cap = solve.MAX_STREAM_ITERATIONS
@@ -1537,6 +1543,8 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
                           lambda queries: queries.update(_frontier_variant_queries())),
     "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
+    "partial_coherence": ((), lambda queries: queries.update(_partial_coherence_queries())),
+    "coherent_params": ((), lambda queries: queries.update(_coherent_param_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
 }
 
@@ -2174,12 +2182,59 @@ def _route_flip_queries() -> dict:
             for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs, assumptions=a).items()}
 
 
+def _every(op) -> tuple:
+    """`Assumptions.init_coherent` reading ``op``'s sum coherent along every dim it sums over."""
+    return ((op.output, tuple(d.name for d in op.attrs["over"])),)
+
+
 def _coherent_reduction_query() -> dict:
     """A feature reduction's forward with its entries coherent at init (`Assumptions.init_coherent`)."""
     graph = feature_reduce_graph()
     op = next(op for op in graph.ops if op.kind == "feature_reduce")
     return _direct_query(graph, "feature_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
-                         assumptions=Assumptions(init_coherent=(op.output,)))
+                         assumptions=Assumptions(init_coherent=_every(op)))
+
+
+def _two_axis_graph() -> Graph:
+    """A feature reduction, a contraction and a mix, each over two dims growing along different axes."""
+    g = Graph()
+    c, b, one = g.dim("c", width=1), g.dim("b", depth=1), g.dim("one", base_size=1)
+    t, u = (g.input(name, (c, b), encoding="dense") for name in ("t", "u"))
+    g.loss(g.feature_reduce(t, (c, b), (one, one), "summed", "sum", (2, 3), True))
+    g.loss(g.contract(t, u, (c, b), "scores"))
+    g.loss(g.mix(u, g.input("v", (c, b, one), encoding="dense"), (c, b), "mixed"))
+    return g
+
+
+def _partial_coherence_queries() -> dict:
+    """Forwards read coherent at init along one of their two summed dims (`Assumptions.init_coherent`): an aligned sum
+    over it of CLT sums over the other."""
+    graph = _two_axis_graph()
+    xs = [Mono.of(width=Fraction(-1, 3)), Mono.of(depth=Fraction(1, 5))]
+    queries = {}
+    for kind, name in (("feature_reduce", "summed"), ("contract", "scores"), ("mix", "mixed")):
+        for dims in (("c",), ("b",)):
+            a = Assumptions(init_coherent=((graph.tensors[name], dims),))
+            queries.update(_direct_query(graph, kind, "forward", xs[:len(graph.tensors[name].producer.inputs)],
+                                         p=None, assumptions=a))
+    return queries
+
+
+def _coherent_param_queries() -> dict:
+    """Each broadcast parameter's gradient over identical copies (`Assumptions.init_coherent`: their coherent sum)."""
+    graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
+    queries = {}
+    for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
+                        ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
+                        ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
+                        ("hdit", "skip")):
+        graph = graphs[gname]()
+        op = graph.tensors[name].producer
+        xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
+        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
+                                     assumptions=Assumptions(init_coherent=(
+                                         (op.output, provenance.coherent_at_init(graph, every=True)[name]),))))
+    return queries
 
 
 def _frontier_variant_queries() -> dict:
@@ -2379,7 +2434,7 @@ def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
     """A growing sum distinguishes coherent/orthogonal forward and aligned/independent changes."""
     graph = growing_mix_graph()
     op = next(op for op in graph.ops if op.kind == "mix")
-    assumptions = Assumptions(init_coherent=(op.output,) if coherent else (), activation_alignment=alignment)
+    assumptions = Assumptions(init_coherent=_every(op) if coherent else (), activation_alignment=alignment)
     xs = [Mono.of(width=Fraction(-1, 5)), Mono.of(depth=Fraction(2, 7))]
     forward = _direct_query(graph, "mix", "forward", xs, p=None, assumptions=assumptions)
     delta = _direct_query(graph, "mix", "delta", xs,
@@ -2391,7 +2446,7 @@ def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
 
     def swapped_forward(current, values, scales, ctx):
         if current.kind == "mix":
-            marked = () if coherent else (current.output,)
+            marked = () if coherent else _every(current)
             ctx.assumptions = replace(ctx.assumptions, init_coherent=marked)
         return real_forward(current, values, scales, ctx)
 
@@ -3793,19 +3848,12 @@ def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
 
 @requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
-    """The sweep comparison sees a change of evaluate's loop: one sweep only, the exact least fixed point refused (the
-    stream not yet at its fixed point), while the query keeps the real cap. The cap alone changes nothing: past it
-    `_sweep_changes` solves the same fixed point exactly (`_least_fixed_point`)."""
+    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
+    while the query keeps the real cap."""
     args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
     cap = solve.MAX_STREAM_ITERATIONS
     q, real = _sweep_query(args)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    assert _sweep_query(args) == (q.replace(f" cap={cap} ", " cap=1 "), real)
-
-    def refused(*unused):
-        raise solve.Unsolved("the loop change under test")
-
-    monkeypatch.setattr(solve, "_least_fixed_point", refused)
     capped, expected = _sweep_query(args)
     assert expected != real
     assert capped == q.replace(f" cap={cap} ", " cap=1 ") != q

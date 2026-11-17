@@ -18,15 +18,17 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
+from tensor_engine.exponents import mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
-from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, ExactRank, bounded_data,
-                                       bounded_input_range, positive_input_floor, subgaussian_input)
+from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, Assumptions, ExactRank,
+                                       GradientScale, bounded_data, bounded_input_range, positive_input_floor,
+                                       subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
@@ -1167,7 +1169,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     attend_op = next(op for op in attention_ops if op.kind == "attend")
     # the ops' source-axis handling, on operands of equal per-position variance (the full pipeline with appended zero keys:
     # `test_multihead_attention_appended_zero_keys_have_first_step_constants`)
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
     queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
     rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
         Stat(1.0, positions=3, key_uses=np.eye(keys)))[0].score_rows
@@ -1180,7 +1182,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     _, value_grad = of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), source], None, sc).backward(
         Stat(1.0, positions=3, loss_kernel=kernel))
     assert value_grad.positions == keys and value_grad.uses.within.shape == (keys, keys)
-    with pytest.raises(NotImplementedError, match=rf"key-side operand has 3 positions but the op counts {keys} keys"):
+    with pytest.raises(DerivationError, match=rf"key-side operand has 3 positions but the op counts {keys} keys"):
         of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), Stat(1.0, positions=3)], None, sc)
     if option in ("bias", "both"):
         token_biases = [op for op in traced.graph.ops
@@ -2136,7 +2138,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
-        with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
+        with pytest.raises(FrontendError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
     else:
         assert not traced.graph.fixed_inits
@@ -2339,7 +2341,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     assert result.sigma == Mono.of(a=-1, b=-1)
     assert result.mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1))
 
-    optimizer = Chain(Kronecker(0.125, 0.375, rank="one"), "asymmetric")       # an explicit rank is not resolved
+    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
     group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer,
@@ -2347,11 +2349,11 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     if view_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
-        assert group["transform"] == Kronecker(0.375, 0.125, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.375, 0.125)
     else:
         assert traced.transposed == set()
         assert group["side"] == "in"
-        assert group["transform"] == Kronecker(0.125, 0.375, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.125, 0.375)
 
     for a, b in ((8, 18), (12, 30)):
         execution_model = Shared(a, b)
@@ -2689,7 +2691,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 12, "b": 24}))
 
-    optimizer = Chain(Kronecker(0.125, 0.375, rank="one"), "asymmetric")       # an explicit rank is not resolved
+    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer,
                                 base_betas=(0.9, 0.99))[0]
@@ -2697,11 +2699,11 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
     if embedding_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
-        assert group["transform"] == Kronecker(0.375, 0.125, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.375, 0.125)
     else:
         assert traced.transposed == set()
         assert group["side"] == "in"
-        assert group["transform"] == Kronecker(0.125, 0.375, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.125, 0.375)
 
 
 def test_parameter_selector_must_scale_structurally():
@@ -3039,8 +3041,8 @@ def test_step_constants_refuse_an_input_with_several_position_axes(width):
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    with pytest.raises(NotImplementedError,
-                       match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
+    with pytest.raises(DerivationError,
+                   match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
@@ -3051,7 +3053,7 @@ def test_step_constant_input_positions_follow_the_ratios():
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     graph.position_extents[("x", 1)] = (4, Mono.of(position=1))
-    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3)) == 8
+    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3, tracked=frozenset())) == 8
 
 
 def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only():
@@ -3068,7 +3070,7 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
                    axes={"spatial": (2, 4)})
     assert traced.graph.position_extents == {("x", 2): (5, None), ("x", 3): (5, Mono())}
     assert _context(1, traced.graph.position_extents, {"spatial": 1}).position_count(("input", "x", 2)) == 5
-    with pytest.raises(ValueError, match="'x' axis 2: its traced extents are not a power law"):
+    with pytest.raises(UnsupportedMeasurementError, match="'x' axis 2: its traced extents are not a power law"):
         _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
 
 
@@ -3120,7 +3122,7 @@ def test_batch_norms_reduce_every_executed_axis_but_the_channel():
         derivation = derive_for(traced.graph, ADAM)
         model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                            Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-        with pytest.raises(NotImplementedError, match="reduces executed axes"):
+        with pytest.raises(DerivationError, match="reduces executed axes"):
             model.predicted_rms(4, batch=2)
 
 
@@ -3282,7 +3284,7 @@ def test_hand_built_grouped_convolution_requires_spatial_attributes():
     groups, out, inp, kernel = (g.dim(name) for name in ("groups", "out", "inp", "kernel"))
     x = g.input("x", (groups, inp), encoding="dense")
     y = g.grouped_conv(x, groups, out, inp, kernel, "weight")
-    with pytest.raises(NotImplementedError, match="grouped convolution weight: spatial attributes were not recorded"):
+    with pytest.raises(UnsupportedMeasurementError, match="grouped convolution weight: spatial attributes were not recorded"):
         Grouped().run(y.producer, [torch.randn(1)], torch.randn(1), None)
 
 
@@ -3837,11 +3839,14 @@ class FloorHidden(nn.Module):
 
 
 SCENARIOS = {
-    "wrong_size": (lambda: MaybeUnused(1024), re.escape("fc.weight: (1024, 16) is not its shape at scale {'width': 128}")),
+    "wrong_size": (lambda: MaybeUnused(1024), re.escape("fc.weight: (1024, 16) is not its shape at scale {'width': 128}"),
+                   ValueError),
     "missing_parameter": (lambda: MaybeUnused(128, head_bias=False),
-                          re.escape("the model has no parameter for engine parameters ['head.bias']")),
-    "unread_trainable": (lambda: MaybeUnused(128, extra=True), "extra: the traced forward never reads it"),
-    "unread_frozen_nonzero": (lambda: FrozenUnread(128, 0.5), "extra: the traced forward never reads it"),
+                          re.escape("the model has no parameter for engine parameters ['head.bias']"), ValueError),
+    "unread_trainable": (lambda: MaybeUnused(128, extra=True), "extra: the traced forward never reads it",
+                         FrontendError),
+    "unread_frozen_nonzero": (lambda: FrozenUnread(128, 0.5), "extra: the traced forward never reads it",
+                              FrontendError),
 }
 
 
@@ -3850,8 +3855,8 @@ SCENARIOS = {
 def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
     t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
     rules = parameterize(derive(t.graph), ADAM, UnitInit())
-    build, message = SCENARIOS[scenario]
-    with pytest.raises(ValueError, match=message):
+    build, message, error = SCENARIOS[scenario]
+    with pytest.raises(error, match=message):
         SETUPS[setup](t, build(), rules, {"width": 128})
 
 
@@ -4703,7 +4708,7 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
     shared, own = _projected_causal_model(3, 5, own_values=False), _projected_causal_model(3, 5)
     attend = next(op.output.name for op in shared.graph.ops if op.kind == "attend")
     assert shared.predicted_rms(3)[attend] == pytest.approx(own.predicted_rms(3)[attend])
-    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting)}$"):
+    with pytest.raises(DerivationError, match=f"^{re.escape(meeting)}$"):
         step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
 
@@ -5164,16 +5169,24 @@ class Gated(nn.Module):
 def test_a_size_one_feature_axis_broadcasts_as_copies(spelling):
     """A per-token gate (a size-1 feature axis) times the hidden state is the product with its copies over the
     features (numpy broadcasting: `expand`, whose backward sums over the copies), however it is spelled; the gate's
-    map is then a readout of fan-in n (its coefficients the head's)."""
+    map is then a readout of fan-in n (its trained gradient and coefficients the head's). Its eps, sized at its
+    smaller gradient scale, is the head's times their init gradients' ratio: at init the gate's gradient comes
+    through the head's small init."""
     traced = trace(lambda w: Gated(w, spelling), lambda m: (torch.randn(2, 5, 16),), (32, 64), {"x": "BTF"})
     (expand,) = [op for op in traced.graph.ops if op.kind == "expand"]
     assert expand.inputs[0].dims == traced.graph.params["gate.weight"].out_dims
     assert expand.output.dims == traced.graph.params["fc.weight"].out_dims
     for optimizer in (ADAM, MUON):
-        rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
-        gate, head = (tuple(getattr(rules[p], f) for f in ("multiplier", "init_std", "lr", "eps", "weight_decay"))
+        d = derive_for(traced.graph, optimizer)
+        init = derive_for(traced.graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
+        rules = parameterize(d, optimizer)
+        gate, head = (tuple(getattr(rules[p], f) for f in ("multiplier", "init_std", "lr", "weight_decay"))
                       for p in ("gate.weight", "head.weight"))
         assert gate == head
+        assert d.params["gate.weight"].grad == d.params["head.weight"].grad
+        ratio = init.params["gate.weight"].grad - init.params["head.weight"].grad
+        assert ratio.value({"width": 64}) < 1
+        assert rules["gate.weight"].eps == rules["head.weight"].eps + ratio
 
 
 def test_linear_entry_tails():
@@ -5273,8 +5286,8 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
     sums = [total(u, "s0"), total(scaled, "s1"), total(g.act(scaled, "tanh", name="ts"), "s2")]
     assert (entry_tail(u), entry_tail(scaled), [entry_tail(x) for x in sums]) == \
         (Tail(BOUNDED), Tail(SUBGAUSSIAN), [None] * 3)
-    with pytest.raises(ValueError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
-                                         "input s1"):
+    with pytest.raises(DerivationError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
+                                              "input s1"):
         g.act(sums[1], "exp", name="e")
     mixed = [g.mul(u, h, "uh"), g.add(u, h, "u+h")]
     assert ([entry_tail(x) for x in mixed], [entry_tail(total(x, f"s_{x.name}")) for x in mixed]) == \
@@ -5313,7 +5326,7 @@ def test_a_join_of_operands_sharing_a_random_source_is_independent_along_no_dim(
     def total(t, name):
         return g.feature_reduce(t, n, one, name, "sum", (-1,), True)
 
-    with pytest.raises(ValueError, match="or product of operands that share a random source"):
+    with pytest.raises(DerivationError, match="or product of operands that share a random source"):
         g.act(total(joins[0], "s_ab"), "exp", name="e_ab")
     disjoint = total(joins[3], "s_ac")
     assert entry_tail(disjoint) == Tail(SUBGAUSSIAN)
@@ -5382,7 +5395,7 @@ def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_al
                    g.feature_reduce(shared, heads, (one, c), "s_shared", "sum", (-2,), True)]
     assert [entry_tail(s) for s in over_shared] == [None, None]
     for s in over_shared:
-        with pytest.raises(ValueError, match=f"nor a sub-Gaussian law at init for its input {s.name}"):
+        with pytest.raises(DerivationError, match=f"nor a sub-Gaussian law at init for its input {s.name}"):
             g.act(s, "exp", name=f"e_{s.name}")
     over_heads = g.feature_reduce(gained, heads, (one, hidden), "s_heads", "sum", (-2,), True)
     assert entry_tail(over_heads) == Tail(SUBGAUSSIAN)
@@ -5405,7 +5418,7 @@ def test_a_tied_weight_derives_no_tail(tied):
     assert [entry_tail(t) for t in (a, b)] == [None if tied else Tail(SUBGAUSSIAN, frozenset({d}))] * 2
     assert entry_tail(total) == (None if tied else Tail(SUBGAUSSIAN))
     if tied:
-        with pytest.raises(ValueError, match="nor a sub-Gaussian law at init for its input s"):
+        with pytest.raises(DerivationError, match="nor a sub-Gaussian law at init for its input s"):
             g.act(total, "exp", name="e")
 
 
@@ -5427,7 +5440,7 @@ def test_exp_of_a_head_tied_to_its_embedding_is_refused():
     t = g.act(g.linear(g.input("tok", m, encoding="one_hot"), n, "E"), "tanh", name="t")
     y = g.linear(t, m, "head", shared="E", parameter_transpose=True)
     assert entry_tail(y) is None
-    with pytest.raises(ValueError, match="of a tied linear map"):
+    with pytest.raises(DerivationError, match="of a tied linear map"):
         g.act(y, "exp", name="e")
 
 
@@ -5732,6 +5745,14 @@ def _bucket_example(m):
     return torch.randn(m.batch, 4, 3), torch.randint(0, 9, (m.batch, 4))
 
 
+def _score_bias_rule(graph):
+    """rel.weight's Adam rule; its eps sits at the smaller of the table's two gradient readings (`solve.size_eps`)."""
+    d, at_init = derive(graph), derive(graph, Assumptions(gradient_scale="init"))
+    rule = parameterize(d, ADAM)["rel.weight"]
+    assert rule.eps == mono_min((d.params["rel.weight"].grad, at_init.params["rel.weight"].grad))
+    return rule
+
+
 def _bucket_bias(mode):
     return trace(lambda width: BucketBias(width, mode), _bucket_example, (8, 16), {"x": "BTF", "tokens": "BT"})
 
@@ -5747,8 +5768,8 @@ def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode)
     assert op.attrs["index_table"] == tuple(tuple(-1 if masked and key > query else row for key, row in enumerate(rows))
                                             for query, rows in enumerate(buckets))
     assert softmax.inputs[0] is op.output and softmax.attrs["mask"] == ("causal" if masked else "none")
-    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
-    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+    rule = _score_bias_rule(traced.graph)
+    assert (rule.init_std, rule.lr) == (Mono(), Mono())
 
 
 def _bucket_trace(mode="sdpa", **options):
@@ -5784,8 +5805,8 @@ def test_score_bias_over_other_bucket_counts(buckets, unread):
     positions = torch.arange(4)
     assert [d.base_size for d in op.param.shape] == [buckets, 2]
     assert op.attrs["index_table"] == tuple(map(tuple, bucketing(positions[None, :] - positions[:, None]).tolist()))
-    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
-    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+    rule = _score_bias_rule(traced.graph)
+    assert (rule.init_std, rule.lr) == (Mono(), Mono())
     assert _unread_rows(traced) == unread
 
 
@@ -5801,8 +5822,8 @@ def test_t5_relative_position_buckets_are_a_score_bias(bidirectional, buckets, u
     positions = torch.arange(4)
     assert op.attrs["index_table"] == tuple(map(tuple, bucketing(positions[None, :] - positions[:, None]).tolist()))
     assert _unread_rows(traced) == unread
-    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
-    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+    rule = _score_bias_rule(traced.graph)
+    assert (rule.init_std, rule.lr) == (Mono(), Mono())
 
 
 def test_a_score_bias_table_shared_by_two_attention_layers_is_one_parameter():
@@ -6022,6 +6043,91 @@ def test_export_fallback_loads_width_dependent_buffers():
     traced = trace(BufferedAssert, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
     assert next(op for op in traced.graph.ops if op.kind == "offset").attrs["buffer"] == "offset"
     assert LOADED_TABLE_ENTRIES in derive(traced.graph).stated
+
+
+@pytest.mark.parametrize("consumer", ["offset", "scale"])
+@pytest.mark.parametrize("declared", ["matching", "mismatching"])
+def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer, declared):
+    """A table buffer (an added growing buffer, or eval batch-norm running variance) carries its declared family on
+    its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not."""
+    from tensor_engine import BufferFamily
+
+    high = 2.0 if declared == "matching" else 2.5
+    family = BufferFamily("linspace profile",
+                          lambda op, ctx: torch.linspace(1.0, high, ctx.size(op.inputs[0].dims[-1])))
+
+    class Tabled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            if consumer == "offset":
+                self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+                self.tensor_engine_buffer_families = {"table": family}
+            else:
+                self.norm = nn.BatchNorm1d(width).eval()
+                self.norm.running_var.copy_(torch.linspace(1.0, 2.0, width))
+                self.tensor_engine_buffer_families = {"norm.running_var": family}
+
+        def forward(self, x):
+            y = self.proj(x)
+            return y + self.table if consumer == "offset" else self.norm(y.transpose(1, 2)).transpose(1, 2)
+
+    example = lambda _: (torch.randn(2, 3, 4),)  # noqa: E731
+    if declared == "mismatching":
+        with pytest.raises(FrontendError, match="differs from its declared family"):
+            trace(Tabled, example, (8, 16), {"x": "BTF"})
+        return
+    traced = trace(Tabled, example, (8, 16), {"x": "BTF"})
+    ops = [op for op in traced.graph.ops if op.kind == consumer and "buffer" in op.attrs]
+    assert ops and all(op.attrs["buffer_family"] is family for op in ops)
+
+
+def _tabled(families):
+    from tensor_engine import BufferFamily
+
+    class Tabled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+            self.register_buffer("unread", torch.ones(width))
+            high = 2.0     # a closure variable, so every build's sampler is a distinct function
+            built = BufferFamily("linspace profile",
+                                 lambda op, ctx: torch.linspace(1.0, high, ctx.size(op.inputs[0].dims[-1])))
+            self.tensor_engine_buffer_families = {key: built for key in families}
+
+        def forward(self, x):
+            return self.proj(x) + self.table
+
+    return Tabled
+
+
+@pytest.mark.parametrize("keys,message", [(["table", "ghost"], r"\['ghost'\] are not module buffers"),
+                                          (["table", "unread"], r"\['unread'\] are read by no traced op")])
+def test_declared_family_keys_must_be_read_module_buffers(keys, message):
+    with pytest.raises(FrontendError, match=message):
+        trace(_tabled(keys), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+
+
+def test_family_built_per_build_is_accepted_when_it_reproduces_every_buffer():
+    traced = trace(_tabled(["table"]), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert any("buffer_family" in op.attrs for op in traced.graph.ops)
+
+
+def test_family_that_cannot_sample_its_op_is_a_frontend_error():
+    from tensor_engine import AlibiSlopes, BufferFamily, RotaryFrequencies
+
+    for family in (BufferFamily("needs an absent dim", lambda op, ctx: ctx.size(op.attrs["over"])),
+                   RotaryFrequencies(), AlibiSlopes(("x", 1))):
+        Tabled = _tabled([])
+        original = Tabled.__init__
+
+        def declared(self, width, original=original, family=family):
+            original(self, width)
+            self.tensor_engine_buffer_families = {"table": family}
+        Tabled.__init__ = declared
+        with pytest.raises(FrontendError, match="buffer 'table': its declared family cannot sample this op"):
+            trace(Tabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
 
 
 def test_unsupported_tensor_tuple_producer_is_explicit():
@@ -8739,9 +8845,9 @@ def test_position_reduce_owns_reduction_and_statistical_rejection():
     assert op.kind == "position_reduce"
     primitive = of(op)
     assert primitive.value_preserving_inputs(op) == ()
-    with pytest.raises(NotImplementedError, match="mean.*position covariance"):
+    with pytest.raises(DerivationError, match="mean.*position covariance"):
         primitive.predict(op, [(1.0, 0.0)], None)
-    with pytest.raises(NotImplementedError, match="mean.*first-step gradient"):
+    with pytest.raises(DerivationError, match="mean.*first-step gradient"):
         primitive.first_step(op, None, None, None)
 
 
@@ -8768,7 +8874,7 @@ def test_graph_position_reduce_rejects_feature_dimension_even_when_it_grows(axis
     graph = Graph()
     width = graph.dim("width", width=1)
     x = graph.input("x", width, encoding="dense")
-    with pytest.raises(ValueError, match="mean.*feature-axis reduction"):
+    with pytest.raises(DerivationError, match="mean.*feature-axis reduction"):
         graph.position_reduce(x, "mean", axes=(axis,), keepdim=True)
 
 
@@ -8783,7 +8889,7 @@ def test_graph_pool_rejects_actual_growing_spatial_dimension(kind):
     spatial.producer.attrs.update(physical_shape=("batch", 1, width, 1), source_batch_axis=0)
     config = {"kind": kind, "output_size": 1} if kind.startswith("adaptive") else {
         "kind": kind, "kernel_size": 1}
-    with pytest.raises(ValueError, match="pool.*fixed pooled count.*width"):
+    with pytest.raises(DerivationError, match="pool.*fixed pooled count.*width"):
         graph.spatial_pool(spatial, "pool", config)
 
 
@@ -8872,7 +8978,7 @@ def test_graph_position_reduce_fixed_feature_rejects_before_downstream_execution
     if physical:
         x = graph.reshape(x, x.dims, "physical")
         x.producer.attrs["physical_shape"] = ("batch", 3, feature)
-    with pytest.raises(ValueError, match="mean.*feature-axis reduction.*output dimensions"):
+    with pytest.raises(DerivationError, match="mean.*feature-axis reduction.*output dimensions"):
         reduced = graph.position_reduce(x, "mean", axes=(axis,), keepdim=keepdim)
         graph.linear(reduced, graph.dim("out"), "downstream")
 
@@ -9223,9 +9329,9 @@ def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operat
     primitive = of(transform)
     assert not primitive.keeps_entries(transform)
     assert primitive.value_preserving_inputs(transform) == ()
-    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*moment"):
+    with pytest.raises(DerivationError, match=f"{transform.output.name}.*moment"):
         primitive.predict(transform, [(1.0, 0.0)], None)
-    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*first-step"):
+    with pytest.raises(DerivationError, match=f"{transform.output.name}.*first-step"):
         primitive.first_step(transform, [], None, None)
     spatial = (("add", ("input", "x", 2), -1), ("add", ("input", "x", 3), 1)) if operation == "pad" else (
         ("mul", ("input", "x", 2), 2), ("mul", ("input", "x", 3), 3))
@@ -9432,7 +9538,7 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
     from tensor_engine.primitives.keymask import Visibility
     from tensor_engine.step_constants import Stat, StepContext
 
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
     rows = of(softmax_op).first_step(softmax_op, [Stat(1.0, positions=3)], None, sc).backward(
         Stat(1.0, positions=3))[0].score_rows
     assert rows.visible.shape == (3, 5) and rows.visible.all()
@@ -9525,7 +9631,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_random_appended_keys():
     """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
     the joint law of its two parts."""
-    return pytest.raises(NotImplementedError, match=r"several parts carrying signal: their uses' cross-part correlation")
+    return pytest.raises(DerivationError, match=r"several parts carrying signal: their uses' cross-part correlation")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal
@@ -9687,7 +9793,7 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    with pytest.raises(NotImplementedError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "
+    with pytest.raises(DerivationError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "
                                                   r"init, but both read 'k\.weight' at the same coordinates: its "
                                                   r"first-step constant has no rule for correlated operands$"):
         step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS)
@@ -9767,7 +9873,9 @@ class _Hidden(nn.Module):
 def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
     """The example's batch x positions are the uses per step that cap a gradient's rank: HyperP's hidden matrix reads
     rank one below the width (16 uses < 32) and full above it (128 uses), each equal to the same derivation with that
-    rank given."""
+    rank given on the graph without its uses (whose reading refuses a given rank one, `check_rank_one`). The reference
+    equates auto's fixed R = 16 reading with a stated rank one (the open todo on a fixed R > 1)."""
+    import copy
     from tensor_engine.calculus import Assignment, Chain, Orthogonal
     from tensor_engine.geometry import HYPERP
     traced = trace(lambda width: _Hidden(width, batch, seq), lambda m: (torch.ones(m.batch, m.seq, 8),), (32, 64),
@@ -9777,5 +9885,7 @@ def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(ba
     assert HYPERP.transform_for(hidden, param_geometry(graph)["hidden.weight"]).rank == rank
     given = Assignment([(applies, Chain(Orthogonal(rank=rank)) if update.name == "muon" else update, manifold)
                         for applies, update, manifold in HYPERP.rules], "hyperp")
+    undeclared = copy.deepcopy(graph)
+    undeclared.base_uses.clear()
     assert (parameterize(derive_for(graph, HYPERP), HYPERP)["hidden.weight"].lr
-            == parameterize(derive_for(graph, given), given)["hidden.weight"].lr)
+            == parameterize(derive_for(undeclared, given), given)["hidden.weight"].lr)

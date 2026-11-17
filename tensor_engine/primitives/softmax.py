@@ -13,16 +13,16 @@ import numpy as np
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
-from ..errors import DerivationError
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, passes,
-                   visible_counts, visible_keys, same_axes)
+from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed,
+                   passes, visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -152,6 +152,9 @@ class Softmax(Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
+
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
@@ -183,14 +186,23 @@ class Softmax(Primitive):
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
         from ..step_constants import StepRule
         rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        return StepRule(score_backward(rows), classes=xs[0].score_classes)     # the attend reads its weights at these
+        # the attend reads its weights at these classes
+        return StepRule(score_backward(sc, op.inputs[0], rows), classes=xs[0].score_classes)
 
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
+        import torch
         x = xs[0]
         fn = model.fn(op)
         if x.mask is not None:          # the scores' key mask: those entries are -inf, their weights exactly 0
+            hidden = x.mask.expand(x.shape)
+            if _mask(op) == "causal":       # the op's own mask hides the future keys too
+                queries, keys = x.shape[1:3]
+                future = ~torch.ones(queries, keys, dtype=torch.bool).tril()
+                hidden = hidden | future.reshape(1, queries, keys, *[1] * (len(x.shape) - 3))
+            if bool(hidden.all(x.axes.index("K")).any()):
+                raise LimitRefusal(f"{name}: a fully masked softmax row produces NaNs in execution")
             masked, plain = x.mask, fn
             fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
         return model.smooth(fn, op, x, x.axes, name)
@@ -212,18 +224,19 @@ def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
     return None if rows is None else replace(rows, classes=classes)
 
 
-def score_backward(rows: ScoreRows | None):
-    """The weights' gradient -> the scores': its mean square per entry -> the score gradient's row-summed mean square (the
-    claim's row energy averaged over the row law, at the values' covariance), carrying ``rows``."""
+def score_backward(sc, to, rows: ScoreRows | None):
+    """The weights' gradient -> the scores' (the tensor ``to``): its mean square per entry -> the score gradient's
+    row-summed mean square (the claim's row energy averaged over the row law, at the values' covariance), carrying
+    ``rows``."""
     from dataclasses import replace
 
     from ..step_constants import mixed_gaussian
 
     def backward(gp):
         if rows is None:
-            return (replace(mixed_gaussian(gp, 0.0), score_rows=None),)
+            return (replace(mixed_gaussian(sc, to, gp, 0.0), score_rows=None),)
         valued = replace(rows, values=gp.key_uses)
-        return (replace(mixed_gaussian(gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
+        return (replace(mixed_gaussian(sc, to, gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
     return backward
 
 
@@ -254,7 +267,7 @@ def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, h
     weights read from masked logits (-inf, not 0, at the hidden pairs)."""
     restriction = visible_keys(t)
     if hidden == ZERO and restriction is not None and restriction.hidden == MASKED:
-        raise ValueError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "
+        raise DerivationError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "
                          "so the pairs an attend sums over are not derivable")
     shown = visible_counts(t, hidden) or PairCounts(graph.seq, graph.seq)
     return PairCounts(shown.keys if keys is None else keys, shown.queries if queries is None else queries)

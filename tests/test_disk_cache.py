@@ -64,7 +64,7 @@ def test_a_damaged_entry_is_rebuilt(root, sources, damage):
     first = bytes(disk_cache.payload("n", RANDOM, (100,), sources))
     [entry] = (root / "disk_cache").glob("n-*.bin")
     data = entry.read_bytes()
-    entry.write_bytes({"flip": data[:-1] + b"y", "truncate": data[:-10], "empty": b""}[damage])
+    entry.write_bytes({"flip": data[:-1] + bytes([data[-1] ^ 0xFF]), "truncate": data[:-10], "empty": b""}[damage])
     rebuilt = bytes(disk_cache.payload("n", RANDOM, (100,), sources))
     assert len(rebuilt) == 100 and rebuilt != first
     assert bytes(disk_cache.payload("n", RANDOM, (100,), sources)) == rebuilt
@@ -97,7 +97,7 @@ def test_a_build_that_loads_an_unkeyed_repository_module_fails(root):
     keyed = [*disk_cache.default_sources(), Path(__file__)]
     with pytest.raises(RuntimeError, match=r"not keyed on: \[.*tools.lean_cache\.py"):
         disk_cache.payload("n", builder, (), keyed)
-    tools = [disk_cache.REPO / "tools" / name for name in ("lean_cache.py", "lean_identity.py", "lean_import_closure.py")]
+    tools = [disk_cache.REPO / "tools" / name for name in ("lean_artifact.py", "lean_cache.py", "lean_identity.py", "lean_import_closure.py")]
     assert bytes(disk_cache.payload("n", builder, (), [*keyed, *tools])) == b"built"
 
 
@@ -186,7 +186,8 @@ def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, sources, monkey
     real = os.replace
 
     def corrupting(source, destination):
-        Path(source).write_bytes(Path(source).read_bytes()[:-1] + b"\0")
+        data = Path(source).read_bytes()
+        Path(source).write_bytes(data[:-1] + bytes([data[-1] ^ 0xFF]))      # always a changed byte (the body is random)
         real(source, destination)
 
     monkeypatch.setattr(disk_cache.os, "replace", corrupting)

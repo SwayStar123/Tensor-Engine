@@ -133,7 +133,7 @@ def rate_to_width_identity : Prop :=
 
 /-- (1) `RatesGen.mse_to_width`: for X measurable on a probability space or any measure space, x* > 0, F > 1, ∫ (X − x*)² <= M/n implies μ{X < x*/F² or X > F² x*} <= M / (n (x*(1 − F⁻²))²). (2) `RatesGen.mse_minkowski`: for a finite family X_a with ∫ (X_a − x_a)² <= M_a/n and weights w_a >= 0, ∫ (Σ w_a X_a − Σ w_a x_a)² <= (Σ w_a √(M_a/n))². Lower integrals (ENNReal), so no integrability side condition.
     Used by: min_width (`_Chain._width`: only part (2): a nonnegative combination Σ_a w_a X_a of mean-square-controlled statistics, the executed mean squares at the stated positions, has root-mean-square error <= Σ_a w_a √(M_a/n) (Minkowski; no independence across a). Part (1), the Chebyshev window around the limit, is `mse_window_interval` with the limit as the reported value).
-    Read by (generated): min_width._Chain._width. -/
+    Mentioned, not read, by (generated): min_width._Chain._width. -/
 def mse_window_identity : Prop :=
   (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
     ∀ (xs F M : ℝ) (n : ℕ), 0 < xs → 1 < F →

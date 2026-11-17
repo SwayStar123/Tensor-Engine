@@ -107,7 +107,7 @@ class Obligation:
     theorem showing ``pre`` satisfiable and the certificate computed on it (axiom-checked); ``related``:
     proved claims related to its mathematics, not a proof; ``named``: its kinds, or the function deriving them from
     the stage (read once the primitives are imported); ``needs``: a `FACTS` key, or empty when local; ``part``: the
-    part of the conclusion that needs it, when the rest is local."""
+    part of the conclusion that needs it, when the rest is local; ``conditional_on``: its `Claim.conditional_on`."""
     id: str
     named: tuple[str, ...] | Callable[[str], tuple[str, ...]]
     stage: str
@@ -121,6 +121,7 @@ class Obligation:
     params: tuple[str, ...] = ()
     needs: str = ""
     part: str = ""
+    conditional_on: tuple[str, ...] = ()
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -175,9 +176,9 @@ def identity_kinds(stage: str) -> tuple[str, ...]:
 
 def _o(stage: str, id: str, kinds: str | Callable[[str], tuple[str, ...]], module: str, hyp: str, concl: str,
        related: str = "", *, pre: str, proved_by: str, witness: str, params: tuple[str, ...] = (),
-       needs: str = "", part: str = "") -> Obligation:
+       needs: str = "", part: str = "", conditional_on: tuple[str, ...] = ()) -> Obligation:
     return Obligation(id, tuple(kinds.split()) if isinstance(kinds, str) else kinds, stage, pre, module, hyp, concl,
-                      proved_by, witness, tuple(related.split()), params, needs, part)
+                      proved_by, witness, tuple(related.split()), params, needs, part, conditional_on)
 
 
 def _init(*args, **kwargs) -> Obligation:
@@ -569,8 +570,8 @@ INIT: tuple[Obligation, ...] = (
     _init("contract_self_diagonal", "contract", "Product",
           "Ops.contract per block (`contractExec`: score (g, q, k) = kf Σ_c a_(g,q,c) b_(g,k,c) over layouts of "
           "the inputs and scores) of two inputs, any joint law (e.g. contract(x, x)), on the rule's coherent branch "
-          "(same inputs or init-coherent), no pretrained part; beyond N0_C the contracted size d ≤ Cd N^(over) and "
-          "kf² ≤ kHi N^(2 factor). UNKNOWN unless both inputs have an "
+          "(same inputs, or init-coherent along every contracted dim), no pretrained part; beyond N0_C the "
+          "contracted size d ≤ Cd N^(over) and kf² ≤ kHi N^(2 factor). UNKNOWN unless both inputs have an "
           "effective m4 M_a, M_b (mul_fourth_moment's counterexample: a certificate implies none).",
           "Exponent α + β + over + factor (CONTRACT_SELF_DIAGONAL). Upper only: hi = kHi Cd² √(M_a M_b), "
           "N0 = max(N0_a, N0_b, N0_C) (S² ≤ kf² ‖a_q‖² ‖b_k‖², ‖a_q‖⁴ ≤ d Σ_c a_qc⁴, so ms(S) ≤ kf² d² (t ms4(a) "
@@ -640,7 +641,8 @@ STEP: tuple[Obligation, ...] = (
           "structure (2g = f).", "independent_update_action_identity_holds",
           pre="Pre.linearStepUpdate", params=("(C CΔ : Pre.LinearConsts)", "(two : Bool)"),
           proved_by="AbsInt.linear_step_kindSound",
-          witness="AbsInt.absint_step_witness", needs="update_law"),
+          witness="AbsInt.absint_step_witness", needs="update_law",
+          conditional_on=("an update independent of the input it acts on (an independence model nothing checks)",)),
     _step("expand_step", "expand", "StepShapeMore",
           f"{STEP_INPUT}. At init: {{hyp:expand_copies}} The same copies at step t.",
           "Channels the input's (EXPAND_FORWARD of the change); E dmom_k exactly the input's (the copies): (hi_Δ, "

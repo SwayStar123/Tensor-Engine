@@ -1,25 +1,31 @@
-"""`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent; a growth
-proved constant (`solve._constant_growth`) is reported and extrapolated to the cap exactly."""
+"""`solve.evaluate`'s stream loop: the streams' fixed point is decided exactly with no sweep count (a slow stream
+solved, a diverging one derived to diverge); a copy-deviation growth per round proved constant
+(`solve._constant_growth`) is reported and extrapolated to the round cap exactly."""
+import ast
 import builtins
 import threading
 from collections import defaultdict
 from dataclasses import fields
 from fractions import Fraction
 from itertools import product
+from pathlib import Path
 
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
-from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
-                                   same_on_axes, swept, sweeping, witness)
-from tensor_engine.exponents import carries_axis, free, without_axes
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min, swept,
+                                   sweeping, witness)
+from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.frontier_replicas_shared import traced
 from tests.sweep_context import SweepContext
+from tests.test_stream_fixed_point import _refused, routed_stream
 
 n = Mono.of
+ISINSTANCE = builtins.isinstance
 WHOLE_CHANGE_BUILT = Assumptions(propagation=Propagation())
 
 
@@ -55,14 +61,11 @@ def test_the_slow_stream_converges_within_the_cap():
     assert d.delta["stream"] == n(width="-1/8")
 
 
-def test_a_slow_stream_is_reported_unconverged_not_divergent(monkeypatch):
-    """Below the sweeps it needs, evaluate reports no fixed point within the cap, not divergence."""
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 20)
-    g, scales = slow_stream()
-    d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT, unsettled=True)
-    message = [i for i in d.issues if "fixed point" in i]
-    assert message and "within 20 sweeps" in message[0]
-    assert not any("diverge" in i for i in d.issues)
+def test_the_slow_stream_needs_no_sweep_count(monkeypatch):
+    """Solved exactly after `solve.SOLVE_AFTER` sweeps, not swept its ~40."""
+    states = _sweeps(monkeypatch)
+    d = solve.evaluate(*slow_stream(), WHOLE_CHANGE_BUILT)
+    assert d.settled and d.delta["stream"] == n(width="-1/8") and len(states) == solve.SOLVE_AFTER + 1
 
 
 def diverging_stream() -> tuple[Graph, dict]:
@@ -106,46 +109,14 @@ def _sweeps(monkeypatch) -> list:
     return states
 
 
-def test_a_constant_growth_that_ends_is_not_proved(monkeypatch):
-    """The slow stream grows by n^(1/8) a sweep, the same at every try, until its norm saturates: the proof fails at
-    each (the swept sweep saturates), so it settles as before."""
-    tries = _tried(monkeypatch)
-    d = solve.evaluate(*slow_stream(), WHOLE_CHANGE_BUILT)
-    assert d.settled and d.delta["stream"] == n(width="-1/8")
-    assert len(tries) >= 4 and all(proved is None for _, proved in tries)
-    assert all(observed == {("stream", Channel.PROP): n(width="1/8"), ("stream", Channel.PROP_GROWN): ONE}
-               for observed, _ in tries)
-
-
-def test_the_reported_growth_is_the_capped_runs(monkeypatch):
-    """The proved growth is the full run's last per-sweep growth at the cap, and the early stop returns that run's
-    result: only the issue naming the growth differs."""
-    tries = _tried(monkeypatch)
-    proved = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
-    growth = next(found for _, found in tries if found is not None)
-    assert growth == {("stream", Channel.PROP): n(width="1/2"), ("stream", Channel.PROP_GROWN): n(width="1/2")}
-    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
+def test_a_diverging_stream_is_derived_to_diverge_without_a_sweep_count(monkeypatch):
+    """W's random part multiplies the stream's change by n^(1/2) a sweep: after `solve.SOLVE_AFTER` sweeps the exact
+    solve derives that no finite fixed point exists (`fixpoint.Diverges`), naming the piece."""
     states = _sweeps(monkeypatch)
-    capped = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
-    assert {("stream", c): v - states[-2]["stream"][c] for c, v in states[-1]["stream"].items()} == growth
-    (reported,) = [i for i in proved.issues if "diverge" in i]
-    assert ("from sweep 2 on, each sweep multiplies stream prop by n^(1/2); stream prop_grown by n^(1/2)" in reported
-            and reported.endswith(f"cap: {capped.streams}"))
-    (unconverged,) = [i for i in capped.issues if "did not reach a fixed point" in i]
-    assert [unconverged if i == reported else i for i in proved.issues] == capped.issues
-    assert (proved.forward, proved.delta, proved.streams, proved.settled) == (
-        capped.forward, capped.delta, capped.streams, capped.settled)
-
-
-def test_the_proof_stops_the_sweep_early(monkeypatch):
-    """Proved at its second sweep, the diverging stream takes two sweeps, the swept one and the cap's last, not the
-    cap's."""
-    states = _sweeps(monkeypatch)
-    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
-    proved = len(states)
-    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
-    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
-    assert proved <= 4 < solve.MAX_STREAM_ITERATIONS <= len(states) - proved
+    d = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
+    assert d.unsettled[0].startswith("residual stream changes diverge (derived): s[stream prop] = s[stream prop] "
+                                     "n^(1/2) (after substituting 0 for s[stream prop_grown]) has no finite least ")
+    assert len(states) == solve.SOLVE_AFTER
 
 
 CAP = n(width=10)
@@ -172,7 +143,6 @@ READS = {
     # s below 2s on every ray, but not at t = 0 (both 1): the state never grows
     "strictly_below_scaled": lambda x: (x - BELOW_ONE).strictly_below((x - BELOW_ONE) * 2),
     "witness": lambda x: witness(ONE, x) is not None,
-    "same_on_axes": lambda x: not same_on_axes(x, ONE),
     "type": lambda x: isinstance(mono_max([x, LIFTED]), Envelope),
     "leading": lambda x: _raises(lambda: leading([x, LIFTED], "x")),
     "envelope_plus_mono": lambda x: (x + SPLIT).groups[0][0] == x + n(depth=1),     # the groups reorder at x = 1/n
@@ -183,7 +153,7 @@ READS = {
 def _raises(f) -> bool:
     try:
         f()
-    except ValueError:
+    except DerivationError:
         return True
     return False
 
@@ -215,10 +185,9 @@ def test_within_an_enclosing_proof_only_reads_alike_on_its_slices_pass():
     difference free of the swept axis) and are refused elsewhere; a nested proof sweeps its own axis."""
     swept_axis = Mono.of(s=1)
     with swept(["s"]):
-        assert same_on_axes(swept_axis + GROWTH, swept_axis + GROWTH)
-        assert not same_on_axes(swept_axis + GROWTH, swept_axis)
+        assert swept_axis + GROWTH == swept_axis + GROWTH
         with pytest.raises(NotUniform):
-            same_on_axes(swept_axis, ONE)
+            swept_axis.le(ONE)
         assert solve._constant_growth(lambda state: _streams(mono_min([state["s"]["c"] + GROWTH, CAP])),
                                       _streams(swept_axis), _streams(swept_axis + GROWTH)) is None
         assert solve._constant_growth(lambda state: _streams(state["s"]["c"] + GROWTH), _streams(swept_axis),
@@ -287,14 +256,6 @@ def test_a_read_of_a_swept_operand_is_refused_or_alike_on_every_slice(cls, read)
         assert all(answer == run(_slice(x, t), _slice(y, t)) for t in range(3)), (x, y)
 
 
-def test_an_axis_valued_zero_differs_from_an_absent_one():
-    """The interior counter's reading (`solve._same_on_axes`): from 1 to min(n, L) a stream moved, though both are 1
-    along each axis alone (min(n, L) carries the axes)."""
-    split = mono_min([n(width=1), n(depth=1)])
-    assert not solve._same_on_axes(_streams(ONE), _streams(split))
-    assert solve._same_on_axes(_streams(split), _streams(split))
-
-
 def _rounds(monkeypatch, grow) -> list:
     """`solve._sweep` on the multi-stream graph with each round's deviations ``grow`` of the last (of 1 where none; no
     stream changes); the deviations each round starts from."""
@@ -347,37 +308,28 @@ def test_the_reported_round_growth_is_the_capped_runs(monkeypatch):
     assert len(early) <= 4 < solve.MAX_STREAM_ITERATIONS == len(starts)
 
 
-def test_a_real_graphs_jumps_change_only_their_issues(monkeypatch):
+def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):
     """SP-style scales (init 1/sqrt(fan_in), O(1) Adam update entries, free multipliers 1) on the reduced DeepSeek-V4.1
-    replica along width diverge: its streams' grown changes grow by n a sweep and its copy deviations by n a round,
-    both proved. The early stops leave every field of the derivation the capped run's but the issues naming the
-    growths (and `unsettled`, which holds those issues)."""
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 8)
+    replica along width: its decoder stream's grown change multiplies itself by n a sweep, so the exact solve derives
+    divergence (with the encoder's at its least value 0, hence at every value), the same under any round cap."""
     graph = traced("deepseek_v41", "reduced").graph.along({"width": 1}, axis="width")
     sp = {name: ParamScales(None if p.zero_init else -p.fan_in / 2, ONE) for name, p in graph.params.items()}
     factors = {op.output.name: ONE for op in graph.free_scales}
-    tries = _tried(monkeypatch)
-    proved = solve.evaluate(graph, sp, factors=factors, unsettled=True)
-    found = [set(growth) for _, growth in tries if growth is not None]
-    assert {("enc.stream", Channel.PROP_GROWN), ("dec.stream", Channel.PROP_GROWN)} in found
-    assert any(isinstance(key[0], tuple) for growth in found for key in growth)     # a round's (tensor, copy axis)
-    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
-    capped = solve.evaluate(graph, sp, factors=factors, unsettled=True)
-    assert len(proved.issues) == len(capped.issues)
-    differ = [(p.split(": ")[0], c.split(";")[0]) for p, c in zip(proved.issues, capped.issues) if p != c]
-    assert differ == [("residual stream changes diverge",
-                       "residual stream changes did not reach a fixed point within 8 sweeps"),
-                      ("copy deviations diverge", "copy deviations did not reach a fixed point within 8 rounds")]
-    for d in (proved, capped):
-        assert [i for i in d.issues if i in d.unsettled] == list(d.unsettled)
-    for f in fields(solve.Derivation):
-        if f.name not in ("issues", "unsettled"):
-            assert repr(getattr(proved, f.name)) == repr(getattr(capped, f.name)), f.name
+    reasons = []
+    for cap in (8, 2):
+        monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", cap)
+        d = solve.evaluate(graph, sp, factors=factors, unsettled=True)
+        reasons.append(d.unsettled[0].split(" (s: ")[0])      # the floor and iterate follow the capped rounds
+    assert reasons[0] == reasons[1]
+    assert reasons[0].startswith("residual stream changes diverge (derived): s[dec.stream prop_grown] = "
+                                 "s[dec.stream prop_grown] n (after substituting ")
+    assert "s[enc.stream prop_grown]) has no finite least solution" in reasons[0]
 
 
 def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
-    """A contraction of the stream's start changes only once the stream has (its second sweep): cut at one sweep, the
-    evaluation returns no change for it and states no reading of one (`ACTIVATION_ALIGNMENT`); settled, both."""
+    """A contraction of the stream's start changes only once the stream has (its second sweep): cut at one sweep (the
+    solve after it refused), the evaluation returns no change for it and states no reading of one
+    (`ACTIVATION_ALIGNMENT`); settled, both."""
     from tensor_engine import derive
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT
     g = Graph()
@@ -388,52 +340,38 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"))
     settled = derive(g)
     assert settled.settled and settled.delta["score"] is not None and ACTIVATION_ALIGNMENT in settled.stated
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     cut = derive(g)
     assert not cut.settled and cut.delta["score"] is None and ACTIVATION_ALIGNMENT not in cut.stated
 
 
-def _is_mono(x) -> bool:
-    """A type test from outside `exponents`, as a rule's would be."""
-    return isinstance(x, Mono)
-
-
 def test_free_refuses_a_type_test_that_tells_mono_from_envelope_on_a_carrying_scale():
-    """Inside `free`, `Mono` vs `Envelope` on a scale carrying the axis raises; testing both classes or a scale without
-    the axis answers normally."""
+    """Inside `free`, `is_mono` / `is_envelope` of a scale carrying the axis raise; of a scale without it they answer,
+    as they do after the block, also after an exception, and in an inner block's enclosing one after it exits."""
     carrying, plain = n(**{":f": 1}) + n(width=1), n(width=1)
-    with free([":f"]):
-        with pytest.raises(NotUniform, match="type test"):
-            _is_mono(carrying)
-        assert isinstance(carrying, (Mono, Envelope))
-        assert _is_mono(plain)
-
-
-def test_free_restores_isinstance_when_it_exits_or_raises_and_nested_blocks_keep_the_hook():
-    """The builtin is back after the block, also after an exception; an inner block's exit leaves the outer hook."""
-    original = builtins.isinstance
     with pytest.raises(ZeroDivisionError), free([":f"]):
-        assert builtins.isinstance is not original
+        for test in (is_mono, is_envelope):
+            with pytest.raises(NotUniform, match="type test"):
+                test(carrying)
+        assert is_mono(plain) and not is_envelope(plain)
         1 / 0
-    assert builtins.isinstance is original
+    assert is_mono(carrying) and not is_envelope(carrying)
     with free([":f"]):
-        hooked = builtins.isinstance
         with free([":g"]):
-            assert builtins.isinstance is hooked
-        assert builtins.isinstance is hooked
+            pass
         with pytest.raises(NotUniform):
-            _is_mono(n(**{":f": 1}) + n(width=1))
-    assert builtins.isinstance is original
+            is_mono(carrying)
 
 
 def test_another_thread_s_type_tests_answer_as_usual_while_a_free_block_is_open():
-    """The hook is global but each thread's free axes are its own: a thread outside `free` gets ordinary answers."""
+    """Each thread's free axes are its own: a thread outside `free` gets ordinary answers."""
     inside, done = threading.Event(), threading.Event()
     answers = []
 
     def other():
         inside.wait()
-        answers.append(_is_mono(n(**{":f": 1}) + n(width=1)))
+        answers.append(is_mono(n(**{":f": 1}) + n(width=1)))
         done.set()
 
     thread = threading.Thread(target=other)
@@ -443,6 +381,23 @@ def test_another_thread_s_type_tests_answer_as_usual_while_a_free_block_is_open(
         assert done.wait(10)
     thread.join()
     assert answers == [True]
+
+
+def test_a_free_pass_leaves_builtins_isinstance_alone(monkeypatch):
+    """While a derivation's free pass runs (`solve._least_fixed_point`), ``builtins.isinstance`` is the builtin: the
+    pass's own propagation sees it."""
+    seen = []
+    propagate = solve._propagate
+
+    def spied(*args):
+        seen.append((freed(), builtins.isinstance))
+        return propagate(*args)
+    monkeypatch.setattr(solve, "_propagate", spied)
+    g, scales = routed_stream()
+    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    assert solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}).settled
+    assert any(axes for axes, _ in seen)
+    assert all(found is ISINSTANCE for _, found in seen)
 
 
 def test_carries_axis_refuses_a_mixed_scale_only_while_its_axis_is_swept():
@@ -464,36 +419,80 @@ def test_without_axes_drops_the_prefixed_axes():
     assert without_axes(scale, ":t") == n(**{":u": 1, "width": 3, "depth": 1})
 
 
-# A free pass (`exponents.free`) runs these modules' Python on swept scales: a read of a scale's form that bypasses
-# `isinstance` (the guarded test) would answer by representation unseen, so none may appear but the reviewed ones.
-FREE_PATH = ("solve.py", "rules.py", "crossover.py", "provenance.py", "copies.py", "rule_memo.py", "assumptions.py",
-             "claims", "rulelang", "primitives")
-UNGUARDED_FORM_READS = {
-    ("claims/core.py", "type(m) is Mono"): "behind `not sweeping()`: never on a free pass",
-    ("claims/core.py", "type(m) is Envelope"): "behind `not sweeping()`: never on a free pass",
-    ("claims/core.py", "type(key) is tuple"): "a memo key, not a scale",
-    ("primitives/spatial_transform.py", "type(amount) is not int"): "torch execution's pad amounts (`run`), not a scale",
-    ("assumptions.py", "type(self.irreducible) is not Irreducible"): "an anti-forgery check, not a scale",
-    ("assumptions.py", "type(law) is tuple"): "a declared data law, not a scale",
-    ("assumptions.py", "type(p) is float"): "a declared data law's entry, not a scale",
-}
+def _form_reads(source: str) -> set[str]:
+    """The reads in ``source`` telling `Mono` from `Envelope` by type: an isinstance / issubclass, ``type(x)`` or
+    ``__class__`` comparison naming one of the two (or two types), or a ``match`` class pattern naming one. A name
+    imported as one, or bound to classes (a tuple, a union) naming them, names what it binds."""
+    tree = ast.parse(source)
+    aliases = {"Mono": {"Mono"}, "Envelope": {"Envelope"}}
 
+    def named(node) -> set[str]:
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            return aliases.get(getattr(node, "id", getattr(node, "attr", None)), set())
+        if isinstance(node, ast.Call):      # a value built from a class (``Mono()``) names no class
+            return set()
+        return set().union(*map(named, ast.iter_child_nodes(node)))
 
-def test_the_free_path_reads_no_scale_s_form_past_the_guard():
-    """No `type(x) is` / `==` comparison, `match` statement or `.__class__` read in the modules a free pass runs, but
-    the reviewed ones (`UNGUARDED_FORM_READS`, keyed by source text): the extraction's certificate covers them."""
-    import ast
-    from pathlib import Path
-    root = Path(solve.__file__).parent
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            aliases |= {a.asname: aliases[a.name] for a in node.names if a.asname and a.name in aliases}
+    bindings = [(node.targets[0].id, node.value) for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
+    grown = True
+    while grown:        # a binding can name another: until no binding adds a class
+        grown = False
+        for name, value in bindings:
+            if not (classes := named(value)) <= aliases.get(name, set()):
+                aliases[name] = aliases.get(name, set()) | classes
+                grown = True
+
+    def type_read(node) -> bool:
+        return (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "type"
+                or isinstance(node, ast.Attribute) and node.attr == "__class__")
+
+    def classes(pattern) -> set[str]:
+        return named(pattern.cls) if isinstance(pattern, ast.MatchClass) else set()
+    both = {id(c) for node in ast.walk(tree) if isinstance(node, ast.MatchOr)
+            and len(set().union(*map(classes, node.patterns))) == 2 for c in node.patterns}
     found = set()
-    for path in sorted(p for name in FREE_PATH for p in ([root / name] if name.endswith(".py")
-                                                         else (root / name).rglob("*.py"))):
-        where = path.relative_to(root).as_posix()
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq))
-                                                     for o in node.ops):
-                found |= {(where, ast.unparse(node)) for side in (node.left, *node.comparators)
-                          if isinstance(side, ast.Call) and getattr(side.func, "id", None) == "type"}
-            elif isinstance(node, ast.Match) or isinstance(node, ast.Attribute) and node.attr == "__class__":
-                found.add((where, ast.unparse(node).splitlines()[0]))
-    assert found == set(UNGUARDED_FORM_READS)
+    for node in ast.walk(tree):
+        test = isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None))
+        if test in ("isinstance", "issubclass"):
+            reads = len(node.args) < 2 or len(named(node.args[1])) == 1
+        elif isinstance(node, ast.Compare) and any(map(type_read, sides := (node.left, *node.comparators))):
+            reads = len(named(node)) == 1 or all(map(type_read, sides))
+        else:
+            reads = isinstance(node, ast.MatchClass) and bool(named(node.cls)) and id(node) not in both
+        if reads:
+            found.add(ast.unparse(node))
+    return found
+
+
+def test_form_reads_finds_each_way_to_tell_mono_from_envelope():
+    """The scan below sees every form; tests naming both classes, or other types, are not reads."""
+    reads = ["isinstance(x, Mono)", "isinstance(x, (int, Envelope))", "issubclass(c, Mono)", "type(x) is Mono",
+             "type(x) != exponents.Envelope", "x.__class__ is Mono", "type(x) is type(y)", "type(x) in (Mono, int)",
+             "builtins.isinstance(x, Mono)", "isinstance(*args)"]
+    others = ["isinstance(x, (Mono, Envelope))", "isinstance(x, Scale)", "type(x) in (Mono, Envelope)",
+              "type(x) is int", "type(a) is type(b) is int", "isinstance(x, (ONE, int))"]
+    for read in reads:
+        assert _form_reads(read) == {read}
+    assert _form_reads("from .exponents import Mono as M\nisinstance(x, M)") == {"isinstance(x, M)"}
+    assert _form_reads("ATOMS = (str, Mono)\nisinstance(x, ATOMS)") == {"isinstance(x, ATOMS)"}
+    assert _form_reads("ONE = Envelope\nATOMS = (str, ONE)\nisinstance(x, ATOMS)") == {"isinstance(x, ATOMS)"}
+    assert _form_reads("PLAIN = Mono | int\nisinstance(x, PLAIN)") == {"isinstance(x, PLAIN)"}
+    assert _form_reads("match x:\n    case Mono():\n        pass") == {"Mono()"}
+    assert _form_reads("match x:\n    case Mono() | int():\n        pass") == {"Mono()"}
+    assert not _form_reads("\n".join(others + ["ONE = Mono()", "Scale = Union[Mono, Envelope]",
+                                                "isinstance(x, Scale)", "match x:", "    case Mono() | Envelope():",
+                                                "        pass"]))
+
+
+def test_the_engine_tells_mono_from_envelope_only_through_the_guarded_test():
+    """Outside `exponents` (whose arithmetic answers by representation on every slice), no module of the engine reads
+    a scale's type but by `is_mono` / `is_envelope`, which refuse it on a `free` axis: a free pass runs through any of
+    them."""
+    root = Path(solve.__file__).parent
+    found = {(path.relative_to(root).as_posix(), read) for path in sorted(root.rglob("*.py"))
+             if path != root / "exponents.py" for read in _form_reads(path.read_text(encoding="utf-8"))}
+    assert not found

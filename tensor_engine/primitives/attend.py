@@ -56,7 +56,7 @@ class Attend(Primitive):
 
     builders = ("attend",)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)
         # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
         # the scores needs it
@@ -281,7 +281,7 @@ class Attend(Primitive):
             rows = Uses(gu.within, gu.across_matrix * value_across)
             # the map V's input per query is its probs row: the keys (per head)
             dprobs = replace(
-                mixed_gaussian(g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
+                mixed_gaussian(sc, probs, g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
             raw = attend_value_covariance(law, gu.within)
             scale = float(np.diag(raw).mean())
@@ -291,8 +291,9 @@ class Attend(Primitive):
             values = Uses(raw / scale, between / scale)
             # the values' features are the output's: a mix over positions keeps their profile
             return (dprobs, replace(
-                mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
-                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale), profile=g.profile))
+                mixed_gaussian(sc, v, g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean,
+                uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale),
+                profile=g.profile))
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
 
     def limit(self, op, model, xs, layer, name):

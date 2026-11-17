@@ -58,6 +58,9 @@ class StopGradient(Primitive):
     def value_preserving_inputs(self, op):
         return (0,)                         # its input, detached
 
+    def channel_law(self, op, inner):
+        return inner()
+
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
@@ -88,6 +91,9 @@ class StopGradient(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def odd_slots(self, op):
+        return (0,)                         # linear in x
 
     def constants(self, op, step):
         return step.constants[0]

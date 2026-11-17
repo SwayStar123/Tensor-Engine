@@ -10,7 +10,7 @@ from torch import nn
 from experiments.release import coord
 from experiments.release.coord import SLOPE_TOLERANCE, STEPS, TOLERANCE, criteria, judge_at, measure, n_row_tests
 from tensor_engine import ADAM, derive_for, parameterize, trace
-from tensor_engine.primitives.delta_rule import CHANNEL_DECAY_ENERGY
+from tensor_engine.primitives.delta_rule import POOLED_GATE_ENERGY
 from tensor_engine.activations import bounded_decay
 from tensor_engine import frontend
 from tensor_engine.frontend import _symbolic_trace, stack_stream
@@ -123,9 +123,10 @@ def test_mixers_derive_with_nothing_unresolved(gdn, kda):
     assert gdn[2].unresolved == [] and kda[2].unresolved == []
 
 
-def test_only_kdas_per_channel_decay_states_its_pooled_init_energy(gdn, kda):
-    """GDN's decay is one per head (heads grow with the width), KDA's per key channel (`CHANNEL_DECAY_ENERGY`)."""
-    assert CHANNEL_DECAY_ENERGY not in gdn[2].stated and CHANNEL_DECAY_ENERGY in kda[2].stated
+def test_both_mixers_state_their_pooled_gate_energy(gdn, kda):
+    """Both gates read a normed token embedding (the decay plus a bias table): no channel law is derived
+    (`gate_laws`), so GDN's per-head decay states it as KDA's per-channel one does (`POOLED_GATE_ENERGY`)."""
+    assert POOLED_GATE_ENERGY in gdn[2].stated and POOLED_GATE_ENERGY in kda[2].stated
 
 
 def test_gdn_decay_gate_takes_the_rule_of_a_hidden_linear_growing_in_both_dims(gdn):
@@ -134,9 +135,14 @@ def test_gdn_decay_gate_takes_the_rule_of_a_hidden_linear_growing_in_both_dims(g
 
 
 def test_kda_decay_bottleneck_takes_the_rules_of_the_readout_and_the_input_embedding(kda):
-    rules = kda[3]
-    assert coefficients(rules["block.mixer.f_down.weight"]) == coefficients(rules["out.weight"])
-    assert coefficients(rules["block.mixer.f_up.weight"]) == coefficients(rules["tok.weight"])
+    """Every coefficient but eps: the bottleneck's eps sits at its smaller init-scale reading (`solve.size_eps`)."""
+    derivation, rules = kda[2], kda[3]
+    bare = {name: replace(rule, eps=None) for name, rule in rules.items()}
+    assert coefficients(bare["block.mixer.f_down.weight"]) == coefficients(bare["out.weight"])
+    assert coefficients(bare["block.mixer.f_up.weight"]) == coefficients(bare["tok.weight"])
+    for name in ("block.mixer.f_down.weight", "block.mixer.f_up.weight"):
+        r = derivation.params[name]
+        assert rules[name].eps == rules[name].multiplier + r.eps_gradient and r.eps_gradient.strictly_below(r.grad)
 
 
 # Seeds powering every check at the release level (`gate` lists none underpowered); widths 16, 32, 64.
@@ -160,7 +166,8 @@ def kda_checks(kda):
 
 
 def release_level(checks):
-    return coord.test_level(n_tests(checks))
+    """The group-sequential gate's first look, whose level is the largest and so its margin the tightest."""
+    return coord.test_level(n_tests(checks), 0)
 
 
 @pytest.mark.slow
@@ -208,12 +215,13 @@ def coord_rows(case_, widths, seeds, monkeypatch):
             samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
         rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
     rows = criteria("engine", held_reading(derivation), widths, rms, STEPS)
-    return judge_at(rows, coord.test_level(n_row_tests(rows)))
+    return judge_at(rows, coord.test_level(n_row_tests(rows), 0), coord.pass_level(0))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("mixer", ("gdn", "kda"))
 def test_coord_readings_along_width(mixer, request, monkeypatch):
-    """Gates only the logits (one block, hence no stack axis)."""
-    rows = coord_rows(request.getfixturevalue(mixer), (16, 32, 64, 128), 32, monkeypatch)
+    """Gates only the logits (one block, hence no stack axis). A row passes only if its fit's decayed law is excluded
+    at the pass level (`judge_at`): GDN's out.weight delta is not at 32 seeds (D2 4.7 < 7.0), it is at 48 and 64."""
+    rows = coord_rows(request.getfixturevalue(mixer), (16, 32, 64, 128), 64, monkeypatch)
     assert rows and [(row["quantity"], row["tensor"], row["undetermined"]) for row in rows if not row["passed"]] == []

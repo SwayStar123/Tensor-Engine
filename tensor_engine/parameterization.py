@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
-                          EXCHANGE_EXECUTION_ARITHMETIC, PER_TOKEN_POSITIONS, PRODUCT_KEPT, UNREACHED_PARAMETER, Decided,
-                          Decision, Stated)
+                          EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
+                          UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -24,7 +24,8 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .solve import PRODUCT_KEPT_KINDS, Derivation, ParamResult, steps_grow_with_gradient
+from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
+                    steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 
@@ -98,7 +99,7 @@ class Rule:
     gradient_coupled_l2: bool = field(default=False, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
-    product_kept: tuple[Stated, ...] = field(default=(), kw_only=True)
+    qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
@@ -117,24 +118,24 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 
 def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
-    or a marker's multiplier), the premises under which its sigma / mu / alpha are a per-axis product whose joint
-    optimality is not checked (`solve.PRODUCT_KEPT_KINDS`); empty: none. The one source of `Rule.product_kept`,
+    or a marker's multiplier), the premises under which its sigma / mu / alpha are not checked maximal (a per-axis
+    product kept, a built share bounded: `solve.QUALIFYING_KINDS`); empty: none. The one source of `Rule.qualified_by`,
     `rules_data`'s premises and `codegen.generate`'s. A factor named as a parameter (its op's output) shares its
     premises."""
-    return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in PRODUCT_KEPT_KINDS)
+    return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in QUALIFYING_KINDS)
             for name in (*d.source.params, *d.factors)}
 
 
-def product_kept_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
-    """Every premise qualifying any of ``rules``' coefficients (`Rule.product_kept`), once each."""
-    return tuple(dict.fromkeys(s for r in rules.values() for s in r.product_kept))
+def qualified_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
+    """Every premise qualifying any of ``rules``' coefficients (`Rule.qualified_by`), once each."""
+    return tuple(dict.fromkeys(s for r in rules.values() for s in r.qualified_by))
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     """The rule of parameter ``name``; a parameter the derivation gave none (see `Derivation.issues`) is refused."""
     if name not in rules:
-        raise ValueError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
-                         "the derivation gave it none (`Derivation.issues`)")
+        raise DerivationError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
+                              "the derivation gave it none (`Derivation.issues`)")
     return rules[name]
 
 
@@ -146,7 +147,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
                           "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
                           "them at their init")
-    if (why := row_steps_mismatch(d, optimizer)) is not None:
+    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
@@ -182,16 +183,19 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
-    step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
+    step scale, so ratio = 1 and weight decay times lr is the update scale; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
-    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
-    fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
+    A derivation whose sliced parameters' row-block steps or whose eps sizes are not ``optimizer``'s
+    (`parts.row_steps_mismatch`, `solve.eps_mismatch`), or whose fixed points did not settle (`Derivation.unsettled`:
+    its scales rest on no fixed point), is refused; one derived without an optimizer has its eps sized for this one
+    (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them).
     """
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
+    d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
@@ -203,13 +207,13 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}
     premises = coefficient_premises(d)
-    dropped = [name for name in d.unstepped if name not in d.params]
-    source_roles = parameter_roles(d.source) if dropped else {}
-    for name in dropped:
+    unruled = [name for name in d.unstepped if name not in d.params]
+    source_roles = parameter_roles(d.source) if unruled else {}
+    for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
-                           product_kept=premises[name],
+                           qualified_by=premises[name],
                            role=source_roles[name], plain_step=False, status=status)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
@@ -218,7 +222,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
-                               product_kept=premises[name], role=roles[name], plain_step=False, status=status)
+                               qualified_by=premises[name], role=roles[name], plain_step=False, status=status)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -244,7 +248,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         stated = d.param_stated.get(name, ()) + exchanges
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
-        scheduled = () if extra is None else extra.assumes + per_token + transfer
+        # an eps at an onset reading below the trained gradient, scaled by the training noise's batch law
+        onset_eps = (() if extra is None or eps is None or r.eps_gradient is None or r.grad.le(r.eps_gradient)
+                     else (ONSET_EPS_SCHEDULE,))
+        scheduled = () if extra is None else extra.assumes + per_token + transfer + onset_eps
         decay = ()
         decided = () if extra is None else extra.decided
         if decayed:
@@ -271,7 +278,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
-                           product_kept=premises[name],
+                           qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
     return {name: rules[name] for name in d.source.params if name in rules}
 
@@ -289,18 +296,18 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.product_kept`)."""
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`)."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
-    rows = [header] + [(r.param + "*" * bool(r.product_kept), r.shape, str(r.multiplier),
+    rows = [header] + [(r.param + "*" * bool(r.qualified_by), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
                         cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
-    if any(r.product_kept for r in rules.values()):
-        lines.append(f"* {PRODUCT_KEPT} (Rule.product_kept)")
+    if any(r.qualified_by for r in rules.values()):
+        lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
     return "\n".join(lines)

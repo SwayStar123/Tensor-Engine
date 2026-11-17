@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import DerivationError, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
+from ..physical_layout import PhysicalLayout, expanded
 from .base import Dependence, PositionMap, Primitive, Sums, passes
 from .reshape import Reshape, _linked
 from .spatial_pool import _pair
@@ -11,10 +13,17 @@ from .spatial_pool import _pair
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
+def _require_layouts(op, *layouts, refusal=DerivationError):
+    if any(layout is None for layout in layouts):
+        raise refusal(f"{op.output.name}: the unfold's executed layouts are not recorded")
+
+
 class Unfold(Reshape):
+    limit_masked = False
     kind = "unfold"
     first_step_excluded = "unfold requires first-step gradient statistics"
     first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
+    tp_layout_transform = True
     builders = ("unfold",)
     claims = ()
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
@@ -31,32 +40,37 @@ class Unfold(Reshape):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
 
     def axis_links(self, op):
-        """From the executed map (`output_layout`): a tensor unfold keeps every axis but the unfolded one (now the window
-        count) in place and appends the taps; a spatial one with split taps keeps batch and channel. Refused where the
-        layouts are not recorded (a merged-taps spatial unfold)."""
-        before, after = op.inputs[0].physical_layout, self.output_layout(op)
-        if before is None or after is None:
-            raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
+        """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
         config = op.attrs["unfold"]
-        kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)] if config["kind"] == "tensor" \
-            else [0, 1]
-        return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
+        before, after = op.inputs[0].physical_layout, self.output_layout(op)
+        _require_layouts(op, before, after)
+        if config["kind"] == "tensor":
+            kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
+            return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
+        return _linked(op, expanded(before), expanded(after), [(0, 0), (1, 1)])
 
     def output_layout(self, op):
         # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the
         # window count and appends the taps (extents in the language of `Reshape.run`'s physical shapes)
-        layout, config, taps = op.inputs[0].physical_layout, op.attrs["unfold"], op.output.dims[-1]
+        config, taps = op.attrs["unfold"], op.output.dims[-1]
+        layout = op.inputs[0].physical_layout
         if layout is None:
             return None
         if config["kind"] == "tensor":
             axis, size, step = config["dimension"], config["size"], config["step"]
+            axis %= len(layout)
+            if isinstance(layout[axis], Dim) or layout[axis] == "batch":
+                raise DerivationError(f"{op.output.name}: unfold requires a fixed position axis")
             windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
             return (*layout[:axis], windows, *layout[axis + 1:], taps)
-        if not config.get("split_taps") or len(layout) != 4:
+        if len(layout) != 4 or layout[0] != "batch" or tuple(expanded(layout)[1:2]) != op.inputs[0].dims:
             return None
         extents = [("conv", layout[2 + a], *(_pair(config.get(k, d))[a] for k, d in EXTENT_DEFAULTS.items()))
                    for a in range(2)]
-        return (layout[0], layout[1], taps, ("mul", *extents))
+        windows = ("mul", *extents)
+        if config.get("split_taps"):
+            return (layout[0], layout[1], taps, windows)
+        return (layout[0], ("mul", layout[1], taps), windows)
 
     def keeps_entries(self, op):
         return False
@@ -99,7 +113,7 @@ class Unfold(Reshape):
             split = config.pop("split_taps", False)
             output = F.unfold(xs[0], **config)
             if split:
-                taps = config["kernel_size"][0] * config["kernel_size"][1]
+                taps = _pair(config["kernel_size"])[0] * _pair(config["kernel_size"])[1]
                 return output.reshape(output.shape[0], output.shape[1] // taps, taps, output.shape[2])
             return output
         if kind == "tensor":
@@ -107,13 +121,17 @@ class Unfold(Reshape):
         raise ValueError(f"{op.output.name}: unknown unfold kind {kind!r}")
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: unfold moment statistics are not implemented")
+        raise DerivationError(f"{op.output.name}: unfold moment statistics are not implemented")
 
     def limit(self, op, model, xs, layer, name):
-        raise NotImplementedError(f"{name}: unfold TP requires sliding-window position covariance statistics")
+        _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)
+        source = PhysicalLayout(op.inputs[0], model)
+        target = PhysicalLayout(op.output, model)
+        fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
+        return model.linear_map(op, xs[0], fn, name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):

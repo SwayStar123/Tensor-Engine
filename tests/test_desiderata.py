@@ -13,10 +13,11 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
-from tensor_engine import desiderata as desiderata_module
+from tensor_engine import desiderata as desiderata_module, onset
 from tensor_engine.solve import evaluate
-from tensor_engine.assumptions import DESIDERATA, Coherence, Decision
+from tensor_engine.assumptions import CROSS_ENTROPY_SHIFT, DESIDERATA, Coherence, Decision
 from tensor_engine.exponents import ONE, Affine, Var
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
@@ -317,13 +318,14 @@ def _shift_into_feature_softmax() -> Graph:
     return g
 
 
-def _one_entry(normalise) -> Graph:
+def _one_entry(normalise, frozen=()) -> Graph:
     """A trained one-entry tensor "a" normalised over its one entry (a softmax: always 1; a LayerNorm: always 0), and
-    also fed to the logits, so it trains."""
+    also fed to the logits, so it trains. ``frozen``: parameters held fixed (W_out after a constant 0 gets no gradient)."""
     g = Graph()
     d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
     a = g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), "tanh", "h"), (one,), "a")
     g.loss(g.add(g.linear(normalise(g, a, one), d_out, "W_out"), g.linear(a, d_out, "W_a"), "logits"))
+    g.freeze(*frozen)
     return g
 
 
@@ -356,7 +358,8 @@ def _bias_into_group_softmax() -> Graph:
 ABSORBED = {"rescale": _scale_into_norm, "feature_shift": _feature_shift_into_layer_norm,
             "gate": lambda: _gate_into_norm(False), "softmax_shift": _shift_into_feature_softmax,
             "one_entry_softmax": lambda: _one_entry(lambda g, a, one: g.feature_softmax(a, one, "z")),
-            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer")),
+            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer"),
+                                                       ("W_out",)),
             "head_gain": _head_gain_into_head_norm, "group_bias": _bias_into_group_softmax}
 
 
@@ -381,6 +384,59 @@ def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
     d = derive_for(build(), optimizer)
     assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
     assert "non-lazy tensors" in {s.name for s in d.stated}
+
+
+def _scalar_shifts(kind: str = "layer", per_feature: bool = False, side: str | None = "shift", gain: bool = False,
+                   positions: int = 0) -> Graph:
+    """A trained per-position scalar "w" broadcast over the features into a norm of ``kind`` (``per_feature``: one value
+    per feature instead; ``positions``: its statistic also over that many positions) and, through a shared weight, into
+    the logits as a class-constant ``side`` "shift", through a trained "readout", or not (None)."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    x = g.input("x", d_in, encoding="dense")
+    shift = g.linear(x, n, "w") if per_feature else g.expand(g.linear(x, one, "w"), (n,), "a", new=())
+    over = Reduction.of(g, (n, Count(ONE, positions)), "z", executed=((2, 1), 3)) if positions else None
+    z = g.norm(g.add(g.linear(x, n, "W_in"), shift, "shifted"), "z", gain=gain, kind=kind, over=over)
+    logits = g.linear(z, d_out, "W_out")
+    if side is not None:
+        w_side = g.linear(x, n if per_feature else one, "w_side", shared="w")
+        shifted = g.expand(w_side, (d_out,), "side", new=()) if side == "shift" else g.linear(w_side, d_out, "W_s")
+        logits = g.add(logits, shifted, "logits")
+    g.loss(logits)
+    g.freeze("W_in")
+    return g
+
+
+@pytest.mark.parametrize("gain", [False, True], ids=["gain_free", "gain"])
+def test_a_parameter_every_use_of_which_is_absorbed_is_invariant(gain):
+    """A LayerNorm's centring and the cross-entropy's logsumexp absorb every change of "w": its gradient is zero, on the
+    loss being shift-invariant."""
+    reliance = onset.invariant_reliance(_scalar_shifts(gain=gain))
+    assert CROSS_ENTROPY_SHIFT in reliance["w"]
+
+
+def test_an_invariance_without_the_loss_does_not_rest_on_its_shift():
+    assert CROSS_ENTROPY_SHIFT not in onset.invariant_reliance(_scalar_shifts(side=None))["w"]
+
+
+@pytest.mark.parametrize("kwargs", [{"kind": "rms"}, {"per_feature": True}, {"side": "readout"}, {"positions": 3}],
+                         ids=["rms_norm", "per_feature", "readout", "over_positions"])
+def test_a_parameter_with_a_use_not_absorbed_stays_live(kwargs):
+    assert "w" not in onset.invariant_params(_scalar_shifts(**kwargs))
+
+
+@pytest.mark.parametrize("on_keys", [True, False], ids=["key_bias", "query_bias"])
+def test_a_key_constant_shift_of_a_pairwise_objective_is_absorbed(on_keys):
+    """A bias on the keys shifts the scores alike at every key, which their cross-entropy over the keys ignores; one on
+    the queries does not."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q, k = g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k")
+    q, k = (q, g.bias(k, "b")) if on_keys else (g.bias(q, "b"), k)
+    g.loss(g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",)))
+    assert ("b" in onset.invariant_params(g)) == on_keys
 
 
 def _lerp_of_equal_operands() -> Graph:
@@ -1033,13 +1089,23 @@ def _held_renamed(s, params):
     return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
 
 
+def _relisted(statement, names, pattern):
+    """``statement`` with the sorted ``"; "``-separated list ``pattern`` matches renamed and sorted again."""
+    return re.sub(pattern, lambda m: "; ".join(sorted(_renamed(item, names) for item in m.group().split("; "))),
+                  statement, count=1)
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names
-    (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
+    and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
-        else _held_renamed(s, params) if s.name == "inits held on joint rays" else s for s in rule.assumes))
+        else _held_renamed(s, params) if s.name == "inits held on joint rays"
+        else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
+        if s.name == "one-sided gradient coefficients"
+        else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
+        if s.name == "attained change not cancelled" else s for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
@@ -1325,12 +1391,12 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here three) say their bound is not attained, and the solver reads that off
-    the claims a rule evaluates."""
+    """Claims mark potentially unattained readings; primitive structural guards refine their application."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
     unattained = {name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained}
-    assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE"}
+    assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE",
+                          "LAYER_NORM_BACKWARD", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD"}
     assert not hasattr(base.Primitive, "bounds_attained")
 
 

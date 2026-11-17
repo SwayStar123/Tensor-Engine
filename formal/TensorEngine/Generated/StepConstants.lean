@@ -111,7 +111,7 @@ def sink_softmax_backward_second_moment_identity : Prop :=
 
 /-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
-    Read by (generated): primitives.pool._slot_kurtoses. -/
+    Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
 def weighted_sum_fourth_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
@@ -145,7 +145,7 @@ def step_function_space_coherent_identity : Prop :=
 
 /-- The second moments of a Gaussian random map composed after a fixed Jacobian. Let W be p x n with independent standard Gaussian entries (columns W_a, a < n, independent standard Gaussian vectors) and A a fixed symmetric p x p matrix (A = J^T J for the Jacobian J from the map's output to the logits). Then B = W^T A W has exactly E tr(B) = n tr(A) and E tr(B^2) = n (n + 1) tr(A^2) + n tr(A)^2 (the columns' quadratic forms: E (W_a^T A W_a)^2 = tr(A)^2 + 2 tr(A^2) for a Gaussian vector, E (W_a^T A W_b)^2 = tr(A^2) for two independent ones). Consequence used by the engine (ratio of expectations, stated as `first-step coherence ratios`, not a Lean theorem): the Gram matrix H' = J W W^T J^T of the composed Jacobian has V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n; starting from the logits (H = I: 1), a readout of fan-in d gives 1 + (V + 1) / d, and every further independent map of fan-in n adds (V + 1) / n up to the factor (1 + 1/n) (`wishart_inv_width`). The coherent part of a step's change of the logits is H l, not l, so its energy is the aligned energy times this moment: 1 + (V + 1) / d = 5 for a width-64 readout of 256 logits. Approximations: the maps independent of each other and Gaussian (the Tensor Programs init), elementwise derivative modulations between them not counted, paths that merge sharing their readout (their anisotropies averaged by energy, `step_constants._total`).
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), which multiplies the coherent part of a step's function-space change (`StepConstants.function_space`).
-    Read by (generated): assumptions.readout_coherence, step_constants.wishart_inv_width. -/
+    Read by (generated): step_constants.wishart_inv_width. -/
 def readout_coherence_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →

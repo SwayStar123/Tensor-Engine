@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 
+from ..errors import LimitRefusal
 from ..graph import Dim, Graph
 
 SPACE = "'"     # separates a dim's name from its space's index (`split`)
@@ -59,7 +60,8 @@ def _dim(graph: Graph, ops: dict, slot) -> Dim:
 
 
 def index_spaces(graph: Graph) -> tuple[Union, dict]:
-    """(the union of the slots every op links, op id -> op); raises where a declaration links two different dims."""
+    """(the union of the slots every op links, op id -> op); refuses (`LimitRefusal`) an op that links two different
+    dims."""
     from ..primitives import of
     union, ops = Union(), {id(op): op for op in graph.ops}
     for t in graph.tensors.values():
@@ -74,8 +76,8 @@ def index_spaces(graph: Graph) -> tuple[Union, dict]:
             slots = [graph_slot(op, s) for s in group]
             dims = {_dim(graph, ops, s) for s in slots}
             if len(dims) > 1:
-                raise ValueError(f"{op.kind} {op.output.name}: its axis links join different dims "
-                                 f"{sorted(map(str, dims))}")
+                raise LimitRefusal(f"{op.kind} {op.output.name}: its axis links join different dims "
+                                   f"{sorted(map(str, dims))}")
             union.join(slots)
     return union, ops
 
@@ -89,9 +91,9 @@ def param_spaces(union: Union, param) -> frozenset:
 def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     """(``graph`` with one dim per index space, ``base`` with each new dim at its name's base size); the graph itself
     where no name labels two spaces. A dim an op attribute or a tensor layout names where no link places it, while the
-    op or tensor holds two spaces of that name, is refused (NotImplementedError)."""
+    op or tensor holds two spaces of that name, is refused (`LimitRefusal`)."""
     if any(SPACE in name for name in graph.dims):
-        raise ValueError(f"{SPACE!r} separates a dim's name from its index space's (`split`)")
+        raise LimitRefusal(f"a dim name with {SPACE!r}, which separates a dim's name from its space's index (`split`)")
     union, ops = index_spaces(graph)
     position = {t.name: i for i, t in enumerate(graph.tensors.values())}
     first: dict = {}        # space -> where it first appears (its first tensor in graph order, then parameters)
@@ -211,7 +213,7 @@ def _substitute(value, local: dict, own: tuple = ()):
         if not _grows(value) or value.name not in local:
             return value
         if local[value.name] is None:
-            raise NotImplementedError(f"{value.name} names two index spaces where an attribute reads it")
+            raise LimitRefusal(f"{value.name} names two index spaces where an attribute reads it")
         return local[value.name]
     if isinstance(value, tuple):
         names = sorted(v.name for v in value if isinstance(v, Dim) and _grows(v))

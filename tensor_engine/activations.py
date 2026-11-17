@@ -21,10 +21,11 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   (`assumptions.readout_coherence`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
   ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
-* ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
-  0), which the structural-zero analysis reads (`onset`).
+* ``zero_at_zero``: phi(0) == 0 for the executed function, which the structural-zero analysis reads (`onset`).
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
-  constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention.
+  constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention (torch's relu'(0)
+  is 0: `onset` reads phi'(0) == 0 from it).
+* ``flat``: the pieces between breakpoints (or +-inf) on which phi is constant (`Act.flat_at`, `Act.forward_value`).
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
@@ -44,7 +45,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
   only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
-  (`primitives.act._capped`).
+  (`primitives.act.capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
@@ -66,6 +67,7 @@ from functools import lru_cache
 from typing import Any, Callable
 
 import numpy as np
+from .errors import DerivationError
 
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
@@ -255,7 +257,6 @@ class Activation:
     nonnegative: bool = False
     forward_claim: str | None = None
     zero_at_zero: bool = True
-    flat_at_zero: bool = False
     derivative_at_zero: float = 1.0
     second_moment_claim: str | None = None
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
@@ -264,6 +265,7 @@ class Activation:
     parameter: Parameter | None = None       # a family over one torch option
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
+    flat: tuple[tuple[float, float], ...] = ()   # open pieces between breakpoints (or +-inf) where phi is constant
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
@@ -277,6 +279,8 @@ class Activation:
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
+        if self.scale not in SCALE_CLASSES:
+            raise ValueError(f"activation scale {self.scale!r} is not one of {SCALE_CLASSES}")
         # everywhere, on a range, floored
         bounds = (self.lipschitz is not None, self.on_range is not None, self.floored)
         paired = ((self.lipschitz is None) == (self.magnitude is None)
@@ -295,6 +299,22 @@ class Activation:
     @property
     def float32_contraction(self) -> Float32Contraction | None:
         return self._float32_contraction
+
+    def derivative_vanishes(self, x, dtype: str) -> bool:
+        """Whether phi'(x) == 0 exactly as executed in ``dtype``: at 0 the declared `derivative_at_zero`, inside a
+        `flat` piece, or at another breakpoint where torch's executed derivative is 0."""
+        if x == 0:
+            return self.derivative_at_zero == 0
+        if x in self.breakpoints:
+            import torch
+            t = torch.tensor(float(x), dtype=getattr(torch, dtype), requires_grad=True)
+            (dy,) = torch.autograd.grad(resolve(self.torch)(t), t)
+            return dy.item() == 0.0
+        return any(low < x < high for low, high in self.flat)
+
+    def flat_value(self, x) -> float | None:
+        """phi(x) where x lies on a `flat` piece or its ends (phi is continuous there), else None."""
+        return float(self.numpy(float(x))) if any(low <= x <= high for low, high in self.flat) else None
 
     def overflow(self, dtype) -> float:
         """The input bound past which an on-range phi exceeds ``dtype``'s largest finite value (`reaches`)."""
@@ -359,8 +379,9 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     if value in ends:
         return ends[value], {}
     if not parameter.low < value < parameter.high:
-        raise ValueError(f"{fn} with {parameter.option}={value}: its claims hold for {parameter.option} in "
-                         f"[{parameter.low}, {parameter.high}] only (outside it is not monotone, or not 1-Lipschitz)")
+        raise DerivationError(f"{fn} with {parameter.option}={value}: its claims hold for {parameter.option} in "
+                              f"[{parameter.low}, {parameter.high}] only (outside it is not monotone, or not "
+                              "1-Lipschitz)")
     return fn, {parameter.option: value}
 
 
@@ -371,25 +392,29 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
-                       forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
+                       forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
-                       homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True,
+                       homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
+                       gaussian_mean_nonzero=True,
                        lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",), monotone=True,
-                        one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True,
+                        one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD",
                         derivative_at_zero=0.0,
-                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
+                        breakpoints=(0.0, 6.0), flat=((-math.inf, 0.0), (6.0, math.inf)), gaussian_mean_nonzero=True,
+                        lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
-                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True,
-                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0)),
+                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0),
+                              flat=((-math.inf, -3.0), (3.0, math.inf)), gaussian_mean_nonzero=True, lipschitz=1 / 6,
+                              magnitude=(0.5, 1 / 6, 1.0)),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
-                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None)),
+                            flat=((-math.inf, -3.0),), gaussian_mean_nonzero=True, lipschitz=1.5,
+                            magnitude=(0.0, 1.0, None)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True,
@@ -428,7 +453,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # not monotone; torch's abs'(0) = sgn(0) = 0
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
                       methods=("abs", "absolute"),
-                      one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD", flat_at_zero=True,
+                      one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD",
                       derivative_at_zero=0.0,
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
@@ -505,13 +530,6 @@ SHIFTED: dict[str, Shifted] = {
 }
 
 
-def of_scale(scale: str) -> set[str]:
-    """The activations of one scale class."""
-    if scale not in SCALE_CLASSES:
-        raise ValueError(f"unknown scale class {scale!r}; one of {SCALE_CLASSES}")
-    return {name for name, a in ACTIVATIONS.items() if a.scale == scale}
-
-
 def resolve(ref: Callable | str) -> Any:
     """A callable, or the object a dotted path names (e.g. "torch.nn.functional.relu")."""
     if not isinstance(ref, str):
@@ -526,7 +544,7 @@ def at_zero(fn: str) -> tuple[bool, bool]:
     function (`torch_functions`): the same functions `GraphModel` runs (e.g. torch's relu'(0) = 0). An activation
     missing from the registry is an error, never a guess."""
     if fn not in ACTIVATIONS:
-        raise NotImplementedError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
+        raise DerivationError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
     import torch                                    # only when a graph has activations at an exact zero
     x = torch.zeros((), dtype=torch.float64, requires_grad=True)
     y = resolve(ACTIVATIONS[fn].torch)(x)

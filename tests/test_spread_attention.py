@@ -1,4 +1,4 @@
-"""P42 (pro_answers_compare/P42.md, pro_answers_open/P42.md) against the engine's softmax readings.
+"""P42 (external derivation P42) against the engine's softmax readings.
 
   * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
     lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
@@ -30,7 +30,7 @@ import torch
 
 from experiments.attn_step2 import closed_form
 from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION
+from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION_BEYOND_SAMPLE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.softmax import softmax
@@ -212,7 +212,7 @@ def test_step3_update_is_resolved_in_the_shipped_training():
     assert accepted == {0: False, 1: True, -1: False, 3: False}, (m, error)
     m, error = slopes(range(16, 20), omit_last=True)
     assert not abs(m - 1) < se * error, (m, error)
-    assert SPREAD_ATTENTION in derive_for(_engine_graph(), SGD).stated     # the graph whose training concentrates
+    assert SPREAD_ATTENTION_BEYOND_SAMPLE in derive_for(_engine_graph(), SGD).stated   # whose training concentrates
 
 
 def _row_stats(row: np.ndarray) -> tuple[float, float, float]:
@@ -352,8 +352,9 @@ def _vjp(scores: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
 
 def test_derivative_reading_needs_every_weight_bounded():
     """p_1 = k^-1/2, the rest uniform, v = e_1: K_eff / k > 1/2 and v is noncancelling, yet k |J v| / |v| >= sqrt(k) - 1
-    (exactly: (J v)_1 = p_1 (1 - p_1)) grows, so `SPREAD_ATTENTION` names the two-sided weight bounds, not K_eff."""
-    text = " ".join(SPREAD_ATTENTION.statement.split())
+    (exactly: (J v)_1 = p_1 (1 - p_1)) grows, so `SPREAD_ATTENTION_BEYOND_SAMPLE` names the two-sided weight bounds,
+    not K_eff."""
+    text = " ".join(SPREAD_ATTENTION_BEYOND_SAMPLE.statement.split())
     assert "supports only the aggregate reading" in text and "every weight in [a/keys, b/keys]" in text
     for keys in (2 ** 8, 2 ** 12, 2 ** 16):
         top = keys ** -0.5

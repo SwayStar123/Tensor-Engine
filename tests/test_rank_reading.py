@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize, primitives, rules
+from tensor_engine.errors import DerivationError
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
@@ -232,14 +233,14 @@ def test_an_entrywise_post_moment_checks_its_inner_rank_once_it_is_read():
         _matches(_rank_crossovers(derive_for(graph, Chain(transform))), crossings)
     capped = param_geometry(_graph(FEW))["W"]
     assert _read(capped).rank == ExactRank(capped.uses) and capped.uses != ONE
-    with pytest.raises(ValueError, match=f"rank {ExactRank(capped.uses)}: an entrywise division .* not derived"):
+    with pytest.raises(DerivationError, match=f"rank {ExactRank(capped.uses)}: an entrywise division .* not derived"):
         derive_for(_graph(FEW), Chain(transform))
 
 
 @pytest.mark.parametrize("transform", [t for t, _ in TRANSFORMS], ids=lambda t: t.name)
 def test_auto_refuses_unknown_base_counts(transform):
     graph = _graph(None)
-    with pytest.raises(ValueError, match="parameter W_in: rank 'auto': unknown base uses per step"):
+    with pytest.raises(DerivationError, match="parameter W_in: rank 'auto': unknown base uses per step"):
         derive_for(graph, Chain(transform))
 
 
@@ -281,7 +282,7 @@ def test_ties_at_the_base_read_the_term_smallest_along_every_axis():
 def test_ties_smallest_along_different_axes_are_refused():
     """R growing along batch and the fans along width, equal at the base: R is the smaller along width, a fan along
     batch, and on a joint ray neither regime holds."""
-    with pytest.raises(ValueError, match="none is the smallest along every axis.*Graph.along"):
+    with pytest.raises(DerivationError, match="none is the smallest along every axis.*Graph.along"):
         _read(_geometry(Mono.of(width=1), Mono.of(width=1), Mono.of(batch=1), (FAN, FAN, FAN)))
 
 
@@ -434,7 +435,7 @@ def test_one_sided_rotation_reads_rank_one_and_refuses_full():
     few, many = (param_geometry(_graph(r, ONE))["W"] for r in (FEW, MANY))
     assert _expected(few)[0] == one_sided.resolved(few).rank == "one"
     assert _expected(many)[0] == "full"
-    with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+    with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
         one_sided.resolved(many)
 
 
@@ -447,7 +448,7 @@ def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
     for geometry in (few, many):
         assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "full"
     assert SignOrthogonal(rank="auto").resolved(exact).rank == "full"
-    with pytest.raises(ValueError, match="unknown base"):
+    with pytest.raises(DerivationError, match="unknown base"):
         SignOrthogonal(rank="auto").resolved(param_geometry(_graph(None, ONE))["W"])
 
 
@@ -573,7 +574,7 @@ def test_incomparable_input_sets_refuse_only_the_reading():
     h = g.add(g.linear(xs[0], d, "W", base_uses=1024), g.linear(xs[1], d, "W1", shared="W", base_uses=1024), "s")
     g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=1024))
     derive_for(g, ADAM)
-    with pytest.raises(ValueError, match="parameter W: distinct-input bounds .* are incomparable"):
+    with pytest.raises(DerivationError, match="parameter W: distinct-input bounds .* are incomparable"):
         derive_for(g, Chain(Orthogonal(rank="auto")))
 
 
@@ -643,9 +644,9 @@ def test_a_routed_members_base_counts_agree_with_the_rank_readings_share(base_us
 def test_a_routed_share_that_is_not_a_whole_count_is_refused_not_truncated():
     """k / N of a count that does not divide is refused by the one share function every reader uses."""
     graph = _moe_graph(4 * MANY + 1)
-    with pytest.raises(ValueError, match="not a whole count"):
+    with pytest.raises(DerivationError, match="not a whole count"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
-    with pytest.raises(ValueError, match="not a whole count"):
+    with pytest.raises(DerivationError, match="not a whole count"):
         routed_share(5, Fraction(1, 4), "terms")
 
 
@@ -697,7 +698,7 @@ def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
         if op.output.name in ("up", "down"):
             del op.attrs["exposure_scale"], op.attrs["exposure_constant"]
     assert param_geometry(graph)["up"].routed == (UNRECORDED,) == (Share(None, None),)
-    with pytest.raises(ValueError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
+    with pytest.raises(DerivationError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
 
 
@@ -746,7 +747,7 @@ def _own_crossings(d, name, premise):
 
 @pytest.mark.parametrize("optimizer", ["hyperp", "shampoo"])
 def test_a_full_rank_the_rules_rest_on_is_read_off_the_declared_counts(optimizer):
-    """A1 (results/fuzz/REPORT.md): a normalised sphere step's lr is its update's entry scale, which a flat update's
+    """A1 (docs/research/fuzz_report.md): a normalised sphere step's lr is its update's entry scale, which a flat update's
     counted rank sets, so HyperP's MuonH at rank "full" rests on `FULL_RANK_GRADIENT`, as Shampoo's singular-value map
     does (plain Muon does not: its unit singular values make the lr rank-free). The grouped case declares its counts,
     so the rank is read off them: full at the base (where the premise holds), until the vocabulary V caps it, V over
@@ -824,8 +825,47 @@ def test_the_full_rank_check_crosses_where_the_cap_passes_both_fans_in_either_or
     reading = full_rank_reading(param_geometry(_cap_graph(*fans))["W"])
     assert [(c.axis, c.holds, c.ratio) for c in reading.crossings] == [("width", "below", 64 / min(fans))]
     assert full_rank_reading(param_geometry(_cap_graph(*fans, vocab=None))["W"]) is None
-    with pytest.raises(ValueError, match="rank 'full' .* cap the gradient's rank at 64, below its"):
+    with pytest.raises(DerivationError, match="rank 'full' .* cap the gradient's rank at 64, below its"):
         full_rank_reading(param_geometry(_cap_graph(*(4 * f for f in fans)))["W"])
+
+
+RANK_ONE = [Orthogonal(rank="one"), Rotated(rank="one"), Kronecker(rank="one"), Dual(rank="one"),
+            SignOrthogonal(rank="one")]
+
+
+@pytest.mark.parametrize("transform", RANK_ONE, ids=lambda t: t.name)
+def test_a_declared_rank_one_is_refused_where_the_counts_read_more_terms(transform):
+    """A declared rank one (`rank_one_gradient`) is checked against the declared counts: at 16 uses per step W_in's
+    gradient reads rank 8 at the base (its fan-in), refused; so is one use per step growing with the batch, except in
+    a first-step probe (`first_step_probe`: the base counts only). A fresh frozen W_in never steps: W's rank 16 is
+    refused. One fixed use per step reads rank one and derives; undeclared uses leave it stated."""
+    optimizer = Chain(transform)
+    refused = r"parameter W_in: rank 'one' .* rank {} at the base \({}"
+    with pytest.raises(ValueError, match=refused.format(8, "read fan-in")):
+        derive_for(_graph(FEW, ONE), optimizer)
+    with pytest.raises(ValueError, match=refused.format(1, r"uses per step.*exponents B\)")):
+        derive_for(_graph(1), optimizer)
+    geometry = param_geometry(_graph(1))["W"]
+    assert optimizer.first_step_probe().transform_for(_graph(1).params["W"], geometry).cap == ONE
+    frozen = _graph(FEW, ONE)
+    frozen.freeze("W_in")
+    with pytest.raises(ValueError, match=fr"parameter W: rank 'one' .* rank {FEW} at the base \(uses per step"):
+        derive_for(frozen, optimizer)
+    from tensor_engine.calculus import RANK_ONE_GRADIENT
+    for graph in (_graph(1, ONE), _graph(None, ONE)):
+        assert RANK_ONE_GRADIENT in derive_for(graph, optimizer).param_stated["W"]
+
+
+@pytest.mark.parametrize("transform", RANK_ONE, ids=lambda t: t.name)
+def test_a_declared_rank_one_holds_where_a_fixed_fan_of_one_caps_the_rank(transform):
+    """Control: a d x 1 head over 16 uses per step reads rank one off its fixed fan-out of 1 (`read_rank` names it
+    "full", the fans' min): a declared rank one derives."""
+    from tensor_engine.calculus import RANK_ONE_GRADIENT
+    g = Graph(uses=ONE)
+    d, one = g.dim("d", width=1, base_size=FAN), g.dim("one", base_size=1)
+    g.loss(g.linear(g.input("x", d, encoding="dense"), one, "head", base_uses=FEW))
+    assert read_rank(param_geometry(g)["head"], transform).rank == "full"
+    assert RANK_ONE_GRADIENT in derive_for(g, Chain(transform)).param_stated["head"]
 
 
 @pytest.mark.slow

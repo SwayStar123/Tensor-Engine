@@ -23,13 +23,14 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..exponents import Mono
+from ..errors import DerivationError, LimitRefusal
+from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
-                   coupled_examples, gradient_formed, own_first, passes, same_axes)
+from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -65,9 +66,9 @@ class FeatureSoftmax(Primitive):
     def position_map(self, op):
         return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains
-        return coupled_examples(op) if "groups" in op.attrs else super().stated(op, assumptions)
+        return coupled_examples(op) if "groups" in op.attrs else super().own_stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
@@ -80,10 +81,10 @@ class FeatureSoftmax(Primitive):
                              f"{x.dims[-1] if x.dims else 'absent'}")
         layout = x.physical_layout
         if layout is not None and layout[-1] != over:
-            raise ValueError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
+            raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
-            raise ValueError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
+            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
                              f"{joint[1]} its logits are computed from, is not validated (its weights' change and "
                              "Tensor Programs limit depart from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
@@ -96,7 +97,7 @@ class FeatureSoftmax(Primitive):
         if layout is None or not -len(layout) <= axis < len(layout):
             raise ValueError(f"group_softmax {name}: axis {axis} outside {x.name}'s verified physical layout")
         extent = layout[axis]
-        if not isinstance(extent, Mono) or extent.powers:
+        if not is_mono(extent) or extent.powers:
             raise ValueError(f"group_softmax {name}: {x.name}'s axis {axis} ({extent}) is not a position axis of "
                              "fixed extent")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=(), axis=axis % len(layout),
@@ -138,7 +139,9 @@ class FeatureSoftmax(Primitive):
 
     def dependence(self, op):
         # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `member_overlap`)
-        return Dependence() if "groups" in op.attrs else Dependence(along=((0, op.attrs["over"]),))
+        if "groups" in op.attrs:
+            return Dependence()
+        return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
 
     # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -149,6 +152,9 @@ class FeatureSoftmax(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -194,8 +200,8 @@ class FeatureSoftmax(Primitive):
 
     def predict(self, op, xs, ctx):
         if "groups" in op.attrs:
-            raise NotImplementedError(f"{op.output.name}: grouped softmax moments require position covariance "
-                                      "statistics")
+            raise DerivationError(f"{op.output.name}: grouped softmax moments require position covariance "
+                                  "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
         same = mean_sum_p2(n, round(x, 3))
         return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
@@ -220,10 +226,18 @@ class FeatureSoftmax(Primitive):
         return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
                         uses=mapped_uses(z, correlation_map(n, rms)))
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
-        if "groups" in op.attrs:
-            raise NotImplementedError(f"{name}: grouped softmax TP requires position covariance statistics")
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
+        x, fn = xs[0], model.fn(op)
+        if x.mask is not None:
+            visible = ~x.mask.expand(x.shape)
+            counts = _in_groups(op, visible) if "groups" in op.attrs else visible.sum(-1, keepdim=True)
+            if bool((counts == 0).any()):
+                raise LimitRefusal(f"{name}: an empty masked softmax group produces NaNs in execution")
+            plain = fn
+            fn = lambda value: plain(value.masked_fill(x.mask, float("-inf")))
+        return model.smooth(fn, op, x, model.act_axes(op.output), name)
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

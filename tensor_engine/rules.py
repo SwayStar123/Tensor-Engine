@@ -27,6 +27,7 @@ no edit here).
 from __future__ import annotations
 
 import functools
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -40,7 +41,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
-from .graph import Op, Tensor
+from .graph import Op, Tensor, total_size
 from .param_geometry import is_lookup_input
 
 
@@ -142,9 +143,52 @@ def init_gain(size: Mono) -> Mono:
     return size * SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
 
 
+def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
+    """The names of the summed dims ``Assumptions.init_coherent`` reads this contraction coherent along at init."""
+    return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+
+
 def init_coherent(op: Op, assumptions: Assumptions) -> bool:
-    """Whether provenance marks this contraction's output tensor as coherent at initialization."""
-    return any(output.source is op.output.source for output in assumptions.init_coherent or ())
+    """Whether this contraction is read coherent at init along some summed dim."""
+    return bool(coherent_dims(op, assumptions))
+
+
+def summed_links(op: Op) -> tuple[tuple, ...]:
+    """The input and parameter axes (``("in", input, axis)``, ``("param", side, axis)``) of each coordinate ``op`` sums
+    over: each axis link (`Primitive.axis_links`) of them that joins no output axis, and each such axis no link names
+    (a convolution's kernel window) alone."""
+    sides = ("out_dims", "in_dims") if op.param else ()
+    slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
+             + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
+    links = primitives.of(op).axis_links(op)
+    inner = [tuple(end for end in link if end[0] in ("in", "param")) for link in links]
+    linked = {end for ends in inner for end in ends}
+    summed = tuple(ends for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link))
+    return summed + tuple((slot,) for slot in slots if slot not in linked)
+
+
+def slot_dim(op: Op, end: tuple):
+    """The dim of an input or parameter axis (`summed_links`)."""
+    return op.inputs[end[1]].dims[end[2]] if end[0] == "in" else getattr(op.param, end[1])[end[2]]
+
+
+def summed_dims(op: Op) -> tuple:
+    """The dims ``op`` sums over, one per summed coordinate (`summed_links`)."""
+    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op))
+
+
+def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
+    """The size of the summed dims this sum is read coherent along at init (`coherent_dims`, which
+    `solve._check_coherent_tensors` checks against `summed_dims` and a sum over copies' output dims): its terms add as
+    an LLN sum over them and a CLT sum over the rest. Reads only the names and the dims of the op's inputs, parameter
+    and output, no layout attribute."""
+    sides = op.param.out_dims + op.param.in_dims if op.param else ()
+    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims)}
+    names = coherent_dims(op, assumptions)
+    unknown = sorted(set(names) - dims.keys())
+    if unknown:
+        raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+    return total_size(tuple(dims[name] for name in names))
 
 
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:
@@ -201,7 +245,7 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
     effective = size * frac(how)
     # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
     if isinstance(effective, (Mono, Envelope)) and not ONE.le(effective):
-        raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
+        raise DerivationError(f"effective count K_eff = {effective} < 1 ({how})")
     return effective
 
 
@@ -300,8 +344,9 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
-        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; in general c is the
-        actual response mu, P_eff ~ mu^-2 (claims.SIGN_RESPONSE_SUM). Derivation and checks: docs/findings.md.
+        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; `positions` is the
+        declared or derived covariance P_eff. The actual response mu is not read (claims.SIGN_RESPONSE_SUM).
+        Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):
@@ -583,7 +628,8 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     Convention: this is one use's gradient, i.e. the step's gradient is the mean over the parameter's uses: the mean
     loss's (`torch_model.loss_fn`, `validate`, `step_constants`) for a parameter used once per loss position; tensor
     gradients are the position-summed loss's (O(1) per output entry). The mean's coherent part is one use's (the
-    aligned reading), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
+    aligned reading, `USE_SUM_NONCANCELLATION_BEYOND_SAMPLE` where the uses grow), its noise one use's / sqrt(P_noise),
+    which `sde` reads as B^-1/2.
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

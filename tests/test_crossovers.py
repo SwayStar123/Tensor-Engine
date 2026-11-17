@@ -11,7 +11,8 @@ import pytest
 from tensor_engine import crossover as crossover_module
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
-from tensor_engine.claims.core import TERMS_KINDS, Claim
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
+from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
                                      BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
@@ -102,10 +103,28 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
     reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
     counts = (BaseCount("positions", "uses", Mono(), 200, bound=True),)
     (identity,) = crossovers("W", "delta", reads, counts)
-    (other,) = crossovers("W", "delta", [(replace(SIGN_UPDATE_COHERENCE, terms_kind=kind), reads[0][1])], counts)
+    claim = replace(SIGN_UPDATE_COHERENCE, terms_kind=kind, bounds=TERMS_BOUNDS.get(kind))
+    (other,) = crossovers("W", "delta", [(claim, reads[0][1])], counts)
     assert identity.conservative and identity.kind == "identity"
     assert other == replace(identity, kind=kind, conservative=False)
     assert f"its terms are {kind}" in str(other)
+
+
+def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fixes():
+    """E M = 1 + n q exactly: the terms' constants (1, 1) are the claim's, generated into its Lean identity (another
+    value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term P k / N
+    falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
+    assert "= (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in ROUTED_EFFECTIVE_POSITIONS.lean()
+    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(2.0, 1.0)).lean()
+    with pytest.raises(KeyError, match=r"\{t0\}"):
+        replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
+    experts = Mono.of(experts=1)
+    reads = [(ROUTED_EFFECTIVE_POSITIONS, (("positions", Mono()), ("top", Mono()), ("members", experts)))]
+    counts = (BaseCount("positions", "uses", Mono(), 64, bound=True), BaseCount("top", "selected", Mono(), 2),
+              BaseCount("members", "members", experts, 8))
+    (c,) = crossovers("W", "delta", reads, counts)
+    assert (c.leading, c.dropped, c.constant, c.unit) == (0, -1, 1.0, ())
+    assert c.crossover == pytest.approx(16) and c.conservative and c.stated == ()
 
 
 def test_an_unknown_base_leaves_the_crossover_unknown():
@@ -324,7 +343,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     assert CYCLE_RATE in d.stated
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
-    along = provenance.along_axis(d, "width")
+    along = provenance.along_ray(d, {"width": 1})
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
     assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
     base, _ = solve._probed_rows(along, None)
@@ -357,7 +376,7 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
 def _run_copy_deviations(derive, **options):
     """The mHC stream's (``derive``'s) copy deviations (`copies.deviations` with ``options``) on a fresh context; the
     context."""
-    along = provenance.along_axis(derive(), "width")
+    along = provenance.along_ray(derive(), {"width": 1})
     graph, scales = along.graph, along.scales
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
@@ -482,7 +501,7 @@ def test_coverage_edge_cases():
     assert _coverage(1, 1).max_ratio(TOLERANCE) == 1.0
     c = _coverage(8, 4)
     assert c.max_ratio(2.0) == math.inf and c.max_ratio() == c.crossover
-    with pytest.raises(ValueError, match="needs P >= 1"):
+    with pytest.raises(DerivationError, match="needs P >= 1"):
         coverage_max_ratio(replace(c, base=(BaseCount("covered", "P q", Mono.of(n=-1), 1),
                                             BaseCount("draws", "P", Mono(), Fraction(1, 2)))), TOLERANCE)
     with pytest.raises(ValueError, match="below crossover's terms are alternatives, an identity or a coverage"):
@@ -568,7 +587,7 @@ def test_a_coverage_ray_endpoint_is_rounded_conservatively(draws, covered, along
 
 def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():
     c = _coverage(8, 4, 0, Fraction(1, 2))
-    with pytest.raises(ValueError, match="P q shrinking"):
+    with pytest.raises(DerivationError, match="P q shrinking"):
         coverage_max_ratio(c, TOLERANCE)
 
 
@@ -579,3 +598,41 @@ def test_a_coverage_search_exhausting_its_steps_is_undetermined(monkeypatch):
     monkeypatch.setattr(crossover_module, "COVERAGE_STEPS", 1)
     assert c.max_ratio(TOLERANCE) is None
     assert c.crossed_by(1.0, 1.0, TOLERANCE)
+
+
+def test_a_crossover_past_the_float_range_saturates_to_inf():
+    """The sign law at n = N with a fan-in exponent so small that its gap puts the crossover past the float range (a
+    damped share iterate's exponents): the ratio is finite but past the largest float: it saturates to inf, not an overflow."""
+    def at(power):
+        fan_in = Mono.of(width=power)
+        counts = (BaseCount("positions", "uses", Mono(), 200, bound=True), BaseCount("fan_in", "fan-in", fan_in, 64))
+        (found,) = crossovers("W", "delta", [(SIGN_UPDATE_COHERENCE, (("fan_in", fan_in), ("positions", Mono())))],
+                              counts)
+        return found
+
+    finite, tiny = at(1), at(Fraction(1, 65536))
+    exponent = mp.log(finite.crossover) * float(finite.leading - finite.dropped) / float(tiny.leading - tiny.dropped)
+    assert mp.exp(exponent) > mp.mpf(1.7976931348623157e308)
+    assert tiny.crossover == math.inf and "inf (past the float range) times the base width" in str(tiny)
+
+
+@pytest.mark.parametrize("ratio, printed", [(0.0, "at 0x the base width"), (math.inf, "at inf (past the float range) times the base width")])
+def test_a_unit_reading_prints_a_zero_or_infinite_crossover_as_is(ratio, printed):
+    """A unit reading prints its crossover's magnitude (~1eKx), which 0 and inf do not have: they print as they are."""
+    reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
+    (found,) = crossovers("W", "delta", reads, (BaseCount("positions", "uses", Mono(), 200, bound=True),))
+    shown = str(replace(found, crossover=ratio, unit=("share",)))
+    assert printed in shown and "~1e" not in shown
+
+
+def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan():
+    """A crossover saturated to inf has lost its magnitude: times a factor below 1 (here underflowed to 0) the ratio may
+    be finite, so `min_ratio` and `max_ratio` say unknown (inf * 0 was nan); a factor at least 1 keeps it inf."""
+    above = Crossover("t", "forward", "n", "c", "identity", Fraction(3, 20000), Fraction(0), (), math.inf, 1, 1.0, (),
+                     False)
+    below = Crossover("t", "forward", "n", "c", "identity", Fraction(-3, 10000), Fraction(0), (), math.inf, 1, 1.0, (),
+                      False, holds="below")
+    tolerance = 1e-4
+    assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
+    assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
+    assert replace(above, crossover=1.0).min_ratio(tolerance) == 0.0    # finite: the underflow is a true zero

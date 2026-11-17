@@ -4,18 +4,20 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
-                                       READOUT_COHERENCE, TESTED_USE_NONCANCELLATION,
+                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                                       READOUT_COHERENCE, SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
-from tensor_engine.update_norms import ADAFACTOR, Clipped
+from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -30,17 +32,19 @@ MATRICES = ("W_in", "W_h1", "W_out")
 def test_chains_give_the_classic_closed_forms():
     """The rules the hand-written SGD / Adam / Muon classes encoded, now derived by chains (muP gauge,
     multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
-    with Adam for vectors; Lion as Adam with no eps anywhere."""
+    with Adam for vectors; Lion as Adam with no eps anywhere. grad is the one each coefficient is sized at: SGD's
+    the run's peak (`ParamResult.grad_peak`), eps the run's smallest reading (`ParamResult.eps_gradient`)."""
     for graph in (mlp(), deep_transformer()):
         for opt in (SGD, ADAM, MUON, LION):
             d = derive_for(graph, opt, init_independent_of=("depth",))
             rules = parameterize(d, opt)
             for name, r in d.params.items():
                 fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
-                lr = {"sgd": r.mu - r.grad, "adam": r.mu, "lion": r.mu,
+                peak, small = r.grad if r.grad_peak is None else r.grad_peak, r.eps_gradient or r.grad
+                lr = {"sgd": r.mu - peak, "adam": r.mu, "lion": r.mu,
                       "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
-                eps = {"sgd": None, "adam": r.grad, "lion": None,
-                       "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
+                eps = {"sgd": None, "adam": small, "lion": None,
+                       "muon": small + (fi + fo) / 2 if matrix else small}[opt.name]
                 assert rules[name].lr == lr, (opt.name, name)
                 assert rules[name].eps == eps, (opt.name, name)
 
@@ -70,6 +74,9 @@ def test_every_damped_transform_states_its_below_damping_degree():
     for transform in (Identity(), Elementwise(damped=False)):
         assert transform.eps(probe, Mono(), Mono()) is None
         assert transform.below_damping_degree() is None
+
+    assert Grafted(Identity(), Identity()).below_damping_degree() is None
+    assert Grafted(Elementwise(damped=False), SignOrthogonal()).below_damping_degree() is None
 
     graph = mlp()
     geometry = param_geometry(graph)
@@ -172,8 +179,9 @@ def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
 
 
 def test_normalising_is_derived_from_the_transform():
-    assert not SGD.normalises_gradient and not SHAMPOO2.normalises_gradient
-    assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
+    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") != 0 for o in (SGD, SHAMPOO2))
+    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") == 0
+               for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
 
 
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():
@@ -266,17 +274,17 @@ def test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise():
     the step needs eps / ||G||_F well above float32's unit roundoff (findings 2026-10-02, `validate.BASE_EPS`)."""
     import torch
 
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
 
     gen = torch.Generator().manual_seed(3)
     a, b = torch.randn(128, generator=gen), torch.randn(96, generator=gen).clamp_min(0)     # relu-like input
     for dtype in (torch.float32, torch.float64):
         G = torch.outer(a.to(dtype), b.to(dtype))       # rounded in dtype: rank one only to its unit roundoff
         frob = G.norm().item()
-        exact = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-4 * frob)
+        exact = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), 1e-4 * frob)
         assert abs(exact.norm().item() - 1) < 1e-3, dtype
         assert torch.linalg.matrix_rank(exact.double(), rtol=1e-3) == 1, dtype
-        tiny = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-13 * frob).norm().item()
+        tiny = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), 1e-13 * frob).norm().item()
         assert (tiny > 10) if dtype == torch.float32 else (abs(tiny - 1) < 1e-2), (dtype, tiny)
 
 
@@ -287,15 +295,15 @@ def test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns(
     changing the convention is deliberate: update this test and the docstring."""
     import torch
 
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
 
     b1, b2, eps = 0.9, 0.5, 1e-8
     gen = torch.Generator(device="cpu").manual_seed(0)
     g1, g2 = (torch.randn(4, 3, generator=gen, dtype=torch.float64) for _ in range(2))
     state = {}
-    chain_direction("soap", g1, state, 1, (b1, b2), eps, every=1)
+    transform_named("soap", every=1).execute(g1, state, 1, (b1, b2), eps)
     old_l, old_r, old_v = state["QL"].clone(), state["QR"].clone(), state["v"].clone()
-    u2 = chain_direction("soap", g2, state, 2, (b1, b2), eps, every=1)
+    u2 = transform_named("soap", every=1).execute(g2, state, 2, (b1, b2), eps)
 
     left = b2 * (1 - b2) * g1 @ g1.T + (1 - b2) * g2 @ g2.T
     right = b2 * (1 - b2) * g1.T @ g1 + (1 - b2) * g2.T @ g2
@@ -350,7 +358,7 @@ def test_execution_reads_the_transform_from_the_descriptor():
     assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise(memory_class="fixed")
     assert update_config(ADAFACTOR, w, geometry["W_h1"])["transform"] == ADAFACTOR.transform
     assert update_config(ADAM_MINI, w, geometry["W_h1"])["transform"] == Elementwise(moment="rows")
-    with pytest.raises(ValueError, match="no torch execution"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
         update_config(Chain(Kronecker(block=(Mono(), Mono()))), w, geometry["W_h1"])
 
 
@@ -392,7 +400,7 @@ def test_executability_is_the_transforms_own_answer():
     one = Mono()
     assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False, rank="one").executable and Grafted(Elementwise(), Kronecker()).executable
-    with pytest.raises(NotImplementedError, match="no torch execution"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
         Kronecker(block=(one, one)).correlation_map(2, 2)
     assert Kronecker(block=(one, one)).momentum_filter((0.9, 0.99)) == Filter.ema(0.9)     # declared: sde reads it
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
@@ -402,6 +410,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
+    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
                                         RANK_ONE_GRADIENT, SHARED_DAMPING, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
@@ -418,8 +427,13 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, declared_positions(Mono())}
+        from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+        # the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
+        primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
+                     SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
+                     RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, DENSE_GRADIENT_SUPPORT,
+                     DENSE_GRADIENT_SUPPORT.remainder,
+                     declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
@@ -549,7 +563,7 @@ def test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name
                                   "direction": "adam"}])
     dense_before = dense.detach().clone()
     sparse_before = parameter.detach().clone()
-    with pytest.raises(RuntimeError, match="parameter group 'embedding.weight': sparse gradients have no .* rule"):
+    with pytest.raises(UnsupportedMeasurementError, match="parameter group 'embedding.weight': sparse gradients have no .* rule"):
         optimizer.step()
     assert torch.equal(dense, dense_before)
     assert torch.equal(parameter, sparse_before)
@@ -560,8 +574,7 @@ def test_executed_transforms_come_from_the_transform_classes():
     """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
     and transposes both parts."""
     from tensor_engine.calculus import Elementwise, Grafted, executed_transforms
-    from tensor_engine.torch_precond import KINDS
-    assert KINDS == tuple(t.name for t in executed_transforms()) == (
+    assert tuple(t.name for t in executed_transforms()) == (
         "sgd", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap",
         "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms", "muon_rows_moment_rms",
         "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced", "ademamix_adam", "mars_adam", "mars_lion",
@@ -609,12 +622,12 @@ def test_assumptions_follow_the_rank_regime():
     assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
     assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
     for rank in ("full", n(1)):
-        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+        with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
     for refused in (many, growing):
-        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+        with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             one_sided.resolved(refused)
-    with pytest.raises(ValueError, match="only at rank 'one'"):
+    with pytest.raises(DerivationError, match="only at rank 'one'"):
         Rotated(spread=Fraction(1, 2))
     with pytest.raises(ValueError, match="cannot shrink"):
         Kronecker(rank=n(-1))

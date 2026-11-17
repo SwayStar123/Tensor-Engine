@@ -1,11 +1,13 @@
 """Behaviour dump: golden outputs that behaviour-preserving refactors must reproduce byte for byte.
 
-Two sections, each compared with its golden file by `tests/test_behaviour_dump.py`:
+Two sections, compared with their golden files by `tests/test_behaviour_dump.py`:
 
-* ``derivation`` (tests/golden/derivation.txt): derived exponents and rendered rules for many graphs x
-  optimizers x assumption sets x gauges x training scales, the optimizer calculus on its own, the
-  batch / duration schedules and the rule helpers. Changes whenever a rule changes (rules.py,
-  calculus.py, solve.py): regenerate it after an intended change.
+* ``derivation`` (tests/golden/derivation/, one file per shard): per derivation-grid graph
+  (`tests/derivation_grid.py`, ``<graph>.txt``), derived exponents and rendered rules for its optimizers x
+  assumption sets x gauges x training scales; ``calculus.txt``, the optimizer calculus on its own, the
+  batch / duration schedules and the rule helpers; ``rank_auto.txt``, the rank="auto" cases. Changes whenever a
+  rule changes (rules.py, calculus.py, solve.py): regenerate it after an intended change. A change shows which
+  models moved, and changes to different models never conflict.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
   and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer`:
   every direction x sphere x per / side x step combination, every kind's settings), the transforms' momentum
@@ -14,7 +16,7 @@ Two sections, each compared with its golden file by `tests/test_behaviour_dump.p
   tests/golden/execution_rules.json (rewritten only by ``--freeze-rules``), so a rule change does not
   move it.
 
-    python tools/behaviour_dump.py derivation [--update]
+    python tools/behaviour_dump.py derivation [--update] [--only SHARD ...]
     python tools/behaviour_dump.py execution [--update] [--freeze-rules]
     python tools/behaviour_dump.py execution --format-rules
 
@@ -25,7 +27,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import sys
 from dataclasses import replace
 from fractions import Fraction
@@ -36,6 +37,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 GOLDEN = REPO / "tests" / "golden"
+DERIVATION = GOLDEN / "derivation"
 FROZEN_RULES = GOLDEN / "execution_rules.json"
 
 
@@ -43,13 +45,18 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # derivation
 # ======================================================================================================
 
-def derivation() -> str:
-    from tensor_engine import Mono, TrainingScale, UnitInit, derive_for, format_table, parameterize
-    from tensor_engine import rules, sde
+def derivation_shards() -> dict:
+    """Shard name -> its dump: one per derivation-grid graph, the optimizer calculus on its own, the rank cases."""
+    from functools import partial
+    from tests.derivation_grid import GRAPHS
+    shards = {name: partial(_graph_dump, name) for name in GRAPHS}
+    assert not shards.keys() & {"calculus", "rank_auto"}, "a grid graph shadows a model-free shard"
+    return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
+
+
+def _graph_dump(graph: str) -> str:
+    from tensor_engine import derive_for, format_table, parameterize
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
-    from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
-                                        Sphere)
-    from tensor_engine.update_norms import Clipped
     from tests.derivation_grid import RULE_SETTINGS, derivation_cases
 
     def show(d):
@@ -73,20 +80,24 @@ def derivation() -> str:
 
     buf = []
     for label, make, opt, a, _ in derivation_cases():
-        head = f"=== {label}"
-        try:
-            d = derive_for(make(), opt, a)
-        except Exception as e:
-            buf.append(head + f"\n  ERROR {type(e).__name__}: {e}")
+        if label.split(" / ", 1)[0] != graph:
             continue
-        buf.append(head + "\n" + show(d))
+        d = derive_for(make(), opt, a)
+        buf.append(f"=== {label}\n" + show(d))
         for gauge, ts in RULE_SETTINGS:
-            try:
-                t = format_table(parameterize(d, opt, gauge, ts))
-            except Exception as e:
-                t = f"ERROR {type(e).__name__}: {e}"
+            t = format_table(parameterize(d, opt, gauge, ts))
             buf.append(f"--- rules {gauge.name} {ts}\n{t}")
-    # the optimizer calculus on its own
+    return "\n".join(buf) + "\n"
+
+
+def _calculus_dump() -> str:
+    """The optimizer calculus alone: transforms' entries and eps, their batch / duration schedules, rule helpers."""
+    from tensor_engine import Mono, TrainingScale
+    from tensor_engine import rules, sde
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
+    from tensor_engine.update_norms import Clipped
+
+    buf = []
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),
                   "adafactor": Clipped(Elementwise(power=2, moment="factored")),
@@ -134,11 +145,10 @@ def derivation() -> str:
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")
-    buf += _rank_auto_lines()
     return "\n".join(buf) + "\n"
 
 
-def _rank_auto_lines() -> list[str]:
+def _rank_auto_dump() -> str:
     """rank="auto" (`calculus.read_rank`) at declared base counts: each matrix's reading, the derivation's update ranks
     and rank crossovers, and the lr / eps they give, for Muon (determined lag lift) and Shampoo (undetermined)."""
     from tensor_engine import Mono, derive_for, format_table, parameterize
@@ -161,7 +171,7 @@ def _rank_auto_lines() -> list[str]:
         out += [f"  crossover {c}" for (_, tensor), found in d.crossovers.items() for c in found
                 if c.claim == RANK_READING.name and c.tensor == tensor]
         out.append(format_table(parameterize(d, opt)))
-    return out
+    return "\n".join(out) + "\n"
 
 
 # ======================================================================================================
@@ -252,12 +262,8 @@ def freeze_rules() -> None:
         for oname, opt in _optimizers().items():
             for gauge_name in ("mup", "unit"):
                 key = f"{case}/{oname}/{gauge_name}"
-                try:
-                    d = derive_for(make(), opt, init_independent_of=("depth",))
-                    rules = parameterize(d, opt, UnitInit()) if gauge_name == "unit" else parameterize(d, opt)
-                except Exception as e:        # recorded: the execution dump reports it
-                    frozen[key] = {"error": f"{type(e).__name__}: {e}"}
-                    continue
+                d = derive_for(make(), opt, init_independent_of=("depth",))
+                rules = parameterize(d, opt, UnitInit()) if gauge_name == "unit" else parameterize(d, opt)
                 frozen[key] = {
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
                     "numeric_scales": [[op, attribute, _mono_json(scale), reason]
@@ -280,16 +286,14 @@ def _load_frozen():
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
     for key, entry in raw.items():
-        if "error" in entry:
-            out[key] = entry["error"]
-            continue
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
                          plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
-                                    numeric_scales=scales, derived_with=(("depth",), {})), rules)   # as frozen
+                                    numeric_scales=scales, derived_with=(("depth",), {}),
+                                    assumptions=SimpleNamespace(init_coherent=None)), rules)   # as frozen
     return out
 
 
@@ -400,11 +404,7 @@ def traced_section() -> list[str]:
     for name, make in cases.items():
         torch.manual_seed(0)
         out.append(f"=== traced {name}")
-        try:
-            t = make()
-        except Exception as e:
-            out.append(f"  ERROR {type(e).__name__}: {e}")
-            continue
+        t = make()
         out += graph_lines(t.graph)
         out.append(f"  bases {t.bases} stacks {t.stacks} transposed {sorted(t.transposed)}")
         out.append(f"  multipliers {t.multiplier_names} aliases {sorted(t.aliases.items())}")
@@ -436,19 +436,12 @@ def model_section(frozen) -> list[str]:
                 key = f"{case}/{oname}/{gauge_name}"
                 entry = frozen[key]
                 out.append(f"--- {key}")
-                if isinstance(entry, str):
-                    out.append(f"  derivation ERROR {entry}")
-                    continue
                 d, rules = entry
                 shape = Shape(base, {"width": 2.0, "depth": 1.5}, base_depth)
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)
-                try:
-                    model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
-                    groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
-                except Exception as e:
-                    out.append(f"  model ERROR {type(e).__name__}: {e}")
-                    continue
+                model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
+                groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
                 out += [_group_line(g) for g in groups]
                 out += [f"  op_scale {op.output.name}@{layer} {_fl(v)}" for (op, layer), v in model.op_scale.items()]
                 token_dim = next(t.dims[0] for t in graph.tensors.values() if t.encoding == "one_hot")
@@ -460,27 +453,19 @@ def model_section(frozen) -> list[str]:
                 if oname == "adam":
                     for name, xs in rec.items():
                         out.append(f"  rec {name} " + " | ".join(_summary(x) for x in xs))
-                    try:
-                        predicted = model.predicted_rms(8, with_rho=True)
-                    except NotImplementedError as e:        # a constant with no rule (correlated operands)
-                        predicted = {}
-                        out.append(f"  rms ERROR {e}")
-                    for name, vals in predicted.items():
+                    for name, vals in model.predicted_rms(8, with_rho=True).items():
                         out.append(f"  rms {name} " + " ".join(f"({_fl(r)},{_fl(p)})" for r, p in vals))
-                try:
-                    eopt = EngineOptimizer(groups)
-                    losses = []
-                    for _ in range(3):
-                        (logits,), _ = model(tokens)
-                        loss = loss_fn([logits], tokens % logits.shape[-1])
-                        eopt.zero_grad()
-                        loss.backward()
-                        eopt.step()
-                        losses.append(loss.item())
-                    out.append(f"  train losses {' '.join(_fl(x) for x in losses)}")
-                    out += [f"  param {k} {_summary(p, head=False)}" for k, p in model.params.items()]
-                except Exception as e:
-                    out.append(f"  train ERROR {type(e).__name__}: {e}")
+                eopt = EngineOptimizer(groups)
+                losses = []
+                for _ in range(3):
+                    (logits,), _ = model(tokens)
+                    loss = loss_fn([logits], tokens % logits.shape[-1])
+                    eopt.zero_grad()
+                    loss.backward()
+                    eopt.step()
+                    losses.append(loss.item())
+                out.append(f"  train losses {' '.join(_fl(x) for x in losses)}")
+                out += [f"  param {k} {_summary(p, head=False)}" for k, p in model.params.items()]
     return out
 
 
@@ -542,17 +527,12 @@ def optimizer_section() -> list[str]:
     def run(label, cfg, steps=5, betas=(0.9, 0.99), **kwargs):
         torch.manual_seed(0)
         params, groups = _engine_groups(cfg, betas)
-        try:
-            opt = EngineOptimizer(groups, **kwargs)
-            for s in range(steps):
-                _grads(params, s)
-                opt.step()
-        except Exception as e:
-            out.append(f"{label}: ERROR {type(e).__name__}: {e}")
-            return None
+        opt = EngineOptimizer(groups, **kwargs)
+        for s in range(steps):
+            _grads(params, s)
+            opt.step()
         out.append(f"{label}:")
         out.extend(f"  p{k} {_vals(p)}" for k, p in enumerate(params))
-        return opt
 
     for dname, transform in directions.items():
         for sname, scfg in spheres.items():
@@ -620,17 +600,18 @@ def execution() -> str:
     return "\n".join(lines) + "\n"
 
 
-SECTIONS = {"derivation": derivation, "execution": execution}
-
-
-def golden_path(section: str) -> Path:
-    return GOLDEN / f"{section}.txt"
+def golden_files(section: str) -> dict:
+    """Each golden file of ``section`` -> the dump it pins."""
+    if section == "execution":
+        return {GOLDEN / "execution.txt": execution}
+    return {DERIVATION / f"{name}.txt": dump for name, dump in derivation_shards().items()}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("section", choices=sorted(SECTIONS))
-    ap.add_argument("--update", action="store_true", help="rewrite the golden file")
+    ap.add_argument("section", choices=("derivation", "execution"))
+    ap.add_argument("--update", action="store_true", help="rewrite the golden files")
+    ap.add_argument("--only", nargs="+", metavar="SHARD", help="(derivation) only these shards")
     ap.add_argument("--freeze-rules", action="store_true", help="(execution) re-derive the frozen rule tables first")
     ap.add_argument("--format-rules", action="store_true", help="(execution) reformat frozen rules without deriving")
     args = ap.parse_args()
@@ -640,12 +621,23 @@ def main():
         format_frozen_rules()
         if not args.update and not args.freeze_rules:
             return
-    text = SECTIONS[args.section]()
-    if args.update:
-        GOLDEN.mkdir(parents=True, exist_ok=True)
-        golden_path(args.section).write_text(text, encoding="utf-8", newline="\n")
-    else:
-        sys.stdout.write(text)
+    files = golden_files(args.section)
+    if args.only:
+        if args.section != "derivation":
+            ap.error("--only selects derivation shards")
+        if unknown := set(args.only) - {path.stem for path in files}:
+            ap.error(f"unknown shards: {sorted(unknown)}")
+        files = {path: dump for path, dump in files.items() if path.stem in args.only}
+    elif args.update and args.section == "derivation":     # a full update drops the shards of removed graphs
+        for orphan in set(DERIVATION.glob("*.txt")) - set(files):
+            orphan.unlink()
+    for path, dump in files.items():
+        text = dump()
+        if args.update:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        else:
+            sys.stdout.write(text)
 
 
 if __name__ == "__main__":

@@ -4,10 +4,12 @@ from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import pytest
+import torch
 
 from experiments.tp_engine_check import base_lr
+from tensor_engine.errors import DerivationError
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
-                           limit_reference, rules)
+                           limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
@@ -18,13 +20,15 @@ from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _witho
                                  unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
-from tensor_engine import provenance
+from tensor_engine import lineage, provenance
 from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
                                       init_coherence, init_provenance, broadcast_parameter_means, odd_product,
                                       par_merge, par_mul, source_mask, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
+from tests.coherence import coherent
+from tests.test_transpose_bounds import CHEBYSHEV, TAIL
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -46,11 +50,21 @@ def test_standard_graphs_match_the_engine():
             assert all(u.agrees for u in update_structures(g, opt))
 
 
-def test_broadcast_parameter_means_are_per_use_data_statistics():
+def _copy_bias_graph(readout: bool = True):
+    """A bias over data copies (x over copies x features), read out by a random W_out (its copies' gradients mean-zero
+    at init, `provenance.copy_sums`) or not."""
     graph = Graph()
     copies, features = graph.dim("copies", width=1), graph.dim("features")
     output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out") if readout else output)
+    return graph, output
+
+
+def test_broadcast_parameter_means_are_per_use_data_statistics():
+    unread, output = _copy_bias_graph(readout=False)       # data copies no readout reads: their mean at init too
+    mean = dict(broadcast_parameter_means(unread))[output.name]
+    assert mean.exponent == Mono() and not mean.training_only and "at init too" in mean.statistic
+    graph, output = _copy_bias_graph()
     means = dict(broadcast_parameter_means(graph))
     bias = output.producer
     mean = means[bias.output.name]
@@ -67,7 +81,7 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     centred = graph.bias(scores, "centred", dims=(features,), param_name="shared")
     direct = graph.bias(scores, "direct", dims=(features,), param_name="shared")
     graph.loss(graph.softmax(centred, "probabilities"))
-    graph.loss(direct)
+    graph.loss(graph.act(direct, "gelu", "activated"))   # direct alone is a shift over keys: the cross-entropy ignores it
 
     means = dict(broadcast_parameter_means(graph))
     assert means[centred.name] == BroadcastMean(None)
@@ -99,33 +113,27 @@ def test_broadcast_mean_override_inherits_the_named_statistic():
 
 
 def test_init_gradients_drop_the_default_mean_but_keep_a_supplied_one():
-    graph = Graph()
-    copies, features = graph.dim("copies", width=1), graph.dim("features")
-    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
+    graph, output = _copy_bias_graph()
     bias = output.producer
     init = Assumptions(gradient_scale=GradientScale.INIT)
     default = derive_for(graph, ADAM, init).params[bias.param.name].grad
     supplied = ((bias.output.name, BroadcastMean(Mono.of(width=1), "class prior")),)
     kept = derive_for(graph, ADAM, replace(init, broadcast_means=supplied)).params[bias.param.name].grad
     training = derive_for(graph, ADAM, Assumptions()).params[bias.param.name].grad
-    assert default == Mono.of(width="1/2")
-    assert kept == Mono.of(width=2)
-    assert training == Mono.of(width=1)
+    assert default == Mono.of(width="-1/2")
+    assert kept == Mono.of(width=1)
+    assert training == Mono()
 
 
 def test_init_reading_of_a_resolved_training_derivation_matches_init_grads():
     """`damping` re-reads a resolved derivation at init scale: the default mean must drop there too."""
-    graph = Graph()
-    copies, features = graph.dim("copies", width=1), graph.dim("features")
-    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
+    graph, output = _copy_bias_graph()
     name = output.producer.param.name
     training = derive_for(graph, ADAM)
     reread = evaluate_resolved(graph, training.scales, replace(training.assumptions, gradient_scale=GradientScale.INIT),
                        training.evaluated_factors)
     direct = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
-    assert reread.params[name].grad == direct.params[name].grad == Mono.of(width="1/2")
+    assert reread.params[name].grad == direct.params[name].grad == Mono.of(width="-1/2")
 
 
 def test_unknown_broadcast_mean_use_is_an_error():
@@ -173,15 +181,14 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
     assert mean.exponent == Mono()
-    assert mean.statistic == "training-time mean loss-gradient contribution over queries at key_shift"
+    assert not mean.training_only       # the probabilities, no readout: the mean is read at init too
+    assert mean.statistic.startswith("mean loss-gradient contribution over queries at key_shift, at init too")
 
     derivation = derive_for(graph, ADAM)
     assert derivation.params["key_bias"].grad == Mono.of(width=1)
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
-    assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == (
-        "training-time mean loss-gradient contribution over queries at key_shift is at most O(1); "
-        "this loss/data statistic is not forced by graph structure" + UPPER_BOUND_MEAN
-    )
+    assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == f"{mean.statistic} is at most O(1); this " \
+        f"loss/data statistic is not forced by graph structure{UPPER_BOUND_MEAN}"
 
 
 def _stated_mean(derivation, param, output):
@@ -198,7 +205,8 @@ def _shift_graph(shared: bool):
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
     graph.loss(graph.softmax(shifted, "probabilities"))
     if shared:
-        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"))
+        other = graph.bias(scores, "other_shift", dims=(features,), param_name="shift")
+        graph.loss(graph.act(other, "gelu", "activated"))   # as above: a bare shift over keys is ignored
     return graph, shifted
 
 
@@ -272,7 +280,7 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
     monkeypatch.setattr(solve, "_check_assumed_names", lambda *_: None)    # (they refuse names no op has)
     for named in name_fields():
         if named.kind == "random":
-            value = (unused,)
+            value = ((unused, ("hidden",)),)
         else:
             name = "W_unused" if named.kind == "param" else unused.name
             pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares", "across_overlaps"}
@@ -310,26 +318,19 @@ def test_exact_zero_override_of_a_default_mean_is_stated():
     assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
 
 
-def _copy_bias_graph():
-    graph = Graph()
-    copies, features = graph.dim("copies", width=1), graph.dim("features")
-    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
-    return graph, output
-
-
 def test_override_of_a_training_only_default_applies_at_init_and_is_stated():
     graph, output = _copy_bias_graph()
     name = output.producer.param.name
     init = Assumptions(gradient_scale=GradientScale.INIT)
     default = derive_for(graph, ADAM, init)
-    assert default.params[name].grad == Mono.of(width="1/2")
+    assert default.params[name].grad == Mono.of(width="-1/2")
+    assert dict(broadcast_parameter_means(graph))[output.name].bound           # graph-derived: an upper bound
     equal = replace(init, broadcast_means=((output.name, BroadcastMean(Mono(), training_only=True)),))
     derivation = derive_for(graph, ADAM, equal)
-    assert derivation.params[name].grad == Mono.of(width=1)
+    assert derivation.params[name].grad == Mono()
     mean = _stated_mean(derivation, name, output.name)
     assert mean.exponent == Mono() and mean.statistic.startswith("training-time mean loss-gradient")
-    assert not mean.training_only
+    assert not mean.training_only and not mean.bound
 
 
 def test_mean_on_a_use_without_copies_is_an_error():
@@ -361,14 +362,43 @@ def test_mup_head_is_independent_of_its_input_at_init():
     assert c.op == "W_out" and not c.coherent
 
 
+def _biased_zero_map(bias_zero: bool) -> Graph:
+    """A zero-init map (deterministic at init) read by a same-rank bias once, then a gain and a tanh."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=8), g.dim("d", width=1, base_size=8)
+    h = g.bias(g.linear(g.input("tokens", vocab), d, "W_in", zero_init=True), "b", zero_init=bias_zero)
+    g.loss(g.linear(g.act(g.gain(h, "g", (d,)), "tanh", name="t"), vocab, "W_out"))
+    return g
+
+
+def test_a_random_bias_on_a_deterministic_input_is_not_deterministic():
+    """A random parameter makes its op's output random at init though its lineage hook records no source (todo O8 a)."""
+    assert init_provenance(_biased_zero_map(bias_zero=False)).deterministic == {"W_in"}
+
+
+def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
+    assert init_provenance(_biased_zero_map(bias_zero=True)).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_bias_derive_zeroes_is_deterministic():
+    graph = _biased_zero_map(bias_zero=False)
+    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_pretrained_bias_is_not_deterministic():
+    graph = _biased_zero_map(bias_zero=True)
+    graph.freeze("b", pretrained=True)
+    assert init_provenance(graph).deterministic == {"W_in"}
+
+
 def test_weight_reuse_makes_init_contractions_coherent():
     # the engine now reads this analysis (Assumptions.init_coherent's default): no disagreement; forcing the old CLT
     # reading (init_coherent=()) brings back the two the TP limit found
     assert coherence_disagreements(deep_transformer(tied=True)) == []
     tied = coherence_disagreements(deep_transformer(tied=True), init_coherent=())
-    assert [(c.op, c.coherent, c.engine) for c in tied] == [("unembed", True, False)]
+    assert [(c.op, c.coherent == c.over, c.engine) for c in tied] == [("unembed", True, ())]
     qk = coherence_disagreements(attention_graph(shared_qk=True, scale_heads=False), init_coherent=())
-    assert [(c.op, c.coherent) for c in qk] == [("scores", True)]
+    assert [(c.op, c.coherent == c.over) for c in qk] == [("scores", True)]
 
 
 def test_transpose_after_matrix_is_a_z_dot_site():
@@ -469,11 +499,11 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     layout.add_source("U", [h])
     kept, merged = (regroup(t.producer, base) for t in (y, z))
     assert layout.regrouped({"V": -1}, kept) == {"V": -1}
-    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b])[1:] == layout.sum_of({}, [b])[1:]
-    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d])[1:] == layout.sum_of({"U": -1}, [h])[1:]
-    assert layout.sum_of({"U": -1}, [d])[1:] == layout.sum_of({}, [d])[1:]        # a source of h left unmerged
+    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b], [a])[1:] == layout.sum_of({}, [b], [a])[1:]
+    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d], ())[1:] == layout.sum_of({"U": -1}, [h], ())[1:]
+    assert layout.sum_of({"U": -1}, [d], [h]) == layout.sum_of({}, [d], [h])      # a source of h left unmerged
     carried = layout.regrouped({"U": -1}, merged)
-    assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
+    assert layout.sum_of(par_mul(carried, {"U": -1}), [d], [h]) == layout.sum_of({}, [d], [h])   # one draw: U U is even
 
 
 def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
@@ -482,6 +512,7 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     heads onto that space only, and a residual source (unembed) is unchanged by the merge's gradient map. A graph with
     one space per name is returned as is."""
     from tensor_engine.primitives.depth_read import attnres_graph
+    from tensor_engine.errors import LimitRefusal
     from tensor_engine.tp.spaces import SPACE, split
 
     graph = attnres_graph(layers=1)
@@ -524,7 +555,7 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     g = Graph()             # a dim already named as a split one would be reused: refused
     b, taken = g.dim("b", width=1), g.dim(f"b{SPACE}2", width=1)
     g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"))
-    with pytest.raises(ValueError, match="separates a dim's name"):
+    with pytest.raises(LimitRefusal, match="separates a dim's name"):
         split(g, {"in": 4, "b": 8, f"b{SPACE}2": 8})
 
 
@@ -551,8 +582,8 @@ def test_axes_are_linked_by_position_not_by_name(copies):
     assert split_graph.tensors["summed"].producer.attrs["over"] == (copy_axis,)
     layout = Layout(split_graph, base, 2)
     layout.add_source("W", split_graph.params["W"].shape)
-    assert layout.sum_of({"W": -1}, [copy_axis])[1:] == (Fraction(1), False)
-    assert layout.sum_of({"W": -1}, [row_axis])[1:] == (Fraction(1, 2), True)
+    assert layout.sum_of({"W": -1}, [copy_axis], [row_axis])[1:] == (Fraction(1), False)
+    assert layout.sum_of({"W": -1}, [row_axis], [copy_axis])[1:] == (Fraction(1, 2), True)
 
     g = Graph()             # a weight's output side of two b axes: each its own space, the reader's prefix the first
     b = g.dim("b", width=1)
@@ -703,14 +734,14 @@ def test_reshape_links_are_the_executed_index_map():
         op = g.slice(source(dims, ()), dims, f"unrecorded{len(g.tensors)}").producer
         op.inputs[0].layout = None
         op.attrs.update(attrs)
-        with pytest.raises(NotImplementedError, match="executed layout is not recorded"):
+        with pytest.raises(DerivationError, match="executed layout is not recorded"):
             _declared(op)
     trailing = g.reshape(source((a, d), ("batch", a, 2, d)), (a, b, a), "trailing").producer     # a non-feature last
-    with pytest.raises(NotImplementedError, match="not its trailing axes"):
+    with pytest.raises(DerivationError, match="not its trailing axes"):
         _declared(trailing)
     wrong = g.slice(source((a, b)), (a,), "wrong").producer          # executed, axis 2 (a) goes: b is left
     wrong.attrs["physical_index"] = (2, 0)
-    with pytest.raises(NotImplementedError, match="does not hold its dims"):
+    with pytest.raises(DerivationError, match="does not hold its dims"):
         _declared(wrong)
 
 
@@ -750,10 +781,10 @@ def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     layout.add_source("S", [a])
     parity = par_mul(par_mul({"S": -1}, layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))),
                      layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("c")),)))
-    lln = layout.sum_of({}, [e])
-    assert layout.sum_of(parity, [e]) == lln
-    assert layout.sum_of(parity, [e]) == lln
-    assert layout.sum_of(parity, [a])[2]
+    lln = layout.sum_of({}, [e], [a, b, c])
+    assert layout.sum_of(parity, [e], [a, b, c]) == lln
+    assert layout.sum_of(parity, [e], [a, b, c]) == lln
+    assert layout.sum_of(parity, [a], [b, c])[2]
 
 
 def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
@@ -769,7 +800,7 @@ def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
     layout.add_source("S", [a])
     layout.add_source("T", [b])
     view = layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))
-    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b]))
+    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b], ()))
     x = torch.randn(8, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     basis.extend(x, {"S": -1}, basis.gram_with(x, {"S": -1}), x.T @ x / 8, 1e-9)
     assert basis.odd(view).tolist() == [False]
@@ -782,9 +813,16 @@ def test_muon_hidden_updates_are_finite_rank():
     assert rows["W_in"].agrees and rows["W_out"].agrees     # a fixed side caps the rank either way
 
 
-def only_transient(orders) -> bool:
-    """`orders` states the transient reading and, where some order rests on it, the training-scale alignment only."""
-    return orders.stated == (TRANSIENT_PROPAGATION, *((TRAINED_ALIGNMENT,) if orders.trained_alignment else ()))
+def states_transient_and_gradient_regimes(orders, derivation) -> bool:
+    """The recurrence reports transient/alignment premises and the gradient regimes at both scales."""
+    expected = {TRANSIENT_PROPAGATION}
+    if orders.trained_alignment:
+        expected.add(TRAINED_ALIGNMENT)
+    for scale in (GradientScale.INIT, GradientScale.TRAINING):
+        regimes = provenance.backward_regimes(derivation.graph, replace(derivation.assumptions, gradient_scale=scale),
+                                               derivation.scales)
+        expected.update(r for name, rs in regimes.items() if derivation.params[name].mu is not None for r in rs)
+    return set(orders.stated) == expected
 
 def test_first_steps_of_zero_init_readout():
     f = first_steps(mlp_zero_readout())
@@ -795,17 +833,21 @@ def test_first_steps_of_zero_init_readout():
 def test_rank_bottleneck_onset_from_the_graph():
     """Rank-bottleneck transient orders for normalised and gradient-linear steps."""
     g = lora_stack()
-    sign = orders(derive_for(g, ADAM), ADAM, damping=False)
-    assert only_transient(sign)
+    d = derive_for(g, ADAM)
+    sign = orders(d, ADAM, damping=False)
+    assert states_transient_and_gradient_regimes(sign, d)
+    # Adam's eps sits at each adapter's smallest reading (`solve.size_eps`): damping changes no step
+    assert orders(d, ADAM) is sign
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
     assert sign.first("grad", "W_up_B") == 3
     assert sign.at("grad", "W_up_B", 1) == sign.steady["grad"]["W_up_B"] - n(width="1/2")
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
-    for opt, damping in ((SGD, True), (ADAM, True)):
-        o = orders(derive_for(g, opt), opt, damping=damping)
-        assert only_transient(o)
+    for opt, damping in ((SGD, True),):
+        d = derive_for(g, opt)
+        o = orders(d, opt, damping=damping)
+        assert states_transient_and_gradient_regimes(o, d)
         assert adapters.isdisjoint(first_steps(g, orders=o)["update_order"])
         # The final two entries are the independently witnessed fixed point, not merely a late transient.
         for quantity in ("grad", "update", "tensor_grad", "delta"):
@@ -850,18 +892,19 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         nonlocal calls
         calls += 1
         change, tensor_grad, grads = real_state(derived, scales, assumptions, forward)
-        if calls > 2:
+        if calls > 1:       # past the start's training state
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
                 grads[param] = update - derivation.scales[param].mu + training[param].max(at_init[param])
         return change, tensor_grad, grads
 
     monkeypatch.setattr(module, "state", deficient_state)
+    derivation.orders_memo.clear()      # derive read the real recurrence
     result = module.orders(derivation, SGD, damping=False)
 
     assert result.first("update", "W_h1") is None
     assert result.at("update", "W_h1", 100) == result.steady["update"]["W_h1"] - n(width=1)
-    assert only_transient(result)
+    assert states_transient_and_gradient_regimes(result, derivation)
     assert not hasattr(result, "logarithmic_onset_coefficient")
 
 
@@ -1038,7 +1081,7 @@ def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     late = [(q, name) for q in ("grad", "update", "tensor_grad", "delta") for name in o.steady[q]
             if o.first(q, name) is None and o.steady[q][name] is not None]
     assert late == []
-    assert only_transient(o)
+    assert states_transient_and_gradient_regimes(o, d)
 
 
 def test_orders_read_zero_inits_from_the_derivation():
@@ -1106,7 +1149,10 @@ def test_orders_follow_structural_onset_past_sixteen_steps():
     assert len(o.update) > 18
 
 
-def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
+def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
+    """A recurrence whose orders still rise at the round limit (each step halves the deficit: a fractional slope,
+    converging only geometrically) is cut there: not converged, its changing orders at no fixed step, and no peak is
+    read off it."""
     d = derive_for(mlp(depth=2, biases=False), SGD)
     real_state = onset_module.state
     training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
@@ -1118,7 +1164,7 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
         change, tensor_grad, grads = real_state(derivation, scales, assumptions, forward)
-        if calls <= 2:
+        if calls == 1:       # the start's training state
             return change, tensor_grad, grads
         for p in training:
             grown = scales[p].grown
@@ -1128,9 +1174,13 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         return change, tensor_grad, grads
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
-    with pytest.raises(RuntimeError, match="max-plus recurrence did not reach a fixed point within") as error:
-        onset_module.orders(d, SGD, damping=False)
-    assert "changing quantities: update W_" in str(error.value)
+    d.orders_memo.clear()       # derive read the real recurrence
+    out = onset_module.orders(d, SGD, damping=False)
+    assert not out.converged and out.fixed_point() is None
+    assert all(out.first("update", p) is None for p in training)
+    assert len(out.update) > 3 and out.update[-1] != out.update[-2]
+    with pytest.raises(DerivationError, match="cut before its fixed point"):     # a later step may over-step
+        onset_module.peak_gradients(d, SGD)
 
 
 def test_orders_skip_parameters_the_loss_ignores():
@@ -1141,10 +1191,13 @@ def test_orders_skip_parameters_the_loss_ignores():
 
 
 def test_a_sphere_step_breaks_the_saddle():
-    """A sphere-normalised step escapes the saddle."""
+    """A sphere-normalised step escapes the saddle at the undamped recurrence's steps (W_up_B from its first step, no
+    longer delayed to 3 by an eps above its init gradient): its eps sits at each adapter's smallest reading."""
     g = lora_stack()
-    o = orders(derive_for(g, HYPERP), HYPERP, damping=True)
-    assert (o.first("update", "W_up_A"), o.first("update", "W_up_B")) == (2, 3)
+    d = derive_for(g, HYPERP)
+    o = orders(d, HYPERP, damping=True)
+    assert o is orders(d, HYPERP, damping=False)
+    assert (o.first("update", "W_up_A"), o.first("update", "W_up_B")) == (2, 1)
 
 
 def test_zero_init_attention_output_delays_qkv():
@@ -1188,7 +1241,7 @@ def test_odd_activations_keep_parity_sin_included():
         assert d.forward["s"] == Mono.of(width=-1) and d.delta["s"] == Mono.of(width="-3/2")
         assert d.delta["n"] == Mono.of(width="-1/2") and d.forward["head"] == Mono()
     (c,) = init_coherence(tied("silu"))                    # not odd: h * silu(h) has a nonzero mean
-    assert c.coherent
+    assert c.coherent == c.over
     d = derive_for(tied("silu"), ADAM)
     assert d.params["E"].sigma == Mono.of(width=-1) and d.forward["head"] == Mono()
     w = torch.randn(1_000_000, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
@@ -1202,10 +1255,10 @@ def test_coherence_diagnostic_accepts_resolved_and_explicit_tensors():
     graph = deep_transformer(tied=True)
     resolved = derive_for(graph, ADAM).assumptions.init_coherent
     assert coherence_disagreements(graph, resolved) == []
-    assert coherence_disagreements(graph, (graph.tensors["unembed"],)) == []
+    assert coherence_disagreements(graph, coherent(graph, "unembed")) == []
     assert coherence_disagreements(deepcopy(graph), resolved) == []
     foreign = deep_transformer(tied=True).tensors["unembed"]
-    assert [(c.op, c.engine) for c in coherence_disagreements(graph, (foreign,))] == [("unembed", False)]
+    assert [(c.op, c.engine) for c in coherence_disagreements(graph, ((foreign, ("d_model",)),))] == [("unembed", ())]
 
 
 def _readout_logits():
@@ -1235,5 +1288,857 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
     from tensor_engine.provenance import zero_mean
     graph, name = build()
     prov = init_provenance(graph)
-    assert [c.coherent for c in prov.contractions if c.op == name] == [False]
+    assert [c.coherent for c in prov.contractions if c.op == name] == [()]
     assert zero_mean(name, prov) is expected
+
+
+def _sum_moments(n: int, m1: float, m2: float, m3: float, m4: float) -> tuple[float, float]:
+    """E[T^2], E[T^4] of T = z_1 + ... + z_n, z i.i.d. with raw moments m1..m4."""
+    second = n * m2 + n * (n - 1) * m1 ** 2
+    fourth = (n * m4 + 4 * n * (n - 1) * m1 * m3 + 3 * n * (n - 1) * m2 ** 2
+              + 6 * n * (n - 1) * (n - 2) * m1 ** 2 * m2 + n * (n - 1) * (n - 2) * (n - 3) * m1 ** 4)
+    return second, fourth
+
+
+def _gain_sum(case: str) -> Graph:
+    """s = sum_i relu(W x)_i a, a traced "normal" gain: one scalar ("scalar"), one per column k of a (n, k) input summed
+    over n ("partial"), or one per summed coordinate ("coordinate")."""
+    g = Graph()
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k")
+    g.init_laws["a"] = "normal"
+    h = g.act(g.linear(g.input("x", one), (n, k) if case == "partial" else n, "W"), "relu", name="h")
+    y = g.gain(h, "a", {"scalar": (), "partial": (k,), "coordinate": (n,)}[case])
+    g.loss(g.feature_reduce(y, (n,), (k,) if case == "partial" else (), "s", "sum", (2,), False))
+    return g
+
+
+@pytest.mark.parametrize("case", ["scalar", "partial", "coordinate"])
+def test_a_drawn_gain_sum_keeps_its_unproved_mean_reading_upper_only(case):
+    """Missing odd parity does not prove a mean: independent gains give E[S^2]=n/2, RMS exponent 1/2.
+    Shared gains give E[S^2]=m1^2 n^2+(m2-m1^2)n. The engine's coherent bound is explicitly unattained;
+    executed moments use exact finite-width Chebyshev bands, with m_k the moments of relu(N(0,1))."""
+    from tensor_engine.nondegeneracy import row_status, witnesses
+    from tensor_engine.primitives.feature_reduce import INIT_MEAN_READING
+
+    d, sets = witnesses(lambda: derive_for(_gain_sum(case), SGD))
+    exponent = d.forward["s"].get("width") - d.params["a"].sigma.get("width")
+    mean_rows = [row for found in sets for row in found.rows if row.op == "s" and row.init and row.cited
+                 and any(key.source == "equicorrelated_sum" and key.index == 0 for key in row.cited)]
+    assert mean_rows and all(row_status(row)[0] == "upper_only" for row in mean_rows)
+    assert INIT_MEAN_READING in d.stated
+    m1, m2, m3, m4 = (2 * math.pi) ** -0.5, 0.5, 2 * (2 * math.pi) ** -0.5, 1.5
+    shared = case != "coordinate"
+    law_exponent = Fraction(1) if shared else Fraction(1, 2)
+    assert exponent == 1  # the reported upper bound, whose dominant witness is classified above
+    assert (exponent == law_exponent) is shared
+    draws, columns, generator = 4096, 4 if case == "partial" else 1, torch.Generator().manual_seed(11)
+    for n in (64, 256, 1024):
+        if shared:
+            second, fourth = _sum_moments(n, m1, m2, m3, m4)
+            fourth *= 3                                     # E[a^4] = 3
+        else:
+            second, fourth = n * m2, 3 * n * m4 + 3 * n * (n - 1) * m2 ** 2
+        h = torch_ops.act(torch.randn(draws, n, columns, generator=generator, dtype=torch.float64), "relu")
+        a = torch.randn(draws, n if case == "coordinate" else 1, columns, generator=generator, dtype=torch.float64)
+        squares = torch_ops.gain(h, a).sum(1).pow(2).flatten()
+        half = math.sqrt((fourth - second ** 2) / (squares.numel() * CHEBYSHEV))
+        assert abs(squares.mean().item() - second) <= half, (n, squares.mean().item(), second, half)
+
+
+def _scalar_gain_survivor(case: str) -> Graph:
+    """Review r5's survivors, a scalar drawn gain a: "normgroup" s = mean_n RMSNorm_k(relu(W x) a) over a fixed k = 4;
+    "twouse" s = mean_n (W (a x)) (W x) with x of size 1; "lingain" s = mean_n (W (a x)) relu(W x), x dense of size
+    4."""
+    g = Graph()
+    g.init_laws["a"] = "normal"
+    n, k = g.dim("n", width=1), g.dim("k", base_size=4)
+    if case == "normgroup":
+        h = g.act(g.linear(g.input("x", g.dim("one", base_size=1)), (n, k), "W"), "relu", name="h")
+        g.loss(g.feature_reduce(g.norm(g.gain(h, "a", ()), "nz", gain=False, over=(k,)), (n,), (k,), "s", "mean",
+                                (2,), False))
+        return g
+    x = g.input("x", g.dim("f", base_size=1 if case == "twouse" else 4), encoding="dense")
+    y, other = g.linear(g.gain(x, "a", ()), n, "W"), g.linear(x, n, "W2", shared="W")
+    other = other if case == "twouse" else g.act(other, "relu", name="h")
+    g.loss(g.feature_reduce(g.mul(y, other, "z"), (n,), (), "s", "mean", (2,), False))
+    return g
+
+
+def _normgroup_confidence(eps, gain_floor, widths, draws):
+    """Failure bound for all draws/widths at the unchanged (15/32 - sqrt(TAIL/(2n)))^2 threshold.
+
+    Given K>0 positive coordinates, q0 = sum(relu(z))/(2|relu(z)|) has mean K Gamma(K/2) /
+    (2 sqrt(pi) Gamma((K+1)/2)); mixing K ~ Binomial(4, 1/2) gives 5/16 + 11/(12 pi).
+    Set q0=0 when K=0.
+    For R=1/4, P(0<|relu(z)|<R) <= ((1+sqrt(2/pi) R)^4-1)/16 (box bound, by K).
+    On |relu(z)|>=R and |a|>=gain_floor, q >= q0 (1+4 eps/(gain_floor R)^2)^-1/2.
+    Hoeffding applies conditionally on a to independent rows,
+    with this lower mean and q in [0,1]. Union-bound its tail and P(|a|<gain_floor) over every comparison.
+    """
+    radius = 1 / 4
+    small_radius = ((1 + math.sqrt(2 / math.pi) * radius) ** 4 - 1) / 16
+    mean_lower = (5 / 16 + 11 / (12 * math.pi) - small_radius) / math.sqrt(
+        1 + 4 * eps / (gain_floor * radius) ** 2)
+    if mean_lower < 15 / 32:
+        raise ValueError("epsilon attenuation does not establish the normgroup threshold")
+    small_gain = math.erf(gain_floor / math.sqrt(2))
+    return draws * sum(small_gain + math.exp(-2 * width * (
+        mean_lower - 15 / 32 + math.sqrt(TAIL / (2 * width))) ** 2) for width in widths)
+
+
+def test_normgroup_confidence_accounts_for_small_gaussian_gains():
+    """Positive epsilon prevents cancelling a tiny scalar gain, even on a constant unit row."""
+    eps, gain_floor, widths, draws = 1e-12, 2e-5, (64, 256, 1024), 1024
+    failure = _normgroup_confidence(eps, gain_floor, widths, draws)
+    assert 0 < draws * len(widths) * math.erf(gain_floor / math.sqrt(2)) < failure < 0.05
+    h, a = torch.ones(1, 1024, 4, dtype=torch.float64), torch.tensor(1e-7, dtype=torch.float64)
+    s = torch_ops.norm(torch_ops.gain(h, a), (-1,), eps=eps).mean(1)
+    assert s.pow(2).mean().item() < (15 / 32 - math.sqrt(TAIL / (2 * 1024))) ** 2
+    with pytest.raises(ValueError, match="epsilon attenuation"):
+        _normgroup_confidence(eps, a.item(), widths, draws)
+
+
+@pytest.mark.parametrize("case", ["normgroup", "twouse", "lingain"])
+def test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent(case):
+    """The rule reads each mean coherent (an LLN limit), not a CLT fluctuation odd under a. Executed (shipped ops, unit
+    draws, x = 1 (the data fixed), so W x ~ N(0, I_n)): twouse s = a mean_i z_i, z = y^2; lingain z = y relu(y) =
+    relu(y)^2; E[s^2] = E[T^2] / n^2, E[s^4] = 3 E[T^4] / n^4 (`_sum_moments`; y^2's moments 1, 3, 15, 105, relu(y)^2's
+    half of them): the Chebyshev band holds at n = 64 / 256 / 1024 around a Theta(1) mean. normgroup: Jensen gives
+    mean_k s_k^2 >= (mean_i q_i)^2, q_i = mean_k r_ik / sqrt(mean_k r_ik^2 + eps/a^2).
+    `_normgroup_confidence` includes attenuation, small Gaussian gains and all 3072 comparisons: failure < 0.05
+    (a conservative bound about 0.0491), at the original threshold; it is not an e^-TAIL family bound."""
+    (record,) = [c for c in init_provenance(_scalar_gain_survivor(case)).contractions if c.op == "s"]
+    assert record.coherent, record
+    generator, draws, chunk = torch.Generator().manual_seed(13), 16384, 1024
+    widths, eps = (64, 256, 1024), 1e-12
+    if case == "normgroup":
+        failure = _normgroup_confidence(eps, 2e-5, widths, chunk)
+    for n in widths:
+        if case == "normgroup":
+            a = torch.randn(chunk, 1, 1, generator=generator, dtype=torch.float64)
+            h = torch_ops.act(torch.randn(chunk, n, 4, generator=generator, dtype=torch.float64), "relu")
+            s = torch_ops.norm(torch_ops.gain(h, a), (-1,), eps=eps).mean(1)
+            assert s.pow(2).mean(-1).min().item() >= (15 / 32 - math.sqrt(TAIL / (2 * n))) ** 2, (n, failure)
+            continue
+        f, total = (1, 0.0) if case == "twouse" else (4, 0.0)
+        for _ in range(draws // chunk):
+            a = torch.randn(chunk, 1, 1, generator=generator, dtype=torch.float64)
+            w = torch.randn(chunk, n, f, generator=generator, dtype=torch.float64)
+            x = torch.ones(f, dtype=torch.float64)
+            y = (w @ torch_ops.gain(x, a.reshape(chunk, 1, 1)).transpose(-1, -2)).squeeze(-1) * f ** -0.5
+            other = w @ x * f ** -0.5                       # one W per draw: a batched product, not `linear`
+            other = other if f == 1 else torch_ops.act(other, "relu")
+            total += (y * other).mean(-1).pow(2).sum().item()
+        moments = (1, 3, 15, 105) if f == 1 else (0.5, 1.5, 7.5, 52.5)
+        second, fourth = (m / n ** p for m, p in zip(_sum_moments(n, *moments), (2, 4)))
+        half = math.sqrt((3 * fourth - second ** 2) / (draws * CHEBYSHEV))
+        assert abs(total / draws - second) <= half < second, (n, total / draws, second, half)
+
+
+def _stated_coherent_over_clt(g: Graph, name: str) -> Fraction:
+    """A sum whose entries read one source at several coordinates: read coherent with the upper bound stated; returns its
+    width exponent over the CLT reading's (`Assumptions(init_coherent=())`)."""
+    from tensor_engine.primitives.feature_reduce import INIT_MEAN_READING
+    (record,) = [c for c in init_provenance(g).contractions if c.op == name]
+    assert record.coherent and "at several coordinates" in record.reason, record
+    d = derive_for(g, SGD)
+    assert INIT_MEAN_READING in d.stated
+    clt = derive_for(g, SGD, Assumptions(init_coherent=()))
+    return d.forward[name].get("width") - clt.forward[name].get("width")
+
+
+def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product():
+    """S_j=sum_i(W_ij+b_j)V_ij has E[S_j^2]=2n and E[S_j^4]=18n^2+18n.
+
+    Conditional on W,b, S is Gaussian with variance Q=sum_i(W_i+b)^2; E[Q^2]=6n^2+6n.
+    Different summands have zero covariance (independent centred V entries), even though they share b: odd under V's
+    own values, read at distinct coordinates along the sum (`provenance.correlated`), the engine reads the executed
+    CLT size, not the coherent one n^1/2 above it.
+    Chebyshev bands use these exact finite-width moments and independent draw/column pairs.
+    """
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k", base_size=2)
+    w = g.linear(g.input("cw", one), (n, k), "W")
+    v = g.linear(g.input("cv", one), (n, k), "V")
+    h = g.bias(w, "b", dims=(k,), zero_init=False)
+    p = g.mul(h, v, "p")
+    prov = init_provenance(g)
+    assert prov.parity[p.name]["V"] == -1
+    assert "b" in lineage.repeated_along(prov.lineage[p.name], 0, n.base_size)
+    total = g.feature_reduce(p, (n,), (k,), "s", "sum", (2,), False)
+    g.loss(total)
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert not record.coherent, record
+    assert derive_for(g, SGD).forward["s"] == derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"]
+
+    draws, columns, generator = 4096, 2, torch.Generator().manual_seed(23)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
+    for width in (8, 16, 32):
+        sizes = {"one": 1, "n": width, "k": columns}
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+
+        def execute(weight, other, bias):
+            left = of(w.producer).run(w.producer, [unit_input], weight, ctx)
+            right = of(v.producer).run(v.producer, [unit_input], other, ctx)
+            biased = of(h.producer).run(h.producer, [left], bias, ctx)
+            product = of(p.producer).run(p.producer, [biased, right], None, ctx)
+            return product, of(total.producer).run(total.producer, [product], None, ctx)
+
+        weights = [torch.randn(draws, width, columns, 1, generator=generator, dtype=torch.float64)
+                   for _ in range(2)]
+        bias = torch.randn(draws, columns, generator=generator, dtype=torch.float64)
+        product, result = torch.vmap(execute)(*weights, bias)
+        samples, second = draws * columns, 2 * width
+        half = math.sqrt((14 * width ** 2 + 18 * width) / (samples * CHEBYSHEV))
+        assert abs(result.square().mean().item() - second) <= half
+        assert second + half < width ** 2  # even n^2 is outside the band; the coherent reading is 2n^2
+        covariance = (product[..., 0, :] * product[..., 1, :]).mean().item()
+        assert abs(covariance) <= math.sqrt(6 / (samples * CHEBYSHEV)) < 2
+
+
+@pytest.mark.parametrize("square", [False, True])
+@pytest.mark.parametrize("seed", [17, 31, 43])
+def test_repeated_lineage_reads_a_stated_coherent_sum(square, seed):
+    """Negative control: one drawn vector copied along the summed axis (its square too) is a genuinely repeated source,
+    E[S^2] = n^2 E[v^2] (n^2 E[v^4]): read coherent, stated, not CLT."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    copies, channel = g.dim("copies", width=1), g.dim("channel", base_size=2)
+    vector = g.linear(g.input("unit", g.dim("unit_dim", base_size=1)), channel, "draw")
+    repeated = g.expand(vector, (copies, channel), "repeated", new=(0,))
+    value = g.mul(repeated, repeated, "squared") if square else repeated
+    total = g.feature_reduce(value, copies, channel, "total", "sum", (2,), False)
+    g.loss(total)
+    assert _stated_coherent_over_clt(g, "total") == Fraction(1, 2)
+
+    draws, generator = 8192, torch.Generator().manual_seed(seed)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
+    for width in (8, 16, 32):
+        sizes = {"unit_dim": 1, "copies": width, "channel": 2}
+        ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], factor=lambda op: 1.0,
+                              ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+
+        def execute(weight):
+            v = of(vector.producer).run(vector.producer, [unit_input], weight, ctx)
+            r = of(repeated.producer).run(repeated.producer, [v], None, ctx)
+            z = of(value.producer).run(value.producer, [r, r], None, ctx) if square else r
+            return of(total.producer).run(total.producer, [z], None, ctx)
+
+        weights = torch.randn(draws, 2, 1, generator=generator, dtype=torch.float64)
+        squares = torch.vmap(execute)(weights).square()
+        second, fourth = width ** 2 * (3 if square else 1), width ** 4 * (105 if square else 3)
+        # Var(S^2) / (independent draw/column pairs * failure probability), with Gaussian moments through order 8.
+        half = math.sqrt((fourth - second ** 2) / (squares.numel() * CHEBYSHEV))
+        assert half < second - second / width  # the CLT moment lies outside this derived band
+        assert abs(squares.mean().item() - second) <= half, (seed, width, second, half)
+
+
+@pytest.mark.parametrize("base_size", [None, 1])
+@pytest.mark.parametrize("broadcast", [True, False])
+def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_size):
+    """s = sum_i (W x)_i + b over n: a drawn bias constant along n adds n b, E[S^2] = n + n^2 (unit draws); one per
+    coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. The broadcast case reads coherent (stated, attained:
+    n + n^2); the coordinate case keeps its CLT reading. Executed (shipped bias), S is Gaussian, so the mean of
+    S^2 lies in the Chebyshev band of variance 2 E[S^2]^2. A reference size of 1 still grows asymptotically."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    columns = 1 if base_size == 1 else 4
+    one, n, k = g.dim("one", base_size=1), g.dim("n", base_size=base_size, width=1), g.dim("k", base_size=columns)
+    h = g.linear(g.input("x", one), (n, k), "W")
+    x = g.bias(h, "b", dims=(k,) if broadcast else (n, k), zero_init=False)
+    read = init_provenance(g)
+    assert lineage.repeated_along(read.lineage[x.name], 0, n.extent) == (["b"] if broadcast else [])
+    total = g.feature_reduce(x, (n,), (k,), "s", "sum", (2,), False)
+    g.loss(total)
+    if broadcast:
+        assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)
+    else:
+        assert not next(c for c in init_provenance(g).contractions if c.op == "s").coherent
+        d = derive_for(g, SGD)
+        assert d.params["b"].sigma == d.params["W"].sigma
+        assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+    draws, generator = 4096, torch.Generator().manual_seed(12)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
+    for width in (64, 256, 1024):
+        sizes = {"one": 1, "n": width, "k": columns}
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+
+        def execute(weight, bias):
+            projected = of(h.producer).run(h.producer, [unit_input], weight, ctx)
+            biased = of(x.producer).run(x.producer, [projected], bias, ctx)
+            return of(total.producer).run(total.producer, [biased], None, ctx)
+
+        w = torch.randn(draws, width, columns, 1, generator=generator, dtype=torch.float64)
+        b = torch.randn((draws, columns) if broadcast else (draws, width, columns),
+                        generator=generator, dtype=torch.float64)
+        squares = torch.vmap(execute)(w, b).pow(2).flatten()
+        second = width + width ** 2 if broadcast else 2 * width
+        half = math.sqrt(2 * second ** 2 / (squares.numel() * CHEBYSHEV))
+        assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)
+
+
+@pytest.mark.parametrize("bias_rank", [1, 2, 3])
+@pytest.mark.parametrize("uniform", [False, True])
+def test_joint_reduction_reads_partial_source_sharing_per_axis(bias_rank, uniform):
+    g = Graph()
+    one, k, n = g.dim("one", base_size=1), g.dim("k", width=1), g.dim("n", width=1)
+    dims = (k, n, g.dim("c", base_size=2))
+    h = g.linear(g.input("x", one), dims, "W")
+    y = g.bias(h, "b", dims=dims[-bias_rank:], zero_init=False)
+    if uniform:
+        y = g.bias(y, "shared", dims=dims[-1:], zero_init=False)
+    g.loss(g.feature_reduce(y, (k, n), dims[-1:], "joint", "sum", (2, 3), False))
+    if bias_rank < 3 or uniform:                                # coherent along the axes b repeats along
+        assert _stated_coherent_over_clt(g, "joint") == (Fraction(1, 2) if bias_rank == 2 and not uniform else 1)
+    else:
+        (reading,) = [c for c in init_provenance(g).contractions if c.op == "joint"]
+        assert not reading.coherent
+
+
+@pytest.mark.parametrize("axes", [(2, 3), (3, 2)])
+def test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution(axes):
+    """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. The inner sum reads CLT; the outer sum reads its shared
+    entries coherent (stated), n^(3/2) overall, and so does a joint sum, per axis (coherent along k, CLT along n).
+    Each executed sum is Gaussian, so its sample mean square / second moment is chi2_draws / draws."""
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from tensor_engine.claims import attainment
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one = g.dim("one", base_size=1)
+    k, n = g.dim("k", width=1), g.dim("n", width=1)
+    y = g.bias(g.linear(g.input("x", one), (k, n), "W"), "b", dims=(n,), zero_init=False)
+    inner = g.feature_reduce(y, (n,), (k,), "inner", "sum", (3,), False)
+    assert not next(c for c in init_provenance(g).contractions if c.op == "inner").coherent
+    joint_graph = deepcopy(g)
+    serial = g.feature_reduce(inner, (k,), (), "serial", "sum", (2,), False)
+    g.loss(serial)
+    assert _stated_coherent_over_clt(g, "serial") == Fraction(1, 2)
+    d = derive_for(g, SGD)
+    assert d.forward["serial"].get("width") - d.params["W"].sigma.get("width") == Fraction(3, 2)
+
+    joint_y = joint_graph.tensors[y.name]
+    joint = joint_graph.feature_reduce(joint_y, joint_y.dims, (), "joint", "sum", axes, False)
+    joint_graph.loss(joint)
+    assert _stated_coherent_over_clt(joint_graph, "joint") == Fraction(1, 2)
+    joint_d = derive_for(joint_graph, SGD)
+    assert joint_d.forward["joint"].get("width") - joint_d.params["W"].sigma.get("width") == Fraction(3, 2)
+    key = ("feature_reduce", "forward", "equicorrelated_sum", 0, "factor+gain+gain+x0")
+    assert attainment.attains_table()[key][0] == "upper_only"
+
+    draws, generator = 4096, torch.Generator().manual_seed(19)
+    for width in (8, 16, 32):
+        sizes = {"one": 1, "k": width, "n": width}
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+        h = torch.randn(draws, 1, width, width, generator=generator, dtype=torch.float64)
+        b = torch.randn(draws, 1, 1, width, generator=generator, dtype=torch.float64)
+        biased = of(y.producer).run(y.producer, [h], b, ctx)
+        direct = of(joint.producer).run(joint.producer, [biased], None, ctx)
+        first = of(inner.producer).run(inner.producer, [biased], None, ctx)
+        successive = of(serial.producer).run(serial.producer, [first], None, ctx)
+        torch.testing.assert_close(direct, successive, rtol=1e-12, atol=1e-12)
+        second = width ** 2 + width ** 3
+        lo = second * (1 - 2 * math.sqrt(TAIL / draws))
+        hi = second * (1 + 2 * math.sqrt(TAIL / draws) + 2 * TAIL / draws)
+        assert lo <= direct.square().mean().item() <= hi < width ** 4
+
+
+@pytest.mark.parametrize("sliced", [False, True])
+def test_a_drawn_bias_keeps_independent_coordinates_when_broadcast_off_the_sum(sliced):
+    """s_k = sum_i(W_ki + b_i) has E[s_k^2]=2n, although b is shared over k. The square mean over k has
+    variance 2 n^2 (1+3/k): shared b correlates different k's squares, so only draws count as independent."""
+    g = Graph()
+    one, k, n = g.dim("one", base_size=1), g.dim("k", base_size=4), g.dim("n", base_size=4, width=1)
+    options = {"param_dims": (g.dim("stored", base_size=8, width=1),),
+               "param_slice": (Fraction(0), Fraction(1, 2))} if sliced else {}
+    y = g.bias(g.linear(g.input("x", one), (k, n), "W"), "b", dims=(n,), zero_init=False, **options)
+    g.loss(g.feature_reduce(y, (n,), (k,), "s", "sum", (3,), False))
+    init = init_provenance(g)
+    (record,) = [c for c in init.contractions if c.op == "s"]
+    assert not record.coherent, record
+    assert lineage.repeated_along(init.lineage[y.name], 0, k.base_size) == ["b"]
+    assert lineage.repeated_along(init.lineage[y.name], 1, n.base_size) == []
+    d = derive_for(g, SGD)
+    assert d.params["b"].sigma == d.params["W"].sigma
+    assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+    draws, columns, generator = 4096, 4, torch.Generator().manual_seed(17)
+    for width in (64, 256, 1024):
+        h = torch.randn(draws, columns, width, generator=generator, dtype=torch.float64)
+        b = torch.randn(draws, 1, width, generator=generator, dtype=torch.float64)
+        squares = torch_ops.bias(h, b).sum(-1).pow(2).mean(-1)
+        second = 2 * width
+        half = math.sqrt(2 * width ** 2 * (1 + 3 / columns) / (draws * CHEBYSHEV))
+        assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)
+
+
+@pytest.mark.parametrize("axis", [2, 3])
+def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
+    """t_ij=W_ji+b_i: sum_j has variance n+n^2; sum_i has variance 2n.
+
+    A single output coordinate per independent draw is Gaussian. Its mean square has the exact chi-square law;
+    the Laurent-Massart band uses the population variance, with family failure at most 12 exp(-TAIL).
+    """
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    h = g.linear(g.input("x", one, encoding="dense"), (n, n), "W")
+    y = g.bias(h, "b", dims=(n,), zero_init=False)
+    t = g.reshape(y, (n, n), "transpose", order=(0, 1, 3, 2))
+    read = init_provenance(g)
+    (piece,) = read.lineage[t.name]["b"]
+    assert piece.axes == (0,)
+    assert lineage.repeated_along(read.lineage[t.name], axis - 2, n.extent) == (["b"] if axis == 3 else [])
+    total = g.feature_reduce(t, (n,), (n,), "s", "sum", (axis,), False)
+    g.loss(total)
+    if axis == 3:
+        assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)       # n + n^2: attained
+    else:
+        (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+        assert not record.coherent
+        d = derive_for(g, SGD)
+        assert d.params["b"].sigma == d.params["W"].sigma
+        assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+
+    draws, chunk, generator = 4096, 128, torch.Generator().manual_seed(29)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
+    for width in (8, 16, 32):
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              size=lambda dim: 1 if dim == one else width,
+                              numel=lambda dims: math.prod(1 if dim == one else width for dim in dims))
+
+        def execute(weight, bias):
+            projected = of(h.producer).run(h.producer, [unit_input], weight, ctx)
+            biased = of(y.producer).run(y.producer, [projected], bias, ctx)
+            transposed = of(t.producer).run(t.producer, [biased], None, ctx)
+            result = of(total.producer).run(total.producer, [transposed], None, ctx)
+            return transposed, result
+
+        square_sum = 0.0
+        for _ in range(draws // chunk):
+            weights = torch.randn(chunk, width, width, 1, generator=generator, dtype=torch.float64)
+            biases = torch.randn(chunk, width, generator=generator, dtype=torch.float64)
+            transposed, result = torch.vmap(execute)(weights, biases)
+            expected = weights[..., 0].transpose(-1, -2) + biases.unsqueeze(-1)
+            torch.testing.assert_close(transposed[:, 0, 0], expected)
+            torch.testing.assert_close(result[:, 0, 0], expected.sum(axis - 1))
+            square_sum += result[:, 0, 0, 0].square().sum().item()
+        second = width + width ** 2 if axis == 3 else 2 * width
+        lo = second * (1 - 2 * math.sqrt(TAIL / draws))
+        hi = second * (1 + 2 * math.sqrt(TAIL / draws) + 2 * TAIL / draws)
+        assert lo <= square_sum / draws <= hi
+        if axis == 3:
+            assert lo > 2 * width  # the false CLT reading is outside the band
+
+
+def _executed_rms_slope(g: Graph, d, name: str):
+    """The RMS log-slope of tensor ``name`` along width (`slope_null.Mean` over seed sets), executed in `GraphModel`
+    (float64) at ``d``'s init with a unit input ``x``, n = 16 ... 128 (base 8)."""
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.slope_null import SETS, Mean, log_slope
+
+    init, unit_input = parameterize(d, SGD), torch.ones(1, 1, 1, dtype=torch.float64)
+    widths, draws = (16, 32, 64, 128), 48
+    models = [GraphModel(g, d, init, Shape({"one": 1, "n": 8}, {"width": width / 8}, {})).double()
+              for width in widths]
+
+    def second_moment(model, seed):
+        """E[t^2] over ``draws`` fresh engine inits of ``model`` (`initial_params`), executed under one vmap."""
+        torch.default_generator.manual_seed(seed)
+        drawn = [model.initial_params() for _ in range(draws)]
+        params = {f"params.{key}": torch.stack([p[key] for p in drawn]).detach().double() for key in drawn[0]}
+        run = torch.func.vmap(lambda p: torch.func.functional_call(
+            model, p, (None,), {"inputs": {"x": unit_input}, "record": True})[1][name][0])
+        return run(params).square().mean().item()
+
+    return Mean.of([log_slope(widths, [second_moment(model, k * len(widths) + w) for w, model in enumerate(models)])
+                    / 2 for k in range(SETS)])
+
+
+@pytest.mark.parametrize("transposed", [False, True])
+def test_a_mix_reads_a_drawn_bias_repeated_along_any_summed_axis(transposed):
+    """s = sum_ij w_ij v_ij, w = W_a + a and v = W_b + c with drawn biases a, c along the last axis (or both transposed,
+    the biases then along the first): n sum_j a_j c_j makes E[s^2] ~ n^3 sigma^4 either way. The engine reads it
+    coherent (stated, an upper bound n^1/2 above it), whichever summed axis the biases repeat along; executed at the
+    derived init, the RMS slope is not above the derived exponent and is above the CLT reading's."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    sides = []
+    for weight, bias in (("Wa", "a"), ("Wb", "c")):
+        biased = g.bias(g.linear(x, (n, n), weight), bias, dims=(n,), zero_init=False)
+        sides.append(g.reshape(biased, (n, n), f"{weight}T", order=(0, 1, 3, 2)) if transposed else biased)
+    g.loss(g.mix(*sides, (n, n), "s"))
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert record.coherent and "a, c at several coordinates" in record.reason, record
+    d = derive_for(g, SGD)
+    engine = float(d.forward["s"].get("width"))
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width"))
+    measured = _executed_rms_slope(g, d, "s")
+    assert measured.value - measured.band <= engine, (measured, engine)
+    assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
+
+
+def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_the_same_dim():
+    """q_ij = (W_q x)_i copied along j, k likewise, contracted over j (the free axis holds the same dim n): every term
+    of score_i = sum_j q_ij k_ij is q_i k_i, an LLN sum (n q_i k_i), read coherent from the contracted axis's copies;
+    executed at the derived init, the RMS slope sits at the derived exponent, away from the CLT reading's."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
+    g.loss(g.contract(q, k, over=(n,), name="scores"))
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "scores"]
+    assert record.coherent and record.reason == "odd only under sources terms differing along n share (W_k, W_q)", \
+        record
+    d = derive_for(g, SGD)
+    engine = float(d.forward["scores"].get("width"))
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["scores"].get("width"))
+    measured = _executed_rms_slope(g, d, "scores")
+    assert measured.conforms(engine), (measured, engine)
+    assert measured.rejects(clt, at=engine), (measured, clt)
+
+
+@pytest.mark.parametrize("transposed, biased, zero", [
+    ((True, True), (True, True), False),        # both biases repeated along the contracted axis: coherent
+    ((False, False), (True, True), False),      # along the free axis
+    ((True, False), (True, True), False),       # one operand's only
+    ((True, True), (True, False), False),       # one operand biased
+    ((True, True), (True, True), True),         # zero biases
+], ids=["TT", "FF", "TF", "T-only", "zero"])
+def test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent(transposed, biased, zero):
+    """s_i = sum_j a_ij b_ij, a = W_a + alpha and b = W_b + beta (drawn), each transposed or not. With both biases
+    repeated along the contracted j (TT), s_i holds n alpha_i beta_i: E[s^2] = sigma^4 (n^2 + 3 n), read coherent
+    (`provenance.correlated`); executed, the slope is not above the derived exponent and rejects the CLT reading
+    (finite n sits (1 + 3/n)^1/2 below it). Otherwise a's or b's terms along j are uncorrelated with mean zero:
+    E[s^2] = 4 n sigma^4 (n sigma^4 unbiased), a CLT sum, executed at the derived exponent."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    sides = []
+    for weight, bias, t, b in zip(("Wa", "Wb"), ("alpha", "beta"), transposed, biased):
+        side = g.linear(x, (n, n), weight)
+        side = g.bias(side, bias, dims=(n,), zero_init=zero) if b else side
+        sides.append(g.reshape(side, (n, n), f"{weight}T", order=(0, 1, 3, 2)) if t else side)
+    g.loss(g.contract(*sides, over=(n,), name="s"))
+    coherent = all(transposed) and all(biased) and not zero
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert bool(record.coherent) == coherent, record
+    d = derive_for(g, SGD)
+    engine = float(d.forward["s"].get("width"))
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width"))
+    measured = _executed_rms_slope(g, d, "s")
+    if coherent:
+        assert record.reason == "odd only under sources terms differing along n share (alpha, beta)", record
+        assert measured.value - measured.band <= engine, (measured, engine)
+        assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
+    else:
+        assert engine == clt and measured.conforms(engine), (measured, engine)
+
+
+def test_a_feature_reduction_finds_a_unique_dim_in_a_layout_out_of_dims_order():
+    """A transpose leaves r's layout (k, n) against its dims (n, k): the reduced physical axis holds k, unique in the
+    dims, so it is the k feature axis; the sum over the fixed k keeps r's scale."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import attr_axes
+
+    g = Graph()
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k", base_size=3)
+    r = g.reshape(g.linear(g.input("x", one, encoding="dense"), (n, k), "W"), (n, k), "T", order=(0, 1, 3, 2))
+    assert [a for a in r.physical_layout if a in (n, k)] == [k, n]
+    s = g.feature_reduce(r, (k,), (n,), "s", "sum", (2,), False)
+    g.loss(s)
+    (op,) = [op for op in g.ops if op.output is s]
+    assert attr_axes(of(op), op, 0, "over") == (1,)
+    d = derive_for(g, SGD)
+    assert d.forward["s"] == d.forward["T"]
+
+
+def test_reshape_lineage_follows_the_executed_feature_links_when_positions_move():
+    """An order moving the position axis between two recorded layouts keeps each feature entry (own, b repeated along
+    the first axis only); without a recorded layout, two equal dims cannot be told apart (`axis_links`): spread."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    h = g.linear(g.input("x", one), (n, n), "W")
+    y = g.bias(h, "b", dims=(n,), zero_init=False)
+    moved = g.reshape(y, (n, n), "moved", order=(0, 2, 1, 3))
+    assert y.physical_layout is not None and moved.physical_layout is not None
+    read = init_provenance(g)
+    assert all(p.own for pieces in read.lineage[moved.name].values() for p in pieces)
+    assert lineage.repeated_along(read.lineage[moved.name], 0, None) == ["b"]
+    assert lineage.repeated_along(read.lineage[moved.name], 1, None) == []
+    y.layout = None
+    read = init_provenance(g)
+    assert all(not p.own for pieces in read.lineage[moved.name].values() for p in pieces)
+
+
+@pytest.mark.parametrize("per_head", [True, False])
+def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
+    scores.layout = None  # pairwise scores, rather than a canonical activation
+    biased = g.score_bias(scores, "table", rows, ((0, 1), (1, 0)),
+                          dims=(heads,) if per_head else (), zero_init=False)
+    biased.layout = ("batch", 2, 2, heads)
+    total = g.feature_reduce(biased, heads, (), "total", "sum", (3,), False)
+    read = init_provenance(g)
+    (piece,) = read.lineage[biased.name]["table"]
+    assert piece.frame == lineage.Frame((heads,) if per_head else (), lineage.WHOLE, (rows,))
+    assert lineage.repeated_along(read.lineage[biased.name], 0, heads.extent) == ([] if per_head else ["table"])
+    (record,) = [c for c in read.contractions if c.op == "total"]
+    assert bool(record.coherent) is (not per_head)
+
+    generator = torch.Generator().manual_seed(47)
+    table = torch.randn((2, 8) if per_head else (2,), generator=generator, dtype=torch.float64)
+    ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": 1},
+                          numel=lambda dims: math.prod(dim.base_size for dim in dims))
+    weight = torch.randn(8, 1, generator=generator, dtype=torch.float64)
+    projected = of(scores.producer).run(scores.producer, [torch.ones(1, 2, 2, 1, dtype=torch.float64)], weight, ctx)
+    values = of(biased.producer).run(biased.producer, [projected], table, ctx)
+    result = of(total.producer).run(total.producer, [values], None, ctx)
+    row_sums = table.sum(-1) if per_head else 8 * table
+    torch.testing.assert_close(result[0], weight.sum() + row_sums[torch.tensor([[0, 1], [1, 0]])])
+
+
+def test_a_mix_of_score_biases_sharing_one_table_entry_across_heads_is_coherent():
+    """s = sum_h (A_h + T_r)(B_h + U_r) over growing heads, T and U score-bias tables read alike by every head (no
+    stored axis on heads): n T_r U_r makes E[s^2] = n^2 + 3 n at unit draws, read coherent (the tables' broadcast mixes
+    the projections' own-values keys, `Bias.init_parity`). Executed (shipped ops at unit draws, pairwise scores have no
+    `GraphModel` layout): the RMS slope, net of the draws' derived scales, is at the derived exponent, not the CLT
+    one's."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    from tests.slope_null import SETS, Mean, log_slope
+
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    x = g.input("unit", g.dim("one", base_size=1))
+    sides = []
+    for weight, table in (("Wa", "Ta"), ("Wb", "Tb")):
+        scores = g.linear(x, heads, weight)
+        scores.layout = None    # pairwise scores, not an activation: `Graph.score_bias` refuses a physical layout
+        sides.append(g.score_bias(scores, table, rows, ((0, 1), (1, 0)), dims=(), zero_init=False))
+    s = g.mix(*sides, heads, "s")
+    g.loss(s)
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert record.coherent and record.reason == "terms read Ta, Tb at several coordinates", record
+    d = derive_for(g, SGD)
+    drawn = sum(float(d.params[name].sigma.get("width")) for name in ("Wa", "Wb"))
+    engine = float(d.forward["s"].get("width")) - drawn
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width")) - drawn
+    widths, draws, unit = (16, 32, 64, 128), 256, torch.ones(1, 2, 2, 1, dtype=torch.float64)
+
+    def second_moment(width, generator):
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width / 8},
+                              numel=lambda dims: math.prod(width if dim == heads else dim.base_size for dim in dims))
+
+        def execute(wa, ta, wb, tb):
+            biased = [of(side.producer).run(side.producer, [of(side.producer.inputs[0].producer).run(
+                side.producer.inputs[0].producer, [unit], w, ctx)], t, ctx) for side, w, t in zip(sides, (wa, wb),
+                                                                                               (ta, tb))]
+            return of(s.producer).run(s.producer, biased, None, ctx)
+
+        w = [torch.randn(draws, width, 1, generator=generator, dtype=torch.float64) for _ in range(2)]
+        t = [torch.randn(draws, 2, generator=generator, dtype=torch.float64) for _ in range(2)]
+        return torch.vmap(execute)(w[0], t[0], w[1], t[1]).square().mean().item()
+
+    measured = Mean.of([log_slope(widths, [second_moment(width, torch.Generator().manual_seed(8 * k + w))
+                                           for w, width in enumerate(widths)]) / 2 for k in range(SETS)])
+    assert measured.value - measured.band <= engine, (measured, engine)
+    assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
+
+
+@pytest.mark.parametrize("per_head", [True, False])
+def test_a_reread_score_bias_table_is_a_gathered_frame(per_head):
+    """A drawn table read by two score biases is a source of its own: each read lays its columns on the heads they are
+    added along, its rows gathered (read at fixed, untracked rows), so it repeats along heads only when shared by them."""
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
+    scores.layout = None
+    dims = (heads,) if per_head else ()
+    first = g.score_bias(scores, "first", rows, ((0, 1), (1, 0)), dims=dims, zero_init=False, param_name="table")
+    second = g.score_bias(first, "second", rows, ((1, 0), (0, 1)), dims=dims, zero_init=False, param_name="table")
+    read = init_provenance(g)
+    (piece,) = read.lineage[first.name]["table"]
+    assert piece.own and piece.frame == lineage.Frame(dims, lineage.WHOLE, (rows,))
+    assert lineage.repeated_along(read.lineage[second.name], 0, heads.extent) == ([] if per_head else ["table"])
+
+
+def test_a_drawn_bias_with_an_unlinked_stored_axis_after_a_linked_one_is_refused(monkeypatch):
+    """`Bias.lineage` reads unlinked stored axes as gathered rows, so they must lead: a table whose rows are linked
+    and whose heads are not is refused, not read with a hole in its axes. No shipped `axis_links` breaks this invariant
+    (the links are patched in): it guards a future primitive."""
+    from tensor_engine.primitives.base import same_axes
+    from tensor_engine.primitives.score_bias import ScoreBias
+
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
+    scores.layout = None    # pairwise scores, not an activation: `Graph.score_bias` refuses a physical layout
+    g.score_bias(scores, "table", rows, ((0, 1), (1, 0)), dims=(heads,), zero_init=False)
+    monkeypatch.setattr(ScoreBias, "axis_links",
+                        lambda self, op: same_axes(op, [0]) + [[("param", "out_dims", 0), ("in", 0, 3)]])
+    with pytest.raises(DerivationError, match="the unlinked ones must lead"):
+        init_provenance(g)
+
+
+def test_physical_index_of_positions_keeps_lineage():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    c = g.dim("c", base_size=4, width=1)
+    x = g.input("x", c)
+    selected = g._op("reshape", (x,), (c,), "selected", physical_index=(1, 1))
+    read = init_provenance(g)
+    assert read.lineage[selected.name] == read.lineage[x.name]
+    values = torch.arange(12, dtype=torch.float64).reshape(1, 3, 4)
+    result = of(selected.producer).run(selected.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
+    torch.testing.assert_close(result, values[:, 1])
+
+
+def test_unrecorded_order_keeps_its_canonical_feature_permutation():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    a, b = g.dim("a", base_size=3, width=1), g.dim("b", base_size=2)
+    x = g.input("x", (a, b))
+    x.layout = None
+    y = g.reshape(x, (b, a), "transposed", order=(0, 1, 3, 2))
+    read = init_provenance(g)
+    assert read.lineage[y.name] == lineage.copied(read.lineage[x.name], (1, 0))
+    assert all(p.own for p in read.lineage[y.name][x.name])
+    values = torch.arange(6).reshape(1, 1, 3, 2)
+    result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
+    torch.testing.assert_close(result, values.transpose(-1, -2))
+
+
+@pytest.mark.parametrize("layout", ["recorded", "unrecorded", "merge"])
+def test_physical_shape_own_map_requires_recorded_bijective_links(layout):
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    a, b, merged = g.dim("a", base_size=4, width=1), g.dim("b", base_size=2), g.dim("merged", base_size=8, width=1)
+    x = g.input("x", (a, b))
+    x.layout = ("batch", 1, a, b)
+    if layout == "unrecorded":
+        x.layout = None
+    dims = (merged,) if layout == "merge" else (a, b)
+    position = 1 if layout == "merge" else "infer"
+    y = g._op("reshape", (x,), dims, "view", physical_shape=("batch", position, *dims), source_batch_axis=0)
+    read = init_provenance(g)
+    pieces = read.lineage[y.name][x.name]
+    assert pieces
+    assert all(p.own is (layout == "recorded") for p in pieces)
+    if layout == "recorded":
+        assert read.lineage[y.name] == read.lineage[x.name]
+
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, ratios={})
+    values = torch.arange(8, dtype=torch.float64).reshape(1, 1, 4, 2)
+    result = of(y.producer).run(y.producer, [values], None, ctx)
+    torch.testing.assert_close(result, values.reshape(1, 1, *[dim.base_size for dim in dims]))
+
+
+def test_unrecorded_conv_physical_shape_spreads_channel_lineage():
+    """NCHW regrouped as (batch, infer, C) reads channel floor((position*C+c)/HW), repeating it along c."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one, c, kernel = g.dim("one", base_size=1), g.dim("c", base_size=8, width=1), g.dim("kernel", base_size=1)
+    x = g.input("x", one)
+    x.layout = None
+    conv = g.conv(x, c, kernel, "W")
+    conv.producer.attrs["spatial"] = {"kernel_size": (1, 1)}
+    assert conv.physical_layout is None
+    viewed = g._op("reshape", (conv,), (c,), "view", physical_shape=("batch", "infer", c), source_batch_axis=0)
+    total = g.feature_reduce(viewed, c, (), "total", "sum", (2,), False)
+    read = init_provenance(g)
+    assert all(not p.own for p in read.lineage[viewed.name]["W"])
+    assert "W" in lineage.repeated_along(read.lineage[viewed.name], 0, c.extent)
+    assert next(r for r in read.contractions if r.op == "total").coherent
+
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1.0, ratios={"width": 1},
+                          numel=lambda dims: math.prod(dim.base_size for dim in dims))
+    weight = torch.arange(8, dtype=torch.float64).reshape(8, 1, 1)
+    channels = of(conv.producer).run(conv.producer, [torch.ones(1, 1, 2, 3, dtype=torch.float64)], weight, ctx)
+    result = of(viewed.producer).run(viewed.producer, [channels], None, ctx)
+    indices = torch.arange(48).reshape(1, 6, 8) // 6
+    torch.testing.assert_close(result, weight.flatten()[indices])
+    assert indices[0, 0, 0] == indices[0, 0, 1]  # different reduced coordinates read the same random channel
+    reduced = of(total.producer).run(total.producer, [result], None, ctx)
+    torch.testing.assert_close(reduced, weight.flatten()[indices].sum(-1))
+
+
+def test_expand_repeating_an_existing_axis_reads_it_as_a_repeat():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    small, large = g.dim("small", base_size=2), g.dim("large", base_size=6, width=1)
+    x = g.input("x", small)
+    y = g.expand(x, (large,), "repeat", new=())
+    read = init_provenance(g)
+    assert all(p.own and p.repeats == {0} for p in read.lineage[y.name][x.name])
+    assert lineage.repeated_along(read.lineage[y.name], 0, large.extent) == [x.name]
+    values = torch.tensor([[[2.0, 5.0]]])
+    result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda dim: dim.base_size))
+    torch.testing.assert_close(result, torch.tensor([[[2.0, 2.0, 2.0, 5.0, 5.0, 5.0]]]))
+
+
+@pytest.mark.parametrize("self_contract", [False, True])
+def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
+    from types import SimpleNamespace
+    from tensor_engine.claims import attainment
+    from tensor_engine.exponents import Affine
+    from tensor_engine.onset import zero_at_init
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    n = g.dim("n", base_size=2, width=1)
+    x = g.linear(g.input("unit", g.dim("one", base_size=1)), (n, n), "W")
+    x.layout = None  # repeated dims have no exact canonical feature map
+    moved = g.reshape(x, (n, n), "moved", order=(0, 1, 3, 2))
+    scores = g.contract(moved, moved if self_contract else x, (n, n), "scores")
+    g.loss(scores)
+    read = init_provenance(g)
+    assert all(not p.own for p in read.lineage[moved.name]["W"])
+    assert next(c for c in read.contractions if c.op == "scores").coherent
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    key = ("contract", "forward", "contract_self_diagonal", 0, "factor+x0+x1")
+    how, reason = attainment.gated(key, attainment.attains_table()[key], lambda: init.met(scores.producer))
+    assert how == ("lower" if self_contract else "upper_only")
+    assert reason == ("contract_self_diagonal" if self_contract else
+                      "contract_self_diagonal needs self-contraction, not derived from the graph for this op")
+    found = attainment.Symbolic().run(scores.producer, "forward", None, Assumptions(init_coherent=((scores, ("n", "n")),)),
+                                      None, (True, True))
+    values = {"x0": ONE, "x1": ONE, "factor": ONE}
+    assert attainment.forward_attained(scores.producer, Affine(n.size * 2), values, found,
+                                       attainment.attains_table(), init) is self_contract
+
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1.0)
+    values = torch.tensor([[[[1.0, 1.0], [-1.0, -1.0]]]])
+    transposed = of(moved.producer).run(moved.producer, [values], None, ctx)
+    result = of(scores.producer).run(scores.producer, [transposed, transposed if self_contract else values], None, ctx)
+    torch.testing.assert_close(result, torch.full((1, 1, 1), 4.0 if self_contract else 0.0))

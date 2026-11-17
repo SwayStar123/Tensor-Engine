@@ -5,7 +5,8 @@ value slice, which the derivation reports. One row-coupled step (Muon, Shampoo) 
 them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured on the user's module (`slope_null`)."""
 import copy
 import math
-from dataclasses import fields
+from dataclasses import fields, replace
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -18,14 +19,16 @@ from tests.cached import copied
 from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, NotDerived, NotMaximal
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
-from tensor_engine.exponents import ONE, Mono
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import ONE, Mono, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parts import below_maximum, sliced, split
-from tensor_engine.update_norms import SignOrthogonal
+from tensor_engine.provenance import backward_regimes
+from tensor_engine.update_norms import Clipped, SignOrthogonal
 from tensor_engine.validate import BASE_EPS
 
 T, V, HEADS = 4, 32, 2
@@ -36,12 +39,12 @@ class Attention(nn.Module):
     """Embedding, pre-norm attention added to the stream, norm, head. ``slicing``: "separate" q / k / v projections,
     or one fused projection cut by "chunk" or by a head-major "unbind" (with a bias, as timm and GPT-2 have)."""
 
-    def __init__(self, width, slicing="chunk", out_proj=True):
+    def __init__(self, width, slicing="chunk", out_proj=True, separate_bias=False):
         super().__init__()
         self.slicing, self.out_proj = slicing, out_proj
         self.emb, self.norm1, self.norm2 = nn.Embedding(V, width), nn.LayerNorm(width), nn.LayerNorm(width)
         if slicing == "separate":
-            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=separate_bias) for _ in range(3))
         else:
             self.qkv = nn.Linear(width, 3 * width, bias=slicing == "unbind")
         self.o = nn.Linear(width, width, bias=False) if out_proj else None
@@ -414,10 +417,78 @@ def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
     steps = parts.row_block_steps(d, optimizer)
     assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {}, [])
-    assert steps.stated == ((parts.ROW_BLOCK_SPECTRA,) if coupled else ())
-    assert steps.param_stated == ({"qkv.weight": (parts.ROW_BLOCK_SPECTRA,)} if coupled else {})
+    regimes = set(backward_regimes(d.graph, d.assumptions, d.scales)["qkv.weight"])    # the slices' gradients' own
+    assert set(steps.stated) - regimes == ({parts.ROW_BLOCK_SPECTRA} if coupled else set())
+    assert set(steps.param_stated) <= {"qkv.weight"}
+    assert set(steps.param_stated.get("qkv.weight", ())) - regimes == ({parts.ROW_BLOCK_SPECTRA} if coupled else set())
     assert (parts.ROW_BLOCK_SPECTRA in parameterize(d, optimizer)["qkv.weight"].assumes) == coupled
     assert not [i for i in d.issues if "qkv.weight" in i.params]
+
+
+# name -> (model, optimizer): peak-sized steps' readers; eps onset readings, whole and by slices
+INIT_READERS = {
+    "sgd-chunk": (lambda w: Attention(w, "chunk"), SGD),
+    "sgd-unbind": (lambda w: Attention(w, "unbind"), SGD),
+    "adam-unbind": (lambda w: Attention(w, "unbind"), ADAM),
+    "adam-detached": (lambda w: DetachedValue(w, "chunk"), ADAM),
+}
+
+
+@pytest.mark.parametrize("case", INIT_READERS)
+def test_every_init_scale_reading_states_its_backward_regimes(monkeypatch, case):
+    """Each init-scale gradient evaluation `derive_for` reads at training scale, on the whole graph or its split one,
+    rests on its backward regimes, stated on what its reader reads: a peak-sized step's parameters (on the derivation),
+    a row-block step's split ones (on its `RowBlockSteps`), every parameter an eps reading sizes (`eps_readings`, on
+    the derivation). Exempt: `_sampled_readers`' evaluations (and its eps readings) decide rule ownership only."""
+    build, optimizer = INIT_READERS[case]
+    evaluations, readers = [], {"row_block_steps": [], "eps_readings": [], "_sampled_readers": []}
+
+    def recording(evaluate):
+        def recorded(*args, **kwargs):
+            evaluated = evaluate(*args, **kwargs)
+            if evaluated.assumptions.gradient_scale is GradientScale.INIT:
+                evaluations.append(evaluated)
+            return evaluated
+        return recorded
+
+    def reading(module, name):      # the evaluations made inside ``name``, with its arguments and result
+        real = getattr(module, name)
+
+        def read(*args, **kwargs):
+            start = len(evaluations)
+            result = real(*args, **kwargs)
+            readers[name].append((evaluations[start:], args, result))
+            del evaluations[start:]
+            return result
+        monkeypatch.setattr(module, name, read)
+
+    for name in ("evaluate_resolved", "evaluated_copy"):
+        monkeypatch.setattr(solve, name, recording(getattr(solve, name)))
+    reading(parts, "row_block_steps")
+    reading(solve, "eps_readings")
+    reading(solve, "_sampled_readers")
+    d = derived(build, optimizer)[1]
+    assert d.assumptions.gradient_scale is GradientScale.TRAINING
+    slices = parts.slices_of(d.graph)
+    owner = {name: part.param for name, part in slices.parts.items()}
+    peaked = {name for name, r in d.params.items() if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
+    stepped = {s.param for s in slices.found}       # a row-block step reads its split parameters, not a bias
+    # (evaluations, where their regimes are stated, the parameters read)
+    checks = [(e, d.param_stated, peaked) for e in evaluations]
+    # the peak's init-scale readings are the onset recurrence's (`solve._peak_sized_steps`), at the derivation's scales
+    recurrence = SimpleNamespace(graph=d.graph, assumptions=replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                 scales=d.scales)
+    checks += [(recurrence, d.param_stated, peaked)]
+    checks += [(e, steps.param_stated, stepped & peaked)
+               for found, _, steps in readers["row_block_steps"] for e in found]
+    for found, (at, _, sized, other, _), _ in readers["eps_readings"]:    # read only where its slices' reading was
+        if at is d:         # not a `_sampled_readers` point's
+            checks += [(e, d.param_stated, set(sized)) for e in (*found, *([other] if found else []))]
+    assert {e.graph is d.graph for e, _, read in checks if read} == {True, False}     # whole and split readings checked
+    for e, stated, read in checks:
+        for name, regimes in backward_regimes(e.graph, e.assumptions, e.scales).items():
+            if owner.get(name, name) in read and (e.graph is d.graph or name in owner):
+                assert set(regimes) <= set(stated.get(owner.get(name, name), ())), name
 
 
 COLUMNS = Chain(Elementwise(moment="columns"), "adam_mini_columns")
@@ -474,17 +545,26 @@ def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, in
     if build is Pooled:
         hidden, summed = slices(stepped, "fused.weight")
         assert stepped.grad[hidden] != stepped.grad[summed]
-    if stepped.row_steps == (optimizer, parts.RowBlockSteps()):
+    if _adds_nothing(stepped.row_steps[1], parts.RowBlockSteps(), plain):
         assert parameterize(plain, optimizer) == parameterize(stepped, optimizer)
     else:
         with pytest.raises(ValueError, match=f"derived with no optimizer, .* not {optimizer.name}'s: .*derive_for"):
             parameterize(plain, optimizer)
     other = ADAM if optimizer is MUON else MUON
-    if parts.row_block_steps(stepped, other) != stepped.row_steps[1]:
+    if _adds_nothing(parts.row_block_steps(stepped, other), stepped.row_steps[1], stepped):
+        assert parameterize(stepped, other) == parameterize(solve.derive(graph, optimizer=other), other)
+    else:
         with pytest.raises(ValueError, match=f"derived with {optimizer.name}, .* not {other.name}'s"):
             parameterize(stepped, other)
-    else:
-        parameterize(stepped, other)
+
+
+def _adds_nothing(step, held, d) -> bool:
+    """``step`` moves, damps and refuses as ``held``, and states per parameter what ``d`` does, none of ``held``'s
+    premises dropped."""
+    if (step.shifts, step.eps_gradients, step.issues) != (held.shifts, held.eps_gradients, held.issues):
+        return False
+    return all(set(held.param_stated.get(n, ())) <= set(step.param_stated.get(n, ())) <= set(d.param_stated.get(n, ()))
+               for n in {*step.param_stated, *held.param_stated})
 
 
 def test_unit_row_muon_over_unequal_slices_is_bracketed():
@@ -494,7 +574,8 @@ def test_unit_row_muon_over_unequal_slices_is_bracketed():
     from tests.test_streammix import mhc_derivation
     d = mhc_derivation(MUON)
     name = "h.0.hc_attn.fn.weight"
-    (blocks,) = [b for p, b in parts._slice_gradients(d, MUON, parts.slices_of(d.graph), {name}) if p == name]
+    (blocks,) = [b for p, b in parts._slice_gradients(d, MUON, parts.slices_of(d.graph), {name}, parts.RowBlockSteps())
+                if p == name]
     ratios = sorted((g for g, _ in blocks.values()), key=lambda g: g.get("depth"))
     assert [g.get("depth") for g in ratios] == [-2, -1, -1]
     (issue,) = [i for i in d.issues if name in i.params]
@@ -525,8 +606,22 @@ ENVELOPE, DEPTH = Mono().max(Mono.of(depth=1, width=-1)), Mono.of(depth=1)
 
 
 def tied_gradients(d, optimizer):
-    (blocks,) = [b for p, b in parts._slice_gradients(d, optimizer, parts.slices_of(d.graph), {"W_p"}) if p == "W_p"]
+    (blocks,) = [b for p, b in parts._slice_gradients(d, optimizer, parts.slices_of(d.graph), {"W_p"}, parts.RowBlockSteps())
+                if p == "W_p"]
     return {reader: g for reader, (g, _) in blocks.items()}
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_peak_slice_gradients_report_the_init_backward_reading(gradient_scale):
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
+
+    d = derive_for(tied_halves(), SGD, Assumptions(gradient_scale=gradient_scale))
+    steps = parts.RowBlockSteps()
+    assert parts._slice_gradients(d, SGD, parts.slices_of(d.graph), {"W_p"}, steps)
+    assert RANDOM_BACKWARD_INDEPENDENCE in d.stated + steps.stated
+    if gradient_scale == "training":
+        assert RANDOM_BACKWARD_INDEPENDENCE in steps.stated
+        assert {name for name, stated in steps.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in stated} == {"W_p"}
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=lambda o: o.name)
@@ -660,12 +755,115 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
     assert mean.rejects(other, at=expected), (mean, other)
 
 
+def stated_sets(d) -> dict[str, bool]:
+    """Whether each parameter states `EPS_DAMPED_ONSET`; the separate q / k / v projections read as the fused one."""
+    fused = {f"{p}.{kind}": f"qkv.{kind}" for p in "qkv" for kind in ("weight", "bias")}
+    found: dict[str, bool] = {}
+    for name in d.params:
+        key = fused.get(name, name)
+        found[key] = found.get(key, False) or EPS_DAMPED_ONSET in d.param_stated.get(name, ())
+    return found
+
+
 @pytest.mark.parametrize("slicing", ["chunk", "unbind"])
-def test_a_fused_projection_states_its_eps_damped_onset_as_its_slices_do(slicing):
-    """Adam's eps is per entry: a fused q / k / v step is eps-damped at onset where any slice's init-scale gradient is
-    below the gradient its eps is sized at (`solve.eps_damped`), as the separate q and k are and v is not."""
-    separate = derived(lambda w: Attention(w, "separate"))[1]
+def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
+    """Adam's eps is per entry: a fused q / k / v step's eps sits at its smallest slice reading at either gradient scale
+    (`solve.size_eps`), as each separate projection's sits at its own smallest reading: neither model states an
+    eps-damped onset (the stated sets agree, embedding, head and norms included)."""
+    separate = derived(lambda w: Attention(w, "separate", separate_bias=slicing == "unbind"))[1]
     fused = derived(lambda w: Attention(w, slicing))[1]
-    assert {name for name, items in separate.param_stated.items() if EPS_DAMPED_ONSET in items} == {"q.weight",
-                                                                                                   "k.weight"}
-    assert EPS_DAMPED_ONSET in fused.param_stated["qkv.weight"]
+    assert not any(stated_sets(separate).values()) and not any(stated_sets(fused).values())
+    read = [g for scale in GradientScale for g in parts.slice_gradients(fused, scale)[0]["qkv.weight"]]
+    assert fused.params["qkv.weight"].eps_gradient == mono_min(read)
+
+
+def test_a_refused_slice_reading_breaks_the_fused_and_separate_agreement(monkeypatch):
+    """Negative control: with the slices' gradients never read, every damped fused step is stated, so the stated sets
+    no longer agree (neither states anything when they are read: the test above)."""
+    separate = derived(lambda w: Attention(w, "separate"))[1]
+
+    def refused(*args, **kwargs):
+        raise DerivationError("planted refusal")
+
+    monkeypatch.setattr(parts, "slice_gradients", refused)
+    fused = derived(lambda w: Attention(w, "chunk"))[1]
+    assert {n for n, on in stated_sets(fused).items() if on} != {n for n, on in stated_sets(separate).items() if on}
+
+
+def bottlenecked_halves():
+    """A fused [W_a; W_b] over a fixed-rank code c = f_down h, whose gradient at init is n^-1/2 below its trained
+    Theta(1): a's rows reach the loss through a normaliser, b's through a growing layer. b's init-scale gradient is
+    n^-1/2 below a's and below the whole matrix's, b's trained one is a's."""
+    from fractions import Fraction
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, rank, half, out = g.dim("vocab"), g.dim("d", width=1), g.dim("rank"), g.dim("half"), g.dim("out")
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "W_in"), "h")
+    fused = g.linear(g.linear(h, rank, "f_down"), g.dim("rows"), "W_ab")
+    a = g.slice(fused, (half,), "a", select={0: (Fraction(0), Fraction(1, 2))})
+    b = g.slice(fused, (half,), "b", select={0: (Fraction(1, 2), Fraction(1))})
+    g.loss(g.linear(g.norm(a, "ln_a"), out, "R_a"))
+    g.loss(g.linear(g.norm(g.linear(b, d, "F_up"), "ln_b"), out, "R_b"))
+    return g
+
+
+# Clipped declares no row-block share (None): its per-entry eps is read per slice
+@pytest.mark.parametrize("optimizer, per_slice", [(ADAM, True), (Chain(Clipped(ADAM.transform)), True), (MUON, False)],
+                         ids=["adam", "clipped-adam", "muon"])
+def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, per_slice):
+    """A slice's init-scale gradient below the matrix's sizes eps where it is per row block (Adam's): eps sits at or
+    below it. Where eps reads the whole matrix (Muon's Frobenius damping) it is sized at the whole gradient's readings,
+    which do not fall that far. Neither is stated."""
+    d = derive_for(bottlenecked_halves(), optimizer)
+    low, high = sorted(parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"], key=lambda g: g.get("width"))
+    assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
+    assert d.params["W_ab"].eps_gradient.le(low) is per_slice
+    assert EPS_DAMPED_ONSET not in d.param_stated.get("W_ab", ())
+
+
+def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
+    """The whole parameter's recurrence reads the max over its slices: a per-entry eps also reads each slice's
+    gradient at every step of the split graph's recurrence (`parts.slice_steps`). It sits at or below each, and a slice
+    step planted below every other reading lowers it there (read, not merely bounded)."""
+    d = derive_for(bottlenecked_halves(), ADAM)
+    steps = parts.slice_steps(d, ADAM)["W_ab"]
+    assert steps and all(d.params["W_ab"].eps_gradient.le(g) for g in steps)
+    low = d.params["W_ab"].eps_gradient - Mono.of(width=1)
+    real = parts.slice_steps
+    monkeypatch.setattr(parts, "slice_steps", lambda *args: {n: [*g, low] for n, g in real(*args).items()})
+    planted = derive_for(bottlenecked_halves(), ADAM)
+    assert planted.params["W_ab"].eps_gradient == low and EPS_DAMPED_ONSET not in planted.param_stated["W_ab"]
+
+
+def test_a_refused_slice_steps_reading_states_the_fused_step(monkeypatch):
+    def refused(*args):
+        raise DerivationError("planted refusal")
+
+    monkeypatch.setattr(parts, "slice_steps", refused)
+    d = derive_for(bottlenecked_halves(), ADAM)
+    assert EPS_DAMPED_ONSET in d.param_stated["W_ab"]
+
+
+class DetachedValue(Attention):
+    """`Attention` whose value slice of the fused projection is detached: its gradient is identically zero."""
+
+    def forward(self, tokens):
+        b = tokens.shape[0]
+        q, k, v = self.qkv(self.norm1(self.emb(tokens))).chunk(3, -1)
+        q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in (q, k, v))
+        a = F.scaled_dot_product_attention(q, k, v.detach()).transpose(1, 2).reshape(b, T, -1)
+        return self.head(self.norm2(self.emb(tokens) + self.o(a)))
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=lambda o: o.name)
+def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
+    """A slice no gradient reaches takes no step: it is left out of the row-block comparison (`GRADIENT_FREE_SLICE`)
+    rather than read as a gradient (it crashed `row_block_steps`); Adam's eps per row block, which that slice never
+    reads, sits at or below the other slices' readings: no onset is stated (`solve.eps_readings`)."""
+    d = derived(lambda w: DetachedValue(w, "chunk"), optimizer)[1]
+    assert parts.GRADIENT_FREE_SLICE in d.row_steps[1].param_stated["qkv.weight"]
+    assert None in parts.slice_gradients(d)[0]["qkv.weight"]
+    if optimizer is ADAM:
+        read = [g for scale in GradientScale for g in parts.slice_gradients(d, scale)[0]["qkv.weight"] if g is not None]
+        assert read and all(d.params["qkv.weight"].eps_gradient.le(g) for g in read)
+        assert EPS_DAMPED_ONSET not in d.param_stated["qkv.weight"]

@@ -23,11 +23,11 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine import solve, validate
+from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
@@ -35,7 +35,8 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
-from tensor_engine.errors import DerivationError
+from tensor_engine.onset import orders
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
@@ -186,12 +187,12 @@ MLP_KWARGS = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, b
 
 
 def _lifts(graph, opt) -> bool:
-    """Whether a trained parameter's rule states a rank-one first-step lift (`Stated.rank_one_lift`), derived at
+    """Whether a trained parameter's rank-one gain differs from its resolved gain, derived at
     `MLP_KWARGS`' counts (`validate.at_measurement`)."""
     measured_graph = validate.at_measurement(graph, MLP_KWARGS["base"], {}, batch=MLP_KWARGS["batch"],
                                              seq=MLP_KWARGS["seq"])
     d = derive_for(measured_graph, opt, init_independent_of=("depth",))
-    return any(s.rank_one_lift for stated in d.param_stated.values() for s in stated)
+    return bool(rank_one_lifts(d, "width", opt))
 
 
 def _seen_above(checks, allowance) -> set[tuple[str, str]]:
@@ -227,7 +228,7 @@ def test_mlp_width(opt, init_law):
 
 
 def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
-    """Every weight of the mlp is used once and nothing upstream reads it (`linear.input_may_depend_on_weight`), so the
+    """Every weight of the mlp is used once and nothing upstream reads it (`measurable.independent_of_weight`), so the
     derivation does not state vanishing Z-dot; the CLT reading of W x at init it rests on instead holds as measured on
     GraphModel across widths."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
@@ -249,7 +250,7 @@ def _gain_slope(tied: bool) -> float:
 
 
 def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
-    """Negative control for `linear.input_may_depend_on_weight`: Wf reads W^T c (another use of W upstream), so its
+    """Negative control for `measurable.independent_of_weight`: Wf reads W^T c (another use of W upstream), so its
     Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about n^1/2 more than an independent
     input of the same shape (the untied control, whose W is the same draw), and the derivation states vanishing Z-dot."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
@@ -278,7 +279,7 @@ def _stream_read(read: str, crossed: bool) -> Graph:
 
 @pytest.mark.parametrize("crossed", [False, True], ids=["one_stream", "crossed_streams"])
 def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
-    """Negative control for `linear.input_may_depend_on_weight` through streams (`roles.refresh_weight_reads`): B reads
+    """Negative control for `measurable.independent_of_weight` through streams: B reads
     the stream start after its blocks wrote W Q(..) into it, so W is not independent of B's input; it states vanishing
     Z-dot exactly as where B reads the stream's last update (with one stream GraphModel executes the two identically),
     and the measured slopes stay within the engine's. Reading the stream's input instead, W is independent of it and
@@ -294,7 +295,9 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
                                            base={"vocab": 16, "d_model": 64, "code": 8},
                                            base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
                     if (c.quantity, c.name) == ("forward", "B"))
-        return VANISHING_Z_DOT in of(b).stated(b) and VANISHING_Z_DOT in d.stated, bool(of(b).decided(b)), check
+        facts = measurable.analyse(d.graph)
+        stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
+        return stated, bool(measurable.decided(b, facts)), check
     start, update, control = b_forward("start"), b_forward("update"), b_forward("input")
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
     assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
@@ -524,7 +527,7 @@ def test_an_uncounted_use_refuses_only_a_read_rank():
     g, base = _pairwise_mix(_SEQ)
     _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
     assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
-    with pytest.raises(ValueError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
+    with pytest.raises(DerivationError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
         validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
 
 
@@ -646,7 +649,7 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt())
     assert off(checks, MLP_SIZES) == []
-    with pytest.raises(ValueError, match="no positive floor for its input"):
+    with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
 
 
@@ -713,7 +716,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
 def test_exp_of_an_exp_is_refused():
     """The second exp of an exp MLP reads W exp(W' x): given exp(W' x) a Gaussian of variance ~ |exp(W' x)|^2 / n,
     unconditionally a Gaussian mixture of lognormal variance (E e^(2y) infinite), which no rule reads."""
-    with pytest.raises(ValueError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
+    with pytest.raises(DerivationError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
         mlp(act="exp")
 
 
@@ -1138,9 +1141,9 @@ def position_mean_loss() -> Graph:
 
 @pytest.mark.parametrize("scale", ["training", "init"])
 def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
-    """The row share is the mean loss's, whichever reading sums the B uses at position t: the init-scale gradient
-    (`grad_init`, the CLT reading) carries the same 1 / T, and so does its measured slope along the sequence (the review
-    measured exactly -1)."""
+    """The row share is the mean loss's, whichever reading sums the B uses at position t: the step-1 gradient (onset's,
+    the CLT reading) carries the same 1 / T, and so does its measured slope along the sequence (the review measured
+    exactly -1)."""
     g = position_mean_loss()
     d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
     share = -g.dims["ctx"].size
@@ -1148,7 +1151,7 @@ def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
     expected = d.grad["pos_embed"] + d.forward["positions"] + use.factor + share
     assert d.params["pos_embed"].grad == expected
     if scale == "training":
-        assert d.params["pos_embed"].grad_init == expected
+        assert orders(d, SGD).at("grad", "pos_embed", 1) == expected
     checks = {(c.quantity, c.name): c for c in conformance(
         g, SGD, "seq", ratios=(1, 4, 16), base={"d": 32, "out": 32, "ctx": 8}, seq=8, batch=4, seeds=3,
         positions=Mono.of(seq=1), gradient_scale=scale)}
@@ -1201,6 +1204,9 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
                          batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
+    assert RANDOM_BACKWARD_INDEPENDENCE not in shipped.stated
+    assert all(RANDOM_BACKWARD_INDEPENDENCE in c.stated for c in checks if c.quantity in ("grad", "param"))
 
     def slope(m):
         return float(np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0])
@@ -1227,12 +1233,14 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     monkeypatch.setattr(validate, "measure", measure)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, 0.0])
-def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
-    """A NaN, infinite, negative or (unpredicted) zero RMS used to drop its check silently, and the tests'
-    ``>= 25`` count let it pass."""
+@pytest.mark.parametrize("value, error", [(float("nan"), UnsupportedMeasurementError),
+                                          (float("inf"), UnsupportedMeasurementError),
+                                          (-1.0, UnsupportedMeasurementError), (0.0, ValueError)])
+def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value, error):
+    """A NaN, infinite, negative (a typed refusal) or (unpredicted) zero RMS used to drop its check silently, and the
+    tests' ``>= 25`` count let it pass."""
     poisoned(monkeypatch, value)
-    with pytest.raises(ValueError, match="forward h0"):
+    with pytest.raises(error, match="forward h0"):
         conformance(mlp(), ADAM, "width", **MLP)
 
 
@@ -1400,9 +1408,9 @@ def test_bounds_merge_one_side_and_refuse_two():
     from tensor_engine.bounds import _merged
     merged = _merged("k", Bound(UPPER, "a"), Bound(UPPER, "b", floor=Mono()))
     assert merged == Bound(UPPER, "a; b", floor=Mono())
-    with pytest.raises(ValueError, match="both sides"):
+    with pytest.raises(DerivationError, match="both sides"):
         _merged("k", Bound(UPPER, "a"), Bound(LOWER, "b"))
-    with pytest.raises(ValueError, match="floors"):
+    with pytest.raises(DerivationError, match="floors"):
         _merged("k", Bound(UPPER, "a", floor=Mono()), Bound(UPPER, "b", floor=Mono.of(width=-1)))
 
 
@@ -1542,7 +1550,7 @@ def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d = derive_for(conformance_graph(), ADAM, init_independent_of=())
     for axis in ("width", "depth"):
-        found = bounds(d, d, axis, False)
+        found = bounds(d, d, axis, None)
         assert found[("grad", "B")].side == UPPER
         assert ("grad", "C") not in found and ("grad", "A") not in found
 
@@ -2195,6 +2203,21 @@ def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
     assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))
 
 
+def test_declared_entry_floors_hold_on_every_executed_op():
+    """`Primitive.entry_floor`: where the graph derives a floor (`base.entry_floor`), every executed entry meets it (a
+    positive floor: no entry at or below zero), on every conformance case and executed grid graph; the softmax kinds,
+    whose floor the fixed-member spread routing reads (`route.spreads`), among them."""
+    from tests.test_measurable import case_tapes
+    from tensor_engine.primitives.base import NONNEGATIVE, entry_floor
+    floored = set()
+    for _, _, tape in case_tapes():
+        for op, _, _, out in tape:
+            floor = entry_floor(op.output)
+            if floor is None:
+                continue
+            floored.add(op.kind)
+            assert bool((out >= 0).all() if floor == NONNEGATIVE else (out > 0).all()), (op.kind, op.output.name)
+    assert {"softmax", "feature_softmax", "sink_softmax"} <= floored, floored
 def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
     """A small allowance needs ~2e6 seeds: the scan returns the first count whose margin is within it, the same with
     blocks of 8 counts, never building an array of more than `SCAN_BLOCK` counts; an allowance needing more than 2^53
@@ -2215,6 +2238,16 @@ def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
     assert check.seeds_needed(allowance, level) == n
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
         check.seeds_needed(1e-12, level)
+
+
+@pytest.mark.parametrize("factor", [0.9, 1.1])
+def test_seeds_needed_confirms_the_vector_scan_with_the_scalar_margin(monkeypatch, factor):
+    scalar = validate.t_ppf
+    monkeypatch.setattr(validate, "t_ppf", lambda q, df: factor * scalar(q, df))
+    check, allowance, level = _check(0.0, se=0.1), 0.02, 0.05
+    count = check.seeds_needed(allowance, level)
+    assert count is not None
+    assert check.margin(level, count) <= allowance < check.margin(level, count - 1)
 
 
 def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():

@@ -122,7 +122,7 @@ BLOCK_MASTER_THEOREM = Claim(
                "`Blocks.blockLimit`: Z is the limit row map of the embedded program (`GenX.zG` at the limit "
                "parameters `GenX.thetaStarG`, ξ ~ N(0, I_(K D²))) with the channels assembled by summing the "
                "embedded vectors (a, b), b < D. Z is a block of d jointly distributed channels per vector; it is "
-               "NOT jointly Gaussian when a Ż coefficient is nonzero. Block test functions couple the channels "
+               "in general not jointly Gaussian (a nonzero Ż coefficient alone does not make it non-Gaussian). Block test functions couple the channels "
                "and the vectors of one block position j only (a test function of two different block positions "
                "is not covered). The limit is the same object as the square theorem's for the embedded program, "
                "so the Z-dot / Stein form (`netsor_moment_zdot_stein`, `netsor_yang_zdot`) applies to it verbatim "
@@ -723,6 +723,7 @@ BLOCK_MOE_GROUP = Claim(
 
 BLOCK_MOE_NORM = Claim(
     name="block_moe_normalised_gate",
+    conditional_on=("M* != 0",),
     used_by=("validation (tests/test_claims_blocks.py::test_moe_normalised_gate_energy): mixture of experts whose gates are "
              "normalised by a MOMENT (a growing number of experts: gate_e / sum_e' gate_e', e.g. sigmoid gates normalised by "
              "their sum, as DeepSeek-V3), covered by the moment-carrying statistics theorem"),

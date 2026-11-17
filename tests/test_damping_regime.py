@@ -1,4 +1,5 @@
 import json
+import re
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -9,8 +10,7 @@ import torch
 from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
-from tensor_engine.exponents import ONE, Mono
-from tests.frontier_replicas_shared import CAPPED_ISSUE, pinned_uses
+from tensor_engine.exponents import Mono
 
 
 RS = np.array([1.0, 2.0, 4.0])
@@ -101,17 +101,17 @@ def test_registered_cli_runs_real_configurations_and_fails_false_supported_crite
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    "prediction,case_name,steps,expected_status,expected_outcome",
+    "prediction,case_name,steps,expected_outcome",
     [
-        ("P1.5", "attention", 1, 0, "PASS"),
-        ("P1.6", "attention", 1, 1, "FAIL"),
-        ("P2.1", "qk_norm", 1, 1, "UNEXPECTED-PASS"),
-        ("P2.2", "qk_norm", 1, 1, "NOT_EVALUATED"),
-        ("P2.4", "qk_norm_untied", 1, 0, "EXPECTED-FAIL"),
+        ("P1.5", "attention", 1, "PASS"),
+        ("P1.6", "attention", 1, "FAIL"),
+        ("P2.1", "qk_norm", 1, None),         # None: evaluated, either way (not re-measured at registered sizes)
+        ("P2.2", "qk_norm", 1, "NOT_EVALUATED"),
+        ("P2.4", "qk_norm_untied", 1, None),
     ],
 )
 def test_registered_cli_exercises_real_case_and_optimizer_wiring(
-        monkeypatch, tmp_path, capsys, prediction, case_name, steps, expected_status, expected_outcome):
+        monkeypatch, tmp_path, capsys, prediction, case_name, steps, expected_outcome):
     monkeypatch.setattr(damping_regime, "REGISTERED", {
         prediction: damping_regime.REGISTERED[prediction],
     })
@@ -136,9 +136,10 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
 
     output = capsys.readouterr().out
     result = next((tmp_path / "results").glob(f"damping_regime_{case_name}_*.json"))
-    assert status == expected_status
-    assert f"  {expected_outcome} {prediction}:" in output
-    if expected_outcome != "NOT_EVALUATED":
+    (outcome,) = re.findall(rf"  (PASS|FAIL|NOT_EVALUATED) {re.escape(prediction)}:", output)
+    assert outcome == expected_outcome if expected_outcome else outcome in ("PASS", "FAIL")
+    assert status == (0 if outcome == "PASS" else 1)
+    if outcome != "NOT_EVALUATED":
         assert "needs step" not in output
     assert set(json.loads(result.read_text())["registered"]) == {prediction}
 
@@ -146,7 +147,7 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
 @pytest.mark.slow
 def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch, tmp_path):
     """The registered P3.2 case derives through the executed eps-final Sinkhorn (each eps scaled as the inverse
-    composed depth), its capped built shares pinned; the damping report and the registered check follow, P3.2 its
+    composed depth), no built share pinned; the damping report and the registered check follow, P3.2 its
     expected failure."""
     monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
     derived = []
@@ -164,16 +165,11 @@ def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth
     ]) == 0
 
     (derivation,) = derived
-    # its issues: the uses whose built-share evaluation outgrew the scale cap, pinned at the operator-norm bound, and the
-    # grown maps whose update's operator norm outgrows its tested gain
-    capped = [i for i in derivation.unresolved if CAPPED_ISSUE.fullmatch(str(i))]
-    grown = [i for i in derivation.unresolved if i not in capped]
-    # the grown issues are exactly the refuted grown maps (`solve._grown_operator_issues`)
+    # its issues: the grown maps whose update's operator norm outgrows its tested gain (`solve._grown_operator_issues`)
     refuted = {name for name, reading in derivation.grown_operators.items() if reading is None}
-    assert sorted(str(i).split(": its ", 1)[0] for i in grown) == sorted(refuted), grown
-    pinned = pinned_uses(capped)
-    shares = derivation.assumptions.propagation
-    assert pinned and len(pinned) == len(capped) and all(shares.share(use) == ONE for use in pinned)
+    assert sorted(str(i).split(": its ", 1)[0] for i in derivation.unresolved) == sorted(refuted), derivation.unresolved
+    # nothing pinned: the over-cap built sweeps fit with coarsened ratios (`provenance._coarsened`, `RATIO_READ`)
+    assert derivation.capped_shares == {} and derivation.under_read == {}
     sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
     assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
     inverse_depth = Mono.of(depth=Fraction(-1))

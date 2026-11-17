@@ -5,9 +5,6 @@ rays; arithmetic and comparisons preserve that representation.
 """
 from __future__ import annotations
 
-import builtins
-import sys
-import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -18,7 +15,7 @@ from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
-from .errors import ScaleTooComplex
+from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 
 Number = Union[int, Fraction, str]
 
@@ -54,7 +51,6 @@ _SWEPT: ContextVar[frozenset[str]] = ContextVar("swept_axes", default=frozenset(
 _MESSAGE: ContextVar[bool] = ContextVar("message", default=False)
 _EXACT: ContextVar[bool] = ContextVar("exact", default=False)
 _FREE: ContextVar[frozenset[str]] = ContextVar("free_axes", default=frozenset())
-isinstance = builtins.isinstance        # this module's own type tests answer by representation (`free`)
 
 
 class NotUniform(Exception):
@@ -87,30 +83,123 @@ def unswept(axes: Iterable[str]):
 @contextmanager
 def free(axes: Iterable[str]):
     """`swept` along ``axes`` whose slices are (r, s(r)) for any scale s >= 0, envelopes formed from them allowed: a
-    slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`
-    from `Envelope` on a scale carrying one of ``axes`` raises `NotUniform` (`_type_test`; the other reads are guarded
-    as in `swept`). Type reads bypassing `isinstance` (``type(x) is``, ``match``, union types) are not guarded here: a
-    free pass runs only the rule language's primitive rules (every kind's forward and delta are its rule set's,
-    checked as `primitives.PRIMITIVES` is built), and the modules it runs make no such read but the reviewed ones
-    (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
+    slice of such an envelope can be a monomial or another envelope, so telling `Mono` from `Envelope` on a scale
+    carrying one of ``axes`` raises `NotUniform` (`is_mono`; the other reads are guarded as in `swept`)."""
     axes = frozenset(axes)
     token = _FREE.set(_FREE.get() | axes)
-    with _HOOK_LOCK:        # installed while any thread is inside: other threads' `_FREE` is empty
-        _HOOKED[0] += 1
-        builtins.isinstance = _type_test
     try:
         with swept(axes):
             yield
     finally:
-        with _HOOK_LOCK:
-            _HOOKED[0] -= 1
-            if not _HOOKED[0]:
-                builtins.isinstance = isinstance
         _FREE.reset(token)
 
 
-_HOOK_LOCK = threading.Lock()
-_HOOKED = [0]       # `free` blocks open, in every thread
+_FREE_BUDGET: ContextVar[bool] = ContextVar("free_budget", default=False)
+
+
+@contextmanager
+def free_budget():
+    """Scales formed inside take a `free` block's budget (`MAX_MONOMIALS`): the solve of the map such a block computed
+    (`solve._least_fixed_point`), whose scales are as large."""
+    token = _FREE_BUDGET.set(True)
+    try:
+        yield
+    finally:
+        _FREE_BUDGET.reset(token)
+
+
+@dataclass
+class _Steps:
+    """The steps (`_choose` branches) the normal-form searches have taken in this context, counted alike whether a
+    result is computed or replayed from a cache (`_metered`, `rule_memo.Logs`), and the count past which a
+    `search_budget` refuses them (with its message)."""
+    taken: int = 0
+    limit: int | None = None
+    why: str = ""
+
+
+_STEPS: ContextVar[_Steps | None] = ContextVar("steps", default=None)
+
+
+def _counter() -> _Steps:
+    counter = _STEPS.get()
+    if counter is None:
+        counter = _Steps()
+        _STEPS.set(counter)
+    return counter
+
+
+def _steps() -> int:
+    return _counter().taken
+
+
+def _spend(steps: int) -> None:
+    counter = _counter()
+    counter.taken += steps
+    if counter.limit is not None and counter.taken > counter.limit:
+        raise SearchExhausted(counter.why)
+
+
+@contextmanager
+def search_budget(steps: int):
+    """The normal-form searches inside take at most ``steps`` steps between them (and an enclosing budget's rest), else
+    `SearchExhausted` naming the budget that binds: a function of the computation alone (`_Steps`)."""
+    counter = _counter()
+    outer = counter.limit, counter.why
+    if outer[0] is None or counter.taken + steps < outer[0]:
+        counter.limit, counter.why = counter.taken + steps, f"the normal-form searches took more than {steps} steps"
+    try:
+        yield
+    finally:
+        counter.limit, counter.why = outer
+
+
+@contextmanager
+def unmetered():
+    """The searches inside are charged to no `search_budget` and refused by none (a check that is no part of the
+    computation, `rule_memo._Entry.holds`)."""
+    counter = _counter()
+    taken, limit = counter.taken, counter.limit
+    counter.limit = None
+    try:
+        yield
+    finally:
+        counter.taken, counter.limit = taken, limit
+
+
+def _metered(maxsize: int):
+    """`lru_cache` whose hits charge the steps (`_spend`) their computation took, so a `search_budget` reads a cached
+    search as its computation."""
+    def decorate(f):
+        @lru_cache(maxsize=maxsize)
+        def cached(*args):
+            start = _steps()
+            result = f(*args)
+            return result, _steps() - start
+
+        @wraps(f)
+        def run(*args):
+            start = _steps()
+            result, steps = cached(*args)
+            if _steps() == start:       # read from the cache (or computed with no step): charge its steps
+                _spend(steps)
+            return result
+        return run
+    return decorate
+
+
+_BUDGET: ContextVar[int | None] = ContextVar("budget", default=None)
+
+
+@contextmanager
+def budget(monomials: int):
+    """Scales formed inside hold at most ``monomials`` monomials (and at most the cap): a reader that can lower its
+    reading to fit (`provenance._relative`) is refused earlier."""
+    token = _BUDGET.set(monomials)
+    try:
+        yield
+    finally:
+        _BUDGET.reset(token)
 
 
 def freed() -> frozenset[str]:
@@ -118,16 +207,18 @@ def freed() -> frozenset[str]:
     return _FREE.get()
 
 
-def _type_test(obj, classes) -> bool:
-    """`isinstance` while `free` axes are open: a test of a scale carrying one against `Mono` or `Envelope` but not both
-    (its answer could differ on a slice) raises `NotUniform`."""
-    if isinstance(obj, (Mono, Envelope)):
-        tested = {c for c in (classes if isinstance(classes, tuple) else (classes,)) if c in (Mono, Envelope)}
-        if len(tested) == 1 and _FREE.get() & _carried(obj):
-            with message():
-                raise NotUniform(f"a type test of {obj} along the free axes {sorted(_FREE.get())} "
-                                 f"(in {sys._getframe(1).f_globals.get('__name__')})")
-    return isinstance(obj, classes)
+def is_mono(x) -> bool:
+    """Whether ``x`` is a `Mono`: outside this module the engine's one way to tell it from an `Envelope` (a test
+    checks), refused (`NotUniform`) on a scale carrying a `free` axis, whose slices can be either."""
+    if isinstance(x, (Mono, Envelope)) and _FREE.get() & _carried(x):
+        with message():
+            raise NotUniform(f"a type test of {x} along the free axes {sorted(_FREE.get())}")
+    return isinstance(x, Mono)
+
+
+def is_envelope(x) -> bool:
+    """Whether ``x`` is an `Envelope`, refused as `is_mono` is."""
+    return isinstance(x, (Mono, Envelope)) and not is_mono(x)
 
 
 def sweeping() -> frozenset[str]:
@@ -183,18 +274,6 @@ def _carried(x) -> set[str]:
     """The axes a scale (or an `Affine`'s constant) carries, none for other values (raw: `_read`'s own test)."""
     x = x.const if isinstance(x, Affine) else x
     return {a for g in _groups(x) for m in g for a, _ in m._powers} if isinstance(x, (Mono, Envelope)) else set()
-
-
-def same_on_axes(x: "Scale", y: "Scale") -> bool:
-    """Whether ``x`` and ``y`` carry the same axes with the same exponent along each alone (an axis valued 0 differs
-    from an absent one)."""
-    same = _on_axes(x) == _on_axes(y)
-    return _read(same, x, y) if _SWEPT.get() else same
-
-
-@_exact
-def _on_axes(x: "Scale") -> dict[str, Fraction]:
-    return {a: x.get(a) for a in x.axes}
 
 
 def _cached_hash(cls):
@@ -507,7 +586,7 @@ def leading(sizes: list[Mono], what: str) -> Mono:
     different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
     largest = mono_max(sizes)
     if largest not in sizes:        # an envelope: refused already where the sizes carry a swept axis (`normal`)
-        raise ValueError(f"{what}: no part dominates the size ({', '.join(map(str, sizes))})")
+        raise DerivationError(f"{what}: no part dominates the size ({', '.join(map(str, sizes))})")
     return largest
 
 
@@ -586,9 +665,10 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 
 
 # Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. A `free`
-# block's scale is a map over every state above a floor at once, with more pieces than any one state: a tractability
-# budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free pass, 4 and 7 in each state; not
-# derived).
+# block's scale is a map over every state above a floor at once, with more pieces than any one state: it and its solve
+# (`free_budget`) take a tractability budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free
+# pass, 4 and 7 in each state; not derived).
+# Until O14 lands the cap is also the only stop for a built-share iteration that does not terminate.
 MAX_MONOMIALS = 32
 
 
@@ -597,7 +677,9 @@ def normal(groups) -> Scale:
     Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
     result, size = _reduced(groups)
-    limit = MAX_MONOMIALS * (4 if _FREE.get() else 1)
+    limit = MAX_MONOMIALS * (4 if _FREE.get() or _FREE_BUDGET.get() else 1)
+    if _BUDGET.get() is not None:
+        limit = min(limit, _BUDGET.get())
     if size > limit:
         raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
     if _SWEPT.get() and isinstance(result, Envelope):
@@ -615,7 +697,7 @@ def _unswept(groups) -> None:
 
 
 @_exact
-@lru_cache(maxsize=1 << 16)
+@_metered(1 << 16)
 def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     """(the irredundant form, its monomials)."""
     groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
@@ -626,7 +708,7 @@ def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     return result, sum(map(len, _groups(result)))
 
 
-@lru_cache(maxsize=1 << 16)
+@_metered(1 << 16)
 def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     """Return an irredundant sorted form; the representation is not proven unique. Every group or monomial dropped is
     one whose removal `_violation` proves leaves the max unchanged on every ray, so the value is exact."""
@@ -687,7 +769,7 @@ def _same(f, g) -> bool:
 
 
 @_exact
-@lru_cache(maxsize=1 << 16)       # results are shared: callers must not mutate a ray
+@_metered(1 << 16)       # results are shared: callers must not mutate a ray
 def _violation(f, g) -> dict[str, Fraction] | None:
     """Return a nonnegative ray where f > g, or None."""
     for group in f:
@@ -700,7 +782,7 @@ def _violation(f, g) -> dict[str, Fraction] | None:
 
 
 @_exact
-@lru_cache(maxsize=1 << 16)
+@_metered(1 << 16)
 def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
     """Return group pairs that attain f + g on an open set of rays."""
     def options(groups):
@@ -720,6 +802,7 @@ def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fra
 def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     (group, first), rest = options[0], options[1:]
     for h in first:
+        _spend(1)
         new = [m - h for m in group if m != h] + [o - h for o in first if o != h]
         # the parent's ray serves where it already lies in this cone
         w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + tuple(new))

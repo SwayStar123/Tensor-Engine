@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT
+from ..assumptions import ACTIVATION_ALIGNMENT, Stated
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -400,7 +400,10 @@ class Or(Cond):
 
 
 TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are read at their trained scale
+INIT_COHERENT = Flag("init_coherent")           # the op's sum is read coherent at init along some summed dim
+COHERENT_SIZE = Var("coherent_size")            # the size of those dims (`Assumptions.init_coherent`)
 COHERENT_AVERAGE = Flag("coherent_average")     # the op's average adds aligned at init (`rules.average_coherence`)
+INIT_COHERENT = Flag("init_coherent")     # the op's sum is coherent at init (`Assumptions.init_coherent`)
 
 
 def param_part(name: str) -> Expr:
@@ -415,17 +418,28 @@ def present_(e: Expr) -> Cond:
     return Not(Absent(e))
 
 
-def pick(e: Expr, also: Cond | None = None) -> If:
-    """Of a sum's coherent (training) and independent (CLT) terms, the one the gradient scale picks; ``also``: a
-    further condition for the coherent one (a sum over copies: `copy_common`)."""
-    return If(TRAINING if also is None else And(also, TRAINING), Term(e, 0), Term(e, 1))
+def _independent(e: Expr, stated: tuple[Stated, ...], over: Expr | None) -> Expr:
+    """``e``'s independent (CLT) term, read under ``stated`` about its sum over ``over``."""
+    return Under(stated, Term(e, 1), over) if stated else Term(e, 1)
 
 
-def broadcast_pick(e: Expr) -> If:
-    """Of a broadcast sum's coherent and independent terms, the independent one when the use's mean vanishes (or is
-    not yet built, at init), else the larger of it and the coherent one shifted by that mean."""
+def pick(e: Expr, also: Cond | None = None, stated: tuple[Stated, ...] = (), over: Expr | None = None) -> If:
+    """Of a sum's coherent and independent (CLT) terms: the coherent one where the sum is coherent at init
+    (`INIT_COHERENT`: identical copies, or an upper bound) or the gradient scale is training's (``also``: a further
+    condition there); ``stated``: what the independent term's sum over ``over`` rests on."""
+    trained = TRAINING if also is None else And(also, TRAINING)
+    return If(Or(INIT_COHERENT, trained), Term(e, 0), _independent(e, stated, over))
+
+
+def broadcast_pick(e: Expr, stated: tuple[Stated, ...] = (), over: Expr = COPIES) -> If:
+    """Of a broadcast sum's coherent and independent terms: the coherent one where the sum is coherent at init
+    (`INIT_COHERENT`: identical copies, or an upper bound), else the independent one when the use's mean vanishes (or
+    is not yet built, at init), else the larger of it and the coherent one shifted by that mean; ``stated``, ``over``:
+    as `pick`'s."""
     mean = Var("broadcast_mean")
-    return If(Absent(mean), Term(e, 1), MaxOf(Cat(Sum(Term(e, 0), mean), Term(e, 1))))
+    independent = _independent(e, stated, over)
+    return If(INIT_COHERENT, Term(e, 0),
+              If(Absent(mean), independent, MaxOf(Cat(Sum(Term(e, 0), mean), independent))))
 
 
 def common_part(size: Expr, how) -> Expr:
@@ -517,11 +531,17 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
-def linear_reduction(name: str, size, coherent: Cond | None = None) -> RuleSet:
+def coherent_split(size: Expr) -> Expr:
+    """The gain of a sum over ``size`` coordinates read coherent at init along some of its dims (`INIT_COHERENT`): an
+    aligned sum over those (`COHERENT_SIZE`) of the CLT sums over the rest (claims.EQUICORRELATED_SUM, both)."""
+    return Sum(SumGains(COHERENT_SIZE, "aligned"), SumGains(Sub(size, COHERENT_SIZE), "independent"))
+
+
+def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
     """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
-    init (aligned where ``coherent`` holds), aligned in a change."""
+    init (``coherent``: aligned along the dims `INIT_COHERENT` reads), aligned in a change."""
     init = Sum(X, SumGains(size, "independent"), K)
-    return RuleSet(name, forward=init if coherent is None else If(coherent, Sum(X, SumGains(size, "aligned"), K), init),
+    return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
 
 

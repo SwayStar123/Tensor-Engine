@@ -1,4 +1,4 @@
-"""Nondegeneracy of activations: Gaussian lower bounds and rational brackets for E[phi(z)^2], E[phi'(z)^2].
+"""Nondegeneracy of activations: Gaussian / symmetric-law lower bounds and rational brackets for E phi(z)^2, E phi'(z)^2.
 
 The act rules return the input's exponent ([x] forward, [g] backward) as an UPPER bound (`act_bounded_forward`,
 `act_backward`: |tanh z| <= |z|, |phi'| <= c). This area proves the matching LOWER bounds (the rules' terms are
@@ -23,7 +23,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD
 
 AREA = "ActLower"
@@ -35,6 +35,29 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "TensorEngine.Proofs.ActLower.CdfCheck",
                                  "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.Limits.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
+
+
+# the consumer of the symmetric-law clauses: the "symmetric activation input" reading, discharged where
+# `measurable.symmetric_input` certifies the input (each entry's sign flips alone under a law-preserving slice flip)
+_SYMMETRIC_USE = ("at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' "
+                  "reading, discharged where `measurable.symmetric_input` certifies the input")
+
+
+def _pair_identity(op: str) -> str:
+    """Lean: lower E z^2 <= E phi(z)^2 <= upper E z^2 on every symmetric measure (z =d -z) with finite E z^2."""
+    return f"""∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+    {{k_lower_coef}} * ∫ z, z ^ 2 ∂μ ≤ ∫ z, ({op}) ^ 2 ∂μ ∧
+      ∫ z, ({op}) ^ 2 ∂μ ≤ {{k_upper_coef}} * ∫ z, z ^ 2 ∂μ"""
+
+
+def _pair_scaling(op: str) -> str:
+    """Lean: the pairing bounds read at E z^2 = N^(2 xi), every N > 0 and xi."""
+    return f"""
+∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+  ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2 →
+  {{k_lower_coef}} * (N ^ ({{c0_x}} * ξ)) ^ 2 ≤ ∫ z, ({op}) ^ 2 ∂μ ∧
+    ∫ z, ({op}) ^ 2 ∂μ ≤ {{k_upper_coef}} * (N ^ ξ) ^ 2
+"""
 
 # ----- forward: E[phi(X)^2] is bounded below ----------------------------------------------------------------------
 
@@ -72,30 +95,26 @@ ACT_TANH_LOWER = Claim(
 
 ACT_SILU_LOWER = Claim(
     name="act_silu_lower",
-    used_by=("ATTAINS (act forward, silu: the [x] term of `act_bounded_forward` is attained, at every input scale "
-             "for a symmetric input); coefficient certificates (`act_gaussian_brackets`, moment siluSq)"),
-    statement=("SiLU as executed (`Ops.silu`: x sigma(x)). (1) Gaussian z ~ N(0, v), every v >= 0: "
-               "v/4 <= E[silu(z)^2] <= v/2, exactly from the symmetry of the law: silu(z)^2 + silu(-z)^2 = "
-               "z^2 (s^2 + (1 - s)^2), s = sigma(z), and 1/2 <= s^2 + (1 - s)^2 <= 1. (2) Any law (X in L^4) and any "
+    bounds=Bounds.LOWER,
+    used_by=("ATTAINS (act forward, silu: the [x] term of `act_bounded_forward` is attained, " + _SYMMETRIC_USE
+             + "); coefficient certificates (`act_gaussian_brackets`, moment siluSq)"),
+    statement=("SiLU as executed (`Ops.silu`: x sigma(x)). (1) Any symmetric law (z =d -z) with finite second moment "
+               "m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[silu(z)^2] <= m/2, from pairing z with -z: "
+               "silu(z)^2 + silu(-z)^2 = z^2 (s^2 + (1 - s)^2), s = sigma(z), and 1/2 <= s^2 + (1 - s)^2 <= 1. "
+               "(2) Any law (X in L^4) and any "
                "R > 0: (E[X^2] - E[X^4]/R^2) / (1 + e^R)^2 <= E[silu(X)^2] (|silu x| >= |x| / (1 + e^|x|); the "
                "minorant x^2 - x^4/R^2 is negative for |x| > R), informative when E[X^4] < R^2 E[X^2], e.g. "
-               "kappa E[X^2] < R^2. Exponent reading: for a Gaussian (symmetric) input of ANY exponent x the output's "
-               "mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant 1/4 and "
-               "is also exact up to 2 for x > 0 (finding: unlike tanh, silu's forward scale does not need the "
+               "kappa E[X^2] < R^2. Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the "
+               "output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant "
+               "1/4 and is also exact up to 2 for x > 0 (finding: unlike tanh, silu's forward scale does not need the "
                "BOUNDED_INPUT requirement; a large symmetric input behaves like relu)."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
-    lean_identity="""(∀ (v : NNReal),
-    {k_lower_coef} * (v : ℝ) ≤ ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v) ∧
-      ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * (v : ℝ)) ∧
-  """ + PROBABILITY + """ (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+    lean_identity=("(" + _pair_identity("Ops.silu z") + ") ∧\n  " + PROBABILITY
+                   + """ (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) / (1 + Real.exp R) ^ 2 ≤ ∫ ω, (Ops.silu (X ω)) ^ 2
-""",
-    lean_scaling="""
-∀ (N ξ : ℝ), 0 < N →
-  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {k_upper_coef} * (N ^ ξ) ^ 2
-""",
+"""),
+    lean_scaling=_pair_scaling("Ops.silu z"),
 )
 
 # ----- backward: E[phi'(X)^2] is bounded below ---------------------------------------------------------------------
@@ -150,30 +169,25 @@ ACT_BACKWARD_LOWER = Claim(
 
 ACT_GELU_LOWER = Claim(
     name="act_gelu_lower",
-    used_by=("ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, at every input scale for a "
-             "symmetric input); coefficient certificates (`act_gaussian_brackets`, moment geluSq)"),
+    used_by=("ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, " + _SYMMETRIC_USE
+             + "); coefficient certificates (`act_gaussian_brackets`, moment geluSq)"),
     statement=("Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). "
-               "(1) Gaussian z ~ N(0, v), every v >= 0: v/4 <= E[gelu(z)^2] <= v/2, exactly from the symmetry of the "
-               "law: gelu(z)^2 + gelu(-z)^2 = z^2 (Phi^2 + (1 - Phi)^2) (Phi(-z) = 1 - Phi(z)) and "
+               "(1) Any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: "
+               "m/4 <= E[gelu(z)^2] <= m/2, from pairing z with -z: gelu(z)^2 + gelu(-z)^2 = "
+               "z^2 (Phi^2 + (1 - Phi)^2) (Phi(-z) = 1 - Phi(z)) and "
                "1/2 <= Phi^2 + (1 - Phi)^2 <= 1. (2) Any law (X in L^4) and any R > 0: "
                "(E[X^2] - E[X^4]/R^2) Phi(-R)^2 <= E[gelu(X)^2] (|gelu x| >= |x| Phi(-R) for |x| <= R; the minorant "
-               "x^2 - x^4/R^2 is negative for |x| > R). Exponent reading: for a Gaussian (symmetric) input of ANY "
-               "exponent x the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained "
-               "with constant 1/4 (as for silu, `act_silu_lower`: a large symmetric input behaves like relu). The "
-               "quadrature value at v = 1 is about 0.425."),
+               "x^2 - x^4/R^2 is negative for |x| > R). Exponent reading: for a symmetric input of ANY exponent x "
+               "(E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is "
+               "attained with constant 1/4 (as for silu, `act_silu_lower`: a large symmetric input behaves like "
+               "relu). The Gaussian quadrature value at v = 1 is about 0.425."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
-    lean_identity="""(∀ (v : NNReal),
-    {k_lower_coef} * (v : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v) ∧
-      ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * (v : ℝ)) ∧
-  """ + PROBABILITY + """ (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+    lean_identity=("(" + _pair_identity("Ops.gelu z") + ") ∧\n  " + PROBABILITY
+                   + """ (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) * cdf (gaussianReal 0 1) (-R) ^ 2 ≤ ∫ ω, (Ops.gelu (X ω)) ^ 2
-""",
-    lean_scaling="""
-∀ (N ξ : ℝ), 0 < N →
-  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {k_upper_coef} * (N ^ ξ) ^ 2
-""",
+"""),
+    lean_scaling=_pair_scaling("Ops.gelu z"),
 )
 
 ACT_GELU_BACKWARD_LOWER = Claim(
@@ -206,25 +220,18 @@ ACT_GELU_BACKWARD_LOWER = Claim(
 
 def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
     """On z ~ N(0, v): l a v <= E[phi(z)^2] + l^2 b v^2 for every l in [0, 1], and E[phi(z)^2] <= hi v (AbsInt's
-    `quadMoments`). The reading's constant is max over l of (l a - l^2 b), at every scale when b = 0, else for
-    v <= 1."""
-    best = min(F(1), a / (2 * b)) if b else F(1)
+    `quadMoments`). The reading's constant is max over l of (l a - l^2 b), for v <= 1."""
+    best = min(F(1), a / (2 * b))
     lower = best * a - best ** 2 * b
-    if b:
-        regime, hyp = "for x <= 0", "1 ≤ N → ξ ≤ 0"
-        reading = (f"for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, "
-                   f"so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = {best}: the rule's [x] is "
-                   f"attained with constant {lower}. For x > 0 {fn} saturates, which the requirement excludes.")
-    else:
-        regime, hyp = "at every input scale", "0 < N"
-        reading = (f"for a Gaussian input of ANY exponent x, l = 1 gives E[phi(z)^2] >= {lower} N^(2x): the rule's "
-                   f"[x] is attained with constant {lower}.")
     return Claim(
         name=f"act_{fn}_lower",
-        used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, {regime})",
+        used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, for x <= 0)",
         statement=(f"{executed} on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + "
                    f"l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = {a}, b = {b}, hi = {hi}: {derivation} "
-                   f"Exponent reading: {reading}"),
+                   f"Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT "
+                   f"requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = "
+                   f"{best}: the rule's [x] is attained with constant {lower}. For x > 0 {fn} saturates, which the "
+                   f"requirement excludes."),
         terms=ACT_BOUNDED_FORWARD.terms,
         constants=(("linear_coef", a), ("quartic_coef", b), ("upper_coef", hi), ("lower_coef", lower)),
         lean_identity=f"""
@@ -233,24 +240,39 @@ def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation
   ∀ (v : NNReal), ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) ≤ {{k_upper_coef}} * v
 """,
         lean_scaling=f"""
-∀ (N ξ : ℝ), {hyp} →
+∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
   {{k_lower_coef}} * (N ^ ({{c0_x}} * ξ)) ^ 2 ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
     ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {{k_upper_coef}} * (N ^ ξ) ^ 2
 """,
     )
 
 
+def _pair_lower(fn: str, executed: str, op: str, s: str) -> Claim:
+    """phi(z) = z s(z) with s(-z) = 1 - s(z), 0 <= s <= 1: E z^2/4 <= E phi(z)^2 <= E z^2/2 on every symmetric law."""
+    return Claim(
+        name=f"act_{fn}_lower",
+        used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, {_SYMMETRIC_USE})",
+        statement=(f"{executed}, on any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian "
+                   f"N(0, v) among them: m/4 <= E[phi(z)^2] <= m/2. It is z s(z) with {s}, s(-z) = 1 - s(z) and "
+                   f"0 <= s <= 1, so pairing z with -z, phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in "
+                   f"[z^2/2, z^2] (as for silu, `act_silu_lower`). Exponent reading: for a symmetric input of ANY "
+                   f"exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2: the "
+                   f"rule's [x] is attained with constant 1/4."),
+        terms=ACT_BOUNDED_FORWARD.terms,
+        constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
+        lean_identity=_pair_identity(op),
+        lean_scaling=_pair_scaling(op),
+    )
+
+
 ACT_RELU6_LOWER = _moment_lower(
     "relu6", "ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6))", "Ops.relu6 z", F(1, 2), F(1, 48), F(1, 2),
     "pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2.")
-_PAIR = ("{} is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in "
-         "[z^2/2, z^2], and z ~ N(0, v) is symmetric (as for silu, `act_silu_lower`).")
-ACT_GELU_TANH_LOWER = _moment_lower(
-    "gelu_tanh", "The tanh-approximated GELU as executed (`Ops.geluTanh`)", "Ops.geluTanh z", F(1, 4), F(0), F(1, 2),
-    _PAIR.format("it, with s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta,"))
-ACT_HARDSWISH_LOWER = _moment_lower(
-    "hardswish", "Hardswish as executed (`Ops.hardswish`)", "Ops.hardswish z", F(1, 4), F(0), F(1, 2),
-    _PAIR.format("it, z `Ops.hardSigmoid` z,"))
+ACT_GELU_TANH_LOWER = _pair_lower(
+    "gelu_tanh", "The tanh-approximated GELU as executed (`Ops.geluTanh`)", "Ops.geluTanh z",
+    "s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta")
+ACT_HARDSWISH_LOWER = _pair_lower(
+    "hardswish", "Hardswish as executed (`Ops.hardswish`)", "Ops.hardswish z", "s = `Ops.hardSigmoid`")
 ACT_SIN_LOWER = _moment_lower(
     "sin", "sin as executed (`Ops.Scalar.sin`)", "Ops.Scalar.sin z", F(1), F(1), F(1),
     "E[sin(z)^2] = (1 - e^(-2v))/2 (sin^2 = (1 - cos 2z)/2 and E cos 2z = e^(-2v), the Gaussian characteristic "

@@ -19,7 +19,7 @@ from functools import cache
 from itertools import combinations
 
 from ..claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
-from ..exponents import Mono, Scale
+from ..exponents import Scale, is_mono
 from ..findings import Finding, nearest_params
 from ..formats import FP32, Format
 from ..parameterization import Gauge, MultiplierFree
@@ -86,7 +86,7 @@ Ray = tuple[str, ...]     # axes growing together at one rate
 def _rays(scale: Scale) -> dict[Ray, Fraction]:
     """The power along each axis alone (`Envelope.get`) and, for a piecewise scale, along each set of axes growing
     together whose power is no sum of two parts' (max(L1^-1, L2^-1): 0 along either depth alone, -1 along both)."""
-    if isinstance(scale, Mono):
+    if is_mono(scale):
         return {(axis,): power for axis, power in scale.powers}
     axes = sorted(scale.axes)
     power = cache(lambda ray: scale.at(dict.fromkeys(ray, Fraction(1))))
@@ -113,11 +113,11 @@ def _along(exponent: Scale, sign: int, keep=lambda ray: True) -> str:
 
 def _sizes(pointer: str, *scales: Scale) -> str:
     """The fix's pointer to the call that sizes a crossing, which needs one power law."""
-    return f"sizes: {pointer}" if all(isinstance(s, Mono) for s in scales) else PIECEWISE
+    return f"sizes: {pointer}" if all(is_mono(s) for s in scales) else PIECEWISE
 
 
-def _unchecked(analysis: str, params, why: Undetermined | Open) -> tuple:
-    fix = "resolve the undetermined exponent the reason names"
+def _unchecked(analysis: str, params, why: Undetermined | Open,
+               fix: str = "resolve the undetermined exponent the reason names") -> tuple:
     if isinstance(why, Open):       # an open schedule axis
         axes = ", ".join(sorted(why.axes))
         return UNCHECKED, params, f"{analysis}: {axes}: {why.why.reason}", f"not checked along {axes}", fix, ()
@@ -188,6 +188,10 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             continue
         if t.open:
             items.append(_unchecked(what, params, t.open))
+        if t.range_law is not None:
+            items.append(_unchecked(what, params, t.range_law,
+                                    "derive the whole-tensor entry and support law before choosing scales"))
+            continue
         if t.kind is Kind.EFFECTIVE_WEIGHT and stored[Kind.WEIGHT, t.name, t.regime].rms == t.rms:
             continue     # a unit multiplier: the stored weight itself
         entries = t.rms * t.power
@@ -200,13 +204,15 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
         else:
             fmt = precision.tensors
         rows.setdefault((t.kind, fmt, entries, t.assumes, t.name, t.param, params), set()).add(t.regime)
-    groups = {}     # one finding per (kind, format, entries, assumes) and the regimes each tensor has them in
+    groups = {}     # one finding per (kind, format, entries) and the regimes each tensor has them in
     for (kind, fmt, entries, assumes, name, param, params), regimes in rows.items():
-        owners, unowned = groups.setdefault((kind, fmt, entries, assumes, frozenset(regimes)), (set(), set()))
+        owners, unowned, read = groups.setdefault((kind, fmt, entries, frozenset(regimes)), (set(), set(), {}))
         owners.update(params)
+        read.update(dict.fromkeys(assumes))     # the members' premises, each once: a finding rests on all of them
         if param is None:
             unowned.add(name)
-    for (kind, fmt, entries, assumes, regimes), (params, unowned) in groups.items():
+    for (kind, fmt, entries, regimes), (params, unowned, read) in groups.items():
+        assumes = tuple(read)
         width = _binades(fmt)
         reach = {ray: width / abs(p) for ray, p in _rays(entries).items()
                  if p and width / abs(p) <= MAX_AXIS_BINADES}
@@ -218,7 +224,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             if where:
                 toward.append(f"toward {end} {where}")
         bound = ", ".join(f"2^{size:.1f} along {_label(ray)}" for ray, size in reach.items())
-        if not isinstance(entries, Mono):     # unit piece constants: along a ray the slope is its power from the base
+        if not is_mono(entries):              # unit piece constants: along a ray the slope is its power from the base
             bound += " (piecewise: with unequal piece constants these powers hold only past the kink)"
         when = ", ".join(r.value for r in Regime if r in regimes)
         sizes = _sizes("`precision.range.crossings` with base RMS values", entries)
@@ -239,13 +245,15 @@ def _loss_scale(tensors, fmt: Format, upstream) -> list[tuple]:
     width = _binades(fmt)
     items = []
     for regime in Regime:
-        scaled = [t for t in at_regime(tensors, regime) if t.loss_scaled and not isinstance(t.rms, Undetermined)]
+        rows = [t for t in at_regime(tensors, regime) if t.loss_scaled]
+        refused = {t.param for t in rows if t.range_law is not None or isinstance(t.rms, Undetermined)}
+        scaled = [t for t in rows if t.param not in refused]
         if regime is Regime.TRAINED or any(t.regime is regime for t in scaled):     # else: the trained rows again
-            items += _shared_scale(scaled, regime, fmt, width, upstream)
+            items += _shared_scale(scaled, regime, fmt, width, upstream, refused)
     return items
 
 
-def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -> list[tuple]:
+def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream, refused=()) -> list[tuple]:
     items = []
     alone = sorted(set().union(*(t.rms.axes for t in scaled)))
     joint = sorted({ray for t in scaled for ray in _rays(t.rms) if len(ray) > 1}, key=lambda ray: (len(ray), ray))
@@ -268,11 +276,13 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
         params = {g for g in off if g is not None}
         if None in off:     # tensors of no parameter: the parameters upstream of them
             params.update(q for t in members if t.param is None for q in upstream(t.name))
-        named = sorted(g for g in powers if g is not None)     # tensors of no parameter have no per-group scale
+        # tensors of no parameter have no per-group scale; a group with a row open along the ray has no checked one
+        partial = sorted({t.param for t in scaled if t.param is not None and t.open and t.open.axes & set(ray)})
+        named = sorted(g for g in powers if g is not None and g not in partial)
         flat = [g for g in named if max(powers[g]) == min(powers[g])]
         loose = [g for g in named if max(powers[g]) != min(powers[g])]
         if flat:
-            piecewise = not all(isinstance(t.rms, Mono) for t in members if t.param in flat)
+            piecewise = not all(is_mono(t.rms) for t in members if t.param in flat)
             fix = (f"per-group loss scales{'' if piecewise else ' (`precision.range.loss_scale(group=...)`)'} keep "
                    f"{', '.join(flat)} open"
                    + (f", not {', '.join(loose)} (their own powers spread: per-tensor scales)" if loose else "")
@@ -280,9 +290,15 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
                    + (f"; {PIECEWISE}" if piecewise else ""))
         else:
             fix = "no group's own window stays open: per-tensor scales or a wider-range format"
+        if partial:
+            fix += f"; {', '.join(partial)} not checked along {_label(ray)} (rows open there)"
+        if refused:
+            labels = sorted(g if g is not None else "tensors of no parameter" for g in refused)
+            fix += f"; {', '.join(labels)} unchecked (entry law not derived)"
         unowned = sorted({t.name for t in members if t.param is None})
         assumes = tuple(dict.fromkeys(a for t in members for a in t.assumes))
-        items.append(("range", tuple(sorted(params)), f"one loss scale shared by every group ({regime.value}): its "
+        scope = "checked groups" if refused else "every group"
+        items.append(("range", tuple(sorted(params)), f"one loss scale shared by {scope} ({regime.value}): its "
                       f"window in {fmt.name} is at most {width:.1f} binades wide and closes as the loss-scaled "
                       "tensors spread apart"
                       + (f"; tensors of no parameter: {', '.join(unowned)}" if unowned else ""),

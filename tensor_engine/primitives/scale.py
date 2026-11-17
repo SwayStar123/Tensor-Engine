@@ -4,12 +4,14 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
+from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (CARRIES, KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
+from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
                    loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
@@ -19,6 +21,19 @@ def _multiplier(primitive, op, step):
     """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
     import torch
     return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
+
+
+def _nonzero_finite(c: float) -> bool:
+    return c != 0 and math.isfinite(c)
+
+
+def _known_scale(op) -> bool:
+    """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table of
+    nonzero finite entries; not a loaded table or a zero entry. A recorded table is the same at every build
+    (`frontend.fixed_table_values` refuses one whose shape or values change with a scaling axis) and a runtime
+    selection reads only its entries (`frontend.table_source`), so its bounds hold at every size."""
+    return "buffer" not in op.attrs and all(every_entry(op.attrs.get(key, 1.0), _nonzero_finite)
+                                            for key in ("base_factor", "table_value"))
 
 
 class Scale(Primitive):
@@ -53,7 +68,15 @@ class Scale(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    stated = loaded_table_stated
+    def own_stated(self, op, assumptions=None):
+        return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+
+    def decided(self, op, assumptions=None):
+        if not _known_scale(op):
+            return ()
+        return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
+                        f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
+
     entry_tail = loaded_table_tail
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
@@ -98,7 +121,10 @@ class Scale(Primitive):
                         "a fixed table's entries scale it" if "table_value" in op.attrs else None)
 
     def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
+        # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
+        kinds = {POSITION} if self.position_map(op).rows == 1 else set()
+        kinds |= {KEYS} if self.scalar_function(op) == () else set()
+        return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -111,6 +137,9 @@ class Scale(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def odd_slots(self, op):
+        return (0,)                         # linear in x
 
     def lipschitz_layouts(self, op):
         return True                    # entrywise
@@ -146,13 +175,13 @@ class Scale(Primitive):
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise DerivationError(f"scale {op.output.name}: fixed table statistics are not implemented")
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise DerivationError(f"scale {op.output.name}: fixed table statistics are not implemented")
         from dataclasses import replace
 
         from ..step_constants import StepRule, scaled
@@ -164,14 +193,30 @@ class Scale(Primitive):
                         structured=True, along=along,
                         vanishing=xs[0].vanishing)
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
-        if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return model.tape.scale(xs[0], model.factor(op), name)
+        import torch
+        x = xs[0]
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            table = _table(op, x.zeros(model.dtype), model.context(op))
+            model.check_table(op, table, x.axes, x.shape)
+            fn = (lambda value: value / table) if op.attrs.get("table_divide") else (lambda value: value * table)
+            if x.mask is not None and not bool((torch.isfinite(table) & (table > 0)).all()):
+                raise LimitRefusal(f"{name}: masked scores require a finite positive table")
+            mask = x.mask
+            if x.pairwise:
+                x = model.fixed_map(x, fn, x.axes, name + ".table")
+            else:
+                x = model.linear_map(op, x, fn, name + ".table")
+            if mask is not None:
+                x.mask = mask.expand(x.shape)
+        return model.tape.scale(x, model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            raise LimitRefusal(f"scale {op.output.name}: a scalar fluctuation RMS does not specify its "
+                               "joint law with the fixed table")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
 

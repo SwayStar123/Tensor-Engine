@@ -24,8 +24,8 @@ from fractions import Fraction
 from typing import Any, Union
 
 from .assumptions import Stated
-from .activations import of_scale
-from .exponents import ONE, Mono, Number
+from .errors import DerivationError
+from .exponents import ONE, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
 
 
@@ -73,6 +73,8 @@ def count_value(expr: CountExpr, leaf) -> int:
     if kind == "slice":
         start, stop, step = (None if arg is None else count_value(arg, leaf) for arg in args[1:])
         return len(range(count_value(args[0], leaf))[slice(start, stop, step)])
+    if kind == "resize":
+        return math.floor(count_value(args[0], leaf) * args[1])
     values = [count_value(arg, leaf) for arg in args]
     if kind == "add":
         return sum(values)
@@ -200,7 +202,6 @@ class Param:
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
-    depth_tied: bool = False        # read at every layer of its block (`Graph.tie_depth`)
 
     @property
     def is_matrix(self) -> bool:
@@ -249,7 +250,7 @@ class Tensor:
             # Verified fixed position roles can have concrete integer storage sizes.
             if (self.layout is not None and len(physical) == len(self.layout) and len(physical) >= 2
                     and physical[0] == self.layout[0] and physical[2:] == self.layout[2:]
-                    and isinstance(physical[1], int) and isinstance(self.layout[1], Mono)
+                    and isinstance(physical[1], int) and is_mono(self.layout[1])
                     and not self.layout[1].powers):
                 return self.layout
             return physical
@@ -307,10 +308,6 @@ class Op:
         mapped = self.attrs.get("parameter_map")
         return mapped is not None and mapped.value_changing
 
-
-# Elementwise nonlinearities by scale class (`activations.ACTIVATIONS`). Homogeneous ones pass any scale
-# through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
-BOUNDED_INPUT = of_scale("bounded_input")
 
 ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
 INPUT_ENCODINGS = (ONE_HOT, POSITION_INDEX, DENSE)    # `Graph.input`
@@ -415,7 +412,7 @@ class Graph:
             raise ValueError(f"unknown parameters {unknown}")
         self.depth_tied |= set(names)
         for name in names:
-            self.params[name].tied = self.params[name].depth_tied = True
+            self.params[name].tied = True
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
@@ -517,7 +514,7 @@ class Graph:
             if not any(op.param is param for op in self.ops):
                 del self.params[param.name]
             reduced = ", ".join(reductions)
-            raise ValueError(
+            raise DerivationError(
                 f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
                 "downstream parameter-gradient position counts are not represented"
             )
@@ -589,10 +586,10 @@ class Graph:
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
             if tensor.layout is not None:
-                tensor.layout = tuple(mapped(dim) if isinstance(dim, Mono) else dim for dim in tensor.layout)
+                tensor.layout = tuple(mapped(dim) if is_mono(dim) else dim for dim in tensor.layout)
         for op in g.ops:
             for key, value in op.attrs.items():
-                if isinstance(value, Mono):
+                if is_mono(value):
                     op.attrs[key] = mapped(value)
                 elif isinstance(value, Reduction):
                     op.attrs[key] = value.mapped(mapped)
@@ -627,7 +624,7 @@ class Graph:
         """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input
         extents) grows with."""
         scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
-                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono)),
+                  *(v for op in self.ops for v in op.attrs.values() if is_mono(v)),
                   *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
                   *(scale for _, scale in self.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}

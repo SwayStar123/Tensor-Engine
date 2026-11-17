@@ -1,5 +1,5 @@
-"""Frozen-filter claims behind `sde.BETA_CLOCK_KEPT` and `sde.FILTERED_RMS` (pro answer P47, reconciled in
-`pro_answers_compare/P47.md`): what the clock transfer of an EMA beta changes and what a frozen linear filter's second
+"""Frozen-filter claims behind `sde.BETA_CLOCK_KEPT` and `sde.FILTERED_RMS` (external derivation P47, reconciled
+with the engine): what the clock transfer of an EMA beta changes and what a frozen linear filter's second
 moment is. Lean: statements in `Generated/FilterKernels.lean`, proofs in `Proofs/FilterKernels.lean`."""
 from __future__ import annotations
 

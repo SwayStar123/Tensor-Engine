@@ -5,15 +5,20 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
-from scipy import special
+from scipy import special, stats
 
 from tensor_engine.torch_optim import DEFAULT_EPS
-from tensor_engine import ADAM, SGD, TrainingScale, derive_for
+from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
+from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.update_norms import PostSecondMoment
+from tensor_engine.errors import DerivationError
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
-                                       exponents, flush_gradient, freezes, onsets, ratchet_path,
+                                       exponents, flush_gradient, flushed_fraction, freezes, onsets, ratchet_path,
                                        residual_deviation, rise_band, rounded_mean, update_bias,
                                        vanishes)
 from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import gpt
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_optim import EngineOptimizer
@@ -130,7 +135,7 @@ def test_rise_band_brackets_the_first_rise(execution):
         first = next(r for r in ratios if ema_step(x, r * x, decay, gain, store, FP32, execution) > x)
         assert lo < first <= hi + Fraction(1, 1000)
         assert all(ema_step(x, r * x, decay, gain, store, FP32, execution) == x for r in ratios if r <= lo)
-    with pytest.raises(ValueError):
+    with pytest.raises(DerivationError):
         rise_band(f32(0.99), f32(0.01), store.unit_roundoff, execution)
 
 
@@ -317,10 +322,150 @@ def test_exponents_on_gpt():
     assert q.freeze == Mono.of(batch=1, tokens=-1)
     assert q.flush == Mono.of(width=-1, tokens="-1/2")       # n^-1 gradient, B^-1/2 minibatch mean, (B/D)^1/2
     assert q.update == Mono.of(width="-1/2", batch="1/2", tokens="-1/2")     # the SDE lr factor (B/D)^1/2
-    assert all(e.eps == e.flush for e in trained.values())    # eps tracks the gradient, so its margin moves with it
+    # eps tracks the gradient, so its margin moves with it; a lookup's gradient has no batch law (`sde.sparse_batch_law`)
+    lookups = {name for name, r in d.params.items() if r.geometry.lookup_only}
+    assert lookups == {"wte", "wpe"} and all(isinstance(trained[name].flush, Undetermined) for name in lookups)
+    assert all(e.eps == e.flush for name, e in trained.items() if name not in lookups)
     sgd = exponents(derive_for(gpt(), SGD), SGD, training=TrainingScale.weak_force())["W_q0"]
     assert sgd.freeze is sgd.flush is sgd.eps is None
     assert sgd.update == q.update
+
+
+@pytest.mark.parametrize("optimizer", [Sphere(Chain(PostSecondMoment(Orthogonal()))), SHAMPOO2], ids=lambda o: o.name)
+def test_a_moment_of_other_than_the_gradient_has_no_derived_conditions(optimizer):
+    """`Transform.second_moment_statistics`: its v is not the gradient's square on the rule's beta2."""
+    d = derive_for(mlp(biases=False), optimizer)
+    e = exponents(d, optimizer)["W_h1"]
+    r = d.params["W_h1"]
+    reason = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+    assert all(isinstance(x, Undetermined) and reason in x.reason for x in (e.freeze, e.flush, e.eps))
+
+
+def test_a_factored_moment_s_sums_have_no_one_square_flush_law():
+    """Adafactor's executed R and C sum g^2 over a fan (n g^2 on a hidden matrix, as its executor stores them): freezing
+    reads 1 - beta2 alone, as Adam's; the flush and eps onsets read one statistic's law, so they are undetermined."""
+    optimizer, training = Sphere(Chain(Elementwise(power=2, moment="factored"))), TrainingScale.weak_force()
+    d = derive_for(mlp(biases=False), optimizer)
+    e = exponents(d, optimizer, training=training)["W_h1"]
+    adam = exponents(derive_for(mlp(biases=False), ADAM), ADAM, training=training)["W_h1"]
+    assert isinstance(e.freeze, Mono) and e.freeze == parameterize(d, optimizer, training=training)["W_h1"].one_minus_beta2
+    assert isinstance(adam.flush, Mono)
+    assert all(isinstance(x, Undetermined) and "several statistics" in x.reason for x in (e.flush, e.eps))
+
+
+def _first_v(transform, gradient, eps: float, one_minus_beta2: float):
+    """The fp16 v state after one executed step on ``gradient``."""
+    state = {}
+    transform.execute(gradient.to(torch.float16), state, 1, (0.9, 1 - one_minus_beta2), eps)
+    return state["v"]
+
+
+def test_a_damped_statistic_has_no_undamped_flush_fraction():
+    """A separately rounded eps term keeps fp16 v nonzero even when the undamped square law predicts all flush."""
+    transform = Elementwise(power=2)
+    optimizer = Chain(transform)
+    d = derive_for(mlp(biases=False), optimizer)
+    geometry = d.params["W_h1"].geometry
+    (statistic,) = transform.second_moment_statistics(geometry)
+    assert statistic.damped and statistic.counts == (1, 1)
+    store, gain, rms, eps = FORMAT_OF[torch.float16], 0.5, 2.0 ** -20, 2.0 ** -20
+    gradient = torch.full((8, 8), rms, dtype=torch.float16)
+    assert torch.equal(_first_v(transform, gradient, eps, gain), torch.full_like(gradient, 2.0 ** -21))
+    undamped = Elementwise()
+    assert torch.equal(_first_v(undamped, gradient, eps, gain), torch.zeros_like(gradient))
+    (plain_statistic,) = undamped.second_moment_statistics(geometry)
+    assert not plain_statistic.damped
+    assert flushed_fraction(rms, gain, store.min_subnormal, plain_statistic) == 1.0
+    assert flushed_fraction(rms, gain, store.min_subnormal) == 1.0
+    with pytest.raises(DerivationError, match="damped-statistic"):
+        flushed_fraction(rms, gain, store.min_subnormal, statistic)
+
+
+@pytest.mark.parametrize("level", [0.1, 0.5, 0.9])
+def test_eps_inside_v_flushes_only_with_it(level):
+    """Adam with eps on g^2 (power 2) executes v <- b2 v + (1 - b2) g^2, then + (1 - b2) eps, each rounded: an entry
+    stays zero only where both terms flush. At the derived onsets along width (gradient and eps at their derived
+    exponents, eps in g^2's units), deterministic Gaussian quantiles check the advertised event fraction.
+    Gain 1/2 makes the flush gradient a power of two: casting g extends its zero band by exactly half an ulp."""
+    transform = Elementwise(power=2)
+    optimizer = Sphere(Chain(transform))
+    d = derive_for(mlp(biases=False), optimizer)
+    e, rule = exponents(d, optimizer)["W_h1"], parameterize(d, optimizer)["W_h1"]
+    store, decay, width = FORMAT_OF[torch.float16], 0.5, 64.0
+    flush = flush_gradient(decay, store.min_subnormal)
+    base = Base(update=1e-3, micro_batches=1, one_minus_beta2=decay, gradient_rms=2 * flush, eps=(flush / 16) ** 2)
+    found = onsets(e, base, {"width": width}, store, level)
+    gradient = float((e.flush - rule.one_minus_beta2 / 2).get("width"))
+    count = 65536
+    sample = torch.from_numpy(stats.halfnorm.ppf((np.arange(count) + 0.5) / count))
+
+    def zeros(size, g):
+        ratio = size / width
+        v = _first_v(transform, base.gradient_rms * ratio ** gradient * g, base.eps * ratio ** float(rule.eps.get("width")),
+                     decay)
+        return (v == 0).double().mean().item()
+    eps_at, flush_at = found["eps"]["width"], found["flush"]["width"]
+    observed = zeros(flush_at, sample)
+    quantile = stats.halfnorm.ppf(level)
+    cast_level = stats.halfnorm.cdf(quantile * (1 + float(store.unit_roundoff)))
+    # A midpoint quantile grid's CDF differs by at most one cell; the fp16 boundary is derived above.
+    assert abs(observed - cast_level) <= 1 / count
+    assert abs(observed - level) <= cast_level - level + 1 / count
+    eps_power = float(rule.eps.get("width"))
+    # Probe within four fp32 roundoffs of the predicted epsilon boundary, including the zero-gain tie.
+    delta = 4 * float(FP32.unit_roundoff)
+    assert zeros(eps_at, torch.zeros(1)) == 1
+    assert zeros(eps_at * (1 - delta) ** (1 / eps_power), torch.zeros(1)) == 1
+    assert zeros(eps_at * (1 + delta) ** (1 / eps_power), torch.zeros(1)) == 0
+
+
+def _fixed_input_mlp(features: int) -> Graph:
+    """A ReLU layer on ``features`` fixed dense inputs (its matrix's fan-in) into a readout."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1, base_size=64)
+    h = g.act(g.linear(g.input("x", g.dim("in", base_size=features), encoding="dense"), hidden, "W_in"), "relu", "h0")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("features, decay", [(1, 0.5), (16, 1e-4), (1024, 0.5)])
+def test_a_fixed_block_flush_law_refuses_intermediate_rounding(features, decay):
+    """A fixed block rounds squares and their mean before applying the gain, even with just one feature.
+    The tiny-gain case's former approximation is refused along with the subnormal counterexample."""
+    transform = Elementwise(moment="rows")
+    optimizer = Chain(transform)
+    d = derive_for(_fixed_input_mlp(features), optimizer)
+    e = exponents(d, optimizer)["W_in"]
+    store, width, level = FORMAT_OF[torch.float16], 64.0, 0.5
+    flush = flush_gradient(decay, store.min_subnormal)
+    base = Base(update=1e-3, micro_batches=1, one_minus_beta2=decay, gradient_rms=flush, eps=flush)
+    for value in (e.flush, e.eps):
+        assert isinstance(value, Undetermined) and "intermediate-rounding" in value.reason
+    found = onsets(e, base, {"width": width}, store, level)
+    assert all(isinstance(found[key]["width"], Undetermined) for key in ("flush", "eps"))
+    assert e.statistic is None
+    (statistic,) = transform.second_moment_statistics(d.params["W_in"].geometry)
+    with pytest.raises(DerivationError, match="intermediate-rounding"):
+        flushed_fraction(base.gradient_rms, decay, store.min_subnormal, statistic)
+
+
+def test_a_fixed_block_mean_rounds_to_the_zero_gain_tie():
+    """At the old 50% chi-square operating point, fp16's rounded mean is one subnormal; gain 1/2 flushes it."""
+    features, gain = 1024, 0.5
+    transform = Elementwise(moment="rows")
+    optimizer = Chain(transform)
+    d = derive_for(_fixed_input_mlp(features), optimizer)
+    store = FORMAT_OF[torch.float16]
+    sigma = flush_gradient(gain, store.min_subnormal) * math.sqrt(features / stats.chi2.ppf(0.5, features))
+    sample = torch.randn(1024, features, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    g = (sigma * sample).to(torch.float16)
+    mean = (g * g).mean(1, keepdim=True)
+    assert (mean == float(store.min_subnormal)).double().mean().item() > 0.99
+    assert (_first_v(transform, g, 0.0, gain) == 0).double().mean().item() > 0.99
+    e = exponents(d, optimizer)["W_in"]
+    base = Base(update=1e-3, micro_batches=1, one_minus_beta2=gain, gradient_rms=sigma, eps=1e-8)
+    onset = onsets(e, base, {"width": 64.0}, store, 0.5)["flush"]["width"]
+    assert isinstance(onset, Undetermined) and "intermediate-rounding" in onset.reason
 
 
 def test_onsets_solve_their_conditions():
@@ -362,7 +507,7 @@ def test_the_flush_and_eps_onsets_read_m_over_eps_only_where_it_executes():
     its flush and eps conditions undetermined."""
     from tensor_engine.calculus import SHAMPOO, executed_transforms
     from tensor_engine.compounding import entry_root_law
-    admitted = [t for t in executed_transforms() if t.second_moment_normalised and entry_root_law(t) is None]
+    admitted = [t for t in executed_transforms() if t.keeps_second_moment and entry_root_law(t) is None]
     assert admitted
     for t in admitted:
         assert _flushed_step_ratio(t) == 2.0, t.name
@@ -370,3 +515,47 @@ def test_the_flush_and_eps_onsets_read_m_over_eps_only_where_it_executes():
     e = exponents(derive_for(gpt(), SHAMPOO), SHAMPOO)["W_q0"]
     assert e.freeze is not None and isinstance(e.flush, Undetermined) and isinstance(e.eps, Undetermined)
     assert "damps 2 quantities" in str(e.eps)
+
+
+def test_zero_inputs_take_their_limit_or_are_refused_not_divided_by():
+    """A zero gain never moves a state, a zero gradient flushes every entry, a zero structured step stalls (its ratio's
+    limit), and the ratios with no limit derived are refused: none divides by zero."""
+    store = FORMAT_OF[torch.float16]
+    assert flush_gradient(0, store.min_subnormal) == math.inf
+    assert flushed_fraction(0.0, Fraction(1, 100), store.min_subnormal) == 1.0
+    assert flushed_fraction(0.0, 0, store.min_subnormal) == 1.0
+    assert rise_band(1, 0, store.unit_roundoff, Execution.TWO_STEP) == (math.inf, math.inf)
+    assert update_bias(0.0, 1.0, store) == 0.0 == update_bias(1e-12, 1.0, store)
+    with pytest.raises(DerivationError, match="undetermined ratio 0 / 0"):
+        update_bias(0.0, 1.0, store, sd=0.1)
+    with pytest.raises(DerivationError, match="zero weight RMS"):
+        update_bias(0.1, 0.0, store)
+
+
+def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size():
+    """Every condition but ``accumulate`` (1 / micro-batches, not zero) reads a zero base value."""
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.weak_force())["W_q0"]
+    store = FORMAT_OF[torch.float16]
+    sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
+    out = onsets(e, Base(update=0.0, micro_batches=4, one_minus_beta2=0.0, gradient_rms=0.0, eps=0.0), sizes, store,
+                 level=0.5)
+    assert all(onset is None for name, axes in out.items() if name != "accumulate" for onset in axes.values()), out
+
+
+@pytest.mark.parametrize("base, level, message", [
+    (Base(update=1e-2, micro_batches=0), 0.5, "0 micro-batches"),
+    (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 0.0, "flush level 0.0"),
+    (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 1.0, "flush level 1.0"),
+], ids=["no-micro-batches", "level-0", "level-1"])
+def test_onsets_refuse_the_inputs_that_have_no_value(base, level, message):
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.weak_force())["W_q0"]
+    with pytest.raises(DerivationError, match=message):
+        onsets(e, base, {"width": 64.0}, FORMAT_OF[torch.float16], level=level)
+
+
+def test_an_atom_zero_at_the_base_holds_everywhere_and_leaves_the_others_to_set_the_onset():
+    from tensor_engine.compounding import _onset
+    width = Mono.of(width=1)
+    alone = _onset(((width, 0.5, 1.0),), "width", 64.0)
+    assert _onset(((width, 0.0, 1.0), (width, 0.5, 1.0)), "width", 64.0) == alone == 128.0
+    assert _onset(((width, 0.0, 1.0),), "width", 64.0) is None

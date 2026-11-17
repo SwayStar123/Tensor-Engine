@@ -2,9 +2,9 @@
 transfer (score comparison, concentration), on the executed causal softmax (`Ops.causalSoftmaxRow`, `Ops.causalSoftmaxBackRow`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/SpreadAttention.lean`; proofs in
-`formal/TensorEngine/Proofs/SpreadAttention.lean`. `assumptions.SPREAD_ATTENTION` lists each as a special case; none
-discharges it (the repeated-key frequency is a property of the data, the backward
-signal's noncancellation one of the loss, the raw-score error r and the concentrated set A of the limit).
+`formal/TensorEngine/Proofs/SpreadAttention.lean`. Repeated-key spread supports only the aggregate/KEY_COUNT_SCORE_RATE
+reading; derivative noncancellation is a consequence of SPREAD_ATTENTION_BEYOND_SAMPLE's hypotheses. Neither discharges
+that assumption; score comparison and concentration describe transfer from a limit under additional hypotheses.
 """
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ _SIGN = "(fun j : Fin (2 * m) => if (j : ℕ) < m then (1 : ℝ) else -1)"
 
 SOFTMAX_REPEATED_KEY_SPREAD = Claim(
     name="softmax_repeated_key_spread",
-    used_by=("assumptions.SPREAD_ATTENTION (special case: K_eff = Theta(keys) and P_max = O(1 / keys) for repeated "
-             "keys and for a bounded score range; P42 F6 and F5's deterministic core)"),
+    used_by=("assumptions.KEY_COUNT_SCORE_RATE (aggregate spread only: K_eff = Theta(keys) and P_max = O(1 / keys) "
+             "for repeated keys and for a bounded score range; P42 F6 and F5's deterministic core)"),
     statement=("Executed causal row q, K = q + 1 unmasked keys, P its weights. (1) Repeated keys (P42 F6): if keys of "
                "one class (cls j = cls k) get equal scores and every class present among the unmasked keys has at "
                "least delta K members (delta > 0), then every weight is at most 1 / (delta K) and K_eff = 1 / sum_k "
@@ -58,8 +58,8 @@ SOFTMAX_REPEATED_KEY_SPREAD = Claim(
 
 SOFTMAX_DERIVATIVE_NONCANCELLATION = Claim(
     name="softmax_derivative_noncancellation",
-    used_by=("assumptions.SPREAD_ATTENTION (special case: the softmax derivative's two-sided reading v - keys given "
-             "per-weight bounds and the output gradient's noncancellation; P42 open item 3)"),
+    used_by=("assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE (consequence: the softmax derivative's two-sided reading v - "
+             "keys given per-weight bounds and the output gradient's noncancellation; P42 open item 3)"),
     statement=("Executed causal row q, K = q + 1 unmasked keys, P its weights, v the backward signal, mean v and "
                "norms over the unmasked keys, J v = `Ops.causalSoftmaxBackRow`. (17) If every unmasked weight is in "
                "[a/K, b/K], 0 <= a, then (a/K)^2 |v - mean v|^2 <= |J v|^2 <= (b/K)^2 |v - mean v|^2 (the upper side "
@@ -103,8 +103,8 @@ _PW2 = "Ops.causalSoftmaxRow q s'"
 
 SOFTMAX_SCORE_COMPARISON = Claim(
     name="softmax_score_comparison",
-    used_by=("assumptions.SPREAD_ATTENTION (P49: transfer of the limit's spread / concentration to the executed row "
-             "under a raw-score error r; P49 Lemma 3, (79)-(81))"),
+    used_by=("assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE (P49: transfer of the limit's spread / concentration to the "
+             "executed row under a raw-score error r; P49 Lemma 3, (79)-(81))"),
     statement=("Executed causal row q, K = q + 1 unmasked keys, P and P' the weights of scores s and s', K_eff = 1 / "
                "sum_k P_k^2, P_max the largest weight. If |s_j - s'_j| <= r (r >= 0) on every unmasked j, then for "
                "every unmasked k e^{-2r} P'_k <= P_k <= e^{2r} P'_k, e^{-4r} K_eff(s') <= K_eff(s) <= e^{4r} "
@@ -131,8 +131,8 @@ _OUT = "∑ k, if k ≤ q ∧ k ∉ A then Ops.causalSoftmaxRow q s k else 0"
 
 SOFTMAX_CONCENTRATION = Claim(
     name="softmax_concentration",
-    used_by=("assumptions.SPREAD_ATTENTION (P49: a set A of unmasked keys holding mass m_A forces K_eff <= |A| / "
-             "m_A^2 and P_max >= 1 / K_eff; the mass outside A is bounded by the scores' gap to a top key; P49 "
+    used_by=("assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE (P49: a set A of unmasked keys holding mass m_A forces K_eff "
+             "<= |A| / m_A^2 and P_max >= 1 / K_eff; the mass outside A is bounded by the scores' gap to a top key; P49 "
              "Lemma 3's finite core)"),
     statement=("Executed causal row q, P its weights, K_eff = 1 / sum_k P_k^2. (1) For a set A of unmasked keys with "
                "mass m_A = sum_{k in A} P_k > 0: K_eff <= |A| / m_A^2 (Cauchy-Schwarz). (2) P_max >= 1 / K_eff. "

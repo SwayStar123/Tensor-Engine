@@ -17,7 +17,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, derive
+from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
@@ -26,6 +26,7 @@ from tensor_engine.model_zoo import models
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import KINDS, conformance_cases, of
 from tensor_engine.primitives.base import ALL
+from tensor_engine.primitives.offset import Offset
 from tensor_engine.validate import conformance
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -408,7 +409,7 @@ def case(kind):
 
 
 INEXACT = {"keymask", "spatial_pool", "route", "unrouted", "feature_softmax",    # a top-k, a max: selections by value
-           "stop_gradient", "hyper_residual", "mlp_relu", "dropout"}    # these use relu: its active set
+           "stop_gradient", "hyper_residual", "mlp_relu", "dropout", "completep_transformer"}   # relu: its active set
 GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     **{f"case_{kind}": case(kind) for kind in conformance_cases()},
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
@@ -416,6 +417,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "transformer": (models.transformer, {"sizes": {"d_model": 16}}),
     "transformer_qk_norm": (lambda: models.transformer(qk_norm=True), {"sizes": {"d_model": 16}}),
     "gpt": (models.gpt, {"sizes": {"ctx": SEQ, "d_model": 16}}),
+    "completep_transformer": (models.completep_transformer, {"sizes": {"d_model": 16}}),
     "attention_block": (models.attention_block, {"sizes": {"d_model": 16}}),
     "dropout_attention": (models.dropout_attention, {"sizes": {"d_model": 16}}),
     "positions": (positions_graph, {"sizes": {"half": 2, "block": 2}}),
@@ -470,6 +472,63 @@ def test_whole_invariant_parameters_are_onsets(name):
         param = key.rsplit("__", 1)[0]
         whole[param] = whole.get(param, True) and not mask.any() and key in live.invariant
     assert {p for p, flag in whole.items() if flag} == invariant_params(graph)
+
+
+def _completep_scores(monkeypatch, between):
+    """completep_transformer with ``between`` (graph, scores) -> scores in place of its ALiBi offset on the scores."""
+    monkeypatch.setattr(Graph, "offset", lambda graph, x, *args, **kwargs: between(graph, x))
+    graph = models.completep_transformer()
+    monkeypatch.undo()
+    return graph
+
+
+def _with_table(table, name="scores_scale"):
+    """A fixed multiplier table, laid out as its input is executed."""
+    def scale(graph, x):
+        y = graph.scale(x, Mono.of(), name)
+        y.producer.attrs["table_value"] = table
+        return y
+    return scale
+
+
+def _completep_keys(monkeypatch, between):
+    """completep_transformer with ``between`` (graph, keys) -> keys applied to the scores' keys operand."""
+    contract = Graph.contract
+    monkeypatch.setattr(Graph, "contract",
+                        lambda graph, q, k, **kwargs: contract(graph, q, between(graph, k), **kwargs))
+    graph = models.completep_transformer()
+    monkeypatch.undo()
+    return graph
+
+
+def _b_k_lr(graph, optimizer):
+    return parameterize(derive_for(graph, optimizer), optimizer)["b_k"].lr
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+def test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift(monkeypatch, optimizer):
+    """A fixed offset (ALiBi's table, a scalar) and a scalar scale between the scores and the softmax keep a key bias's
+    key-constant shift: b_k is frozen as without them. A table varying along the keys does not: b_k trains."""
+    def lr(graph):
+        return _b_k_lr(graph, optimizer)
+
+    assert lr(_completep_scores(monkeypatch, lambda graph, x: x)) is None
+    assert lr(models.completep_transformer()) is None
+    assert lr(_completep_scores(monkeypatch, lambda graph, x: Offset.offset(graph, x, "shifted", value=1.5))) is None
+    assert lr(_completep_scores(monkeypatch, lambda graph, x: graph.scale(x, Mono.of(), "scaled"))) is None
+    assert lr(_completep_scores(monkeypatch, _with_table([[[[1.0], [2.0], [3.0]]]]))) is not None
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+def test_a_scale_passes_a_position_shift_only_where_its_table_is_the_same_at_every_position(monkeypatch, optimizer):
+    """A scale on the keys (laid out batch, positions, heads, head_dim) between b_k and the scores: by a scalar or a
+    table the same at every position, b_k's shift stays the same at every key (frozen); by one varying over positions,
+    q . (b_k c_j) varies along the keys and b_k trains."""
+    assert _b_k_lr(_completep_keys(monkeypatch, lambda graph, k: graph.scale(k, Mono.of(), "keys_scale")),
+                   optimizer) is None
+    assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[2.0]]]], "keys_scale")), optimizer) is None
+    assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[1.0]], [[2.0]], [[3.0]]]], "keys_scale")),
+                   optimizer) is not None
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
@@ -573,7 +632,7 @@ def test_assumptions_naming_dead_tensors_are_dropped_with_them():
     graph, dead = _chain_with_dead_linear(True)
     reference = derive(_chain_with_dead_linear(False)[0])
     for field in ("init_coherent",):
-        d = derive(graph, Assumptions(**{field: (dead,)}))
+        d = derive(graph, Assumptions(**{field: ((dead, tuple(d.name for d in dead.producer.inputs[0].dims)),)}))
         assert getattr(d.assumptions, field) == ()
         assert d.scales == reference.scales
     d = derive(graph, Assumptions(depth_tied=(dead.name,), copy_common=(dead.name,), grown_starts=(dead.name,),
@@ -605,3 +664,69 @@ def test_lint_reads_a_gain_through_its_row_view_of_a_matrix_parameter():
     assert [(f.params, f.reason) for f in dead] == [
         (("att",), f"never reaches the loss (axis 0 [1]): gain '{gain.output.name}'@0 reads only part of its "
                    "parameter")]
+
+
+@pytest.mark.parametrize("name, kwargs", [("topk_moe", {"growing_experts": False}), ("gated_residual", {}),
+                                          ("cat_norm", {})])
+def test_the_executed_model_takes_the_graphs_exact_extents_and_concat_sums(name, kwargs):
+    """A dim with an exact extent executes at it, a concatenation's dim at the sum of its parts' (not every dim at 4):
+    `lint` reads these graphs instead of failing `GraphModel`'s shape check."""
+    from tensor_engine import lint
+    graph = getattr(models, name)(**kwargs)
+    model, _ = executed(graph)
+    for d in graph.dims.values():
+        if d.extent is not None:
+            assert model.shape.size(graph, d.name) == d.extent
+    for op in graph.ops:
+        if op.kind == "concat":
+            axis = op.output.dims.index(op.attrs["axis"])
+            assert model.shape.size(graph, op.output.dims[axis].name) == sum(
+                model.shape.size(graph, x.dims[axis].name) for x in op.inputs) == 8
+    lint(graph)
+
+
+def test_a_concat_reading_a_dim_that_a_later_concat_fixes_sums_its_final_extent():
+    g = Graph()
+    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    h = g.linear(x, d, "W_d")
+    early = g.concat([h, g.linear(x, n, "W_n")], (e,), "early")
+    late = g.concat([g.linear(x, n, "W_a"), g.linear(x, n, "W_b")], (d,), "late")
+    g.loss(g.linear(g.add(g.add(late, h, "res"), g.linear(early, d, "W_e"), "res2"), g.dim("out"), "W_o"))
+    model, _ = executed(g)
+    size = lambda name: model.shape.size(g, name)    # noqa: E731
+    assert size("d") == 2 * size("n") and size("e") == size("d") + size("n")
+
+
+def _dim_cycle():
+    g = Graph()
+    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    y = g.concat([g.linear(x, d, "W_d"), g.linear(x, n, "W_n")], (e,), "y")
+    w = g.concat([y, g.linear(x, n, "W_m")], (d,), "w")
+    g.loss(g.linear(w, g.dim("out"), "W_o"))
+    return g
+
+
+def test_concats_that_fix_each_others_dims_without_end_are_refused_not_looped():
+    from tensor_engine import lint
+    from tensor_engine.liveness import Unexecuted
+    g = _dim_cycle()
+    with pytest.raises(Unexecuted, match="fix each other's extents without end"):
+        executed(g)
+    assert any("fix each other's extents" in str(f) for f in lint(g))
+
+
+def test_two_concats_fixing_one_dim_to_different_extents_are_refused():
+    from tensor_engine import lint
+    from tensor_engine.liveness import Unexecuted
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    a, b = g.linear(x, n, "W_a"), g.linear(x, n, "W_b")
+    first = g.concat([a, b], (d,), "first")
+    second = g.concat([a, b, g.linear(x, n, "W_c")], (d,), "second")
+    g.loss(g.linear(g.add(first, second, "sum"), g.dim("out"), "W_o"))
+    with pytest.raises(Unexecuted, match="fixed to different extents"):
+        executed(g)
+    assert any("fixed to different extents" in str(f) for f in lint(g))

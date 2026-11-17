@@ -7,7 +7,7 @@ Lean: statement generated into `formal/TensorEngine/Generated/AttentionScale.lea
 from __future__ import annotations
 
 from ..assumptions import SCORE_REMAINDER
-from .core import F, PROBABILITY, Claim, claim_exports
+from .core import F, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "AttentionScale"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionScale.Moment",)
@@ -26,6 +26,7 @@ _OUT = """(Ops.attend (Ops.causalSoftmaxRow t0 s0) (fun s => Ops.linear 1 (Wv ω
 
 ATTENTION_SCORE_SCALE_MOMENT = Claim(
     name="attention_score_scale_moment",
+    bounds=Bounds.UPPER,
     used_by=("primitives.attend.Attend.rule_set.forward (an average read coherent with a derived "
              "`Assumptions.across_overlaps` entry): the mean term's amplitude, the values' common part against "
              "sd(logits) P^1/2 (`overlap.overlap`), i.e. m + lambda P on squares"),

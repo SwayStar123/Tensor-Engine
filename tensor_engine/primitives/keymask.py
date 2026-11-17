@@ -33,12 +33,13 @@ from typing import Literal, get_args
 from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
-from ..exponents import ONE, Mono, mono_max, mono_min
+from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
                    visible_counts, same_axes)
+from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
 MODES = get_args(Mode)
@@ -55,8 +56,8 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
     """A derived ``count`` capped by the ``bound`` it restricts; fails closed where they grow along different axes
     (give the count explicitly, ``keys`` / ``queries``)."""
     capped = mono_min([count, bound])
-    if not isinstance(capped, Mono):
-        raise ValueError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by "
+    if not is_mono(capped):
+        raise DerivationError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by "
                          "direction; give keys / queries")
     return capped
 
@@ -76,7 +77,7 @@ class Keymask(Primitive):
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
-    def stated(self, op, assumptions=None):
+    def own_stated(self, op, assumptions=None):
         return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
 
     builders = ("keymask",)
@@ -132,8 +133,8 @@ class Keymask(Primitive):
                 positions=before.queries, top=default, members=before.keys)), before.queries, name) if mode == "topk"
                 else _within(*KEYMASK_ATTENDING_COUNTS.exponent(
                     window=default if mode == "window" else before.queries, queries=before.queries), name))
-        if not all(isinstance(count, Mono) for count in (keys, queries)):
-            raise ValueError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
+        if not all(is_mono(count) for count in (keys, queries)):
+            raise DerivationError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
                          block=block, **({"given": given} if any(given) else {}))
@@ -221,7 +222,7 @@ class Keymask(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         if op.attrs["mode"] == "topk":
-            raise NotImplementedError(
+            raise DerivationError(
                 f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
         return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
 
@@ -232,7 +233,7 @@ class Keymask(Primitive):
         passes), the masked entries recorded as the node's mask. A window or block mask is a function of positions; a
         top-k mask ranks the selector's series in the limit's lexicographic order (`tp.select`), among its visible
         entries, held fixed over the pass; the selector gets no gradient (its input is not recorded)."""
-        from ..tp.select import topk_mask
+        from ..tp.select import TIED, refuse_untracked, topk_mask
         scores = xs[0]
         mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
         if isinstance(count, Dim):
@@ -242,10 +243,10 @@ class Keymask(Primitive):
         if mode == "topk":
             selector = xs[1]
             allowed = None if selector.mask is None else ~selector.mask
+            refuse_untracked(selector, model.refuse, op.output.name)
             chosen, ties = topk_mask(selector.value, count, 2, selector.shape, allowed)
             if ties:
-                model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} rows (broken by key "
-                            "position)")
+                model.refuse(f"{op.output.name}: {TIED} at {ties} rows")
             keep = chosen.reshape(chosen.shape + (1,) * (len(scores.shape) - len(selector.shape)))
         else:
             keep = visible(mode, scores.shape[1], scores.shape[2], count, block).reshape(
@@ -253,7 +254,7 @@ class Keymask(Primitive):
         if scores.mask is not None:
             keep = keep & ~scores.mask
         axes = ("B", "P", "K") + tuple(op.output.dims)
-        out = model.fixed_map(scores, lambda a: a * keep, axes, name)
+        out = model.fixed_map(scores, lambda a: a * keep, axes, name, data=xs)
         out.mask = ~keep.expand(out.shape)
         return out
 

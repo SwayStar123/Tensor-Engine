@@ -10,12 +10,14 @@ output sign of the shipped run are checked against `attention_adam_step1_pivot_v
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize, torch_ops
+from tensor_engine import ADAM, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import (AREAS, ATTENTION_ADAM_AVG_LIMIT, ATTENTION_ADAM_LIMIT,
                                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_OUTER_CONSISTENT,
@@ -135,12 +137,13 @@ def _program(H, W, v0, y, T, betas):
     return out
 
 
-def _torch_run(H, W, v0, y, T, gauge, rules, betas):
+def _torch_run(H, W, v0, y, T, gauge, rules, betas, eps=None):
     """torch autograd + `EngineOptimizer` Adam, per step (f, scores, P, Y, v, dL/dP, Q, K, V, A) and, for t < T,
     n times dL/dY, dL/dA, dL/dV, dL/dQ, dL/dK (`fldW`), in the multiplier gauge.
     gauge 'mult': the Lean network (multipliers 1/sqrt(n) and 1/n; lr eta/sqrt(n), eps eps0/(n sqrt(n)) on W_Q, W_K,
     W_V, W_O; lr eta, eps eps0/n on v: `lrv`, `epsv`). gauge 'engine': W~ = W/sqrt(n), v~ = v/n, no multipliers, lr
-    and eps read from the engine's rules, so the two runs agreeing ties `lrv`, `epsv` to the engine."""
+    and eps read from the engine's rules (``eps``: those eps instead), so the two runs agreeing ties `lrv`, `epsv` to
+    the engine."""
     n = H.shape[1]
     names = ("W_q", "W_k", "W_v", "W_o", "readout")
     if gauge == "mult":
@@ -151,9 +154,9 @@ def _torch_run(H, W, v0, y, T, gauge, rules, betas):
     else:
         params = [(w / math.sqrt(n)).requires_grad_() for w in W] + [(v0 / n).requires_grad_()]
         wm, vm, vscale = 1.0, 1.0, float(n)
-        val = lambda mono: mono.value({"width": float(n)})
+        val = lambda mono: mono.value({"width": float(n), "seq": float(H.shape[0])})
         lrs = [ETA * val(rules[k].lr) for k in names]
-        epss = [EPS0 * val(rules[k].eps) for k in names]
+        epss = [EPS0 * val((eps or {}).get(k, rules[k].eps)) for k in names]
     opt = EngineOptimizer([{"betas": betas, "params": [p], "lr": lr, "eps": e, "direction": "adam"}
                            for p, lr, e in zip(params, lrs, epss)])
     out = []
@@ -182,16 +185,24 @@ def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
     <gA_tp, V_tq>_n (= dL/dP, autograd) equal the shipped run in both gauges, and so do the fields of
     `attention_adam_avg_limit` (`fldW`: Q, K, V, A, and for t < T the rows gy, gA, gV, gQ, gK = n times the autograd
     gradients of Y, A, V, Q, K); the engine's muP Adam rules are
-    W_q/k/v/o init n^-1/2, lr and eps ~ 1/n, readout init 1/n, lr ~ 1/n, eps Theta(1)."""
+    W_q/k/v/o init n^-1/2, lr and eps ~ 1/n, readout init 1/n, lr ~ 1/n, eps Theta(1), but W_q / W_k / W_v's eps: the
+    engine sizes them at their init reading (seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and seq^-1/2 below their training
+    gradient), where `Prog.epsv` puts every matrix's (the Lean claims do not cover the shipped W_q / W_k / W_v eps). The
+    engine run reads theirs at the training gradient, and with the shipped ones it differs (negative control)."""
     d = derive_for(_engine_graph(), ADAM)
     rules = parameterize(d, ADAM)
+    trained = {k: ADAM.eps(replace(d.params[k], eps_gradient=None), rules[k].multiplier) for k in rules
+               if d.params[k].eps_gradient is not None and d.params[k].eps_gradient != d.params[k].grad}
+    below = Mono.of(seq=Fraction(-1, 2), width=Fraction(-1, 2))
+    gaps = {"U": Mono.of(seq=Fraction(-1, 2)), "W_q": below, "W_k": below, "W_v": Mono.of(seq=Fraction(-1, 2))}
+    assert {k: rules[k].eps - trained[k] for k in trained} == gaps
     T, n = 3, 48
     val = lambda mono: mono.value({"width": float(n)})
     for name, init, lr, eps in (("W_q", -0.5, -1, -1), ("W_k", -0.5, -1, -1), ("W_v", -0.5, -1, -1),
                                 ("W_o", -0.5, -1, -1), ("readout", -1, -1, 0)):
         r = rules[name]
         assert math.isclose(val(r.init_std), n ** init) and math.isclose(val(r.lr), n ** lr)
-        assert math.isclose(val(r.eps), n ** eps)
+        assert math.isclose(val(trained.get(name, r.eps)), n ** eps)
     assert val(d.factors["scores"]) == 1 / n
     gen = torch.Generator().manual_seed(3)
     x = torch.randn(S, dim, generator=gen, dtype=D)
@@ -202,12 +213,14 @@ def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
     H = x @ U.T
     prog = _program(H, W, v0, y, T, betas)
     for gauge in ("mult", "engine"):
-        ref = _torch_run(H, W, v0, y, T, gauge, rules, betas)
+        ref = _torch_run(H, W, v0, y, T, gauge, rules, betas, trained)
         for t in range(T + 1):
             assert len(prog[t]) == len(ref[t]) == (15 if t < T else 10)
             for a, b in zip(prog[t], ref[t]):
                 torch.testing.assert_close(a, b, rtol=0, atol=1e-9)
     assert (prog[T][0] - prog[0][0]).abs().max() > 0.05           # the run moves the outputs by Theta(1)
+    shipped = _torch_run(H, W, v0, y, T, "engine", rules, betas)
+    assert (prog[T][0] - shipped[T][0]).abs().max() > 1e-6
 
 
 class _Missing(Exception):

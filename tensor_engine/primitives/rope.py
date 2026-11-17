@@ -7,6 +7,7 @@ import numpy as np
 
 from .. import lineage, rulelang
 from ..capture import Law
+from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
@@ -48,13 +49,15 @@ class Rope(Primitive):
         position-dependent angles, at frequencies base^(-2i/d), fixed ``frequencies``, or those of the module's
         ``buffer`` (loaded at each scale). Orthogonal at every position whatever the frequencies, so scales, changes
         and gradients pass through unchanged."""
+        if buffer is not None and frequencies is not None:
+            raise ValueError("rotary frequencies must come from either a buffer or recorded values")
         graph._suffix(x, (over,))
         attrs = {"over": over}
         if x.physical_layout is not None:
             positions = [index for index, axis in enumerate(x.physical_layout)
                          if axis != "batch" and not isinstance(axis, Dim)]
             if len(positions) != 1:
-                raise ValueError(f"{name}: rope requires exactly one verified position axis, got {positions}")
+                raise DerivationError(f"{name}: rope requires exactly one verified position axis, got {positions}")
             attrs["position_axis"] = positions[0]
         if inverse:
             attrs["inverse"] = True
@@ -98,7 +101,7 @@ class Rope(Primitive):
             options[key] = values[0]
         if frequencies is not None:
             options.update(builder.frequency_options(node, frequencies, sizes))
-        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], **options), list(x.axes))
+        return Value(builder.rope_tensor(x, node.args[0], node.name, options), list(x.axes))
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
@@ -140,7 +143,7 @@ class Rope(Primitive):
         return Dependence()     # an orthogonal map of its one input at each position
 
     def lineage(self, op, ins, sweep):
-        return lineage.spread(ins[0], op.output.dims)      # a rotated entry also reads its pair's
+        return lineage.paired(ins[0], len(op.output.dims) - 1)     # i reads i +- d/2 of ``over`` (the last axis)
 
     def own_gains(self, op):
         return own_first("a rotation mixes its coordinate pairs")
@@ -195,7 +198,7 @@ class Rope(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, gaussian_read
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
         def backward(g):
             # a pair (i, i + d/2) of one scale rotates into that scale exactly; two scales mix by position-dependent
@@ -204,14 +207,20 @@ class Rope(Primitive):
             if pairs is not None and not np.allclose(pairs[:, 0], pairs[:, 1]):
                 raise UnsupportedFirstStepError(self.kind, op, "rotated pairs of different gradient scales "
                                                                "(`Stat.profile`): their mix varies with the position")
-            return (replace(g, abs_mean=None, kurt=3.0, share=0.0),)
+            return (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),)
         return StepRule(backward)
 
     def limit(self, op, model, xs, layer, name):
-        if "buffer" in op.attrs:
-            raise NotImplementedError(f"rope {op.output.name}: its frequencies are the module buffer "
-                                      f"{op.attrs['buffer']!r} loaded at each scale; the limit has no module to load "
-                                      "it at its virtual size")
+        frequencies = _frequencies(op, model.context(op))
+        if frequencies is not None:
+            width = model.ctx.size(op.attrs["over"])
+            if frequencies.shape != (width // 2,):
+                raise ValueError(f"rope {op.output.name}: expected {width // 2} frequencies, got {frequencies.shape}")
+            model.check_table(op, frequencies, (op.attrs["over"],), (width // 2,))
+        else:
+            from ..buffers import RotaryFrequencies
+            model.issue(f"rope {op.output.name}: assumed joint buffer law: "
+                        f"{RotaryFrequencies(op.attrs.get('base', ROPE_BASE)).law}")
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

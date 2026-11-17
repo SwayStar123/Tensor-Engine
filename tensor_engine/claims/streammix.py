@@ -1,7 +1,7 @@
 """Finite weighted sums, executed Sinkhorn bounds, and multi-stream residual identities."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART
 
 AREA = "StreamMix"
@@ -14,6 +14,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
+    bounds=Bounds.UPPER,
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
              "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
              "read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in "
@@ -65,6 +66,7 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
 
 COEFFICIENT_GRADIENT = Claim(
     name="coefficient_gradient",
+    bounds=Bounds.UPPER,
     used_by=("the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and "
              "the keys for pair-valued values) and the multi-stream residual's mixing and write gradients "
              "(dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates)"),
@@ -132,6 +134,7 @@ WEIGHTED_SUM_VJP = Claim(
 
 SINKHORN_STEP_DERIVATIVE = Claim(
     name="sinkhorn_step_derivative",
+    bounds=Bounds.UPPER,
     used_by="the sinkhorn primitive's backward and change rules (derivative ~ v / n)",
     statement=("One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) "
                "along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) "
@@ -172,6 +175,7 @@ SINKHORN_STEP_DERIVATIVE = Claim(
 
 SINKHORN_EXECUTED = Claim(
     name="sinkhorn_executed",
+    bounds=Bounds.UPPER,
     used_by=("the sinkhorn primitive's forward and fixed-size column-defect sensitivity rules, and the "
              "hyper_residual deviation rule"),
     statement=("The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is "
@@ -298,6 +302,7 @@ FIXED_SUM_ANNIHILATION = Claim(
 
 HYPER_STREAM_DEVIATION = Claim(
     name="hyper_stream_deviation",
+    bounds=Bounds.UPPER,
     used_by=("the multi-stream residual's deviation (`Channel.DEVIATION`) and mixing change: the streams' deviation "
              "from their mean over streams is the earlier blocks' contracted, one block's write and the column sums' "
              "variation times the mean, not a sum over depth; a mixing change reaches the mean only through its "
@@ -326,6 +331,7 @@ HYPER_STREAM_DEVIATION = Claim(
 
 COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     name="column_substochastic_transport",
+    bounds=Bounds.UPPER,
     used_by=("the multi-stream residual's stream terms: the stream through the mixing (forward and delta) and the "
              "stream's gradient M g (backward), for the executed matrix whose rows are not normalised"),
     statement=("A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and "
@@ -351,6 +357,7 @@ COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
 
 HYPER_DEPTH_BOUND = Claim(
     name="hyper_depth_bound",
+    bounds=Bounds.LOWER,
     used_by=("the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over "
              "depth stay within the stream's scale)"),
     statement=("With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 "
@@ -454,10 +461,16 @@ _HYPER_DEVIATION = {
 _STREAMS_CLT = ("upper_only: the CLT part of the sum over the streams needs their terms uncorrelated, not established "
                 "for the mixing's change")
 
+# the CLT sum over the dims a mix is not coherent along, of its coherent partial sums: attained where those are
+_COHERENT_PARTS = "upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero"
+
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- mix: s sum_i w_i x_i -----
-    ("mix", "forward", "weighted_sum_coherent", 0, "factor+x_values+x_weights"):
+    # coherent along some summed dims: that coherent sum (per CLT coordinate) under the CLT sum over the rest
+    ("mix", "forward", "weighted_sum_coherent", 0, "factor+gain+x_values+x_weights"):
         "upper_only: coherent weighted terms can cancel unless their common contribution is nonzero",
+    **{("mix", "forward", "equicorrelated_sum", term, "factor+gain+x_values+x_weights"): _COHERENT_PARTS
+       for term in (0, 1)},
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED

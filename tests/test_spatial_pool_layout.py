@@ -2,12 +2,15 @@
 import pytest
 
 from tensor_engine import Graph
+from tensor_engine.errors import DerivationError
 
 
 @pytest.mark.parametrize("kind", ["adaptive_avg", "adaptive_max", "avg", "max"])
-@pytest.mark.parametrize("layout", ["feature_spatial", "integer", "wrong_feature", "multi_feature", "wrong_batch"])
+@pytest.mark.parametrize(("layout", "error"), [("feature_spatial", DerivationError), ("integer", ValueError),
+                                               ("wrong_feature", ValueError), ("multi_feature", ValueError),
+                                               ("wrong_batch", ValueError)])
 @pytest.mark.parametrize("explicit", [False, True])
-def test_pool_rejects_unverified_roles_before_downstream_linear(kind, layout, explicit):
+def test_pool_rejects_unverified_roles_before_downstream_linear(kind, layout, error, explicit):
     graph = Graph()
     feature = graph.dim("feature")
     other = graph.dim("other")
@@ -26,7 +29,7 @@ def test_pool_rejects_unverified_roles_before_downstream_linear(kind, layout, ex
     config = {"kind": kind, "output_size": 1} if kind.startswith("adaptive") else {
         "kind": kind, "kernel_size": (4, 1)}
     before = len(graph.ops)
-    with pytest.raises(ValueError, match="pool: spatial_pool.*(feature-axis reduction|unverified reduction layout)"):
+    with pytest.raises(error, match="pool: spatial_pool.*(feature-axis reduction|unverified reduction layout)"):
         pooled = graph.spatial_pool(spatial, "pool", config, input_shape=shape if explicit else None)
         graph.linear(pooled, graph.dim("out"), "downstream")
     assert len(graph.ops) == before

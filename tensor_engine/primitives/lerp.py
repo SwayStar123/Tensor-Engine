@@ -5,15 +5,15 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
-                   param_axes, same_axes, suffix_axes)
+from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, per_entry_support, Sums, equal, own_sum, rescaled,
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -42,7 +42,7 @@ class Lerp(Primitive):
 
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
-        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
+        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
 
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
@@ -70,7 +70,7 @@ class Lerp(Primitive):
                              grown=Var("grown")), init=(1, 2), grown=(5, 6), decorrelates=True),
         backward=(MaxOf(Cat(G, TO_END)), TO_END),
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
-                                    noise=ONE_)))
+                                              noise=ONE_), (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
@@ -94,6 +94,9 @@ class Lerp(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
+
+    def gradient_support(self, op):
+        return per_entry_support(op)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned

@@ -20,6 +20,7 @@ from .claims import (FIRST_LAYER_RATE, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_
                      USED_ONCE_INIT_RATE)
 from .claims.coefficient_certificates import claim_enclosure, theta, upper_sqrt
 from .constants import act_moment, act_rms
+from .errors import DerivationError
 from .exponents import ONE
 from .netsor import Combine, Identity, MatMul, Nonlin, Outside, Step, instructions, program
 from .graph import DENSE
@@ -95,19 +96,9 @@ def min_widths_module(traced, scale: Mapping[str, float], factor: float, delta: 
                       inputs: Mapping[str, Sequence[float]] | None = None):
     """`min_widths` for a traced module (`frontend.trace`) at ``scale``: on the engine-init `GraphModel` of its graph
     with ``rules`` (and ``derivation``, for derived factors) and the base init std the trace recorded. A parameter the
-    module initialises to a non-zero constant (zero constants are the graph's `zero_init`) or keeps rescaled is not a
-    Gaussian draw: its ops are outside."""
-    from . import roles
-    from .torch_model import GraphModel, Shape
-    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    blocks = {stream: 1 for stream in roles.blocks(traced.graph)}    # one base block: the scale's depth sets the layers
-    base_std = {name: value for name, (kind, value) in traced.base_init.items() if kind == "normal"}
-    fixed = {name: f"initialised to the constant {value} by the module"
-             for name, (kind, value) in traced.base_init.items() if kind == "const" and value != 0}
-    fixed |= {name: "its module init is kept, rescaled (not a zero-mean draw)"
-              for name, (kind, _) in traced.base_init.items() if kind == "rescaled"}
-    model = GraphModel(traced.graph, derivation, rules, Shape(base, traced.ratios(scale), blocks), base_std).double()
-    return min_widths(model, factor, delta, inputs, fixed_init=fixed)
+    module keeps at its own init (`Traced.kept_init`) is not a Gaussian draw: its ops are outside."""
+    return min_widths(traced.engine_model(scale, rules, derivation), factor, delta, inputs,
+                      fixed_init=traced.kept_init())
 
 
 def _stated(model, inputs) -> dict[str, tuple[float, ...]]:
@@ -432,7 +423,7 @@ def _analyse(model, steps: list[Step], tensor, stated, predict) -> _Chain | Unde
     homogeneous = phi is not None and phi.homogeneity is not None and not silent[-1]
     try:
         gain, fourth = _homogeneous_moments(phi) if homogeneous else (None, None)
-    except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+    except (DerivationError, ValueError, OverflowError, FloatingPointError, MemoryError) as error:
         return Undetermined(f"the homogeneous moments cannot be evaluated: {error}")
     lipschitz, phi0 = (phi.lipschitz, _spread(phi.phi0)) if phi else (Fraction(0), (Fraction(0), Fraction(0)))
     return _Chain(tensor.name, _names(dims), kernels, _spread(sigma), lipschitz, phi0, gain, fourth,
@@ -493,7 +484,7 @@ def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> li
         try:
             kernel = _limit_kernel(phi, first * math.sqrt(1.0 if v is None else v), sigmas, zero)
             rms = None if all(zero) else predict(() if v is None else ((x.name, v),))
-        except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+        except (DerivationError, ValueError, OverflowError, FloatingPointError, MemoryError) as error:
             return Undetermined(f"the engine's prediction cannot be evaluated at this scale: {error}")
         for (name, _), (low, _), off in zip(names, kernel, zero):
             if not off and low <= 0:
@@ -695,7 +686,7 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
             out = USED_ONCE_INIT_RATE.evaluate(
                 sigma=[s0] + [_spread(abs(sigma))] * (count - 1), lipschitz=[0] + [lip] * (count - 1), weights=weights,
                 moments=lambda k, q: _gaussian_moments(None if k == 0 else phi, q), readouts=[{count - 1: Fraction(1)}])
-        except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+        except (DerivationError, ValueError, OverflowError, FloatingPointError, MemoryError) as error:
             return Undetermined(f"the engine's prediction or the limit constants cannot be evaluated at this scale: "
                                 f"{error}")
         classes.append(_Class(Fraction(values.count(v), len(values)), out.read[0][1], out.mean_square[0],

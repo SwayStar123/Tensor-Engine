@@ -54,7 +54,7 @@ from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
-from tests.lean_runner import LEAN_SKIP_REASON
+from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tools import test_select
 
 ROOT = Path(__file__).parent.parent
@@ -71,7 +71,14 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
-    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[hdit]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[moe]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[moe_unnormalized]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[readout_stack]",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[transformer]",
     "test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden",
     "test_claims_adam_batch.py::test_adam_batch_limit",
     "test_claims_adam_limit.py::test_adam_t_steps_limit",
@@ -91,7 +98,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_positivity.py::test_every_returned_term_is_attributed",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[as built]]",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[normalize=False]]",
-    "test_claims_positivity.py::test_forward_attainment_classifies_supported_graphs_during_derivation",
     "test_claims_prenorm_depth.py::test_executed_stream_follows_the_depth_exponent",
     "test_claims_programs.py::test_degenerate_general_programs_numeric",
     "test_claims_programs.py::test_master_theorem_reuse_numeric",
@@ -129,7 +135,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_cross_arch_toys.py::test_gate_search_converges[0.1]",
     "test_damping_regime.py::test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth",
     "test_delta_mixers_gate.py::test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit",
-    "test_delta_mixers_gate.py::test_the_kda_decay_stays_damped_at_every_step_in_the_limit",
+    "test_delta_mixers_gate.py::test_eps_at_the_training_gradient_leaves_the_kda_decay_short",
     "test_depth_tied.py::test_a_tied_stream_is_read_per_stream_not_by_one_global_flag",
     "test_depth_zero_init.py::"
     "test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term[hyper_residual]",
@@ -234,23 +240,21 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_dryrun.py::test_hard_kill_resume_equals_the_uninterrupted_run",
     "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
     "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
-    "test_release_seeds.py::test_a_mean_between_k_and_the_shifted_polar_rays_is_never_exempt",
-    "test_release_seeds.py::test_seed_options_names_a_binding_slope_and_scales_its_noise",
-    "test_release_seeds.py::test_the_bound_covers_the_true_count_and_the_plug_in_does_not",
-    "test_release_seeds.py::test_the_count_bound_covers_an_exact_law_truth[off its law]",
-    "test_release_seeds.py::test_the_plug_in_count_powers_the_shipped_certified_gate",
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
     "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]",
+    "test_release_stage1.py::test_family_slopes_bound_every_directions_support[tie]",
+    "test_release_stage1.py::test_family_slopes_bound_every_directions_support[two reaches]",
+    "test_release_stage1.py::test_polar_direction_is_polar_on_the_dense_grid[two reaches]",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",
-    "test_release_stage1.py::test_coord_mixed_low_side_detects_the_decay_at_its_derived_count",
+    "test_release_stage1.py::test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie",
     "test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width",
     "test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge",
     "test_release_stage1.py::test_coord_compares_every_arm_with_its_own_derived_exponents",
-    "test_release_stage1.py::test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar",
+    "test_release_stage1.py::test_polar_support_bounds_the_dense_max",
     "test_release_stage1.py::test_coord_fails_an_undetermined_prediction",
     "test_release_stage1.py::test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined",
     "test_release_tools.py::test_gate_1a2_runs_the_real_collect_flow",
@@ -319,7 +323,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[sgd-2]",
     "test_tp_limit.py::test_participation_slope_reads_the_flat_null",
     "test_tp_limit.py::test_tied_head_logits_are_order_one_at_init",
-    "test_tp_particle_level.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
     "test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
     "test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
@@ -335,6 +338,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_two_step_cert.py::test_every_channel_tiles_its_domain",
     "test_two_step_cert.py::test_tiling_checks_fail_on_a_gap_and_an_overlap",
     "test_two_step_cert.py::test_emitted_cert_files_are_current",
+    "test_typed_refusals.py::test_zoo_executor_and_limit_stages_refuse_with_a_reason",
     "test_uniqueness.py::test_every_witness_is_exact",
     "test_uniqueness.py::test_the_gauge_fixed_corollary_holds_for_the_engines_solver[NgptAdam]",
     "test_uniqueness_anomalies.py::test_ngpts_readout_is_a_bounded_choice_without_the_desiderata",
@@ -743,13 +747,22 @@ def classes_of(items):
 @pytest.hookimpl(tryfirst=True)     # a worker publishes before xdist reports its collection
 def pytest_collection_finish(session):
     """An xdist worker publishes the time classes of its collection; aborts the run (never skips) when a selected
-    ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    ``corpus`` test lacks a package of `requirements-corpus.txt`, or ``TE_REQUIRE_LEAN=1`` and a selected ``lean`` test
+    has no `lake`."""
     config = session.config
     if hasattr(config, "workerinput"):
         published(config, config.workerinput["workerid"], "classes").write_text(json.dumps(classes_of(session.items)))
     if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
         raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
                                 "pip install -r tests/requirements-corpus.txt")
+    if lean_required() and LAKE is None and any(item.get_closest_marker("lean") for item in session.items):
+        raise pytest.UsageError("TE_REQUIRE_LEAN=1 but `lake` is not on PATH and Lean tests are selected")
+
+
+def pytest_terminal_summary(terminalreporter):
+    lean_skip = f"Skipped: {LEAN_SKIP_REASON}"
+    skipped = sum(report.longrepr[2] == lean_skip for report in terminalreporter.stats.get("skipped", ()))
+    terminalreporter.write_line(f"lean skips: {skipped}")
 
 
 def pytest_collection_modifyitems(config, items):

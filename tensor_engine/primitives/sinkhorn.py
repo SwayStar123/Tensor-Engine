@@ -136,8 +136,8 @@ class Sinkhorn(Primitive):
             raise ValueError(f"sinkhorn {name}: eps must be >= 0")
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
-    def stated(self, op, assumptions=None):
-        own = super().stated(op, assumptions)
+    def own_stated(self, op, assumptions=None):
+        own = super().own_stated(op, assumptions)
         if op.attrs["eps"] == 0:
             return own
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay

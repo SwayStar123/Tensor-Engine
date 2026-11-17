@@ -62,14 +62,16 @@ def contractExec (G Tq Tk d dA dB od : ℝ → ℕ) (ixA : ∀ N, Fin (G N) × F
   contractScores (ixA N) (ixB N) (ixO N) (kf N) (xs.getD 0 0) (xs.getD 1 0)
 
 /-- The contraction of two inputs (any joint law, e.g. both the same tensor) on the rule's coherent branch (same
-    inputs or init-coherent: claims.CONTRACT_SELF_DIAGONAL), with the rule's contracted size `over` and factor:
+    inputs, or init-coherent along every contracted dim: claims.CONTRACT_SELF_DIAGONAL), with the rule's contracted
+    size `over` and factor:
     no pretrained part, executed as `contractExec` over block layouts, `d ≤ Cd N^(val over)` and
     `kf² ≤ kHi N^(2 val factor)` beyond `C.N0`, constants upper `kHi Cd² √(M_a M_b)` beyond the inputs' thresholds
     and `C.N0`, no law fact, missing without both inputs' `m4e`. -/
 def contractCoherent (C : ContractConsts) : Precond Ω := fun A r _ _ n _ ins od =>
   ∃ G Tq Tk d dA dB ixA ixB ixO kf va vb o k, ins.dims = [dA, dB] ∧ ins.vals = [va, vb] ∧
     pretrainedShape n.op.p = false ∧
-        (n.op.op.sameInputs = true ∨ initCoherent n.op.op n.op.ctx.assumptions = true) ∧
+        (n.op.op.sameInputs = true ∨
+          initCoherent n.op.op n.op.ctx.assumptions = true ∧ coherentSizeOf n.op.op n.op.ctx.assumptions = o) ∧
     n.op.op.over = some o ∧ n.op.ctx.factor = some k ∧ n.exec = contractExec G Tq Tk d dA dB od ixA ixB ixO kf ∧
     n.κ = (fun cs => (C.kHi * C.Cd ^ 2 * m4Prod cs, none, max (maxN0 cs) C.N0)) ∧ n.law = (fun _ => {}) ∧
     n.missingFact = needsM4e "contract" ∧

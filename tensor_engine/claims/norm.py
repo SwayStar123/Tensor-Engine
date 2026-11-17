@@ -9,7 +9,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 from __future__ import annotations
 
 from ..assumptions import NORM_EPS_DOMINANCE
-from .core import F, Claim, claim_exports
+from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`, `Ops/NormResidual.lean`)
@@ -79,6 +79,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 
 RMS_NORM_BACKWARD = Claim(
     name="rms_norm_backward",
+    unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
     statement=("The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) "
                "/ (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: "
@@ -95,7 +96,9 @@ RMS_NORM_BACKWARD = Claim(
                "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
                "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
                "assumes the radial share stays below a constant c < 1; then it is exact in exponent, "
-               "two-sided within the factor 1 - c. Independent of x's direction (init) cos^2 ~ 1/n. A consumer "
+               "two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u "
+               "need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the "
+               "share can be Theta(1) (`radial_share_bound`). A consumer "
                "reading the output's magnitude at a higher order than its direction (a loss on the norm output) "
                "gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). "
                "In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 "
@@ -150,6 +153,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
+    unattained="backward attainment needs three centred entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
     statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
                "as executed "
@@ -231,6 +235,7 @@ L2_NORM_OUTPUT = Claim(
 
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
+    unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
     statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
                "(sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the "
@@ -245,7 +250,7 @@ L2_NORM_BACKWARD = Claim(
                "With cos^2(u, x) = T^2 / (n mean(u^2) S) and "
                "r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c "
                "then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as "
-               "`rms_norm_backward`: it assumes the radial share stays below a constant c < 1 (init: ~1/n; "
+               "`rms_norm_backward`: it assumes the radial share stays below a constant c < 1 (init: see there; "
                "trained: see there); a purely radial gradient would be an over-estimate."),
     terms=((("g", F(1)), ("gain", F(1)), ("size", F(-1, 2)), ("x", F(-1))),),
     lean_identity="""
@@ -320,6 +325,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
 
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
     name="normalized_residual_backward",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step)",
     statement=("The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what "
                "torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by "

@@ -4,7 +4,9 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Law, Mono, derive_for, parameterize
+from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.errors import DerivationError
+from tensor_engine.capture import Law
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import per_example
 from tensor_engine.calculus import ADAM, MUON, SGD
@@ -97,7 +99,7 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
     """The rows a step reads, min(vocab, seq), differ by scaling ray: refused (a stated limitation,
     `ParamGeometry._lookup_rows`); on each ray they are the min there and the graph derives."""
     graph = _token_table_over_seq()
-    with pytest.raises(ValueError, match="differ by scaling ray; project the graph onto one with Graph.along"):
+    with pytest.raises(DerivationError, match="differ by scaling ray; project the graph onto one with Graph.along"):
         derive_for(graph, MUON)
     rates = {axis: Fraction(r) for axis, r in rates.items()}
     along = graph.along(rates)

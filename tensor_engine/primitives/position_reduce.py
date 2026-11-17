@@ -6,7 +6,8 @@ from typing import Literal, get_args
 
 from ..assumptions import Stated
 from ..capture import averaged
-from ..exponents import Mono, ONE
+from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
+from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
@@ -25,13 +26,13 @@ INDEPENDENT_POSITIONS = Stated(
     "positions entering a reduction are pairwise orthogonal in uncentered second moment at initialization "
     "(in particular, zero-mean pairwise-uncorrelated fluctuations suffice); the relevant trained changes are "
     "coherently aligned across every growing reduced position axis and therefore add with the full reduced count",
-    consequence=("equicorrelated_sum",))
+    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
 
 
 def _reduction_size(reduced):
     size = ONE
     for dim in reduced:
-        if isinstance(dim, Mono):
+        if is_mono(dim):
             size += dim
     return size
 
@@ -91,19 +92,20 @@ class PositionReduce(Primitive):
         if table is not None:
             table = _checked_table(name, table, axes)
         reduced = fixed_reduction_dims(x, axes, name, input_shape, allow_growing=table is None)
-        if any(power < 0 for dim in reduced if isinstance(dim, Mono) for _, power in dim.powers):
+        if any(power < 0 for dim in reduced if is_mono(dim) for _, power in dim.powers):
             raise ValueError(f"{name}: growing dimensions must have positive powers")
         if any(dim in x.dims for dim in reduced):
-            raise ValueError(f"{name}: position_reduce feature-axis reduction is not represented in output dimensions")
+            raise DerivationError(f"{name}: position_reduce feature-axis reduction is not represented in output "
+                                  "dimensions")
         normalized = tuple(axis % len(input_shape) for axis in axes)
-        if any(not isinstance(input_shape[axis], Mono) for axis in normalized):
+        if any(not is_mono(input_shape[axis]) for axis in normalized):
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}; "
                              "reduced axes must be verified position axes")
         size = _reduction_size(reduced)
         parameters = graph._upstream_trainable_parameters((x,)) if size.powers else ()
         if parameters:
             joined = ", ".join(parameters)
-            raise ValueError(
+            raise DerivationError(
                 f"{name}: growing position reduction has reachable upstream trainable parameters {joined}; "
                 "parameter-gradient position counts are not represented"
             )
@@ -151,6 +153,9 @@ class PositionReduce(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def odd_slots(self, op):
+        return (0,)                         # linear in x
+
     def lipschitz_layouts(self, op):
         return True                    # the builder only reduces verified position axes
 
@@ -185,9 +190,9 @@ class PositionReduce(Primitive):
         if op.attrs["operation"] == "table":
             rows = op.attrs.get("rows_extent")      # a runtime extent the model sizes its output rows by
             if rows is not None and count_value(rows, runtime_leaf(ctx)) != len(op.attrs["table"]):
-                raise ValueError(f"{op.output.name}: the model's output rows follow a runtime extent of "
-                                 f"{count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
-                                 f"{len(op.attrs['table'])} rows (the traced count)")
+                raise UnsupportedMeasurementError(f"{op.output.name}: the model's output rows follow a runtime extent "
+                                                  f"of {count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
+                                                  f"{len(op.attrs['table'])} rows (the traced count)")
             return _tabled(op, xs[0]) * ctx.factor(op)
         x, axes = xs[0], op.attrs["reduce_axes"]
         count = math.prod(x.shape[axis] for axis in axes)
@@ -195,13 +200,13 @@ class PositionReduce(Primitive):
             op, op.attrs["size"].value(ctx.ratios), count)
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: position reduction moments require position covariance statistics")
+        raise DerivationError(f"{op.output.name}: position reduction moments require position covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"
         )
 
@@ -212,9 +217,11 @@ def _checked_table(name, table, axes):
     entries = [entry for row in rows for entry in row]
     if len(axes) != 1 or not rows or len({len(row) for row in rows}) != 1:
         raise ValueError(f"{name}: a position table maps one axis by a rectangular table")
-    if not all(math.isfinite(entry) and entry >= 0 for entry in entries) or not any(entries):
-        raise ValueError(f"{name}: a position table needs finite nonnegative entries, not all zero (a signed row may "
-                         "cancel a change coherent across its positions, which no rule reads)")
+    if not all(map(math.isfinite, entries)) or not any(entries):
+        raise ValueError(f"{name}: a position table needs finite entries, not all zero")
+    if min(entries) < 0:
+        raise DerivationError(f"{name}: a position table needs nonnegative entries (a signed row may cancel a change "
+                              "coherent across its positions, which no rule reads)")
     return rows
 
 
@@ -240,7 +247,6 @@ def reduction_shape(x, name, input_shape=None):
 
 def fixed_reduction_dims(x, axes, name, input_shape=None, allow_growing=False):
     """Validate the dimensions actually reduced, including physical reshape layouts."""
-    from ..exponents import Mono
     from ..graph import Dim
 
     input_shape = reduction_shape(x, name, input_shape)
@@ -255,9 +261,9 @@ def fixed_reduction_dims(x, axes, name, input_shape=None, allow_growing=False):
             raise ValueError(f"{name}: reduction axis {axis} outside input rank {len(input_shape)}")
         dim = input_shape[axis]
         size = dim.size if isinstance(dim, Dim) else dim
-        if not isinstance(size, (int, Mono)):
+        if not (isinstance(size, int) or is_mono(size)):
             raise ValueError(f"{name}: unverified reduction dimension {dim} on axis {axis}")
-        if isinstance(size, Mono) and size.powers and not allow_growing:
-            raise ValueError(f"{name}: requires a fixed pooled count; growing dimension {dim} on axis {axis}")
+        if is_mono(size) and size.powers and not allow_growing:
+            raise DerivationError(f"{name}: requires a fixed pooled count; growing dimension {dim} on axis {axis}")
         reduced.append(dim)
     return tuple(reduced)

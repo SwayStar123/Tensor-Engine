@@ -11,6 +11,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sphere, SpectralBall, Stiefel,
                            derive_for, parameterize)
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
@@ -93,7 +94,7 @@ def test_stiefel_stacked_members_are_constrained_separately():
 def test_stiefel_refuses_weight_decay_and_a_zero_init():
     with pytest.raises(ValueError, match="radius replaces decay"):
         EngineOptimizer([_group(_param(4, 3), "stiefel", weight_decay=0.1)])
-    with pytest.raises(ValueError, match="nonzero init"):
+    with pytest.raises(UnsupportedMeasurementError, match="nonzero init"):
         EngineOptimizer([_group(torch.nn.Parameter(torch.zeros(4, 3, **DOUBLE)), "stiefel")])
 
 
@@ -219,7 +220,7 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
         param = graph.params[name]
         assert ball.noise_powers(param, g) == optimizer.noise_powers(param, g)
         assert ball.normalises_after_filter(param, g) == optimizer.normalises_after_filter(param, g)
-        assert ball.second_moment_normalised(param, g) == optimizer.second_moment_normalised(param, g)
+        assert ball.second_moment_sized(param, g) == optimizer.second_moment_sized(param, g)
         assert ball.below_damping_degree(param, g) == optimizer.below_damping_degree(param, g)
         assert ball.memory_class_for(param, g) == optimizer.memory_class_for(param, g)
     assert any(r.weight_decay is not None for r in ball_rules.values())
@@ -235,7 +236,7 @@ def test_stiefel_rules_are_the_matrix_spheres(optimizer, step):
     graph = mlp(2)
     for name, g in param_geometry(graph).items():
         param = graph.params[name]
-        for rule in ("noise_powers", "normalises_after_filter", "second_moment_normalised", "below_damping_degree",
+        for rule in ("noise_powers", "normalises_after_filter", "second_moment_sized", "below_damping_degree",
                      "memory_class_for", "records_for", "rule_data_for"):
             assert getattr(stiefel, rule)(param, g) == getattr(sphere, rule)(param, g), (name, rule)
     assert all(r.weight_decay is None for n, r in stiefel_rules.items() if graph.params[n].is_matrix)

@@ -16,10 +16,12 @@ from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, Traini
                            parameterize, rules as R, solve, torch_ops, validate)
 from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
                                        GradientScale, NotMaximal)
+from tensor_engine.errors import DerivationError
+from tensor_engine.onset import orders
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.graph import Dim, Tensor, total_size
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -175,12 +177,11 @@ def test_softmax_derivative_gain_is_set_by_effective_keys():
 
 def _incoherent_step(d, name: str, optimizer, axis: str) -> dict:
     """`slope_null.predicted` along ``axis`` for one step of ``name`` alone on a gradient whose sums of independent
-    terms cancel (random targets): the engine's init-scale reading of it (`ParamResult.grad_init`, None where the step
-    does not grow with the gradient), the step growing with it as g^e (`Optimizer.noise_powers`)."""
+    terms cancel (random targets): the engine's step-1 gradient (`onset.orders`), the step growing with it as g^e
+    (`Optimizer.noise_powers`) from the gradient its lr is sized at (`Optimizer.step_gradient`)."""
     r = d.params[name]
     e = optimizer.noise_powers(r.param, r.geometry)[0]
-    gradient = r.grad if r.grad_init is None else r.grad_init
-    mu = d.scales[name].mu + (gradient - r.grad) * e
+    mu = d.scales[name].mu + (orders(d, optimizer).at("grad", name, 1) - optimizer.step_gradient(r)) * e
     return predicted(d, {**alone(d, name), name: replace(d.scales[name], mu=mu, grown=mu)}, axis)
 
 
@@ -411,12 +412,13 @@ FIELDS = ("multiplier", "init_std", "lr", "eps")
 
 
 @pytest.mark.parametrize("name, read", [("SGD", "lr"), ("ADAM", "eps"), ("MUON", "eps"), ("LION", None)])
-def test_shared_input_term_reaches_rules_only_under_the_init_reading(monkeypatch, name, read):
-    """Every emitted multiplier, init, lr and eps of attention_block with and without the missed term. Under the
-    default (training) reading none changes: the aligned reading bounds the term, and the init gradient enters only
-    through `ParamResult.grad_peak`, the max of the two. Under `gradient_scale=INIT` the gradient-reading coefficient
-    of W_q and of the norm gain feeding it moves by (T / D)^(1/2) once T > D: SGD's lr is overstated (unsafe), Adam's
-    and Muon's eps understated; Lion reads no gradient scale."""
+def test_shared_input_term_reaches_rules_only_through_the_init_reading(monkeypatch, name, read):
+    """Every emitted multiplier, init, lr and eps of attention_block with and without the missed term. The aligned
+    reading bounds the term, so it reaches a rule only where the rule reads the init gradient: SGD's lr under
+    `gradient_scale=INIT` (under the training reading it enters only through `ParamResult.grad_peak`, the max of the
+    two), eps at either scale (sized at the smaller of the two, `solve.eps_readings`). There the coefficient of W_q
+    and of the norm gain feeding it moves by (T / D)^(1/2) once T > D: SGD's lr is overstated (unsafe), Adam's and
+    Muon's eps understated; Lion reads no gradient scale."""
     optimizer = getattr(calculus, name)
     plain = {s: _derived(attention_block, optimizer, assumptions=Assumptions(gradient_scale=s))[2]
              for s in GradientScale}
@@ -426,7 +428,7 @@ def test_shared_input_term_reaches_rules_only_under_the_init_reading(monkeypatch
         patched = _derived.__wrapped__(attention_block, optimizer, assumptions=Assumptions(gradient_scale=scale))[2]
         changed = {(p, f): (getattr(r, f), getattr(patched[p], f)) for p, r in plain[scale].items() for f in FIELDS
                    if getattr(r, f) != getattr(patched[p], f)}
-        expected = {("W_q", read), ("ln", read)} if scale == GradientScale.INIT and read else set()
+        expected = {("W_q", read), ("ln", read)} if read == "eps" or scale == GradientScale.INIT and read else set()
         assert set(changed) == expected, (scale, changed)
         for old, new in changed.values():
             assert new == (old.min(old - shift) if read == "lr" else old.max(old + shift)), (old, new)
@@ -801,17 +803,20 @@ def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
 
 
 def test_engine_eps_is_one_use_gradient_times_batch_noise():
-    """eps = one use's gradient (rules.param_activation, the use-mean step's) x B^-1/2: the positions axis adds no sum
-    factor (the readout's eps has none; the hidden weights' sqrt(positions) is the readout's sign-diluted trained
-    size)."""
+    """eps = one use's gradient (rules.param_activation, the use-mean step's) at its smaller gradient scale (eps damps
+    no step) x B^-1/2: the positions axis adds no sum factor (the readout's eps has none; the hidden weights' trained
+    sqrt(positions), the readout's sign-diluted trained size, is above their init reading, the readout's init)."""
     _, derivation, rules = _derived(_positions_graph, ADAM, training=WEAK)
+    init = _derived(_positions_graph, ADAM, training=WEAK, assumptions=Assumptions(gradient_scale=GradientScale.INIT))[1]
     readout = derivation.params["W_out"]
-    assert readout.grad == Mono()
+    assert readout.grad == init.params["W_out"].grad == Mono()
     assert rules["W_out"].eps == Mono.of(batch="-1/2")
     assert readout.mu.value({"width": 64, "positions": 4}) == 2 * readout.mu.value({"width": 64, "positions": 1})
     for name in ("W_in", "W_h1"):
         assert derivation.params[name].grad == readout.mu, name
-        assert rules[name].eps == readout.mu + Mono.of(batch="-1/2"), name
+        assert init.params[name].grad == readout.sigma, name
+        assert rules[name].eps == mono_min([readout.mu, readout.sigma]) + Mono.of(batch="-1/2"), name
+        assert rules[name].eps.get("positions") == 0, name
 
 
 def test_parameterize_composes_sign_coherence_and_sde_factors():
@@ -1488,6 +1493,16 @@ def test_a_reader_passing_the_joined_axis_states_it_at_every_gradient_scale(scal
     assert CONTRACTED_CONCAT_AXIS not in head.stated
 
 
+def test_a_positions_concat_states_no_joined_axis_premise():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    a, b = g.linear(x, d, "W_a"), g.linear(x, d, "W_b")
+    g.loss(g.linear(g.concat([a, b], (d,), "cat", along="positions"), g.dim("one", base_size=1), "head"))
+    derived = derive_for(g, SGD, init_independent_of=("depth",))
+    assert CONTRACTED_CONCAT_AXIS not in derived.stated
+
+
 MUON_W = calculus.Assignment([(lambda p, _: p.name == "W", MUON, None), (lambda p, _: True, SGD, None)], "Muon W")
 
 
@@ -1510,6 +1525,6 @@ def test_concat_dim_must_carry_the_parts_leading_order():
                for name, axes in (("h", {"width": 1}), ("c", {"heads": 1}), ("k", {})))
     with pytest.raises(ValueError, match=r"cat scales as 1, but the sum of the parts' extents \(n, 1\) as n"):
         g.concat([h, k], (g.dim("cat"),), "y")
-    with pytest.raises(ValueError, match=r"no part dominates the size \(n, heads\)"):
+    with pytest.raises(DerivationError, match=r"no part dominates the size \(n, heads\)"):
         g.concat([h, c], (g.dim("cat2", width=1),), "z")
     assert g.concat([h, k], (g.dim("cat3", width=1),), "w").producer.attrs["axis"].name == "cat3"

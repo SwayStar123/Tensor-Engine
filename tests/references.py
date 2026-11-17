@@ -190,8 +190,13 @@ for _name in ("W_q", "W_k"):
     for _quantity in ("lr", "eps", "weight_decay"):
         KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, _quantity)] = _COMPLETEP_LITERAL_SCORE
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", _name, "eps")] = _COMPLETEP_LITERAL_SCORE
-for _name in ("b_q", "b_k"):
-    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "lr")] = _COMPLETEP_LITERAL_SCORE
+KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", "b_q", "lr")] = _COMPLETEP_LITERAL_SCORE
+for _reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE"):
+    KNOWN_DISAGREEMENTS[(_reference, "b_k", "lr")] = (
+        "The key bias adds q_i . b_k to every key score of query i, which the key softmax cancels (also through the "
+        "fixed ALiBi table added before it), so b_k has an exactly zero gradient: the engine holds it at its init (no "
+        "learning rate) and the TP limit's update is exactly zero; Table 1's learning rate never acts."
+    )
 
 # Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
 # adding heads at fixed head_dim; it has no QK-norm learning-rate row, so no q_norm0 lr is recorded. Keys: (param,
@@ -213,7 +218,7 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "normalised input, so its entries are Theta(1/n); measured at init: grad*width = 0.044 "
     "constant for widths 128-8192. A constant epsilon then dominates the gradient by a factor "
     "~n and freezes the gain at large width. CompleteP's reference code (nanoGPT-mup@completep; "
-    "external code, not checked in docs/papers) "
+    "external code, not transcribed) "
     "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
     "code is not public. Likely a table error in Complete(d)P."
 )
@@ -234,9 +239,16 @@ def _complete_d_p_vector_eps(alpha):
 
 COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF = _complete_d_p_vector_eps(Fraction(1, 2))
 COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE = _complete_d_p_vector_eps(Fraction(1))
+_QK_NORM_EPS = (
+    "Complete(d)P gives the QK-norm gains a width-independent eps, their trained gradient (it sums over heads "
+    "coherently). The engine sizes eps at the smallest gradient of the run (`solve.size_eps`): at init the sum over "
+    "heads is a CLT sum, n^-1/2 below, so its eps is n^-1/2 lower and damps no first step, where the table's eps-damps "
+    "them. A differing desideratum, as MSSP's router eps.")
+KNOWN_DISAGREEMENTS.update({("COMPLETE_D_P_TRANSFORMER", "q_norm0", "adam_eps"): _QK_NORM_EPS})
 for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE"):
     KNOWN_DISAGREEMENTS[(_reference, "ln_f", "eps")] = KNOWN_DISAGREEMENTS[
         ("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")]
+    KNOWN_DISAGREEMENTS.update({(_reference, name, "eps"): _QK_NORM_EPS for name in ("q_norm", "k_norm")})
 
 # The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
 # multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
@@ -247,10 +259,14 @@ DISAGREEMENT_ENGINE_VALUES = {
        for reference, depth in (("COMPLETEP_ALPHA_HALF", "-1/2"), ("COMPLETEP_ALPHA_ONE", -1))
        for name in ("W_q", "W_k")},
     **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2"), n(-1))) for name in ("W_q", "W_k")},
-    **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2", width=1), ONE))
-       for name in ("b_q", "b_k")},
+    ("COMPLETEP_ALPHA_HALF", "b_q", "lr"): mono_min((Mono.of(depth="-1/2", width=1), ONE)),
+    **{(reference, "b_k", "lr"): None for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
     **{(reference, "ln_f", "eps"): n(-1)
        for reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")},
+    **{(reference, name, "eps"): Mono.of(depth=-alpha, width="-1/2")
+       for reference, alpha in (("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", Fraction(1, 2)),
+                                ("COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", Fraction(1)))
+       for name in ("q_norm", "k_norm")},
 }
 
 # CompleteP states the unembedding in an output-multiplier gauge, the engine's is multiplier-free: a cell agrees once
@@ -340,7 +356,7 @@ for _name in ("alpha", "s_qk", "s_z"):
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "Paper error (inconsistent with their own principle). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor "
-    "(adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
+    "(docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
     "sqrt(m_D/m_B) [tab:47], not derived in their text [cdp:99-104], is their lr factor inverted: it keeps Malladi's "
     "eps*eta fixed while sigma*eta moves along D, so eps/sigma grows as sqrt(D), against their own eps-matches-gradient "
     "principle [app:169,179,185]. Both agree at fixed D; measured in tests/test_rule_findings.py."
@@ -386,26 +402,34 @@ MSSP_ROUTER_REGIME_III = {
     "init_std": n("-1/2"), "multiplier": ONE, "sgd_lr": ONE, "adam_lr": n(-1), "adam_eps": n(-1),
 }
 
+for _regime in ("MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III"):
+    KNOWN_DISAGREEMENTS[(_regime, "gate", "adam_eps")] = (
+        "MSSP's faithfulness desideratum sizes Adam's eps at the layerwise gradient RMS at some t > 0 "
+        "(`docs/papers/moe_mss.md:38`, [main:817-821]), the trained gradient. The engine sizes it at the smallest "
+        "gradient of the run (`solve.size_eps`): the router's init-scale gradient is n^-1/2 below its trained one, so "
+        "its eps is n^-1/2 lower and damps no step, where the paper's eps-damps the router's first steps. A differing "
+        "desideratum, not an engine bug.")
+
 # Depth: how residual blocks' per-step contributions add over the L blocks ("aligned": L, "independent": sqrt L) and the
 # branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own
 # update, "prop" = a stream change propagated through a block's init weights. A paper with no statement has no entry.
 DEPTH_COHERENCE_CLAIMS = {
     # backward variables correlated across layers by the chain rule, so the update sum over L layers is Theta(L)
-    # (`docs/papers/completep.md:40,135`); alpha = 1 from complete feature learning, D3 (`completep.md:136-140`)
+    # (`docs/papers/completep.md:40,135`); alpha = 1 from complete feature learning, D3 (`docs/papers/completep.md:136-140`)
     ("COMPLETEP", "own"): "aligned",
     ("COMPLETEP", "multiplier"): Mono.of(depth=-1),
     # update contributions "highly correlated" (`docs/papers/tp6.md:98`), the hat W_0 x terms independent across layers
-    # (`tp6.md:160`); alpha = 1/2
-    # from maximal feature diversity (Claim 7.5, `tp6.md:150`), with layerwise linearisation for alpha in [1/2, 1)
-    # (Claim 7.6, `tp6.md:151`)
+    # (`docs/papers/tp6.md:160`); alpha = 1/2
+    # from maximal feature diversity (Claim 7.5, `docs/papers/tp6.md:150`), with layerwise linearisation for alpha in [1/2, 1)
+    # (Claim 7.6, `docs/papers/tp6.md:151`)
     ("DEPTH_MUP", "own"): "aligned", ("DEPTH_MUP", "prop"): "independent",
     ("DEPTH_MUP", "multiplier"): Mono.of(depth="-1/2"),
     # feature-learning drift coherent across layers (g correlated), init term a Brownian motion
-    # (`docs/papers/depthwise.md:96,135`); 1/sqrt(L) branches (`depthwise.md:10`)
+    # (`docs/papers/depthwise.md:96,135`); 1/sqrt(L) branches (`docs/papers/depthwise.md:10`)
     ("BORDELON", "own"): "aligned", ("BORDELON", "prop"): "independent",
     ("BORDELON", "multiplier"): Mono.of(depth="-1/2"),
-    # the propagated innovation through W^(0) independent across layers; alpha = 1/2 (`infinite_depth_dynamics.md:10`).
-    # The own drift's coherence is only implicit in the limit's drift term (`infinite_depth_dynamics.md` 9b item 4).
+    # the propagated innovation through W^(0) independent across layers; alpha = 1/2 (`docs/papers/infinite_depth_dynamics.md:10`).
+    # The own drift's coherence is only implicit in the limit's drift term (`docs/papers/infinite_depth_dynamics.md` 9b item 4).
     ("YAO_NFD", "prop"): "independent",
     ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
     # Modula's residual block (L-1)/L * identity + 1/L * M (`docs/papers/modular_norm.md`, [appB:209]); no coherence argument
@@ -441,13 +465,13 @@ ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
 ADAM_MINI_OVER_ADAMW = {quantity: "same" for quantity in ("lr", "eps", "one_minus_beta1", "one_minus_beta2")}
 # AdaMuon (`docs/papers/adamuon.md`, §4.1 [4:10]): one lr for the matrices' optimizer and the Adam that steps the
 # remaining parameters: the hidden lr against the vectors' Adam lr. The TeX does not state AdamW's lr against its own
-# (`adamuon.md` 9b), so that is not a record.
+# (`docs/papers/adamuon.md` 9b), so that is not a record.
 ADAMUON_LR = {"hidden_over_adam_vectors": "same"}
 # NorMuon (`docs/papers/normuon.md`, §4, [L:383]): the lr scaled inversely proportional to sqrt(depth) (Depth-muP): the
 # depth part of the hidden lr. The paper's width is 128 depth [L:379], so it states no width rule on its own.
 NORMUON_LR = {"hidden_depth": Mono.of(depth="-1/2")}
 # LAMB (`docs/papers/lamb.md`, §4.4-4.5): betas (0.9, 0.999) in all experiments [exp:6], untuned across batch at fixed
-# epochs. Batch exponents at fixed tokens. Its square-root lr rule is prose only (`lamb.md` 9b), so not a record.
+# epochs. Batch exponents at fixed tokens. Its square-root lr rule is prose only (`docs/papers/lamb.md` 9b), so not a record.
 LAMB_BATCH = {"one_minus_beta1": ONE, "one_minus_beta2": ONE}
 # LARS (`docs/papers/lars.md`, §4.3): momentum 0.9 at every batch, 512 to 32K, fixed epochs [L:296, L:378].
 LARS_BATCH = {"one_minus_beta1": ONE}
@@ -542,8 +566,8 @@ KNOWN_DISAGREEMENTS.update({
         "for every parameter is a constant choice at the paper's one width, which states no width rule."),
 })
 
-# Unverified external claims: the `origin/pro-answers` branch (pro-model answers) and a reader's derivation (not
-# papers: no `docs/papers` source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
+# Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
+# papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
 # `python -m experiments.fuzz.optim cases`.
 
 
@@ -571,7 +595,7 @@ PRO_ANSWER_CLAIMS = {
     # 2026-11-04), keyed (readout, gamma).
     "P16_NORMALISED_EMA_LR": {(readout, gamma): P16_LR(gamma) for readout in ("sign", "polar")
                               for gamma in (Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1))},
-    # Reader's derivation (docs/cloud_leads/73.md), unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
+    # Reader's derivation, unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
     # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w; recorded
     # per axis, B and T as separate exponents. w = 0 is the reader's claim. The full theorem (main:1454-1473) admits
     # every w >= 0 only under the literal global A3, which leaves only constant f (papers 9a.1); w = 0 is forced
@@ -608,7 +632,7 @@ KNOWN_DISAGREEMENTS.update({
         "(unverified): the lower-bound question is ill-posed (a minimiser outside the ball gives e(a) = 0 for every a), "
         "so the paper's alpha has no lower-bound support."),
     ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): (
-        "The reader's derivation (docs/cloud_leads/73.md), not the paper's corollary, with the paper's alpha: a "
+        "The reader's derivation, not the paper's corollary, with the paper's alpha: a "
         "differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the reader's B "
         "T^-2/3 is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed "
         "T, not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 it is "
@@ -623,7 +647,7 @@ KNOWN_DISAGREEMENTS.update({
         "1/steps; the paper's 1/steps at its clock rests on a fixed force saturating the normalised step (research "
         "M2)."),
     ("SCG_BATCH_QUINTIC_MUON", "fw_stepsize"): (
-        "An engine gap (fuzzer finding A10, `results/fuzz/REPORT.md`): default Muon's executed Newton-Schulz quintic is "
+        "An engine gap (fuzzer finding A10, `docs/research/fuzz_report.md`): default Muon's executed Newton-Schulz quintic is "
         "not monotone, so its fixed-beta stationary response is underived and its decoupled decay Undetermined. Lion's "
         "monotone sign readout derives it and meets the paper's beta ~ 1/K = lr * wd."),
     ("SCG_BATCH_LION", "one_minus_beta1"): FIXED_MEMORY_ALPHA,
@@ -678,7 +702,7 @@ class Number(NamedTuple):
 
 
 class Source(NamedTuple):
-    file: str  # the docs/papers file holding the excerpt
+    file: str  # the paper transcription holding the excerpt
     lines: str  # `prefix:N` or `prefix:first-last`, the `% [prefix:N]` anchors of its TeX lines
     cell: int | None = None  # the `&`-separated column of the joined lines
     variance: bool = False  # the excerpt states a variance, the record a standard deviation
@@ -863,7 +887,7 @@ def _qiu_width_symbols(role, blocked):
 _QIU_DEPTH_SYMBOLS = tuple((symbol, None) for symbol in (r"\dout", r"\din", _B_OUT, _B_IN, _N_BLK)) + (("L", "depth"),)
 
 # Every record field has evidence: a Source whose excerpt states its exponents, or, for a categorical claim argued in
-# prose, a Quote; tests/test_paper_references.py checks both.
+# prose, a Quote; the paper-reference test checks both.
 PAPER_CLAIM_EVIDENCE = {
     **{f"QIU_{name}": {
         field: _qiu_source(name, field[1], _qiu_width_symbols(field[0], name.endswith("_BLOCKED")))

@@ -30,10 +30,10 @@ import math
 import torch
 
 from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .tangent import steepest
-from .torch_precond import TransformGroups
 
 
 DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
@@ -63,7 +63,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     transform's name, by which experiments pick out groups (`EngineOptimizer` runs ``transform``)."""
     transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
-        raise ValueError(f"no torch execution for {optimizer.name} (transform {transform})")
+        raise UnsupportedMeasurementError(f"no torch execution for {optimizer.name} (transform {transform})")
     manifold = optimizer.manifold_for(param, geometry)
     config = {"transform": transform, "direction": transform.name, "side": side}
     if manifold is None:
@@ -72,7 +72,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     return config if manifold.constraint is None else {**config, "constraint": manifold.constraint}
 
 
-class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
+class EngineOptimizer(torch.optim.Optimizer):
     """Any executable transform's direction (`calculus.Transform.execute`), optionally on a sphere of the
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
@@ -94,7 +94,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                    if not isinstance(g, dict) or "betas" not in g]
         if missing:
             raise ValueError(f"EngineOptimizer: groups {missing} carry no betas (each transform step reads its "
-                             "group's)")
+                             "group's); build groups with Traced.param_groups(..., base_betas=...)")
         self.score_clip = score_clip
         defaults = dict(momentum=momentum, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
@@ -121,7 +121,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         self._validate_constraint(group)
         group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
         if not group["transform"].executable:
-            raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
+            raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
         undamped_step = Manifold(per=group["per"], step=group["step"]).undamped
         if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
@@ -145,7 +145,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["sphere"]:
             raise ValueError(f"param group {name!r}: a tangent step needs a manifold (sphere=True)")
         if group["transform"].unit_ball() is None:
-            raise ValueError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
+            raise UnsupportedMeasurementError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
 
     @staticmethod
     def _validate_constraint(group):
@@ -164,7 +164,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             members, rows = self._members(group, p)
             for m in p.view(members, rows, -1):
                 if not m.norm() > 0:
-                    raise ValueError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero init")
+                    raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero "
+                                                      "init")
                 self._retract(m, group, {"radius": m.norm().clone()})
 
     @staticmethod
@@ -173,11 +174,22 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             raise ValueError(f"param group {group.get('name', '')!r}: weight_decay {group['weight_decay']} on a sphere; "
                              "its radius replaces decay, so it must be 0")
 
+    def state_dict(self):
+        """torch's without the groups' transform objects, so it is plain data."""
+        state = super().state_dict()
+        for group in state["param_groups"]:
+            group.pop("transform", None)
+        return state
+
     def load_state_dict(self, state_dict: dict) -> None:
-        """torch's, refusing saved groups that put weight decay on a sphere."""
+        """torch's, refusing saved groups that put weight decay on a sphere; this optimizer's transforms are kept."""
         for group in state_dict["param_groups"]:
             self._validate_decay(group)
+        transforms = [group.get("transform") for group in self.param_groups]
         super().load_state_dict(state_dict)
+        for group, transform in zip(self.param_groups, transforms):
+            if transform is not None:
+                group["transform"] = transform
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:
@@ -216,7 +228,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")
-                    raise RuntimeError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
+                    raise UnsupportedMeasurementError(f"parameter group {name!r}: sparse gradients have no "
+                                                      "EngineOptimizer update rule")
         for group in self.param_groups:
             for p in group["params"]:
                 if p.grad is None:

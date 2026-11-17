@@ -1,5 +1,6 @@
 """The versioned rules interchange is lossless and contains no Python-only values."""
 import json
+import math
 from dataclasses import replace
 
 import pytest
@@ -8,7 +9,7 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
-from tensor_engine.solve import evaluate
+from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
@@ -38,9 +39,10 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the derivation's statements then the decay's (Adam derives every decay)."""
+    """The export lists exactly the Adam-sized derivation's statements then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
+    sized = eps_sized_for(derivation, ADAM).stated
+    assert loaded.derivation_rests_on == (*sized, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
@@ -177,12 +179,12 @@ def _premised_export(monkeypatch):
 @pytest.mark.parametrize("damage,match", [
     (lambda data, name: data["parameters"][name]["premises"].clear(), r"\.init_std: invalid status"),
     (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
-    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not per-axis product"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not qualifying premises"),
     (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
                                                        "premises": []}}), r"named as parameters with other premises"),
 ], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
 def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
-    """A parameter's premises qualify its entries and rest in its rests_on, of a per-axis product kind; a factor named
+    """A parameter's premises qualify its entries and rest in its rests_on, of a qualifying kind; a factor named
     as a parameter has its premises. Each disagreement is refused on load."""
     data = _premised_export(monkeypatch)
     name = "fc1.weight"
@@ -391,7 +393,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
     data["parameters"]["W_h1"]["entries"]["lr"]["reason"] = ""
     with pytest.raises(ValueError, match="W_h1.lr: undetermined reason must be a nonempty string"):
         load_rules(data)
-    with pytest.raises(ValueError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
+    with pytest.raises(DerivationError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
                      {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99))
 
@@ -440,7 +442,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 20
+    assert data["schema_version"] == 21
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -609,7 +611,8 @@ def test_mlp_entry_provenance():
     assert mlp_dependencies == {
         "in": {
             "init_std": set(), "multiplier": set(), "lr": set(),
-            "eps": {"assumption:update_alignment", "assumption:structures", "assumption:propagation"},
+            # eps at the run's smallest reading (`solve.size_eps`): the init one, which no alignment moves
+            "eps": {"assumption:propagation"},
             "weight_decay": set(), "one_minus_beta1": set(), "one_minus_beta2": set(),
         },
         "out": {
@@ -769,8 +772,8 @@ def test_an_overlap_override_is_one_member_ablated_to_the_coherent_end():
     derivation = derive(attention_block(), override)
     ablations = [(label, a) for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")]
     assert [(label, a.across_overlaps) for label, a in ablations] == [("assumption:across_overlaps:attn", ())]
-    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32},
-                        include_provenance=True)
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
+                        base_sizes={"width": 32, "seq": 8}, include_provenance=True)
     (issue,) = data["provenance"]["requires"]["assumption:across_overlaps:attn"]
     assert issue.startswith("attn: attend reads probs and W_v across its growing count through 'tokens' only")
 
@@ -933,3 +936,27 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+def test_an_infinite_crossover_survives_strict_json():
+    """A crossover past the float range (`crossover._ratio`) exports as "inf"; strict JSON (no Infinity) loads it back."""
+    from tests.test_crossovers import head
+    derivation = derive_for(head(), ADAM)
+    rules = parameterize(derivation, ADAM)
+    key = ("delta", "head")
+    derivation.crossovers[key] = tuple(replace(c, crossover=math.inf) for c in derivation.crossovers[key])
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}),
+                                 allow_nan=False))
+    entry = next(e for e in data["crossovers"] if (e["quantity"], e["name"]) == key)
+    assert {c["crossover"] for c in entry["crossovers"]} == {"inf"}
+    assert load_rules(data).crossovers == derivation.crossovers
+
+
+def test_a_malformed_crossover_ratio_is_rejected():
+    from tests.test_crossovers import head
+    derivation = derive_for(head(), ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
+                                              base_sizes={"width": 32})))
+    data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
+    with pytest.raises(ValueError, match="malformed ratio"):
+        load_rules(data)

@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 
 from experiments.tp_engine_check import base_lr
-from experiments.tp_reference import zoo
+from experiments.tp_reference import graph_of
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, limit_reference, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.calculus import Assignment
@@ -14,6 +14,8 @@ from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.onset import REFUSED_RECURRENCE, init_forward, untrained
 from tensor_engine.param_geometry import both_fans_grow
 from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
+from tests.tp_checks import assert_decided
+
 
 CHEAP = {"steps": 2, "robust": 0, "virtual": 32, "sample": 128}
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
@@ -86,12 +88,15 @@ def test_forward_downstream_of_a_zero_init_bias_is_judged_at_init(optimizer):
     assert {kind for (quantity, name, _), kind in rows.items() if quantity == "forward" and name != "x"} == {"agree"}
     # step 1's W_out update reads the forward at init (`onset.orders`), b_h1 still zero: nothing real
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
 def test_step_orders_read_the_forward_at_that_step(opt):
-    """At step 1 the zero-init bias is zero: the readout's input is W_h1's alone (n^-1/2 at a 1/n init), so onset's
-    step-1 readout update is the limit's, below the steady one, and no step-1..3 order is below the limit."""
+    """At step 1 the zero-init bias is zero: the readout's input is W_h1's alone (n^-1/2 at a 1/n init), so its step-1
+    gradient is below the steady one. Onset's step-1 readout update is the limit's: below the steady one where the step
+    grows with the gradient (SGD), the steady one where it is normalised (Adam: its eps, sized at the smallest gradient
+    of the run, damps no step). No step-1..3 order is below the limit."""
     from tensor_engine.onset import orders
     from tensor_engine.tp.compare import STEP_QUANTITIES, scalar_exp
 
@@ -106,8 +111,12 @@ def test_step_orders_read_the_forward_at_that_step(opt):
     def onset_of(r):
         return scalar_exp(ahead.at(STEP_QUANTITIES[r.quantity][0], r.name, step(r)))
 
+    out = d.params["W_out"]
+    assert scalar_exp(ahead.at("grad", "W_out", 1)) < scalar_exp(out.grad)
     readout = next(r for r in ref.rows if (r.quantity, r.name, r.step) == ("update", "W_out", 1))
-    assert onset_of(readout) == readout.tp < scalar_exp(d.scales["W_out"].mu)
+    steady = scalar_exp(d.scales["W_out"].mu)
+    assert onset_of(readout) == readout.tp
+    assert readout.tp < steady if opt.sized_by_peak(out.param, out.geometry) else readout.tp == steady
     rows = [r for r in ref.rows if r.kind != "convention" and r.quantity in STEP_QUANTITIES and r.tp is not None
             and 1 <= step(r) <= 3]
     assert rows
@@ -143,6 +152,7 @@ def test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts():
     rows = kinds(reference(d, base))
     assert ("forward", "zeroed", 0) not in rows     # both exactly zero
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
     planted = kinds(reference(d, base, planted={"W": Fraction(1, 2)}))
     assert planted[("forward", "W", 0)] == "real"
 
@@ -160,6 +170,7 @@ def test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees(optimizer
     rows = kinds(reference(d, base, lr=lr))
     assert not any(quantity == "update" and name == "b_k" for quantity, name, _ in rows)
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
     planted = kinds(reference(d, base, lr=lr, planted={"W_v": Fraction(1, 2)}))
     assert planted[("forward", "W_v", 0)] == "real"
 
@@ -184,12 +195,13 @@ def test_saturation_at_step_zero_is_a_real_row():
 @pytest.mark.parametrize(("name", "late"), [("readout_into_stack", "mid.up"), ("two_stage_stack", "b.up")])
 def test_an_update_before_its_width_onset_is_onset(name, late):
     """The update's first step is exactly zero; from step 2 it has its steady width order (another depth order)."""
-    build, base, base_depth = zoo()[name]
-    d = derive_for(build(), SGD)
+    graph, base, base_depth = graph_of("zoo", name)
+    d = derive_for(graph, SGD)
     assert late not in init_bounds(d)       # the zero-init block output is at most the stream: no bound on its start
     rows = kinds(reference(d, base, base_depth=base_depth, lr=0.5))
     assert rows[("update", late, 1)] == "onset"
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
     planted = kinds(reference(d, base, base_depth=base_depth, lr=0.5, planted={late: Fraction(-1, 2)}))
     assert planted[("forward", late, 0)] == "real"      # a zero-init block output below the stream bounds nothing
 

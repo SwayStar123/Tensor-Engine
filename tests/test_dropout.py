@@ -348,7 +348,7 @@ def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.dropout import drop_path
 
@@ -618,6 +618,6 @@ def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     shape = Shape({"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4}, {"width": 1, "seq": 1}, {})
-    with pytest.raises(NotImplementedError, match="dropout on attention probabilities"):
+    with pytest.raises(DerivationError, match="dropout on attention probabilities"):
         model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=4)
         step_constants(model, ADAM, seq_len=4, betas=DEFAULT_BETAS)

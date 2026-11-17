@@ -21,6 +21,7 @@ from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 from tensor_engine.norm_ball import NormBall, ball_effects
+from tensor_engine.errors import LimitRefusal
 
 TOKENS = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 2]])      # rows 4..6 are never looked up
 
@@ -118,7 +119,7 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
     derivation = derive(traced.graph, init={"embed.weight": Mono.of(width=Fraction(-1, 2))})
     rules = parameterize(derivation, ADAM, gauge=UnitInit())
     model = Table(64, max_norm=0.5)
-    with pytest.raises(ValueError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
+    with pytest.raises(FrontendError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
         if generated:
             generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
                      premises=coefficient_premises(derivation), numeric_scales={}, base_betas=(0.9, 0.99))
@@ -355,7 +356,7 @@ def test_the_limit_calculator_rejects_a_parameter_with_a_norm_ball():
     from tensor_engine.tp.program import LimitModel
     torch.manual_seed(0)
     graph = _trace(max_norm=1.0)[0].graph
-    with pytest.raises(NotImplementedError, match="norm ball"):
+    with pytest.raises(LimitRefusal, match="norm ball"):
         LimitModel(graph, None, {}, None, {})
 
 

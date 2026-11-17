@@ -49,7 +49,7 @@ from typing import Callable
 
 import numpy as np
 
-from .core import PROBABILITY, Claim, claim_exports
+from .core import PROBABILITY, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
@@ -79,7 +79,10 @@ class ConstClaim(Claim):
 
     def value(self, name: str):
         known = dict(self.exact)
-        return known[name].value if name in known else super().value(name)
+        if name not in known:
+            return super().value(name)
+        _computed(self)
+        return known[name].value
 
     def _fill(self, template: str) -> str:
         for name, constant in self.exact:

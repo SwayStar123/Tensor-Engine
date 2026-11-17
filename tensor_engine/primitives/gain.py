@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from .. import rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS
+from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
-                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along,
-                   passes, refuse_unknown_gain, rescaled, weight_gradient, same_axes)
+                   per_entry_support, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
+                   weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -29,7 +30,7 @@ class Gain(Primitive):
     kind = "gain"
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
-    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change x w: claims.GAIN_DELTA
+    assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -55,7 +56,7 @@ class Gain(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
+        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -69,7 +70,7 @@ class Gain(Primitive):
         law = op.param.init_law
         if op.param.pretrained is not None or law == "rescaled":
             return None
-        if law == "normal":
+        if sign_symmetric_draw(op):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
 
@@ -83,7 +84,8 @@ class Gain(Primitive):
         delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
                      init=(0,), grown=(2,), decorrelates=False),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_),
+                                        (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims()
 
     def rescaling(self, op):
@@ -94,6 +96,9 @@ class Gain(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
+
+    def gradient_support(self, op):
+        return per_entry_support(op)
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign

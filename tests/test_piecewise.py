@@ -463,14 +463,12 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
 
 def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
     """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
-    reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law), so
-    the evaluation stops once only the cone's interior moves (every axis settled), says so, and does not derive
-    propagation shares from it."""
+    reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law): the
+    evaluation derives the jump, says so, and does not derive propagation shares from it."""
     g, scales = slow_stream(-5)
     d = evaluate(g, scales, unsettled=True)
     assert not d.settled
-    assert any(i.startswith(f"residual stream changes still move inside the cone {solve.INTERIOR_SWEEPS} sweeps after "
-                            "every axis settled") for i in d.issues)
+    assert any(i.startswith("residual stream changes jump (derived): ") for i in d.issues)
     assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
     assert d.assumptions.propagation == Propagation()
 
@@ -928,3 +926,29 @@ def test_the_crossed_init_conforms(optimizer):
     for axis in ("outer", "inner"):
         _gate(hourglass(), optimizer, axis, {"a": 32, "b": 32, "in": 8, "out": 8})
 
+
+def _crossing_pair(x: str, y: str, z: str):
+    """Two envelopes over the axes ``x``, ``y``, ``z`` whose sum takes a normal-form search."""
+    def m(**powers):
+        return Mono.from_dict({{"x": x, "y": y, "z": z}[a]: p for a, p in powers.items()})
+    return (mono_max([mono_min([m(x=1), m(y=2)]), mono_min([m(z=1), m(x=-1, y=3)])]),
+            mono_max([mono_min([m(y=1), m(z=2)]), mono_min([m(x=2), m(z=-1, y=1)])]))
+
+
+def test_a_search_budget_charges_a_cached_search_as_its_computation():
+    """`exponents.search_budget` counts a normal-form search's steps whether it is computed or read from a cache: a sum
+    is refused under a budget one step short of its computation's both fresh (on axes no other test uses) and cached,
+    and passes at it."""
+    from tensor_engine import exponents
+    from tensor_engine.errors import SearchExhausted
+    a, b = _crossing_pair("bx", "by", "bz")
+    start = exponents._steps()
+    expected = a + b
+    steps = exponents._steps() - start
+    assert steps > 0
+    fresh = _crossing_pair("cx", "cy", "cz")
+    for pair in (fresh, (a, b)):
+        with pytest.raises(SearchExhausted), exponents.search_budget(steps - 1):
+            pair[0] + pair[1]
+    with exponents.search_budget(steps):
+        assert a + b == expected

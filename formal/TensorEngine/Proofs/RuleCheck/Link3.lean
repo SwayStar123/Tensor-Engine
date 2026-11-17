@@ -144,7 +144,7 @@ theorem fwdHyp_act_sigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measu
   FwdHypPrim.actConst hk (Or.inl hf) 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
     rcases Nat.eq_zero_or_pos (n N) with h0 | h0
     · rw [Ops.meanSquare_eq]; simp [h0]
-    · exact (act_sigmoid_forward_identity_holds.2 (n N) _ (X N ω) h0 (abs_le_sum_abs (X N ω))).2))
+    · exact (act_sigmoid_forward_identity_holds.2.1 (n N) _ (X N ω) h0 (abs_le_sum_abs (X N ω))).2))
 
 /-- An RMS norm with a uniform gain g (any input), from claims.RMS_NORM_OUTPUT: ms ≤ g². -/
 theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}

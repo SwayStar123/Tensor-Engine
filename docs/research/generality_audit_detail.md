@@ -41,22 +41,33 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_batch_statistics_are_not_per_position_scale_invariant`.
 - **files**: `primitives/norm.py`.
 ## O-1a
-- **narrow**: `second_moment_normalised` (`calculus.py:2859`, `relative.py:79`) answers both "keeps v" and "v sizes the
-  step"; false on fixed-radius manifolds and normalised Relative, so range (`precision/range.py:170`) omits the executed
-  v and INSTANTANEOUS_SQUARE (spheres, LAMB). No lr / eps wrong. The `:2641` comment is false for raw steps.
-- **replacement**: `state` (moments executed, from the transform tree) separate from "step size set by v".
-- **covers**: nGPT preset (Adam on `ROW_SPHERE_RAW`), HyperP / synthesis sphere edges, LAMB.
-- **evidence**: `test_range_lists_the_executed_second_moment[sphere(adam, raw)|sphere(adam)|lamb]`.
-- **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py:248`.
+- **contract:** Transforms declare executed second moments, their sums/means, support, damping and correction;
+  wrappers compose these independently of step sizing. Range retains conditional magnitude exponents, but refuses
+  whole-tensor rates without a support law (`sparse-support-range`), including fixed vocabularies. Loss scaling
+  refuses the whole group if any member's entry law is unproved; lint reports the same refusal. Detached forward uses
+  do not enlarge gradient support. Dense range/batch laws and statistic scales require one primitive-declared
+  application: ordinary ungrouped linear maps and unsliced biases only; other cases remain undetermined.
+- **limitations:** All running-moment event rates await a temporal law and clock, including one spatial square;
+  instantaneous statistic exponents remain stated. Lookup occupancy/batch laws, transformed-gradient and Gram moments
+  remain undetermined. Coupled L2 requires the joint law of g + lambda W (`coupled-l2-statistic`). Compounding refuses
+  block flush fractions (`intermediate-rounding`) and eps-inside-v fractions (`damped-statistic`).
+- **evidence:** Executed state declarations: `tests/test_generality_audit_calculus.py`; stored scales and range
+  refusals: `tests/test_precision_range.py` (including `test_sparse_lookup_range_consumers_refuse_whole_tensor_rates`);
+  damping and rounding: `tests/test_compounding_bias.py`.
+- **files**: `calculus.py`, `param_geometry.py`, `precision/{range,lint}.py`, `compounding.py`, `sde.py`.
 ## O-1b
-- **narrow**: a raw sphere step is Adam's own step, yet `sde.py:511` drops MOVING_BETA_STEP_BOUND (same root as O-1a).
-- **replacement**: read "v sets the step" from O-1a's split.
-- **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`.
+- **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
+  moment clock and moving-beta step-bound assumption carry over. A normalised sphere fixes the step to lr times
+  radius, and a tangent step uses the unit-ball LMO, so neither size is set by v; normalised Relative similarly
+  divides out RMS(Q). A graft is sized by v when either part is: its direction's v sets each entry's share of the
+  norm part's Frobenius size. The fixed-radius comment now distinguishes raw steps.
+- **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`,
+  `test_a_graft_whose_direction_keeps_v_states_the_moving_beta_bound` (executed: one stopped entry takes ~sqrt(fan)
+  times the entry scale at b1^2 >= b2).
 - **files**: `sde.py`, `calculus.py`.
 ## O-3
-- **narrow**: `Orthogonal.lag_response` (`calculus.py:1781-1785`) lifts rank with the filter of momentum 0.95, not the
-  executed beta1 of slow memory (validity range only).
-- **replacement**: `lag_response(t, uses, betas)` reads the executed filter.
+- **fixed:** Orthogonal's `lag_response` is None unless its executed filter is fixed: slow memory runs the emitted
+  beta1, not `momentum`, so rank-auto validity reports its unproved lag lift instead of using 0.95.
 - **covers**: slow-memory Muon / Dual with `rank="auto"`.
 - **evidence**: `test_slow_orthogonal_lag_response_is_not_the_fixed_momentum`.
 - **files**: `calculus.py`.
@@ -125,8 +136,10 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_slow_lamb_is_derived_like_slow_lion`.
 - **files**: `calculus.py`, `relative.py`, `update_norms.py`.
 ## O-1c
-- **narrow**: `sde.py:493` refuses hybrid Adam on a raw sphere as "no running second moment" (O-1a's root).
-- **replacement**: O-1a's `state` declaration.
+- **fixed:** Raw spheres inherit the inner second-moment-sized declaration. Their output grades, first/second clocks
+  and memory class are unchanged, hence the same SDE equations give exactly the inner hybrid Adam lr and beta-gap
+  exponents. The hybrid refusal tests the retained state (`keeps_second_moment`): a hybrid clock needs a running second
+  moment to schedule, whatever sizes the step.
 - **evidence**: `test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam`.
 - **files**: `sde.py`.
 ## S-1
@@ -141,12 +154,13 @@ in `tests/test_generality_audit_<area>.py`.
   exact solve refuses: the interior and growing-piece refusals inside `_sweep_changes`), `PROBE_SWEEPS` (crossover
   probes). All report unsettled.
 ## Q-5
-- **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) and
-  `hyper_residual.py:409` `COPY_DEFICIT_CAP` (0.4) are tripwires at held-out sizes, not bounds.
+- **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) are
+  tripwires at held-out sizes, not bounds (hyper_residual's copy-deficit cap is gone: the deficit was eps damping,
+  findings_log 2026-11-16).
 - **replacement**: shrinking-count `read_rank` with a floor of one term; a spectral share for the router (tasks 86, 37).
-- **covers**: every MoE along experts / granularity; hyper-connection copy deficit; Muon / rank-reading steps.
+- **covers**: every MoE along experts / granularity; Muon / rank-reading steps.
 - **evidence**: none (needs measurement; the caps are the evidence).
-- **files**: `primitives/route.py`, `hyper_residual.py`.
+- **files**: `primitives/route.py`.
 ## Q-10
 - **narrow**: `sinkhorn.py:101`: `Graph.sinkhorn(..., eps=2.0)` builds although `BOUNDED_LOGITS` needs 4 exp(8H) eps <=
   1.
@@ -159,10 +173,20 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: one averaging law over a declared axis (keys, features, depth).
 - **files**: `primitives/base.py`, `attend.py`, `softmax.py`, `claims/`.
 ## A2-2
-- **narrow**: `Stated.rank_one_lift` (`assumptions.py:160`, only user `update_norms.py:401` `SIGN_FULL_RANK`) is a hand
-  flag; `bounds(...)` returns `{}` for Shampoo2 at mlp batch 1.
-- **replacement**: `bounds._rank_one_lift` = gain at rank "one" minus gain at the resolved rank, per transform.
-- **files**: `assumptions.py`, `update_norms.py`, `bounds.py:108-121`, `tests/test_conformance.py` (`_lifts`).
+- **contract:** `rank_one_lifts` compares the executed optimizer's gain against its rank-one control at declared
+  P_eff. Before constructing a control it requires exactly one known matrix use, counting broadcast copies and
+  depth ties, and a primitive-declared outer product (default refusal; ordinary ungrouped linear applications opt in).
+  Controls change only the selected assignment branch. Known multiple or growing uses need no control and receive
+  no rank exemption; both measurement paths check recorded executions for proposed lifts.
+- **limitations:** Unknown counts, overlapping stream blocks and undeclared layouts refuse even an unchanged action.
+  Coupled L2, sign-branch changes and damping-regime changes refuse nonzero lifts.
+  Constraints refuse transform-derived first-step certificates by
+  default; only raw/normalised manifolds declare those gains applicable. Tangent steps execute a different map.
+  Unit-RMS/Adam checks at declared P_eff and general Gaussian-spectrum
+  coverage remain open; raw Shampoo2's coordinate-direction checks retain a stated flat-spectrum premise.
+- **evidence:** `tests/test_bounds_rank.py` (control gains, executed actions and use guards);
+  `tests/test_grades.py::test_a_step_reads_its_damped_quantity_at_its_power` (damping dependence).
+- **files**: `bounds.py`, `calculus.py`, `primitives/{base,linear}.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.
@@ -314,10 +338,10 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: `Constraint.retract`, `.normal`, `.lipschitz` on the class.
 - **files**: `torch_optim.py`, `tangent.py`, `calculus.py`.
 ## O-7
-- **narrow**: dead or duplicate: `SignOrthogonal.execute` (`update_norms.py:483`) = `Orthogonal.execute`;
-  `torch_precond.py:11` re-exports; test-only `KINDS` / `chain_direction`; `Chain.normalises_gradient`.
-- **replacement**: delete, repoint callers.
-- **files**: `update_norms.py`, `torch_precond.py`, `calculus.py`.
+- **fixed:** Removed identical SignOrthogonal.execute, torch_precond re-exports and test-only KINDS / chain_direction,
+  and Chain.normalises_gradient. Repository callers now use the transform registry, Transform.execute, the entry rule
+  or newton_schulz directly; no aliases remain. `TransformGroups` moved into `torch_optim.py`, its only user.
+- **files**: `update_norms.py`, `torch_precond.py` (removed), `torch_optim.py`, `calculus.py`.
 ## S-3
 - **narrow**: verdicts / provenance carried as strings and regex-parsed back (`solve.py:2433, 2497, 2506`,
   `_held_stated`, `sde.py:393`). Nothing misattributed today.

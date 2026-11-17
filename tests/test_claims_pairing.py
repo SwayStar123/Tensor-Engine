@@ -3,7 +3,7 @@ its first step, so the first step always decreases the loss to first order; with
 
 The claims are lower bounds for the nondegeneracy workstream; none has an exponent reading and no rule reads them
 (nothing to route, so there are no ``# needs rule integration`` tests). The tests check the exact identities on the
-code torch executes (`torch_precond` executors via `chain_direction`, `torch_ops.linear` + autograd), CPU float64.
+code torch executes (`Transform.execute`, `torch_ops.linear` + autograd), CPU float64.
 """
 import itertools
 import math
@@ -16,8 +16,10 @@ from tensor_engine.claims import (ADAM_FIRST_STEP_PAIRING, AREAS, BATCH_GRADIENT
                                   GRAFTED_PAIRING, KRONECKER_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
                                   NEWTON_SCHULZ_BAND, ORTHOGONAL_PAIRING, ROTATED_PAIRING, SGD_PAIRING,
                                   SIGN_PAIRING, ZERO_GRADIENT_FIXED_POINT)
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import Kronecker, transform_named
-from tensor_engine.torch_precond import KINDS, chain_direction, orthogonalise
+from tensor_engine.newton_schulz import orthogonalise
+from tensor_engine.calculus import executed_transforms
 
 DT = torch.float64
 PAIRING = AREAS["Pairing"]
@@ -32,8 +34,8 @@ def _inner(a, b) -> float:
     return (a * b).sum().item()
 
 
-def _step1(kind, g, eps=1e-3, **kw):
-    return chain_direction(kind, g, {}, 1, BETAS, eps, **kw)
+def _step1(kind, g, eps=1e-3, *, weight=None, **kw):
+    return transform_named(kind, **kw).execute(g, {}, 1, BETAS, eps, weight=weight)
 
 
 def test_every_claim_of_the_area_is_covered_here():
@@ -77,7 +79,7 @@ def test_first_step_descent_on_the_executed_linear_op():
                           torch_ops.linear(x, W, 1, 1, factor=k) - eta * torch_ops.linear(x, D, 1, 1, factor=k))
     assert math.isclose(_inner(delta, torch_ops.linear(x, D, 1, 1, factor=k)), _inner(G, D), rel_tol=1e-12)
     h = 1e-6
-    for kind in KINDS:
+    for kind in tuple(t.name for t in executed_transforms()):
         D = _step1(kind, G, weight=W)
         slope = (loss(W - h * D) - loss(W + h * D)).item() / (2 * h)       # d/d eta L(W - eta D)
         assert math.isclose(slope, -_inner(G, D), rel_tol=1e-6), kind
@@ -88,11 +90,11 @@ def test_first_step_descent_on_the_executed_linear_op():
 
 def test_sgd_pairing():
     G = [_randn(4, 6, seed=s) for s in range(5)]
-    u = chain_direction("sgd", G[0], {}, 1, (0.9, 0.99), 0.0)
+    u = transform_named("sgd").execute(G[0], {}, 1, (0.9, 0.99), 0.0)
     assert math.isclose(_inner(G[0], u), G[0].pow(2).sum().item(), rel_tol=1e-14)
     state = {}
     for t, g in enumerate(G, start=1):                                        # b = 0: every step
-        u = chain_direction("sgd", g, state, t, (0.0, 0.99), 0.0)
+        u = transform_named("sgd").execute(g, state, t, (0.0, 0.99), 0.0)
         assert math.isclose(_inner(g, u), g.pow(2).sum().item(), rel_tol=1e-14)
 
 
@@ -127,7 +129,7 @@ def test_sign_pairing():
     state = {}
     for t in range(1, 6):
         g = _randn(5, 7, seed=10 + t)
-        u = chain_direction("lion", g, state, t, (0.0, 0.99), 0.0)
+        u = transform_named("lion").execute(g, state, t, (0.0, 0.99), 0.0)
         assert math.isclose(_inner(g, u), g.abs().sum().item(), rel_tol=1e-14)
 
 
@@ -157,7 +159,7 @@ def test_adam_without_momentum_pairs_at_every_step():
     state = {}
     for t in range(1, 30):
         g = _randn(4, 4, seed=20 + t) * (1e3 if t % 7 == 0 else 1.0)
-        u = chain_direction("adam", g, state, t, (0.0, 0.99), 1e-8)
+        u = transform_named("adam").execute(g, state, t, (0.0, 0.99), 1e-8)
         assert ((g * u) > 0).all(), t
 
 
@@ -211,7 +213,7 @@ def test_executed_soap_pairing():
     a, b = _randn(6, 2, seed=60), _randn(2, 5, seed=61)
     for G, eps in itertools.product((_randn(6, 5, seed=62), a @ b), (1e-6, 0.1, 1.0)):
         state = {}
-        u = chain_direction("soap", G, state, 1, BETAS, eps)
+        u = transform_named("soap").execute(G, state, 1, BETAS, eps)
         QL, QR = state["QL"], state["QR"]
         R = QL.T @ G @ QR
         expected = (R.pow(2) / (R.abs() + eps)).sum().item()
@@ -237,8 +239,8 @@ def _momentum_counterexample(kind):
     b1, b2, mu = BETAS[0], BETAS[1], 0.95
     c = {"sgd": b1 / 2, "adam": b1 / 2, "lion": b1 * (1 - b2) / 2, "muon": mu ** 2 / (1 + mu) / 2}[kind]
     state = {}
-    chain_direction(kind, G, state, 1, BETAS, 1e-8, momentum=mu)
-    u2 = chain_direction(kind, -c * G, state, 2, BETAS, 1e-8, momentum=mu)
+    transform_named(kind, momentum=mu).execute(G, state, 1, BETAS, 1e-8)
+    u2 = transform_named(kind, momentum=mu).execute(-c * G, state, 2, BETAS, 1e-8)
     return _inner(-c * G, u2)
 
 
@@ -254,10 +256,10 @@ def test_zero_gradient_is_a_fixed_point_of_every_executor():
     eps = 0 torch's 0/0 gives NaN for Adam / Muon / SOAP (every executed config has eps > 0)."""
     g = torch.zeros(4, 3, dtype=DT)
     weight = _randn(4, 3, seed=5)
-    for kind in KINDS:
+    for kind in tuple(t.name for t in executed_transforms()):
         state = {}
         for t in range(1, 4):
-            u = chain_direction(kind, g, state, t, BETAS, 1e-8, weight=weight)
+            u = transform_named(kind).execute(g, state, t, BETAS, 1e-8, weight=weight)
             assert torch.equal(u, torch.zeros_like(u)), kind
     assert torch.isnan(_step1("adam", g, eps=0.0, weight=weight)).all()
     assert torch.isnan(orthogonalise(g, eps=0.0)).all()
@@ -272,7 +274,7 @@ def _zero_layers_backward(W1, W2, t):
     assert torch.equal(xin.grad, torch.zeros_like(xin)), t
 
 
-@pytest.mark.parametrize("kind", [k for k in KINDS if not transform_named(k).weight_relative])
+@pytest.mark.parametrize("kind", [k for k in tuple(t.name for t in executed_transforms()) if not transform_named(k).weight_relative])
 def test_two_zero_layers_never_train(kind):
     """The deadlock: y = W2 relu(W1 x) with W1 = W2 = 0, no biases: autograd's gradients are exactly zero, so no
     executor ever moves them (with weight decay too), and the gradient passed upstream is zero."""
@@ -283,13 +285,13 @@ def test_two_zero_layers_never_train(kind):
         _zero_layers_backward(W1, W2, t)
         with torch.no_grad():
             for W, state in zip((W1, W2), states):
-                u = chain_direction(kind, W.grad, state, t, BETAS, 1e-8, weight=W)
+                u = transform_named(kind).execute(W.grad, state, t, BETAS, 1e-8, weight=W)
                 W.sub_(0.1 * (u + 0.01 * W))
                 W.grad = None
         assert torch.equal(W1, torch.zeros_like(W1)) and torch.equal(W2, torch.zeros_like(W2))
 
 
-@pytest.mark.parametrize("kind", [k for k in KINDS if transform_named(k).weight_relative])
+@pytest.mark.parametrize("kind", [k for k in tuple(t.name for t in executed_transforms()) if transform_named(k).weight_relative])
 def test_weight_relative_kinds_refuse_the_two_zero_layers(kind):
     """The same deadlock for a weight-relative step: its size is relative to the weight, so a zero weight at the
     first step is refused instead of silently staying at zero."""
@@ -297,8 +299,8 @@ def test_weight_relative_kinds_refuse_the_two_zero_layers(kind):
     W2 = torch.zeros(3, 6, dtype=DT, requires_grad=True)
     _zero_layers_backward(W1, W2, 1)
     for W in (W1, W2):
-        with pytest.raises(ValueError, match="zero weight at its first step"):
-            chain_direction(kind, W.grad, {}, 1, BETAS, 1e-8, weight=W)
+        with pytest.raises(UnsupportedMeasurementError, match="zero weight at its first step"):
+            transform_named(kind).execute(W.grad, {}, 1, BETAS, 1e-8, weight=W)
 
 
 def test_batch_gradient_iid_exact_on_a_finite_law():
@@ -333,7 +335,7 @@ def _sphere_dL(direction, per, step, W0, G, lr=1e-6):
     opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [W], "lr": lr, "direction": direction, "sphere": True,
                             "per": per,
                             "step": step, "out_ndim": 1, "eps": 1e-12}])
-    u = chain_direction(direction, G, {}, 1, opt.param_groups[0]["betas"], 1e-12, momentum=opt.defaults["momentum"])
+    u = transform_named(direction, momentum=opt.defaults["momentum"]).execute(G, {}, 1, opt.param_groups[0]["betas"], 1e-12)
     if step == "normalized":
         norms = W0.norm(dim=1, keepdim=True) if per == "row" else W0.norm()
         u = u * norms / (u.norm(dim=1, keepdim=True) if per == "row" else u.norm())

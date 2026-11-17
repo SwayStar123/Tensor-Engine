@@ -24,7 +24,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`
 mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING
 
 AREA = "Compression"
@@ -37,6 +37,7 @@ _D = "(v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)"
 
 BLOCK_SOFTMAX_WEIGHTS = Claim(
     name="block_softmax_weights",
+    bounds=Bounds.EXACT,
     used_by=("the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries), the "
              "sink_softmax primitive (a softmax over the keys plus one sink slot) and the feature_softmax primitive (a "
              "softmax over a feature dim of size entries): each weight is ~ 1/size"),
@@ -61,6 +62,7 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
 
 BLOCK_SOFTMAX_DERIVATIVE = Claim(
     name="block_softmax_derivative",
+    bounds=Bounds.UPPER,
     used_by=("the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or "
              "positional-bias change), the sink_softmax primitive (the scores' gradient and the weights' change from a "
              "score change: the same map over the keys and the sink slot) and the feature_softmax primitive (the same "
@@ -134,6 +136,7 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
 _S = "(∑ j, Real.exp (s j) + Real.exp b)"
 SINK_SOFTMAX_NORMALISATION = Claim(
     name="sink_softmax_normalisation",
+    bounds=Bounds.EXACT,
     used_by=("the sink_softmax primitive: forward (each key weight ~ 1/keys), the weights' change from the sink "
              "logit (-p_k p_sink db) and the sink's parameter gradient (-p_sink times a weighted mean)"),
     statement=("A softmax over n keys with a learned sink logit b in the denominator, p_k = exp(s_k) / (sum_j "
@@ -258,7 +261,8 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
 _SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION), smaller for a sharp softmax")
+           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION_BEYOND_SAMPLE), smaller for a sharp "
+           "softmax")
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")

@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
                           log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
-from .exponents import Envelope, Mono, exact_key, maxes_hooked
+from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked, unmetered
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
 
@@ -59,7 +59,7 @@ def _pooled(key, value):
     return value if pool is None else pool.setdefault(key, value)
 
 
-_ATOMS = (str, int, Fraction, Mono, type(None))       # (`Choice`, `Beta` are str; bool is int)
+_ATOMS = (str, int, Fraction, type(None))       # (`Choice`, `Beta` are str; bool is int)
 
 
 class _Unkeyable(TypeError):
@@ -83,11 +83,11 @@ class _Unkeyable(TypeError):
 
 def _exact(value):
     """``value`` as a key of its representation: `exact_key` on envelopes, tuples and frozen value dataclasses item by
-    item, atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity; anything else raises,
-    naming the field."""
-    if isinstance(value, Envelope):
+    item, monomials and atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity; anything
+    else raises, naming the field."""
+    if is_envelope(value):
         return exact_key(value)
-    if isinstance(value, _ATOMS):
+    if is_mono(value) or isinstance(value, _ATOMS):
         return type(value), value
     if isinstance(value, tuple):
         try:
@@ -134,7 +134,7 @@ def _pooled_logs(logs: "Logs") -> "Logs":
     key = (tuple(map(id, logs.claims)),
            None if logs.reads is None else tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs))
                                                   for claim, inputs in logs.reads),
-           logs.branches, logs.regimes)
+           logs.branches, logs.regimes, logs.steps)
     return _pooled(key, logs)
 
 
@@ -208,6 +208,7 @@ class Logs:
     reads: tuple | None     # the readings with their inputs, kept only inside a `claim_reads` block
     branches: frozenset
     regimes: tuple | None = None    # the regimes read, kept only inside a change `regimes_read`
+    steps: int = 0      # the normal-form search steps the computation took, charged again on a replay
 
     def replayable(self) -> bool:
         """Whether a replay here logs all a recomputation would (inside `claim_reads`, it needs the readings; inside a
@@ -222,12 +223,13 @@ class Logs:
         log_claim_reads(self.claims, self.reads)
         log_regimes(self.regimes)
         semantics.record_taken(self.branches)
+        _spend(self.steps)      # a replay charges a `search_budget` as the run did
 
 
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, reads, regimes = [], None, None
+    claims, reads, regimes, start = [], None, None, _steps()
     try:
         with ExitStack() as stack:
             claims = stack.enter_context(claims_used())
@@ -239,7 +241,7 @@ def recorded(compute):
         log_claim_reads(claims, reads)
         log_regimes(regimes)
     return result, Logs(tuple(claims), None if reads is None else tuple(reads),
-                        frozenset(branches), None if regimes is None else tuple(regimes))
+                        frozenset(branches), None if regimes is None else tuple(regimes), _steps() - start)
 
 
 def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
@@ -286,7 +288,8 @@ class _Entry:
     def holds(self, ctx) -> bool:
         """Whether ``ctx`` gives every read the recorded value."""
         try:
-            return all(exact_key(getattr(ctx, name)(*args)) == value for name, args, value in self.reads)
+            with unmetered():       # a hit charges its recorded `Logs.steps`, as the computation did
+                return all(exact_key(getattr(ctx, name)(*args)) == value for name, args, value in self.reads)
         except KeyError:        # a multiplier ``ctx`` does not have (`factor`)
             return False
 

@@ -1,5 +1,5 @@
 """score_bias: a learned table b (rows, *dims) added to a pairwise (query, key) tensor, entry (q, k) reading row
-``index[q][k]`` of a fixed index table (-1: none, an entry the attention masks): a learned score bias, e.g. T5's
+``index[q][k]`` of a fixed index table (-1: no added bias): a learned score bias, e.g. T5's
 relative-position buckets.
 
 Theory: `Bias`'s rules. Each score entry adds one table entry, so the output, its change and the gradient to the scores
@@ -9,6 +9,7 @@ constants at the traced length (they are not a law over a growing position axis)
 """
 from __future__ import annotations
 
+from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
@@ -44,12 +45,12 @@ class ScoreBias(Bias):
         by every dim). ``rows`` is a fixed dim; the queries and keys are fixed counts (a table over growing positions
         needs its row-exposure law) in the canonical (batch, query, key, *dims) layout."""
         if graph.seq.powers or graph.positions.powers:
-            raise ValueError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
-                             f"queries, {graph.seq} keys) needs its row-exposure law")
+            raise DerivationError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
+                                  f"queries, {graph.seq} keys) needs its row-exposure law")
         if x.physical_layout is not None:
-            raise ValueError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
+            raise DerivationError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:
-            raise ValueError(f"score bias {name}: its rows {rows} must be a fixed count, not scale")
+            raise DerivationError(f"score bias {name}: its rows {rows} must be a fixed count, not scale")
         if not index or not index[0]:
             raise ValueError(f"score bias {name}: an empty index table")
         read = {row for keys in index for row in keys}
@@ -106,8 +107,19 @@ class ScoreBias(Bias):
     # `coherence_sign` is Bias's (a score is read by a softmax, a trained matrix only through ``own``); it is not
     # derived for a table row shared by several pairs, whose update sums over them
 
-    first_step = Primitive.first_step       # excluded (`first_step_excluded`), and no tape rule: not Bias's
-    limit = Primitive.limit
+    first_step = Primitive.first_step       # excluded (`first_step_excluded`)
+
+    def limit(self, op, model, xs, layer, name):
+        from .. import torch_ops
+        parameter = model.param(op, layer)
+        scores = xs[0]
+        if scores.axes[:3] != ("B", "P", "K"):
+            raise LimitRefusal(f"{name}: score_bias needs pairwise (B, P, K) scores, got axes {scores.axes}")
+        copies = tuple(axis for axis in scores.axes if isinstance(axis, Dim) and axis not in parameter.axes)
+        gathered = model.fixed_map(
+            parameter, lambda table: torch_ops.indexed_bias(scores.zeros(model.dtype), table, op.attrs["index_table"]),
+            scores.axes, f"{name}.gather", sums=copies)
+        return model.tape.add(scores, gathered, name)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, powered_seeds
