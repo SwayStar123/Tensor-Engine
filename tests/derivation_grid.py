@@ -92,9 +92,9 @@ FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu", "moe"}
 
 TRAINING_SCALES = (       # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
     None, TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"),
-    # on the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range
+    # on the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range; a sphere starts 0.1 rad out
     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                  mean_noise_ratio=100))
+                  mean_noise_ratio=100, start_angle=0.1))
 RULE_SETTINGS = tuple((gauge, ts) for gauge in (MultiplierFree(), UnitInit()) for ts in TRAINING_SCALES)
 
 

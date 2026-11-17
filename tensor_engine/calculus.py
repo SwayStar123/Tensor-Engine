@@ -444,7 +444,7 @@ class TransformRuleData:
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
     base_shape: tuple[int, int] | None = None   # (fan_out, read fan_in) at the base build (`ParamGeometry`); None: unknown
-    own_readout: bool = True    # the executed readout is the transform's map (False: a manifold renormalises it)
+    manifold: Constraint | None = None      # the manifold that renormalises the executed readout; None: none
     # a manifold's rescale of the step to a fixed radius after its filter (`ManifoldStep.NORMALIZED`): the rescaled
     # step's data; None: none
     normalised: TransformRuleData | None = None
@@ -452,6 +452,11 @@ class TransformRuleData:
     def __post_init__(self):
         if self.damping is not None:
             self.output.without(self.damping)     # each damped quantity a node of this step: one object's records
+
+    @property
+    def own_readout(self) -> bool:
+        """Whether the executed readout is the transform's map (no manifold renormalises it)."""
+        return self.manifold is None
 
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
@@ -3581,7 +3586,7 @@ class Assignment(Optimizer):
             # the premise is about the normalised step; a tangent step (`tangent.steepest`) declares none
             normalised = manifold.step == ManifoldStep.NORMALIZED
             return dataclasses.replace(data, centred_response=False, entrywise=False, centring_claims=(),
-                                       response_claims=(), response_scope=None, own_readout=False,
+                                       response_claims=(), response_scope=None, manifold=manifold,
                                        monotonicity=NORMALISED_STEP_RESPONSE if normalised else None,
                                        normalised=data if normalised else None)
         return data

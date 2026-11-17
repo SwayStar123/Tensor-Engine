@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — HyperP's sphere reads the run-long condition at small angle; the flat surrogate is conservative there
+
+At a small declared starting angle (`TrainingScale.start_angle`, 1 - cos theta_0 <= 0.02) `run_dominance` reads the
+per-matrix sphere's normalised step as the flat run on the nm - 1 tangent directions (`SMALL_ANGLE_SPHERE`); larger
+angles are refused (maths track). Executed sphere (32x32 Muon inside, theta_0 = 0.1, null sd 1e-5): the arrival cusp
+at D/B x16 reads -0.002 where the condition passes (A/sigma 4, surrogate -0.010; 32x96 and two more seed sets agree),
+-0.102 under (B/D)^0.1, and -0.005 where it fails (A/sigma 2, surrogate -0.035; flat Muon -0.030). So on the sphere the
+surrogate overstates the drift: the condition is conservative there, mechanism not derived. Golden: of the 888 sphere
+rows (the 2026-11-17 entry's 952 was a miscount; its 1864 total holds) 412 now fail (exponents 0.921 to 0.995), 0
+pass, 476 stay unchecked (444 single-B/D scales with no declared angle, 32 MoE expert rows whose exposure axis has
+no range).
+
 ## 2026-11-17 — Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion
 
 A normalised step at a dominant mean moves a fixed distance per step, so the force decays within the run.

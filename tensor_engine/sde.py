@@ -368,6 +368,7 @@ class TrainingScale:
     rho3: float | None = None
     mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
+    start_angle: float | None = None    # radians from W0 to W* on a fixed-radius sphere (`run_dominance`); None: unknown
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":
@@ -397,6 +398,8 @@ class TrainingScale:
             seen.add(axis)
         if self.mean_noise_ratio is not None and self.mean_noise_ratio <= 0:
             raise ValueError("mean_noise_ratio must be positive")
+        if self.start_angle is not None and not 0 < self.start_angle <= math.pi:
+            raise ValueError("start_angle must be in (0, pi]")
         if self.rho3 is not None and self.rho3 < 0:
             raise ValueError("rho3 must be nonnegative")
         if self.eps_bias is not None and self.eps_bias < 0:

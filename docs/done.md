@@ -1968,3 +1968,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   stated premises (spectral: `positive_on_unit`; sphere: tangent descent); `orthogonalised_mean` (E Φ(M + Z) by the
   information-plus-noise equivalent), `validate.spectral_mean_dominance`, `run_dominance` (arrival cusp's exponent);
   1930 golden rows derive, statuses footnoted.
+- **O10 sphere run-long dominance at small angle (2026-11-17).** `run_dominance` reads HyperP's normalised sphere step
+  as the flat run in tangent coordinates at a declared small starting angle (`TrainingScale.start_angle`,
+  `SMALL_ANGLE_SPHERE`), large angles refused; executed by `experiments.sphere_mean_dominant`; 412 golden sphere rows
+  now read (all failed).

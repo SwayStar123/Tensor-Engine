@@ -69,8 +69,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     bound K, none below 37.6; the Gaussian-factor rank threshold; a feasible one-sided certificate; the damped rank-2
     sign); derive a one-sided Kronecker law where structure gives one; read HyperP's Adam-inner sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`). Mean-dominant
     Muon / sphere rows derive B/D (2026-11-17), the spectral premise unchecked until `validate`; `run_dominance` reads
-    0 passed / 912 failed / 1864 unchecked on the golden. Open: the in-run crossover's rule (O10b), `Dual`'s spectral
-    step, a sphere surrogate; `_dominant` refuses A/sigma = 1 at a corner though momentum 0.99 keeps the state
+    0 passed / 1324 failed / 1452 unchecked on the golden (the sphere at a small declared angle, `SMALL_ANGLE_SPHERE`,
+    conservative there). Open: the in-run crossover's rule (O10b), `Dual`'s spectral step, the large-angle sphere run
+    (maths track) and why the executed sphere drifts less than the flat surrogate; `_dominant` refuses A/sigma = 1 at a corner though momentum 0.99 keeps the state
     mean-dominant. Finite K: the lag / startup part is
     exact (`linear_lag`), Δ_NL derived at first order (`response_correction`, P99 with the long-run R, refereed
     2026-11-16). Open (round-2 Muon referee): second order in A (first order overshoots 40% at κAB ≈ 0.6); the

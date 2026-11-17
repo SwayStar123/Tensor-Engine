@@ -34,18 +34,19 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 import sys
+from typing import Callable
 
 import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from experiments.fuzz.quadratic import Condition, Quadratic, layout, losses, ratios, render
+from experiments.fuzz.quadratic import GRAPH, Condition, Quadratic, class_betas, layout, losses, ratios, render
 from experiments.muon_batch_duration import z_scores
-from tensor_engine import Mono
-from tensor_engine.calculus import Chain, Orthogonal
+from tensor_engine import Mono, derive_for
+from tensor_engine.calculus import Chain, Optimizer, Orthogonal
 from tensor_engine.linear_lag import optimum
-from tensor_engine.run_dominance import run_dominance
+from tensor_engine.run_dominance import rule_condition
 from tensor_engine.sde import Exposure, TrainingScale
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -92,24 +93,41 @@ class FlatQuadratic(Quadratic):
 
 CHAIN = Chain(Orthogonal(momentum=MOMENTUM))
 FILTER = CHAIN.transform.momentum_filter(None)
+BETAS = class_betas(CHAIN, FlatQuadratic(), BASE.steps)     # the rules' and groups' base betas
 
 
 @dataclass(frozen=True)
 class Setup:
     quad: FlatQuadratic
+    optimizer: Optimizer = CHAIN    # the parameter's update (`experiments.sphere_mean_dominant`: CHAIN on the sphere)
 
     def training(self, path: str) -> TrainingScale:
         """Over one path's box: the condition's ranges and the rendering's (the boxes' union reaches B = 1 at D/B x256,
         where A/sigma meets the noise at the setups' ratios and the engine refuses)."""
         return self.quad.training((BASE, *PATHS[path]), BASE)
 
+    def render(self, condition: Condition, path: str, mutant: dict[str, Mono] | None = None):
+        return render(self.optimizer, self.quad, condition, BASE, self.training(path), mutant, BETAS)
+
+    @functools.cached_property
+    def data(self):
+        """The executed parameter's `calculus.TransformRuleData`, as `sde.schedule` reads it."""
+        r = derive_for(GRAPH, self.optimizer).params["W_out"]
+        return self.optimizer.rule_data_for(r.param, r.geometry)
+
     def condition(self, path: str):
-        """`run_dominance` on the executed filter over ``path``'s box."""
-        return run_dominance(FILTER, self.training(path), Exposure())
+        """`run_dominance.rule_condition` on the executed parameter's rule data over ``path``'s box."""
+        return rule_condition(self.data, self.training(path), BETAS, Exposure())
 
     @functools.cached_property
     def rendered(self):
-        return render(CHAIN, self.quad, BASE, BASE, self.training("fixed_tokens"))
+        return self.render(BASE, "fixed_tokens")
+
+    @functools.cached_property
+    def rule(self) -> Mono:
+        """The engine's B / D exponents of the lr (determined: the ratios are read where both boxes are)."""
+        lr = self.rendered.rule.lr
+        return Mono.of(batch=lr.get("batch"), tokens=lr.get("tokens"))
 
     @functools.cached_property
     def lr0_log2(self) -> float:
@@ -122,10 +140,11 @@ class Setup:
 
     def step_rms(self) -> float:
         """The shipped step's RMS move from the offset, noiseless, at multiplier 1."""
-        start = self.quad.offset(1.0).unsqueeze(0)
+        star = self.quad.target()
+        start = (star + self.quad.offset(1.0)).unsqueeze(0)
         p = start.clone().requires_grad_(True)
         optimizer = EngineOptimizer([{**self.rendered.group, "params": [p], **layout(False, self.quad, 1)}])
-        p.grad = self.quad.curvature(1.0) * p.detach()
+        p.grad = self.quad.curvature(1.0) * (p.detach() - star)
         optimizer.step()
         return float((p.detach() - start).square().mean().sqrt())
 
@@ -133,30 +152,34 @@ class Setup:
 MEASURED_RATIO = 0.5 / math.sqrt(BASE.batch)    # O10b's 0.5 per step at the base
 
 
-def failing_ratio() -> float:
-    """The measurement's ratio doubled until `sde.schedule` reads every corner of both boxes mean-dominant at init
-    (at the measurement's own ratio the D/B x16 corners are noise-dominant there, and the engine refuses)."""
+def failing_ratio(setup: Callable[[float], Setup]) -> float:
+    """The measurement's ratio doubled until `sde.schedule` reads every corner of both boxes of ``setup`` (at a ratio)
+    mean-dominant at init (at the measurement's own ratio the D/B x16 corners are noise-dominant there, and the engine
+    refuses)."""
     ratio = MEASURED_RATIO
-    while any(render(CHAIN, quad := FlatQuadratic(ratio=ratio), BASE, BASE, Setup(quad).training(path)).undetermined
-              for path in PATHS):
+    while any(setup(ratio).render(BASE, path).undetermined for path in PATHS):
         ratio *= 2
     return ratio
 
 
-def passing_ratio(start: float) -> float:
+def passing_ratio(setup: Callable[[float], Setup], start: float) -> float:
     """``start`` doubled until the run-long condition passes on both paths' boxes."""
     ratio = start
-    while not all(Setup(FlatQuadratic(ratio=ratio)).condition(path).holds for path in PATHS):
+    while not all(setup(ratio).condition(path).holds for path in PATHS):
         ratio *= 2
     return ratio
 
 
-FAILING_RATIO = failing_ratio()
-SETUPS = {f"{name} {rows}x{cols}": Setup(FlatQuadratic(n=rows, cols=cols, ratio=ratio))
-          for name, ratio in (("passing", passing_ratio(FAILING_RATIO)), ("failing", FAILING_RATIO))
-          for rows, cols in ((32, 32), (32, 96))}
-_LR = SETUPS["passing 32x32"].rendered.rule.lr      # determined: `failing_ratio` checks both boxes
-RULE = Mono.of(batch=_LR.get("batch"), tokens=_LR.get("tokens"))      # the engine's B / D exponents of the lr
+def setups(make: Callable[[float, int, int], Setup], shapes) -> dict[str, Setup]:
+    """"passing" and "failing" ``make`` (ratio, rows, cols) per (rows, cols) in ``shapes``, the ratios read at 32x32."""
+    failing = failing_ratio(lambda ratio: make(ratio, 32, 32))
+    passing = passing_ratio(lambda ratio: make(ratio, 32, 32), failing)
+    return {f"{name} {rows}x{cols}": make(ratio, rows, cols)
+            for name, ratio in (("passing", passing), ("failing", failing)) for rows, cols in shapes}
+
+
+SETUPS = setups(lambda ratio, rows, cols: Setup(FlatQuadratic(n=rows, cols=cols, ratio=ratio)), ((32, 32), (32, 96)))
+RULE = SETUPS["passing 32x32"].rule     # the engine's B / D exponents of the lr
 ARMS = {"rule": RULE, "lr ~ sqrt(B/D)": Mono.of(batch="1/2", tokens="-1/2"), "constant lr": Mono(),
         **{f"rule (B/D)^{s * RESOLUTION:+}": RULE + Mono.of(batch=s * RESOLUTION, tokens=-s * RESOLUTION)
            for s in (1, -1)}}
@@ -166,7 +189,7 @@ ARMS = {"rule": RULE, "lr ~ sqrt(B/D)": Mono.of(batch="1/2", tokens="-1/2"), "co
 def _rendered(setup: Setup, arm: str, condition: Condition):
     """The engine's group at ``condition`` with ``arm``'s lr (the rule's group times the arm's ratio)."""
     path = next(path for path, points in PATHS.items() if condition in (BASE, *points))
-    rendered = render(CHAIN, setup.quad, condition, BASE, setup.training(path), mutant={"lr": ARMS[arm] - RULE})
+    rendered = setup.render(condition, path, mutant={"lr": ARMS[arm] - setup.rule})
     if rendered.undetermined:
         raise ValueError(f"the engine refuses the rule at {condition}: {rendered.undetermined}")
     return rendered

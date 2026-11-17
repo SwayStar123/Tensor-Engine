@@ -20,7 +20,7 @@ from experiments.muon_mean_dominant import (AGREEMENT, ARMS, BASE, CHAIN, FILTER
                                             predicted_error, shifts)
 from experiments.fuzz.quadratic import Condition, Quadratic, render
 from tensor_engine import Mono
-from tensor_engine.calculus import Elementwise, Orthogonal, transform_rule_data
+from tensor_engine.calculus import Elementwise, Manifold, Orthogonal, transform_rule_data
 from tensor_engine.linear_lag import SLOPE_TOLERANCE
 from tensor_engine.run_dominance import RUN_LONG_DOMINANCE, rule_condition, run_dominance
 from tensor_engine.sde import (CertificateStatus, Exposure, FIXED_MEAN_DOMINATED_RESPONSE,
@@ -81,7 +81,7 @@ def test_the_condition_is_unchecked_without_what_it_reads():
     for unread in (dataclasses.replace(training, mean_noise_ratio=None),
                    dataclasses.replace(training, displacement=Mono.of(tokens="-1/2"))):
         assert run_dominance(FILTER, unread, Exposure()).holds is None
-    sphere = dataclasses.replace(transform_rule_data(Orthogonal(momentum=0.95)), own_readout=False)
+    sphere = dataclasses.replace(transform_rule_data(Orthogonal(momentum=0.95)), manifold=Manifold())
     assert rule_condition(sphere, training, None, Exposure()).holds is None
 
 

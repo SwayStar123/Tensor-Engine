@@ -266,7 +266,7 @@ def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition,
     `calculus.TransformRuleData`, ``betas``: the base betas or None): (a)-(c) of `response_conditions` on the declared
     filter and the readout at ``data.base_shape`` (past `COST_BOUND` entries (b) and (c) are left to `validate`),
     (d) its susceptibility premise, unverified until checked, (e) beta fixed and eps co-scaled; (a)-(c) are not
-    evaluated where a manifold renormalises the step (``data.own_readout`` False)."""
+    evaluated where a manifold renormalises the step (``data.manifold``)."""
     rules = data.transform.singular_value_rules()
     premise = data.monotonicity.premise if data.monotonicity is not None else None
     out = [] if premise is None else [ResponseCondition(Stated(

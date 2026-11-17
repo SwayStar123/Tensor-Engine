@@ -124,6 +124,10 @@ class Quadratic:
     def offset(self, tokens_ratio: float) -> torch.Tensor:
         return self._unit_offset() * self.offset_scaling.value({"tokens": tokens_ratio})
 
+    def target(self) -> torch.Tensor:
+        """x*, the loss's minimiser."""
+        return torch.zeros(self.shape, dtype=torch.float64)
+
     def noise(self, generator: torch.Generator, seeds: int, batch: int) -> torch.Tensor:
         """One step's gradient noise for ``seeds`` stacked parameters: the mean of ``batch`` unit samples."""
         if self.law == "gaussian":
@@ -240,7 +244,7 @@ def losses(rendered: Rendered, quad: Quadratic, condition: Condition, base: Cond
     """(grid, seeds) losses after ``condition.steps`` shipped steps over the initial loss, ``quantity``'s rendered
     value times 2^m per grid point, the other quantities times ``fixed``; an invalid beta or a diverged run is inf."""
     tokens_ratio = condition.tokens / base.tokens
-    h, star = quad.curvature(tokens_ratio), torch.zeros(quad.shape, dtype=torch.float64)
+    h, star = quad.curvature(tokens_ratio), quad.target()
     start = star + quad.offset(tokens_ratio)
     transform = rendered.group["transform"]
     params, groups, valid = [], [], []
